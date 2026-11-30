@@ -3,7 +3,22 @@ name: Package the native desktop
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: {required: false}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: {required: false}
+      SIGNPATH_APITOKEN: {required: false}
+      R2_STORAGE: {required: false}
+      APPLE_SIGNING_IDENTITY: {required: false}
+      APPLE_CERTIFICATE: {required: false}
+      APPLE_CERTIFICATE_PASSWORD: {required: false}
+      APPLE_ID: {required: false}
+      APPLE_PASSWORD: {required: false}
+      APPLE_TEAM_ID: {required: false}
     inputs:
+      macos_developer_id:
+        description: Verify a Developer ID candidate without publishing
+        type: boolean
+        default: false
       platform:
         description: Platform for an unsigned build
         type: string
@@ -45,7 +60,7 @@ jobs:
         env:
           PLATFORM: ${{ inputs.publish && 'all' || inputs.platform || 'all' }}
         run: |
-          matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select($platform == "all" or .platform == $platform)) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
+          matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select($platform == "all" or .platform == $platform or ($platform == "macos" and (.platform | startswith("darwin-"))))) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - name: Check updater signing is configured before starting the matrix
         if: inputs.publish
@@ -54,6 +69,15 @@ jobs:
         run: |
           if [ "$HAS_SIGNING_KEY" != true ]; then
             echo "::error::Set TAURI_SIGNING_PRIVATE_KEY to the key matching src-tauri/tauri.conf.json."
+            exit 1
+          fi
+      - name: Check Apple credentials before building a Developer ID candidate
+        if: inputs.macos_developer_id
+        env:
+          CONFIGURED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "::error::Configure the Developer ID and notarization secrets listed in docs/DESKTOP_READER.md."
             exit 1
           fi
       - id: version
@@ -143,6 +167,13 @@ jobs:
       - name: Build native bundles
         if: ${{ !inputs.portable_preview && (!inputs.publish || (runner.os == 'Windows' && !inputs.prerelease)) }}
         run: node scripts/build-native-desktop.mjs
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ inputs.macos_developer_id && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_CERTIFICATE: ${{ inputs.macos_developer_id && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ inputs.macos_developer_id && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.macos_developer_id && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ inputs.macos_developer_id && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.macos_developer_id && secrets.APPLE_TEAM_ID || '' }}
       - name: Build signed update bundles
         if: inputs.publish && (runner.os != 'Windows' || inputs.prerelease)
         run: node scripts/build-native-desktop.mjs --signed
@@ -160,14 +191,14 @@ jobs:
         shell: bash
         run: |
           node scripts/build-native-desktop.mjs --portable-preview
-          if [ -n "$GSM_MACOS_ORT_DIR" ]; then
-            app="$CARGO_TARGET_DIR/release/bundle/macos/GSM Preview.app/Contents"
-            test -f "$app/Frameworks/libonnxruntime.1.24.2.dylib"
-            test -f "$app/Resources/onnxruntime/ThirdPartyNotices.txt"
-            otool -L "$app/MacOS/gsm-desktop" | grep -F '@rpath/libonnxruntime.1.24.2.dylib'
-            otool -l "$app/MacOS/gsm-desktop" | grep -F 'path @executable_path/../Frameworks (offset'
-          fi
           node scripts/package-native-preview.mjs
+      - name: Verify the macOS app signature, architecture and packaged helpers
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          EXPECT_NOTARIZATION: ${{ inputs.macos_developer_id || (inputs.publish && secrets.APPLE_ID != '') }}
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+        run: node scripts/verify-macos-bundle.mjs "$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app"
       - name: Save compiler outputs
         if: steps.rust.outputs.save-key != ''
         uses: actions/cache/save@v6

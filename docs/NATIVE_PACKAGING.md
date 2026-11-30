@@ -38,6 +38,9 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
   and choose one platform or all four. The runner extracts the uploaded package and
   uses the tests from its source commit. Reruns reuse the same artifact during its
   14-day retention period. Development checks and releases run independently.
+  **Build and test macOS installers** builds fresh DMGs for Intel and Apple
+  silicon and runs those checks in one workflow. It can also verify a notarized
+  candidate. See the [Mac release checklist](DESKTOP_READER.md#checking-a-mac-release-from-another-os).
 - **Overlay latency** is recorded during the dictionary reopen smoke test.
   To check the five-sample median against the 500 ms budget on a controlled
   machine, set `GSM_BENCHMARK_WARM_ACTIVATION=1` before running

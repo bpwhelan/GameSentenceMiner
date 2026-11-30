@@ -3,7 +3,7 @@ import path from 'node:path';
 import {execFileSync, spawn} from 'node:child_process';
 import {signingEnvironment} from './native-signing.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
-import {nativeTargetDirectory} from './native-paths.mjs';
+import {macSidecarDir, macSidecars, nativeTargetDirectory} from './native-paths.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2),signed=args.includes('--signed');
@@ -32,11 +32,13 @@ if (portablePreview) {
   config.productName = 'GSM Preview';
   config.mainBinaryName = 'gsm-desktop';
   config.identifier = 'com.beangate.gamesentenceminer.preview';
-  if (process.platform === 'darwin') config.bundle.macOS = {signingIdentity: '-'};
 }
-if (signed && process.platform === 'darwin' && publishedPrerelease
-    && !environment.APPLE_SIGNING_IDENTITY && !environment.APPLE_CERTIFICATE) {
-  config.bundle.macOS = {signingIdentity: '-'};
+if (process.platform === 'darwin') {
+  // Tauri signs external binaries inside Contents/MacOS before sealing the app.
+  config.bundle.externalBin = macSidecars.map(name => path.join(macSidecarDir, name));
+  if (portablePreview || (!environment.APPLE_SIGNING_IDENTITY && !environment.APPLE_CERTIFICATE)) {
+    config.bundle.macOS = {signingIdentity: '-'};
+  }
 }
 const macOrt = process.platform === 'darwin' && process.arch === 'x64' && environment.GSM_MACOS_ORT_DIR;
 if (macOrt) {

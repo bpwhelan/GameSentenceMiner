@@ -47,7 +47,10 @@ describe('coordinated native release',()=>{
         expect(commands).not.toMatch(/build:tauri|build-native-dev|npm run build(?:\s|$)/m);
         expect(commands).not.toMatch(/test-native-package|test-native-linux|check-native-desktop/);
         const smoke = workflow('desktop_smoke.yml');
-        expect(Object.keys(smoke.on)).toEqual(['workflow_dispatch']);
+        expect(Object.keys(smoke.on).sort()).toEqual(['workflow_call', 'workflow_dispatch']);
+        const mac = workflow('release_mac.yml');
+        expect(mac.on.workflow_dispatch.inputs.platform.options).toEqual(['macos','darwin-arm64','darwin-x64']);
+        expect(mac.jobs.smoke).toMatchObject({needs:'build',uses:'./.github/workflows/desktop_smoke.yml'});
         expect(smoke.jobs.smoke.steps).toContainEqual(expect.objectContaining({
             uses: 'actions/download-artifact@v4',
             with: expect.objectContaining({'run-id': '${{ inputs.run_id }}'}),

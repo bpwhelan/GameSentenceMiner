@@ -48,6 +48,30 @@ pub fn home_dir() -> Option<PathBuf> {
     dirs::home_dir()
 }
 
+pub fn default_anki_media_dir() -> Option<PathBuf> {
+    let data = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).or_else(dirs::data_dir)
+    } else {
+        dirs::data_dir()
+    };
+    data.map(|dir| dir.join("Anki2").join("User 1").join("collection.media"))
+}
+
+pub fn default_obs_executable(active: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return active.join("obs-studio/bin/64bit/obs64.exe");
+    }
+    if cfg!(target_os = "macos") {
+        let app = PathBuf::from("/Applications/OBS.app/Contents/MacOS/OBS");
+        return std::iter::once(app.clone())
+            .chain(dirs::home_dir().map(|home| home.join("Applications/OBS.app/Contents/MacOS/OBS")))
+            .chain(["/opt/homebrew/bin/obs", "/usr/local/bin/obs"].map(PathBuf::from))
+            .find(|path| path.is_file())
+            .unwrap_or(app);
+    }
+    "/usr/bin/obs".into()
+}
+
 pub fn default_base_dir() -> Result<PathBuf> {
     let home = dirs::home_dir().ok_or("Home directory unavailable")?;
     Ok(std::env::var_os("APPDATA")

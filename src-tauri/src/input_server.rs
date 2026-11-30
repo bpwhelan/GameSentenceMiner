@@ -118,7 +118,7 @@ fn resolve_binary_for_mode(roots: &[PathBuf], development: bool) -> Option<PathB
 }
 
 fn resolve_binary(app: &tauri::AppHandle) -> Option<PathBuf> {
-    if crate::LOCAL_BUILD {
+    if crate::LOCAL_BUILD || cfg!(target_os = "macos") {
         if let Ok(exe) = std::env::current_exe() {
             #[cfg(all(windows, any(debug_assertions, feature = "local-build")))]
             let binary = match crate::dev_launch::helper_path(&exe, binary_name()) {

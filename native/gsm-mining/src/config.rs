@@ -521,40 +521,9 @@ impl AudioConfig {
 }
 
 pub fn default_anki_media_collection_path() -> String {
-    #[cfg(windows)]
-    {
-        if let Some(base) = dirs::data_dir() {
-            return base
-                .join("Anki2")
-                .join("User 1")
-                .join("collection.media")
-                .to_string_lossy()
-                .into_owned();
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(base) = dirs::data_dir() {
-            return base
-                .join("Anki2")
-                .join("User 1")
-                .join("collection.media")
-                .to_string_lossy()
-                .into_owned();
-        }
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        if let Some(base) = dirs::data_local_dir() {
-            return base
-                .join("Anki2")
-                .join("User 1")
-                .join("collection.media")
-                .to_string_lossy()
-                .into_owned();
-        }
-    }
-    String::new()
+    gsm_settings::paths::default_anki_media_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1879,6 +1848,21 @@ pub fn resolve_media_tool(tool: &str, app_dir: Option<&Path>) -> PathBuf {
     if let Ok(path_var) = std::env::var("PATH") {
         for entry in std::env::split_paths(&path_var) {
             let candidate = entry.join(&exe_name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    // Finder launches typically inherit only Apple's system PATH.
+    #[cfg(target_os = "macos")]
+    {
+        let prefixes = if cfg!(target_arch = "aarch64") {
+            ["/opt/homebrew/bin", "/usr/local/bin"]
+        } else {
+            ["/usr/local/bin", "/opt/homebrew/bin"]
+        };
+        for prefix in prefixes {
+            let candidate = Path::new(prefix).join(&exe_name);
             if candidate.is_file() {
                 return candidate;
             }

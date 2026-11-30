@@ -77,19 +77,18 @@ impl Paths {
     }
     pub fn launch_command(&self, fallback: bool) -> Result<(PathBuf, Vec<String>), String> {
         let config = self.settings()?;
-        let default = if cfg!(windows) {
-            self.executable()
-        } else if cfg!(target_os = "macos") {
-            "/opt/homebrew/bin/obs".into()
-        } else {
-            "/usr/bin/obs".into()
-        };
+        let default = gsm_settings::paths::default_obs_executable(&self.base);
         let raw = config["obs_path"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .map(str::trim)
             .map(str::to_owned)
             .unwrap_or_else(|| default.to_string_lossy().into_owned());
+        #[cfg(target_os = "macos")]
+        if Path::new(&raw).extension().is_some_and(|ext| ext == "app") {
+            let executable = Path::new(&raw).join("Contents/MacOS/OBS");
+            return executable.canonicalize().map(|exe| (exe, vec![])).map_err(err);
+        }
         if Path::new(&raw).is_file() {
             return Ok((Path::new(&raw).canonicalize().map_err(err)?, vec![]));
         }
@@ -128,7 +127,7 @@ impl Paths {
             .as_u64()
             .or_else(|| settings["port"].as_str()?.parse().ok())
             .filter(|p| *p > 0 && *p < 65536)
-            .unwrap_or(7274);
+            .unwrap_or(if cfg!(target_os = "macos") { 4455 } else { 7274 });
         let mut password = settings["password"].as_str().unwrap_or("").to_owned();
         if self.managed()? && settings["open_obs"] != false {
             let server = read_json(&self.obs().join("plugin_config/obs-websocket/config.json"))?;

@@ -461,7 +461,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   /* ---- Status ---------------------------------------------------- */
   const [status, setStatus] = useState<GsmStatus | null>(null);
   const [nativeCapture, setNativeCapture] = useState(false);
-  const canEnumerateWindows = isWindows || isLinux || nativeCapture;
+  const canEnumerateWindows = isWindows || isLinux || platform === "darwin" || nativeCapture;
   useEffect(() => {
     if (!active) return;
     let current = true;
@@ -1113,7 +1113,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               <input
                 id="home-capture-card-toggle"
                 type="checkbox"
-                disabled={!canEnumerateWindows || nativeCapture || sceneCreating}
+                disabled={!isWindows || nativeCapture || sceneCreating}
                 checked={captureCardEnabled}
                 onChange={(e) => void handleCaptureCardToggle(e.target.checked)}
               />

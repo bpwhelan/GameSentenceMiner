@@ -14,7 +14,7 @@ fn switchable(kind: &str) -> bool {
 }
 pub(super) fn video(kind: &str) -> bool {
     switchable(kind)
-        || matches!(kind, "monitor_capture" | "dshow_input" | "xcomposite_input")
+        || matches!(kind, "monitor_capture" | "dshow_input" | "xcomposite_input" | "screen_capture")
         || PIPEWIRE.contains(&kind)
 }
 fn capture_item<'a>(items: &'a [Value], only_switchable: bool, scene: &str) -> Option<&'a Value> {
@@ -60,6 +60,22 @@ pub(super) fn windows_video(name: &str, mode: &str, selector: &str) -> Value {
     }
 }
 pub(super) fn plan(name: &str, selection: &Value, platform: &str) -> Result<Vec<Value>, String> {
+    if platform == "darwin" {
+        let settings = match text(selection, "targetKind") {
+            "window" => {
+                let id = text(selection, "value").parse::<u32>().ok().filter(|id| *id != 0)
+                    .ok_or("Choose an OBS capture window")?;
+                json!({"type":1,"window":id,"show_cursor":false})
+            }
+            "monitor" => {
+                let id = text(selection, "monitorId");
+                uuid::Uuid::parse_str(id).map_err(|_| "Choose an OBS capture display")?;
+                json!({"type":0,"display_uuid":id,"show_cursor":false})
+            }
+            _ => return Err("Choose an OBS capture window or display".into()),
+        };
+        return Ok(vec![input(format!("{name} - Capture"), "screen_capture", settings)]);
+    }
     if platform == "linux" {
         let kind = text(selection, "pipewireInputKind");
         if selection["targetKind"] == "wayland_pipewire" && PIPEWIRE.contains(&kind) {
@@ -82,7 +98,7 @@ pub(super) fn plan(name: &str, selection: &Value, platform: &str) -> Result<Vec<
         )]);
     }
     if platform != "win32" {
-        return Err("Automatic capture setup is supported on Windows and Linux".into());
+        return Err("Unsupported OBS capture platform".into());
     }
     if selection["targetKind"] == "monitor" {
         let monitor = text(selection, "monitorId");
@@ -497,9 +513,12 @@ impl Obs {
         items.sort_by_key(|i| (game.is_some_and(|id| i["sceneItemId"] != id), !video(text(i,"inputKind"))));
         for item in items {
             let settings = self.input_settings(app, &item).await?;
-            let selector = text(&settings, "window");
-            if !selector.is_empty() {
-                let (mut title, _, exe) = selector_parts(selector);
+            let selector = &settings["window"];
+            let mac_window = item["inputKind"] == "screen_capture" && settings["type"] == 1
+                && selector.as_u64().is_some_and(|id| id > 0);
+            let raw = selector.as_str().unwrap_or_default();
+            if !raw.is_empty() || mac_window {
+                let (mut title, _, mut exe) = selector_parts(raw);
                 if let Ok(properties) = self
                     .call(
                         app,
@@ -512,14 +531,22 @@ impl Obs {
                         .as_array()
                         .into_iter()
                         .flatten()
-                        .find(|p| p["itemValue"] == selector)
+                        .find(|p| &p["itemValue"] == selector)
                     {
                         let name = text(found, "itemName");
-                        title = name
-                            .split_once(':')
-                            .map(|(_, t)| t.trim())
-                            .unwrap_or(name)
-                            .into();
+                        title = if mac_window {
+                            name.strip_prefix('[').and_then(|s| s.split_once("] ")).map(|(_, t)| t)
+                        } else {
+                            name.split_once(':').map(|(_, t)| t.trim())
+                        }.unwrap_or(name).into();
+                    }
+                }
+                if mac_window {
+                    let session = self.game_session();
+                    if session["scene_id"] == id && &session["target_id"] == selector {
+                        if let Some(file) = std::path::Path::new(text(&session, "process_path")).file_name() {
+                            exe = file.to_string_lossy().into_owned();
+                        }
                     }
                 }
                 return Ok((title, exe));
@@ -656,7 +683,7 @@ impl Obs {
             .unwrap_or_default())
     }
     async fn devices(&self, app: &tauri::AppHandle, options: Value) -> Result<Value, String> {
-        if !cfg!(windows) || !self.0.client.has_primary() {
+        if !(cfg!(windows) || cfg!(target_os = "macos")) || !self.0.client.has_primary() {
             return Ok(json!([]));
         }
         let _guard = self.0.probe.lock().await;
@@ -673,6 +700,25 @@ impl Obs {
         let enabled = self.0.state.lock().unwrap().probe_enabled;
         let mut created = vec![];
         let result:Result<Value,String>=async {
+            if cfg!(target_os = "macos") {
+                // Ask OBS for its own ScreenCaptureKit catalog so this picker uses
+                // the same permission grant and identifiers as the recording.
+                let mut targets = Vec::new();
+                for property in ["window", "display_uuid"] {
+                    let items = self.probe_property(app, "window_getter", "screen_capture", property, &mut created).await?;
+                    for item in items.into_iter().filter(|i| i["itemEnabled"] != false) {
+                        let title = text(&item, "itemName");
+                        if property == "window" {
+                            if let Some(id) = item["itemValue"].as_u64().filter(|&id| id != 0) {
+                                targets.push(json!({"title":title,"value":id.to_string(),"targetKind":"window"}));
+                            }
+                        } else if let Some(id) = item["itemValue"].as_str().filter(|id| !id.is_empty()) {
+                            targets.push(json!({"title":title,"value":id,"targetKind":"monitor","monitorId":id}));
+                        }
+                    }
+                }
+                return Ok(json!(targets));
+            }
             let monitors=self.probe_property(app,"monitor_getter","monitor_capture","monitor_id",&mut created).await?;
             let mut options:Vec<Value>=monitors.into_iter().filter(|m|m["itemEnabled"]!=false && !text(m,"itemValue").is_empty() && m["itemValue"]!="DUMMY").map(|m|json!({"title":m["itemName"],"value":json!(["monitor",m["itemValue"]]).to_string(),"targetKind":"monitor","monitorId":m["itemValue"]})).collect();
             if enabled {
@@ -882,6 +928,7 @@ impl Obs {
             "obs.sceneHasVisibleOutput" => {
                 Ok(json!(self.scene_has_visible_output(app, text(&arg, "name")).await))
             }
+            "obs.getWindows" if cfg!(target_os = "macos") => self.devices(app, arg).await,
             "obs.getWindows" => self.windows(app).await,
             "obs.getCaptureDevices" => self.devices(app, arg).await,
             "obs.getWindowPreviews" => Ok(json!([])), // Native picker passes explicit window identities to capture.getWindowPreviews.
@@ -915,6 +962,17 @@ impl Obs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mac_capture_preserves_obs_display_uuids_and_numeric_window_ids() {
+        let display = "feaacacd-7c95-46e1-8217-2caafb5d7419";
+        let monitor = plan("Screen", &json!({"targetKind":"monitor","monitorId":display}), "darwin").unwrap();
+        assert_eq!(monitor[0]["inputSettings"], json!({"type":0,"display_uuid":display,"show_cursor":false}));
+        let window = plan("Game", &json!({"targetKind":"window","value":"422"}), "darwin").unwrap();
+        assert_eq!(window[0]["inputSettings"], json!({"type":1,"window":422,"show_cursor":false}));
+        assert!(video(text(&window[0], "inputKind")));
+        assert!(plan("Game", &json!({"targetKind":"window","value":"0"}), "darwin").is_err());
+        assert!(plan("Game", &json!({"targetKind":"monitor","monitorId":"1"}), "darwin").is_err());
+    }
     #[test]
     fn capture_mode_and_process_audio_preserve_selectors() {
         let p=plan("Game",&json!({"captureMode":"window_capture","captureValues":{"game_capture":"game:C:g.exe","window_capture":"window:C:g.exe"}}),"win32").unwrap();

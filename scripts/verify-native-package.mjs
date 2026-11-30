@@ -3,6 +3,7 @@ import path from 'node:path';
 import {validateReleaseMetadata} from './sync-hachidori.mjs';
 import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
+import {macSidecars, macSidecarSource} from './native-paths.mjs';
 
 const root=path.resolve(process.argv[2]||'build/native-desktop/app');
 for(const relative of [
@@ -15,10 +16,17 @@ for(const relative of [
   'GSM_Overlay/index.html',
   'GSM_Overlay/yomitan/manifest.json',
   'GSM_Overlay/hachidori/manifest.json',
-  'GSM_Overlay/'+(process.platform==='win32'?'gsm_overlay_server.exe':'gsm_overlay_server'),
   'LICENSE',
 ]) {
   await fs.access(path.join(root,relative));
+}
+if (process.platform === 'darwin') {
+  for (const name of macSidecars) await fs.access(macSidecarSource(name), fs.constants.X_OK);
+} else {
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  for (const file of ['native/gsm-replay', 'GSM_Overlay/gsm_overlay_server']) {
+    await fs.access(path.join(root, file + suffix), fs.constants.X_OK);
+  }
 }
 const agentRuntime=JSON.parse(await fs.readFile(path.join(root,'native/agent-runtime.json'),'utf8'));
 if(agentRuntime.schemaVersion!==1 || agentRuntime.platform!==`${process.platform}-${process.arch}` || !/^[a-f0-9]{64}$/.test(agentRuntime.archive?.sha256))throw Error('Missing pinned Agent runtime metadata');

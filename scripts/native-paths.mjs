@@ -4,6 +4,13 @@ import {execFile} from 'node:child_process';
 import {parseArgs, promisify} from 'node:util';
 
 export const root = path.resolve(import.meta.dirname, '..');
+export const macSidecarDir = path.join(root, 'build/native-desktop/macos-sidecars');
+export const macSidecars = ['gsm-replay', 'gsm_overlay_server'];
+export function macSidecarSource(name) {
+  const cpu = {arm64: 'aarch64', x64: 'x86_64'}[process.arch];
+  if (!cpu) throw Error(`Unsupported macOS architecture: ${process.arch}`);
+  return path.join(macSidecarDir, `${name}-${cpu}-apple-darwin`);
+}
 export const launchDirectory = path.join(root, 'src-tauri', 'target', 'desktop-runs');
 export const launchPointer = path.join(launchDirectory, `${process.platform}-${process.arch}.json`);
 

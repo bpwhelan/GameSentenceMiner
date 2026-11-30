@@ -107,8 +107,13 @@ Release builds require `TAURI_SIGNING_PRIVATE_KEY` in CI, matching
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` for a password-protected key. Every preview
 update carries a Tauri signature. Stable Windows releases also go through SignPath
 before updater signing. CI verifies the final bytes, public key and signed version.
-Apple signing/notarization credentials
-are separate. Local signing files are private and are not committed.
+For Developer ID distribution, configure `APPLE_CERTIFICATE` (base64-encoded
+Developer ID Application .p12), `APPLE_CERTIFICATE_PASSWORD` and
+`APPLE_SIGNING_IDENTITY`. The notarization step uses `APPLE_ID`,
+`APPLE_PASSWORD` (app-specific password) and `APPLE_TEAM_ID`. With these
+credentials the build checks the stapled ticket and Gatekeeper assessment.
+Without Apple credentials the Mac app and helpers receive ad-hoc signatures.
+An ad-hoc build can trigger a Gatekeeper warning on first open.
 
 The stable release tooling also generates Electron updater metadata. The
 Windows NSIS installer can remove the registered Electron installation through
@@ -120,6 +125,33 @@ an ad-hoc app signature. See the [Windows installer handoff](ELECTRON_TO_TAURI.m
 for the proposed backup, first-launch check and rollback sequence.
 
 ## Verification
+
+### Checking a Mac release from another OS
+
+Run **Build and test macOS installers** (`release_mac.yml`) on the candidate
+branch. The default tests both Apple silicon and Intel. It uploads a DMG for
+each architecture as a workflow artifact. The smoke jobs mount the DMGs,
+copy the apps out, launch the packaged helpers, and exercise the actual
+webviews, dictionary imports and overlay. Once the Apple credentials are
+configured, select **Sign with Developer ID and verify Apple notarization**
+to test the signed candidate before publishing. The workflow has read-only
+access to repository contents.
+
+For a hands-on pass on macOS 14 or later, drag GSM to Applications and open it
+from Finder. Install FFmpeg and FFprobe for mining (Homebrew supplies both
+with `brew install ffmpeg`). For OBS capture, install OBS Studio and connect
+GSM to its WebSocket server using the port (normally 4455) and password shown
+under **Tools → WebSocket Server Settings** in OBS. Enable the replay buffer
+in the OBS output settings and choose GSM's recording folder as the output path. Allow
+screen recording for OBS, add a game on Home, and confirm that saving a replay
+produces picture and audio. Relaunch the game and check the same scene. OBS
+window capture uses a window ID that can change on relaunch. If the source is
+blank, select the new window in its OBS properties. For native replay, use **Allow screen capture**
+on Home to grant GSM access, then save another replay. Check the overlay hotkey
+while the game has focus and mine a card into Anki with both media fields.
+These steps exercise permission prompts, game input and actual system audio.
+
+### Local suites
 
 ```sh
 npm run test:ts -- --maxWorkers=2

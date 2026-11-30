@@ -21,7 +21,19 @@ await fs.copyFile(runtimeSource,path.join(output,runtimeAsset));
 await fs.writeFile(path.join(output,`agent-runtime-${process.platform}-${process.arch}.json`),JSON.stringify(agentRuntime,null,2));
 const oldManifest=await fs.readFile(path.join(output,'tauri-platform.json'),'utf8').then(JSON.parse,()=>null);
 if(oldManifest&&oldManifest.version!==version)throw Error('The native release output contains a different version. Select a clean output folder before collecting this build.');
-const files=await fs.readdir(bundle,{recursive:true});
+const {productName} = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
+let files;
+if (process.platform === 'darwin') {
+  const arch = {arm64: 'aarch64', x64: 'x64'}[process.arch];
+  if (!arch) throw Error(`Unsupported macOS architecture: ${process.arch}`);
+  const dmg = path.join('dmg', `${productName}_${version}_${arch}.dmg`);
+  const updater = path.join('macos', `${productName}.app.tar.gz`);
+  await fs.access(path.join(bundle, dmg));
+  files = [dmg];
+  if ((await fs.readdir(path.join(bundle, 'macos'))).includes(path.basename(updater))) files.push(updater);
+} else {
+  files = await fs.readdir(bundle, {recursive: true});
+}
 const platforms={};
 for(const relative of files) {
   // Bundlers also leave staging trees here, including helper executables inside .app/.
@@ -56,8 +68,9 @@ if(process.platform==='win32') {
   const filename=path.join(output,`GameSentenceMiner-${version}-win-unpacked.zip`);
   await packagePortable(portable,filename);
 } else if(process.platform==='darwin' && !version.includes('-preview.')) {
-  const app=(await fs.readdir(path.join(bundle,'macos'))).find(name=>name.endsWith('.app'));
-  if(!app)throw Error('The macOS app bundle is missing');
+  // A portable preview may still exist next to the installed app in a local build tree.
+  const app = productName + '.app';
+  await fs.access(path.join(bundle, 'macos', app, 'Contents/Info.plist'));
   await new Promise((resolve,reject)=>{
     const child=spawn('ditto',['-c','-k','--sequesterRsrc','--keepParent',path.join(bundle,'macos',app),path.join(output,`GameSentenceMiner-${version}-${process.arch}.zip`)],{stdio:'inherit'});
     child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error('Could not package the macOS migration update')));

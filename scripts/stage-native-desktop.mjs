@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {includeSource, stageChangelog, auditNativePackage} from './native-package-policy.mjs';
 import {packageAgentRuntime} from './package-agent-runtime.mjs';
-import {nativeTargetDirectory} from './native-paths.mjs';
+import {macSidecarSource, nativeTargetDirectory} from './native-paths.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 export const destination=path.join(root,'build','native-desktop','app');
@@ -46,7 +46,8 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   await run('cargo',['build','--locked','--release','--manifest-path','native/gsm-agent/Cargo.toml','--bin','gsm-agent-host','--target-dir',agentTarget]);
   const replayName=process.platform==='win32'?'gsm-replay.exe':'gsm-replay';
   await run('cargo',['build','--locked','--release','-p','gsm-replay','--target-dir',agentTarget]);
-  await copy(path.join(agentTarget,'release',replayName),path.join(destination,'native',replayName));
+  const replayTarget = process.platform === 'darwin' ? macSidecarSource(replayName) : path.join(destination,'native',replayName);
+  await copy(path.join(agentTarget,'release',replayName), replayTarget);
   for (const name of ['LICENSE','UPSTREAM.md']) {
     await copy(path.join(root,'native/gsm-replay/vendor/kimochi-capture',name),path.join(destination,'native/kimochi-capture',name));
   }
@@ -65,8 +66,9 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   ];
   const serverSource=(await Promise.all(serverCandidates.map(async filename=>await exists(filename)?filename:null))).find(Boolean);
   if(!serverSource)throw Error('Build the native input server before staging the application');
-  await copy(serverSource,path.join(destination,'GSM_Overlay',server));
-  if(process.platform!=='win32')await fs.chmod(path.join(destination,'GSM_Overlay',server),0o755);
+  const serverTarget = process.platform === 'darwin' ? macSidecarSource(server) : path.join(destination,'GSM_Overlay',server);
+  await copy(serverSource,serverTarget);
+  if(process.platform!=='win32')await fs.chmod(serverTarget,0o755);
   for(const relative of process.platform==='win32' ? ['native/windows-audio-capture','native/windows-speech-recognition'].map(directory=>`${directory}/bin/${process.arch==='arm64'?'arm64':'x64'}`) : []) {
     if(await exists(path.join(root,relative)))await copy(path.join(root,relative),path.join(destination,relative),sourceFilter);
   }

@@ -13,6 +13,17 @@ on:
         type: choice
         options: [all, linux-x64, win32-x64, darwin-arm64, darwin-x64]
         default: all
+  workflow_call:
+    inputs:
+      macos_developer_id:
+        type: boolean
+        default: false
+      run_id:
+        type: string
+        required: true
+      platform:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -39,7 +50,7 @@ jobs:
           sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
             jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.head_repository.full_name == $repo and (.event == "workflow_dispatch" or .event == "push")) | .head_sha')
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select($platform == "all" or .platform == $platform)) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
+          matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select($platform == "all" or .platform == $platform or ($platform == "macos" and (.platform | startswith("darwin-"))))) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   smoke:
@@ -102,6 +113,8 @@ jobs:
           echo "GSM_SMOKE_APP_DIR=${index%/dist/renderer/index.html}" >> "$GITHUB_ENV"
       - name: Extract the macOS application
         if: runner.os == 'macOS'
+        env:
+          EXPECT_NOTARIZATION: ${{ inputs.macos_developer_id || false }}
         run: |
           shopt -s nullglob
           files=("$RUNNER_TEMP"/native-release/*.dmg)
@@ -114,6 +127,9 @@ jobs:
           [[ ${#apps[@]} == 1 ]]
           bundle="$RUNNER_TEMP/$(basename "${apps[0]}")"
           ditto "${apps[0]}" "$bundle"
+          if [[ -f source/scripts/verify-macos-bundle.mjs ]]; then
+            node source/scripts/verify-macos-bundle.mjs "$bundle"
+          fi
           binary=$(plutil -extract CFBundleExecutable raw -o - "$bundle/Contents/Info.plist")
           echo "GSM_NATIVE_TEST_EXECUTABLE=$bundle/Contents/MacOS/$binary" >> "$GITHUB_ENV"
           echo "GSM_SMOKE_APP_DIR=$bundle/Contents/Resources/app" >> "$GITHUB_ENV"

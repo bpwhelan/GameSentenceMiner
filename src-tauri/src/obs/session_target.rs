@@ -126,7 +126,7 @@ fn pick(
             if !same_class {
                 continue;
             }
-        } else if !same_title {
+        } else if !(same_title || (title.is_empty() && selector.window_id == Some(id))) {
             continue;
         }
         if win.pid == 0 {
@@ -271,6 +271,14 @@ mod tests {
             last_focused_at: None,
         }
     }
+    #[test]
+    fn mac_window_id_selects_only_the_obs_window() {
+        let catalog = [window(12, 100, "Game", "", "Game"), window(13, 200, "Game", "", "Game")];
+        let selector = Selector { window_id: Some(12), ..Default::default() };
+        assert_eq!(pick(&selector, &catalog, Some(13), None).unwrap().pid, 100);
+        assert!(pick(&selector, &catalog[1..], None, None).is_none());
+    }
+
     #[test]
     fn browser_capture_identity_uses_class_or_executable() {
         for (class, exe, expected) in [

@@ -59,7 +59,7 @@ fn worker_path(app: &AppHandle) -> Result<PathBuf, String> {
     } else {
         "gsm-replay"
     };
-    if crate::LOCAL_BUILD {
+    if crate::LOCAL_BUILD || cfg!(target_os = "macos") {
         let exe = std::env::current_exe().map_err(super::err)?;
         #[cfg(all(windows, any(debug_assertions, feature = "local-build")))]
         return crate::dev_launch::helper_path(&exe, name);

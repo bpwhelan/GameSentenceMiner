@@ -328,6 +328,11 @@ struct Source {
 }
 
 fn selector(settings: &Value) -> Option<Selector> {
+    if settings["type"] == 1 {
+        if let Some(id) = settings["window"].as_u64().filter(|id| *id > 0) {
+            return Some(Selector { window_id: Some(id), ..Selector::default() });
+        }
+    }
     if let Some(raw) = settings["capture_window"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -519,7 +524,7 @@ impl Obs {
         sources.sort_by_key(|i| {
             let order = match text(i, "inputKind") {
                 "game_capture" => 0,
-                "window_capture" | "xcomposite_input" => 1,
+                "window_capture" | "xcomposite_input" | "screen_capture" => 1,
                 "monitor_capture" | "dshow_input" => 2,
                 _ => 3,
             };
@@ -534,7 +539,7 @@ impl Obs {
             }
             if matches!(
                 text(item, "inputKind"),
-                "game_capture" | "window_capture" | "xcomposite_input"
+                "game_capture" | "window_capture" | "xcomposite_input" | "screen_capture"
             ) {
                 let Ok(settings) = self.input_settings(app, item).await else {
                     return Ok(source);
@@ -858,6 +863,8 @@ mod tests {
                 .is_none()
         );
         let linux = selector(&json!({"capture_window":"10\r\n\r\nSDL"})).unwrap();
+        assert_eq!(selector(&json!({"type":1,"window":42})).unwrap().window_id, Some(42));
+        assert!(selector(&json!({"type":0,"window":42})).is_none());
         assert_eq!(
             (
                 linux.window_id,

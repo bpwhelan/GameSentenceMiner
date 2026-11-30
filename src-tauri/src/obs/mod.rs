@@ -225,7 +225,7 @@ impl Obs {
         let command = settings["obs_path"]
             .as_str()
             .map(str::to_owned)
-            .unwrap_or_else(|| paths.executable().to_string_lossy().into_owned());
+            .unwrap_or_else(|| gsm_settings::paths::default_obs_executable(&paths.base).to_string_lossy().into_owned());
         Ok(
             json!({"host":url.host_str(),"port":url.port().unwrap_or(7274),"password":password,"openObs":settings["open_obs"]!=false,"closeObs":settings["close_obs"]!=false,"disableRecording":settings["disable_recording"]==true,"allowAutomaticUpdates":settings["allow_automatic_updates"]==true,"obsPath":command}),
         )
@@ -726,6 +726,18 @@ impl Obs {
             )
             .await?;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(name) = executable.file_name().and_then(|name| name.to_str()) {
+            // A separately opened OBS owns its own lifetime. Reuse its WebSocket
+            // server without recording this PID as a process GSM should close.
+            let running = crate::process_probe::find_processes_by_exe(name).into_iter().find(|p| {
+                process::image_path(p.pid).is_some_and(|path| process::same_path(&path, &executable))
+            });
+            if let Some(process) = running {
+                self.0.state.lock().unwrap().launch_status = "already-running".into();
+                return Ok(json!({"status":"already-running","pid":process.pid}));
+            }
+        }
         paths.seed()?;
         if paths.managed()? {
             paths.snapshot("before OBS startup and scene-switcher migration")?;
@@ -741,7 +753,10 @@ impl Obs {
             }
             paths.prepare_port()?;
         }
-        args.extend(["--disable-shutdown-check".into(), "--portable".into()]);
+        args.push("--disable-shutdown-check".into());
+        if !cfg!(target_os = "macos") {
+            args.push("--portable".into());
+        }
         if settings["allow_automatic_updates"] != true {
             args.push("--disable-updater".into());
         }

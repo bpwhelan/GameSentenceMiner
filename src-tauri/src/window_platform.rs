@@ -258,7 +258,7 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
     let pointer = window.ns_window().map_err(|e| e.to_string())?;
     let native = unsafe { &*(pointer as *const objc2_app_kit::NSWindow) };
     match action {
-        "showWithoutActivating" => native.orderBack(None),
+        "showWithoutActivating" => native.orderFrontRegardless(),
         "opacity" => native.setAlphaValue(value.as_f64().ok_or("Opacity must be a number")?.clamp(0.0, 1.0)),
         "ignoreCursor" => native.setIgnoresMouseEvents(value["ignore"].as_bool().unwrap_or(false)),
         "focus" => { window.set_focus().map_err(|e| e.to_string())?; },

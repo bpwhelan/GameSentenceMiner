@@ -58,7 +58,7 @@ for(const mode of targets) {
     if (pythonless || !hasSibling) {
       const relative = 'GSM_Overlay/input_server/target/release';
       let source = sibling;
-      if (packagedRoot) {
+      if (packagedRoot && !hasSibling) {
         source = path.join(packagedRoot, 'GSM_Overlay', helper);
       } else if (!hasSibling) {
         const inputTarget = await nativeTargetDirectory({manifest: 'GSM_Overlay/input_server/Cargo.toml'});
