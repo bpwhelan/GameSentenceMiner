@@ -278,6 +278,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             let mut current = watch.take().unwrap();
             last_capture_use = Instant::now();
             let result = poll_watch(
+                &app,
                 &mut current,
                 &config,
                 &mut capture_state,
@@ -398,7 +399,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 if config["settings"]["manual_mode_desktop_background"] == "off" {
                     return Ok(());
                 }
-                let (image, _, _) = capture(&config, true, &mut capture_state)?;
+                let (image, _, _) = capture(Some(&app), &config, true, &mut capture_state)?;
                 let mut bytes = std::io::Cursor::new(Vec::new());
                 image::DynamicImage::ImageRgba8(image)
                     .write_to(&mut bytes, image::ImageFormat::Jpeg)
@@ -430,7 +431,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                         return Ok(());
                     }
                     let Ok((image, _, _)) =
-                        capture(&config, false, &mut capture_state)
+                        capture(Some(&app), &config, false, &mut capture_state)
                     else {
                         break;
                     };
@@ -499,7 +500,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 }
                 let mut timer = gsm_overlay::timing::Timer::new("scan");
                 let captured_at = Instant::now();
-                let (image, projection, timing) = capture(&config, false, &mut capture_state)?;
+                let (image, projection, timing) = capture(Some(&app), &config, false, &mut capture_state)?;
                 frame_time += timing.frame;
                 resize_time += timing.resize;
                 if last_projection.as_ref() != Some(&projection) {
@@ -902,6 +903,7 @@ fn payload_lines(payload: &Value, p: &Projection) -> Vec<TextBox> {
     lines
 }
 fn poll_watch(
+    app: &tauri::AppHandle,
     watch: &mut Watch,
     config: &Value,
     capture_state: &mut Capture,
@@ -909,7 +911,7 @@ fn poll_watch(
     thread_policy: Option<&ThreadPolicy>,
 ) -> Result<(Vec<Value>, bool), String> {
     watch.deadline = Instant::now() + PRESENCE_POLL_INTERVAL;
-    let (image, projection, _) = capture(config, false, capture_state)?;
+    let (image, projection, _) = capture(Some(app), config, false, capture_state)?;
     let mut ran_ocr = false;
     let events = check_watch(
         watch,
@@ -1064,6 +1066,7 @@ struct CaptureTiming {
 }
 
 fn capture(
+    app: Option<&tauri::AppHandle>,
     config: &Value,
     background: bool,
     state: &mut Capture,
@@ -1071,7 +1074,17 @@ fn capture(
     capture_frame(
         config,
         background,
-        || gsm_capture::capture(config, background, state),
+        || {
+            if !background {
+                if let Some(obs) = app.and_then(|a| a.try_state::<crate::obs::Obs>()).filter(|o| o.native_enabled()) {
+                    let image = obs.native_frame(config["scene"].as_str().unwrap_or(""))?;
+                    let rect = [0.,0.,f64::from(image.width()),f64::from(image.height())];
+                    let (monitor, bounds) = gsm_capture::source_projection(config).unwrap_or((rect,rect));
+                    return Ok((image, monitor, bounds));
+                }
+            }
+            gsm_capture::capture(config, background, state)
+        },
         |source| {
             let (monitor, bounds) = gsm_capture::source_projection(config)?;
             let image = OBS_CAPTURE.with(|c| c.borrow_mut().grab(&config["obs"], source))?;
@@ -1090,8 +1103,10 @@ fn capture_frame(
 ) -> Result<(RgbaImage, Projection, CaptureTiming), String> {
     let started_at = Instant::now();
     let mut timer = gsm_overlay::timing::Timer::new("capture");
-    let obs_source = config["source_name"]
+    let obs_source = config["obs_source"]
         .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| config["source_name"].as_str())
         .filter(|s| !s.is_empty() && !background && config["obs"].is_object());
     let ((image, bounds, capture), scale) = match obs_source {
         Some(source) if config["capture_kind"] == "obs" => (grab_obs(source)?, 0.75),
@@ -1465,7 +1480,7 @@ mod tests {
         for sample in 0..10 {
             let start = Instant::now();
             let (image, projection, timing) =
-                capture(&config, false, &mut capture_state).unwrap();
+                capture(None, &config, false, &mut capture_state).unwrap();
             let captured = Instant::now();
             let result = engines.recognize(&image, "meikiocr", "ja").unwrap();
             let recognized = Instant::now();
@@ -1483,7 +1498,7 @@ mod tests {
             std::fs::write(control, r##"{"color":"#123456"}"##).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let (image, _, _) = capture(&config, false, &mut capture_state).unwrap();
+                let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
                 let pixel = image.get_pixel(image.width() - 30, image.height() - 30).0;
                 if pixel[..3] == [0x12, 0x34, 0x56] {
                     break;
@@ -1494,7 +1509,7 @@ mod tests {
             std::fs::write(control, r#"{"width":800,"height":440}"#).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let (image, _, _) = capture(&config, false, &mut capture_state).unwrap();
+                let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
                 if image.width() == 800 && image.height() == 440 {
                     break;
                 }
@@ -1502,16 +1517,16 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
             capture_state.clear();
-            let (image, _, _) = capture(&config, false, &mut capture_state).unwrap();
+            let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
             assert_eq!(
                 image.dimensions(),
                 (800, 440),
                 "A released session can reopen"
             );
-            let (image, projection, _) = capture(&config, true, &mut capture_state).unwrap();
+            let (image, projection, _) = capture(None, &config, true, &mut capture_state).unwrap();
             assert_eq!(image.width(), projection.monitor[2] as u32);
             assert_eq!(image.height(), projection.monitor[3] as u32);
-            let (image, _, _) = capture(&config, false, &mut capture_state).unwrap();
+            let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
             assert_eq!(
                 image.dimensions(),
                 (800, 440),

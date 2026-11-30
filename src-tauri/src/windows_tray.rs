@@ -100,6 +100,18 @@ mod tests {
     }
 
     #[test]
+    fn recording_dot_is_in_the_lower_right_at_every_tray_size() {
+        let bytes = include_bytes!("../../electron-src/assets/gsm-recording.ico");
+        for size in [16, 24, 32, 48, 64, 128, 256] {
+            let frame = ico_frame(bytes, size).unwrap();
+            assert_eq!(frame.dimensions(), (size, size));
+            let dot = size * 4 / 5;
+            let [r, g, b, a] = frame.get_pixel(dot, dot).0;
+            assert!(r > 200 && g < 100 && b < 100 && a > 230, "{size}px");
+        }
+    }
+
+    #[test]
     fn sizes_icons_for_fractional_dpi_and_png_fallbacks() {
         for bytes in [
             include_bytes!("../../electron-src/assets/gsm-loading.ico").as_slice(),

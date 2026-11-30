@@ -67,6 +67,17 @@ impl Selector {
     }
 }
 
+#[cfg(windows)]
+pub(super) fn is_browser_window(path: &str, browser_source: bool) -> bool {
+    // Chromium-based games can share the browser window class.
+    let exe = executable_name(path);
+    if exe.is_empty() {
+        browser_source
+    } else {
+        browser(&exe)
+    }
+}
+
 fn pick(
     selector: &Selector,
     windows: &[CaptureWindow],
@@ -276,6 +287,15 @@ mod tests {
             };
             assert_eq!(target.is_browser_source(), expected);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_mute_check_prefers_the_executable_over_the_window_class() {
+        assert!(is_browser_window(r"C:\Browser\MsEdge.EXE", false));
+        assert!(!is_browser_window("Game.exe", true));
+        assert!(is_browser_window("", true));
+        assert!(!is_browser_window("", false));
     }
 
     #[test]

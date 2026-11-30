@@ -346,11 +346,34 @@ pub fn process_executable_path(pid: u32) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
+pub(crate) fn window_title_for_target(id: u64, pid: u32) -> Option<String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    };
+
+    let hwnd = HWND(usize::try_from(id).ok()? as *mut _);
+    let mut owner = 0;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        if pid == 0 || owner != pid {
+            return None;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize + 1];
+        let copied = GetWindowTextW(hwnd, &mut buf);
+        GetWindowThreadProcessId(hwnd, Some(&mut owner));
+        (copied > 0 && owner == pid).then(|| String::from_utf16_lossy(&buf[..copied as usize]))
+    }
+}
+
+#[cfg(windows)]
 pub fn window_title_for_pid(pid: u32) -> Option<String> {
     use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
     use windows::core::BOOL;
 
     if pid == 0 {
@@ -364,22 +387,11 @@ pub fn window_title_for_pid(pid: u32) -> Option<String> {
 
     unsafe extern "system" fn callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let search = &mut *(lparam.0 as *mut Search);
-        let mut owner_pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut owner_pid));
-        if owner_pid != search.pid {
-            return BOOL(1);
-        }
         if !IsWindowVisible(hwnd).as_bool() {
             return BOOL(1);
         }
-        let len = GetWindowTextLengthW(hwnd);
-        if len <= 0 {
-            return BOOL(1);
-        }
-        let mut buf = vec![0u16; (len as usize) + 1];
-        let copied = GetWindowTextW(hwnd, &mut buf);
-        if copied > 0 {
-            let title = String::from_utf16_lossy(&buf[..copied as usize]).trim().to_owned();
+        if let Some(title) = window_title_for_target(hwnd.0 as usize as u64, search.pid) {
+            let title = title.trim().to_owned();
             if !title.is_empty() {
                 search.best = Some(title);
                 return BOOL(0);

@@ -1481,6 +1481,8 @@ impl MediaTools {
             return Err("Animation window must overlap the source video".into());
         }
         let candidates = size_candidates(caps, priority);
+        let ranges = sample_ranges(start, duration);
+        let full_clip = ranges.len() == 1;
         let primary = normalize_av1_encoder(av1_encoder);
         let mut encoders = vec![primary];
         if fallback_enabled {
@@ -1489,31 +1491,37 @@ impl MediaTools {
                 encoders.push(fb);
             }
         }
+        let scratch = tempfile::Builder::new()
+            .prefix("gsm-avif-size-")
+            .tempdir_in(&self.temp_dir)
+            .map_err(|e| e.to_string())?;
+        let sample_path = |params: AvifParameters| {
+            if full_clip {
+                scratch.path().join(format!(
+                    "{}-{}-{}.avif",
+                    params.fps, params.width, params.crf
+                ))
+            } else {
+                scratch.path().join("sample.avif")
+            }
+        };
         for (idx, encoder) in encoders.iter().enumerate() {
-            let attempt = (|| -> Result<(), String> {
-                let scratch = tempfile::Builder::new()
-                    .prefix("gsm-avif-size-")
-                    .tempdir_in(&self.temp_dir)
-                    .map_err(|e| e.to_string())?;
-                let sample_path = scratch.path().join("sample.avif");
-                let encode = |params: AvifParameters, s: f64, d: f64, out: &Path| -> Result<(), String> {
+            let attempt = (|| -> Result<PathBuf, String> {
+                let encode = |params: AvifParameters, s: f64, d: f64, out: &Path| {
                     let mut cmd = build_cmd(params.fps, params.width, s, d);
-                    cmd.extend(["-abort_on".into(), "empty_output".into()]);
-                    if out == sample_path {
-                        cmd.push("-y".into());
-                    }
+                    cmd.extend(["-abort_on".into(), "empty_output".into(), "-y".into()]);
                     cmd.extend(av1_encoder_args(encoder, params.crf));
                     cmd.extend_from_slice(output_args);
                     cmd.push(out.to_string_lossy().into_owned());
-                    self.run_ffmpeg_checked(&cmd, 0)?;
-                    Ok(())
+                    self.run_ffmpeg_checked(&cmd, 0).map(|_| ())
                 };
                 let (params, _) = choose_size_parameters(&candidates, target_bytes, |p| {
+                    let path = sample_path(p);
                     let mut total_bytes = 0u64;
                     let mut sampled_dur = 0.0f64;
-                    for (ss, sd) in sample_ranges(start, duration) {
-                        encode(p, ss, sd, &sample_path)?;
-                        let len = std::fs::metadata(&sample_path)
+                    for &(ss, sd) in &ranges {
+                        encode(p, ss, sd, &path)?;
+                        let len = std::fs::metadata(&path)
                             .map_err(|e| e.to_string())?
                             .len();
                         if len == 0 {
@@ -1522,16 +1530,29 @@ impl MediaTools {
                         total_bytes += len;
                         sampled_dur += sd;
                     }
-                    Ok(((total_bytes as f64) * duration / sampled_dur).ceil() as u64)
+                    Ok(if full_clip {
+                        total_bytes
+                    } else {
+                        ((total_bytes as f64) * duration / sampled_dur).ceil() as u64
+                    })
                 })?;
-                encode(params, start, duration, output_path)
+                if full_clip {
+                    Ok(sample_path(params))
+                } else {
+                    let path = scratch.path().join("final.avif");
+                    encode(params, start, duration, &path)?;
+                    Ok(path)
+                }
             })();
             match attempt {
-                Ok(()) => return Ok(()),
-                Err(err) if idx + 1 == encoders.len() => return Err(err),
-                Err(_) => {
-                    let _ = std::fs::remove_file(output_path);
+                Ok(path) => {
+                    return tempfile::TempPath::try_from_path(path)
+                        .map_err(|e| e.to_string())?
+                        .persist_noclobber(output_path)
+                        .map_err(|e| format!("Could not publish the animated AVIF: {e}"));
                 }
+                Err(err) if idx + 1 == encoders.len() => return Err(err),
+                Err(_) => continue,
             }
         }
         Err("AVIF size target encoding failed".into())
@@ -1613,7 +1634,7 @@ pub async fn wait_for_stable_file_async(
     while tokio::time::Instant::now() < deadline {
         if let Ok(meta) = tokio::fs::metadata(&path).await {
             let size = meta.len();
-            if last_size == Some(size) && tokio::fs::File::open(&path).await.is_ok() {
+            if size > 0 && last_size == Some(size) && tokio::fs::File::open(&path).await.is_ok() {
                 return true;
             }
             last_size = Some(size);

@@ -20,7 +20,6 @@ use gsm_settings::preferences::Preferences;
 use gsm_settings::profiles::Profiles;
 use serde_json::{json, Map, Value};
 use std::fs;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -29,7 +28,7 @@ use tokio::sync::Notify;
 
 const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(5000);
 const SWITCH_POLL_INTERVAL: Duration = Duration::from_millis(500);
-const OBS_INACTIVITY_THRESHOLD: Duration = Duration::from_secs(180);
+const CAPTURE_INACTIVITY_THRESHOLD: Duration = Duration::from_secs(180);
 
 const SWITCH_EMULATOR_EXES: &[&str] = &[
     "yuzu.exe",
@@ -57,9 +56,7 @@ pub struct AutomationDecision {
 
 #[derive(Clone, Debug)]
 pub struct AutomationEvalInput<'a> {
-    pub obs_connected: bool,
-    pub scene_id: &'a str,
-    pub scene_name: &'a str,
+    pub game_session: &'a Value,
     pub profile: Option<&'a SceneLaunchProfile>,
     pub obs_ocr_scenes: &'a [String],
     pub force_manual_ocr_all_profiles: bool,
@@ -67,8 +64,6 @@ pub struct AutomationEvalInput<'a> {
     pub run_manual_ocr_on_startup: bool,
     pub run_overlay_on_startup: bool,
     pub run_overlay_with_active_game: bool,
-    pub any_game_active: Option<bool>,
-    pub scene_game_active: bool,
     pub inactive_for_limit: bool,
     pub ocr_suppressed_for_scene: bool,
     pub ocr_running: bool,
@@ -78,22 +73,24 @@ pub struct AutomationEvalInput<'a> {
 
 /// Evaluate pure OCR, overlay, and TextHook automation decisions for the current tick.
 pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> AutomationDecision {
-    let has_scene = !input.scene_name.trim().is_empty() || !input.scene_id.trim().is_empty();
+    let scene_name = input.game_session["scene"].as_str().unwrap_or("");
+    let scene_id = input.game_session["scene_id"].as_str().unwrap_or("");
+    let has_scene = !scene_name.trim().is_empty() || !scene_id.trim().is_empty();
+    let connected = input.game_session["connected"] == true;
+    let active = input.game_session["active"].as_bool();
 
     let desired_overlay = if input.run_overlay_on_startup {
         Some(true)
-    } else if input.obs_connected
+    } else if connected
         && (input.run_overlay_with_active_game || input.profile.is_some_and(|p| p.launch_overlay))
     {
         // An unavailable sample cannot establish that the game ended.
-        input.any_game_active
+        active
     } else {
         Some(false)
     };
 
-    // Saved TextHook profiles can enable automation without a scene launcher.
-    // Resolve that profile against the scene's actual capture before injecting.
-    let should_run_texthook = input.obs_connected && has_scene;
+    let should_run_texthook = connected && has_scene;
 
     let desired_ocr = if input.user_ocr_active {
         DesiredOcr::KeepCurrent
@@ -103,7 +100,7 @@ pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> Automati
         } else {
             DesiredOcr::Manual
         }
-    } else if !input.obs_connected || !has_scene {
+    } else if !connected || !has_scene {
         if input.ocr_running && input.ocr_started_by_auto {
             DesiredOcr::None
         } else {
@@ -111,14 +108,14 @@ pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> Automati
         }
     } else if input.ocr_suppressed_for_scene {
         DesiredOcr::None
-    } else if input.inactive_for_limit && !input.scene_game_active {
+    } else if input.inactive_for_limit && active != Some(true) {
         DesiredOcr::None
     } else {
         let profile_ocr_mode = input.profile.map(|p| p.ocr_mode.as_str()).unwrap_or("none");
         let in_legacy_ocr_scenes = input
             .obs_ocr_scenes
             .iter()
-            .any(|s| s.eq_ignore_ascii_case(input.scene_name));
+            .any(|s| s.eq_ignore_ascii_case(scene_name));
 
         if profile_ocr_mode == "none"
             && !in_legacy_ocr_scenes
@@ -181,9 +178,6 @@ impl Default for AutoLauncher {
 
 impl AutoLauncher {
     pub fn start(app: &tauri::AppHandle) {
-        if std::env::var("GSM_SMOKE_TEST").is_ok() {
-            return;
-        }
         let Some(state) = app.try_state::<AutoLauncher>() else {
             return;
         };
@@ -342,11 +336,13 @@ async fn sync_overlay_native(app: &tauri::AppHandle, desired: bool) {
 }
 
 async fn automation_loop(app: tauri::AppHandle, stop_flag: Arc<AtomicBool>, notify: Arc<Notify>) {
+    let mut sessions = app.state::<Obs>().subscribe_game_session();
     loop {
         if stop_flag.load(Ordering::SeqCst) {
             break;
         }
-        run_automation_tick(&app).await;
+        let session = sessions.borrow_and_update().clone();
+        run_automation_tick(&app, &session).await;
 
         let delay = app
             .try_state::<AutoLauncher>()
@@ -360,13 +356,17 @@ async fn automation_loop(app: tauri::AppHandle, stop_flag: Arc<AtomicBool>, noti
             .unwrap_or(IDLE_POLL_INTERVAL);
 
         tokio::select! {
+            _ = sessions.wait_for(|next| {
+                ["connected", "scene", "scene_id", "active", "target_pid", "profile"]
+                    .iter().any(|key| next[*key] != session[*key])
+            }) => {},
             _ = notify.notified() => {},
             _ = tokio::time::sleep(delay) => {},
         }
     }
 }
 
-async fn run_automation_tick(app: &tauri::AppHandle) {
+async fn run_automation_tick(app: &tauri::AppHandle, session: &Value) {
     let Some(al) = app.try_state::<AutoLauncher>() else {
         return;
     };
@@ -376,14 +376,6 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
     let profiles = read_scene_profiles(&prefs);
 
     let obs_state = app.try_state::<Obs>();
-    let obs_connected = obs_state
-        .as_ref()
-        .is_some_and(|o| o.state()["connected"] == true);
-
-    let session = obs_state
-        .as_ref()
-        .map(|o| o.game_session())
-        .unwrap_or_default();
     let scene_id = session["scene_id"].as_str().unwrap_or("").to_owned();
     let scene_name = session["scene"].as_str().unwrap_or("").to_owned();
 
@@ -397,9 +389,6 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
         None
     };
 
-    let any_game_active = session["active"].as_bool();
-    let scene_game_active = any_game_active == Some(true) && !scene_name.is_empty();
-
     let switch_running = tauri::async_runtime::spawn_blocking(any_switch_emu_running)
         .await
         .ok()
@@ -411,8 +400,8 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
         s.last_scene_name = scene_name.clone();
         s.switch_emu_active = switch_running.is_some();
 
-        let has_active_capture = any_game_active == Some(true) || switch_running.is_some();
-        if obs_connected && !has_active_capture {
+        let has_active_capture = session["active"] == true || switch_running.is_some();
+        if session["connected"] == true && !has_active_capture {
             if s.no_active_game_since.is_none() {
                 s.no_active_game_since = Some(Instant::now());
             }
@@ -421,7 +410,7 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
         }
         let inactive_for_limit = s
             .no_active_game_since
-            .is_some_and(|t| t.elapsed() >= OBS_INACTIVITY_THRESHOLD);
+            .is_some_and(|t| t.elapsed() >= CAPTURE_INACTIVITY_THRESHOLD);
         (
             inactive_for_limit,
             s.ocr_suppressed_scene.as_deref() == Some(scene_name.as_str()),
@@ -448,9 +437,7 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
     let user_ocr_active = ocr_running && ocr_source.as_ref() == Some(&OcrStartSource::User);
 
     let decision = evaluate_automation_decision(&AutomationEvalInput {
-        obs_connected,
-        scene_id: &scene_id,
-        scene_name: &scene_name,
+        game_session: session,
         profile: profile.as_ref(),
         obs_ocr_scenes: &obs_ocr_scenes,
         force_manual_ocr_all_profiles: cfg
@@ -473,8 +460,6 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
             .get("runOverlayWithActiveGame")
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        any_game_active,
-        scene_game_active,
         inactive_for_limit,
         ocr_suppressed_for_scene: ocr_suppressed,
         ocr_running,
@@ -543,25 +528,54 @@ async fn run_automation_tick(app: &tauri::AppHandle) {
     }
 }
 
+fn saved_hook_engine(saved: &Value) -> Option<&str> {
+    if saved["autoHook"] != true {
+        return None;
+    }
+    let has = |key: &str| saved[key].as_str().is_some_and(|s| !s.trim().is_empty());
+    match saved["engine"].as_str() {
+        Some("agent") if has("agentScriptPath") => Some("agent"),
+        Some(engine @ ("luna" | "textractor"))
+            if has("hookId") || has("hookFunction") || has("manualHookCode") =>
+        {
+            Some(engine)
+        }
+        _ => None,
+    }
+}
+
 fn configured_hook_engine<'a>(
     profile: Option<&'a SceneLaunchProfile>,
     saved: &'a Value,
 ) -> Option<&'a str> {
-    let has = |key: &str| saved[key].as_str().is_some_and(|s| !s.trim().is_empty());
-    if saved["autoHook"] == true {
-        match saved["engine"].as_str() {
-            Some("agent") if has("agentScriptPath") => return Some("agent"),
-            Some(engine @ ("luna" | "textractor"))
-                if has("hookId") || has("hookFunction") || has("manualHookCode") =>
-            {
-                return Some(engine)
-            }
-            _ => {}
+    saved_hook_engine(saved).or_else(|| {
+        profile
+            .map(|p| p.text_hook_mode.as_str())
+            .filter(|mode| matches!(*mode, "agent" | "luna" | "textractor"))
+    })
+}
+
+fn resolve_hook_target<'a>(
+    profiles: &'a Value,
+    scene_id: &str,
+    capture_exe: &str,
+    configured_path: &str,
+    find_pid: impl Fn(&str) -> Option<u32>,
+) -> Option<(String, u32, &'a Value)> {
+    let configured_exe = configured_path.trim().trim_matches('"').rsplit(['/', '\\']).next()?;
+    let profile_for = |exe: &str| Profiles::lookup(profiles, exe, Some(scene_id));
+    let running = |exe: &str, profile: &'a Value| {
+        if exe.is_empty() {
+            return None;
         }
+        find_pid(exe).map(|pid| (exe.to_owned(), pid, profile))
+    };
+    // A scene can capture a scaling window while its saved hook belongs to the game.
+    let saved = profile_for(configured_exe);
+    if saved_hook_engine(saved).is_some() {
+        return running(saved["exeName"].as_str()?, saved);
     }
-    profile
-        .map(|p| p.text_hook_mode.as_str())
-        .filter(|mode| matches!(*mode, "agent" | "luna" | "textractor"))
+    running(capture_exe, profile_for(capture_exe)).or_else(|| running(configured_exe, saved))
 }
 
 fn keep_hook_session(status: &Value, options: &Value, same_game: bool) -> bool {
@@ -595,52 +609,28 @@ async fn run_texthook_automation_step(
     let game_settings = read_game_settings(prefs);
     let th_coord = app.try_state::<TexthookCoordinator>();
 
-    // Determine target executable / window title from profile, OBS source, or Switch emulator
-    let mut target_pid: Option<u32> = None;
-    let mut exe_name = String::new();
-    let mut window_title = String::new();
-
-    // Only the active scene may select a process; an unrelated open emulator
-    // must never take priority over its capture.
-    if let Some(obs) = obs_state {
-        if let Some((_, _, obs_exe)) = obs.capture_identity_for_scene(app, Some(scene_id)).await {
-            target_pid = find_primary_pid_by_exe(&obs_exe);
-            exe_name = obs_exe;
-            window_title = target_pid
-                .and_then(window_title_for_pid)
-                .unwrap_or_default();
-        }
-    }
-
-    if target_pid.is_none() {
-        let saved_exe = profile
-            .and_then(|p| p.game_executable_path.as_deref())
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| get_game_exe_path_for_scene(prefs, scene_name));
-        if !saved_exe.is_empty() {
-            let base = Path::new(&saved_exe)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(&saved_exe)
-                .to_owned();
-            if let Some(pid) = find_primary_pid_by_exe(&base) {
-                target_pid = Some(pid);
-                exe_name = base;
-                window_title = window_title_for_pid(pid).unwrap_or_default();
-            }
-        }
-    }
-
-    let Some(pid) = target_pid else {
+    let profiles = Profiles::new(&paths.active).list().unwrap_or(Value::Null);
+    let capture = match obs_state {
+        Some(obs) => obs.capture_identity_for_scene(app, Some(scene_id)).await,
+        None => None,
+    };
+    let capture_exe = capture.as_ref().map_or("", |(_, _, exe)| exe.as_str());
+    let configured_path = profile
+        .and_then(|p| p.game_executable_path.as_deref())
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| get_game_exe_path_for_scene(prefs, scene_name));
+    let Some((exe_name, pid, saved)) =
+        resolve_hook_target(&profiles, scene_id, capture_exe, &configured_path, |exe| {
+            crate::obs::game_process_id(app, Some(scene_id), exe)
+        })
+    else {
         return;
     };
-    let saved = Profiles::new(&paths.active)
-        .get(&exe_name, Some(scene_id))
-        .unwrap_or(Value::Null);
-    let Some(engine) = configured_hook_engine(profile, &saved) else {
+    let Some(engine) = configured_hook_engine(profile, saved) else {
         return;
     };
+    let window_title = window_title_for_pid(pid).unwrap_or_default();
 
     // Persist discovered executable path cleanly for future restarts if missing
     if let Some(exe_path) = process_executable_path(pid) {
@@ -691,15 +681,6 @@ async fn run_texthook_automation_step(
     });
 
     if engine == "agent" {
-        let scripts_dir = {
-            let active_dir = paths.active.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                let prefs = Preferences::new(&active_dir);
-                prepare_agent_scripts_dir(&prefs, &active_dir, None).dir
-            })
-            .await
-            .unwrap_or_else(|_| resolve_agent_scripts_dir(prefs, &paths.active, None))
-        };
         let saved_script = (saved["engine"] == "agent" && saved["autoHook"] == true)
             .then(|| saved["agentScriptPath"].as_str())
             .flatten();
@@ -709,6 +690,13 @@ async fn run_texthook_automation_step(
         {
             path.to_owned()
         } else {
+            let active_dir = paths.active.clone();
+            let scripts_dir = tauri::async_runtime::spawn_blocking(move || {
+                let prefs = Preferences::new(&active_dir);
+                prepare_agent_scripts_dir(&prefs, &active_dir, None).dir
+            })
+            .await
+            .unwrap_or_else(|_| resolve_agent_scripts_dir(prefs, &paths.active, None));
             let resolved = resolve_agent_script(&ResolveAgentScriptInput {
                 scripts_path: scripts_dir.to_string_lossy().into_owned(),
                 scene_name: Some(scene_name.to_owned()),
@@ -751,11 +739,11 @@ async fn run_texthook_automation_step(
     // A delayed launch must not attach after a scene/game switch or manual stop.
     if let Some(obs) = obs_state {
         let current = obs.game_session();
-        if current["scene_id"].as_str() != Some(scene_id) {
+        if current["connected"] != true || current["scene_id"].as_str() != Some(scene_id) {
             return;
         }
     }
-    if find_primary_pid_by_exe(&exe_name) != Some(pid) {
+    if crate::obs::game_process_id(app, Some(scene_id), &exe_name) != Some(pid) {
         return;
     }
     if current_switch_id.is_some()
@@ -775,6 +763,11 @@ async fn run_texthook_automation_step(
 
     match texthook_coordinator::start_session(app, launch_opts, true).await {
         Ok(_) => {
+            crate::desktop_log::info(
+                app,
+                "texthook-coordinator",
+                format!("Auto-started {engine} for {scene_name} ({exe_name}, PID {pid})."),
+            );
             let mut s = al.inner.lock().unwrap();
             s.last_hooked_pid = Some(pid);
             s.last_hooked_game_id = current_switch_id.unwrap_or_default();
@@ -820,6 +813,35 @@ mod tests {
     }
 
     #[test]
+    fn scene_hook_waits_for_its_saved_executable_when_capturing_another_window() {
+        let saved = json!({"autoHook":true,"exeName":"muvluv16.exe","engine":"agent","agentScriptPath":"muv-luv.js"});
+        let profiles = json!({"scene:muv":saved, "muvluv16.exe":saved});
+        let capture = "Magpie.exe";
+        let both_running = |exe: &str| match exe {
+            "muvluv16.exe" => Some(42),
+            "Magpie.exe" => Some(17),
+            _ => None,
+        };
+        let game = Some(("muvluv16.exe".to_owned(), 42, &saved));
+        assert_eq!(resolve_hook_target(&profiles, "muv", capture, "", both_running), game);
+        assert_eq!(
+            resolve_hook_target(&profiles, "muv", capture, "", |exe| (exe == capture).then_some(17)),
+            None
+        );
+        let path = r"C:\Games\muvluv16.exe";
+        assert_eq!(resolve_hook_target(&profiles, "new", capture, path, both_running), game);
+        // Without a saved hook the launcher still uses the capture, then the configured game.
+        assert_eq!(
+            resolve_hook_target(&Value::Null, "new", capture, path, both_running),
+            Some((capture.to_owned(), 17, &Value::Null))
+        );
+        assert_eq!(
+            resolve_hook_target(&Value::Null, "new", "", path, both_running),
+            Some(("muvluv16.exe".to_owned(), 42, &Value::Null))
+        );
+    }
+
+    #[test]
     fn auto_hooks_preserve_manual_sessions_and_refresh_changed_scripts_or_games() {
         let desired = json!({"engine":"agent","pid":123,"agentScriptPath":"next.js"});
         let mut active = json!({"running":true,"source":"user","engine":"luna","pid":99});
@@ -854,114 +876,84 @@ mod tests {
         }
     }
 
-    #[test]
-    fn automation_decision_handles_suppression_inactivity_and_modes() {
-        let p_auto = sample_profile("textractor", "auto", true);
-        let scenes = vec!["OtherScene".to_owned()];
-
-        let mut input = AutomationEvalInput {
-            obs_connected: true,
-            scene_id: "s1",
-            scene_name: "Steins;Gate",
-            profile: Some(&p_auto),
-            obs_ocr_scenes: &scenes,
-            force_manual_ocr_all_profiles: false,
-            ignore_active_scene_for_ocr: false,
-            run_manual_ocr_on_startup: false,
-            run_overlay_on_startup: false,
-            run_overlay_with_active_game: true,
-            any_game_active: Some(true),
-            scene_game_active: true,
-            inactive_for_limit: false,
-            ocr_suppressed_for_scene: false,
-            ocr_running: false,
-            ocr_started_by_auto: false,
-            user_ocr_active: false,
-        };
-        let d = evaluate_automation_decision(&input);
-        assert_eq!(d.desired_ocr, DesiredOcr::Auto);
-        assert_eq!(d.desired_overlay, Some(true));
-        assert!(d.should_run_texthook);
-
-        input.any_game_active = None;
-        input.scene_game_active = false;
-        assert_eq!(evaluate_automation_decision(&input).desired_overlay, None);
-        input.run_overlay_with_active_game = false;
-        assert_eq!(evaluate_automation_decision(&input).desired_overlay, None);
-        input.any_game_active = Some(false);
-        assert_eq!(evaluate_automation_decision(&input).desired_overlay, Some(false));
-
-        // Saved TextHook profiles are independent of legacy scene launch modes.
-        let no_launcher_hook = sample_profile("none", "manual", false);
-        let saved_profile_tick = evaluate_automation_decision(&AutomationEvalInput {
-            obs_connected: true,
-            scene_id: "s1",
-            scene_name: "Steins;Gate",
-            profile: Some(&no_launcher_hook),
+    fn automation_input<'a>(session: &'a Value, profile: &'a SceneLaunchProfile) -> AutomationEvalInput<'a> {
+        AutomationEvalInput {
+            game_session: session,
+            profile: Some(profile),
             obs_ocr_scenes: &[],
             force_manual_ocr_all_profiles: false,
             ignore_active_scene_for_ocr: false,
             run_manual_ocr_on_startup: false,
             run_overlay_on_startup: false,
             run_overlay_with_active_game: false,
-            any_game_active: Some(true),
-            scene_game_active: true,
             inactive_for_limit: false,
             ocr_suppressed_for_scene: false,
             ocr_running: false,
             ocr_started_by_auto: false,
             user_ocr_active: false,
-        });
-        assert!(saved_profile_tick.should_run_texthook);
+        }
+    }
 
-        let suppressed = evaluate_automation_decision(&AutomationEvalInput {
-            ocr_suppressed_for_scene: true,
-            ..AutomationEvalInput {
-                obs_connected: true,
-                scene_id: "s1",
-                scene_name: "Steins;Gate",
-                profile: Some(&p_auto),
-                obs_ocr_scenes: &scenes,
-                force_manual_ocr_all_profiles: false,
-                ignore_active_scene_for_ocr: false,
-                run_manual_ocr_on_startup: false,
-                run_overlay_on_startup: false,
-                run_overlay_with_active_game: true,
-                any_game_active: Some(false),
-                scene_game_active: false,
-                inactive_for_limit: false,
-                ocr_suppressed_for_scene: false,
-                ocr_running: true,
-                ocr_started_by_auto: true,
-                user_ocr_active: false,
+    #[test]
+    fn game_automation_follows_either_capture_session_before_recording_starts() {
+        for connection in ["obs-websocket-id", "native-replay"] {
+            let session = json!({"connected":true,"connection":connection,"active":true,
+                "replay_active":false,"scene_id":"scene-1","scene":"Steins;Gate"});
+            for (mode, desired_ocr) in [("manual", DesiredOcr::Manual), ("auto", DesiredOcr::Auto)] {
+                let profile = sample_profile("agent", mode, true);
+                let input = automation_input(&session, &profile);
+                assert_eq!(evaluate_automation_decision(&input), AutomationDecision {
+                    desired_ocr, desired_overlay: Some(true), should_run_texthook: true,
+                });
             }
-        });
-        assert_eq!(suppressed.desired_ocr, DesiredOcr::None);
-        assert_eq!(suppressed.desired_overlay, Some(false));
+            let profile = sample_profile("none", "manual", false);
+            let mut input = automation_input(&session, &profile);
+            input.run_overlay_with_active_game = true;
+            assert_eq!(evaluate_automation_decision(&input).desired_overlay, Some(true));
+
+            input.ocr_suppressed_for_scene = true;
+            assert_eq!(evaluate_automation_decision(&input).desired_ocr, DesiredOcr::None);
+            input.ocr_suppressed_for_scene = false;
+            let mut unknown = session.clone();
+            unknown["active"] = Value::Null;
+            input.game_session = &unknown;
+            assert_eq!(evaluate_automation_decision(&input).desired_overlay, None);
+
+            let mut idle = session.clone();
+            idle["active"] = json!(false);
+            input.game_session = &idle;
+            input.inactive_for_limit = true;
+            let decision = evaluate_automation_decision(&input);
+            assert_eq!(decision.desired_overlay, Some(false));
+            assert_eq!(decision.desired_ocr, DesiredOcr::None);
+
+            let disconnected = json!({"connected":false, "scene":"Steins;Gate"});
+            let no_scene = json!({"connected":true});
+            input.ocr_running = true;
+            input.ocr_started_by_auto = true;
+            for ended in [&disconnected, &no_scene] {
+                input.game_session = ended;
+                input.user_ocr_active = false;
+                let decision = evaluate_automation_decision(&input);
+                assert!(!decision.should_run_texthook);
+                assert_eq!(decision.desired_ocr, DesiredOcr::None);
+                input.user_ocr_active = true;
+                assert_eq!(evaluate_automation_decision(&input).desired_ocr, DesiredOcr::KeepCurrent);
+            }
+        }
     }
 
     #[test]
     fn benchmark_automation_decision_50k_evals() {
         let p = sample_profile("agent", "auto", true);
+        let session = json!({"connected":true,"active":true,"scene_id":"s1","scene":"Steins;Gate"});
         let scenes = vec!["SceneA".to_owned(), "Steins;Gate".to_owned()];
         let input = AutomationEvalInput {
-            obs_connected: true,
-            scene_id: "s1",
-            scene_name: "Steins;Gate",
-            profile: Some(&p),
             obs_ocr_scenes: &scenes,
-            force_manual_ocr_all_profiles: false,
-            ignore_active_scene_for_ocr: false,
-            run_manual_ocr_on_startup: false,
-            run_overlay_on_startup: false,
             run_overlay_with_active_game: true,
-            any_game_active: Some(true),
-            scene_game_active: true,
-            inactive_for_limit: false,
-            ocr_suppressed_for_scene: false,
             ocr_running: true,
             ocr_started_by_auto: true,
-            user_ocr_active: false,
+            ..automation_input(&session, &p)
         };
         let t0 = Instant::now();
         for _ in 0..50_000 {

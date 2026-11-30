@@ -117,7 +117,10 @@ fn window_class(id: u32) -> Option<String> {
 pub fn list() -> Result<Vec<CaptureWindow>, String> {
     Ok(target_windows()?
         .into_iter()
-        .filter(|window| !window.title.trim().is_empty())
+        .filter(|window| {
+            !window.title.trim().is_empty()
+                && !crate::overlay_magpie::is_scaling_window_class(&window.window_class)
+        })
         .collect())
 }
 

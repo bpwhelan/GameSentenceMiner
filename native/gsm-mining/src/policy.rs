@@ -97,9 +97,6 @@ pub struct MediaAssets {
     pub animated_start_time: f64,
     pub animated_vad_start: f64,
     pub animated_vad_end: f64,
-    pub animated_prefetch_path: String,
-    pub animated_prefetch_start: f64,
-    pub animated_prefetch_end: f64,
     pub animated_target_start: f64,
     pub animated_target_end: f64,
 
@@ -557,11 +554,6 @@ pub fn animated_requested_window(assets: &MediaAssets) -> Option<(f64, f64)> {
     (end > start).then_some((start, end))
 }
 
-pub fn animated_prefetch_window(assets: &MediaAssets) -> Option<(f64, f64)> {
-    (assets.animated_prefetch_end > assets.animated_prefetch_start)
-        .then_some((assets.animated_prefetch_start, assets.animated_prefetch_end))
-}
-
 pub fn animated_target_window(assets: &MediaAssets) -> Option<(f64, f64)> {
     (assets.animated_target_end > assets.animated_target_start)
         .then_some((assets.animated_target_start, assets.animated_target_end))
@@ -570,11 +562,6 @@ pub fn animated_target_window(assets: &MediaAssets) -> Option<(f64, f64)> {
 pub fn windows_match(a: (f64, f64), b: (f64, f64)) -> bool {
     (a.0 - b.0).abs() <= ANIMATED_TIMING_EPSILON_SECONDS
         && (a.1 - b.1).abs() <= ANIMATED_TIMING_EPSILON_SECONDS
-}
-
-pub fn window_contains(outer: (f64, f64), inner: (f64, f64)) -> bool {
-    inner.0 >= outer.0 - ANIMATED_TIMING_EPSILON_SECONDS
-        && inner.1 <= outer.1 + ANIMATED_TIMING_EPSILON_SECONDS
 }
 
 // --- Replay Audio Extraction + VAD + Overlay Recovery + TTS Fallback ---
@@ -724,7 +711,14 @@ pub fn extract_replay_audio(
         } else {
             String::new()
         };
-        let mut vr = VadResult::new(true, start_time, end_time, "No VAD");
+        // Media windows add start_time to the VAD offsets. Without VAD the
+        // entire trimmed interval is selected, including an open-ended replay.
+        let replay_end = if end_time > 0.0 {
+            end_time
+        } else {
+            media.get_video_duration(video_path)
+        };
+        let mut vr = VadResult::new(true, 0.0, (replay_end - start_time).max(0.0), "No VAD");
         vr.output_audio = final_out.clone();
         let edit_ctx = build_audio_edit_context(
             media,

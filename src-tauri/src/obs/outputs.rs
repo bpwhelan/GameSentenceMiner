@@ -32,6 +32,7 @@ impl Action {
                 return match (self, error.code) {
                     (Self::LongplayStart | Self::RecordStart, 500)
                     | (Self::LongplayStop | Self::RecordStop, 501) => Ok(json!({"changed":false})),
+                    (Self::LongplayStop, 604) => Ok(json!({"changed":false})),
                     _ => Err(format!(
                         "{} ({}): {}",
                         self.method(),
@@ -59,9 +60,18 @@ struct Request {
 impl Obs {
     pub(crate) async fn shutdown_mining(&self, app: &tauri::AppHandle) -> Result<(), String> {
         self.0.shutting_down.store(true, Ordering::Release);
+        let _mode = self.0.capture_change.read().await;
+        if self.native_enabled() {return self.shutdown_native(app).await}
+        self.stop_obs_mining(app).await
+    }
+    pub(super) async fn stop_obs_mining(&self, app: &tauri::AppHandle) -> Result<(), String> {
         let Some(id) = self.0.client.primary_id() else {
             return Ok(());
         };
+        #[cfg(windows)]
+        if let Err(e) = self.0.magpie.lock().await.release(self, app).await {
+            crate::desktop_log::warn(app, "obs", format!("Restoring the game capture during shutdown: {e}"));
+        }
         let deadline = Instant::now() + Duration::from_secs(35);
         let _recording = timeout_at(deadline, self.0.recording.lock())
             .await
@@ -112,6 +122,19 @@ impl Obs {
         action: Action,
         budget: Duration,
     ) -> Result<Value, String> {
+        let _mode = self.0.capture_change.try_read().map_err(|_| "Capture method is changing")?;
+        if self.native_enabled() {
+            return match action {
+                Action::SaveReplay => self.native_save().await,
+                Action::RecordStart | Action::RecordStop => Err("Native longplay follows the Generate Longplay setting when capture starts".into()),
+                Action::LongplayStop => Ok(json!({"changed":self.stop_native_buffer(app, native_replay::Stop::Managed).await?})),
+                Action::LongplayStart => {
+                    if self.is_replay_buffer_active() {return Ok(json!({"changed":false}))}
+                    self.native_action(app,"start",&Value::Null).await?;
+                    Ok(json!({"changed":true}))
+                }
+            };
+        }
         let deadline = Instant::now() + budget;
         // An update can be waiting for the backend to quit while it owns the
         // write lock. Fail immediately instead of queuing a command after it.

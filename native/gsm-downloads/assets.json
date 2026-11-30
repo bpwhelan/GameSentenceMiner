@@ -76,6 +76,16 @@
     "sha256": "5e29af652bd908b177780e6a77329cce44364c49f935ee47c4fa4d8b2ddfae74",
     "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/cc3e429e39c4cce0bf3341910ed53f495571961e/electron-src/assets/gsm-halloween-ready.png"
   },
+  "icons/gsm-halloween-recording.ico": {
+    "source": "electron-src/assets/gsm-halloween-recording.ico",
+    "bytes": 372526,
+    "sha256": "134db4abc91bcfa9d6cc601e7136133d4bf8a706e5a98472df45bc9572aeb17a"
+  },
+  "icons/gsm-halloween-recording.png": {
+    "source": "electron-src/assets/gsm-halloween-recording.png",
+    "bytes": 262812,
+    "sha256": "9c461a4ea54f2733f848ca15e141b471cd3d2e0f17d67dabfedfbd7715d4da6e"
+  },
   "icons/gsm-halloween.ico": {
     "source": "electron-src/assets/gsm-halloween.ico",
     "bytes": 372526,

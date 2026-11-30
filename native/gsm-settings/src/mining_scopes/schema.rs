@@ -28,6 +28,7 @@ fn shared(key: &str) -> bool {
             | "advanced.plaintext_websocket_port"
             | "overlay.websocket_port"
     ) || key.starts_with("obs.")
+        || key.starts_with("native_capture.")
         || (key.starts_with("ai.")
             && (key.ends_with("api_key")
                 || key.ends_with("_url")
@@ -221,6 +222,9 @@ pub(super) fn range(key: &str) -> Option<(f64, f64)> {
         "screenshot.animated_settings.target_size_kb" => Some((0., 102400.)),
         "obs.replay_buffer_duration_seconds" => Some((1., 86400.)),
         "obs.recording_fps" => Some((1., 120.)),
+        "native_capture.fps" => Some((1., 60.)),
+        "native_capture.max_height" => Some((0., 4320.)),
+        "native_capture.crf" => Some((16., 32.)),
         "advanced.wgc_capture_fps" => Some((1., 60.)),
         "advanced.mute_game_on_background_delay_seconds" => Some((0., 300.)),
         "stats.day_rollover_hour" => Some((0., 23.)),

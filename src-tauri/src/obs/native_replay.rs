@@ -1,0 +1,1114 @@
+use super::{
+    config::Paths, native_games as games, native_worker::Worker, policy, session::SceneOutputProbe,
+    text, Obs,
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use gsm_settings::preferences::Preferences;
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    sync::{atomic::Ordering, Arc, Mutex},
+    time::Instant,
+};
+use tauri::{AppHandle, Manager};
+use tokio::sync::Mutex as AsyncMutex;
+
+const OPT_IN: &str = "experimentalNativeReplay";
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Stop {
+    Manual,
+    Managed,
+    Switch,
+}
+
+pub(super) fn opted_in(base: &Path) -> Result<bool, String> {
+    Ok(Preferences::new(base).get(OPT_IN)? == Some(json!(true)))
+}
+
+pub(super) fn save_preference(base: &Path, enabled: bool) -> Result<(), String> {
+    Preferences::new(base).patch(&json!({(OPT_IN):enabled}))?;
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct Native {
+    runtime: AsyncMutex<Runtime>,
+    // Published snapshots never wait behind source pickers, encoding or shutdown.
+    view: Mutex<Value>,
+}
+
+#[derive(Default)]
+struct Runtime {
+    worker: Option<Worker>,
+    archives: tokio::task::JoinSet<()>,
+    library: Option<Value>,
+    collection_revision: Option<(PathBuf, Option<std::time::SystemTime>)>,
+    source: Value,
+    output: Option<bool>,
+    output_probe: SceneOutputProbe,
+    presentation: Option<Value>,
+    policy: policy::ReplayPolicy,
+    status: Value,
+    error: Option<String>,
+}
+
+fn worker_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let name = if cfg!(windows) {
+        "gsm-replay.exe"
+    } else {
+        "gsm-replay"
+    };
+    if crate::LOCAL_BUILD {
+        let exe = std::env::current_exe().map_err(super::err)?;
+        #[cfg(all(windows, any(debug_assertions, feature = "local-build")))]
+        return crate::dev_launch::helper_path(&exe, name);
+        #[cfg(not(all(windows, any(debug_assertions, feature = "local-build"))))]
+        return Ok(exe.with_file_name(name));
+    }
+    Ok(app
+        .state::<crate::desktop_state::DesktopState>()
+        .app_root
+        .join("native")
+        .join(name))
+}
+
+impl Runtime {
+    fn frame_source(&self, scene: Option<&str>) -> Result<(&Worker, &str), String> {
+        if scene.is_some_and(|s| s != text(self.target(), "name")) {
+            return Err("The capture target changed".into());
+        }
+        let worker = self.worker.as_ref().ok_or("Choose a capture window")?;
+        let id = self.source["id"]
+            .as_str()
+            .ok_or("Choose a capture window")?;
+        Ok((worker, id))
+    }
+
+    fn running(&self) -> bool {
+        self.status["running"] == true
+    }
+
+    fn clear_source(&mut self) {
+        self.source = Value::Null;
+        self.output = None;
+        self.output_probe = SceneOutputProbe::default();
+    }
+
+    async fn sample_source(
+        &mut self,
+        app: &AppHandle,
+        selected: Option<Value>,
+    ) -> Result<(), String> {
+        let source = if let Some(source) = selected {
+            Some(source)
+        } else if self.target()["match"].is_object() {
+            let catalog = self.worker(app)?.call("sources", Value::Null).await?;
+            let sources = catalog["sources"]
+                .as_array()
+                .ok_or("Missing native capture sources")?;
+            // Keep polling the recorded window even if its caption changes mid-game.
+            sources
+                .iter()
+                .find(|s| self.running() && s["id"] == self.status["source_id"])
+                .or_else(|| games::resolve(self.target(), sources))
+                .cloned()
+        } else {
+            None
+        };
+        let source = source.unwrap_or_default();
+        if self.source["id"] != source["id"] {
+            self.output_probe = SceneOutputProbe::default();
+        }
+        self.source = source;
+        self.output = if self.source.is_null()
+            || (self.status["source_lost"] == true && self.source["id"] == self.status["source_id"])
+        {
+            Some(false)
+        } else if self.source["kind"] == "window" {
+            Some(true)
+        } else {
+            if self.output_probe.due(Instant::now()) {
+                let params =
+                    json!({"source_id":self.source["id"],"crop":self.target()["crop"],"edge":192});
+                let frame = self.worker(app)?.call("screenshot", params).await?;
+                self.output_probe
+                    .record(super::session::nonblank(&frame["image"]), Instant::now());
+            }
+            self.output_probe.active
+        };
+        Ok(())
+    }
+
+    fn library(&mut self, paths: &Paths) -> Result<&Value, String> {
+        if self.library.is_none() {
+            self.library = Some(games::load(paths)?);
+        }
+        Ok(self.library.as_ref().unwrap())
+    }
+
+    fn commit(&mut self, paths: &Paths, data: Value) -> Result<(), String> {
+        games::store(&paths.base, &data)?;
+        self.library = Some(data);
+        Ok(())
+    }
+
+    async fn finish_archive(
+        &mut self,
+        app: &AppHandle,
+        directory: PathBuf,
+        recover: bool,
+    ) -> Result<(), String> {
+        while self.archives.try_join_next().is_some() {}
+        if self.archives.len() >= 2 {
+            self.archives.join_next().await;
+        }
+        let worker = self.worker(app)?;
+        let app = app.clone();
+        self.archives.spawn(async move {
+            if let Err(e) = worker
+                .call(
+                    "finish_longplay",
+                    json!({"directory":directory,"ffmpeg":ffmpeg(&app),"recover":recover}),
+                )
+                .await
+            {
+                crate::desktop_log::warn(
+                    &app,
+                    "capture",
+                    format!(
+                        "Could not finalize longplay at {}: {e}",
+                        directory.display()
+                    ),
+                );
+            }
+        });
+        Ok(())
+    }
+
+    async fn recover_archives(&mut self, app: &AppHandle, paths: &Paths) -> Result<(), String> {
+        if !paths.recordings.is_dir() {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(&paths.recordings).map_err(super::err)? {
+            let entry = entry.map_err(super::err)?;
+            if entry.file_type().map_err(super::err)?.is_dir()
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".gsm-longplay-")
+                && self.status["longplay"]["directory"].as_str().map(Path::new)
+                    != Some(entry.path().as_path())
+                && entry.path().join("manifest.json").is_file()
+            {
+                self.finish_archive(app, entry.path(), true).await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn worker(&mut self, app: &AppHandle) -> Result<Worker, String> {
+        if self.worker.as_ref().is_none_or(Worker::closed) {
+            self.worker = Some(Worker::start(&worker_path(app)?)?);
+        }
+        Ok(self.worker.clone().unwrap())
+    }
+
+    fn target(&self) -> &Value {
+        self.library
+            .as_ref()
+            .and_then(games::selected)
+            .unwrap_or(&Value::Null)
+    }
+
+    async fn preview_source(&mut self, app: &AppHandle, game: &Value) -> Result<String, String> {
+        if !game.is_string() || self.target()["id"] != *game {
+            return Err("The selected game changed".into());
+        }
+        if self.running() {
+            if let Some(id) = self.status["source_id"].as_str() {
+                return Ok(id.to_owned());
+            }
+        }
+        let catalog = self.worker(app)?.call("sources", Value::Null).await?;
+        catalog["sources"]
+            .as_array()
+            .and_then(|sources| games::resolve(self.target(), sources))
+            .and_then(|source| source["id"].as_str())
+            .map(str::to_owned)
+            .ok_or_else(|| "The selected game's capture window is unavailable".into())
+    }
+}
+
+fn ffmpeg(app: &AppHandle) -> PathBuf {
+    gsm_mining::config::resolve_media_tool(
+        "ffmpeg",
+        Some(&app.state::<crate::settings::Settings>().paths.shared),
+    )
+}
+
+fn output_path(paths: &Paths, prefix: &str) -> PathBuf {
+    paths.recordings.join(format!(
+        "{prefix}-{}-{}.mp4",
+        chrono::Local::now().format("%Y-%m-%d_%H-%M-%S"),
+        uuid::Uuid::new_v4()
+    ))
+}
+
+impl Obs {
+    pub fn native_enabled(&self) -> bool {
+        self.0.native_enabled.load(Ordering::Acquire)
+    }
+
+    fn native(&self) -> Result<&Native, String> {
+        self.native_enabled().then_some(&self.0.native)
+            .ok_or_else(|| "Enable native replay capture in Settings".into())
+    }
+
+    pub(super) fn native_view(&self) -> Value {
+        self.0.native.view.lock().unwrap().clone()
+    }
+
+    pub(super) async fn native_collection(&self) -> Result<String, String> {
+        if let Some(name) = self.native_view()["collection"].as_str() {
+            return Ok(name.to_owned());
+        }
+        let mut rt = self.native()?.runtime.lock().await;
+        Ok(text(rt.library(&self.paths()?)?, "collection").into())
+    }
+
+    pub(super) async fn native_saved_identity(&self, id: &str) -> Result<(String, String), String> {
+        let mut rt = self.native()?.runtime.lock().await;
+        let library = rt.library(&self.paths()?)?;
+        let game = library["targets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|game| game["id"] == id)
+            .ok_or("Unknown native capture game")?;
+        let rule = &game["match"];
+        if rule["kind"] == "window" {
+            return Ok((text(rule, "title").into(), text(rule, "app").into()));
+        }
+        Ok((String::new(), String::new()))
+    }
+
+    fn publish_native(
+        &self,
+        app: &AppHandle,
+        rt: &Runtime,
+        paths: &Paths,
+    ) -> Option<policy::Settings> {
+        let running = rt.status["running"] == true;
+        let game = rt.target();
+        let old = self.native_view();
+        let settings = self
+            .0
+            .session
+            .publish_native(game, &rt.source, rt.output, &rt.status, paths);
+        if self.0.replay_buffer_active.swap(running, Ordering::AcqRel) != running {
+            if let Some(mining) = app.try_state::<Arc<crate::mining::MiningService>>() {
+                mining.set_obs_replay_active(running);
+            }
+        }
+        let current_profile = self.game_session()["profile"].clone();
+        let games = rt
+            .library
+            .as_ref()
+            .and_then(|v| v["targets"].as_array())
+            .into_iter()
+            .flatten()
+            .map(|v| json!({"id":v["id"],"name":v["name"]}))
+            .collect::<Vec<_>>();
+        *self.0.native.view.lock().unwrap() = json!({"running":running,"profile":current_profile,"collection":rt.library.as_ref().map(|v| &v["collection"]),"games":games,"game":game["id"],"gameName":game["name"],"source":rt.source["id"],
+            "windowMatch":game["match"],"seconds":rt.status["buffered_seconds"],"error":rt.error.as_deref().or(rt.status["error"]["message"].as_str())});
+        let changed_game = game["id"].as_str() != old["game"].as_str();
+        if old["collection"].is_null() && rt.library.is_some() {
+            self.0.state.lock().unwrap().switcher.connected_at = Some(Instant::now());
+        }
+        if changed_game {
+            self.scene_event(app, &json!({"sceneUuid":game["id"], "sceneName":game["name"]}));
+        } else if text(&old, "gameName") != text(game, "name") {
+            self.emit(app, "obs.sceneChanged", json!({"id":game["id"], "name":game["name"]}));
+        }
+        if changed_game || text(&old, "gameName") != text(game, "name") {
+            crate::game_metadata::dictionary::queue(
+                app, crate::game_metadata::dictionary::Selection::Scene(text(game, "name")),
+            );
+        }
+        if !current_profile.is_null() && current_profile != old["profile"] {
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::mining_settings::changed(&handle).await;
+            });
+        }
+        settings
+    }
+
+    async fn stop_native_session(
+        &self,
+        app: &AppHandle,
+        rt: &mut Runtime,
+        reason: Stop,
+    ) -> Result<(), String> {
+        if reason == Stop::Switch {
+            rt.clear_source();
+        }
+        let Some(worker) = rt.worker.clone().filter(|_| rt.running()) else {
+            return Ok(());
+        };
+        let game = text(rt.target(), "name").to_owned();
+        let keep_share = reason == Stop::Switch
+            || (reason == Stop::Managed
+                && rt.status["source_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("portal:")));
+        // Revoke the recorder even if its worker already exited.
+        rt.status = Value::Null;
+        if reason != Stop::Manual {
+            rt.policy.expect_method("StopReplayBuffer");
+        }
+        rt.policy.observe(false);
+        let method = if keep_share {
+            "stop_for_switch"
+        } else {
+            "stop"
+        };
+        let receipt = worker.call(method, Value::Null).await;
+        crate::app_lifecycle::native_recording_changed(app, false);
+        let receipt = receipt?;
+        if let Some(dir) = receipt["longplay"]["directory"].as_str() {
+            let output = receipt["longplay"]["output_path"].as_str();
+            app.state::<crate::longplay::Service>().recording(
+                false,
+                output,
+                crate::longplay::now(),
+                game,
+            );
+            rt.finish_archive(app, dir.into(), false).await?;
+        }
+        Ok(())
+    }
+
+    async fn start_native_session(
+        &self,
+        app: &AppHandle,
+        rt: &mut Runtime,
+        paths: &Paths,
+        source: Value,
+        game: &Value,
+    ) -> Result<(), String> {
+        let profile = paths.profile()?;
+        let settings = &profile["obs"];
+        if settings["disable_recording"] == true || settings["replay_buffer_enabled"] == false {
+            return Err("Recording or the replay buffer is disabled in this profile".into());
+        }
+        let longplay = (profile["features"]["generate_longplay"] == true)
+            .then(|| output_path(paths, "Longplay"));
+        let seconds = settings["replay_buffer_duration_seconds"]
+            .as_u64()
+            .unwrap_or(300)
+            .clamp(1, 3600);
+        let capture = &profile["native_capture"];
+        let session = self.game_session();
+        let magpie = settings["capture_magpie_output"] == true;
+        let presentation = magpie
+            .then(|| {
+                super::magpie_capture::native_request(&session, text(&source, "id"), &game["crop"])
+            })
+            .flatten();
+        let canvas = session["window_state"]["capture_monitor"]
+            .as_u64()
+            .filter(|_| magpie && cfg!(windows) && presentation.is_none())
+            .and_then(|index| session["displays"].get(index as usize))
+            .map(|bounds| json!([bounds[2], bounds[3]]));
+        let options = json!({
+            "presentation": presentation, "presentation_canvas":canvas,
+            "source_id": source["id"], "crop": game["crop"],
+            "directory": paths.base.join("temp/native-replay"), "ffmpeg": ffmpeg(app),
+            "fps": capture["fps"].as_u64().or_else(|| settings["recording_fps"].as_u64()).unwrap_or(15).clamp(1, 60),
+            "max_height": capture["max_height"].as_u64().unwrap_or(0),
+            "crf": capture["crf"].as_u64().unwrap_or(23),
+            "audio": capture["audio"] != false,
+            "replay_seconds": seconds, "longplay_path": longplay
+        });
+        let mut status = rt.worker(app)?.call("start", options).await?;
+        if status["running"] != true {
+            let _ = rt.worker(app)?.call("stop", Value::Null).await;
+            return Err(status["error"]["message"]
+                .as_str()
+                .unwrap_or("Native recording could not start")
+                .into());
+        }
+        status["replay_seconds"] = json!(seconds);
+        rt.status = status;
+        rt.presentation = presentation;
+        rt.source = source;
+        rt.policy.observe(true);
+        crate::app_lifecycle::native_recording_changed(app, true);
+        if let Some(output) = longplay {
+            app.state::<crate::longplay::Service>().recording(
+                true,
+                output.to_str(),
+                crate::longplay::now(),
+                text(game, "name").into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) async fn native_action(
+        &self,
+        app: &AppHandle,
+        op: &str,
+        arg: &Value,
+    ) -> Result<Value, String> {
+        let native = self.native()?;
+        if self.0.shutting_down.load(Ordering::Acquire) {
+            return Err("Capture is shutting down".into());
+        }
+        if op == "state" {
+            return Ok(self.native_view());
+        }
+        if op == "save" {
+            return self.native_save().await;
+        }
+        if op == "stop" {
+            self.stop_native_buffer(app, Stop::Manual).await?;
+            return Ok(self.native_view());
+        }
+        let paths = self.paths()?;
+        let mut rt = native.runtime.lock().await;
+        if self.0.shutting_down.load(Ordering::Acquire) {
+            return Err("Capture is shutting down".into());
+        }
+        let mut library = rt.library(&paths)?.clone();
+        if op == "games" {
+            let revision = super::scene_library::Collection::revision(&paths)?;
+            if rt.collection_revision.as_ref() != Some(&revision) {
+                let collection = super::scene_library::Collection::open(&paths)?;
+                let latest = games::project(&collection.data);
+                let next = games::selected(&latest);
+                if next.map(|g| (&g["id"], &g["match"], &g["crop"]))
+                    != games::selected(&library).map(|g| (&g["id"], &g["match"], &g["crop"]))
+                {
+                    self.stop_native_session(app, &mut rt, Stop::Switch).await?;
+                    rt.error = None;
+                }
+                if library != latest {
+                    rt.commit(&paths, latest.clone())?;
+                    library = latest;
+                }
+                rt.collection_revision = Some(revision);
+                self.publish_native(app, &rt, &paths);
+            }
+            return Ok(json!(library["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| json!({"id":v["id"],"name":v["name"]}))
+                .collect::<Vec<_>>()));
+        }
+        if op == "mode" {
+            return Ok(library["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|v| v["id"] == *arg)
+                .map(|v| v["mode"].clone())
+                .unwrap_or(Value::Null));
+        }
+        if op == "capturePreview" {
+            let source = rt.preview_source(app, &arg["game"]).await?;
+            let crop = rt.target()["crop"].clone();
+            let raw = arg["fullSource"] == true;
+            let max_height = if !raw && !rt.running() {
+                paths.profile()?["native_capture"]["max_height"]
+                    .as_u64()
+                    .filter(|h| *h > 0)
+            } else {
+                None
+            };
+            let presentation = if raw {
+                None
+            } else {
+                self.native_presentation(&rt, &source)
+            };
+            let reply = rt.worker(app)?.request(
+                "screenshot",
+                json!({
+                    "source_id":source, "source_frame":raw, "crop":crop, "presentation":presentation, "max_height":max_height,
+                    "edge":if raw {1280} else {800}
+                }),
+            )?;
+            drop(rt);
+            let mut result = Worker::receive("screenshot", reply).await?;
+            result["source"] = json!(source);
+            result["crop"] = crop;
+            return Ok(result);
+        }
+        if matches!(
+            op,
+            "create"
+                | "rename"
+                | "remove"
+                | "select"
+                | "selectName"
+                | "setMode"
+                | "setCrop"
+                | "setMatchPriority"
+        ) {
+            return self.edit_native_game(app, &mut rt, &paths, op, arg).await;
+        }
+        if op == "windows" {
+            let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+            let rows: Vec<_> = catalog["sources"].as_array().into_iter().flatten()
+                .filter(|s| !cfg!(windows) || (s["kind"] == "window" && games::is_game_source(s)))
+                .map(|s| json!({"title":s["name"],"value":s["id"],"targetKind":if s["kind"]=="display" {"monitor"} else {"window"},
+                    "suggestedSceneName":super::scenes::game_info(text(s,"name")).0,
+                    "captureValues":if cfg!(windows) {json!({"window_capture":s["id"]})} else {Value::Null}})).collect();
+            return Ok(json!(rows));
+        }
+        if op == "sources" {
+            return rt.worker(app)?.call("sources", Value::Null).await;
+        }
+        if op == "permission" {
+            return rt.worker(app)?.call("permission", Value::Null).await;
+        }
+        if op == "preview" {
+            return rt
+                .worker(app)?
+                .call("preview", json!({"source_id":arg,"edge":480}))
+                .await;
+        }
+        if op != "start" {
+            return Err("Unknown native capture action".into());
+        }
+        // Older callers can still bind a source explicitly through the same library operation.
+        let requested_source = arg["source"].as_str().filter(|id| !id.is_empty());
+        if requested_source.is_some() {
+            let game = text(arg, "game");
+            let name = if game.is_empty() {
+                ""
+            } else {
+                let target = library["targets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v["id"] == game)
+                    .ok_or("Unknown game")?;
+                text(target, "name")
+            };
+            self.edit_native_game(
+                app,
+                &mut rt,
+                &paths,
+                "create",
+                &json!({"value":arg["source"],"sceneName":name}),
+            )
+            .await?;
+            library = rt.library(&paths)?.clone();
+        } else if let Some(id) = arg["game"].as_str().filter(|s| !s.is_empty()) {
+            library["selected_target_id"] = json!(id);
+        }
+        let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+        let source = match requested_source {
+            Some(id) => games::picker_source(id, &catalog["sources"]),
+            None => {
+                let sources = catalog["sources"]
+                    .as_array()
+                    .ok_or("Missing native capture sources")?;
+                games::resolve(games::selected(&library).ok_or("Choose a game")?, sources)
+            }
+        }
+        .ok_or("The selected game's capture window is unavailable")?;
+        // Do not interrupt a rolling buffer for a duplicate Start click.
+        if rt.status["source_id"] == source["id"]
+            && rt.target()["id"] == library["selected_target_id"]
+            && rt.status["running"] == true
+        {
+            return Ok(self.native_view());
+        }
+        let result = self
+            .select_native_source(app, &mut rt, &paths, library, source.clone())
+            .await;
+        rt.error = result.as_ref().err().cloned();
+        self.publish_native(app, &rt, &paths);
+        result.map(|_| self.native_view())
+    }
+
+    pub(super) async fn stop_native_buffer(
+        &self,
+        app: &AppHandle,
+        reason: Stop,
+    ) -> Result<bool, String> {
+        let paths = self.paths()?;
+        let mut rt = self.native()?.runtime.lock().await;
+        if self.0.shutting_down.load(Ordering::Acquire) {
+            return Err("Capture is shutting down".into());
+        }
+        let running = rt.running();
+        let result = self.stop_native_session(app, &mut rt, reason).await;
+        self.publish_native(app, &rt, &paths);
+        result.map(|_| running)
+    }
+
+    async fn edit_native_game(
+        &self,
+        app: &AppHandle,
+        rt: &mut Runtime,
+        paths: &Paths,
+        op: &str,
+        arg: &Value,
+    ) -> Result<Value, String> {
+        let mut collection = super::scene_library::Collection::open(paths)?;
+        let previous = rt.target().clone();
+        let was_running = rt.running();
+        let mut new_source = None;
+        let mut result = Value::Null;
+        let mut rule = None;
+        let mut renamed = None;
+        let mut removed = None;
+        match op {
+            "setMatchPriority" => {
+                let snapshot = games::project(&collection.data);
+                if arg["game"] != previous["id"] || games::selected(&snapshot) != Some(&previous) {
+                    return Err("The selected game changed".into());
+                }
+                let priority: games::MatchPriority =
+                    serde_json::from_value(arg["priority"].clone())
+                        .map_err(|_| "Unknown window match priority")?;
+                if !priority.supported(&previous["match"]) {
+                    return Err("The saved window does not support this match priority".into());
+                }
+                if previous["match"]["priority"] == arg["priority"] {
+                    return Ok(self.native_view());
+                }
+                collection.set_match_priority(text(arg, "game"), priority)?;
+                if rt.status["running"] == true {
+                    let mut target = previous.clone();
+                    target["match"]["priority"] = json!(priority);
+                    let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+                    new_source = catalog["sources"]
+                        .as_array()
+                        .and_then(|s| games::resolve(&target, s))
+                        .cloned();
+                }
+            }
+            "setCrop" => {
+                let source = rt.preview_source(app, &arg["game"]).await?;
+                let snapshot = games::project(&collection.data);
+                if arg["source"] != source
+                    || arg["previousCrop"] != previous["crop"]
+                    || games::selected(&snapshot) != Some(&previous)
+                {
+                    return Err("The capture target changed. Reopen the crop editor.".into());
+                }
+                let crop = arg.get("crop").ok_or("Missing crop")?;
+                let checked = rt
+                    .worker(app)?
+                    .call("check_crop", json!({"source_id":source,"crop":crop}))
+                    .await?;
+                if checked == previous["crop"] {
+                    return Ok(Value::Null);
+                }
+                collection.set_native_crop(text(arg, "game"), checked)?;
+                if rt.status["running"] == true {
+                    new_source = Some(rt.source.clone());
+                }
+            }
+            "create" => {
+                let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+                let source = games::picker_source(text(arg, "value"), &catalog["sources"])
+                    .ok_or("The selected capture window has closed")?;
+                let title = text(source, "name");
+                let (suggested, pattern) = super::scenes::game_info(title);
+                let requested = text(arg, "sceneName").trim();
+                let name = if requested.is_empty() {
+                    suggested.as_str()
+                } else {
+                    requested
+                };
+                let binding = games::rule(source);
+                let inputs = games::inputs_for(name, arg, &binding)?;
+                let id =
+                    collection.put(name, &uuid::Uuid::new_v4().to_string(), &inputs, binding)?;
+                if cfg!(windows) && source["kind"] == "window" {
+                    let selector = text(&inputs[0]["inputSettings"], "window");
+                    let (_, _, exe) = super::scenes::selector_parts(selector);
+                    rule = Some(
+                        json!({"sceneUuid":id,"sceneName":name,"titlePattern":pattern,
+                        "executableName":exe,"enabled":true,"source":"gsm-generated"}),
+                    );
+                }
+                new_source = Some(source.clone());
+            }
+            "select" | "selectName" => {
+                let id = if op == "select" {
+                    arg.as_str()
+                } else {
+                    collection.data["sources"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|v| v["id"] == "scene" && v["name"] == *arg)
+                        .and_then(|v| v["uuid"].as_str())
+                }
+                .ok_or("Unknown game")?
+                .to_owned();
+                collection.select(&id)?;
+            }
+            "rename" => {
+                let id = text(arg, "sceneUuid");
+                let name = text(arg, "newSceneName").trim();
+                collection.rename_or_remove(id, Some(name))?;
+                renamed = Some((id, name));
+            }
+            "remove" => {
+                let id = arg.as_str().ok_or("Missing game ID")?;
+                collection.rename_or_remove(id, None)?;
+                removed = Some(id);
+                result = json!({"success":true});
+            }
+            "setMode" => {
+                let mode = text(arg, "targetMode");
+                collection.set_mode(text(arg, "sceneUuid"), mode)?;
+                result = json!(mode);
+            }
+            _ => return Err("Unknown game operation".into()),
+        }
+        collection.save()?;
+        let library = games::project(&collection.data);
+        let target = games::selected(&library).cloned().unwrap_or_default();
+        // Selecting a closed game must still update the library and current game.
+        let switched = previous["id"] != target["id"]
+            || previous["crop"] != target["crop"]
+            || previous["match"] != target["match"] && new_source.is_none()
+            || new_source
+                .as_ref()
+                .is_some_and(|s| s["id"] != rt.source["id"]);
+        if switched {
+            if let Err(e) = self.stop_native_session(app, rt, Stop::Switch).await {
+                crate::desktop_log::warn(app, "capture", e);
+            }
+            rt.error = None;
+        }
+        rt.commit(paths, library)?;
+        if let Some(rule) = rule {
+            self.save_rule(text(&collection.data, "name"), rule, false)?;
+        }
+        if let Some((id, name)) = renamed {
+            self.rename_rule(id, name)?;
+        }
+        if let Some(id) = removed {
+            self.remove_rule(id)?;
+        }
+        if switched {
+            rt.error = self
+                .manage_native_replay(app, rt, paths, new_source, was_running)
+                .await
+                .err();
+        }
+        self.publish_native(app, rt, paths);
+        Ok(if op == "setMatchPriority" {
+            self.native_view()
+        } else {
+            result
+        })
+    }
+
+    pub(super) async fn native_save(&self) -> Result<Value, String> {
+        self.native_save_with_preroll(false).await
+    }
+
+    pub(crate) async fn native_save_with_preroll(
+        &self,
+        private_mining: bool,
+    ) -> Result<Value, String> {
+        let _guard = self.0.lifecycle.read().await;
+        if self.capture_tasks_stopping() {
+            return Err("Capture is changing or shutting down".into());
+        }
+        let rt = self.native()?.runtime.lock().await;
+        if rt.status["running"] != true {
+            return Err("Native replay buffer is stopped".into());
+        }
+        let worker = rt.worker.as_ref().ok_or("No capture worker")?.clone();
+        let path = output_path(&self.paths()?, "Replay");
+        // Queue the snapshot before a subsequent source change can reach the worker.
+        let reply = worker.request(
+            "save",
+            json!({"path":path, "private_mining": private_mining}),
+        )?;
+        drop(rt);
+        let saved = Worker::receive("save", reply).await?;
+        Ok(json!({"savedReplayPath":saved["path"]}))
+    }
+
+    // OCR workers run on dedicated blocking threads. Pin the requested game when
+    // fetching a frame so a queued scan cannot observe the next game's pixels.
+    pub(crate) fn native_frame(&self, scene: &str) -> Result<image::RgbaImage, String> {
+        tauri::async_runtime::block_on(async {
+            let reply = {
+                let rt = self.native()?.runtime.lock().await;
+                let (worker, source) = rt.frame_source(Some(scene))?;
+                worker.request("ocr_frame", json!({"source_id":source}))?
+            };
+            Worker::receive_frame(reply).await
+        })
+    }
+
+    fn native_presentation(&self, rt: &Runtime, source: &str) -> Option<Value> {
+        if !rt.policy.settings.is_some_and(|s| s.capture_magpie) {
+            return None;
+        }
+        super::magpie_capture::native_request(&self.game_session(), source, &rt.target()["crop"])
+    }
+
+    pub(super) async fn native_png(
+        &self,
+        scene: Option<&str>,
+        source_frame: bool,
+    ) -> Result<Vec<u8>, String> {
+        let rt = self.native()?.runtime.lock().await;
+        let (worker, id) = rt.frame_source(scene)?;
+        let reply = worker.request(
+            "screenshot",
+            json!({"source_id":id,"source_frame":source_frame,"crop":rt.target()["crop"],
+                "presentation":if source_frame {None} else {self.native_presentation(&rt, id)}}),
+        )?;
+        drop(rt);
+        let mut frame = Worker::receive("screenshot", reply).await?;
+        tokio::task::spawn_blocking(move || {
+            let data = frame["image"].take();
+            STANDARD
+                .decode(
+                    data.as_str()
+                        .and_then(|s| s.split_once(','))
+                        .ok_or("Missing capture image")?
+                        .1,
+                )
+                .map_err(super::err)
+        })
+        .await
+        .map_err(super::err)?
+    }
+
+    pub(super) async fn native_source_jpeg(
+        &self,
+        scene: Option<&str>,
+        width: Option<u32>,
+    ) -> Result<Vec<u8>, String> {
+        let png = self.native_png(scene, true).await?;
+        tokio::task::spawn_blocking(move || {
+            let image = image::load_from_memory(&png).map_err(super::err)?;
+            let image = if let Some(width) = width {
+                image.thumbnail(width, width)
+            } else {
+                image
+            };
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85)
+                .encode_image(&image.to_rgb8())
+                .map_err(super::err)?;
+            Ok(bytes)
+        })
+        .await
+        .map_err(super::err)?
+    }
+
+    pub(super) async fn shutdown_native(&self, app: &AppHandle) -> Result<(), String> {
+        let _guard = self.0.lifecycle.write().await;
+        let mut rt = self.native()?.runtime.lock().await;
+        let result = self.stop_native_session(app, &mut rt, Stop::Managed).await;
+        while rt.archives.join_next().await.is_some() {}
+        rt.worker.take();
+        self.publish_native(app, &rt, &self.paths()?);
+        *rt = Runtime::default();
+        *self.0.native.view.lock().unwrap() = Value::Null;
+        result
+    }
+
+    pub(super) async fn prepare_native_worker(app: &AppHandle) -> Result<Worker, String> {
+        let worker = Worker::start(&worker_path(app)?)?;
+        worker.call("status", Value::Null).await?;
+        Ok(worker)
+    }
+
+    pub(super) async fn prepare_native(&self, app: &AppHandle, worker: Option<Worker>) -> Result<(), String> {
+        let mut rt = self.0.native.runtime.lock().await;
+        let paths = self.paths()?;
+        rt.library(&paths)?;
+        rt.worker = worker;
+        self.publish_native(app, &rt, &paths);
+        Ok(())
+    }
+
+    async fn select_native_source(
+        &self,
+        app: &AppHandle,
+        rt: &mut Runtime,
+        paths: &Paths,
+        library: Value,
+        source: Value,
+    ) -> Result<(), String> {
+        self.stop_native_session(app, rt, Stop::Switch).await?;
+        rt.commit(paths, library)?;
+        let target = rt.target().clone();
+        self.0
+            .session
+            .publish_native(&target, &source, Some(true), &Value::Null, paths);
+        rt.output = Some(true);
+        self.start_native_session(app, rt, paths, source, &target)
+            .await
+    }
+
+    async fn manage_native_replay(
+        &self,
+        app: &AppHandle,
+        rt: &mut Runtime,
+        paths: &Paths,
+        selected: Option<Value>,
+        continue_recording: bool,
+    ) -> Result<bool, String> {
+        let sample = rt.sample_source(app, selected).await;
+        if sample.is_err() {
+            // Unknown output cancels the no-output timer, just as it does for OBS.
+            rt.clear_source();
+        }
+        let replacement =
+            rt.running() && rt.source.is_object() && rt.source["id"] != rt.status["source_id"];
+        if replacement {
+            self.stop_native_session(app, rt, Stop::Managed).await?;
+        }
+        rt.policy.settings = self.publish_native(app, rt, paths);
+        if rt.running() {
+            let presentation = self.native_presentation(rt, text(&rt.source, "id"));
+            if rt.presentation != presentation {
+                rt.worker(app)?
+                    .call(
+                        "set_presentation",
+                        json!({"source_id":rt.status["source_id"],
+                    "presentation":presentation}),
+                    )
+                    .await?;
+                rt.presentation = presentation;
+            }
+        }
+        rt.policy.observe(rt.running());
+        let decision = self
+            .0
+            .session
+            .with_state(|state| rt.policy.decision(state, Instant::now()));
+        let was_running = rt.running();
+        if let Some(settings) = rt.policy.settings {
+            if !settings.recording_enabled() || decision.is_some_and(|(start, _)| !start) {
+                self.stop_native_session(app, rt, Stop::Managed).await?;
+            } else if (continue_recording
+                || replacement
+                || decision.is_some_and(|(start, _)| start))
+                && !rt.running()
+                && rt.source.is_object()
+                && rt.source["on_screen"] != false
+            {
+                let source = rt.source.clone();
+                let target = rt.target().clone();
+                self.start_native_session(app, rt, paths, source, &target)
+                    .await?;
+                rt.error = None;
+            }
+        }
+        sample.map(|_| rt.running() != was_running)
+    }
+
+    pub(super) async fn monitor_native(self, app: AppHandle) {
+        let Ok(paths) = self.paths() else { return };
+        if let Err(e) = self
+            .native()
+            .unwrap()
+            .runtime
+            .lock()
+            .await
+            .recover_archives(&app, &paths)
+            .await
+        {
+            crate::desktop_log::warn(&app, "capture", e);
+        }
+        loop {
+            if self.capture_tasks_stopping() {
+                break;
+            }
+            let mut rt = self.native().unwrap().runtime.lock().await;
+            if self.capture_tasks_stopping() {
+                break;
+            }
+            let result = async {
+                rt.library(&paths)?;
+                if rt.running() {
+                    let status = rt
+                        .worker
+                        .as_ref()
+                        .ok_or("Capture worker exited")?
+                        .call("status", Value::Null)
+                        .await;
+                    match status {
+                        Ok(mut status) if status["running"] == true => {
+                            status["replay_seconds"] = rt.status["replay_seconds"].clone();
+                            rt.status = status;
+                        }
+                        other => {
+                            let error = other
+                                .map_or_else(|e| e, |v| text(&v["error"], "message").to_owned());
+                            self.stop_native_session(&app, &mut rt, Stop::Managed)
+                                .await?;
+                            return Err(error);
+                        }
+                    }
+                }
+                self.manage_native_replay(&app, &mut rt, &paths, None, false)
+                    .await
+            }
+            .await;
+            match result {
+                Err(e) => {
+                    if rt.error.as_ref() != Some(&e) {
+                        crate::desktop_log::warn(&app, "capture", &e);
+                    }
+                    rt.error = Some(e);
+                    self.publish_native(&app, &rt, &paths);
+                }
+                Ok(true) => {
+                    self.publish_native(&app, &rt, &paths);
+                }
+                Ok(false) => {}
+            }
+            drop(rt);
+            if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
+                if host.is_running() {
+                    host.present_session(&app, &self.game_session()).await;
+                }
+            }
+            self.0.session.wait_for_refresh().await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_capture_requires_a_literal_opt_in_and_never_uses_old_trial_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("capture.json"), "{}").unwrap();
+        assert!(!opted_in(dir.path()).unwrap());
+        let prefs = Preferences::new(dir.path());
+        for value in [json!("true"), json!(1), Value::Null] {
+            prefs.patch(&json!({(OPT_IN):value})).unwrap();
+            assert!(!opted_in(dir.path()).unwrap());
+        }
+        save_preference(dir.path(), true).unwrap();
+        assert!(opted_in(dir.path()).unwrap());
+        save_preference(dir.path(), false).unwrap();
+        assert!(!opted_in(dir.path()).unwrap());
+    }
+}

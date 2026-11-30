@@ -27,6 +27,7 @@ impl Obs {
             return Ok(Value::String(chunk));
         }
         let method = text(request, "method");
+        let _mode = self.0.capture_change.try_read().map_err(|_| "Capture method is changing")?;
         if !matches!(
             method,
             "GetVersion"

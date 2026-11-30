@@ -14,6 +14,7 @@ use windows::{
 pub(super) struct Preferences {
     minimize: bool,
     covered: bool,
+    allow_browser_mute: bool,
     delay: Duration,
 }
 impl Preferences {
@@ -22,6 +23,7 @@ impl Preferences {
         Self {
             minimize: settings["mute_game_on_minimize"] == true,
             covered: settings["mute_game_on_background"] == true,
+            allow_browser_mute: settings["allow_automatic_browser_mute"] == true,
             delay: Duration::from_secs(
                 settings["mute_game_on_background_delay_seconds"]
                     .as_i64()
@@ -40,13 +42,27 @@ pub(super) struct Policy {
     minimized: bool,
 }
 impl Policy {
+    pub(super) fn for_session(&mut self, session: &Value, prefs: Preferences, now: Instant) -> Option<u32> {
+        let target = session["target_id"].as_u64()
+            .zip(session["target_pid"].as_u64().and_then(|p| u32::try_from(p).ok()))
+            .filter(|(_, pid)| session["connected"] == true && *pid > 1 && *pid != std::process::id());
+        let path = session["process_path"].as_str().filter(|s| !s.is_empty())
+            .unwrap_or(super::text(&session["window_info"], "exe"));
+        self.desired(
+            target, super::session_target::is_browser_window(path, session["browser_source"] == true),
+            super::text(&session["window_state"], "data"), prefs, now,
+        )
+    }
+
     pub(super) fn desired(
         &mut self,
         target: Option<(u64, u32)>,
+        browser_window: bool,
         state: &str,
         prefs: Preferences,
         now: Instant,
     ) -> Option<u32> {
+        let target = target.filter(|_| !browser_window || prefs.allow_browser_mute);
         let was_minimized = target == self.target && self.minimized;
         self.minimized = target.is_some() && prefs.minimize && state == "minimized";
         if target != self.target
@@ -203,13 +219,25 @@ fn update_session(
 
 #[derive(Default)]
 pub(super) struct Monitor {
-    pub(super) policy: Policy,
+    policy: Policy,
     target: Option<u32>,
     retry_at: Option<Instant>,
 }
 
 impl Monitor {
-    pub(super) async fn update(&mut self, app: &AppHandle, wanted: Option<u32>) {
+    pub(super) async fn run(app: &AppHandle, obs: &Obs) {
+        let mut monitor = Self::default();
+        let mut sessions = obs.subscribe_game_session();
+        while !obs.capture_tasks_stopping() {
+            sessions.borrow_and_update();
+            let wanted = obs.0.session.desired_game_mute(&mut monitor.policy);
+            monitor.update(app, wanted).await;
+            let _ = tokio::time::timeout(Duration::from_secs(1), sessions.changed()).await;
+        }
+        monitor.update(app, None).await;
+    }
+
+    async fn update(&mut self, app: &AppHandle, wanted: Option<u32>) {
         if self.target == wanted && self.retry_at.is_none_or(|at| Instant::now() < at) {
             return;
         }
@@ -285,6 +313,27 @@ pub(crate) fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn either_capture_backend_mutes_its_minimized_game_while_replay_is_stopped() {
+        let prefs = Preferences::from_profile(&serde_json::json!({
+            "advanced": {"mute_game_on_minimize": true}
+        }));
+        for connection in ["obs-websocket-id", "native-replay"] {
+            let mut policy = Policy::default();
+            let mut session = serde_json::json!({
+                "connected":true, "connection":connection, "replay_active":false,
+                "target_id":12, "target_pid":42, "window_state":{"data":"minimized"},
+                "window_info":{"exe":"game.exe"}
+            });
+            assert_eq!(policy.for_session(&session, prefs, Instant::now()), Some(42));
+            session["process_path"] = serde_json::json!(r"C:\Browser\firefox.exe");
+            assert_eq!(policy.for_session(&session, prefs, Instant::now()), None);
+            session["process_path"] = Value::Null;
+            session["connected"] = false.into();
+            assert_eq!(policy.for_session(&session, prefs, Instant::now()), None);
+        }
+    }
 
     #[test]
     fn restores_only_owned_sessions_and_retries_failed_restores() {
@@ -365,7 +414,13 @@ mod tests {
         let now = Instant::now();
         let game = Some((12, 42));
         let mut step = |target, state, seconds, settings| {
-            policy.desired(target, state, settings, now + Duration::from_secs(seconds))
+            policy.desired(
+                target,
+                false,
+                state,
+                settings,
+                now + Duration::from_secs(seconds),
+            )
         };
         assert_eq!(step(game, "background", 0, prefs), None);
         assert_eq!(step(game, "obscured", 1, prefs), None);
@@ -383,5 +438,37 @@ mod tests {
             step(Some((13, 43)), "minimized", 68, Preferences::default()),
             None
         );
+    }
+
+    #[test]
+    fn automatic_browser_mute_requires_opt_in_for_both_triggers() {
+        let mut profile = serde_json::json!({"advanced": {
+            "mute_game_on_minimize": true,
+            "mute_game_on_background": true
+        }});
+        let defaults = Preferences::from_profile(&profile);
+        profile["advanced"]["allow_automatic_browser_mute"] = true.into();
+        let opted_in = Preferences::from_profile(&profile);
+        let mut policy = Policy::default();
+        let now = Instant::now();
+        let mut step = |state, seconds, prefs| {
+            policy.desired(
+                Some((12, 42)),
+                true,
+                state,
+                prefs,
+                now + Duration::from_secs(seconds),
+            )
+        };
+
+        assert_eq!(step("minimized", 0, defaults), None);
+        assert_eq!(step("obscured", 1, defaults), None);
+        assert_eq!(step("obscured", 20, defaults), None);
+        assert_eq!(step("minimized", 21, opted_in), Some(42));
+        assert_eq!(step("minimized", 22, defaults), None);
+        assert_eq!(step("obscured", 23, opted_in), None);
+        assert_eq!(step("obscured", 28, opted_in), Some(42));
+        assert_eq!(step("obscured", 29, defaults), None);
+        assert_eq!(step("obscured", 30, opted_in), None);
     }
 }

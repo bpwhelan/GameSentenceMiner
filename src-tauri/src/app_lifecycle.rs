@@ -96,6 +96,7 @@ struct LifecycleInner {
     backend_status_ready: bool,
     backend_initialized: bool,
     text_intake_paused: bool,
+    native_recording: bool,
     ready_indicator_expires_at_ms: u64,
     ready_timer_gen: u64,
     reopen_settings_after_restart: bool,
@@ -1063,19 +1064,28 @@ pub fn handle_single_instance(app: &AppHandle, args: Vec<String>) {
     });
 }
 
+pub(crate) fn native_recording_changed(app: &AppHandle, recording: bool) {
+    app.state::<AppLifecycle>().inner.lock().unwrap().native_recording = recording;
+    sync_tray_visual_state(app);
+}
+
 fn sync_tray_visual_state(app: &AppHandle) {
-    let (ipc, status_ready, ready_expires, paused) = {
-        let lc = app.state::<AppLifecycle>();
-        let g = lc.inner.lock().unwrap();
-        (
-            g.backend_bus_connected || g.backend_initialized,
-            g.backend_status_ready,
-            g.ready_indicator_expires_at_ms,
-            g.text_intake_paused,
-        )
-    };
-    let ready_active = ready_expires > now_epoch_ms();
-    crate::tray::update_backend_status(app, ipc, status_ready, ready_active, paused);
+    let handle = app.clone();
+    // Capture transitions and the startup timer can arrive on different threads.
+    let _ = app.run_on_main_thread(move || {
+        let state = {
+            let lc = handle.state::<AppLifecycle>();
+            let g = lc.inner.lock().unwrap();
+            crate::tray::TrayVisualState::from_status(
+                g.backend_bus_connected || g.backend_initialized,
+                g.backend_status_ready,
+                g.ready_indicator_expires_at_ms > now_epoch_ms(),
+                g.text_intake_paused,
+                g.native_recording,
+            )
+        };
+        crate::tray::set_visual_state(&handle, state);
+    });
 }
 
 pub(crate) fn initialized(app: &AppHandle) -> bool {

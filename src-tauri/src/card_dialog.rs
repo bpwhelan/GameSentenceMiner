@@ -393,6 +393,15 @@ pub(crate) async fn invoke(
     let window = app
         .get_webview_window(label)
         .ok_or("Card editor window is closed")?;
+    if review
+        && matches!(
+            channel,
+            "cardDialog.openInAnki" | "cardDialog.discard" | "cardDialog.save"
+        )
+    {
+        // Wait before acquiring the shared save lock so other entries remain usable.
+        reviews::wait_for_mining(app, id).await;
+    }
     match channel {
         "cardDialog.ready" => {
             if let Some(title) = payload["title"].as_str() {

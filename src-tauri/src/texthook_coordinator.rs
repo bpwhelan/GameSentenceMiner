@@ -4,7 +4,7 @@
 use crate::desktop_services::paths_for;
 use crate::desktop_state::emit_to_desktop_windows;
 use crate::native::dialog_open;
-use crate::process_probe::{find_primary_pid_by_exe, pe_bitness, process_executable_path};
+use crate::process_probe::{pe_bitness, process_executable_path};
 use crate::settings_tools::{get_game_exe_path_for_scene, set_game_exe_path_for_scene};
 use gsm_settings::gsm_config::get_configured_target_language;
 use gsm_settings::preferences::Preferences;
@@ -853,7 +853,7 @@ pub async fn start_session(
             let exe = exe_name.as_deref().ok_or_else(|| {
                 "Select an active game capture or enter a target exeName.".to_owned()
             })?;
-            find_primary_pid_by_exe(exe)
+            crate::obs::game_process_id(app, scene_id.as_deref(), exe)
                 .ok_or_else(|| format!("Target process \"{exe}\" is not running."))?
         }
     };
@@ -1514,7 +1514,7 @@ async fn try_invoke_inner(
             let (pid, arch): (Option<u32>, Option<String>) = {
                 let exe_name = exe.as_deref().unwrap_or("");
                 let pid = if !exe_name.is_empty() {
-                    find_primary_pid_by_exe(exe_name)
+                    crate::obs::game_process_id(app, scene_id.as_deref(), exe_name)
                 } else {
                     None
                 };

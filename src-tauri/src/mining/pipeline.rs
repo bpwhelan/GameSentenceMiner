@@ -14,16 +14,15 @@ use gsm_mining::clips::{get_clips_root, match_card_to_clip, replay_copy};
 use gsm_mining::config::{
     find_anki_field_mismatch, persist_anki_field_repairs, AnkiCard, ProfileConfig,
 };
-use gsm_mining::ffmpeg::{wait_for_stable_file_async, MediaTools};
+use gsm_mining::ffmpeg::MediaTools;
 use gsm_mining::policy::{
-    animated_prefetch_window, animated_requested_window, animated_target_window,
-    apply_field_policy, build_selected_lines_sentence, build_sentence_audio_key,
-    extract_replay_audio, field_should_write, find_same_selection_reuse_entry,
-    force_set_field_value, handle_file_management, normalize_anki_sentence_line_breaks,
-    prepare_anki_tags, put_selected_images_in_field, sentence_for_current_card_html,
-    should_animate_screenshot, should_show_confirmation_dialog, window_contains, windows_match,
-    AnkiUpdateResult, AudioEditContext, MediaAssets, ScreenshotMediaItem, ScreenshotSelection,
-    SentenceAudioCacheEntry,
+    animated_requested_window, animated_target_window, apply_field_policy,
+    build_selected_lines_sentence, build_sentence_audio_key, extract_replay_audio,
+    field_should_write, find_same_selection_reuse_entry, force_set_field_value,
+    handle_file_management, normalize_anki_sentence_line_breaks, prepare_anki_tags,
+    put_selected_images_in_field, sentence_for_current_card_html, should_animate_screenshot,
+    should_show_confirmation_dialog, AnkiUpdateResult, AudioEditContext, MediaAssets,
+    ScreenshotMediaItem, ScreenshotSelection, SentenceAudioCacheEntry,
 };
 use gsm_mining::text::{
     find_matching_line, fix_overlay_whitespace, get_previous_context_line, media_filename_for_game,
@@ -40,6 +39,7 @@ use tauri::{AppHandle, Manager};
 struct MiningLog<'a> {
     app: &'a AppHandle,
     note_id: u64,
+    started: Instant,
 }
 
 impl MiningLog<'_> {
@@ -66,6 +66,47 @@ impl MiningLog<'_> {
         self.optional(stage, result.map_err(|e| e.to_string()).and_then(|r| r))
     }
 
+    fn finished(&self, stage: &str, started: Instant) {
+        let elapsed = started.elapsed();
+        let level = if elapsed >= Duration::from_millis(500) {
+            "INFO"
+        } else {
+            "DEBUG"
+        };
+        self.emit(level, format_args!("{stage} finished after {elapsed:.2?}"));
+    }
+
+    fn timed_result<T>(
+        &self,
+        stage: &str,
+        started: Instant,
+        result: Result<T, String>,
+    ) -> Option<T> {
+        match result {
+            Ok(value) => {
+                self.finished(stage, started);
+                Some(value)
+            }
+            Err(error) => {
+                self.emit(
+                    "WARNING",
+                    format_args!("{stage} failed after {:.2?}: {error}", started.elapsed()),
+                );
+                None
+            }
+        }
+    }
+
+    async fn wait_for_media<T>(
+        &self,
+        stage: &str,
+        task: tauri::async_runtime::JoinHandle<Result<T, String>>,
+    ) -> Option<T> {
+        let started = Instant::now();
+        let result = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        self.timed_result(stage, started, result)
+    }
+
     async fn upload(
         &self,
         collection: &Collection<'_>,
@@ -73,12 +114,10 @@ impl MiningLog<'_> {
         path: &Path,
         filename: &str,
     ) -> Option<String> {
+        let started = Instant::now();
         let result =
             crate::anki_media::store_file(collection.client, collection.url, path, filename).await;
-        if result.is_ok() {
-            self.emit("DEBUG", format_args!("Uploaded {kind} to Anki"));
-        }
-        self.optional(&format!("{kind} upload"), result)
+        self.timed_result(&format!("Anki {kind} upload"), started, result)
     }
 }
 
@@ -358,8 +397,12 @@ pub fn spawn_card_processing(
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let log = MiningLog { app: &app, note_id };
         let started = Instant::now();
+        let log = MiningLog {
+            app: &app,
+            note_id,
+            started,
+        };
         let source = if event.is_some() {
             "AnkiBeacon"
         } else {
@@ -693,39 +736,36 @@ async fn process_card(
 
     // --- Same-line reuse check (wait if another card for this line is actively processing) ---
     let line_id = mined_line.id.clone();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        let is_inflight = service.in_flight_lines.lock().unwrap().contains(&line_id);
-        if !is_inflight || Instant::now() >= deadline {
-            break;
-        }
-        let notified = service.result_notify.notified();
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let _ = tokio::time::timeout(remaining, notified).await;
-    }
-
-    // Mark this line in-flight while we process it.
-    let _inflight_guard = service.mark_line_in_flight(&line_id);
+    let line_lock = service.line_lock(&line_id);
+    let session_review = config.review_after_session_enabled();
+    let mut _line_guard = if session_review {
+        None
+    } else {
+        // Give existing media reuse the same bounded wait as immediate confirmation.
+        tokio::time::timeout(Duration::from_secs(15), line_lock.lock())
+            .await
+            .ok()
+    };
 
     let prior_result: Option<AnkiUpdateResult> =
         service.results.lock().unwrap().get(&line_id).cloned();
     let sentence_cache_key = build_sentence_audio_key(&mined_line, &selected_lines);
-    let prior_selection_result: Option<(String, AnkiUpdateResult)> =
-        sentence_cache_key.as_ref().and_then(|k| {
-            let cache = service.sentence_audio_cache.lock().unwrap();
-            let entry = find_same_selection_reuse_entry(&cache, k, &word_plain)?;
-            let target_id = entry.line_id.clone();
-            drop(cache);
-            let res = service.results.lock().unwrap().get(&target_id).cloned()?;
-            Some((target_id, res))
-        });
-
     let mut assets = MediaAssets {
         game_name: effective_game_name.clone(),
         ..Default::default()
     };
 
-    if !config.review_after_session_enabled() {
+    if !session_review {
+        let prior_selection_result: Option<(String, AnkiUpdateResult)> =
+            sentence_cache_key.as_ref().and_then(|k| {
+                let cache = service.sentence_audio_cache.lock().unwrap();
+                let entry = find_same_selection_reuse_entry(&cache, k, &word_plain)?;
+                let target_id = entry.line_id.clone();
+                drop(cache);
+                let res = service.results.lock().unwrap().get(&target_id).cloned()?;
+                Some((target_id, res))
+            });
+
         if let Some(ref prev) = prior_result {
             if prev.success && prev.multi_line == multi_line && prev.word != word_plain {
                 if !prev.audio_in_anki.is_empty() {
@@ -851,31 +891,16 @@ async fn process_card(
             video_path = Some(clip_copy);
             remove_video_after = true;
         } else {
-            log.emit("INFO", format_args!("Requesting the OBS replay buffer"));
-            let obs_res = app.state::<crate::obs::Obs>().save_replay(app).await;
-            match obs_res {
-                Ok(val) => {
-                    if let Some(saved_path) = val["savedReplayPath"]
-                        .as_str()
-                        .filter(|s| !s.trim().is_empty())
-                    {
-                        let p = PathBuf::from(saved_path);
-                        let _ = wait_for_stable_file_async(
-                            p.clone(),
-                            Duration::from_secs(10),
-                            Duration::from_millis(100),
-                        )
-                        .await;
-                        if p.is_file() {
-                            video_path = Some(p);
-                            remove_video_after = config.paths.remove_video;
-                        }
-                    }
+            log.emit("INFO", format_args!("Requesting the replay buffer"));
+            match super::save_mining_replay(app, config.paths.remove_video).await {
+                Ok(path) => {
+                    video_path = Some(path);
+                    remove_video_after = config.paths.remove_video;
                 }
                 Err(err) => {
                     log.emit(
                         "WARNING",
-                        format_args!("OBS SaveReplayBuffer failed: {err}"),
+                        format_args!("Saving the replay buffer failed: {err}"),
                     );
                 }
             }
@@ -911,20 +936,11 @@ async fn process_card(
     let mut nsfw = false;
     let mut review_handle: Option<PendingReviewHandle> = None;
     let mut grouping_target: Option<(u64, bool, bool, bool)> = None;
-    let mut animated_prefetch_task: Option<
-        tauri::async_runtime::JoinHandle<Result<PathBuf, String>>,
-    > = None;
 
     {
         let waiting_since = Instant::now();
         let _lane_guard = service.card_lane.lock().await;
-        log.emit(
-            "DEBUG",
-            format_args!(
-                "Entered card preparation after {:.2?}",
-                waiting_since.elapsed()
-            ),
-        );
+        log.finished("Card preparation queue wait", waiting_since);
 
         if let Some(ref vp) = video_path {
             let extraction_started = Instant::now();
@@ -1097,18 +1113,19 @@ async fn process_card(
 
         // Resolve AI translation before confirmation dialog (or durable review save).
         if let Some(task) = ai_task.take() {
-            match task.await {
-                Ok(result)
-                    if !result.trim().is_empty() && !result.starts_with("Processing failed:") =>
-                {
-                    translation = result;
-                    log.emit("DEBUG", format_args!("AI translation ready"));
+            let waiting_since = Instant::now();
+            if !task.inner().is_finished() {
+                log.emit("INFO", format_args!("Waiting for AI translation"));
+            }
+            let result = task.await.map_err(|e| e.to_string()).and_then(|result| {
+                if !result.trim().is_empty() && !result.starts_with("Processing failed:") {
+                    Ok(result)
+                } else {
+                    Err("no usable result".into())
                 }
-                Ok(_) => log.emit(
-                    "WARNING",
-                    format_args!("AI translation returned no usable result"),
-                ),
-                Err(err) => log.emit("WARNING", format_args!("AI translation task failed: {err}")),
+            });
+            if let Some(result) = log.timed_result("AI translation wait", waiting_since, result) {
+                translation = result;
             }
         }
 
@@ -1119,6 +1136,7 @@ async fn process_card(
         let mut review_fallback =
             config.features.review_after_session.enabled && !assets.reused_audio;
         if review_fallback && video_path.is_some() {
+            let review_started = Instant::now();
             if let Some(anki_profile) = log.optional(
                 "Finding the Anki profile for session review",
                 anki_active_profile(&http, &anki_url).await,
@@ -1162,9 +1180,21 @@ async fn process_card(
                 .await
                 {
                     Ok(Ok(handle)) => {
-                        log.emit("INFO", format_args!("Saved pending session review"));
+                        log.emit(
+                            "INFO",
+                            format_args!(
+                                "Saved pending session review after {:.2?}",
+                                review_started.elapsed()
+                            ),
+                        );
                         review_handle = Some(handle);
                         review_fallback = false;
+                        let result = crate::card_dialog::review_queued(app, &config).await;
+                        let _ = log.timed_result(
+                            "Review queue notification from mining start",
+                            log.started,
+                            result,
+                        );
                     }
                     Ok(Err(err)) => {
                         log.emit("WARNING", format_args!("Session review save failed: {err}"));
@@ -1182,28 +1212,15 @@ async fn process_card(
             );
         }
 
-        // Prefetch animated screenshot in the background while the confirmation dialog is open.
-        if (show_confirm || review_fallback) && assets.pending_animated {
-            if let Some((req_start, req_end)) = animated_requested_window(&assets) {
-                log.emit(
-                    "DEBUG",
-                    format_args!("Prefetching animated screenshot at {req_start:.2}–{req_end:.2}s"),
-                );
-                assets.animated_prefetch_start = req_start;
-                assets.animated_prefetch_end = req_end;
-                let tools_c = media_tools.clone();
-                let vp_c = PathBuf::from(&assets.animated_video_path);
-                let cfg_c = config.clone();
-                let gn = effective_game_name.clone();
-                animated_prefetch_task = Some(tauri::async_runtime::spawn_blocking(move || {
-                    tools_c.video_to_animation(&vp_c, req_start, req_end, false, &gn, &cfg_c)
-                }));
-            }
-        }
-
         // --- Immediate card confirmation ---
         if show_confirm || review_fallback {
-            log.emit("INFO", format_args!("Opening card confirmation"));
+            log.emit(
+                "INFO",
+                format_args!(
+                    "Opening card confirmation after {:.2?}",
+                    log.started.elapsed()
+                ),
+            );
             let dialog = Dialog::AnkiConfirmation {
                 expression: word.clone(),
                 sentence: sentence.clone(),
@@ -1352,11 +1369,7 @@ async fn process_card(
                             assets.video_vad_end = audio.vad_result.end;
                         }
                         if let Some(path) = meta["replay_path"].as_str().filter(|s| !s.is_empty()) {
-                            if assets.animated_video_path != path {
-                                assets.animated_prefetch_start = 0.;
-                                assets.animated_prefetch_end = 0.;
-                                assets.animated_video_path = path.into();
-                            }
+                            assets.animated_video_path = path.into();
                             assets.source_video_path = path.into();
                         }
                     }
@@ -1485,65 +1498,39 @@ async fn process_card(
     } // <-- Card lane released here; heavy encoding & Anki upload run asynchronously!
 
     // --- Stage 2: Encode media, upload to AnkiConnect, commit note, update SQLite ---
+    if session_review {
+        // Each queued note has its own replay. Let it open before waiting for an
+        // earlier card on the same line to finish writing history and reuse caches.
+        _line_guard = Some(line_lock.lock().await);
+    }
     let encoding_started = Instant::now();
-    // 1) Resolve animated screenshot (reuse prefetch / trim / generate) or encode static PNG
+    // 1) Encode the accepted screenshot, or the initial image for after-session review.
     if !assets.reused_screenshot {
         if assets.pending_animated {
-            let mut anim_path: Option<PathBuf> = None;
-            let prefetched = match animated_prefetch_task {
-                Some(task) => log.media_result("Animated screenshot prefetch", task.await),
-                None => None,
-            };
             let target_win =
                 animated_target_window(&assets).or_else(|| animated_requested_window(&assets));
-            let prefetch_win = animated_prefetch_window(&assets);
-
-            if let (Some(pf_path), Some(pf_win), Some(tgt_win)) =
-                (prefetched.as_ref(), prefetch_win, target_win)
-            {
-                if windows_match(pf_win, tgt_win) {
-                    log.emit(
-                        "DEBUG",
-                        format_args!("Using the prefetched animated screenshot"),
-                    );
-                    anim_path = Some(pf_path.clone());
-                } else if window_contains(pf_win, tgt_win) {
-                    let tools_c = media_tools.clone();
-                    let src = pf_path.clone();
-                    let rel_s = (tgt_win.0 - pf_win.0).max(0.0);
-                    let rel_dur = (tgt_win.1 - tgt_win.0).max(0.05);
-                    let gn = effective_game_name.clone();
-                    let cfg_c = config.clone();
-                    let task = tauri::async_runtime::spawn_blocking(move || {
-                        tools_c.trim_animation(&src, rel_s, rel_dur, &gn, &cfg_c)
-                    });
-                    if let Some(trimmed) =
-                        log.media_result("Trimming prefetched animation", task.await)
-                    {
-                        log.emit(
-                            "DEBUG",
-                            format_args!("Trimmed the prefetched animated screenshot"),
-                        );
-                        anim_path = Some(trimmed);
-                    }
-                }
-            }
-            if anim_path.is_none() {
-                if let Some((s, e)) = target_win {
-                    let tools_c = media_tools.clone();
-                    let vp_c = PathBuf::from(&assets.animated_video_path);
-                    let gn = effective_game_name.clone();
-                    let cfg_c = config.clone();
-                    log.emit(
-                        "DEBUG",
-                        format_args!("Encoding animated screenshot at {s:.2}–{e:.2}s"),
-                    );
-                    let task = tauri::async_runtime::spawn_blocking(move || {
-                        tools_c.video_to_animation(&vp_c, s, e, false, &gn, &cfg_c)
-                    });
-                    anim_path = log.media_result("Animated screenshot encoding", task.await);
-                }
-            }
+            let anim_path = if let Some((s, e)) = target_win {
+                let tools_c = media_tools.clone();
+                let vp_c = PathBuf::from(&assets.animated_video_path);
+                let gn = effective_game_name.clone();
+                let cfg_c = config.clone();
+                let settings = &config.screenshot.animated_settings;
+                log.emit(
+                    "INFO",
+                    format_args!(
+                        "Encoding {:.2}s animated screenshot ({} via {}, fps={}, max_width={}, target_size_kib={})",
+                        e - s, settings.extension, settings.codec, settings.fps,
+                        settings.max_width, settings.target_size_kb
+                    ),
+                );
+                let task = tauri::async_runtime::spawn_blocking(move || {
+                    tools_c.video_to_animation(&vp_c, s, e, false, &gn, &cfg_c)
+                });
+                log.wait_for_media("Animated screenshot encoding", task)
+                    .await
+            } else {
+                None
+            };
             if let Some(p) = anim_path.filter(|p| p.is_file()) {
                 assets.screenshot_path = p.to_string_lossy().into_owned();
             } else {
@@ -1575,7 +1562,9 @@ async fn process_card(
                             &cfg_c,
                         )
                     });
-                    if let Some(enc) = log.media_result("Selected screenshot encoding", task.await)
+                    if let Some(enc) = log
+                        .wait_for_media("Selected screenshot encoding", task)
+                        .await
                     {
                         encoded_paths.push(enc);
                     }
@@ -1611,7 +1600,7 @@ async fn process_card(
                     &cfg_c,
                 )
             });
-            if let Some(enc) = log.media_result("Screenshot encoding", task.await) {
+            if let Some(enc) = log.wait_for_media("Screenshot encoding", task).await {
                 assets.screenshot_path = enc.to_string_lossy().into_owned();
             }
         }
@@ -1650,8 +1639,9 @@ async fn process_card(
                             &cfg_c,
                         )
                     });
-                    if let Some(enc) =
-                        log.media_result("Selected previous screenshot encoding", task.await)
+                    if let Some(enc) = log
+                        .wait_for_media("Selected previous screenshot encoding", task)
+                        .await
                     {
                         let fname = format!(
                             "prev_{}",
@@ -1689,7 +1679,10 @@ async fn process_card(
                     &cfg_c,
                 )
             });
-            if let Some(enc) = log.media_result("Previous screenshot encoding", task.await) {
+            if let Some(enc) = log
+                .wait_for_media("Previous screenshot encoding", task)
+                .await
+            {
                 let fname = format!(
                     "prev_{}",
                     media_filename_for_game(&enc.to_string_lossy(), &effective_game_name)
@@ -1719,7 +1712,8 @@ async fn process_card(
                     let opts = cfg_c.audio.ffmpeg_reencode_options_to_use.clone();
                     tools_c.reencode_file_with_user_config(&src, None, &opts, &gn, &cfg_c)
                 });
-                log.media_result("Audio re-encoding", task.await)
+                log.wait_for_media("Audio re-encoding", task)
+                    .await
                     .unwrap_or_else(|| {
                         log.emit("DEBUG", format_args!("Falling back to the original audio"));
                         PathBuf::from(&assets.audio_path)
@@ -1746,7 +1740,7 @@ async fn process_card(
         let task = tauri::async_runtime::spawn_blocking(move || {
             tools_c.video_to_animation(&vp_c, vs, ve, true, &gn, &cfg_c)
         });
-        if let Some(seg) = log.media_result("Video clip encoding", task.await) {
+        if let Some(seg) = log.wait_for_media("Video clip encoding", task).await {
             let fname = media_filename_for_game(&seg.to_string_lossy(), &effective_game_name);
             if let Some(stored) = log.upload(&collection, "video clip", &seg, &fname).await {
                 assets.video_in_anki = stored;
@@ -1754,13 +1748,7 @@ async fn process_card(
             }
         }
     }
-    log.emit(
-        "DEBUG",
-        format_args!(
-            "Media encoding and uploads finished after {:.2?}",
-            encoding_started.elapsed()
-        ),
-    );
+    log.finished("Media encoding and uploads", encoding_started);
 
     // --- Assemble Anki note fields ---
     let mut note_fields: HashMap<String, String> = initial_note_fields;
@@ -1793,7 +1781,9 @@ async fn process_card(
             .inner()
             .clone();
         let plain = remove_html_and_cloze_tags(&sentence);
+        let furigana_started = Instant::now();
         let furigana = generate_sentence_furigana(&language, &sentence, &plain).await;
+        log.finished("Sentence furigana", furigana_started);
         if !furigana.is_empty() {
             if force_sentence {
                 force_set_field_value(
@@ -1964,13 +1954,7 @@ async fn process_card(
         )
         .await?;
         final_note_id = target_id;
-        log.emit(
-            "DEBUG",
-            format_args!(
-                "Anki merge completed after {:.2?}",
-                commit_started.elapsed()
-            ),
-        );
+        log.finished("Anki merge", commit_started);
     } else if !note_fields.is_empty() || !tags.is_empty() || remove_overlay {
         log.emit(
             "INFO",
@@ -1993,13 +1977,7 @@ async fn process_card(
             remove_overlay,
         )
         .await?;
-        log.emit(
-            "DEBUG",
-            format_args!(
-                "Anki update completed after {:.2?}",
-                commit_started.elapsed()
-            ),
-        );
+        log.finished("Anki note update", commit_started);
     } else {
         log.emit(
             "DEBUG",
@@ -2015,21 +1993,13 @@ async fn process_card(
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_string();
-    if let Some(mut handle) = review_handle {
-        if let Err(error) =
-            session_review::record_initial_update(&mut handle, &note_fields, &assets)
-        {
+    // Keep the handle until history and reuse caches are also committed. A fast
+    // reviewer can already edit, and their eventual save must be the last write.
+    if let Some(handle) = review_handle.as_mut() {
+        if let Err(error) = session_review::record_initial_update(handle, &note_fields, &assets) {
             log.emit(
                 "WARNING",
                 format_args!("Could not record the Anki update in session review: {error}"),
-            );
-        }
-        // Release the entry before the window reads its queue.
-        drop(handle);
-        if let Err(error) = crate::card_dialog::review_queued(app, &config).await {
-            log.emit(
-                "WARNING",
-                format_args!("Could not open the live review queue: {error}"),
             );
         }
     }
@@ -2057,10 +2027,9 @@ async fn process_card(
             );
             (wp, assets_c)
         });
-        let res = log.optional(
-            "Preparing the mining output folder",
-            task.await.map_err(|e| e.to_string()),
-        );
+        let started = Instant::now();
+        let result = task.await.map_err(|e| e.to_string());
+        let res = log.timed_result("Mining output folder preparation", started, result);
         if let Some((wp, updated_assets)) = res {
             assets = updated_assets;
             wp.unwrap_or_default()
@@ -2110,7 +2079,6 @@ async fn process_card(
             );
         }
     }
-    service.result_notify.notify_waiters();
 
     // Update SQLite game_lines atomically via gsm-history
     if !line_id.starts_with("overlay-") {
@@ -2130,6 +2098,7 @@ async fn process_card(
         };
         app.state::<crate::text_intake::Intake>()
             .persist_card(mined_update);
+        let history_started = Instant::now();
         if let Err(e) = crate::text_intake::flush_history(app).await {
             // Anki has already committed the card. The ordered history worker retains the update.
             log.emit(
@@ -2137,7 +2106,7 @@ async fn process_card(
                 format_args!("History flush failed; update remains queued: {e}"),
             );
         } else {
-            log.emit("DEBUG", format_args!("Saved card link to dialogue history"));
+            log.finished("Dialogue history update", history_started);
         }
     }
 
@@ -2204,9 +2173,9 @@ async fn process_card(
     }
 
     log.emit("SUCCESS", format_args!(
-        "Mining completed (final_note={final_note_id}, audio={}, screenshot={}, previous_screenshot={}, video={}, pending_review={deferred_review})",
+        "Mining completed (final_note={final_note_id}, audio={}, screenshot={}, previous_screenshot={}, video={}, pending_review={deferred_review}, elapsed={:.2?})",
         !assets.audio_in_anki.is_empty(), !assets.screenshot_in_anki.is_empty(),
-        !assets.prev_screenshot_in_anki.is_empty(), !assets.video_in_anki.is_empty()
+        !assets.prev_screenshot_in_anki.is_empty(), !assets.video_in_anki.is_empty(), log.started.elapsed()
     ));
     Ok(())
 }

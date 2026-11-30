@@ -44,6 +44,12 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   const agentTarget=await nativeTargetDirectory({manifest:'native/gsm-agent/Cargo.toml'});
   const inputTarget=await nativeTargetDirectory({manifest:'GSM_Overlay/input_server/Cargo.toml'});
   await run('cargo',['build','--locked','--release','--manifest-path','native/gsm-agent/Cargo.toml','--bin','gsm-agent-host','--target-dir',agentTarget]);
+  const replayName=process.platform==='win32'?'gsm-replay.exe':'gsm-replay';
+  await run('cargo',['build','--locked','--release','-p','gsm-replay','--target-dir',agentTarget]);
+  await copy(path.join(agentTarget,'release',replayName),path.join(destination,'native',replayName));
+  for (const name of ['LICENSE','UPSTREAM.md']) {
+    await copy(path.join(root,'native/gsm-replay/vendor/kimochi-capture',name),path.join(destination,'native/kimochi-capture',name));
+  }
   const agentName=process.platform==='win32'?'gsm-agent-host.exe':'gsm-agent-host';
   const {manifest, archive} = await packageAgentRuntime({
     executable: path.join(agentTarget,'release',agentName),

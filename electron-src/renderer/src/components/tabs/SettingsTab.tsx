@@ -24,6 +24,7 @@ import { NotificationSettings } from "./NotificationSettings";
 import { PythonSettings } from "./PythonSettings";
 import { ResourceUsage } from "./ResourceUsage";
 import { MiningSettings } from "./MiningSettings";
+import { NativeReplaySetting } from "./NativeReplay";
 import { ObsUpdates } from "./ObsUpdates";
 import { DictionarySettings } from "./DictionarySettings";
 import {
@@ -111,7 +112,7 @@ const SETTINGS_VIEWS = [
   { id: "layout", labelKey: "settings.workspace.layout" },
   { id: "notifications", labelKey: "settings.notifications.title" },
   { id: "gpu", labelKey: "settings.gpu.title" },
-  { id: "obs", labelKey: "mining.sections.obs" },
+  { id: "obs", labelKey: "nativeReplay.settingsTitle" },
   { id: "updates", labelKey: "settings.updates.title" },
   { id: "backups", labelKey: "settings.backup.title" },
   { id: "python", labelKey: "settings.python.title" },
@@ -527,6 +528,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
   const [miningDestination, setMiningDestination] = useState<MiningDestination>();
   const [obsDestination, setObsDestination] = useState<MiningDestination>();
   const active = tabActive && category === "desktop";
+  const capturePageActive = active && !settingsSearchQuery.trim() && workspaceView === "obs";
   const openMining = useCallback((next?: MiningDestination) => {
     setMiningVisited(true);
     setCategory("mining");
@@ -1017,8 +1019,8 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
             owner: "electron" as const,
             openAction: { type: "current-tab" as const, label: entry.label },
           }),
-          label: t(`settings.catalog.${i18nKey}.label`),
-          shortDescription: t(`settings.catalog.${i18nKey}.description`),
+          label: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
+          shortDescription: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
           notes: entry.notes && !(nativeEditor && entry.openAction.type === "open-gsm-settings") ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
         };
       }),
@@ -1215,8 +1217,12 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
             </section>}
             <section id="settings-view-obs" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-obs"
               hidden={hasSearchQuery || workspaceView !== "obs"}>
-              {nativeEditor && obsVisited && <MiningSettings obsOnly active={active && !hasSearchQuery && workspaceView === "obs"} destination={obsDestination} />}
-              {nativeEditor && obsVisited && <ObsUpdates active={active && !hasSearchQuery && workspaceView === "obs"} />}
+              {nativeEditor && obsVisited && <NativeReplaySetting active={capturePageActive}>
+                {preference => <>
+                  <MiningSettings obsOnly nativeCapture={preference.active} active={capturePageActive} destination={obsDestination} />
+                  {!preference.active && <ObsUpdates active={capturePageActive} />}
+                </>}
+              </NativeReplaySetting>}
             </section>
             <section id="settings-view-notifications" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-notifications"
               hidden={hasSearchQuery || workspaceView !== "notifications"} tabIndex={0}>

@@ -726,6 +726,9 @@
             "label": "Silenciar Juego al Quedar Cubierto:",
             "tooltip": "En Windows, silencia el juego capturado cuando su ventana permanece completamente cubierta por otras ventanas durante el tiempo indicado abajo. Permanece silenciado hasta que vuelvas a darle el foco, aunque su ventana vuelva a verse. El silencio al minimizar se configura por separado."
           },
+          "allow_automatic_browser_mute": {
+            "tooltip": "Aplica el silencio al minimizar o cubrir la ventana también a los navegadores capturados. Esto puede silenciar otras pestañas y ventanas del mismo navegador."
+          },
           "mute_game_on_background_delay_seconds": {
             "label": "Retardo de Silencio en Segundo Plano (segundos):",
             "tooltip": "Tiempo que la ventana del juego debe permanecer completamente cubierta antes de silenciarlo (0–300 segundos). Usa 0 para silenciar inmediatamente. Volver a darle el foco o descubrir la ventana antes de que termine el retardo cancela la cuenta atrás. No retrasa el silencio al minimizar."

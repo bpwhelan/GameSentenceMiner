@@ -258,6 +258,12 @@
         "external_tool_enabled": true,
         "custom_encode_settings": ""
       },
+      "native_capture": {
+        "fps": 15,
+        "max_height": 0,
+        "crf": 23,
+        "audio": true
+      },
       "obs": {
         "open_obs": true,
         "close_obs": true,
@@ -270,6 +276,7 @@
         "port": 7274,
         "password": "your_password",
         "get_game_from_scene": true,
+        "capture_magpie_output": false,
         "recording_fps": 15,
         "disable_desktop_audio_on_connect": false
       },
@@ -320,6 +327,7 @@
         "mute_game_on_minimize": false,
         "mute_game_on_background": false,
         "mute_game_on_background_delay_seconds": 5,
+        "allow_automatic_browser_mute": false,
         "cloud_sync_enabled": false,
         "cloud_sync_auto_sync": false,
         "cloud_sync_protocol": "relay-v2",

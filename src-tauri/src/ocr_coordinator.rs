@@ -1221,9 +1221,13 @@ pub async fn scan_scene_text(
         }
         let config = read_ocr_config(&app);
         let profile = paths_for(&app).active;
-        let obs = app.state::<Obs>().startup_config()?;
+        let obs = app.state::<Obs>();
         let language = config["language"].as_str().unwrap_or("ja");
-        let frame = capture.lock().unwrap().grab(&obs, &scene)?;
+        let frame = if obs.native_enabled() {
+            Arc::new(obs.native_frame(&scene)?)
+        } else {
+            capture.lock().unwrap().grab(&obs.startup_config()?, &scene)?
+        };
         if cancelled() {
             return Ok(Vec::new());
         }

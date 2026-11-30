@@ -17,10 +17,16 @@ pub(super) fn video(kind: &str) -> bool {
         || matches!(kind, "monitor_capture" | "dshow_input" | "xcomposite_input")
         || PIPEWIRE.contains(&kind)
 }
-fn capture_item(items: &[Value], only_switchable: bool) -> Option<&Value> {
+fn capture_item<'a>(items: &'a [Value], only_switchable: bool, scene: &str) -> Option<&'a Value> {
+    let paired: Vec<_> = items.iter()
+        .filter_map(|i| super::magpie_capture::original_item(scene, text(i, "sourceName")))
+        .collect();
     items
         .iter()
         .filter(|i| {
+            if super::magpie_capture::original_item(scene, text(i, "sourceName")).is_some() {
+                return false;
+            }
             if only_switchable {
                 switchable(text(i, "inputKind"))
             } else {
@@ -29,6 +35,7 @@ fn capture_item(items: &[Value], only_switchable: bool) -> Option<&Value> {
         })
         .max_by_key(|i| {
             (
+                i["sceneItemId"].as_i64().is_some_and(|id| paired.contains(&id)),
                 i["sceneItemEnabled"] != false,
                 text(i, "inputKind") == "game_capture",
             )
@@ -37,7 +44,7 @@ fn capture_item(items: &[Value], only_switchable: bool) -> Option<&Value> {
 fn input(name: String, kind: &str, settings: Value) -> Value {
     json!({"inputName":name,"inputKind":kind,"inputSettings":settings,"sceneItemEnabled":true})
 }
-fn windows_video(name: &str, mode: &str, selector: &str) -> Value {
+pub(super) fn windows_video(name: &str, mode: &str, selector: &str) -> Value {
     if mode == "window_capture" {
         input(
             format!("{name} - Window Capture"),
@@ -52,7 +59,7 @@ fn windows_video(name: &str, mode: &str, selector: &str) -> Value {
         )
     }
 }
-fn plan(name: &str, selection: &Value, platform: &str) -> Result<Vec<Value>, String> {
+pub(super) fn plan(name: &str, selection: &Value, platform: &str) -> Result<Vec<Value>, String> {
     if platform == "linux" {
         let kind = text(selection, "pipewireInputKind");
         if selection["targetKind"] == "wayland_pipewire" && PIPEWIRE.contains(&kind) {
@@ -149,6 +156,12 @@ fn plan(name: &str, selection: &Value, platform: &str) -> Result<Vec<Value>, Str
         return Err(format!("No OBS {mode} source was available for {name}"));
     }
     let audio = if window.is_empty() { game } else { window };
+    if [selector, audio]
+        .iter()
+        .any(|window| crate::overlay_magpie::is_scaling_window_class(&selector_parts(window).1))
+    {
+        return Err("Select the original game window to use Magpie capture".into());
+    }
     Ok(vec![
         windows_video(name, mode, selector),
         input(
@@ -271,6 +284,10 @@ impl Obs {
             .collect())
     }
     pub(crate) async fn current_scene(&self, app: &tauri::AppHandle) -> Result<Value, String> {
+        if self.native_enabled() {
+            let session = self.game_session();
+            return Ok(json!({"id":session["scene_id"],"name":session["scene"]}));
+        }
         let v = self.call(app, "GetCurrentProgramScene", json!({})).await?;
         Ok(json!({
             "name": v.get("currentProgramSceneName").unwrap_or(&v["sceneName"]),
@@ -357,6 +374,9 @@ impl Obs {
             && video["baseHeight"].as_u64().unwrap_or(0) > 0
         {
             for item in &items {
+                if super::magpie_capture::original_item(id, text(item, "sourceName")).is_some() {
+                    continue;
+                }
                 let desired = json!({"boundsType":"OBS_BOUNDS_SCALE_INNER","alignment":5,"boundsWidth":video["baseWidth"],"boundsHeight":video["baseHeight"],"positionX":0,"positionY":0});
                 let current = &item["sceneItemTransform"];
                 if desired.as_object().unwrap().iter().all(|(key, value)| {
@@ -465,8 +485,16 @@ impl Obs {
         app: &tauri::AppHandle,
         id: &str,
     ) -> Result<(String, String), String> {
+        if self.native_enabled() {
+            let session = self.game_session();
+            if session["scene_id"] != id {return Err("The native capture game changed".into());}
+            let info = &session["window_info"];
+            return Ok((text(info,"title").into(),text(info,"exe").into()));
+        }
         let mut items = self.items(app, id).await?;
-        items.sort_by_key(|i| !video(text(i, "inputKind")));
+        let game = items.iter().find_map(|i| super::magpie_capture::original_item(id, text(i, "sourceName")));
+        items.retain(|i| super::magpie_capture::original_item(id, text(i, "sourceName")).is_none());
+        items.sort_by_key(|i| (game.is_some_and(|id| i["sceneItemId"] != id), !video(text(i,"inputKind"))));
         for item in items {
             let settings = self.input_settings(app, &item).await?;
             let selector = text(&settings, "window");
@@ -533,12 +561,13 @@ impl Obs {
                 .ok_or("OBS scene no longer exists")?
         };
         let items = self.fit(app, text(&scene, "id")).await?;
-        let item = capture_item(&items, false);
+        let scene_id = text(&scene, "id");
+        let item = capture_item(&items, false, scene_id);
         let source = item.map(|v| text(v, "sourceName"));
         let image = match self.screenshot(app, text(&scene, "name"), 960, 540, "jpg").await {
             Ok(v) => v,
             Err(error) => {
-                if let Some(source) = source {
+                if let Some(source) = item.and_then(|i| super::magpie_capture::visible_source(scene_id, &items, i)).or(source) {
                     self.screenshot(app, source, 960, 540, "jpg").await?
                 } else {
                     return Err(error);
@@ -779,6 +808,7 @@ impl Obs {
                 if answer != rfd::MessageDialogResult::Yes {
                     return Ok(json!({"success":false,"canceled":true}));
                 }
+                if self.native_enabled() { return self.native_action(app,"remove",&arg).await; }
                 self.call(app, "RemoveScene", json!({"sceneUuid":id}))
                     .await?;
                 self.remove_rule(id)?;
@@ -787,7 +817,7 @@ impl Obs {
             "obs.getSceneCaptureMode" => {
                 let items = self.items(app, id).await?;
                 Ok(json!(
-                    capture_item(&items, true).map(|i| text(i, "inputKind"))
+                    capture_item(&items, true, id).map(|i| text(i, "inputKind"))
                 ))
             }
             "obs.getScenePreviewSnapshot" => self.preview(app, id).await,
@@ -805,7 +835,7 @@ impl Obs {
                     .find(|s| s["id"] == id)
                     .ok_or("OBS scene no longer exists")?;
                 let items = self.items(app, id).await?;
-                let item = capture_item(&items, true).ok_or("No window capture source in scene")?;
+                let item = capture_item(&items, true, id).ok_or("No window capture source in scene")?;
                 let settings = self.input_settings(app, item).await?;
                 let selector = text(&settings, "window");
                 if selector.is_empty() {
@@ -819,7 +849,8 @@ impl Obs {
                 .await?;
                 for item in items
                     .iter()
-                    .filter(|i| switchable(text(i, "inputKind")) && i["inputKind"] != mode)
+                    .filter(|i| switchable(text(i, "inputKind")) && i["inputKind"] != mode
+                        && super::magpie_capture::original_item(id, text(i, "sourceName")).is_none())
                 {
                     self.call(
                         app,
@@ -902,6 +933,12 @@ mod tests {
         assert!(plan("Game", &json!({}), "win32").is_err());
     }
     #[test]
+    fn magpie_scaling_window_cannot_be_saved_as_a_game() {
+        let selector = format!(":{}:Magpie.exe", crate::overlay_magpie::MAGPIE_SCALING_WINDOW_CLASS);
+        let selection = json!({"captureValues":{"window_capture":selector,"game_capture":selector}});
+        assert!(plan("Game", &selection, "win32").is_err());
+    }
+    #[test]
     fn monitor_gets_desktop_audio() {
         let p = plan(
             "Screen",
@@ -973,7 +1010,7 @@ mod tests {
             json!({"inputKind":"window_capture","sceneItemEnabled":true}),
         ];
         assert_eq!(
-            capture_item(&items, true).unwrap()["inputKind"],
+            capture_item(&items, true, "").unwrap()["inputKind"],
             "window_capture"
         );
     }

@@ -41,6 +41,7 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
   const [saving, setSaving] = useState(false);
   const [loadingCaptureSource, setLoadingCaptureSource] = useState(false);
   const dirtyRef = useRef(false);
+  const literalEdited = useRef(false);
 
   const load = useCallback(async (preserveDraft = false) => {
     const next = await invokeIpc<WindowSceneSwitcherState>(
@@ -62,6 +63,19 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
       void load(true).catch(() => setMessage(t("sceneSwitcher.status.loadFailed")));
     });
   }, [load, t]);
+
+  useEffect(() => {
+    if (window.gsmEnv?.platform !== "win32") return;
+    let current = true;
+    literalEdited.current = false;
+    setLiteralTitle("");
+    void invokeIpc<WindowSceneSwitcherSuggestion | null>("scene-switcher.suggestRule", scene.id)
+      .then(suggestion => {
+        if (current && !literalEdited.current) setLiteralTitle(suggestion?.windowTitle ?? "");
+      })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [scene.id]);
 
   const patternError = useMemo(() => getPatternError(titlePattern), [titlePattern]);
   const hasValidPattern = Boolean(titlePattern.trim()) && !patternError;
@@ -122,6 +136,7 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
 
   const useCaptureSource = useCallback(async () => {
     if (loadingCaptureSource || saving) return;
+    literalEdited.current = true;
     setLoadingCaptureSource(true);
     try {
       const suggested = await invokeIpc<WindowSceneSwitcherSuggestion | null>(
@@ -203,7 +218,10 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
           type="text"
           value={literalTitle}
           placeholder={t("sceneSwitcher.literalPlaceholder")}
-          onChange={(event) => setLiteralTitle(event.target.value)}
+          onChange={(event) => {
+            literalEdited.current = true;
+            setLiteralTitle(event.target.value);
+          }}
           spellCheck={false}
         />
         <div className="scene-switcher-settings__helpers">

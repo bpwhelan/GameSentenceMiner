@@ -268,6 +268,7 @@ fn obs_settings_migrate_from_the_active_scene_and_stay_global_after_switching() 
     );
     let doc = read_object(&file).unwrap();
     let obs = &doc["configs"]["Game"]["obs"];
+    assert_eq!(doc["configs"]["Game"]["native_capture"]["fps"], 24);
     assert_eq!(obs["recording_fps"], 24);
     assert_eq!(obs["port"], 7333);
     assert_eq!(&doc["configs"]["Default"]["obs"], obs);
@@ -292,6 +293,20 @@ fn obs_settings_migrate_from_the_active_scene_and_stay_global_after_switching() 
     scopes::update(&file, |doc| scopes::activate(doc, "Default")).unwrap();
     scopes::apply(&file, &edit).unwrap();
     assert!(scopes::apply(&file, &edit).is_err());
+    let capture = scopes::read(&file, &json!({"view":"capture"})).unwrap();
+    assert!(capture["target"].is_null());
+    assert!(capture["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["path"] == "native_capture.fps" && f["value"] == 24 && f["global"] == true));
+    let video_edit = |fps| {
+        json!({"op":"edit","view":"capture","changes":[
+            {"path":"native_capture.fps","before":24,"value":fps,"pinned":false}
+        ]})
+    };
+    assert!(scopes::apply(&file, &video_edit(61)).is_err());
+    scopes::apply(&file, &video_edit(60)).unwrap();
     scopes::apply(
         &file,
         &json!({"op":"createScene","base":"Default","name":"Frozen","follow":false}),
@@ -300,6 +315,7 @@ fn obs_settings_migrate_from_the_active_scene_and_stay_global_after_switching() 
     let doc = read_object(&file).unwrap();
     for profile in doc["configs"].as_object().unwrap().values() {
         assert_eq!(profile["obs"]["recording_fps"], 12);
+        assert_eq!(profile["native_capture"]["fps"], 60);
     }
     assert!(!doc["profile_layers"]["scenes"]["Frozen"]["overrides"]
         .as_object()

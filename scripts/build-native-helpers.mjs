@@ -11,6 +11,7 @@ export async function buildNativeHelpers(profile) {
   const agentFlags = profile === 'release' ? ['--release'] : [];
   for (const args of [
     ['build', '--locked', '--release', '--manifest-path', 'GSM_Overlay/input_server/Cargo.toml', '--target-dir', inputTarget],
+    ['build', '--locked', ...agentFlags, '-p', 'gsm-replay', '--target-dir', agentTarget],
     ['build', '--locked', ...agentFlags, '--manifest-path', 'native/gsm-agent/Cargo.toml', '--bin', 'gsm-agent-host', '--target-dir', agentTarget],
   ]) {
     await new Promise((resolve, reject) => {

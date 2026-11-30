@@ -6,11 +6,16 @@ pub(super) struct Settings {
     disabled: bool,
     longplay: bool,
     enable_replay: bool,
+    pub(super) capture_magpie: bool,
     mute_desktop: bool,
     fps: u32,
     seconds: u32,
 }
 impl Settings {
+    pub(super) fn recording_enabled(self) -> bool {
+        !self.disabled && self.enable_replay
+    }
+
     pub(super) fn from_profile(profile: &Value) -> Self {
         let obs = &profile["obs"];
         let fps = obs["recording_fps"].as_u64().unwrap_or(15).clamp(1, 120) as u32;
@@ -23,6 +28,7 @@ impl Settings {
             automatic: obs["automatically_manage_replay_buffer"] != false,
             disabled: obs["disable_recording"] == true,
             longplay: profile["features"]["generate_longplay"] == true,
+            capture_magpie: obs["capture_magpie_output"] == true,
             enable_replay: obs["replay_buffer_enabled"] != false,
             mute_desktop: obs["disable_desktop_audio_on_connect"] == true,
             fps: if screenshot["animated"] == true {
@@ -79,7 +85,7 @@ impl ReplayPolicy {
             self.active = Some(active);
         }
     }
-    fn decision(&mut self, state: &Value, now: Instant) -> Option<(bool, bool)> {
+    pub(super) fn decision(&mut self, state: &Value, now: Instant) -> Option<(bool, bool)> {
         let settings = self.settings?;
         let epoch = state["scene_epoch"].as_u64();
         if self.epoch != epoch || !settings.automatic || settings.disabled {
@@ -127,6 +133,16 @@ fn elapsed(start: &mut Option<Instant>, condition: bool, now: Instant) -> Durati
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magpie_capture_is_opt_in_for_all_screenshot_backends() {
+        assert!(!Settings::from_profile(&json!({})).capture_magpie);
+        for backend in ["auto", "obs", "wgc"] {
+            let settings = Settings::from_profile(&json!({"obs":{"capture_magpie_output":true},
+                "advanced":{"screenshot_capture_backend_v2":backend}}));
+            assert!(settings.capture_magpie);
+        }
+    }
 
     fn policy(active: bool) -> ReplayPolicy {
         ReplayPolicy {
@@ -227,7 +243,7 @@ impl Obs {
         let mut last_directory = None;
         loop {
             let desired = rx.borrow_and_update().clone();
-            if self.0.shutting_down.load(Ordering::Acquire) {
+            if self.capture_tasks_stopping() {
                 return;
             }
             if let Some((id, settings)) = desired.as_ref() {

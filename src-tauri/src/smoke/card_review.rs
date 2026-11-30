@@ -84,3 +84,48 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     }
     Ok(json!({"confirmation_ms":confirmation_ms,"review_render_ms":render_ms}))
 }
+
+pub(super) async fn mining(app: &AppHandle) -> Result<Value, String> {
+    let service = app.state::<std::sync::Arc<crate::mining::MiningService>>();
+    let started = Instant::now();
+    crate::mining::pipeline::spawn_card_processing(app.clone(), service.inner().clone(), 101, None);
+    let label = "gsm-session-review";
+    wait(
+        app,
+        label,
+        "return !!document.querySelector('.cr-editor textarea')",
+    )
+    .await?;
+    let editor_ms = started.elapsed().as_millis();
+    std::fs::write(
+        app.state::<crate::settings::Settings>()
+            .paths
+            .active
+            .join("review-ready"),
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    let invoke = |channel, data: Value| async move {
+        crate::card_dialog::invoke(app, label, channel, &data).await
+    };
+    let list = invoke("cardDialog.list", json!({})).await?;
+    let id = &list["entries"][0]["id"];
+    let form = invoke("cardDialog.form", json!({"entry":id})).await?;
+    let duration = form["audio"]["duration"].as_f64().ok_or("Missing audio")?;
+    if duration < 1.0 || form["animated"] != true {
+        return Err("The queued review did not include editable audio and an animation".into());
+    }
+    let result = invoke(
+        "cardDialog.save",
+        json!({"entry":id, "edit":{
+            "sentence":form["sentence"],"translation":form["translation"],"voice":true,
+            "nsfw":false,"audio":0,"start":0.25,"end":0.75,"cuts":[],
+            "picture":0,"previousPicture":0,"dialogue":0
+        }}),
+    )
+    .await?;
+    if result != "saved" {
+        return Err(format!("Review edit did not save: {result}"));
+    }
+    Ok(json!({"editor_ms":editor_ms, "total_ms":started.elapsed().as_millis()}))
+}

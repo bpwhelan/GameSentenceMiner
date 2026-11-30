@@ -12,6 +12,7 @@ const MENU_PREFIX: &str = "tray::";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum TrayVisualState {
+    Recording { text_intake_paused: bool },
     Loading,
     Ready,
     Paused,
@@ -24,8 +25,11 @@ impl TrayVisualState {
         backend_status_ready: bool,
         ready_indicator_active: bool,
         text_intake_paused: bool,
+        native_recording: bool,
     ) -> Self {
-        if !backend_connected || !backend_status_ready {
+        if native_recording {
+            Self::Recording { text_intake_paused }
+        } else if !backend_connected || !backend_status_ready {
             Self::Loading
         } else if text_intake_paused {
             Self::Paused
@@ -38,6 +42,7 @@ impl TrayVisualState {
 
     pub fn suffix(self) -> Option<&'static str> {
         match self {
+            Self::Recording { .. } => Some("recording"),
             Self::Loading => Some("loading"),
             Self::Ready => Some("ready"),
             Self::Paused => Some("paused"),
@@ -47,6 +52,12 @@ impl TrayVisualState {
 
     pub fn tooltip(self) -> &'static str {
         match self {
+            Self::Recording {
+                text_intake_paused: true,
+            } => "GameSentenceMiner (Native Capture Recording, Text Intake Paused)",
+            Self::Recording {
+                text_intake_paused: false,
+            } => "GameSentenceMiner (Native Capture Recording)",
             Self::Loading => "GameSentenceMiner (Starting up)",
             Self::Ready => "GameSentenceMiner (Ready)",
             Self::Paused => "GameSentenceMiner (Text Intake Paused)",
@@ -237,14 +248,7 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
     Ok(menu)
 }
 
-pub fn update_backend_status(
-    app: &tauri::AppHandle,
-    ipc: bool,
-    status_ready: bool,
-    ready_active: bool,
-    paused: bool,
-) {
-    let next = TrayVisualState::from_status(ipc, status_ready, ready_active, paused);
+pub fn set_visual_state(app: &tauri::AppHandle, next: TrayVisualState) {
     let changed = {
         let Some(tray_state) = app.try_state::<TrayState>() else {
             return;
@@ -434,23 +438,23 @@ mod tests {
     #[test]
     fn tray_visual_state_and_tooltips_match_electron_priority() {
         assert_eq!(
-            TrayVisualState::from_status(false, true, true, true),
+            TrayVisualState::from_status(false, true, true, true, false),
             TrayVisualState::Loading
         );
         assert_eq!(
-            TrayVisualState::from_status(true, false, true, false),
+            TrayVisualState::from_status(true, false, true, false, false),
             TrayVisualState::Loading
         );
         assert_eq!(
-            TrayVisualState::from_status(true, true, true, true),
+            TrayVisualState::from_status(true, true, true, true, false),
             TrayVisualState::Paused
         );
         assert_eq!(
-            TrayVisualState::from_status(true, true, true, false),
+            TrayVisualState::from_status(true, true, true, false, false),
             TrayVisualState::Ready
         );
         assert_eq!(
-            TrayVisualState::from_status(true, true, false, false),
+            TrayVisualState::from_status(true, true, false, false, false),
             TrayVisualState::Normal
         );
         assert_eq!(
@@ -459,6 +463,23 @@ mod tests {
         );
         assert_eq!(TrayVisualState::Normal.suffix(), None);
         assert_eq!(TrayVisualState::Loading.suffix(), Some("loading"));
+    }
+
+    #[test]
+    fn recording_badge_stays_visible_during_startup_and_intake_pause() {
+        let starting = TrayVisualState::from_status(false, false, false, false, true);
+        assert_eq!(starting.suffix(), Some("recording"));
+        assert_eq!(
+            starting.tooltip(),
+            "GameSentenceMiner (Native Capture Recording)"
+        );
+
+        let paused = TrayVisualState::from_status(true, true, true, true, true);
+        assert_eq!(paused.suffix(), Some("recording"));
+        assert_eq!(
+            paused.tooltip(),
+            "GameSentenceMiner (Native Capture Recording, Text Intake Paused)"
+        );
     }
 
     #[test]

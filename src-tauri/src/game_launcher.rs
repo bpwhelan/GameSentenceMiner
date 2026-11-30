@@ -348,7 +348,7 @@ pub fn stop(app: &tauri::AppHandle) {
 
 async fn current_obs_scene_id(app: &tauri::AppHandle) -> Option<String> {
     let obs = app.try_state::<crate::obs::Obs>()?.inner().clone();
-    let scene = obs.invoke(app, "obs.getCurrentScene", &[]).await.ok()?;
+    let scene = obs.current_scene(app).await.ok()?;
     scene["id"]
         .as_str()
         .map(str::trim)
@@ -359,26 +359,10 @@ async fn current_obs_scene_id(app: &tauri::AppHandle) -> Option<String> {
 async fn detect_executable(app: &tauri::AppHandle, scene_id: &str) -> Option<String> {
     let scene_id = validate_scene_id(scene_id).ok()?;
     let obs = app.try_state::<crate::obs::Obs>()?.inner().clone();
-    let exe = obs
-        .invoke(
-            app,
-            "obs.getExecutableNameFromSource",
-            &[Value::String(scene_id.clone())],
-        )
-        .await
-        .ok()?
-        .as_str()
-        .unwrap_or("")
-        .to_owned();
+    let (_, title, exe) = obs.capture_identity_for_scene(app, Some(&scene_id)).await?;
     if exe.trim().is_empty() {
         return None;
     }
-    let title = obs
-        .invoke(app, "obs.getWindowTitleFromSource", &[Value::String(scene_id)])
-        .await
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
 
     let windows = tauri::async_runtime::spawn_blocking(crate::capture_windows::list)
         .await

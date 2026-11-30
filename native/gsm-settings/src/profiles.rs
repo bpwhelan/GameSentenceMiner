@@ -16,11 +16,12 @@ impl Profiles {
     }
     pub fn get(&self, exe: &str, scene: Option<&str>) -> Result<Value> {
         let all = self.list()?;
-        Ok(all
-            .get(key(exe, scene))
-            .or_else(|| all.get(key(exe, None)))
-            .cloned()
-            .unwrap_or(Value::Null))
+        Ok(Self::lookup(&all, exe, scene).clone())
+    }
+    /// Look up a profile in a normalized snapshot returned by `list`.
+    pub fn lookup<'a>(all: &'a Value, exe: &str, scene: Option<&str>) -> &'a Value {
+        all.get(key(exe, scene))
+            .unwrap_or_else(|| &all[key(exe, None)])
     }
     pub fn upsert(&self, patch: Value) -> Result<Value> {
         let exe = patch["exeName"]

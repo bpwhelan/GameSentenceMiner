@@ -472,7 +472,8 @@ export function isFieldVisible(
         (path === 'advanced.wgc_capture_fps' ||
             path === 'advanced.mute_game_on_minimize' ||
             path === 'advanced.mute_game_on_background' ||
-            path === 'advanced.mute_game_on_background_delay_seconds') &&
+            path === 'advanced.mute_game_on_background_delay_seconds' ||
+            path === 'advanced.allow_automatic_browser_mute') &&
         !context.isSearch &&
         !isWindowsPlatform()
     ) {
@@ -578,6 +579,10 @@ export function isFieldDisabled(path: string, values: Record<string, unknown>): 
         values['advanced.mute_game_on_background'] === false
     ) {
         return true;
+    }
+    if (path === 'advanced.allow_automatic_browser_mute') {
+        return values['advanced.mute_game_on_minimize'] !== true &&
+            values['advanced.mute_game_on_background'] !== true;
     }
     if (path === 'vad.beginning_offset' && values['vad.trim_beginning'] === false) {
         return true;
@@ -878,6 +883,7 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
                 'advanced.mute_game_on_minimize',
                 'advanced.mute_game_on_background',
                 'advanced.mute_game_on_background_delay_seconds',
+                'advanced.allow_automatic_browser_mute',
             ],
         },
         {
@@ -1269,7 +1275,7 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
         {
             id: 'obs-recording',
             titleKey: 'mining.cards.obsRecording',
-            fields: ['obs.disable_recording', 'obs.recording_fps'],
+            fields: ['obs.disable_recording', 'obs.recording_fps', 'obs.capture_magpie_output'],
         },
         {
             id: 'obs-replay',

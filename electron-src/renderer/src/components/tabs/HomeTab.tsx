@@ -9,6 +9,7 @@ import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
 import { HomeGameMenu } from "./HomeGameMenu";
+import { NativeReplayPanel } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
 import type { GsmStatus, ObsCaptureMode, ObsScene, ObsWindow } from "../../types/models";
@@ -52,7 +53,6 @@ const ANKI_BEACON_GITHUB_URL = "https://github.com/bpwhelan/AnkiBeacon";
 const platform = (window.gsmEnv?.platform ?? "win32") as string;
 const isWindows = platform === "win32";
 const isLinux = platform === "linux";
-const canEnumerateWindows = isWindows || isLinux;
 
 function getDefaultCaptureMode(windowOption: ObsWindow | undefined | null): ObsCaptureMode {
   if (windowOption?.captureValues?.window_capture) return "window_capture";
@@ -460,6 +460,19 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   /* ---- Status ---------------------------------------------------- */
   const [status, setStatus] = useState<GsmStatus | null>(null);
+  const [nativeCapture, setNativeCapture] = useState(false);
+  const canEnumerateWindows = isWindows || isLinux || nativeCapture;
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    void invokeIpc<{active: boolean}>("obs.native.preference")
+      .then(value => { if (current) setNativeCapture(value?.active === true); }).catch(() => {});
+    const unsubscribe = onIpc("obs.native.changed", (_, value) => {
+      current = false;
+      setNativeCapture((value as { active: boolean }).active);
+    });
+    return () => { current = false; unsubscribe(); };
+  }, [active]);
   const [statusError, setStatusError] = useState(false);
   const overlayStartup = useOverlayStartupOptions(active);
   const [overlayRunning, setOverlayRunning] = useState(false);
@@ -587,7 +600,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       windowRequestPending.current = false;
       setWindowsLoading(false);
     }
-  }, []);
+  }, [canEnumerateWindows]);
 
   useEffect(() => {
     setPickerWindowsReady(false);
@@ -622,7 +635,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   useEffect(() => {
     if (!active) return;
     return startVisiblePolling(loadScenes, SCENE_POLL_MS);
-  }, [active, loadScenes]);
+  }, [active, loadScenes, nativeCapture]);
 
   // Capture card probe state
   useEffect(() => {
@@ -630,7 +643,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     invokeIpc<boolean>("obs.getCaptureCardProbeEnabled")
       .then((v) => setCaptureCardEnabled(Boolean(v)))
       .catch(() => setCaptureCardEnabled(false));
-  }, [active]);
+  }, [active, nativeCapture]);
 
   // Clear stale override state if the selection disappears during a refresh.
   useEffect(() => {
@@ -665,7 +678,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const canCreateScene = Boolean(
     canEnumerateWindows &&
       selectedWindow &&
-      (isCaptureCardSelection || isMonitorSelection || isLinux ||
+      (isCaptureCardSelection || isMonitorSelection || !isWindows ||
         isCaptureModeAvailable(selectedWindow, selectedCaptureMode)),
   );
 
@@ -687,7 +700,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       });
 
     return () => { cancelled = true; };
-  }, [active, selectedSceneId]);
+  }, [active, selectedSceneId, nativeCapture]);
 
   // Load the per-scene game executable path (Linux) when the selected scene changes.
   useEffect(() => {
@@ -1016,6 +1029,13 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           previewsEnabled={isWindows && pickerWindowsReady} onSelect={handleWindowSelectionChange}
           onRefresh={() => loadWindows(false, true)} />
 
+        {nativeCapture && !isWindows && (
+          <button type="button" className="secondary" onClick={async () => {
+            try { await invokeIpc("obs.native.permission"); await loadWindows(false, true); }
+            catch { setSceneCreateError(true); }
+          }}>{t("nativeReplay.permission")}</button>
+        )}
+
         {/* Capture mode selector */}
         {canSelectCaptureMode && <div className="home-row home-row--capture-mode">
           <label className="home-row__label" htmlFor="home-capture-mode-window">
@@ -1078,7 +1098,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               <input
                 id="home-capture-card-toggle"
                 type="checkbox"
-                disabled={!canEnumerateWindows || sceneCreating}
+                disabled={!canEnumerateWindows || nativeCapture || sceneCreating}
                 checked={captureCardEnabled}
                 onChange={(e) => void handleCaptureCardToggle(e.target.checked)}
               />
@@ -1236,6 +1256,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               )}
             </section>
 
+            {nativeCapture && selectedScene && !isHelperScene && <NativeReplayPanel key={selectedScene.id}
+              active={active} gameId={selectedScene.id} gameName={selectedScene.name} />}
             <HomeProfileSelector active={active} scene={isHelperScene ? undefined : selectedScene?.name} />
             <details className="home-game-details" hidden={isHelperScene || !selectedScene} onToggle={event => setGameOptionsOpen(event.currentTarget.open)}>
               <summary>{t("reader.gameOptions")}</summary>
@@ -1304,7 +1326,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                 variant={gsmVariant}
                 tooltip={gsmTooltip}
               />
-              <StatusPill
+              {!nativeCapture && <StatusPill
                 icon="general"
                 label={t("home.status.obs")}
                 text={obsOk ? t("home.status.connected") : t("home.status.disconnected")}
@@ -1312,7 +1334,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                 tooltip={obsOk ? t("home.status.tooltipObsConnected") : t("home.status.tooltipObsDisconnected")}
                 onClick={openOBS}
                 clickable
-              />
+              />}
               <StatusPill
                 icon="backups"
                 label={t("home.status.anki")}

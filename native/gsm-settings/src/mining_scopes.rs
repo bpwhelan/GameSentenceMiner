@@ -71,6 +71,18 @@ pub(crate) fn prepare(doc: &mut Value, previous: &Value, file: &Path) -> Result<
         .cloned()
         .unwrap_or_default();
     let mut conflict = false;
+    // The native recorder previously took its frame rate from the OBS settings.
+    if !shared_values.contains_key("native_capture.fps")
+        && previous["configs"][&active]["native_capture"]["fps"].is_null()
+    {
+        if let Some(fps) = shared_values
+            .get("obs.recording_fps")
+            .unwrap_or(&doc["configs"][&active]["obs"]["recording_fps"])
+            .as_u64()
+        {
+            shared_values.insert("native_capture.fps".into(), json!(fps.clamp(1, 60)));
+        }
+    }
     for (key, field) in FIELDS.iter().filter(|(_, f)| f.scope == Scope::Shared) {
         if !shared_values.contains_key(key) {
             let chosen = get(&doc["configs"][&active], key).unwrap_or(&field.default);
@@ -242,6 +254,7 @@ enum View {
     Scope,
     Mining,
     Obs,
+    Capture,
 }
 
 impl View {
@@ -250,6 +263,7 @@ impl View {
             None => Ok(Self::Scope),
             Some("mining") => Ok(Self::Mining),
             Some("obs") => Ok(Self::Obs),
+            Some("capture") => Ok(Self::Capture),
             _ => Err("Unknown settings view".into()),
         }
     }
@@ -257,11 +271,22 @@ impl View {
     fn includes(self, key: &str) -> bool {
         match self {
             Self::Scope => true,
-            Self::Mining => !["obs.", "overlay.", "text_processing.", "advanced.cloud_sync_"]
-                .iter()
-                .any(|prefix| key.starts_with(prefix)),
+            Self::Mining => ![
+                "obs.",
+                "native_capture.",
+                "overlay.",
+                "text_processing.",
+                "advanced.cloud_sync_",
+            ]
+            .iter()
+            .any(|prefix| key.starts_with(prefix)),
             Self::Obs => key.starts_with("obs."),
+            Self::Capture => key.starts_with("obs.") || key.starts_with("native_capture."),
         }
+    }
+
+    fn capture_page(self) -> bool {
+        matches!(self, Self::Obs | Self::Capture)
     }
 
     fn shows(self, scope: Scope, target: Option<&str>) -> bool {
@@ -301,7 +326,7 @@ fn snapshot(doc: &Value, target: Option<&str>, view: View) -> Result<Value> {
         .map(|(n, p)| json!({"name":n,"parent":parent(doc,n),"scenes":p["scenes"]}))
         .collect();
     let active = current(doc)?;
-    let fps_profile = if view == View::Obs {
+    let fps_profile = if view.capture_page() {
         Some(active)
     } else {
         target
@@ -394,7 +419,7 @@ pub fn read(path: &Path, request: &Value) -> Result<Value> {
         return Err("Mining settings have not been prepared".into());
     }
     let view = View::from_request(request)?;
-    let target = if view == View::Obs {
+    let target = if view.capture_page() {
         None
     } else if request.get("target").is_none() {
         Some(current(&doc)?)
@@ -476,10 +501,10 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
             return Err("Mining settings have not been prepared".into());
         }
         let view = View::from_request(req)?;
-        if view == View::Obs && req["op"] != "edit" {
-            return Err("Expected an OBS settings edit".into());
+        if view.capture_page() && req["op"] != "edit" {
+            return Err("Expected a capture settings edit".into());
         }
-        let mut target = req["target"].as_str().filter(|_| view != View::Obs);
+        let mut target = req["target"].as_str().filter(|_| !view.capture_page());
         if target.is_some_and(|n| !doc["configs"][n].is_object()) {
             return Err("Profile no longer exists".into());
         }

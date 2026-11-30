@@ -440,20 +440,8 @@ pub async fn refresh_capture(app: &tauri::AppHandle) {
 
 async fn resolve_capture_exe_name(app: &tauri::AppHandle) -> Option<String> {
     let obs = app.try_state::<crate::obs::Obs>()?.inner().clone();
-    let scene = obs.invoke(app, "obs.getCurrentScene", &[]).await.ok()?;
-    let scene_id = scene["id"].as_str().filter(|s| !s.is_empty())?.to_owned();
-    let exe = obs
-        .invoke(
-            app,
-            "obs.getExecutableNameFromSource",
-            &[Value::String(scene_id)],
-        )
-        .await
-        .ok()?;
-    exe.as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    let (_, _, exe) = obs.capture_identity_for_scene(app, None).await?;
+    (!exe.trim().is_empty()).then(|| exe.trim().to_owned())
 }
 
 pub fn set_target(app: &tauri::AppHandle, source: &str, target: Option<GamePrivilegeTarget>) {

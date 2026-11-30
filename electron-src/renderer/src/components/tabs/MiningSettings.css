@@ -1530,6 +1530,30 @@
     display: none;
 }
 
+.native-capture-fields {
+    display: grid;
+    gap: 16px;
+    max-width: 740px;
+}
+
+.native-capture-fields .mining-card-body {
+    display: grid;
+    gap: 12px;
+    padding: 12px 16px 16px;
+}
+
+.native-capture-fields p {
+    margin: 0 0 4px;
+    color: var(--gsm-text-muted);
+}
+
+.native-capture-fields label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    align-items: center;
+    gap: 12px;
+}
+
 /* --- Responsive Breakpoints --- */
 
 @media (max-width: 900px) {

@@ -17,19 +17,19 @@ const OUTPUT_PROBE_INTERVAL: Duration = Duration::from_secs(1);
 const OUTPUT_BLANK_GRACE: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
-struct SceneOutputProbe {
+pub(super) struct SceneOutputProbe {
     last_sample: Option<Instant>,
     blank_since: Option<Instant>,
-    active: Option<bool>,
+    pub(super) active: Option<bool>,
 }
 
 impl SceneOutputProbe {
-    fn due(&self, now: Instant) -> bool {
+    pub(super) fn due(&self, now: Instant) -> bool {
         self.last_sample
             .is_none_or(|last| now.duration_since(last) >= OUTPUT_PROBE_INTERVAL)
     }
 
-    fn record(&mut self, visible: Option<bool>, now: Instant) {
+    pub(super) fn record(&mut self, visible: Option<bool>, now: Instant) {
         self.last_sample = Some(now);
         if visible == Some(false) {
             // Keep a previously usable capture available through a fade to black.
@@ -57,6 +57,8 @@ struct Control {
     directory: Option<String>,
     replay_seconds: Option<u32>,
     profiles: Profiles,
+    #[cfg(windows)]
+    native_window: super::window_state::Sampler,
     smoke_fixture: bool,
 }
 
@@ -90,6 +92,110 @@ impl Default for Session {
 }
 
 impl Session {
+    pub(super) async fn wait_for_refresh(&self) {
+        let _ = tokio::time::timeout(Duration::from_secs(1), self.wake.notified()).await;
+    }
+
+    pub(super) fn publish_native(
+        &self,
+        game: &Value,
+        source: &Value,
+        output: Option<bool>,
+        status: &Value,
+        paths: &super::config::Paths,
+    ) -> Option<super::policy::Settings> {
+        let mut control = self.control.lock().unwrap();
+        let name = text(game, "name");
+        let id = text(game, "id");
+        let live = status["running"] == true;
+        let mut next = empty(name, id);
+        next["active"] = json!(output);
+        next["available"] = json!(output == Some(true) && source["on_screen"] != false);
+        next["source_name"] = source["name"].clone();
+        next["capture_kind"] = json!(source["kind"].as_str().unwrap_or("window"));
+        if source.is_object() {
+            let title = text(source, "name");
+            let exe = text(source, "app");
+            next["window_info"] =
+                json!({"title":title,"exe":exe,"window_class":text(source,"window_class")});
+            if source["kind"] == "window" {
+                let selector = Selector {
+                    exe: exe.into(),
+                    window_class: text(source, "window_class").into(),
+                    ..Selector::default()
+                };
+                next["browser_source"] = json!(selector.is_browser_source());
+            }
+            let mut parts = text(source, "id").split(':');
+            if let (Some(platform), Some("window"), Some(handle)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                let hwnd = match platform {
+                    "windows" => u64::from_str_radix(handle.trim_start_matches("0x"), 16).ok(),
+                    "x11" | "macos" => handle.parse().ok(),
+                    _ => None,
+                };
+                let pid = parts.next().and_then(|v| v.parse::<u32>().ok());
+                next["target_id"] = json!(hwnd);
+                next["target_pid"] = json!(pid);
+                let process_path = pid.and_then(crate::capture_windows::process_path);
+                // The Windows source catalog exposes a display label without the file extension.
+                #[cfg(windows)]
+                if let Some(filename) = process_path
+                    .as_deref()
+                    .and_then(|path| std::path::Path::new(path).file_name())
+                    .and_then(|name| name.to_str())
+                {
+                    next["window_info"]["exe"] = json!(filename);
+                }
+                let path = process_path.unwrap_or_else(|| exe.into());
+                next["process_path"] = json!(path);
+                #[cfg(windows)]
+                if let (Some(id), Some(pid)) = (hwnd, pid) {
+                    let mut displays = super::window_state::Displays::default();
+                    let target = Target {
+                        id,
+                        pid,
+                        path,
+                        visible: true,
+                    };
+                    let frame = control
+                        .native_window
+                        .sample(&target, title, displays.bounds());
+                    next["displays"] = json!(displays.bounds());
+                    next["window_inactive"] = json!(matches!(
+                        frame["data"].as_str(),
+                        Some("minimized" | "obscured" | "background")
+                    ));
+                    if frame["data"] == "closed" {
+                        next["active"] = json!(false);
+                        next["available"] = json!(false);
+                    }
+                    next["window_state"] = frame;
+                }
+            }
+        }
+        if next["window_state"].is_null() {
+            let state = match output {
+                Some(true) => "active",
+                Some(false) => "closed",
+                None => "unknown",
+            };
+            next["window_state"] = json!({"type":"window_state","data":state,
+                "game":name,"target_hwnd":next["target_id"],"obs_output_active":next["available"]});
+        }
+        control.connection = Some("native-replay".into());
+        control.replay_active = Some(live);
+        control.recording = Some(live && status["longplay"].is_object());
+        control.replay_seconds = status["replay_seconds"].as_u64().map(|n| n as u32);
+        control.directory = Some(paths.recordings.to_string_lossy().into_owned());
+        let _ = control
+            .profiles
+            .reconcile(&paths.base.join("config.json"), name, id, None);
+        self.publish(next, &control);
+        control.profiles.settings
+    }
+
     pub(super) fn has_window_hooks(&self) -> bool {
         #[cfg(windows)]
         {
@@ -99,6 +205,12 @@ impl Session {
         {
             false
         }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn desired_game_mute(&self, policy: &mut super::game_audio::Policy) -> Option<u32> {
+        let control = self.control.lock().unwrap();
+        self.with_state(|session| policy.for_session(session, control.profiles.audio, Instant::now()))
     }
     pub(super) fn with_state<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
         read(&self.state.borrow())
@@ -189,6 +301,15 @@ impl Session {
         self.publish(empty(name, id), &control);
         self.wake.notify_one();
     }
+
+    /// A change to the temporary scaler input does not invalidate the game HWND.
+    pub(super) fn rescan_items(&self) {
+        let mut control = self.control.lock().unwrap();
+        if !control.smoke_fixture {
+            control.generation += 1;
+            self.wake.notify_one();
+        }
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -197,6 +318,10 @@ struct Source {
     id: String,
     name: String,
     selector: Option<Selector>,
+    item_id: Option<i64>,
+    has_magpie: bool,
+    magpie_source: Option<String>,
+    embedded_audio: Option<Value>,
     browser_source: bool,
     inspected: bool,
 }
@@ -245,7 +370,7 @@ fn visual(item: &Value) -> bool {
         && !kind.starts_with("coreaudio_")
 }
 
-fn nonblank(data: &Value) -> Option<bool> {
+pub(super) fn nonblank(data: &Value) -> Option<bool> {
     let raw = data.as_str()?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(raw.split_once(',').map_or(raw, |(_, encoded)| encoded))
@@ -348,6 +473,10 @@ impl Obs {
             id: id.into(),
             name: String::new(),
             selector: None,
+            item_id: None,
+            has_magpie: false,
+            magpie_source: None,
+            embedded_audio: None,
             browser_source: false,
             inspected: false,
         };
@@ -373,15 +502,26 @@ impl Obs {
             request["sceneItemEnabled"] = json!(false);
             self.call(app, "SetSceneItemEnabled", request).await?;
         }
+        let paired: Vec<_> = items.iter()
+            .filter_map(|item| super::magpie_capture::paired_item(id, text(item, "sourceName")))
+            .collect();
+        source.has_magpie = !paired.is_empty();
+        let is_original = |i: &Value| i["sceneItemId"].as_i64().is_some_and(|v| paired.contains(&v));
         let mut sources = items
             .iter()
-            .filter(|i| visual(i) && !is_helper(i))
+            .filter(|i| {
+                (visual(i) || is_original(i)) && !is_helper(i)
+                    && super::magpie_capture::original_item(id, text(i, "sourceName")).is_none()
+            })
             .collect::<Vec<_>>();
-        sources.sort_by_key(|i| match text(i, "inputKind") {
-            "game_capture" => 0,
-            "window_capture" | "xcomposite_input" => 1,
-            "monitor_capture" | "dshow_input" => 2,
-            _ => 3,
+        sources.sort_by_key(|i| {
+            let order = match text(i, "inputKind") {
+                "game_capture" => 0,
+                "window_capture" | "xcomposite_input" => 1,
+                "monitor_capture" | "dshow_input" => 2,
+                _ => 3,
+            };
+            (!is_original(i), order)
         });
         for item in sources {
             let name = text(item, "sourceName");
@@ -400,6 +540,12 @@ impl Obs {
                     source.name = name.into();
                     source.browser_source = target.is_browser_source();
                     source.selector = Some(target);
+                    source.item_id = item["sceneItemId"].as_i64();
+                    source.magpie_source = super::magpie_capture::visible_source(id, &items, item)
+                        .map(str::to_owned);
+                    if settings["capture_audio"] == true {
+                        source.embedded_audio = Some(settings);
+                    }
                     break;
                 }
             }
@@ -408,10 +554,12 @@ impl Obs {
         Ok(source)
     }
 
-    pub(super) async fn sample_session(self, app: tauri::AppHandle) {
+    pub(super) async fn sample_session(
+        self,
+        app: tauri::AppHandle,
+        settings_tx: watch::Sender<Option<(String, super::policy::Settings)>>,
+    ) {
         let session = &self.0.session;
-        let (settings_tx, settings_rx) = watch::channel(None);
-        tauri::async_runtime::spawn(self.clone().apply_settings(app.clone(), settings_rx));
         let path = self
             .paths()
             .expect("initialized OBS")
@@ -430,10 +578,11 @@ impl Obs {
         #[cfg(windows)]
         let mut window_state = super::window_state::Sampler::default();
         #[cfg(windows)]
-        let mut audio = super::game_audio::Monitor::default();
-        #[cfg(windows)]
         let mut displays = super::window_state::Displays::default();
         loop {
+            if self.capture_tasks_stopping() {
+                return;
+            }
             let (current, epoch) = {
                 let control = session.control.lock().unwrap();
                 (
@@ -443,17 +592,20 @@ impl Obs {
             };
             let connection = self.0.client.primary_id();
             let connected = connection.is_some();
-            if generation != Some(current)
+            let refresh_source = generation != Some(current)
                 || refreshed.elapsed() > Duration::from_secs(10)
                 || source.as_ref().is_none_or(|s| !s.inspected)
-                || !connected
-            {
+                || !connected;
+            if refresh_source {
                 let next = if connected {
                     self.session_source(&app).await.ok()
                 } else {
                     None
                 };
-                if source != next || epoch != last_epoch {
+                let same_window = source.as_ref().zip(next.as_ref()).is_some_and(|(old, new)| {
+                    old.id == new.id && old.name == new.name && old.selector == new.selector
+                });
+                if !same_window || epoch != last_epoch {
                     target = None;
                     tracked = false;
                     output_probe = SceneOutputProbe::default();
@@ -466,6 +618,9 @@ impl Obs {
             if let Some(s) = source.as_ref() {
                 state = empty(&s.scene, &s.id);
                 state["source_name"] = json!(s.name);
+                if s.has_magpie {
+                    state["capture_source"] = json!(s.magpie_source.as_ref().unwrap_or(&s.name));
+                }
                 state["browser_source"] = json!(s.browser_source);
                 if let Some(window) = s.selector.as_ref() {
                     let selector = window.clone();
@@ -534,8 +689,8 @@ impl Obs {
                     "recommend_manual_mode":false,"obs_output_active":available});
             }
             #[cfg(windows)]
-            let audio_target;
-            let (changed, profile_changed) = {
+            let magpie_output;
+            let profile_changed = {
                 let mut control = session.control.lock().unwrap();
                 if control.smoke_fixture {
                     return;
@@ -555,27 +710,30 @@ impl Obs {
                     *previous = desired;
                     true
                 });
-                let changed = session.with_state(|old| {
-                    ["scene", "scene_id", "active", "target_pid"]
-                        .iter()
-                        .any(|key| old[*key] != state[*key])
-                });
                 #[cfg(windows)]
                 {
-                    let identity = target.as_ref()
-                        .filter(|t| connected && t.pid > 1 && t.pid != std::process::id())
-                        .map(|t| (t.id, t.pid));
-                    audio_target = audio.policy.desired(identity, text(&state["window_state"], "data"),
-                        control.profiles.audio, Instant::now());
+                    magpie_output = control.profiles.settings
+                        .filter(|s| s.capture_magpie)
+                        .and_then(|_| super::magpie_capture::resolve(&state));
                 }
                 session.publish(state, &control);
                 last_epoch = session.state.borrow()["scene_epoch"].as_u64();
-                (changed, previous_profile != control.profiles.name)
+                previous_profile != control.profiles.name
             };
             #[cfg(windows)]
-            audio.update(&app, audio_target).await;
-            if changed || profile_changed {
-                crate::auto_launcher::notify_signal(&app);
+            {
+                if connected && !self.0.shutting_down.load(std::sync::atomic::Ordering::Acquire) {
+                    let scene = source.as_ref();
+                    self.0.magpie.lock().await.update(
+                        &self,
+                        &app,
+                        scene.map_or("", |s| s.id.as_str()),
+                        scene.and_then(|s| Some((s.item_id?, magpie_output?))),
+                        scene.and_then(|s| s.embedded_audio.as_ref()),
+                        scene.is_some_and(|s| s.has_magpie),
+                        refresh_source,
+                    ).await;
+                }
             }
             let scene_name = source.as_ref().map_or("", |source| source.scene.as_str());
             if scene_name != dictionary_scene {

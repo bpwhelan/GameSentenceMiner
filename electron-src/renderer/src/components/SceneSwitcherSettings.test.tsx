@@ -81,6 +81,9 @@ describe("SceneSwitcherSettings", () => {
       (button) => button.textContent === "Use Capture Source"
     );
     expect(addDefaultRegexButton).toBeDefined();
+    expect(container.querySelector<HTMLInputElement>("#scene-switcher-literal-scene-1")?.value)
+      .toBe("Game (v2.0) - Chapter 1");
+    expect(container.querySelector<HTMLInputElement>("#scene-switcher-pattern-scene-1")?.value).toBe("");
 
     await act(async () => {
       addDefaultRegexButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));

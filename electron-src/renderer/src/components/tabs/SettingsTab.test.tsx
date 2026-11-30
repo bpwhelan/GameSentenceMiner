@@ -110,6 +110,71 @@ describe("SettingsTab data folder controls", () => {
     }
   });
 
+  it("switches Capture/OBS controls immediately and saves a native video preset together", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    let enabled = true;
+    const values: Record<string, unknown> = {
+      "native_capture.fps": 15, "native_capture.max_height": 0, "native_capture.crf": 23, "native_capture.audio": true,
+      "obs.capture_magpie_output": false, "obs.host": "localhost", "obs.recording_fps": 24, "obs.replay_buffer_duration_seconds": 90,
+      "obs.automatically_manage_replay_buffer": true, "obs.replay_buffer_enabled": true, "obs.disable_recording": false,
+    };
+    const snapshot = () => ({ active: "Default", target: null, profiles: [],
+      fields: Object.entries(values).map(([path, value]) => ({ path, value, global: true, pinned: false })) });
+    invokeMock.mockImplementation(async (channel, arg) => {
+      if (channel === "obs.native.setEnabled") enabled = arg;
+      if (channel === "obs.native.preference" || channel === "obs.native.setEnabled") return { active: enabled, enabled };
+      if (channel === "settings.mining.read") return snapshot();
+      if (channel === "settings.mining.apply") {
+        for (const edit of arg.changes) values[edit.path] = edit.value;
+        return snapshot();
+      }
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const tab = container.querySelector<HTMLButtonElement>("#settings-nav-obs")!;
+    expect(tab.textContent).toBe("Capture/OBS");
+    await act(async () => tab.click());
+    const page = container.querySelector("#settings-view-obs")!;
+    const toggle = page.querySelector<HTMLInputElement>("#native-replay-enabled")!;
+    const preset = () => page.querySelector<HTMLSelectElement>(".native-capture-fields select")!;
+    expect(preset().value).toBe("balanced");
+    const magpie = Array.from(page.querySelectorAll("label")).find(label => label.textContent?.includes("Magpie"))!
+      .querySelector("input")!;
+    expect(magpie.checked).toBe(false);
+    expect(page.querySelector('[id="mining-field-obs.host"]')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.runtime.status");
+    await act(async () => {
+      magpie.click();
+      preset().value = "animated";
+      preset().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    // Switching pages during the debounce must preserve the draft.
+    await act(async () => toggle.click());
+    expect(preset()).toBeNull();
+    expect(page.querySelector('[id="mining-field-obs.host"]')).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("obs.runtime.status");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 475)); });
+    expect(invokeMock).toHaveBeenCalledWith("settings.mining.apply", {
+      view: "capture", target: null, op: "edit", changes: [
+        expect.objectContaining({ path: "obs.capture_magpie_output", value: true }),
+        expect.objectContaining({ path: "native_capture.fps", value: 30 }),
+        expect.objectContaining({ path: "native_capture.max_height", value: 1080 }),
+        expect.objectContaining({ path: "native_capture.crf", value: 18 }),
+      ],
+    });
+    expect(values["obs.recording_fps"]).toBe(24);
+    expect(values["obs.replay_buffer_duration_seconds"]).toBe(90);
+    await act(async () => toggle.click());
+    expect(preset().value).toBe("animated");
+    const resolution = page.querySelectorAll<HTMLSelectElement>(".native-capture-fields select")[1];
+    await act(async () => {
+      resolution.value = "720";
+      resolution.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(preset().value).toBe("custom");
+  });
+
   it("opens mining in the hub and keeps the selected editor mounted across categories", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const fallback = invokeMock.getMockImplementation()!;

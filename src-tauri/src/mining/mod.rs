@@ -6,6 +6,7 @@
 pub mod furigana;
 pub(crate) mod clip_library;
 mod clip_capture;
+pub(crate) use clip_capture::{save_mining_replay, save_stable_replay};
 pub(crate) mod reader_media;
 pub(crate) mod media_folder;
 pub(crate) mod reader_audio;
@@ -54,21 +55,6 @@ impl Drop for WordGuard {
     }
 }
 
-pub struct InFlightLineGuard {
-    set: Arc<Mutex<HashSet<String>>>,
-    notify: Arc<Notify>,
-    line_id: String,
-}
-
-impl Drop for InFlightLineGuard {
-    fn drop(&mut self) {
-        if let Ok(mut guard) = self.set.lock() {
-            guard.remove(&self.line_id);
-        }
-        self.notify.notify_waiters();
-    }
-}
-
 #[derive(Default)]
 struct CachedConfig {
     stamp: Option<(u64, std::time::SystemTime)>,
@@ -107,8 +93,7 @@ pub struct MiningService {
     pub pause_history: Arc<PauseHistory>,
     pub card_lane: Arc<tokio::sync::Mutex<()>>,
     pub results: Arc<Mutex<HashMap<String, AnkiUpdateResult>>>,
-    pub in_flight_lines: Arc<Mutex<HashSet<String>>>,
-    pub result_notify: Arc<Notify>,
+    line_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     pub sentence_audio_cache: Arc<Mutex<HashMap<SentenceAudioKey, SentenceAudioCacheEntry>>>,
     pub mismatch_prompted: Mutex<HashSet<String>>,
     note_claims: Mutex<NoteClaims>,
@@ -155,8 +140,7 @@ impl MiningService {
             pause_history: Arc::new(PauseHistory::new(&data_dir)),
             card_lane: Arc::new(tokio::sync::Mutex::new(())),
             results: Arc::new(Mutex::new(HashMap::new())),
-            in_flight_lines: Arc::new(Mutex::new(HashSet::new())),
-            result_notify: Arc::new(Notify::new()),
+            line_locks: Mutex::new(HashMap::new()),
             sentence_audio_cache: Arc::new(Mutex::new(HashMap::new())),
             mismatch_prompted: Mutex::new(HashSet::new()),
             note_claims: Mutex::default(),
@@ -267,16 +251,15 @@ impl MiningService {
         }
     }
 
-    pub fn mark_line_in_flight(&self, line_id: &str) -> InFlightLineGuard {
-        let id = line_id.to_string();
-        if let Ok(mut set) = self.in_flight_lines.lock() {
-            set.insert(id.clone());
+    fn line_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.line_locks.lock().unwrap();
+        if let Some(lock) = locks.get(id).and_then(std::sync::Weak::upgrade) {
+            return lock;
         }
-        InFlightLineGuard {
-            set: Arc::clone(&self.in_flight_lines),
-            notify: Arc::clone(&self.result_notify),
-            line_id: id,
-        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(id.into(), Arc::downgrade(&lock));
+        lock
     }
 
     pub fn status_snapshot(&self) -> Value {
@@ -691,18 +674,7 @@ impl MiningService {
                 if targets.is_empty() {
                     return Ok(json!({ "attached": 0 }));
                 }
-                let saved = app.state::<crate::obs::Obs>().save_replay(app).await?;
-                let saved_path = saved["savedReplayPath"]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                    .ok_or("OBS SaveReplayBuffer did not return a replay path")?;
-                let video_path = PathBuf::from(saved_path);
-                let _ = gsm_mining::ffmpeg::wait_for_stable_file_async(
-                    video_path.clone(),
-                    Duration::from_secs(10),
-                    Duration::from_millis(100),
-                )
-                .await;
+                let video_path = save_mining_replay(app, config.paths.remove_video).await?;
                 let data_dir = self.data_dir.clone();
                 let remove_video = config.paths.remove_video;
                 let attached = tauri::async_runtime::spawn_blocking(move || {

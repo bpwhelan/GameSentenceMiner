@@ -213,6 +213,27 @@ describe("HomeTab", () => {
     expect(windowFetchCount).toBe(2);
   });
 
+  it.each([false, true])("uses the shared Games list and Add a game dialog with native capture %s", async (active) => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "settings.getSettings") return { textCaptureWizardEnabled: false };
+      if (channel === "obs.native.preference") return { active, enabled: active };
+      if (channel === "obs.native.state") return { running: false };
+      if (channel === "obs.getScenes") return [{id: "existing", name: "Saved game"}];
+      if (channel === "obs.getActiveScene") return {id: "existing", name: "Saved game"};
+      if (channel === "obs.getWindows") return [{title: "Game window", value: "window-1", targetKind: "window",
+        captureValues: {window_capture: "Game window:Class:game.exe"}}];
+      return fallback(channel);
+    });
+    await act(async () => {root.render(<I18nProvider><HomeTab active /></I18nProvider>); await flushAsyncWork();});
+    await openLibrary(container);
+    expect(container.querySelector("[data-scene-id='existing']")?.textContent).toContain("Saved game");
+    const dialog = await openAddGameDialog(container);
+    await act(async () => selectCaptureTarget(dialog, "window-1"));
+    await act(async () => { dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.click(); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({value: "window-1", sceneName: "Game window"}));
+  });
+
   it("probes game background controls only while their disclosure is open", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel: string) => {

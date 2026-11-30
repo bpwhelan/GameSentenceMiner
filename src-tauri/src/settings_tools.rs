@@ -1162,7 +1162,7 @@ pub async fn handle_ipc(
                     }
                 }
                 if scene_name.is_none() {
-                    if let Ok(cur) = obs.invoke(app, "obs.getCurrentScene", &[]).await {
+                    if let Ok(cur) = obs.current_scene(app).await {
                         scene_name = cur["name"].as_str().map(str::to_owned);
                     }
                 }

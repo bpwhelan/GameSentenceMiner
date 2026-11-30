@@ -290,8 +290,7 @@ impl Editor {
             "expressionLabel": self.config.anki.word.name,
             "sentence": self.request["sentence"], "translation": self.request["translation"],
             "picture": self.pictures[0].url, "previousPicture": self.previous[0].url,
-            "animated": self.request["pending_animated"], "animatedAvif": self.request["pending_animated"] == true
-                && self.config.screenshot.animated_settings.extension.eq_ignore_ascii_case("avif"),
+            "animated": self.request["pending_animated"],
             "reusedPicture": self.request["reusing_screenshot"], "overlayOnly": self.request["overlay_only"],
             "canScreenshot": self.dialogues[0].video.is_some(),
             "canTranslate": self.config.ai.enabled && !self.config.ai.anki_field.trim().is_empty(),
@@ -697,7 +696,7 @@ impl Editor {
             .ok_or("Invalid screenshot selection")?;
         let mut modified = edit.audio != 0;
         let mut output = PathBuf::new();
-        let mut range = Value::Null;
+        let mut bounds = [edit.start, edit.end];
         if edit.voice && !reused {
             if !audio.source.is_file() {
                 return Err("The selected audio is unavailable".into());
@@ -705,6 +704,7 @@ impl Editor {
             output = audio.source.clone();
             if audio.duration > 0.0 {
                 let keep = keep_ranges(audio.duration, edit.start, edit.end, &edit.cuts)?;
+                bounds = [keep[0][0], keep.last().unwrap()[1]];
                 let original = if audio.source_is_condensed {
                     keep_ranges(audio.duration, audio.initial_range[0], audio.initial_range[1], &audio.initial_cuts)?
                 } else {
@@ -721,29 +721,31 @@ impl Editor {
                     modified = true;
                 }
             }
-            if let Some(c) = &audio.context {
-                let length = c.range_end - c.range_start;
-                let scale = if c.rebase_on_selection_trim && audio.duration > 0.0 {
-                    length / audio.duration
-                } else {
-                    1.0
-                };
-                let start = c.range_start + edit.start * scale;
-                let end = if audio.duration > 0.0 {
-                    c.range_start + edit.end * scale
-                } else {
-                    c.range_end
-                };
-                range = if let Some(timeline) = &c.timeline {
-                    json!([
-                        timeline.to_source(start, false),
-                        timeline.to_source(end, true)
-                    ])
-                } else {
-                    json!([start, end])
-                };
-            }
         }
+        let range = if let Some(c) = &audio.context {
+            let length = c.range_end - c.range_start;
+            let scale = if c.rebase_on_selection_trim && audio.duration > 0.0 {
+                length / audio.duration
+            } else {
+                1.0
+            };
+            let start = c.range_start + bounds[0] * scale;
+            let end = if audio.duration > 0.0 {
+                c.range_start + bounds[1] * scale
+            } else {
+                c.range_end
+            };
+            if let Some(timeline) = &c.timeline {
+                json!([
+                    timeline.to_source(start, false),
+                    timeline.to_source(end, true)
+                ])
+            } else {
+                json!([start, end])
+            }
+        } else {
+            Value::Null
+        };
         let mut replay = dialogue.video.clone();
         let mut current_picture = picture.result.clone();
         let mut previous_picture = previous.result.clone();
@@ -788,6 +790,7 @@ impl Editor {
                 {"selected_lines":dialogue.lines,"line_selection_changed":edit.dialogue != 0,
                  "audio_result":dialogue.audio_result,"translation_regenerated":dialogue.translation_regenerated,
                  "audio_edit_range":range,"reusing_audio":reused,"audio_changed":modified,
+                 "audio_range_changed":edit.audio != 0 || bounds != audio.initial_range,
                  "picture_changed":edit.picture != 0,"previous_changed":edit.previous_picture != 0,
                  "replay_path":replay}
             ]),
@@ -929,22 +932,7 @@ fn render_ranges(
 }
 
 async fn fresh_replay(app: &AppHandle) -> Result<(tempfile::TempDir, PathBuf), String> {
-    let saved = app.state::<crate::obs::Obs>().save_replay(app).await?;
-    let path = PathBuf::from(
-        saved["savedReplayPath"]
-            .as_str()
-            .ok_or("OBS did not return a saved replay")?,
-    );
-    use std::time::Duration;
-    if !gsm_mining::ffmpeg::wait_for_stable_file_async(
-        path.clone(),
-        Duration::from_secs(10),
-        Duration::from_millis(100),
-    )
-    .await
-    {
-        return Err("The fresh replay could not be read".into());
-    }
+    let path = crate::mining::save_stable_replay(app).await?;
     let dir = tempfile::Builder::new()
         .prefix("gsm-card-replay-")
         .tempdir_in(media_tools(app).temp_dir)

@@ -20,16 +20,19 @@ await new Promise((resolve, reject) => {
   child.on('exit', code => code === 0 ? resolve() : reject(Error(`Native desktop build failed (${code})`)));
 });
 const basename = process.platform === 'win32' ? 'gsm-desktop.exe' : 'gsm-desktop';
+const replayName = process.platform === 'win32' ? 'gsm-replay.exe' : 'gsm-replay';
+const replay = await fs.readFile(path.join(target, profile, replayName));
 const desktop = await fs.readFile(path.join(target, profile, basename));
 const inputName = process.platform === 'win32' ? 'gsm_overlay_server.exe' : 'gsm_overlay_server';
 const inputServer = await fs.readFile(path.join(inputTarget, 'release', inputName));
-const hash = crypto.createHash('sha256').update(desktop).update(runtimeMetadata).update(inputServer).update(runtimeDirectory).digest('hex').slice(0, 20);
+const hash = crypto.createHash('sha256').update(desktop).update(replay).update(runtimeMetadata).update(inputServer).update(runtimeDirectory).digest('hex').slice(0, 20);
 const directory = path.join(launchDirectory, `${process.platform}-${process.arch}-${hash}`);
 const executable = path.join(directory, basename);
 await fs.mkdir(launchDirectory, {recursive: true});
 const staging = await fs.mkdtemp(path.join(launchDirectory, '.staging-'));
 try {
   await fs.writeFile(path.join(staging, basename), desktop, {mode: 0o755});
+  await fs.writeFile(path.join(staging, replayName), replay, {mode: 0o755});
   await fs.writeFile(path.join(staging, inputName), inputServer, {mode: 0o755});
   await fs.writeFile(path.join(staging, 'agent-runtime.json'), runtimeMetadata);
   await fs.writeFile(path.join(staging, 'agent-runtime-dir.txt'), `${runtimeDirectory}\n`);
@@ -37,7 +40,7 @@ try {
   catch (error) {
     if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code)) throw error;
     // An identical build may already be staged, including from a concurrent build.
-    for (const name of [basename, inputName, 'agent-runtime.json', 'agent-runtime-dir.txt']) {
+    for (const name of [basename, inputName, replayName, 'agent-runtime.json', 'agent-runtime-dir.txt']) {
       if (!(await fs.stat(path.join(directory, name))).isFile()) throw error;
     }
   }

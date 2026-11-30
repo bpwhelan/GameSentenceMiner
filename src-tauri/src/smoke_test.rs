@@ -23,6 +23,9 @@ mod memory;
 #[path = "smoke/archive_files.rs"]
 mod archive_files;
 
+#[cfg(windows)]
+#[path = "smoke/native_replay.rs"]
+mod native_replay;
 #[path = "smoke/longplay.rs"]
 mod longplay;
 #[path = "smoke/pythonless.rs"]
@@ -355,6 +358,8 @@ async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
         )
         .map_err(|e| e.to_string())?;
     }
+    #[cfg(windows)]
+    if suite == "native-replay" { return native_replay::run(app).await; }
     if suite == "longplay" { return longplay::run(app).await; }
     if suite == "starter-dictionary" {
         let channel = "settings.onboarding.dictionary";
@@ -411,6 +416,7 @@ async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
     if suite == "ocr-model-settings" { return model_settings::run(app).await; }
     if suite == "anki-grouping" { return anki_grouping::run(app).await; }
     if suite == "card-review" { return card_review::run(app).await; }
+    if suite == "mining-review" { return card_review::mining(app).await; }
     #[cfg(windows)]
     if suite == "speech" { return speech::run(app).await; }
     if suite == "clip-capture" { return longplay::clip_capture(app).await; }

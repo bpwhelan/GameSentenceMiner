@@ -6,7 +6,10 @@ use crate::{
 };
 use gsm_mining::{
     config::{AnkiCard, ProfileConfig},
-    policy::{image_tags, normalize_anki_sentence_line_breaks, sentence_for_current_card_html},
+    policy::{
+        image_tags, normalize_anki_sentence_line_breaks, put_selected_images_in_field,
+        sentence_for_current_card_html, windows_match,
+    },
     text::{media_filename_for_game, parse_iso_to_epoch, remove_html_and_cloze_tags, GameLine},
 };
 use serde_json::{json, Value};
@@ -37,7 +40,6 @@ impl Entry {
         self.data["status"] == status
             && self.data["profile_name"] == profile.name
             && self.data["anki_url"] == profile.anki.url
-            && !crate::mining::session_review::initializing(&self.path)
     }
 
     fn config(&self, mut profile: ProfileConfig) -> ProfileConfig {
@@ -87,6 +89,14 @@ impl Entry {
 
 fn root(app: &AppHandle) -> PathBuf {
     app.state::<Settings>().paths.active.join("session_review")
+}
+
+pub(super) async fn wait_for_mining(app: &AppHandle, id: &str) {
+    // Newly created entries use lowercase UUIDs, including on case-insensitive filesystems.
+    crate::mining::session_review::wait_for_initial_update(
+        &root(app).join(id.to_ascii_lowercase()),
+    )
+    .await;
 }
 
 fn entries(app: &AppHandle, config: &ProfileConfig, status: &str) -> Vec<Entry> {
@@ -444,10 +454,13 @@ pub(super) async fn save(
         .is_empty();
     let change_audio = settings.sentence_audio.is_active()
         && (voice != had_audio || (voice && meta["audio_changed"] == true));
+    let animation =
+        revised_animation_window(&entry.data, meta).filter(|_| settings.picture.is_active());
     let may_change = [
         (change_audio, &settings.sentence_audio.name),
         (
-            settings.picture.is_active() && meta["picture_changed"] == true,
+            settings.picture.is_active()
+                && (meta["picture_changed"] == true || animation.is_some()),
             &settings.picture.name,
         ),
         (
@@ -490,6 +503,51 @@ pub(super) async fn save(
             },
         );
         history_audio = Some(name);
+    }
+    if let Some((start, end)) = animation {
+        let tools = media_tools(app);
+        let source = PathBuf::from(
+            meta["replay_path"]
+                .as_str()
+                .ok_or("The selected replay is unavailable")?,
+        );
+        let cfg = config.clone();
+        let game = string(&entry.data["scene"]).to_owned();
+        let output = tauri::async_runtime::spawn_blocking(move || {
+            tools.video_to_animation(&source, start, end, false, &game, &cfg)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let stored = store(app, &anki, &mut entry, &output).await?;
+        let current_field = note.get_field(&settings.picture.name).unwrap_or("");
+        // Reviews saved by older versions only recorded the list of owned media.
+        let original = entry.data["screenshot_in_anki"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| {
+                names(&entry.data["owned_media"])
+                    .into_iter()
+                    .find(|name| current_field.contains(&image_tags(std::slice::from_ref(name))))
+            });
+        if let Some(tag) = original
+            .filter(|s| !s.is_empty())
+            .map(|s| image_tags(&[s]))
+            .filter(|tag| current_field.contains(tag))
+        {
+            fields.insert(
+                settings.picture.name.clone(),
+                current_field.replacen(&tag, &image_tags(std::slice::from_ref(&stored)), 1),
+            );
+        } else {
+            put_selected_images_in_field(
+                &mut fields,
+                &note,
+                "picture_field",
+                std::slice::from_ref(&stored),
+                settings,
+            )?;
+        }
+        history_screenshot = Some(stored);
     }
     for (changed, field, value) in [
         ("picture_changed", &settings.picture, &values[3]),
@@ -550,6 +608,9 @@ pub(super) async fn save(
         for (name, value) in &fields {
             entry.data["fields"][name] = json!(value);
         }
+        if animation.is_some() {
+            entry.data["screenshot_in_anki"] = json!(history_screenshot);
+        }
         entry.persist()?;
     }
     if !tags.is_empty() {
@@ -601,7 +662,11 @@ pub(super) async fn save(
                 .any(|(_, v)| string(v).contains(name))
         })
         .collect::<Vec<_>>();
-    if change_audio || meta["picture_changed"] == true || meta["previous_changed"] == true {
+    if change_audio
+        || animation.is_some()
+        || meta["picture_changed"] == true
+        || meta["previous_changed"] == true
+    {
         invalidate_media(app, &line_id, &obsolete);
     }
     entry.data["cleanup_pending"] = json!(cleanup(&anki, obsolete).await);
@@ -614,6 +679,67 @@ pub(super) async fn save(
         vec![final_id as i64],
     );
     Ok(json!("saved"))
+}
+
+fn revised_animation_window(entry: &Value, edit: &Value) -> Option<(f64, f64)> {
+    if entry["pending_animated"] != true || edit["picture_changed"] == true {
+        return None;
+    }
+    let changed_dialogue = edit["line_selection_changed"] == true;
+    if !changed_dialogue && edit["audio_range_changed"] != true {
+        return None;
+    }
+    let vad_window = |start: &Value, vad: &Value, end: &Value| {
+        let base = start.as_f64()?;
+        let start = base + vad["start"].as_f64().unwrap_or_default();
+        let end = vad["end"]
+            .as_f64()
+            .map(|v| base + v)
+            .or_else(|| end.as_f64())?;
+        (end > start).then_some((start, end))
+    };
+    let range = &edit["audio_edit_range"];
+    let window = range[0]
+        .as_f64()
+        .zip(range[1].as_f64())
+        .filter(|(s, e)| e > s)
+        .or_else(|| {
+            let audio = &edit["audio_result"];
+            vad_window(
+                &audio["start_time"],
+                &audio["vad_result"],
+                &audio["end_time"],
+            )
+        })?;
+    let original = vad_window(&entry["start_time"], &entry["vad"], &entry["end_time"]);
+    (changed_dialogue || !original.is_some_and(|old| windows_match(window, old))).then_some(window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_animation_is_reused_and_edits_use_the_accepted_replay_times() {
+        let entry =
+            json!({"pending_animated":true,"start_time":100.0,"vad":{"start":1.5,"end":4.0}});
+        let mut edit = json!({"audio_edit_range":[101.5,104.0]});
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        edit["audio_range_changed"] = true.into();
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        edit["audio_edit_range"] = json!([101.75, 103.0]);
+        assert_eq!(
+            revised_animation_window(&entry, &edit),
+            Some((101.75, 103.0))
+        );
+        edit["picture_changed"] = true.into();
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        let future = json!({"line_selection_changed":true,"audio_result":{"start_time":50.0,"vad_result":{"start":0.2,"end":6.0}}});
+        assert_eq!(
+            revised_animation_window(&entry, &future),
+            Some((50.2, 56.0))
+        );
+    }
 }
 
 async fn group(

@@ -13,9 +13,11 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use tokio::sync::watch;
 use uuid::Uuid;
 
-static IN_FLIGHT: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static INITIAL_UPDATES: LazyLock<Mutex<HashMap<PathBuf, watch::Sender<()>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug)]
 pub struct PendingReviewHandle {
@@ -25,12 +27,55 @@ pub struct PendingReviewHandle {
 
 impl Drop for PendingReviewHandle {
     fn drop(&mut self) {
-        IN_FLIGHT.lock().unwrap().remove(&self.folder);
+        INITIAL_UPDATES.lock().unwrap().remove(&self.folder);
     }
 }
 
-pub(crate) fn initializing(folder: &Path) -> bool {
-    IN_FLIGHT.lock().unwrap().contains(folder)
+impl PendingReviewHandle {
+    fn new(folder: PathBuf, data: Value) -> Self {
+        INITIAL_UPDATES
+            .lock()
+            .unwrap()
+            .insert(folder.clone(), watch::channel(()).0);
+        Self { folder, data }
+    }
+}
+
+/// The editor reads the durable previews immediately. Only actions that can
+/// change the note or retire the entry need to join the original mining job.
+pub(crate) async fn wait_for_initial_update(folder: &Path) {
+    let receiver = INITIAL_UPDATES
+        .lock()
+        .unwrap()
+        .get(folder)
+        .map(watch::Sender::subscribe);
+    if let Some(mut receiver) = receiver {
+        // Dropping the handle closes the channel, including on pipeline errors.
+        let _ = receiver.changed().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::Poll;
+
+    #[tokio::test]
+    async fn published_preview_can_be_read_while_its_mutations_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = PendingReviewHandle::new(dir.path().into(), json!({"status":"pending"}));
+        let path = dir.path().join("review.json");
+        atomic_write_json(&path, &handle.data).unwrap();
+        assert_eq!(
+            gsm_settings::read_object(&path).unwrap()["status"],
+            "pending"
+        );
+        let mut waiting = std::pin::pin!(wait_for_initial_update(dir.path()));
+        assert_eq!(futures_util::poll!(&mut waiting), Poll::Pending);
+        wait_for_initial_update(&dir.path().join("other")).await;
+        drop(handle);
+        assert_eq!(futures_util::poll!(waiting), Poll::Ready(()));
+    }
 }
 
 fn review_root(data_dir: &Path) -> PathBuf {
@@ -161,11 +206,13 @@ pub fn save_pending_review(
     let id = Uuid::new_v4().simple().to_string();
     let folder = review_root(data_dir).join(&id);
     fs::create_dir_all(&folder).map_err(|e| format!("create review folder: {e}"))?;
-    IN_FLIGHT.lock().unwrap().insert(folder.clone());
 
     let result: Result<PendingReviewHandle, String> = (|| {
         let mut copied = HashMap::new();
         let replay_name = keep_file(&folder, &mut copied, &video_path.to_string_lossy(), true);
+        if replay_name.is_empty() {
+            return Err("Could not retain the replay for session review.".into());
+        }
         let capture_end_epoch = file_mtime_epoch(video_path)
             .ok_or_else(|| format!("stat {}", video_path.display()))?;
         let duration = tools.get_video_duration(video_path).max(0.0);
@@ -293,16 +340,13 @@ pub fn save_pending_review(
             "cleanup_pending": [],
         });
 
-        atomic_write_json(&folder.join("review.json"), &data)?;
-        Ok(PendingReviewHandle {
-            folder: folder.clone(),
-            data,
-        })
+        let handle = PendingReviewHandle::new(folder.clone(), data);
+        atomic_write_json(&folder.join("review.json"), &handle.data)?;
+        Ok(handle)
     })();
 
     if result.is_err() {
         let _ = fs::remove_dir_all(&folder);
-        IN_FLIGHT.lock().unwrap().remove(&folder);
     }
     result
 }
@@ -332,6 +376,7 @@ pub fn record_initial_update(
     owned.sort();
     owned.dedup();
     handle.data["owned_media"] = json!(owned);
+    handle.data["screenshot_in_anki"] = json!(assets.screenshot_in_anki);
     atomic_write_json(&handle.folder.join("review.json"), &handle.data)
 }
 

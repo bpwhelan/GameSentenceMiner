@@ -15,6 +15,11 @@ fn context(snapshot: &Value) -> String {
     json!([snapshot["hwnd"], snapshot["title"]]).to_string()
 }
 impl Switcher {
+    pub(super) fn reset_collection(&mut self) {
+        let foreground = self.foreground.take();
+        *self = Self { foreground, ..Self::default() };
+    }
+
     fn update_foreground(&mut self, snapshot: Value) -> bool {
         if snapshot["capturedAt"].as_i64().unwrap_or(0)
             < self.foreground["capturedAt"].as_i64().unwrap_or(0)
@@ -53,7 +58,7 @@ fn validate(pattern: &str) -> Result<regress::Regex, String> {
     }
     regress::Regex::with_flags(pattern, "i").map_err(err)
 }
-fn matches(rule: &Value, foreground: &Value) -> Value {
+pub(super) fn matches(rule: &Value, foreground: &Value) -> Value {
     let regex = match validate(text(rule, "titlePattern")) {
         Ok(r) => r,
         Err(error) => return json!({"matched":false,"executableVerified":false,"error":error}),
@@ -249,6 +254,9 @@ impl Obs {
         config::write_json(&paths.desktop(), &data)
     }
     pub(super) async fn collection(&self, app: &tauri::AppHandle) -> Result<String, String> {
+        if self.native_enabled() {
+            return self.native_collection().await;
+        }
         let value = self.call(app, "GetSceneCollectionList", json!({})).await?;
         let name = text(&value, "currentSceneCollectionName").trim();
         self.0.state.lock().unwrap().switcher.collection = name.into();
@@ -326,10 +334,15 @@ impl Obs {
                 self.0.scene_switch_requested.notified(),
             )
             .await;
-            if self.0.shutting_down.load(Ordering::Acquire) {
+            if self.capture_tasks_stopping() {
                 return;
             }
-            if !self.0.client.has_primary()
+            if !self.0.session.has_window_hooks() {
+                if let Some(snapshot) = process::foreground() {
+                    self.foreground(&app, snapshot);
+                }
+            }
+            if self.game_session()["connected"] != true
                 || self.0.suspended.load(Ordering::SeqCst)
                 || self.0.updating.load(Ordering::SeqCst)
             {
@@ -350,10 +363,12 @@ impl Obs {
             }
             (s.foreground.clone(), s.collection.is_empty())
         };
-        if needs_collection {
-            self.collection(app).await?;
-        }
-        let name = self.0.state.lock().unwrap().switcher.collection.clone();
+        let native = self.native_enabled();
+        let name = if native || needs_collection {
+            self.collection(app).await?
+        } else {
+            self.0.state.lock().unwrap().switcher.collection.clone()
+        };
         let path = self.paths()?.desktop();
         let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
         let cached = self
@@ -373,7 +388,7 @@ impl Obs {
                 let mut data = config::read_json(&path)?;
                 let present = collections(&mut data).iter().any(|c| {
                     c["collectionName"] == name
-                        && c["legacySwitcherDisabled"] == true
+                        && (native || c["legacySwitcherDisabled"] == true)
                         && c["rules"].as_array().is_some_and(|rules| !rules.is_empty())
                 });
                 self.0.state.lock().unwrap().switcher.rules_present =
@@ -384,7 +399,14 @@ impl Obs {
         if !present {
             return Ok(());
         }
-        let scenes = self.scenes(app).await?;
+        let scenes = if native {
+            let view = self.native_view();
+            if view["collection"] != name { return Ok(()); }
+            let Some(games) = view["games"].as_array() else { return Ok(()); };
+            games.clone()
+        } else {
+            self.scenes(app).await?
+        };
         let rules = {
             let _settings_lock = config::SETTINGS_LOCK.lock().unwrap();
             let paths = self.paths()?;
@@ -395,7 +417,7 @@ impl Obs {
             else {
                 return Ok(());
             };
-            if collection["legacySwitcherDisabled"] != true {
+            if !native && collection["legacySwitcherDisabled"] != true {
                 return Ok(());
             }
             // Only a successful, well-formed query may remove missing scenes from saved rules.
@@ -409,26 +431,14 @@ impl Obs {
                     false
                 }
             });
-            collection["rules"] = json!(rules);
-            if old != collection["rules"] {
+            if !native && old != json!(rules) {
+                collection["rules"] = json!(rules);
                 config::write_json(&paths.desktop(), &data)?;
                 self.emit(app, "scene-switcher.stateChanged", Value::Null);
             }
             rules
         };
-        let mut candidates: Vec<Value> = vec![];
-        for rule in rules {
-            let result = matches(&rule, &foreground);
-            if result["matched"] == true
-                && !candidates
-                    .iter()
-                    .any(|c| c["sceneUuid"] == rule["sceneUuid"])
-            {
-                let mut rule = rule;
-                rule["executableVerified"] = result["executableVerified"].clone();
-                candidates.push(rule);
-            }
-        }
+        let candidates = matching_candidates(rules, &foreground);
         if candidates.len() > 1 {
             let conflict = json!({"requestId":uuid::Uuid::new_v4().to_string(),"foreground":foreground,"candidates":candidates});
             {
@@ -467,7 +477,12 @@ impl Obs {
         if current["id"] == id {
             return Ok(());
         }
-        if process::foreground().is_some_and(|actual| context(&actual) != context(foreground)) {
+        if process::foreground().is_some_and(|actual| {
+            context(&actual) != context(foreground)
+                && !(actual["pid"] == std::process::id()
+                    && app.get_webview_window("obs-scene-conflict")
+                        .is_some_and(|w| w.is_focused().unwrap_or(false)))
+        }) {
             return Ok(());
         }
         if context(&self.0.state.lock().unwrap().switcher.foreground) != context(foreground) {
@@ -477,8 +492,11 @@ impl Obs {
             return Ok(());
         }
         self.expect_scene(id);
-        self.call(app, "SetCurrentProgramScene", json!({"sceneUuid":id}))
-            .await?;
+        if self.native_enabled() {
+            self.native_action(app, "select", &json!(id)).await?;
+        } else {
+            self.call(app, "SetCurrentProgramScene", json!({"sceneUuid":id})).await?;
+        }
         Ok(())
     }
     fn show_conflict(&self, app: &tauri::AppHandle) -> Result<(), String> {
@@ -533,6 +551,32 @@ impl Obs {
         });
         Ok(())
     }
+    async fn switcher_source_identity(
+        &self,
+        app: &tauri::AppHandle,
+        scene_id: &str,
+    ) -> Result<(String, String), String> {
+        #[cfg(windows)]
+        {
+            let session = self.game_session();
+            if session["scene_id"] == scene_id {
+                let hwnd = session["target_id"].as_u64();
+                let pid = session["target_pid"]
+                    .as_u64()
+                    .and_then(|p| u32::try_from(p).ok());
+                if let Some(title) = hwnd.zip(pid).and_then(|(hwnd, pid)| {
+                    crate::process_probe::window_title_for_target(hwnd, pid)
+                }) {
+                    return Ok((title, text(&session["window_info"], "exe").into()));
+                }
+            }
+        }
+        if self.native_enabled() {
+            return self.native_saved_identity(scene_id).await;
+        }
+        self.source_identity(app, scene_id).await
+    }
+
     pub(super) async fn switcher_command(
         &self,
         app: &tauri::AppHandle,
@@ -541,11 +585,13 @@ impl Obs {
     ) -> Result<Value, String> {
         match channel {
             "scene-switcher.getState" => {
-                if self.0.client.has_primary()
-                    && self.0.state.lock().unwrap().switcher.collection.is_empty()
+                let cached = self.0.state.lock().unwrap().switcher.collection.clone();
+                let name = if self.native_enabled() || (self.0.client.has_primary() && cached.is_empty())
                 {
-                    let _ = self.collection(app).await;
-                }
+                    self.collection(app).await.unwrap_or(cached)
+                } else {
+                    cached
+                };
                 let paths = self.paths()?;
                 let data = config::read_json(&paths.desktop())?;
                 let state = self.0.state.lock().unwrap();
@@ -554,14 +600,14 @@ impl Obs {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|c| c["collectionName"] == s.collection);
+                    .find(|c| c["collectionName"] == name);
                 let rule = collection
                     .and_then(|c| c["rules"].as_array())
                     .into_iter()
                     .flatten()
                     .find(|r| r["sceneUuid"] == arg);
                 Ok(
-                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":s.collection,"migrationReady":collection.is_some_and(|c|c["legacySwitcherDisabled"]==true),"rule":rule,"foreground":s.foreground}),
+                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":name,"migrationReady":self.native_enabled() || collection.is_some_and(|c|c["legacySwitcherDisabled"]==true),"rule":rule,"foreground":s.foreground}),
                 )
             }
             "scene-switcher.saveRule" => {
@@ -582,7 +628,7 @@ impl Obs {
             }
             "scene-switcher.suggestRule" => {
                 let (title, exe) = self
-                    .source_identity(app, arg.as_str().unwrap_or(""))
+                    .switcher_source_identity(app, arg.as_str().unwrap_or(""))
                     .await?;
                 if title.is_empty() {
                     Ok(Value::Null)
@@ -656,6 +702,21 @@ impl Obs {
             _ => Err(format!("Unknown native scene-switcher command: {channel}")),
         }
     }
+}
+
+#[cfg(windows)]
+pub(super) fn matching_candidates(rules: Vec<Value>, foreground: &Value) -> Vec<Value> {
+    let mut candidates: Vec<Value> = Vec::new();
+    for mut rule in rules {
+        let result = matches(&rule, foreground);
+        if result["matched"] == true
+            && !candidates.iter().any(|c| c["sceneUuid"] == rule["sceneUuid"])
+        {
+            rule["executableVerified"] = result["executableVerified"].clone();
+            candidates.push(rule);
+        }
+    }
+    candidates
 }
 
 #[cfg(test)]

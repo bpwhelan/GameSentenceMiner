@@ -65,27 +65,56 @@ where
     if first_size <= target_bytes || candidates.len() == 1 {
         return Ok((candidates[0], first_size));
     }
-    let mut lower = 0usize;
-    let mut upper = candidates.len() - 1;
-    let mut upper_size = estimate(candidates[upper])?;
-    if upper_size > target_bytes {
-        return Ok((candidates[upper], upper_size));
-    }
+    let first = candidates[0];
+    let quality_steps = candidates
+        .iter()
+        .take_while(|p| p.fps == first.fps && p.width == first.width)
+        .count();
+    // At constant resolution and frame rate size typically falls exponentially
+    // with CRF. Use that only to pick a first probe, then verify its neighbor.
+    let mut hint = if quality_steps > 1 {
+        let ratio = first_size as f64 / target_bytes.max(1) as f64;
+        let crf = f64::from(first.crf) + 12.0 * ratio.log2();
+        Some(
+            candidates[..quality_steps]
+                .partition_point(|p| f64::from(p.crf) < crf)
+                .clamp(1, quality_steps - 1),
+        )
+    } else {
+        None
+    };
+    let mut lower = 0;
+    let mut upper = candidates.len(); // No candidate is known to fit yet.
+    let mut best = (first, first_size);
+    let mut check_neighbor = hint.is_some();
     while upper - lower > 1 {
-        let middle = (lower + upper) / 2;
-        let size = estimate(candidates[middle])?;
+        let index = hint.take().unwrap_or((lower + upper) / 2);
+        let params = candidates[index];
+        let size = estimate(params)?;
         if size <= target_bytes {
-            upper = middle;
-            upper_size = size;
+            best = (params, size);
+            upper = index;
+            if check_neighbor {
+                hint = Some(index - 1);
+            }
         } else {
-            lower = middle;
+            lower = index;
+            if index + 1 == candidates.len() {
+                return Ok((params, size)); // Even the smallest candidate exceeds the budget.
+            }
+            if check_neighbor {
+                hint = Some(index + 1);
+            }
         }
+        check_neighbor = false;
     }
-    Ok((candidates[upper], upper_size))
+    Ok(best)
 }
 
 pub fn sample_ranges(start: f64, duration: f64) -> Vec<(f64, f64)> {
-    if duration <= 3.0 {
+    // For short clips, one full encode avoids repeated seeks and measures the
+    // actual size. The winning encode can then be used as the final file.
+    if duration <= 6.0 {
         return vec![(start, duration)];
     }
     vec![
@@ -116,5 +145,39 @@ mod tests {
         })
         .unwrap();
         assert!((picked.fps as u64) * (picked.width as u64) * (64 - picked.crf as u64) <= 50_000);
+    }
+
+    #[test]
+    fn short_clips_use_a_full_encode_and_long_clips_sample_across_the_window() {
+        assert_eq!(sample_ranges(120.0, 6.0), vec![(120.0, 6.0)]);
+        assert_eq!(
+            sample_ranges(120.0, 7.0),
+            vec![(120.0, 1.0), (123.0, 1.0), (126.0, 1.0)]
+        );
+    }
+
+    #[test]
+    fn search_returns_the_first_fit_without_repeating_any_encode() {
+        let caps = AvifParameters {
+            fps: 30,
+            width: 960,
+            crf: 28,
+        };
+        for priority in ["prefer_fps", "prefer_detail", "balanced"] {
+            let candidates = size_candidates(caps, priority);
+            for boundary in 0..=candidates.len() {
+                let mut sampled = vec![false; candidates.len()];
+                let size = |i: usize| 100 * (candidates.len() - i) as u64;
+                let (params, bytes) = choose_size_parameters(&candidates, size(boundary), |p| {
+                    let i = candidates.iter().position(|v| *v == p).unwrap();
+                    assert!(!sampled[i]);
+                    sampled[i] = true;
+                    Ok(size(i))
+                })
+                .unwrap();
+                let expected = boundary.min(candidates.len() - 1);
+                assert_eq!((params, bytes), (candidates[expected], size(expected)));
+            }
+        }
     }
 }

@@ -28,6 +28,10 @@ use windows::{
 
 pub const MAGPIE_SCALING_WINDOW_CLASS: &str = "Window_Magpie_967EB565-6F73-4E94-AE53-00CC42592A22";
 
+pub(crate) fn is_scaling_window_class(class: &str) -> bool {
+    class.eq_ignore_ascii_case(MAGPIE_SCALING_WINDOW_CLASS)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RectF64 {

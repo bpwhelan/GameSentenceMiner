@@ -11,6 +11,7 @@ import {
     orderFields,
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
+import { NativeCaptureFields } from './NativeCaptureFields';
 import {
     AI_PROVIDER_GUIDES,
     AUDIO_FFMPEG_PRESETS,
@@ -487,12 +488,13 @@ function FieldInput({
 
 interface MiningSettingsProps {
     obsOnly?: boolean;
+    nativeCapture?: boolean;
     active?: boolean;
     destination?: MiningDestination;
 }
 
-export function MiningSettings({ obsOnly = false, active = true, destination }: MiningSettingsProps) {
-    const view = obsOnly ? 'obs' : 'mining';
+export function MiningSettings({ obsOnly = false, nativeCapture, active = true, destination }: MiningSettingsProps) {
+    const view = nativeCapture !== undefined ? 'capture' : obsOnly ? 'obs' : 'mining';
     const t = useTranslation();
     const label = useFieldLabels(true);
     const [locale] = useLocale();
@@ -541,7 +543,7 @@ export function MiningSettings({ obsOnly = false, active = true, destination }: 
     const load = useCallback(
         async (which: string | null | undefined) => {
             const ticket = ++serial.current;
-            const requestedTarget = view === 'obs' ? null : which;
+            const requestedTarget = view === 'mining' ? which : null;
             try {
                 const next = await invokeIpc<Snapshot>('settings.mining.read', {
                     view,
@@ -812,6 +814,7 @@ export function MiningSettings({ obsOnly = false, active = true, destination }: 
     const byPath = new Map(data.fields.map((f) => [f.path, f]));
     const keyRows = keySettings.flatMap((path) => (byPath.has(path) ? [byPath.get(path)!] : []));
     const available = data.fields.filter((f) => {
+        if (f.path === 'obs.capture_magpie_output' && window.gsmEnv?.platform !== 'win32') return false;
         const [category] = fieldPage(f.path);
         return obsOnly ? category === 'obs' : category in categories && category !== 'obs';
     });
@@ -2317,7 +2320,14 @@ export function MiningSettings({ obsOnly = false, active = true, destination }: 
                 </header>
             )}
 
-            <div className="mining-body">
+            {nativeCapture ? (
+                <NativeCaptureFields values={effectiveValues}
+                    editingDuration={!!draft['obs.replay_buffer_duration_seconds']}
+                    change={(path, value, invalid) => {
+                        const field = byPath.get(path);
+                        if (field) applyFieldChange(field, value, !!invalid, false);
+                    }} />
+            ) : <div className="mining-body">
                 {!obsOnly && (
                     <aside className="mining-sidebar">
                         <nav aria-label={t('mining.section')}>
@@ -2662,7 +2672,7 @@ export function MiningSettings({ obsOnly = false, active = true, destination }: 
                     </section>
 
                 </main>
-            </div>
+            </div>}
 
             <span className="mining-visually-hidden" role="status">
                 {saving ? t('mining.saving') : ''}

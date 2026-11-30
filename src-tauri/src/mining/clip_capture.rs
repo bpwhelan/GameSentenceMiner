@@ -132,7 +132,7 @@ async fn capture(
             window = current;
         }
     }
-    let replay = save_stable_replay(app).await?;
+    let replay = save_mining_replay(app, remove_video).await?;
     if let Some(current) = app
         .state::<Intake>()
         .clip_window(app, &window.selected.id, false)
@@ -165,18 +165,33 @@ async fn capture(
     .map_err(|e| e.to_string())?
 }
 
-pub(super) async fn save_stable_replay(app: &AppHandle) -> Result<PathBuf, String> {
-    let saved = app
-        .state::<crate::obs::Obs>()
-        .save_replay(app)
-        .await
-        .map_err(|e| format!("Could not save the OBS replay: {e}"))?;
+pub(crate) async fn save_stable_replay(app: &AppHandle) -> Result<PathBuf, String> {
+    save_mining_replay(app, false).await
+}
+
+pub(crate) async fn save_mining_replay(
+    app: &AppHandle,
+    temporary: bool,
+) -> Result<PathBuf, String> {
+    let obs = app.state::<crate::obs::Obs>();
+    let saved = if temporary && obs.native_enabled() {
+        obs.native_save_with_preroll(true).await
+    } else {
+        obs.save_replay(app).await
+    }
+    .map_err(|e| format!("Could not save the replay: {e}"))?;
     let replay = PathBuf::from(
         saved["savedReplayPath"]
             .as_str()
             .filter(|s| !s.is_empty())
-            .ok_or("OBS did not return a saved replay path")?,
+            .ok_or("Capture backend did not return a saved replay path")?,
     );
+    // OBS has already emitted ReplayBufferSaved. Only delayed filesystems need polling.
+    if let Ok(file) = tokio::fs::File::open(&replay).await {
+        if file.metadata().await.is_ok_and(|m| m.is_file() && m.len() > 0) {
+            return Ok(replay);
+        }
+    }
     if !wait_for_stable_file_async(
         replay.clone(),
         Duration::from_secs(10),
@@ -184,7 +199,7 @@ pub(super) async fn save_stable_replay(app: &AppHandle) -> Result<PathBuf, Strin
     )
     .await
     {
-        return Err("OBS replay did not finish writing".into());
+        return Err("Replay did not finish writing".into());
     }
     Ok(replay)
 }

@@ -9,6 +9,7 @@ use gsm_overlay::{
     scheduling::ThreadPolicy,
 };
 use serde::Serialize;
+use tauri::Manager;
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -371,10 +372,13 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 let dimensions = image.dimensions();
                 (image, dimensions)
             } else {
-                if config["target_id"].is_null() && config["capture_kind"] != "obs" {
+                let capture_service = app.state::<crate::obs::Obs>();
+                if !capture_service.native_enabled() && config["target_id"].is_null() && config["capture_kind"] != "obs" {
                     return Err("Waiting for a game capture target".into());
                 }
-                let image = if config["capture_kind"] == "obs" {
+                let image = if capture_service.native_enabled() {
+                    capture_service.native_frame(config["scene"].as_str().unwrap_or(""))?
+                } else if config["capture_kind"] == "obs" {
                     (*obs_capture.grab(
                         &config["obs"],
                         config["capture_source"]

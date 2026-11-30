@@ -4,6 +4,7 @@ members = [
     "src-tauri",
     "native/gsm-agent",
     "native/gsm-capture",
+    "native/gsm-replay",
     "native/gsm-db",
     "native/gsm-dictionary-transfer",
     "native/gsm-downloads",
@@ -45,6 +46,10 @@ opt-level = 3
 [profile.dev.package.regex-automata]
 opt-level = 3
 [profile.dev.package.gsm-overlay]
+opt-level = 3
+[profile.dev.package.gsm-replay]
+opt-level = 3
+[profile.dev.package.kimochi-capture]
 opt-level = 3
 [profile.dev.package.gsm-capture]
 opt-level = 3

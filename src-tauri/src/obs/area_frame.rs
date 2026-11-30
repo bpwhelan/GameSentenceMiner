@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 
 impl Obs {
     pub(crate) async fn preview_jpeg(&self, app: &tauri::AppHandle, source: &str) -> Option<String> {
+        if self.native_enabled() {
+            let bytes = self.native_source_jpeg(None,Some(960)).await.ok()?;
+            return Some(format!("data:image/jpeg;base64,{}",STANDARD.encode(bytes)));
+        }
         // Specifying just the width preserves the source aspect ratio in OBS.
         let mut response = self.call(app, "GetSourceScreenshot", json!({
             "sourceName": source, "imageFormat": "jpeg", "imageWidth": 960, "imageCompressionQuality": 70
@@ -57,6 +61,7 @@ impl Obs {
         Some(bytes)
     }
     pub(crate) async fn clipboard_screenshot(&self, app: &tauri::AppHandle) -> Result<Vec<u8>,String> {
+        if self.native_enabled() {return self.native_png(None,false).await}
         let scene = self.current_scene(app).await?;
         let name = scene["name"].as_str().filter(|s| !s.is_empty()).ok_or("No active OBS scene")?;
         let result = self.call(app,"GetSourceScreenshot",json!({"sourceName":name,"imageFormat":"png"})).await?;
@@ -73,23 +78,29 @@ impl Obs {
         app: &tauri::AppHandle,
         scene_name: &str,
     ) -> Option<Vec<u8>> {
+        if self.native_enabled() {
+            return self.native_source_jpeg(Some(scene_name),None).await.ok();
+        }
         let items = self
             .items_by_selector(app, json!({"sceneName":scene_name}))
             .await
             .ok()?;
-        let mut candidates: Vec<_> = items
-            .iter()
-            .filter(|item| video(text(item, "inputKind")) && item["sceneItemEnabled"] != false)
-            .collect();
-        if candidates.is_empty() {
-            candidates.push(items.first()?);
-        }
         let session = self.game_session();
         let preferred = if session["scene"] == scene_name {
             text(&session, "source_name")
         } else {
             ""
         };
+        let scene_id = text(&session, "scene_id");
+        let mut candidates: Vec<_> = items.iter().filter(|item| {
+            let name = text(item, "sourceName");
+            video(text(item, "inputKind"))
+                && super::magpie_capture::original_item(scene_id, name).is_none()
+                && (item["sceneItemEnabled"] != false || name == preferred)
+        }).collect();
+        if candidates.is_empty() {
+            candidates.push(items.first()?);
+        }
         candidates.sort_by_key(|item| {
             let source = text(item, "sourceName");
             let rank = match text(item, "inputKind") {
@@ -125,7 +136,8 @@ impl Obs {
                 .call(
                     app,
                     "GetSourceScreenshot",
-                    json!({"sourceName":name,"imageFormat":"jpg","imageCompressionQuality":90}),
+                    json!({"sourceName":super::magpie_capture::visible_source(scene_id, &items, item).unwrap_or(name),
+                        "imageFormat":"jpg","imageCompressionQuality":90}),
                 )
                 .await
             else {

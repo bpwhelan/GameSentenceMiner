@@ -2,6 +2,7 @@ import {runNativeSmokeProcess} from './run-native-smoke-process.mjs';
 import fs from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {createServer as createHttpServer} from 'node:http';
+import {execFileSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {createDictionaryFixture, seedDictionaryGame} from './dictionary-fixture.mjs';
@@ -31,6 +32,7 @@ for(const mode of targets) {
   const pythonless = mode === 'pythonless';
   const miningSettings = mode === 'mining-settings';
   const cardReview = mode === 'card-review';
+  const miningReview = mode === 'mining-review';
   if (speech && (!process.env.GSM_WINDOWS_AUDIO_HELPER || !process.env.GSM_WINDOWS_SAPI_HELPER)) {
     throw Error('Set GSM_WINDOWS_AUDIO_HELPER and GSM_WINDOWS_SAPI_HELPER to the compiled speech fixture.');
   }
@@ -43,7 +45,7 @@ for(const mode of targets) {
   let pollingNoteAvailable = false;
   let scopedSearches = 0;
   let expectedFrequency;
-  const hasGateway = database || longplay || capture || speech || modelSettings || pythonless || miningSettings || cardReview;
+  const hasGateway = database || longplay || capture || speech || modelSettings || pythonless || miningSettings || cardReview || miningReview;
   const isolated = (mode === 'workspace' && !packagedRoot) || mode === 'anki-grouping' || hasGateway;
   const appRoot = isolated ? path.join(profile, 'app') : resources;
   if (isolated) {
@@ -73,6 +75,50 @@ for(const mode of targets) {
     }
   }
   let reviewedSentence = '本を読む';
+  const animationWrites = [];
+  const uploads = new Map();
+  if (miningReview) {
+    const tools = process.env.GSM_SMOKE_FFMPEG_DIR;
+    if (!tools) throw Error('Set GSM_SMOKE_FFMPEG_DIR to the FFmpeg directory.');
+    await fs.symlink(tools, path.join(profile, 'ffmpeg'), process.platform === 'win32' ? 'junction' : 'dir');
+    const clip = path.join(profile, 'output', 'Clips', 'day', 'line');
+    await fs.mkdir(clip, {recursive:true});
+    execFileSync(path.join(tools, 'ffmpeg'), ['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15',
+      '-f','lavfi','-i','sine=frequency=440','-t','4','-c:v','mpeg4','-c:a','aac',path.join(clip,'replay.mp4')], {windowsHide:true});
+    await fs.writeFile(path.join(clip, 'manifest.json'), JSON.stringify({clip:{file:'replay.mp4',end_time:'2026-01-01T00:00:04Z'},
+      lines:[{id:'fixture',time:'2026-01-01T00:00:01Z',role:'selected',text:reviewedSentence,scene:'Fixture'}]}));
+    const fields = {Vocabulary:'読む', Sentence:reviewedSentence, Picture:'', SentenceAudio:''};
+    ankiFixture = createHttpServer(async (request, response) => {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const {action, params} = JSON.parse(Buffer.concat(chunks));
+      let result = {version:6,getActiveProfile:'Fixture',findNotes:[],guiSelectedNotes:[],modelNames:[]}[action] ?? null;
+      if (action === 'notesInfo') result = [{noteId:101,modelName:'Mining',tags:['fixture-mining'],cards:[201],
+        fields:Object.fromEntries(Object.entries(fields).map(([name,value],order)=>[name,{value,order}]))}];
+      if (action === 'storeMediaFile') {
+        uploads.set(params.filename, Buffer.from(params.data, 'base64'));
+        result = params.filename;
+      }
+      if (action === 'updateNoteFields') {
+        // Hold the initial write until the real editor has rendered. Publishing
+        // the queue after that write would deadlock this fixture.
+        if (animationWrites.length === 0) {
+          for (let i = 0; i < 200 && !(await fs.stat(path.join(profile, 'review-ready')).catch(() => null)); i++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (!(await fs.stat(path.join(profile, 'review-ready')).catch(() => null))) {
+            response.end(JSON.stringify({result:null, error:'Initial Anki write blocked the review window'}));
+            return;
+          }
+        }
+        Object.assign(fields,params.note.fields);
+        if (params.note.fields.Picture) animationWrites.push(fields.Picture);
+      }
+      response.setHeader('Content-Type','application/json');
+      response.end(JSON.stringify({result,error:null}));
+    });
+    await new Promise((resolve,reject)=>ankiFixture.once('error',reject).listen(0,'127.0.0.1',resolve));
+  }
   if (cardReview) {
     const audio = Buffer.alloc(44 + 32000);
     audio.write('RIFF', 0); audio.writeUInt32LE(audio.length - 8, 4); audio.write('WAVEfmt ', 8);
@@ -229,7 +275,7 @@ for(const mode of targets) {
       current_profile:'Default', discord:{enabled:false},
       ...(mode==='vocabulary' ? {experimental:{enable_experimental_features:true,enable_tokenization:true}} : {}),
       configs:{Default:{general:{single_port:port,use_websocket:false,use_clipboard:false,target_language:'zh', ...(pythonless || miningSettings ? {open_multimine_on_startup:false} : {})},
-        anki:ankiFixture ? {enabled:longplay,url:'http://127.0.0.1:'+ankiFixture.address().port,
+        anki:ankiFixture ? {enabled:longplay || miningReview,url:'http://127.0.0.1:'+ankiFixture.address().port,
           note_type:'Mining',word_field:'Vocabulary',tags_to_check:['fixture-mining'],
           ...(longplay ? {show_update_confirmation_dialog_v2:false, sentence_field:'Sentence',
             sentence_field_overwrite:true, picture_field:'', previous_image_field:'', sentence_audio_field:'',
@@ -239,7 +285,10 @@ for(const mode of targets) {
           use_canned_translation_prompt:true}} : {}),
         ...(longplay || capture ? {paths:{output_folder:path.join(profile,'output'),remove_video:false,copy_trimmed_replay_to_output_folder:capture}} : {}),
         ...(capture ? {screenshot:{extension:'jpg',width:160,height:0,trim_black_bars_wip:false}} : {}),
-        features:{generate_longplay:longplay},obs:capture ? {host:'127.0.0.1',port:Number(process.env.GSM_SMOKE_OBS_PORT),open_obs:false,close_obs:false} :
+        ...(miningReview ? {paths:{output_folder:path.join(profile,'output')},
+          vad:{do_vad_postprocessing:false},screenshot:{animated:true,animated_settings:{extension:'avif',only_when_voice:false}},
+        } : {}),
+        features:{generate_longplay:longplay,...(miningReview ? {review_after_session:{enabled:true,open_on_card_queued:true}} : {})},obs:capture ? {host:'127.0.0.1',port:Number(process.env.GSM_SMOKE_OBS_PORT),open_obs:false,close_obs:false} :
           {disable_recording:true, ...(offlineObs ? {host:'127.0.0.1',port:Number(process.env.GSM_SMOKE_AREA_OBS_PORT || offlineObs.address().port),open_obs:false,close_obs:false} : {})},
         advanced:{direct_websocket_port:0}}},
     }));
@@ -248,7 +297,14 @@ for(const mode of targets) {
     await createDictionaryFixture(root, path.join(profile, 'dictionary.zip'));
     seedDictionaryGame(profile);
   }
-  const phases=pythonless ? ['install','reopen'] : mode==='yomitan'||mode==='hachidori'?['import','reopen']:['run'];
+  const nativeReplay = mode === 'native-replay';
+  if (nativeReplay) {
+    if (process.platform !== 'win32' || !process.env.GSM_SMOKE_FFMPEG_DIR) throw Error('Native replay smoke requires Windows and GSM_SMOKE_FFMPEG_DIR.');
+    await fs.symlink(process.env.GSM_SMOKE_FFMPEG_DIR, path.join(profile, 'ffmpeg'), 'junction');
+    await fs.mkdir(path.join(profile,'obs-studio/config/obs-studio/basic/scenes'), {recursive: true});
+    await fs.writeFile(path.join(profile,'config.json'),JSON.stringify({current_profile:'Default',configs:{Default:{obs:{open_obs:false,replay_buffer_duration_seconds:5}}}}));
+  }
+  const phases=nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : mode==='yomitan'||mode==='hachidori'?['import','reopen']:['run'];
   let toolStamps;
   for(const phase of phases) {
     if (pythonless && phase === 'reopen') {
@@ -263,6 +319,7 @@ for(const mode of targets) {
         GSM_SHARED_DATA_DIR: profile,
         PATH: process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : appRoot,
       } : {}),
+      ...(nativeReplay ? {GSM_SHARED_DATA_DIR:profile} : {}),
       ...(hasGateway ? {GSM_NATIVE_MINING:'1', GSM_DB_READ_ONLY:'0', GSM_DISABLE_DB_BACKUP:'0'} : {}),
       ...(speech ? {GSM_SPEECH_FIXTURE:'live'} : {}),
       ...(modelSettings ? {GSM_VOCR_BACKEND:'c'} : {}),
@@ -282,8 +339,32 @@ for(const mode of targets) {
       delete env.GSM_MIGRATION_PYTHON;
     }
     const result = await runNativeSmokeProcess(executable, appRoot, env, mode, phase);
+    if (nativeReplay && phase === 'native') {
+      const dimensions = execFileSync(path.join(process.env.GSM_SMOKE_FFMPEG_DIR, 'ffprobe'), [
+        '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+        '-of', 'csv=p=0', result.detail.replay,
+      ], {encoding: 'utf8', windowsHide: true}).trim();
+      if (dimensions !== '128,96') throw Error(`Unexpected cropped replay dimensions: ${dimensions}`);
+    }
     if (cardReview && reviewedSentence !== '小説を読む') {
       throw Error(`Session review did not update the fixture note: ${reviewedSentence}`);
+    }
+    if (miningReview) {
+      const {strict:assert} = await import('node:assert');
+      assert.equal(animationWrites.length,2,'Expected a background AVIF and an edited replacement');
+      const durations = [];
+      for (const [index,html] of animationWrites.entries()) {
+        const filename = /^<img src="([^"]+\.avif)">$/.exec(html)?.[1];
+        assert.ok(uploads.has(filename), 'Note must reference uploaded AVIF bytes');
+        const file = path.join(profile, 'verify-' + index + '.avif');
+        await fs.writeFile(file, uploads.get(filename));
+        const info = JSON.parse(execFileSync(path.join(process.env.GSM_SMOKE_FFMPEG_DIR,'ffprobe'), [
+          '-v','error','-show_entries','stream=nb_frames,duration','-of','json',file],{windowsHide:true}));
+        const animated = info.streams.find(stream => Number(stream.nb_frames) > 1);
+        assert.ok(animated,'Expected a multi-frame AVIF');
+        durations.push(Number(animated.duration));
+      }
+      assert.ok(durations[0] > 1 && Math.abs(durations[1] - 0.5) <= 0.1, 'Expected a half-second edited animation: ' + durations);
     }
     if (pythonless) {
       const {strict:assert} = await import('node:assert');

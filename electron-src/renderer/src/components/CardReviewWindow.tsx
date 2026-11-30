@@ -16,7 +16,6 @@ type Form = {
   picture: string;
   previousPicture: string;
   animated: boolean;
-  animatedAvif: boolean;
   reusedPicture: boolean;
   overlayOnly: boolean;
   canScreenshot: boolean;
@@ -356,7 +355,6 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
           {!!draft.previousPicture.url && screenshot(true, draft.previousPicture)}
         </div>
       </div>
-      {form.animatedAvif && draft.picture.id === 0 && <p className="cr-warning">{t("cardReview.animatedWarning")}</p>}
       <section className="cr-panel cr-audio">
         <div className="cr-audio-status">{t("cardReview.audio")}
           <span className={`cr-status-${status}`}>{t(`cardReview.${status}`)}</span>

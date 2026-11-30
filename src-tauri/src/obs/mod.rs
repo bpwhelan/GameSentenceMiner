@@ -1,6 +1,11 @@
 //! OBS ownership lives here: supervision, storage, installation, scene policy and devices.
 //! Node's remaining application services may call this API, but are never a fallback.
 mod backend;
+mod capture_backend;
+mod native_games;
+mod magpie_capture;
+mod native_replay;
+mod native_worker;
 mod area_frame;
 #[cfg(windows)]
 pub(crate) mod game_audio;
@@ -11,6 +16,7 @@ mod process;
 pub(crate) mod game_pause;
 mod runtime;
 mod scenes;
+mod scene_library;
 mod session;
 mod session_profile;
 mod session_target;
@@ -38,9 +44,41 @@ fn err(error: impl std::fmt::Display) -> String {
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
+
+pub(crate) fn window_frame_source(session: &Value) -> &str {
+    let capture = text(session, "capture_source");
+    if magpie_capture::original_item(text(session, "scene_id"), capture).is_some() {
+        capture
+    } else {
+        text(session, "source_name")
+    }
+}
 fn first(args: &[Value]) -> Value {
     args.first().cloned().unwrap_or(Value::Null)
 }
+
+pub(crate) fn game_process_id(app: &tauri::AppHandle, scene_id: Option<&str>, exe: &str) -> Option<u32> {
+    #[cfg(windows)]
+    if let (Some(scene), Some(obs)) = (scene_id, app.try_state::<Obs>()) {
+        if obs.native_enabled() {
+            let session = obs.game_session();
+            if session["scene_id"].as_str() != Some(scene) {
+                return None;
+            }
+            // Several windows can belong to different instances of the same executable.
+            if session["window_info"]["exe"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(exe)) {
+                let hwnd = session["target_id"].as_u64()?;
+                let pid = u32::try_from(session["target_pid"].as_u64()?).ok()?;
+                obs.checked_hwnd(hwnd, pid)?;
+                return Some(pid);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (app, scene_id);
+    crate::process_probe::find_primary_pid_by_exe(exe)
+}
+
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 const RENDER_FAILURE_CONFIRM_INTERVAL: Duration = Duration::from_secs(5);
 const RENDER_FAILURE_THRESHOLD: u8 = 2;
@@ -120,6 +158,11 @@ struct State {
 }
 #[derive(Default)]
 struct Inner {
+    native: native_replay::Native,
+    native_enabled: AtomicBool,
+    capture_change: tokio::sync::RwLock<()>,
+    switching: AtomicBool,
+    capture_tasks: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     #[cfg(windows)]
     audio: Mutex<game_audio::Audio>,
     images: backend::Images,
@@ -135,6 +178,8 @@ struct Inner {
     recording: AsyncMutex<()>,
     probe: AsyncMutex<()>,
     scene_edit: AsyncMutex<()>,
+    #[cfg(windows)]
+    magpie: AsyncMutex<magpie_capture::Switch>,
     scene_switch_requested: tokio::sync::Notify,
     suspended_clients: Mutex<bool>,
     updating: AtomicBool,
@@ -172,6 +217,7 @@ impl Obs {
         config::read_json(&self.paths()?.desktop())
     }
     pub fn startup_config(&self) -> Result<Value, String> {
+        if self.native_enabled() { return Ok(Value::Null); }
         let paths = self.paths()?;
         let settings = paths.settings()?;
         let (address, password) = paths.connection()?;
@@ -207,7 +253,12 @@ impl Obs {
                     return Err("OBS data directory cannot change while running".into());
                 }
             } else {
+                let enabled = native_replay::opted_in(&paths.base).unwrap_or_else(|error| {
+                    crate::desktop_log::warn(app, "capture", error);
+                    false
+                });
                 paths.import_settings()?;
+                self.0.native_enabled.store(enabled, Ordering::Release);
                 state.paths = Some(paths);
                 state.coordinate_clients = params["coordinateClients"] == true;
             }
@@ -217,15 +268,7 @@ impl Obs {
             if let Err(error) = window_events::start(app, self.clone()) {
                 crate::desktop_log::warn(app, "window", error);
             }
-            let sampler = self.clone();
-            tauri::async_runtime::spawn(sampler.sample_session(app.clone()));
-            #[cfg(windows)]
-            tauri::async_runtime::spawn(self.clone().run_scene_switcher(app.clone()));
-            let controller = self.clone();
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                controller.maintain(app).await;
-            });
+            self.start_capture_tasks(app);
         }
         Ok(self.state())
     }
@@ -248,10 +291,12 @@ impl Obs {
         self.refresh_session();
     }
     async fn ensure_connection(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        if self.native_enabled() {return Err("Native replay capture is active".into())}
         if self.0.client.has_primary() {
             return Ok(());
         }
         let _guard = self.0.connecting.lock().await;
+        if self.native_enabled() { return Err("Native replay capture is active".into()); }
         if self.0.client.has_primary() {
             return Ok(());
         }
@@ -322,7 +367,15 @@ impl Obs {
                             || data["oldSceneName"] == s["scene"]
                     }) =>
                 {
-                    controller.0.session.invalidate(None)
+                    let magpie_item = name.starts_with("SceneItem") && controller.0.session.with_state(|s| {
+                        magpie_capture::original_item(text(s, "scene_id"), text(&data, "sourceName")).is_some()
+                            || s["capture_source"] != s["scene"]
+                    });
+                    if magpie_item {
+                        controller.0.session.rescan_items();
+                    } else {
+                        controller.0.session.invalidate(None);
+                    }
                 }
                 "InputSettingsChanged" | "InputNameChanged"
                     if controller.0.session.with_state(|s| {
@@ -470,6 +523,7 @@ impl Obs {
         let mut render_health = RenderHealthTracker::default();
         loop {
             tokio::time::sleep(Duration::from_millis(250)).await;
+            if self.capture_tasks_stopping() { return; }
             if self.0.suspended.load(Ordering::SeqCst) || self.0.updating.load(Ordering::SeqCst) {
                 continue;
             }
@@ -545,11 +599,6 @@ impl Obs {
             if needs_cleanup {
                 let _ = self.cleanup_helpers(&app).await;
             }
-            if cfg!(windows) && !self.0.session.has_window_hooks() {
-                if let Some(snapshot) = process::foreground() {
-                    self.foreground(&app, snapshot);
-                }
-            }
         }
     }
     fn can_auto_restart_managed_obs(&self) -> bool {
@@ -622,6 +671,11 @@ impl Obs {
         process::find(&executable, remembered)
     }
     pub(crate) async fn launch_on_startup(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        let _mode = self.0.capture_change.read().await;
+        self.start_selected_obs(app).await
+    }
+    async fn start_selected_obs(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        if self.native_enabled() {return Ok(())}
         let paths = self.paths()?;
         if paths.settings()?["open_obs"] == false {
             return Ok(());
@@ -801,6 +855,48 @@ impl Obs {
         args: &[Value],
     ) -> Result<Value, String> {
         let arg = first(args);
+        if channel == "obs.native.setEnabled" {
+            let enabled = arg.as_bool().ok_or("Expected a boolean capture setting")?;
+            return self.set_capture_backend(app, enabled).await;
+        }
+        if channel == "obs.native.preference" {
+            let _mode = self.0.capture_change.read().await;
+            return Ok(self.capture_preference());
+        }
+        let _mode = self.0.capture_change.try_read().map_err(|_| "Capture method is changing")?;
+        if let Some(op) = channel.strip_prefix("obs.native.") {
+            return self.native_action(app,op,&arg).await;
+        }
+        if channel.starts_with("scene-switcher.") {
+            return self.switcher_command(app, channel, arg).await;
+        }
+        if self.native_enabled() {
+            let view = self.native_view();
+            let session = self.game_session();
+            return match channel {
+                "obs.state" => Ok(self.state()),
+                "obs.ready" | "obs.ensureInstalled" | "obs.ensureInstalledAndLaunch" | "obs.runtime.wait" | "obs.close" => Ok(json!({"status":"skipped"})),
+                "obs.runtime.status" => Ok(json!({"supported":false,"managed":false,"phase":"idle"})),
+                "obs.getScenes" => self.native_action(app,"games",&Value::Null).await,
+                "obs.getActiveScene" => self.current_scene(app).await,
+                "obs.getCollection" => Ok(view["collection"].clone()),
+                "obs.getSceneCaptureMode" => self.native_action(app,"mode",&arg).await,
+                "obs.getWindows" => self.native_action(app,"windows",&arg).await,
+                "obs.getCaptureDevices" | "obs.getWindowPreviews" => Ok(json!([])),
+                "obs.createScene" | "obs.createScene.Game" => self.native_action(app,"create",&arg).await,
+                "obs.renameScene" => self.native_action(app,"rename",&arg).await,
+                "obs.switchSceneCaptureMode" => self.native_action(app,"setMode",&arg).await,
+                "obs.removeScene" => self.scene_command(app,channel,arg).await,
+                "obs.getCaptureCardProbeEnabled" => Ok(json!(false)),
+                "obs.getExecutableNameFromSource" => Ok(session["window_info"]["exe"].clone()),
+                "obs.getWindowTitleFromSource" | "obs.getSceneActiveWindow" => Ok(session["window_info"]["title"].clone()),
+                "obs.sceneHasVisibleOutput" => Ok(session["available"].clone()),
+                "obs.saveReplay" => self.native_save().await,
+                "obs.switchScene.id" => self.native_action(app,"select",&arg).await,
+                "obs.switchScene" => self.native_action(app,"selectName",&arg).await,
+                _ => Err("This OBS operation is unavailable while native capture is active".into()),
+            };
+        }
         if self.0.updating.load(Ordering::SeqCst)
             && matches!(
                 channel,
@@ -879,9 +975,6 @@ impl Obs {
                 data["autoUpdateOBS"] = json!(enabled);
                 config::write_json(&paths.desktop(), &data)?;
                 self.runtime_status()
-            }
-            channel if channel.starts_with("scene-switcher.") => {
-                self.switcher_command(app, channel, arg).await
             }
             _ => self.scene_command(app, channel, arg).await,
         }

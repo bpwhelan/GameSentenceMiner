@@ -138,7 +138,7 @@ pub(super) async fn get(app: &tauri::AppHandle, request: &Value) -> Option<Value
                 // OBS-backed OCR sees the composed scene, including its transforms.
                 context["capture_source"].as_str()
             } else {
-                context["source_name"].as_str()
+                Some(crate::obs::window_frame_source(&context))
             }?;
             if source.is_empty() {
                 return None;
