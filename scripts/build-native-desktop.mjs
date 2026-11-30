@@ -34,6 +34,8 @@ if (portablePreview) {
   config.identifier = 'com.beangate.gamesentenceminer.preview';
 }
 if (process.platform === 'darwin') {
+  // History search must also work on Macs without Homebrew's PCRE2 dylib.
+  environment.PCRE2_SYS_STATIC = '1';
   // Tauri signs external binaries inside Contents/MacOS before sealing the app.
   config.bundle.externalBin = macSidecars.map(name => path.join(macSidecarDir, name));
   if (portablePreview || (!environment.APPLE_SIGNING_IDENTITY && !environment.APPLE_CERTIFICATE)) {
