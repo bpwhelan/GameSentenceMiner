@@ -6,6 +6,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+gsm-process = { path = "../gsm-process" }
 base64 = "0.22"
 bytemuck = "1"
 kimochi-capture = { path = "vendor/kimochi-capture" }

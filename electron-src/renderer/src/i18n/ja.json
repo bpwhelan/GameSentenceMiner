@@ -473,6 +473,7 @@
       "overlay_text_appears_instantly": "テキストが一括表示される",
       "overlay_adaptive_ocr_retries": "OCR の積極的な再試行",
       "overlay_inject_scanned_lines": "スキャンした行をテキストフィードに送信",
+      "overlay_base_scale": "オーバーレイOCRのキャプチャ倍率",
       "overlay_minimum_character_size": "最小文字サイズ",
       "overlay_last_sent_ocr_presence_check": "直前の行がまだ表示されているか確認",
       "overlay_last_sent_ocr_presence_remove_notation": "表示確認で注記を除外",
@@ -1084,6 +1085,8 @@
       "overlay": "オーバーレイを起動",
       "overlayTooltip": "ゲーム内辞書検索用のYomitanオーバーレイを起動",
       "overlaySettings": "オーバーレイ設定",
+      "overlayCalibration": "オーバーレイの位置調整",
+      "overlayCalibrationError": "オーバーレイの位置調整画面を開けませんでした。",
       "overlaySettingsTooltip": "オーバーレイ設定パネルを開く",
       "overlayPlatformWarning": "このプラットフォームでのオーバーレイサポートは実験的です。",
       "overlayWiki": "オーバーレイ設定ガイド"

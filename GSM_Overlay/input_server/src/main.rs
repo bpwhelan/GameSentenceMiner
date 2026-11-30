@@ -10,7 +10,7 @@ mod windows_keyboard_listener;
 
 #[cfg(target_os = "linux")]
 use ashpd::desktop::{
-    global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
+    global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut},
     CreateSessionOptions,
 };
 #[cfg(target_os = "linux")]
@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, mpsc, Mutex};
+use tokio::sync::{broadcast, mpsc, Mutex, Notify};
 use tokio::time;
 use tokio_tungstenite::{
     accept_hdr_async,
@@ -434,6 +434,7 @@ struct ManualHotkeyStatus {
     available: bool,
     error: Option<String>,
     configured_hotkey: Option<String>,
+    assigned_hotkey: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -478,6 +479,7 @@ fn manual_hotkey_status_payload(state: &ManualHotkeyState) -> Value {
         "available": state.status.available,
         "error": state.status.error,
         "configuredHotkey": state.status.configured_hotkey,
+        "assignedHotkey": state.status.assigned_hotkey,
     })
 }
 
@@ -487,10 +489,21 @@ fn set_manual_hotkey_listener_status(
     available: bool,
     error: Option<String>,
 ) {
+    update_hotkey_status(manual_hotkey, tx, available, error, None);
+}
+
+fn update_hotkey_status(
+    manual_hotkey: &SharedManualHotkey,
+    tx: &broadcast::Sender<String>,
+    available: bool,
+    error: Option<String>,
+    assigned_hotkey: Option<String>,
+) {
     let payload = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
         guard.status.available = available;
         guard.status.error = error;
+        guard.status.assigned_hotkey = assigned_hotkey;
         manual_hotkey_status_payload(&guard)
     };
     send_broadcast(tx, payload.to_string(), "keyboard_listener_status");
@@ -1134,9 +1147,14 @@ fn configure_manual_hotkey(
     tx: &broadcast::Sender<String>,
     enabled: bool,
     hotkey: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
+    let label = (enabled && !hotkey.trim().is_empty()).then(|| hotkey.trim().to_owned());
+    let binding = label.as_deref().map(parse_manual_hotkey_binding).transpose()?;
     let release_payload = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
+        if guard.binding_label == label {
+            return Ok(false);
+        }
         let mut release_payload = None;
         if guard.active {
             guard.active = false;
@@ -1149,17 +1167,10 @@ fn configure_manual_hotkey(
             );
         }
 
-        if !enabled || hotkey.trim().is_empty() {
-            guard.binding = None;
-            guard.binding_label = None;
-            guard.status.configured_hotkey = None;
-        } else {
-            let binding = parse_manual_hotkey_binding(hotkey)?;
-            guard.binding = Some(binding);
-            guard.binding_label = Some(hotkey.trim().to_string());
-            guard.status.configured_hotkey = Some(hotkey.trim().to_string());
-        }
-
+        guard.binding = binding;
+        guard.binding_label = label.clone();
+        guard.status.configured_hotkey = label;
+        guard.status.assigned_hotkey = None;
         let status_payload = manual_hotkey_status_payload(&guard).to_string();
         Ok::<_, String>((release_payload, status_payload))
     }?;
@@ -1168,7 +1179,7 @@ fn configure_manual_hotkey(
         send_broadcast(tx, payload, "manual_hotkey_event(released)");
     }
     send_broadcast(tx, release_payload.1, "keyboard_listener_status");
-    Ok(())
+    Ok(true)
 }
 
 fn app_hotkey_event_payload(id: &str, state: &str) -> String {
@@ -1187,7 +1198,7 @@ fn configure_app_hotkeys(
     manual_hotkey: &SharedManualHotkey,
     tx: &broadcast::Sender<String>,
     hotkeys: Vec<AppHotkeyConfig>,
-) {
+) -> bool {
     let released_ids = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
 
@@ -1212,15 +1223,25 @@ fn configure_app_hotkeys(
             }
         }
 
-        // Every entry is replaced with an inactive one, so release every active
-        // old entry before the new configuration takes effect.
-        let released_ids = guard
-            .app_hotkeys
-            .iter()
-            .filter(|(_, entry)| entry.active)
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-
+        let mut changed = guard.app_hotkeys.len() != new_map.len();
+        let mut released_ids = Vec::new();
+        for (id, old) in &guard.app_hotkeys {
+            if let Some(next) = new_map.get_mut(id) {
+                if next.binding == old.binding {
+                    #[cfg(target_os = "linux")]
+                    { changed |= old.hotkey != next.hotkey; }
+                    next.active = old.active;
+                    continue;
+                }
+            }
+            changed = true;
+            if old.active {
+                released_ids.push(id.clone());
+            }
+        }
+        if !changed {
+            return false;
+        }
         guard.app_hotkeys = new_map;
         released_ids
     };
@@ -1232,6 +1253,7 @@ fn configure_app_hotkeys(
             "app_hotkey_event(released)",
         );
     }
+    true
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -1913,7 +1935,7 @@ async fn handle_socket(
                                     enabled,
                                     &hotkey,
                                 );
-                                if result.is_ok() {
+                                if matches!(result, Ok(true)) {
                                     if let Some(rebind) = &portal_rebind {
                                         let _ = rebind.send(());
                                     }
@@ -1950,9 +1972,10 @@ async fn handle_socket(
                                     .capture_subscriptions.insert(feature_client_id, keys.into_iter().take(64).collect());
                             }
                             Ok(ClientMsg::ConfigureAppHotkeys { hotkeys }) => {
-                                configure_app_hotkeys(&manual_hotkey, &_tx, hotkeys);
-                                if let Some(rebind) = &portal_rebind {
-                                    let _ = rebind.send(());
+                                if configure_app_hotkeys(&manual_hotkey, &_tx, hotkeys) {
+                                    if let Some(rebind) = &portal_rebind {
+                                        let _ = rebind.send(());
+                                    }
                                 }
                             }
                             Ok(ClientMsg::Tokenize {
@@ -2155,6 +2178,7 @@ fn gilrs_input_thread(
     states: &'static SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
+    axis_changed: Arc<Notify>,
 ) {
     let mut gilrs = match Gilrs::new() {
         Ok(g) => g,
@@ -2195,9 +2219,8 @@ fn gilrs_input_thread(
         }
     }
 
-    // Poll loop
     loop {
-        while let Some(Event { id, event, .. }) = gilrs.next_event() {
+        while let Some(Event { id, event, .. }) = gilrs.next_event_blocking(None) {
             let now = Instant::now();
             let device_name = gilrs.gamepad(id).name().to_string();
             let id = usize::from(id);
@@ -2484,6 +2507,7 @@ fn gilrs_input_thread(
                             send_broadcast(&tx, msg, "axis(raw)");
                         }
                     }
+                    axis_changed.notify_one();
                 }
 
                 other => {
@@ -2492,21 +2516,23 @@ fn gilrs_input_thread(
             }
         }
 
-        // Prevent busy spin when idle
-        thread::sleep(Duration::from_millis(4));
+        // A backend error can interrupt the blocking wait.
+        thread::sleep(Duration::from_millis(100));
     }
 }
 
 async fn axis_repeat_loop(
     tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
+    states: &SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
+    axis_changed: Option<Arc<Notify>>,
 ) {
     let stick_axes = ["left_x", "left_y", "right_x", "right_y"];
 
     loop {
         let now = Instant::now();
+        let mut held = false;
 
         {
             let mut guard = states.lock().await;
@@ -2522,7 +2548,7 @@ async fn axis_repeat_loop(
                     if value.abs() < cfg.deadzone {
                         continue;
                     }
-
+                    held = true;
                     if should_send_axis(st, axis, value, &cfg, now) {
                         let msg = json!({
                             "type": "axis",
@@ -2536,7 +2562,11 @@ async fn axis_repeat_loop(
             }
         }
 
-        time::sleep(cfg.axis_hold_repeat_interval).await;
+        if let Some(changed) = axis_changed.as_ref().filter(|_| !held) {
+            changed.notified().await;
+        } else {
+            time::sleep(cfg.axis_hold_repeat_interval).await;
+        }
     }
 }
 
@@ -2618,6 +2648,60 @@ async fn wait_for_portal_retry(rebind_rx: &mut mpsc::UnboundedReceiver<()>) -> b
         _ = time::sleep(Duration::from_secs(2)) => true,
         update = rebind_rx.recv() => update.is_some(),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn publish_portal_shortcuts(
+    manual_hotkey: &SharedManualHotkey,
+    tx: &broadcast::Sender<String>,
+    configured: &PortalShortcutBindings,
+    shortcuts: &[Shortcut],
+) {
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop.split(':').any(|name| name.eq_ignore_ascii_case("KDE"))
+    });
+    let bound_ids = shortcuts
+        .iter()
+        // KDE returns registered actions even when a conflict or user
+        // choice leaves the action without a key. Other portal backends
+        // may omit trigger descriptions for shortcuts that do work.
+        .filter(|shortcut| !kde || !shortcut.trigger_description().trim().is_empty())
+        .map(|shortcut| shortcut.id())
+        .collect::<HashSet<_>>();
+    let missing = configured
+        .bindings
+        .iter()
+        .filter(|binding| !bound_ids.contains(binding.portal_id.as_str()))
+        .map(|binding| binding.action_id.as_str())
+        .collect::<Vec<_>>();
+    let mut binding_problems = configured.skipped.clone();
+    if !missing.is_empty() {
+        binding_problems.push(format!(
+            "No desktop shortcut is assigned for {}. Assign it in your desktop’s keyboard shortcuts settings.",
+            missing.join(", ")
+        ));
+    }
+    let manual_requested = configured
+        .bindings
+        .iter()
+        .any(|binding| binding.action_id == MANUAL_HOTKEY_ACTION_ID)
+        || configured
+            .skipped
+            .iter()
+            .any(|entry| entry.starts_with(MANUAL_HOTKEY_ACTION_ID));
+    let manual_bound = bound_ids.contains(MANUAL_PORTAL_SHORTCUT_ID);
+    let status_error = (!binding_problems.is_empty()).then(|| binding_problems.join("; "));
+
+    update_hotkey_status(
+        manual_hotkey,
+        tx,
+        !manual_requested || manual_bound,
+        status_error,
+        shortcuts.iter()
+            .find(|s| s.id() == MANUAL_PORTAL_SHORTCUT_ID)
+            .map(|s| s.trigger_description().trim().to_owned())
+            .filter(|s| !s.is_empty()),
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -2709,6 +2793,19 @@ async fn wayland_portal_hotkey_loop(
                 continue;
             }
         };
+        let mut shortcuts_changed = match portal.receive_shortcuts_changed().await {
+            Ok(stream) => stream,
+            Err(err) => {
+                let message = portal_error_message(err);
+                warn!("{message}");
+                set_manual_hotkey_listener_status(&manual_hotkey, &tx, false, Some(message));
+                pending_rebind = true;
+                if !wait_for_portal_retry(&mut rebind_rx).await {
+                    return;
+                }
+                continue;
+            }
+        };
         let session = match portal.create_session(CreateSessionOptions::default()).await {
             Ok(session) => session,
             Err(err) => {
@@ -2779,45 +2876,18 @@ async fn wayland_portal_hotkey_loop(
                 continue;
             }
         };
-        let bound_ids = response
-            .shortcuts()
-            .iter()
-            .map(|shortcut| shortcut.id())
-            .collect::<HashSet<_>>();
-        let missing = configured
-            .bindings
-            .iter()
-            .filter(|binding| !bound_ids.contains(binding.portal_id.as_str()))
-            .map(|binding| binding.action_id.as_str())
-            .collect::<Vec<_>>();
-        let mut binding_problems = configured.skipped.clone();
-        if !missing.is_empty() {
-            binding_problems.push(format!(
-                "the compositor did not bind action(s): {}",
-                missing.join(", ")
-            ));
-        }
-        let manual_requested = configured
-            .bindings
-            .iter()
-            .any(|binding| binding.action_id == MANUAL_HOTKEY_ACTION_ID)
-            || configured
-                .skipped
-                .iter()
-                .any(|entry| entry.starts_with(MANUAL_HOTKEY_ACTION_ID));
-        let manual_bound = bound_ids.contains(MANUAL_PORTAL_SHORTCUT_ID);
-        let status_error = (!binding_problems.is_empty()).then(|| binding_problems.join("; "));
-
+        publish_portal_shortcuts(&manual_hotkey, &tx, &configured, response.shortcuts());
         info!("Wayland GlobalShortcuts portal initialized");
-        set_manual_hotkey_listener_status(
-            &manual_hotkey,
-            &tx,
-            !manual_requested || manual_bound,
-            status_error,
-        );
 
         loop {
             tokio::select! {
+                changed = shortcuts_changed.next() => match changed {
+                    Some(signal) => publish_portal_shortcuts(&manual_hotkey, &tx, &configured, signal.shortcuts()),
+                    None => {
+                        pending_rebind = true;
+                        break;
+                    }
+                },
                 signal = activated.next() => match signal {
                     Some(signal) => handle_portal_hotkey_edge(
                         &tx,
@@ -3041,6 +3111,7 @@ async fn main() {
             available: features.is_enabled(ServiceFeature::Keyboard),
             error: None,
             configured_hotkey: None,
+            assigned_hotkey: None,
         },
         ..ManualHotkeyState::default()
     }));
@@ -3082,11 +3153,17 @@ async fn main() {
         portal_rebind,
         gamepad_capture,
     ));
+    #[cfg(not(windows))]
+    let axis_changed = Arc::new(Notify::new());
     tokio::spawn(axis_repeat_loop(
         tx.clone(),
         states,
         device_blacklist.clone(),
         cfg.clone(),
+        #[cfg(not(windows))]
+        Some(axis_changed.clone()),
+        #[cfg(windows)]
+        None,
     ));
     tokio::spawn(optional_feature_lifecycle_loop(
         features.clone(),
@@ -3104,7 +3181,9 @@ async fn main() {
         #[cfg(target_os = "windows")]
         thread::spawn(move || gamepad_input::input_thread(tx2, states, device_blacklist2, cfg2));
         #[cfg(not(target_os = "windows"))]
-        thread::spawn(move || gilrs_input_thread(tx2, states, device_blacklist2, cfg2));
+        thread::spawn(move || {
+            gilrs_input_thread(tx2, states, device_blacklist2, cfg2, axis_changed)
+        });
     }
     info!("startup complete: {:?}", features.snapshot());
     if let Some(shutdown) = shutdown {
@@ -3117,6 +3196,56 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn idle_stick_repeats_resume_on_input_and_stop_on_release() {
+        let states = Mutex::new(HashMap::from([(0, GamepadState::new("pad".into()))]));
+        let changed = Arc::new(Notify::new());
+        let (tx, mut rx) = broadcast::channel(8);
+        let repeat = axis_repeat_loop(
+            tx,
+            &states,
+            Default::default(),
+            Config::default(),
+            Some(changed.clone()),
+        );
+        let exercise = async {
+            assert!(time::timeout(Duration::from_millis(50), rx.recv())
+                .await
+                .is_err());
+            states
+                .lock()
+                .await
+                .get_mut(&0)
+                .unwrap()
+                .axes
+                .insert("left_x".into(), 1.0);
+            changed.notify_one();
+            for _ in 0..2 {
+                let message = time::timeout(Duration::from_secs(2), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let event: Value = serde_json::from_str(&message).unwrap();
+                assert_eq!(event["axis"], "left_x");
+                assert_eq!(event["value"], 1.0);
+            }
+            states
+                .lock()
+                .await
+                .get_mut(&0)
+                .unwrap()
+                .axes
+                .insert("left_x".into(), 0.0);
+            assert!(time::timeout(Duration::from_millis(60), rx.recv())
+                .await
+                .is_err());
+        };
+        tokio::select! {
+            _ = repeat => panic!("repeat task exited"),
+            _ = exercise => {}
+        }
+    }
 
     #[test]
     fn tokenization_request_ids_are_optional_and_preserved() {
@@ -3484,6 +3613,29 @@ mod tests {
             ))[0],
             "GameSentenceMiner-2026.8.3-beta.1.AppImage"
         );
+    }
+
+    #[test]
+    fn resync_keeps_a_held_shortcut_and_its_desktop_assignment() {
+        let shared = SharedManualHotkey::default();
+        let (tx, mut events) = broadcast::channel(8);
+        assert!(configure_manual_hotkey(&shared, &tx, true, "Shift+Space").unwrap());
+        events.try_recv().unwrap();
+        {
+            let mut state = shared.lock().unwrap();
+            state.active = true;
+            state.status.assigned_hotkey = Some("Alt+Q".into());
+        }
+        assert!(!configure_manual_hotkey(&shared, &tx, true, "Shift+Space").unwrap());
+        assert!(events.try_recv().is_err());
+        {
+            let state = shared.lock().unwrap();
+            assert!(state.active);
+            assert_eq!(manual_hotkey_status_payload(&state)["assignedHotkey"], "Alt+Q");
+        }
+        assert!(configure_manual_hotkey(&shared, &tx, false, "").unwrap());
+        assert!(events.try_recv().unwrap().contains("released"));
+        assert!(shared.lock().unwrap().status.assigned_hotkey.is_none());
     }
 
     #[test]

@@ -142,9 +142,7 @@ pub async fn decode_page(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     let mut errors = tempfile::tempfile_in(directory).map_err(|e| e.to_string())?;
-    let mut command = tokio::process::Command::new(&media.ffmpeg);
-    #[cfg(windows)]
-    command.creation_flags(0x0800_0000);
+    let mut command = tokio::process::Command::from(gsm_process::media_command(&media.ffmpeg));
     command
         .args([
             "-hide_banner",

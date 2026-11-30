@@ -8,15 +8,40 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
     time::{Duration, Instant},
 };
-use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
-type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
-fn receive(socket: &mut Socket) -> Result<Value, String> {
+use tungstenite::{protocol::WebSocketConfig, Message, WebSocket};
+type Socket = WebSocket<TcpStream>;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
+const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(12);
+
+fn receive(socket: &mut Socket, until: Instant, stage: &str) -> Result<Value, String> {
     loop {
-        let message = socket
-            .read()
-            .map_err(|_| "OBS connection closed or timed out")?;
-        if let Message::Text(t) = message {
-            return serde_json::from_str(&t).map_err(|_| "Invalid OBS response".into());
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(format!("Timed out waiting for OBS {stage}"));
+        }
+        socket
+            .get_ref()
+            .set_read_timeout(Some(remaining))
+            .map_err(|e| e.to_string())?;
+        match socket.read() {
+            Ok(Message::Text(t)) => {
+                return serde_json::from_str(&t).map_err(|e| format!("Invalid OBS {stage}: {e}"))
+            }
+            Ok(Message::Close(frame)) => {
+                return Err(format!(
+                    "OBS closed the connection during {stage}: {frame:?}"
+                ))
+            }
+            Ok(_) => continue,
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                return Err(format!("Timed out waiting for OBS {stage}"));
+            }
+            Err(e) => return Err(format!("Reading OBS {stage}: {e}")),
         }
     }
 }
@@ -47,10 +72,14 @@ impl Session {
         stream
             .set_write_timeout(Some(Duration::from_secs(3)))
             .map_err(|e| e.to_string())?;
-        let (mut socket, _) =
-            tungstenite::client(format!("ws://{host}:{port}"), MaybeTlsStream::Plain(stream))
-                .map_err(|_| "OBS WebSocket handshake failed")?;
-        let hello = receive(&mut socket)?;
+        let limits = WebSocketConfig::default().max_frame_size(Some(64 << 20));
+        let (mut socket, _) = tungstenite::client::client_with_config(
+            format!("ws://{host}:{port}"),
+            stream,
+            Some(limits),
+        )
+        .map_err(|e| format!("OBS WebSocket handshake failed: {e}"))?;
+        let hello = receive(&mut socket, Instant::now() + HANDSHAKE_TIMEOUT, "greeting")?;
         if hello["op"] != 0 {
             return Err("OBS did not send a v5 greeting".into());
         }
@@ -65,7 +94,13 @@ impl Session {
         socket
             .send(Message::Text(identify.to_string().into()))
             .map_err(|_| "Cannot identify with OBS")?;
-        if receive(&mut socket)?["op"] != 2 {
+        if receive(
+            &mut socket,
+            Instant::now() + HANDSHAKE_TIMEOUT,
+            "identification",
+        )?["op"]
+            != 2
+        {
             return Err("OBS authentication failed".into());
         }
         Ok(Self {
@@ -82,21 +117,31 @@ impl Session {
         }
         self.next += 1;
         let id = self.next.to_string();
-        let request = json!({"op":6,"d":{"requestType":"GetSourceScreenshot","requestId":id,"requestData":{"sourceName":source,"imageFormat":"png"}}});
+        // High-quality JPEG avoids multi-second PNG compression of large
+        // PipeWire frames in OBS. These are transient Linux OCR inputs.
+        let data = if cfg!(target_os = "linux") {
+            json!({"sourceName":source,"imageFormat":"jpg","imageCompressionQuality":95})
+        } else {
+            json!({"sourceName":source,"imageFormat":"png"})
+        };
+        let request = json!({"op":6,"d":{"requestType":"GetSourceScreenshot","requestId":id,"requestData":data}});
         self.socket
             .send(Message::Text(request.to_string().into()))
             .map_err(|_| "OBS screenshot request failed")?;
-        let deadline = Instant::now() + Duration::from_secs(4);
-        while Instant::now() < deadline {
-            let response = receive(&mut self.socket)?;
+        let deadline = Instant::now() + SCREENSHOT_TIMEOUT;
+        loop {
+            let response = receive(&mut self.socket, deadline, "screenshot")?;
             if response["op"] != 7 || response["d"]["requestId"] != id {
                 continue;
             }
             let d = &response["d"];
             if d["requestStatus"]["result"] != true {
                 return Err(format!(
-                    "OBS screenshot failed: {}",
-                    d["requestStatus"]["code"]
+                    "OBS screenshot failed ({}): {}",
+                    d["requestStatus"]["code"],
+                    d["requestStatus"]["comment"]
+                        .as_str()
+                        .unwrap_or("no details")
                 ));
             }
             let data = d["responseData"]["imageData"]
@@ -113,7 +158,6 @@ impl Session {
             self.cached = Some((source.into(), Instant::now(), image.clone()));
             return Ok(image);
         }
-        Err("Timed out waiting for OBS screenshot".into())
     }
 }
 #[derive(Default)]
@@ -185,16 +229,34 @@ mod tests {
             );
             ws.send(Message::Text(json!({"op":2,"d":{}}).to_string().into()))
                 .unwrap();
-            let mut png = std::io::Cursor::new(Vec::new());
-            RgbaImage::from_pixel(10, 5, image::Rgba([1, 2, 3, 255]))
-                .write_to(&mut png, image::ImageFormat::Png)
+            let mut encoded = std::io::Cursor::new(Vec::new());
+            let format = if cfg!(target_os = "linux") {
+                image::ImageFormat::Jpeg
+            } else {
+                image::ImageFormat::Png
+            };
+            image::RgbImage::from_pixel(10, 5, image::Rgb([42; 3]))
+                .write_to(&mut encoded, format)
                 .unwrap();
+            let data = format!(
+                "data:{};base64,{}",
+                format.to_mime_type(),
+                STANDARD.encode(encoded.get_ref())
+            );
             for _ in 0..2 {
                 let request: Value =
                     serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
                 assert_eq!(request["d"]["requestType"], "GetSourceScreenshot");
                 assert_eq!(request["d"]["requestData"]["sourceName"], "Video source");
-                ws.send(Message::Text(json!({"op":7,"d":{"requestId":request["d"]["requestId"],"requestStatus":{"result":true},"responseData":{"imageData":format!("data:image/png;base64,{}",STANDARD.encode(png.get_ref()))}}}).to_string().into())).unwrap();
+                if cfg!(target_os = "linux") {
+                    assert_eq!(request["d"]["requestData"]["imageFormat"], "jpg");
+                    assert_eq!(request["d"]["requestData"]["imageCompressionQuality"], 95);
+                }
+                // Large screenshots can arrive after the handshake timeout.
+                if request["d"]["requestId"] == "1" {
+                    std::thread::sleep(HANDSHAKE_TIMEOUT + Duration::from_millis(100));
+                }
+                ws.send(Message::Text(json!({"op":7,"d":{"requestId":request["d"]["requestId"],"requestStatus":{"result":true},"responseData":{"imageData":data}}}).to_string().into())).unwrap();
             }
         });
         let config = json!({"host":"127.0.0.1","port":port,"password":"test-password"});
@@ -207,7 +269,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         assert_eq!(
             b.grab(&config, "Video source").unwrap().get_pixel(0, 0).0,
-            [1, 2, 3, 255]
+            [42, 42, 42, 255]
         );
         b.clear();
         server.join().unwrap();

@@ -1044,6 +1044,17 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
     // the desktop must not trigger the reader's ordinary mouse-leave auto-hide.
     #[cfg(windows)]
     crate::browser_extensions::devtools_command(&overlay, "Input.setIgnoreInputEvents", json!({"ignore":true})).await?;
+    #[cfg(target_os = "linux")]
+    overlay.with_webview(|webview| {
+        use gtk::{gdk::EventType, glib::Propagation, prelude::WidgetExt};
+        // Expanding the GTK input region over Xvfb's stationary cursor emits a
+        // second, unmodified move at its actual position. Keep the synthetic
+        // pointer on the fixture word throughout this dictionary check.
+        webview.inner().connect_event(|_, event| match event.event_type() {
+            EventType::MotionNotify | EventType::EnterNotify | EventType::LeaveNotify => Propagation::Stop,
+            _ => Propagation::Proceed,
+        });
+    }).map_err(|e| e.to_string())?;
     let os_key = if phase == "import" {
         host.apply_setting_updates(app, serde_json::from_value(json!({
             "manualMode":true, "manualModeType":"hybrid", "manualModeInactiveBehavior":"hide-overlay", "showHotkey":"F23",
@@ -1075,20 +1086,22 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         {
             return Err("The hidden dictionary controller must use the dictionary memory policy".into());
         }
+        #[cfg(target_os = "linux")]
+        host.apply_setting_updates(app, serde_json::from_value(json!({"manualMode":false})).unwrap(), false);
         // Cross the browser's idle-worker deadline with Home hidden. This is
         // the first popup in this overlay document, with a stationary cursor.
         tokio::time::sleep(Duration::from_secs(65)).await;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         dictionary_smoke_key(app, false, true)?;
     }
     let hover_ms = evaluate_raw(
         app,
         &overlay,
         &format!("(async () => {{ if ({}) await window.__gsmSmokeOverlay.waitForManualState(true); return window.__gsmSmokeOverlay.lookup({}, {{stationary:true}}); }})()",
-            phase == "import" || !cfg!(windows), json!(reader)),
+            phase == "import" || cfg!(target_os = "macos"), json!(reader)),
     )
     .await;
-    if phase == "import" || !cfg!(windows) {
+    if phase == "import" || cfg!(target_os = "macos") {
         dictionary_smoke_key(app, os_key, false)?;
     }
     let hover_ms = hover_ms.map_err(|e| format!("{reader} overlay stationary lookup: {e}"))?;
@@ -1149,7 +1162,7 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         }
         // A successful setting change must retain real lookup capability.
         evaluate_raw(app, &overlay, include_str!("../smoke/overlay.js")).await?;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         {
             // These platforms require Push to Show before OCR text is interactive.
             dictionary_smoke_key(app, false, true)?;
@@ -1161,7 +1174,7 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
             &format!("window.__gsmSmokeOverlay.lookup({})", json!(reader)),
         )
         .await?;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         dictionary_smoke_key(app, false, false)?;
     }
     if reader == "hachidori" {
@@ -1185,14 +1198,14 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         if crate::windows_input::forwarding_interval(&overlay).is_none() {
             return Err("Hover lookup has no native pointer feed after game reactivation".into());
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         {
-            // Losing capture also releases Push to Show on the portable overlay.
+            // Losing capture also releases Push to Show on macOS.
             dictionary_smoke_key(app, false, true)?;
             evaluate_raw(app, &overlay, "window.__gsmSmokeOverlay.waitForManualState(true)").await?;
         }
         evaluate_raw(app, &overlay, "window.__gsmSmokeOverlay.lookup('hachidori', {shiftKey:false, stationary:true})").await?;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         dictionary_smoke_key(app, false, false)?;
     }
     let document = evaluate_raw(app, &overlay, DOCUMENT_ID).await?;
@@ -2126,6 +2139,38 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         {
             return Err(format!("Hub preload bridge check failed: {bridge_check}"));
         }
+        if suite == "home" {
+            crate::desktop_state::focus_window(&hub)?;
+            evaluate_raw(app, &hub, r#"(async () => {
+                for (let i = 0; i < 80; i++) {
+                    const button = [...document.querySelectorAll('.home-overlay-card__actions button')]
+                        .find(button => button.textContent.trim() === 'Calibrate Overlay');
+                    if (button) { button.click(); return true; }
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+                throw Error('Home overlay calibration button is missing');
+            })()"#).await?;
+            let offset = wait_window_ready(app, crate::overlay_host::OVERLAY_OFFSET_LABEL, Duration::from_secs(20)).await?;
+            evaluate_raw(app, &offset, r#"(async () => {
+                for (let i = 0; i < 40; i++) {
+                    if (innerWidth >= screen.width - 4 && innerHeight >= screen.height - 4
+                        && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)') return true;
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                }
+                throw Error(`Calibration is ${innerWidth}×${innerHeight} on ${screen.width}×${screen.height}`);
+            })()"#).await?;
+            if hub.is_visible().unwrap_or(true) {
+                return Err("Calibration left the Home window in front of the game".into());
+            }
+            offset.close().map_err(|e| e.to_string())?;
+            for _ in 0..40 {
+                if hub.is_visible().unwrap_or(false) { break; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if !hub.is_visible().unwrap_or(false) {
+                return Err("Closing calibration did not restore Home".into());
+            }
+        }
         if suite == "workspace" {
             let saved = evaluate_raw(app, &hub,
                 "window.ipcRenderer.invoke('settings.onboarding.language', 'ko')").await?;
@@ -2413,6 +2458,11 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         }
         evaluate_raw(app, &main_win, include_str!("../smoke/overlay.js")).await?;
         evaluate_raw(app, &main_win, "window.__gsmSmokeOverlay.geometry()").await?;
+        // Isolate automatic capture visibility from Push to Show, which is
+        // forced on the portable overlay outside this fixture.
+        host.apply_setting_updates(app, serde_json::from_value(json!({
+            "platformOverride":"win32", "manualMode":false,
+        })).unwrap(), true);
         host.handle_ws2_text(
             app,
             &json!({"type":"capture_status","available":true,"window_state":"active"}).to_string(),
@@ -2484,11 +2534,19 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         })()"#).await?;
         eprintln!("[smoke] Captured window transitions and visible Today character total passed");
 
+        #[cfg(target_os = "linux")]
+        {
+            host.apply_setting_updates(app, serde_json::from_value(json!({
+                "platformOverride":null, "manualMode":false, "textHoverClickThrough":false
+            })).unwrap(), false);
+            evaluate_raw(app, &main_win, include_str!("../smoke/linux_input_regions.js")).await?;
+            eprintln!("[smoke] Linux automatic input regions followed visible OCR");
+        }
         #[cfg(windows)]
         smoke_overlay_clickthrough(app, &main_win).await?;
 
         host.apply_setting_updates(app, serde_json::from_value(json!({
-            "manualMode":true, "manualModeInactiveBehavior":"hide-overlay",
+            "platformOverride":null, "manualMode":true, "manualModeInactiveBehavior":"hide-overlay",
             "manual_mode_desktop_background":"off", "gamepadEnabled":true,
             "gamepadControllerEnabled":false, "gamepadKeyboardEnabled":false,
             "gamepadAutoConfirmSelection":false, "gamepadFocusOverlayOnEntry":false,
@@ -2510,6 +2568,11 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         if crate::windows_input::forwarding_interval(&main_win).is_some() {
             return Err("Disabled overlay still polls the mouse".into());
         }
+        #[cfg(target_os = "linux")]
+        if app.tray_by_id(crate::overlay_tray::ID).is_none() {
+            return Err("Overlay stop discarded its reusable AppIndicator".into());
+        }
+        #[cfg(not(target_os = "linux"))]
         if app.tray_by_id(crate::overlay_tray::ID).is_some() {
             return Err("Overlay tray survived stop".into());
         }

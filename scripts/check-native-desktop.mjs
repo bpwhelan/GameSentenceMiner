@@ -7,6 +7,7 @@ if (windows) transfers.push('transfer-browser-yomitan', 'transfer-browser-hachid
 const scenarios = [
   'services', ...(process.platform === 'linux' ? [] : ['runtime', 'foundation']),
   'windows', 'settings', 'database', 'database-recovery', 'vocabulary', 'longplay',
+  ...(process.platform === 'linux' ? ['card-review'] : []),
   ...(windows ? ['input', 'notifications', 'pythonless'] : []),
   'yomitan', 'hachidori', 'workspace', 'overlay', ...transfers,
 ];

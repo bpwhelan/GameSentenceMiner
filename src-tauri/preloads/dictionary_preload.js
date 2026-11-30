@@ -121,9 +121,28 @@
     contexts.set(config.id,{api,config,call,openingTabPorts});return api;
   }
   function makePort(id,name,sender,call) {
+    let pending = Promise.resolve();
+    let disconnected = false;
+    const enqueue = (operation, args) => {
+      // Chrome delivers each port's messages in order. Separate native IPC
+      // calls can arrive out of order (e.g. Yomitan's result before its ack).
+      pending = pending.then(() => port.ready).then(() => call(operation, args)).catch(error => {
+        if (disconnected) return;
+        disconnected = true;
+        ports.delete(id);
+        port.error = String(error);
+        port.onDisconnect.emit(port);
+      });
+    };
     const port={name,sender,onMessage:event(),onDisconnect:event(),ready:Promise.resolve(),
-      postMessage:message=>{void port.ready.then(()=>call('port.message',[id,message])).catch(error=>{port.error=String(error);port.onDisconnect.emit(port);});},
-      disconnect:()=>{void port.ready.then(()=>call('port.disconnect',[id]));ports.delete(id);port.onDisconnect.emit(port);}};
+      postMessage:message=>{if (!disconnected) enqueue('port.message', [id, message]);},
+      disconnect:()=>{
+        if (disconnected) return;
+        disconnected = true;
+        enqueue('port.disconnect', [id]);
+        ports.delete(id);
+        port.onDisconnect.emit(port);
+      }};
     ports.set(id,port);return port;
   }
   globalThis.__GSM_DICTIONARY_CONTEXT__=id=>{let context=contexts.get(id);if(!context){const config=initial.extensions.find(ext=>ext.id===id);if(!config)throw Error('Unknown dictionary');create({...initial,...config});context=contexts.get(id);}return context;};
@@ -193,8 +212,22 @@
     let encoded='';if(body){for(let i=0;i<body.length;i+=32768)encoded+=String.fromCharCode(...body.subarray(i,i+32768));encoded=btoa(encoded);}
     const context=contexts.get(initial.id)||contexts.values().next().value;
     const response=await context.call('fetch',[{url:request.url,method:request.method,headers:[...request.headers],body:encoded||null}]);
-    const bytes=Uint8Array.from(atob(response.body),char=>char.charCodeAt(0));
-    return new Response([101,204,205,304].includes(response.status)?null:bytes,{status:response.status,statusText:response.statusText,headers:response.headers});
+    let bytes;
+    if (Uint8Array.fromBase64) {
+      bytes = Uint8Array.fromBase64(response.body);
+    } else {
+      const decoded = atob(response.body);
+      bytes = new Uint8Array(decoded.length);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+    }
+    const result = new Response([101,204,205,304].includes(response.status)?null:bytes,{status:response.status,statusText:response.statusText,headers:response.headers});
+    // Constructed responses have no URL. Hachidori checks the final URL
+    // before trusting an archive served through a redirect.
+    Object.defineProperties(result, {
+      url: {value: response.url},
+      redirected: {value: response.url !== request.url},
+    });
+    return result;
   };
   globalThis.__GSM_DICTIONARY_BOOTED__=new Promise(resolve=>{if(document.readyState==='complete')resolve();else window.addEventListener('load',resolve,{once:true});});
 })();

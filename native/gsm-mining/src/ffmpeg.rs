@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -86,7 +86,7 @@ impl MediaTools {
     ) -> Result<Output, String> {
         let mut last_err = String::new();
         for attempt in 0..=retries {
-            let mut cmd = Command::new(&self.ffmpeg);
+            let mut cmd = gsm_process::media_command(&self.ffmpeg);
             cmd.args(args)
                 .stdin(Stdio::null())
                 .stdout(if capture_stdout {
@@ -95,7 +95,6 @@ impl MediaTools {
                     Stdio::null()
                 })
                 .stderr(Stdio::piped());
-            hide_window(&mut cmd);
             match cmd.output() {
                 Ok(out) if out.status.success() => return Ok(out),
                 Ok(out) => {
@@ -173,7 +172,7 @@ impl MediaTools {
     }
 
     fn run_probe_json(&self, file_path: &Path, entries: &str, stream_select: &str) -> Option<Value> {
-        let mut cmd = Command::new(&self.ffprobe);
+        let mut cmd = gsm_process::media_command(&self.ffprobe);
         cmd.args(["-v", "error"]);
         if !stream_select.is_empty() {
             cmd.args(["-select_streams", stream_select]);
@@ -183,7 +182,6 @@ impl MediaTools {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        hide_window(&mut cmd);
         let out = cmd.output().ok()?;
         if !out.status.success() {
             return None;
@@ -206,7 +204,7 @@ impl MediaTools {
         }
         // A successful probe already asked for duration. Try the text writer only
         // when the JSON probe itself failed.
-        let mut cmd = Command::new(&self.ffprobe);
+        let mut cmd = gsm_process::media_command(&self.ffprobe);
         cmd.args([
             "-v",
             "error",
@@ -219,7 +217,6 @@ impl MediaTools {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-        hide_window(&mut cmd);
         cmd.output()
             .ok()
             .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok())
@@ -415,12 +412,11 @@ impl MediaTools {
             spec.format.into(),
             output_audio.to_string_lossy().into_owned(),
         ]);
-        let mut cmd = Command::new(&self.ffmpeg);
+        let mut cmd = gsm_process::media_command(&self.ffmpeg);
         cmd.args(&encode_args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        hide_window(&mut cmd);
         let mut child = cmd.spawn().ok()?;
         if let Some(mut stdin) = child.stdin.take() {
             // Stream in fixed 64 KiB chunks instead of allocating a second multi-MB byte buffer.
@@ -1907,16 +1903,6 @@ pub(crate) fn fraction_to_f64(v: &Value) -> f64 {
         }
     }
     s.trim().parse::<f64>().unwrap_or(0.0)
-}
-
-fn hide_window(cmd: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    #[cfg(not(windows))]
-    let _ = cmd;
 }
 
 #[cfg(test)]

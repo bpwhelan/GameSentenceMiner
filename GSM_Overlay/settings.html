@@ -425,6 +425,12 @@
                     </select>
                   </label>
                   <label>
+                    <span class="label-text">Overlay OCR capture scale (%)
+                      <span class="hotkey-info">Lower values speed up OCR. Use 100% for small text.</span>
+                    </span>
+                    <input type="number" id="base_scale" value="75" min="25" max="100" step="1" />
+                  </label>
+                  <label>
                     <span class="label-text">Minimum Character Size (0 = disabled)</span>
                     <input type="number" id="minimum_character_size" value="0" min="0" max="500" />
                   </label>
@@ -574,8 +580,8 @@
                     <span class="label-text">
                       Click through overlay text
                       <div class="hotkey-info">
-                        Off by default. In automatic mode on Windows and macOS, turn this on to send clicks
-                        through overlay text to the game. Hover lookups and dictionary controls work either way.
+                        In automatic mode, send clicks over text to the game. On Linux, keep this off for
+                        hover lookups. Clicks outside text go to the game while the dictionary is closed.
                       </div>
                     </span>
                     <input type="checkbox" id="textHoverClickThrough" />

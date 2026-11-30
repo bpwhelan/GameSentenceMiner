@@ -396,6 +396,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
 
     // Advanced
     'advanced.direct_websocket_port': { importance: 'advanced', range: [0, 65535] },
+    'overlay.base_scale': { range: [0.25, 1], step: 0.05 },
     'advanced.screenshot_capture_backend_v2': { importance: 'advanced' },
     'advanced.wgc_capture_fps': { importance: 'advanced', unit: 'FPS', range: [1, 60], step: 1 },
     'advanced.mute_game_on_background_delay_seconds': { unit: 's', range: [0, 300], step: 1 },

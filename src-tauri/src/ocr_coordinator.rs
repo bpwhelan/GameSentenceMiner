@@ -635,6 +635,7 @@ async fn build_native_ocr_config(
         "scene": scene,
         "source_name": source_name,
         "target_id": target_id,
+        "target_pid": context["target_pid"],
         "capture_kind": capture_kind,
         "capture_source": capture_source,
         "process_path": process_path,

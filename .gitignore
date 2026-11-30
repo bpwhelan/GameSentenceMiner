@@ -184,6 +184,7 @@ electron-src/assets/prerelease.json
 
 /native/gsm-capture/target/
 
+/.cargo/config.local.toml
 # Cargo build output for native crates and local OCR diagnostics
 /native/*/target/
 /.tmp-native-*.json

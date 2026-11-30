@@ -30,16 +30,14 @@ fn profiles(doc: &Value) -> Value {
     json!({"type":"gsm-profile-state-updated","currentProfileName":doc["current_profile"].as_str().unwrap_or("Default"),"profiles":rows})
 }
 
+fn monitor_bounds(monitor: &tauri::Monitor) -> Value {
+    let p = monitor.position();
+    let s = monitor.size();
+    json!({"left":p.x, "top":p.y, "width":s.width, "height":s.height})
+}
+
 fn monitors(app: &AppHandle) -> Vec<Value> {
-    app.available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|m| {
-            let p = m.position();
-            let s = m.size();
-            json!({"left":p.x,"top":p.y,"width":s.width,"height":s.height})
-        })
-        .collect()
+    app.available_monitors().unwrap_or_default().iter().map(monitor_bounds).collect()
 }
 
 fn public_settings(overlay: &Value, screens: &[Value]) -> Value {
@@ -69,6 +67,13 @@ fn coerce(field: &str, raw: &Value) -> Option<Value> {
     Some(match field {
         "monitor_to_capture" | "minimum_character_size" => {
             json!(raw.as_i64().or_else(|| string.parse().ok())?)
+        }
+        "base_scale" => {
+            let scale = raw.as_f64().or_else(|| string.parse().ok())?;
+            if !(0.25..=1.).contains(&scale) {
+                return None;
+            }
+            json!(scale)
         }
         "periodic_interval" | "periodic_ratio" => {
             let value = raw
@@ -181,9 +186,49 @@ fn stamp(path: &Path) -> FileStamp {
 
 #[derive(Default)]
 pub(crate) struct CaptureConfig {
+    #[cfg(target_os = "linux")]
+    window_focus: gsm_capture::linux::WindowFocus,
     profile: Option<Arc<ProfileSnapshot>>,
     target: Value,
     files: [FileStamp; 2],
+}
+
+#[cfg(target_os = "linux")]
+fn linux_overlay_target(
+    app: &AppHandle,
+    session: &Value,
+    profile: &Value,
+    mut target: Value,
+) -> Value {
+    if !target["target_id"].is_null()
+        || profile["advanced"]["screenshot_capture_backend_v2"] == "obs"
+        || !matches!(
+            session["input_kind"].as_str(),
+            Some("pipewire-screen-capture-source" | "pipewire-window-capture-source")
+        )
+    {
+        return target;
+    }
+    // The portal doesn't expose its selected XID. Use the attached game only
+    // for its own scene, and only if it has one unambiguous client window.
+    let (_, pid, hook_scene) = app
+        .state::<crate::texthook_coordinator::TexthookCoordinator>()
+        .active_identity();
+    let Some(pid) = pid.filter(|_| {
+        hook_scene
+            .as_deref()
+            .is_some_and(|id| !id.is_empty() && session["scene_id"] == id)
+    }) else {
+        return target;
+    };
+    if let Some(id) = gsm_capture::linux::game_window(pid) {
+        target["target_id"] = json!(id);
+        target["target_pid"] = json!(pid);
+        target["hook_window"] = json!(true);
+        target["capture_kind"] = json!("window");
+        target["available"] = json!(true);
+    }
+    target
 }
 
 impl CaptureConfig {
@@ -197,11 +242,32 @@ impl CaptureConfig {
             .filter(|s| !s.is_empty())
             .unwrap_or(scene);
         let fallback = session["obs_fallback_available"] == true;
-        let target = json!({"scene":scene,"target_id":session["target_id"],"source_name":source,
+        let target = json!({"scene":scene,"target_id":session["target_id"],"target_pid":session["target_pid"],"source_name":source,
             "obs_source":crate::obs::window_frame_source(&session),
             "browser_source":session["browser_source"] == true,
             "capture_kind":if fallback { json!("obs") } else { session["capture_kind"].clone() },
             "available":fallback || session["available"]==true});
+        #[cfg(target_os = "linux")]
+        let target = {
+            let mut target = linux_overlay_target(app, &session, active(&snapshot.document), target);
+            let host = app.state::<crate::overlay_host::OverlayHost>();
+            if host.linux_automatic_enabled() {
+                let focused = target["target_id"].as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                    .and_then(|id| self.window_focus.sample(id));
+                host.update_linux_game_focus(app, focused);
+            }
+            let displays: Vec<_> = app.available_monitors().unwrap_or_default().iter()
+                .map(|m| (monitor_bounds(m), m.scale_factor())).collect();
+            let overlay = settings(&snapshot.document);
+            let selected = displays.iter().find(|(bounds, _)| overlay["monitor_to_capture_id"] == monitor_id(bounds))
+                .or_else(|| displays.get(overlay["monitor_to_capture"].as_u64().unwrap_or(0) as usize))
+                .or_else(|| displays.first());
+            target["display_bounds"] = json!(selected.map(|(bounds, _)| bounds));
+            // Changes elsewhere in the layout can shift XWayland's root origin.
+            target["display_layout"] = json!(displays);
+            target
+        };
         let name = crate::ocr_coordinator::sanitize_ocr_filename(scene);
         let dir = base.join("ocr_config");
         let area_file = dir.join(format!("{name}_overlay.json"));
@@ -223,6 +289,16 @@ impl CaptureConfig {
             .filter(|prefs| prefs.as_object().is_some_and(|m| !m.is_empty()))
             .or_else(|| gsm_settings::read_object(&area_file).ok());
         config["settings"] = overlay.clone();
+        #[cfg(target_os = "linux")]
+        if config["target_id"].is_u64() {
+            // X11 windows use root pixels, which can differ from Tauri monitor
+            // coordinates on scaled Wayland displays. Resolve XRandR once per
+            // layout/configuration change, away from the OCR frame path.
+            config["display_bounds"] = Value::Null;
+            if let Ok([left, top, width, height]) = gsm_capture::monitor_projection(&config) {
+                config["display_bounds"] = json!({"left":left, "top":top, "width":width, "height":height});
+            }
+        }
         // Older OCR area files can carry a per-scene size. An explicit
         // override in the scoped editor takes precedence for that game.
         let name = doc["current_profile"].as_str().unwrap_or("Default");

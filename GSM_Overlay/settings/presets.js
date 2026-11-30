@@ -181,6 +181,6 @@ function refreshActivePresetHighlight() {
     card.disabled = unavailable || applyingOverlayPreset;
     card.classList.toggle("active", active);
     card.setAttribute("aria-pressed", String(active));
-    card.title = unavailable ? "Push to show is required on Linux and macOS." : preset.effect;
+    card.title = unavailable ? "Push to show is required on this platform." : preset.effect;
   });
 }

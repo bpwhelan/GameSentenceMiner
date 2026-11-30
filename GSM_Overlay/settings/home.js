@@ -15,7 +15,9 @@
         field(
           "textHoverClickThrough",
           "Click through overlay text",
-          "Overlay text accepts clicks by default. Turn this on to send clicks to the game while keeping hover lookups.",
+          window.gsmEnv?.platform === "linux"
+            ? "Send clicks over game text directly to the game. Turn this off for hover lookups on Linux."
+            : "Overlay text accepts clicks by default. Turn this on to send clicks to the game while keeping hover lookups.",
           { inlineHelp: true },
         ),
         field("manualMode", "Push to show", "Keep the overlay out of the way until you activate it."),

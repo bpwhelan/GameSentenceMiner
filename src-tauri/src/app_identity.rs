@@ -323,7 +323,7 @@ pub fn init_process_identity(_app: &tauri::AppHandle) {
     }
     #[cfg(all(target_os = "linux", not(feature = "portable-preview")))]
     {
-        ensure_stable_appimage_desktop_entry();
+        ensure_linux_portal_desktop_entry();
     }
 }
 
@@ -452,11 +452,21 @@ pub fn write_data_dir_registry(data_dir: &Path, has_profile: bool) {
 }
 
 #[cfg(all(target_os = "linux", not(feature = "portable-preview")))]
-fn ensure_stable_appimage_desktop_entry() {
-    let Some(appimage_path) = std::env::var_os("APPIMAGE")
+fn ensure_linux_portal_desktop_entry() {
+    let appimage = std::env::var_os("APPIMAGE")
         .map(|s| s.to_string_lossy().trim().to_owned())
-        .filter(|s| !s.is_empty() && Path::new(s).exists())
-    else {
+        .filter(|s| !s.is_empty() && Path::new(s).exists());
+    let development = appimage.is_none();
+    let executable = appimage.or_else(|| {
+        if !crate::window_platform::uses_wayland_shortcut_portal()
+            || std::env::var_os("GSM_SMOKE_TEST").is_some()
+            || std::env::var_os("GSM_APP_ROOT").is_none()
+        {
+            return None;
+        }
+        std::env::current_exe().ok().map(|path| path.to_string_lossy().into_owned())
+    });
+    let Some(executable) = executable else {
         return;
     };
     let home = std::env::var("HOME")
@@ -473,7 +483,7 @@ fn ensure_stable_appimage_desktop_entry() {
         .join("com.beangate.gamesentenceminer.desktop");
     let escaped_exec = format!(
         "\"{}\"",
-        appimage_path
+        executable
             .replace('\\', "\\\\")
             .replace('`', "\\`")
             .replace('"', "\\\"")
@@ -486,7 +496,7 @@ fn ensure_stable_appimage_desktop_entry() {
         let _ = std::fs::create_dir_all(parent);
     }
     if let Ok(existing) = std::fs::read_to_string(&entry_path) {
-        if !existing.contains("X-GSM-Portal-Identity=true") || existing == contents {
+        if development || !existing.contains("X-GSM-Portal-Identity=true") || existing == contents {
             return;
         }
     }

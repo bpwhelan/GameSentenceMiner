@@ -127,7 +127,7 @@ pub fn list() -> Result<Vec<CaptureWindow>, String> {
 pub(crate) fn target_windows() -> Result<Vec<CaptureWindow>, String> {
     // No capture/portal is started just to populate a picker.
     #[cfg(target_os = "linux")]
-    if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland")) {
+    if std::env::var_os("DISPLAY").is_none() {
         return Ok(Vec::new());
     }
     Ok(xcap::Window::all()

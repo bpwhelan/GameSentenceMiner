@@ -131,6 +131,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "vnGuideSceneSettings"
             | "vnGuideCatalogueSource"
             | "platformOverride"
+            | "linuxActivationModeMigrated"
             | "dismissedManualModeGames"
             | "dismissedFullscreenModeGames"
             | "showManualModeRecommendations"
@@ -154,6 +155,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "text_appears_instantly"
             | "adaptive_ocr_retries"
             | "inject_scanned_lines"
+            | "base_scale"
             | "minimum_character_size"
             | "last_sent_ocr_presence_check"
             | "last_sent_ocr_presence_remove_notation"
@@ -176,6 +178,7 @@ pub const GSM_OWNED_OVERLAY_FIELD_MAP: &[(&str, &str)] = &[
     ("text_appears_instantly", "text_appears_instantly"),
     ("adaptive_ocr_retries", "adaptive_ocr_retries"),
     ("inject_scanned_lines", "inject_scanned_lines"),
+    ("base_scale", "base_scale"),
     ("minimum_character_size", "minimum_character_size"),
     (
         "last_sent_ocr_presence_check",
@@ -254,7 +257,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "toggleClickThroughHotkey": "Alt+Shift+C",
         "hideYomitanAfterMine": false,
         "routeAllHotkeysThroughInputServer": false,
-        "manualMode": false,
+        "manualMode": cfg!(target_os = "linux"),
         "manualModeType": "hold",
         "requireGameFocusForPushToShow": true,
         "manualModeInactiveBehavior": "hide-overlay",
@@ -345,6 +348,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "text_appears_instantly": false,
         "adaptive_ocr_retries": true,
         "inject_scanned_lines": false,
+        "base_scale": 0.75,
         "minimum_character_size": 0,
         "last_sent_ocr_presence_check": true,
         "last_sent_ocr_presence_remove_notation": true,
@@ -463,11 +467,26 @@ pub fn load_settings_from_disk(overlay_data_dir: &Path, single_port: u16) -> Map
         let trimmed = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
         if let Ok(Value::Object(mut saved)) = serde_json::from_str::<Value>(trimmed) {
             migrate_legacy_settings(&mut saved);
+            #[cfg(target_os = "linux")]
+            if saved.get("linuxActivationModeMigrated") != Some(&Value::Bool(true))
+                && saved.get("platformOverride").and_then(Value::as_str) != Some("win32")
+            {
+                // Older Linux builds stored the Windows default (false) while
+                // enforcing Push to Show at runtime, including inside profiles.
+                saved.insert("manualMode".into(), json!(true));
+                if let Some(profiles) = saved.get_mut(OVERLAY_PROFILE_SETTINGS_KEY).and_then(Value::as_object_mut) {
+                    for profile in profiles.values_mut().filter_map(Value::as_object_mut) {
+                        profile.insert("manualMode".into(), json!(true));
+                    }
+                }
+            }
             for (k, v) in saved {
                 map.insert(k, v);
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    map.insert("linuxActivationModeMigrated".into(), json!(true));
     normalize_user_settings(&mut map, single_port);
     map
 }
@@ -1345,7 +1364,26 @@ mod tests {
             "adaptive_ocr_retries": false,
         });
         apply_gsm_owned_config_update(&mut settings, old_profile.as_object().unwrap());
-        assert_eq!(Value::Object(settings), json!({"adaptive_ocr_retries": false}));
+        assert_eq!(Value::Object(settings), json!({"base_scale": 0.5, "adaptive_ocr_retries": false}));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_push_to_show_migrates_legacy_profiles_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let load = || load_settings_from_disk(directory.path(), 7275);
+        assert_eq!(load()["manualMode"], true);
+        fs::write(settings_file_path(directory.path()), json!({
+            "manualMode": false, "overlayProfileSettings": {"Game": {"manualMode": false}}
+        }).to_string()).unwrap();
+        let mut settings = load();
+        assert_eq!(settings["manualMode"], true);
+        assert_eq!(settings["overlayProfileSettings"]["Game"]["manualMode"], true);
+        settings.insert("manualMode".into(), json!(false));
+        settings["overlayProfileSettings"]["Game"]["manualMode"] = json!(false);
+        save_settings_atomic(directory.path(), &settings).unwrap();
+        assert_eq!(load()["manualMode"], false);
+        assert_eq!(load()["overlayProfileSettings"]["Game"]["manualMode"], false);
     }
 
     #[test]

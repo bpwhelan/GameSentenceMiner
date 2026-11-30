@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::Manager;
@@ -587,7 +586,7 @@ async fn launch_inner(app: &tauri::AppHandle, scene_id: &str) -> Result<u32, Lau
 }
 
 fn spawn_direct(command: &GameLaunchCommand) -> Result<u32, LaunchError> {
-    let mut cmd = Command::new(&command.executable);
+    let mut cmd = gsm_process::host_command(&command.executable);
     cmd.args(&command.args);
     if !command.cwd.is_empty() && Path::new(&command.cwd).is_dir() {
         cmd.current_dir(&command.cwd);

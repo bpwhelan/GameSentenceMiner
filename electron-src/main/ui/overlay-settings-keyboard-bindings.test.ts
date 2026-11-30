@@ -17,7 +17,7 @@ function nextTick(delay = 0) {
   return new Promise((resolve) => setTimeout(resolve, delay));
 }
 
-function loadOverlaySettingsPage(platform = "win32") {
+function loadOverlaySettingsPage(platform = "win32", native = false) {
   const settingsPath = path.resolve(process.cwd(), "GSM_Overlay/settings.html");
   // These tests assert DOM/inline state. Real Chromium layout is covered by the
   // settings Electron suite; parsing the full theme here delays JSDOM's load event.
@@ -82,6 +82,7 @@ function loadOverlaySettingsPage(platform = "win32") {
         if (moduleName === "node:os") return { homedir: () => 'C:/test-home' };
         throw new Error(`Unexpected require: ${moduleName}`);
       };
+      if (native) window.gsmEnv = { platform, shell: "tauri" };
       window.process = { platform, env: { GSM_DATA_DIR: 'C:/test-gsm', GSM_OVERLAY_IN_PROCESS: '1' } };
       window.WebSocket = FakeWebSocket;
       window.setInterval = () => 0;
@@ -132,6 +133,27 @@ describe("overlay settings navigation", () => {
       });
     } finally { page.dom.window.close(); }
   });
+  it("shows the desktop-assigned Push to Show key when Plasma overrides the preference", async () => {
+    const page = loadOverlaySettingsPage("linux");
+    try {
+      await page.ready;
+      const preload = (assigned: string | null) => page.listeners.get("preload-settings")?.(null, {
+        userSettings: { manualMode: true, showHotkey: "Shift+Space" }, defaultSettings: {}, websocketStates: {},
+        runtimeSettings: {
+          manualHotkeyBackend: "input_server", manualHotkeyBackendReason: "wayland-portal",
+          manualHotkeyAssigned: assigned,
+        },
+      });
+      const warning = page.dom.window.document.getElementById("manual-hotkey-platform-warning");
+      preload("Alt+Q");
+      expect(warning.textContent).toContain("Alt+Q");
+      expect(warning.textContent).not.toContain("Shift+Space");
+      preload(null);
+      await nextTick();
+      expect(warning.textContent).not.toContain("Alt+Q");
+    } finally { page.dom.window.close(); }
+  });
+
   it("shows the selected category and activates its section shortcuts", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -391,6 +413,21 @@ describe("overlay settings home dashboard", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("loads the stored OCR scale as a percentage and saves a fractional scale", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const control = page.dom.window.document.getElementById("base_scale");
+      page.listeners.get("settings-updated")?.(null, { base_scale: 0.85 });
+      expect(control.value).toBe("85");
+      control.value = "50";
+      control.dispatchEvent(new page.dom.window.Event("change", { bubbles: true }));
+      await nextTick();
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "base_scale", value: 0.5 });
+    } finally { page.dom.window.close(); }
+  });
+
   it("reuses hotkey capture and window actions from Home", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -405,7 +442,7 @@ describe("overlay settings home dashboard", () => {
       expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({ key: "showHotkey", value: "Alt+Shift+J" });
       expect(doc.querySelector('[data-home-action="selectOcrAreaButton"]')).toBeNull();
       for (const id of [
-        "selectOcrAreaButton", "use_overlay_area_config", "base_scale", "use_ocr_result_v2",
+        "selectOcrAreaButton", "use_overlay_area_config", "use_ocr_result_v2",
         "supplement_ocr_result_with_overlay", "use_text_filtering", "ocr_area_config_include_primary_areas",
         "ocr_area_config_include_secondary_areas", "ocr_area_config_use_exclusion_zones", "ocr_full_screen_instead_of_obs"
       ]) {
@@ -474,6 +511,22 @@ describe("overlay settings home dashboard", () => {
       await nextTick();
       expect(doc.getElementById("home-manualModeType").closest("label").hidden).toBe(false);
       expect(doc.getElementById("homeProfileName").textContent).toBe("My game");
+    } finally { page.dom.window.close(); }
+  });
+
+  it("lets a Linux desktop user opt into automatic mode from the Always available preset", async () => {
+    const page = loadOverlaySettingsPage("linux", true);
+    try {
+      await page.ready;
+      page.listeners.get("settings-updated")?.(null, { manualMode: true });
+      await page.dom.window.applyPlatformSpecifics();
+      const doc = page.dom.window.document;
+      const automatic = doc.querySelector('[data-preset-id="automatic"]');
+      expect(doc.getElementById("home-manualMode").disabled).toBe(false);
+      expect(automatic.disabled).toBe(false);
+      automatic.click();
+      await nextTick();
+      expect(page.sent.some(entry => entry.payload?.key === "manualMode" && entry.payload.value === false)).toBe(true);
     } finally { page.dom.window.close(); }
   });
 

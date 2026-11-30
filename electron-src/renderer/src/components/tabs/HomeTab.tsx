@@ -478,6 +478,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const [overlayRunning, setOverlayRunning] = useState(false);
   const [overlayChanging, setOverlayChanging] = useState(false);
   const [overlayToggleError, setOverlayToggleError] = useState(false);
+  const [overlayCalibrationError, setOverlayCalibrationError] = useState(false);
   const overlayChange = useRef({ pending: false, revision: 0 });
   const [ankiBeaconModalOpen, setAnkiBeaconModalOpen] = useState(false);
   const [ankiBeaconNudgeReady, setAnkiBeaconNudgeReady] = useState(false);
@@ -883,6 +884,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     }
   }, []);
   const openOverlaySettings = useCallback(() => void invokeIpc("settings.openOverlaySettings"), []);
+  const openOverlayCalibration = useCallback(async () => {
+    setOverlayCalibrationError(false);
+    try {
+      await invokeIpc("settings.openOverlayCalibration");
+    } catch {
+      setOverlayCalibrationError(true);
+    }
+  }, []);
   const openOBS = useCallback(() => void invokeIpc("openOBS"), []);
   const openAnkiBeaconModal = useCallback(() => setAnkiBeaconModalOpen(true), []);
   const closeAnkiBeaconModal = useCallback(() => setAnkiBeaconModalOpen(false), []);
@@ -981,6 +990,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         </div>
       </div>
       {overlayToggleError ? <p role="alert">{t("home.overlay.toggleError")}</p> : null}
+      {overlayCalibrationError ? <p role="alert">{t("home.actions.overlayCalibrationError")}</p> : null}
       <OverlayStartupOptions state={overlayStartup} prefix="home" />
       <div className="home-overlay-card__actions">
         <button
@@ -992,6 +1002,11 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           <WorkspaceIcon name="settings" />
           {t("home.actions.overlaySettings")}
         </button>
+        {window.gsmEnv?.shell === "tauri" && (
+          <button type="button" className="home-quick-btn" onClick={() => void openOverlayCalibration()}>
+            {t("home.actions.overlayCalibration")}
+          </button>
+        )}
         <button
           type="button"
           className="home-quick-btn home-overlay-guide-btn"

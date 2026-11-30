@@ -10,6 +10,7 @@ pub enum OverlayRequest {
     Status,
     SetEnabled { enabled: bool },
     OpenSettings,
+    OpenCalibration,
 }
 
 #[tauri::command]
@@ -27,6 +28,9 @@ pub async fn overlay_lifecycle(
         OverlayRequest::OpenSettings => overlay
             .open_settings(app, None)
             .await
+            .map(|()| json!({"success":true})),
+        OverlayRequest::OpenCalibration => overlay
+            .open_offset_helper(app, window.label())
             .map(|()| json!({"success":true})),
     }
 }

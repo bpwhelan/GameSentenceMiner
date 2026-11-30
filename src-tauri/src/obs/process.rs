@@ -162,7 +162,7 @@ pub fn find(executable: &Path, remembered: Option<u32>) -> Result<Option<u32>, S
     }
 }
 pub fn start(executable: &Path, args: &[String]) -> Result<u32, String> {
-    let mut command = Command::new(executable);
+    let mut command = gsm_process::host_command(executable);
     command
         .args(args)
         .stdin(Stdio::null())

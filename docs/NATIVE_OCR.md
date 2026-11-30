@@ -32,8 +32,15 @@ OneOCR loads prepared models into ONNX Runtime from Rust.
   The one-shot screen picker calls the same library's `desktop_snapshot` API:
   one GDI read of the virtual desktop, without creating streaming sessions or
   stitching separate monitor images. Snapshot resources are released immediately.
-  macOS/Linux acquisition uses the same library with xcap; WGC session sharing
-  and the measurements here are Windows-specific.
+  On Linux, X11 and XWayland game windows use on-demand XComposite readback
+  with a reusable MIT-SHM buffer on compatible local displays.
+  For an OBS PipeWire window source, the overlay can use the single visible
+  game window owned by a text hook attached to that scene. Pure Wayland games
+  and ambiguous targets use the OBS source. Selecting OBS explicitly also
+  uses that source. Linux OBS OCR requests use quality-95 JPEG.
+  Overlay Settings → Capture & OCR → Capture source → Overlay OCR capture scale sets the input resolution
+  from 25% to 100% (default 75%). Desktop backgrounds retain their resolution.
+  The scan log identifies the backend and reports frame, resize and OCR times.
 - The same library owns authenticated OBS v5 connections and screenshot
   acquisition for scenes without a window target. Connections are shared by
   endpoint/credentials and decoded frames are reused briefly for the same

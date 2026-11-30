@@ -231,6 +231,7 @@ pub(super) fn range(key: &str) -> Option<(f64, f64)> {
         "discord.inactivity_timer" => Some((120., 900.)),
         "features.review_after_session.max_future_context_lines" => Some((0., 100.)),
         "process_pausing.auto_resume_seconds" => Some((5., 300.)),
+        "overlay.base_scale" => Some((0.25, 1.)),
         "overlay.periodic_ratio" | "ai.top_p" => Some((0., 1.)),
         k if k.ends_with("_port") => Some((0., 65535.)),
         _ => None,

@@ -14,7 +14,7 @@ use gsm_settings::preferences::Preferences;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -163,7 +163,7 @@ pub fn scan_yuzu_games_dir(dir: &Path) -> Vec<Value> {
 }
 
 fn spawn_detached(exe: &str, args: &[String], cwd: Option<&Path>) -> Result<u32, String> {
-    let mut cmd = Command::new(exe);
+    let mut cmd = gsm_process::host_command(exe);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

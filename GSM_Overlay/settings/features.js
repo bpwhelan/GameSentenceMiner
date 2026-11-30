@@ -104,6 +104,7 @@ function applyPreloadedSettings(userSettings = {}, defaultSettings = {}, runtime
     ...manualHotkeyRuntimeState,
     backend: runtimeSettings.manualHotkeyBackend || manualHotkeyRuntimeState.backend,
     backendReason: runtimeSettings.manualHotkeyBackendReason || manualHotkeyRuntimeState.backendReason,
+    assignedHotkey: runtimeSettings.manualHotkeyAssigned || null,
     keyboardAvailable: runtimeSettings.manualHotkeyKeyboardAvailable !== false,
     keyboardError: runtimeSettings.manualHotkeyKeyboardError || null,
   };
@@ -187,6 +188,10 @@ ipcRenderer.on("settings-updated", (event, updatedSettings = {}) => {
     }
     if (key === "manualHotkeyKeyboardError") {
       manualHotkeyRuntimeState.keyboardError = value || null;
+      return;
+    }
+    if (key === "manualHotkeyAssigned") {
+      manualHotkeyRuntimeState.assignedHotkey = value || null;
       return;
     }
     if (key === "gamepadDeviceBlacklist") {
@@ -440,6 +445,8 @@ ipcRenderer.on("update-offset-values", (event, { offsetX, offsetY }) => {
   setSettingValueWithoutPersist("offsetY", offsetY);
 });
 
+const tokenizerFields = document.querySelectorAll("[data-tokenizer-setting]");
+
 function updateTokenizerBackendFieldState() {
   const backend = normalizeTokenizerBackendValue(
     settingBindingState.get("gamepadTokenizerBackend") || document.getElementById("gamepadTokenizerBackend")?.value,
@@ -451,21 +458,16 @@ function updateTokenizerBackendFieldState() {
   const usesJiten = backend === "jiten-api";
   const usesJpdb = backend === "jpdb-api";
 
-  document.querySelectorAll('[data-tokenizer-setting="sudachi"]').forEach((label) => {
-    label.style.display = usesSudachi ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="yomitan-url"]').forEach((label) => {
-    label.style.display = usesYomitanApi ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="yomitan-scan"]').forEach((label) => {
-    label.style.display = usesYomitan ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="jiten-key"]').forEach((label) => {
-    label.style.display = usesJiten ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="jpdb-key"]').forEach((label) => {
-    label.style.display = usesJpdb ? "" : "none";
-  });
+  const visible = {
+    sudachi: usesSudachi,
+    "yomitan-url": usesYomitanApi,
+    "yomitan-scan": usesYomitan,
+    "jiten-key": usesJiten,
+    "jpdb-key": usesJpdb,
+  };
+  for (const field of tokenizerFields) {
+    field.style.display = visible[field.dataset.tokenizerSetting] ? "" : "none";
+  }
 
   [
     { ids: ["gamepadSudachiDictionary", "furiganaSudachiDictionary"], disabled: !usesSudachi },

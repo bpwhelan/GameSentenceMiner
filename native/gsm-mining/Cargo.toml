@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+gsm-process = { path = "../gsm-process" }
 gsm-web = { path = "../gsm-web" }
 flate2 = "1"
 gsm-settings = { path = "../gsm-settings" }

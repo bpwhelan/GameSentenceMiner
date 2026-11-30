@@ -78,7 +78,7 @@
     "renameProfile": "프로필 이름 변경",
     "deleteProfile": "프로필 삭제",
     "newSceneProfile": "새 장면 프로필",
-    "fields": { "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
+    "fields": { "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
   },
   "gameLauncher": {
     "mode": "실행 방식",
@@ -270,6 +270,8 @@
     "actions": {
       "title": "유틸리티",
       "gsmSettings": "GSM 설정",
+      "overlayCalibration": "오버레이 보정",
+      "overlayCalibrationError": "오버레이 보정을 열 수 없습니다.",
       "gsmSettingsTooltip": "GSM 설정 패널 열기",
       "texthooker": "텍스트 피드 열기",
       "texthookerTooltip": "게임 텍스트 캡처용 텍스트 피드 열기",

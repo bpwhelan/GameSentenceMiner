@@ -473,6 +473,7 @@
       "overlay_text_appears_instantly": "Текст з’являється миттєво",
       "overlay_adaptive_ocr_retries": "Агресивні повтори OCR",
       "overlay_inject_scanned_lines": "Надсилати розпізнані рядки до стрічки тексту",
+      "overlay_base_scale": "Масштаб знімка для OCR оверлею",
       "overlay_minimum_character_size": "Мінімальний розмір символу",
       "overlay_last_sent_ocr_presence_check": "Перевіряти видимість останнього рядка",
       "overlay_last_sent_ocr_presence_remove_notation": "Ігнорувати анотації при перевірці видимості",
@@ -1084,6 +1085,8 @@
       "overlay": "Запустити оверлей",
       "overlayTooltip": "Запустити оверлей Yomitan для пошуку в грі",
       "overlaySettings": "Налаштування оверлею",
+      "overlayCalibration": "Калібрувати оверлей",
+      "overlayCalibrationError": "Не вдалося відкрити калібрування оверлею.",
       "overlaySettingsTooltip": "Відкрити панель налаштувань оверлею",
       "overlayPlatformWarning": "Підтримка оверлею на цій платформі є експериментальною.",
       "overlayWiki": "Посібник з налаштування оверлею"

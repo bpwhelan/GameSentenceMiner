@@ -150,16 +150,18 @@
 
   function refreshNavigation() {
     const searching = document.body.classList.contains("search-active");
-    document.querySelectorAll("[data-settings-tab]").forEach((button) => {
+    const sidebar = document.getElementById("settingsCategories");
+    const subtabs = document.getElementById("settingsSubtabs");
+    sidebar.querySelectorAll("[data-settings-tab]").forEach((button) => {
       const active = button.dataset.settingsTab === activePage.category;
       button.classList.toggle("active", active);
       button.setAttribute("aria-selected", String(active));
       button.tabIndex = active ? 0 : -1;
     });
-    document.querySelectorAll("[data-category-group]").forEach((group) => {
+    sidebar.querySelectorAll("[data-category-group]").forEach((group) => {
       group.classList.toggle("expanded", !searching && group.dataset.categoryGroup === activePage.category);
     });
-    document.querySelectorAll("[data-settings-page]").forEach((button) => {
+    subtabs.querySelectorAll("[data-settings-page]").forEach((button) => {
       const page = pages.find((item) => item.id === button.dataset.settingsPage);
       button.hidden = page.category !== activePage.category || unavailable.has(page.id);
       const active = page.id === activePage.id;
@@ -167,7 +169,7 @@
       button.setAttribute("aria-selected", String(active));
       button.tabIndex = active ? 0 : -1;
     });
-    document.querySelectorAll("[data-settings-tree-page]").forEach((button) => {
+    sidebar.querySelectorAll("[data-settings-tree-page]").forEach((button) => {
       const page = pages.find((item) => item.id === button.dataset.settingsTreePage);
       if (!page) return;
       button.hidden = unavailable.has(page.id);
@@ -177,8 +179,8 @@
       else button.removeAttribute("aria-current");
     });
     document.getElementById("settingsCategoryTitle").textContent = activePage.categoryLabel;
-    document.getElementById("settingsSubtabs").setAttribute("aria-label", `${activePage.categoryLabel} sections`);
-    document.getElementById("settingsSubtabs").hidden =
+    subtabs.setAttribute("aria-label", `${activePage.categoryLabel} sections`);
+    subtabs.hidden =
       searching || pages.filter((page) => page.category === activePage.category && !unavailable.has(page.id)).length < 2;
     document
       .getElementById("settingsCategoryPanel")
@@ -383,6 +385,7 @@
   }
 
   function setPageAvailable(id, available) {
+    if (unavailable.has(id) === !available) return;
     if (available) unavailable.delete(id);
     else unavailable.add(id);
     if (unavailable.has(activePage.id)) navigate(activePage.category);

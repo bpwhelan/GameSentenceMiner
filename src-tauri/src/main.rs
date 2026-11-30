@@ -468,11 +468,13 @@ fn main() {
             app_lifecycle::handle_single_instance(app, args);
         }));
     }
+    if !window_platform::uses_wayland_shortcut_portal() {
+        builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    }
     let application = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol("gsm", move |_context, request| {
             protocol_assets.response(request)
         })
@@ -696,6 +698,7 @@ fn main() {
         })
         .build(context)
         .expect("Could not start GSM");
+    let handle = application.handle().clone();
     let code = application.run_return(|app, event| match event {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => {
@@ -728,6 +731,14 @@ fn main() {
         }
         _ => {}
     });
+    // Wait outside the UI event loop. ONNX Runtime destroys its process-wide
+    // data at exit, so no worker may still be initializing or running a model.
+    if let Some(overlay) = handle.try_state::<overlay::Overlay>() {
+        overlay.join_worker();
+    }
+    if let Some(ocr) = handle.try_state::<ocr::Ocr>() {
+        ocr.join_worker();
+    }
     if let Some(args) = relaunch.lock().unwrap().take() {
         let mut executable = std::env::current_exe().expect("Desktop executable");
         if LOCAL_BUILD {

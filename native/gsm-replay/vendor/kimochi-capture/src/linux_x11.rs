@@ -403,7 +403,26 @@ pub fn process_name_from(exe: Option<&str>, comm: Option<&str>) -> Option<String
         .map(str::to_string)
 }
 
-/// `process_name_from` for a live process.
+fn is_wine_loader(name: &str) -> bool {
+    matches!(name, "wine" | "wine64" | "wine-preloader" | "wine64-preloader")
+}
+
+fn wine_guest_name(cmdline: &[u8]) -> Option<&str> {
+    // Wine can expose the guest as argv[0] or prefix it with its loader.
+    // Other arguments may themselves name executables opened by the game.
+    let mut args = cmdline.split(|&b| b == 0);
+    let basename = |arg| std::str::from_utf8(arg).ok()?.trim_matches('"').rsplit(['/', '\\']).next();
+    let first = basename(args.next()?)?;
+    let guest = if is_wine_loader(first) {
+        basename(args.next()?)?
+    } else {
+        first
+    };
+    let (_, extension) = guest.rsplit_once('.')?;
+    extension.eq_ignore_ascii_case("exe").then_some(guest)
+}
+
+/// Resolve the application for a live window, including Windows games hosted by Wine.
 pub fn process_name(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
@@ -411,8 +430,19 @@ pub fn process_name(pid: u32) -> Option<String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .map(|p| p.to_string_lossy().into_owned());
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok();
-    process_name_from(exe.as_deref(), comm.as_deref())
+    let name = process_name_from(exe.as_deref(), None).or_else(|| {
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+        process_name_from(None, Some(&comm))
+    })?;
+    if is_wine_loader(&name) {
+        if let Some(guest) = std::fs::read(format!("/proc/{pid}/cmdline"))
+            .ok()
+            .and_then(|args| wine_guest_name(&args).map(str::to_owned))
+        {
+            return Some(guest);
+        }
+    }
+    Some(name)
 }
 
 // ----- Shared X11 desktop queries -------------------------------------------------------
@@ -1466,6 +1496,13 @@ mod tests {
             Some("Xorg")
         );
         assert_eq!(process_name_from(Some(""), Some("")), None);
+    }
+
+    #[test]
+    fn wine_windows_use_the_game_name_without_matching_executable_arguments() {
+        assert_eq!(wine_guest_name(b"Z:\\Games\\nine_kokoiro.exe\0"), Some("nine_kokoiro.exe"));
+        assert_eq!(wine_guest_name(b"/usr/bin/wine64\0\"/games/A B.EXE\"\0"), Some("A B.EXE"));
+        assert_eq!(wine_guest_name(b"wine\0--version\0another.exe\0"), None);
     }
 
     #[test]

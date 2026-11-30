@@ -26,6 +26,7 @@ pub(crate) use wgc::Capture;
 
 #[derive(Default)]
 struct Inner {
+    worker: Option<std::thread::JoinHandle<()>>,
     generation: u64,
     label: String,
     config: Value,
@@ -50,10 +51,11 @@ impl Overlay {
             Condvar::new(),
         ));
         let worker = shared.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("gsm-overlay".into())
             .spawn(move || run(app, worker))
             .expect("Start native overlay worker");
+        shared.0.lock().unwrap().worker = Some(thread);
         Self(shared)
     }
     pub fn set_thread_policy(&self, policy: ThreadPolicy) {
@@ -128,6 +130,12 @@ impl Overlay {
         Ok(
             json!({"generation":state.generation,"clear":previous_generation!=state.generation && (state.paused||!available(&state.config))}),
         )
+    }
+    pub fn join_worker(&self) {
+        let worker = self.0.0.lock().unwrap().worker.take();
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
     }
     pub fn shutdown(&self) {
         let (lock, wake) = &*self.0;
@@ -628,6 +636,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                             } else {
                                 "none"
                             });
+                            let backend = timing.backend;
                             let timing = if learn {
                                 hook_timing.summary(initial_delay, learned_delay.delay)
                             } else {
@@ -640,7 +649,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                             let other_ms = total
                                 .saturating_sub(queue_time + frame_time + resize_time + ocr_time)
                                 .as_millis();
-                            format!("Overlay OCR complete: {engine} sent {box_count} text boxes (total: {total_ms}ms, queue: {queue_ms}ms, frame: {frame_ms}ms, resize: {resize_ms}ms, OCR: {ocr_ms}ms, other: {other_ms}ms, tries: {tries}, source: {source}, {timing})")
+                            format!("Overlay OCR complete: {engine} sent {box_count} text boxes (total: {total_ms}ms, queue: {queue_ms}ms, frame: {frame_ms}ms ({backend}), resize: {resize_ms}ms, OCR: {ocr_ms}ms, other: {other_ms}ms, tries: {tries}, source: {source}, {timing})")
                         };
                         completed_summary = Some(summary);
                     }
@@ -1061,6 +1070,7 @@ fn similar(a: &str, b: &str, threshold: f64) -> bool {
 
 #[derive(Clone, Copy)]
 struct CaptureTiming {
+    backend: &'static str,
     frame: Duration,
     resize: Duration,
 }
@@ -1086,7 +1096,14 @@ fn capture(
             gsm_capture::capture(config, background, state)
         },
         |source| {
-            let (monitor, bounds) = gsm_capture::source_projection(config)?;
+            // The portal may be sharing a whole display. Its fallback frame
+            // retains its own projection even if the hooked game window closed.
+            let (monitor, bounds) = if config["hook_window"] == true {
+                let monitor = gsm_capture::monitor_projection(config)?;
+                (monitor, monitor)
+            } else {
+                gsm_capture::source_projection(config)?
+            };
             let image = OBS_CAPTURE.with(|c| c.borrow_mut().grab(&config["obs"], source))?;
             Ok(((*image).clone(), monitor, bounds))
         },
@@ -1108,13 +1125,20 @@ fn capture_frame(
         .filter(|s| !s.is_empty())
         .or_else(|| config["source_name"].as_str())
         .filter(|s| !s.is_empty() && !background && config["obs"].is_object());
-    let ((image, bounds, capture), scale) = match obs_source {
-        Some(source) if config["capture_kind"] == "obs" => (grab_obs(source)?, 0.75),
+    let ((image, bounds, capture), backend) = match obs_source {
+        Some(source) if config["capture_kind"] == "obs" => (grab_obs(source)?, "OBS"),
         Some(source) => match grab_native() {
-            Ok(frame) => (frame, 1.0),
-            Err(_) => (grab_obs(source)?, 0.75),
+            Ok(frame) => (frame, "native"),
+            Err(native) => (grab_obs(source).map_err(|obs| {
+                format!("Native capture: {native}. OBS fallback: {obs}")
+            })?, "OBS fallback"),
         },
-        None => (grab_native()?, 1.0),
+        None => (grab_native()?, "native"),
+    };
+    let scale = if background {
+        1.
+    } else {
+        number(config, "base_scale", 0.75).clamp(0.25, 1.)
     };
     let frame = started_at.elapsed();
     timer.mark("frame");
@@ -1127,7 +1151,7 @@ fn capture_frame(
         image_size: image.dimensions(),
     };
     timer.mark("resize");
-    Ok((image, projection, CaptureTiming { frame, resize }))
+    Ok((image, projection, CaptureTiming { backend, frame, resize }))
 }
 
 #[cfg(windows)]
@@ -1169,19 +1193,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn frame_scale_follows_the_backend_that_supplied_the_pixels() {
+    fn overlay_scale_applies_to_both_backends_and_preserves_desktop_geometry() {
         let monitor = [-1920., 0., 1920., 1080.];
         let bounds = [-1800., 200., 80., 40.];
         let frame = || (RgbaImage::new(80, 40), monitor, bounds);
-        for (backend, native_available, background, expected) in [
-            ("window", true, false, (80, 40)),
-            ("obs", true, false, (60, 30)),
-            ("window", false, false, (60, 30)),
-            ("obs", true, true, (80, 40)),
+        for (backend, native_available, background, expected, expected_backend) in [
+            ("window", true, false, (40, 20), "native"),
+            ("obs", true, false, (40, 20), "OBS"),
+            ("window", false, false, (40, 20), "OBS fallback"),
+            ("obs", true, true, (80, 40), "native"),
         ] {
             let config = json!({"source_name":"game","capture_kind":backend,"obs":{},
                 "settings":{"base_scale":0.5,"ocr_full_screen_instead_of_obs":true}});
-            let (image, projection, _) = capture_frame(
+            let (image, projection, timing) = capture_frame(
                 &config,
                 background,
                 || native_available.then(frame).ok_or_else(|| "WGC unavailable".into()),
@@ -1190,6 +1214,7 @@ mod tests {
                     Ok(frame())
                 },
             ).unwrap();
+            assert_eq!(timing.backend, expected_backend);
             assert_eq!(image.dimensions(), expected);
             assert_eq!(projection.image_size, expected);
             assert_eq!(projection.monitor, monitor);

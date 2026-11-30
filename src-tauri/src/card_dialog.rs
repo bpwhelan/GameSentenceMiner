@@ -93,8 +93,8 @@ fn create_window(
     if review && !focus {
         url.query_pairs_mut().append_pair("live", "1");
     }
-    let origin = url.origin();
-    let page = url.path().to_owned();
+    // The gsm:// scheme has an opaque URL origin on Linux.
+    let page = url[..url::Position::AfterPath].to_owned();
     let data = crate::dictionary_host::overlay_data_path(app);
     std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
     let desktop = app.state::<DesktopState>();
@@ -106,7 +106,7 @@ fn create_window(
         .visible(false)
         .focused(focus)
         .always_on_top(top)
-        .on_navigation(move |url| url.origin() == origin && url.path() == page)
+        .on_navigation(move |url| url[..url::Position::AfterPath] == page)
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     let builder = crate::dictionary_host::apply_profile_data_directory(
         crate::dictionary_host::apply_shared_webview_options(builder),

@@ -4001,6 +4001,15 @@ impl DictionaryManager {
             args,
             json!(frame)
         );
+        if matches!(event_type, "port-message" | "port-disconnect") {
+            // Ports use one-way delivery. Waiting for an evaluation reply here
+            // stacks a second native IPC round trip on every hop, including
+            // Yomitan's time-sensitive cross-frame acknowledgements.
+            return win
+                .eval(format!("void ({script})?.catch(console.error);"))
+                .ok()
+                .map(|()| Value::Null);
+        }
         evaluate_raw(app, &win, &script).await.ok()
     }
 
@@ -4635,7 +4644,7 @@ impl DictionaryManager {
                         Ok(body) => (200, body),
                         Err(error) => (crate::overlay_jiten::browser_error_status(&error), json!({"error_message":"Jiten request unavailable"})),
                     };
-                    return Ok(json!({"status":status,"statusText":if status==200 {"OK"} else {"Service Unavailable"},
+                    return Ok(json!({"url":target_url,"status":status,"statusText":if status==200 {"OK"} else {"Service Unavailable"},
                         "headers":[["content-type","application/json"]],"body":STANDARD.encode(body.to_string())}));
                 }
             }
@@ -4671,6 +4680,7 @@ impl DictionaryManager {
                 .await
                 .map_err(|e| format!("Dictionary fetch failed: {e}"))?;
             let status = resp.status().as_u16();
+            let final_url = resp.url().to_string();
             let status_text = resp.status().canonical_reason().unwrap_or("").to_string();
             let resp_headers: Vec<[String; 2]> = resp
                 .headers()
@@ -4683,6 +4693,7 @@ impl DictionaryManager {
                 .collect();
             let body_bytes = resp.bytes().await.map_err(|e| e.to_string())?;
             return Ok(json!({
+                "url": final_url,
                 "status": status,
                 "statusText": status_text,
                 "headers": resp_headers,

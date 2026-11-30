@@ -207,11 +207,12 @@
     const backend = runtimeState.backend || predictedBackend;
     const backendLabel = backend === "input_server" ? "Input Server" : "Electron";
     const type = normalizeManualModeType(manualModeType);
+    const waylandPortal = runtimeState.backendReason?.startsWith("wayland-portal");
 
     let statusText = `Backend: ${backendLabel}`;
     if (backend === "electron" && predictedBackend !== "electron") {
       statusText = "Backend: Electron (pending reconfiguration)";
-    } else if (backend === "input_server" && runtimeState.backendReason === "wayland-portal") {
+    } else if (backend === "input_server" && waylandPortal) {
       statusText = "Backend: Wayland Portal";
     } else if (backend === "input_server" && runtimeState.backendReason === "electron-registration-failed") {
       statusText = "Backend: Input Server (Electron registration fallback)";
@@ -226,10 +227,12 @@
     if (backend === "input_server") {
       if (platform === "darwin") {
         platformWarning = "Input-server manual hotkeys on macOS require Accessibility permission.";
+      } else if (waylandPortal) {
+        platformWarning = runtimeState.assignedHotkey
+          ? `Desktop shortcut: ${runtimeState.assignedHotkey}. Change it in your desktop’s keyboard shortcuts settings.`
+          : "Your desktop assigns the Push to Show shortcut. Check its keyboard shortcuts settings for the active binding.";
       } else if (platform === "linux") {
-        platformWarning = runtimeState.backendReason === "wayland-portal"
-          ? "Wayland uses the desktop shortcut portal. Modifier-only and mouse shortcuts are not supported by the portal."
-          : "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
+        platformWarning = "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
       }
     } else if (backend === "electron" && type !== "toggle") {
       platformWarning =

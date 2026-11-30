@@ -1,3 +1,6 @@
+# Optional checkout-specific native build environment.
+include = [{ path = "config.local.toml", optional = true }]
+
 [build]
 jobs = 6
 

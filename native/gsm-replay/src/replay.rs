@@ -174,13 +174,8 @@ pub(crate) fn video_packet_timing(duration: f64) -> String {
 }
 
 pub fn hidden_command(program: &Path) -> Command {
-    #[allow(unused_mut)] // CommandExt requires mutability on Windows only.
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
+    #[allow(unused_mut)] // Linux attaches the encoder to its parent's lifetime.
+    let mut command = gsm_process::media_command(program);
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt;

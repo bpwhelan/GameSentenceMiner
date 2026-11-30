@@ -2419,6 +2419,7 @@ dependencies = [
  "sha2",
  "tungstenite",
  "windows",
+ "x11rb",
  "xcap",
 ]
 
@@ -2456,6 +2457,7 @@ dependencies = [
  "gsm-mining",
  "gsm-overlay",
  "gsm-packages",
+ "gsm-process",
  "gsm-runtime",
  "gsm-settings",
  "gsm-sudachi",
@@ -2465,6 +2467,7 @@ dependencies = [
  "ico",
  "image",
  "libc",
+ "libloading 0.8.9",
  "mime_guess",
  "objc2-app-kit",
  "open",
@@ -2585,6 +2588,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gsm-db",
+ "gsm-process",
  "gsm-settings",
  "gsm-web",
  "http",
@@ -2663,11 +2667,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gsm-process"
+version = "0.1.0"
+
+[[package]]
 name = "gsm-replay"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
+ "gsm-process",
  "hound",
  "kimochi-capture",
  "libc",

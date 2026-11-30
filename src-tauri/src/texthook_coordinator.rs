@@ -763,7 +763,12 @@ pub async fn start_session(
                 get_game_exe_path_for_scene(&Preferences::new(&paths.active), name)
             })
             .unwrap_or_default();
-        let effective_exe_path = if !configured_exe.trim().is_empty() {
+        let effective_exe_path = if !configured_exe.trim().is_empty()
+            && exe_name.as_ref().is_none_or(|name| {
+                crate::linux_wine::basename_lower(name)
+                    == crate::linux_wine::basename_lower(&configured_exe)
+            })
+        {
             configured_exe
         } else {
             exe_name.clone().unwrap_or_default()
@@ -817,11 +822,23 @@ pub async fn start_session(
         }
         let resolved_exe_disk =
             crate::linux_wine::resolve_wine_drive_path(&effective_exe_path, &wine_launch.wine_prefix);
-        let linux_arch = if pe_bitness(&resolved_exe_disk) == "x86" {
-            "x86"
-        } else {
-            "x64"
-        };
+        let mut linux_arch = pe_bitness(&resolved_exe_disk);
+        if linux_arch == "unknown" {
+            // A profile can contain only the .exe basename. Wine's command
+            // line usually supplies the on-disk path needed to detect x86.
+            let basename = crate::linux_wine::basename_lower(&effective_exe_path);
+            linux_arch = crate::linux_wine::read_proc_cmdline(wine_launch.linux_pid, Path::new("/proc"))
+                .iter()
+                .filter(|arg| crate::linux_wine::basename_lower(arg) == basename)
+                .map(|arg| {
+                    pe_bitness(&crate::linux_wine::resolve_wine_drive_path(
+                        arg,
+                        &wine_launch.wine_prefix,
+                    ))
+                })
+                .find(|arch| *arch != "unknown")
+                .unwrap_or("x64");
+        }
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -858,8 +875,18 @@ pub async fn start_session(
         }
     };
 
-    let profile =
-        Profiles::new(&paths.active).get(exe_name.as_deref().unwrap_or(""), scene_id.as_deref())?;
+    let profiles = Profiles::new(&paths.active);
+    let exe = exe_name.as_deref().unwrap_or("");
+    let profile = profiles.get(exe, scene_id.as_deref())?;
+    let profile = if cfg!(target_os = "linux")
+        && internal
+        && !exe.is_empty()
+        && profile["exeName"].as_str().is_some_and(|saved| !saved.eq_ignore_ascii_case(exe))
+    {
+        profiles.get(exe, None)?
+    } else {
+        profile
+    };
     let mut options = options;
     options["engine"] = json!(engine);
     let options = apply_saved_hook_options(options, &profile);

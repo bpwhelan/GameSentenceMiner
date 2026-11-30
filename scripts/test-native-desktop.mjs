@@ -18,7 +18,7 @@ const targets=modes.length?modes:['runtime','foundation','yomitan','hachidori','
 
 for(const mode of targets) {
   const profile=path.join(temp,mode);await fs.mkdir(profile,{recursive:true});
-  if (mode === 'ocr-preview' || mode === 'mining-settings') {
+  if (mode === 'home' || mode === 'ocr-preview' || mode === 'mining-settings') {
     // Exercise the normal tab bar after first-run onboarding.
     await fs.mkdir(path.join(profile, 'electron'), {recursive: true});
     await fs.writeFile(path.join(profile, 'electron/config.json'), JSON.stringify({hasCompletedSetup: true}));

@@ -1,6 +1,18 @@
 use serde_json::Value;
 use tauri::WebviewWindow;
 
+pub fn is_wayland_session() -> bool {
+    cfg!(target_os = "linux")
+        && (std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.trim().eq_ignore_ascii_case("wayland"))
+            || std::env::var("WAYLAND_DISPLAY").is_ok_and(|s| !s.trim().is_empty()))
+}
+
+pub fn uses_wayland_shortcut_portal() -> bool {
+    is_wayland_session()
+        && !std::env::var("GSM_INPUT_SERVER_BACKEND")
+            .is_ok_and(|s| s.trim().eq_ignore_ascii_case("rdev"))
+}
+
 #[cfg(windows)]
 pub fn is_capture_target_focused(id: u64) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -9,10 +21,7 @@ pub fn is_capture_target_focused(id: u64) -> bool {
 
 #[cfg(not(windows))]
 pub fn is_capture_target_focused(id: u64) -> bool {
-    #[cfg(target_os = "linux")]
-    if std::env::var("XDG_SESSION_TYPE").is_ok_and(|s| s.eq_ignore_ascii_case("wayland"))
-        || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty())
-    {
+    if is_wayland_session() {
         return false;
     }
 
@@ -161,6 +170,10 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
     use gtk::prelude::*;
     let widget = window.gtk_window().map_err(|e| e.to_string())?;
     match action {
+        "overlayLayer" => {
+            wayland_layer::configure(&widget, value.as_i64().and_then(|i| i32::try_from(i).ok()))?;
+        }
+        "focus" => widget.present(),
         "showWithoutActivating" => {
             widget.set_focus_on_map(false);
             widget.show_all();
@@ -172,17 +185,27 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
                 .clamp(0.0, 1.0),
         ),
         "ignoreCursor" => {
-            // Tao assumes a visible/realized GTK surface. The overlay sets
-            // click-through before first show, which otherwise panics there.
-            widget.realize();
-            if let Some(surface) = widget.window() {
-                let region = gtk::cairo::Region::create();
-                if value["ignore"].as_bool().unwrap_or(false) {
-                    surface.input_shape_combine_region(&region, 0, 0);
-                } else {
-                    widget.input_shape_combine_region(None);
+            let ignore = value["ignore"] == true;
+            // GTK applies this only to pointer input. The WebView keeps its
+            // full drawing surface, including popup frames outside OCR boxes.
+            let region = gtk::cairo::Region::create();
+            if let Some(rects) = value["inputRegions"].as_array().filter(|_| !ignore) {
+                let width = f64::from(widget.allocated_width());
+                let height = f64::from(widget.allocated_height());
+                for rect in rects {
+                    let edge = |i: usize, size: f64| rect[i].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * size;
+                    let x = edge(0, width).floor() as i32;
+                    let y = edge(1, height).floor() as i32;
+                    let right = edge(2, width).ceil() as i32;
+                    let bottom = edge(3, height).ceil() as i32;
+                    if right > x && bottom > y {
+                        region.union_rectangle(&gtk::cairo::RectangleInt::new(x, y, right - x, bottom - y))
+                            .map_err(|error| error.to_string())?;
+                    }
                 }
             }
+            widget.input_shape_combine_region((ignore || value["inputRegions"].is_array()).then_some(&region));
+            wayland_layer::set_keyboard_input(&widget, !ignore && widget.accepts_focus());
         }
         "shape" => {
             let rectangles = value.as_array().ok_or("Shape must be an array")?;
@@ -381,3 +404,6 @@ mod windows_hooks {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+mod wayland_layer;

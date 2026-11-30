@@ -1572,6 +1572,7 @@ background: rgba(202, 12, 12, 0.692);
 <script src="quick_actions.js"></script>
 <script src="live_stats_widget.js"></script>
 <script src="window_occlusion.js"></script>
+<script src="linux_input_regions.js"></script>
 <script>
   const { ipcRenderer } = require("electron");
   // Native input resets can arrive before the gamepad integration script loads.
@@ -1644,6 +1645,7 @@ background: rgba(202, 12, 12, 0.692);
     onIgnore: ignore => ipcRenderer.send('text-hover-ignore', ignore, isTextClickThroughEnabled()) });
   ipcRenderer.on('vn-guide-choice-click-through', (_event, active) => {
     vnGuideChoiceClickThroughActive = active === true;
+    window.GSMLinuxInputRegions?.setTextPassthrough(isTextClickThroughEnabled());
     if (isTextClickThroughEnabled()) document.body.classList.remove('magpie-pointer-hover');
     textHover.refresh();
   });
@@ -4959,11 +4961,13 @@ background: rgba(202, 12, 12, 0.692);
     applyFloatingWindowFontSize(newsettings.fontSize);
     textHoverClickThrough = newsettings.textHoverClickThrough === true;
     vnGuideChoiceClickThroughActive = newsettings.vnGuideChoiceClickThroughActive === true;
+    window.GSMLinuxInputRegions?.setTextPassthrough(isTextClickThroughEnabled());
     textHover.refresh();
     setupWebSocket(newsettings.weburl1, true)
     setupWebSocket(newsettings.weburl2, false)
     hideOnStartup = newsettings.hideOnStartup;
     manualMode = newsettings.manualMode;
+    window.GSMLinuxInputRegions?.setEnabled(newsettings.linuxInputRegionsEnabled === true, true);
     manualModeInactiveBehavior = normalizeManualModeInactiveBehavior(newsettings.manualModeInactiveBehavior);
     showHotkey = newsettings.showHotkey;
     pinned = newsettings.pinned;
@@ -5216,6 +5220,9 @@ background: rgba(202, 12, 12, 0.692);
   }
 
   ipcRenderer.on("settings-updated", (event, updatedSettings) => {
+    if (Object.hasOwn(updatedSettings, 'linuxInputRegionsEnabled')) {
+      window.GSMLinuxInputRegions?.setEnabled(updatedSettings.linuxInputRegionsEnabled === true);
+    }
     console.log("Settings updated:", updatedSettings);
     updateOverlayTextOffsets(updatedSettings);
 
@@ -5234,6 +5241,7 @@ background: rgba(202, 12, 12, 0.692);
       switch (key) {
         case "textHoverClickThrough":
           textHoverClickThrough = value === true;
+          window.GSMLinuxInputRegions?.setTextPassthrough(isTextClickThroughEnabled());
           if (isTextClickThroughEnabled()) document.body.classList.remove('magpie-pointer-hover');
           textHover.refresh();
           break;

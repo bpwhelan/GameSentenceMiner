@@ -484,6 +484,7 @@
     "text_appears_instantly": false,
     "adaptive_ocr_retries": false,
     "inject_scanned_lines": false,
+    "base_scale": 0.75,
     "minimum_character_size": 0,
     "last_sent_ocr_presence_check": false,
     "last_sent_ocr_presence_remove_notation": true,

@@ -78,7 +78,7 @@
     "renameProfile": "Renombrar perfil",
     "deleteProfile": "Eliminar perfil",
     "newSceneProfile": "Nuevo perfil de escena",
-    "fields": { "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
+    "fields": { "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
   },
   "gameLauncher": {
     "mode": "Iniciar con",
@@ -270,6 +270,8 @@
     "actions": {
       "title": "Utilidades",
       "gsmSettings": "Ajustes de GSM",
+      "overlayCalibration": "Calibrar superposición",
+      "overlayCalibrationError": "No se pudo abrir la calibración de la superposición.",
       "gsmSettingsTooltip": "Abrir panel de configuración de GSM",
       "texthooker": "Abrir fuente de texto",
       "texthookerTooltip": "Abrir la fuente de texto para captura de texto del juego",

@@ -39,6 +39,7 @@ enum AutoActivity {
 
 #[derive(Default)]
 struct Inner {
+    worker: Option<std::thread::JoinHandle<()>>,
     generation: u64,
     cleaned: u64,
     session: String,
@@ -82,13 +83,14 @@ impl Ocr {
     pub fn new(app: tauri::AppHandle) -> Self {
         let shared = Arc::new((Mutex::new(Inner::default()), Condvar::new()));
         let worker = shared.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("gsm-ocr".into())
             .spawn({
                 let app = app.clone();
                 move || run(app, worker)
             })
             .expect("Start OCR worker");
+        shared.0.lock().unwrap().worker = Some(thread);
         let this = Self(shared);
         inputs::start(app, this.clone());
         this
@@ -199,6 +201,12 @@ impl Ocr {
             Err("OCR is still finishing an inference; shutdown was not acknowledged".into())
         } else {
             Ok(())
+        }
+    }
+    pub fn join_worker(&self) {
+        let worker = self.0.0.lock().unwrap().worker.take();
+        if let Some(worker) = worker {
+            let _ = worker.join();
         }
     }
     pub fn shutdown(&self) {

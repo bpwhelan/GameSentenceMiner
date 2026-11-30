@@ -11,6 +11,7 @@ GSM's protocol, recorder, replay export, configuration and integration are new.
 
 Local changes:
 - Include Win32 and X11 window classes in the source catalog for window matching.
+- Identify Wine and Proton windows by the guest executable when the loader exposes it.
 - Omit Kimochi's text observer (GSM owns OCR).
 - Report a known off-screen window separately from capture failures. Release
   the Windows graphics capture session while the window is minimized or cloaked.

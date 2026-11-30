@@ -53,10 +53,11 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
             .await
     };
     let original = get_vocr().await.map_err(|e| e.to_string())?;
-    if original["model"] != "large"
-        || original["backend"] != "onnx"
-        || original["available"] != true
-        || original["installed"] != json!(["normal", "small", "large"])
+    let bundled = app.state::<DesktopState>().app_root
+        .join("resources/assets/vocr/small-faithful.onnx").is_file();
+    let expected_tiers = if bundled { json!(["normal", "small", "large"]) } else { json!([]) };
+    if original["model"] != "large" || original["backend"] != "onnx"
+        || original["available"] != bundled || original["installed"] != expected_tiers
     {
         return Err(original.to_string());
     }
@@ -75,6 +76,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     if selected["model"] != "small"
         || selected["backend"] != "onnx"
         || selected["available"] != true
+        || !selected["installed"].as_array().is_some_and(|tiers| tiers.contains(&json!("small")))
         || invalid["model"] != "small"
         || !invalid["error"].is_string()
         || get_vocr().await.map_err(|e| e.to_string())? != selected

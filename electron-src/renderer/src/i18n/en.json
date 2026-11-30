@@ -473,6 +473,7 @@
       "overlay_text_appears_instantly": "Text appears instantly",
       "overlay_adaptive_ocr_retries": "Aggressive OCR retries",
       "overlay_inject_scanned_lines": "Send scanned lines to the text feed",
+      "overlay_base_scale": "Overlay OCR capture scale",
       "overlay_minimum_character_size": "Minimum character size",
       "overlay_last_sent_ocr_presence_check": "Check that the last line is still visible",
       "overlay_last_sent_ocr_presence_remove_notation": "Ignore notation in visibility checks",
@@ -1090,6 +1091,8 @@
       "overlay": "Run Overlay",
       "overlayTooltip": "Launch the Yomitan overlay for in-game lookups",
       "overlaySettings": "Overlay Settings",
+      "overlayCalibration": "Calibrate Overlay",
+      "overlayCalibrationError": "Could not open overlay calibration.",
       "overlaySettingsTooltip": "Open the overlay settings panel",
       "overlayPlatformWarning": "Overlay support on this platform is experimental.",
       "overlayWiki": "Overlay setup guide"

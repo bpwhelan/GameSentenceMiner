@@ -381,60 +381,19 @@ function syncManualHotkeyStatusUi() {
   const manualModeType = normalizeManualModeTypeValue(
     settingBindingState.get("manualModeType") || document.getElementById("manualModeType")?.value || "hold",
   );
-  const predictedBackend = predictManualHotkeyBackend(configuredHotkey);
-  const backend = manualHotkeyRuntimeState.backend || predictedBackend;
-  const backendLabel = backend === "input_server" ? "Input Server" : "Electron";
-  let statusText = `Backend: ${backendLabel}`;
-  if (backend === "electron" && predictedBackend !== "electron") {
-    statusText = "Backend: Electron (pending reconfiguration)";
-  } else if (backend === "input_server" && manualHotkeyRuntimeState.backendReason === "electron-registration-failed") {
-    statusText = "Backend: Input Server (Electron registration fallback)";
-  }
-  if (backend === "electron" && manualModeType !== "toggle") {
-    statusText += " | Hold detection is best-effort";
-  }
-  backendElement.textContent = statusText;
-
-  platformWarning.style.display = "none";
-  runtimeWarning.style.display = "none";
-  mouseHoldWarning.style.display = "none";
-  platformWarning.textContent = "";
-  runtimeWarning.textContent = "";
-  mouseHoldWarning.textContent = "";
-
-  const mouseHoldWarningText = GSMManualModeCard.getMouseHotkeyHoldWarning(configuredHotkey, manualModeType);
-  if (mouseHoldWarningText) {
-    mouseHoldWarning.textContent = mouseHoldWarningText;
-    mouseHoldWarning.style.display = "block";
-  }
-
-  const platform =
-    document.getElementById("platform-override")?.value &&
-    document.getElementById("platform-override")?.value !== "null"
-      ? document.getElementById("platform-override").value
-      : (window.gsmEnv?.platform || globalThis.process?.platform);
-
-  if (backend === "input_server") {
-    if (platform === "darwin") {
-      platformWarning.textContent = "Input-server manual hotkeys on macOS require Accessibility permission.";
-      platformWarning.style.display = "block";
-    } else if (platform === "linux") {
-      platformWarning.textContent = "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
-      platformWarning.style.display = "block";
-    }
-  } else if (backend === "electron" && manualModeType !== "toggle") {
-    platformWarning.textContent =
-      "Electron hold mode uses repeat/watchdog release detection because global shortcuts do not expose key-up.";
-    platformWarning.style.display = "block";
-  }
-
-  if (
-    backend === "input_server" &&
-    (manualHotkeyRuntimeState.keyboardAvailable === false || manualHotkeyRuntimeState.keyboardError)
-  ) {
-    runtimeWarning.textContent =
-      manualHotkeyRuntimeState.keyboardError || "Input-server keyboard listener unavailable.";
-    runtimeWarning.style.display = "block";
+  const override = document.getElementById("platform-override")?.value;
+  const platform = override && override !== "null" ? override : (window.gsmEnv?.platform || globalThis.process?.platform);
+  const status = GSMManualModeCard.computeManualHotkeyStatus({
+    hotkey: configuredHotkey, manualModeType, runtimeState: manualHotkeyRuntimeState, platform,
+  });
+  backendElement.textContent = status.statusText;
+  for (const [element, message] of [
+    [platformWarning, status.platformWarning],
+    [runtimeWarning, status.runtimeWarning],
+    [mouseHoldWarning, status.mouseHoldWarning],
+  ]) {
+    element.textContent = message;
+    element.style.display = message ? "block" : "none";
   }
 }
 
@@ -756,6 +715,14 @@ const SETTING_BINDING_DEFINITIONS = [
       return Number.isFinite(numeric) ? numeric : 0;
     },
   },
+  createNumberBinding("base_scale", "#base_scale", {
+    event: "change",
+    read: (control) => control.valueAsNumber / 100,
+    write: (control, value) => { control.value = Math.round(value * 100); },
+    fallback: 0.75,
+    min: 0.25,
+    max: 1,
+  }),
   createNumberBinding("minimum_character_size", "#minimum_character_size", {
     fallback: 0,
     min: 0,
@@ -1217,11 +1184,17 @@ function registerBindingListener(binding, control) {
 }
 
 function initializeSettingBindings() {
+  const aliases = new Map();
+  for (const control of document.querySelectorAll("[data-setting-alias]")) {
+    const key = control.dataset.settingAlias;
+    if (!aliases.has(key)) aliases.set(key, []);
+    aliases.get(key).push(control);
+  }
   SETTING_BINDING_DEFINITIONS.forEach((definition) => {
     const controls = definition.selectors
       .map((selector) => document.querySelector(selector))
       .filter((control) => control !== null)
-      .concat(Array.from(document.querySelectorAll(`[data-setting-alias="${definition.key}"]`)));
+      .concat(aliases.get(definition.key) || []);
 
     if (controls.length === 0) {
       return;

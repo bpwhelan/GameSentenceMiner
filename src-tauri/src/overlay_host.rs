@@ -320,11 +320,14 @@ struct OverlayInner {
     manual_hotkey_backend_reason: String,
     keyboard_available: bool,
     keyboard_error: Option<String>,
+    assigned_manual_hotkey: Option<String>,
     yomitan_showing: bool,
     lookup_focus_owned: bool,
     startup_hidden: bool,
     pinned: bool,
     text_hover_ignoring: Option<bool>,
+    linux_input_regions: Vec<[f64; 4]>,
+    linux_game_focused: Option<bool>,
     lookup_polling: bool,
     is_afk: bool,
     last_ocr_activity: Instant,
@@ -394,11 +397,14 @@ impl Default for OverlayInner {
             manual_hotkey_backend_reason: "idle".into(),
             keyboard_available: true,
             keyboard_error: None,
+            assigned_manual_hotkey: None,
             yomitan_showing: false,
             lookup_focus_owned: false,
             startup_hidden: false,
             pinned: false,
             text_hover_ignoring: None,
+            linux_input_regions: Vec::new(),
+            linux_game_focused: None,
             lookup_polling: false,
             is_afk: false,
             last_ocr_activity: Instant::now(),
@@ -632,6 +638,7 @@ impl OverlayHost {
         let release = {
             let mut inner = self.inner.lock().unwrap();
             inner.dictionary_ready = false;
+            inner.linux_input_regions.clear();
             // Disabling an extension can discard its popup-hidden event.
             // Do not carry the previous reader's mouse ownership into reload.
             inner.yomitan_showing = false;
@@ -935,6 +942,7 @@ impl OverlayHost {
     }
     fn capture_available(inner: &OverlayInner) -> bool {
         inner.capture_available != Some(false)
+            && inner.linux_game_focused != Some(false)
             && (matches!(inner.game_state.state.as_str(), "active" | "background")
                 || (inner.game_state.state == "obscured"
                     && (inner.yomitan_showing
@@ -957,12 +965,38 @@ impl OverlayHost {
     }
 
     fn manual_mode(inner: &OverlayInner) -> bool {
-        resolve_effective_platform(&inner.user_settings) != "win32"
+        resolve_effective_platform(&inner.user_settings) == "darwin"
             || inner
                 .user_settings
                 .get("manualMode")
                 .and_then(Value::as_bool)
                 == Some(true)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn linux_automatic_enabled(&self) -> bool {
+        Self::linux_automatic(&self.inner.lock().unwrap())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn update_linux_game_focus(&self, app: &AppHandle, focused: Option<bool>) {
+        let mut inner = self.inner.lock().unwrap();
+        let reading = inner.overlay_focused
+            && (inner.yomitan_showing || inner.navigation_active || inner.resize_mode);
+        let focused = focused
+            .filter(|_| Self::linux_automatic(&inner))
+            .map(|active| active || reading);
+        if inner.linux_game_focused != focused {
+            inner.linux_game_focused = focused;
+            drop(inner);
+            self.sync_game_visibility(app);
+        }
+    }
+
+    fn linux_automatic(inner: &OverlayInner) -> bool {
+        cfg!(target_os = "linux")
+            && resolve_effective_platform(&inner.user_settings) == "linux"
+            && !Self::manual_mode(inner)
     }
 
     fn routes_text_hover(inner: &OverlayInner) -> bool {
@@ -975,6 +1009,11 @@ impl OverlayHost {
     fn mouse_policy(inner: &OverlayInner) -> (bool, bool) {
         if !Self::capture_available(inner) || inner.is_afk {
             return (true, false);
+        }
+        if Self::linux_automatic(inner) {
+            // Scrolling or clicking a dictionary card keeps the keyboard in
+            // the game unless the user explicitly requests focus for lookups.
+            return (false, inner.resize_mode || inner.navigation_active || inner.lookup_focus_owned);
         }
         if inner.resize_mode
             || inner.pinned
@@ -1400,6 +1439,8 @@ impl OverlayHost {
             inner.magpie_pointer_pending = None;
             inner.yomitan_showing = false;
             inner.text_hover_ignoring = None;
+            inner.linux_input_regions.clear();
+            inner.linux_game_focused = None;
             inner.lookup_polling = false;
             inner.target_hwnd = None;
             inner.last_window_state = None;
@@ -1602,6 +1643,12 @@ impl OverlayHost {
             }
         });
 
+        #[cfg(target_os = "linux")]
+        if window_platform::is_wayland_session() {
+            if let Err(error) = window_platform::apply(&win, "overlayLayer", &json!(display.as_ref().map(|d| d.id))) {
+                crate::desktop_log::info(app, "overlay", format!("Using a regular overlay window: {error}"));
+            }
+        }
         let _ = window_platform::apply(&win, "frameless", &Value::Null);
         let _ = window_platform::apply(
             &win,
@@ -1743,7 +1790,8 @@ impl OverlayHost {
         Ok(())
     }
 
-    pub fn open_offset_helper(&self, app: &AppHandle) -> Result<(), String> {
+    pub fn open_offset_helper(&self, app: &AppHandle, launcher_label: &str) -> Result<(), String> {
+        let was_open = app.get_webview_window(OVERLAY_OFFSET_LABEL).is_some();
         self.open_simple_overlay_dialog(
             app,
             OVERLAY_OFFSET_LABEL,
@@ -1752,6 +1800,22 @@ impl OverlayHost {
             520.0,
             640.0,
         )?;
+        if !was_open {
+            let launcher = app.get_webview_window(launcher_label);
+            if let (Some(helper), Some(launcher)) =
+                (app.get_webview_window(OVERLAY_OFFSET_LABEL), launcher)
+            {
+                // Move GSM out of the way so the transparent helper can show the game.
+                if launcher.is_visible().unwrap_or(false) && launcher.hide().is_ok() {
+                    helper.on_window_event(move |event| {
+                        if matches!(event, tauri::WindowEvent::Destroyed) {
+                            let _ = launcher.show();
+                            let _ = launcher.set_focus();
+                        }
+                    });
+                }
+            }
+        }
         self.push_offset_data(app);
         Ok(())
     }
@@ -1882,12 +1946,13 @@ impl OverlayHost {
         let loaded_app = app.clone();
         let loaded_label = label.to_owned();
         let overlay_data = dictionary_host::overlay_data_path(app);
-        let builder = dictionary_host::apply_shared_webview_options(
+        let offset_helper = label == OVERLAY_OFFSET_LABEL;
+        let mut builder = dictionary_host::apply_shared_webview_options(
             WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
                 .title(title)
                 .inner_size(width, height)
                 .always_on_top(true)
-                .visible(true)
+                .visible(!offset_helper)
                 .initialization_script(&init_script)
                 .on_page_load(move |_, event| {
                     if event.event() != tauri::webview::PageLoadEvent::Finished {
@@ -1896,9 +1961,11 @@ impl OverlayHost {
                     let payload = {
                         let inner = loaded_host.inner.lock().unwrap();
                         json!({"game":inner.game_state.game,"initial":inner.user_settings,
-                            "runtimeState":{"manualHotkeyBackend":inner.manual_hotkey_backend,
-                                "manualHotkeyKeyboardAvailable":inner.keyboard_available,
-                                "manualHotkeyKeyboardError":inner.keyboard_error}})
+                            "runtimeState":{"backend":inner.manual_hotkey_backend,
+                                "backendReason":inner.manual_hotkey_backend_reason,
+                                "assignedHotkey":inner.assigned_manual_hotkey,
+                                "keyboardAvailable":inner.keyboard_available,
+                                "keyboardError":inner.keyboard_error}})
                     };
                     let channel = match loaded_label.as_str() {
                         OVERLAY_REC_MANUAL_LABEL => "preload-manual-mode-recommendation",
@@ -1908,9 +1975,52 @@ impl OverlayHost {
                     desktop_state::emit_to_window(&loaded_app, &loaded_label, channel, &[payload]);
                 }),
         );
+        let display = if offset_helper {
+            let displays = collect_displays(app);
+            let mut inner = self.inner.lock().unwrap();
+            if !displays.is_empty() {
+                inner.displays = displays;
+            }
+            Self::resolve_display(&inner)
+        } else {
+            None
+        };
+        if offset_helper {
+            builder = builder
+                .transparent(true)
+                .background_color(tauri::webview::Color(0, 0, 0, 0))
+                .decorations(false)
+                .shadow(false);
+            if let Some(display) = &display {
+                builder = builder
+                    .position(display.bounds.x, display.bounds.y)
+                    .inner_size(display.bounds.width, display.bounds.height);
+            }
+        }
         let win = dictionary_host::apply_profile_data_directory(builder, &overlay_data)?
             .build()
             .map_err(|e| format!("Failed creating {label}: {e}"))?;
+
+        if offset_helper {
+            // Wayland ignores requested top-level window positions. Fullscreen
+            // requests carry the target monitor through to the compositor.
+            if window_platform::is_wayland_session() || display.is_none() {
+                let fullscreen = display.as_ref().map_or_else(
+                    || win.set_fullscreen(true),
+                    |display| {
+                        win.set_fullscreen_on_monitor(PhysicalPosition::new(
+                            display.physical_bounds.x + display.physical_bounds.width / 2.0,
+                            display.physical_bounds.y + display.physical_bounds.height / 2.0,
+                        ))
+                    },
+                );
+                if fullscreen.is_err() {
+                    let _ = win.maximize();
+                }
+            }
+            win.show().map_err(|e| e.to_string())?;
+            let _ = win.set_focus();
+        }
 
         let app_clone = app.clone();
         let host_clone = self.clone();
@@ -1940,6 +2050,7 @@ impl OverlayHost {
             let inner = self.inner.lock().unwrap();
             let mut settings = inner.user_settings.clone();
             settings.insert("manualMode".into(), json!(Self::manual_mode(&inner)));
+            settings.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_automatic(&inner)));
             settings.insert(
                 "vnGuideChoiceClickThroughActive".into(),
                 json!(inner.vn_guide_choice_click_through),
@@ -2000,6 +2111,7 @@ impl OverlayHost {
                     "manualHotkeyBackendReason": inner.manual_hotkey_backend_reason,
                     "manualHotkeyKeyboardAvailable": inner.keyboard_available,
                     "manualHotkeyKeyboardError": inner.keyboard_error,
+                    "manualHotkeyAssigned": inner.assigned_manual_hotkey,
                 },
                 "profileState": overlay_profile_state(&inner.user_settings, &inner.profile_state),
             });
@@ -2033,6 +2145,7 @@ impl OverlayHost {
         if patch.contains_key("manualMode") || patch.contains_key("platformOverride") {
             let inner = self.inner.lock().unwrap();
             patch.insert("manualMode".into(), json!(Self::manual_mode(&inner)));
+            patch.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_automatic(&inner)));
         }
         if let Some(port) = input_server::port(app) {
             patch.insert("gamepadServerPort".into(), json!(port));
@@ -2114,6 +2227,7 @@ impl OverlayHost {
                 )
             })
             .then(|| collect_displays(app));
+        let mut activation_changed = false;
         let mut hotkey_changed = false;
         let mut monitor_changed = false;
         let mut vn_guide_changed = false;
@@ -2122,6 +2236,8 @@ impl OverlayHost {
 
         {
             let mut inner = self.inner.lock().unwrap();
+            let was_manual = Self::manual_mode(&inner);
+            let used_regions = Self::linux_automatic(&inner);
             let single_port = inner.single_port;
             let enabling_profiles = updates.get(OVERLAY_SETTINGS_PROFILES_ENABLED_KEY)
                 == Some(&json!(true))
@@ -2150,7 +2266,7 @@ impl OverlayHost {
                 ) {
                     monitor_changed = true;
                 }
-                if k.contains("Hotkey")
+                if inner.user_settings.get(&k) != Some(&v) && (k.contains("Hotkey")
                     || k == "showHotkey"
                     || k == "manualMode"
                     || k == "manualModeType"
@@ -2163,7 +2279,7 @@ impl OverlayHost {
                             | "vnGuideEnabled"
                             | "customPageEnabled"
                             | "platformOverride"
-                    )
+                    ))
                 {
                     hotkey_changed = true;
                 }
@@ -2175,6 +2291,15 @@ impl OverlayHost {
                 }
                 inner.user_settings.insert(k.clone(), v.clone());
                 applied.insert(k, v);
+            }
+
+            if was_manual != Self::manual_mode(&inner) || used_regions != Self::linux_automatic(&inner) {
+                activation_changed = true;
+                inner.linux_input_regions.clear();
+                inner.linux_game_focused = None;
+                if Self::capture_available(&inner) && !Self::manual_mode(&inner) {
+                    inner.startup_hidden = false;
+                }
             }
 
             if normalize_user_settings(&mut inner.user_settings, single_port) {
@@ -2286,6 +2411,10 @@ impl OverlayHost {
         if pomodoro_changed {
             self.emit_pomodoro_state(app);
         }
+        if activation_changed {
+            self.reset_interactions(app);
+            self.sync_game_visibility(app);
+        }
         if !applied.is_empty() {
             self.broadcast_settings_update(app, &applied);
         }
@@ -2386,6 +2515,12 @@ impl OverlayHost {
             Self::resolve_display(&inner)
         };
         if let Some(d) = disp {
+            #[cfg(target_os = "linux")]
+            if win.label() == OVERLAY_MAIN_LABEL && window_platform::is_wayland_session()
+                && window_platform::apply(win, "overlayLayer", &json!(d.id)).is_ok()
+            {
+                return;
+            }
             let _ = win.set_position(PhysicalPosition::new(
                 d.physical_bounds.x as i32,
                 d.physical_bounds.y as i32,
@@ -2415,7 +2550,7 @@ impl OverlayHost {
         let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
             return;
         };
-        let (ignore, focusable, forward, clickthrough, lookup_polling) = {
+        let (ignore, focusable, forward, clickthrough, lookup_polling, regions) = {
             let inner = self.inner.lock().unwrap();
             let (ignore, focusable) = if inner.running {
                 Self::mouse_policy(&inner)
@@ -2429,14 +2564,17 @@ impl OverlayHost {
                 && !inner.is_afk
                 && inner.magpie_info.is_none();
             let clickthrough = forward && Self::clickthrough_polling_enabled(&inner);
-            (ignore, focusable, forward, clickthrough, clickthrough && inner.lookup_polling)
+            let regions = (Self::linux_automatic(&inner) && !ignore && !inner.yomitan_showing
+                && !inner.navigation_active && !inner.resize_mode)
+                .then(|| inner.linux_input_regions.clone());
+            (ignore, focusable, forward, clickthrough, clickthrough && inner.lookup_polling, regions)
         };
         let _ = win.set_focusable(focusable);
         let _ = window_platform::apply(
             &win,
             "ignoreCursor",
             &json!({ "ignore": ignore, "forward": forward, "lookupPolling": lookup_polling,
-                "pollAfterText": clickthrough }),
+                "pollAfterText": clickthrough, "inputRegions": regions }),
         );
     }
 
@@ -2488,6 +2626,9 @@ impl OverlayHost {
             inner.registered_tauri_accelerators.clear();
             list
         };
+        if accels.is_empty() {
+            return;
+        }
         let gs = app.global_shortcut();
         for a in accels {
             let _ = gs.unregister(a.as_str());
@@ -2551,11 +2692,23 @@ impl OverlayHost {
 
         let mut server_app_hotkeys: Vec<Value> = Vec::new();
         let mut tauri_registered: HashMap<String, String> = HashMap::new();
-        let gs = app.global_shortcut();
+        // Tauri's Linux shortcut plugin grabs X11 keys even under XWayland.
+        // A successful grab there cannot see keys while a Wayland app has focus.
+        let wayland_portal = window_platform::uses_wayland_shortcut_portal();
+        let use_wayland_fallback = manual_mode
+            && wayland_portal
+            && !show_hotkey.is_empty()
+            && (is_modifier_only_hotkey(&show_hotkey) || is_mouse_hotkey(&show_hotkey));
+        let show_hotkey = if use_wayland_fallback {
+            "Shift+Space".to_owned()
+        } else {
+            show_hotkey
+        };
 
         // Determine manual showHotkey routing
         let manual_needs_input_server = manual_mode
             && (cfg!(windows)
+                || wayland_portal
                 || route_all
                 || is_modifier_only_hotkey(&show_hotkey)
                 || is_mouse_hotkey(&show_hotkey)
@@ -2565,7 +2718,7 @@ impl OverlayHost {
         if manual_mode && !manual_needs_input_server {
             if let Some(accel) = to_tauri_accelerator(&show_hotkey) {
                 let this_c = self.clone();
-                if gs
+                if app.global_shortcut()
                     .on_shortcut(accel.as_str(), move |app, _shortcut, event| {
                         this_c.on_global_shortcut_event(
                             app,
@@ -2583,12 +2736,16 @@ impl OverlayHost {
 
         // Route all other app hotkeys
         for (action_key, hk_str) in app_hotkeys {
-            if !route_all && !is_mouse_hotkey(&hk_str) && !is_modifier_only_hotkey(&hk_str) {
+            if !wayland_portal
+                && !route_all
+                && !is_mouse_hotkey(&hk_str)
+                && !is_modifier_only_hotkey(&hk_str)
+            {
                 if let Some(accel) = to_tauri_accelerator(&hk_str) {
                     if !tauri_registered.contains_key(&accel) {
                         let this_c = self.clone();
                         let act = action_key.clone();
-                        if gs
+                        if app.global_shortcut()
                             .on_shortcut(accel.as_str(), move |app, _shortcut, event| {
                                 this_c.on_global_shortcut_event(
                                     app,
@@ -2604,7 +2761,9 @@ impl OverlayHost {
                     }
                 }
             }
-            server_app_hotkeys.push(json!({ "id": action_key, "hotkey": hk_str }));
+            if !(use_wayland_fallback && hk_str.eq_ignore_ascii_case(&show_hotkey)) {
+                server_app_hotkeys.push(json!({ "id": action_key, "hotkey": hk_str }));
+            }
         }
 
         {
@@ -2617,6 +2776,10 @@ impl OverlayHost {
                 inner.manual_hotkey_backend = "input_server".into();
                 inner.manual_hotkey_backend_reason = if !manual_mode {
                     "manual-mode-disabled".into()
+                } else if use_wayland_fallback {
+                    "wayland-portal-fallback".into()
+                } else if wayland_portal {
+                    "wayland-portal".into()
                 } else {
                     "input-server".into()
                 };
@@ -2699,6 +2862,9 @@ impl OverlayHost {
             let target = inner.target_hwnd.filter(|&id| id != 0);
             let reported_focused = inner.game_state.state == "active";
             Self::manual_hotkey_signal(&mut inner, pressed, || match target {
+                // PipeWire can report an available capture without reporting
+                // focus. The compositor has already granted this global key.
+                _ if window_platform::uses_wayland_shortcut_portal() => true,
                 // Sample at the press instead of trusting an earlier OBS frame
                 // that may predate an Alt-Tab.
                 Some(id) => window_platform::is_capture_target_focused(id),
@@ -4389,6 +4555,7 @@ impl OverlayHost {
                     inner.input_server_connected = false;
                     inner.keyboard_available = false;
                     inner.keyboard_error = Some("Input service disconnected".into());
+                    inner.assigned_manual_hotkey = None;
                 }
                 host.reset_interactions(&app);
                 host.push_preload_settings(&app);
@@ -4417,11 +4584,25 @@ impl OverlayHost {
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
                 let err = msg.get("error").and_then(Value::as_str).map(str::to_string);
+                let assigned = msg["assignedHotkey"].as_str().map(str::to_owned);
                 let mut inner = self.inner.lock().unwrap();
+                if inner.keyboard_available == avail
+                    && inner.keyboard_error == err
+                    && inner.assigned_manual_hotkey == assigned
+                {
+                    return;
+                }
                 inner.keyboard_available = avail;
                 inner.keyboard_error = err;
+                inner.assigned_manual_hotkey = assigned;
+                let update = json!({
+                    "manualHotkeyKeyboardAvailable": avail,
+                    "manualHotkeyKeyboardError": inner.keyboard_error,
+                    "manualHotkeyAssigned": inner.assigned_manual_hotkey,
+                });
                 drop(inner);
-                self.push_preload_settings(app);
+                // Loading all settings opens a probe socket, which itself generates input status.
+                desktop_state::emit_to_window(app, OVERLAY_SETTINGS_LABEL, "settings-updated", &[update]);
             }
             "sudachi_progress" | "sudachi_status" | "sudachi_dictionary_changed" => {
                 desktop_state::emit_to_window(
@@ -4706,7 +4887,7 @@ impl OverlayHost {
                 self.apply_setting_updates(app, map, false);
                 true
             }
-            "save-offset" => {
+            "save-offset" if label == OVERLAY_OFFSET_LABEL => {
                 if let Some(obj) = first.as_object() {
                     let mut map = Map::new();
                     if let Some(x) = obj.get("offsetX") {
@@ -4722,6 +4903,15 @@ impl OverlayHost {
                         "update-offset-values",
                         &[Value::Object(obj.clone())],
                     );
+                }
+                if let Some(window) = app.get_webview_window(OVERLAY_OFFSET_LABEL) {
+                    let _ = window.close();
+                }
+                true
+            }
+            "close-offset-helper" if label == OVERLAY_OFFSET_LABEL => {
+                if let Some(window) = app.get_webview_window(OVERLAY_OFFSET_LABEL) {
+                    let _ = window.close();
                 }
                 true
             }
@@ -4791,6 +4981,9 @@ impl OverlayHost {
                 let ignore = first.as_bool().unwrap_or(true);
                 {
                     let mut inner = self.inner.lock().unwrap();
+                    if Self::linux_automatic(&inner) {
+                        return true;
+                    }
                     let preference = args.get(1).and_then(Value::as_bool).unwrap_or(true);
                     if label != OVERLAY_MAIN_LABEL
                         || !first.is_boolean()
@@ -4811,7 +5004,7 @@ impl OverlayHost {
                 let ignore = first.as_bool().unwrap_or(true);
                 {
                     let mut inner = self.inner.lock().unwrap();
-                    if label != OVERLAY_MAIN_LABEL || inner.magpie_info.is_some() {
+                    if label != OVERLAY_MAIN_LABEL || inner.magpie_info.is_some() || Self::linux_automatic(&inner) {
                         return true;
                     }
                     if Self::routes_text_hover(&inner) {
@@ -4850,6 +5043,22 @@ impl OverlayHost {
                 if changed {
                     self.sync_window_ignore_mouse(app);
                 }
+                true
+            }
+            "linux-overlay-input-regions" => {
+                if label != OVERLAY_MAIN_LABEL {
+                    return true;
+                }
+                let Ok(rects) = serde_json::from_value::<Vec<[f64; 4]>>(first.clone()) else {
+                    return true;
+                };
+                let mut inner = self.inner.lock().unwrap();
+                if !Self::linux_automatic(&inner) {
+                    return true;
+                }
+                inner.linux_input_regions = rects;
+                drop(inner);
+                self.sync_window_ignore_mouse(app);
                 true
             }
             "update-window-shape" => {
@@ -5068,7 +5277,7 @@ impl OverlayHost {
                 true
             }
             "open-offset-helper" => {
-                let _ = self.open_offset_helper(app);
+                let _ = self.open_offset_helper(app, label);
                 true
             }
             "open-yomitan-settings" => {
@@ -5902,6 +6111,7 @@ mod tests {
         inner
             .user_settings
             .insert("platformOverride".into(), json!("win32"));
+        inner.user_settings.insert("manualMode".into(), json!(false));
         inner.game_state.state = "active".into();
         inner.capture_available = Some(true);
         inner.text_hover_ignoring = Some(false);
@@ -5927,6 +6137,7 @@ mod tests {
         inner
             .user_settings
             .insert("platformOverride".into(), json!("win32"));
+        inner.user_settings.insert("manualMode".into(), json!(false));
         inner.game_state.state = "active".into();
         inner.capture_available = Some(true);
         inner.yomitan_showing = true;

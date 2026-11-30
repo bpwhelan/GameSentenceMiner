@@ -500,8 +500,8 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
         "Note 42: Skipped because the note no longer exists in Anki",
         "Note 43: Skipped by the profile's Anki tag rules",
         "Note 44: Selected dialogue via recent dialogue",
-        "Note 44: Anki update completed",
-        "Note 44: Saved card link to dialogue history",
+        "Note 44: Anki note update finished",
+        "Note 44: Dialogue history update finished",
         "Note 44: Skipped duplicate mining delivery",
     ];
     wait_for_mining_logs(dir, &expected).await?;

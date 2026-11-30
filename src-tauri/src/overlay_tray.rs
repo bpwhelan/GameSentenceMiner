@@ -13,6 +13,13 @@ pub fn refresh(
     running: bool,
 ) -> Result<(), String> {
     if !running {
+        // AppIndicator keeps its D-Bus object for the lifetime of the process.
+        // Reuse it when the overlay starts again so its menu stays reachable.
+        #[cfg(target_os = "linux")]
+        if let Some(tray) = app.tray_by_id(ID) {
+            tray.set_visible(false).map_err(|e| e.to_string())?;
+        }
+        #[cfg(not(target_os = "linux"))]
         while app.remove_tray_by_id(ID).is_some() {}
         return Ok(());
     }
@@ -96,7 +103,10 @@ pub fn refresh(
     )
     .map_err(|e| e.to_string())?;
     if let Some(tray) = app.tray_by_id(ID) {
-        return tray.set_menu(Some(menu)).map_err(|e| e.to_string());
+        tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        tray.set_visible(true).map_err(|e| e.to_string())?;
+        return Ok(());
     }
     let root = crate::dictionary_host::overlay_resources_root(app);
     let icon_path = [

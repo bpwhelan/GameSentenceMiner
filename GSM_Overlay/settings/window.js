@@ -191,59 +191,21 @@ async function applyPlatformSpecifics() {
   const platform = await ipcRenderer.invoke("get-effective-platform");
   document.getElementById("windows-gamepad-listeners").hidden = (window.gsmEnv?.platform || globalThis.process?.platform) !== "win32";
 
-  // Settings that are not supported on Linux
-  const disabledOnLinuxSettings = [];
-
-  // Immediately disable listed settings when running on Linux so UI is non-interactive
-  if (platform === "linux") {
-    disabledOnLinuxSettings.forEach((settingId) => {
-      const el = document.getElementById(settingId);
-      if (el) {
-        el.disabled = true;
-        el.title = "This setting is disabled on Linux.";
-      }
-    });
-  }
-
-  // Hide Text Offset group on Windows
   GSMSettingsNavigation.setPageAvailable("capture-alignment", platform !== "win32");
-  if (platform === "win32") {
-    const textOffsetGroup = document.getElementById("text-offset-group");
-    if (textOffsetGroup) {
-      textOffsetGroup.style.display = "none";
+  const textOffsetGroup = document.getElementById("text-offset-group");
+  if (textOffsetGroup) textOffsetGroup.style.display = platform === "win32" ? "none" : "";
+  const magpieLabel = document.getElementById("magpie-compatibility-label");
+  if (magpieLabel) magpieLabel.style.display = platform === "win32" ? "" : "none";
+  const manualModeCheckbox = document.getElementById("manualMode");
+  if (manualModeCheckbox) {
+    const locked = platform !== "win32" && !(platform === "linux" && window.gsmEnv?.shell === "tauri");
+    if (locked) {
+      if (settingBindingMap.has("manualMode")) setSettingValueWithoutPersist("manualMode", true);
+      else manualModeCheckbox.checked = true;
     }
-  }
-
-  // Hide Magpie compatibility settings on non-Windows
-  if (platform !== "win32") {
-    const magpieLabel = document.getElementById("magpie-compatibility-label");
-    if (magpieLabel) {
-      magpieLabel.style.display = "none";
-    }
-
-    // Enforce manual mode on non-windows
-    const manualModeCheckbox = document.getElementById("manualMode");
-    if (manualModeCheckbox) {
-      if (settingBindingMap.has("manualMode")) {
-        setSettingValueWithoutPersist("manualMode", true);
-      } else {
-        manualModeCheckbox.checked = true;
-      }
-      manualModeCheckbox.disabled = true;
-      const manualModeLabel = manualModeCheckbox.closest("label");
-      if (manualModeLabel) {
-        manualModeLabel.title = "Push to Show is required on Linux and macOS.";
-      }
-    }
-  } else {
-    const manualModeCheckbox = document.getElementById("manualMode");
-    if (manualModeCheckbox) {
-      manualModeCheckbox.disabled = false;
-      const manualModeLabel = manualModeCheckbox.closest("label");
-      if (manualModeLabel) {
-        manualModeLabel.title = "";
-      }
-    }
+    manualModeCheckbox.disabled = locked;
+    const label = manualModeCheckbox.closest("label");
+    if (label) label.title = locked ? "Push to Show is required on this platform." : "";
   }
 
   const platformOverrideInput = document.getElementById("platform-override");

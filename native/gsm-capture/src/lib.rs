@@ -3,7 +3,11 @@
 mod wgc;
 #[cfg(windows)]
 pub use wgc::{statistics, Capture, Target};
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod obs;
+#[cfg(target_os = "linux")]
+pub use linux::Capture;
 /// One-shot thumbnails use the same session registry as long-lived consumers.
 pub fn window_image(window: &xcap::Window, state: &mut Capture) -> Result<RgbaImage, String> {
     #[cfg(windows)]
@@ -13,7 +17,14 @@ pub fn window_image(window: &xcap::Window, state: &mut Capture) -> Result<RgbaIm
             state,
         )
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let id = window.id().map_err(|e| e.to_string())?;
+        state
+            .window(id.into(), window.pid().ok().map(u64::from))
+            .map(|(image, _)| image)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = state;
         window.capture_image().map_err(|e| e.to_string())
@@ -180,10 +191,10 @@ pub fn crop_client(
 }
 
 use serde_json::Value;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[derive(Default)]
 pub struct Capture;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Capture {
     pub fn clear(&mut self) {}
 }
@@ -214,15 +225,36 @@ fn monitor(config: &Value) -> Result<xcap::Monitor, String> {
         })
         .ok_or("Selected overlay monitor is unavailable".into())
 }
-/// Geometry for an OBS frame, without taking an additional desktop screenshot.
-pub fn source_projection(config: &Value) -> Result<([f64; 4], [f64; 4]), String> {
+/// Overlay display geometry, also available from the desktop host on Wayland
+/// desktops without XRandR.
+pub fn monitor_projection(config: &Value) -> Result<[f64; 4], String> {
+    let bounds = &config["display_bounds"];
+    // The overlay host resolves this rectangle in the capture backend's
+    // coordinate space whenever the display layout or selection changes.
+    if bounds.is_object() {
+        if let (Some(x), Some(y), Some(w), Some(h)) = (
+            bounds["left"].as_f64(),
+            bounds["top"].as_f64(),
+            bounds["width"].as_f64(),
+            bounds["height"].as_f64(),
+        ) {
+            if w > 0. && h > 0. {
+                return Ok([x, y, w, h]);
+            }
+        }
+    }
     let m = monitor(config)?;
-    let bounds = [
+    Ok([
         m.x().map_err(|e| e.to_string())? as f64,
         m.y().map_err(|e| e.to_string())? as f64,
         m.width().map_err(|e| e.to_string())? as f64,
         m.height().map_err(|e| e.to_string())? as f64,
-    ];
+    ])
+}
+
+/// Geometry for an OBS frame, without taking an additional desktop screenshot.
+pub fn source_projection(config: &Value) -> Result<([f64; 4], [f64; 4]), String> {
+    let bounds = monitor_projection(config)?;
     let Some(id) = config["target_id"].as_u64().filter(|id| *id != 0) else {
         return Ok((bounds, bounds));
     };
@@ -276,8 +308,16 @@ pub fn source_projection(config: &Value) -> Result<([f64; 4], [f64; 4]), String>
 pub fn capture(
     config: &Value,
     background: bool,
-    _state: &mut Capture,
+    state: &mut Capture,
 ) -> Result<(RgbaImage, [f64; 4], [f64; 4]), String> {
+    #[cfg(target_os = "linux")]
+    if !background {
+        if let Some(id) = config["target_id"].as_u64() {
+            let bounds = monitor_projection(config)?;
+            let (image, capture) = state.window(id, config["target_pid"].as_u64())?;
+            return Ok((image, bounds, capture));
+        }
+    }
     let monitor = monitor(config)?;
     let err = |e: xcap::XCapError| e.to_string();
     let bounds = [
@@ -288,12 +328,10 @@ pub fn capture(
     ];
     let (image, capture) = if background || config["target_id"].is_null() {
         #[cfg(windows)]
-        let image = {
-            _state.grab(
-                wgc::Target::monitor(bounds),
-                (bounds[2] as u32, bounds[3] as u32),
-            )?
-        };
+        let image = state.grab(
+            wgc::Target::monitor(bounds),
+            (bounds[2] as u32, bounds[3] as u32),
+        )?;
         #[cfg(not(windows))]
         let image = monitor.capture_image().map_err(err)?;
         (image, bounds)
@@ -316,7 +354,7 @@ pub fn capture(
             window.height().map_err(err)? as f64,
         ];
         #[cfg(windows)]
-        let image = _state.grab(
+        let image = state.grab(
             wgc::Target::Window(id),
             (capture[2] as u32, capture[3] as u32),
         )?;
@@ -368,7 +406,17 @@ pub fn capture_window(config: &Value, state: &mut Capture) -> Result<image::Rgba
     .map(|(image, _)| image)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn capture_window(config: &Value, state: &mut Capture) -> Result<RgbaImage, String> {
+    let id = config["target_id"]
+        .as_u64()
+        .ok_or("No game capture target")?;
+    state
+        .window(id, config["target_pid"].as_u64())
+        .map(|(image, _)| image)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn capture_window(config: &Value, state: &mut Capture) -> Result<image::RgbaImage, String> {
     capture(config, false, state).map(|(image, _, _)| image)
 }

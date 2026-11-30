@@ -235,7 +235,8 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
     desktop.register_window_with_token(&label, "agent-ui", token);
     let title = PathBuf::from(content["scriptPath"].as_str().unwrap_or("Agent"));
     let title = title.file_name().unwrap_or_default().to_string_lossy();
-    let origin = url.origin();
+    // The gsm:// scheme has an opaque URL origin on Linux.
+    let authority = url[..url::Position::BeforePath].to_owned();
     let prefix = format!("/{label}/");
     let overlay_data = crate::dictionary_host::overlay_data_path(app);
     let builder = crate::dictionary_host::apply_shared_webview_options(
@@ -244,7 +245,9 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
             .inner_size(800., 720.)
             .min_inner_size(800., 500.)
             .initialization_script(preload)
-            .on_navigation(move |url| url.origin() == origin && url.path().starts_with(&prefix)),
+            .on_navigation(move |url| {
+                url[..url::Position::BeforePath] == authority && url.path().starts_with(&prefix)
+            }),
     );
     let window = crate::dictionary_host::apply_profile_data_directory(builder, &overlay_data)?
         .build()

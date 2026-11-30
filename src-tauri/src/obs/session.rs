@@ -317,6 +317,7 @@ struct Source {
     scene: String,
     id: String,
     name: String,
+    input_kind: String,
     selector: Option<Selector>,
     item_id: Option<i64>,
     has_magpie: bool,
@@ -472,6 +473,7 @@ impl Obs {
             scene: name.into(),
             id: id.into(),
             name: String::new(),
+            input_kind: String::new(),
             selector: None,
             item_id: None,
             has_magpie: false,
@@ -527,6 +529,7 @@ impl Obs {
             let name = text(item, "sourceName");
             if source.name.is_empty() {
                 source.name = name.into();
+                source.input_kind = text(item, "inputKind").into();
                 source.browser_source = text(item, "inputKind") == "browser_source";
             }
             if matches!(
@@ -538,6 +541,7 @@ impl Obs {
                 };
                 if let Some(target) = selector(&settings) {
                     source.name = name.into();
+                    source.input_kind = text(item, "inputKind").into();
                     source.browser_source = target.is_browser_source();
                     source.selector = Some(target);
                     source.item_id = item["sceneItemId"].as_i64();
@@ -621,6 +625,7 @@ impl Obs {
                 if s.has_magpie {
                     state["capture_source"] = json!(s.magpie_source.as_ref().unwrap_or(&s.name));
                 }
+                state["input_kind"] = json!(s.input_kind);
                 state["browser_source"] = json!(s.browser_source);
                 if let Some(window) = s.selector.as_ref() {
                     let selector = window.clone();

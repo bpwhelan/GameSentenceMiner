@@ -13,6 +13,7 @@ members = [
     "native/gsm-mining",
     "native/gsm-overlay",
     "native/gsm-packages",
+    "native/gsm-process",
     "native/gsm-runtime",
     "native/gsm-settings",
     "native/gsm-text-preview",
