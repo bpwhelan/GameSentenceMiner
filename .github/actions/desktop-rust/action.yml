@@ -11,6 +11,11 @@ outputs:
 runs:
   using: composite
   steps:
+    # ScreenCaptureKit's Swift bridge uses Metal declarations from the macOS 26 SDK.
+    - name: Select Xcode 26 for the capture helpers
+      if: runner.os == 'macOS'
+      shell: bash
+      run: sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
     - id: rust
       uses: dtolnay/rust-toolchain@stable
       with:

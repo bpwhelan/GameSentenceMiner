@@ -2178,7 +2178,7 @@ fn gilrs_input_thread(
     states: &'static SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
-    axis_changed: Arc<Notify>,
+    axis_changed: Option<Arc<Notify>>,
 ) {
     let mut gilrs = match Gilrs::new() {
         Ok(g) => g,
@@ -2507,7 +2507,9 @@ fn gilrs_input_thread(
                             send_broadcast(&tx, msg, "axis(raw)");
                         }
                     }
-                    axis_changed.notify_one();
+                    if let Some(changed) = &axis_changed {
+                        changed.notify_one();
+                    }
                 }
 
                 other => {
@@ -3182,7 +3184,7 @@ async fn main() {
         thread::spawn(move || gamepad_input::input_thread(tx2, states, device_blacklist2, cfg2));
         #[cfg(not(target_os = "windows"))]
         thread::spawn(move || {
-            gilrs_input_thread(tx2, states, device_blacklist2, cfg2, axis_changed)
+            gilrs_input_thread(tx2, states, device_blacklist2, cfg2, Some(axis_changed))
         });
     }
     info!("startup complete: {:?}", features.snapshot());
