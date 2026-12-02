@@ -64,8 +64,10 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
     return hasBinary(value) ? decodeAsync(value) : decodeSync(value);
   }
   const storageManager = globalThis.navigator?.storage;
+  const storage = storageManager
+    ? { supported: true }
+    : { supported: false, isSecureContext: Boolean(globalThis.isSecureContext) };
   if (storageManager) {
-    const storage = {};
     if (typeof storageManager.persisted === 'function') {
       try {
         storage.persisted = await storageManager.persisted();
@@ -85,8 +87,8 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
         storage.estimateError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       }
     }
-    if (globalThis.__GSM_TRANSFER__?.status === 'running') globalThis.__GSM_TRANSFER__.storage = storage;
   }
+  if (globalThis.__GSM_TRANSFER__?.status === 'running') globalThis.__GSM_TRANSFER__.storage = storage;
   const existing = await indexedDB.databases();
   const checkpointStore = '__gsm_transfer_checkpoint__';
   const skipped = new Set();

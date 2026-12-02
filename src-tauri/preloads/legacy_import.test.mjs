@@ -174,6 +174,7 @@ test('binary media batches commit in bounded, resumable chunks', async () => {
     assert.ok(maximumConcurrentBinaryRequests <= 32);
     assert.ok(database.maximumTransactionWrites > database.maxTransactionWrites);
     assert.ok(database.maximumTransactionWrites > 1);
+    assert.equal(typeof globalThis.__GSM_TRANSFER__.storage?.supported, 'boolean');
   } finally {
     if (previousIndexedDb === undefined) delete globalThis.indexedDB;
     else globalThis.indexedDB = previousIndexedDb;

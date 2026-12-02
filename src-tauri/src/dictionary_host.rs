@@ -2032,7 +2032,7 @@ fn legacy_import_script(base_url: &str, browser_filesystem: bool) -> String {
     );
     let base_json = json!(base_url).to_string();
     format!(
-        "(() => {{\n{body}\nglobalThis.__GSM_TRANSFER__ = {{ status: 'running', records: 0 }};\nvoid importLegacyDictionary({base_json}, {browser_filesystem}).then(result => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'complete', result }}; }}, error => {{ const storage = globalThis.__GSM_TRANSFER__?.storage; globalThis.__GSM_TRANSFER__ = {{ status: 'failed', error: String(error), ...(storage && {{ storage }}) }}; }});\n}})()"
+        "(() => {{\n{body}\nglobalThis.__GSM_TRANSFER__ = {{ status: 'running', records: 0 }};\nvoid importLegacyDictionary({base_json}, {browser_filesystem}).then(result => {{ const storage = globalThis.__GSM_TRANSFER__?.storage; globalThis.__GSM_TRANSFER__ = {{ status: 'complete', result, ...(storage && {{ storage }}) }}; }}, error => {{ const storage = globalThis.__GSM_TRANSFER__?.storage; globalThis.__GSM_TRANSFER__ = {{ status: 'failed', error: String(error), ...(storage && {{ storage }}) }}; }});\n}})()"
     )
 }
 
