@@ -423,12 +423,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 return Ok(());
             }
             let language = config["language"].as_str().unwrap_or("ja");
-            let engine = config["settings"]["engine_v2"].as_str().unwrap_or(if cfg!(windows) { "oneocr" } else { "meikiocr" });
-            let engine = if !cfg!(windows) && engine == "lens" {
-                "meikiocr"
-            } else {
-                engine
-            };
+            let engine = resolve_overlay_engine(config["settings"]["engine_v2"].as_str(), false);
             // A presence check may need a local fallback for a cloud reader.
             let fallback = if cfg!(windows) { "oneocr" } else { "meikiocr" };
             engines.as_mut().unwrap().1.retain_for(&[engine, fallback]);
@@ -737,6 +732,28 @@ fn local_engine(engine: &str) -> bool {
         "oneocr" | "meikiocr" | "screenai" | "vitaocr" | "mida_vocr" | "alivetext"
     )
 }
+
+fn portable_oneocr_models_available() -> bool {
+    let root = std::env::var_os("ONEOCR_MODELS")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".config/oneocr/models")));
+    root.is_some_and(|dir| dir.join("config.json").is_file())
+}
+
+fn resolve_overlay_engine<'a>(selected: Option<&'a str>, local_only: bool) -> &'a str {
+    let default = if cfg!(windows) { "oneocr" } else { "meikiocr" };
+    let engine = selected.unwrap_or(default);
+    if !cfg!(windows)
+        && (engine == "lens" || (engine == "oneocr" && !portable_oneocr_models_available()))
+    {
+        return "meikiocr";
+    }
+    if local_only && !local_engine(engine) {
+        return default;
+    }
+    engine
+}
 fn recognize_frame(
     image: &RgbaImage,
     reference: &str,
@@ -980,16 +997,7 @@ fn check_watch(
         ]),
         Decision::Confirm => {
             // Cloud OCR is never called by a background presence check.
-            let selected = config["settings"]["engine_v2"].as_str().unwrap_or(if cfg!(windows) { "oneocr" } else { "meikiocr" });
-            let engine = if !cfg!(windows) && selected == "lens" {
-                "meikiocr"
-            } else if local_engine(selected) {
-                selected
-            } else if cfg!(windows) {
-                "oneocr"
-            } else {
-                "meikiocr"
-            };
+            let engine = resolve_overlay_engine(config["settings"]["engine_v2"].as_str(), true);
             let language = config["language"].as_str().unwrap_or("ja");
             let lines = recognize(image, engine, language).unwrap_or_default();
             timer.mark("confirm_ocr");
@@ -1681,5 +1689,15 @@ mod tests {
         let state = actor.0 .0.lock().unwrap();
         assert_eq!(state.generation, before);
         assert_eq!(state.thread_policy, policy);
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn non_windows_overlay_falls_back_from_missing_oneocr_to_meikiocr() {
+        if !portable_oneocr_models_available() {
+            assert_eq!(resolve_overlay_engine(Some("oneocr"), false), "meikiocr");
+            assert_eq!(resolve_overlay_engine(Some("oneocr"), true), "meikiocr");
+        }
+        assert_eq!(resolve_overlay_engine(Some("lens"), false), "meikiocr");
+        assert_eq!(resolve_overlay_engine(Some("lens"), true), "meikiocr");
     }
 }
