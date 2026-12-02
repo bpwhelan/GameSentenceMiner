@@ -22,7 +22,7 @@ import {log} from '../core/log.js';
 import {promiseAnimationFrame} from '../core/promise-animation-frame.js';
 import {safePerformance} from '../core/safe-performance.js';
 import {setProfile} from '../data/profiles-util.js';
-import {addFullscreenChangeEventListener, getFullscreenElement} from '../dom/document-util.js';
+import {addFullscreenChangeEventListener, convertRectZoomCoordinates, getFullscreenElement} from '../dom/document-util.js';
 import {TextSourceElement} from '../dom/text-source-element.js';
 import {TextSourceGenerator} from '../dom/text-source-generator.js';
 import {TextSourceRange} from '../dom/text-source-range.js';
@@ -336,11 +336,13 @@ export class Frontend {
      */
     async _triggerGsmLookup(targetId, fallbackX, fallbackY) {
         const gsmLookupId = ++this._gsmLookupSequence;
-        const inputDetail = {gsmLookupId};
         this._stopClearSelectionDelayed();
-        const textSource = this._createGsmLookupTextSource(targetId);
-        if (textSource !== null) {
-            await this._textScanner.searchAtTextSource(textSource, inputDetail);
+        const lookup = this._createGsmLookupTextSource(targetId);
+        if (lookup !== null) {
+            // The scanner expands a lookup range to find a term, which can
+            // move its rect away from the glyph selected in the overlay.
+            const inputDetail = {gsmLookupId, gsmPopupAnchorRect: lookup.anchorRect};
+            await this._textScanner.searchAtTextSource(lookup.textSource, inputDetail);
             return;
         }
 
@@ -350,6 +352,7 @@ export class Frontend {
         ) {
             return;
         }
+        const inputDetail = {gsmLookupId};
         await this._textScanner.searchAtPoint(fallbackX, fallbackY, inputDetail);
     }
 
@@ -377,7 +380,7 @@ export class Frontend {
 
     /**
      * @param {unknown} targetId
-     * @returns {?TextSourceRange}
+     * @returns {?{textSource: TextSourceRange, anchorRect: {left: number, top: number, right: number, bottom: number}}}
      */
     _createGsmLookupTextSource(targetId) {
         if (typeof targetId !== 'string' || targetId.length === 0) { return null; }
@@ -391,6 +394,10 @@ export class Frontend {
         }
         if (targetElement === null) { return null; }
 
+        const {left, top, right, bottom, width, height} = convertRectZoomCoordinates(targetElement.getBoundingClientRect(), targetElement);
+        if (![left, top, right, bottom, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
+            return null;
+        }
         targetElement.removeAttribute(GSM_YOMITAN_LOOKUP_TARGET_ATTRIBUTE);
         const textNode = this._findFirstGsmLookupTextNode(targetElement);
         if (textNode === null) { return null; }
@@ -398,7 +405,10 @@ export class Frontend {
         const range = document.createRange();
         range.setStart(textNode, 0);
         range.collapse(true);
-        return TextSourceRange.create(range);
+        return {
+            textSource: TextSourceRange.create(range),
+            anchorRect: {left, top, right, bottom},
+        };
     }
 
     /**
@@ -566,7 +576,7 @@ export class Frontend {
             const focus2 = inputInfoDetail.focus;
             if (typeof focus2 === 'boolean') { focus = focus2; }
         }
-        this._showContent(textSource, focus, dictionaryEntries, type, sentence, detail !== null ? detail.documentTitle : null, optionsContext, pageTheme);
+        this._showContent(textSource, focus, dictionaryEntries, type, sentence, detail !== null ? detail.documentTitle : null, optionsContext, pageTheme, inputInfoDetail);
     }
 
     /** */
@@ -993,8 +1003,9 @@ export class Frontend {
      * @param {?string} documentTitle
      * @param {import('settings').OptionsContext} optionsContext
      * @param {'dark' | 'light'} pageTheme
+     * @param {import('text-scanner').InputInfoDetail?} inputInfoDetail
      */
-    _showContent(textSource, focus, dictionaryEntries, type, sentence, documentTitle, optionsContext, pageTheme) {
+    _showContent(textSource, focus, dictionaryEntries, type, sentence, documentTitle, optionsContext, pageTheme, inputInfoDetail = void 0) {
         const query = textSource.text();
         const {url} = optionsContext;
         /** @type {import('display').HistoryState} */
@@ -1030,19 +1041,28 @@ export class Frontend {
             details.params.full = textSource.fullContent;
             details.params['full-visible'] = 'true';
         }
-        void this._showPopupContent(textSource, optionsContext, details);
+        void this._showPopupContent(textSource, optionsContext, details, inputInfoDetail);
     }
 
     /**
      * @param {import('text-source').TextSource} textSource
      * @param {?import('settings').OptionsContext} optionsContext
      * @param {?import('display').ContentDetails} details
+     * @param {import('text-scanner').InputInfoDetail?} inputInfoDetail
      * @returns {Promise<void>}
      */
-    _showPopupContent(textSource, optionsContext, details) {
-        const sourceRects = [];
+    _showPopupContent(textSource, optionsContext, details, inputInfoDetail = void 0) {
+        let sourceRects = [];
         for (const {left, top, right, bottom} of textSource.getRects()) {
             sourceRects.push({left, top, right, bottom});
+        }
+        const anchorRect = typeof inputInfoDetail === 'object' && inputInfoDetail !== null ? inputInfoDetail.gsmPopupAnchorRect : null;
+        if (
+            typeof anchorRect === 'object' && anchorRect !== null &&
+            [anchorRect.left, anchorRect.top, anchorRect.right, anchorRect.bottom].every((value) => typeof value === 'number' && Number.isFinite(value)) &&
+            anchorRect.right > anchorRect.left && anchorRect.bottom > anchorRect.top
+        ) {
+            sourceRects = [anchorRect];
         }
         this._lastShowPromise = (
             this._popup !== null ?
