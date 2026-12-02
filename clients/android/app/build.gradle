@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application' version '9.5.1'
+}
+
+android {
+    namespace 'org.gamesentenceminer.remote'
+    compileSdk { version = release(37) }
+    defaultConfig {
+        applicationId 'org.gamesentenceminer.remote'
+        minSdk 29
+        targetSdk 35
+        versionCode 8
+        versionName '0.8'
+    }
+}
+
+dependencies {
+    implementation 'androidx.media3:media3-muxer:1.11.1'
+}
+
+// Each checkout can publish its debug build to a local folder or mounted share.
+def local = new Properties()
+def localFile = rootProject.file('local.properties')
+if (localFile.isFile()) localFile.withInputStream { local.load(it) }
+def publishDirectory = providers.gradleProperty('gsmDebugApkDir').orElse(local.getProperty('gsmDebugApkDir', ''))
+def debugApk = layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+tasks.matching { it.name == 'assembleDebug' }.configureEach {
+    doLast {
+        if (publishDirectory.get().isBlank()) return
+        def target = java.nio.file.Path.of(publishDirectory.get()).resolve('app-debug.apk')
+        def pending = java.nio.file.Files.createTempFile(target.parent, '.gsm-remote-', '.apk')
+        try {
+            java.nio.file.Files.copy(debugApk.get().asFile.toPath(), pending, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            java.nio.file.Files.move(pending, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            logger.lifecycle("Published GSM Remote to {}", target)
+        } finally {
+            java.nio.file.Files.deleteIfExists(pending)
+        }
+    }
+}

@@ -1,0 +1,2 @@
+https://github.com/bee-san/dictionary-popup
+5704fceaa9712a2f57d2d837222d1b30abf6557b (0.3.1)

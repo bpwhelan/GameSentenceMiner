@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<title>GSM game reader</title><style>/* READER_STYLE */</style></head>
+<body>
+<header><div class="heading"><strong id="game"></strong><span id="view">Game screen</span></div>
+<nav><button id="refresh">Refresh</button><button id="feed"><kbd>X</kbd> Text feed</button><button id="unit"><kbd>Y</kbd> Tokens</button><button id="back"><kbd>B</kbd> Return</button></nav></header>
+<main>
+<section id="screen"><div id="picture" hidden><img id="shot" alt="Captured game screen" draggable="false"><div id="targets"></div></div></section>
+<section id="history" hidden aria-label="Game text feed"></section>
+<div id="notice" role="status"></div>
+<aside id="sheet" hidden aria-label="Dictionary"><div class="actions"><strong>Dictionary</strong><button id="prev">LB · Previous</button><button id="next">RB · Next</button><button id="add">Y · Add to Anki</button><button id="dismiss">B · Back</button></div><div id="popup"></div><p id="feedback" role="status"></p></aside>
+</main><footer><span id="selected" lang="ja"></span><span>D-pad · Navigate　 A · Look up</span></footer>
+<script>/* READER_SCRIPT */</script></body></html>

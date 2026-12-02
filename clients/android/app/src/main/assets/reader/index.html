@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; font-src data:">
+<title>Text feed</title><link rel="stylesheet" href="reader.css"><script type="module" src="reader.js"></script></head>
+<body><main>
+<header><button id="back" aria-label="Close text feed"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+<div><h1>Text feed</h1><div id="game"></div></div></header>
+<section id="scroll" aria-label="Game dialogue"><div id="empty"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 8h10M7 12h7"/></svg>
+<h2>Waiting for dialogue</h2><p>Lines appear here as GSM reads your game.</p></div><ol id="lines"></ol></section>
+<div id="foot"><span id="status" role="status">Connecting to desktop…</span><button id="latest" hidden>Latest ↓</button></div>
+<section id="sheet" hidden aria-label="Dictionary"><div id="sheetbar"><span>Dictionary</span><button id="dismiss" aria-label="Close dictionary">×</button></div>
+<div id="popup"></div><p id="message" role="status" hidden></p></section>
+</main></body></html>

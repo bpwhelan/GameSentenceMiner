@@ -1,0 +1,13 @@
+[package]
+name = "gsm-deck-capture"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace]
+
+[dependencies]
+kimochi-capture = { path = "../../../native/gsm-replay/vendor/kimochi-capture" }
+
+[profile.release]
+strip = true

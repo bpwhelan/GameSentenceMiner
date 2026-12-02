@@ -1,0 +1,13 @@
+{
+  "name": "GSM Remote",
+  "author": "GameSentenceMiner",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "capture",
+      "utility"
+    ],
+    "description": "Stream a game to GameSentenceMiner and look up its dialogue while playing."
+  }
+}
