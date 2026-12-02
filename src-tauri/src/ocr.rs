@@ -5,7 +5,7 @@ use crate::overlay::Capture;
 use gsm_overlay::{
     engines::Engines,
     ocr::{self, flag, number, Stability},
-    pipeline::Recognition,
+    pipeline::{ocr_coordinates, CoordinateSpace, Recognition},
     scheduling::ThreadPolicy,
 };
 use serde::Serialize;
@@ -253,6 +253,28 @@ fn milliseconds() -> u128 {
         .unwrap_or_default()
         .as_millis()
 }
+struct ReaderImage {
+    owner: uuid::Uuid,
+    pixels: image::RgbaImage,
+    captured_at: u128,
+}
+
+struct PendingFrame {
+    prepared: ocr::Prepared,
+    recognized: Recognition,
+    captured_at: u128,
+    dimensions: (u32, u32),
+    reader_image: Option<ReaderImage>,
+}
+
+impl ReaderImage {
+    fn publish(self, app: &tauri::AppHandle, lines: &[gsm_overlay::pipeline::TextBox], language: &str) {
+        app.state::<crate::obs::Obs>().prepare_remote_ocr_frame(
+            self.owner, self.pixels, lines, language, self.captured_at,
+        );
+    }
+}
+
 fn run(app: tauri::AppHandle, shared: Shared) {
     let (lock, wake) = &*shared;
     let mut engines: Option<(PathBuf, Engines)> = None;
@@ -265,7 +287,8 @@ fn run(app: tauri::AppHandle, shared: Shared) {
     let mut deadline = Instant::now();
     let mut last_error = String::new();
     let mut settled_frame = None;
-    let mut pending_frame: Option<(ocr::Prepared, Recognition, u128, (u32, u32))> = None;
+    let mut pending_frame: Option<PendingFrame> = None;
+    let mut reader_owner = None;
     let (mut captured_frames, mut inference_calls, mut unchanged_frames) = (0u64, 0u64, 0u64);
     let mut applied_policy: Option<ThreadPolicy> = None;
     loop {
@@ -367,33 +390,39 @@ fn run(app: tauri::AppHandle, shared: Shared) {
         }
         let before_inference = inference_calls;
         let mut activity = None;
-        let result = (|| -> Result<Option<(Recognition, Value)>, String> {
-            let (image, mut dimensions) = if action == "clipboard_ocr" {
+        let result = (|| -> Result<Option<(Recognition, Value, Value)>, String> {
+            let capture_service = app.state::<crate::obs::Obs>();
+            let scene = config["scene"].as_str().unwrap_or("");
+            let kind = config["capture_kind"].as_str().unwrap_or("");
+            let remote = if automatic { capture_service.remote_ocr_target(scene, kind) } else { None };
+            if automatic && reader_owner != remote.as_ref().map(|(id, _)| *id) {
+                reader_owner = remote.as_ref().map(|(id, _)| *id);
+                settled_frame = None;
+                pending_frame = None;
+                gate = Stability::default();
+            }
+            let (image, coordinate_space) = if action == "clipboard_ocr" {
                 let image = clipboard.ok_or("Clipboard image is no longer available")?;
-                let dimensions = image.dimensions();
-                (image, dimensions)
+                (image, None)
             } else if action == "area_select_ocr" {
                 let Some(image) = crate::ocr_selector::select(&shared_cancel(&shared, generation))?
                 else {
                     return Ok(None);
                 };
-                let dimensions = image.dimensions();
-                (image, dimensions)
+                let space = image.origin.map(|capture_origin| CoordinateSpace::AbsoluteScreen { capture_origin });
+                (image.image, space)
             } else {
-                let capture_service = app.state::<crate::obs::Obs>();
                 if !capture_service.native_enabled() && config["target_id"].is_null() && config["capture_kind"] != "obs" {
                     return Err("Waiting for a game capture target".into());
                 }
                 let image = if capture_service.native_enabled() {
-                    capture_service.native_frame(config["scene"].as_str().unwrap_or(""))?
+                    tauri::async_runtime::block_on(capture_service.native_ocr_frame(scene, remote.is_some()))?
                 } else if config["capture_kind"] == "obs" {
                     (*obs_capture.grab(
                         &config["obs"],
-                        config["capture_source"]
-                            .as_str()
-                            .filter(|s| !s.is_empty())
-                            .or(config["scene"].as_str())
-                            .unwrap_or(""),
+                        remote.as_ref().and_then(|(_, input)| input.as_deref())
+                            .or_else(|| config["capture_source"].as_str().filter(|s| !s.is_empty()))
+                            .unwrap_or(scene),
                     )?)
                     .clone()
                 } else {
@@ -401,9 +430,9 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 };
                 #[cfg(windows)]
                 capture.set_interval(period.min(Duration::from_millis(100)));
-                let dimensions = image.dimensions();
-                (image, dimensions)
+                (image, Some(CoordinateSpace::SourceContent))
             };
+            let mut dimensions = image.dimensions();
             let capture_ms = start.elapsed().as_secs_f64() * 1000.;
             captured_frames += 1;
             let Some(mut prepared) = ocr::prepare(
@@ -420,12 +449,13 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 return Ok(None);
             };
             let engine = engines.as_mut().unwrap();
-            let frame_hash = image_hash(&prepared.image);
+            let mut frame_hash = image_hash(&prepared.image);
             if automatic && pending_frame.is_none() && settled_frame == Some(frame_hash) {
                 unchanged_frames += 1;
                 return Ok(None);
             }
             let language = settings["language"].as_str().unwrap_or("ja");
+            let mut reader_image = remote.map(|(owner, _)| ReaderImage { owner, pixels: image, captured_at });
             let two = automatic && flag(settings, "twoPassOCR", true);
             let first = settings["ocr1"].as_str().unwrap_or("screenai");
             let main = settings["ocr2"].as_str().unwrap_or("glens");
@@ -472,15 +502,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     prepared.image.width() as f64 / first_image.width() as f64,
                     prepared.image.height() as f64 / first_image.height() as f64,
                 );
-                for line in &mut recognized.lines {
-                    gsm_overlay::pipeline::remap_line(line, (0., 0.), (sx, sy));
-                }
-                for b in &mut recognized.detections {
-                    b[0] *= sx;
-                    b[2] *= sx;
-                    b[1] *= sy;
-                    b[3] *= sy;
-                }
+                recognized.remap((0., 0.), (sx, sy));
             }
             let first_ms = ocr_start.elapsed().as_secs_f64() * 1000.;
             if !current(&shared, generation) {
@@ -503,19 +525,22 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 if empty && pending_frame.is_some() {
                     // Retain only one candidate frame so a fast-disappearing
                     // subtitle can still finish its second pass.
-                    let (old_image, old_result, at, size) = pending_frame.take().unwrap();
-                    prepared = old_image;
-                    recognized = old_result;
-                    captured_at = at;
-                    dimensions = size;
+                    let old = pending_frame.take().unwrap();
+                    prepared = old.prepared;
+                    frame_hash = image_hash(&prepared.image);
+                    reader_image = old.reader_image;
+                    recognized = old.recognized;
+                    captured_at = old.captured_at;
+                    dimensions = old.dimensions;
                 } else if !ready {
                     if empty {
                         activity = Some(AutoActivity::NoText);
                         settled_frame = Some(frame_hash);
+                        if let Some(frame) = reader_image.take() { frame.publish(&app, &[], language); }
                     }
                     pending_frame = if gate.pending() {
                         activity = Some(AutoActivity::Stabilizing);
-                        Some((prepared, recognized, captured_at, dimensions))
+                        Some(PendingFrame { prepared, recognized, captured_at, dimensions, reader_image })
                     } else {
                         None
                     };
@@ -543,9 +568,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                         e.to_string()
                     })?;
                 if let Some((_, x, y)) = crop {
-                    for line in &mut recognized.lines {
-                        gsm_overlay::pipeline::remap_line(line, (x as f64, y as f64), (1., 1.));
-                    }
+                    recognized.remap((x as f64, y as f64), (1., 1.));
                 }
             }
             let all_text_filtered = ocr::finish(
@@ -556,6 +579,11 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 automatic,
             )?;
             let empty = recognized.text.trim().is_empty();
+            // finish() has mapped both lines and words back into source pixels.
+            // Publish before dialogue deduplication, which is for mining only.
+            if let Some(frame) = reader_image.filter(|_| current(&shared, generation)) {
+                frame.publish(&app, &recognized.lines, language);
+            }
             if automatic {
                 settled_frame = Some(frame_hash);
                 activity = Some(if all_text_filtered {
@@ -574,8 +602,10 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 return Ok(None);
             }
             previous = chunks;
+            let geometry = coordinate_space.map(|space| ocr_coordinates(&recognized.lines, dimensions, space));
             Ok(Some((
                 recognized,
+                geometry.unwrap_or(Value::Null),
                 json!({"engine":selected,"size":dimensions,"capturedAt":captured_at,"capture_ms":capture_ms,"first_pass_ms":first_ms,"ocr_ms":ocr_start.elapsed().as_secs_f64()*1000.,"total_ms":start.elapsed().as_secs_f64()*1000.}),
             )))
         })();
@@ -594,7 +624,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             s.auto_activity = activity;
         }
         match result {
-            Ok(Some((result, metrics))) => {
+            Ok(Some((result, geometry, metrics))) => {
                 last_error.clear();
                 s.metrics = metrics.clone();
                 let size = &metrics["size"];
@@ -633,11 +663,6 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     "area_select_ocr" => "screen_cropper",
                     _ => "ocr_manual",
                 };
-                let geometry = if matches!(action.as_str(), "area_select_ocr" | "clipboard_ocr") {
-                    Value::Null
-                } else {
-                    json!({"schema":"gsm_overlay_coords_v1","coordinate_space":{"mode":"source_content","source_width":w,"source_height":h},"lines":result.lines.iter().map(legacy_line).collect::<Vec<_>>()})
-                };
                 emit(
                     &app,
                     &s,
@@ -674,10 +699,6 @@ fn run(app: tauri::AppHandle, shared: Shared) {
 fn current(shared: &Shared, generation: u64) -> bool {
     let s = shared.0.lock().unwrap();
     s.generation == generation && s.running && !s.closed && s.has_current_context()
-}
-fn legacy_line(line: &gsm_overlay::pipeline::TextBox) -> Value {
-    let [x, y, r, b] = line.bounds;
-    json!({"text":line.text,"bounding_rect":{"x1":x,"y1":y,"x2":r,"y2":y,"x3":r,"y3":b,"x4":x,"y4":b},"words":line.words.iter().map(legacy_line).collect::<Vec<_>>()})
 }
 fn shared_cancel(shared: &Shared, generation: u64) -> impl Fn() -> bool + use<> {
     let shared = shared.clone();

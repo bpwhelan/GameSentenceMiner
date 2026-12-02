@@ -52,6 +52,7 @@ fn line(value: &Value, bounds: [f64; 4]) -> TextBox {
     TextBox {
         text: text(value).into(),
         bounds,
+        vertical: bounds[3] - bounds[1] > bounds[2] - bounds[0],
         ..Default::default()
     }
 }
@@ -296,15 +297,16 @@ fn parse_google(data: &Value) -> Recognition {
     Recognition::from_lines(lines)
 }
 fn join_words(words: Vec<TextBox>) -> TextBox {
+    let bounds = union(&words);
     TextBox {
         text: words
             .iter()
             .map(|w| w.text.as_str())
             .collect::<Vec<_>>()
             .join(""),
-        bounds: union(&words),
+        bounds,
+        vertical: bounds[3] - bounds[1] > bounds[2] - bounds[0],
         words,
-        ..Default::default()
     }
 }
 fn parse_bing(data: &Value, w: f64, h: f64) -> Recognition {

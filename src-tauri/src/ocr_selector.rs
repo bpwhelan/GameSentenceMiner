@@ -2,9 +2,15 @@
 //! https://github.com/bpwhelan/OneShotOCR/blob/c87f413ce502e2ff2e0c1b0fb5eb41b33abefa42/src/overlay.rs
 //! Win32 owns this window and message loop. No webview, JavaScript, or HTML.
 use image::RgbaImage;
+use gsm_overlay::pipeline::ScreenOrigin;
+
+pub struct Selection {
+    pub image: RgbaImage,
+    pub origin: Option<ScreenOrigin>,
+}
 
 #[cfg(target_os = "linux")]
-pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
+pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<Selection>, String> {
     use ashpd::desktop::{screenshot::Screenshot, ResponseError};
     if cancel() { return Ok(None); }
     let response = tauri::async_runtime::block_on(async {
@@ -20,7 +26,7 @@ pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
     match response {
         Ok(Some(image)) if !cancel() => {
             let path = image.uri().to_file_path().map_err(|_| "Screenshot portal returned a non-file URI")?;
-            image::open(path).map(|i|Some(i.to_rgba8())).map_err(|e|e.to_string())
+            image::open(path).map(|i| Some(Selection { image: i.to_rgba8(), origin: None })).map_err(|e|e.to_string())
         }
         Ok(_) | Err(ashpd::Error::Response(ResponseError::Cancelled)) => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -28,7 +34,7 @@ pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
+pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<Selection>, String> {
     if cancel() {return Ok(None)}
     let directory = tempfile::tempdir().map_err(|e| e.to_string())?;
     let path = directory.path().join("selection.png");
@@ -43,13 +49,13 @@ pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
         if let Some(status) = child.try_wait().map_err(|e|e.to_string())? {
             if !path.is_file() {return Ok(None)}
             if !status.success() {return Err(format!("Screen capture failed ({status})"))}
-            return image::open(path).map(|i|Some(i.to_rgba8())).map_err(|e|e.to_string());
+            return image::open(path).map(|i| Some(Selection { image: i.to_rgba8(), origin: None })).map_err(|e|e.to_string());
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 #[cfg(windows)]
-pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
+pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<Selection>, String> {
     win::select(cancel)
 }
 
@@ -222,13 +228,13 @@ mod win {
         }
         LRESULT(0)
     }
-    pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<RgbaImage>, String> {
+    pub fn select(cancel: &dyn Fn() -> bool) -> Result<Option<Selection>, String> {
         select_ready(cancel, |_, _, _, _| {})
     }
     fn select_ready(
         cancel: &dyn Fn() -> bool,
         ready: impl FnOnce(HWND, (u32, u32), f64, f64),
-    ) -> Result<Option<RgbaImage>, String> {
+    ) -> Result<Option<Selection>, String> {
         // Tauri windows may use logical units; the native picker and capture
         // always use physical pixels, including mixed-DPI/negative-origin displays.
         let _dpi = DpiScope::new();
@@ -272,7 +278,7 @@ mod win {
         top: i32,
         cancel: &dyn Fn() -> bool,
         ready: impl FnOnce(HWND, f64),
-    ) -> Result<Option<RgbaImage>, String> {
+    ) -> Result<Option<Selection>, String> {
         let (w, h) = image.dimensions();
         let started = std::time::Instant::now();
         let dimmed = image.dimmed()?;
@@ -347,10 +353,9 @@ mod win {
                 let _ = DestroyWindow(hwnd);
             }
         }
-        Ok(picker.selected.map(|r| {
-            picker
-                .image
-                .crop_rgba([r.left as u32, r.top as u32, r.right as u32, r.bottom as u32])
+        Ok(picker.selected.map(|r| Selection {
+            image: picker.image.crop_rgba([r.left as u32, r.top as u32, r.right as u32, r.bottom as u32]),
+            origin: Some(ScreenOrigin { x: left + r.left, y: top + r.top }),
         }))
     }
     #[cfg(test)]
@@ -538,7 +543,10 @@ mod win {
             if cancel {
                 assert!(image.is_none());
             } else {
-                let image = image.unwrap();
+                let selection = image.unwrap();
+                let origin = selection.origin.unwrap();
+                assert_eq!((origin.x, origin.y), (110, 120));
+                let image = selection.image;
                 assert_eq!(image.dimensions(), (80, 60));
                 assert_eq!(image.get_pixel(0, 0), source.get_pixel(10, 20));
                 assert_eq!(image.get_pixel(79, 59), source.get_pixel(89, 79));

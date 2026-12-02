@@ -194,7 +194,7 @@ pub(super) fn live_count(text: &str, custom: Option<&PunctuationRegex>, repeat: 
     clean.chars().count()
 }
 
-fn active_seconds(lines: &[Line], breaks: &[f64]) -> f64 {
+fn active_seconds(lines: &[Line], breaks: &crate::sessions::ReadingBreaks) -> f64 {
     reading_seconds(
         lines.windows(2).map(|p| (p[0].time, p[1].time, p[0].chars)),
         breaks,
@@ -225,17 +225,10 @@ impl DurationSum {
 
 pub(super) fn reading_seconds(
     pairs: impl Iterator<Item = (f64, f64, usize)> + Clone,
-    breaks: &[f64],
+    breaks: &crate::sessions::ReadingBreaks,
 ) -> f64 {
-    let mut next_break = pairs
-        .clone()
-        .next()
-        .map_or(0, |(start, _, _)| breaks.partition_point(|&b| b < start));
     let gaps = pairs.filter_map(move |(start, end, chars)| {
-        while next_break < breaks.len() && breaks[next_break] < start {
-            next_break += 1;
-        }
-        if breaks.get(next_break).is_some_and(|&b| b < end) {
+        if breaks.interrupted(start,end) {
             return None;
         }
         Some((end - start, chars as f64))
@@ -434,7 +427,7 @@ pub(super) fn today(
     let total_chars = lines.iter().map(|l| l.chars).sum();
     let mut total_seconds = 0.0;
     let mut sessions = vec![];
-    for span in lines.chunk_by(|a, b| b.time - a.time <= session_gap) {
+    for span in lines.chunk_by(|a, b| b.time - a.time <= session_gap && !breaks.new_session(a.time,b.time)) {
         // Daily pace spans game changes; displayed sessions learn their own pace.
         let seconds = active_seconds(span, &breaks);
         total_seconds += seconds;
@@ -469,11 +462,30 @@ pub(super) fn today(
     })
 }
 
-pub(super) fn reading_breaks(conn: &Connection, start: f64, end: f64) -> Result<Vec<f64>> {
-    if !table_exists(conn, "stats_reading_breaks")? {
-        return Ok(Vec::new());
+#[derive(Default)]
+pub(super) struct ReadingBreaks {
+    pauses: Vec<f64>,
+    mobile: HashMap<u64, String>,
+}
+impl ReadingBreaks {
+    pub(super) fn new_session(&self, start:f64, end:f64) -> bool {
+        self.mobile.get(&start.to_bits()) != self.mobile.get(&end.to_bits())
     }
-    let mut stmt = conn.prepare("SELECT CAST(timestamp AS REAL) AS t FROM stats_reading_breaks WHERE CAST(timestamp AS REAL) >= ? AND CAST(timestamp AS REAL) < ? ORDER BY t")?;
-    let rows = stmt.query_map(params![start, end], |r| r.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub(super) fn interrupted(&self, start:f64, end:f64) -> bool {
+        self.new_session(start,end) ||
+        self.pauses.get(self.pauses.partition_point(|t| *t < start)).is_some_and(|t| *t < end)
+    }
+}
+
+pub(super) fn reading_breaks(conn: &Connection, start: f64, end: f64) -> Result<ReadingBreaks> {
+    let mut breaks=ReadingBreaks::default();
+    if table_exists(conn, "stats_reading_breaks")? {
+        let mut stmt = conn.prepare("SELECT CAST(timestamp AS REAL) AS t FROM stats_reading_breaks WHERE CAST(timestamp AS REAL) >= ? AND CAST(timestamp AS REAL) < ? ORDER BY t")?;
+        breaks.pauses=stmt.query_map(params![start,end],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    }
+    if table_exists(conn, "mobile_receipts")? {
+        let mut stmt=conn.prepare("SELECT timestamp,session FROM mobile_receipts WHERE timestamp BETWEEN ? AND ?")?;
+        breaks.mobile=stmt.query_map(params![start,end],|r|Ok((r.get::<_,f64>(0)?.to_bits(),r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(breaks)
 }

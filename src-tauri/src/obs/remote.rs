@@ -3,18 +3,22 @@ mod preview;
 #[path = "remote_reader.rs"]
 mod reader;
 use super::*;
+
 use gsm_runtime::remote_capture::{self as wire, Request};
 use tokio::{
     io::BufReader,
     net::{TcpListener, TcpStream},
-    sync::watch,
     task::JoinSet,
 };
+use tokio_util::sync::CancellationToken;
+
+const STREAM_ENDED: &str = "Remote hosting stopped or a newer stream took over";
 
 #[derive(Default)]
 pub(super) struct Host {
     server: AsyncMutex<Option<Server>>,
     stream: AsyncMutex<()>,
+    latest_stream: Mutex<Option<CancellationToken>>,
     prompt: Arc<AsyncMutex<Option<Instant>>>,
     scene: Mutex<Option<String>>,
     reader: reader::Reader,
@@ -22,11 +26,27 @@ pub(super) struct Host {
 
 struct Server {
     settings: Value,
-    stop: watch::Sender<bool>,
+    stop: CancellationToken,
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
 impl Host {
+    async fn claim_stream(
+        &self,
+        server: &CancellationToken,
+    ) -> Result<(tokio::sync::MutexGuard<'_, ()>, CancellationToken), String> {
+        let stop = server.child_token();
+        if let Some(previous) = self.latest_stream.lock().unwrap().replace(stop.clone()) {
+            previous.cancel();
+        }
+        // The previous owner keeps the recorder and reader lease through teardown.
+        tokio::select! {
+            biased;
+            _ = stop.cancelled() => Err(STREAM_ENDED.into()),
+            lease = self.stream.lock() => Ok((lease, stop)),
+        }
+    }
+
     pub(super) fn streaming(&self) -> bool {
         self.stream.try_lock().is_err()
     }
@@ -39,7 +59,7 @@ impl Obs {
     pub(super) async fn stop_remote(&self) {
         let mut slot = self.0.remote.server.lock().await;
         if let Some(server) = slot.take() {
-            server.stop.send_replace(true);
+            server.stop.cancel();
             let _ = server.task.await;
         }
     }
@@ -56,7 +76,7 @@ impl Obs {
         let trust = self.paths()?.base.join("remote-devices.json");
         if action == "forget" {
             if let Some(server) = slot.take() {
-                server.stop.send_replace(true);
+                server.stop.cancel();
                 let _ = server.task.await;
             }
             config::write_json(&trust, &json!({}))?;
@@ -84,9 +104,12 @@ impl Obs {
             .ok()
             .map(|addr| addr.ip().to_string());
         let settings = json!({"address":address,"port":port});
-        let (stop, stopped) = watch::channel(false);
-        let task =
-            tauri::async_runtime::spawn(self.clone().listen_remote(app.clone(), listener, stopped));
+        let stop = CancellationToken::new();
+        let task = tauri::async_runtime::spawn(self.clone().listen_remote(
+            app.clone(),
+            listener,
+            stop.clone(),
+        ));
         *slot = Some(Server {
             settings: settings.clone(),
             stop,
@@ -99,13 +122,13 @@ impl Obs {
         self,
         app: tauri::AppHandle,
         listener: TcpListener,
-        mut stopped: watch::Receiver<bool>,
+        stopped: CancellationToken,
     ) {
         let mut clients = JoinSet::new();
         loop {
             tokio::select! {
                 biased;
-                _ = stopped.changed() => break,
+                _ = stopped.cancelled() => break,
                 Some(_) = clients.join_next(), if !clients.is_empty() => {}
                 client = listener.accept(), if clients.len() < 12 => match client {
                     Ok((socket, _)) => {
@@ -124,16 +147,16 @@ impl Obs {
         &self,
         app: &tauri::AppHandle,
         socket: TcpStream,
-        mut stopped: watch::Receiver<bool>,
+        stopped: CancellationToken,
     ) {
         let mut socket = BufReader::new(socket);
         let request = tokio::select! {
-            _ = stopped.changed() => return,
+            _ = stopped.cancelled() => return,
             r = wire::request(&mut socket) => r,
         };
         let authorized = async {
             let (identity, request) = request?;
-            self.authorize_remote(&socket, &identity, &request, &mut stopped)
+            self.authorize_remote(&socket, &identity, &request, &stopped)
                 .await?;
             Ok::<_, String>((identity, request))
         }
@@ -150,10 +173,12 @@ impl Obs {
                     .await;
                 return;
             }
+            Ok((identity, action @ (Request::HistoryGames | Request::HistoryCreate { .. } | Request::HistoryUpload(_)))) =>
+                mobile_history(app, identity, action).await,
             Ok((_, Request::Feed(scene))) => remote_feed(app, &scene).await,
             Ok((identity, Request::Snapshot(scene))) => self.reader_snapshot(app, &identity, &scene).await,
             Ok((_, Request::Dictionary(text))) => tokio::select! {
-                _ = stopped.changed() => return,
+                _ = stopped.cancelled() => return,
                 r = crate::reader_service::remote_dictionary(app, &text, None) => r,
             },
             Ok((identity, Request::Mine {
@@ -192,7 +217,7 @@ impl Obs {
                 .await
             }
             Ok((_, Request::Lookup(text))) => tokio::select! {
-                _ = stopped.changed() => return,
+                _ = stopped.cancelled() => return,
                 r = crate::reader_service::lookup_reader_dictionary(app, &text) => r,
             },
         };
@@ -204,7 +229,7 @@ impl Obs {
         socket: &BufReader<TcpStream>,
         identity: &str,
         request: &Request,
-        stopped: &mut watch::Receiver<bool>,
+        stopped: &CancellationToken,
     ) -> Result<(), String> {
         let path = self.paths()?.base.join("remote-devices.json");
         let mut devices = config::read_json(&path)?;
@@ -228,7 +253,7 @@ impl Obs {
             return Err("Wait a few seconds before asking again".into());
         }
         let peer = socket.get_ref().peer_addr().map_err(err)?.ip();
-        let description = format!("Allow {name} ({peer}) to stream games, read the text feed, look up words and mine Anki cards on this desktop? GSM will remember this device.");
+        let description = format!("Allow {name} ({peer}) to stream games, read the text feed, look up words, mine Anki cards and sync offline dialogue to your game history? GSM will remember this device.");
         // A canceled socket cannot grant approval. Keep the single-dialog guard
         // until the native prompt closes, even if its requester has disconnected.
         let prompt = tauri::async_runtime::spawn(async move {
@@ -244,7 +269,7 @@ impl Obs {
         let mut closed = [0];
         let allowed = tokio::select! {
             biased;
-            _ = stopped.changed() => return Err("Remote hosting stopped".into()),
+            _ = stopped.cancelled() => return Err("Remote hosting stopped".into()),
             _ = socket.get_ref().peek(&mut closed) => return Err("Pairing canceled".into()),
             answer = tokio::time::timeout(Duration::from_secs(90), prompt) =>
                 answer.map_err(|_| "Desktop approval timed out")?.map_err(err)?,
@@ -263,11 +288,14 @@ impl Obs {
         scene: &str,
         format: wire::Format,
         portrait: bool,
-        mut stopped: watch::Receiver<bool>,
+        stopped: CancellationToken,
     ) {
         let setup = async {
             let listener = TcpListener::bind("127.0.0.1:0").await.map_err(err)?;
             let port = listener.local_addr().map_err(err)?.port();
+            if stopped.is_cancelled() {
+                return Err(STREAM_ENDED.into());
+            }
             self.start_remote_native(app, scene, port, format.demuxer(), portrait)
                 .await?;
             Ok::<_, String>(listener)
@@ -278,19 +306,8 @@ impl Obs {
                 let _ = wire::reply(socket.get_mut(), Err(e)).await;
             }
             Ok(listener) => {
-                if wire::reply(
-                    socket.get_mut(),
-                    Ok(json!({"scene":scene,"format":format.demuxer()})),
-                )
-                .await
-                .is_ok()
-                {
-                    tokio::select! {
-                        _ = stopped.changed() => {}
-                        result = wire::relay(socket, listener) => if let Err(e) = result {
-                            crate::desktop_log::warn(app, "remote-capture", e);
-                        }
-                    }
+                if let Err(e) = relay_stream(socket, scene, format, listener, None, &stopped).await {
+                    crate::desktop_log::warn(app, "remote-capture", e);
                 }
                 if let Err(e) = self.end_remote_native(app).await {
                     crate::desktop_log::warn(app, "remote-capture", e);
@@ -307,15 +324,14 @@ impl Obs {
         scene: &str,
         format: wire::Format,
         portrait: bool,
-        mut stopped: watch::Receiver<bool>,
+        server: CancellationToken,
     ) {
-        let Ok(_lease) = self.0.remote.stream.try_lock() else {
-            let _ = wire::reply(
-                socket.get_mut(),
-                Err("Another remote stream is active".into()),
-            )
-            .await;
-            return;
+        let (_lease, stopped) = match self.0.remote.claim_stream(&server).await {
+            Ok(owner) => owner,
+            Err(e) => {
+                let _ = wire::reply(socket.get_mut(), Err(e)).await;
+                return;
+            }
         };
         let _reader_session = self.0.remote.reader.begin(identity, scene);
         if self.native_enabled() {
@@ -338,7 +354,7 @@ impl Obs {
                 return Err("Remote capture requires OBS on the same computer as GSM".into());
             }
             self.ensure_connection(app).await?;
-            let _edit = self.0.scene_edit.lock().await;
+            let _edit = stopped.run_until_cancelled(self.0.scene_edit.lock()).await.ok_or(STREAM_ENDED)?;
             let mut listener = TcpListener::bind("127.0.0.1:0").await.map_err(err)?;
             let address = listener.local_addr().map_err(err)?;
             let previous = self.current_scene(app).await?;
@@ -364,8 +380,8 @@ impl Obs {
                 return Err("This OBS scene is already in use. Choose another game title".into());
             }
             let canvas = self.call(app, "GetVideoSettings", json!({})).await?;
-            if *stopped.borrow() {
-                return Err("Remote hosting stopped".into());
+            if stopped.is_cancelled() {
+                return Err(STREAM_ENDED.into());
             }
             if previous["id"] != id {
                 restore = Some((id.clone(), previous["id"].clone()));
@@ -406,9 +422,11 @@ impl Obs {
                 self.call(app,"SetSceneItemTransform",json!({"sceneUuid":id,"sceneItemId":item,"sceneItemTransform":{
                     "boundsType":"OBS_BOUNDS_SCALE_INNER","alignment":5,"positionX":0,"positionY":0,
                     "boundsWidth":canvas["baseWidth"],"boundsHeight":canvas["baseHeight"]}})).await?;
-                if !browser { return Ok((listener,None)); }
-                if let Some(sink) = preview::connect(&listener,&token).await {
-                    return Ok((listener,Some(sink)));
+                if !browser { return Ok((listener,None,name.clone())); }
+                let preview = stopped.run_until_cancelled(preview::connect(&listener, &token)).await
+                    .ok_or(STREAM_ENDED)?;
+                if let Some(sink) = preview {
+                    return Ok((listener,Some(sink),name.clone()));
                 }
                 // Older OBS browser runtimes may lack a WebCodecs decoder.
                 self.call(app,"SetSceneItemEnabled",json!({"sceneUuid":id,"sceneItemId":item,"sceneItemEnabled":false})).await?;
@@ -419,25 +437,10 @@ impl Obs {
             }
         }.await;
         match setup {
-            Ok((listener, browser)) => {
-                if wire::reply(
-                    socket.get_mut(),
-                    Ok(json!({"scene":scene,"format":format.demuxer()})),
-                )
-                .await
-                .is_ok()
-                {
-                    let forward = async {
-                        if let Some(sink) = browser {
-                            wire::relay_to(socket, sink).await
-                        } else {
-                            wire::relay(socket, listener).await
-                        }
-                    };
-                    tokio::select! {
-                        _ = stopped.changed() => {}
-                        result = forward => if let Err(e) = result { crate::desktop_log::warn(app, "remote-capture", e); }
-                    }
+            Ok((listener, browser, input_name)) => {
+                self.0.remote.reader.set_obs_input(input_name);
+                if let Err(e) = relay_stream(socket, scene, format, listener, browser, &stopped).await {
+                    crate::desktop_log::warn(app, "remote-capture", e);
                 }
             }
             Err(e) => {
@@ -484,6 +487,77 @@ impl Obs {
     }
 }
 
+async fn relay_stream(
+    socket: &mut BufReader<TcpStream>,
+    scene: &str,
+    format: wire::Format,
+    listener: TcpListener,
+    browser: Option<TcpStream>,
+    stopped: &CancellationToken,
+) -> Result<(), String> {
+    if stopped.is_cancelled() {
+        return wire::reply(socket.get_mut(), Err(STREAM_ENDED.into())).await;
+    }
+    let forward = async {
+        wire::reply(
+            socket.get_mut(),
+            Ok(json!({"scene":scene,"format":format.demuxer()})),
+        )
+        .await?;
+        match browser {
+            Some(sink) => wire::relay_to(socket, sink).await,
+            None => wire::relay(socket, listener).await,
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = stopped.cancelled() => Ok(()),
+        result = forward => result,
+    }
+}
+
+async fn mobile_history(app: &tauri::AppHandle, device: String, action: Request) -> Result<Value, String> {
+    use gsm_mining::gateway::ReaderEndpoint;
+
+    let db = app.state::<crate::settings::Settings>().paths.active.join("gsm.db");
+    let history = app.state::<Arc<gsm_history::History>>().inner().clone();
+    let endpoint = crate::text_intake::feed::Endpoint(app.clone());
+    let app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        match action {
+            Request::HistoryGames => history.mobile_games(&db).map_err(err),
+            Request::HistoryCreate { library, title } => history.mobile_create_game(&db, &library, &title).map_err(err),
+            Request::HistoryUpload(batch) => {
+                let data = serde_json::from_value(batch).map_err(err)?;
+                let profile = db.with_file_name("config.json");
+                let settings = if profile.exists() { gsm_settings::read_object(&profile).map_err(err)? } else { json!({}) };
+                let generation = history.generation().map_err(err)?;
+                let result = history.mobile_upload(&db, &device, &data, &settings).map_err(err)?;
+                if settings["experimental"]["enable_tokenization"] == true {
+                    let ids: Vec<String> = serde_json::from_value(result["inserted"].clone()).map_err(err)?;
+                    if !ids.is_empty() {
+                        app.state::<crate::word_index::WordIndex>().enqueue_at(
+                            crate::word_index::dictionary_edition(&settings), ids, Some(generation)
+                        );
+                    }
+                }
+                Ok(result)
+            }
+            _ => unreachable!(),
+        }
+    }).await.map_err(err)??;
+    if result.get("id").is_some() {
+        endpoint.library_changed().await;
+    }
+    if let Some(inserted) = result["inserted"].as_array() {
+        if !inserted.is_empty() {
+            endpoint.reading_stats_changed().await;
+        }
+        return Ok(json!({"ack":result["ack"],"library":result["library"]}));
+    }
+    Ok(result)
+}
+
 async fn remote_feed(app: &tauri::AppHandle, scene: &str) -> Result<Value, String> {
     let live = app
         .state::<crate::text_intake::Intake>()
@@ -511,4 +585,65 @@ async fn remote_feed(app: &tauri::AppHandle, scene: &str) -> Result<Value, Strin
     lines.drain(..lines.len().saturating_sub(40 - live.len()));
     lines.extend(live);
     Ok(json!({"lines":lines}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn latest_request_replaces_streaming_and_waiting_clients() {
+        let host = Host::default();
+        let server = CancellationToken::new();
+        let (lease, stopped) = host.claim_stream(&server).await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = BufReader::new(
+            TcpStream::connect(listener.local_addr().unwrap()).await.unwrap(),
+        );
+        let (source, _) = listener.accept().await.unwrap();
+        let media = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut decoder = TcpStream::connect(media.local_addr().unwrap()).await.unwrap();
+
+        let stream = async move {
+            let _lease = lease;
+            relay_stream(
+                &mut BufReader::new(source),
+                "first",
+                wire::Format::Flv,
+                media,
+                None,
+                &stopped,
+            )
+            .await
+            .unwrap();
+        };
+        let clients = async {
+            let mut ack = String::new();
+            client.read_line(&mut ack).await.unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&ack).unwrap()["ok"], true);
+            client.get_mut().write_all(b"A").await.unwrap();
+            assert_eq!(decoder.read_u8().await.unwrap(), b'A');
+
+            let mut second = std::pin::pin!(host.claim_stream(&server));
+            assert!(futures_util::poll!(&mut second).is_pending());
+            let mut third = std::pin::pin!(host.claim_stream(&server));
+            assert!(futures_util::poll!(&mut third).is_pending());
+            assert!(second.await.is_err());
+            let (_lease, latest) = third.await.unwrap();
+            assert!(!latest.is_cancelled());
+            assert_eq!(client.read(&mut [0]).await.unwrap(), 0);
+            assert_eq!(decoder.read(&mut [0]).await.unwrap(), 0);
+
+            server.cancel();
+            assert!(latest.is_cancelled());
+            assert!(host.claim_stream(&server).await.is_err());
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(stream, clients)
+        })
+        .await
+        .unwrap();
+        assert!(!host.streaming());
+    }
 }

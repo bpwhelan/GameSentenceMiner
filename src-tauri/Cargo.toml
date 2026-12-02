@@ -48,6 +48,7 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 mime_guess = "2"
 tokio = { version = "1", features = ["sync", "time", "macros", "net", "rt-multi-thread", "fs", "io-util", "process"] }
+tokio-util = "0.7"
 xcap = { version = "0.9", features = ["wgc"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }

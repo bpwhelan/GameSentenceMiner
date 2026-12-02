@@ -354,7 +354,7 @@ const GSM_OWNED_OVERLAY_FIELD_MAP = {
   base_scale: "base_scale",
   inject_scanned_lines: "inject_scanned_lines",
   minimum_character_size: "minimum_character_size",
-  use_ocr_result_v2: "use_ocr_result_v2",
+  reuse_ocr_positions: "reuse_ocr_positions",
   supplement_ocr_result_with_overlay: "supplement_ocr_result_with_overlay",
   last_sent_ocr_presence_check: "last_sent_ocr_presence_check",
   last_sent_ocr_presence_remove_notation: "last_sent_ocr_presence_remove_notation",

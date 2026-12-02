@@ -2498,6 +2498,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "trash",
  "tungstenite",
  "url",

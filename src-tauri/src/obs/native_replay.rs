@@ -936,14 +936,19 @@ impl Obs {
     // OCR workers run on dedicated blocking threads. Pin the requested game when
     // fetching a frame so a queued scan cannot observe the next game's pixels.
     pub(crate) fn native_frame(&self, scene: &str) -> Result<image::RgbaImage, String> {
-        tauri::async_runtime::block_on(async {
-            let reply = {
-                let rt = self.native()?.runtime.lock().await;
-                let (worker, source) = rt.frame_source(Some(scene))?;
-                worker.request("ocr_frame", json!({"source_id":source}))?
-            };
-            Worker::receive_frame(reply).await
-        })
+        tauri::async_runtime::block_on(self.native_ocr_frame(scene, false))
+    }
+
+    pub(crate) async fn native_ocr_frame(&self, scene: &str, remote_only: bool) -> Result<image::RgbaImage, String> {
+        let reply = {
+            let rt = self.native()?.runtime.lock().await;
+            if remote_only && rt.source["kind"] != "remote" {
+                return Err("The shared game is no longer the active capture.".into());
+            }
+            let (worker, source) = rt.frame_source(Some(scene))?;
+            worker.request("ocr_frame", json!({"source_id":source}))?
+        };
+        Worker::receive_frame(reply).await
     }
 
     fn native_presentation(&self, rt: &Runtime, source: &str) -> Option<Value> {

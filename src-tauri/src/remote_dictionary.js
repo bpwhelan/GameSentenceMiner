@@ -20,9 +20,20 @@ async function remoteDictionary({ reader, text, mine }) {
         return offset < 0 ? { offset: mine.sentence.length, matched: "" } : { offset, matched };
     }
 
+    function confirmed(state, noteId, warnings = []) {
+        if (!Number.isSafeInteger(noteId) || noteId <= 0) {
+            throw new Error("Anki did not return a note ID. Check Anki before trying again.");
+        }
+        return { state, noteId, warnings };
+    }
+
+    function existing(noteIds) {
+        return noteIds?.find(id => Number.isSafeInteger(id) && id > 0);
+    }
+
     async function hachidori() {
         async function send(target, type, fields = {}) {
-            const reply = await chrome.runtime.sendMessage({ target, type, ...fields });
+            const reply = await chrome.runtime.sendMessage({ target, type, requestId: crypto.randomUUID(), ...fields });
             if (!reply || reply.ok === false || reply.error) throw new Error(reply?.error || "Hachidori did not respond.");
             return reply;
         }
@@ -40,7 +51,7 @@ async function remoteDictionary({ reader, text, mine }) {
         const { dictionaryState } = await chrome.storage.local.get("dictionaryState");
         const dictionaries = dictionaryState?.dictionaries || [];
         const where = sentenceMatch(entry.matched || entry.term.expression);
-        const request = { ...entry, generation: lookup.generation, sentence: mine.sentence,
+        const request = { ...entry, generation: entry.generation ?? lookup.generation, sentence: mine.sentence,
             matched: where.matched, matchOffset: where.offset, searchQuery: text, popupSelectionText: "",
             documentTitle: mine.scene, pageUrl: "", configKey: status.configKey,
             dictionaryAliases: Object.fromEntries(dictionaries.filter(d => d.displayName).map(d => [d.title, d.displayName])),
@@ -48,12 +59,18 @@ async function remoteDictionary({ reader, text, mine }) {
             frequencyDictionaries: dictionaries.filter(d => d.enabled !== false && d.frequencyCount > 0).map(d => d.title)
         };
         const check = await send(target, "hd_anki_preflight", { request });
-        if (check.state === "duplicate") return { state: "existing" };
+        if (check.state === "duplicate" && !check.canAdd) {
+            // The native first-field check can detect a duplicate without fetching its ID.
+            const noteId = existing(check.noteIds) || existing((await send(target, "hd_anki_view", { request })).noteIds);
+            if (!noteId) throw new Error("Anki reports that this entry already exists.");
+            return confirmed("existing", noteId);
+        }
         if (!check.canAdd) throw new Error(check.error || "Anki could not add this card.");
+        if (check.clientSpeech) request.clientSpeech = check.clientSpeech;
         const result = await send(target, "hd_anki_submit", { request });
-        if (result.state === "duplicate") return { state: "existing" };
+        if (result.state === "duplicate") return confirmed("existing", existing(result.noteIds));
         if (!["added", "updated"].includes(result.state)) throw new Error(result.error || "Check Anki before trying again.");
-        return { state: result.state, noteId: result.noteId, warnings: result.warnings };
+        return confirmed(result.state, result.noteId, result.warnings);
     }
 
     async function yomitan() {
@@ -107,15 +124,15 @@ async function remoteDictionary({ reader, text, mine }) {
                         idleTimeout: anki.downloadTimeout, languageSummary: (await api.getLanguageSummaries()).find(s => s.iso === options.general.language),
                         enableDefaultAudioSources: options.audio.enableDefaultAudioSources } } });
         }
-        if (built.errors.length) throw built.errors[0];
+        const warnings = built.errors.map(error => error.message || String(error));
         const [check] = await api.getAnkiNoteInfo([built.note], false);
-        if (check.noteIds?.length) return { state: "existing" };
+        const duplicate = existing(check.noteIds);
+        if (duplicate) return confirmed("existing", duplicate);
         if (!check.canAdd) {
-            throw new Error(check.error || "Anki rejected this card. Check your desktop card format.");
+            throw new Error(check.error || warnings.join(" ") || "Anki rejected this card. Check your desktop card format.");
         }
         built.note.options.allowDuplicate = false;
         const noteId = await api.addAnkiNote(built.note);
-        if (!noteId) throw new Error("Anki did not confirm the card.");
-        return { state: "added", noteId };
+        return confirmed("added", noteId, warnings);
     }
 }

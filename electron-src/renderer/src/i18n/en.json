@@ -480,6 +480,7 @@
       "overlay_scan_on_overlay_activation": "Scan when the overlay opens",
       "overlay_text_appears_instantly": "Text appears instantly",
       "overlay_adaptive_ocr_retries": "Aggressive OCR retries",
+      "overlay_reuse_ocr_positions": "Use GSM OCR text and positions in the overlay",
       "overlay_inject_scanned_lines": "Send scanned lines to the text feed",
       "overlay_base_scale": "Overlay OCR capture scale",
       "overlay_minimum_character_size": "Minimum character size",

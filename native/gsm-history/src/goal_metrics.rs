@@ -174,7 +174,7 @@ fn anki(conn: &Connection, metric: Metric, deck: &str, bounds: Option<(i64, i64)
 fn reading_duration<'a>(
     rows: impl Iterator<Item = &'a LineSample>,
     gap: f64,
-    breaks: &[f64],
+    breaks: &crate::sessions::ReadingBreaks,
 ) -> f64 {
     let samples: Vec<_> = rows.map(|l| (l.ts, l.chars)).collect();
     calc_reading_time(&samples, gap, breaks) / 3600.
@@ -226,7 +226,7 @@ fn exact(conn: &Connection, query: &Query<'_>, ranges: &[ExactRange]) -> Result<
     let breaks = if query.metric == Metric::Hours {
         reading_breaks(conn, start, end)?
     } else {
-        Vec::new()
+        Default::default()
     };
     for (value, r) in values
         .iter_mut()

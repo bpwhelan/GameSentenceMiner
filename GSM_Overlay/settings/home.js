@@ -46,7 +46,9 @@
       title: "Capture source",
       page: "capture-source",
       fields: [
-        field("engine_v2", "OCR engine"),
+        field("reuse_ocr_positions", "Use GSM OCR text and positions",
+          "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text.", { inlineHelp: true }),
+        field("engine_v2", "Overlay scan engine"),
         field("monitor_to_capture", "Capture monitor"),
       ],
     },

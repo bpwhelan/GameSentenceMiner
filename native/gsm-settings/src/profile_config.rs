@@ -263,6 +263,10 @@ fn migrate(doc: &mut Value, paths: &Paths, version: &str) -> Result<()> {
             entry["overlay"] = overlay.clone();
         } else if entry.get("overlay").is_none() {
             entry["overlay"] = global["overlay"].clone();
+        } else if let Some(saved) = entry["overlay"].as_object_mut() {
+            // Inactive profiles also need the new default before the user switches scenes.
+            saved.entry("reuse_ocr_positions")
+                .or_insert_with(|| global["overlay"]["reuse_ocr_positions"].clone());
         }
     }
     doc["current_profile"] = json!(selected);

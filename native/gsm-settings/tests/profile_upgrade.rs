@@ -81,6 +81,27 @@ fn upgrades_every_profile_and_keeps_user_fields_on_reopen() {
 }
 
 #[test]
+fn retired_ocr_switch_does_not_disable_reuse_on_upgrade() {
+    let tmp = tempdir().unwrap();
+    let paths = Paths {
+        active: tmp.path().into(), shared: tmp.path().into(), has_profile: true,
+    };
+    let file = tmp.path().join("config.json");
+    let old = json!({"use_ocr_result_v2":false});
+    fs::write(&file, json!({"current_profile":"Default","overlay":old,
+        "profile_layers":{"version":1,"global":{},"scenes":{}},
+        "configs":{"Default":{"overlay":old},"Game":{"overlay":old},
+            "Full scan":{"overlay":{"reuse_ocr_positions":false}}}}).to_string()).unwrap();
+    profile_config::prepare(&paths, tmp.path(), "2026.11.0").unwrap();
+    let doc = read_object(&file).unwrap();
+    for name in ["Default", "Game"] {
+        assert_eq!(doc["configs"][name]["overlay"]["reuse_ocr_positions"], true);
+    }
+    assert_eq!(doc["configs"]["Full scan"]["overlay"]["reuse_ocr_positions"], false);
+    assert!(!profile_config::prepare(&paths, tmp.path(), "2026.11.0").unwrap());
+}
+
+#[test]
 fn recovers_corrupt_json_and_creates_portable_defaults() {
     let tmp = tempdir().unwrap();
     let paths = Paths {

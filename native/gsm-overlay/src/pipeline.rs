@@ -11,6 +11,11 @@ pub struct TextBox {
     pub vertical: bool,
 }
 impl TextBox {
+    fn to_legacy(&self) -> Value {
+        json!({"text": self.text, "bounding_rect": bounding_rect(self.bounds),
+            "is_vertical": self.vertical, "words": self.words.iter().map(Self::to_legacy).collect::<Vec<_>>()})
+    }
+
     pub fn character_size(&self) -> f64 {
         if self.vertical {
             self.bounds[2] - self.bounds[0]
@@ -29,6 +34,16 @@ pub struct Recognition {
     pub model: Value,
 }
 impl Recognition {
+    /// Undo an engine-input resize or crop for every coordinate it returned.
+    pub fn remap(&mut self, offset: (f64, f64), scale: (f64, f64)) {
+        for line in &mut self.lines {
+            remap_line(line, offset, scale);
+        }
+        for bounds in &mut self.detections {
+            remap_bounds(bounds, offset, scale);
+        }
+    }
+
     pub fn from_lines(lines: Vec<TextBox>) -> Self {
         Self {
             text: lines
@@ -42,15 +57,45 @@ impl Recognition {
     }
 }
 pub fn remap_line(line: &mut TextBox, offset: (f64, f64), scale: (f64, f64)) {
-    for i in [0, 2] {
-        line.bounds[i] = line.bounds[i] * scale.0 + offset.0;
-    }
-    for i in [1, 3] {
-        line.bounds[i] = line.bounds[i] * scale.1 + offset.1;
-    }
+    remap_bounds(&mut line.bounds, offset, scale);
     for word in &mut line.words {
         remap_line(word, offset, scale);
     }
+}
+
+fn remap_bounds(bounds: &mut [f64; 4], offset: (f64, f64), scale: (f64, f64)) {
+    for i in [0, 2] {
+        bounds[i] = bounds[i] * scale.0 + offset.0;
+    }
+    for i in [1, 3] {
+        bounds[i] = bounds[i] * scale.1 + offset.1;
+    }
+}
+
+fn bounding_rect([left, top, right, bottom]: [f64; 4]) -> Value {
+    json!({"x1":left,"y1":top,"x2":right,"y2":top,"x3":right,"y3":bottom,"x4":left,"y4":bottom})
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum CoordinateSpace {
+    SourceContent,
+    AbsoluteScreen { capture_origin: ScreenOrigin },
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct ScreenOrigin {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Lines and words are in pixels of the original, uncropped source image.
+pub fn ocr_coordinates(lines: &[TextBox], size: (u32, u32), space: CoordinateSpace) -> Value {
+    let mut space = json!(space);
+    space["source_width"] = json!(size.0);
+    space["source_height"] = json!(size.1);
+    json!({"schema":"gsm_overlay_coords_v1","coordinate_space":space,
+        "lines":lines.iter().map(TextBox::to_legacy).collect::<Vec<_>>()})
 }
 
 pub fn from_legacy(value: &Value) -> Option<TextBox> {
@@ -76,13 +121,17 @@ pub fn from_legacy(value: &Value) -> Option<TextBox> {
     Some(TextBox {
         text: value["text"].as_str()?.into(),
         bounds,
-        words: value["words"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(from_legacy)
-            .collect(),
-        vertical: bounds[3] - bounds[1] > bounds[2] - bounds[0],
+        words: match &value["words"] {
+            Value::Null => Vec::new(),
+            words => words
+                .as_array()?
+                .iter()
+                .map(from_legacy)
+                .collect::<Option<Vec<_>>>()?,
+        },
+        vertical: value["is_vertical"]
+            .as_bool()
+            .unwrap_or(bounds[3] - bounds[1] > bounds[2] - bounds[0]),
     })
 }
 
@@ -94,11 +143,30 @@ pub fn precomputed(value: &Value, p: &Projection) -> Option<Vec<TextBox>> {
     let space = &value["coordinate_space"];
     let width = space["source_width"].as_f64().filter(|n| *n > 0.)?;
     let height = space["source_height"].as_f64().filter(|n| *n > 0.)?;
-    let mut lines: Vec<_> = value["lines"]
+    fn clip(line: &mut TextBox, width: f64, height: f64) -> bool {
+        let [x, y, r, b] = line.bounds;
+        line.bounds = [x.max(0.), y.max(0.), r.min(width), b.min(height)];
+        !line.text.trim().is_empty()
+            && line.bounds[2] > line.bounds[0]
+            && line.bounds[3] > line.bounds[1]
+            && line.words.iter_mut().all(|word| clip(word, width, height))
+    }
+    let mut lines = value["lines"]
         .as_array()?
         .iter()
-        .filter_map(from_legacy)
-        .collect();
+        .map(from_legacy)
+        .collect::<Option<Vec<_>>>()?;
+    if !lines.iter_mut().all(|line| clip(line, width, height)) {
+        return None;
+    }
+    if lines.is_empty()
+        || p.image_size.0 == 0
+        || p.image_size.1 == 0
+        || p.capture[2] <= 0.
+        || p.capture[3] <= 0.
+    {
+        return None;
+    }
     let (offset, scale) = if space["mode"] == "absolute_screen" {
         let sx = p.image_size.0 as f64 / p.capture[2];
         let sy = p.image_size.1 as f64 / p.capture[3];
@@ -109,7 +177,7 @@ pub fn precomputed(value: &Value, p: &Projection) -> Option<Vec<TextBox>> {
             ),
             (sx, sy),
         )
-    } else {
+    } else if space.get("mode").is_none() || space["mode"] == "source_content" {
         (
             (0., 0.),
             (
@@ -117,6 +185,8 @@ pub fn precomputed(value: &Value, p: &Projection) -> Option<Vec<TextBox>> {
                 p.image_size.1 as f64 / height,
             ),
         )
+    } else {
+        return None;
     };
     for line in &mut lines {
         remap_line(line, offset, scale);
@@ -187,6 +257,80 @@ fn union(words: &[TextBox]) -> [f64; 4] {
     )
 }
 
+/// A crop copied into an OCR input assembled from disjoint source regions.
+#[derive(Clone, Copy)]
+pub struct PackedRegion {
+    pub source: [u32; 4], // left, top, right, bottom in the source frame
+    pub at: [u32; 2],     // top-left in the packed image
+}
+
+impl PackedRegion {
+    fn contains(&self, bounds: [f64; 4]) -> bool {
+        let [x, y] = self.at;
+        let [left, top, right, bottom] = self.source;
+        let cx = (bounds[0] + bounds[2]) / 2.;
+        let cy = (bounds[1] + bounds[3]) / 2.;
+        (x as f64..(x + right - left) as f64).contains(&cx)
+            && (y as f64..(y + bottom - top) as f64).contains(&cy)
+    }
+    fn restore(&self, line: &mut TextBox) {
+        let offset = (
+            self.source[0] as f64 - self.at[0] as f64,
+            self.source[1] as f64 - self.at[1] as f64,
+        );
+        remap_line(line, offset, (1., 1.));
+    }
+}
+
+pub fn restore_packed_lines(
+    lines: Vec<TextBox>,
+    regions: &[PackedRegion],
+    language: &str,
+) -> Vec<TextBox> {
+    let locate = |bounds| regions.iter().position(|r| r.contains(bounds));
+    let mut output = Vec::new();
+    for mut line in lines {
+        if let Some(i) = locate(line.bounds)
+            && line.words.iter().all(|w| regions[i].contains(w.bounds))
+        {
+            regions[i].restore(&mut line);
+            output.push(line);
+            continue;
+        }
+        // An engine can merge adjacent packed areas into a single visual line.
+        // Restore each word to its own crop before making source-space lines.
+        let mut groups = vec![Vec::new(); regions.len()];
+        for mut word in line.words {
+            if let Some(i) = locate(word.bounds) {
+                regions[i].restore(&mut word);
+                groups[i].push(word);
+            }
+        }
+        for words in groups.into_iter().filter(|g| !g.is_empty()) {
+            output.push(TextBox {
+                text: join_word_text(&words, language),
+                bounds: union(&words),
+                words,
+                vertical: line.vertical,
+            });
+        }
+    }
+    output
+}
+
+fn join_word_text(words: &[TextBox], language: &str) -> String {
+    let separator = if matches!(language, "ja" | "zh" | "th" | "lo" | "km" | "my" | "bo") {
+        ""
+    } else {
+        " "
+    };
+    words
+        .iter()
+        .map(|w| w.text.trim())
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
 /// Group scene text into spatial blocks without joining separate screen regions.
 pub fn text_blocks(recognition: Recognition, language: &str) -> Vec<String> {
     if recognition.lines.is_empty() {
@@ -253,17 +397,8 @@ fn visual_lines(line: TextBox, language: &str) -> Vec<TextBox> {
         .map(|mut words| {
             let along = 1 - axis;
             words.sort_by(|a, b| a.bounds[along].total_cmp(&b.bounds[along]));
-            let separator = if matches!(language, "ja" | "zh" | "th" | "lo" | "km" | "my" | "bo") {
-                ""
-            } else {
-                " "
-            };
             TextBox {
-                text: words
-                    .iter()
-                    .map(|w| w.text.trim())
-                    .collect::<Vec<_>>()
-                    .join(separator),
+                text: join_word_text(&words, language),
                 bounds: union(&words),
                 words,
                 vertical: line.vertical,
@@ -350,7 +485,7 @@ pub fn prepare(
                 - projection.monitor[1])
                 / projection.monitor[3]
         };
-        json!({"x1":x(b[0]),"y1":y(b[1]),"x2":x(b[2]),"y2":y(b[1]),"x3":x(b[2]),"y3":y(b[3]),"x4":x(b[0]),"y4":y(b[3])})
+        bounding_rect([x(b[0]), y(b[1]), x(b[2]), y(b[3])])
     };
     let spaced = !matches!(
         language,
@@ -528,6 +663,34 @@ mod tests {
         let result = prepare(vec![source], "ja", 10., &projection());
         assert_eq!(result["data"], json!([]));
     }
+    #[test]
+    fn merged_packed_areas_round_trip_with_correct_word_positions_and_direction() {
+        let mut merged = line("今日天気", [0., 0., 112., 20.]);
+        merged.words = vec![
+            line("今日", [1., 2., 45., 18.]),
+            line("天気", [64., 2., 104., 18.]),
+        ];
+        let regions = [
+            PackedRegion {
+                source: [30, 40, 80, 60],
+                at: [0, 0],
+            },
+            PackedRegion {
+                source: [580, 80, 630, 100],
+                at: [62, 0],
+            },
+        ];
+        let mut restored = restore_packed_lines(vec![merged], &regions, "ja");
+        assert_eq!(restored[0].words[0].bounds, [31., 42., 75., 58.]);
+        assert_eq!(restored[1].bounds, [582., 82., 622., 98.]);
+        restored[1].vertical = true; // Engine direction takes precedence over aspect ratio.
+        let coords = ocr_coordinates(&restored, (1000, 600), CoordinateSpace::SourceContent);
+        let projected = precomputed(&coords, &projection()).unwrap();
+        assert_eq!(projected[0].words[0].bounds, [15.5, 21., 37.5, 29.]);
+        assert_eq!(projected[1].text, "天気");
+        assert!(projected[1].vertical);
+    }
+
     #[test]
     fn absolute_precomputed_boxes_keep_capture_origin() {
         let value = json!({"schema":"gsm_overlay_coords_v1","coordinate_space":{"mode":"absolute_screen","source_width":1000,"source_height":600,"capture_origin":{"x":-1800,"y":100}},"lines":[{"text":"日本語","bounding_rect":{"x1":0,"x2":80,"x3":80,"x4":0,"y1":20,"y2":20,"y3":40,"y4":40}}]});

@@ -376,7 +376,13 @@
                     Stored with your active GSM profile.
                   </p>
                   <label>
-                    <span class="label-text">OCR Engine</span>
+                    <span class="label-text">Use GSM OCR text and positions
+                      <span class="hotkey-info">Show the text GSM OCR found in its capture areas. Turn this off to also scan the rest of the game window. The overlay scans automatically when a line has no usable positions.</span>
+                    </span>
+                    <input type="checkbox" id="reuse_ocr_positions" checked />
+                  </label>
+                  <label>
+                    <span class="label-text">Overlay scan engine</span>
                     <select id="engine_v2">
                       <option value="oneocr">OneOCR</option>
                       <option value="lens">Google Lens</option>

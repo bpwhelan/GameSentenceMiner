@@ -326,9 +326,9 @@ describe("overlay settings home dashboard", () => {
       const values = (id: string) => Array.from(doc.getElementById(id).options).map((option: any) => option.value);
       expect(values("home-manualModeType")).toEqual(values("manualModeType"));
       expect(doc.getElementById("home-manualModeType").options[0].textContent).toBe("Hold to show");
-      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(11);
+      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(12);
       expect(doc.querySelectorAll(".home-card")).toHaveLength(4);
-      for (const id of ["manualMode", "showHotkey", "engine_v2", "monitor_to_capture", "showFurigana", "showTextIndicators", "dictionaryReaderSelection", "textHoverClickThrough"]) {
+      for (const id of ["manualMode", "showHotkey", "reuse_ocr_positions", "engine_v2", "monitor_to_capture", "showFurigana", "showTextIndicators", "dictionaryReaderSelection", "textHoverClickThrough"]) {
         const shortcut = doc.getElementById(`home-${id}`);
         expect(shortcut, id).not.toBeNull();
         expect(shortcut.closest("[data-page]").dataset.page, id).toBe("overview-start");
@@ -457,6 +457,24 @@ describe("overlay settings home dashboard", () => {
       await nextTick();
       expect(doc.querySelector('[data-preset-id="japanese-readings"]').getAttribute("aria-pressed")).toBe("false");
       expect(doc.getElementById("home-readingLanguage").value).toBe("chinese");
+    } finally { page.dom.window.close(); }
+  });
+
+  it("syncs the OCR result preference between Home, Capture and the active profile", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const doc = page.dom.window.document;
+      const home = doc.getElementById("home-reuse_ocr_positions");
+      const capture = doc.getElementById("reuse_ocr_positions");
+      page.listeners.get("settings-updated")?.(null, { reuse_ocr_positions: true });
+      await nextTick();
+      expect(home.checked).toBe(true);
+      home.click();
+      await nextTick();
+      expect(capture.checked).toBe(false);
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "reuse_ocr_positions", value: false });
     } finally { page.dom.window.close(); }
   });
 

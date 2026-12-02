@@ -1,11 +1,11 @@
 //! Batch detected text into a small number of Lens images, retaining the exact
 //! crop-to-source mapping for both lines and word lookup targets.
-use crate::pipeline::{TextBox, remap_line};
+use crate::pipeline::{PackedRegion, TextBox, restore_packed_lines};
 use image::{Rgba, RgbaImage};
 
 pub struct Composite {
     pub image: RgbaImage,
-    regions: Vec<([u32; 4], [u32; 2])>,
+    regions: Vec<PackedRegion>,
 }
 pub fn pack(image: &RgbaImage, boxes: &[[f64; 4]]) -> Vec<Composite> {
     let mut crops = Vec::<[u32; 4]>::new();
@@ -43,7 +43,11 @@ pub fn pack(image: &RgbaImage, boxes: &[[f64; 4]]) -> Vec<Composite> {
             height = 0;
         }
         width = width.max(crop[2] + 16);
-        group.push((crop, [8, height + 8]));
+        let [x, y, w, h] = crop;
+        group.push(PackedRegion {
+            source: [x, y, x + w, y + h],
+            at: [8, height + 8],
+        });
         height += crop[3] + 16;
     }
     if !group.is_empty() {
@@ -51,16 +55,12 @@ pub fn pack(image: &RgbaImage, boxes: &[[f64; 4]]) -> Vec<Composite> {
     }
     result
 }
-fn make(
-    source: &RgbaImage,
-    regions: &[([u32; 4], [u32; 2])],
-    width: u32,
-    height: u32,
-) -> Composite {
+fn make(source: &RgbaImage, regions: &[PackedRegion], width: u32, height: u32) -> Composite {
     let mut image = RgbaImage::from_pixel(width, height, Rgba([255, 255, 255, 255]));
-    for (b, offset) in regions {
-        let crop = image::imageops::crop_imm(source, b[0], b[1], b[2], b[3]).to_image();
-        image::imageops::replace(&mut image, &crop, offset[0] as i64, offset[1] as i64);
+    for region in regions {
+        let [x, y, r, b] = region.source;
+        let crop = image::imageops::crop_imm(source, x, y, r - x, b - y).to_image();
+        image::imageops::replace(&mut image, &crop, region.at[0] as i64, region.at[1] as i64);
     }
     Composite {
         image,
@@ -68,29 +68,8 @@ fn make(
     }
 }
 impl Composite {
-    pub fn restore(&self, lines: Vec<TextBox>) -> Vec<TextBox> {
-        lines
-            .into_iter()
-            .filter_map(|mut line| {
-                let x = (line.bounds[0] + line.bounds[2]) / 2.;
-                let y = (line.bounds[1] + line.bounds[3]) / 2.;
-                let (source, offset) = self.regions.iter().find(|(b, p)| {
-                    x >= p[0] as f64
-                        && y >= p[1] as f64
-                        && x <= (p[0] + b[2]) as f64
-                        && y <= (p[1] + b[3]) as f64
-                })?;
-                remap_line(
-                    &mut line,
-                    (
-                        source[0] as f64 - offset[0] as f64,
-                        source[1] as f64 - offset[1] as f64,
-                    ),
-                    (1., 1.),
-                );
-                Some(line)
-            })
-            .collect()
+    pub fn restore(&self, lines: Vec<TextBox>, language: &str) -> Vec<TextBox> {
+        restore_packed_lines(lines, &self.regions, language)
     }
 }
 
@@ -115,7 +94,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let restored = batch[0].restore(vec![line]);
+        let restored = batch[0].restore(vec![line], "ja");
         assert_eq!(restored[0].bounds, [400., 300., 430., 330.]);
         assert_eq!(restored[0].words[0].bounds, restored[0].bounds);
     }

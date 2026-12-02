@@ -517,13 +517,22 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             let mut frame_time = Duration::ZERO;
             let mut resize_time = Duration::ZERO;
             let mut tries = 0;
+            let supplied = &request["precomputed"];
+            let coordinate_source = direct_coordinate_source(&config, &request);
+            let minimum = number(&config, "minimum_character_size", 0.);
             loop {
                 if cancelled() {
                     break;
                 }
                 let mut timer = gsm_overlay::timing::Timer::new("scan");
                 let captured_at = Instant::now();
-                let (image, projection, timing) = capture(Some(&app), &config, false, &mut capture_state)?;
+                let (input, projection, timing) = scan_input(
+                    &config,
+                    coordinate_source.map(|_| supplied),
+                    language,
+                    || gsm_capture::source_projection(&config),
+                    || capture(Some(&app), &config, false, &mut capture_state),
+                )?;
                 frame_time += timing.frame;
                 resize_time += timing.resize;
                 if last_projection.as_ref() != Some(&projection) {
@@ -531,65 +540,65 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     last_projection = Some(projection.clone());
                 }
                 timer.mark("capture");
-                let minimum = number(&config, "minimum_character_size", 0.);
-                let forced = request["precomputed"]["bypass_ocr"] == true
-                    && request["precomputed"]["producer"]["kind"] == "engine-hook"
-                    && request["precomputed"]["producer"]["version"] == 1
-                    && request["precomputed"]["producer"]["integrationId"]
-                        .as_str()
-                        .is_some_and(|id| !id.is_empty());
-                let supplied = pipeline::precomputed(&request["precomputed"], &projection);
-                let bypass = forced && supplied.is_some();
-                let mut lines = if bypass {
-                    focus.clear();
-                    Vec::new()
-                } else {
-                    tries += 1;
-                    let use_focus = flag(&config, "adaptive_ocr_retries", false)
-                        && !flag(&config, "text_appears_instantly", false)
-                        && request["manual"] != true
-                        && local_engine(engine);
-                    if !use_focus {
+                let bypass = matches!(input, ScanInput::Coordinates { .. });
+                let (mut payload, image) = match input {
+                    ScanInput::Coordinates { layout, baseline } => {
                         focus.clear();
+                        (layout, baseline)
                     }
-                    recognize_frame(
-                        &image,
-                        reference,
-                        use_focus.then_some(&mut focus),
-                        captured_at.duration_since(clock).as_secs_f64(),
-                        |input| {
-                            if cancelled() {
-                                return Err("Scan cancelled".into());
+                    ScanInput::Frame(image) => {
+                        tries += 1;
+                        let use_focus = flag(&config, "adaptive_ocr_retries", false)
+                            && !flag(&config, "text_appears_instantly", false)
+                            && request["manual"] != true
+                            && local_engine(engine);
+                        if !use_focus {
+                            focus.clear();
+                        }
+                        let mut lines = recognize_frame(
+                            &image,
+                            reference,
+                            use_focus.then_some(&mut focus),
+                            captured_at.duration_since(clock).as_secs_f64(),
+                            |input| {
+                                if cancelled() {
+                                    return Err("Scan cancelled".into());
+                                }
+                                let start = Instant::now();
+                                last_ocr_use = start;
+                                let result = engines
+                                    .as_mut()
+                                    .unwrap()
+                                    .1
+                                    .recognize(input, engine, language)
+                                    .map(|r| r.lines)
+                                    .map_err(|e| format!("{e:#}"));
+                                ocr_time += start.elapsed();
+                                result
+                            },
+                        )?;
+                        correction.apply(&mut lines, reference);
+                        // A full overlay scan supplements the incoming text with the
+                        // rest of the screen. Prefer the sender's boxes where they overlap.
+                        if coordinate_source.is_none()
+                            && coordinates_match_target(&config, &request)
+                        {
+                            if let Some(supplied) = pipeline::precomputed(supplied, &projection) {
+                                lines
+                                    .retain(|l| !supplied.iter().any(|s| pipeline::overlaps(l, s)));
+                                lines.extend(supplied);
                             }
-                            let start = Instant::now();
-                            last_ocr_use = start;
-                            let result = engines
-                                .as_mut()
-                                .unwrap()
-                                .1
-                                .recognize(input, engine, language)
-                                .map(|r| r.lines)
-                                .map_err(|e| format!("{e:#}"));
-                            ocr_time += start.elapsed();
-                            result
-                        },
-                    )?
+                        }
+                        (
+                            pipeline::prepare(lines, language, minimum, &projection),
+                            Some(image),
+                        )
+                    }
                 };
                 timer.mark("ocr");
-                correction.apply(&mut lines, reference);
-                if let Some(supplied) = supplied {
-                    lines.retain(|l| !supplied.iter().any(|s| pipeline::overlaps(l, s)));
-                    lines.extend(supplied);
-                }
                 if cancelled() {
                     break;
                 }
-                let mut payload = pipeline::prepare(
-                    lines,
-                    language,
-                    minimum,
-                    &projection,
-                );
                 let rows = payload["data"].as_array().unwrap();
                 let box_count = rows.len();
                 let text = rows
@@ -619,7 +628,11 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     payload["is_sentence_recycled"] = json!(recycled);
                 }
                 mark_latest(&mut payload, request["text"].as_str().unwrap_or(""));
-                payload["engine"] = json!(engine);
+                payload["engine"] = if bypass && coordinate_source == Some("GSM OCR") {
+                    request["ocr_engine"].clone()
+                } else {
+                    json!(engine)
+                };
                 timer.mark("grouping");
                 let state = lock.lock().unwrap();
                 if state.generation != generation || state.label != label {
@@ -636,13 +649,13 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     || grew
                     || !similar(&text, &last_text, number(&config, "periodic_ratio", 0.9))
                 {
-                    watch = Watch::arm(&mut payload, &image, &projection, &config);
+                    watch = image.as_ref().and_then(|image| Watch::arm(&mut payload, image, &projection, &config));
                     cached = Some(CachedResult::new(&payload, &projection));
                     if final_pass {
                         let total = requested_at.elapsed();
                         let total_ms = total.as_millis();
-                        let summary = if bypass {
-                            format!("Overlay OCR bypass: used text-hook coordinates ({box_count} text boxes, total: {total_ms}ms)")
+                        let summary = if let Some(source) = coordinate_source.filter(|_| bypass) {
+                            format!("Overlay used {source} coordinates ({box_count} text boxes, total: {total_ms}ms)")
                         } else {
                             let source = request["source"].as_str().unwrap_or(if automatic {
                                 "periodic"
@@ -716,6 +729,43 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
 }
 fn normalized(text: &str) -> String {
     adaptive::normalize(text)
+}
+fn coordinates_match_target(config: &Value, request: &Value) -> bool {
+    // The Linux overlay can target an attached X11 window while main OCR
+    // reads a portal stream whose selected window/display is undisclosed.
+    if config["hook_window"] == true
+        && request["source_instance"] == "gsm-native-ocr"
+        && request["precomputed"]["coordinate_space"]["mode"] == "source_content"
+    {
+        return false;
+    }
+    ["line_scene", "ocr_scene"].iter().all(|k| {
+        request[*k]
+            .as_str()
+            .is_none_or(|scene| config["scene"] == scene)
+    })
+}
+
+fn direct_coordinate_source(config: &Value, request: &Value) -> Option<&'static str> {
+    let supplied = &request["precomputed"];
+    if !supplied.is_object() || !coordinates_match_target(config, request) {
+        return None;
+    }
+    let producer = &supplied["producer"];
+    if supplied["bypass_ocr"] == true
+        && producer["kind"] == "engine-hook"
+        && producer["version"] == 1
+        && producer["integrationId"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    {
+        return Some("text-hook");
+    }
+    let ocr_source = matches!(
+        request["source"].as_str(),
+        Some("ocr" | "ocr_manual" | "manual" | "secondary" | "screen_cropper" | "hotkey")
+    );
+    (ocr_source && flag(config, "reuse_ocr_positions", true)).then_some("GSM OCR")
 }
 fn wait_until(shared: &Arc<(Mutex<Inner>, Condvar)>, generation: u64, deadline: Instant) -> bool {
     let (lock, wake) = &**shared;
@@ -884,12 +934,15 @@ impl Watch {
         true
     }
 
-    fn arm(payload: &mut Value, image: &RgbaImage, p: &Projection, config: &Value) -> Option<Self> {
-        if config["browser_source"] == true
-            || !flag(config, "last_sent_ocr_presence_check", false)
-            || !(flag(config, "last_sent_ocr_presence_remove_notation", true)
+    fn enabled(config: &Value) -> bool {
+        config["browser_source"] != true
+            && flag(config, "last_sent_ocr_presence_check", false)
+            && (flag(config, "last_sent_ocr_presence_remove_notation", true)
                 || flag(config, "last_sent_ocr_presence_invalidate_lookups", true))
-        {
+    }
+
+    fn arm(payload: &mut Value, image: &RgbaImage, p: &Projection, config: &Value) -> Option<Self> {
+        if !Self::enabled(config) {
             return None;
         }
         let lines = payload_lines(payload, p);
@@ -1090,6 +1143,72 @@ struct CaptureTiming {
     resize: Duration,
 }
 
+enum ScanInput {
+    Coordinates {
+        layout: Value,
+        baseline: Option<RgbaImage>,
+    },
+    Frame(RgbaImage),
+}
+
+fn scan_input(
+    config: &Value,
+    supplied: Option<&Value>,
+    language: &str,
+    geometry: impl FnOnce() -> Result<([f64; 4], [f64; 4]), String>,
+    frame: impl FnOnce() -> Result<(RgbaImage, Projection, CaptureTiming), String>,
+) -> Result<(ScanInput, Projection, CaptureTiming), String> {
+    let layout = |p: &Projection| {
+        let lines = pipeline::precomputed(supplied?, p)?;
+        let payload = pipeline::prepare(
+            lines,
+            language,
+            number(config, "minimum_character_size", 0.),
+            p,
+        );
+        (!payload["data"].as_array()?.is_empty()).then_some(payload)
+    };
+    // A presence check needs an image to compare against later. Otherwise
+    // live window bounds are enough to place the original recognition.
+    if supplied.is_some() && !Watch::enabled(config) {
+        if let Ok((monitor, capture)) = geometry() {
+            let scale = number(config, "base_scale", 0.75).clamp(0.25, 1.);
+            let projection = Projection {
+                monitor,
+                capture,
+                image_size: (
+                    (capture[2] * scale).max(1.) as u32,
+                    (capture[3] * scale).max(1.) as u32,
+                ),
+            };
+            if let Some(layout) = layout(&projection) {
+                let timing = CaptureTiming {
+                    backend: "coordinates",
+                    frame: Duration::ZERO,
+                    resize: Duration::ZERO,
+                };
+                return Ok((
+                    ScanInput::Coordinates {
+                        layout,
+                        baseline: None,
+                    },
+                    projection,
+                    timing,
+                ));
+            }
+        }
+    }
+    let (image, projection, timing) = frame()?;
+    let input = match layout(&projection) {
+        Some(layout) => ScanInput::Coordinates {
+            layout,
+            baseline: Some(image),
+        },
+        None => ScanInput::Frame(image),
+    };
+    Ok((input, projection, timing))
+}
+
 fn capture(
     app: Option<&tauri::AppHandle>,
     config: &Value,
@@ -1235,6 +1354,137 @@ mod tests {
             assert_eq!(projection.monitor, monitor);
             assert_eq!(projection.capture, bounds);
         }
+    }
+
+    #[test]
+    fn usable_ocr_result_skips_capture_and_only_uses_pixels_for_presence() {
+        let (image, p, _) = movement_fixture();
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../GSM_Overlay/tests/fixtures/wrapped-dialogue-oneocr.json"
+        ))
+        .unwrap();
+        let lines: Vec<_> = fixture["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| pipeline::from_legacy(line).unwrap())
+            .collect();
+        let coords = pipeline::ocr_coordinates(
+            &lines,
+            (2560, 1440),
+            pipeline::CoordinateSpace::SourceContent,
+        );
+        let request =
+            json!({"source":"ocr","ocr_engine":"oneocr","ocr_scene":"Game","precomputed":coords});
+        let mut config = json!({"scene":"Game", "settings":{"base_scale":0.5}});
+        assert_eq!(direct_coordinate_source(&config, &request), Some("GSM OCR"));
+        let (input, _, _) = scan_input(
+            &config,
+            Some(&coords),
+            "ja",
+            || Ok((p.monitor, p.capture)),
+            || panic!("Valid OCR coordinates should not recapture the game"),
+        )
+        .unwrap();
+        let ScanInput::Coordinates {
+            layout,
+            baseline: None,
+        } = input
+        else {
+            panic!("expected direct layout")
+        };
+        assert_eq!(layout["blocks"].as_array().unwrap().len(), 1);
+        config["settings"]["last_sent_ocr_presence_check"] = json!(true);
+        let frame = || {
+            Ok((
+                image.clone(),
+                p.clone(),
+                CaptureTiming {
+                    backend: "test",
+                    frame: Duration::ZERO,
+                    resize: Duration::ZERO,
+                },
+            ))
+        };
+        let (input, _, _) = scan_input(
+            &config,
+            Some(&coords),
+            "ja",
+            || panic!("presence requires a frame"),
+            frame,
+        )
+        .unwrap();
+        let ScanInput::Coordinates {
+            layout: watched,
+            baseline: Some(_),
+        } = input
+        else {
+            panic!("expected presence baseline")
+        };
+        assert_eq!(watched, layout);
+
+        config["settings"]["last_sent_ocr_presence_check"] = json!(false);
+        for invalid in [
+            Value::Null,
+            json!({}),
+            {
+                let mut empty = coords.clone();
+                empty["lines"] = json!([]);
+                empty
+            },
+            {
+                let mut wrong = coords.clone();
+                wrong["coordinate_space"]["mode"] = json!("unknown");
+                wrong
+            },
+            {
+                let mut bad = coords.clone();
+                bad["lines"][0]["bounding_rect"]["y1"] = Value::Null;
+                bad
+            },
+        ] {
+            let (input, _, _) = scan_input(
+                &config,
+                Some(&invalid),
+                "ja",
+                || Ok((p.monitor, p.capture)),
+                frame,
+            )
+            .unwrap();
+            assert!(matches!(input, ScanInput::Frame(_)));
+        }
+        config["settings"]["minimum_character_size"] = json!(10000);
+        let (input, _, _) = scan_input(
+            &config,
+            Some(&coords),
+            "ja",
+            || Ok((p.monitor, p.capture)),
+            frame,
+        )
+        .unwrap();
+        assert!(matches!(input, ScanInput::Frame(_)));
+    }
+
+    #[test]
+    fn direct_coordinates_respect_profiles_scene_changes_and_hook_provenance() {
+        let config = json!({"scene":"Game","settings":{"reuse_ocr_positions":false}});
+        let mut request = json!({"source":"ocr","ocr_scene":"Game","precomputed":{}});
+        let upgraded = json!({"scene":"Game","settings":{"use_ocr_result_v2":false}});
+        assert_eq!(direct_coordinate_source(&upgraded, &request), Some("GSM OCR"));
+        assert_eq!(direct_coordinate_source(&config, &request), None);
+        assert_eq!(
+            direct_coordinate_source(&json!({"scene":"Other"}), &request),
+            None
+        );
+        request["source"] = json!("texthook");
+        request["precomputed"]["bypass_ocr"] = json!(true);
+        assert_eq!(direct_coordinate_source(&config, &request), None);
+        request["precomputed"]["producer"] =
+            json!({"kind":"engine-hook","version":1,"integrationId":"fixture"});
+        assert_eq!(
+            direct_coordinate_source(&config, &request),
+            Some("text-hook")
+        );
     }
 
     #[test]

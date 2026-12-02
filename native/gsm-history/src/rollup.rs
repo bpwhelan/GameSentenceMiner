@@ -244,14 +244,14 @@ struct Sample {
     chars: usize,
 }
 
-fn duration(lines: &[Sample], breaks: &[f64]) -> f64 {
+fn duration(lines: &[Sample], breaks: &crate::sessions::ReadingBreaks) -> f64 {
     reading_seconds(
         lines.windows(2).map(|p| (p[0].time, p[1].time, p[0].chars)),
         breaks,
     )
 }
 
-fn active_time(lines: &[Sample], gap: f64, breaks: &[f64]) -> f64 {
+fn active_time(lines: &[Sample], gap: f64, breaks: &crate::sessions::ReadingBreaks) -> f64 {
     lines
         .chunk_by(|a, b| b.time - a.time <= gap)
         .map(|part| duration(part, breaks))
@@ -605,7 +605,7 @@ impl Day {
         let (mut time, mut longest, mut shortest, mut max_chars) = (0.0, 0.0_f64, 0.0_f64, 0usize);
         for span in day
             .lines
-            .chunk_by(|a, b| b.time - a.time <= self.session_gap)
+            .chunk_by(|a, b| b.time - a.time <= self.session_gap && !breaks.new_session(a.time,b.time))
         {
             sessions += 1;
             let seconds = duration(span, &breaks);

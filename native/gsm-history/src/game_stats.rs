@@ -132,7 +132,7 @@ pub(super) fn count_cards_raw(note_ids: &str, screenshot_in_anki: &str, audio_in
     Ok(crate::rollup::count_cards(note_ids, u8::from(has_media))? as i64)
 }
 
-pub(super) fn calc_reading_time(samples: &[(f64, usize)], session_gap: f64, breaks: &[f64]) -> f64 {
+pub(super) fn calc_reading_time(samples: &[(f64, usize)], session_gap: f64, breaks: &crate::sessions::ReadingBreaks) -> f64 {
     if samples.len() < 2 {
         return 0.0;
     }
@@ -664,7 +664,7 @@ impl GameStatsQuery {
             let (ts_start, ts_end) = local_day_range(self.today);
             super::sessions::reading_breaks(conn, ts_start, ts_end)?
         } else {
-            Vec::new()
+            Default::default()
         };
 
         // 1) Try game_daily_rollup fast path
@@ -1422,7 +1422,7 @@ impl DashboardStatsQuery {
             let (ts_s, ts_e) = local_day_range(self.today);
             super::sessions::reading_breaks(conn, ts_s, ts_e)?
         } else {
-            Vec::new()
+            Default::default()
         };
 
         let third_party = load_third_party_by_date(conn, &start_date_str, &end_date_str)?;
@@ -2404,7 +2404,7 @@ impl DashboardStatsQuery {
         conn: &Connection,
         timestamp: &str,
         today_lines: &[LineSample],
-        today_breaks: &[f64],
+        today_breaks: &crate::sessions::ReadingBreaks,
         rollups: &[RollupRow],
         today_str: &str,
     ) -> Result<Value> {

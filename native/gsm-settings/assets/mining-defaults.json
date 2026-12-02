@@ -473,6 +473,7 @@
     "websocket_port": 0,
     "engine": "lens",
     "engine_v2": "oneocr",
+    "reuse_ocr_positions": true,
     "monitor_to_capture": 0,
     "monitor_to_capture_id": "",
     "monitor_to_capture_bounds": {},

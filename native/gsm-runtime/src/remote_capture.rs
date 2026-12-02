@@ -19,6 +19,9 @@ use tokio::{
 pub const PORT: u16 = 7279;
 pub enum Request {
     Pair(String),
+    HistoryGames,
+    HistoryCreate { library: String, title: String },
+    HistoryUpload(Value),
     Stream {
         scene: String,
         format: Format,
@@ -55,11 +58,11 @@ impl Format {
     }
 }
 
-async fn line(input: &mut (impl AsyncBufRead + Unpin)) -> Result<Vec<u8>, String> {
+async fn line(input: &mut (impl AsyncBufRead + Unpin), limit: u64) -> Result<Vec<u8>, String> {
     let mut line = Vec::new();
     timeout(
         Duration::from_secs(7),
-        input.take(4096).read_until(b'\n', &mut line),
+        input.take(limit).read_until(b'\n', &mut line),
     )
     .await
     .map_err(|_| "Remote request timed out")?
@@ -73,7 +76,7 @@ async fn line(input: &mut (impl AsyncBufRead + Unpin)) -> Result<Vec<u8>, String
 pub async fn request<S: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut BufReader<S>,
 ) -> Result<(String, Request), String> {
-    let header = line(socket).await?;
+    let header = line(socket, 128 * 1024).await?;
     let data: Value = serde_json::from_slice(&header).map_err(|_| "Invalid remote request")?;
     if data["v"] != 2 {
         return Err("Update GSM Remote and the desktop to use device approval".into());
@@ -87,7 +90,7 @@ pub async fn request<S: AsyncRead + AsyncWrite + Unpin>(
     let challenge = uuid::Uuid::new_v4().to_string();
     reply(socket.get_mut(), Ok(json!({"challenge":challenge}))).await?;
     let proof = STANDARD
-        .decode(line(socket).await?)
+        .decode(line(socket, 4096).await?)
         .map_err(|_| "Invalid device signature")?;
     let signature = Signature::from_der(&proof).map_err(|_| "Invalid device signature")?;
     let mut message = format!("GSM Remote v2\n{challenge}\n").into_bytes();
@@ -102,6 +105,12 @@ pub async fn request<S: AsyncRead + AsyncWrite + Unpin>(
 
 fn parse_action(data: &Value) -> Result<Request, String> {
     match data["action"].as_str() {
+        Some("historyGames") => Ok(Request::HistoryGames),
+        Some("historyCreate") => Ok(Request::HistoryCreate {
+            library: data["library"].as_str().ok_or("Missing library")?.to_owned(),
+            title: data["title"].as_str().ok_or("Missing title")?.to_owned(),
+        }),
+        Some("historyUpload") => Ok(Request::HistoryUpload(data["batch"].clone())),
         Some("pair") => {
             let device = data["device"].as_str().unwrap_or_default().trim();
             if device.is_empty()
@@ -293,7 +302,7 @@ mod tests {
                 .await
                 .unwrap();
             let challenge: Value =
-                serde_json::from_slice(&line(&mut client).await.unwrap()).unwrap();
+                serde_json::from_slice(&line(&mut client, 4096).await.unwrap()).unwrap();
             if first {
                 let message = format!(
                     "GSM Remote v2\n{}\n{header}",

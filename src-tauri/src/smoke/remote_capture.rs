@@ -197,13 +197,21 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
         }
         verify_remote_overlay(app, &overlay, &window).await?;
         let snapshot_request = json!({"action":"snapshot","game":"Capture fixture"});
-        let (frame, _) = connect(port, &key, snapshot_request.clone()).await?;
+        let (frame, _) = connect(port, &key, snapshot_request).await?;
         if !frame["image"].as_str().is_some_and(|s| s.starts_with("data:image/jpeg;base64,"))
             || !frame["lines"].as_array().is_some_and(|rows| rows.iter().any(|r|
                 r["id"].as_str().is_some_and(|id| id.starts_with("frame/")) && r["words"][0]["bounding_rect"]["x1"].is_number()))
         {
             return Err(format!("No selectable text in the remote screenshot: {}", frame["warning"]));
         }
+        if frame["ocrSource"] != "auto" || !frame["capturedAt"].is_number() {
+            return Err("The reader started another OCR scan after Auto OCR had processed the game.".into());
+        }
+        let other_game = json!({"action":"snapshot","game":"Unshared game"});
+        if connect(port, &key, other_game).await.is_ok() {
+            return Err("A snapshot succeeded for a game the device was not sharing".into());
+        }
+        verify_remote_overlay(app, &overlay, &window).await?;
         drop(socket);
         if let Ok(term) = std::env::var("GSM_REMOTE_TEST_TERM") {
             let (lookup, _) = connect(port, &key, json!({"action":"lookup","text":term})).await?;

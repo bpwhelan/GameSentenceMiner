@@ -85,7 +85,8 @@ impl Projection {
         }
         let r = self.pending_scan.take().unwrap();
         let cmd = json!({"action":"scan","line_id":r.line_id,"line_scene":r.scene,"text":r.text,
-            "precomputed":r.metadata.get("dict_from_ocr"),"source_instance":r.source_instance,"source":r.source_kind,"retries":5,
+            "precomputed":r.metadata.get("dict_from_ocr"),"ocr_scene":r.metadata.get("ocr_scene"),"ocr_engine":r.metadata.get("ocr_engine"),
+            "source_instance":r.source_instance,"source":r.source_kind,"retries":5,
             "manual":matches!(r.source_kind,"hotkey"|"manual"|"ocr_manual"|"screen_cropper"|"secondary")});
         let _ = actor.command(crate::overlay_host::OVERLAY_MAIN_LABEL, cmd);
     }

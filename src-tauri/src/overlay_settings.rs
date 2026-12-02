@@ -146,6 +146,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "gamepadYomitanApiUrl"
             | "gamepadQuickActionsQuestion"
             | "engine_v2"
+            | "reuse_ocr_positions"
             | "monitor_to_capture"
             | "monitor_to_capture_id"
             | "periodic"
@@ -169,6 +170,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
 /// Mapping from GSM backend (`config.json` `overlay.*`) field names to overlay UI setting keys.
 pub const GSM_OWNED_OVERLAY_FIELD_MAP: &[(&str, &str)] = &[
     ("engine_v2", "engine_v2"),
+    ("reuse_ocr_positions", "reuse_ocr_positions"),
     ("monitor_to_capture", "monitor_to_capture"),
     ("monitor_to_capture_id", "monitor_to_capture_id"),
     ("periodic", "periodic"),
@@ -340,6 +342,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "magpieCompatibility": true,
         // GSM-owned OCR defaults mirrored locally for immediate UI readiness
         "engine_v2": if cfg!(windows) { "oneocr" } else { "meikiocr" },
+        "reuse_ocr_positions": true,
         "monitor_to_capture": 0,
         "monitor_to_capture_id": "",
         "periodic": false,
@@ -1360,13 +1363,17 @@ mod tests {
             "ocr_area_config_include_secondary_areas": true,
             "ocr_area_config_use_exclusion_zones": true,
             "ocr_full_screen_instead_of_obs": true,
-            "use_ocr_result_v2": true,
+            "use_ocr_result_v2": false,
             "supplement_ocr_result_with_overlay": false,
             "use_text_filtering": false,
             "adaptive_ocr_retries": false,
         });
         apply_gsm_owned_config_update(&mut settings, old_profile.as_object().unwrap());
-        assert_eq!(Value::Object(settings), json!({"base_scale": 0.5, "adaptive_ocr_retries": false}));
+        assert_eq!(default_user_settings_map()["reuse_ocr_positions"], true);
+        assert_eq!(Value::Object(settings.clone()), json!({"base_scale": 0.5, "adaptive_ocr_retries": false}));
+        let saved = json!({"reuse_ocr_positions": false});
+        apply_gsm_owned_config_update(&mut settings, saved.as_object().unwrap());
+        assert_eq!(settings["reuse_ocr_positions"], false);
     }
 
     #[cfg(target_os = "linux")]

@@ -39,6 +39,72 @@ struct Sample {
     cards: usize,
 }
 
+struct Totals {
+    chars: usize,
+    cards: usize,
+    active_seconds: f64,
+    raw_time: f64,
+    pending: f64,
+    cph: u64,
+}
+
+fn totals_for_game(
+    timeline: &[Sample],
+    matches: impl Fn(&Sample) -> bool,
+    interrupted: impl Fn(f64, f64) -> bool,
+    gap: f64,
+    last: Option<f64>,
+    now: f64,
+) -> Totals {
+    let mut pending = 0.;
+    let mut active_time = DurationSum::default();
+    let mut raw_time = 0.;
+    let (mut chars, mut cards, mut lines) = (0, 0, 0);
+    for group in timeline.chunk_by(|a, b| matches(a) == matches(b) && b.time - a.time <= gap) {
+        if !matches(&group[0]) {
+            continue;
+        }
+        lines += group.len();
+        chars += group.iter().map(|s| s.chars).sum::<usize>();
+        cards += group.iter().map(|s| s.cards).sum::<usize>();
+        let pairs = group.windows(2).map(|w| {
+            (
+                w[1].time - w[0].time,
+                w[0].chars as f64,
+                interrupted(w[0].time, w[1].time),
+            )
+        });
+        let pace = median_pace(pairs.clone().filter(|p| !p.2).map(|(dt, n, _)| (dt, n)));
+        for (dt, n, cut) in pairs {
+            let credit = if cut {
+                0.
+            } else {
+                dt.min(reading_cap(n, pace))
+            };
+            active_time.add(credit);
+            raw_time += if dt <= RAW_GAP_LIMIT { dt } else { credit };
+        }
+        let tail = group.last().unwrap();
+        if Some(tail.time) == last && !interrupted(tail.time, now) {
+            pending = reading_cap(tail.chars as f64, pace);
+        }
+    }
+    let active_seconds = active_time.seconds();
+    let cph = if lines >= 5 && active_seconds > 5. {
+        (chars as f64 * 3600. / active_seconds) as u64
+    } else {
+        0
+    };
+    Totals {
+        chars,
+        cards,
+        active_seconds,
+        raw_time,
+        pending,
+        cph,
+    }
+}
+
 fn boundary(date: NaiveDate, hour: u32) -> Result<f64> {
     let local = date
         .and_hms_opt(hour, 0, 0)
@@ -186,47 +252,19 @@ impl Today {
             }
         };
         let breaks = reading_breaks(conn, start, now)?;
-        let interrupted = |a, b| {
-            breaks
-                .get(breaks.partition_point(|t| *t < a))
-                .is_some_and(|t| *t < b)
-        };
+        let interrupted = |a, b| breaks.interrupted(a, b);
         let current_game = matches_name(&self.scene);
         let last = self.lines.last().filter(|_| current_game).map(|l| l.2);
         let active = last.is_some_and(|t| (start..=now).contains(&t) && now - t <= gap);
-        let mut pending = 0.;
-        let mut active_time = DurationSum::default();
-        let mut raw_time = 0.;
-        let (mut chars, mut cards, mut lines) = (0, 0, 0);
-        for group in timeline.chunk_by(|a, b| matches(a) == matches(b) && b.time - a.time <= gap) {
-            if !matches(&group[0]) {
-                continue;
-            }
-            lines += group.len();
-            chars += group.iter().map(|s| s.chars).sum::<usize>();
-            cards += group.iter().map(|s| s.cards).sum::<usize>();
-            let pairs = group.windows(2).map(|w| {
-                (
-                    w[1].time - w[0].time,
-                    w[0].chars as f64,
-                    interrupted(w[0].time, w[1].time),
-                )
-            });
-            let pace = median_pace(pairs.clone().filter(|p| !p.2).map(|(dt, n, _)| (dt, n)));
-            for (dt, n, cut) in pairs {
-                let credit = if cut {
-                    0.
-                } else {
-                    dt.min(reading_cap(n, pace))
-                };
-                active_time.add(credit);
-                raw_time += if dt <= RAW_GAP_LIMIT { dt } else { credit };
-            }
-            let tail = group.last().unwrap();
-            if Some(tail.time) == last && !interrupted(tail.time, now) {
-                pending = reading_cap(tail.chars as f64, pace);
-            }
-        }
+        let totals = totals_for_game(&timeline, matches, interrupted, gap, last, now);
+        let Totals {
+            chars,
+            cards,
+            active_seconds: seconds,
+            mut raw_time,
+            pending,
+            cph,
+        } = totals;
         if let Some(t) = last.filter(|_| active) {
             let dt = now - t;
             raw_time += if dt <= RAW_GAP_LIMIT {
@@ -235,14 +273,13 @@ impl Today {
                 dt.min(pending)
             };
         }
-        let seconds = active_time.seconds();
         let round = |v: f64| (v * 10.).round_ties_even() / 10.;
         Ok(
             json!({"scope":"today","updated_at":now,"game_name":scene,"game_id":id,"session_active":active,
             "session_start_time":self.lines.first().filter(|_| current_game).map(|l| l.2),
             "last_line_time":last,"session_expires_at":last.filter(|_|active).map(|t|t+gap),
             "raw_time_gap_limit_seconds":RAW_GAP_LIMIT,"raw_time_pending_active_seconds":pending,
-            "values":{"chars_per_hour":if lines>=5 && seconds>5. {(chars as f64*3600./seconds) as u64} else {0},
+            "values":{"chars_per_hour":cph,
             "total_characters":chars,"active_reading_time":round(seconds),"raw_reading_time":round(raw_time),"cards_mined":cards}}),
         )
     }

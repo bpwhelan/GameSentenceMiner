@@ -267,7 +267,7 @@ pub struct Prepared {
     pub image: RgbaImage,
     pub offset: (u32, u32),
     pub excluded: Vec<[u32; 4]>,
-    pub regions: Vec<([u32; 4], [u32; 4])>,
+    pub regions: Vec<pipeline::PackedRegion>,
     pub exclusive: Vec<[u32; 4]>,
     pub black_holes: Vec<[u32; 4]>,
 }
@@ -384,7 +384,7 @@ pub fn prepare(
             let (mut x, mut height) = (0, 0);
             for r in row {
                 let (w, h) = (r[2] - r[0], r[3] - r[1]);
-                regions.push(([x, y, x + w, y + h], r));
+                regions.push(pipeline::PackedRegion { source: r, at: [x, y] });
                 x += w + gap;
                 height = height.max(h);
             }
@@ -396,7 +396,8 @@ pub fn prepare(
             return None;
         }
         let mut packed = RgbaImage::from_pixel(width, height, image::Rgba([0, 0, 0, 255]));
-        for (dest, src) in &regions {
+        for region in &regions {
+            let src = region.source;
             let pixels = image::imageops::crop_imm(
                 &crop,
                 src[0] - bounds[0],
@@ -405,7 +406,7 @@ pub fn prepare(
                 src[3] - src[1],
             )
             .to_image();
-            image::imageops::replace(&mut packed, &pixels, dest[0] as i64, dest[1] as i64);
+            image::imageops::replace(&mut packed, &pixels, region.at[0] as i64, region.at[1] as i64);
         }
         crop = packed;
     }
@@ -441,35 +442,17 @@ pub fn finish(
     replacements: &Value,
     apply_size_threshold: bool,
 ) -> Result<bool, String> {
-    for line in &mut result.lines {
-        let center = (
-            (line.bounds[0] + line.bounds[2]) / 2.,
-            (line.bounds[1] + line.bounds[3]) / 2.,
-        );
-        let offset = prepared
-            .regions
-            .iter()
-            .find(|(r, _)| {
-                center.0 >= r[0] as f64
-                    && center.0 < r[2] as f64
-                    && center.1 >= r[1] as f64
-                    && center.1 < r[3] as f64
-            })
-            .map(|(dest, src)| {
-                (
-                    src[0] as f64 - dest[0] as f64,
-                    src[1] as f64 - dest[1] as f64,
-                )
-            })
-            .unwrap_or((prepared.offset.0 as f64, prepared.offset.1 as f64));
-        pipeline::remap_line(line, offset, (1., 1.));
-    }
     let language = settings["language"]
         .as_str()
         .unwrap_or("ja")
         .split(['-', '_'])
         .next()
         .unwrap_or("ja");
+    if prepared.regions.is_empty() {
+        result.remap((prepared.offset.0 as f64, prepared.offset.1 as f64), (1., 1.));
+    } else {
+        result.lines = pipeline::restore_packed_lines(std::mem::take(&mut result.lines), &prepared.regions, language);
+    }
     let overlaps = |b: [f64; 4], r: &[u32; 4]| {
         b[0] < r[2] as f64 && b[2] > r[0] as f64 && b[1] < r[3] as f64 && b[3] > r[1] as f64
     };
@@ -537,12 +520,18 @@ pub fn finish(
             .collect()
     };
     for line in &mut result.lines {
+        let original = (!rules.is_empty() && !line.words.is_empty()).then(|| line.text.clone());
         for &(from, to) in &rules {
             line.text = if let Some(pattern) = from.strip_prefix("re:") {
                 replacements::replace(&line.text, pattern, to)?
             } else {
                 replace_literal(&line.text, from, to)
             };
+        }
+        // A replacement can span several words or change length. The line box
+        // still locates the corrected text, but the old lookup targets do not.
+        if original.is_some_and(|text| line.text != text) {
+            line.words.clear();
         }
     }
     result.text = result
@@ -852,6 +841,7 @@ mod tests {
             black_holes: vec![],
         };
         let mut result = line("日本語の文章");
+        result.lines[0].words = vec![line("日本語の文章").lines.remove(0)];
         finish(
             &mut result,
             &prepared,
@@ -861,6 +851,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.text, "翻訳の文章");
+        assert!(result.lines[0].words.is_empty());
     }
     #[test]
     fn packed_regions_restore_source_coordinates_and_exclusive_text_wins() {

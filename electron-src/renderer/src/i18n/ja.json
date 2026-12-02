@@ -480,6 +480,7 @@
       "overlay_scan_on_overlay_activation": "オーバーレイを開くとスキャン",
       "overlay_text_appears_instantly": "テキストが一括表示される",
       "overlay_adaptive_ocr_retries": "OCR の積極的な再試行",
+      "overlay_reuse_ocr_positions": "GSM OCR が読み取ったテキストと位置をオーバーレイに使用",
       "overlay_inject_scanned_lines": "スキャンした行をテキストフィードに送信",
       "overlay_base_scale": "オーバーレイOCRのキャプチャ倍率",
       "overlay_minimum_character_size": "最小文字サイズ",

@@ -175,24 +175,26 @@ fn extract_archive(url: &str, root: &Path) -> Result<()> {
 #[cfg(windows)]
 pub mod oneocr;
 
-pub fn screenai_library() -> &'static str {
-    if cfg!(windows) {
-        "chrome_screen_ai.dll"
-    } else if cfg!(target_os = "macos") {
-        "libchromescreenai.dylib"
-    } else {
-        "libchromescreenai.so"
-    }
-}
-pub fn ensure_screenai() -> Result<PathBuf> {
-    let root = home()?.join(".config/screen_ai");
-    let find = || {
-        [root.clone(), root.join("resources")]
-            .into_iter()
-            .find(|p| {
-                p.join(screenai_library()).is_file() && p.join("files_list_ocr.txt").is_file()
-            })
+fn find_screenai_library(root: &Path, os: &str) -> Option<PathBuf> {
+    let names: &[&str] = match os {
+        "windows" => &["chrome_screen_ai.dll"],
+        "macos" => &["libchromescreenai.dylib", "libchromescreenai.so"],
+        _ => &["libchromescreenai.so"],
     };
+    [root.to_owned(), root.join("resources")]
+        .into_iter()
+        .filter(|dir| dir.join("files_list_ocr.txt").is_file())
+        .find_map(|dir| {
+            names
+                .iter()
+                .map(|name| dir.join(name))
+                .find(|p| p.is_file())
+        })
+}
+
+pub(crate) fn ensure_screenai_library() -> Result<PathBuf> {
+    let root = home()?.join(".config/screen_ai");
+    let find = || find_screenai_library(&root, std::env::consts::OS);
     if let Some(path) = find() {
         return Ok(path);
     }
@@ -212,4 +214,47 @@ pub fn ensure_screenai() -> Result<PathBuf> {
         &root,
     )?;
     find().context("ScreenAI archive is missing its runtime or manifest")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_screenai_accepts_the_archive_name_and_prefers_an_existing_dylib() {
+        let root = tempfile::tempdir().unwrap();
+        let resources = root.path().join("resources");
+        std::fs::create_dir(&resources).unwrap();
+        std::fs::write(resources.join("files_list_ocr.txt"), []).unwrap();
+
+        let so = resources.join("libchromescreenai.so");
+        std::fs::write(&so, []).unwrap();
+        assert_eq!(
+            find_screenai_library(root.path(), "macos"),
+            Some(so.clone())
+        );
+
+        let dylib = resources.join("libchromescreenai.dylib");
+        std::fs::write(&dylib, []).unwrap();
+        assert_eq!(
+            find_screenai_library(root.path(), "macos"),
+            Some(dylib.clone())
+        );
+        std::fs::remove_file(so).unwrap();
+        assert_eq!(find_screenai_library(root.path(), "macos"), Some(dylib));
+    }
+
+    #[test]
+    fn screenai_requires_the_manifest_beside_the_library() {
+        let root = tempfile::tempdir().unwrap();
+        let resources = root.path().join("resources");
+        std::fs::create_dir(&resources).unwrap();
+        let library = root.path().join("libchromescreenai.so");
+        std::fs::write(&library, []).unwrap();
+        std::fs::write(resources.join("files_list_ocr.txt"), []).unwrap();
+        assert_eq!(find_screenai_library(root.path(), "macos"), None);
+
+        std::fs::write(root.path().join("files_list_ocr.txt"), []).unwrap();
+        assert_eq!(find_screenai_library(root.path(), "macos"), Some(library));
+    }
 }

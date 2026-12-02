@@ -260,19 +260,14 @@ mod native_impl {
 
     impl Engine {
         fn new() -> Result<Self> {
-            let resource_dir = screenai_resource_directory()?;
-            let library_path = resource_dir.join(crate::models::screenai_library());
-            if !library_path.is_file() {
-                bail!("ScreenAI runtime not found: {}", library_path.display());
-            }
-            if !resource_dir.join("files_list_ocr.txt").is_file() {
-                bail!(
-                    "ScreenAI OCR resource manifest not found: {}",
-                    resource_dir.display()
-                );
-            }
-            let file_bytes = resource_total_bytes(&resource_dir);
-            let _ = RESOURCES.set(ResourceState { root: resource_dir });
+            let library_path = crate::models::ensure_screenai_library()?;
+            let resource_dir = library_path
+                .parent()
+                .context("Missing ScreenAI resource directory")?;
+            let file_bytes = resource_total_bytes(resource_dir);
+            let _ = RESOURCES.set(ResourceState {
+                root: resource_dir.to_owned(),
+            });
 
             let (api, reg) = super::super::telemetry::ModelRegistration::measure_load(
                 "screenai",
@@ -331,10 +326,6 @@ mod native_impl {
             unsafe { (self.api.free_result)(result) };
             parsed
         }
-    }
-
-    fn screenai_resource_directory() -> Result<PathBuf> {
-        crate::models::ensure_screenai()
     }
 
     fn parse_visual_annotation(bytes: &[u8]) -> Result<Recognition> {

@@ -8,6 +8,7 @@ mod anki_notes;
 mod anki_report_cache;
 pub mod anki_sync;
 pub mod capture;
+pub mod mobile;
 pub mod exstatic;
 pub mod kizuna;
 pub mod kechimochi;

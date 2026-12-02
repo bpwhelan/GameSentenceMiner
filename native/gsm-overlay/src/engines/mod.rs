@@ -202,7 +202,7 @@ impl Engines {
                     composite::pack(image, &boxes.iter().map(|b| b.edges()).collect::<Vec<_>>())
                 {
                     let result = self.recognize(&batch.image, "lens", language)?;
-                    lines.extend(batch.restore(result.lines));
+                    lines.extend(batch.restore(result.lines, language));
                 }
                 Ok(Recognition::from_lines(lines))
             }
