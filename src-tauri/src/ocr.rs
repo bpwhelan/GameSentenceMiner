@@ -381,23 +381,37 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 (image, dimensions)
             } else {
                 let capture_service = app.state::<crate::obs::Obs>();
-                if !capture_service.native_enabled() && config["target_id"].is_null() && config["capture_kind"] != "obs" {
+                let obs_source = config["capture_source"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| config["source_name"].as_str())
+                    .or_else(|| config["scene"].as_str())
+                    .filter(|s| !s.is_empty() && config["obs"].is_object());
+                if !capture_service.native_enabled()
+                    && config["target_id"].is_null()
+                    && config["capture_kind"] != "obs"
+                    && obs_source.is_none()
+                {
                     return Err("Waiting for a game capture target".into());
                 }
                 let image = if capture_service.native_enabled() {
                     capture_service.native_frame(config["scene"].as_str().unwrap_or(""))?
-                } else if config["capture_kind"] == "obs" {
-                    (*obs_capture.grab(
-                        &config["obs"],
-                        config["capture_source"]
-                            .as_str()
-                            .filter(|s| !s.is_empty())
-                            .or(config["scene"].as_str())
-                            .unwrap_or(""),
-                    )?)
-                    .clone()
+                } else if config["capture_kind"] == "obs"
+                    || (config["target_id"].is_null() && obs_source.is_some())
+                {
+                    let source = obs_source.ok_or("Missing OBS capture source")?;
+                    (*obs_capture.grab(&config["obs"], source)?).clone()
                 } else {
-                    capture_frame(&config, &mut capture)?
+                    match capture_frame(&config, &mut capture) {
+                        Ok(image) => image,
+                        Err(native_err) => match obs_source {
+                            Some(source) => (*obs_capture.grab(&config["obs"], source).map_err(
+                                |obs_err| format!("Native capture: {native_err}. OBS fallback: {obs_err}"),
+                            )?)
+                            .clone(),
+                            None => return Err(native_err),
+                        },
+                    }
                 };
                 #[cfg(windows)]
                 capture.set_interval(period.min(Duration::from_millis(100)));

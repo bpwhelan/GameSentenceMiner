@@ -618,10 +618,7 @@ async fn build_native_ocr_config(
         .cloned()
         .unwrap_or(Value::Null);
     let process_path = context.get("process_path").cloned().unwrap_or(Value::Null);
-    let available = context
-        .get("available")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let available = native_context_available(context);
 
     json!({
         "profile": paths.active.to_string_lossy(),
@@ -667,6 +664,14 @@ fn native_ocr_settings(ocr_config: &Value, scene_settings: &Value) -> Value {
         }
     }
     settings
+}
+
+fn native_context_available(context: &Value) -> bool {
+    context.get("available").and_then(Value::as_bool) == Some(true)
+        || context
+            .get("obs_fallback_available")
+            .and_then(Value::as_bool)
+            == Some(true)
 }
 
 async fn fetch_native_context(app: &tauri::AppHandle) -> Value {
@@ -1849,5 +1854,21 @@ mod tests {
             scan_scene_engine_candidates(&cloud_without_oneocr, true),
             vec!["oneocr", "screenai"]
         );
+    }
+
+    #[test]
+    fn native_context_available_accepts_obs_fallback() {
+        assert!(!native_context_available(&json!({
+            "available": false,
+            "obs_fallback_available": false,
+        })));
+        assert!(native_context_available(&json!({
+            "available": false,
+            "obs_fallback_available": true,
+        })));
+        assert!(native_context_available(&json!({
+            "available": true,
+            "obs_fallback_available": false,
+        })));
     }
 }
