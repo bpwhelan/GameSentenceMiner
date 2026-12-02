@@ -307,7 +307,9 @@ pub fn splice(
     // Single-pass assembly directly into one pre-allocated output buffer (eliminating 2 extra
     // full-buffer allocations and copies).
     let kept_frames: usize = bounds
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| pair[1].saturating_sub(pair[0]))
         .sum();
     let mut flat = Vec::with_capacity(kept_frames * channels);
@@ -316,7 +318,7 @@ pub fn splice(
     flat.extend_from_slice(&samples[first_lo..first_hi]);
 
     let mut timeline_cuts = Vec::with_capacity(cuts.len());
-    for (&(start, end), pair) in cuts.iter().zip(bounds[2..].chunks_exact(2)) {
+    for (&(start, end), pair) in cuts.iter().zip(bounds[2..].as_chunks::<2>().0) {
         let piece_start_frame = pair[0];
         let piece_end_frame = pair[1];
         let next_frames = piece_end_frame.saturating_sub(piece_start_frame);

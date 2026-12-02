@@ -9,7 +9,10 @@ use serde_json::{json, Value};
 use std::path::Path;
 mod scenes;
 mod metadata;
-pub use metadata::{igdb_slug, CharacterSource, MetadataLink, MetadataProvider, RefreshGame, RefreshPlan, RepullSources, RepullTarget};
+pub use metadata::{
+    igdb_slug, CharacterSource, MetadataLink, MetadataProvider, MetadataUpgrade, RefreshGame,
+    RefreshPlan, RepullSources, RepullTarget,
+};
 pub use scenes::SceneEdit;
 
 pub enum Edit {

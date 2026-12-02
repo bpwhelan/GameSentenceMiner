@@ -50,61 +50,61 @@ pub enum Dialog {
         default_order: Option<String>,
         default_delete_duplicate: Option<bool>,
     },
-    AnkiConfirmation {
-        expression: String,
-        sentence: String,
-        screenshot_path: Option<String>,
-        previous_screenshot_path: Option<String>,
-        audio_path: Option<String>,
-        translation: Option<String>,
-        #[serde(default)]
-        screenshot_timestamp: f64,
-        #[serde(default)]
-        previous_screenshot_timestamp: f64,
-        #[serde(default)]
-        pending_animated: bool,
-        #[serde(default)]
-        reusing_audio: bool,
-        #[serde(default)]
-        reusing_screenshot: bool,
-        #[serde(default)]
-        overlay_only: bool,
-        #[serde(default)]
-        video_path: Option<String>,
-        #[serde(default)]
-        start_time: Option<f64>,
-        #[serde(default)]
-        end_time: Option<f64>,
-        #[serde(default)]
-        vad_result: Option<Value>,
-        #[serde(default)]
-        audio_edit_context: Option<Value>,
-        #[serde(default)]
-        mined_line: Option<Value>,
-        #[serde(default)]
-        selected_lines: Option<Vec<Value>>,
-        #[serde(default)]
-        anki_card_creation_time: Option<String>,
-    },
+    AnkiConfirmation(Box<AnkiConfirmation>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnkiConfirmation {
+    pub(crate) expression: String,
+    pub(crate) sentence: String,
+    pub(crate) screenshot_path: Option<String>,
+    pub(crate) previous_screenshot_path: Option<String>,
+    pub(crate) audio_path: Option<String>,
+    pub(crate) translation: Option<String>,
+    #[serde(default)]
+    pub(crate) screenshot_timestamp: f64,
+    #[serde(default)]
+    pub(crate) previous_screenshot_timestamp: f64,
+    #[serde(default)]
+    pub(crate) pending_animated: bool,
+    #[serde(default)]
+    pub(crate) reusing_audio: bool,
+    #[serde(default)]
+    pub(crate) reusing_screenshot: bool,
+    #[serde(default)]
+    pub(crate) overlay_only: bool,
+    #[serde(default)]
+    pub(crate) video_path: Option<String>,
+    #[serde(default)]
+    pub(crate) start_time: Option<f64>,
+    #[serde(default)]
+    pub(crate) end_time: Option<f64>,
+    #[serde(default)]
+    pub(crate) vad_result: Option<Value>,
+    #[serde(default)]
+    pub(crate) audio_edit_context: Option<Value>,
+    #[serde(default)]
+    pub(crate) mined_line: Option<Value>,
+    #[serde(default)]
+    pub(crate) selected_lines: Option<Vec<Value>>,
+    #[serde(default)]
+    pub(crate) anki_card_creation_time: Option<String>,
 }
 
 pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, String> {
     match dialog {
-        Dialog::SessionReview => return crate::card_dialog::open_review(app).await,
-        Dialog::RecommendedAnkiSetup => return crate::recommended_anki::open(app).await,
+        Dialog::SessionReview => crate::card_dialog::open_review(app).await,
+        Dialog::RecommendedAnkiSetup => crate::recommended_anki::open(app).await,
         Dialog::FuriganaPreview {
             current_sensitivity,
             image_path,
-        } => {
-            return crate::ocr_preview::open(app, current_sensitivity, image_path, false).await;
-        }
+        } => crate::ocr_preview::open(app, current_sensitivity, image_path, false).await,
         Dialog::MinimumCharacterSize {
             current_size,
             image_path,
             for_overlay,
-        } => {
-            return crate::ocr_preview::open(app, current_size, image_path, for_overlay).await;
-        }
+        } => crate::ocr_preview::open(app, current_size, image_path, for_overlay).await,
         Dialog::AreaSelector {
             window_name,
             use_window_as_config,
@@ -113,7 +113,7 @@ pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, Strin
             single_area_mode,
         } => {
             use crate::ocr_coordinator::desktop_selector::{self, Options};
-            return desktop_selector::open(
+            desktop_selector::open(
                 app,
                 Options {
                     window_name,
@@ -124,43 +124,41 @@ pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, Strin
                     ..Default::default()
                 },
             )
-            .await;
+            .await
         }
         Dialog::MonitorSelector { monitor_index } => {
             use crate::ocr_coordinator::desktop_selector::{self, Options};
-            return desktop_selector::open(
+            desktop_selector::open(
                 app,
                 Options {
                     monitor: Some(monitor_index),
                     ..Default::default()
                 },
             )
-            .await;
+            .await
         }
-        Dialog::AnkiConfirmation { .. } => {
+        Dialog::AnkiConfirmation(_) => {
             let request = serde_json::to_value(dialog).map_err(|e| e.to_string())?;
-            return crate::card_dialog::open_confirmation(app, request).await;
+            crate::card_dialog::open_confirmation(app, request).await
         }
         Dialog::Settings {
             root_tab_key,
             subtab_key,
-        } => {
-            return open_settings(app, root_tab_key, subtab_key).await;
-        }
+        } => open_settings(app, root_tab_key, subtab_key).await,
         Dialog::AnkiFieldGrouping {
             expression,
             candidates,
             default_order,
             default_delete_duplicate,
         } => {
-            return crate::anki_group::chooser::open(
+            crate::anki_group::chooser::open(
                 app,
                 expression,
                 candidates,
                 default_order,
                 default_delete_duplicate,
             )
-            .await;
+            .await
         }
         Dialog::ScreenshotSelector {
             video_path,
@@ -170,12 +168,12 @@ pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, Strin
             let selected =
                 crate::screenshot_selector::open(app, video_path.clone().into(), timestamp, mode)
                     .await?;
-            return Ok(match selected {
+            Ok(match selected {
                 Some(selection) => {
                     json!({"source_path":video_path,"items":selection.release().into_iter().map(|(path,start)|json!({"path":path,"start":start})).collect::<Vec<_>>() })
                 }
                 None => Value::Null,
-            });
+            })
         }
     }
 }
@@ -209,4 +207,22 @@ pub(crate) async fn open_settings(
     subtab_key: String,
 ) -> Result<Value, String> {
     crate::mining_settings::open(app, root_tab_key, subtab_key).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn confirmation_preserves_the_flat_dialog_payload() {
+        let mut request =
+            json!({"dialog":"ankiConfirmation", "expression":"word", "sentence":"a sentence"});
+        let dialog: Dialog = serde_json::from_value(request.clone()).unwrap();
+        let encoded = serde_json::to_value(dialog).unwrap();
+        assert_eq!(encoded["dialog"], "ankiConfirmation");
+        assert_eq!(encoded["sentence"], "a sentence");
+        assert_eq!(encoded["screenshot_timestamp"], 0.0);
+        request["unexpected"] = true.into();
+        assert!(serde_json::from_value::<Dialog>(request).is_err());
+    }
 }

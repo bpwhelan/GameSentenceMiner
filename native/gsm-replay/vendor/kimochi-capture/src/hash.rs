@@ -190,9 +190,8 @@ mod tests {
         assert_eq!(hash, format!("{:016x}", 0u64));
 
         let mut mirrored = ramp(64, 64);
-        for row in mirrored.chunks_exact_mut(64 * 4) {
-            let flipped: Vec<u8> = row.chunks_exact(4).rev().flatten().copied().collect();
-            row.copy_from_slice(&flipped);
+        for row in mirrored.as_chunks_mut::<{ 64 * 4 }>().0 {
+            row.as_chunks_mut::<4>().0.reverse();
         }
         assert_eq!(
             dhash_rgba(&mirrored, 64, 64).unwrap(),

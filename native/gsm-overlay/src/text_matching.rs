@@ -110,11 +110,12 @@ pub fn matching_blocks(reference: &str, candidate: &str) -> Vec<(usize, usize, u
     blocks.sort_unstable();
     let mut merged: Vec<Block> = Vec::with_capacity(blocks.len());
     for block in blocks {
-        if let Some(last) = merged.last_mut() {
-            if last.0 + last.2 == block.0 && last.1 + last.2 == block.1 {
-                last.2 += block.2;
-                continue;
-            }
+        if let Some(last) = merged.last_mut()
+            && last.0 + last.2 == block.0
+            && last.1 + last.2 == block.1
+        {
+            last.2 += block.2;
+            continue;
         }
         merged.push(block);
     }

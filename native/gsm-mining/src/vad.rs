@@ -123,7 +123,7 @@ pub fn load_pcm16_mono_wav(path: &Path) -> Result<Vec<i16>, String> {
     let sample_count = raw.len() / 2;
     if channels == 1 {
         let mut out = Vec::with_capacity(sample_count);
-        for chunk in raw.chunks_exact(2) {
+        for chunk in raw.as_chunks::<2>().0 {
             out.push(i16::from_le_bytes([chunk[0], chunk[1]]));
         }
         Ok(out)
@@ -244,9 +244,9 @@ pub fn load_firered_cmvn(path: &Path) -> Result<(Vec<f32>, Vec<f32>), String> {
         return Err("Truncated CMVN matrix data".into());
     }
     let mut stats = vec![0.0f64; rows * cols];
-    for i in 0..rows * cols {
+    for (i, stat) in stats.iter_mut().enumerate() {
         let off = pos + i * item_size;
-        stats[i] = if item_size == 8 {
+        *stat = if item_size == 8 {
             f64::from_le_bytes(data[off..off + 8].try_into().unwrap())
         } else {
             f32::from_le_bytes(data[off..off + 4].try_into().unwrap()) as f64
@@ -306,7 +306,7 @@ impl KaldiFbank {
             let mut first_index = None;
             let mut last_index = 0usize;
             let mut weights = vec![0.0f32; num_fft_bins];
-            for i in 0..num_fft_bins {
+            for (i, weight) in weights.iter_mut().enumerate() {
                 let freq = fft_bin_width * i as f64;
                 let m = mel(freq);
                 if m > left_mel && m < right_mel {
@@ -315,7 +315,7 @@ impl KaldiFbank {
                     } else {
                         (right_mel - m) / (right_mel - center_mel)
                     };
-                    weights[i] = w as f32;
+                    *weight = w as f32;
                     if first_index.is_none() {
                         first_index = Some(i);
                     }
@@ -371,12 +371,10 @@ impl KaldiFbank {
             }
             buf_re[0] *= 1.0 - 0.97;
             // 4. Povey window + zero-pad to 512
-            for i in 0..frame_len {
-                buf_re[i] *= self.povey_window[i];
+            for (sample, weight) in buf_re[..frame_len].iter_mut().zip(&self.povey_window) {
+                *sample *= weight;
             }
-            for i in frame_len..512 {
-                buf_re[i] = 0.0;
-            }
+            buf_re[frame_len..].fill(0.0);
             buf_im.fill(0.0);
 
             // 5. 512-point radix-2 FFT
@@ -412,14 +410,14 @@ fn fft_512_tables() -> &'static Fft512Tables {
         let n = 512usize;
         let mut bit_rev = [0u16; 512];
         let mut j = 0usize;
-        for i in 1..n {
+        for index in &mut bit_rev[1..] {
             let mut bit = n >> 1;
             while j & bit != 0 {
                 j ^= bit;
                 bit >>= 1;
             }
             j ^= bit;
-            bit_rev[i] = j as u16;
+            *index = j as u16;
         }
         let mut twiddles = Vec::with_capacity(511);
         let mut len = 2usize;
@@ -439,8 +437,8 @@ fn fft_512_tables() -> &'static Fft512Tables {
 /// Fast in-place 512-point radix-2 Cooley-Tukey FFT using precomputed bit-reversal & twiddle tables.
 fn fft_512(re: &mut [f32; 512], im: &mut [f32; 512]) {
     let tables = fft_512_tables();
-    for i in 1..512 {
-        let j = tables.bit_rev[i] as usize;
+    for (i, &reversed) in tables.bit_rev.iter().enumerate().skip(1) {
+        let j = usize::from(reversed);
         if i < j {
             re.swap(i, j);
             im.swap(i, j);
@@ -667,13 +665,11 @@ impl FireRedPostprocessor {
         }
         let n = decisions.len();
         let mut out = vec![0u8; n];
-        for i in 0..n {
-            if decisions[i] == 1 {
+        for (i, &decision) in decisions.iter().enumerate() {
+            if decision == 1 {
                 let lo = i.saturating_sub(ext);
                 let hi = (i + ext + 1).min(n);
-                for d in &mut out[lo..hi] {
-                    *d = 1;
-                }
+                out[lo..hi].fill(1);
             }
         }
         out

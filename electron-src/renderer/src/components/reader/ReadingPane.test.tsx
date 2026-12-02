@@ -107,6 +107,32 @@ describe('ReadingPane', () => {
     expect(container.querySelector('.reading-game-badge')?.textContent).toBe('Steins;Gate');
   });
 
+  it.each([
+    { start: 38, deltaY: -100, limit: 40, buttonLabel: 'Larger reading text' },
+    { start: 18, deltaY: 100, limit: 16, buttonLabel: 'Smaller reading text' },
+  ])('uses Ctrl+wheel to resize reading text and stops at $limit px', async ({ start, deltaY, limit, buttonLabel }) => {
+    localStorage.setItem('gsm-reader-font-size', String(start));
+    await act(async () => {
+      root.render(<ReadingPane active focus={false} onToggleFocus={() => {}} onOpenBrowser={() => {}} />);
+    });
+    const pane = container.querySelector<HTMLElement>('.reading-pane')!;
+    const transcript = pane.querySelector<HTMLElement>('.reading-transcript')!;
+    const wheel = async (ctrlKey: boolean, delta: number) => {
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey, deltaY: delta });
+      await act(async () => { transcript.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(await wheel(false, deltaY)).toBe(false);
+    expect(pane.style.getPropertyValue('--reading-font-size')).toBe(`${start}px`);
+    expect(await wheel(true, deltaY)).toBe(true);
+    expect(await wheel(true, deltaY)).toBe(true);
+    expect(pane.style.getPropertyValue('--reading-font-size')).toBe(`${limit}px`);
+    expect(pane.querySelector<HTMLButtonElement>(`button[aria-label="${buttonLabel}"]`)!.disabled).toBe(true);
+    expect(localStorage.getItem('gsm-reader-font-size')).toBe(String(limit));
+    expect(await wheel(true, -deltaY)).toBe(true);
+    expect(pane.style.getPropertyValue('--reading-font-size')).toBe(`${start}px`);
+  });
+
   it('defaults hover modifier dropdown to shift, updates scan attributes, and persists choice', async () => {
     await act(async () => {
       root.render(

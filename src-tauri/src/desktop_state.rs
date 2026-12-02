@@ -116,7 +116,8 @@ impl DesktopState {
             .lock()
             .unwrap()
             .iter()
-            .filter_map(|(label, scope)| (scope == "desktop").then(|| label.clone()))
+            .filter(|(_, scope)| scope.as_str() == "desktop")
+            .map(|(label, _)| label.clone())
             .collect()
     }
 

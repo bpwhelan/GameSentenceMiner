@@ -1256,6 +1256,16 @@
 .home-reading-desk .home-status-card { margin: 0; padding: 10px 14px; max-height: 148px; border-top: 1px solid var(--gsm-border-subtle); }
 .home-reading-desk .home-status-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 7px; }
 .home-reading-desk .home-status-pill { min-height: 30px; padding: 3px 2px; border: 0; gap: 6px; }
+.home-reading-desk .home-status-card:has(.home-replay-status) { max-height: min(210px, 36vh); }
+.home-replay-status {
+  margin-bottom: 5px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+}
+.home-reading-desk .home-replay-status .home-status-pill { grid-template-columns: 6px minmax(0, 1fr) auto; }
+.home-replay-actions { display: flex; align-items: center; gap: 2px; }
+.home-replay-status > p { margin: 4px 2px; font-size: 11px; overflow-wrap: anywhere; }
+.home-replay-status > [role="alert"] { color: var(--gsm-warning-text); }
 .home-reading-desk .game-background-settings > h2 { font-size: 13px; }
 .home-reading-desk[data-reading-focus="true"] { grid-template-columns: minmax(0,1fr); }
 .home-reading-desk[data-reading-focus="true"] > .home-session { display: none; }

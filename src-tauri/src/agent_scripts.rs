@@ -306,9 +306,11 @@ fn extract_script_title_tokens(path: &str) -> Vec<String> {
             || is_hex16
             || is_ps_serial_token(tok)
             || (is_ver && start == 0)
-        {
-            start += 1;
-        } else if start <= 2 && matches!(tok.as_str(), "leaf" | "capcom" | "key" | "atlus" | "nintendo")
+            || (start <= 2
+                && matches!(
+                    tok.as_str(),
+                    "leaf" | "capcom" | "key" | "atlus" | "nintendo"
+                ))
         {
             start += 1;
         } else {

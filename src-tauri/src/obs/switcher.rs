@@ -355,6 +355,7 @@ impl Obs {
     }
     #[cfg(windows)]
     async fn evaluate_scene_switch(&self, app: &tauri::AppHandle) -> Result<(), String> {
+        if self.0.remote.streaming() { return Ok(()); }
         let (foreground, needs_collection) = {
             let state = self.0.state.lock().unwrap();
             let s = &state.switcher;
@@ -491,6 +492,7 @@ impl Obs {
         if self.0.suspended.load(Ordering::SeqCst) || self.0.updating.load(Ordering::SeqCst) {
             return Ok(());
         }
+        if self.0.remote.streaming() { return Ok(()); }
         self.expect_scene(id);
         if self.native_enabled() {
             self.native_action(app, "select", &json!(id)).await?;

@@ -721,8 +721,8 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
             )
         })
         .unwrap_or((1280.0, 1000.0));
-    let width = work_w.min(1280.0).max(800.0);
-    let height = work_h.min(1000.0).max(500.0);
+    let width = work_w.clamp(800.0, 1280.0);
+    let height = work_h.clamp(500.0, 1000.0);
 
     let version = &app.package_info().version;
     let title = format!("GameSentenceMiner v{version}");
@@ -1033,7 +1033,7 @@ pub fn handle_find_in_page_command(app: &AppHandle, label: &str, args: &[Value])
     };
 
     if let Some(body) = script {
-        let _ = window.eval(&format!("(() => {{ try {{ {body} }} catch {{}} }})()"));
+        let _ = window.eval(format!("(() => {{ try {{ {body} }} catch {{}} }})()"));
     }
 }
 
@@ -1242,7 +1242,7 @@ fn on_backend_bus_function(app: &AppHandle, function: &str, data: &Value) {
                 reopen
             };
             maybe_notify_agent_restart_ready(app);
-            emit_to_desktop_windows(app, "gsm-initialized", &[data.clone()]);
+            emit_to_desktop_windows(app, "gsm-initialized", std::slice::from_ref(data));
             let _ = crate::tray::refresh_menu(app);
             sync_tray_visual_state(app);
             if reopen_settings {
@@ -1947,7 +1947,10 @@ async fn handle_agent_bus_request(app: &AppHandle, mut req: Value) {
                     .unwrap()
                     .pending_agent_request_id = Some(reservation.request_id.clone());
 
-                let seconds = (reservation.restart_at.saturating_sub(now_epoch_ms()) + 999) / 1000;
+                let seconds = reservation
+                    .restart_at
+                    .saturating_sub(now_epoch_ms())
+                    .div_ceil(1000);
                 if let Err(err) =
                     show_restart_warning_toast(app, &reservation.reason, seconds.max(1))
                 {

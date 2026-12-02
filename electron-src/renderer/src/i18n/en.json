@@ -1,4 +1,12 @@
 {
+  "remoteCapture": {
+    "title": "Remote capture",
+    "help": "On a trusted network, connect from GSM Remote on Android or Steam Deck. Approve each device here once.",
+    "pair": "Desktop address: {address} · Port: {port}",
+    "lanAddress": "your desktop’s Wi-Fi address",
+    "forget": "Forget all paired devices",
+    "forgotten": "Devices will request approval the next time they connect."
+  },
   "nativeReplay": {
     "settingsTitle": "Capture/OBS",
     "settingsDescription": "Choose a recorder and configure recording quality, resolution, and replay history.",
@@ -2979,6 +2987,9 @@
       "autoHook": "Auto-attach saved hook on next start",
       "copyToClipboard": "Copy processed text to clipboard",
       "flushDelay": "Text revision window (ms):",
+      "adaptiveFlushDelay": "Automatically shorten the revision window",
+      "maxWindow": "Maximum revision window (ms)",
+      "currentWindow": "Current window {ms} ms",
       "manualHook": "Manual hook code (H/R-code, optional):",
       "manualHookHint": "Leave this blank unless you already have a specific H-code or R-code. Most users should start the engine and pick a detected hook instead.",
       "attachManual": "Attach manual hook",

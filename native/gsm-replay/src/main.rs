@@ -161,13 +161,31 @@ impl Service {
                     None => frame_result(&frame),
                 }
             }
-            "start" => {
+            "start" | "start_remote" => {
+                let mut params = params;
+                let remote = if method == "start_remote" {
+                    let input = params
+                        .as_object_mut()
+                        .and_then(|p| p.remove("input"))
+                        .unwrap_or_default();
+                    Some(
+                        serde_json::from_value(input)
+                            .map_err(|e| error("invalid_remote_input", e))?,
+                    )
+                } else {
+                    None
+                };
                 let options: SessionOptions =
                     serde_json::from_value(params).map_err(|e| error("invalid_request", e))?;
-                options.validate()?;
+                if remote.is_none() {
+                    options.validate()?;
+                }
                 // A selection never shares replay history with the previous game.
                 self.session.take();
-                let mut session = Session::start(self.backend.clone(), options)?;
+                let mut session = match remote {
+                    Some(input) => Session::start_remote(options, input)?,
+                    None => Session::start(self.backend.clone(), options)?,
+                };
                 let status = session.status();
                 self.session = Some(session);
                 Ok(json!(status))

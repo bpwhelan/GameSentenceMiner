@@ -645,6 +645,17 @@ pub async fn lookup_reader_dictionary(app: &AppHandle, text: &str) -> Result<Val
     Err("Dictionary lookup timed out.".into())
 }
 
+/// Use the installed reader's lookup and note builder so the phone shares the desktop profile.
+pub(crate) async fn remote_dictionary(app: &AppHandle, text: &str, mine: Option<Value>) -> Result<Value, String> {
+    let (reader, _ext, page, _lease) = prepare_reader(app).await?;
+    let script = format!("({})({})", include_str!("remote_dictionary.js"),
+        json!({"reader":reader, "text":text, "mine":mine}));
+    let result = evaluate_raw(app, &page, &script).await?;
+    if let Some(error) = result["error"].as_str() { return Err(error.to_owned()); }
+    if !result.is_object() { return Err("The desktop dictionary did not respond".into()); }
+    Ok(result)
+}
+
 pub fn find_utf16_offset(haystack: &str, needle: &str) -> usize {
     match haystack.find(needle) {
         Some(byte_idx) => haystack[..byte_idx].encode_utf16().count(),
@@ -870,7 +881,7 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                 }}
                 return {{ profileName: result.profileName }};
             }})()"#,
-            input_json = input.to_string(),
+            input_json = input,
             deadline_num = deadline,
         );
         evaluate_raw(app, &win, &script).await
@@ -1151,7 +1162,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                 }})()"#,
                 act_json = json!(yomitan_act),
                 lang_json = json!(language),
-                rec_json = recommendation.to_string(),
+                rec_json = recommendation,
             );
             evaluate_raw(app, &win, &script).await
         }

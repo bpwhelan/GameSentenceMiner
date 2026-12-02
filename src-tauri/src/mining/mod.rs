@@ -576,14 +576,16 @@ impl MiningService {
                     .ai
                     .translate(
                         &config,
-                        &lines,
-                        sentence,
-                        current_line.as_ref(),
-                        game_title,
-                        &char_ctx,
-                        custom_prompt,
-                        force_refresh,
-                        translation_only,
+                        gsm_mining::ai::TranslationRequest {
+                            lines: &lines,
+                            sentence,
+                            current_line: current_line.as_ref(),
+                            game_title,
+                            character_context: &char_ctx,
+                            custom_prompt,
+                            force_refresh,
+                            translation_only,
+                        },
                     )
                     .await;
                 Ok(json!({ "text": text }))

@@ -68,6 +68,8 @@ pub(super) struct Session {
     recycled: watch::Sender<crate::recycled_lines::Context>,
     wake: Notify,
     #[cfg(windows)]
+    coverage_exclusions: std::sync::RwLock<super::window_state::CoverageExclusions>,
+    #[cfg(windows)]
     pub(super) window_hooks: std::sync::atomic::AtomicBool,
     pub(super) window_dirty: Notify,
 }
@@ -84,6 +86,8 @@ impl Default for Session {
             state: watch::channel(state).0,
             recycled: watch::channel(Default::default()).0,
             wake: Notify::new(),
+            #[cfg(windows)]
+            coverage_exclusions: Default::default(),
             #[cfg(windows)]
             window_hooks: Default::default(),
             window_dirty: Notify::new(),
@@ -112,6 +116,7 @@ impl Session {
         next["active"] = json!(output);
         next["available"] = json!(output == Some(true) && source["on_screen"] != false);
         next["source_name"] = source["name"].clone();
+        if source["kind"] == "remote" { next["remote_capture"] = json!(true); }
         next["capture_kind"] = json!(source["kind"].as_str().unwrap_or("window"));
         if source.is_object() {
             let title = text(source, "name");
@@ -159,9 +164,9 @@ impl Session {
                         path,
                         visible: true,
                     };
-                    let frame = control
-                        .native_window
-                        .sample(&target, title, displays.bounds());
+                    let frame = control.native_window.sample(
+                        &target, title, displays.bounds(), &self.coverage_exclusions.read().unwrap(),
+                    );
                     next["displays"] = json!(displays.bounds());
                     next["window_inactive"] = json!(matches!(
                         frame["data"].as_str(),
@@ -313,16 +318,16 @@ impl Session {
 }
 
 #[derive(Debug, PartialEq)]
-struct Source {
+pub(super) struct Source {
     scene: String,
-    id: String,
+    pub(super) id: String,
     name: String,
     input_kind: String,
     selector: Option<Selector>,
-    item_id: Option<i64>,
-    has_magpie: bool,
+    pub(super) item_id: Option<i64>,
+    pub(super) has_magpie: bool,
     magpie_source: Option<String>,
-    embedded_audio: Option<Value>,
+    pub(super) embedded_audio: Option<Value>,
     browser_source: bool,
     inspected: bool,
 }
@@ -404,6 +409,14 @@ pub(super) fn nonblank_pixels(image: &image::RgbImage, step: usize) -> bool {
 }
 
 impl Obs {
+    #[cfg(windows)]
+    pub(crate) fn set_window_coverage_exclusions(&self, value: &str) {
+        let session = &self.0.session;
+        *session.coverage_exclusions.write().unwrap() =
+            super::window_state::CoverageExclusions::parse(value);
+        session.window_dirty.notify_one();
+    }
+
     pub(super) async fn scene_has_visible_output(
         &self,
         app: &tauri::AppHandle,
@@ -432,6 +445,9 @@ impl Obs {
 
     pub fn game_session(&self) -> Value {
         self.0.session.state.borrow().clone()
+    }
+    pub(crate) fn remote_capture_active(&self) -> bool {
+        self.0.session.state.borrow()["remote_capture"] == true
     }
     pub(crate) fn subscribe_game_session(&self) -> watch::Receiver<Value> {
         self.0.session.state.subscribe()
@@ -627,6 +643,9 @@ impl Obs {
             if let Some(s) = source.as_ref() {
                 state = empty(&s.scene, &s.id);
                 state["source_name"] = json!(s.name);
+                if self.0.remote.owns_scene(&s.id) {
+                    state["remote_capture"] = json!(true);
+                }
                 if s.has_magpie {
                     state["capture_source"] = json!(s.magpie_source.as_ref().unwrap_or(&s.name));
                 }
@@ -653,7 +672,9 @@ impl Obs {
                         state["process_path"] = json!(t.path);
                         #[cfg(windows)]
                         {
-                            let frame = window_state.sample(t, &window.title, displays.bounds());
+                            let frame = window_state.sample(
+                                t, &window.title, displays.bounds(), &session.coverage_exclusions.read().unwrap(),
+                            );
                             state["window_inactive"] = json!(matches!(
                                 frame["data"].as_str(),
                                 Some("minimized" | "obscured" | "background")
@@ -732,17 +753,18 @@ impl Obs {
             };
             #[cfg(windows)]
             {
-                if connected && !self.0.shutting_down.load(std::sync::atomic::Ordering::Acquire) {
-                    let scene = source.as_ref();
-                    self.0.magpie.lock().await.update(
-                        &self,
-                        &app,
-                        scene.map_or("", |s| s.id.as_str()),
-                        scene.and_then(|s| Some((s.item_id?, magpie_output?))),
-                        scene.and_then(|s| s.embedded_audio.as_ref()),
-                        scene.is_some_and(|s| s.has_magpie),
-                        refresh_source,
-                    ).await;
+                if connected
+                    && !self
+                        .0
+                        .shutting_down
+                        .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    self.0
+                        .magpie
+                        .lock()
+                        .await
+                        .update(&self, &app, source.as_ref(), magpie_output, refresh_source)
+                        .await;
                 }
             }
             let scene_name = source.as_ref().map_or("", |source| source.scene.as_str());
@@ -798,7 +820,7 @@ mod tests {
         // A single small 日 near the bottom of an otherwise black 1080p scene.
         for y in 0..24 {
             for x in 0..18 {
-                if x < 2 || x >= 16 || y < 2 || y >= 22 || (11..13).contains(&y) {
+                if !(2..16).contains(&x) || !(2..22).contains(&y) || (11..13).contains(&y) {
                     dialogue.put_pixel(127 + x, 997 + y, Rgb([225; 3]));
                 }
             }

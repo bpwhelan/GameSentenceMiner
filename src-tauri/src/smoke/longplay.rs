@@ -339,7 +339,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     let second = read(next)?;
     let text = |s: &str| {
         s.lines()
-            .filter(|s| s.chars().any(|c| !c.is_ascii()))
+            .filter(|s| !s.is_ascii())
             .collect::<Vec<_>>()
             .join("|")
     };

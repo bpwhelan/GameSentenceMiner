@@ -52,6 +52,14 @@ fn probe_cache() -> &'static Mutex<ProbeCache> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[derive(Default)]
+pub struct ScreenshotOptions<'a> {
+    pub source_video_path: Option<&'a Path>,
+    pub screenshot_timing: Option<f64>,
+    pub output_path: Option<&'a Path>,
+    pub already_processed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct MediaTools {
     pub ffmpeg: PathBuf,
@@ -383,11 +391,8 @@ impl MediaTools {
         if !decoded.status.success() {
             return None;
         }
-        let sample_count = decoded.stdout.len() / 4;
-        let mut samples = Vec::with_capacity(sample_count);
-        for chunk in decoded.stdout.chunks_exact(4) {
-            samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-        }
+        let (frames, _) = decoded.stdout.as_chunks::<4>();
+        let samples: Vec<_> = frames.iter().copied().map(f32::from_le_bytes).collect();
         drop(decoded);
         let (cleaned, timeline) = remove_pause_gaps(&samples, channels, sample_rate, &gaps);
         drop(samples);
@@ -697,8 +702,11 @@ impl MediaTools {
         }
         Ok(out
             .stdout
-            .chunks_exact(2)
-            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(i16::from_le_bytes)
             .collect())
     }
 
@@ -892,13 +900,16 @@ impl MediaTools {
     pub fn encode_screenshot(
         &self,
         input_image: &Path,
-        source_video_path: Option<&Path>,
-        screenshot_timing: Option<f64>,
-        output_path: Option<&Path>,
-        already_processed: bool,
         game_name: &str,
         config: &ProfileConfig,
+        options: ScreenshotOptions<'_>,
     ) -> Result<PathBuf, String> {
+        let ScreenshotOptions {
+            source_video_path,
+            screenshot_timing,
+            output_path,
+            already_processed,
+        } = options;
         let output_image = match output_path {
             Some(p) => p.to_path_buf(),
             None => make_unique_file_name(&self.temp_dir.join(format!(

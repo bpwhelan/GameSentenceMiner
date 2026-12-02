@@ -105,10 +105,9 @@ fn portable_path(path: PathBuf) -> String {
         if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
             return format!("//{}", unc.replace('\\', "/"));
         }
-        return text
-            .strip_prefix(r"\\?\")
+        text.strip_prefix(r"\\?\")
             .unwrap_or(&text)
-            .replace('\\', "/");
+            .replace('\\', "/")
     }
     #[cfg(not(windows))]
     text.into_owned()

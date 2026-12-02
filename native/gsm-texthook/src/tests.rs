@@ -215,7 +215,7 @@ fn profile_matches_context_and_legacy_name_and_console_is_not_a_hook() {
         s.feed(&line("luna", "43", "dialogue"), 10);
         assert_eq!(s.status()["selectedHookId"], "43");
         let events = s.drain();
-        assert!(matches!(events.first(), Some(Event::AutoSelected)));
+        assert!(matches!(events.first(), Some(Event::StatusChanged)));
         let output = texts(events);
         assert_eq!(output.len(), 1);
         assert_eq!(output[0]["processorOverrides"]["remove_numbers"], false);
@@ -268,6 +268,91 @@ fn changing_delay_reschedules_and_zero_flushes_pending_previews_and_text() {
         .iter()
         .any(|h| h["preview"].as_str().is_some_and(|t| t.contains("pending"))));
 }
+
+#[test]
+fn adaptive_window_steps_down_then_follows_the_longest_fragment_gap() {
+    for engine in ["luna", "textractor"] {
+        let mut s = selected(engine, 500);
+        for (block, expected) in [450, 400, 350, 300, 250, 200, 150, 100, 80, 80]
+            .into_iter()
+            .enumerate()
+        {
+            let at = block as u64 * 2000;
+            let initial = s.status()["effectiveFlushDelayMs"].as_u64().unwrap();
+            for (offset, text) in [(0, "日"), (40, "日本"), (75, "日本語"), (110, "日本語！")]
+            {
+                s.feed(&line(engine, "43", text), at + offset);
+            }
+            s.tick(at + 110 + initial - 1);
+            assert!(texts(s.drain()).is_empty());
+            s.tick(at + 110 + initial);
+            let output = texts(s.drain());
+            assert_eq!(output.len(), 1);
+            assert_eq!(output[0]["text"], "日本語！");
+            assert_eq!(output[0]["capturedAt"], at);
+            assert_eq!(s.status()["effectiveFlushDelayMs"], expected);
+        }
+        s.feed(&line(engine, "43", "名前"), 20000);
+        s.feed(&line(engine, "43", "台詞"), 20070);
+        s.tick(20150);
+        assert_eq!(texts(s.drain())[0]["text"], "名前\n台詞");
+        assert_eq!(s.status()["effectiveFlushDelayMs"], 140);
+        assert_eq!(
+            s.selected_profile().unwrap()["profile"]["flushDelayMs"],
+            500
+        );
+    }
+}
+
+#[test]
+fn late_typewriter_extensions_widen_the_window_and_disabling_restores_fixed_delay() {
+    let mut s = selected("luna", 150);
+    for (at, text) in [(0, "一"), (1000, "二"), (2000, "三")] {
+        s.feed(&line("luna", "43", text), at);
+        s.tick(at + 150);
+    }
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 50);
+    s.feed(&line("luna", "43", "三番目"), 2290); // A separate line after the configured window.
+    s.tick(2340);
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 50);
+    s.feed(&line("luna", "43", "三番目の"), 2380); // An extension 90 ms after the previous fragment.
+    s.tick(2430);
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 150);
+    s.feed(&line("luna", "43", "四"), 3000);
+    s.tick(3150);
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 100);
+    s.configure("adaptiveFlushDelay", json!(false), 3200);
+    s.drain();
+    s.feed(&line("luna", "43", "次"), 4000);
+    s.tick(4149);
+    assert!(texts(s.drain()).is_empty());
+    s.tick(4150);
+    assert_eq!(texts(s.drain())[0]["text"], "次");
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 150);
+    assert_eq!(
+        s.selected_profile().unwrap()["profile"]["adaptiveFlushDelay"],
+        false
+    );
+}
+#[test]
+fn switching_hooks_restarts_learning_and_respects_sub_floor_manual_windows() {
+    let mut s = selected("luna", 500);
+    s.feed(&line("luna", "43", "first"), 0);
+    s.tick(500);
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 450);
+    s.feed(&line("luna", "44", "preview"), 550);
+    assert!(s.select("44", None));
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 500);
+    s.configure("flushDelayMs", json!(20), 600);
+    s.drain();
+    s.feed(&line("luna", "44", "next"), 610);
+    s.tick(629);
+    assert!(texts(s.drain()).is_empty());
+    s.tick(630);
+    assert_eq!(texts(s.drain())[0]["text"], "next");
+    assert_eq!(s.status()["effectiveFlushDelayMs"], 20);
+}
+
 #[test]
 fn selection_like_dialogue_is_preserved_and_distinct_contexts_do_not_auto_match() {
     let mut s = selected("luna", 0);

@@ -78,7 +78,11 @@ app
     await run("document.getElementById('vnGuideClickThroughOnChoice').click(); new Promise(resolve => setTimeout(resolve, 0))");
     assert.ok(saved.some(({ key, value }) => key === 'vnGuideClickThroughOnChoice' && value === false));
     assert.equal(await run("GSMSettingsNavigation.pages.filter(page => page.category === 'gamepad').at(-1).id"), 'gamepad-quick-actions');
-    assert.equal(await run("Array.from(document.querySelectorAll('[data-tab=\"gamepad\"] [data-page]')).at(-1).dataset.page"), 'gamepad-quick-actions');
+    assert.deepEqual(
+      await run(`Array.from(document.querySelectorAll('#settingsContent > .settings-page:has(> .setting-group[data-tab="gamepad"])'), section => section.dataset.page)`),
+      await run("GSMSettingsNavigation.pages.filter(page => page.category === 'gamepad').map(page => page.id)"),
+      "Each Controller section should have its own settings cards in sidebar order",
+    );
     await run("document.getElementById('vn-guide-search').value = '薄桜鬼'; document.getElementById('vn-guide-search').dispatchEvent(new Event('input'))");
     assert.equal(await run("document.getElementById('vn-guide-catalogue').options.length"), 2);
     assert.match(await run("document.getElementById('vn-guide-catalogue').options[1].text"), /Hakuouki/);

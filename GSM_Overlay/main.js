@@ -372,6 +372,7 @@ const GSM_OWNED_OVERLAY_SETTING_KEYS = Object.keys(GSM_OWNED_OVERLAY_FIELD_MAP);
 const OVERLAY_NON_PROFILE_SETTING_KEYS = new Set([
   ...OVERLAY_PROFILE_CONTROL_KEYS,
   ...GSM_OWNED_OVERLAY_SETTING_KEYS,
+  "windowCoverageExclusions",
   "weburl1",
   "weburl2",
   "texthookerUrl",
@@ -964,8 +965,14 @@ ipcMain.handle('gsm-local-vocabulary-sync', async () => {
   finally { notifyLocalVocabularyChanged(); }
 });
 
-ipcMain.on('overlay-text-covered', (_event, windows) => {
-  recordOverlayDiagnostic('overlay-text-covered', { level: 'debug', windows });
+let coverageHistory = [];
+ipcMain.on('overlay-text-covered', (event, windows, history) => {
+  if (event.sender !== mainWindow?.webContents) return;
+  if (Array.isArray(history)) {
+    coverageHistory = history.slice(0, 12);
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('coverage-history', coverageHistory);
+  }
+  if (windows?.length) recordOverlayDiagnostic('overlay-text-covered', { level: 'debug', windows });
 });
 
 // Renderer-process bridge to the cache. The overlay's gamepad/furigana
@@ -1126,6 +1133,7 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "fadeTextIndicators": false,
   "showTextHitboxes": false,
   "hideCoveredText": true,
+  "windowCoverageExclusions": "",
   "showLiveStats": true,
   "showLiveGoals": true,
   "hideCompletedGoals": true,
@@ -6648,7 +6656,7 @@ function openSettings(tab) {
       userSettings: buildOverlaySettingsPayload(),
       websocketStates,
       defaultSettings: DEFAULT_USER_SETTINGS,
-      runtimeSettings: getManualHotkeyRuntimeStatus(),
+      runtimeSettings: { ...getManualHotkeyRuntimeStatus(), coverageHistory },
       profileState: getOverlayProfileState(),
     });
     sendRequestedSettingsTab(openedSettingsWindow);
@@ -8025,7 +8033,11 @@ async function startOverlayAppImpl() {
     recordOverlayDiagnostic('renderer-gone', { reason: details.reason, exitCode: details.exitCode });
   });
   mainWindow.on('close', () => recordOverlayDiagnostic('window-close'));
-  mainWindow.on('closed', () => recordOverlayDiagnostic('window-closed'));
+  mainWindow.on('closed', () => {
+    coverageHistory = [];
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('coverage-history', []);
+    recordOverlayDiagnostic('window-closed');
+  });
   mainWindow.on('hide', () => recordOverlayDiagnostic('window-hidden'));
   mainWindow.on('unresponsive', () => recordOverlayDiagnostic('window-unresponsive'));
   mainWindow.on('native-pointer', point => {

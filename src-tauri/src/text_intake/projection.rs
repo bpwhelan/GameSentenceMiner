@@ -1,6 +1,6 @@
 use super::discord::Presence;
 use super::persist::{Options, Writer};
-use gsm_history::live::{Cleaner, Live};
+use gsm_history::live::{Cleaner, Live, ObservedLine};
 use gsm_intake::Event;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -169,11 +169,13 @@ impl Projection {
         changed
             .then(|| {
                 self.live.observe(
-                    &r.line_id,
-                    &r.text,
-                    &r.scene,
-                    r.first_seen_at_utc.timestamp_micros() as f64 / 1e6,
-                    r.revision,
+                    ObservedLine {
+                        id: &r.line_id,
+                        text: &r.text,
+                        scene: &r.scene,
+                        time: r.first_seen_at_utc.timestamp_micros() as f64 / 1e6,
+                        revision: r.revision,
+                    },
                     &self.cleaner,
                     self.gap,
                 )

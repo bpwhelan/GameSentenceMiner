@@ -109,11 +109,13 @@ fn decode_log_bytes(raw: &[u8]) -> Result<String> {
     }
     let text = if raw.starts_with(&[0xff, 0xfe]) {
         let payload = &raw[2..];
-        if payload.len() % 2 != 0 {
+        if !payload.len().is_multiple_of(2) {
             return Err("A log has an unsupported text encoding.".into());
         }
         let units: Vec<u16> = payload
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
             .collect();
         String::from_utf16(&units).map_err(|_| "A log has an unsupported text encoding.")?

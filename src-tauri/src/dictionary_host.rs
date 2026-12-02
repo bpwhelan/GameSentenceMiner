@@ -137,6 +137,21 @@ struct DownloadRecord {
     filename: String,
 }
 
+struct DictionaryWindow<'a> {
+    label: &'a str,
+    raw_url: &'a str,
+    title: &'a str,
+    size: (f64, f64),
+    show: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransferMode {
+    Portable,
+    WindowsNative,
+    BrowserFilesystem,
+}
+
 pub struct DictionaryManager {
     portable_extensions: Mutex<HashMap<String, LoadedExtension>>,
     windows_extensions: Mutex<HashMap<String, LoadedExtension>>,
@@ -348,7 +363,7 @@ pub fn extension_content_revision(directory: &Path) -> Result<String, String> {
             .map_err(|e| format!("Failed to read extension dir {}: {e}", current.display()))?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Failed to read dir entry in {}: {e}", current.display()))?;
-        entries.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        entries.sort_by_key(|a| a.file_name());
         for entry in entries {
             let file_type = entry
                 .file_type()
@@ -505,8 +520,10 @@ pub fn inspect_dictionary_zip(zip_path: &Path) -> Result<DictionaryZipSummary, S
     let mut revision = None;
 
     for i in 0..entry_count {
-        let mut entry = archive.by_index(i).map_err(|e| format!("Corrupt ZIP entry: {e}"))?;
-        let Some(rel) = entry.enclosed_name().map(PathBuf::from) else {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Corrupt ZIP entry: {e}"))?;
+        let Some(rel) = entry.enclosed_name() else {
             return Err("Archive contains unsafe path traversal entry".into());
         };
         total_uncompressed_bytes = total_uncompressed_bytes.saturating_add(entry.size());
@@ -581,53 +598,51 @@ fn copy_profile_tree(source: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn prepare_windows_profile(directory: &Path) -> Result<(), String> {
+fn prepare_windows_profile(directory: &Path) -> Result<(), String> {
     let target = browser_profile_dir(directory);
-    let marker = target.join(".gsm-extension-profile-v1");
-    if marker.exists() {
+    let marker = target.join(".gsm-shared-filesystem-v1");
+    if marker.exists() || target.join(".gsm-extension-profile-v1").exists() {
         return Ok(());
-    }
-    for (folder, is_idb) in [("IndexedDB", true), ("Local Extension Settings", false)] {
-        let source = directory.join(folder);
-        if !source.exists() {
-            continue;
-        }
-        let entries = fs::read_dir(&source).map_err(|e| e.to_string())?;
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            let matches = if is_idb {
-                is_legacy_indexeddb_dir(&name_str)
-            } else {
-                is_valid_extension_id(&name_str)
-            };
-            if !matches {
-                continue;
-            }
-            copy_profile_tree(&entry.path(), &target.join(folder).join(&name))?;
-        }
     }
     copy_profile_tree(&directory.join("File System"), &target.join("File System"))?;
     fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-    fs::write(
-        &marker,
-        "Copied extension databases and settings; original profile retained.\n",
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    fs::write(marker, []).map_err(|e| e.to_string())
 }
 
-fn is_legacy_indexeddb_dir(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("chrome-extension_") else {
-        return false;
+// Older versions seeded every extension before opening WebView2. New profiles
+// seed only the selected identity, once, before registering the extension.
+fn windows_extension_seed_marker(profile: &Path, id: &str) -> Option<PathBuf> {
+    let marker = profile.join(format!(".gsm-extension-profile-v1-{id}"));
+    (!profile.join(".gsm-extension-profile-v1").exists() && !marker.exists()).then_some(marker)
+}
+
+fn seed_windows_extension(directory: &Path, id: &str) -> Result<(), String> {
+    let profile = browser_profile_dir(directory);
+    let Some(marker) = windows_extension_seed_marker(&profile, id) else {
+        return Ok(());
     };
-    if rest.len() < 32 {
-        return false;
-    }
-    let (id, suffix) = rest.split_at(32);
-    is_valid_extension_id(id)
-        && matches!(suffix, "_0.indexeddb.leveldb" | "_0.indexeddb.blob")
+    let (database, settings) = crate::browser_dictionary::storage_paths(directory, id);
+    let (dest_database, dest_settings) = crate::browser_dictionary::storage_paths(&profile, id);
+    copy_profile_tree(&database, &dest_database)?;
+    copy_profile_tree(
+        &database.with_extension("blob"),
+        &dest_database.with_extension("blob"),
+    )?;
+    copy_profile_tree(&settings, &dest_settings)?;
+    fs::write(marker, []).map_err(|e| e.to_string())
+}
+
+fn has_windows_extension_storage(directory: &Path, id: &str, include_settings: bool) -> bool {
+    let profile = browser_profile_dir(directory);
+    let (database, settings) = crate::browser_dictionary::storage_paths(&profile, id);
+    let (legacy_database, legacy_settings) = crate::browser_dictionary::storage_paths(directory, id);
+    let can_seed = windows_extension_seed_marker(&profile, id).is_some();
+    let has_current = |target: &Path, source: &Path| {
+        target.join("CURRENT").is_file()
+            || (can_seed && !target.exists() && source.join("CURRENT").is_file())
+    };
+    has_current(&database, &legacy_database)
+        || (include_settings && has_current(&settings, &legacy_settings))
 }
 
 pub fn find_legacy_dictionary(
@@ -1611,23 +1626,10 @@ fn skip_balanced(tokens: &[Tok], mut idx: usize) -> usize {
             TokKind::LParen | TokKind::LBracket | TokKind::LBrace | TokKind::TemplateHead => {
                 depth += 1;
             }
-            TokKind::RParen | TokKind::RBracket | TokKind::RBrace | TokKind::TemplateWhole => {}
-            TokKind::TemplateTail => {
-                if depth > 0 {
-                    depth -= 1;
-                }
+            TokKind::RParen | TokKind::RBracket | TokKind::RBrace | TokKind::TemplateTail => {
+                depth = depth.saturating_sub(1);
             }
             _ => {}
-        }
-        if matches!(
-            tokens[idx].kind,
-            TokKind::RParen | TokKind::RBracket | TokKind::RBrace
-        ) {
-            if depth > 0 {
-                depth -= 1;
-            }
-        } else if matches!(tokens[idx].kind, TokKind::TemplateWhole) {
-            // whole template doesn't change nesting
         }
         idx += 1;
         if depth == 0 {
@@ -2060,7 +2062,12 @@ impl DictionaryManager {
         for (id, port) in disconnected {
             for recipient in std::iter::once(port.source).chain(port.targets).filter(|r| r.label != label) {
                 if let Some(window) = app.get_webview_window(&recipient.label) {
-                    let _ = window.eval(&format!("globalThis.__GSM_DICTIONARY_DISPATCH__?.({}, 'port-disconnect', {}, {})", json!(recipient.extension_id), json!([id, Value::Null]), recipient.frame));
+                    let _ = window.eval(format!(
+                        "globalThis.__GSM_DICTIONARY_DISPATCH__?.({}, 'port-disconnect', {}, {})",
+                        json!(recipient.extension_id),
+                        json!([id, Value::Null]),
+                        recipient.frame
+                    ));
                 }
             }
         }
@@ -2234,22 +2241,23 @@ impl DictionaryManager {
     fn create_managed_window(
         &self,
         app: &AppHandle,
-        label: &str,
-        raw_url: &str,
-        title: &str,
-        width: f64,
-        height: f64,
-        show: bool,
+        window: DictionaryWindow<'_>,
         profile: &Path,
-        scope: &str,
         extra_preload: Option<&str>,
     ) -> Result<WebviewWindow, String> {
+        let DictionaryWindow {
+            label,
+            raw_url,
+            title,
+            size: (width, height),
+            show,
+        } = window;
         if let Some(existing) = app.get_webview_window(label) {
             return Ok(existing);
         }
         let desktop = app.state::<crate::desktop_state::DesktopState>();
         let parsed = desktop.assets.url(raw_url)?;
-        let token = desktop.register_window(label, scope);
+        let token = desktop.register_window(label, "dictionary");
 
         let visible = show && !(cfg!(debug_assertions) && std::env::var_os("GSM_SMOKE_TEST").is_some());
         let focused = visible && std::env::var_os("GSM_SMOKE_TEST").is_none();
@@ -2289,7 +2297,7 @@ impl DictionaryManager {
                             *destination = path;
                             true
                         } else {
-                            on_download_event(&dl_app, &dl_label, &url.to_string(), None, false);
+                            on_download_event(&dl_app, &dl_label, url.as_ref(), None, false);
                             false
                         }
                     }
@@ -2297,7 +2305,7 @@ impl DictionaryManager {
                         on_download_event(
                             &dl_app,
                             &dl_label,
-                            &url.to_string(),
+                            url.as_ref(),
                             path.as_deref(),
                             success,
                         );
@@ -2349,14 +2357,14 @@ impl DictionaryManager {
         // use or create our dedicated hidden controller window on the same data_directory.
         self.create_managed_window(
             app,
-            EXTENSION_CONTROLLER_LABEL,
-            "about:blank",
-            "GSM Extension Controller",
-            1.0,
-            1.0,
-            false,
+            DictionaryWindow {
+                label: EXTENSION_CONTROLLER_LABEL,
+                raw_url: "about:blank",
+                title: "GSM Extension Controller",
+                size: (1.0, 1.0),
+                show: false,
+            },
             overlay_data,
-            "dictionary",
             None,
         )
     }
@@ -2438,11 +2446,7 @@ impl DictionaryManager {
                     .filter(|path| path.is_absolute() && *path != canonical_source)
                     .filter(|path| {
                         let id = extension_id_for_directory(path, &manifest, true);
-                        browser_profile_dir(&overlay_data)
-                            .join("IndexedDB")
-                            .join(format!("chrome-extension_{id}_0.indexeddb.leveldb"))
-                            .join("CURRENT")
-                            .is_file()
+                        has_windows_extension_storage(&overlay_data, &id, false)
                     })
             } else {
                 None
@@ -2457,10 +2461,8 @@ impl DictionaryManager {
                     let folder = if kind == "yomitan" { "yomitan".as_ref() } else { canonical_source.file_name()? };
                     let directory = old_overlay.join("native-dictionaries/extensions").join(folder);
                     let id = extension_id_for_directory(&directory, &manifest, true);
-                    let browser_profile = browser_profile_dir(&overlay_data);
-                    let (database, settings) = crate::browser_dictionary::storage_paths(&browser_profile, &id);
                     let pending = state_root.join("transfers").join(format!("{id}.json")).is_file();
-                    (pending || database.join("CURRENT").is_file() || settings.join("CURRENT").is_file())
+                    (pending || has_windows_extension_storage(&overlay_data, &id, true))
                         .then_some((directory, pending))
                 });
             let use_existing_storage = matches!(&retained_stage, Some((_, false)));
@@ -2524,16 +2526,11 @@ impl DictionaryManager {
                 && marker_format < 4;
             let direct_clone = relocated && kind == "yomitan";
             if direct_clone {
-                if let Ok(list) = crate::browser_extensions::list(&controller).await {
-                    if list.as_array().is_some_and(|items| {
-                        items
-                            .iter()
-                            .any(|item| item["id"].as_str() == Some(expected.as_str()))
-                    }) {
-                        let _ =
-                            crate::browser_extensions::enable(&controller, expected.clone(), false)
-                                .await;
-                    }
+                let list = crate::browser_extensions::list(&controller).await?;
+                if list.as_array().is_some_and(|items| {
+                    items.iter().any(|item| item["id"] == expected && item["enabled"] == true)
+                }) {
+                    crate::browser_extensions::enable(&controller, expected.clone(), false).await?;
                 }
                 self.clone_windows_chromium_dictionary(
                     app,
@@ -2545,6 +2542,12 @@ impl DictionaryManager {
                 )
                 .await
                 .map_err(|e| format!("clone_windows_chromium_dictionary(relocated): {e}"))?;
+            } else if marker_format < 4 {
+                let directory = overlay_data.clone();
+                let id = expected.clone();
+                tokio::task::spawn_blocking(move || seed_windows_extension(&directory, &id))
+                    .await
+                    .map_err(|e| e.to_string())??;
             }
             if staged {
                 let active_manifest = if relocated && !direct_clone {
@@ -2801,14 +2804,14 @@ impl DictionaryManager {
 
             let win = self.create_managed_window(
                 app,
-                &bg_label,
-                &bg_url,
-                &title,
-                1.0,
-                1.0,
-                false,
+                DictionaryWindow {
+                    label: &bg_label,
+                    raw_url: &bg_url,
+                    title: &title,
+                    size: (1.0, 1.0),
+                    show: false,
+                },
                 &overlay_data,
-                "dictionary",
                 Some(&dict_preload),
             )?;
             // Background modules can register listeners after initial module imports.
@@ -3036,9 +3039,16 @@ impl DictionaryManager {
                     manifest: manifest.clone(),
                     base: format!("chrome-extension://{id}"),
                 };
-                let result = self.run_legacy_transfer(
-                    app, &overlay_data, &state_root, &placeholder, Some(&legacy), true, browser_filesystem,
-                ).await;
+                let result = self
+                    .run_legacy_transfer(
+                        app,
+                        &overlay_data,
+                        &state_root,
+                        &placeholder,
+                        Some(&legacy),
+                        TransferMode::BrowserFilesystem,
+                    )
+                    .await;
                 if result.is_ok() {
                     self.clear_transfer(app, &id);
                 } else {
@@ -3175,7 +3185,14 @@ impl DictionaryManager {
         pre_discovered: Option<&LegacySource>,
     ) -> Result<(), String> {
         let result = self
-            .run_legacy_transfer(app, overlay_data, state_root, extension, pre_discovered, true, false)
+            .run_legacy_transfer(
+                app,
+                overlay_data,
+                state_root,
+                extension,
+                pre_discovered,
+                TransferMode::WindowsNative,
+            )
             .await;
         if result.is_ok() {
             self.clear_transfer(app, &extension.id);
@@ -3193,7 +3210,14 @@ impl DictionaryManager {
         extension: &LoadedExtension,
     ) -> Result<(), String> {
         let result = self
-            .run_legacy_transfer(app, overlay_data, state_root, extension, None, false, false)
+            .run_legacy_transfer(
+                app,
+                overlay_data,
+                state_root,
+                extension,
+                None,
+                TransferMode::Portable,
+            )
             .await;
         if result.is_ok() {
             self.clear_transfer(app, &extension.id);
@@ -3210,9 +3234,9 @@ impl DictionaryManager {
         state_root: &Path,
         extension: &LoadedExtension,
         pre_discovered: Option<&LegacySource>,
-        is_windows_native: bool,
-        browser_filesystem: bool,
+        mode: TransferMode,
     ) -> Result<(), String> {
+        let is_windows_native = mode != TransferMode::Portable;
         fs::create_dir_all(state_root).map_err(|e| e.to_string())?;
         let completed = state_root.join(format!("{}-legacy-transfer.json", extension.id));
         if let Ok(raw) = fs::read_to_string(&completed) {
@@ -3337,20 +3361,21 @@ impl DictionaryManager {
             let label = format!("{LEGACY_TRANSFER_LABEL}-{seq}");
             let page = self.create_managed_window(
                 app,
-                &label,
-                &transfer_url,
-                "GSM Dictionary Transfer",
-                320.0,
-                200.0,
-                false,
+                DictionaryWindow {
+                    label: &label,
+                    raw_url: &transfer_url,
+                    title: "GSM Dictionary Transfer",
+                    size: (320.0, 200.0),
+                    show: false,
+                },
                 overlay_data,
-                "dictionary",
                 extra_preload.as_deref(),
             )?;
 
             let result = async {
                 // Wait briefly for the page document to finish initializing.
-                let import_script = legacy_import_script(&base_url, browser_filesystem);
+                let import_script =
+                    legacy_import_script(&base_url, mode == TransferMode::BrowserFilesystem);
                 for attempt in 0..80 {
                     match evaluate_raw(app, &page, &import_script).await {
                         Ok(_) => break,
@@ -3475,8 +3500,16 @@ impl DictionaryManager {
         // The probe page carries no imports and does not initialize a second engine.
         let url = format!("chrome-extension://{id}/gsm/memory-probe.html");
         let probe = self.create_managed_window(
-            app, "gsm-hachidori-memory", &url, "Hachidori", 1.0, 1.0, false,
-            &overlay_data_path(app), "dictionary", None,
+            app,
+            DictionaryWindow {
+                label: "gsm-hachidori-memory",
+                raw_url: &url,
+                title: "Hachidori",
+                size: (1.0, 1.0),
+                show: false,
+            },
+            &overlay_data_path(app),
+            None,
         )?;
         let result = tokio::time::timeout(Duration::from_secs(8), async {
             wait_for_chrome_extension_url(&probe).await;
@@ -3542,14 +3575,14 @@ impl DictionaryManager {
         }
         let win = self.create_managed_window(
             app,
-            HACHIDORI_ENGINE_LABEL,
-            &check_url,
-            "GSM Hachidori Engine",
-            1.0,
-            1.0,
-            false,
+            DictionaryWindow {
+                label: HACHIDORI_ENGINE_LABEL,
+                raw_url: &check_url,
+                title: "GSM Hachidori Engine",
+                size: (1.0, 1.0),
+                show: false,
+            },
             &overlay_data,
-            "dictionary",
             extra.as_deref(),
         )?;
 
@@ -3759,7 +3792,7 @@ impl DictionaryManager {
             None
         } else {
             let tab_id = stable_window_id(&label);
-            let cfg = self.portable_config_for(&ext, "tab", &url_str, tab_id);
+            let cfg = self.portable_config_for(ext, "tab", &url_str, tab_id);
             self.contexts.lock().unwrap().insert(
                 label.clone(),
                 ExtensionContext {
@@ -3774,14 +3807,14 @@ impl DictionaryManager {
         let (width, height) = ext.options_window_size(app);
         self.create_managed_window(
             app,
-            &label,
-            &url_str,
-            &ext.name,
-            width,
-            height,
-            show,
+            DictionaryWindow {
+                label: &label,
+                raw_url: &url_str,
+                title: &ext.name,
+                size: (width, height),
+                show,
+            },
             &overlay_data,
-            "dictionary",
             extra.as_deref(),
         )?;
         Ok(())
@@ -4436,14 +4469,14 @@ impl DictionaryManager {
             );
             let _ = self.create_managed_window(
                 app,
-                &off_label,
-                &off_url,
-                &format!("{} Offscreen", ext.name),
-                1.0,
-                1.0,
-                false,
+                DictionaryWindow {
+                    label: &off_label,
+                    raw_url: &off_url,
+                    title: &format!("{} Offscreen", ext.name),
+                    size: (1.0, 1.0),
+                    show: false,
+                },
                 &overlay_data,
-                "dictionary",
                 Some(&extra),
             )?;
             return Ok(Value::Null);
@@ -4455,9 +4488,8 @@ impl DictionaryManager {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter_map(|(k, v)| {
-                    (v.extension_id == *id && v.kind == "offscreen").then(|| k.clone())
-                })
+                .filter(|(_, context)| context.extension_id == *id && context.kind == "offscreen")
+                .map(|(key, _)| key.clone())
                 .collect();
             for t in targets {
                 self.contexts.lock().unwrap().remove(&t);
@@ -4506,14 +4538,14 @@ impl DictionaryManager {
             let show = options["active"].as_bool().unwrap_or(true);
             let _ = self.create_managed_window(
                 app,
-                &tab_label,
-                &url_str,
-                &ext.name,
-                width,
-                height,
-                show,
+                DictionaryWindow {
+                    label: &tab_label,
+                    raw_url: &url_str,
+                    title: &ext.name,
+                    size: (width, height),
+                    show,
+                },
                 &overlay_data,
-                "dictionary",
                 Some(&extra),
             )?;
             return Ok(json!({
@@ -5091,6 +5123,9 @@ mod tests {
             .join(format!("chrome-extension_{id}_0.indexeddb.leveldb"));
         let settings = session_dir.join("Local Extension Settings").join(&id);
         fs::create_dir_all(&idb).unwrap();
+        fs::write(idb.join("CURRENT"), b"manifest").unwrap();
+        fs::create_dir_all(idb.with_extension("blob")).unwrap();
+        fs::write(idb.with_extension("blob").join("1"), b"media").unwrap();
         fs::create_dir_all(&settings).unwrap();
         fs::write(settings.join("data.ldb"), b"leveldb").unwrap();
         fs::write(settings.join("LOCK"), b"lock").unwrap();
@@ -5100,17 +5135,41 @@ mod tests {
 
         prepare_windows_profile(&session_dir).unwrap();
         let profile = browser_profile_dir(&session_dir);
-        assert!(profile.join(".gsm-extension-profile-v1").exists());
-        assert!(profile
-            .join("Local Extension Settings")
-            .join(&id)
-            .join("data.ldb")
-            .exists());
-        assert!(!profile
-            .join("Local Extension Settings")
-            .join(&id)
-            .join("LOCK")
-            .exists());
+        let (database, settings) = crate::browser_dictionary::storage_paths(&profile, &id);
+        assert!(has_windows_extension_storage(&session_dir, &id, false));
+        seed_windows_extension(&session_dir, "abcdefghijklmnopabcdefghijklmnop").unwrap();
+        assert!(!database.exists());
+        assert!(!database.with_extension("blob").exists());
+        assert!(!settings.exists());
+
+        seed_windows_extension(&session_dir, &id).unwrap();
+        assert_eq!(fs::read(database.join("CURRENT")).unwrap(), b"manifest");
+        assert_eq!(fs::read(database.with_extension("blob").join("1")).unwrap(), b"media");
+        assert_eq!(fs::read(settings.join("data.ldb")).unwrap(), b"leveldb");
+        assert!(!settings.join("LOCK").exists());
+
+        // A user clearing their migrated library must not resurrect the Electron data.
+        fs::remove_dir_all(&database).unwrap();
+        seed_windows_extension(&session_dir, &id).unwrap();
+        assert!(!database.exists());
+        assert!(!has_windows_extension_storage(&session_dir, &id, false));
+    }
+
+    #[test]
+    fn previously_seeded_windows_profiles_keep_their_native_storage() {
+        let session = TempDir::new().unwrap();
+        let id = "abcdefghijklmnopabcdefghijklmnop";
+        let profile = browser_profile_dir(session.path());
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(profile.join(".gsm-extension-profile-v1"), b"copied").unwrap();
+        let (database, _) = crate::browser_dictionary::storage_paths(session.path(), id);
+        fs::create_dir_all(&database).unwrap();
+        fs::write(database.join("CURRENT"), b"old").unwrap();
+
+        prepare_windows_profile(session.path()).unwrap();
+        seed_windows_extension(session.path(), id).unwrap();
+        assert!(!has_windows_extension_storage(session.path(), id, true));
+        assert!(!profile.join("IndexedDB").exists());
     }
 
     #[test]

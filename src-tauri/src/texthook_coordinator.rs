@@ -186,7 +186,7 @@ impl PendingHookSave {
         if let Some(auto_hook) = existing["autoHook"].as_bool() {
             patch["autoHook"] = json!(auto_hook);
         }
-        for field in ["flushDelayMs", "copyToClipboard"] {
+        for field in ["flushDelayMs", "adaptiveFlushDelay", "copyToClipboard"] {
             if let Some(setting) = status.get(field) {
                 patch[field] = setting.clone();
             }
@@ -633,17 +633,14 @@ pub fn get_status_snapshot(app: &AppHandle) -> Value {
         return status;
     }
 
-    let coord_running = app
-        .try_state::<TexthookCoordinator>()
-        .map(|c| {
-            let g = c.state.lock().unwrap();
-            if g.last_status["running"] == true {
-                Some(g.last_status.clone())
-            } else {
-                None
-            }
-        })
-        .flatten();
+    let coord_running = app.try_state::<TexthookCoordinator>().and_then(|c| {
+        let g = c.state.lock().unwrap();
+        if g.last_status["running"] == true {
+            Some(g.last_status.clone())
+        } else {
+            None
+        }
+    });
     if let Some(mut s) = coord_running {
         if let Some(obj) = s.as_object_mut() {
             obj.insert("maxBufferSize".into(), json!(max_buffer));
@@ -675,7 +672,7 @@ pub fn get_list_hooks_snapshot(app: &AppHandle) -> Value {
 }
 
 fn apply_saved_hook_options(mut options: Value, profile: &Value) -> Value {
-    for key in ["flushDelayMs", "copyToClipboard"] {
+    for key in ["flushDelayMs", "adaptiveFlushDelay", "copyToClipboard"] {
         if options[key].is_null() && !profile[key].is_null() {
             options[key] = profile[key].clone();
         }
@@ -908,6 +905,7 @@ pub async fn start_session(
         .unwrap_or(DEFAULT_TEXT_HOOK_MAX_BUFFER_SIZE);
 
     let flush_delay = options["flushDelayMs"].as_u64().unwrap_or(100).min(5000);
+    let adaptive_flush_delay = options["adaptiveFlushDelay"] != false;
     let copy_to_clipboard = options["copyToClipboard"] == true;
     let source = options["source"]
         .as_str()
@@ -999,6 +997,7 @@ pub async fn start_session(
             "sceneId": scene_id,
             "source": source,
             "flushDelayMs": flush_delay,
+            "adaptiveFlushDelay": adaptive_flush_delay,
             "copyToClipboard": copy_to_clipboard,
             "maxBufferSize": max_buffer,
             "detached": options["agentDetached"].as_bool().unwrap_or(cfg!(windows)),
@@ -1105,6 +1104,7 @@ pub async fn start_session(
             },
             "baseDir": paths.active,
             "flushDelayMs": flush_delay,
+            "adaptiveFlushDelay": adaptive_flush_delay,
             "copyToClipboard": copy_to_clipboard,
             "maxBufferSize": max_buffer,
             "manualHookCode": options["manualHookCode"],
@@ -1148,6 +1148,7 @@ pub async fn start_session(
                         "sceneId": scene_id,
                         "source": source,
                         "flushDelayMs": flush_delay,
+                        "adaptiveFlushDelay": adaptive_flush_delay,
                         "copyToClipboard": copy_to_clipboard,
                         "maxBufferSize": max_buffer,
                         "sessionId": val["sessionId"],
@@ -1629,18 +1630,23 @@ async fn try_invoke_inner(
                 .await
             }
         }
-        "texthook.setCopyToClipboard" => {
-            let copy = args.first().and_then(Value::as_bool).unwrap_or(false);
+        "texthook.setAdaptiveFlushDelay" | "texthook.setCopyToClipboard" => {
+            let (action, setting) = if channel == "texthook.setAdaptiveFlushDelay" {
+                ("setAdaptiveFlushDelay", "adaptiveFlushDelay")
+            } else {
+                ("setCopyToClipboard", "copyToClipboard")
+            };
+            let enabled = args.first().and_then(Value::as_bool).unwrap_or(false);
             if get_status_snapshot(app)["engine"] == "agent" {
                 crate::agent::dispatch(
                     app,
-                    json!({ "action": "setCopyToClipboard", "params": { "value": copy } }),
+                    json!({ "action": action, "params": { "value": enabled } }),
                 )
                 .await
             } else {
                 crate::texthook::dispatch(
                     app,
-                    json!({ "action": "configure", "params": { "copyToClipboard": copy } }),
+                    json!({ "action": "configure", "params": { (setting): enabled } }),
                 )
                 .await
             }
@@ -1970,12 +1976,14 @@ mod tests {
         let saved = save
             .save(
                 &profiles,
-                &json!({"flushDelayMs":150,"copyToClipboard":true}),
+                &json!({"flushDelayMs":150,"adaptiveFlushDelay":false,"effectiveFlushDelayMs":70,"copyToClipboard":true}),
             )
             .unwrap();
         assert_eq!(saved["autoHook"], false);
         assert_eq!(saved["processorOverrides"], processor_overrides);
         assert_eq!(saved["flushDelayMs"], 150);
+        assert_eq!(saved["adaptiveFlushDelay"], false);
+        assert!(saved.get("effectiveFlushDelayMs").is_none());
         assert_eq!(saved["copyToClipboard"], true);
         assert_eq!(profiles.get("game.exe", None).unwrap()["hookId"], "old");
         assert_eq!(profiles.get("game.exe", Some("game-scene")).unwrap(), saved);

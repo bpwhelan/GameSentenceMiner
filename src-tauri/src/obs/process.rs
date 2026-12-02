@@ -1,7 +1,9 @@
 use super::*;
+#[cfg(not(windows))]
+use std::process::Command;
 use std::{
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 
 pub fn same_path(a: &Path, b: &Path) -> bool {
@@ -241,9 +243,6 @@ pub fn show(pid: u32) -> Result<(), String> {
     let _ = pid;
     Ok(())
 }
-pub async fn close(pid: u32, executable: &Path) -> Result<(), String> {
-    close_with_options(pid, executable, false).await
-}
 pub async fn close_with_options(
     pid: u32,
     executable: &Path,
@@ -359,9 +358,9 @@ pub(super) fn window_snapshot(hwnd: windows::Win32::Foundation::HWND) -> Option<
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|s| s.to_string_lossy().into_owned());
-        return Some(
+        Some(
             json!({"hwnd":(hwnd.0 as usize).to_string(),"pid":pid,"title":String::from_utf16_lossy(&title[..n as usize]),"executablePath":path,"executableName":name,"capturedAt":chrono::Utc::now().timestamp_millis(),"sequence":0}),
-        );
+        )
     }
 }
 pub fn restore(hwnd: &str) {
@@ -412,7 +411,7 @@ mod tests {
     }
     #[tokio::test]
     async fn close_rejects_recycled_or_unrelated_process_before_signaling() {
-        let error = close(std::process::id(), Path::new("unrelated-obs.exe"))
+        let error = close_with_options(std::process::id(), Path::new("unrelated-obs.exe"), false)
             .await
             .unwrap_err();
         assert!(error.contains("identity changed"));

@@ -51,7 +51,12 @@ pub struct App {
 
 /// `GAMESCOPE_FOCUSABLE_WINDOWS` is a flat list of (window, app ID, pid) triples.
 pub(crate) fn window_triples(values: &[u32]) -> Vec<(u32, u32, u32)> {
-    values.chunks_exact(3).map(|c| (c[0], c[1], c[2])).collect()
+    values
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| (c[0], c[1], c[2]))
+        .collect()
 }
 
 /// Apps in Gamescope's order, without Steam's client, app 0 and anything of `own_pid`

@@ -114,7 +114,8 @@ pub fn record_guide_scene(settings: &mut Map<String, Value>, scene: Option<&str>
 pub fn is_non_profile_setting_key(key: &str) -> bool {
     matches!(
         key,
-        "weburl1"
+        "windowCoverageExclusions"
+            | "weburl1"
             | "weburl2"
             | "texthookerUrl"
             | "openTexthookerOnStartup"
@@ -249,6 +250,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "fadeTextIndicators": false,
         "showTextHitboxes": false,
         "hideCoveredText": true,
+        "windowCoverageExclusions": "",
         "showRecycledIndicator": true,
         "afkTimer": 5,
         "dictionaryReaderSelection": "yomitan",

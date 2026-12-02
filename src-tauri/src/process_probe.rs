@@ -131,7 +131,7 @@ pub fn find_processes_by_exe(exe_name: &str) -> Vec<MatchedProcess> {
         let _ = CloseHandle(snapshot);
     }
 
-    matches.sort_by(|a, b| b.working_set_bytes.cmp(&a.working_set_bytes));
+    matches.sort_by_key(|p| std::cmp::Reverse(p.working_set_bytes));
     matches
 }
 
@@ -203,7 +203,7 @@ pub fn find_processes_by_exe(exe_name: &str) -> Vec<MatchedProcess> {
             });
         }
     }
-    matches.sort_by(|a, b| b.working_set_bytes.cmp(&a.working_set_bytes));
+    matches.sort_by_key(|p| std::cmp::Reverse(p.working_set_bytes));
     matches
 }
 

@@ -4,7 +4,7 @@ import type { WineLaunchContext } from './linux_wine.js';
 import { agentState, configureNativeAgent, nativeAgent, nativeAgentSync, startNativeAgent, type AgentCallbacks } from './native_agent.js';
 export interface StartAgentHookOptions {
     pid: number; exeName: string; arch: TextHookArchitecture; scriptPath: string;
-    flushDelayMs: number; copyToClipboard: boolean; source: TextHookStartSource;
+    flushDelayMs: number; adaptiveFlushDelay?: boolean; copyToClipboard: boolean; source: TextHookStartSource;
     maxBufferSize?: number; wineLaunch?: WineLaunchContext;
 }
 export function configureAgentHookCallbacks(callbacks: AgentCallbacks): void { configureNativeAgent(false, callbacks); }

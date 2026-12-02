@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::{collections::HashSet, path::Path};
 mod refresh;
 mod repull;
-pub use refresh::{RefreshGame, RefreshPlan};
+pub use refresh::{MetadataUpgrade, RefreshGame, RefreshPlan};
 pub use repull::{RepullSources, RepullTarget};
 
 pub fn igdb_slug(value: &str) -> Option<&str> {

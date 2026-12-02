@@ -15,6 +15,13 @@ impl Obs {
         let app = app.clone();
         let task = tauri::async_runtime::spawn(async move {
             let capture = async {
+                if (cfg!(windows) || !obs.native_enabled()) && (std::env::var_os("GSM_SMOKE_TEST").is_none()
+                    || std::env::var("GSM_SMOKE_SUITE").as_deref() == Ok("remote-capture"))
+                {
+                    if let Err(e) = obs.remote_command(&app, "status").await {
+                        crate::desktop_log::warn(&app, "remote-capture", e);
+                    }
+                }
                 if obs.native_enabled() {
                     obs.clone().monitor_native(app.clone()).await;
                 } else {
@@ -118,6 +125,7 @@ impl Obs {
         // Let the previous recorder finish its current operation, including saves
         // and longplay finalization. Only its monitor can publish a game session.
         self.0.switching.store(true, Ordering::Release);
+        self.stop_remote().await;
         let task = self.0.capture_tasks.lock().unwrap().take();
         let result = async {
             if let Some(task) = task {

@@ -188,14 +188,16 @@ async fn perform(
             .ai
             .translate(
                 &config,
-                &lines,
-                &sentence,
-                last.as_ref(),
-                scene,
-                &characters,
-                Some(&prompt),
-                false,
-                true,
+                gsm_mining::ai::TranslationRequest {
+                    lines: &lines,
+                    sentence: &sentence,
+                    current_line: last.as_ref(),
+                    game_title: scene,
+                    character_context: &characters,
+                    custom_prompt: Some(&prompt),
+                    force_refresh: false,
+                    translation_only: true,
+                },
             )
             .await;
         if translated.is_empty() || translated.starts_with("Processing failed:") {

@@ -342,7 +342,7 @@ describe("overlay settings home dashboard", () => {
     } finally { page.dom.window.close(); }
   });
 
-  it("enables covered-text hiding for older profiles and saves the user's override", async () => {
+  it("defaults covered-text hiding to on for older profiles and saves the user's opt-out", async () => {
     const page = loadOverlaySettingsPage();
     try {
       await page.ready;
@@ -360,6 +360,53 @@ describe("overlay settings home dashboard", () => {
       page.listeners.get("settings-updated")?.(null, { hideCoveredText: true });
       await nextTick();
       expect(checkbox.checked).toBe(true);
+    } finally { page.dom.window.close(); }
+  });
+
+  it("loads, edits, and clears the window coverage exclusion list", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const key = "windowCoverageExclusions";
+      const saved = "Vendor OSD.exe\nclass:Indicator";
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { [key]: saved }, defaultSettings: { [key]: "" },
+        websocketStates: { ws1: false, ws2: false }, runtimeSettings: {}
+      });
+      const field = page.dom.window.document.getElementById(key);
+      expect(field.value).toBe(saved);
+      for (const value of [saved + "\nOther.exe", ""]) {
+        field.value = value;
+        field.dispatchEvent(new page.dom.window.Event("change"));
+        await nextTick();
+        expect(page.sent.filter(entry => entry.channel === "setting-changed").at(-1)?.payload)
+          .toEqual({ key, value });
+      }
+    } finally { page.dom.window.close(); }
+  });
+
+  it("shows current and recent blockers and adds a single ignore rule", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const key = "windowCoverageExclusions";
+      const rule = "window:GSM Overlay Settings";
+      const entry = { rule, active: true, hiding: true, time: Date.now() };
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { [key]: "Existing.exe" }, defaultSettings: { [key]: "" },
+        websocketStates: {}, runtimeSettings: { coverageHistory: [entry] },
+      });
+      const list = page.dom.window.document.getElementById("coverage-history");
+      expect(list.textContent).toContain("Hiding text now");
+      list.querySelector("button").click();
+      await nextTick();
+      expect(page.sent.filter(item => item.channel === "setting-changed").at(-1)?.payload)
+        .toEqual({ key, value: "Existing.exe\n" + rule });
+      page.listeners.get("coverage-history")?.(null, [{ ...entry, active: false }]);
+      expect(list.textContent).toContain("Last hid text at");
+      expect(list.querySelector("button").disabled).toBe(true);
+      page.listeners.get("settings-updated")?.(null, { [key]: "" });
+      expect(list.querySelector("button").disabled).toBe(false);
     } finally { page.dom.window.close(); }
   });
 
@@ -570,6 +617,7 @@ describe("overlay custom page settings", () => {
         }, websocketStates: { ws1: false, ws2: false }, runtimeSettings: {}
       });
       await nextTick();
+      page.dom.window.GSMSettingsNavigation.navigate("tools-custom");
       const doc = page.dom.window.document;
       const enabled = doc.getElementById("customPageEnabled");
       const url = doc.getElementById("customPageUrl");
@@ -712,7 +760,8 @@ describe("overlay settings keyboard binding capture", () => {
       expect(dinput.checked).toBe(false);
       expect(xinput.disabled).toBe(false);
       expect(dinput.disabled).toBe(false);
-      expect(xinput.closest('#gamepadSettingsDetails')).toBeNull();
+      expect(xinput.closest('[data-page="gamepad-devices"]')).not.toBeNull();
+      expect(doc.getElementById("gamepadDisabledNotice").hidden).toBe(false);
       expect(doc.getElementById("windows-gamepad-listeners").textContent).toContain("Restart GSM");
 
       for (const [control, value] of [[xinput, false], [dinput, true]] as const) {
@@ -758,6 +807,7 @@ describe("overlay settings keyboard binding capture", () => {
       await nextTick();
       const input = page.dom.window.document.getElementById("gamepadTranslateButton");
       expect(input?.value).toBe("Disabled");
+      page.dom.window.GSMSettingsNavigation.navigate("gamepad-bindings");
       expect(input.closest('[data-tab="gamepad"]')).not.toBeNull();
       input.focus();
       for (const [button, pressed] of [[5, true], [2, true], [2, false], [5, false]]) {
@@ -861,6 +911,7 @@ describe("overlay settings keyboard binding capture", () => {
       const page = loadOverlaySettingsPage();
       try {
         await page.ready;
+        page.dom.window.GSMSettingsNavigation.navigate("gamepad-bindings");
         const input = page.dom.window.document.getElementById("keyboardToggleKey") as HTMLInputElement;
 
         input.focus();
@@ -999,6 +1050,7 @@ describe("overlay settings keyboard binding capture", () => {
     const page = loadOverlaySettingsPage();
     try {
       await page.ready;
+      page.dom.window.GSMSettingsNavigation.navigate("tools-guide");
       const document = page.dom.window.document;
       const state = {
         enabled: true, title: 'Example', routeId: 'one', routeTitle: '<img src=x>', reviewed: true,
@@ -1072,6 +1124,7 @@ describe("overlay settings keyboard binding capture", () => {
     const page = loadOverlaySettingsPage();
     try {
       await page.ready;
+      page.dom.window.GSMSettingsNavigation.navigate("tools-guide");
       const document = page.dom.window.document;
       const mode = document.getElementById('vnGuideMode');
       mode.value = 'always';

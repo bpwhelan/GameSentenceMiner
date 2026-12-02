@@ -163,7 +163,7 @@ mod native_impl {
     }
 
     impl Api {
-        fn load(path: &PathBuf) -> Result<Self> {
+        fn load(path: &std::path::Path) -> Result<Self> {
             let library = unsafe {
                 crate::models::load_library(path)
                     .with_context(|| format!("load {}", path.display()))?

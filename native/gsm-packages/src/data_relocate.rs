@@ -292,7 +292,6 @@ fn should_copy_obs_config_rel(rel: &Path) -> bool {
 
 fn copy_entry_no_overwrite(source: &Path, destination: &Path, is_obs_config: bool) -> Result<()> {
     fn visit(
-        src_root: &Path,
         src: &Path,
         dst: &Path,
         rel: &Path,
@@ -311,7 +310,6 @@ fn copy_entry_no_overwrite(source: &Path, destination: &Path, is_obs_config: boo
                 let entry = entry.map_err(|e| e.to_string())?;
                 let name = entry.file_name();
                 visit(
-                    src_root,
                     &src.join(&name),
                     &dst.join(&name),
                     &rel.join(&name),
@@ -334,7 +332,7 @@ fn copy_entry_no_overwrite(source: &Path, destination: &Path, is_obs_config: boo
         }
         Ok(())
     }
-    visit(source, source, destination, Path::new(""), is_obs_config)
+    visit(source, destination, Path::new(""), is_obs_config)
 }
 
 fn is_win_style_path(raw: &str) -> bool {

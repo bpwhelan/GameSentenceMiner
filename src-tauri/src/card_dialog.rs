@@ -610,14 +610,16 @@ async fn translate(
         .ai
         .translate(
             config,
-            &lines,
-            &gsm_mining::text::remove_html_and_cloze_tags(sentence),
-            Some(line),
-            &line.scene,
-            &character,
-            None,
-            false,
-            false,
+            gsm_mining::ai::TranslationRequest {
+                lines: &lines,
+                sentence: &gsm_mining::text::remove_html_and_cloze_tags(sentence),
+                current_line: Some(line),
+                game_title: &line.scene,
+                character_context: &character,
+                custom_prompt: None,
+                force_refresh: false,
+                translation_only: false,
+            },
         )
         .await;
     if gsm_mining::ai::is_successful_translation(&translated) {

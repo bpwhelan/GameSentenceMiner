@@ -304,7 +304,7 @@ impl Meiki {
         })?;
         timer.mark("inference");
         let mut detections = Vec::new();
-        for (bbox, score) in boxes.chunks_exact(4).zip(&scores) {
+        for (bbox, score) in boxes.as_chunks::<4>().0.iter().zip(&scores) {
             if *score <= threshold {
                 continue;
             }
@@ -445,7 +445,7 @@ impl Meiki {
                     outputs[2].try_extract_tensor::<f32>()?.1.to_vec(),
                 ))
             })?;
-            for ((label, bb), score) in labels.iter().zip(boxes.chunks_exact(4)).zip(&scores) {
+            for ((label, bb), score) in labels.iter().zip(boxes.as_chunks::<4>().0).zip(&scores) {
                 if *score < 0.1 || bb[0] >= rw as f32 || bb[1] >= rh as f32 {
                     continue;
                 }

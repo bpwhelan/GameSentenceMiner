@@ -69,6 +69,7 @@ test('unchanged coverage does no layout work; uncovered text keeps its original 
 
 test('new and recalibrated text uses cached coverage, including deferred notation', t => {
   const c = setup(t);
+  c.controller.setHideCoveredText(true);
   c.update([c.cover]);
   const covered = c.box(100, 100);
   const layer = c.window.document.createElement('div');
@@ -105,6 +106,7 @@ test('changing the setting restores lookups immediately and reuses the last cove
   const c = setup(t);
   const covered = c.box(100, 100);
   c.update([c.cover]);
+  assert.equal(c.hidden(covered), true);
   c.controller.setHideCoveredText(false);
   assert.equal(c.hidden(covered), false);
   assert.equal(c.window.getComputedStyle(covered).pointerEvents, 'auto');
@@ -120,18 +122,20 @@ test('only actual text overlaps report their window, once across redraws and par
   const c = setup(t);
   const messages = [];
   c.window.ipcRenderer = { send: (...args) => messages.push(args) };
+  c.controller.setHideCoveredText(false);
   const blocker = { ...c.cover, hwnd: 42, pid: 12, window_class: 'HotkeyOSD' };
   c.box(100, 100, 'line-box');
   c.update([blocker]);
   assert.equal(messages.length, 0);
-  c.controller.setHideCoveredText(false);
   const first = c.box(100, 100);
   c.box(101, 100);
   c.controller.refresh();
   assert.equal(c.hidden(first), false);
-  assert.deepEqual(JSON.parse(JSON.stringify(messages)), [
-    ['overlay-text-covered', [{ window: blocker, textBoxes: 2, hidingEnabled: false }]],
-  ]);
+  const [channel, reports, history] = JSON.parse(JSON.stringify(messages[0]));
+  assert.equal(channel, 'overlay-text-covered');
+  assert.deepEqual(reports, [{ window: blocker, textBoxes: 2, hidingEnabled: false }]);
+  assert.deepEqual(history.map(({ rule, active, hiding }) => [rule, active, hiding]),
+    [['class:HotkeyOSD', true, false]]);
   first.remove();
   c.box(100, 100);
   c.controller.refresh(first);
@@ -144,15 +148,20 @@ test('flashing and overlapping windows are coalesced without losing a short-live
   const c = setup(t);
   const messages = [];
   const timers = [];
-  c.window.ipcRenderer = { send: (_, reports) => messages.push(Array.from(reports, r => r.window.hwnd)) };
+  let history;
+  c.window.ipcRenderer = { send: (_, reports, rows) => {
+    messages.push(Array.from(reports, r => r.window.hwnd));
+    history = Array.from(rows, r => ({ rule: r.rule, active: r.active, hiding: r.hiding }));
+  } };
   c.window.setTimeout = (callback, delay) => {
     timers.push({ callback, delay });
     return timers.length;
   };
   c.box(100, 100);
-  const a = { ...c.cover, hwnd: 1, pid: 10 };
-  const b = { ...c.cover, hwnd: 2, pid: 10 };
+  const a = { ...c.cover, hwnd: 1, pid: 10, executable: 'Vendor.exe' };
+  const b = { ...c.cover, hwnd: 2, pid: 20, executable: 'gsm-desktop.exe', coverage_rule: 'window:GSM Overlay Settings' };
   c.update([a]);
+  assert.deepEqual(history, [{ rule: 'Vendor.exe', active: true, hiding: true }]);
   c.update([a, b]);
   c.update([]);
   c.update([b]);
@@ -162,10 +171,15 @@ test('flashing and overlapping windows are coalesced without losing a short-live
   assert.ok(timers[0].delay > 0 && timers[0].delay <= 5000);
   timers[0].callback();
   assert.deepEqual(messages, [[1], [2]]);
+  assert.deepEqual(history.sort((a, b) => a.rule.localeCompare(b.rule)), [
+    { rule: 'Vendor.exe', active: false, hiding: true },
+    { rule: 'window:GSM Overlay Settings', active: false, hiding: true },
+  ]);
 });
 
 test('controller navigation rejects occluded lookup and navigation boxes', t => {
   const c = setup(t);
+  c.controller.setHideCoveredText(true);
   c.window.eval(fs.readFileSync(path.join(__dirname, '../gamepad.js'), 'utf8'));
   const handler = Object.create(c.window.GamepadHandler.prototype);
   const covered = c.box(100, 100);
@@ -182,6 +196,7 @@ test('controller navigation rejects occluded lookup and navigation boxes', t => 
 
 test('coverage-only websocket updates do not repeat main-process show/focus work', async t => {
   const c = setup(t);
+  c.controller.setHideCoveredText(true);
   const sent = [];
   c.window.ipcRenderer = { send: (...args) => sent.push(args) };
   c.window.eval(`
@@ -203,6 +218,7 @@ test('coverage-only websocket updates do not repeat main-process show/focus work
 
 test('block translations mask independently without hiding their full-screen parent', t => {
   const c = setup(t);
+  c.controller.setHideCoveredText(true);
   const layer = c.window.document.createElement('div');
   layer.id = 'translation-display';
   layer.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800 });
@@ -217,6 +233,7 @@ test('block translations mask independently without hiding their full-screen par
 
 test('revealing deferred furigana applies coverage after its layer becomes visible', t => {
   const c = setup(t);
+  c.controller.setHideCoveredText(true);
   const layer = c.window.document.createElement('div');
   layer.style.display = 'none';
   c.window.document.body.appendChild(layer);

@@ -76,9 +76,11 @@ pub(crate) async fn open(
     };
     Windows::open(
         app,
-        "furigana-preview",
-        "Furigana Filter Visualizer",
-        size,
+        native_dialog::DialogWindow {
+            kind: "furigana-preview",
+            title: "Furigana Filter Visualizer",
+            size,
+        },
         data,
         Some(dir.path()),
         |b| Ok(b.min_inner_size(500., 320.)),

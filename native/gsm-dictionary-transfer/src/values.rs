@@ -129,7 +129,7 @@ impl Node<'_> {
                 }
                 tagged_array("object", pairs)
             }
-            Self::Bytes(data, kind) => binary_bytes(dir, *data, kind)?,
+            Self::Bytes(data, kind) => binary_bytes(dir, data, kind)?,
             Self::Blob(blob) => {
                 let file = fs::File::open(&blob.path)?;
                 ensure!(

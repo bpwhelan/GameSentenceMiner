@@ -86,7 +86,10 @@ impl DesktopBitmap {
 
     pub fn from_rgba(image: &RgbaImage) -> Result<Self, String> {
         let mut bitmap = Self::new(image.width(), image.height(), None)?;
-        for (rgb, bgr) in image.pixels().zip(bitmap.bytes_mut().chunks_exact_mut(4)) {
+        for (rgb, bgr) in image
+            .pixels()
+            .zip(bitmap.bytes_mut().as_chunks_mut::<4>().0)
+        {
             bgr.copy_from_slice(&[rgb[2], rgb[1], rgb[0], 0]);
         }
         Ok(bitmap)
@@ -130,8 +133,10 @@ impl DesktopBitmap {
         }
         for (bright, dark) in self
             .bytes()
-            .chunks_exact(4)
-            .zip(bitmap.bytes_mut().chunks_exact_mut(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(bitmap.bytes_mut().as_chunks_mut::<4>().0)
         {
             dark.copy_from_slice(&[dim(bright[0]), dim(bright[1]), dim(bright[2]), 0]);
         }

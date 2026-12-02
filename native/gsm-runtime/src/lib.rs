@@ -2,6 +2,7 @@
 //! acknowledged text delivery, and owned Python process lifetimes.
 pub mod backend;
 mod process;
+pub mod remote_capture;
 pub mod task;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
@@ -1014,12 +1015,30 @@ async fn connection(socket: TcpStream, epoch: u64, tx: mpsc::Sender<Command>) {
     }
     loop {
         tokio::select! {
-            message=outgoing.recv()=>match message {Some(message)=>if tokio::time::timeout(Duration::from_secs(5),socket.send(Message::Text(message.to_string().into()))).await.map_or(true, |r|r.is_err()) {break},None=>break},
-            message=socket.next()=>match message {
-                Some(Ok(Message::Text(raw)))=>{let Ok(message)=serde_json::from_str::<Value>(&raw) else {break}; if !valid(&message)||message["kind"]=="hello" {break;} if tx.send(Command::Frame(client.clone(),epoch,message)).await.is_err(){break;}}
-                Some(Ok(Message::Ping(data)))=>{if socket.send(Message::Pong(data)).await.is_err(){break;}}
-                Some(Ok(Message::Pong(_)))=>{},
-                _=>break,
+            message = outgoing.recv() => {
+                let Some(message) = message else { break };
+                let send = socket.send(Message::Text(message.to_string().into()));
+                if !matches!(tokio::time::timeout(Duration::from_secs(5), send).await, Ok(Ok(()))) {
+                    break;
+                }
+            }
+            message = socket.next() => match message {
+                Some(Ok(Message::Text(raw))) => {
+                    let Ok(message) = serde_json::from_str::<Value>(&raw) else { break };
+                    if !valid(&message) || message["kind"] == "hello" {
+                        break;
+                    }
+                    if tx.send(Command::Frame(client.clone(), epoch, message)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Ping(data))) => {
+                    if socket.send(Message::Pong(data)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Pong(_))) => {},
+                _ => break,
             }
         }
     }

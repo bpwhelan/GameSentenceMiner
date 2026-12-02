@@ -341,25 +341,13 @@ impl Default for ReviewAfterSessionConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FeaturesConfig {
     pub open_anki_edit: bool,
     pub open_anki_in_browser: bool,
     pub browser_query: String,
     pub generate_longplay: bool,
     pub review_after_session: ReviewAfterSessionConfig,
-}
-
-impl Default for FeaturesConfig {
-    fn default() -> Self {
-        Self {
-            open_anki_edit: false,
-            open_anki_in_browser: false,
-            browser_query: String::new(),
-            generate_longplay: false,
-            review_after_session: ReviewAfterSessionConfig::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

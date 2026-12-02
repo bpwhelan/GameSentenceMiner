@@ -226,7 +226,7 @@ struct Terms {
 }
 impl Terms {
     fn push(&mut self, term: &str, reading: &str, tail: &[u8]) -> Result<()> {
-        if self.count % 10_000 == 0 {
+        if self.count.is_multiple_of(10_000) {
             if self.count > 0 {
                 self.finish_bank()?
             }

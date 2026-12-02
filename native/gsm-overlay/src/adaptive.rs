@@ -173,13 +173,10 @@ impl Focus {
         let mut clusters = Vec::new();
         while let Some(first) = remaining.pop() {
             let mut cluster = vec![first];
-            loop {
-                let Some(i) = remaining
-                    .iter()
-                    .position(|(_, b, _)| cluster.iter().any(|(_, a, _)| close(*a, *b)))
-                else {
-                    break;
-                };
+            while let Some(i) = remaining
+                .iter()
+                .position(|(_, b, _)| cluster.iter().any(|(_, a, _)| close(*a, *b)))
+            {
                 cluster.push(remaining.remove(i));
             }
             clusters.push(cluster);

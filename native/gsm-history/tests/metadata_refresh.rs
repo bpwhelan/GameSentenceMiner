@@ -1,4 +1,4 @@
-use gsm_history::History;
+use gsm_history::{library::MetadataUpgrade, History};
 
 #[test]
 fn scheduled_metadata_uses_reading_dates_and_keeps_unplayed_and_untitled_games() {
@@ -59,8 +59,14 @@ fn weekly_upgrade_keeps_the_scene_and_does_not_replace_a_concurrent_manual_link(
     let g = &plan.games[0];
     let data = serde_json::json!({"deck_id":7,"title_original":"Remote","links":["https://remote.invalid/"],
         "character_count":0,"media_type_string":"Visual Novel"});
+    let upgrade = |deck| MetadataUpgrade {
+        deck,
+        data: &data,
+        source: None,
+        characters: None,
+    };
     let updated = history
-        .apply_metadata_upgrade(&path, 0, g, 7, &data, None, None)
+        .apply_metadata_upgrade(&path, 0, g, upgrade(7))
         .unwrap()
         .unwrap();
     assert_eq!(updated, ["deck_id", "game_type", "character_count"]);
@@ -77,7 +83,7 @@ fn weekly_upgrade_keeps_the_scene_and_does_not_replace_a_concurrent_manual_link(
         "other"
     );
     assert!(history
-        .apply_metadata_upgrade(&path, 0, g, 9, &data, None, None)
+        .apply_metadata_upgrade(&path, 0, g, upgrade(9))
         .unwrap()
         .is_none());
 }

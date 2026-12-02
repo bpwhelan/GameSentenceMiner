@@ -157,12 +157,27 @@ fn number(config: &Value, key: &str, default: f64) -> f64 {
 fn available(config: &Value) -> bool {
     config["available"].as_bool().unwrap_or(false)
 }
+/// The session can switch while a scan or a socket frame is in flight. Empty
+/// frames still reach the desktop so it can clear a previous local layout.
+pub(crate) fn remote_coordinates(app: &tauri::AppHandle, payload: &Value) -> bool {
+    let layout = match payload["type"].as_str() {
+        Some("word_coordinates") => payload,
+        Some("ocr_text_revalidated") => &payload["payload"],
+        _ => return false,
+    };
+    layout["data"].as_array().is_some_and(|rows| !rows.is_empty())
+        && app.state::<crate::obs::Obs>().remote_capture_active()
+}
+
 fn emit(app: &tauri::AppHandle, label: &str, payload: Value) {
+    if remote_coordinates(app, &payload) {
+        return;
+    }
     if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
         host.observe_native_payload(app, &payload);
     }
     if let Some(window) = app.get_webview_window(label) {
-        let _ = window.eval(&format!(
+        let _ = window.eval(format!(
             "window.__GSM_DESKTOP_DISPATCH__?.('overlay-websocket-data',[{}])",
             json!({"type":"ws2","data":payload.to_string()})
         ));

@@ -52,7 +52,7 @@ fn main() {
         let filename = format!("frida-core-devkit-17.16.4-{key}.tar.xz");
         let archive = out.join(&filename);
         if !archive.is_file() {
-            println!("cargo:warning=Downloading pinned Frida 17.16.4 native devkit for {key}");
+            eprintln!("Downloading pinned Frida 17.16.4 native devkit for {key}");
             let mut curl = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" });
             curl.args([
                 "--fail",

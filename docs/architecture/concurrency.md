@@ -13,7 +13,9 @@ The coordinator emits immutable events in this lifecycle:
 3. `freeze`: the speech quiet window expires or mining selects the speech record. This completes its text. Live stats apply speech corrections through an idempotent revision ledger. Skip detection can delay stats eligibility independently of text completion.
 4. `expire`: reserved for explicit retention removal.
 
-Text hooks aggregate fragments in their sender using the configured flush delay before submitting one complete line. Cumulative typewriter prefixes replace earlier prefixes within that buffer. The backend does not add another aggregation or revision window. Matching observations from different ordinary sources can be deduplicated against the newest completed record, but cannot replace it. Ordinary input does not close or revise an open speech hypothesis.
+Text hooks buffer fragments in their sender and restart the quiet timer after each fragment. Cumulative typewriter prefixes replace earlier prefixes within that buffer. By default, each selected hook starts at its configured delay. After a completed block, it targets twice the longest gap between contributing fragments, shortening the window by at most 50 ms per block. The configured delay caps the window, and values of 50 ms or less stay fixed. Disabling adaptive timing restores the configured delay immediately.
+
+The sender submits each completed line once. Matching observations from different ordinary sources can be deduplicated against the newest completed record, but cannot replace it. Ordinary input does not close or revise an open speech hypothesis.
 
 The wire `revision` field remains an event version for ordered projections, including stats eligibility changes. A metadata version increase does not make ordinary text revisable. The legacy `mergeFragments` and `revisionWindowMs` input fields cannot enable revisions for non-speech sources.
 

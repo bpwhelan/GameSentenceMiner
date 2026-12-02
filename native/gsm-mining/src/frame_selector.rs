@@ -238,12 +238,13 @@ pub fn export(
         ));
         let path = media.encode_screenshot(
             &frame.path,
-            None,
-            None,
-            Some(&dest),
-            true,
             "selector",
             config,
+            crate::ffmpeg::ScreenshotOptions {
+                output_path: Some(&dest),
+                already_processed: true,
+                ..Default::default()
+            },
         );
         if path.as_ref().ok() != Some(&dest) {
             let _ = std::fs::remove_file(&dest);

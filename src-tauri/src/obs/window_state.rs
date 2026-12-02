@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
+    Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
     Graphics::Gdi::{
         ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     },
@@ -130,17 +131,91 @@ fn is_overlay_process(class: &str, image: &std::path::Path) -> bool {
             ))
 }
 
-// Keep the identity of eligible windows for text coverage diagnostics.
-fn covering_window(hwnd: HWND) -> Option<(u32, String)> {
+#[derive(Default)]
+pub(super) struct CoverageExclusions {
+    executables: Vec<String>,
+    classes: Vec<String>,
+    overlay_settings: bool,
+}
+
+const OVERLAY_SETTINGS_RULE: &str = "window:GSM Overlay Settings";
+
+impl CoverageExclusions {
+    pub(super) fn parse(value: &str) -> Self {
+        let mut rules = Self::default();
+        for line in value.lines().map(str::trim).filter(|s| !s.is_empty()) {
+            if line.eq_ignore_ascii_case(OVERLAY_SETTINGS_RULE) {
+                rules.overlay_settings = true;
+            } else if let Some((prefix, class)) = line.split_once(':') {
+                if prefix.eq_ignore_ascii_case("class") && !class.trim().is_empty() {
+                    rules.classes.push(class.trim().to_owned());
+                }
+            } else {
+                rules.executables.push(line.to_owned());
+            }
+        }
+        rules
+    }
+
+    fn ignores_class(&self, class: &str) -> bool {
+        self.classes
+            .iter()
+            .any(|name| class.eq_ignore_ascii_case(name))
+    }
+
+    fn ignores_image(&self, image: &std::path::Path) -> bool {
+        image
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|exe| {
+                self.executables
+                    .iter()
+                    .any(|name| exe.eq_ignore_ascii_case(name))
+            })
+    }
+}
+
+fn invisible_surface(hwnd: HWND, style: u32) -> bool {
+    let mut cloaked = 0u32;
+    unsafe {
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return true;
+        }
+        let mut alpha = 255;
+        let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS::default();
+        style & WS_EX_LAYERED.0 != 0
+            && GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut flags)).is_ok()
+            && flags.contains(LWA_ALPHA)
+            && alpha == 0
+    }
+}
+
+struct CoveringWindow {
+    pid: u32,
+    window_class: String,
+    executable: Option<String>,
+    coverage_rule: Option<&'static str>,
+}
+
+fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<CoveringWindow> {
     let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     let passthrough = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
-    if style & passthrough == passthrough {
+    if style & passthrough == passthrough || invisible_surface(hwnd, style) {
         return None;
     }
     let mut buf = [0u16; 256];
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     let class = String::from_utf16_lossy(&buf[..n as usize]);
-    if class.starts_with("Window_Magpie_")
+    if exclusions.ignores_class(&class)
+        || class.starts_with("Window_Magpie_")
         || class.starts_with("Magpie_")
         || (class.contains("Qt5") && class.contains("QWindowIcon"))
         || class.contains("CEF-OSC-WIDGET")
@@ -150,29 +225,54 @@ fn covering_window(hwnd: HWND) -> Option<(u32, String)> {
     }
     let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
     let title = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
-    if [
-        "gsm overlay",
-        "gsm_overlay",
-        "nvidia geforce overlay",
-        "rtss",
-        "rivatuner",
-        "sharex - screen recording",
-    ]
-    .iter()
-    .any(|s| title.contains(s))
-        || (class.contains("Chrome") && title.contains("gsm") && title.contains("overlay"))
-    {
-        return None;
-    }
     let mut pid = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
-    let ignored = super::process::image_path(pid).is_some_and(|p| is_overlay_process(&class, &p));
-    (!ignored).then_some((pid, class))
+    let settings = pid == std::process::id()
+        && matches!(title.as_str(), "gsm overlay settings" | "overlay settings");
+    if settings && exclusions.overlay_settings {
+        return None;
+    }
+    if !settings
+        && ([
+            "gsm overlay",
+            "gsm_overlay",
+            "nvidia geforce overlay",
+            "rtss",
+            "rivatuner",
+            "sharex - screen recording",
+        ]
+        .iter()
+        .any(|s| title.contains(s))
+            || (class.contains("Chrome") && title.contains("gsm") && title.contains("overlay")))
+    {
+        return None;
+    }
+    let image = super::process::image_path(pid);
+    if image.as_ref().is_some_and(|p| {
+        exclusions.ignores_image(p) || (!settings && is_overlay_process(&class, p))
+    }) {
+        return None;
+    }
+    let executable = image
+        .as_deref()
+        .and_then(|p| p.file_name())
+        .map(|s| s.to_string_lossy().into_owned());
+    Some(CoveringWindow {
+        pid,
+        window_class: class,
+        executable,
+        coverage_rule: settings.then_some(OVERLAY_SETTINGS_RULE),
+    })
 }
 
-fn coverage(hwnd: HWND, source: HWND, bounds: RECT) -> (Vec<Value>, bool) {
+fn coverage(
+    hwnd: HWND,
+    source: HWND,
+    bounds: RECT,
+    exclusions: &CoverageExclusions,
+) -> (Vec<Value>, bool) {
     let mut rects = Vec::new();
     let mut current = hwnd;
     // A desktop can reorder while traversing. Bound the walk even if it cycles.
@@ -198,13 +298,19 @@ fn coverage(hwnd: HWND, source: HWND, bounds: RECT) -> (Vec<Value>, bool) {
         {
             continue;
         }
-        let Some((pid, class)) = covering_window(next) else {
+        let Some(owner) = covering_window(next, exclusions) else {
             continue;
         };
         let mut rect = rect_json(r);
         rect["hwnd"] = json!(next.0 as usize);
-        rect["pid"] = json!(pid);
-        rect["window_class"] = json!(class);
+        rect["pid"] = json!(owner.pid);
+        rect["window_class"] = json!(owner.window_class);
+        if let Some(exe) = owner.executable {
+            rect["executable"] = json!(exe);
+        }
+        if let Some(rule) = owner.coverage_rule {
+            rect["coverage_rule"] = json!(rule);
+        }
         rects.push(rect);
         if r.left <= bounds.left + 10
             && r.right >= bounds.right - 10
@@ -221,6 +327,8 @@ fn coverage(hwnd: HWND, source: HWND, bounds: RECT) -> (Vec<Value>, bool) {
 // Respect owned dialogs and intentional topmost windows. Revalidate the source
 // immediately before changing its position in the desktop stack.
 fn repair_magpie(source: HWND, scaling: HWND, bounds: RECT, last: &mut Vec<usize>) {
+    // User coverage preferences do not change which windows Magpie can reorder.
+    let exclusions = CoverageExclusions::default();
     let mut blockers = vec![source.0 as usize, scaling.0 as usize];
     let mut current = source;
     for _ in 0..256 {
@@ -267,7 +375,7 @@ fn repair_magpie(source: HWND, scaling: HWND, bounds: RECT, last: &mut Vec<usize
             || r.top >= bounds.bottom
             || r.right <= bounds.left
             || r.bottom <= bounds.top
-            || covering_window(next).is_none()
+            || covering_window(next, &exclusions).is_none()
         {
             continue;
         }
@@ -297,7 +405,13 @@ pub(super) struct Sampler {
     last_repair: Vec<usize>,
 }
 impl Sampler {
-    pub(super) fn sample(&mut self, target: &Target, title: &str, displays: &[[i32; 4]]) -> Value {
+    pub(super) fn sample(
+        &mut self,
+        target: &Target,
+        title: &str,
+        displays: &[[i32; 4]],
+        exclusions: &CoverageExclusions,
+    ) -> Value {
         let identity = Some((target.id, target.pid));
         if self.identity != identity {
             *self = Self {
@@ -347,7 +461,7 @@ impl Sampler {
             })
             .or(rect);
         let (occluders, covered) = bounds
-            .map(|r| coverage(presentation, hwnd, r))
+            .map(|r| coverage(presentation, hwnd, r, exclusions))
             .unwrap_or_default();
         if covered && state == "background" {
             state = "obscured";
@@ -379,6 +493,7 @@ impl Sampler {
         let hidden = sustained(&mut self.hidden, hidden, 3);
         json!({"type":"window_state","data":state,"target_hwnd":target.id,"game":title,"is_fullscreen":full,
             "is_exclusive_fullscreen":sustained(&mut self.exclusive,exclusive,2),"cursor_hidden":hidden,"recommend_manual_mode":hidden,
+            "overlay_monitor_bounds":screen.map(|r| json!({"left":r.left,"top":r.top,"width":r.right-r.left,"height":r.bottom-r.top})),
             "capture_monitor":capture_monitor,"target_window_rect":rect.map(rect_json),"target_client_rect":rect.and_then(|_|client_rect(hwnd)).map(rect_json),
             "magpie_info":magpie_info_to_renderer_json(magpie.as_ref()),"occlusion_rects":occluders})
     }
@@ -388,6 +503,110 @@ impl Sampler {
 mod tests {
     use super::is_overlay_process;
     use std::path::Path;
+
+    #[test]
+    fn overlay_monitor_follows_the_window_across_connected_displays() {
+        use super::{CoverageExclusions, Displays, Sampler, Target};
+        use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
+
+        let mut displays = Displays::default();
+        let layout = displays.bounds();
+        assert!(!layout.is_empty());
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("STATIC"), w!("Monitor tracking fixture"),
+                WS_POPUP, 0, 0, 20, 20, None, None, None, None,
+            ).unwrap();
+            let target = Target {
+                id: hwnd.0 as usize as u64, pid: std::process::id(),
+                path: String::new(), visible: true,
+            };
+            let mut sampler = Sampler::default();
+            let mut sample = || sampler.sample(&target, "", layout, &CoverageExclusions::default());
+            for &[left, top, width, height] in layout {
+                SetWindowPos(hwnd, None, left + width / 2, top + height / 2, 20, 20,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW).unwrap();
+                assert_eq!(sample()["overlay_monitor_bounds"], serde_json::json!({
+                    "left":left, "top":top, "width":width, "height":height
+                }));
+            }
+            let _ = ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+            assert!(sample()["overlay_monitor_bounds"].is_null());
+            DestroyWindow(hwnd).unwrap();
+            assert!(sample()["overlay_monitor_bounds"].is_null());
+        }
+    }
+
+    #[test]
+    fn overlay_settings_covers_text_independently_of_the_lookup_overlay() {
+        use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("GSM Overlay Settings"),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let defaults = super::CoverageExclusions::default();
+            let owner = super::covering_window(hwnd, &defaults).unwrap();
+            assert_eq!(owner.coverage_rule, Some(super::OVERLAY_SETTINGS_RULE));
+            let exclusions = super::CoverageExclusions::parse(super::OVERLAY_SETTINGS_RULE);
+            assert!(super::covering_window(hwnd, &exclusions).is_none());
+            SetWindowTextW(hwnd, w!("GSM Overlay")).unwrap();
+            assert!(super::covering_window(hwnd, &defaults).is_none());
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_zero_global_alpha_makes_a_layered_window_invisible() {
+        use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            for alpha in [0, 1, 128, 255] {
+                SetLayeredWindowAttributes(hwnd, Default::default(), alpha, LWA_ALPHA).unwrap();
+                assert_eq!(super::invisible_surface(hwnd, WS_EX_LAYERED.0), alpha == 0);
+            }
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn custom_coverage_rules_match_exact_names_and_classes() {
+        let rules = super::CoverageExclusions::parse(
+            " Vendor OSD.exe \r\n CLASS: IndicatorWindow \n\nclass: ",
+        );
+        assert!(rules.ignores_image(Path::new(r"C:\Vendor\vendor osd.EXE")));
+        assert!(!rules.ignores_image(Path::new("Other Vendor OSD.exe")));
+        assert!(rules.ignores_class("indicatorwindow"));
+        assert!(!rules.ignores_class("IndicatorWindowDialog"));
+        assert!(!rules.ignores_class(""));
+        assert!(!rules.ignores_class("Vendor OSD.exe"));
+        assert!(!rules.ignores_image(Path::new("IndicatorWindow")));
+    }
 
     #[test]
     fn lock_key_osd_is_ignored_by_exact_executable_name_across_window_classes() {

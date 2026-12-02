@@ -76,11 +76,11 @@ fn profiles(conn: &Connection) -> Result<HashMap<String, Profile>> {
             r.get::<_, Option<String>>(col)?
                 .map(|s| {
                     let date = s.parse::<NaiveDate>()?;
-                    Ok(gsm_db::local_timestamp(if end {
+                    gsm_db::local_timestamp(if end {
                         date.and_hms_micro_opt(23, 59, 59, 999999).unwrap()
                     } else {
                         date.and_time(NaiveTime::MIN)
-                    })?)
+                    })
                 })
                 .transpose()
         };

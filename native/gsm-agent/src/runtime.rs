@@ -77,9 +77,10 @@ impl Runtime {
                     json!({"html":c.ui,"fileName":c.ui_filename,"sessionId":c.id,"scriptPath":c.script}),
                 )
             }
-            "setFlushDelay" | "setCopyToClipboard" | "setMaxBufferSize" => {
+            "setFlushDelay" | "setAdaptiveFlushDelay" | "setCopyToClipboard" | "setMaxBufferSize" => {
                 let key = match command {
                     "setFlushDelay" => "flushDelayMs",
+                    "setAdaptiveFlushDelay" => "adaptiveFlushDelay",
                     "setCopyToClipboard" => "copyToClipboard",
                     _ => "maxBufferSize",
                 };

@@ -48,6 +48,9 @@
 .automation-desk .automation-scene-content {
   max-width: 980px;
 }
+.automation-desk .automation-window-match select {
+  width: min(100%, 380px);
+}
 .automation-desk .launcher-mode-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

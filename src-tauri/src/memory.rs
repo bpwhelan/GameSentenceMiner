@@ -37,7 +37,7 @@ pub struct MemoryPolicy(Mutex<HashMap<String, ViewState>>);
 /// honor the actual window state as well as browser visibility.
 pub fn sync_visibility(window: &WebviewWindow) {
     let visible = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
-    let _ = window.eval(&format!(
+    let _ = window.eval(format!(
         "if (window.__GSM_NATIVE_WINDOW_VISIBLE__ !== {visible}) {{ window.__GSM_NATIVE_WINDOW_VISIBLE__ = {visible}; window.dispatchEvent(new Event('gsm-native-visibilitychange')); }}"
     ));
 }

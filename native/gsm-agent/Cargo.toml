@@ -9,6 +9,7 @@ default = ["runtime"]
 runtime = ["dep:reqwest", "dep:lzma-rust2", "dep:sha2"]
 
 [dependencies]
+gsm-texthook = { path = "../gsm-texthook" }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"

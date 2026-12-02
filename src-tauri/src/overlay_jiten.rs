@@ -1097,7 +1097,7 @@ pub fn extract_jiten_words_from_export(data: &Value) -> Vec<(String, Vec<String>
 
 /// Filter unique strings preserving order.
 #[allow(dead_code)]
-pub fn unique_nonempty_texts<'a>(texts: &'a [String]) -> Vec<&'a str> {
+pub fn unique_nonempty_texts(texts: &[String]) -> Vec<&str> {
     let mut seen = HashSet::with_capacity(texts.len());
     let mut out = Vec::with_capacity(texts.len());
     for t in texts {

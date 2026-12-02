@@ -535,7 +535,12 @@ pub(super) async fn serve(
         .ok()
 }
 
-fn embedded_asset(asset: gsm_web::pages::Asset, cache: &str, headers: &HeaderMap, head: bool) -> Option<Response<Full<Bytes>>> {
+fn embedded_asset(
+    asset: gsm_web::pages::Asset,
+    cache: &str,
+    headers: &HeaderMap,
+    head: bool,
+) -> Option<Response<Full<Bytes>>> {
     let gzip = asset.gzip.filter(|_| accepts_gzip(headers));
     let bytes = gzip.unwrap_or(asset.bytes);
     let etag = if gzip.is_some() { asset.gzip_etag } else { asset.etag };
@@ -561,18 +566,28 @@ fn embedded_asset(asset: gsm_web::pages::Asset, cache: &str, headers: &HeaderMap
     if let Some(raw) = get(header::RANGE).filter(|s| range_valid && s.starts_with("bytes=")) {
         if bytes.is_empty() {return response.status(416).header(header::CONTENT_RANGE,"bytes */0").body(Full::default()).ok();}
         let size = bytes.len() as u64;
-        let ranges = http_range_header::parse_range_header(raw).and_then(|parsed| parsed.validate(size))
-            .or_else(|err| match err {
-                http_range_header::RangeUnsatisfiableError::FileSuffixOutOfBounds if !raw.contains(',') => Ok(vec![0..=size-1]),
-                other => Err(other),
-            });
-        match ranges.as_deref() {
-            Ok([one]) if !bytes.is_empty() => {
-                response = response.status(206).header(header::CONTENT_RANGE,format!("bytes {}-{}/{}",one.start(),one.end(),bytes.len()));
-                data = data.slice((*one.start() as usize)..=(*one.end() as usize));
+        let ranges =
+            http_range_header::parse_range_header(raw).and_then(|parsed| parsed.validate(size));
+        let range = match ranges.as_deref() {
+            Ok([one]) => one.clone(),
+            Err(http_range_header::RangeUnsatisfiableError::FileSuffixOutOfBounds)
+                if !raw.contains(',') =>
+            {
+                0..=size - 1
             }
-            _ => return response.status(416).header(header::CONTENT_RANGE,format!("bytes */{}",bytes.len())).body(Full::default()).ok(),
-        }
+            _ => {
+                return response
+                    .status(416)
+                    .header(header::CONTENT_RANGE, format!("bytes */{size}"))
+                    .body(Full::default())
+                    .ok()
+            }
+        };
+        response = response.status(206).header(
+            header::CONTENT_RANGE,
+            format!("bytes {}-{}/{size}", range.start(), range.end()),
+        );
+        data = data.slice((*range.start() as usize)..=(*range.end() as usize));
     }
     if gzip.is_some() { response = response.header(header::CONTENT_ENCODING,"gzip"); }
     response.header(header::CONTENT_TYPE,asset.content_type).header(header::CONTENT_LENGTH,data.len())

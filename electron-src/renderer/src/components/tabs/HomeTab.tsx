@@ -9,7 +9,7 @@ import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
 import { HomeGameMenu } from "./HomeGameMenu";
-import { NativeReplayPanel } from "./NativeReplay";
+import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
 import type { GsmStatus, ObsCaptureMode, ObsScene, ObsWindow } from "../../types/models";
@@ -1271,8 +1271,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               )}
             </section>
 
-            {nativeCapture && selectedScene && !isHelperScene && <NativeReplayPanel key={selectedScene.id}
-              active={active} gameId={selectedScene.id} gameName={selectedScene.name} />}
             <HomeProfileSelector active={active} scene={isHelperScene ? undefined : selectedScene?.name} />
             <details className="home-game-details" hidden={isHelperScene || !selectedScene} onToggle={event => setGameOptionsOpen(event.currentTarget.open)}>
               <summary>{t("reader.gameOptions")}</summary>
@@ -1332,6 +1330,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           </div>
 
           <section className="home-status-card" aria-label={t("home.workspace.connections")}>
+            {nativeCapture && <NativeReplayStatus key={selectedScene?.id} active={active}
+              game={isHelperScene ? null : selectedScene} />}
             <div className="home-status-grid">
               {/* Fixed core statuses */}
               <StatusPill

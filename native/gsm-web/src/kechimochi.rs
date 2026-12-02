@@ -15,7 +15,7 @@ use std::{
 use uuid::Uuid;
 
 pub enum Start {
-    Ready(Reply, Option<Sync>),
+    Ready(Reply, Option<Box<Sync>>),
     Compatibility,
 }
 pub struct Sync {
@@ -235,7 +235,7 @@ impl Reports {
                 body: json!({"job_id":id,"status":"queued"}),
             }
         };
-        Ok(Start::Ready(reply, Some(work)))
+        Ok(Start::Ready(reply, Some(Box::new(work))))
     }
 }
 impl Sync {

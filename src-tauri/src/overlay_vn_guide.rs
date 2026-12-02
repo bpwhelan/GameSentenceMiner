@@ -379,7 +379,7 @@ pub fn parse_guide_url(value: &str) -> Result<ParsedGuideSource, String> {
     let segments: Vec<String> = raw_path
         .split('/')
         .filter(|s| !s.is_empty())
-        .map(|s| urlencoding_decode_lossy(s))
+        .map(urlencoding_decode_lossy)
         .collect();
 
     let mut clean = segments;
@@ -1533,7 +1533,7 @@ fn median_f64(values: &[f64]) -> f64 {
     }
     finite.sort_by(|a, b| a.total_cmp(b));
     let mid = finite.len() / 2;
-    if finite.len() % 2 == 0 {
+    if finite.len().is_multiple_of(2) {
         (finite[mid - 1] + finite[mid]) * 0.5
     } else {
         finite[mid]
@@ -1589,7 +1589,6 @@ struct AxisMetric {
     spacing: f64,
     punctuation_only: bool,
     glyph_count: usize,
-    valid: bool,
 }
 
 fn with_axes(
@@ -1600,7 +1599,6 @@ fn with_axes(
     spacing: f64,
     punctuation_only: bool,
     glyph_count: usize,
-    valid: bool,
 ) -> AxisMetric {
     AxisMetric {
         rect,
@@ -1614,7 +1612,6 @@ fn with_axes(
         spacing,
         punctuation_only,
         glyph_count,
-        valid,
     }
 }
 
@@ -1655,7 +1652,7 @@ fn aligned_rows(a: &AxisMetric, b: &AxisMetric) -> bool {
 }
 
 fn are_boxes_close(a: &AxisMetric, b: &AxisMetric) -> bool {
-    if !a.valid || !b.valid || a.vertical != b.vertical {
+    if a.vertical != b.vertical {
         return false;
     }
     if shares_row(a, b) {
@@ -1829,7 +1826,6 @@ fn prepare_choice_lines(data: &[Value]) -> Vec<PreparedLine> {
                 0.0,
                 punct_only,
                 glyphs,
-                true,
             );
             runs.push(RawRun {
                 text: text.to_string(),
@@ -1857,7 +1853,6 @@ fn prepare_choice_lines(data: &[Value]) -> Vec<PreparedLine> {
                     0.0,
                     punct_only,
                     glyphs,
-                    true,
                 )
             })
             .collect();
@@ -1952,9 +1947,7 @@ fn prepare_choice_lines(data: &[Value]) -> Vec<PreparedLine> {
             let glyphs = visible_symbol_count(sub_text).max(1);
             let punct_only = sub_text.chars().any(|c| !c.is_whitespace())
                 && !word_letter_or_digit_re().is_match(sub_text);
-            let metric = with_axes(
-                ub, vertical, ref_font, ref_adv, spacing, punct_only, glyphs, true,
-            );
+            let metric = with_axes(ub, vertical, ref_font, ref_adv, spacing, punct_only, glyphs);
             // OCR can drop the period after a menu number (and absorb part of
             // its width into the digit box). Look for a separate digit token
             // with a visible gap before the option text.
@@ -2042,7 +2035,6 @@ fn prepare_choice_lines(data: &[Value]) -> Vec<PreparedLine> {
                 sp,
                 members.iter().all(|i| metrics[*i].punctuation_only),
                 1,
-                true,
             )
         })
         .collect();
@@ -2207,14 +2199,14 @@ fn choice_similarity(observed: &str, target: &str) -> f64 {
         return 0.0;
     }
     let mut row: Vec<usize> = (0..=b.len()).collect();
-    for i in 0..a.len() {
+    for (i, observed_char) in a.iter().enumerate() {
         let mut next = Vec::with_capacity(b.len() + 1);
         next.push(i + 1);
         let mut min_val = i + 1;
-        for j in 0..b.len() {
+        for (j, target_char) in b.iter().enumerate() {
             let cost = (next[j] + 1)
                 .min(row[j + 1] + 1)
-                .min(row[j] + usize::from(a[i] != b[j]));
+                .min(row[j] + usize::from(observed_char != target_char));
             min_val = min_val.min(cost);
             next.push(cost);
         }

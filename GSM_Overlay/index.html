@@ -1831,9 +1831,13 @@ background: rgba(202, 12, 12, 0.692);
     }
   }
 
+  function shouldPreserveManualOcrFrame() {
+    return manualHotkeyPressed || (manualMode && shouldHideOverlayWhenManualInactive());
+  }
+
   function syncOcrPresencePresentation() {
     if (!currentOcrPresenceFrame) return;
-    if (manualMode || manualHotkeyPressed) {
+    if (shouldPreserveManualOcrFrame()) {
       if (ocrPresenceActionApplied) {
         clearTextBoxes();
         handleOverlayWebSocketData(currentOcrPresenceFrame, true);
@@ -3331,7 +3335,7 @@ background: rgba(202, 12, 12, 0.692);
           // Explicit clears and capture-loss messages do not carry the OCR completion flag.
           if ((manualMode || manualHotkeyPressed) && data.data.length === 0 && typeof data.is_final === 'boolean') return;
           const incomingPresenceId = String(data.presence_id || "").trim() || null;
-          const stalePresenceAction = !isSupplemental && incomingPresenceId && !manualMode && !manualHotkeyPressed
+          const stalePresenceAction = !isSupplemental && incomingPresenceId && !shouldPreserveManualOcrFrame()
             ? invalidatedOcrPresenceIds.get(incomingPresenceId)
             : null;
           renderedTextPayload = true;
@@ -4678,6 +4682,7 @@ background: rgba(202, 12, 12, 0.692);
     // but DO remove it if you're getting new text.
     const trans = document.getElementById('translation-display');
     if (trans) trans.remove();
+    if (!preserveFurigana) window.GSMWindowOcclusion?.refresh();
   }
 
   function invalidateStaleOcrOverlayText(options = {}) {
@@ -4705,6 +4710,7 @@ background: rgba(202, 12, 12, 0.692);
       if (window.GsmJitenHighlight) window.GsmJitenHighlight.clearJitenHighlighting();
     }
 
+    window.GSMWindowOcclusion?.refresh();
     completeGamepadOverlayTextRender(null, { preserveSelection: false, focusLatestLine: false });
   }
 
@@ -5262,6 +5268,7 @@ background: rgba(202, 12, 12, 0.692);
           break;
         case "manualModeInactiveBehavior":
           manualModeInactiveBehavior = normalizeManualModeInactiveBehavior(value);
+          syncOcrPresencePresentation();
           applyManualInactivePresentation('manual-mode-inactive-behavior-updated');
           break;
         case "showHotkey":

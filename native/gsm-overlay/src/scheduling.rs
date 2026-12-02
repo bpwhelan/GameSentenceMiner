@@ -200,10 +200,10 @@ pub fn parse_core_list(spec: &str) -> Vec<usize> {
             for cpu in lo..=hi {
                 cores.push(cpu);
             }
-        } else if let Ok(cpu) = token.parse::<usize>() {
-            if cpu < MAX_CORE_INDEX {
-                cores.push(cpu);
-            }
+        } else if let Ok(cpu) = token.parse::<usize>()
+            && cpu < MAX_CORE_INDEX
+        {
+            cores.push(cpu);
         }
     }
     cores.sort_unstable();

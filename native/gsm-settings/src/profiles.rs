@@ -111,6 +111,7 @@ pub fn normalize(value: &Value) -> Option<Value> {
     result["engine"] = json!(engine);
     result["autoHook"] = json!(value["autoHook"] != false);
     result["flushDelayMs"] = json!(delay(&value["flushDelayMs"]));
+    result["adaptiveFlushDelay"] = json!(value["adaptiveFlushDelay"] != false);
     for field in [
         "hookId",
         "hookFunction",

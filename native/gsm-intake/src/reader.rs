@@ -270,7 +270,7 @@ impl Reader {
         tail.dedup();
         tail
     }
-    pub fn rows(&self) -> impl Iterator<Item = (usize, &Line)> {
+    pub fn rows(&self) -> impl DoubleEndedIterator<Item = (usize, &Line)> {
         self.rows.iter().enumerate()
     }
     pub fn state(&self, session: &str, paused: bool) -> Value {

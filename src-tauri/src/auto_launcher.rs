@@ -94,6 +94,8 @@ pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> Automati
 
     let desired_ocr = if input.user_ocr_active {
         DesiredOcr::KeepCurrent
+    } else if connected && has_scene && input.game_session["remote_capture"] == true {
+        if input.ocr_suppressed_for_scene { DesiredOcr::None } else { DesiredOcr::Auto }
     } else if input.ignore_active_scene_for_ocr && input.run_manual_ocr_on_startup {
         if input.ocr_suppressed_for_scene {
             DesiredOcr::None
@@ -106,9 +108,7 @@ pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> Automati
         } else {
             DesiredOcr::KeepCurrent
         }
-    } else if input.ocr_suppressed_for_scene {
-        DesiredOcr::None
-    } else if input.inactive_for_limit && active != Some(true) {
+    } else if input.ocr_suppressed_for_scene || (input.inactive_for_limit && active != Some(true)) {
         DesiredOcr::None
     } else {
         let profile_ocr_mode = input.profile.map(|p| p.ocr_mode.as_str()).unwrap_or("none");
@@ -122,9 +122,9 @@ pub fn evaluate_automation_decision(input: &AutomationEvalInput<'_>) -> Automati
             && !input.force_manual_ocr_all_profiles
         {
             DesiredOcr::None
-        } else if input.force_manual_ocr_all_profiles && profile_ocr_mode != "none" {
-            DesiredOcr::Manual
-        } else if profile_ocr_mode == "manual" {
+        } else if profile_ocr_mode == "manual"
+            || (input.force_manual_ocr_all_profiles && profile_ocr_mode != "none")
+        {
             DesiredOcr::Manual
         } else if profile_ocr_mode == "auto" || in_legacy_ocr_scenes {
             if input.force_manual_ocr_all_profiles {
@@ -357,7 +357,7 @@ async fn automation_loop(app: tauri::AppHandle, stop_flag: Arc<AtomicBool>, noti
 
         tokio::select! {
             _ = sessions.wait_for(|next| {
-                ["connected", "scene", "scene_id", "active", "target_pid", "profile"]
+                ["connected", "scene", "scene_id", "active", "target_pid", "profile", "remote_capture"]
                     .iter().any(|key| next[*key] != session[*key])
             }) => {},
             _ = notify.notified() => {},

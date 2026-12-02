@@ -109,6 +109,7 @@ interface SavedHookProfile {
   engine: TextHookEngine;
   autoHook: boolean;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
   copyToClipboard?: boolean;
   hookId?: string | null;
   hookFunction?: string | null;
@@ -581,6 +582,7 @@ export function TextCaptureWizard({
         exeName,
         sceneId: activeScene?.id,
         flushDelayMs: savedHookProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS,
+        adaptiveFlushDelay: savedHookProfile?.adaptiveFlushDelay ?? true,
         copyToClipboard: savedHookProfile?.copyToClipboard ?? false,
         agentScriptPath: engine === "agent" ? scriptPath : undefined,
         agentDetached: engine === "agent" ? savedHookProfile?.agentDetached ?? true : undefined
@@ -843,6 +845,7 @@ export function TextCaptureWizard({
           engine: textSource,
           autoHook: launchTextHook,
           flushDelayMs: savedHookProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS,
+          adaptiveFlushDelay: savedHookProfile?.adaptiveFlushDelay ?? true,
           copyToClipboard: savedHookProfile?.copyToClipboard ?? false,
           hookId: textSource === "agent" ? null : acceptedHook?.id ?? null,
           hookFunction: textSource === "agent" ? null : acceptedHook?.function ?? null,

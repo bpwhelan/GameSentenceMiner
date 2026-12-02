@@ -1,7 +1,7 @@
 import { OverlayStartupOptions, useOverlayStartupOptions } from "./OverlayStartupOptions";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
-import { startVisiblePolling } from '../../lib/visiblePolling';
+import { retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { DOCS_URLS } from "../../../../shared/docs";
 import type {
   GameSettings,
@@ -164,7 +164,7 @@ function toObsScene(value: unknown): ObsScene | null {
     return null;
   }
 
-  return { id: scene.id, name: scene.name };
+  return { id: scene.id, name: scene.name, windowMatch: scene.windowMatch };
 }
 
 function toObsScenes(value: unknown): ObsScene[] {
@@ -304,6 +304,41 @@ function formatDownloadSummary(
   return `${toolLabel}: Downloading...`;
 }
 
+function WindowMatchPriority({ gameId, match, refresh }: {
+  gameId: string;
+  match: NonNullable<ObsScene["windowMatch"]>;
+  refresh: () => Promise<void>;
+}) {
+  const t = useTranslation();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function changePriority(priority: string) {
+    setSaving(true);
+    setError("");
+    try {
+      await invokeIpc("obs.native.setMatchPriority", { game: gameId, priority, previousMatch: match });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      await refresh();
+      setSaving(false);
+    }
+  }
+
+  return <section className="ws-section automation-window-match">
+    <h2><label htmlFor="native-window-match">{t("nativeReplay.matchPriority")}</label></h2>
+    <select id="native-window-match" value={match.priority}
+      disabled={saving || [match.title, match.app, match.window_class].filter(Boolean).length < 2}
+      onChange={event => void changePriority(event.target.value)}>
+      {match.title && <option value="title">{t("nativeReplay.matchTitle")}</option>}
+      {match.app && <option value="executable">{t("nativeReplay.matchExecutable")}</option>}
+      {match.window_class && <option value="class">{t("nativeReplay.matchClass")}</option>}
+    </select>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 export function GameAutomationTab({ active }: GameAutomationTabProps) {
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<"scene" | "shared">("scene");
@@ -311,6 +346,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     DEFAULT_SHARED_SETTINGS
   );
   const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
+  const sceneListRevision = useRef(0);
   const [activeScene, setActiveScene] = useState<ObsScene | null>(null);
   const [configuredSceneId, setConfiguredSceneId] = useState("");
   const [sceneProfile, setSceneProfile] = useState<SceneLaunchProfile | null>(null);
@@ -398,14 +434,14 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
   }, []);
 
   const loadObsScenes = useCallback(async () => {
+    const revision = ++sceneListRevision.current;
     try {
-      const fetchedScenes = await invokeIpc<unknown>("obs.getScenes");
+      const fetchedScenes = await invokeIpc<unknown>("obs.getScenes", { includeWindowMatch: true });
+      if (revision !== sceneListRevision.current) return;
       const nextScenes = toObsScenes(fetchedScenes);
       // Keep scene identity stable: polling must not cancel an in-flight profile
       // request or replace unsaved controls when OBS reports the same catalog.
-      setObsScenes(current => current.length === nextScenes.length && current.every(
-        (scene, index) => scene.id === nextScenes[index].id && scene.name === nextScenes[index].name
-      ) ? current : nextScenes);
+      setObsScenes(current => retainEqual(current, nextScenes));
       setConfiguredSceneId((current) => {
         if (current && nextScenes.some((scene) => scene.id === current)) {
           return current;
@@ -1043,6 +1079,8 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
                     document.getElementById("automation-nav-shared")?.focus();
                   }}>{t("home.overlay.startupSettings")}</button>
                   </section>
+                  {configuredScene.windowMatch && <WindowMatchPriority key={configuredScene.id}
+                    gameId={configuredScene.id} match={configuredScene.windowMatch} refresh={loadObsScenes} />}
                   <SceneSwitcherSettings key={`switcher-${configuredScene.id}`} scene={configuredScene} />
 
                   <section

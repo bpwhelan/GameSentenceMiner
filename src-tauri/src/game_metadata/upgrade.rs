@@ -1,5 +1,8 @@
 use super::{characters, Sources};
-use gsm_history::{library::RefreshGame, History};
+use gsm_history::{
+    library::{MetadataUpgrade, RefreshGame},
+    History,
+};
 use gsm_mining::gateway::StatusCode;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -80,10 +83,12 @@ impl Sources {
                 &path,
                 generation,
                 &game,
-                deck,
-                &data,
-                origin.as_ref(),
-                people.as_ref(),
+                MetadataUpgrade {
+                    deck,
+                    data: &data,
+                    source: origin.as_ref(),
+                    characters: people.as_ref(),
+                },
             )
         })
         .await

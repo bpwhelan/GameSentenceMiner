@@ -475,10 +475,9 @@ async fn process_card(
             );
             match fetch_card_by_id(&http, &anki_url, note_id)
                 .await
-                .map_err(|error| {
+                .inspect_err(|_| {
                     // A failed lookup precedes all Anki writes, so a redelivery can safely resolve it again.
                     service.retry_note_lookup(note_id);
-                    error
                 })? {
                 Some(c) => c,
                 None => {
@@ -843,14 +842,16 @@ async fn process_card(
                 .ai
                 .translate(
                     &ai_cfg,
-                    &ai_lines,
-                    &ai_sentence,
-                    Some(&ai_line),
-                    &ai_game,
-                    &char_ctx,
-                    None,
-                    false,
-                    false,
+                    gsm_mining::ai::TranslationRequest {
+                        lines: &ai_lines,
+                        sentence: &ai_sentence,
+                        current_line: Some(&ai_line),
+                        game_title: &ai_game,
+                        character_context: &char_ctx,
+                        custom_prompt: None,
+                        force_refresh: false,
+                        translation_only: false,
+                    },
                 )
                 .await
         }));
@@ -1221,7 +1222,7 @@ async fn process_card(
                     log.started.elapsed()
                 ),
             );
-            let dialog = Dialog::AnkiConfirmation {
+            let dialog = Dialog::AnkiConfirmation(Box::new(gui_dialog::AnkiConfirmation {
                 expression: word.clone(),
                 sentence: sentence.clone(),
                 screenshot_path: (!assets.screenshot_path.is_empty())
@@ -1259,7 +1260,7 @@ async fn process_card(
                     )
                 },
                 anki_card_creation_time: Some(epoch_to_local_iso(card_created_epoch)),
-            };
+            }));
 
             match gui_dialog::open(app, dialog).await {
                 Ok(Value::Null) => {
@@ -1429,12 +1430,14 @@ async fn process_card(
             let candidates_result = crate::anki_group::find_candidates(
                 app,
                 &anki_url,
-                note_id,
-                &word_plain,
-                &config.anki.word.name,
-                &card.model_name,
-                &config.anki.sentence.name,
-                oldest_only,
+                crate::anki_group::Search {
+                    source: note_id,
+                    word: word_plain.clone(),
+                    word_field: config.anki.word.name.clone(),
+                    model: card.model_name.clone(),
+                    sentence_field: config.anki.sentence.name.clone(),
+                    oldest_only,
+                },
             )
             .await;
             if let Some(candidates_val) =
@@ -1554,12 +1557,13 @@ async fn process_card(
                     let task = tauri::async_runtime::spawn_blocking(move || {
                         tools_c.encode_screenshot(
                             &src,
-                            vp_opt.as_deref(),
-                            Some(item_ts),
-                            None,
-                            false,
                             &gn,
                             &cfg_c,
+                            gsm_mining::ffmpeg::ScreenshotOptions {
+                                source_video_path: vp_opt.as_deref(),
+                                screenshot_timing: Some(item_ts),
+                                ..Default::default()
+                            },
                         )
                     });
                     if let Some(enc) = log
@@ -1592,12 +1596,13 @@ async fn process_card(
             let task = tauri::async_runtime::spawn_blocking(move || {
                 tools_c.encode_screenshot(
                     &src,
-                    vp_opt.as_deref(),
-                    Some(ss_time),
-                    None,
-                    false,
                     &gn,
                     &cfg_c,
+                    gsm_mining::ffmpeg::ScreenshotOptions {
+                        source_video_path: vp_opt.as_deref(),
+                        screenshot_timing: Some(ss_time),
+                        ..Default::default()
+                    },
                 )
             });
             if let Some(enc) = log.wait_for_media("Screenshot encoding", task).await {
@@ -1631,12 +1636,13 @@ async fn process_card(
                     let task = tauri::async_runtime::spawn_blocking(move || {
                         tools_c.encode_screenshot(
                             &src,
-                            vp_opt.as_deref(),
-                            Some(item_ts),
-                            None,
-                            false,
                             &gn,
                             &cfg_c,
+                            gsm_mining::ffmpeg::ScreenshotOptions {
+                                source_video_path: vp_opt.as_deref(),
+                                screenshot_timing: Some(item_ts),
+                                ..Default::default()
+                            },
                         )
                     });
                     if let Some(enc) = log
@@ -1671,12 +1677,13 @@ async fn process_card(
             let task = tauri::async_runtime::spawn_blocking(move || {
                 tools_c.encode_screenshot(
                     &src,
-                    vp_opt.as_deref(),
-                    Some(prev_ts),
-                    None,
-                    false,
                     &gn,
                     &cfg_c,
+                    gsm_mining::ffmpeg::ScreenshotOptions {
+                        source_video_path: vp_opt.as_deref(),
+                        screenshot_timing: Some(prev_ts),
+                        ..Default::default()
+                    },
                 )
             });
             if let Some(enc) = log
@@ -1911,10 +1918,11 @@ async fn process_card(
             tags.push(extra.clone());
         }
     }
-    if assets.audio_in_anki.is_empty() && config.anki.tag_unvoiced_cards {
-        if !tags.iter().any(|t| t == "unvoiced") {
-            tags.push("unvoiced".to_string());
-        }
+    if assets.audio_in_anki.is_empty()
+        && config.anki.tag_unvoiced_cards
+        && !tags.iter().any(|t| t == "unvoiced")
+    {
+        tags.push("unvoiced".to_string());
     }
     let remove_overlay = config.anki.remove_overlay_tag && overlay_tag;
 

@@ -603,7 +603,7 @@ fn saved_textfeed_history(app: &AppHandle, input: &Value) -> (StatusCode, Value)
             "scene": scene, "lines": page.lines, "hasMore": page.has_more, "nextCursor": page.next_cursor,
         })),
         Err(error) => {
-            crate::desktop_log::warn(app, "textfeed history", &error.to_string());
+            crate::desktop_log::warn(app, "textfeed history", error.to_string());
             (StatusCode::INTERNAL_SERVER_ERROR, json!({"error":"Could not load Text Feed history."}))
         }
     }

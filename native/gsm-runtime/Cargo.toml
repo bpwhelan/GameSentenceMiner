@@ -6,8 +6,10 @@ license = "LGPL-3.0-only"
 
 [dependencies]
 serde_json = "1"
+base64 = "0.22"
+p256 = { version = "0.13", features = ["ecdsa"] }
 uuid = { version = "1", features = ["v4"] }
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "macros", "io-util"] }
 tokio-tungstenite = "0.28"
 futures-util = { version = "0.3", features = ["sink"] }
 

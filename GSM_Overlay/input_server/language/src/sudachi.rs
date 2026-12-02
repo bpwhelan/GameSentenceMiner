@@ -186,7 +186,7 @@ impl LanguageService {
                 };
                 service.last_error = result.as_ref().err().cloned();
                 result
-                    .map(|values| Value::Array(values))
+                    .map(Value::Array)
                     .map_err(|error| format!("{error}. Open Japanese dictionary setup and retry."))
             }
             Request::Vocabulary { request } => self.vocabulary(request).await,
@@ -510,7 +510,7 @@ impl SudachiService {
             return Ok(dict_path);
         }
 
-        fs::create_dir_all(&version_dir)
+        fs::create_dir_all(version_dir)
             .map_err(|e| format!("failed to create Sudachi data directory: {e}"))?;
 
         info!(
@@ -580,14 +580,13 @@ impl SudachiService {
                         emit_sudachi_progress("error", 0, total_size, Some(&msg));
                         return Err(msg);
                     }
-                    if let Some(total) = total_size {
-                        if total > 0 {
-                            let pct = (downloaded * 100) / total;
-                            // Emit at most every 2% to avoid flooding
-                            if pct >= last_progress_pct + 2 || pct == 100 {
-                                emit_sudachi_progress("downloading", pct, total_size, None);
-                                last_progress_pct = pct;
-                            }
+                    if let Some(pct) =
+                        total_size.and_then(|total| (downloaded * 100).checked_div(total))
+                    {
+                        // Emit at most every 2% to avoid flooding
+                        if pct >= last_progress_pct + 2 || pct == 100 {
+                            emit_sudachi_progress("downloading", pct, total_size, None);
+                            last_progress_pct = pct;
                         }
                     }
                 }

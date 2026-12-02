@@ -364,8 +364,11 @@ mod tests {
         let mut bytes = Vec::new();
         audio.write_to(&mut bytes).unwrap();
         let samples: Vec<_> = bytes
-            .chunks_exact(4)
-            .map(|v| f32::from_ne_bytes(v.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_ne_bytes)
             .collect();
         assert_eq!(samples.len(), 500);
         assert!(samples[..200]

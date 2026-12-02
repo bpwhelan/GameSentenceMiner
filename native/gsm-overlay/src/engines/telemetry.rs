@@ -107,10 +107,10 @@ impl ModelRegistration {
     }
 
     pub(crate) fn touch(&self) {
-        if let Ok(mut guard) = registry().try_lock() {
-            if let Some(entry) = guard.get_mut(self.id) {
-                entry.last_used = Instant::now();
-            }
+        if let Ok(mut guard) = registry().try_lock()
+            && let Some(entry) = guard.get_mut(self.id)
+        {
+            entry.last_used = Instant::now();
         }
     }
 }

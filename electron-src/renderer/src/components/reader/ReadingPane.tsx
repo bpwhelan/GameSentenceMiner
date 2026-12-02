@@ -29,6 +29,8 @@ const NOOP = () => {};
 const TOP_LOAD_THRESHOLD_PX = 120;
 const BOTTOM_FOLLOW_THRESHOLD_PX = 70;
 const SEARCH_DEBOUNCE_MS = 150;
+const MIN_FONT_SIZE = 16;
+const MAX_FONT_SIZE = 40;
 const IS_MAC = (window.gsmEnv?.platform ?? '') === 'darwin';
 
 const ICON_PATHS: Record<string, string> = {
@@ -54,9 +56,13 @@ const Icon = memo(function Icon({ name }: { name: string }) {
   );
 });
 
+function clampFontSize(size: number): number {
+  return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, size));
+}
+
 function loadSize(): number {
   try {
-    return Math.max(16, Math.min(40, Number(localStorage.getItem('gsm-reader-font-size')) || 24));
+    return clampFontSize(Number(localStorage.getItem('gsm-reader-font-size')) || 24);
   } catch {
     return 24;
   }
@@ -235,6 +241,9 @@ export const ReadingPane = memo(function ReadingPane({
     [locale],
   );
   const [fontSize, setFontSize] = useState(loadSize);
+  const stepFontSize = useCallback((direction: -1 | 1) => {
+    setFontSize(size => clampFontSize(size + direction * 2));
+  }, []);
   const [scanModifier, setScanModifier] = useState<ReaderScanModifier>(loadScanModifier);
   const [following, setFollowing] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -266,6 +275,7 @@ export const ReadingPane = memo(function ReadingPane({
     following,
   });
 
+  const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const savedScrollTop = useRef(0);
   const prependAnchor = useRef<{ scrollHeight: number; scrollTop: number; firstKey: string } | null>(
@@ -346,6 +356,18 @@ export const ReadingPane = memo(function ReadingPane({
       /* ignore storage quota errors */
     }
   }, [fontSize]);
+
+  useEffect(() => {
+    const element = pane.current;
+    if (!presenting || !element) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || event.deltaY === 0) return;
+      event.preventDefault();
+      stepFontSize(event.deltaY < 0 ? 1 : -1);
+    };
+    element.addEventListener('wheel', handleWheel, { passive: false });
+    return () => element.removeEventListener('wheel', handleWheel);
+  }, [presenting, stepFontSize]);
 
   useEffect(() => {
     try {
@@ -595,6 +617,7 @@ export const ReadingPane = memo(function ReadingPane({
 
   return (
     <section
+      ref={pane}
       className="reading-pane"
       aria-label={t('reader.title')}
       style={{ '--reading-font-size': `${fontSize}px` } as CSSProperties}
@@ -637,16 +660,16 @@ export const ReadingPane = memo(function ReadingPane({
           </button>
           <button
             type="button"
-            onClick={() => setFontSize(value => Math.max(16, value - 2))}
-            disabled={fontSize <= 16}
+            onClick={() => stepFontSize(-1)}
+            disabled={fontSize <= MIN_FONT_SIZE}
             aria-label={t('reader.smaller')}
           >
             {t('reader.smallerSymbol')}
           </button>
           <button
             type="button"
-            onClick={() => setFontSize(value => Math.min(40, value + 2))}
-            disabled={fontSize >= 40}
+            onClick={() => stepFontSize(1)}
+            disabled={fontSize >= MAX_FONT_SIZE}
             aria-label={t('reader.larger')}
           >
             {t('reader.largerSymbol')}

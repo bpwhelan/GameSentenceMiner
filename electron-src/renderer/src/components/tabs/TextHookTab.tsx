@@ -63,6 +63,8 @@ interface RuntimeStatusRunning {
   selectedHookId: string | null;
   hookCount: number;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
+  effectiveFlushDelayMs?: number;
   copyToClipboard?: boolean;
   agentScriptPath?: string;
   agentHasUi?: boolean;
@@ -94,6 +96,7 @@ interface SavedProfile {
   engine: TextHookEngine;
   autoHook: boolean;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
   hookId?: string | null;
   hookFunction?: string | null;
   processorOverrides?: ProcessorOverrides | null;
@@ -234,6 +237,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [builtInHookTargets, setBuiltInHookTargets] = useState<BuiltInHookTarget[]>([]);
   const [autoHook, setAutoHook] = useState(true);
   const [flushDelayMs, setFlushDelayMs] = useState(DEFAULT_FLUSH_DELAY_MS);
+  const [adaptiveFlushDelay, setAdaptiveFlushDelay] = useState(true);
   const [flushDelayInput, setFlushDelayInput] = useState(String(DEFAULT_FLUSH_DELAY_MS));
   const [maxBufferSize, setMaxBufferSize] = useState(DEFAULT_TEXT_HOOK_MAX_BUFFER_SIZE);
   const [maxBufferSizeInput, setMaxBufferSizeInput] = useState(
@@ -392,6 +396,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       setSelectedHookId(next.selectedHookId);
       setEngine(next.engine === "mages" ? "luna" : next.engine);
       syncFlushDelayState(next.flushDelayMs);
+      setAdaptiveFlushDelay(next.adaptiveFlushDelay ?? true);
       setCopyToClipboard(next.copyToClipboard ?? false);
       if (next.engine === "agent" && next.agentScriptPath) {
         setAgentScriptPath(next.agentScriptPath);
@@ -430,6 +435,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       setSavedProfile(profile ?? null);
       if (!statusRunningRef.current && info.sceneId !== lastAppliedProfileKeyRef.current) {
         lastAppliedProfileKeyRef.current = info.sceneId;
+        setAdaptiveFlushDelay(profile?.adaptiveFlushDelay ?? true);
         if (profile) {
           setEngine(profile.engine === "mages" ? "luna" : profile.engine);
           setAutoHook(profile.autoHook);
@@ -446,6 +452,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       }
     } else {
       setSavedProfile(null);
+      if (!statusRunningRef.current && lastAppliedProfileKeyRef.current !== null) {
+        setAdaptiveFlushDelay(true);
+      }
       lastAppliedProfileKeyRef.current = null;
       if (!statusRunningRef.current) {
         syncFlushDelayState(DEFAULT_FLUSH_DELAY_MS);
@@ -611,6 +620,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         exeName: capture?.exeName ?? undefined,
         sceneId: capture?.sceneId ?? undefined,
         flushDelayMs,
+        adaptiveFlushDelay,
         copyToClipboard,
         agentScriptPath: engine === "agent" ? agentScriptPath.trim() : undefined,
         agentDetached: engine === "agent" ? agentDetached : undefined,
@@ -641,6 +651,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     copyToClipboard,
     engine,
     flushDelayMs,
+    adaptiveFlushDelay,
     refreshHooks,
     refreshStatus,
     showNotice,
@@ -779,6 +790,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         engine,
         autoHook,
         flushDelayMs,
+        adaptiveFlushDelay,
         copyToClipboard,
         hookId: selectedHookId,
         hookFunction: targetHook?.function ?? null,
@@ -801,6 +813,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     copyToClipboard,
     engine,
     flushDelayMs,
+    adaptiveFlushDelay,
     agentScriptPath,
     agentDetached,
     hooks,
@@ -1587,7 +1600,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                 <div className="form-group ocr-form-group">
                   <div className="input-group">
                     <label htmlFor="texthook-flush-delay-input">
-                      {t("texthook.profile.flushDelay")}
+                      {t(adaptiveFlushDelay ? "texthook.profile.maxWindow" : "texthook.profile.flushDelay")}
                     </label>
                     <input
                       id="texthook-flush-delay-input"
@@ -1602,6 +1615,21 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       }}
                       onBlur={commitFlushDelayInput}
                     />
+                    <label className="texthook-profile-auto">
+                      <input
+                        type="checkbox"
+                        checked={adaptiveFlushDelay}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setAdaptiveFlushDelay(enabled);
+                          if (status.running) void invokeIpc("texthook.setAdaptiveFlushDelay", enabled);
+                        }}
+                      />
+                      {t("texthook.profile.adaptiveFlushDelay")}
+                    </label>
+                    {adaptiveFlushDelay && status.running && status.effectiveFlushDelayMs !== undefined && (
+                      <small>{t("texthook.profile.currentWindow", { ms: String(status.effectiveFlushDelayMs) })}</small>
+                    )}
                   </div>
                   <div className="input-group">
                     <label

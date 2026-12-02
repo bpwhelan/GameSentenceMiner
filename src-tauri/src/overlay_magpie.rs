@@ -65,6 +65,33 @@ pub struct DisplayInfo {
     pub primary: bool,
 }
 
+impl DisplayInfo {
+    pub fn settings_label(&self) -> String {
+        #[cfg(windows)]
+        let model = {
+            let b = &self.physical_bounds;
+            xcap::Monitor::from_point((b.x + b.width / 2.) as i32, (b.y + b.height / 2.) as i32)
+                .and_then(|monitor| monitor.friendly_name())
+                .ok()
+        };
+        #[cfg(not(windows))]
+        let model = Some(self.label.clone());
+        monitor_label(self.id, model.as_deref(), &self.physical_bounds, self.primary)
+    }
+}
+
+fn monitor_label(index: usize, model: Option<&str>, bounds: &RectF64, primary: bool) -> String {
+    let mut label = format!("Monitor {}", index + 1);
+    if let Some(name) = model.map(str::trim).filter(|name| {
+        !name.is_empty() && !name.starts_with(r"\\.\") && !name.starts_with("Unknown Monitor ")
+    }) {
+        label.push_str(" · ");
+        label.push_str(name);
+    }
+    let primary = if primary { " · Primary" } else { "" };
+    format!("{label} · {} × {} at ({}, {}){primary}", bounds.width, bounds.height, bounds.x, bounds.y)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MagpieInfo {
     pub hwnd: u64,
@@ -540,6 +567,17 @@ pub fn select_target_display(
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn monitor_picker_labels_keep_geometry_when_a_model_is_unavailable() {
+        let bounds = RectF64 { x: -1920., y: 164., width: 1920., height: 1080. };
+        assert_eq!(monitor_label(0, Some("MSI MAG321CQR"), &bounds, true),
+            "Monitor 1 · MSI MAG321CQR · 1920 × 1080 at (-1920, 164) · Primary");
+        for missing in [None, Some(""), Some(r"\\.\DISPLAY2"), Some("Unknown Monitor 65538")] {
+            assert_eq!(monitor_label(1, missing, &bounds, false),
+                "Monitor 2 · 1920 × 1080 at (-1920, 164)");
+        }
+    }
 
     #[test]
     fn projects_magpie_cursor_accurately() {

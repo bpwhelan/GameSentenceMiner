@@ -105,6 +105,42 @@ fn monitor_id(m: &Value) -> String {
     )
 }
 
+fn set_monitor(overlay: &mut Value, index: usize, bounds: &Value) {
+    overlay["monitor_to_capture"] = json!(index);
+    overlay["monitor_to_capture_id"] = json!(monitor_id(bounds));
+    overlay["monitor_to_capture_bounds"] = bounds.clone();
+}
+
+fn store_overlay(doc: &mut Value, overlay: &Value) {
+    let name = doc["current_profile"].as_str().unwrap_or("Default").to_owned();
+    if doc["configs"][&name].is_object() {
+        doc["configs"][&name]["overlay"] = overlay.clone();
+    }
+    doc["overlay"] = overlay.clone();
+}
+
+#[cfg(windows)]
+fn sync_game_monitor(
+    path: &Path,
+    overlay: &Value,
+    index: Option<usize>,
+    bounds: &Value,
+) -> Result<bool, String> {
+    let Some(index) = index else { return Ok(false) };
+    if overlay["monitor_to_capture"].as_u64() == Some(index as u64)
+        && overlay["monitor_to_capture_bounds"] == *bounds
+        && overlay["monitor_to_capture_id"] == monitor_id(bounds)
+    {
+        return Ok(false);
+    }
+    gsm_settings::mining_scopes::update(path, |doc| {
+        let mut current = settings(doc).clone();
+        set_monitor(&mut current, index, bounds);
+        store_overlay(doc, &current);
+        Ok(true)
+    })
+}
+
 fn update_settings(app: &AppHandle, request: &Value, screens: &[Value]) -> Result<Value, String> {
     let path = app.state::<Settings>().paths.active.join("config.json");
     let mut fields = request["settings"].as_object().cloned().unwrap_or_default();
@@ -150,19 +186,10 @@ fn update_settings(app: &AppHandle, request: &Value, screens: &[Value]) -> Resul
                 })
                 .filter(|i| *i < screens.len())
                 .unwrap_or(0);
-            overlay["monitor_to_capture"] = json!(index);
-            overlay["monitor_to_capture_id"] = json!(monitor_id(&screens[index]));
-            overlay["monitor_to_capture_bounds"] = screens[index].clone();
+            set_monitor(&mut overlay, index, &screens[index]);
         }
         if applied && overlay != *settings(doc) {
-            let name = doc["current_profile"]
-                .as_str()
-                .unwrap_or("Default")
-                .to_owned();
-            if doc["configs"][&name].is_object() {
-                doc["configs"][&name]["overlay"] = overlay.clone();
-            }
-            doc["overlay"] = overlay.clone();
+            store_overlay(doc, &overlay);
         }
         Ok(public_settings(&overlay, screens))
     })?;
@@ -200,7 +227,8 @@ fn linux_overlay_target(
     profile: &Value,
     mut target: Value,
 ) -> Value {
-    if !target["target_id"].is_null()
+    if session["remote_capture"] == true
+        || !target["target_id"].is_null()
         || profile["advanced"]["screenshot_capture_backend_v2"] == "obs"
         || !matches!(
             session["input_kind"].as_str(),
@@ -234,8 +262,21 @@ fn linux_overlay_target(
 impl CaptureConfig {
     pub(crate) fn refresh(&mut self, app: &AppHandle) -> Result<Vec<Value>, String> {
         let base = &app.state::<Settings>().paths.active;
-        let snapshot = app.state::<Arc<MiningService>>().load_snapshot()?;
+        let mining = app.state::<Arc<MiningService>>();
+        let snapshot = mining.load_snapshot()?;
         let session = app.state::<Obs>().game_session();
+        #[cfg(windows)]
+        let snapshot = {
+            // The sampler omits the monitor for a minimized or closed game.
+            // A hotplug can reach it before the host refreshes its display list.
+            let bounds = &session["window_state"]["overlay_monitor_bounds"];
+            let index = app.state::<crate::overlay_host::OverlayHost>().monitor_index_for_bounds(bounds);
+            if sync_game_monitor(&base.join("config.json"), settings(&snapshot.document), index, bounds)? {
+                mining.load_snapshot()?
+            } else {
+                snapshot
+            }
+        };
         let scene = session["scene"].as_str().unwrap_or("");
         let source = session["source_name"]
             .as_str()
@@ -246,7 +287,7 @@ impl CaptureConfig {
             "obs_source":crate::obs::window_frame_source(&session),
             "browser_source":session["browser_source"] == true,
             "capture_kind":if fallback { json!("obs") } else { session["capture_kind"].clone() },
-            "available":fallback || session["available"]==true});
+            "available":crate::obs::desktop_overlay_available(&session)});
         #[cfg(target_os = "linux")]
         let target = {
             let mut target = linux_overlay_target(app, &session, active(&snapshot.document), target);
@@ -434,4 +475,35 @@ pub(super) async fn request(app: &AppHandle, kind: &str, frame: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_monitor_repairs_stale_bounds_and_reordered_indices_only_on_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let bounds = json!({"left":-1920,"top":164,"width":1920,"height":1080});
+        let initial = json!({"monitor_to_capture":1,"engine_v2":"oneocr"});
+        let mut doc = json!({"current_profile":"Default","configs":{"Default":{}}});
+        store_overlay(&mut doc, &initial);
+        gsm_settings::write_atomic(&path, &doc).unwrap();
+        for index in [1, 0] {
+            let overlay = settings(&doc);
+            assert!(sync_game_monitor(&path, overlay, Some(index), &bounds).unwrap());
+            doc = gsm_settings::read_object(&path).unwrap();
+            let overlay = settings(&doc);
+            assert_eq!(*overlay, doc["overlay"]);
+            assert_eq!(overlay["monitor_to_capture"], index);
+            assert_eq!(overlay["monitor_to_capture_bounds"], bounds);
+            assert_eq!(overlay["monitor_to_capture_id"], "bounds:-1920:164:1920:1080");
+            assert_eq!(overlay["engine_v2"], "oneocr");
+            // Neither an unchanged game nor an unmatched display needs a disk access.
+            let missing = dir.path().join("missing.json");
+            assert!(!sync_game_monitor(&missing, overlay, Some(index), &bounds).unwrap());
+            assert!(!sync_game_monitor(&missing, overlay, None, &Value::Null).unwrap());
+        }
+    }
 }

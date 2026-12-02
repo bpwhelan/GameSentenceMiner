@@ -146,6 +146,41 @@ describe("GameAutomationTab overlay automation", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
+  it("edits the configured game's native window match without switching capture to it", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let match = { kind: "window", title: "Trails", app: "sora_1st.exe", window_class: "FDKAppClass", priority: "executable" };
+    invokeMock.mockImplementation(async (channel: string, payload) => {
+      if (channel === "obs.getScenes") return [scene, { id: "trails", name: "Trails", windowMatch: match }];
+      if (channel === "obs.native.setMatchPriority") {
+        match = { ...match, priority: payload.priority };
+        return {};
+      }
+      return fallback(channel, payload);
+    });
+    await render();
+    expect(container.querySelector("#native-window-match")).toBeNull();
+    expect(invokeMock).toHaveBeenCalledWith("obs.getScenes", { includeWindowMatch: true });
+    await act(async () => {
+      const games = container.querySelector<HTMLSelectElement>("#launcher-scene-selector")!;
+      games.value = "trails";
+      games.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const select = container.querySelector<HTMLSelectElement>("#native-window-match")!;
+    expect(select.closest("[hidden]")).toBeNull();
+    expect([...select.options].map(o => o.value)).toEqual(["title", "executable", "class"]);
+    expect(select.value).toBe("executable");
+    for (const priority of ["class", "title"]) {
+      const previousMatch = match;
+      await act(async () => {
+        select.value = priority;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(invokeMock).toHaveBeenCalledWith("obs.native.setMatchPriority", { game: "trails", priority, previousMatch });
+      expect(select.value).toBe(priority);
+    }
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", "trails");
+  });
+
   it("keeps launcher options visible when changing scenes without copying the previous profile", async () => {
     const otherScene = { id: "scene-2", name: "Other game" };
     const original = invokeMock.getMockImplementation()!;

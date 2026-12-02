@@ -81,9 +81,11 @@ pub(crate) async fn open(app: &AppHandle) -> Result<Value, String> {
     };
     Windows::open(
         app,
-        "recommended-anki",
-        "Set up recommended Anki cards",
-        (740., 700.),
+        native_dialog::DialogWindow {
+            kind: "recommended-anki",
+            title: "Set up recommended Anki cards",
+            size: (740., 700.),
+        },
         session,
         None,
         |builder| {

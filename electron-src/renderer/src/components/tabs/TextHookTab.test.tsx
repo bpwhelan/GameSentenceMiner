@@ -126,6 +126,30 @@ describe("TextHookTab", () => {
     expect(container.textContent).not.toContain("(no text yet)");
   });
 
+  it("shows the learned window and saves the configured delay when tuning is disabled", async () => {
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    const output = container.querySelector("#texthook-view-output")!;
+    const toggle = output.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(toggle.checked).toBe(true);
+    await act(async () => {
+      ipcListeners.get("texthook.status")?.({}, {
+        running: true, engine: "luna", pid: 1234, exeName: "game.exe", selectedHookId: "9",
+        flushDelayMs: 500, effectiveFlushDelayMs: 80, adaptiveFlushDelay: true,
+      });
+    });
+    expect(output.textContent).toContain("80 ms");
+    expect(output.querySelector<HTMLInputElement>("#texthook-flush-delay-input")!.value).toBe("500");
+    await act(async () => toggle.click());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.setAdaptiveFlushDelay", false);
+    await act(async () => container.querySelector<HTMLButtonElement>(".texthook-save-hook")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
+      flushDelayMs: 500, adaptiveFlushDelay: false,
+    }));
+  });
+
   it("shows and copies filtered output, with the original on hover and keyboard focus", async () => {
     await act(async () => {
       root.render(<><TextHookTab active /><TooltipLayer /></>);

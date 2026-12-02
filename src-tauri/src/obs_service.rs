@@ -94,7 +94,16 @@ impl ObsService {
         let service = self.clone();
         tauri::async_runtime::spawn(async move {
             run_client(
-                &service, &id, &url, &password, primary, receiver, ready, event,
+                &service,
+                Connection {
+                    id: &id,
+                    url: &url,
+                    password: &password,
+                    primary,
+                },
+                receiver,
+                ready,
+                event,
             )
             .await;
             let mut state = service.0.lock().unwrap();
@@ -176,16 +185,26 @@ impl ObsService {
     }
 }
 
+struct Connection<'a> {
+    id: &'a str,
+    url: &'a str,
+    password: &'a str,
+    primary: bool,
+}
+
 async fn run_client(
     service: &ObsService,
-    id: &str,
-    url: &str,
-    password: &str,
-    primary: bool,
+    connection: Connection<'_>,
     mut commands: mpsc::Receiver<Command>,
     ready: Reply,
     event: Event,
 ) {
+    let Connection {
+        id,
+        url,
+        password,
+        primary,
+    } = connection;
     let handshake = async {
         // OBS can send a high-resolution screenshot as one unfragmented JSON
         // frame. Keep the connection's 64 MiB message limit for both forms.

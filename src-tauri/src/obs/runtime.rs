@@ -76,12 +76,12 @@ pub fn read_version(executable: &Path) -> Result<Option<String>, String> {
             }
             let info = &*(info as *const VS_FIXEDFILEINFO);
             // OBS sets FILEVERSION in its Windows resource and leaves PRODUCTVERSION unset.
-            return Ok(Some(format!(
+            Ok(Some(format!(
                 "{}.{}.{}",
                 info.dwFileVersionMS >> 16,
                 info.dwFileVersionMS & 65535,
                 info.dwFileVersionLS >> 16
-            )));
+            )))
         }
     }
     #[cfg(not(windows))]

@@ -490,7 +490,7 @@ function syncLastSentOcrPresenceUi() {
 
 function syncGamepadSettingsEnabledUi() {
   const enabled = document.getElementById("gamepadEnabled")?.checked !== false;
-  updateGamepadSettingsVisibility(enabled);
+  document.getElementById("gamepadDisabledNotice").hidden = enabled;
 
   [
     "gamepadActivationMode",
@@ -855,6 +855,9 @@ const SETTING_BINDING_DEFINITIONS = [
   ]),
   createCheckboxBinding("focusOverlayOnYomitanLookup", "#focusOverlayOnYomitanLookup"),
   createCheckboxBinding("hideCoveredText", "#hideCoveredText"),
+  createTextBinding("windowCoverageExclusions", "#windowCoverageExclusions", {
+    event: "change", afterApply: value => updateCoverageIgnoreButtons(value),
+  }),
   createCheckboxBinding("textHoverClickThrough", "#textHoverClickThrough"),
   createHotkeyBinding("toggleClickThroughHotkey", "#toggleClickThroughHotkey"),
   createCheckboxBinding("hideYomitanAfterMine", "#hideYomitanAfterMine"),

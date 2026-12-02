@@ -12,6 +12,7 @@
 // Textractor and Luna Hook binaries are GPL-3.0; see assets/texthook/NOTICE.md.
 
 import { settingsSync } from '../runtime/native_settings.js';
+import { nativeAgentSync } from './native_agent.js';
 import { configureNativeTextHookEvents, nativeTextHook, nativeTextHookSync } from './native_texthook.js';
 import * as path from 'path';
 import * as fs from 'node:fs';
@@ -100,8 +101,9 @@ export interface TextHookProfile {
     engine: TextHookEngine;
     /** Auto-attach to the saved hook the moment it appears. */
     autoHook: boolean;
-    /** Provisional revision window used by Python after immediate forwarding. */
+    /** Starting and maximum wait between fragments in the native hook buffer. */
     flushDelayMs: number;
+    adaptiveFlushDelay?: boolean;
     /** Stored hook id from the engine output. */
     hookId?: string | null;
     /** Function/thread name shown in the hook list, used as a fallback when ids change. */
@@ -121,6 +123,7 @@ interface NativeCliStatus {
     running: boolean; engine?: CliTextHookEngine; arch?: TextHookArchitecture;
     pid?: number; exeName?: string; source?: TextHookStartSource;
     selectedHookId?: string | null; hookCount?: number; flushDelayMs?: number;
+    adaptiveFlushDelay?: boolean; effectiveFlushDelayMs?: number;
     copyToClipboard?: boolean;
 }
 let nativeEventsConfigured = false;
@@ -650,6 +653,7 @@ function normalizeProfile(value: unknown): TextHookProfile | null {
         engine,
         autoHook: v.autoHook !== false,
         flushDelayMs: normalizeFlushDelayMs(v.flushDelayMs),
+        adaptiveFlushDelay: v.adaptiveFlushDelay !== false,
         hookId: typeof v.hookId === 'string' ? v.hookId : null,
         hookFunction: typeof v.hookFunction === 'string' ? v.hookFunction : null,
         manualHookCode:
@@ -729,6 +733,7 @@ export interface StartHookOptions {
     exeName?: string | null;
     sceneId?: string | null;
     flushDelayMs?: number;
+    adaptiveFlushDelay?: boolean;
     agentScriptPath?: string | null;
     agentDetached?: boolean;
     copyToClipboard?: boolean;
@@ -873,6 +878,7 @@ async function startHookSessionInternal(options: StartHookOptions, generation: n
     }
     const profile = getProfileFor(exeName, sceneId);
     const flushDelayMs = normalizeFlushDelayMs(options.flushDelayMs ?? profile?.flushDelayMs);
+    const adaptiveFlushDelay = options.adaptiveFlushDelay ?? profile?.adaptiveFlushDelay ?? true;
     if (generation !== startGeneration) return { success: false, error: 'Text hook start was cancelled.' };
     if (engine === 'agent') {
         const scriptPath =
@@ -887,6 +893,7 @@ async function startHookSessionInternal(options: StartHookOptions, generation: n
             arch: target.arch,
             scriptPath,
             flushDelayMs,
+            adaptiveFlushDelay,
             copyToClipboard: options.copyToClipboard ?? profile?.copyToClipboard ?? false,
             source,
             maxBufferSize: textHookMaxBufferSize,
@@ -902,6 +909,7 @@ async function startHookSessionInternal(options: StartHookOptions, generation: n
                 arch: agentOptions.arch,
                 scriptPath: agentOptions.scriptPath,
                 flushDelayMs: agentOptions.flushDelayMs,
+                adaptiveFlushDelay,
                 copyToClipboard: agentOptions.copyToClipboard,
                 source: agentOptions.source,
                 maxBufferSize: agentOptions.maxBufferSize,
@@ -934,7 +942,7 @@ async function startHookSessionInternal(options: StartHookOptions, generation: n
         return await nativeTextHook<StartHookResult>('start', {
             engine, cliPath, cliPaths: { x86: getEngineCliPath(engine, 'x86'), x64: getEngineCliPath(engine, 'x64') },
             arch: target.arch, pid: target.pid, attachPid: target.pid,
-            exeName, source, flushDelayMs, maxBufferSize: textHookMaxBufferSize,
+            exeName, source, flushDelayMs, adaptiveFlushDelay, maxBufferSize: textHookMaxBufferSize,
             copyToClipboard: options.copyToClipboard ?? profile?.copyToClipboard ?? false,
             autoSelectHookId: profile?.engine === engine && profile.autoHook ? profile.hookId : null,
             autoSelectHookFunction: profile?.engine === engine && profile.autoHook ? profile.hookFunction : null,
@@ -1119,6 +1127,10 @@ export function registerTextHookIPC(): void {
     ipcMain.handle('texthook.setFlushDelay', async (_event, value: number) =>
         setFlushDelayMs(Number(value)),
     );
+    ipcMain.handle('texthook.setAdaptiveFlushDelay', async (_event, value: boolean) => {
+        if (isAgentHookRunning()) return nativeAgentSync('setAdaptiveFlushDelay', { value });
+        return nativeTextHookSync('configure', { adaptiveFlushDelay: value });
+    });
 
     ipcMain.handle('texthook.setCopyToClipboard', async (_event, value: boolean) =>
         setCopyToClipboard(Boolean(value)),
@@ -1183,6 +1195,7 @@ export function registerTextHookIPC(): void {
                       engine?: TextHookEngine;
                       autoHook?: boolean;
                       flushDelayMs?: number;
+                      adaptiveFlushDelay?: boolean;
                       hookId?: string | null;
                       hookFunction?: string | null;
                       manualHookCode?: string | null;
@@ -1205,6 +1218,7 @@ export function registerTextHookIPC(): void {
                 engine,
                 autoHook: payload.autoHook !== false,
                 flushDelayMs: normalizeFlushDelayMs(payload.flushDelayMs),
+                ...(payload.adaptiveFlushDelay !== undefined && { adaptiveFlushDelay: payload.adaptiveFlushDelay }),
                 hookId: payload.hookId ?? null,
                 hookFunction: payload.hookFunction ?? null,
                 manualHookCode: payload.manualHookCode ?? null,

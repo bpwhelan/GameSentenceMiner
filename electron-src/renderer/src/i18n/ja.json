@@ -1,4 +1,12 @@
 {
+  "remoteCapture": {
+    "title": "リモートキャプチャ",
+    "help": "信頼できるネットワークで、Android または Steam Deck の GSM Remote から接続し、初回だけここで端末を許可してください。",
+    "pair": "デスクトップのアドレス：{address}　ポート：{port}",
+    "lanAddress": "デスクトップの Wi-Fi アドレス",
+    "forget": "ペアリングした端末をすべて解除",
+    "forgotten": "次回の接続時に、端末の許可が再度必要です。"
+  },
   "nativeReplay": {
     "settingsTitle": "キャプチャ/OBS",
     "settingsDescription": "録画方式を選び、画質、解像度、リプレイの保存時間を設定します。",
@@ -3073,6 +3081,9 @@
       "autoHook": "次回起動時にフックを自動アタッチ",
       "copyToClipboard": "処理済みテキストをクリップボードにコピー",
       "flushDelay": "テキスト更新ウィンドウ (ms):",
+      "adaptiveFlushDelay": "テキスト更新の待ち時間を自動で短縮する",
+      "maxWindow": "テキスト更新の最大待ち時間 (ms)",
+      "currentWindow": "現在の待ち時間 {ms} ミリ秒",
       "manualHook": "手動フックコード (H/Rコード、任意):",
       "manualHookHint": "特定のHコードまたはRコードがある場合だけ入力してください。通常はエンジンを開始して、検出されたフックを選択します。",
       "attachManual": "手動フックをアタッチ",

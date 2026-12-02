@@ -23,222 +23,6 @@ struct Attempt {
     exit: Option<Value>,
     error: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Fixture {
-        owner: Arc<Backend>,
-        launches: Arc<AtomicUsize>,
-        repairs: Arc<AtomicUsize>,
-        events: Arc<Mutex<Vec<(String, Value)>>>,
-    }
-    fn fixture(mode: &'static str) -> Fixture {
-        let holder = Arc::new(Mutex::new(std::sync::Weak::<Backend>::new()));
-        let launches = Arc::new(AtomicUsize::new(0));
-        let repairs = Arc::new(AtomicUsize::new(0));
-        let events = Arc::new(Mutex::new(vec![]));
-        let (h, l, r) = (holder.clone(), launches.clone(), repairs.clone());
-        let call: Call = Arc::new(move |action, args| {
-            let (h, l, r) = (h.clone(), l.clone(), r.clone());
-            Box::pin(async move {
-                let owner = h.lock().unwrap().upgrade().unwrap();
-                match action {
-                    "prepare" => {
-                        if mode == "slow_prepare" {
-                            tokio::time::sleep(Duration::from_millis(80)).await;
-                        }
-                        if mode == "prepare_failure" {
-                            return Err("prepare failed".into());
-                        }
-                        Ok(json!({"pythonPath":"python"}))
-                    }
-                    "repair" => {
-                        r.fetch_add(1, Ordering::SeqCst);
-                        if mode == "repair_failure" {
-                            Err("offline".into())
-                        } else {
-                            Ok(json!({"pythonPath":"repaired-python"}))
-                        }
-                    }
-                    "launch" => {
-                        let n = l.fetch_add(1, Ordering::SeqCst);
-                        let run = format!("process-{n}");
-                        owner.observe(
-                            "process.spawned",
-                            &json!({"id":"backend","runId":run,"pid":100+n}),
-                        );
-                        if mode == "ready"
-                            || mode == "runtime_failure"
-                            || (mode == "repair_once" && n == 1)
-                        {
-                            owner.observe("bus.message", &json!({"src":"backend","kind":"event","topic":"backend.event","data":{"function":"initialized"}}));
-                        }
-                        if matches!(
-                            mode,
-                            "repair_once" | "repair_failure" | "always_fails" | "runtime_failure"
-                        ) && !(mode == "repair_once" && n == 1)
-                        {
-                            owner.observe("process.exit", &json!({"id":"backend","runId":run,"code":1,"beforeInitialization":true}));
-                        }
-                        Ok(json!({"runId":run}))
-                    }
-                    "stop" => {
-                        owner.observe("process.exit", &json!({"id":"backend","runId":args["runId"],"code":0,"intentional":true}));
-                        Ok(Value::Null)
-                    }
-                    _ => unreachable!(),
-                }
-            })
-        });
-        let output = events.clone();
-        let owner = Backend::new(
-            call,
-            Arc::new(move |e, v| output.lock().unwrap().push((e.into(), v))),
-        );
-        *holder.lock().unwrap() = Arc::downgrade(&owner);
-        Fixture {
-            owner,
-            launches,
-            repairs,
-            events,
-        }
-    }
-    async fn until(f: &Fixture, state: &str) {
-        tokio::time::timeout(Duration::from_secs(3), async {
-            while f.owner.snapshot()["state"] != state {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .unwrap();
-    }
-    #[tokio::test]
-    async fn initialization_failure_gets_exactly_one_native_repair() {
-        let f = fixture("repair_once");
-        let lifetime = f.owner.start(json!({})).unwrap();
-        until(&f, "ready").await;
-        assert_eq!(f.launches.load(Ordering::SeqCst), 2);
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 1);
-        assert!(f.events.lock().unwrap().iter().all(|(e, _)| e != "exit"));
-        assert_eq!(f.owner.snapshot()["runId"], lifetime["runId"]);
-        f.owner.stop(None).await.unwrap();
-        assert_eq!(
-            f.events
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(e, _)| e == "exit")
-                .count(),
-            1
-        );
-    }
-    #[tokio::test]
-    async fn exhaustion_and_failed_repair_cannot_start_another_repair_loop() {
-        for mode in ["always_fails", "repair_failure", "prepare_failure"] {
-            let f = fixture(mode);
-            f.owner.start(json!({})).unwrap();
-            until(&f, "failed").await;
-            assert_eq!(
-                f.repairs.load(Ordering::SeqCst),
-                usize::from(mode != "prepare_failure")
-            );
-            assert_eq!(
-                f.launches.load(Ordering::SeqCst),
-                if mode == "always_fails" {
-                    2
-                } else if mode == "prepare_failure" {
-                    0
-                } else {
-                    1
-                }
-            );
-        }
-    }
-    #[tokio::test]
-    async fn runtime_crash_never_reinstalls_dependencies_even_if_replacement_cannot_initialize() {
-        let f = fixture("runtime_failure");
-        f.owner.start(json!({})).unwrap();
-        until(&f, "failed").await;
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
-        assert_eq!(f.owner.snapshot()["initialized"], true);
-    }
-    #[tokio::test]
-    async fn stop_during_preparation_prevents_a_late_launch_and_rejects_duplicates() {
-        let f = fixture("slow_prepare");
-        let first = f.owner.start(json!({})).unwrap();
-        assert!(f.owner.start(json!({})).is_err());
-        f.owner
-            .stop(Some(first["runId"].as_str().unwrap()))
-            .await
-            .unwrap();
-        assert_eq!(f.launches.load(Ordering::SeqCst), 0);
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
-        assert_eq!(f.owner.snapshot()["state"], "stopped");
-    }
-    #[tokio::test]
-    async fn stale_stop_and_old_process_events_cannot_end_the_current_lifetime() {
-        let f = fixture("ready");
-        let old = f.owner.start(json!({})).unwrap();
-        until(&f, "ready").await;
-        f.owner.stop(None).await.unwrap();
-        f.owner.start(json!({})).unwrap();
-        until(&f, "ready").await;
-        f.owner.stop(old["runId"].as_str()).await.unwrap();
-        f.owner.observe(
-            "process.exit",
-            &json!({"id":"backend","runId":"process-0","code":1}),
-        );
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        assert_eq!(f.owner.snapshot()["state"], "ready");
-        f.owner.stop(None).await.unwrap();
-    }
-    #[tokio::test]
-    async fn readiness_timeout_reaps_the_child_without_package_repair() {
-        let f = fixture("hang");
-        f.owner.start(json!({"readyTimeoutMs":40})).unwrap();
-        until(&f, "failed").await;
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
-        assert!(f.owner.snapshot()["error"]
-            .as_str()
-            .unwrap()
-            .contains("initializing"));
-    }
-    #[tokio::test]
-    async fn failed_cleanup_blocks_launch_until_stop_successfully_reaps_the_tree() {
-        let f = fixture("ready");
-        f.owner.start(json!({})).unwrap();
-        until(&f, "ready").await;
-        f.owner.observe(
-            "process.error",
-            &json!({"id":"backend","runId":"process-0","error":"cleanup denied"}),
-        );
-        until(&f, "failed").await;
-        assert_eq!(f.owner.snapshot()["pid"], 100);
-        assert!(f.owner.start(json!({})).is_err());
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
-        f.owner.stop(None).await.unwrap();
-        assert!(f.owner.snapshot()["pid"].is_null());
-        f.owner.start(json!({})).unwrap();
-        until(&f, "ready").await;
-        f.owner.stop(None).await.unwrap();
-    }
-    #[tokio::test]
-    async fn crash_replacement_has_its_own_readiness_deadline_without_package_repair() {
-        let f = fixture("ready");
-        f.owner.start(json!({"readyTimeoutMs":100})).unwrap();
-        until(&f, "ready").await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        f.owner.observe(
-            "process.spawned",
-            &json!({"id":"backend","runId":"process-0","pid":101}),
-        );
-        until(&f, "failed").await;
-        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
-        assert!(f.owner.snapshot()["pid"].is_null());
-    }
-}
 impl Attempt {
     fn snapshot(&self) -> Value {
         json!({"id":"backend","runId":self.id,"processRunId":self.run,"pid":self.pid,
@@ -515,5 +299,221 @@ impl Backend {
         if let Some((event, payload)) = forwarded {
             (self.publish)(event, payload);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Fixture {
+        owner: Arc<Backend>,
+        launches: Arc<AtomicUsize>,
+        repairs: Arc<AtomicUsize>,
+        events: Arc<Mutex<Vec<(String, Value)>>>,
+    }
+    fn fixture(mode: &'static str) -> Fixture {
+        let holder = Arc::new(Mutex::new(std::sync::Weak::<Backend>::new()));
+        let launches = Arc::new(AtomicUsize::new(0));
+        let repairs = Arc::new(AtomicUsize::new(0));
+        let events = Arc::new(Mutex::new(vec![]));
+        let (h, l, r) = (holder.clone(), launches.clone(), repairs.clone());
+        let call: Call = Arc::new(move |action, args| {
+            let (h, l, r) = (h.clone(), l.clone(), r.clone());
+            Box::pin(async move {
+                let owner = h.lock().unwrap().upgrade().unwrap();
+                match action {
+                    "prepare" => {
+                        if mode == "slow_prepare" {
+                            tokio::time::sleep(Duration::from_millis(80)).await;
+                        }
+                        if mode == "prepare_failure" {
+                            return Err("prepare failed".into());
+                        }
+                        Ok(json!({"pythonPath":"python"}))
+                    }
+                    "repair" => {
+                        r.fetch_add(1, Ordering::SeqCst);
+                        if mode == "repair_failure" {
+                            Err("offline".into())
+                        } else {
+                            Ok(json!({"pythonPath":"repaired-python"}))
+                        }
+                    }
+                    "launch" => {
+                        let n = l.fetch_add(1, Ordering::SeqCst);
+                        let run = format!("process-{n}");
+                        owner.observe(
+                            "process.spawned",
+                            &json!({"id":"backend","runId":run,"pid":100+n}),
+                        );
+                        if mode == "ready"
+                            || mode == "runtime_failure"
+                            || (mode == "repair_once" && n == 1)
+                        {
+                            owner.observe("bus.message", &json!({"src":"backend","kind":"event","topic":"backend.event","data":{"function":"initialized"}}));
+                        }
+                        if matches!(
+                            mode,
+                            "repair_once" | "repair_failure" | "always_fails" | "runtime_failure"
+                        ) && !(mode == "repair_once" && n == 1)
+                        {
+                            owner.observe("process.exit", &json!({"id":"backend","runId":run,"code":1,"beforeInitialization":true}));
+                        }
+                        Ok(json!({"runId":run}))
+                    }
+                    "stop" => {
+                        owner.observe("process.exit", &json!({"id":"backend","runId":args["runId"],"code":0,"intentional":true}));
+                        Ok(Value::Null)
+                    }
+                    _ => unreachable!(),
+                }
+            })
+        });
+        let output = events.clone();
+        let owner = Backend::new(
+            call,
+            Arc::new(move |e, v| output.lock().unwrap().push((e.into(), v))),
+        );
+        *holder.lock().unwrap() = Arc::downgrade(&owner);
+        Fixture {
+            owner,
+            launches,
+            repairs,
+            events,
+        }
+    }
+    async fn until(f: &Fixture, state: &str) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while f.owner.snapshot()["state"] != state {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    #[tokio::test]
+    async fn initialization_failure_gets_exactly_one_native_repair() {
+        let f = fixture("repair_once");
+        let lifetime = f.owner.start(json!({})).unwrap();
+        until(&f, "ready").await;
+        assert_eq!(f.launches.load(Ordering::SeqCst), 2);
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 1);
+        assert!(f.events.lock().unwrap().iter().all(|(e, _)| e != "exit"));
+        assert_eq!(f.owner.snapshot()["runId"], lifetime["runId"]);
+        f.owner.stop(None).await.unwrap();
+        assert_eq!(
+            f.events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(e, _)| e == "exit")
+                .count(),
+            1
+        );
+    }
+    #[tokio::test]
+    async fn exhaustion_and_failed_repair_cannot_start_another_repair_loop() {
+        for mode in ["always_fails", "repair_failure", "prepare_failure"] {
+            let f = fixture(mode);
+            f.owner.start(json!({})).unwrap();
+            until(&f, "failed").await;
+            assert_eq!(
+                f.repairs.load(Ordering::SeqCst),
+                usize::from(mode != "prepare_failure")
+            );
+            assert_eq!(
+                f.launches.load(Ordering::SeqCst),
+                if mode == "always_fails" {
+                    2
+                } else if mode == "prepare_failure" {
+                    0
+                } else {
+                    1
+                }
+            );
+        }
+    }
+    #[tokio::test]
+    async fn runtime_crash_never_reinstalls_dependencies_even_if_replacement_cannot_initialize() {
+        let f = fixture("runtime_failure");
+        f.owner.start(json!({})).unwrap();
+        until(&f, "failed").await;
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
+        assert_eq!(f.owner.snapshot()["initialized"], true);
+    }
+    #[tokio::test]
+    async fn stop_during_preparation_prevents_a_late_launch_and_rejects_duplicates() {
+        let f = fixture("slow_prepare");
+        let first = f.owner.start(json!({})).unwrap();
+        assert!(f.owner.start(json!({})).is_err());
+        f.owner
+            .stop(Some(first["runId"].as_str().unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(f.launches.load(Ordering::SeqCst), 0);
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
+        assert_eq!(f.owner.snapshot()["state"], "stopped");
+    }
+    #[tokio::test]
+    async fn stale_stop_and_old_process_events_cannot_end_the_current_lifetime() {
+        let f = fixture("ready");
+        let old = f.owner.start(json!({})).unwrap();
+        until(&f, "ready").await;
+        f.owner.stop(None).await.unwrap();
+        f.owner.start(json!({})).unwrap();
+        until(&f, "ready").await;
+        f.owner.stop(old["runId"].as_str()).await.unwrap();
+        f.owner.observe(
+            "process.exit",
+            &json!({"id":"backend","runId":"process-0","code":1}),
+        );
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        assert_eq!(f.owner.snapshot()["state"], "ready");
+        f.owner.stop(None).await.unwrap();
+    }
+    #[tokio::test]
+    async fn readiness_timeout_reaps_the_child_without_package_repair() {
+        let f = fixture("hang");
+        f.owner.start(json!({"readyTimeoutMs":40})).unwrap();
+        until(&f, "failed").await;
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
+        assert!(f.owner.snapshot()["error"]
+            .as_str()
+            .unwrap()
+            .contains("initializing"));
+    }
+    #[tokio::test]
+    async fn failed_cleanup_blocks_launch_until_stop_successfully_reaps_the_tree() {
+        let f = fixture("ready");
+        f.owner.start(json!({})).unwrap();
+        until(&f, "ready").await;
+        f.owner.observe(
+            "process.error",
+            &json!({"id":"backend","runId":"process-0","error":"cleanup denied"}),
+        );
+        until(&f, "failed").await;
+        assert_eq!(f.owner.snapshot()["pid"], 100);
+        assert!(f.owner.start(json!({})).is_err());
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
+        f.owner.stop(None).await.unwrap();
+        assert!(f.owner.snapshot()["pid"].is_null());
+        f.owner.start(json!({})).unwrap();
+        until(&f, "ready").await;
+        f.owner.stop(None).await.unwrap();
+    }
+    #[tokio::test]
+    async fn crash_replacement_has_its_own_readiness_deadline_without_package_repair() {
+        let f = fixture("ready");
+        f.owner.start(json!({"readyTimeoutMs":100})).unwrap();
+        until(&f, "ready").await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        f.owner.observe(
+            "process.spawned",
+            &json!({"id":"backend","runId":"process-0","pid":101}),
+        );
+        until(&f, "failed").await;
+        assert_eq!(f.repairs.load(Ordering::SeqCst), 0);
+        assert!(f.owner.snapshot()["pid"].is_null());
     }
 }

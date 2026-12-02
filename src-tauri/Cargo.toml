@@ -29,6 +29,7 @@ tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 futures-util = { version = "0.3", features = ["sink"] }
 sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdsa"] }
 arboard = "3"
 gsm-overlay = { path = "../native/gsm-overlay" }
 tauri = { version = "2", features = ["tray-icon", "image-png", "image-ico", "macos-private-api"] }

@@ -105,10 +105,10 @@ impl Remote {
     }
     fn google_token(&mut self) -> Result<String> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        if let Some((expires, token)) = &self.token {
-            if *expires > now + 60 {
-                return Ok(token.clone());
-            }
+        if let Some((expires, token)) = &self.token
+            && *expires > now + 60
+        {
+            return Ok(token.clone());
         }
         let path = std::env::var_os("GOOGLE_APPLICATION_CREDENTIALS")
             .filter(|path| !path.is_empty())

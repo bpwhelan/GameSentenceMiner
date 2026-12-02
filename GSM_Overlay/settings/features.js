@@ -1,4 +1,52 @@
 // Settings IPC updates, goals, tokenizer state, and recommended setups.
+function updateCoverageIgnoreButtons(value) {
+  const rules = new Set(String(value ?? '').split('\n').map(line => line.trim().toLowerCase().replace(/^class:\s*/, 'class:')));
+  for (const button of document.querySelectorAll('#coverage-history button')) {
+    button.disabled = rules.has(button.dataset.rule.toLowerCase());
+    button.textContent = button.disabled ? 'Ignored' : 'Ignore';
+  }
+}
+
+function renderCoverageHistory(history) {
+  const list = document.getElementById('coverage-history');
+  list.replaceChildren();
+  const field = document.getElementById('windowCoverageExclusions');
+  for (const entry of Array.isArray(history) ? history : []) {
+    if (!entry || typeof entry.rule !== 'string' || !entry.rule.trim() || /[\r\n]/.test(entry.rule)) continue;
+    const row = document.createElement('div');
+    row.className = 'coverage-history-row';
+    const info = document.createElement('div');
+    const name = entry.rule.startsWith('window:') ? entry.rule.slice(7) : entry.rule;
+    info.textContent = name;
+    const status = document.createElement('div');
+    status.className = 'hotkey-info';
+    const time = new Date(entry.time).toLocaleTimeString();
+    if (entry.active) status.textContent = entry.hiding ? 'Hiding text now' : 'Overlapping text · hiding is off';
+    else status.textContent = entry.hiding ? 'Last hid text at ' + time : 'Last overlapped text at ' + time;
+    info.append(status);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.dataset.rule = entry.rule;
+    button.setAttribute('aria-label', 'Ignore ' + name);
+    button.addEventListener('click', () => {
+      const existing = field.value.trimEnd();
+      void commitSettingValue('windowCoverageExclusions', existing ? existing + '\n' + entry.rule : entry.rule, field);
+    });
+    row.append(info, button);
+    list.append(row);
+  }
+  if (!list.childElementCount) {
+    const empty = document.createElement('p');
+    empty.className = 'hotkey-info';
+    empty.textContent = 'No windows have covered text this session.';
+    list.append(empty);
+  }
+  updateCoverageIgnoreButtons(field.value);
+}
+
+ipcRenderer.on('coverage-history', (_event, history) => renderCoverageHistory(history));
+
 document.getElementById("openOffsetHelper").addEventListener("click", () => {
   ipcRenderer.send("open-offset-helper");
 });
@@ -95,6 +143,7 @@ function buildResolvedUserSettings(userSettings = {}) {
 }
 
 function applyPreloadedSettings(userSettings = {}, defaultSettings = {}, runtimeSettings = {}) {
+  renderCoverageHistory(runtimeSettings.coverageHistory);
   const resolvedSettings = buildResolvedUserSettings(userSettings);
   overlaySettingDefaults = {
     ...defaultSettings,
@@ -485,13 +534,6 @@ function updateTokenizerBackendFieldState() {
   });
 
   refreshAllResetButtons();
-}
-
-function updateGamepadSettingsVisibility(enabled) {
-  const details = document.getElementById("gamepadSettingsDetails");
-  if (!details) return;
-  details.style.display = "";
-  document.getElementById("gamepadDisabledNotice").hidden = enabled;
 }
 
 function updateControllerActivationFieldState() {

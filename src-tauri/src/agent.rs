@@ -17,7 +17,7 @@ impl Agent {
             let app=app.clone();Arc::new(gsm_agent::Controller::new(move|event,mut data,detached|{
                 if event=="agent.text" { crate::runtime::observe_hook(&app,data.clone()); data["nativeIngress"]=json!(true); }
                 crate::texthook_coordinator::on_agent_event(&app,event,data.clone(),detached);
-                if event=="agent-ui.rpc-event"{if let Some(id)=data["sessionId"].as_str(){if let Some(window)=app.get_webview_window(&format!("agent-ui-{id}")){let _=window.eval(&format!("window.__GSM_AGENT_EVENT__?.({data});"));}}}
+                if event=="agent-ui.rpc-event"{if let Some(id)=data["sessionId"].as_str(){if let Some(window)=app.get_webview_window(&format!("agent-ui-{id}")){let _=window.eval(format!("window.__GSM_AGENT_EVENT__?.({data});"));}}}
                 if event=="agent-ui.changed"{if let Some(id)=data["sessionId"].as_str(){if app.get_webview_window(&format!("agent-ui-{id}")).is_some(){let app=app.clone();tauri::async_runtime::spawn(async move{let _=show_ui(&app,true).await;});}}}
                 if event=="texthook.status"&&data["running"]!=true{for(label,window)in app.webview_windows(){if label.starts_with("agent-ui-"){let _=window.close();}}}
             }))
@@ -169,7 +169,7 @@ pub async fn dispatch(app: &tauri::AppHandle, params: Value) -> Result<Value, St
                     .ok_or("Missing Agent data directory")?,
             )
             .map(Value::Bool),
-        "setFlushDelay" | "setCopyToClipboard" | "setMaxBufferSize" => {
+        "setFlushDelay" | "setAdaptiveFlushDelay" | "setCopyToClipboard" | "setMaxBufferSize" => {
             if controller.state()["status"].is_null() {
                 Ok(json!({"success":true}))
             } else {

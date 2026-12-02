@@ -8,6 +8,12 @@ use std::{
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::oneshot;
 
+pub(crate) struct DialogWindow<'a> {
+    pub kind: &'a str,
+    pub title: &'a str,
+    pub size: (f64, f64),
+}
+
 pub(crate) struct Sessions<T>(Mutex<HashMap<String, Arc<Session<T>>>>);
 
 impl<T> Default for Sessions<T> {
@@ -42,9 +48,7 @@ impl<T: Send + Sync + 'static> Sessions<T> {
 
     pub async fn open<'a>(
         app: &'a AppHandle,
-        kind: &str,
-        title: &str,
-        (width, height): (f64, f64),
+        window: DialogWindow<'_>,
         data: T,
         asset_dir: Option<&Path>,
         customize: impl FnOnce(
@@ -53,6 +57,11 @@ impl<T: Send + Sync + 'static> Sessions<T> {
             -> Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>, String>,
         can_close: impl Fn(&AppHandle, &str, &T) -> bool + Send + 'static,
     ) -> Result<Value, String> {
+        let DialogWindow {
+            kind,
+            title,
+            size: (width, height),
+        } = window;
         let label = format!("{kind}-{}", uuid::Uuid::new_v4().simple());
         let desktop = app.state::<DesktopState>();
         let mut url = crate::app_lifecycle::desktop_renderer_url(app)?;

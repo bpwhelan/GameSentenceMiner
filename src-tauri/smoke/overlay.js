@@ -75,7 +75,7 @@
         target_client_rect: { left: -2300, top: -1200, right: -500, bottom: -200 },
         occlusion_rects: [{ left: -2560, top: -1440, right: 0, bottom: 0 }] };
       await receive(state);
-      check(getComputedStyle(box).visibility === 'hidden', 'Covered lookup text remains visible');
+      check(getComputedStyle(box).visibility === 'hidden', 'Covered lookup text remained visible by default');
       dispatch('settings-updated', { hideCoveredText: false });
       check(getComputedStyle(box).visibility !== 'hidden', 'Disabling the cover mask did not restore lookup text');
       dispatch('settings-updated', { hideCoveredText: true });

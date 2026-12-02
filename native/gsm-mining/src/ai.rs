@@ -470,7 +470,7 @@ fn format_dialogue_context(dialogue: Option<&str>, legacy: bool) -> String {
     } else {
         format!(
             "Surrounding dialogue (context only):\n{}",
-            quote_context(&joined)
+            quote_context(joined)
         )
     }
 }
@@ -707,6 +707,18 @@ impl TranslationCache {
 
 // --- Multi-Provider AI Service ---
 
+#[derive(Clone, Copy)]
+pub struct TranslationRequest<'a> {
+    pub lines: &'a [GameLine],
+    pub sentence: &'a str,
+    pub current_line: Option<&'a GameLine>,
+    pub game_title: &'a str,
+    pub character_context: &'a CharacterContext,
+    pub custom_prompt: Option<&'a str>,
+    pub force_refresh: bool,
+    pub translation_only: bool,
+}
+
 #[derive(Clone)]
 pub struct AiService {
     http: Client,
@@ -747,15 +759,16 @@ impl AiService {
     pub async fn translate(
         &self,
         config: &ProfileConfig,
-        lines: &[GameLine],
-        sentence: &str,
-        current_line: Option<&GameLine>,
-        game_title: &str,
-        character_context: &CharacterContext,
-        custom_prompt: Option<&str>,
-        force_refresh: bool,
-        translation_only: bool,
+        request: TranslationRequest<'_>,
     ) -> String {
+        let TranslationRequest {
+            sentence,
+            current_line,
+            custom_prompt,
+            force_refresh,
+            translation_only,
+            ..
+        } = request;
         let ai = &config.ai;
         let general = &config.general;
         let (prompt_text, prompt_kind) = match select_prompt(
@@ -793,18 +806,7 @@ impl AiService {
             match self
                 .cache
                 .get_or_translate(key, force_refresh, || async {
-                    Ok(self
-                        .translate_uncached(
-                            ai,
-                            general,
-                            lines,
-                            sentence,
-                            current_line,
-                            game_title,
-                            character_context,
-                            custom_prompt,
-                        )
-                        .await)
+                    Ok(self.translate_uncached(ai, general, request).await)
                 })
                 .await
             {
@@ -812,32 +814,25 @@ impl AiService {
                 Err(e) => format!("Processing failed: {e}"),
             }
         } else {
-            self.translate_uncached(
-                ai,
-                general,
-                lines,
-                sentence,
-                current_line,
-                game_title,
-                character_context,
-                custom_prompt,
-            )
-            .await
+            self.translate_uncached(ai, general, request).await
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn translate_uncached(
         &self,
         ai: &AiConfig,
         general: &GeneralConfig,
-        lines: &[GameLine],
-        sentence: &str,
-        current_line: Option<&GameLine>,
-        game_title: &str,
-        character_context: &CharacterContext,
-        custom_prompt: Option<&str>,
+        request: TranslationRequest<'_>,
     ) -> String {
+        let TranslationRequest {
+            lines,
+            sentence,
+            current_line,
+            game_title,
+            character_context,
+            custom_prompt,
+            ..
+        } = request;
         if (lines.is_empty() || current_line.is_none()) && sentence.is_empty() {
             return "Invalid input.".into();
         }
@@ -1914,15 +1909,21 @@ mod tests {
             clip_path: None,
             clip_end_time_epoch: None,
         };
-        let r1 = svc
-            .translate(&cfg, std::slice::from_ref(&line), "テスト", Some(&line), "VN", &CharacterContext::default(), None, false, true)
-            .await;
+        let request = TranslationRequest {
+            lines: std::slice::from_ref(&line),
+            sentence: "テスト",
+            current_line: Some(&line),
+            game_title: "VN",
+            character_context: &CharacterContext::default(),
+            custom_prompt: None,
+            force_refresh: false,
+            translation_only: true,
+        };
+        let r1 = svc.translate(&cfg, request).await;
         assert_eq!(r1, "Backup OK");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
         // Second call hits cache -> 0 new HTTP requests!
-        let r2 = svc
-            .translate(&cfg, std::slice::from_ref(&line), "テスト", Some(&line), "VN", &CharacterContext::default(), None, false, true)
-            .await;
+        let r2 = svc.translate(&cfg, request).await;
         assert_eq!(r2, "Backup OK");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
     }

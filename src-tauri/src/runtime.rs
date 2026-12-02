@@ -63,10 +63,8 @@ pub async fn dispatch(app: &tauri::AppHandle, params: Value) -> Result<Value, St
                             }).await;
                         });
                     }
-                    if event == "process.exit" {
-                        if data["id"] == "backend" {
-                            app.state::<crate::anki_poll::Notes>().backend_exited();
-                        }
+                    if event == "process.exit" && data["id"] == "backend" {
+                        app.state::<crate::anki_poll::Notes>().backend_exited();
                     }
                     crate::mining_workspace::observe(&app, event, &data);
                     crate::active_game::observe(&app, event, &data);

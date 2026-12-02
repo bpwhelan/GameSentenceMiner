@@ -2,18 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "../../i18n";
 import { invokeIpc } from "../../lib/ipc";
 import { startVisiblePolling } from "../../lib/visiblePolling";
+import type { ObsScene } from "../../types/models";
+import { WorkspaceIcon } from "../Workspace";
 import { NativeCapturePreview } from "./NativeCapturePreview";
 
 interface Preference { active: boolean; enabled: boolean }
 interface ReplayState {
-  game?: string;
-  windowMatch?: {
-    kind: string;
-    title?: string;
-    app?: string;
-    window_class?: string;
-    priority: "title" | "executable" | "class";
-  } | null;
   running: boolean;
   seconds?: number;
   error?: string;
@@ -63,22 +57,30 @@ export function NativeReplaySetting({ active, children }: {
   </>;
 }
 
-export function NativeReplayPanel({ active, gameId, gameName }: {active: boolean; gameId: string; gameName: string}) {
+export function NativeReplayStatus({ active, game }: { active: boolean; game: ObsScene | null }) {
   const t = useTranslation();
   const [state, setState] = useState<ReplayState>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [saved, setSaved] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const revision = useRef(0);
   useEffect(() => {
     setError("");
     setSaved("");
     if (!active) return;
-    return startVisiblePolling(async () => {
-      try { setState(await invokeIpc<ReplayState>("obs.native.state")); }
-      catch (e) { setError(String(e)); }
+    const stop = startVisiblePolling(async () => {
+      const ticket = revision.current;
+      try {
+        const next = await invokeIpc<ReplayState>("obs.native.state");
+        if (ticket === revision.current) { setState(next); setPollError(""); }
+      } catch (e) {
+        if (ticket === revision.current) setPollError(String(e));
+      }
     }, 1000);
-  }, [active, gameId]);
+    return () => { ++revision.current; stop(); };
+  }, [active]);
 
   async function run(op: "start" | "stop" | "save") {
     setBusy(true);
@@ -89,42 +91,45 @@ export function NativeReplayPanel({ active, gameId, gameName }: {active: boolean
         const result = await invokeIpc<{savedReplayPath: string}>("obs.native.save");
         setSaved(result.savedReplayPath);
       } else {
-        setState(await invokeIpc<ReplayState>(`obs.native.${op}`, {game: gameId}));
+        const next = await invokeIpc<ReplayState>(`obs.native.${op}`, { game: game?.id });
+        ++revision.current;
+        setState(next);
+        setPollError("");
       }
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
 
-  async function setMatchPriority(priority: string) {
-    setBusy(true);
-    setError("");
-    try {
-      setState(await invokeIpc<ReplayState>("obs.native.setMatchPriority", {game: gameId, priority}));
-    } catch (e) { setError(String(e)); }
-    finally { setBusy(false); }
-  }
-
-  const match = state?.game === gameId ? state.windowMatch : null;
-  return <section aria-label={t("nativeReplay.title")}>
-    {match?.kind === "window" && <div className="input-group">
-      <label htmlFor="native-window-match">{t("nativeReplay.matchPriority")}</label>
-      <select id="native-window-match" className="home-select" value={match.priority}
-        disabled={busy || (!match.app && !match.window_class)} onChange={e => void setMatchPriority(e.target.value)}>
-        {match.title && <option value="title">{t("nativeReplay.matchTitle")}</option>}
-        {match.app && <option value="executable">{t("nativeReplay.matchExecutable")}</option>}
-        {match.window_class && <option value="class">{t("nativeReplay.matchClass")}</option>}
-      </select>
-    </div>}
-    <p>{t(state?.running ? "nativeReplay.buffered" : "nativeReplay.stopped", {seconds: Math.floor(state?.seconds ?? 0)})}</p>
-    <div className="input-group wrap">
-      <button type="button" className="ws-primary" disabled={busy || state?.running} onClick={() => void run("start")}>{t("nativeReplay.start")}</button>
-      <button type="button" disabled={busy || !state?.running} onClick={() => void run("stop")}>{t("nativeReplay.stop")}</button>
-      <button type="button" disabled={busy || !state?.running} onClick={() => void run("save")}>{t("nativeReplay.save")}</button>
-      <button type="button" aria-haspopup="dialog" onClick={() => setPreviewOpen(true)}>{t("nativeReplay.preview")}</button>
+  const running = state?.running === true;
+  const toggleLabel = t(running ? "nativeReplay.stop" : "nativeReplay.start");
+  const message = error || pollError || state?.error;
+  return <section className="home-replay-status" aria-label={t("nativeReplay.title")}>
+    <div className={`home-status-pill home-status-pill--${message ? "warning" : running ? "ok" : "neutral"}`}>
+      <span className="home-status-pill__dot" aria-hidden="true" />
+      <span className="home-status-pill__copy">
+        <span className="home-status-pill__label">{t("nativeReplay.title")}</span>
+        {state && <span className="home-status-pill__text">
+          {t(running ? "nativeReplay.buffered" : "nativeReplay.stopped", { seconds: Math.floor(state.seconds ?? 0) })}
+        </span>}
+      </span>
+      <div className="home-replay-actions">
+        <button type="button" className="home-icon-btn" aria-label={toggleLabel} data-tip={toggleLabel}
+          disabled={busy || !state || (!running && !game)} onClick={() => void run(running ? "stop" : "start")}>
+          <WorkspaceIcon name={running ? "stop" : "play"} />
+        </button>
+        <button type="button" className="home-icon-btn" aria-label={t("nativeReplay.save")} data-tip={t("nativeReplay.save")}
+          disabled={busy || !running} onClick={() => void run("save")}>
+          <WorkspaceIcon name="save" />
+        </button>
+        <button type="button" className="home-icon-btn" aria-label={t("nativeReplay.preview")} data-tip={t("nativeReplay.preview")}
+          disabled={!game} aria-haspopup="dialog" onClick={() => setPreviewOpen(true)}>
+          <WorkspaceIcon name="preview" />
+        </button>
+      </div>
     </div>
     {saved && <p role="status">{t("nativeReplay.saved", {path: saved})}</p>}
-    {(error || state?.error) && <p role="alert">{error || state?.error}</p>}
-    {active && previewOpen && <NativeCapturePreview game={gameId} name={gameName}
-      running={state?.running === true} onClose={() => setPreviewOpen(false)} />}
+    {message && <p role="alert">{message}</p>}
+    {active && game && previewOpen && <NativeCapturePreview game={game.id} name={game.name}
+      running={running} onClose={() => setPreviewOpen(false)} />}
   </section>;
 }

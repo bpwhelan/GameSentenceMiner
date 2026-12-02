@@ -13,6 +13,7 @@ mod config;
 mod outputs;
 mod policy;
 mod process;
+mod remote;
 pub(crate) mod game_pause;
 mod runtime;
 mod scenes;
@@ -43,6 +44,13 @@ fn err(error: impl std::fmt::Display) -> String {
 }
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
+}
+
+/// A remote frame can be available to OCR and the recorder without having a
+/// corresponding surface on any of the host's monitors.
+pub(crate) fn desktop_overlay_available(session: &Value) -> bool {
+    session["remote_capture"] != true
+        && (session["available"] == true || session["obs_fallback_available"] == true)
 }
 
 pub(crate) fn window_frame_source(session: &Value) -> &str {
@@ -158,6 +166,7 @@ struct State {
 }
 #[derive(Default)]
 struct Inner {
+    remote: remote::Host,
     native: native_replay::Native,
     native_enabled: AtomicBool,
     capture_change: tokio::sync::RwLock<()>,
@@ -629,11 +638,10 @@ impl Obs {
                         }),
                     )
                     .await;
-                match classify_render_probe_result(&result) {
-                    Some(outcome) => return outcome,
-                    // Scene may have just been renamed/deleted; verify connection with GetVersion.
-                    None => {}
+                if let Some(outcome) = classify_render_probe_result(&result) {
+                    return outcome;
                 }
+                // A renamed or deleted scene needs a separate GetVersion connection check.
             }
         }
         if self.call(app, "GetVersion", json!({})).await.is_ok() {
@@ -783,7 +791,7 @@ impl Obs {
         if result.is_err() {
             self.0.suspended.store(false, Ordering::SeqCst);
         }
-        return result;
+        result
     }
     async fn close_inner_impl(
         &self,
@@ -879,6 +887,9 @@ impl Obs {
             return Ok(self.capture_preference());
         }
         let _mode = self.0.capture_change.try_read().map_err(|_| "Capture method is changing")?;
+        if let Some(action) = channel.strip_prefix("obs.remote.") {
+            return self.remote_command(app, action).await;
+        }
         if let Some(op) = channel.strip_prefix("obs.native.") {
             return self.native_action(app,op,&arg).await;
         }
@@ -892,7 +903,7 @@ impl Obs {
                 "obs.state" => Ok(self.state()),
                 "obs.ready" | "obs.ensureInstalled" | "obs.ensureInstalledAndLaunch" | "obs.runtime.wait" | "obs.close" => Ok(json!({"status":"skipped"})),
                 "obs.runtime.status" => Ok(json!({"supported":false,"managed":false,"phase":"idle"})),
-                "obs.getScenes" => self.native_action(app,"games",&Value::Null).await,
+                "obs.getScenes" => self.native_action(app,"games",&arg).await,
                 "obs.getActiveScene" => self.current_scene(app).await,
                 "obs.getCollection" => Ok(view["collection"].clone()),
                 "obs.getSceneCaptureMode" => self.native_action(app,"mode",&arg).await,
@@ -1058,6 +1069,17 @@ impl Obs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_overlay_requires_a_local_capture_surface() {
+        for (available, fallback) in [(true, false), (false, true), (true, true), (false, false)] {
+            let mut session = json!({"available":available,"obs_fallback_available":fallback});
+            assert_eq!(desktop_overlay_available(&session), available || fallback);
+            session["remote_capture"] = json!(true);
+            assert!(!desktop_overlay_available(&session));
+        }
+    }
+
     #[test]
     fn first_install_has_no_running_process_and_can_reach_download() {
         let f = config::tests::Fixture::new();

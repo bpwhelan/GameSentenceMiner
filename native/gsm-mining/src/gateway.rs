@@ -506,8 +506,10 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
         }
     }
 
-    if req.method() == Method::OPTIONS && !is_websocket_upgrade(req.headers()) {
-        if state.reports.is_some() {
+    if req.method() == Method::OPTIONS
+        && !is_websocket_upgrade(req.headers())
+        && state.reports.is_some()
+    {
             let route = Route::parse(path);
             if gsm_web::pages::asset(path).is_some()
                 || gsm_web::pages::Page::parse(path).is_some()
@@ -529,7 +531,6 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
                     .unwrap();
             }
         }
-    }
 
     if matches!(*req.method(), Method::GET | Method::HEAD) && !is_websocket_upgrade(req.headers()) {
         if let Some(reports) = &state.reports {

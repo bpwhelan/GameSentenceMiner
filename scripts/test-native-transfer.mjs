@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -85,6 +86,13 @@ for(const phase of phases) {
   }
   const result=JSON.parse(await fs.readFile(resultFile,'utf8'));
   if(result.code!==0)throw Error(`Native transfer verification failed: ${result.error||''}`);
+  if (phase === 'import' && kind === 'yomitan' && result.detail?.mode === 'windows-native' && result.detail.id !== id) {
+    const nativeProfile = path.join(profile, 'tauri-webview', 'EBWebView', 'Default');
+    const oldStore = path.join(nativeProfile, 'IndexedDB', `chrome-extension_${id}_0.indexeddb`);
+    for (const directory of [oldStore + '.leveldb', oldStore + '.blob', path.join(nativeProfile, 'Local Extension Settings', id)]) {
+      await assert.rejects(fs.stat(directory), {code: 'ENOENT'}, `Unused Electron storage copy at ${directory}`);
+    }
+  }
 }
 if(await fingerprints()!==before)throw Error('The legacy source profile changed during transfer');
 console.log('PASS automatic legacy transfer, settings, native restart persistence, and unchanged source files. Fixture:',fixture);

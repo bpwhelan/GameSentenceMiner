@@ -10,6 +10,19 @@ pub(crate) struct MiningContext {
     pub replay_buffer_length: f64,
     pub current_game: String,
 }
+
+impl Intake {
+    pub(crate) fn recent_scene_text(&self, scene: &str) -> Vec<Value> {
+        let state = self.state.lock().unwrap();
+        let mut lines: Vec<_> = state.reader.rows().rev()
+            .filter(|(_, row)| row.scene.as_ref() == scene)
+            .take(40)
+            .map(|(_, row)| serde_json::json!({"id":row.id,"text":row.text,"capturedAt":row.captured}))
+            .collect();
+        lines.reverse();
+        lines
+    }
+}
 impl Session {
     pub(super) fn line_rows(&self, scope: &str, id: &str) -> Value {
         let indices: Vec<usize> = match scope {

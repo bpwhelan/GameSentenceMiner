@@ -2401,6 +2401,7 @@ name = "gsm-agent"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "gsm-texthook",
  "lzma-rust2",
  "reqwest 0.12.28",
  "serde_json",
@@ -2471,6 +2472,7 @@ dependencies = [
  "mime_guess",
  "objc2-app-kit",
  "open",
+ "p256",
  "rand_core 0.6.4",
  "regex",
  "regress",
@@ -2651,7 +2653,6 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "gsm-downloads",
- "gsm-runtime",
  "gsm-settings",
  "regex",
  "reqwest 0.12.28",
@@ -2659,9 +2660,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tar",
  "tempfile",
- "toml 0.8.2",
  "uuid",
  "zip 4.6.1",
 ]
@@ -2690,8 +2689,10 @@ dependencies = [
 name = "gsm-runtime"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures-util",
  "libc",
+ "p256",
  "serde_json",
  "tokio",
  "tokio-tungstenite",

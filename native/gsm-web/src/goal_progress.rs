@@ -329,9 +329,7 @@ impl Reports {
             Ok(ctx) => ctx,
             Err(e) => return Some(Reply::error(500, &e.to_string())),
         };
-        if ctx.prefs.cleaner.is_none() {
-            return None;
-        }
+        ctx.prefs.cleaner.as_ref()?;
         let goal = Goal::read(body, &body["goals_settings"]);
         let has_dates = !goal.start.is_empty() && !goal.end.is_empty();
         if view == View::Overall && (goal.name.is_empty() || !has_dates) {

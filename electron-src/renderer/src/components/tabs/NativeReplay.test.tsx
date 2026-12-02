@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n";
-import { NativeReplayPanel, NativeReplaySetting } from "./NativeReplay";
+import { NativeReplayStatus, NativeReplaySetting } from "./NativeReplay";
 
 it("switches the active recorder both ways on an explicit click", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -58,9 +58,9 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent === name)!;
+  const button = (name: string) => [...host.querySelectorAll("button")].find(b => (b.ariaLabel || b.textContent) === name)!;
   try {
-    await act(async () => root.render(<I18nProvider><NativeReplayPanel active gameId="game" gameName="EVE" /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><NativeReplayStatus active game={{ id: "game", name: "EVE" }} /></I18nProvider>));
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual(["obs.native.state"]);
     await act(async () => button("Capture preview").click());
     expect(host.querySelector("dialog")?.textContent).toContain("1600 × 1000 px");
@@ -117,40 +117,6 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
     if (original) Object.defineProperty(window, "ipcRenderer", original);
     else Reflect.deleteProperty(window, "ipcRenderer");
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
-});
-
-it("edits the selected game's window match priority while capture is stopped", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
-  const invoke = vi.fn(async (channel: string, args?: { game: string; priority: string }) => {
-    if (channel !== "obs.native.state" && channel !== "obs.native.setMatchPriority") throw Error(channel);
-    return { game: "trails", running: false, windowMatch: {
-      kind: "window", title: "Trails", app: "sora_1st.exe", window_class: "FDKAppClass",
-      priority: args?.priority ?? "executable",
-    } };
-  });
-  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  try {
-    await act(async () => root.render(<I18nProvider><NativeReplayPanel active gameId="trails" gameName="Trails" /></I18nProvider>));
-    const select = host.querySelector("select")!;
-    expect([...select.options].map(o => o.value)).toEqual(["title", "executable", "class"]);
-    expect(select.value).toBe("executable");
-    for (const priority of ["class", "title"]) {
-      await act(async () => {
-        select.value = priority;
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-      expect(invoke).toHaveBeenLastCalledWith("obs.native.setMatchPriority", {game: "trails", priority});
-      expect(select.value).toBe(priority);
-    }
-  } finally {
-    await act(async () => root.unmount());
-    if (original) Object.defineProperty(window, "ipcRenderer", original);
-    else Reflect.deleteProperty(window, "ipcRenderer");
     vi.unstubAllGlobals();
   }
 });

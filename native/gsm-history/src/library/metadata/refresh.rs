@@ -16,6 +16,13 @@ pub struct RefreshGame {
     pub has_cover: bool,
 }
 
+pub struct MetadataUpgrade<'a> {
+    pub deck: i64,
+    pub data: &'a Value,
+    pub source: Option<&'a super::CharacterSource>,
+    pub characters: Option<&'a Value>,
+}
+
 pub struct RefreshPlan {
     pub total: usize,
     pub unlinked: usize,
@@ -128,11 +135,14 @@ impl History {
         path: &Path,
         generation: u64,
         game: &RefreshGame,
-        deck: i64,
-        data: &Value,
-        source: Option<&super::CharacterSource>,
-        characters: Option<&Value>,
+        upgrade: MetadataUpgrade<'_>,
     ) -> Result<Option<Vec<&'static str>>> {
+        let MetadataUpgrade {
+            deck,
+            data,
+            source,
+            characters,
+        } = upgrade;
         self.with_writer_generation(path, Some(generation), |db| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let Some(fields) = Fields::read(&tx, &game.id)? else {

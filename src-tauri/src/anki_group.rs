@@ -31,13 +31,13 @@ enum Command {
 }
 
 #[derive(Deserialize)]
-struct Search {
-    source: u64,
-    word: String,
-    word_field: String,
-    model: String,
-    sentence_field: String,
-    oldest_only: bool,
+pub(crate) struct Search {
+    pub(crate) source: u64,
+    pub(crate) word: String,
+    pub(crate) word_field: String,
+    pub(crate) model: String,
+    pub(crate) sentence_field: String,
+    pub(crate) oldest_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -362,12 +362,7 @@ fn build(spec: &Merge, target: &Note) -> Result<Option<Value>, String> {
 pub(crate) async fn find_candidates(
     app: &AppHandle,
     url: &reqwest::Url,
-    source: u64,
-    word: &str,
-    word_field: &str,
-    model: &str,
-    sentence_field: &str,
-    oldest_only: bool,
+    search: Search,
 ) -> Result<Value, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Invalid AnkiConnect URL".into());
@@ -377,15 +372,7 @@ pub(crate) async fn find_candidates(
         client: &desktop.http,
         url,
     };
-    anki.search(Search {
-        source,
-        word: word.to_string(),
-        word_field: word_field.to_string(),
-        model: model.to_string(),
-        sentence_field: sentence_field.to_string(),
-        oldest_only,
-    })
-    .await
+    anki.search(search).await
 }
 
 #[allow(clippy::too_many_arguments)]

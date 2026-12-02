@@ -43,13 +43,12 @@ pub(crate) fn little(bytes: &[u8]) -> Result<u64> {
 
 pub(crate) fn utf16(input: &[u8], big: bool) -> Result<String> {
     ensure!(input.len().is_multiple_of(2), "Invalid dictionary string");
-    let units = input.chunks_exact(2).map(|p| {
-        if big {
-            u16::from_be_bytes([p[0], p[1]])
-        } else {
-            u16::from_le_bytes([p[0], p[1]])
-        }
-    });
+    let decode = if big {
+        u16::from_be_bytes
+    } else {
+        u16::from_le_bytes
+    };
+    let units = input.as_chunks::<2>().0.iter().copied().map(decode);
     Ok(char::decode_utf16(units).collect::<Result<String, _>>()?)
 }
 
@@ -163,7 +162,7 @@ pub(crate) fn load(dir: &Path, indexed: bool, progress: &dyn Fn(u64)) -> Result<
             if matches!(kind, 0 | 1 | 3) {
                 put.execute(params![key, value, seq, deleted, db, store, kind])?;
                 count += 1;
-                if count % 100000 == 0 {
+                if count.is_multiple_of(100000) {
                     progress(count)
                 }
             }

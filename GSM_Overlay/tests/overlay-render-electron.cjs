@@ -109,6 +109,7 @@ app.whenReady().then(async () => {
     const cover = { left: (rect.left - 1) * 2 - 3840, top: (rect.top - 1) * 2 - 200,
       right: rect.right * 2 - 3840, bottom: (rect.bottom + 1) * 2 - 200 };
     const before = hit(first);
+    GSMWindowOcclusion.setHideCoveredText(true);
     window.dispatchEvent(new CustomEvent('gsm-window-state-update', { detail: { data: 'background', occlusion_rects: [cover] } }));
     const hidden = getComputedStyle(first).visibility === 'hidden';
     const coveredHit = hit(first), visibleHit = hit(last);

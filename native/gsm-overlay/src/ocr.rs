@@ -96,6 +96,26 @@ fn flat_duplicate(a: &str, b: &str, s: &Value) -> bool {
         &chars[chars.len() - n..].iter().collect::<String>(),
     )) >= threshold
 }
+/// A mark on a short label can miss the per-box threshold. Use the surrounding
+/// text as evidence only when every base character still agrees in order.
+fn matches_with_diacritic_noise(previous: &str, incoming: &[String], threshold: f64) -> bool {
+    let base_chars = |ch: char| ch.nfd().filter(|c| !is_combining_mark(*c));
+    let mut previous = previous.chars();
+    let mut exact = 0usize;
+    let mut total = 0usize;
+    for ch in incoming.iter().flat_map(|line| line.chars()) {
+        let Some(prior) = previous.next() else {
+            return false;
+        };
+        if ch == prior {
+            exact += 1;
+        } else if !base_chars(ch).eq(base_chars(prior)) {
+            return false;
+        }
+        total += 1;
+    }
+    previous.next().is_none() && 100. * exact as f64 >= threshold * total as f64
+}
 /// Incoming chunks must all be explained: appending a short new line is not a duplicate.
 pub fn duplicate(previous: &[String], incoming: &[String], s: &Value) -> bool {
     let norm = |items: &[String]| {
@@ -137,7 +157,11 @@ pub fn duplicate(previous: &[String], incoming: &[String], s: &Value) -> bool {
             && metrics.longest
                 >= (number(s, "subset_longest_block_min_chars", 2.) as usize)
                     .max(n / number(s, "subset_longest_block_divisor", 4.).max(1.) as usize)
-    })
+    }) || matches_with_diacritic_noise(
+        &flat,
+        &incoming,
+        number(s, "duplicate_similarity_threshold", 80.),
+    )
 }
 
 #[derive(Default)]
@@ -614,6 +638,32 @@ mod tests {
             &["これは長い長い文章です".into(), "新規".into()],
             &json!({})
         ));
+    }
+    #[test]
+    fn afterimage_menu_voicing_noise_is_a_duplicate_across_box_boundaries() {
+        let menu = ["アフターイメージ", "スタート", "オプション", "ゲーム終了"].map(String::from);
+        let misread = [
+            "アフター",
+            "イメージ",
+            "スタード",
+            "オプション",
+            "ゲーム終了",
+        ]
+        .map(String::from);
+        assert!(duplicate(&menu, &misread, &json!({})));
+        assert!(duplicate(&misread, &menu, &json!({})));
+        assert!(!duplicate(
+            &menu,
+            &misread,
+            &json!({"duplicate_similarity_threshold": 96})
+        ));
+
+        let mut changed = menu.clone();
+        changed[1] = "スターズ".into();
+        assert!(!duplicate(&menu, &changed, &json!({})));
+        let mut extended = misread.to_vec();
+        extended.push("次へ".into());
+        assert!(!duplicate(&menu, &extended, &json!({})));
     }
     #[test]
     fn areas_crop_and_exclusions_remain_black() {

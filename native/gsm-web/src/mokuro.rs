@@ -197,7 +197,7 @@ impl<'de> Visitor<'de> for Volumes {
 impl Reports {
     pub fn import_mokuro(&self, generation: u64, mut file: impl BufRead, clear: bool) -> Reply {
         match file.fill_buf() {
-            Ok(bytes) if bytes.starts_with(&[0xef, 0xbb, 0xbf]) => file.consume(3),
+            Ok([0xef, 0xbb, 0xbf, ..]) => file.consume(3),
             Err(e) => return Reply::error(500, &e.to_string()),
             _ => {}
         }

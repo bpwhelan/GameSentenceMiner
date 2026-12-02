@@ -25,6 +25,7 @@ import { PythonSettings } from "./PythonSettings";
 import { ResourceUsage } from "./ResourceUsage";
 import { MiningSettings } from "./MiningSettings";
 import { NativeReplaySetting } from "./NativeReplay";
+import { RemoteCaptureSetting } from "./RemoteCaptureSetting";
 import { ObsUpdates } from "./ObsUpdates";
 import { DictionarySettings } from "./DictionarySettings";
 import {
@@ -1221,6 +1222,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                 {preference => <>
                   <MiningSettings obsOnly nativeCapture={preference.active} active={capturePageActive} destination={obsDestination} />
                   {!preference.active && <ObsUpdates active={capturePageActive} />}
+                  {(isWindows || !preference.active) && <RemoteCaptureSetting active={capturePageActive} />}
                 </>}
               </NativeReplaySetting>}
             </section>

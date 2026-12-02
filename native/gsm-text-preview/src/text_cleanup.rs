@@ -80,7 +80,7 @@ pub fn remove_repeated_lines(text: &str, repeat_count: i64) -> String {
             prefix[i] = matched;
         }
         let period = chars.len() - prefix[chars.len() - 1];
-        if chars.len() % period == 0 {
+        if chars.len().is_multiple_of(period) {
             period
         } else {
             chars.len()

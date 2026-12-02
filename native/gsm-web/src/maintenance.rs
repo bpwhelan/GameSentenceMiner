@@ -19,7 +19,7 @@ pub enum Maintenance {
 }
 
 enum Operation {
-    Read(Request),
+    Read(Box<Request>),
     Remove(LineRemoval),
 }
 
@@ -107,7 +107,7 @@ impl Maintenance {
             return Ok(if matches!(self, Self::DeleteText) {
                 Operation::Remove(LineRemoval::Text(query))
             } else {
-                Operation::Read(Request::PreviewTextDeletion(query))
+                Operation::Read(Box::new(Request::PreviewTextDeletion(query)))
             });
         }
         let time_window_minutes = match body.get("time_window_minutes") {
@@ -125,12 +125,14 @@ impl Maintenance {
                 .as_str()
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned);
-            Ok(Operation::Read(Request::SearchDuplicates(DuplicateQuery {
-                game,
-                time_window_minutes,
-                case_sensitive,
-                ignore_time_window,
-            })))
+            Ok(Operation::Read(Box::new(Request::SearchDuplicates(
+                DuplicateQuery {
+                    game,
+                    time_window_minutes,
+                    case_sensitive,
+                    ignore_time_window,
+                },
+            ))))
         } else {
             let games = body["games"]
                 .as_array()
@@ -152,7 +154,7 @@ impl Maintenance {
                 preserve_newest: truthy(&body["preserve_newest"]),
             };
             Ok(if matches!(self, Self::PreviewDuplicates) {
-                Operation::Read(Request::PreviewDeduplication(query))
+                Operation::Read(Box::new(Request::PreviewDeduplication(query)))
             } else {
                 Operation::Remove(LineRemoval::Duplicates(query))
             })
@@ -248,7 +250,7 @@ impl Reports {
         let remove = match request {
             Operation::Remove(remove) => remove,
             Operation::Read(read) => {
-                return match self.history.run(&self.database, read) {
+                return match self.history.run(&self.database, *read) {
                     Ok(body) if body["fallback"] == "invalidRegex" => Some(Reply::error(400, "Invalid regex pattern")),
                     Ok(body) => Some(Reply { status: 200, body }),
                     Err(e) => Some(Reply::error(500, &e.to_string())),

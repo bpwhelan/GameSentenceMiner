@@ -255,9 +255,7 @@ fn merge(
         }
     }
     let mut moved = 0;
-    let total;
-    let message;
-    if with_archives {
+    let (total, message) = if with_archives {
         if !unique || names.contains(&target) {
             return Ok(Outcome::Invalid(
                 "Choose distinct source games and a separate target game".into(),
@@ -288,13 +286,15 @@ fn merge(
                 }
             }
         }
-        total = tx.query_row(
-            "SELECT (SELECT count(*) FROM game_lines WHERE game_id=?1)
+        (
+            tx.query_row(
+                "SELECT (SELECT count(*) FROM game_lines WHERE game_id=?1)
             +(SELECT coalesce(sum(line_count),0) FROM archived_game_days WHERE game_id=?1)",
-            [id],
-            |r| r.get::<_, u64>(0),
-        )?;
-        message = "Game history merged".to_owned();
+                [id],
+                |r| r.get::<_, u64>(0),
+            )?,
+            "Game history merged".to_owned(),
+        )
     } else {
         let mut check = tx.prepare_cached("SELECT 1 FROM game_lines WHERE game_name=? LIMIT 1")?;
         let mut missing = Vec::new();
@@ -329,12 +329,14 @@ fn merge(
                 dates.insert(day.parse()?);
             }
         }
-        total = before + moved;
-        message = format!(
-            "Successfully merged {} games into \"{target}\"",
-            names.len()
-        );
-    }
+        (
+            before + moved,
+            format!(
+                "Successfully merged {} games into \"{target}\"",
+                names.len()
+            ),
+        )
+    };
     Ok(Outcome::Saved(
         json!({"message":message,"primary_game":target,"merged_games":names,
         "lines_moved":moved,"total_lines_in_primary":total,"merge_summary":{"primary_game":target,

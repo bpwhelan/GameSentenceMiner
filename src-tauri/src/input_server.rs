@@ -124,7 +124,7 @@ fn resolve_binary(app: &tauri::AppHandle) -> Option<PathBuf> {
             let binary = match crate::dev_launch::helper_path(&exe, binary_name()) {
                 Ok(binary) => binary,
                 Err(error) => {
-                    crate::desktop_log::warn(app, "input-server", format!("{error}"));
+                    crate::desktop_log::warn(app, "input-server", error);
                     return None;
                 }
             };
@@ -205,9 +205,7 @@ pub fn wait_ready(app: &tauri::AppHandle, timeout: Duration) -> Option<(u16, Str
         if guard.stopping || !guard.started {
             return None;
         }
-        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return None;
-        };
+        let remaining = deadline.checked_duration_since(Instant::now())?;
         let (next, res) = server.0.cv.wait_timeout(guard, remaining).ok()?;
         guard = next;
         if res.timed_out() && guard.url.is_none() {
@@ -482,15 +480,18 @@ mod tests {
             std::fs::write(file, []).unwrap();
         }
         assert_eq!(
-            resolve_binary_for_mode(&[root.clone()], true),
+            resolve_binary_for_mode(std::slice::from_ref(&root), true),
             Some(compiled.clone())
         );
         assert_eq!(
-            resolve_binary_for_mode(&[root.clone()], false),
+            resolve_binary_for_mode(std::slice::from_ref(&root), false),
             Some(bundled)
         );
         std::fs::remove_file(compiled).unwrap();
-        assert_eq!(resolve_binary_for_mode(&[root.clone()], true), None);
+        assert_eq!(
+            resolve_binary_for_mode(std::slice::from_ref(&root), true),
+            None
+        );
         let cleanup = root.canonicalize().unwrap();
         assert!(cleanup.starts_with(std::env::temp_dir().canonicalize().unwrap()));
         std::fs::remove_dir_all(cleanup).unwrap();

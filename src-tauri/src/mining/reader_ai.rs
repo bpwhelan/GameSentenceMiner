@@ -290,14 +290,16 @@ pub(crate) async fn request(app: &AppHandle, action: AiAction, input: Value) -> 
         .ai
         .translate(
             &config,
-            &lines,
-            &sentence,
-            Some(&target),
-            &scene,
-            &characters,
-            Some(&prompt),
-            force,
-            true,
+            gsm_mining::ai::TranslationRequest {
+                lines: &lines,
+                sentence: &sentence,
+                current_line: Some(&target),
+                game_title: &scene,
+                character_context: &characters,
+                custom_prompt: Some(&prompt),
+                force_refresh: force,
+                translation_only: true,
+            },
         )
         .await;
     if text.is_empty() || text.starts_with("Processing failed:") {

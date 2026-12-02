@@ -243,46 +243,6 @@ pub fn is_legacy_database_migration_pending(
 pub fn same_directory(a: &Path, b: &Path) -> bool {
     a == b || a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a,b)| a == b)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn parses_profile_args_and_validates_inputs() {
-        let cwd = Path::new("/work");
-        assert_eq!(parse_profile_dir(&[], None, cwd).unwrap(), None);
-        assert_eq!(
-            parse_profile_dir(&["--profile=profiles/jp".into()], None, cwd).unwrap(),
-            Some(lexical_normalize(&cwd.join("profiles/jp")))
-        );
-        assert!(parse_profile_dir(&["-profile".into()], None, cwd).is_err());
-        assert!(parse_profile_dir(&["-profile".into(), "--flag".into()], None, cwd).is_err());
-    }
-
-    #[test]
-    fn writes_and_detects_legacy_migration_pointer() {
-        let dir = tempdir().unwrap();
-        let pointer = dir.path().join("data_dir.json");
-        let target = dir.path().join("custom");
-        write_data_dir_pointer(&pointer, &target, false).unwrap();
-        assert!(!is_legacy_database_migration_pending(&pointer, &target, false).unwrap());
-        assert!(write_data_dir_pointer(&pointer, &target, true).is_err());
-
-        write_atomic(
-            &pointer,
-            &serde_json::json!({
-                "version": 2,
-                "dataDir": target,
-                "legacyDatabaseDir": dir.path().join("old")
-            }),
-        )
-        .unwrap();
-        assert!(is_legacy_database_migration_pending(&pointer, &target, false).unwrap());
-        assert!(!is_legacy_database_migration_pending(&pointer, &target, true).unwrap());
-    }
-}
 pub fn installed(pointer: &Path, default: &Path, migrate: bool) -> Result<PathBuf> {
     let legacy = default.join("data_dir.json");
     let mut value = if pointer.exists() {
@@ -322,4 +282,44 @@ pub fn installed(pointer: &Path, default: &Path, migrate: bool) -> Result<PathBu
         })?;
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn parses_profile_args_and_validates_inputs() {
+        let cwd = Path::new("/work");
+        assert_eq!(parse_profile_dir(&[], None, cwd).unwrap(), None);
+        assert_eq!(
+            parse_profile_dir(&["--profile=profiles/jp".into()], None, cwd).unwrap(),
+            Some(lexical_normalize(&cwd.join("profiles/jp")))
+        );
+        assert!(parse_profile_dir(&["-profile".into()], None, cwd).is_err());
+        assert!(parse_profile_dir(&["-profile".into(), "--flag".into()], None, cwd).is_err());
+    }
+
+    #[test]
+    fn writes_and_detects_legacy_migration_pointer() {
+        let dir = tempdir().unwrap();
+        let pointer = dir.path().join("data_dir.json");
+        let target = dir.path().join("custom");
+        write_data_dir_pointer(&pointer, &target, false).unwrap();
+        assert!(!is_legacy_database_migration_pending(&pointer, &target, false).unwrap());
+        assert!(write_data_dir_pointer(&pointer, &target, true).is_err());
+
+        write_atomic(
+            &pointer,
+            &serde_json::json!({
+                "version": 2,
+                "dataDir": target,
+                "legacyDatabaseDir": dir.path().join("old")
+            }),
+        )
+        .unwrap();
+        assert!(is_legacy_database_migration_pending(&pointer, &target, false).unwrap());
+        assert!(!is_legacy_database_migration_pending(&pointer, &target, true).unwrap());
+    }
 }

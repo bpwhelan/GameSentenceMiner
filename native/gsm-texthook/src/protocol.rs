@@ -1,3 +1,4 @@
+use crate::RevisionWindow;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -31,7 +32,7 @@ static SHOWING: LazyLock<Regex> = LazyLock::new(|| {
 pub enum Event {
     Text(Value),
     Hooks(Value),
-    AutoSelected,
+    StatusChanged,
     SamplesChanged,
     Log(String),
     Architecture(String),
@@ -80,6 +81,7 @@ fn append_sample_fragment(pending: &mut String, text: &str, limit: usize) -> boo
 /// All time values are supplied by the actor; tests never need timers or a game.
 pub struct Session {
     pub options: Value,
+    window: RevisionWindow,
     byte: Option<u8>,
     line: Vec<u16>,
     dropping: bool,
@@ -147,6 +149,7 @@ fn matches(saved: &str, name: &str) -> bool {
 impl Session {
     pub fn new(options: Value) -> Self {
         Self {
+            window: RevisionWindow::from_options(&options),
             options,
             byte: None,
             line: Vec::new(),
@@ -170,17 +173,13 @@ impl Session {
             .unwrap_or(3000)
             .clamp(1, 100_000) as usize
     }
-    fn delay(&self) -> u64 {
-        self.options["flushDelayMs"]
-            .as_u64()
-            .unwrap_or(100)
-            .min(5000)
-    }
     pub fn status(&self) -> Value {
         json!({"running":true,"engine":self.options["engine"],"pid":self.options["pid"],"arch":self.options["arch"],
             "exeName":self.options["exeName"],"source":self.options["source"],"selectedHookId":self.selected,
             "sceneId":self.options["sceneId"],"processorOverrides":self.processor_overrides,
-            "hookCount":self.hooks.len(),"flushDelayMs":self.delay(),"copyToClipboard":self.options["copyToClipboard"]==true})
+            "hookCount":self.hooks.len(),"flushDelayMs":self.window.configured_ms,
+            "adaptiveFlushDelay":self.window.adaptive,"effectiveFlushDelayMs":self.window.effective_ms,
+            "copyToClipboard":self.options["copyToClipboard"]==true})
     }
     pub fn hooks(&self) -> Value {
         json!({"selectedHookId":self.selected,"hooks":self.hooks.iter().map(|(id,h)|json!({"id":id,"function":h.name,"preview":h.preview,"samples":h.samples})).collect::<Vec<_>>()})
@@ -330,7 +329,11 @@ impl Session {
             return;
         }
         let limit = self.limit();
-        let delay = self.delay();
+        let preview_delay = if self.selected.as_deref() == Some(id) {
+            self.window.effective_ms
+        } else {
+            self.window.configured_ms
+        };
         let h = self.hooks.entry(id.into()).or_insert_with(|| Hook {
             name: name.into(),
             ..Default::default()
@@ -340,7 +343,7 @@ impl Session {
         }
         if !text.is_empty() {
             if append_sample_fragment(&mut h.pending, &text, limit) {
-                h.due = Some(now + delay);
+                h.due = Some(now + preview_delay);
             }
         } else {
             self.dirty = true;
@@ -357,7 +360,7 @@ impl Session {
                     id,
                     self.options.get("autoSelectProcessorOverrides").cloned(),
                 );
-                self.events.push(Event::AutoSelected);
+                self.events.push(Event::StatusChanged);
             }
         }
         if self.selected.as_deref() == Some(id) {
@@ -365,20 +368,10 @@ impl Session {
                 self.last_text = None;
             } else {
                 self.last_text = Some(input.into_owned());
-                let mut payload = json!({"text":text,"hookId":id,"hookFunction":name,"engine":self.options["engine"],"exeName":self.options["exeName"],
+                let payload = json!({"text":text,"hookId":id,"hookFunction":name,"engine":self.options["engine"],"exeName":self.options["exeName"],
                     "copyToClipboard":self.options["copyToClipboard"]==true,"capturedAt":now,"revisionWindowMs":0,"mergeFragments":false});
-                if let Some(previous) = self.pending.last_mut() {
-                    let old = previous["text"].as_str().unwrap();
-                    if text.starts_with(old) {
-                        payload["capturedAt"] = previous["capturedAt"].clone();
-                        *previous = payload;
-                    } else if !old.starts_with(&text) {
-                        self.pending.push(payload);
-                    }
-                } else {
-                    self.pending.push(payload);
-                }
-                self.due = Some(now + delay);
+                self.window.push_fragment(&mut self.pending, payload, now);
+                self.due = Some(now + self.window.effective_ms);
                 if self
                     .pending
                     .iter()
@@ -386,6 +379,7 @@ impl Session {
                     .sum::<usize>()
                     >= limit
                 {
+                    self.window.discard_block();
                     self.flush_text();
                 }
             }
@@ -397,6 +391,11 @@ impl Session {
             return false;
         }
         self.flush_text();
+        if self.selected.as_deref() != Some(id) {
+            self.window = RevisionWindow::from_options(&self.options);
+        } else {
+            self.window.discard_block();
+        }
         if self.selected.as_deref() != Some(id) || overrides.is_some() {
             self.processor_overrides = overrides.filter(Value::is_object).unwrap_or(Value::Null);
         }
@@ -420,7 +419,8 @@ impl Session {
                 "hookFunction": hook.name,
                 "processorOverrides": self.processor_overrides,
                 "manualHookCode": self.options["manualHookCode"],
-                "flushDelayMs": self.delay(),
+                "flushDelayMs": self.window.configured_ms,
+                "adaptiveFlushDelay": self.window.adaptive,
                 "copyToClipboard": self.options["copyToClipboard"] == true,
             },
         }))
@@ -472,6 +472,9 @@ impl Session {
     }
     pub fn tick(&mut self, now: u64) {
         if self.due.is_some_and(|due| due <= now) {
+            if self.window.finish_block() {
+                self.events.push(Event::StatusChanged);
+            }
             self.flush_text();
         }
         for h in self.hooks.values_mut() {
@@ -491,6 +494,7 @@ impl Session {
         }
     }
     pub fn flush(&mut self) {
+        self.window.discard_block();
         self.tick(u64::MAX);
     }
     pub fn configure(&mut self, key: &str, value: Value, now: u64) {
@@ -498,8 +502,9 @@ impl Session {
         if key == "maxBufferSize" {
             self.flush();
         }
-        if key == "flushDelayMs" {
-            let delay = self.delay();
+        if matches!(key, "flushDelayMs" | "adaptiveFlushDelay") {
+            self.window = RevisionWindow::from_options(&self.options);
+            let delay = self.window.configured_ms;
             if self.due.is_some() {
                 self.due = Some(now + delay);
             }

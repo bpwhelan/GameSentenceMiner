@@ -289,6 +289,7 @@ struct OverlayInner {
     dictionary_ready: bool,
     manually_disabled: bool,
     pending_settings_tab: Option<String>,
+    coverage_history: Vec<Value>,
     pending_config: Map<String, Value>,
     capture_available: Option<bool>,
     resize_mode: bool,
@@ -361,6 +362,7 @@ impl Default for OverlayInner {
             dictionary_ready: false,
             manually_disabled: false,
             pending_settings_tab: None,
+            coverage_history: Vec::new(),
             pending_config: Map::new(),
             capture_available: None,
             resize_mode: false,
@@ -1151,6 +1153,12 @@ impl OverlayHost {
             .unwrap_or(25)
             .clamp(1, 180);
 
+        #[cfg(windows)]
+        if let Some(obs) = app.try_state::<crate::obs::Obs>() {
+            obs.set_window_coverage_exclusions(
+                settings["windowCoverageExclusions"].as_str().unwrap_or_default(),
+            );
+        }
         inner.overlay_data_dir = data_dir;
         inner.overlay_resources_dir = resources_dir;
         inner.single_port = single_port;
@@ -1426,6 +1434,7 @@ impl OverlayHost {
             }
             inner.running = false;
             self.recent_text_until.send_replace(None);
+            inner.coverage_history.clear();
             inner.source.clear();
             inner.started_at_ms = None;
             inner.worker_gen = inner.worker_gen.saturating_add(1);
@@ -1551,17 +1560,25 @@ impl OverlayHost {
         self.unregister_all_tauri_shortcuts(app);
     }
 
-    fn resolve_display(inner: &OverlayInner) -> Option<DisplayInfo> {
+    fn display_for_bounds<'a>(displays: &'a [DisplayInfo], bounds: &Value) -> Option<&'a DisplayInfo> {
         // mss, xcap and Tauri have different monitor IDs and enumeration orders.
-        if let Some(bounds) = inner.user_settings.get("monitor_to_capture_bounds") {
-            if let Some(display) = inner.displays.iter().find(|display| {
-                bounds["left"].as_f64() == Some(display.physical_bounds.x)
-                    && bounds["top"].as_f64() == Some(display.physical_bounds.y)
-                    && bounds["width"].as_f64() == Some(display.physical_bounds.width)
-                    && bounds["height"].as_f64() == Some(display.physical_bounds.height)
-            }) {
-                return Some(display.clone());
-            }
+        displays.iter().find(|display| {
+            bounds["left"].as_f64() == Some(display.physical_bounds.x)
+                && bounds["top"].as_f64() == Some(display.physical_bounds.y)
+                && bounds["width"].as_f64() == Some(display.physical_bounds.width)
+                && bounds["height"].as_f64() == Some(display.physical_bounds.height)
+        })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn monitor_index_for_bounds(&self, bounds: &Value) -> Option<usize> {
+        Self::display_for_bounds(&self.inner.lock().unwrap().displays, bounds).map(|d| d.id)
+    }
+
+    fn resolve_display(inner: &OverlayInner) -> Option<DisplayInfo> {
+        if let Some(display) = inner.user_settings.get("monitor_to_capture_bounds")
+            .and_then(|bounds| Self::display_for_bounds(&inner.displays, bounds)) {
+            return Some(display.clone());
         }
         let monitor_id = inner
             .user_settings
@@ -1703,7 +1720,7 @@ impl OverlayHost {
             if !dictionary_host::use_windows_native_extensions() {
                 if let Some(jiten_ext) = jiten_ext {
                     let url = win.url().map_err(|e| e.to_string())?;
-                    win.eval(&dm.portable_preload_for_window(
+                    win.eval(dm.portable_preload_for_window(
                         OVERLAY_MAIN_LABEL,
                         &jiten_ext,
                         url.as_str(),
@@ -2075,30 +2092,16 @@ impl OverlayHost {
     }
 
     fn push_preload_settings(&self, app: &AppHandle) {
-        let payload = {
+        if app.get_webview_window(OVERLAY_SETTINGS_LABEL).is_none() {
+            return;
+        }
+        let (preload, displays) = {
             let inner = self.inner.lock().unwrap();
             let mut user_settings = inner.user_settings.clone();
             user_settings.insert(
                 "gamepadServerPort".into(),
                 json!(resolve_gamepad_port(&user_settings, Some(app))),
             );
-            let monitor_labels: Vec<String> = inner
-                .displays
-                .iter()
-                .enumerate()
-                .map(|(i, d)| {
-                    if d.label.trim().is_empty() {
-                        format!(
-                            "Display {} ({}x{})",
-                            i + 1,
-                            d.physical_size.width as i32,
-                            d.physical_size.height as i32
-                        )
-                    } else {
-                        d.label.clone()
-                    }
-                })
-                .collect();
             let preload = json!({
                 "userSettings": Value::Object(user_settings),
                 "websocketStates": {
@@ -2107,6 +2110,7 @@ impl OverlayHost {
                 },
                 "defaultSettings": Value::Object(default_user_settings_map()),
                 "runtimeSettings": {
+                    "coverageHistory": inner.coverage_history,
                     "manualHotkeyBackend": inner.manual_hotkey_backend,
                     "manualHotkeyBackendReason": inner.manual_hotkey_backend_reason,
                     "manualHotkeyKeyboardAvailable": inner.keyboard_available,
@@ -2115,19 +2119,20 @@ impl OverlayHost {
                 },
                 "profileState": overlay_profile_state(&inner.user_settings, &inner.profile_state),
             });
-            (preload, monitor_labels)
+            (preload, inner.displays.clone())
         };
+        let labels: Vec<_> = displays.iter().map(DisplayInfo::settings_label).collect();
         desktop_state::emit_to_window(
             app,
             OVERLAY_SETTINGS_LABEL,
             "gsm-overlay-monitors",
-            &[json!(payload.1)],
+            &[json!(labels)],
         );
         desktop_state::emit_to_window(
             app,
             OVERLAY_SETTINGS_LABEL,
             "preload-settings",
-            &[payload.0],
+            &[preload],
         );
         if let Some(tab) = self.inner.lock().unwrap().pending_settings_tab.take() {
             desktop_state::emit_to_window(
@@ -2158,7 +2163,12 @@ impl OverlayHost {
             OVERLAY_REC_FS_LABEL,
         ] {
             if app.get_webview_window(label).is_some() {
-                desktop_state::emit_to_window(app, label, "settings-updated", &[val.clone()]);
+                desktop_state::emit_to_window(
+                    app,
+                    label,
+                    "settings-updated",
+                    std::slice::from_ref(&val),
+                );
             }
         }
     }
@@ -2255,6 +2265,12 @@ impl OverlayHost {
                 if !from_gsm_backend {
                     if let Some(gsm_field) = overlay_key_to_gsm_field(&k) {
                         gsm_sync_patch.insert(gsm_field.to_string(), v.clone());
+                    }
+                }
+                #[cfg(windows)]
+                if k == "windowCoverageExclusions" {
+                    if let Some(obs) = app.try_state::<crate::obs::Obs>() {
+                        obs.set_window_coverage_exclusions(v.as_str().unwrap_or_default());
                     }
                 }
                 if k == "pinned" {
@@ -2502,11 +2518,15 @@ impl OverlayHost {
             OVERLAY_MAIN_LABEL,
             OVERLAY_TEXTHOOKER_LABEL,
             OVERLAY_CUSTOM_PAGE_LABEL,
+            #[cfg(windows)]
+            OVERLAY_OFFSET_LABEL,
         ] {
             if let Some(window) = app.get_webview_window(label) {
                 self.position_overlay_window(&window);
             }
         }
+        #[cfg(windows)]
+        self.push_offset_data(app);
     }
 
     fn position_overlay_window(&self, win: &tauri::WebviewWindow) {
@@ -2742,11 +2762,14 @@ impl OverlayHost {
                 && !is_modifier_only_hotkey(&hk_str)
             {
                 if let Some(accel) = to_tauri_accelerator(&hk_str) {
-                    if !tauri_registered.contains_key(&accel) {
+                    if let std::collections::hash_map::Entry::Vacant(entry) =
+                        tauri_registered.entry(accel)
+                    {
                         let this_c = self.clone();
                         let act = action_key.clone();
-                        if app.global_shortcut()
-                            .on_shortcut(accel.as_str(), move |app, _shortcut, event| {
+                        if app
+                            .global_shortcut()
+                            .on_shortcut(entry.key().as_str(), move |app, _shortcut, event| {
                                 this_c.on_global_shortcut_event(
                                     app,
                                     &act,
@@ -2755,7 +2778,7 @@ impl OverlayHost {
                             })
                             .is_ok()
                         {
-                            tauri_registered.insert(accel, action_key);
+                            entry.insert(action_key);
                             continue;
                         }
                     }
@@ -3558,7 +3581,7 @@ impl OverlayHost {
             app,
             OVERLAY_SETTINGS_LABEL,
             "vn-guide-state",
-            &[snap.clone()],
+            std::slice::from_ref(&snap),
         );
         Ok(snap)
     }
@@ -3624,7 +3647,7 @@ impl OverlayHost {
                 app,
                 OVERLAY_VN_GUIDE_LABEL,
                 "vn-guide-state",
-                &[snap.clone()],
+                std::slice::from_ref(snap),
             );
             return;
         }
@@ -3667,7 +3690,7 @@ impl OverlayHost {
                     app,
                     OVERLAY_VN_GUIDE_LABEL,
                     "vn-guide-state",
-                    &[snap.clone()],
+                    std::slice::from_ref(snap),
                 );
             }
         }
@@ -3895,13 +3918,7 @@ impl OverlayHost {
                             .send()
                             .await
                             .ok()
-                            .and_then(|r| {
-                                if r.status().is_success() {
-                                    Some(r)
-                                } else {
-                                    None
-                                }
-                            });
+                            .filter(|r| r.status().is_success());
                         if let Some(resp) = fallback_port {
                             if let Ok(json_body) = resp.json::<Value>().await {
                                 let port = json_body["port"].as_u64().unwrap_or(single_port as u64);
@@ -3980,8 +3997,8 @@ impl OverlayHost {
                     let _ = socket.send(Message::Text(json!({"type":"process-pause-request","action":"resume","source":source}).to_string().into())).await;
                 }
                 let pending = host.inner.lock().unwrap().pending_config.clone();
-                if !pending.is_empty() {
-                    if socket
+                if !pending.is_empty()
+                    && socket
                         .send(Message::Text(
                             json!({"type":"set-gsm-overlay-config", "settings":pending})
                                 .to_string()
@@ -3992,7 +4009,6 @@ impl OverlayHost {
                     {
                         continue;
                     }
-                }
                 let _ = socket
                     .send(Message::Text(
                         json!({ "type": "get-gsm-overlay-config" })
@@ -4149,7 +4165,7 @@ impl OverlayHost {
         if !frame.is_object() {
             return;
         }
-        let available = session["available"] == true || session["obs_fallback_available"] == true;
+        let available = crate::obs::desktop_overlay_available(session);
         let (window_changed, capture_changed) = {
             let inner = self.inner.lock().unwrap();
             if !inner.running {
@@ -4192,8 +4208,8 @@ impl OverlayHost {
             .get("scene_name")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let avail =
-            msg.get("available").and_then(Value::as_bool) == Some(true) && state != "closed";
+        let avail = msg["available"] == true && state != "closed"
+            && !app.state::<crate::obs::Obs>().remote_capture_active();
         {
             let mut inner = self.inner.lock().unwrap();
             inner.game_state.state = state.clone();
@@ -4368,7 +4384,7 @@ impl OverlayHost {
                     app,
                     OVERLAY_MAIN_LABEL,
                     "translation-error",
-                    &[msg.clone()],
+                    std::slice::from_ref(&msg),
                 );
             }
             "magpie-state-request" => {
@@ -4433,6 +4449,9 @@ impl OverlayHost {
 
     async fn publish_ws2_data(&self, app: &AppHandle, raw_txt: &str, parsed: Option<&Value>) {
         if let Some(val) = parsed {
+            if crate::overlay::remote_coordinates(app, val) {
+                return;
+            }
             if matches!(
                 val.get("type").and_then(Value::as_str),
                 Some("overlay_clear" | "ocr_text_invalidated")
@@ -5520,12 +5539,21 @@ impl OverlayHost {
                 true
             }
             "overlay-text-covered" if label == OVERLAY_MAIN_LABEL => {
+                if let Some(history) = args.get(1).and_then(Value::as_array) {
+                    let rows: Vec<_> = history.iter().take(12).cloned().collect();
+                    self.inner.lock().unwrap().coverage_history = rows.clone();
+                    desktop_state::emit_to_window(app, OVERLAY_SETTINGS_LABEL, "coverage-history", &[json!(rows)]);
+                }
                 if let Value::Array(mut reports) = first {
+                    if reports.is_empty() { return true; }
                     for report in &mut reports {
                         let Some(owner) = report.get_mut("window").and_then(Value::as_object_mut)
                         else {
                             continue;
                         };
+                        if owner.contains_key("executable") {
+                            continue;
+                        }
                         if let Some(path) = owner
                             .get("pid")
                             .and_then(Value::as_u64)

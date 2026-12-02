@@ -226,12 +226,45 @@ describe("HomeTab", () => {
       return fallback(channel);
     });
     await act(async () => {root.render(<I18nProvider><HomeTab active /></I18nProvider>); await flushAsyncWork();});
+    expect(!!container.querySelector(".home-status-card .home-replay-status")).toBe(active);
     await openLibrary(container);
     expect(container.querySelector("[data-scene-id='existing']")?.textContent).toContain("Saved game");
     const dialog = await openAddGameDialog(container);
     await act(async () => selectCaptureTarget(dialog, "window-1"));
     await act(async () => { dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.click(); await flushAsyncWork(); });
     expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({value: "window-1", sceneName: "Game window"}));
+  });
+
+  it("starts, saves and stops native capture from the Home status icons", async () => {
+    const game = { id: "trails", name: "Trails" };
+    const fallback = invokeMock.getMockImplementation()!;
+    let running = false;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return [game];
+      if (channel === "obs.getActiveScene") return game;
+      if (channel === "obs.native.preference") return { active: true };
+      if (channel === "obs.native.save") return { savedReplayPath: "Replay.mp4" };
+      if (channel === "obs.native.start") running = true;
+      if (channel === "obs.native.stop") running = false;
+      if (channel.startsWith("obs.native.")) return { running, seconds: 12 };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><HomeTab active /></I18nProvider>));
+    const status = container.querySelector(".home-status-card .home-replay-status")!;
+    const icon = (label: string) => status.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(icon("Capture preview").getAttribute("aria-haspopup")).toBe("dialog");
+    expect(status.textContent).toContain("Replay buffer stopped");
+    expect(icon("Save replay").disabled).toBe(true);
+    await act(async () => icon("Start capture").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.start", { game: game.id });
+    expect(status.textContent).toContain("12 seconds buffered");
+    await act(async () => icon("Save replay").click());
+    expect(status.querySelector('[role="status"]')?.textContent).toContain("Replay.mp4");
+    await act(async () => icon("Stop capture").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.stop", { game: game.id });
+    expect(icon("Start capture").disabled).toBe(false);
+    expect(icon("Save replay").disabled).toBe(true);
+    expect(container.querySelector("#native-window-match")).toBeNull();
   });
 
   it("probes game background controls only while their disclosure is open", async () => {

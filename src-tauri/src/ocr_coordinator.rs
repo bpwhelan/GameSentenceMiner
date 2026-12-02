@@ -891,7 +891,7 @@ fn publish_native_status(app: &tauri::AppHandle, status: &Value, force: bool) {
         }
     };
     if changed || force {
-        emit_to_desktop_windows(app, "ocr-ipc-status", &[status.clone()]);
+        emit_to_desktop_windows(app, "ocr-ipc-status", std::slice::from_ref(status));
     }
 }
 
@@ -1200,9 +1200,9 @@ fn scan_scene_engine_candidates(config: &Value, oneocr_available: bool) -> Vec<&
 fn oneocr_runtime_installed() -> bool {
     #[cfg(windows)]
     {
-        return dirs::home_dir()
+        dirs::home_dir()
             .map(|home| home.join(".config/oneocr/oneocr.dll").is_file())
-            .unwrap_or(false);
+            .unwrap_or(false)
     }
     #[cfg(not(windows))]
     false
@@ -1326,7 +1326,11 @@ async fn run_furigana_preview(
         .clamp(0., 100.) as i32;
     let selected = crate::ocr_preview::open(app, current, None, false).await?;
     if !selected.is_null() {
-        emit_to_desktop_windows(app, "furigana-script-result", &[selected.clone()]);
+        emit_to_desktop_windows(
+            app,
+            "furigana-script-result",
+            std::slice::from_ref(&selected),
+        );
     }
     Ok(selected)
 }

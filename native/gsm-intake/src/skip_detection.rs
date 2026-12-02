@@ -103,7 +103,7 @@ fn quiet_interval(
         return None;
     }
     let half = gaps.len() / 2;
-    let even = gaps.len() % 2 == 0;
+    let even = gaps.len().is_multiple_of(2);
     let (low, pivot, _) = gaps.select_nth_unstable(half);
     // Twice the median preserves half-nanosecond gaps through scaling.
     let twice = pivot.saturating_add(if even {

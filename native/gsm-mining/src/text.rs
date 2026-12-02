@@ -233,9 +233,7 @@ pub fn strip_sentence_formatting_for_reuse(sentence: &str) -> String {
 }
 
 pub fn normalize_line_breaks_to_br(text: &str) -> String {
-    text.replace("\r\n", "<br>")
-        .replace('\r', "<br>")
-        .replace('\n', "<br>")
+    text.replace("\r\n", "<br>").replace(['\r', '\n'], "<br>")
 }
 
 pub fn sanitize_filename(filename: &str) -> String {

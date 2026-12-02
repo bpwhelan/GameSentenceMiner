@@ -332,6 +332,7 @@ label.sub-option {
   line-height: 1.45;
 }
 
+textarea,
 input[type="text"],
 input[type="url"],
 input[type="number"],
@@ -348,6 +349,13 @@ select {
     border-color 120ms ease,
     box-shadow 120ms ease,
     background-color 120ms ease;
+}
+
+textarea {
+  font-family: inherit;
+  resize: vertical;
+  max-width: 100%;
+  min-width: 0;
 }
 
 input[type="number"] {
@@ -377,6 +385,7 @@ select option {
   padding: 6px 10px;
 }
 
+textarea:focus,
 input[type="text"]:focus,
 input[type="url"]:focus,
 input[type="number"]:focus,
@@ -1198,3 +1207,14 @@ details.setting-section .setting-section-body {
 .setting-flash {
   animation: setting-flash-anim 1.5s ease-out 1;
 }
+
+.coverage-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--gsm-border-default);
+}
+
+.coverage-history-row > div { overflow-wrap: anywhere; }

@@ -1006,7 +1006,7 @@ describe("TextCaptureWizard", () => {
     const scriptPath = "C:\\Agent\\data\\scripts\\PC_Steam_Picked_Adventure.js";
     mockSceneContext({
       "texthook.getProfile": {
-        engine: "luna", autoHook: false, flushDelayMs: 350, copyToClipboard: true,
+        engine: "luna", autoHook: false, flushDelayMs: 350, adaptiveFlushDelay: false, copyToClipboard: true,
         hookId: "saved-hook", hookFunction: "Saved dialogue", manualHookCode: "/HSN4@1234:ExampleGame.exe",
       },
       "settings.listAgentScripts": { scripts: [scriptPath] },
@@ -1025,6 +1025,7 @@ describe("TextCaptureWizard", () => {
       engine: "agent",
       autoHook: false,
       flushDelayMs: 350,
+      adaptiveFlushDelay: false,
       copyToClipboard: true,
       hookId: null,
       hookFunction: null,

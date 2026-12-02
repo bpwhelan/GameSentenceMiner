@@ -421,68 +421,6 @@ enum End {
     Retry,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn target_requires_both_a_window_and_its_owner() {
-        assert_eq!(
-            target(&json!({"target_id":7,"target_pid":16,"active":false})),
-            Some(Target { hwnd: 7, pid: 16 })
-        );
-        for missing in [
-            json!({}),
-            json!({"target_id":7}),
-            json!({"target_id":0,"target_pid":16}),
-        ] {
-            assert_eq!(target(&missing), None);
-        }
-    }
-
-    #[tokio::test]
-    #[ignore = "requires a deterministic speech helper"]
-    async fn speech_pipe_benchmark() {
-        use std::{env, io, time::Instant};
-        let helpers = Helpers::locate(
-            Path::new("."),
-            Path::new("."),
-            &json!({"backend":"sapi","language":"ja"}),
-            |_, _| {},
-        )
-        .unwrap();
-        let wait = || {
-            let mut line = String::new();
-            io::stdin().read_line(&mut line).unwrap();
-        };
-        println!("SPEECH_READY {}", std::process::id());
-        wait();
-        let start = Instant::now();
-        let (mut capture, mut recognize) = helpers.launch(1).await.unwrap();
-        let mut lines = BufReader::new(recognize.stdout.take().unwrap()).lines();
-        let mut latencies = Vec::new();
-        let mut texts = Vec::new();
-        while let Some(line) = lines.next_line().await.unwrap() {
-            let event: Value = serde_json::from_str(&line).unwrap();
-            latencies
-                .push(chrono::Utc::now().timestamp_micros() - event["offset"].as_i64().unwrap());
-            texts.push(event["text"].as_str().unwrap().to_owned());
-        }
-        assert!(capture.wait().await.unwrap().success());
-        assert!(recognize.wait().await.unwrap().success());
-        let burst = env::var("GSM_SPEECH_FIXTURE").unwrap() == "burst";
-        let expected: Vec<_> = (0..64)
-            .map(|i| format!("結果{}", if burst { i * 32 + 31 } else { i }))
-            .collect();
-        assert_eq!(texts, expected);
-        println!(
-            "SPEECH_DONE {}",
-            json!({"wall_ms":start.elapsed().as_secs_f64()*1000.0,"latencies_us":latencies})
-        );
-        wait();
-    }
-}
-
 async fn listen(
     app: &AppHandle,
     stream: impl AsyncRead + Unpin,
@@ -569,5 +507,67 @@ async fn listen(
             }
         }
         utterance += u64::from(final_text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_requires_both_a_window_and_its_owner() {
+        assert_eq!(
+            target(&json!({"target_id":7,"target_pid":16,"active":false})),
+            Some(Target { hwnd: 7, pid: 16 })
+        );
+        for missing in [
+            json!({}),
+            json!({"target_id":7}),
+            json!({"target_id":0,"target_pid":16}),
+        ] {
+            assert_eq!(target(&missing), None);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a deterministic speech helper"]
+    async fn speech_pipe_benchmark() {
+        use std::{env, io, time::Instant};
+        let helpers = Helpers::locate(
+            Path::new("."),
+            Path::new("."),
+            &json!({"backend":"sapi","language":"ja"}),
+            |_, _| {},
+        )
+        .unwrap();
+        let wait = || {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).unwrap();
+        };
+        println!("SPEECH_READY {}", std::process::id());
+        wait();
+        let start = Instant::now();
+        let (mut capture, mut recognize) = helpers.launch(1).await.unwrap();
+        let mut lines = BufReader::new(recognize.stdout.take().unwrap()).lines();
+        let mut latencies = Vec::new();
+        let mut texts = Vec::new();
+        while let Some(line) = lines.next_line().await.unwrap() {
+            let event: Value = serde_json::from_str(&line).unwrap();
+            latencies
+                .push(chrono::Utc::now().timestamp_micros() - event["offset"].as_i64().unwrap());
+            texts.push(event["text"].as_str().unwrap().to_owned());
+        }
+        assert!(capture.wait().await.unwrap().success());
+        assert!(recognize.wait().await.unwrap().success());
+        let burst = env::var("GSM_SPEECH_FIXTURE").unwrap() == "burst";
+        let expected: Vec<_> = (0..64)
+            .map(|i| format!("結果{}", if burst { i * 32 + 31 } else { i }))
+            .collect();
+        assert_eq!(texts, expected);
+        println!(
+            "SPEECH_DONE {}",
+            json!({"wall_ms":start.elapsed().as_secs_f64()*1000.0,"latencies_us":latencies})
+        );
+        wait();
     }
 }

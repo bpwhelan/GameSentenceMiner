@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>*{margin:0}html,body,canvas{width:100%;height:100%;display:block;background:black}</style>
+<canvas></canvas>
+<script>
+(async () => {
+  const supports = await Promise.all([
+    VideoDecoder.isConfigSupported({codec: "avc1.42E01E"}),
+    AudioDecoder.isConfigSupported({codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2}),
+  ]);
+  if (supports.some(codec => !codec.supported)) throw Error("Unsupported codec");
+  const context = new AudioContext({latencyHint: "interactive", sampleRate: 48000});
+  await context.resume();
+  const abort = new AbortController();
+  const fail = error => { console.error(error); abort.abort(); };
+  const canvas = document.querySelector("canvas");
+  const display = canvas.getContext("2d", {alpha: false});
+  const video = new VideoDecoder({
+    error: fail,
+    output(frame) {
+      if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+        canvas.width = frame.displayWidth;
+        canvas.height = frame.displayHeight;
+      }
+      display.drawImage(frame, 0, 0);
+      frame.close();
+    },
+  });
+  let nextAudio = 0;
+  const playing = new Set();
+  const audio = new AudioDecoder({
+    error: fail,
+    output(frame) {
+      try {
+        const buffer = context.createBuffer(frame.numberOfChannels, frame.numberOfFrames, frame.sampleRate);
+        for (let i = 0; i < frame.numberOfChannels; ++i) {
+          frame.copyTo(buffer.getChannelData(i), {planeIndex: i, format: "f32-planar"});
+        }
+        const now = context.currentTime;
+        // After a LAN stall, catch up to the current video instead of retaining old audio.
+        if (nextAudio > now + 0.16) {
+          for (const source of playing) source.stop();
+          playing.clear();
+          nextAudio = 0;
+        }
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        source.onended = () => { playing.delete(source); source.disconnect(); };
+        playing.add(source);
+        nextAudio = Math.max(now + 0.025, nextAudio);
+        source.start(nextAudio);
+        nextAudio += buffer.duration;
+      } finally { frame.close(); }
+    },
+  });
+  const response = await fetch("media", {signal: abort.signal, cache: "no-store"});
+  const reader = response.body.getReader();
+  let chunk = new Uint8Array();
+  async function take(count) {
+    const result = new Uint8Array(count);
+    for (let pos = 0; pos < count;) {
+      if (!chunk.length) {
+        const part = await reader.read();
+        if (part.done) throw Error("Stream ended");
+        chunk = part.value;
+      }
+      const len = Math.min(chunk.length, count - pos);
+      result.set(chunk.subarray(0, len), pos);
+      chunk = chunk.subarray(len);
+      pos += len;
+    }
+    return result;
+  }
+  const u24 = (b, i) => b[i] * 65536 + b[i+1] * 256 + b[i+2];
+  let waitingForKey = true;
+  try {
+    const header = await take(13);
+    if (String.fromCharCode(...header.subarray(0, 3)) !== "FLV") throw Error("Invalid stream header");
+    while (true) {
+      const h = await take(11);
+      const size = u24(h, 1);
+      if (size > 4 * 1024 * 1024) throw Error("Invalid packet size");
+      const data = (await take(size + 4)).subarray(0, size);
+      const timestamp = (u24(h, 4) + h[7] * 16777216) * 1000;
+      if (h[0] === 9 && size >= 5) {
+        if (data[1] === 0) {
+          const avc = data.subarray(5);
+          const codec = "avc1." + Array.from(avc.subarray(1, 4), b => b.toString(16).padStart(2, "0")).join("");
+          video.configure({codec, description: avc, optimizeForLatency: true});
+          waitingForKey = true;
+        } else if (data[1] === 1) {
+          const key = data[0] >>> 4 === 1;
+          if (video.decodeQueueSize > 6) waitingForKey = true;
+          if (!waitingForKey || key) {
+            waitingForKey = false;
+            video.decode(new EncodedVideoChunk({type: key ? "key" : "delta", timestamp, data: data.subarray(5)}));
+          }
+        }
+      } else if (h[0] === 8 && size >= 2) {
+        if (data[1] === 0) {
+          audio.configure({codec: "mp4a.40.2", sampleRate: 48000, numberOfChannels: 2, description: data.subarray(2)});
+        } else {
+          audio.decode(new EncodedAudioChunk({type: "key", timestamp, data: data.subarray(2)}));
+        }
+      }
+    }
+  } finally {
+    abort.abort();
+    if (video.state !== "closed") video.close();
+    if (audio.state !== "closed") audio.close();
+    await context.close();
+  }
+})().catch(async error => { console.error(error); await fetch("fallback").catch(() => {}); });
+</script>

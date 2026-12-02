@@ -311,7 +311,7 @@ impl Actor {
                     );
                 }
                 Event::Hooks(v) => (self.sink)("texthook.hooks", v),
-                Event::AutoSelected => self.publish_status(),
+                Event::StatusChanged => self.publish_status(),
                 Event::SamplesChanged if recover => {
                     (self.sink)(
                         "texthook.samplesChanged",
@@ -393,7 +393,12 @@ impl Actor {
             }
             "configure" => {
                 if let Some(e) = self.engine.as_mut() {
-                    for key in ["flushDelayMs", "copyToClipboard", "maxBufferSize"] {
+                    for key in [
+                        "flushDelayMs",
+                        "adaptiveFlushDelay",
+                        "copyToClipboard",
+                        "maxBufferSize",
+                    ] {
                         if let Some(value) = params.get(key) {
                             e.session.configure(key, value.clone(), now());
                         }

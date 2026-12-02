@@ -60,6 +60,7 @@ struct Request {
 impl Obs {
     pub(crate) async fn shutdown_mining(&self, app: &tauri::AppHandle) -> Result<(), String> {
         self.0.shutting_down.store(true, Ordering::Release);
+        self.stop_remote().await;
         let _mode = self.0.capture_change.read().await;
         if self.native_enabled() {return self.shutdown_native(app).await}
         self.stop_obs_mining(app).await

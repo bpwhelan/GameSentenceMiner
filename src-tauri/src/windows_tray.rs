@@ -119,8 +119,18 @@ mod tests {
         ] {
             let actual = image_for_size(bytes, 20).unwrap();
             assert_eq!((actual.width(), actual.height()), (20, 20));
-            assert!(actual.rgba().chunks_exact(4).any(|pixel| pixel[3] == 0));
-            assert!(actual.rgba().chunks_exact(4).any(|pixel| pixel[3] == 255));
+            assert!(actual
+                .rgba()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 0));
+            assert!(actual
+                .rgba()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 255));
         }
     }
 }

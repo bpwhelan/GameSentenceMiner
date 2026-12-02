@@ -103,7 +103,6 @@ impl ServerTokenizerBackend {
 
 // ------------------------- Your numeric button layout -------------------------
 
-#[allow(non_camel_case_types)]
 #[derive(Copy, Clone, Debug)]
 #[repr(u8)]
 enum ButtonCode {
@@ -115,43 +114,39 @@ enum ButtonCode {
     RB = 5,
     LT = 6, // from trigger axis or trigger button fallback
     RT = 7, // from trigger axis or trigger button fallback
-    BACK = 8,
-    START = 9,
+    Back = 8,
+    Start = 9,
     LS = 10,
     RS = 11,
-    DPAD_UP = 12,
-    DPAD_DOWN = 13,
-    DPAD_LEFT = 14,
-    DPAD_RIGHT = 15,
-    GUIDE = 16,
+    DpadUp = 12,
+    DpadDown = 13,
+    DpadLeft = 14,
+    DpadRight = 15,
+    Guide = 16,
 }
 
-static GAMEPAD_CAPTURE_OWNER: AtomicU64 = AtomicU64::new(0);
+static GAMEPAD_CAPTURE: GamepadCaptureRegistry = GamepadCaptureRegistry {
+    owner: AtomicU64::new(0),
+};
 
-#[derive(Debug, Clone, Copy, Default)]
-struct GamepadCaptureRegistry;
+#[derive(Debug, Default)]
+struct GamepadCaptureRegistry {
+    owner: AtomicU64,
+}
 
 impl GamepadCaptureRegistry {
     fn acquire(&self, client_id: u64) -> bool {
-        loop {
-            let owner = GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire);
-            if owner == client_id {
-                return true;
-            }
-            if owner != 0 {
-                return false;
-            }
-            if GAMEPAD_CAPTURE_OWNER
-                .compare_exchange(0, client_id, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                return true;
-            }
+        match self
+            .owner
+            .compare_exchange(0, client_id, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => true,
+            Err(owner) => owner == client_id,
         }
     }
 
     fn release(&self, client_id: u64) -> bool {
-        GAMEPAD_CAPTURE_OWNER
+        self.owner
             .compare_exchange(client_id, 0, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
@@ -165,7 +160,7 @@ impl GamepadCaptureRegistry {
     }
 
     fn owner(&self) -> Option<u64> {
-        match GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire) {
+        match self.owner.load(Ordering::Acquire) {
             0 => None,
             owner => Some(owner),
         }
@@ -183,6 +178,28 @@ impl GamepadCaptureRegistry {
             None => self.owner().is_none_or(|owner| owner == client_id),
         }
     }
+
+    fn tag_control_payload(&self, payload: String) -> String {
+        let owner = self.owner.load(Ordering::Acquire);
+        if owner == 0 {
+            return payload;
+        }
+
+        let Ok(mut value) = serde_json::from_str::<Value>(&payload) else {
+            return payload;
+        };
+        if !matches!(
+            value.get("type").and_then(Value::as_str),
+            Some("button" | "axis")
+        ) {
+            return payload;
+        }
+        let Some(object) = value.as_object_mut() else {
+            return payload;
+        };
+        object.insert("_captureOwner".to_string(), json!(owner));
+        value.to_string()
+    }
 }
 
 fn gamepad_control_capture_owner(payload: &str) -> Option<Option<u64>> {
@@ -196,27 +213,6 @@ fn gamepad_control_capture_owner(payload: &str) -> Option<Option<u64>> {
     Some(value.get("_captureOwner").and_then(Value::as_u64))
 }
 
-fn tag_gamepad_control_payload(payload: String) -> String {
-    let owner = GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire);
-    if owner == 0 {
-        return payload;
-    }
-
-    let Ok(mut value) = serde_json::from_str::<Value>(&payload) else {
-        return payload;
-    };
-    if !matches!(
-        value.get("type").and_then(Value::as_str),
-        Some("button" | "axis")
-    ) {
-        return payload;
-    }
-    let Some(object) = value.as_object_mut() else {
-        return payload;
-    };
-    object.insert("_captureOwner".to_string(), json!(owner));
-    value.to_string()
-}
 
 fn map_button(btn: GamepadButton) -> Option<ButtonCode> {
     match btn {
@@ -230,18 +226,18 @@ fn map_button(btn: GamepadButton) -> Option<ButtonCode> {
         GamepadButton::LeftTrigger2 => Some(ButtonCode::LT),
         GamepadButton::RightTrigger2 => Some(ButtonCode::RT),
 
-        GamepadButton::Select => Some(ButtonCode::BACK),
-        GamepadButton::Start => Some(ButtonCode::START),
+        GamepadButton::Select => Some(ButtonCode::Back),
+        GamepadButton::Start => Some(ButtonCode::Start),
 
         GamepadButton::LeftThumb => Some(ButtonCode::LS),
         GamepadButton::RightThumb => Some(ButtonCode::RS),
 
-        GamepadButton::DPadUp => Some(ButtonCode::DPAD_UP),
-        GamepadButton::DPadDown => Some(ButtonCode::DPAD_DOWN),
-        GamepadButton::DPadLeft => Some(ButtonCode::DPAD_LEFT),
-        GamepadButton::DPadRight => Some(ButtonCode::DPAD_RIGHT),
+        GamepadButton::DPadUp => Some(ButtonCode::DpadUp),
+        GamepadButton::DPadDown => Some(ButtonCode::DpadDown),
+        GamepadButton::DPadLeft => Some(ButtonCode::DpadLeft),
+        GamepadButton::DPadRight => Some(ButtonCode::DpadRight),
 
-        GamepadButton::Mode => Some(ButtonCode::GUIDE),
+        GamepadButton::Mode => Some(ButtonCode::Guide),
 
         _ => None,
     }
@@ -1055,7 +1051,7 @@ fn should_send_axis(
 }
 
 fn send_broadcast(tx: &broadcast::Sender<String>, payload: String, label: &str) {
-    match tx.send(tag_gamepad_control_payload(payload)) {
+    match tx.send(GAMEPAD_CAPTURE.tag_control_payload(payload)) {
         Ok(receivers) => debug!("broadcast {label} to {receivers} subscriber(s)"),
         Err(_) => warn!("broadcast {label} dropped: no websocket subscribers"),
     }
@@ -1689,29 +1685,43 @@ async fn execute_vocabulary_request(
     language.execute(LanguageRequest::Vocabulary { request }).await
 }
 
-async fn handle_socket(
-    peer: SocketAddr,
-    stream: TcpStream,
-    _tx: broadcast::Sender<String>,
-    mut rx: broadcast::Receiver<String>,
+#[derive(Clone)]
+struct SocketServices {
+    tx: broadcast::Sender<String>,
     states: &'static SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     language: &'static Language,
     manual_hotkey: SharedManualHotkey,
     features: FeatureRegistry,
     portal_rebind: Option<mpsc::UnboundedSender<()>>,
-    gamepad_capture: GamepadCaptureRegistry,
+}
+
+async fn handle_socket(
+    peer: SocketAddr,
+    stream: TcpStream,
+    mut rx: broadcast::Receiver<String>,
+    services: SocketServices,
 ) {
+    let SocketServices {
+        tx,
+        states,
+        device_blacklist,
+        language,
+        manual_hotkey,
+        features,
+        portal_rebind,
+    } = services;
     // Vocabulary is a local desktop API. Websites may connect to localhost;
     // their browser-supplied Origin must not expose the persisted account data.
     let mut browser_origin = false;
-    let ws = match accept_hdr_async(
-        stream,
-        |request: &Request, response| {
-            browser_origin = request.headers().contains_key("origin");
-            Ok(response)
-        },
-    )
+    #[allow(
+        clippy::result_large_err,
+        reason = "Tungstenite requires its HTTP response error type for handshake callbacks"
+    )]
+    let ws = match accept_hdr_async(stream, |request: &Request, response| {
+        browser_origin = request.headers().contains_key("origin");
+        Ok(response)
+    })
     .await
     {
         Ok(ws) => ws,
@@ -1795,7 +1805,7 @@ async fn handle_socket(
             b = rx.recv() => {
                 match b {
                     Ok(text) => {
-                        if gamepad_capture.should_route(feature_client_id, &text)
+                        if GAMEPAD_CAPTURE.should_route(feature_client_id, &text)
                             && ws_sink.send(Message::Text(text)).await.is_err()
                         {
                             break;
@@ -1862,15 +1872,15 @@ async fn handle_socket(
                             }
                             Ok(ClientMsg::ConfigureGamepadCapture { enabled }) => {
                                 let released = if enabled {
-                                    gamepad_capture.acquire(feature_client_id);
+                                    GAMEPAD_CAPTURE.acquire(feature_client_id);
                                     false
                                 } else {
-                                    gamepad_capture.release(feature_client_id)
+                                    GAMEPAD_CAPTURE.release(feature_client_id)
                                 };
                                 let payload = json!({
                                     "type": "gamepad_capture_changed",
-                                    "active": gamepad_capture.is_active(),
-                                    "owned": gamepad_capture.is_owner(feature_client_id),
+                                    "active": GAMEPAD_CAPTURE.is_active(),
+                                    "owned": GAMEPAD_CAPTURE.is_owner(feature_client_id),
                                 });
                                 if ws_sink.send(Message::Text(payload.to_string())).await.is_err() {
                                     break;
@@ -1879,7 +1889,7 @@ async fn handle_socket(
                                     broadcast_gamepad_state_snapshots(
                                         states,
                                         &device_blacklist,
-                                        &_tx,
+                                        &tx,
                                     )
                                     .await;
                                 }
@@ -1893,7 +1903,7 @@ async fn handle_socket(
                                     .collect::<Vec<_>>();
                                 features.set_client_features(feature_client_id, requested);
                                 send_broadcast(
-                                    &_tx,
+                                    &tx,
                                     feature_status_payload(&features).to_string(),
                                     "service_features_changed",
                                 );
@@ -1918,7 +1928,7 @@ async fn handle_socket(
                                 let payload = sudachi_status(language, LanguageRequest::Prepare { dictionary }, "sudachi_status").await;
                                 let mut changed = payload.clone();
                                 changed["type"] = json!("sudachi_dictionary_changed");
-                                let _ = _tx.send(changed.to_string());
+                                let _ = tx.send(changed.to_string());
                                 if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
                             }
                             Ok(ClientMsg::ConfigureSudachi { dictionary }) => {
@@ -1926,12 +1936,12 @@ async fn handle_socket(
                                 if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
                             }
                             Ok(ClientMsg::ConfigureDeviceBlacklist { devices }) => {
-                                configure_device_blacklist(&device_blacklist, states, &_tx, devices).await;
+                                configure_device_blacklist(&device_blacklist, states, &tx, devices).await;
                             }
                             Ok(ClientMsg::ConfigureManualHotkey { enabled, hotkey }) => {
                                 let result = configure_manual_hotkey(
                                     &manual_hotkey,
-                                    &_tx,
+                                    &tx,
                                     enabled,
                                     &hotkey,
                                 );
@@ -1972,7 +1982,7 @@ async fn handle_socket(
                                     .capture_subscriptions.insert(feature_client_id, keys.into_iter().take(64).collect());
                             }
                             Ok(ClientMsg::ConfigureAppHotkeys { hotkeys }) => {
-                                if configure_app_hotkeys(&manual_hotkey, &_tx, hotkeys) {
+                                if configure_app_hotkeys(&manual_hotkey, &tx, hotkeys) {
                                     if let Some(rebind) = &portal_rebind {
                                         let _ = rebind.send(());
                                     }
@@ -2084,8 +2094,8 @@ async fn handle_socket(
         guard.capture_all = false;
     }
 
-    if gamepad_capture.release(feature_client_id) {
-        broadcast_gamepad_state_snapshots(states, &device_blacklist, &_tx).await;
+    if GAMEPAD_CAPTURE.release(feature_client_id) {
+        broadcast_gamepad_state_snapshots(states, &device_blacklist, &tx).await;
     }
 
     let keyboard_was_enabled = features.is_enabled(ServiceFeature::Keyboard);
@@ -2096,7 +2106,7 @@ async fn handle_socket(
         }
     }
     send_broadcast(
-        &_tx,
+        &tx,
         feature_status_payload(&features).to_string(),
         "service_features_changed(disconnect)",
     );
@@ -2104,17 +2114,7 @@ async fn handle_socket(
     debug!("client disconnected: {peer}");
 }
 
-async fn websocket_server(
-    listener: TcpListener,
-    tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
-    device_blacklist: SharedDeviceBlacklist,
-    language: &'static Language,
-    manual_hotkey: SharedManualHotkey,
-    features: FeatureRegistry,
-    portal_rebind: Option<mpsc::UnboundedSender<()>>,
-    gamepad_capture: GamepadCaptureRegistry,
-) {
+async fn websocket_server(listener: TcpListener, services: SocketServices) {
     let bound_addr = listener
         .local_addr()
         .expect("listener must have a local socket address");
@@ -2129,23 +2129,8 @@ async fn websocket_server(
             }
         };
 
-        let rx = tx.subscribe();
-        let tx_clone = tx.clone();
-        let device_blacklist_clone = device_blacklist.clone();
-
-        tokio::spawn(handle_socket(
-            peer,
-            stream,
-            tx_clone,
-            rx,
-            states,
-            device_blacklist_clone,
-            language,
-            manual_hotkey.clone(),
-            features.clone(),
-            portal_rebind.clone(),
-            gamepad_capture.clone(),
-        ));
+        let rx = services.tx.subscribe();
+        tokio::spawn(handle_socket(peer, stream, rx, services.clone()));
     }
 }
 
@@ -2206,8 +2191,8 @@ fn gilrs_input_thread(
         }
 
         let mut guard = states.blocking_lock();
-        if !guard.contains_key(&id) {
-            guard.insert(id, GamepadState::new(name.clone()));
+        if let std::collections::hash_map::Entry::Vacant(entry) = guard.entry(id) {
+            entry.insert(GamepadState::new(name.clone()));
             drop(guard);
 
             let msg = json!({
@@ -2392,12 +2377,12 @@ fn gilrs_input_thread(
 
                             let dpad_updates: [(ButtonCode, bool, &str); 2] = match ax {
                                 Axis::DPadX => [
-                                    (ButtonCode::DPAD_LEFT, raw < -0.5, "DPAD_LEFT"),
-                                    (ButtonCode::DPAD_RIGHT, raw > 0.5, "DPAD_RIGHT"),
+                                    (ButtonCode::DpadLeft, raw < -0.5, "DPAD_LEFT"),
+                                    (ButtonCode::DpadRight, raw > 0.5, "DPAD_RIGHT"),
                                 ],
                                 Axis::DPadY => [
-                                    (ButtonCode::DPAD_UP, raw < -0.5, "DPAD_UP"),
-                                    (ButtonCode::DPAD_DOWN, raw > 0.5, "DPAD_DOWN"),
+                                    (ButtonCode::DpadUp, raw < -0.5, "DPAD_UP"),
+                                    (ButtonCode::DpadDown, raw > 0.5, "DPAD_DOWN"),
                                 ],
                                 _ => unreachable!(),
                             };
@@ -2538,7 +2523,7 @@ async fn axis_repeat_loop(
 
         {
             let mut guard = states.lock().await;
-            for (_id, st) in guard.iter_mut() {
+            for st in guard.values_mut() {
                 if !st.connected || is_device_blacklisted(&device_blacklist, &st.device_name) {
                     continue;
                 }
@@ -3117,7 +3102,6 @@ async fn main() {
         },
         ..ManualHotkeyState::default()
     }));
-    let gamepad_capture = GamepadCaptureRegistry::default();
 
     let cfg = Config::default();
 
@@ -3146,14 +3130,15 @@ async fn main() {
     // Websocket server + axis repeat run on tokio.
     tokio::spawn(websocket_server(
         listener,
-        tx.clone(),
-        states,
-        device_blacklist.clone(),
-        language,
-        manual_hotkey.clone(),
-        features.clone(),
-        portal_rebind,
-        gamepad_capture,
+        SocketServices {
+            tx: tx.clone(),
+            states,
+            device_blacklist: device_blacklist.clone(),
+            language,
+            manual_hotkey: manual_hotkey.clone(),
+            features: features.clone(),
+            portal_rebind,
+        },
     ));
     #[cfg(not(windows))]
     let axis_changed = Arc::new(Notify::new());
@@ -3476,7 +3461,7 @@ mod tests {
         assert!(capture.should_route(1, button));
         assert!(!capture.should_route(2, button));
         assert!(capture.should_route(2, service_info));
-        let captured_button = tag_gamepad_control_payload(button.to_string());
+        let captured_button = capture.tag_control_payload(button.to_string());
         assert!(!capture.acquire(2));
         assert!(!capture.release(2));
         assert!(capture.release(1));

@@ -1,4 +1,12 @@
 {
+  "remoteCapture": {
+    "title": "远程采集",
+    "help": "在受信任的网络中，从 Android 或 Steam Deck 上的 GSM Remote 连接，并在此电脑上批准每台设备的首次连接。",
+    "pair": "桌面地址：{address} · 端口：{port}",
+    "lanAddress": "桌面电脑的 Wi-Fi 地址",
+    "forget": "忘记所有已配对的设备",
+    "forgotten": "设备下次连接时需要重新获得批准。"
+  },
   "nativeReplay": {
     "settingsTitle": "捕获/OBS",
     "settingsDescription": "选择录制方式，并设置画质、分辨率和回放时长。",
@@ -1536,6 +1544,9 @@
       "saveHint": "保存可用的挂接，下次即可继续使用。",
       "autoHook": "下次启动时自动附加挂接",
       "flushDelay": "文本修订窗口（ms）：",
+      "adaptiveFlushDelay": "自动缩短文本修订窗口",
+      "maxWindow": "最大文本修订窗口（毫秒）",
+      "currentWindow": "当前窗口为 {ms} 毫秒",
       "manualHook": "手动挂接代码（H/R-code，可选）：",
       "manualHookHint": "除非你已有特定的 H-code 或 R-code，否则请留空。大多数用户应先启动引擎，然后选择检测到的挂接。",
       "attachManual": "附加手动挂接",

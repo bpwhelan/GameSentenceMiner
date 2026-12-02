@@ -767,7 +767,7 @@ impl Day {
         if self.date >= self.today {
             result["skipped_current_or_future_date"] = Value::Bool(true);
         } else {
-            let day = self.compute(&tx)?;
+            let day = self.compute(tx)?;
             if day.fields.total_lines > 0 {
                 let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
                 let mut per_game = tx.prepare_cached("INSERT INTO game_daily_rollup(date,game_id,total_characters,total_lines,total_cards_mined,total_reading_time_seconds,created_at,updated_at)
@@ -784,7 +784,7 @@ impl Day {
                     ])?;
                 }
                 drop(per_game);
-                day.persist(&tx, existing, now)?;
+                day.persist(tx, existing, now)?;
                 result[if existing.is_some() {
                     "updated"
                 } else {

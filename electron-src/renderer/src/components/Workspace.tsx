@@ -19,6 +19,8 @@ export function WorkspaceIcon({ name }: { name: string }) {
     arrow: "M4 12h16m-6-6 6 6-6 6",
     play: "m8 4 12 8-12 8V4Z",
     stop: "M6 6h12v12H6z",
+    save: "M5 3h12l4 4v14H3V3h2Zm2 0v6h9V3M7 21v-8h10v8",
+    preview: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
     check: "m5 12 4 4L19 6",
   };
   return (

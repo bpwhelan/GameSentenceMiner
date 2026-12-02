@@ -102,51 +102,48 @@ pub(crate) fn start(app: &AppHandle) {
                             json!({"type":"configure_keyboard_subscription","keys":keys}),
                             json!({"type":"get_state"}),
                         ];
-                        let mut ready = true;
-                        for request in requests {
-                            if socket
-                                .send(Message::text(request.to_string()))
-                                .await
-                                .is_err()
-                            {
-                                ready = false;
-                                break;
-                            }
-                        }
-                        while ready {
-                            let frame = tokio::select! {
-                                _=changes.changed()=>break,
-                                frame=socket.next()=>frame,
-                            };
-                            let Some(Ok(frame)) = frame else { break };
-                            match frame {
-                                Message::Text(raw) => {
-                                    let Ok(event) = serde_json::from_str::<Value>(&raw) else {
-                                        continue;
-                                    };
-                                    let actions = if event["type"] == "keyboard_event" {
-                                        keyboard.receive(&event, true)
-                                    } else if pad {
-                                        dispatcher.receive_with(&event, &settings, PAD)
-                                    } else {
-                                        continue;
-                                    };
-                                    for action in actions {
-                                        let handle = app.clone();
-                                        tauri::async_runtime::spawn(async move {
-                                            if let Err(e) = dispatch(&handle, action).await {
-                                                crate::desktop_log::warn(&handle, "hotkey", e);
-                                            }
-                                        });
-                                    }
-                                }
-                                Message::Ping(_) => {
-                                    if socket.flush().await.is_err() {
+                        let mut messages = futures_util::stream::iter(
+                            requests.map(|request| Ok(Message::text(request.to_string()))),
+                        );
+                        if socket.send_all(&mut messages).await.is_ok() {
+                            loop {
+                                let frame = tokio::select! {
+                                    changed = changes.changed() => {
+                                        if changed.is_err() { return; }
                                         break;
+                                    },
+                                    frame=socket.next()=>frame,
+                                };
+                                let Some(Ok(frame)) = frame else { break };
+                                match frame {
+                                    Message::Text(raw) => {
+                                        let Ok(event) = serde_json::from_str::<Value>(&raw) else {
+                                            continue;
+                                        };
+                                        let actions = if event["type"] == "keyboard_event" {
+                                            keyboard.receive(&event, true)
+                                        } else if pad {
+                                            dispatcher.receive_with(&event, &settings, PAD)
+                                        } else {
+                                            continue;
+                                        };
+                                        for action in actions {
+                                            let handle = app.clone();
+                                            tauri::async_runtime::spawn(async move {
+                                                if let Err(e) = dispatch(&handle, action).await {
+                                                    crate::desktop_log::warn(&handle, "hotkey", e);
+                                                }
+                                            });
+                                        }
                                     }
+                                    Message::Ping(_) => {
+                                        if socket.flush().await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    Message::Close(_) => break,
+                                    _ => {}
                                 }
-                                Message::Close(_) => break,
-                                _ => {}
                             }
                         }
                         if *changes.borrow() != settings {

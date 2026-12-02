@@ -7,19 +7,11 @@ use std::{collections::HashMap, sync::Arc};
 mod today;
 pub use today::Today;
 
+#[derive(Default)]
 pub struct Cleaner {
     pattern: String,
     extra: Option<PunctuationRegex>,
     repeat: bool,
-}
-impl Default for Cleaner {
-    fn default() -> Self {
-        Self {
-            pattern: String::new(),
-            extra: None,
-            repeat: false,
-        }
-    }
 }
 impl Cleaner {
     pub fn configure(&mut self, pattern: &str, repeat: bool) {
@@ -33,6 +25,14 @@ impl Cleaner {
         live_count(text, self.extra.as_ref(), self.repeat)
     }
 }
+pub struct ObservedLine<'a> {
+    pub id: &'a str,
+    pub text: &'a Arc<str>,
+    pub scene: &'a str,
+    pub time: f64,
+    pub revision: u64,
+}
+
 struct Entry {
     id: Arc<str>,
     text: Arc<str>,
@@ -85,14 +85,17 @@ impl Live {
     }
     pub fn observe(
         &mut self,
-        id: &str,
-        text: &Arc<str>,
-        scene: &str,
-        time: f64,
-        revision: u64,
+        line: ObservedLine<'_>,
         clean: &Cleaner,
         timeout: f64,
     ) -> Option<&'static str> {
+        let ObservedLine {
+            id,
+            text,
+            scene,
+            time,
+            revision,
+        } = line;
         self.set_scene(scene);
         if let Some(&i) = self.indices.get(id) {
             let e = &mut self.entries[i];
@@ -163,7 +166,17 @@ mod tests {
         let mut live = Live::default();
         let clean = Cleaner::default();
         let add = |live: &mut Live, id: &str, text: &str, time: f64, rev: u64| {
-            live.observe(id, &text.into(), "Game", time, rev, &clean, 60.)
+            live.observe(
+                ObservedLine {
+                    id,
+                    text: &text.into(),
+                    scene: "Game",
+                    time,
+                    revision: rev,
+                },
+                &clean,
+                60.,
+            )
         };
         add(&mut live, "1", "一二三四五", 1., 1);
         add(&mut live, "2", "一二三四五", 11., 1);

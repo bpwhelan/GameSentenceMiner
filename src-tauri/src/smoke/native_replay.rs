@@ -80,21 +80,36 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     let class = fixture["window_class"].as_str().ok_or("Missing fixture window class")?;
     let selector = format!("{title}:{class}:gsm-desktop.exe");
     let added = "Library fixture";
-    service_call(
-        app,
-        "obs.createScene",
-        &[
-            json!({"title":title,"sceneName":added,"targetKind":"window",
-        "value":format!("window:{hwnd}:{}",std::process::id()),"captureMode":"window_capture",
-        "captureValues":{"window_capture":selector,"game_capture":selector}}),
-        ],
-    )
-    .await?;
-    let games = service_call(app, "obs.getScenes", &[]).await?;
+    let inactive = "Inactive window match fixture";
+    for name in [inactive, added] {
+        service_call(
+            app,
+            "obs.createScene",
+            &[json!({"title":title,"sceneName":name,"targetKind":"window",
+                "value":format!("window:{hwnd}:{}",std::process::id()),"captureMode":"window_capture",
+                "captureValues":{"window_capture":selector,"game_capture":selector}})],
+        )
+        .await?;
+    }
+    let list_options = [json!({"includeWindowMatch":true})];
+    let games = service_call(app, "obs.getScenes", &list_options).await?;
     let scene = games
         .as_array()
         .and_then(|rows| rows.iter().find(|s| s["name"] == added))
         .ok_or("Game not in the shared list")?;
+    let other = games.as_array().unwrap().iter().find(|s| s["name"] == inactive)
+        .ok_or("Inactive game missing from the shared list")?;
+    let update = json!({"game":other["id"],"priority":"title","previousMatch":other["windowMatch"]});
+    let capture = service_call(app, "obs.native.setMatchPriority", &[update]).await?;
+    let updated = service_call(app, "obs.getScenes", &list_options).await?;
+    if capture["game"] != scene["id"] || capture["running"] != true
+        || capture["windowMatch"] != scene["windowMatch"]
+        || !updated.as_array().unwrap().iter().any(|s| {
+            s["id"] == other["id"] && s["windowMatch"]["priority"] == "title"
+        })
+    {
+        return Err("Updating an inactive game's window match affected the active capture or did not persist".into());
+    }
     service_call(
         app,
         "obs.renameScene",

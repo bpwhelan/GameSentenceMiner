@@ -1,4 +1,12 @@
 {
+  "remoteCapture": {
+    "title": "Captura remota",
+    "help": "Conéctate desde GSM Remote en Android o Steam Deck a través de una red de confianza. Autoriza cada dispositivo aquí la primera vez.",
+    "pair": "Dirección del escritorio: {address} · Puerto: {port}",
+    "lanAddress": "la dirección Wi-Fi del ordenador",
+    "forget": "Olvidar todos los dispositivos vinculados",
+    "forgotten": "Los dispositivos volverán a pedir autorización en la próxima conexión."
+  },
   "nativeReplay": {
     "settingsTitle": "Captura/OBS",
     "settingsDescription": "Elige una grabadora y configura la calidad, la resolución y la duración de las repeticiones.",
@@ -1536,6 +1544,9 @@
       "saveHint": "Guarda un hook que funcione para reutilizarlo la próxima vez.",
       "autoHook": "Adjuntar hook automáticamente al próximo inicio",
       "flushDelay": "Ventana de revisión de texto (ms):",
+      "adaptiveFlushDelay": "Acortar automáticamente la ventana de revisión",
+      "maxWindow": "Ventana máxima de revisión (ms)",
+      "currentWindow": "Ventana actual de {ms} ms",
       "manualHook": "Código de hook manual (H/R-code, opcional):",
       "manualHookHint": "Déjalo vacío salvo que ya tengas un H-code o R-code específico. La mayoría de usuarios debería iniciar el motor y elegir un hook detectado.",
       "attachManual": "Adjuntar hook manual",

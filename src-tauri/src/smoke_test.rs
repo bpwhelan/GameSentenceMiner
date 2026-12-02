@@ -33,6 +33,8 @@ mod pythonless;
 
 #[path = "smoke/model_settings.rs"]
 mod model_settings;
+#[path = "smoke/remote_capture.rs"]
+mod remote_capture;
 #[path = "smoke/anki_grouping.rs"]
 mod anki_grouping;
 #[path = "smoke/card_review.rs"]
@@ -309,6 +311,9 @@ async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
     let suite = std::env::var("GSM_SMOKE_SUITE")
         .or_else(|_| std::env::var("GSM_SMOKE_SCENARIO"))
         .unwrap_or_else(|_| "foundation".into());
+    if suite == "remote-capture" {
+        return remote_capture::run(app).await;
+    }
     if suite == "overlay" {
         // The hub starts reading overlay settings while its document loads. Seed the
         // selected reader and guide before any service or webview sees this profile.
@@ -1474,9 +1479,15 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
                 return Ok(json!({"id":ext.id,"counts":counts}));
             }
             verify_transferred_indexeddb(app, &page, kind, &phase, false).await?;
+            if kind == "yomitan" {
+                let storage = evaluate_raw(app, &page, "chrome.storage.local.get('options')").await?;
+                if storage["options"]["language"] != "ja" || storage["options"]["enabled"] != true {
+                    return Err(format!("Missing Electron Yomitan settings: {storage}"));
+                }
+            }
             let _ = page.destroy();
             desktop.unregister_window(label);
-            return Ok(json!({ "mode": "windows-native", "kind": kind, "phase": phase }));
+            return Ok(json!({ "mode": "windows-native", "kind": kind, "phase": phase, "id": ext.id }));
         }
     }
 
@@ -2110,7 +2121,12 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         )
         .map_err(|error| error.to_string())?;
         let entry = json!({"game":"Native smoke", "text":"食べる"});
-        service_call(app, "textprocess.exclusions.add", &[entry.clone()]).await?;
+        service_call(
+            app,
+            "textprocess.exclusions.add",
+            std::slice::from_ref(&entry),
+        )
+        .await?;
         let listed = service_call(app, "textprocess.exclusions.list", &[]).await?;
         if !listed.to_string().contains("食べる") {
             return Err("Workspace exclusion was not saved".into());
@@ -2691,7 +2707,7 @@ async fn smoke_overlay_unclipped(app: &AppHandle, window: &WebviewWindow) -> Res
                 app,
                 OVERLAY_MAIN_LABEL,
                 "update-window-shape",
-                &[shape.clone()],
+                std::slice::from_ref(&shape),
             )
             .await
         {

@@ -3,6 +3,13 @@ import type { CaptureWindow } from '../../../shared/capture';
 export interface ObsScene {
   name: string;
   id: string;
+  windowMatch?: {
+    kind: "window";
+    title?: string;
+    app?: string;
+    window_class?: string;
+    priority: "title" | "executable" | "class";
+  };
 }
 
 export type ObsCaptureMode = "window_capture" | "game_capture";

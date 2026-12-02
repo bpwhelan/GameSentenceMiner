@@ -272,9 +272,11 @@ pub(crate) async fn open(app: &AppHandle, options: Options) -> Result<Value, Str
     };
     Windows::open(
         app,
-        "ocr-area-selector",
-        title,
-        (740., 430.),
+        native_dialog::DialogWindow {
+            kind: "ocr-area-selector",
+            title,
+            size: (740., 430.),
+        },
         selector,
         Some(dir.path()),
         |builder| {

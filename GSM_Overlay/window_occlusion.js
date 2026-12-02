@@ -15,6 +15,8 @@
   let signature = '';
   let hideCoveredText = true;
   let coveringText = new Set();
+  let history = [];
+  let historyChanged = false;
   const pendingReports = new Map();
   let reportTimer = null;
   let lastReportTime = -Infinity;
@@ -23,11 +25,38 @@
   function flushReports() {
     reportTimer = null;
     lastReportTime = performance.now();
-    window.ipcRenderer?.send('overlay-text-covered', Array.from(pendingReports.values()));
+    window.ipcRenderer?.send('overlay-text-covered', Array.from(pendingReports.values()), history);
     pendingReports.clear();
+    historyChanged = false;
   }
 
-  function reportCoverage(counts) {
+  function updateHistory(sources) {
+    const active = new Map();
+    for (const { source } of sources) {
+      const rule = source.coverage_rule || source.executable || (source.window_class && 'class:' + source.window_class);
+      if (typeof rule !== 'string' || !rule || /[\r\n]/.test(rule)) continue;
+      active.set(rule.toLowerCase(), rule);
+    }
+    const now = Date.now();
+    const previous = new Map(history.map(row => [row.rule.toLowerCase(), row]));
+    const next = [];
+    for (const [key, rule] of active) {
+      const row = previous.get(key);
+      next.push(row?.active && row.hiding === hideCoveredText ? row : { rule, active: true, hiding: hideCoveredText, time: now });
+    }
+    for (const row of history) {
+      if (!active.has(row.rule.toLowerCase())) next.push(row.active ? { ...row, active: false, time: now } : row);
+    }
+    next.sort((a, b) => Number(b.active) - Number(a.active) || b.time - a.time);
+    const recent = next.slice(0, 12);
+    if (recent.length !== history.length || recent.some((row, i) => row !== history[i])) {
+      history = recent;
+      historyChanged = true;
+    }
+  }
+
+  function reportCoverage(counts, sources) {
+    updateHistory(sources);
     const current = new Set();
     for (const [cover, textBoxes] of counts) {
       const source = cover.source;
@@ -38,7 +67,7 @@
       }
     }
     coveringText = current;
-    if (!pendingReports.size || reportTimer !== null) return;
+    if ((!pendingReports.size && !historyChanged) || reportTimer !== null) return;
     // Moving windows and repeated OSD popups share one batch per five seconds.
     const delay = 5000 - (performance.now() - lastReportTime);
     if (delay <= 0) flushReports();
@@ -48,7 +77,7 @@
   function refresh(root = document) {
     // The usual uncovered case doesn't even query the DOM or read layout.
     if (viewportRects.length === 0) {
-      coveringText.clear();
+      if (coveringText.size || history.some(row => row.active)) reportCoverage(new Map(), []);
       for (const node of hiddenElements) node.classList.remove(hiddenClass);
       hiddenElements.clear();
       return;
@@ -59,23 +88,26 @@
     // Batch every geometry read before changing styles to avoid layout thrashing.
     const changes = [];
     const counts = new Map();
+    const sources = new Set();
     for (const node of root.querySelectorAll(hideCoveredText ? selectors : '.text-box')) {
       const rect = node.getBoundingClientRect();
       const lookup = node.classList.contains('text-box');
+      const textElement = lookup || node.matches('.furigana-box, .block-translation, #translation-display, .nav-char-box, .gsm-jiten-hl');
       let covered = false;
       if (rect.right > rect.left && rect.bottom > rect.top) {
         for (const cover of viewportRects) {
           if (rect.left >= cover.right || rect.right <= cover.left ||
               rect.top >= cover.bottom || rect.bottom <= cover.top) continue;
           covered = true;
-          if (!lookup) break;
-          counts.set(cover, (counts.get(cover) || 0) + 1);
+          if (textElement) sources.add(cover);
+          if (lookup) counts.set(cover, (counts.get(cover) || 0) + 1);
+          if (!textElement) break;
         }
       }
       const hide = hideCoveredText && covered;
       if (hide !== node.classList.contains(hiddenClass)) changes.push({ node, covered: hide });
     }
-    if (root === document) reportCoverage(counts);
+    if (root === document) reportCoverage(counts, sources);
     let coveredHover = false;
     for (const { node, covered } of changes) {
       if (covered && node.matches(':hover')) coveredHover = true;
@@ -84,6 +116,8 @@
       else hiddenElements.delete(node);
     }
     if (coveredHover) window.dispatchEvent(new CustomEvent('gsm-occluded-hover'));
+    // A deferred reading or translation layer can introduce the only overlap.
+    if (root !== document && changes.length) refresh();
   }
 
   function remap() {

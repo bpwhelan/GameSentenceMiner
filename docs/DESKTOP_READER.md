@@ -70,11 +70,11 @@ Build each target on its own OS.
 
 ## Existing profiles and dictionaries
 
-GSM keeps the existing data-folder, profile and overlay paths. Windows copies the
-existing extension databases, settings and Hachidori filesystem into the WebView2
-profile before opening it. The original Electron data is preserved. If an older
-unkeyed extension changed identity when its installation moved, a one-time import
-transfers its data into a stable profile-local extension directory.
+GSM keeps the original Electron data. On Windows, it copies the shared Hachidori
+filesystem before opening the WebView2 profile. Each extension's databases, media
+and settings migrate when GSM first loads that extension. If Yomitan's ID changed
+when the installation moved, GSM uses the same direct Chromium storage clone as
+the browser importer and writes the library once under its active ID.
 
 The portable import reads LevelDB and settings without opening either for writes.
 Transfer preserves schemas, indexes, generated keys, deletions, typed arrays,

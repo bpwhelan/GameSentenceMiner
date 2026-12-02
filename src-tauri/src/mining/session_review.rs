@@ -55,29 +55,6 @@ pub(crate) async fn wait_for_initial_update(folder: &Path) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::task::Poll;
-
-    #[tokio::test]
-    async fn published_preview_can_be_read_while_its_mutations_wait() {
-        let dir = tempfile::tempdir().unwrap();
-        let handle = PendingReviewHandle::new(dir.path().into(), json!({"status":"pending"}));
-        let path = dir.path().join("review.json");
-        atomic_write_json(&path, &handle.data).unwrap();
-        assert_eq!(
-            gsm_settings::read_object(&path).unwrap()["status"],
-            "pending"
-        );
-        let mut waiting = std::pin::pin!(wait_for_initial_update(dir.path()));
-        assert_eq!(futures_util::poll!(&mut waiting), Poll::Pending);
-        wait_for_initial_update(&dir.path().join("other")).await;
-        drop(handle);
-        assert_eq!(futures_util::poll!(waiting), Poll::Ready(()));
-    }
-}
-
 fn review_root(data_dir: &Path) -> PathBuf {
     data_dir.join("session_review")
 }
@@ -560,7 +537,7 @@ pub fn attach_future_replay(
         let copied = fs::hard_link(video_path, &dest).is_ok() || fs::copy(video_path, &dest).is_ok();
         if copied {
             let mut merged: HashMap<String, Value> = HashMap::new();
-            for l in original_lines.into_iter().chain(future_lines.into_iter()) {
+            for l in original_lines.into_iter().chain(future_lines) {
                 if let Some(id) = l["id"].as_str() {
                     merged.insert(id.to_string(), l);
                 }
@@ -597,4 +574,27 @@ pub fn attach_future_replay(
         let _ = fs::remove_dir_all(&staging);
     }
     Ok(attached)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::Poll;
+
+    #[tokio::test]
+    async fn published_preview_can_be_read_while_its_mutations_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = PendingReviewHandle::new(dir.path().into(), json!({"status":"pending"}));
+        let path = dir.path().join("review.json");
+        atomic_write_json(&path, &handle.data).unwrap();
+        assert_eq!(
+            gsm_settings::read_object(&path).unwrap()["status"],
+            "pending"
+        );
+        let mut waiting = std::pin::pin!(wait_for_initial_update(dir.path()));
+        assert_eq!(futures_util::poll!(&mut waiting), Poll::Pending);
+        wait_for_initial_update(&dir.path().join("other")).await;
+        drop(handle);
+        assert_eq!(futures_util::poll!(waiting), Poll::Ready(()));
+    }
 }

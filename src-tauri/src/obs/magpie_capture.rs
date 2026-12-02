@@ -412,13 +412,15 @@ impl Switch {
         &mut self,
         obs: &super::Obs,
         app: &tauri::AppHandle,
-        scene: &str,
-        target: Option<(i64, Presentation)>,
-        embedded_audio: Option<&Value>,
-        has_helper: bool,
+        source: Option<&super::session::Source>,
+        output: Option<Presentation>,
         refreshed: bool,
     ) {
         use std::time::{Duration, Instant};
+        let scene = source.map_or("", |s| s.id.as_str());
+        let has_helper = source.is_some_and(|s| s.has_magpie);
+        let embedded_audio = source.and_then(|s| s.embedded_audio.as_ref());
+        let target = source.and_then(|s| s.item_id).zip(output);
         let desired = target.map(|(item, output)| (scene.to_owned(), item, output));
         if self.scene.is_none() && desired.is_none() && !has_helper {
             return;

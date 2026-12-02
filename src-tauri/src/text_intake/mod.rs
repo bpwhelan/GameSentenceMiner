@@ -539,6 +539,11 @@ fn ingest(
     if !payload.is_object() {
         return Err("Text observation must be an object".into());
     }
+    // Keep the original geometry on the record for the paired device. A
+    // deferred desktop scan must not replay it after the game switches back.
+    if obs["remote_capture"] == true {
+        payload["skip_overlay"] = json!(true);
+    }
     // Automatic lines can settle after the user turns statistics back on.
     // Keep their eligibility with the observation through that delay.
     if state.native_reader && !state.projection.collect {

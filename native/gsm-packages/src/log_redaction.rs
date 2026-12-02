@@ -733,6 +733,6 @@ mod tests {
             elapsed,
             mb_per_sec
         );
-        assert!(out.len() > 0);
+        assert!(!out.is_empty());
     }
 }

@@ -64,7 +64,7 @@ impl LiveTail {
         file.read_to_end(&mut self.bytes)
             .map_err(|e| error("replay_copy", e))?;
         let target = (end * 90_000.).round() as u64;
-        for packet in self.bytes[self.scanned..].chunks_exact(188) {
+        for packet in self.bytes[self.scanned..].as_chunks::<188>().0 {
             // The next picture's header proves every byte of its predecessor
             // reached disk. Never hard-link the file FFmpeg is still extending.
             if let Some(pts) = video_pts(packet) {

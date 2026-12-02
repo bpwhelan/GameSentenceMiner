@@ -130,108 +130,6 @@ fn elapsed(start: &mut Option<Instant>, condition: bool, now: Instant) -> Durati
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn magpie_capture_is_opt_in_for_all_screenshot_backends() {
-        assert!(!Settings::from_profile(&json!({})).capture_magpie);
-        for backend in ["auto", "obs", "wgc"] {
-            let settings = Settings::from_profile(&json!({"obs":{"capture_magpie_output":true},
-                "advanced":{"screenshot_capture_backend_v2":backend}}));
-            assert!(settings.capture_magpie);
-        }
-    }
-
-    fn policy(active: bool) -> ReplayPolicy {
-        ReplayPolicy {
-            active: Some(active),
-            settings: Some(Settings::from_profile(
-                &json!({"obs":{"replay_buffer_duration_seconds":100}}),
-            )),
-            ..Default::default()
-        }
-    }
-    fn state(active: bool, inactive: bool, scene: u64) -> Value {
-        json!({"scene":"Game","scene_epoch":scene,"active":active,"window_inactive":inactive})
-    }
-
-    #[test]
-    fn missing_startup_status_is_retried_until_the_buffer_is_known() {
-        let now = Instant::now();
-        let mut policy = policy(false);
-        policy.active = None;
-        let capture = state(true, false, 1);
-
-        assert!(policy.needs_status_probe(now));
-        // OBS can answer before its replay output exists. Leave the status unknown.
-        assert_eq!(policy.decision(&capture, now), None);
-        assert!(!policy.needs_status_probe(now + Duration::from_millis(500)));
-
-        let ready = now + Duration::from_secs(1);
-        assert!(policy.needs_status_probe(ready));
-        policy.active.get_or_insert(false);
-        assert_eq!(policy.decision(&capture, ready), Some((true, false)));
-        assert!(!policy.needs_status_probe(ready + Duration::from_secs(1)));
-    }
-
-    #[test]
-    fn external_stop_blocks_automatic_restart_until_a_new_start() {
-        let now = Instant::now();
-        let mut policy = policy(true);
-        policy.observe(false);
-        assert_eq!(policy.decision(&state(true, false, 1), now), None);
-        policy.observe(true);
-        policy.expect_method("StopReplayBuffer");
-        policy.observe(false);
-        assert_eq!(
-            policy.decision(&state(true, false, 1), now),
-            Some((true, false))
-        );
-    }
-    #[test]
-    fn unknown_capture_and_scene_changes_cancel_the_no_output_timer() {
-        let now = Instant::now();
-        let mut policy = policy(true);
-        let no_signal = state(false, false, 1);
-        assert_eq!(policy.decision(&no_signal, now), None);
-        let mut unknown = no_signal.clone();
-        unknown["active"] = Value::Null;
-        assert_eq!(
-            policy.decision(&unknown, now + Duration::from_secs(120)),
-            None
-        );
-        assert_eq!(
-            policy.decision(&state(false, false, 2), now + Duration::from_secs(121)),
-            None
-        );
-        assert_eq!(
-            policy.decision(&state(false, false, 2), now + Duration::from_secs(232)),
-            Some((false, false))
-        );
-    }
-    #[test]
-    fn background_window_has_five_minute_grace_and_active_window_resumes() {
-        let now = Instant::now();
-        let mut policy = policy(true);
-        let away = state(true, true, 1);
-        assert_eq!(policy.decision(&away, now), None);
-        assert_eq!(policy.decision(&away, now + Duration::from_secs(299)), None);
-        assert_eq!(
-            policy.decision(&away, now + Duration::from_secs(300)),
-            Some((false, false))
-        );
-        policy.expect_method("StopReplayBuffer");
-        policy.observe(false);
-        assert_eq!(policy.decision(&away, now + Duration::from_secs(400)), None);
-        assert_eq!(
-            policy.decision(&state(true, false, 1), now + Duration::from_secs(401)),
-            Some((true, false))
-        );
-    }
-}
-
 impl Obs {
     pub(super) async fn apply_settings(
         self,
@@ -614,5 +512,107 @@ impl Obs {
             .ok_or("Desktop audio input not found")?;
         self.policy_call(id,"SetInputAudioTracks",json!({"inputName":input["inputName"],"inputAudioTracks":{"1":false,"2":false,"3":false,"4":false,"5":false,"6":false}})).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn magpie_capture_is_opt_in_for_all_screenshot_backends() {
+        assert!(!Settings::from_profile(&json!({})).capture_magpie);
+        for backend in ["auto", "obs", "wgc"] {
+            let settings = Settings::from_profile(&json!({"obs":{"capture_magpie_output":true},
+                "advanced":{"screenshot_capture_backend_v2":backend}}));
+            assert!(settings.capture_magpie);
+        }
+    }
+
+    fn policy(active: bool) -> ReplayPolicy {
+        ReplayPolicy {
+            active: Some(active),
+            settings: Some(Settings::from_profile(
+                &json!({"obs":{"replay_buffer_duration_seconds":100}}),
+            )),
+            ..Default::default()
+        }
+    }
+    fn state(active: bool, inactive: bool, scene: u64) -> Value {
+        json!({"scene":"Game","scene_epoch":scene,"active":active,"window_inactive":inactive})
+    }
+
+    #[test]
+    fn missing_startup_status_is_retried_until_the_buffer_is_known() {
+        let now = Instant::now();
+        let mut policy = policy(false);
+        policy.active = None;
+        let capture = state(true, false, 1);
+
+        assert!(policy.needs_status_probe(now));
+        // OBS can answer before its replay output exists. Leave the status unknown.
+        assert_eq!(policy.decision(&capture, now), None);
+        assert!(!policy.needs_status_probe(now + Duration::from_millis(500)));
+
+        let ready = now + Duration::from_secs(1);
+        assert!(policy.needs_status_probe(ready));
+        policy.active.get_or_insert(false);
+        assert_eq!(policy.decision(&capture, ready), Some((true, false)));
+        assert!(!policy.needs_status_probe(ready + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn external_stop_blocks_automatic_restart_until_a_new_start() {
+        let now = Instant::now();
+        let mut policy = policy(true);
+        policy.observe(false);
+        assert_eq!(policy.decision(&state(true, false, 1), now), None);
+        policy.observe(true);
+        policy.expect_method("StopReplayBuffer");
+        policy.observe(false);
+        assert_eq!(
+            policy.decision(&state(true, false, 1), now),
+            Some((true, false))
+        );
+    }
+    #[test]
+    fn unknown_capture_and_scene_changes_cancel_the_no_output_timer() {
+        let now = Instant::now();
+        let mut policy = policy(true);
+        let no_signal = state(false, false, 1);
+        assert_eq!(policy.decision(&no_signal, now), None);
+        let mut unknown = no_signal.clone();
+        unknown["active"] = Value::Null;
+        assert_eq!(
+            policy.decision(&unknown, now + Duration::from_secs(120)),
+            None
+        );
+        assert_eq!(
+            policy.decision(&state(false, false, 2), now + Duration::from_secs(121)),
+            None
+        );
+        assert_eq!(
+            policy.decision(&state(false, false, 2), now + Duration::from_secs(232)),
+            Some((false, false))
+        );
+    }
+    #[test]
+    fn background_window_has_five_minute_grace_and_active_window_resumes() {
+        let now = Instant::now();
+        let mut policy = policy(true);
+        let away = state(true, true, 1);
+        assert_eq!(policy.decision(&away, now), None);
+        assert_eq!(policy.decision(&away, now + Duration::from_secs(299)), None);
+        assert_eq!(
+            policy.decision(&away, now + Duration::from_secs(300)),
+            Some((false, false))
+        );
+        policy.expect_method("StopReplayBuffer");
+        policy.observe(false);
+        assert_eq!(policy.decision(&away, now + Duration::from_secs(400)), None);
+        assert_eq!(
+            policy.decision(&state(true, false, 1), now + Duration::from_secs(401)),
+            Some((true, false))
+        );
     }
 }

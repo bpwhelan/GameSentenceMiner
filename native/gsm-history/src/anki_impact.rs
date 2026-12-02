@@ -38,6 +38,12 @@ struct Activity {
     seconds: f64,
 }
 
+#[derive(Default)]
+struct GameSamples<'a> {
+    scene: &'a str,
+    samples: Vec<(f64, usize)>,
+}
+
 type Games = IndexMap<String, Activity>;
 
 fn monday(date: NaiveDate) -> NaiveDate {
@@ -149,13 +155,13 @@ impl Report {
         }
         let breaks = reading_breaks(conn, start, end)?;
         let mut samples = Vec::with_capacity(lines.len());
-        let mut groups: IndexMap<&str, (&str, Vec<(f64, usize)>)> = IndexMap::new();
+        let mut groups: IndexMap<&str, GameSamples<'_>> = IndexMap::new();
         for line in &lines {
             week.chars += line.chars as i64;
             week.cards += line.cards;
             samples.push((line.ts, line.chars));
             if self.details && !line.game_id.trim().is_empty() {
-                let (scene, samples) = groups.entry(&line.game_id).or_default();
+                let GameSamples { scene, samples } = groups.entry(&line.game_id).or_default();
                 if scene.is_empty() {
                     *scene = &line.game_name;
                 }
@@ -168,7 +174,7 @@ impl Report {
         week.hours += seconds(&samples) / 3600.0;
         if !groups.is_empty() {
             let mut lookup = conn.prepare_cached("SELECT title_original FROM games WHERE id=?")?;
-            for (id, (scene, samples)) in groups {
+            for (id, GameSamples { scene, samples }) in groups {
                 let title: Option<String> =
                     lookup.query_row([id], |r| r.get(0)).optional()?.flatten();
                 let title = title.filter(|s| !s.is_empty()).unwrap_or_else(|| {

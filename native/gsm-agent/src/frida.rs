@@ -159,9 +159,13 @@ impl Context {
         }
     }
 }
-impl Drop for Context {
-    fn drop(&mut self) {}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self::new()
+    }
 }
+
 pub struct Cancellation(Ptr);
 // GCancellable's API is thread safe; this is the only transferable GObject.
 unsafe impl Send for Cancellation {}

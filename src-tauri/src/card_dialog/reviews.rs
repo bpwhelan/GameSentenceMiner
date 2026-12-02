@@ -382,12 +382,13 @@ async fn images(
         let encoded = tauri::async_runtime::spawn_blocking(move || {
             tools.encode_screenshot(
                 &image,
-                Some(Path::new(&source)),
-                Some(item.start),
-                None,
-                false,
                 &scene,
                 &config,
+                gsm_mining::ffmpeg::ScreenshotOptions {
+                    source_video_path: Some(Path::new(&source)),
+                    screenshot_timing: Some(item.start),
+                    ..Default::default()
+                },
             )
         })
         .await
@@ -715,33 +716,6 @@ fn revised_animation_window(entry: &Value, edit: &Value) -> Option<(f64, f64)> {
     (changed_dialogue || !original.is_some_and(|old| windows_match(window, old))).then_some(window)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unchanged_animation_is_reused_and_edits_use_the_accepted_replay_times() {
-        let entry =
-            json!({"pending_animated":true,"start_time":100.0,"vad":{"start":1.5,"end":4.0}});
-        let mut edit = json!({"audio_edit_range":[101.5,104.0]});
-        assert_eq!(revised_animation_window(&entry, &edit), None);
-        edit["audio_range_changed"] = true.into();
-        assert_eq!(revised_animation_window(&entry, &edit), None);
-        edit["audio_edit_range"] = json!([101.75, 103.0]);
-        assert_eq!(
-            revised_animation_window(&entry, &edit),
-            Some((101.75, 103.0))
-        );
-        edit["picture_changed"] = true.into();
-        assert_eq!(revised_animation_window(&entry, &edit), None);
-        let future = json!({"line_selection_changed":true,"audio_result":{"start_time":50.0,"vad_result":{"start":0.2,"end":6.0}}});
-        assert_eq!(
-            revised_animation_window(&entry, &future),
-            Some((50.2, 56.0))
-        );
-    }
-}
-
 async fn group(
     app: &AppHandle,
     anki: &Collection<'_>,
@@ -763,12 +737,14 @@ async fn group(
     let candidates = crate::anki_group::find_candidates(
         app,
         anki.url,
-        note.note_id,
-        &word,
-        &settings.word.name,
-        &note.model_name,
-        &settings.sentence.name,
-        oldest,
+        crate::anki_group::Search {
+            source: note.note_id,
+            word: word.clone(),
+            word_field: settings.word.name.clone(),
+            model: note.model_name.clone(),
+            sentence_field: settings.sentence.name.clone(),
+            oldest_only: oldest,
+        },
     )
     .await?;
     let Some(candidates) = candidates.as_array().filter(|v| !v.is_empty()) else {
@@ -1042,5 +1018,32 @@ pub(super) async fn capture_future(
                 format!("Could not save extra dialogue: {error}"),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_animation_is_reused_and_edits_use_the_accepted_replay_times() {
+        let entry =
+            json!({"pending_animated":true,"start_time":100.0,"vad":{"start":1.5,"end":4.0}});
+        let mut edit = json!({"audio_edit_range":[101.5,104.0]});
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        edit["audio_range_changed"] = true.into();
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        edit["audio_edit_range"] = json!([101.75, 103.0]);
+        assert_eq!(
+            revised_animation_window(&entry, &edit),
+            Some((101.75, 103.0))
+        );
+        edit["picture_changed"] = true.into();
+        assert_eq!(revised_animation_window(&entry, &edit), None);
+        let future = json!({"line_selection_changed":true,"audio_result":{"start_time":50.0,"vad_result":{"start":0.2,"end":6.0}}});
+        assert_eq!(
+            revised_animation_window(&entry, &future),
+            Some((50.2, 56.0))
+        );
     }
 }

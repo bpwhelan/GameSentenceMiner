@@ -37,15 +37,13 @@ fn library_combines_rollups_imports_live_and_archived_days_without_double_counti
         data["summary"],
         json!({"total_games":2,"linked_games":1,"unlinked_games":1})
     );
-    assert_eq!(
-        db.query_row(
+    assert!(db
+        .query_row(
             "SELECT game_id IS NOT NULL FROM game_lines WHERE id='unlinked'",
             [],
             |r| r.get::<_, bool>(0)
         )
-        .unwrap(),
-        true
-    );
+        .unwrap());
 }
 
 #[test]
@@ -318,7 +316,7 @@ fn unlink_preserves_archives_and_delete_rebuilds_old_aggregates_atomically() {
         remove("archived", GameRemoval::Unlink).body,
         json!({"success":true,"game_name":"Archived","unlinked_lines":0})
     );
-    assert_eq!(db.query_row("SELECT deck_id IS NULL AND vndb_id IS NULL AND links='[]' FROM games WHERE id='archived'",[],|r|r.get::<_,bool>(0)).unwrap(),true);
+    assert!(db.query_row("SELECT deck_id IS NULL AND vndb_id IS NULL AND links='[]' FROM games WHERE id='archived'",[],|r|r.get::<_,bool>(0)).unwrap());
     db.execute_batch(
         "CREATE TRIGGER fail_delete BEFORE DELETE ON games WHEN OLD.id='archived'
         BEGIN SELECT RAISE(ABORT,'injected failure'); END;",
@@ -352,14 +350,12 @@ fn unlink_preserves_archives_and_delete_rebuilds_old_aggregates_atomically() {
         remove("live", GameRemoval::Unlink).body["unlinked_lines"],
         1
     );
-    assert_eq!(
-        db.query_row(
+    assert!(db
+        .query_row(
             "SELECT game_id IS NULL FROM game_lines WHERE id='b'",
             [],
             |r| r.get::<_, bool>(0)
         )
-        .unwrap(),
-        true
-    );
+        .unwrap());
     assert_eq!(remove("missing", GameRemoval::Unlink).status, 404);
 }

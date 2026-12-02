@@ -45,6 +45,7 @@ struct Runtime {
     library: Option<Value>,
     collection_revision: Option<(PathBuf, Option<std::time::SystemTime>)>,
     source: Value,
+    remote_game: Option<(Value, bool)>,
     output: Option<bool>,
     output_probe: SceneOutputProbe,
     presentation: Option<Value>,
@@ -215,9 +216,8 @@ impl Runtime {
     }
 
     fn target(&self) -> &Value {
-        self.library
-            .as_ref()
-            .and_then(games::selected)
+        self.remote_game.as_ref().map(|(game, _)| game)
+            .or_else(|| self.library.as_ref().and_then(games::selected))
             .unwrap_or(&Value::Null)
     }
 
@@ -312,7 +312,7 @@ impl Obs {
             }
         }
         let current_profile = self.game_session()["profile"].clone();
-        let games = rt
+        let mut games = rt
             .library
             .as_ref()
             .and_then(|v| v["targets"].as_array())
@@ -320,6 +320,9 @@ impl Obs {
             .flatten()
             .map(|v| json!({"id":v["id"],"name":v["name"]}))
             .collect::<Vec<_>>();
+        if rt.remote_game.is_some() && !games.iter().any(|g| g["id"] == game["id"]) {
+            games.push(game.clone());
+        }
         *self.0.native.view.lock().unwrap() = json!({"running":running,"profile":current_profile,"collection":rt.library.as_ref().map(|v| &v["collection"]),"games":games,"game":game["id"],"gameName":game["name"],"source":rt.source["id"],
             "windowMatch":game["match"],"seconds":rt.status["buffered_seconds"],"error":rt.error.as_deref().or(rt.status["error"]["message"].as_str())});
         let changed_game = game["id"].as_str() != old["game"].as_str();
@@ -422,7 +425,7 @@ impl Obs {
             .filter(|_| magpie && cfg!(windows) && presentation.is_none())
             .and_then(|index| session["displays"].get(index as usize))
             .map(|bounds| json!([bounds[2], bounds[3]]));
-        let options = json!({
+        let mut options = json!({
             "presentation": presentation, "presentation_canvas":canvas,
             "source_id": source["id"], "crop": game["crop"],
             "directory": paths.base.join("temp/native-replay"), "ffmpeg": ffmpeg(app),
@@ -432,7 +435,11 @@ impl Obs {
             "audio": capture["audio"] != false,
             "replay_seconds": seconds, "longplay_path": longplay
         });
-        let mut status = rt.worker(app)?.call("start", options).await?;
+        let method = if let Some(input) = source.get("remoteInput") {
+            options["input"] = input.clone();
+            "start_remote"
+        } else { "start" };
+        let mut status = rt.worker(app)?.call(method, options).await?;
         if status["running"] != true {
             let _ = rt.worker(app)?.call("stop", Value::Null).await;
             return Err(status["error"]["message"]
@@ -453,6 +460,56 @@ impl Obs {
                 crate::longplay::now(),
                 text(game, "name").into(),
             );
+        }
+        Ok(())
+    }
+
+    pub(super) async fn start_remote_native(
+        &self, app: &AppHandle, scene: &str, port: u16, format: &str, portrait: bool,
+    ) -> Result<(), String> {
+        let paths = self.paths()?;
+        let mut rt = self.native()?.runtime.lock().await;
+        if self.capture_tasks_stopping() { return Err("Capture is changing".into()); }
+        let library = rt.library(&paths)?;
+        let id = library["targets"].as_array().into_iter().flatten().find(|g| g["name"] == scene)
+            .and_then(|g| g["id"].as_str()).map(str::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, format!("gsm:remote:{scene}").as_bytes()).to_string());
+        let game = json!({"name":scene,"id":id});
+        let source = json!({"id":format!("android:{id}"),"name":scene,"kind":"remote","on_screen":true,
+            "remoteInput":{"port":port,"format":format,"portrait":portrait}});
+        let resume = rt.running();
+        self.stop_native_session(app, &mut rt, Stop::Switch).await?;
+        rt.remote_game = Some((game.clone(), resume));
+        self.0.session.publish_native(&game, &source, Some(true), &Value::Null, &paths);
+        rt.output = Some(true);
+        match self.start_native_session(app, &mut rt, &paths, source, &game).await {
+            Ok(()) => {
+                rt.error = None;
+                self.publish_native(app, &rt, &paths);
+                Ok(())
+            }
+            Err(e) => {
+                drop(rt);
+                self.end_remote_native(app).await?;
+                Err(e)
+            }
+        }
+    }
+
+    pub(super) async fn end_remote_native(&self, app: &AppHandle) -> Result<(), String> {
+        let paths = self.paths()?;
+        let mut rt = self.native()?.runtime.lock().await;
+        let Some((_, resume)) = rt.remote_game.as_ref() else { return Ok(()); };
+        let resume = *resume;
+        let stop = self.stop_native_session(app, &mut rt, Stop::Switch).await;
+        rt.remote_game = None;
+        rt.clear_source();
+        rt.policy = policy::ReplayPolicy::default();
+        self.publish_native(app, &rt, &paths);
+        self.refresh_session();
+        stop?;
+        if !self.capture_tasks_stopping() {
+            self.manage_native_replay(app, &mut rt, &paths, None, resume).await?;
         }
         Ok(())
     }
@@ -483,6 +540,17 @@ impl Obs {
             return Err("Capture is shutting down".into());
         }
         let mut library = rt.library(&paths)?.clone();
+        if let Some((game, _)) = &rt.remote_game {
+            if op == "games" {
+                let mut scenes: Vec<Value> = library["targets"].as_array().into_iter().flatten()
+                    .map(|v| json!({"id":v["id"],"name":v["name"]})).collect();
+                if !scenes.iter().any(|g| g["id"] == game["id"]) { scenes.push(game.clone()); }
+                return Ok(json!(scenes));
+            }
+            if !matches!(op, "capturePreview" | "mode" | "sources" | "permission" | "windows" | "preview") {
+                return Err("Stop remote sharing before changing the capture target".into());
+            }
+        }
         if op == "games" {
             let revision = super::scene_library::Collection::revision(&paths)?;
             if rt.collection_revision.as_ref() != Some(&revision) {
@@ -506,7 +574,13 @@ impl Obs {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|v| json!({"id":v["id"],"name":v["name"]}))
+                .map(|v| {
+                    let mut scene = json!({"id":v["id"],"name":v["name"]});
+                    if arg["includeWindowMatch"] == true && v["match"]["kind"] == "window" {
+                        scene["windowMatch"] = v["match"].clone();
+                    }
+                    scene
+                })
                 .collect::<Vec<_>>()));
         }
         if op == "mode" {
@@ -672,21 +746,35 @@ impl Obs {
         match op {
             "setMatchPriority" => {
                 let snapshot = games::project(&collection.data);
-                if arg["game"] != previous["id"] || games::selected(&snapshot) != Some(&previous) {
+                let game = snapshot["targets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|game| game["id"] == arg["game"])
+                    .ok_or("Unknown saved game")?;
+                let editing_active = game["id"] == previous["id"];
+                if games::selected(&snapshot) != rt.library.as_ref().and_then(games::selected) {
                     return Err("The selected game changed".into());
+                }
+                match arg.get("previousMatch") {
+                    Some(rule) if rule != &game["match"] => {
+                        return Err("The saved window match changed".into());
+                    }
+                    None if !editing_active => return Err("The selected game changed".into()),
+                    _ => {}
                 }
                 let priority: games::MatchPriority =
                     serde_json::from_value(arg["priority"].clone())
                         .map_err(|_| "Unknown window match priority")?;
-                if !priority.supported(&previous["match"]) {
+                if !priority.supported(&game["match"]) {
                     return Err("The saved window does not support this match priority".into());
                 }
-                if previous["match"]["priority"] == arg["priority"] {
+                if game["match"]["priority"] == arg["priority"] {
                     return Ok(self.native_view());
                 }
                 collection.set_match_priority(text(arg, "game"), priority)?;
-                if rt.status["running"] == true {
-                    let mut target = previous.clone();
+                if editing_active && was_running {
+                    let mut target = game.clone();
                     target["match"]["priority"] = json!(priority);
                     let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
                     new_source = catalog["sources"]
@@ -1064,6 +1152,11 @@ impl Obs {
                             return Err(error);
                         }
                     }
+                }
+                if rt.remote_game.is_some() {
+                    // The authenticated socket owns this capture target until disconnect.
+                    self.publish_native(&app, &rt, &paths);
+                    return Ok(false);
                 }
                 self.manage_native_replay(&app, &mut rt, &paths, None, false)
                     .await

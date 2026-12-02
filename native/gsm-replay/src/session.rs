@@ -1,5 +1,7 @@
 //! Native capture session and recorder ownership.
 pub(crate) mod aac;
+mod remote;
+pub use remote::RemoteInput;
 
 use crate::audio_target;
 pub use crate::export::ExportJob;
@@ -70,7 +72,9 @@ fn default_audio() -> bool {
 }
 
 impl SessionOptions {
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> { self.validate_input(false) }
+
+    fn validate_input(&self, remote: bool) -> Result<()> {
         if self.max_height > 4320 || !(16..=32).contains(&self.crf) {
             return Err(error(
                 "invalid_settings",
@@ -98,7 +102,7 @@ impl SessionOptions {
                 "Capture requires an installed FFmpeg executable and an absolute storage directory",
             ));
         }
-        if self.audio {
+        if self.audio && !remote {
             audio_target(&self.source_id, cfg!(windows))?;
         }
         if self
@@ -187,6 +191,11 @@ pub struct SavedReplay {
     pub duration_seconds: f64,
 }
 
+enum Input {
+    Local(Backend),
+    Android(remote::Decoder),
+}
+
 pub struct Session {
     options: SessionOptions,
     output_size: (u32, u32),
@@ -194,6 +203,7 @@ pub struct Session {
     directory: TempDir,
     child: Child,
     audio_encoder: Option<aac::Encoder>,
+    decoder: Option<remote::Decoder>,
     threads: Vec<JoinHandle<()>>,
     audio_source: Option<String>,
     longplay_info: Option<ArchiveInfo>,
@@ -215,11 +225,17 @@ impl Session {
         } else {
             None
         };
-        Self::start_inner(backend, options, first, audio)
+        Self::start_inner(Input::Local(backend), options, first, audio)
+    }
+
+    pub fn start_remote(options: SessionOptions, input: RemoteInput) -> Result<Self> {
+        options.validate_input(true)?;
+        let (decoder, first) = remote::Decoder::open(&options, input)?;
+        Self::start_inner(Input::Android(decoder), options, first, None)
     }
 
     fn start_inner(
-        backend: Backend,
+        input_source: Input,
         options: SessionOptions,
         first: Frame,
         audio: Option<SystemAudio>,
@@ -337,57 +353,67 @@ impl Session {
             directory,
             child,
             audio_encoder: None,
+            decoder: None,
             threads: Vec::new(),
             audio_source,
             longplay_info: None,
         };
         let state = session.shared.clone();
         let fps = session.options.fps;
-        let request = CaptureRequest {
-            source_id: session.options.source_id.clone(),
-            crop: session.options.crop,
-        };
-        session.threads.push(thread::spawn(move || {
-            let interval = Duration::from_secs_f64(1.0 / fps as f64);
-            let mut failing_since = None;
-            while !state.stop.load(Ordering::SeqCst) {
-                let tick = Instant::now();
-                let presentation = lock(&state.presentation).clone();
-                let result = capture_video(&backend, &request, presentation.as_ref());
-                match result {
-                    Ok(frame) => {
-                        *lock(&state.latest) = CaptureImage {
-                            frame: Arc::new(frame),
-                            signal: VideoSignal::Visible,
-                        };
-                        failing_since = None;
-                    }
-                    // Keep the rolling history available while the controller times
-                    // the inactive window or missing output and looks for a new match.
-                    Err(e) if matches!(e.code, kimochi_capture::WINDOW_HIDDEN | "stale_source") => {
-                        let signal = if e.code == "stale_source" {
-                            VideoSignal::Lost
-                        } else {
-                            VideoSignal::Hidden
-                        };
-                        lock(&state.latest).blank(signal);
-                        failing_since = None;
-                        thread::sleep(Duration::from_millis(250));
-                        continue;
-                    }
-                    Err(e)
-                        if e.code == "permission"
-                            || failing_since.get_or_insert_with(Instant::now).elapsed()
-                                > Duration::from_secs(3) =>
-                    {
-                        state.fail(e);
-                        break;
-                    }
-                    Err(_) => {}
-                }
-                thread::sleep(interval.saturating_sub(tick.elapsed()));
+        match input_source {
+            Input::Android(mut decoder) => {
+                decoder.read_frames(&mut session);
+                session.decoder = Some(decoder);
+                if session.options.audio { session.audio_source = Some("Android playback".into()); }
             }
-        }));
+            Input::Local(backend) => {
+                let request = CaptureRequest {
+                    source_id: session.options.source_id.clone(),
+                    crop: session.options.crop,
+                };
+                session.threads.push(thread::spawn(move || {
+                    let interval = Duration::from_secs_f64(1.0 / fps as f64);
+                    let mut failing_since = None;
+                    while !state.stop.load(Ordering::SeqCst) {
+                        let tick = Instant::now();
+                        let presentation = lock(&state.presentation).clone();
+                        let result = capture_video(&backend, &request, presentation.as_ref());
+                        match result {
+                            Ok(frame) => {
+                                *lock(&state.latest) = CaptureImage {
+                                    frame: Arc::new(frame),
+                                    signal: VideoSignal::Visible,
+                                };
+                                failing_since = None;
+                            }
+                            // Keep the rolling history available while the controller times
+                            // the inactive window or missing output and looks for a new match.
+                            Err(e) if matches!(e.code, kimochi_capture::WINDOW_HIDDEN | "stale_source") => {
+                                let signal = if e.code == "stale_source" {
+                                    VideoSignal::Lost
+                                } else {
+                                    VideoSignal::Hidden
+                                };
+                                lock(&state.latest).blank(signal);
+                                failing_since = None;
+                                thread::sleep(Duration::from_millis(250));
+                                continue;
+                            }
+                            Err(e)
+                                if e.code == "permission"
+                                    || failing_since.get_or_insert_with(Instant::now).elapsed()
+                                        > Duration::from_secs(3) =>
+                            {
+                                state.fail(e);
+                                break;
+                            }
+                            Err(_) => {}
+                        }
+                        thread::sleep(interval.saturating_sub(tick.elapsed()));
+                    }
+                }));
+            }
+        }
         if let Some(mut audio) = audio {
             let state = session.shared.clone();
             session.threads.push(thread::spawn(move || {
@@ -517,6 +543,7 @@ impl Session {
 
     pub fn stop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
+        self.decoder.take();
         self.audio_encoder.take();
         let deadline = Instant::now() + Duration::from_secs(3);
         while self.threads.iter().any(|t| !t.is_finished()) && Instant::now() < deadline {
@@ -987,7 +1014,7 @@ mod tests {
             longplay_path: None,
         };
         let mut session = Session::start_inner(
-            Arc::new(Mutex::new(Box::new(backend))),
+            Input::Local(Arc::new(Mutex::new(Box::new(backend)))),
             options,
             first,
             None,
@@ -1026,8 +1053,10 @@ mod tests {
         assert!(decoded.status.success());
         let first_loud = decoded
             .stdout
-            .chunks_exact(4)
-            .position(|b| f32::from_le_bytes(b.try_into().unwrap()).abs() > 0.1)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .position(|&b| f32::from_le_bytes(b).abs() > 0.1)
             .unwrap();
         assert!(
             first_loud.abs_diff(audible_at) < 48,
@@ -1055,7 +1084,7 @@ mod tests {
             times.next().unwrap().0 < 0,
             "AAC priming must precede playback"
         );
-        let (pts, length) = times.last().unwrap();
+        let (pts, length) = times.next_back().unwrap();
         assert!(
             (pts + length - 96_000).abs() <= 1,
             "Keep the last sample of the two-second cut"
@@ -1164,8 +1193,10 @@ mod tests {
             audio.status.success()
                 && audio
                     .stdout
-                    .chunks_exact(2)
-                    .any(|v| i16::from_le_bytes([v[0], v[1]]) > 4000),
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .any(|&v| i16::from_le_bytes(v) > 4000),
             "Game audio continues during black video"
         );
         let segment = session.directory.path().join("segment-000001.ts");
@@ -1316,11 +1347,21 @@ mod tests {
             assert!(decoded.status.success());
             assert_eq!(decoded.stdout.len(), 64 * 72 * 3);
             assert!(
-                decoded.stdout.chunks_exact(3).all(|rgb| rgb[0] < 32),
+                decoded
+                    .stdout
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .all(|rgb| rgb[0] < 32),
                 "Side controls entered the video"
             );
             assert!(
-                decoded.stdout.chunks_exact(3).any(|rgb| rgb[2] > 100),
+                decoded
+                    .stdout
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .any(|rgb| rgb[2] > 100),
                 "Missing game image"
             );
         };

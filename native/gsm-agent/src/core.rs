@@ -1,3 +1,4 @@
+use gsm_texthook::RevisionWindow;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -82,7 +83,9 @@ fn encode(text: &str, encoding: &str) -> Result<Vec<u8>, String> {
             .map_err(|e| e.to_string()),
         "hex" => text
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 std::str::from_utf8(pair)
                     .map_err(|e| e.to_string())
@@ -156,6 +159,23 @@ mod tests {
         assert_eq!(outputs[0].1["text"], "first\nsecond");
         assert_eq!(outputs[0].1["capturedAt"], 100);
         assert!(f.core.state()["status"].is_null());
+    }
+
+    #[test]
+    fn agent_revision_window_uses_completed_blocks_and_respects_live_opt_out() {
+        let mut f = Fixture::new();
+        f.core.copy("日", 500);
+        f.core.copy("日本", 540);
+        f.core.due = Some(Instant::now());
+        f.core.tick();
+        assert_eq!(f.core.status()["effectiveFlushDelayMs"], 80);
+        assert_eq!(f.core.status()["flushDelayMs"], 100);
+        f.core.copy("次", 2000);
+        f.core.configure("adaptiveFlushDelay", json!(false));
+        f.core.due = Some(Instant::now());
+        f.core.tick();
+        assert_eq!(f.core.status()["effectiveFlushDelayMs"], 100);
+        assert_eq!(f.core.status()["adaptiveFlushDelay"], false);
     }
     #[test]
     fn rejection_and_surrogate_safe_limit() {
@@ -301,8 +321,11 @@ fn decode(bytes: &[u8], encoding: &str) -> Result<String, String> {
         "utf8" | "utf-8" => Ok(String::from_utf8_lossy(bytes).into_owned()),
         "utf16le" | "utf-16le" | "ucs2" | "ucs-2" => Ok(String::from_utf16_lossy(
             &bytes
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(u16::from_le_bytes)
                 .collect::<Vec<_>>(),
         )),
         "latin1" | "binary" => Ok(bytes.iter().map(|b| *b as char).collect()),
@@ -349,6 +372,7 @@ pub struct Core {
     preview: String,
     samples: Vec<String>,
     pending: Vec<Value>,
+    window: RevisionWindow,
     due: Option<Instant>,
     events: Vec<Event>,
 }
@@ -394,6 +418,7 @@ impl Core {
             })
             .unwrap_or_default();
         Ok(Self {
+            window: RevisionWindow::from_options(&options),
             options,
             id: uuid::Uuid::new_v4().to_string(),
             script,
@@ -415,12 +440,6 @@ impl Core {
             events: vec![],
         })
     }
-    fn delay(&self) -> u64 {
-        self.options["flushDelayMs"]
-            .as_u64()
-            .unwrap_or(100)
-            .min(5000)
-    }
     fn limit(&self) -> usize {
         self.options["maxBufferSize"]
             .as_u64()
@@ -431,7 +450,7 @@ impl Core {
         if !self.running {
             return json!({"running":false});
         }
-        json!({"running":true,"sessionId":self.id,"agentPhase":self.phase,"engine":"agent","arch":self.options["arch"],"pid":self.options["pid"],"exeName":self.options["exeName"],"source":self.options["source"],"selectedHookId":if self.phase=="starting"{Value::Null}else{json!("agent")},"hookCount":if self.phase=="starting"{0}else{1},"flushDelayMs":self.delay(),"copyToClipboard":self.options["copyToClipboard"]==true,"agentScriptPath":self.script,"agentHasUi":self.ui.is_some(),"agentDetached":self.options["detached"]==true})
+        json!({"running":true,"sessionId":self.id,"agentPhase":self.phase,"engine":"agent","arch":self.options["arch"],"pid":self.options["pid"],"exeName":self.options["exeName"],"source":self.options["source"],"selectedHookId":if self.phase=="starting"{Value::Null}else{json!("agent")},"hookCount":if self.phase=="starting"{0}else{1},"flushDelayMs":self.window.configured_ms,"adaptiveFlushDelay":self.window.adaptive,"effectiveFlushDelayMs":self.window.effective_ms,"copyToClipboard":self.options["copyToClipboard"]==true,"agentScriptPath":self.script,"agentHasUi":self.ui.is_some(),"agentDetached":self.options["detached"]==true})
     }
     pub fn hooks(&self) -> Value {
         if !self.running || self.phase == "starting" {
@@ -541,24 +560,14 @@ impl Core {
             self.phase = "receiving".into();
             self.status_event();
         }
-        let mut payload = json!({"text":text,"sessionId":self.id,"hookId":"agent","hookFunction":self.script.file_name().unwrap_or_default().to_string_lossy(),"engine":"agent","exeName":self.options["exeName"],"copyToClipboard":self.options["copyToClipboard"]==true,"capturedAt":at,"revisionWindowMs":0,"mergeFragments":false});
+        let payload = json!({"text":text,"sessionId":self.id,"hookId":"agent","hookFunction":self.script.file_name().unwrap_or_default().to_string_lossy(),"engine":"agent","exeName":self.options["exeName"],"copyToClipboard":self.options["copyToClipboard"]==true,"capturedAt":at,"revisionWindowMs":0,"mergeFragments":false});
         self.preview(&text);
-        if self.delay() == 0 {
+        if self.window.effective_ms == 0 {
             self.output(payload);
             return;
         }
-        if let Some(last) = self.pending.last_mut() {
-            let old = last["text"].as_str().unwrap();
-            if text.starts_with(old) {
-                payload["capturedAt"] = last["capturedAt"].clone();
-                *last = payload;
-            } else if !old.starts_with(&text) {
-                self.pending.push(payload);
-            }
-        } else {
-            self.pending.push(payload);
-        }
-        self.due = Some(Instant::now() + Duration::from_millis(self.delay()));
+        self.window.push_fragment(&mut self.pending, payload, at);
+        self.due = Some(Instant::now() + Duration::from_millis(self.window.effective_ms));
         if self
             .pending
             .iter()
@@ -566,6 +575,7 @@ impl Core {
             .sum::<usize>()
             >= 10_000
         {
+            self.window.discard_block();
             self.flush()
         }
     }
@@ -591,16 +601,20 @@ impl Core {
     }
     pub fn tick(&mut self) {
         if self.due.is_some_and(|t| t <= Instant::now()) {
+            if self.window.finish_block() {
+                self.emit("texthook.status", self.status());
+            }
             self.flush()
         }
     }
     pub fn configure(&mut self, key: &str, value: Value) -> Value {
         self.options[key] = value;
-        if key == "flushDelayMs" {
-            if self.delay() == 0 {
+        if matches!(key, "flushDelayMs" | "adaptiveFlushDelay") {
+            self.window = RevisionWindow::from_options(&self.options);
+            if self.window.configured_ms == 0 {
                 self.flush()
             } else if !self.pending.is_empty() {
-                self.due = Some(Instant::now() + Duration::from_millis(self.delay()));
+                self.due = Some(Instant::now() + Duration::from_millis(self.window.configured_ms));
             }
         }
         self.status_event();

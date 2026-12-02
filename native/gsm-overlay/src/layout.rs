@@ -319,13 +319,12 @@ impl LayoutEngine<'_> {
         }
 
         for (index, line) in lines.iter().enumerate() {
-            if !grouped.contains(&index) {
-                if let Some(paragraph) =
+            if !grouped.contains(&index)
+                && let Some(paragraph) =
                     self.create_paragraph_from_lines(vec![line.clone()], None, false)
                 {
                     paragraphs.push(paragraph);
                 }
-            }
         }
         paragraphs
     }
