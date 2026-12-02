@@ -2032,7 +2032,7 @@ fn legacy_import_script(base_url: &str, browser_filesystem: bool) -> String {
     );
     let base_json = json!(base_url).to_string();
     format!(
-        "(() => {{\n{body}\nglobalThis.__GSM_TRANSFER__ = {{ status: 'running', records: 0 }};\nvoid importLegacyDictionary({base_json}, {browser_filesystem}).then(result => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'complete', result }}; }}, error => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'failed', error: String(error) }}; }});\n}})()"
+        "(() => {{\n{body}\nglobalThis.__GSM_TRANSFER__ = {{ status: 'running', records: 0 }};\nvoid importLegacyDictionary({base_json}, {browser_filesystem}).then(result => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'complete', result }}; }}, error => {{ const storage = globalThis.__GSM_TRANSFER__?.storage; globalThis.__GSM_TRANSFER__ = {{ status: 'failed', error: String(error), ...(storage && {{ storage }}) }}; }});\n}})()"
     )
 }
 
@@ -3363,13 +3363,42 @@ impl DictionaryManager {
                 }
 
                 let mut final_state = Value::Null;
+                let mut last_records = 0;
+                let mut last_status_error = None;
+                let mut storage_reported = false;
                 while app.get_webview_window(&label).is_some() {
-                    let state = evaluate_raw(app, &page, "globalThis.__GSM_TRANSFER__")
-                        .await
-                        .unwrap_or(Value::Null);
+                    let state = match evaluate_raw(app, &page, "globalThis.__GSM_TRANSFER__").await {
+                        Ok(state) => {
+                            last_status_error = None;
+                            state
+                        }
+                        Err(error) => {
+                            if last_status_error.is_none() {
+                                crate::desktop_log::warn(
+                                    app,
+                                    "dictionary",
+                                    format!("Could not read dictionary transfer progress: {error}"),
+                                );
+                            }
+                            last_status_error = Some(error);
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            continue;
+                        }
+                    };
+                    if !storage_reported {
+                        if let Some(storage) = state.get("storage") {
+                            crate::desktop_log::info(
+                                app,
+                                "dictionary",
+                                format!("Yomitan IndexedDB storage estimate: {storage}"),
+                            );
+                            storage_reported = true;
+                        }
+                    }
                     match state["status"].as_str() {
                         Some("running") => {
                             let recs = state["records"].as_u64().unwrap_or(0);
+                            last_records = recs;
                             self.set_transfer(app, &extension.id, &extension.name, "importing", recs);
                         }
                         Some("failed") => {
@@ -3388,9 +3417,12 @@ impl DictionaryManager {
                 }
 
                 if final_state["status"].as_str() != Some("complete") {
-                    return Err(
-                        "Dictionary transfer was interrupted; it will resume next time.".into(),
-                    );
+                    let detail = last_status_error
+                        .map(|error| format!(" The last progress check failed: {error}."))
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "Dictionary transfer was interrupted after reporting {last_records} records.{detail} It will resume next time."
+                    ));
                 }
 
                 let manifest_raw = fs::read_to_string(destination.join("manifest.json"))
