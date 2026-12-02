@@ -49,6 +49,66 @@ pub fn apply(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), 
 }
 
 #[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowPointerSample {
+    pub x: i32,
+    pub y: i32,
+    pub buttons: u8,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub meta: bool,
+}
+
+#[cfg(target_os = "linux")]
+pub fn sample_pointer_in_window(window: &WebviewWindow) -> Option<WindowPointerSample> {
+    use gtk::{gdk, prelude::*};
+    let target = window.clone();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    window
+        .run_on_main_thread(move || {
+            let sample = target.gtk_window().ok().and_then(|widget| {
+                if !widget.is_visible() {
+                    return None;
+                }
+                let surface = gtk::prelude::WidgetExt::window(&widget)?;
+                let pointer = surface.display().default_seat()?.pointer()?;
+                let (_, x, y, mods) = surface.device_position(&pointer);
+                let width = widget.allocated_width();
+                let height = widget.allocated_height();
+                if x < 0 || y < 0 || x >= width || y >= height {
+                    return None;
+                }
+                let mut buttons = 0u8;
+                if mods.contains(gdk::ModifierType::BUTTON1_MASK) {
+                    buttons |= 1;
+                }
+                if mods.contains(gdk::ModifierType::BUTTON3_MASK) {
+                    buttons |= 2;
+                }
+                if mods.contains(gdk::ModifierType::BUTTON2_MASK) {
+                    buttons |= 4;
+                }
+                Some(WindowPointerSample {
+                    x,
+                    y,
+                    buttons,
+                    shift: mods.contains(gdk::ModifierType::SHIFT_MASK),
+                    ctrl: mods.contains(gdk::ModifierType::CONTROL_MASK),
+                    alt: mods.contains(gdk::ModifierType::MOD1_MASK),
+                    meta: mods.contains(gdk::ModifierType::SUPER_MASK)
+                        || mods.contains(gdk::ModifierType::META_MASK),
+                })
+            });
+            let _ = tx.send(sample);
+        })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_millis(100))
+        .ok()
+        .flatten()
+}
+
+#[cfg(target_os = "linux")]
 pub fn content_size(window: &WebviewWindow) -> Result<(i32, i32), String> {
     use gtk::prelude::*;
     let target = window.clone();
