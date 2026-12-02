@@ -20,7 +20,12 @@ final class FloatingFeed {
     private float verticalPosition;
 
     FloatingFeed(Context context) {
+        this(context, null);
+    }
+    private final String localGame;
+    FloatingFeed(Context context, String localGame) {
         this.context = context;
+        this.localGame = localGame;
         windows = context.getSystemService(WindowManager.class);
         buttonPosition = layout(Ui.dp(context, 34), Ui.dp(context, 48));
         buttonPosition.layoutInDisplayCutoutMode =
@@ -64,7 +69,8 @@ final class FloatingFeed {
         view.setAlpha(.73f);
     }
     void sync() {
-        if (!HostConnection.settings(context).getBoolean("floating", false)
+        String preference = localGame == null ? "floating" : "liteFloating";
+        if (!HostConnection.settings(context).getBoolean(preference, localGame != null)
             || !Settings.canDrawOverlays(context)) {
             remove();
             return;
@@ -161,7 +167,7 @@ final class FloatingFeed {
             disable();
             return;
         }
-        panel = new FeedView(context, true, this::collapse);
+        panel = new FeedView(context, true, this::collapse, localGame);
         try {
             windows.addView(panel, panelPosition());
             panel.setReading(true);
@@ -184,7 +190,7 @@ final class FloatingFeed {
         remove();
         HostConnection.settings(context)
             .edit()
-            .putBoolean("floating", false)
+            .putBoolean(localGame == null ? "floating" : "liteFloating", false)
             .apply();
     }
     void remove() {

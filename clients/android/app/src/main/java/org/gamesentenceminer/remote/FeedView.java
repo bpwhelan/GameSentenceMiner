@@ -23,9 +23,14 @@ final class FeedView extends WebView {
     private final Runnable close;
     private volatile boolean released;
     private boolean reading, ready;
+    private final String localGame;
 
     FeedView(Context context, boolean floating, Runnable close) {
+        this(context, floating, close, null);
+    }
+    FeedView(Context context, boolean floating, Runnable close, String localGame) {
         super(context);
+        this.localGame = localGame;
         this.close = close;
         setBackgroundColor(floating ? Color.TRANSPARENT : Ui.PAGE);
         getSettings().setJavaScriptEnabled(true);
@@ -49,8 +54,9 @@ final class FeedView extends WebView {
                 if (released) return;
                 ready = true;
                 android.content.SharedPreferences prefs = HostConnection.settings(context);
-                String game = prefs.getString("game", "Android");
-                evaluateJavascript("window.readerStart(" + JSONObject.quote(game) + "," + floating + ")", null);
+                String game = localGame == null ? prefs.getString("game", "Android") :
+                        localGame.equals(prefs.getString("liteGame", "")) ? prefs.getString("liteTitle",localGame) : localGame;
+                evaluateJavascript("window.readerStart(" + JSONObject.quote(game) + "," + floating + "," + (localGame != null) + ")", null);
                 setReading(reading);
             }
         });
@@ -69,7 +75,10 @@ final class FeedView extends WebView {
                     connections.add(socket);
                     try (Socket client = socket) {
                         if (released) return;
-                        value = HostConnection.readerRequest(getContext(), client, action, new JSONObject(payload)).toString();
+                        if (localGame == null) value = HostConnection.readerRequest(getContext(), client, action, new JSONObject(payload)).toString();
+                        else if (action.equals("feed")) value = LocalHistory.get(getContext()).feed(localGame).toString();
+                        else if (action.equals("dictionary")) value = OfflineAssets.lookup(getContext(), new JSONObject(payload).getJSONArray("candidates")).toString();
+                        else throw new IOException("Mining requires a desktop connection.");
                     } catch (Exception e) { error = JSONObject.quote(HostConnection.message(e)); }
                     finally { connections.remove(socket); }
                     String callback = "window.readerReply(" + id + "," + value + "," + error + ")";

@@ -1,0 +1,10 @@
+{
+  "title": "EVE burst error R",
+  "executable": "A:\\EVE_R.exe",
+  "engine": "luna",
+  "arch": "x86",
+  "ignorePrefixes": [
+    "セーブしましたクイックセーブしましたロードしました",
+    "メッセージ表示サンプルです。環境設定の参考にして下さい。"
+  ]
+}

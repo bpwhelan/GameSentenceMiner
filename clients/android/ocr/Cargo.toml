@@ -1,0 +1,15 @@
+[package]
+name = "gsm-android-ocr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gsm-history = { path = "../../../native/gsm-history" }
+serde_json = "1"
+gsm-overlay = { path = "../../../native/gsm-overlay" }
+jni = "0.21"
+image = { version = "0.25", default-features = false }

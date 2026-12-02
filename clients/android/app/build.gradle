@@ -5,10 +5,13 @@ plugins {
 android {
     namespace 'org.gamesentenceminer.remote'
     compileSdk { version = release(37) }
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("generated/lite/jniLibs").get().asFile)
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/lite/assets").get().asFile)
     defaultConfig {
         applicationId 'org.gamesentenceminer.remote'
         minSdk 29
         targetSdk 35
+        testInstrumentationRunner 'org.gamesentenceminer.remote.OfflineSmoke'
         versionCode 8
         versionName '0.8'
     }
@@ -16,7 +19,17 @@ android {
 
 dependencies {
     implementation 'androidx.media3:media3-muxer:1.11.1'
+    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'
 }
+
+def readerAssets = tasks.register("prepareOfflineReader", Copy) {
+    from(rootProject.file("../../GSM_Overlay/yomitan/js")) {
+        include "language/language-transformer.js", "language/language-transforms.js", "language/ja/japanese-transforms.js",
+                "core/log.js", "core/event-dispatcher.js", "core/extension-error.js"
+    }
+    into(layout.buildDirectory.dir("generated/lite/assets/reader/yomitan"))
+}
+tasks.named("preBuild").configure { dependsOn(readerAssets) }
 
 // Each checkout can publish its debug build to a local folder or mounted share.
 def local = new Properties()

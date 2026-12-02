@@ -26,3 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 url = "2"
+
+[dev-dependencies]
+gsm-runtime = { path = "../gsm-runtime" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }

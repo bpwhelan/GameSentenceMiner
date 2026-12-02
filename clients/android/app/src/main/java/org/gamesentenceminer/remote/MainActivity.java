@@ -35,7 +35,13 @@ public final class MainActivity extends Activity {
         screen = new ConnectionScreen(this, prefs);
         awaitingOverlay = state != null && state.getBoolean("awaitingOverlay");
         prefs.edit().remove("key").apply();
+        screen.offline.setOnClickListener(v -> {
+            String address = screen.address.getText().toString().trim();
+            if (!address.isEmpty()) save();
+            startActivity(new Intent(this, OfflineActivity.class));
+        });
         screen.share.setOnClickListener(v -> {
+            if (OfflineService.running) { connectionStatus = "Stop offline capture before sharing."; return; }
             if (CaptureService.running) {
                 connectionStatus = null;
                 stopService(new Intent(this, CaptureService.class));

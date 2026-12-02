@@ -64,6 +64,8 @@ final class HostConnection {
         for (String name : new String[]{"text", "lineId", "term", "reading", "offset", "index", "reader"}) {
             if (fields.has(name)) header.put(name, fields.get(name));
         }
+        if (action.equals("historyUpload")) header.put("batch",fields.getJSONObject("batch"));
+        if (action.equals("historyCreate")) header.put("library",fields.getString("library")).put("title",fields.getString("title"));
         String request = header.toString();
         socket.getOutputStream().write((request + "\n").getBytes(StandardCharsets.UTF_8));
         BufferedInputStream input = new BufferedInputStream(socket.getInputStream());

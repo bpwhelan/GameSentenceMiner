@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc};
 
 mod today;
-pub use today::Today;
+pub use today::{offline_widget_values, OfflineLine, Today};
 
 #[derive(Default)]
 pub struct Cleaner {

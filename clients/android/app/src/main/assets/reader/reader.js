@@ -24,9 +24,10 @@ function message(text) {
 }
 function wordKey(reader, term) { return JSON.stringify([reader, term.expression, term.reading]); }
 async function lookup(text) {
-    const { results, styles, reader } = await request("dictionary", { text });
+    const fields = local ? { candidates: (await import("./offline.js")).candidates(text) } : { text };
+    const { results, styles, reader } = await request("dictionary", fields);
     return { styles, results: results.map((r, index) => ({ ...r, query: text, reader, index })),
-        states: results.map(r => added.has(wordKey(reader, r.term)) ? "in-anki" : "add") };
+        states: results.map(r => local ? "unavailable" : added.has(wordKey(reader, r.term)) ? "in-anki" : "add") };
 }
 const popup = createDictionaryPopup(el("popup"), {
     theme: "default", opacity: 100, hasAudio: () => false,
@@ -187,5 +188,6 @@ async function refresh() {
     } catch (err) { if (active) el("status").textContent = err.message; }
     finally { polling = false; if (active) timer = setTimeout(refresh, 1200); }
 }
-window.readerStart = (game, floating) => { el("game").textContent = game; document.body.classList.toggle("floating", floating); };
+let local = false;
+window.readerStart = (game, floating, offline) => { local = offline; el("game").textContent = game; document.body.classList.toggle("floating", floating); };
 window.readerVisible = visible => { active = visible; clearTimeout(timer); if (active) refresh(); };

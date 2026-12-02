@@ -12,7 +12,7 @@ public final class ReaderActivity extends Activity {
         FrameLayout page = new FrameLayout(this);
         page.setBackgroundColor(Ui.PAGE);
         page.setFitsSystemWindows(true);
-        reader = new FeedView(this, false, this::finish);
+        reader = new FeedView(this, false, this::finish, getIntent().getStringExtra("localGame"));
         page.addView(reader);
         setContentView(page);
     }

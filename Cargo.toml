@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "clients/gamenative",
+    "clients/android/ocr",
     "src-tauri",
     "native/gsm-agent",
     "native/gsm-capture",

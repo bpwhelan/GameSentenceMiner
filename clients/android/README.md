@@ -1,5 +1,7 @@
 # GSM Remote for Android
 
+For local text hooks, offline OCR, dictionary lookup and delayed history sync, see the [GameNative setup guide](../gamenative/README.md).
+
 GSM Remote shares a game with a GSM desktop on the same Wi-Fi network. The phone captures the picture and game audio. The desktop runs Auto OCR, buffers replays, mines cards, and serves its dictionary.
 
 ## Try it

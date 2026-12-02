@@ -12,7 +12,7 @@ import android.widget.*;
 final class ConnectionScreen {
     final EditText address, port, game;
     final Switch portrait, floating;
-    final Button share, feed;
+    final Button share, feed, offline;
     final TextView state, detail;
     private final MainActivity app;
     private final LinearLayout page;
@@ -39,6 +39,10 @@ final class ConnectionScreen {
         names.addView(Ui.text(app, "GSM Remote", 28, Ui.INK, true));
         brand.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         add(page, brand, 0);
+
+        LinearLayout local = card("GameNative");
+        offline = action("Offline games", false);
+        add(local, offline, 8);
 
         LinearLayout connection = card("Desktop connection");
         state = Ui.text(app, "", 14, Ui.ACCENT, true);

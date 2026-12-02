@@ -39,6 +39,69 @@ struct Sample {
     cards: usize,
 }
 
+/// Locally captured history supplied by GSM Remote in chronological order.
+#[derive(serde::Deserialize)]
+pub struct OfflineLine(pub String, pub String, pub String, pub i64, pub String);
+
+pub fn offline_widget_values(
+    rows: Vec<OfflineLine>,
+    game: &str,
+    session: &str,
+    options: &Value,
+    now: f64,
+) -> Result<Value> {
+    let gap = options["session_gap_seconds"].as_f64().unwrap_or(1800.);
+    let pattern = options["extra_punctuation_regex"].as_str().unwrap_or("");
+    let repeat = options["regex_out_repetitions"] == true;
+    if options["scope"] == "today" {
+        // The phone selects its local stats day before handing us the timeline, including other games.
+        let cleaner = ReportCleaner::from_saved(pattern, repeat);
+        let mut timeline = Vec::with_capacity(rows.len());
+        let mut sessions = HashMap::new();
+        for OfflineLine(_, key, session, millis, text) in rows {
+            let time = millis as f64 / 1000.;
+            sessions.insert(time.to_bits(), session);
+            timeline.push(Sample {
+                time,
+                chars: cleaner.count(&text)?,
+                scene: String::new(),
+                game_id: key,
+                cards: 0,
+            });
+        }
+        let totals = totals_for_game(
+            &timeline,
+            |s| s.game_id == game,
+            |a, b| sessions.get(&a.to_bits()) != sessions.get(&b.to_bits()),
+            gap,
+            None,
+            now,
+        );
+        Ok(json!({"chars_per_hour":totals.cph,"total_characters":totals.chars}))
+    } else {
+        let mut live = Live::default();
+        let mut cleaner = super::Cleaner::default();
+        cleaner.configure(pattern, repeat);
+        for OfflineLine(id, key, launch, millis, text) in rows {
+            if key == game && launch == session {
+                live.observe(
+                    super::ObservedLine {
+                        id: &id,
+                        text: &text.into(),
+                        scene: game,
+                        time: millis as f64 / 1000.,
+                        revision: 0,
+                    },
+                    &cleaner,
+                    gap,
+                );
+            }
+        }
+        live.expire(now, gap);
+        Ok(live.values()["values"].take())
+    }
+}
+
 struct Totals {
     chars: usize,
     cards: usize,
@@ -288,6 +351,79 @@ impl Today {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_and_widget_match_with_custom_cleaning_and_multiple_launches() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE games(id TEXT, obs_scene_name TEXT, title_original TEXT);
+            INSERT INTO games VALUES('g','g','g');
+            CREATE TABLE game_lines(id TEXT,timestamp REAL,game_name TEXT,game_id TEXT,line_text TEXT,
+                note_ids TEXT,screenshot_in_anki TEXT,audio_in_anki TEXT);
+            CREATE TABLE mobile_receipts(timestamp REAL,session TEXT);").unwrap();
+        let make_rows = || {
+            (0..8)
+                .map(|i| {
+                    OfflineLine(
+                        i.to_string(),
+                        "g".into(),
+                        if i < 2 { "first" } else { "second" }.into(),
+                        100_000 + i * 10_000,
+                        "【話者】今日は晴れ。".into(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut live = Live::default();
+        let mut cleaner = super::super::Cleaner::default();
+        cleaner.configure("【.*?】", false);
+        for OfflineLine(id, game, session, at, text) in make_rows() {
+            let time = at as f64 / 1000.;
+            db.execute(
+                "INSERT INTO game_lines VALUES(?1,?2,?3,?3,?4,'','','')",
+                rusqlite::params![id, time, game, text],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO mobile_receipts VALUES(?1,?2)",
+                rusqlite::params![time, session],
+            )
+            .unwrap();
+            if session == "second" {
+                live.observe(
+                    super::super::ObservedLine {
+                        id: &id,
+                        text: &text.into(),
+                        scene: &game,
+                        time,
+                        revision: 0,
+                    },
+                    &cleaner,
+                    1800.,
+                );
+            }
+        }
+        let snapshot = Live::default().today();
+        let desktop = snapshot
+            .read(
+                &db,
+                "g",
+                0.,
+                180.,
+                1800.,
+                &ReportCleaner::from_saved("【.*?】", false),
+            )
+            .unwrap();
+        for (scope, expected) in [
+            ("today", &desktop["values"]),
+            ("session", &live.values()["values"]),
+        ] {
+            let options = json!({"scope":scope,"extra_punctuation_regex":"【.*?】"});
+            let phone = offline_widget_values(make_rows(), "g", "second", &options, 180.).unwrap();
+            assert_eq!(phone["chars_per_hour"], expected["chars_per_hour"]);
+            assert_eq!(phone["total_characters"], expected["total_characters"]);
+            assert!(phone["chars_per_hour"].as_u64().unwrap() > 0);
+        }
+    }
 
     #[test]
     fn daily_totals_restore_saved_and_provisional_lines_across_game_switches() {

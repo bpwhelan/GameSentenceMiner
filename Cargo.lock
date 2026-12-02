@@ -2410,6 +2410,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gsm-android-ocr"
+version = "0.1.0"
+dependencies = [
+ "gsm-history",
+ "gsm-overlay",
+ "image",
+ "jni 0.21.1",
+ "serde_json",
+]
+
+[[package]]
 name = "gsm-capture"
 version = "0.1.0"
 dependencies = [
@@ -2550,6 +2561,7 @@ dependencies = [
  "flate2",
  "fuzzy-regex",
  "gsm-db",
+ "gsm-runtime",
  "hashbrown 0.14.5",
  "indexmap 2.14.2",
  "pcre2",
@@ -2560,6 +2572,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "tempfile",
+ "tokio",
  "url",
  "uuid",
  "zip 4.6.1",
@@ -2579,6 +2592,16 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "windows",
+]
+
+[[package]]
+name = "gsm-lite"
+version = "0.1.0"
+dependencies = [
+ "gsm-texthook",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
