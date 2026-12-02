@@ -489,6 +489,17 @@ impl OverlayHost {
             && inner.user_settings["manualModeDisableInteractionFocusOverlay"] != true
     }
 
+    fn should_hide_for_manual_inactive(inner: &OverlayInner) -> bool {
+        Self::manual_mode(inner)
+            && !Self::interaction_active(inner)
+            && !inner.pinned
+            && !inner.resize_mode
+            && !inner.yomitan_showing
+            && (cfg!(target_os = "linux")
+                || resolve_effective_platform(&inner.user_settings) == "linux"
+                || inner.user_settings["manualModeInactiveBehavior"] != "disable-interaction")
+    }
+
     fn reset_interactions(&self, app: &AppHandle) {
         let (manual, sources) = {
             let mut inner = self.inner.lock().unwrap();
@@ -1342,6 +1353,8 @@ impl OverlayHost {
         self.spawn_input_server_worker(app.clone(), gen);
         self.spawn_maintenance_worker(app.clone(), gen);
         self.spawn_magpie_worker(app.clone(), gen);
+        #[cfg(target_os = "linux")]
+        self.spawn_linux_pointer_worker(app.clone(), gen);
 
         self.sync_all_hotkeys(app);
 
@@ -2599,12 +2612,13 @@ impl OverlayHost {
     }
 
     fn sync_game_visibility(&self, app: &AppHandle) {
-        let (available, afk, hidden) = {
+        let (available, afk, hidden, manual_hidden) = {
             let inner = self.inner.lock().unwrap();
             (
                 inner.running && Self::capture_available(&inner),
                 inner.is_afk,
                 inner.startup_hidden,
+                Self::should_hide_for_manual_inactive(&inner),
             )
         };
         desktop_state::emit_to_window(
@@ -2614,7 +2628,7 @@ impl OverlayHost {
             &[json!({"available":available})],
         );
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
-            if available && !afk && !hidden {
+            if available && !afk && !hidden && !manual_hidden {
                 if !win.is_visible().unwrap_or(false) {
                     let _ = win.show();
                     // A topmost game can regain the front of the topmost band
@@ -2623,8 +2637,12 @@ impl OverlayHost {
                     let _ = window_platform::apply(&win, "moveTop", &Value::Null);
                 }
             } else {
-                self.reset_interactions(app);
-                let _ = win.hide();
+                if !(available && !afk && !hidden) {
+                    self.reset_interactions(app);
+                }
+                if win.is_visible().unwrap_or(true) {
+                    let _ = win.hide();
+                }
             }
             // Losing the game stops forwarding. Showing the retained HWND does
             // not restore that flag, so every capture/visibility transition must
@@ -2884,6 +2902,7 @@ impl OverlayHost {
             }
             let target = inner.target_hwnd.filter(|&id| id != 0);
             let reported_focused = inner.game_state.state == "active";
+            let linux_untargeted = cfg!(target_os = "linux") && inner.game_state.state != "closed";
             Self::manual_hotkey_signal(&mut inner, pressed, || match target {
                 // PipeWire can report an available capture without reporting
                 // focus. The compositor has already granted this global key.
@@ -2891,7 +2910,7 @@ impl OverlayHost {
                 // Sample at the press instead of trusting an earlier OBS frame
                 // that may predate an Alt-Tab.
                 Some(id) => window_platform::is_capture_target_focused(id),
-                None => reported_focused,
+                None => reported_focused || linux_untargeted,
             })
         };
         match transition {
@@ -3163,10 +3182,10 @@ impl OverlayHost {
                 json!({ "source": source, "deferRevealForBackground":defer }),
             ],
         );
+        self.sync_game_visibility(app);
         if is_active && !defer {
             self.finish_manual_focus(app);
         }
-        self.sync_window_ignore_mouse(app);
     }
 
     fn open_dictionary_settings(&self, app: &AppHandle, jiten_tab: bool) {
@@ -4858,6 +4877,81 @@ impl OverlayHost {
         });
     }
 
+    #[cfg(target_os = "linux")]
+    fn spawn_linux_pointer_worker(&self, app: AppHandle, gen: u64) {
+        let host = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut last_sample: Option<window_platform::WindowPointerSample> = None;
+            let mut was_manual_active = false;
+            loop {
+                let (still, track, fast) = {
+                    let inner = host.inner.lock().unwrap();
+                    let still = inner.running && inner.worker_gen == gen;
+                    let manual_active =
+                        Self::manual_mode(&inner) && Self::interaction_active(&inner);
+                    let track = Self::capture_available(&inner)
+                        && !inner.is_afk
+                        && inner.magpie_info.is_none()
+                        && (manual_active || Self::linux_automatic(&inner));
+                    let fast = manual_active || inner.lookup_polling || inner.yomitan_showing;
+                    (still, track, fast)
+                };
+                if !still {
+                    break;
+                }
+                if !track {
+                    last_sample = None;
+                    was_manual_active = false;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+                let manual_now = {
+                    let inner = host.inner.lock().unwrap();
+                    Self::manual_mode(&inner) && Self::interaction_active(&inner)
+                };
+                if manual_now && !was_manual_active {
+                    // Re-emit the pointer sample after manual activation reveals text boxes.
+                    last_sample = None;
+                }
+                was_manual_active = manual_now;
+
+                let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
+                    last_sample = None;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                };
+                if !win.is_visible().unwrap_or(false) {
+                    last_sample = None;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+
+                if let Some(sample) = window_platform::sample_pointer_in_window(&win) {
+                    if last_sample != Some(sample) {
+                        last_sample = Some(sample);
+                        host.handle_window_pointer(
+                            &app,
+                            OVERLAY_MAIN_LABEL,
+                            &json!({
+                                "x": sample.x,
+                                "y": sample.y,
+                                "buttons": sample.buttons,
+                                "shiftKey": sample.shift,
+                                "ctrlKey": sample.ctrl,
+                                "altKey": sample.alt,
+                                "metaKey": sample.meta,
+                            }),
+                        );
+                    }
+                } else {
+                    last_sample = None;
+                }
+
+                tokio::time::sleep(Duration::from_millis(if fast { 32 } else { 80 })).await;
+            }
+        });
+    }
+
     // ---------- IPC Dispatch (`handle_send` / `handle_invoke`) ----------
 
     pub async fn handle_send(
@@ -4942,7 +5036,7 @@ impl OverlayHost {
                     inner.user_settings.insert("pinned".into(), json!(pinned));
                     Self::persist_user_settings_locked(&inner);
                 }
-                self.sync_window_ignore_mouse(app);
+                self.sync_game_visibility(app);
                 true
             }
             "yomitan-event" => {
@@ -5588,7 +5682,7 @@ impl OverlayHost {
                 let mut inner = self.inner.lock().unwrap();
                 inner.resize_mode = first == true && Self::capture_available(&inner);
                 drop(inner);
-                self.sync_window_ignore_mouse(app);
+                self.sync_game_visibility(app);
                 desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "text-hover-refresh", &[]);
                 true
             }
@@ -6467,6 +6561,45 @@ mod tests {
         let mut empty = base.clone();
         empty["data"] = json!([{"text": "   "}]);
         assert!(!OverlayHost::is_unbacked_scan(&empty));
+    }
+
+    #[test]
+    fn manual_inactive_hides_overlay_unless_active_or_pinned() {
+        let mut inner = OverlayInner::default();
+        inner.user_settings.insert("manualMode".into(), json!(true));
+        inner
+            .user_settings
+            .insert("manualModeInactiveBehavior".into(), json!("hide-overlay"));
+        assert!(OverlayHost::should_hide_for_manual_inactive(&inner));
+
+        inner.manual_hotkey.active = true;
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
+        inner.manual_hotkey.active = false;
+
+        inner.navigation_active = true;
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
+        inner.navigation_active = false;
+
+        inner.pinned = true;
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
+        inner.pinned = false;
+
+        inner.resize_mode = true;
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
+        inner.resize_mode = false;
+
+        inner.yomitan_showing = true;
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
+        inner.yomitan_showing = false;
+
+        inner
+            .user_settings
+            .insert("platformOverride".into(), json!("win32"));
+        inner
+            .user_settings
+            .insert("manualModeInactiveBehavior".into(), json!("disable-interaction"));
+        #[cfg(not(target_os = "linux"))]
+        assert!(!OverlayHost::should_hide_for_manual_inactive(&inner));
     }
 
     #[test]

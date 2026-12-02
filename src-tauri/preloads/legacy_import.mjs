@@ -1,15 +1,20 @@
 // Runs inside the destination dictionary origin before its background starts.
 // Every batch and its checkpoint commit in the same IndexedDB transaction.
+function committed(transaction) {
+  return new Promise((resolve, reject) => {
+    let requestError;
+    transaction.oncomplete = resolve;
+    transaction.onerror = event => { requestError = event.target?.error || requestError; };
+    transaction.onabort = () => reject(transaction.error || requestError || Error('Dictionary IndexedDB transaction aborted'));
+  });
+}
+
 export async function importLegacyDictionary(base, browserFilesystem = false) {
   const manifest = await (await fetch(`${base}/manifest.json`)).json();
   if (manifest.format !== 1) throw Error('Unsupported dictionary transfer format');
   const request = value => new Promise((resolve, reject) => {
     value.onsuccess = () => resolve(value.result);
     value.onerror = () => reject(value.error);
-  });
-  const committed = transaction => new Promise((resolve, reject) => {
-    transaction.oncomplete = resolve;
-    transaction.onerror = transaction.onabort = () => reject(transaction.error || Error('Dictionary transfer was interrupted'));
   });
   function hasBinary(value) {
     if (value === null || typeof value !== 'object') return false;
@@ -58,6 +63,32 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
   function decode(value) {
     return hasBinary(value) ? decodeAsync(value) : decodeSync(value);
   }
+  const storageManager = globalThis.navigator?.storage;
+  const storage = storageManager
+    ? { supported: true }
+    : { supported: false, isSecureContext: Boolean(globalThis.isSecureContext) };
+  if (storageManager) {
+    if (typeof storageManager.persisted === 'function') {
+      try {
+        storage.persisted = await storageManager.persisted();
+        if (!storage.persisted && typeof storageManager.persist === 'function') {
+          storage.persisted = await storageManager.persist();
+        }
+      } catch (error) {
+        storage.persistError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      }
+    }
+    if (typeof storageManager.estimate === 'function') {
+      try {
+        const estimate = await storageManager.estimate();
+        storage.usage = estimate.usage;
+        storage.quota = estimate.quota;
+      } catch (error) {
+        storage.estimateError = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      }
+    }
+  }
+  if (globalThis.__GSM_TRANSFER__?.status === 'running') globalThis.__GSM_TRANSFER__.storage = storage;
   const existing = await indexedDB.databases();
   const checkpointStore = '__gsm_transfer_checkpoint__';
   const skipped = new Set();
@@ -160,15 +191,53 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
         const prior = await request(database.transaction(checkpointStore).objectStore(checkpointStore).get(checkpoint));
         if (prior) {advance(batch.count);continue;}
         const entries = await (await fetch(`${base}/${batch.file}`)).json();
-        const decoded = entries.some(entry => hasBinary(entry.key) || hasBinary(entry.value))
-          ? await Promise.all(entries.map(async entry => ({key:await decode(entry.key), value:await decode(entry.value)})))
-          : entries.map(entry => ({key:decodeSync(entry.key), value:decodeSync(entry.value)}));
-        const transaction = database.transaction([batch.store, checkpointStore], 'readwrite');
-        const done = committed(transaction), store = transaction.objectStore(batch.store);
-        for (const entry of decoded) store.keyPath === null ? store.put(entry.value, entry.key) : store.put(entry.value);
-        transaction.objectStore(checkpointStore).put(true, checkpoint);
-        await done;
-        advance(batch.count);
+        const containsBinary = entries.some(entry => hasBinary(entry.key) || hasBinary(entry.value));
+        const chunkSize = containsBinary ? 32 : Math.max(entries.length, 1);
+        const chunkCount = Math.ceil(entries.length / chunkSize);
+        for (let offset = 0; offset < entries.length; offset += chunkSize) {
+          const chunkIndex = offset / chunkSize;
+          const partialCheckpoint = `${checkpoint}/chunk/${chunkIndex}`;
+          const alreadyImported = await request(
+            database.transaction(checkpointStore).objectStore(checkpointStore).get(partialCheckpoint),
+          );
+          const chunk = entries.slice(offset, offset + chunkSize);
+          if (!alreadyImported) {
+            let decoded;
+            if (containsBinary) {
+              const results = await Promise.allSettled(
+                chunk.map(async entry => ({key:await decode(entry.key), value:await decode(entry.value)})),
+              );
+              const failed = results.find(result => result.status === 'rejected');
+              if (failed) throw failed.reason;
+              decoded = results.map(result => result.value);
+            } else {
+              decoded = chunk.map(entry => ({key:decodeSync(entry.key), value:decodeSync(entry.value)}));
+            }
+            await commitDecodedChunk(database, batch.store, checkpointStore, partialCheckpoint, decoded);
+          }
+          advance(chunk.length);
+          const descendants = splitCheckpointKeys(partialCheckpoint, chunk.length);
+          for (let index = 0; index < descendants.length; index += 8) {
+            const cleanup = database.transaction(checkpointStore, 'readwrite');
+            const cleanupDone = committed(cleanup);
+            const checkpoints = cleanup.objectStore(checkpointStore);
+            for (const key of descendants.slice(index, index + 8)) checkpoints.delete(key);
+            await cleanupDone;
+          }
+        }
+        for (let index = 0; index < chunkCount; index += 8) {
+          const cleanup = database.transaction(checkpointStore, 'readwrite');
+          const cleanupDone = committed(cleanup);
+          const checkpoints = cleanup.objectStore(checkpointStore);
+          for (let chunkIndex = index; chunkIndex < Math.min(index + 8, chunkCount); chunkIndex++) {
+            checkpoints.delete(`${checkpoint}/chunk/${chunkIndex}`);
+          }
+          await cleanupDone;
+        }
+        const finish = database.transaction(checkpointStore, 'readwrite');
+        const finishDone = committed(finish);
+        finish.objectStore(checkpointStore).put(true, checkpoint);
+        await finishDone;
       }
       for (const schemaStore of schema.stores.filter(store => store.autoIncrement && store.nextKey > 1)) {
         const transaction = database.transaction(schemaStore.name, 'readwrite');
@@ -193,4 +262,48 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
     preservedNativeDatabases: [...skipped],
     ...(browserFilesystem && {filesystemBackend: filesystemRoot ? 'opfs' : 'idbfs'}),
   };
+}
+
+async function commitDecodedChunk(database, storeName, checkpointStore, checkpoint, entries) {
+  const saved = await new Promise((resolve, reject) => {
+    const request = database.transaction(checkpointStore).objectStore(checkpointStore).get(checkpoint);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  if (saved) return;
+
+  const transaction = database.transaction([storeName, checkpointStore], 'readwrite');
+  const done = committed(transaction);
+  const store = transaction.objectStore(storeName);
+  for (const entry of entries) store.keyPath === null ? store.put(entry.value, entry.key) : store.put(entry.value);
+  transaction.objectStore(checkpointStore).put(true, checkpoint);
+
+  try {
+    await done;
+  } catch (error) {
+    if (entries.length <= 1) {
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      throw Error(`Could not import a dictionary record: ${detail}`);
+    }
+    const middle = Math.floor(entries.length / 2);
+    await commitDecodedChunk(database, storeName, checkpointStore, `${checkpoint}/left`, entries.slice(0, middle));
+    await commitDecodedChunk(database, storeName, checkpointStore, `${checkpoint}/right`, entries.slice(middle));
+    const mark = database.transaction(checkpointStore, 'readwrite');
+    const marked = committed(mark);
+    mark.objectStore(checkpointStore).put(true, checkpoint);
+    await marked;
+  }
+}
+
+function splitCheckpointKeys(checkpoint, length) {
+  if (length <= 1) return [];
+  const middle = Math.floor(length / 2);
+  const left = `${checkpoint}/left`;
+  const right = `${checkpoint}/right`;
+  return [
+    left,
+    right,
+    ...splitCheckpointKeys(left, middle),
+    ...splitCheckpointKeys(right, length - middle),
+  ];
 }

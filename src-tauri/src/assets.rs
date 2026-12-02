@@ -34,6 +34,9 @@ pub fn yomitan_font_request(request: &Request<Vec<u8>>) -> bool {
         })
 }
 impl Assets {
+    pub fn is_mounted(&self, id: &str) -> bool {
+        self.0.lock().unwrap().contains_key(id)
+    }
     pub fn unmount(&self, id: &str) {
         self.0.lock().unwrap().remove(id);
         self.1.lock().unwrap().remove(id);
@@ -257,5 +260,17 @@ mod tests {
         ));
         assert_eq!(percent_decode("/%2e%2e/secret").unwrap(), "/../secret");
         assert!(percent_decode("/%ff").is_err());
+    }
+
+    #[test]
+    fn tracks_mounted_resource_directories() {
+        let assets = Assets::default();
+        assert!(!assets.is_mounted("renderer"));
+        assets
+            .mount("renderer", Path::new(env!("CARGO_MANIFEST_DIR")))
+            .unwrap();
+        assert!(assets.is_mounted("renderer"));
+        assets.unmount("renderer");
+        assert!(!assets.is_mounted("renderer"));
     }
 }

@@ -304,3 +304,17 @@ test('toggleClickThroughHotkey toggles textHoverClickThrough, notifies windows, 
   assert.equal(saved, 2);
   assert.equal(trayUpdated, 2);
 });
+
+
+test('refresh(true) re-synthesizes a forwarded hover with modifiers after text boxes reveal', () => {
+  const f = setup(false);
+  const box = f.target;
+  f.setTarget(null);
+  f.controller.forward({ x: 40, y: 50, buttons: 0, shiftKey: true });
+  assert.equal(box.events.length, 0);
+
+  f.setTarget(box);
+  f.controller.refresh(true);
+  assert.equal(box.events.some(e => e.type === 'pointermove' && e.shiftKey === true), true);
+  assert.equal(box.events.some(e => e.type === 'mousemove' && e.shiftKey === true), true);
+});

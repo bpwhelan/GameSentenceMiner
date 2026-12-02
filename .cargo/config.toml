@@ -1,5 +1,6 @@
-# Optional checkout-specific native build environment.
-include = [{ path = "config.local.toml", optional = true }]
+# Optional checkout-specific native build settings can be passed with
+# `cargo --config path/to/config.local.toml`; Cargo does not support optional
+# config includes, and the former table entry prevented every native build.
 
 [build]
 jobs = 6

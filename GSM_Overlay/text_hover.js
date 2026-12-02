@@ -143,8 +143,12 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
       publishPopupState(point.captured === true);
       return update(point, true);
     },
-    refresh() {
-      if (lastPoint && !projected) { publishedIgnore = null; update(lastPoint, false); }
+    refresh(synthesize = false) {
+      if (lastPoint && !projected) {
+        publishedIgnore = null;
+        if (synthesize) lastSignature = '';
+        update(lastPoint, synthesize);
+      }
     },
     reset() {
       if (lastTarget?.isConnected && !lastTarget.closest(DICTIONARY_SURFACES)) {

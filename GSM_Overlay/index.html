@@ -4745,6 +4745,7 @@ background: rgba(202, 12, 12, 0.692);
   function revealManualOverlayContent() {
     document.body.classList.add('force-visible');
     showTextBoxes();
+    textHover.refresh(true);
   }
 
   function armDeferredManualReveal() {
