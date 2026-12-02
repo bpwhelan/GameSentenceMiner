@@ -568,8 +568,14 @@ pub(crate) fn desktop_renderer_url(app: &AppHandle) -> Result<url::Url, String> 
     {
         return url::Url::parse(dev_url.trim()).map_err(|e| e.to_string());
     }
-    let raw = format!("{}/renderer/index.html", crate::assets::origin());
     let desktop = app.state::<DesktopState>();
+    if !desktop.assets.is_mounted("renderer") {
+        return Err(format!(
+            "Desktop renderer assets are not built or mounted at {}. Run `npm run build` or `npm run build:tauri` before launching.",
+            desktop.app_root.join("dist/renderer").display()
+        ));
+    }
+    let raw = format!("{}/renderer/index.html", crate::assets::origin());
     desktop.assets.url(&raw)
 }
 
