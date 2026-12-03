@@ -93,6 +93,7 @@ out/
 /dist
 /.idea
 *.pyc
+__pycache__/
 /vosk_model_cache
 *.wav
 /GameSentenceMiner.egg-info
@@ -134,9 +135,10 @@ scripts/enter_key_probe.py
 scripts/ocr_metrics_benchmark.py
 electron-src/assets/prerelease.json
 /electron-src/assets/python/*.whl
-/build/lib/GameSentenceMiner
-/build/lib.*
-/build/overlay
+# The root build directory also contains two installer source files.
+/build/*
+!/build/data-directory.ps1
+!/build/installer.nsh
 .hypothesis/
 /.reference
 /.sugoi_hook
@@ -160,7 +162,6 @@ electron-src/assets/prerelease.json
 /native/gsm-ocr/bin
 /native/game-background-hooks/build-*/
 /native/game-background-hooks/bin/
-/build/game-background-hooks/
 /native/gsm-core/target
 /native/gsm-input/target
 /native/gsm-runtime/bin
@@ -171,11 +172,6 @@ electron-src/assets/prerelease.json
 /src-tauri/target-validation/
 /.tmp-ocr-benchmark/
 /src-tauri/gen/
-/build/native-desktop/
-/build/desktop-qt/
-/build/size-audit/
-/build/gsm-python-audit-*/
-/build/mining-settings-preview/
 /src-tauri/.tmp-ocr-benchmark/
 
 # The desktop uses npm. Texthooker tracks its own pnpm lockfile.
@@ -189,3 +185,10 @@ electron-src/assets/prerelease.json
 /native/*/target/
 /.tmp-native-*.json
 /target/
+
+# Client build products can remain on disk when switching branches.
+/clients/android/.gradle/
+/clients/android/**/build/
+/clients/android/local.properties
+/clients/steam-deck/capture/target/
+/clients/steam-deck/dist/
