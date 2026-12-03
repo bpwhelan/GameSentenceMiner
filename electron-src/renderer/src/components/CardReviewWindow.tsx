@@ -18,6 +18,7 @@ type Form = {
   animated: boolean;
   reusedPicture: boolean;
   overlayOnly: boolean;
+  canDisableSession?: boolean;
   canScreenshot: boolean;
   canTranslate: boolean;
   canTts: boolean;
@@ -401,9 +402,9 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
         <label><input type="checkbox" checked={autoplay} onChange={e => {
           const enabled = e.currentTarget.checked;
           setChangedAutoplay(true); setAutoplay(enabled); cancelTimer();
-          void call("autoplay", { enabled }).catch(onError);
+          void call("autoplay", { entry, enabled }).catch(onError);
         }}/>{t("cardReview.autoplay")}</label>
-        {!review && <label><input type="checkbox" checked={disabledSession} onChange={e => {
+        {!review && form.canDisableSession !== false && <label><input type="checkbox" checked={disabledSession} onChange={e => {
           const enabled = e.currentTarget.checked;
           setDisabledSession(enabled); cancelTimer();
           void call("disableSession", { enabled }).catch(onError);

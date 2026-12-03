@@ -39,6 +39,21 @@ fn offline_retries_rollbacks_and_session_boundaries() {
     );
     assert_eq!(db.query_row("SELECT CAST(total_lines AS INTEGER),CAST(total_characters AS INTEGER),CAST(total_reading_time_seconds AS REAL) FROM game_daily_rollup WHERE game_id=?1", [game["id"].as_str().unwrap()],
         |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,f64>(2)?))).unwrap(),(3,18,5.));
+    let context = |radius| h.mobile_mine_context(&path, "phone", first["id"].as_str().unwrap(),
+        game["id"].as_str().unwrap(), radius).unwrap().into_iter().map(|l| l["event"].clone()).collect::<Vec<_>>();
+    assert_eq!(context(0), vec![first["id"].clone()]);
+    assert_eq!(context(-1), vec![first["id"].clone(), second["id"].clone()]);
+    assert!(h.mobile_mine_context(&path,"another phone",first["id"].as_str().unwrap(),game["id"].as_str().unwrap(),1).unwrap().is_empty());
+    let mine = Uuid::new_v4().to_string();
+    let options = json!({"name":"Original profile","anki":{"url":"http://localhost:8765"}});
+    h.begin_mobile_draft(&path,"phone",&mine,"Collection A",&options).unwrap();
+    h.record_mobile_draft(&path,"phone",&mine,41).unwrap();
+    let reopened = History::default();
+    assert_eq!(reopened.mobile_draft(&path,"phone",&mine).unwrap(),Some(("Collection A".into(),options,Some(41))));
+    reopened.finish_mobile_draft(&path,"phone",&mine,42).unwrap();
+    assert!(reopened.mobile_draft(&path,"phone",&mine).unwrap().is_none());
+    assert_eq!(reopened.mobile_mine_source(&path,library,"phone",&mine,first["id"].as_str().unwrap(),
+        game["id"].as_str().unwrap()).unwrap().0,Some(42));
     db.execute(
         "DELETE FROM game_lines WHERE id=?",
         [reply["inserted"][0].as_str().unwrap()],

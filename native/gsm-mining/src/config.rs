@@ -160,6 +160,8 @@ pub struct AnkiConfig {
     pub show_update_confirmation_dialog_v2: bool,
     pub skip_confirmation_for_unvoiced: bool,
     pub auto_accept_timer: i64,
+    #[serde(default)]
+    pub confirmation_preferences: Value,
     pub url: String,
     pub note_type: String,
     pub sentence: AnkiFieldConfig,
@@ -195,6 +197,7 @@ impl Default for AnkiConfig {
             show_update_confirmation_dialog_v2: true,
             skip_confirmation_for_unvoiced: false,
             auto_accept_timer: 10,
+            confirmation_preferences: Value::Null,
             url: "http://127.0.0.1:8765".into(),
             note_type: String::new(),
             sentence: AnkiFieldConfig {
@@ -879,6 +882,27 @@ pub struct ProfileConfig {
 }
 
 impl ProfileConfig {
+    /// Persist processing options without duplicating provider credentials in review files or history.
+    pub fn saved_mining_options(&self) -> Result<Value, String> {
+        let mut saved = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        if let Some(ai) = saved["ai"].as_object_mut() {
+            ai.retain(|key, _| !key.ends_with("_api_key") && !key.ends_with("_access_token"));
+        }
+        Ok(saved)
+    }
+
+    pub fn restore_mining_options(&self, mut saved: Value) -> Result<Self, String> {
+        if let Some(ai) = saved["ai"].as_object_mut() {
+            let original = serde_json::to_value(&self.ai).map_err(|e| e.to_string())?;
+            for (key,value) in original.as_object().into_iter().flatten() {
+                if key.ends_with("_api_key") || key.ends_with("_access_token") {
+                    ai.insert(key.clone(),value.clone());
+                }
+            }
+        }
+        serde_json::from_value(saved).map_err(|e| e.to_string())
+    }
+
     pub fn review_after_session_enabled(&self) -> bool {
         self.anki.enabled && self.features.review_after_session.enabled
     }
@@ -949,6 +973,9 @@ impl ProfileConfig {
         }
 
         if let Some(a) = p.get("anki").and_then(Value::as_object) {
+            cfg.anki.confirmation_preferences = Value::Object(a.iter()
+                .filter(|(key, _)| key.starts_with("confirmation_") || key.as_str() == "autoplay_audio")
+                .map(|(key,value)| (key.clone(),value.clone())).collect());
             if let Some(v) = get_bool(a, "enabled") {
                 cfg.anki.enabled = v;
             }

@@ -1,6 +1,6 @@
 async function remoteDictionary({ reader, text, mine }) {
     try {
-        if (mine && reader !== mine.reader) throw new Error("The desktop dictionary changed. Look up the word again.");
+        if (mine && mine.reader !== "local" && reader !== mine.reader) throw new Error("The desktop dictionary changed. Look up the word again.");
         if (reader === "hachidori") return await hachidori();
         return await yomitan();
     } catch (error) {
@@ -8,6 +8,12 @@ async function remoteDictionary({ reader, text, mine }) {
     }
 
     function selected(results) {
+        if (mine.reader === "local") {
+            const normalize = s => (s || "").normalize("NFKC").replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+            mine.index = results.findIndex(({term}) => term.expression === mine.term &&
+                normalize(term.reading || term.expression) === normalize(mine.reading || mine.term));
+            if (mine.index < 0) throw new Error("The desktop dictionary has no matching entry for " + mine.term + ".");
+        }
         const result = results[mine.index];
         if (result?.term.expression !== mine.term || result.term.reading !== mine.reading) {
             throw new Error("This dictionary entry changed. Look up the word again.");
@@ -58,6 +64,12 @@ async function remoteDictionary({ reader, text, mine }) {
             dictionaryIds: Object.fromEntries(dictionaries.map(d => [d.title, d.id])),
             frequencyDictionaries: dictionaries.filter(d => d.enabled !== false && d.frequencyCount > 0).map(d => d.title)
         };
+        if (mine.reader === "local") {
+            request.gsmOfflineDraft = true;
+            const { note, state } = await send(target, "hd_anki_preflight", { request });
+            if (state !== "draft" || !note?.fields) throw new Error("Update the desktop Hachidori integration to prepare offline cards.");
+            return { note };
+        }
         const check = await send(target, "hd_anki_preflight", { request });
         if (check.state === "duplicate" && !check.canAdd) {
             // The native first-field check can detect a duplicate without fetching its ID.
@@ -107,10 +119,12 @@ async function remoteDictionary({ reader, text, mine }) {
         const { AnkiNoteBuilder } = await import("./js/data/anki-note-builder.js");
         const { TemplateRendererProxy } = await import("./js/templates/template-renderer-proxy.js");
         const builder = globalThis.__gsmRemoteNoteBuilder ??= new AnkiNoteBuilder(api, new TemplateRendererProxy());
+        const { getDynamicTemplates } = await import("./js/data/anki-template-util.js");
+        const staticTemplates = anki.fieldTemplates ?? await api.getDefaultAnkiFieldTemplates();
         const details = { dictionaryEntry: raw[mine.index], cardFormat,
             context: { url: "", sentence: { text: mine.sentence, offset: where.offset },
                 documentTitle: mine.scene, query: text, fullQuery: mine.sentence },
-            template: anki.fieldTemplates ?? await api.getDefaultAnkiFieldTemplates(), tags: anki.tags,
+            template: staticTemplates + getDynamicTemplates(options, dictionaries), tags: anki.tags,
             duplicateScope: anki.duplicateScope, duplicateScopeCheckAllModels: anki.duplicateScopeCheckAllModels,
             resultOutputMode: options.general.resultOutputMode, glossaryLayoutMode: options.general.glossaryLayoutMode,
             compactTags: options.general.compactTags, dictionaryStylesMap: builder.getDictionaryStylesMap(
@@ -124,6 +138,10 @@ async function remoteDictionary({ reader, text, mine }) {
                         idleTimeout: anki.downloadTimeout, languageSummary: (await api.getLanguageSummaries()).find(s => s.iso === options.general.language),
                         enableDefaultAudioSources: options.audio.enableDefaultAudioSources } } });
         }
+        const broken = Object.entries(built.note.fields).filter(([, value]) => /\{[^{}]+-render-error\}/.test(value));
+        if (broken.length) throw new Error("Yomitan could not render " + broken.map(([field]) => field).join(", ") +
+            ". " + built.errors.map(error => error.message || String(error)).join(" "));
+        if (mine.reader === "local") return { note: built.note };
         const warnings = built.errors.map(error => error.message || String(error));
         const [check] = await api.getAnkiNoteInfo([built.note], false);
         const duplicate = existing(check.noteIds);

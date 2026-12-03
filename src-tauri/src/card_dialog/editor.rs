@@ -1,4 +1,4 @@
-use super::{media_tools, settings, string};
+use super::{media_tools, string};
 use crate::{assets, desktop_state::DesktopState, mining::MiningService};
 use gsm_mining::{
     config::{audio_format_spec, AnkiCard, ProfileConfig},
@@ -89,10 +89,11 @@ pub(super) struct Editor {
     pub request: Value,
     pub config: ProfileConfig,
     pub context: Vec<GameLine>,
+    replay_start: Option<f64>,
+    phone_audio: Option<[f64; 2]>,
     pub future: Option<(PathBuf, f64, Vec<GameLine>)>,
     pub dialogues: Vec<Dialogue>,
     pub review: bool,
-    owned_replays: Vec<tempfile::TempDir>,
     label: String,
     dir: tempfile::TempDir,
     pictures: Vec<Picture>,
@@ -129,7 +130,23 @@ impl Editor {
         let video = file(&request["video_path"]);
         let end = parse_iso_to_epoch(string(&request["anki_card_creation_time"]))
             .or_else(|| video.as_deref().and_then(file_mtime_epoch));
+        let replay_start = if review {
+            None
+        } else {
+            video
+                .as_ref()
+                .zip(end)
+                .map(|(path, end)| end - media_tools(app).get_video_duration(path))
+        };
+        let phone_audio = match request.get("phone_audio_window") {
+            Some(window) => serde_json::from_value(window.clone()).ok(),
+            None if request["phone_capture"] == true && (request["audio_path"].is_string() || request["audio_edit_context"].is_object()) =>
+                video.as_ref().zip(end).map(|(p,end)| [end - media_tools(app).get_video_duration(p),end]),
+            None => None,
+        };
         let mut editor = Self {
+            replay_start,
+            phone_audio,
             request,
             config,
             context,
@@ -142,7 +159,6 @@ impl Editor {
                 translation_regenerated: false,
             }],
             review,
-            owned_replays: Vec::new(),
             label,
             dir,
             pictures: Vec::new(),
@@ -246,19 +262,20 @@ impl Editor {
             Some((duration, range, cuts, metadata.source_start))
         });
         let source_is_condensed = condensed.is_some();
-        let (duration, initial_range, initial_cuts) = if let Some((duration, range, cuts, start)) = condensed {
-            if let Some(context) = &mut context {
-                context.range_start = start;
-                context.range_end = start + duration;
-                context.rebase_on_selection_trim = false;
-            }
-            (duration, range, cuts)
-        } else {
-            // Remove an unusable preview before preparing the original card audio.
-            let _ = std::fs::remove_file(&path);
-            let duration = source.as_deref().and_then(prepare).unwrap_or_default();
-            (duration, [0.0, duration], Vec::new())
-        };
+        let (duration, initial_range, initial_cuts) =
+            if let Some((duration, range, cuts, start)) = condensed {
+                if let Some(context) = &mut context {
+                    context.range_start = start;
+                    context.range_end = start + duration;
+                    context.rebase_on_selection_trim = false;
+                }
+                (duration, range, cuts)
+            } else {
+                // Remove an unusable preview before preparing the original card audio.
+                let _ = std::fs::remove_file(&path);
+                let duration = source.as_deref().and_then(prepare).unwrap_or_default();
+                (duration, [0.0, duration], Vec::new())
+            };
         self.audio.push(Audio {
             source: source.unwrap_or_default(),
             url: (duration > 0.0).then(|| self.asset_url(&name)),
@@ -274,13 +291,13 @@ impl Editor {
         key
     }
 
-    pub fn preferences(&self, app: &AppHandle) -> Value {
-        let anki = settings(app);
+    pub fn preferences(&self, _app: &AppHandle) -> Value {
+        let anki = &self.config.anki.confirmation_preferences;
         json!({
-            "timer": if self.review { 0 } else { anki["auto_accept_timer"].as_u64().unwrap_or(10) },
+            "timer": if self.review { 0 } else { self.config.anki.auto_accept_timer },
             "autoplay": anki["autoplay_audio"] == true,
             "step": anki["confirmation_audio_step"].as_f64().filter(|s| *s > 0.0 && *s <= 5.0).unwrap_or(0.25),
-            "gamepad": if anki["confirmation_gamepad_enabled"] == true { anki } else { Value::Null },
+            "gamepad": if anki["confirmation_gamepad_enabled"] == true { anki.clone() } else { Value::Null },
         })
     }
 
@@ -292,7 +309,8 @@ impl Editor {
             "picture": self.pictures[0].url, "previousPicture": self.previous[0].url,
             "animated": self.request["pending_animated"],
             "reusedPicture": self.request["reusing_screenshot"], "overlayOnly": self.request["overlay_only"],
-            "canScreenshot": self.dialogues[0].video.is_some(),
+            "canScreenshot": self.request["has_image"] != false && self.dialogues[0].video.is_some(),
+            "canDisableSession": self.request["phone_capture"] != true,
             "canTranslate": self.config.ai.enabled && !self.config.ai.anki_field.trim().is_empty(),
             "canTts": !matches!(self.config.vad.tts_url.as_str(), "" | "http://127.0.0.1:5050/?term=$s"),
             "audio": self.audio_form(0), "dialogue": self.dialogue_form(app, 0),
@@ -316,29 +334,32 @@ impl Editor {
         })
     }
 
-    fn neighbors(&self, app: &AppHandle, key: usize) -> (Option<GameLine>, Option<GameLine>) {
+    fn neighbors(&self, _app: &AppHandle, key: usize) -> (Option<GameLine>, Option<GameLine>) {
         let lines = &self.dialogues[key].lines;
         let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
             return (None, None);
         };
-        if !self.review {
-            let intake = app.state::<crate::text_intake::Intake>();
-            return (
-                intake.review_neighbor(&first.id, false),
-                intake.review_neighbor(&last.id, true),
-            );
-        }
         let context = self
             .future
             .as_ref()
             .map(|(_, _, lines)| lines.as_slice())
             .unwrap_or(&self.context);
+        let covered = |line: &&GameLine| {
+            self.request["phone_capture"] == true || self.replay_start
+                .is_none_or(|start| line.time_epoch >= start)
+                && (self.review
+                    || self.dialogues[key]
+                        .end
+                        .is_none_or(|end| line.time_epoch <= end))
+        };
         let before = context
             .iter()
             .rev()
+            .filter(covered)
             .find(|line| line.time_epoch < first.time_epoch);
         let after = context
             .iter()
+            .filter(covered)
             .find(|line| line.time_epoch > last.time_epoch);
         (before.cloned(), after.cloned())
     }
@@ -349,7 +370,7 @@ impl Editor {
         json!({
             "id":key, "previous":prev.map(|l| l.text), "next":next.map(|l| l.text),
             "lines": dialogue.lines.iter().map(|l| &l.text).collect::<Vec<_>>(),
-            "visible":!dialogue.lines.is_empty() && dialogue.video.is_some()
+            "visible":!dialogue.lines.is_empty() && (dialogue.video.is_some() || self.request["phone_capture"] == true)
         })
     }
 
@@ -368,7 +389,7 @@ impl Editor {
         } else {
             lines.insert(0, added);
         }
-        let mut video = original.video.clone().ok_or("The replay is unavailable")?;
+        let mut video = original.video.clone();
         let mut end = original.end;
         let tools = self.scratch_tools(app);
         let service = app.state::<Arc<MiningService>>();
@@ -380,15 +401,9 @@ impl Editor {
                     .iter()
                     .any(|line| !self.context.iter().any(|original| original.id == line.id))
             {
-                video = path.clone();
+                video = Some(path.clone());
                 end = Some(*timestamp);
             }
-        }
-        if !self.review && end.is_some_and(|t| lines.last().unwrap().time_epoch + 0.25 > t) {
-            let (dir, saved) = fresh_replay(app).await?;
-            video = saved;
-            end = file_mtime_epoch(&video);
-            self.owned_replays.push(dir);
         }
         let card = AnkiCard {
             note_id: 0,
@@ -405,33 +420,32 @@ impl Editor {
         };
         let sentence = build_selected_lines_sentence(&card, &lines, &self.config);
         let selected_end = lines.last().unwrap();
-        let cutoff = if self.review {
-            self.future
-                .as_ref()
-                .map(|(_, _, lines)| lines.as_slice())
-                .unwrap_or(&self.context)
-                .iter()
-                .find(|l| l.time_epoch > selected_end.time_epoch)
-                .map(|l| l.time_epoch)
-        } else {
-            app.state::<crate::text_intake::Intake>()
-                .review_neighbor(&selected_end.id, true)
-                .map(|l| l.time_epoch)
-        };
+        let cutoff = self
+            .future
+            .as_ref()
+            .map(|(_, _, lines)| lines.as_slice())
+            .unwrap_or(&self.context)
+            .iter()
+            .find(|line| line.time_epoch > selected_end.time_epoch)
+            .map(|line| line.time_epoch);
         let mined =
             crate::mining::session_review::parse_game_line_value(&self.request["mined_line"]);
         let mut audio_result = Value::Null;
         let mut audio = index(&payload["audio"], self.audio.len())?;
-        if self.config.audio.enabled && self.config.anki.sentence_audio.is_active() {
+        let phone = self.request["phone_capture"] == true;
+        let start = if phone {
+            crate::mining::pipeline::phone_audio_start(&lines[0], cutoff, self.phone_audio)
+        } else {
+            Some(lines[0].clone())
+        };
+        if let Some((source, start)) = video.clone().zip(start).filter(|_| self.config.audio.enabled && self.config.anki.sentence_audio.is_active()) {
             let config = self.config.clone();
-            let source = video.clone();
             let full = remove_html_and_cloze_tags(&sentence);
-            let start = lines[0].clone();
-            let pauses = Arc::clone(&service.pause_history);
+            let cutoff = cutoff.filter(|t| !phone || self.phone_audio.is_some_and(|w| *t < w[1]));
             let mut saved_pauses = self.request["pauses"].clone();
             if let Some(array) = self.request["future_pauses"]
                 .as_array()
-                .filter(|_| video != self.dialogues[0].video.clone().unwrap_or_default())
+                .filter(|_| video != self.dialogues[0].video)
             {
                 saved_pauses = json!(array);
             }
@@ -446,7 +460,9 @@ impl Editor {
                 gsm_mining::policy::extract_replay_audio(
                     &media,
                     &vad,
-                    local_pauses.as_ref().unwrap_or(&pauses),
+                    &local_pauses.unwrap_or_else(|| {
+                        gsm_mining::pause_gaps::PauseHistory::new(&media.temp_dir)
+                    }),
                     &source,
                     &start,
                     cutoff,
@@ -459,21 +475,39 @@ impl Editor {
                 )
             })
             .await
-            .map_err(|e| e.to_string())??;
-            let path = file(&json!(&replay.final_audio_output))
-                .or_else(|| file(&json!(&replay.vad_trimmed_audio)));
-            audio_result = serde_json::to_value(&replay).map_err(|e| e.to_string())?;
-            audio = self.add_audio(
-                &tools,
-                path,
-                replay.audio_edit_context,
-                audio_result["vad_result"].clone(),
-            );
+            .map_err(|e| e.to_string())
+            .and_then(|result| result);
+            match replay {
+                Ok(replay) => {
+                    let path = file(&json!(&replay.final_audio_output))
+                        .or_else(|| file(&json!(&replay.vad_trimmed_audio)));
+                    audio_result = serde_json::to_value(&replay).map_err(|e| e.to_string())?;
+                    audio = self.add_audio(&tools, path, replay.audio_edit_context, audio_result["vad_result"].clone());
+                }
+                Err(error) if phone => {
+                    crate::desktop_log::warn(app, "mining", format!("Phone dialogue audio unavailable: {error}"));
+                    audio = self.add_audio(&tools, None, None, Value::Null);
+                }
+                Err(error) => return Err(error),
+            }
+        } else if phone && self.audio[audio].duration > 0. {
+            audio = self.add_audio(&tools, None, None, Value::Null);
         }
         let mut translation = string(&payload["translation"]).to_owned();
         let mut regenerated = false;
         if payload["refreshTranslation"] == true && self.config.ai.enabled {
-            if let Ok(result) = super::translate(app, &self.config, &sentence, &lines[0]).await {
+            if let Ok(result) = super::translate(
+                app,
+                &self.config,
+                &sentence,
+                &lines[0],
+                self.future
+                    .as_ref()
+                    .map(|(_, _, lines)| lines.as_slice())
+                    .unwrap_or(&self.context),
+            )
+            .await
+            {
                 if !result.trim().is_empty() {
                     translation = result;
                     regenerated = true;
@@ -483,7 +517,7 @@ impl Editor {
         let key = self.dialogues.len();
         self.dialogues.push(Dialogue {
             lines,
-            video: Some(video),
+            video,
             end,
             audio_result,
             translation_regenerated: regenerated,
@@ -625,7 +659,11 @@ impl Editor {
         let shift = old_start - context.range_start;
         let duration = context.range_end - context.range_start;
         let expand_selection = |[start, end]: [f64; 2]| {
-            if left { [0.0, end * scale + shift] } else { [start * scale, duration] }
+            if left {
+                [0.0, end * scale + shift]
+            } else {
+                [start * scale, duration]
+            }
         };
         let initial_range = expand_selection(audio.initial_range);
         let initial_cuts = audio.initial_cuts.clone();
@@ -656,9 +694,15 @@ impl Editor {
         let graph = filter.graph().ok_or("Missing audio filter")?;
         let output = tools.unique_temp_path(".wav");
         let args = vec![
-            "-nostdin".into(), "-hide_banner".into(), "-loglevel".into(), "error".into(),
-            "-i".into(), input.to_string_lossy().into_owned(),
-            "-af".into(), graph.into(), output.to_string_lossy().into_owned(),
+            "-nostdin".into(),
+            "-hide_banner".into(),
+            "-loglevel".into(),
+            "error".into(),
+            "-i".into(),
+            input.to_string_lossy().into_owned(),
+            "-af".into(),
+            graph.into(),
+            output.to_string_lossy().into_owned(),
         ];
         tools.run_ffmpeg_checked(&args, 0)?;
         audio.filters.insert(filter, output.clone());
@@ -667,10 +711,12 @@ impl Editor {
 
     pub fn audio_filter(&mut self, app: &AppHandle, payload: &Value) -> Result<Value, String> {
         let key = index(&payload["audio"], self.audio.len())?;
-        let filter: AudioFilter = serde_json::from_value(payload["filter"].clone())
-            .map_err(|e| e.to_string())?;
+        let filter: AudioFilter =
+            serde_json::from_value(payload["filter"].clone()).map_err(|e| e.to_string())?;
         let output = self.filtered_audio(app, key, filter)?;
-        Ok(json!(self.asset_url(&output.file_name().unwrap().to_string_lossy())))
+        Ok(json!(
+            self.asset_url(&output.file_name().unwrap().to_string_lossy())
+        ))
     }
 
     pub fn result(&mut self, app: &AppHandle, edit: Edit) -> Result<Value, String> {
@@ -706,18 +752,21 @@ impl Editor {
                 let keep = keep_ranges(audio.duration, edit.start, edit.end, &edit.cuts)?;
                 bounds = [keep[0][0], keep.last().unwrap()[1]];
                 let original = if audio.source_is_condensed {
-                    keep_ranges(audio.duration, audio.initial_range[0], audio.initial_range[1], &audio.initial_cuts)?
+                    keep_ranges(
+                        audio.duration,
+                        audio.initial_range[0],
+                        audio.initial_range[1],
+                        &audio.initial_cuts,
+                    )?
                 } else {
                     vec![[0.0, audio.duration]]
                 };
                 if filtered.is_some() || keep != original {
-                    let input = filtered.as_deref().or(audio.wav.as_deref()).unwrap_or(&audio.source);
-                    output = render_ranges(
-                        &self.scratch_tools(app),
-                        &self.config,
-                        input,
-                        &keep,
-                    )?;
+                    let input = filtered
+                        .as_deref()
+                        .or(audio.wav.as_deref())
+                        .unwrap_or(&audio.source);
+                    output = render_ranges(&self.scratch_tools(app), &self.config, input, &keep)?;
                     modified = true;
                 }
             }
@@ -746,34 +795,13 @@ impl Editor {
         } else {
             Value::Null
         };
-        let mut replay = dialogue.video.clone();
-        let mut current_picture = picture.result.clone();
-        let mut previous_picture = previous.result.clone();
+        let replay = dialogue.video.clone();
+        let current_picture = picture.result.clone();
+        let previous_picture = previous.result.clone();
         if !self.review {
             let tools = media_tools(app);
             if output.starts_with(self.dir.path()) {
                 output = handoff(&tools, &output)?;
-            }
-            if let Some(source) = replay.as_ref().filter(|path| {
-                self.owned_replays
-                    .iter()
-                    .any(|dir| path.starts_with(dir.path()))
-            }) {
-                replay = Some(handoff(&tools, source)?);
-            }
-            for picture in [&mut current_picture, &mut previous_picture] {
-                if picture.is_object()
-                    && self.owned_replays.iter().any(|dir| {
-                        Path::new(string(&picture["source_path"])).starts_with(dir.path())
-                    })
-                {
-                    if picture["source_path"] == json!(dialogue.video) {
-                        picture["source_path"] = json!(replay);
-                    } else {
-                        picture["source_path"] =
-                            json!(handoff(&tools, Path::new(string(&picture["source_path"])))?);
-                    }
-                }
             }
             for (list, key) in [
                 (&mut self.pictures, edit.picture),
@@ -929,29 +957,6 @@ fn render_ranges(
     ]);
     tools.run_ffmpeg_checked(&args, 0)?;
     Ok(output)
-}
-
-async fn fresh_replay(app: &AppHandle) -> Result<(tempfile::TempDir, PathBuf), String> {
-    let path = crate::mining::save_stable_replay(app).await?;
-    let dir = tempfile::Builder::new()
-        .prefix("gsm-card-replay-")
-        .tempdir_in(media_tools(app).temp_dir)
-        .map_err(|e| e.to_string())?;
-    let replay = dir
-        .path()
-        .join(path.file_name().ok_or("Invalid replay file")?);
-    std::fs::hard_link(&path, &replay)
-        .or_else(|_| std::fs::copy(&path, &replay).map(|_| ()))
-        .map_err(|e| e.to_string())?;
-    if app
-        .state::<Arc<MiningService>>()
-        .load_config()?
-        .paths
-        .remove_video
-    {
-        let _ = std::fs::remove_file(path);
-    }
-    Ok((dir, replay))
 }
 
 #[cfg(test)]

@@ -234,6 +234,34 @@ pub(crate) async fn fetch_character_context(
     }
 }
 
+pub(crate) async fn translate_mined_sentence(
+    app: &AppHandle,
+    service: &MiningService,
+    config: &ProfileConfig,
+    lines: &[GameLine],
+    current: &GameLine,
+    sentence: &str,
+    scene: &str,
+) -> String {
+    let characters = fetch_character_context(app, service, config, scene).await;
+    service
+        .ai
+        .translate(
+            config,
+            gsm_mining::ai::TranslationRequest {
+                lines,
+                sentence,
+                current_line: Some(current),
+                game_title: scene,
+                character_context: &characters,
+                custom_prompt: None,
+                force_refresh: false,
+                translation_only: false,
+            },
+        )
+        .await
+}
+
 fn check_tags_for_should_update(card: &AnkiCard, config: &ProfileConfig) -> bool {
     let card_tags_lower: Vec<String> = card.tags.iter().map(|t| t.to_lowercase()).collect();
     if !config.anki.tags_to_check.is_empty() {
@@ -409,7 +437,7 @@ pub fn spawn_card_processing(
             "AnkiConnect polling"
         };
         log.emit("INFO", format_args!("Mining started via {source}"));
-        if let Err(err) = process_card(&app, &service, note_id, event, &log).await {
+        if let Err(err) = process_card(&app, &service, note_id, event, None, &log).await {
             log.emit(
                 "ERROR",
                 format_args!("Mining failed after {:.2?}: {err}", started.elapsed()),
@@ -431,26 +459,76 @@ pub fn spawn_card_processing(
     });
 }
 
+pub(crate) struct PhoneCapture {
+    pub config: ProfileConfig,
+    pub anki_profile: String,
+    pub lines: Vec<GameLine>,
+    pub selected: GameLine,
+    pub replay: Option<PathBuf>,
+    pub has_image: bool,
+    pub audio_window: Option<[f64; 2]>,
+    pub end_epoch: f64,
+}
+
+/// Intersect a dialogue interval with the actual phone recording before applying desktop trims.
+pub(crate) fn phone_audio_start(first: &GameLine, next: Option<f64>, window: Option<[f64; 2]>) -> Option<GameLine> {
+    let [begin, end] = window?;
+    if first.time_epoch >= end || next.is_some_and(|t| t <= begin) {
+        return None;
+    }
+    let mut first = first.clone();
+    first.time_epoch = first.time_epoch.max(begin);
+    Some(first)
+}
+
+pub(crate) async fn process_phone_card(
+    app: &AppHandle,
+    service: &Arc<MiningService>,
+    note_id: u64,
+    capture: PhoneCapture,
+) -> Result<u64, String> {
+    let log = MiningLog {
+        app,
+        note_id,
+        started: Instant::now(),
+    };
+    log.emit(
+        "INFO",
+        format_args!(
+            "Mining started via GSM-Lite (audio={}, screenshot={})",
+            capture.audio_window.is_some(), capture.has_image
+        ),
+    );
+    process_card(app, service, note_id, None, Some(capture), &log).await
+}
+
 async fn process_card(
     app: &AppHandle,
     service: &Arc<MiningService>,
     note_id: u64,
     event: Option<gsm_mining::beacon::BeaconNoteEvent>,
+    phone: Option<PhoneCapture>,
     log: &MiningLog<'_>,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let data_dir = app
         .state::<crate::settings::Settings>()
         .paths
         .active
         .clone();
     let config_path = data_dir.join("config.json");
-    let mut config = service.load_config()?;
+    let mut config = match &phone {
+        Some(p) => p.config.clone(),
+        None => service.load_config()?,
+    };
+    if phone.is_some() {
+        config.anki.show_update_confirmation_dialog_v2 = true;
+    }
     if !config.anki.enabled {
         log.emit(
             "INFO",
             format_args!("Skipped because Anki mining is disabled"),
         );
-        return Ok(());
+        return Ok(note_id);
     }
     let anki_url = reqwest::Url::parse(&config.anki.url)
         .map_err(|e| format!("Invalid AnkiConnect URL: {e}"))?;
@@ -485,12 +563,22 @@ async fn process_card(
                         "INFO",
                         format_args!("Skipped because the note no longer exists in Anki"),
                     );
-                    return Ok(());
+                    return Ok(note_id);
                 }
             }
         }
     };
 
+    // This note was created with the selected phone recording during offline sync.
+    if phone.is_none()
+        && card.tags.iter().any(|tag| {
+            tag.strip_prefix("gsm_mobile_")
+                .is_some_and(|id| id.len() == 32 && uuid::Uuid::parse_str(id).is_ok())
+        })
+    {
+        log.emit("INFO", format_args!("Phone mine received by AnkiBeacon/poller. Mobile sync owns this note's enhancements."));
+        return Ok(note_id);
+    }
     // Auto-repair capitalization / casing drift on configured Anki field names.
     let repairs = card.repair_config_fields(&mut config.anki);
     if !repairs.is_empty() {
@@ -515,7 +603,7 @@ async fn process_card(
             "INFO",
             format_args!("Skipped by the profile's Anki tag rules"),
         );
-        return Ok(());
+        return Ok(note_id);
     }
 
     // Warn once per (profile, model) if configured fields do not exist on this note type.
@@ -551,10 +639,23 @@ async fn process_card(
     let word_plain = remove_html_and_cloze_tags(&word);
     let _word_guard = service.track_word_in_progress(&word_plain);
 
-    let card_created_epoch = now_epoch();
-
-    let snapshot = app.state::<crate::text_intake::Intake>().mining_context();
-    let obs_scene = app.state::<crate::obs::Obs>().current_scene_name();
+    let card_created_epoch = phone.as_ref().map_or_else(now_epoch, |p| p.end_epoch);
+    let (snapshot, obs_scene) = match &phone {
+        Some(p) => (
+            crate::text_intake::context::MiningContext {
+                lines: p.lines.clone(),
+                selected_lines: vec![p.selected.clone()],
+                current_game: p.selected.scene.clone(),
+                last_overlay_scan_line: None,
+                replay_buffer_length: 60.,
+            },
+            String::new(),
+        ),
+        None => (
+            app.state::<crate::text_intake::Intake>().mining_context(),
+            app.state::<crate::obs::Obs>().current_scene_name(),
+        ),
+    };
     let game_name = if !obs_scene.is_empty() {
         obs_scene.clone()
     } else if !snapshot.current_game.trim().is_empty() {
@@ -678,7 +779,7 @@ async fn process_card(
             "INFO",
             format_args!("Skipped because no matching dialogue line was found"),
         );
-        return Ok(());
+        return Ok(note_id);
     };
     log.emit(
         "INFO",
@@ -754,7 +855,7 @@ async fn process_card(
         ..Default::default()
     };
 
-    if !session_review {
+    if !session_review && phone.is_none() {
         let prior_selection_result: Option<(String, AnkiUpdateResult)> =
             sentence_cache_key.as_ref().and_then(|k| {
                 let cache = service.sentence_audio_cache.lock().unwrap();
@@ -837,38 +938,39 @@ async fn process_card(
         let ai_line = mined_line.clone();
         let ai_game = effective_game_name.clone();
         ai_task = Some(tauri::async_runtime::spawn(async move {
-            let char_ctx = fetch_character_context(&ai_app, &ai_service, &ai_cfg, &ai_game).await;
-            ai_service
-                .ai
-                .translate(
-                    &ai_cfg,
-                    gsm_mining::ai::TranslationRequest {
-                        lines: &ai_lines,
-                        sentence: &ai_sentence,
-                        current_line: Some(&ai_line),
-                        game_title: &ai_game,
-                        character_context: &char_ctx,
-                        custom_prompt: None,
-                        force_refresh: false,
-                        translation_only: false,
-                    },
-                )
-                .await
+            translate_mined_sentence(
+                &ai_app,
+                &ai_service,
+                &ai_cfg,
+                &ai_lines,
+                &ai_line,
+                &ai_sentence,
+                &ai_game,
+            )
+            .await
         }));
     }
 
     // --- Determine if we need a replay video ---
-    let want_audio = config.audio.enabled
+    let audio_start = match &phone {
+        Some(p) => phone_audio_start(&start_line, next_line_epoch, p.audio_window),
+        None => Some(start_line.clone()),
+    };
+    let want_audio = audio_start.is_some()
+        && config.audio.enabled
         && !assets.reused_audio
         && field_should_write(&card, "sentence_audio_field", &HashMap::new(), &config.anki);
-    let want_screenshot = config.screenshot.enabled
+    let want_screenshot = phone.as_ref().is_none_or(|p| p.has_image)
+        && config.screenshot.enabled
         && !assets.reused_screenshot
         && field_should_write(&card, "picture_field", &HashMap::new(), &config.anki);
-    let want_prev_screenshot = config.screenshot.enabled
+    let want_prev_screenshot = phone.is_none()
+        && config.screenshot.enabled
         && previous_line.is_some()
         && assets.prev_screenshot_in_anki.is_empty()
         && field_should_write(&card, "previous_image_field", &HashMap::new(), &config.anki);
-    let want_video_field = field_should_write(&card, "video_field", &HashMap::new(), &config.anki);
+    let want_video_field =
+        phone.is_none() && field_should_write(&card, "video_field", &HashMap::new(), &config.anki);
     let need_replay = want_audio || want_screenshot || want_prev_screenshot || want_video_field;
     log.emit("DEBUG", format_args!(
         "Enhancement plan: audio={want_audio}, screenshot={want_screenshot}, previous_screenshot={want_prev_screenshot}, video={want_video_field}, ai={want_ai}, reused_audio={}, reused_screenshot={}",
@@ -884,7 +986,14 @@ async fn process_card(
     let mut video_path: Option<PathBuf> = None;
     let mut remove_video_after = false;
 
-    if need_replay {
+    let pauses = if phone.is_some() {
+        Arc::new(gsm_mining::pause_gaps::PauseHistory::new(&temp_dir))
+    } else {
+        Arc::clone(&service.pause_history)
+    };
+    if let Some(p) = &phone {
+        video_path = p.replay.clone();
+    } else if need_replay {
         let replay_started = Instant::now();
         if let Some(ref clip) = matched_clip {
             log.emit("INFO", format_args!("Preparing replay from a saved clip"));
@@ -949,9 +1058,9 @@ async fn process_card(
             let audio_handle = if want_audio {
                 let tools_c = media_tools.clone();
                 let vad_c = Arc::clone(&service.vad);
-                let pauses_c = Arc::clone(&service.pause_history);
+                let pauses_c = Arc::clone(&pauses);
                 let vp_c = vp.clone();
-                let sl_c = start_line.clone();
+                let sl_c = audio_start.clone().expect("checked audio availability");
                 let ml_c = mined_line.clone();
                 let full_txt = remove_html_and_cloze_tags(&sentence);
                 let gn = effective_game_name.clone();
@@ -977,7 +1086,17 @@ async fn process_card(
                 None
             };
 
-            let ss_handle = if want_screenshot {
+            if want_screenshot && phone.is_some() {
+                if let Some([start,end]) = phone.as_ref().and_then(|p| p.audio_window) {
+                    ss_time = (mined_line.time_epoch - start).clamp(0.0,end-start);
+                    assets.screenshot_timestamp = ss_time;
+                }
+                assets.screenshot_path = vp
+                    .with_file_name("frame.png")
+                    .to_string_lossy()
+                    .into_owned();
+            }
+            let ss_handle = if want_screenshot && phone.is_none() {
                 let tools_c = media_tools.clone();
                 let vp_c = vp.clone();
                 let ml_c = mined_line.clone();
@@ -1045,7 +1164,8 @@ async fn process_card(
                         assets.audio_path = res.final_audio_output.clone();
                         start_time = res.start_time;
                         end_time = res.end_time;
-                        use_voice = res.vad_result.success || !res.final_audio_output.is_empty();
+                        // An unvoiced clip can still be available to audition in review.
+                        use_voice = res.vad_result.success;
                         vad_result = Some(res.vad_result);
                         audio_edit_context = res.audio_edit_context;
                     }
@@ -1083,7 +1203,10 @@ async fn process_card(
                 .as_ref()
                 .map(|v| v.end)
                 .unwrap_or_else(|| (end_time - start_time).max(0.0));
-            if want_screenshot && should_animate_screenshot(&config, vad_result.as_ref()) {
+            if phone.is_none()
+                && want_screenshot
+                && should_animate_screenshot(&config, vad_result.as_ref())
+            {
                 assets.pending_animated = true;
                 assets.animated = true;
                 assets.animated_video_path = vp.to_string_lossy().into_owned();
@@ -1136,20 +1259,32 @@ async fn process_card(
         // Durable Session Review save (if enabled, replaces immediate confirmation dialog).
         let mut review_fallback =
             config.features.review_after_session.enabled && !assets.reused_audio;
-        if review_fallback && video_path.is_some() {
+        if review_fallback && (video_path.is_some() || phone.is_some()) {
             let review_started = Instant::now();
+            let collection_name = match &phone {
+                Some(p) => Ok(p.anki_profile.clone()),
+                None => anki_active_profile(&http, &anki_url).await,
+            };
             if let Some(anki_profile) = log.optional(
                 "Finding the Anki profile for session review",
-                anki_active_profile(&http, &anki_url).await,
+                collection_name,
             ) {
                 let tools_c = media_tools.clone();
-                let pauses_c = Arc::clone(&service.pause_history);
+                let pauses_c = Arc::clone(&pauses);
                 let data_c = data_dir.clone();
                 let cfg_c = config.clone();
+                let phone_capture = phone.is_some();
+                let phone_audio = phone.as_ref().and_then(|p| p.audio_window);
                 let card_c = card.clone();
                 let assets_c = assets.clone();
-                let vp_c = video_path.clone().unwrap();
-                let all_c = all_lines.clone();
+                let vp_c = video_path.clone();
+                let all_c = all_lines
+                    .iter()
+                    .filter(|line| {
+                        line.scene == mined_line.scene && line.session_id == mined_line.session_id
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
                 let ml_c = mined_line.clone();
                 let sel_c = selected_lines.clone();
                 let sent_c = sentence.clone();
@@ -1163,7 +1298,9 @@ async fn process_card(
                         &cfg_c,
                         &card_c,
                         &assets_c,
-                        &vp_c,
+                        phone_capture,
+                        phone_audio,
+                        vp_c.as_deref(),
                         &all_c,
                         Some(&ml_c),
                         &sel_c,
@@ -1222,7 +1359,7 @@ async fn process_card(
                     log.started.elapsed()
                 ),
             );
-            let dialog = Dialog::AnkiConfirmation(Box::new(gui_dialog::AnkiConfirmation {
+            let dialog = gui_dialog::AnkiConfirmation {
                 expression: word.clone(),
                 sentence: sentence.clone(),
                 screenshot_path: (!assets.screenshot_path.is_empty())
@@ -1260,9 +1397,35 @@ async fn process_card(
                     )
                 },
                 anki_card_creation_time: Some(epoch_to_local_iso(card_created_epoch)),
-            }));
-
-            match gui_dialog::open(app, dialog).await {
+            };
+            let mut request = serde_json::to_value(dialog).map_err(|e| e.to_string())?;
+            request["phone_capture"] = json!(phone.is_some());
+            request["phone_audio_window"] = json!(phone.as_ref().and_then(|p| p.audio_window));
+            request["has_image"] = json!(phone.as_ref().is_none_or(|p| p.has_image));
+            request["pauses"] = json!(pauses
+                .get_pauses_between(card_created_epoch - replay_len.max(60.), card_created_epoch));
+            let context = all_lines
+                .iter()
+                .filter(|l| l.scene == mined_line.scene && l.session_id == mined_line.session_id)
+                .cloned()
+                .collect();
+            let reply = crate::card_dialog::open_confirmation(
+                app,
+                request,
+                config.clone(),
+                context,
+                phone.is_none(),
+            )
+            .await;
+            if let Some(p) = &phone {
+                if anki_active_profile(&http, &anki_url).await? != p.anki_profile {
+                    return Err(format!(
+                        "Open Anki profile {} to finish this mine",
+                        p.anki_profile
+                    ));
+                }
+            }
+            match reply {
                 Ok(Value::Null) => {
                     log.emit(
                         "INFO",
@@ -1274,7 +1437,7 @@ async fn process_card(
                             let _ = std::fs::remove_file(vp);
                         }
                     }
-                    return Ok(());
+                    return Ok(note_id);
                 }
                 Ok(Value::Array(items)) if items.len() >= 7 => {
                     let meta = items.get(7).cloned().unwrap_or(Value::Null);
@@ -1289,7 +1452,7 @@ async fn process_card(
                                 let _ = std::fs::remove_file(vp);
                             }
                         }
-                        return Ok(());
+                        return Ok(note_id);
                     }
                     if meta["action"].as_str() == Some("cancel") {
                         log.emit("INFO", format_args!("Card confirmation cancelled"));
@@ -1298,7 +1461,7 @@ async fn process_card(
                                 let _ = std::fs::remove_file(vp);
                             }
                         }
-                        return Ok(());
+                        return Ok(note_id);
                     }
 
                     use_voice = items[0].as_bool().unwrap_or(use_voice);
@@ -1399,7 +1562,7 @@ async fn process_card(
                                 let _ = std::fs::remove_file(vp);
                             }
                         }
-                        return Ok(());
+                        return Ok(note_id);
                     }
                     log.emit(
                         "WARNING",
@@ -1505,6 +1668,14 @@ async fn process_card(
         // Each queued note has its own replay. Let it open before waiting for an
         // earlier card on the same line to finish writing history and reuse caches.
         _line_guard = Some(line_lock.lock().await);
+    }
+    if let Some(p) = &phone {
+        if anki_active_profile(&http, &anki_url).await? != p.anki_profile {
+            return Err(format!(
+                "Open Anki profile {} to finish this mine",
+                p.anki_profile
+            ));
+        }
     }
     let encoding_started = Instant::now();
     // 1) Encode the accepted screenshot, or the initial image for after-session review.
@@ -2118,13 +2289,15 @@ async fn process_card(
         }
     }
 
-    app.state::<crate::text_intake::Intake>().mined(
-        &line_id,
-        now_epoch(),
-        &translation,
-        &effective_game_name,
-        mined_line.excluded_from_stats,
-    );
+    if phone.is_none() {
+        app.state::<crate::text_intake::Intake>().mined(
+            &line_id,
+            now_epoch(),
+            &translation,
+            &effective_game_name,
+            mined_line.excluded_from_stats,
+        );
+    }
 
     // Notify the optional session review and compatibility UI.
     if let Ok(runtime) = crate::runtime::get(app) {
@@ -2185,5 +2358,5 @@ async fn process_card(
         !assets.audio_in_anki.is_empty(), !assets.screenshot_in_anki.is_empty(),
         !assets.prev_screenshot_in_anki.is_empty(), !assets.video_in_anki.is_empty(), log.started.elapsed()
     ));
-    Ok(())
+    Ok(final_note_id)
 }

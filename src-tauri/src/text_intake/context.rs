@@ -89,12 +89,6 @@ impl Session {
     }
 }
 impl Intake {
-    pub(crate) fn review_neighbor(&self, id: &str, next: bool) -> Option<GameLine> {
-        let state = self.state.lock().unwrap();
-        let (before, after) = state.reader.adjacent(state.reader.get(id)?);
-        (if next { after } else { before }).map(|index| state.game_line(index))
-    }
-
     pub fn translated(&self, target: &GameLine, text: &str) {
         self.state
             .lock()

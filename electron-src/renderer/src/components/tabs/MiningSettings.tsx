@@ -1669,20 +1669,18 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                     </div>
                 </section>
 
-                {confirmationEnabled && afterSession && sessionReviewFields.length > 0 && (
                     <section className="mining-card">
                         <div className="mining-card-head">
                             <h3>{t('mining.sections.session_review')}</h3>
                         </div>
                         <div className="mining-card-body">
-                            {sessionReviewFields.map((f) => renderFieldRow(f))}
+                            {confirmationEnabled && afterSession && sessionReviewFields.map((f) => renderFieldRow(f))}
                             <button type="button" className="mining-inline-btn"
                                 onClick={() => void invokeIpc('sessionReview.open').catch((e) => setError(String(e)))}>
                                 {t('cardReview.reviewNow')}
                             </button>
                         </div>
                     </section>
-                )}
 
                 {confirmationEnabled && !afterSession && (
                     <>

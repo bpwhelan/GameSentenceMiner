@@ -17,18 +17,24 @@ use tokio::{
 };
 
 pub const PORT: u16 = 7279;
+pub enum SnapshotMode {
+    Latest,
+    Fresh,
+    Result(uuid::Uuid),
+}
 pub enum Request {
     Pair(String),
     HistoryGames,
     HistoryCreate { library: String, title: String },
     HistoryUpload(Value),
+    MobileMine { mine: Value, image_bytes: usize, audio_bytes: usize, digest: [u8; 32] },
     Stream {
         scene: String,
         format: Format,
         portrait: bool,
     },
     Feed(String),
-    Snapshot(String),
+    Snapshot(String, SnapshotMode),
     Lookup(String),
     Dictionary(String),
     Mine {
@@ -111,6 +117,27 @@ fn parse_action(data: &Value) -> Result<Request, String> {
             title: data["title"].as_str().ok_or("Missing title")?.to_owned(),
         }),
         Some("historyUpload") => Ok(Request::HistoryUpload(data["batch"].clone())),
+        Some(action @ ("mobileMine" | "mobileMineStereo" | "mobileMineClip")) => {
+            let stereo = action != "mobileMine";
+            let size = |name: &str, max: u64| data[name].as_u64().filter(|n| *n <= max)
+                .map(|n| n as usize).ok_or("Invalid mobile media length");
+            let image_bytes = size("imageBytes", 1_900_000)?;
+            let audio_bytes = size("audioBytes", if stereo { 60 * 48_000 * 4 } else { 60 * 16_000 * 2 })?;
+            let digest = data["sha256"].as_str().and_then(|s| STANDARD.decode(s).ok())
+                .and_then(|bytes| bytes.try_into().ok()).ok_or("Invalid mobile media digest")?;
+            if audio_bytes % (if stereo { 4 } else { 2 }) != 0 { return Err("Invalid PCM16 length".into()); }
+            let mut mine = data["mine"].as_object().cloned().ok_or("Invalid mobile selection")?;
+            if action == "mobileMineClip" {
+                let start = mine.get("audioStartMs").and_then(Value::as_i64).ok_or("Missing mobile clip clock")?;
+                if (audio_bytes > 0 && !(1..=253402300799999).contains(&start)) || (audio_bytes == 0 && start != 0) {
+                    return Err("Invalid mobile clip clock".into());
+                }
+            } else {
+                mine.remove("audioStartMs");
+            }
+            mine.insert("stereo".into(), Value::Bool(stereo));
+            Ok(Request::MobileMine { mine: Value::Object(mine), image_bytes, audio_bytes, digest })
+        }
         Some("pair") => {
             let device = data["device"].as_str().unwrap_or_default().trim();
             if device.is_empty()
@@ -142,7 +169,14 @@ fn parse_action(data: &Value) -> Result<Request, String> {
             };
             let scene = format!("{platform} - {game}");
             if data["action"] == "snapshot" {
-                return Ok(Request::Snapshot(scene));
+                let mode = if let Some(id) = data.get("frameId") {
+                    SnapshotMode::Result(id.as_str().and_then(|s| s.parse().ok()).ok_or("Invalid screenshot ID")?)
+                } else if data["fresh"] == true {
+                    SnapshotMode::Fresh
+                } else {
+                    SnapshotMode::Latest
+                };
+                return Ok(Request::Snapshot(scene, mode));
             }
             if data["action"] == "mine" {
                 let field = |key: &str, max: usize| -> Result<String, String> {

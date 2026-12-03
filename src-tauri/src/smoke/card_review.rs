@@ -85,10 +85,54 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     Ok(json!({"confirmation_ms":confirmation_ms,"review_render_ms":render_ms}))
 }
 
-pub(super) async fn mining(app: &AppHandle) -> Result<Value, String> {
+pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String> {
+    let phone = suite.starts_with("phone-review");
+    let silent_phone = suite == "phone-review-silence";
+    let text_only = suite == "phone-review-text";
     let service = app.state::<std::sync::Arc<crate::mining::MiningService>>();
     let started = Instant::now();
-    crate::mining::pipeline::spawn_card_processing(app.clone(), service.inner().clone(), 101, None);
+    let job = if phone {
+        let root = app
+            .state::<crate::settings::Settings>()
+            .paths
+            .active
+            .clone();
+        let mut selected: gsm_mining::text::GameLine = serde_json::from_value(json!({"id":"phone-fixture",
+            "text":"本を読む","scene":"EVE R","source":"mobile","session_id":"phone-session","time_epoch":1700000000.0})).map_err(|e|e.to_string())?;
+        let mut previous = selected.clone();
+        previous.id = "older".into();
+        previous.text = "さっき".into();
+        previous.time_epoch -= 120.;
+        let mut next = selected.clone();
+        next.id = "later".into();
+        next.text = "そして".into();
+        next.time_epoch += 2.;
+        selected.prev_id = Some(previous.id.clone());
+        selected.next_id = Some(next.id.clone());
+        let capture = crate::mining::pipeline::PhoneCapture {
+            config: service.load_config()?,
+            anki_profile: "Fixture".into(),
+            lines: vec![previous, selected.clone(), next],
+            selected,
+            replay: (!text_only).then(|| root.join("output/Clips/day/line/replay.mp4")),
+            audio_window: (!text_only).then_some([1700000000., 1700000004.]),
+            has_image: !text_only,
+            end_epoch: 1700000004.,
+        };
+        let service = service.inner().clone();
+        let handle = app.clone();
+        Some(tauri::async_runtime::spawn(async move {
+            crate::mining::pipeline::process_phone_card(&handle, &service, 101, capture).await
+        }))
+    } else {
+        crate::mining::pipeline::spawn_card_processing(
+            app.clone(),
+            service.inner().clone(),
+            101,
+            None,
+        );
+        None
+    };
     let label = "gsm-session-review";
     wait(
         app,
@@ -112,20 +156,48 @@ pub(super) async fn mining(app: &AppHandle) -> Result<Value, String> {
     let id = &list["entries"][0]["id"];
     let form = invoke("cardDialog.form", json!({"entry":id})).await?;
     let duration = form["audio"]["duration"].as_f64().ok_or("Missing audio")?;
-    if duration < 1.0 || form["animated"] != true {
+    if silent_phone && (form["audio"]["vadRan"] != true || form["audio"]["voice"] != false) {
+        return Err("Silence did not reach review as an unvoiced clip".into());
+    }
+    if phone
+        && (list["entries"][0]["scene"] != "EVE R"
+            || (!text_only && form["picture"].as_str().is_none_or(str::is_empty)))
+    {
+        return Err("Missing phone capture in the review window".into());
+    }
+    if (!text_only && duration < 1.0) || form["animated"] != !phone {
         return Err("The queued review did not include editable audio and an animation".into());
+    }
+    let mut edited = form.clone();
+    if phone {
+        if form["dialogue"]["previous"] != "さっき" || form["dialogue"]["next"] != "そして"
+            || form["dialogue"]["visible"] != true || (!text_only && duration > 2.2) {
+            return Err(format!("Missing surrounding text or wrong initial audio interval: {form}"));
+        }
+        for after in [false, true] {
+            edited = invoke("cardDialog.dialogue", json!({"entry":id,"dialogue":edited["dialogue"]["id"],
+                "audio":edited["audio"]["id"],"next":after,"translation":""})).await?;
+        }
+        let duration = edited["audio"]["duration"].as_f64().unwrap_or_default();
+        if edited["dialogue"]["lines"] != json!(["さっき","本を読む","そして"])
+            || (text_only && duration != 0.) || (!text_only && !(3.7..4.2).contains(&duration)) {
+            return Err(format!("Unexpected expanded phone selection: {edited}"));
+        }
     }
     let result = invoke(
         "cardDialog.save",
         json!({"entry":id, "edit":{
-            "sentence":form["sentence"],"translation":form["translation"],"voice":true,
-            "nsfw":false,"audio":0,"start":0.25,"end":0.75,"cuts":[],
-            "picture":0,"previousPicture":0,"dialogue":0
+            "sentence":edited["sentence"],"translation":edited["translation"],"voice":!silent_phone && !text_only,
+            "nsfw":false,"audio":edited["audio"]["id"],"start":0.25,"end":0.75,"cuts":[],
+            "picture":0,"previousPicture":0,"dialogue":edited["dialogue"]["id"]
         }}),
     )
     .await?;
     if result != "saved" {
         return Err(format!("Review edit did not save: {result}"));
+    }
+    if let Some(job) = job {
+        job.await.map_err(|e| e.to_string())??;
     }
     Ok(json!({"editor_ms":editor_ms, "total_ms":started.elapsed().as_millis()}))
 }

@@ -207,6 +207,20 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
         if frame["ocrSource"] != "auto" || !frame["capturedAt"].is_number() {
             return Err("The reader started another OCR scan after Auto OCR had processed the game.".into());
         }
+        let fresh = json!({"action":"snapshot","game":"Capture fixture","fresh":true});
+        let (preview, _) = connect(port, &key, fresh).await?;
+        if let Some(id) = preview["pending"].as_str() {
+            if preview["lines"] != json!([]) || preview["image"].as_str().is_none() {
+                return Err("Pending screenshot included stale OCR or no image".into());
+            }
+            let result = json!({"action":"snapshot","game":"Capture fixture","frameId":id});
+            let (read, _) = connect(port, &key, result).await?;
+            if read["capturedAt"] != preview["capturedAt"] || !read["lines"].is_array() {
+                return Err("Recognition did not match the frozen screenshot".into());
+            }
+        } else if preview["ocrSource"] != "auto" || !preview["image"].is_string() {
+            return Err("Fresh screenshot was neither recognized nor pending".into());
+        }
         let other_game = json!({"action":"snapshot","game":"Unshared game"});
         if connect(port, &key, other_game).await.is_ok() {
             return Err("A snapshot succeeded for a game the device was not sharing".into());

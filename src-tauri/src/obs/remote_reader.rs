@@ -4,9 +4,11 @@ use gsm_overlay::{
     engines::Engines,
     pipeline::{self, Projection, TextBox},
 };
+use gsm_runtime::remote_capture::SnapshotMode;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -31,6 +33,7 @@ struct Session {
     // Keep the sentences of frames actually opened on the client. Automatic
     // recognition can advance many times while the player reads one popup.
     opened: VecDeque<(Uuid, Arc<HashMap<String, String>>)>,
+    frozen: Option<(Uuid, Arc<image::RgbaImage>, u128)>,
 }
 
 struct OcrFrame {
@@ -42,6 +45,7 @@ struct OcrFrame {
 
 struct Frame {
     id: Uuid,
+    pixels: u64,
     packet: Value,
     sentences: Arc<HashMap<String, String>>,
 }
@@ -50,6 +54,7 @@ impl Frame {
     fn new(
         bytes: &[u8],
         size: (u32, u32),
+        pixels: u64,
         language: &str,
         boxes: Vec<TextBox>,
         warning: Option<String>,
@@ -74,6 +79,7 @@ impl Frame {
         }
         Self {
             id,
+            pixels,
             sentences: Arc::new(sentences),
             packet: json!({
                 "image":format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)),
@@ -85,10 +91,10 @@ impl Frame {
 }
 
 impl OcrFrame {
-    fn prepare(self, source: &str, warning: Option<String>) -> Result<Frame, String> {
+    fn jpeg(image: &image::RgbaImage) -> Result<(Vec<u8>, (u32, u32)), String> {
         // The coordinates refer to the source image. Resizing the JPEG keeps the
         // same aspect ratio and does not change the normalized hit targets.
-        let size = self.image.dimensions();
+        let size = image.dimensions();
         let longest = size.0.max(size.1);
         let scaled;
         let preview = if longest > 1280 {
@@ -96,18 +102,38 @@ impl OcrFrame {
                 ((u64::from(axis) * 1280 + u64::from(longest) / 2) / u64::from(longest)).max(1)
                     as u32
             };
-            scaled = image::imageops::thumbnail(&self.image, scale(size.0), scale(size.1));
+            scaled = image::imageops::thumbnail(image, scale(size.0), scale(size.1));
             &scaled
         } else {
-            &self.image
+            image
         };
         let mut bytes = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82)
             .encode_image(preview)
             .map_err(err)?;
-        let mut frame = Frame::new(&bytes, size, &self.language, self.lines, warning, source);
-        frame.packet["width"] = json!(preview.width());
-        frame.packet["height"] = json!(preview.height());
+        Ok((bytes, preview.dimensions()))
+    }
+
+    fn fingerprint(image: &image::RgbaImage) -> u64 {
+        let mut hash = DefaultHasher::new();
+        image.dimensions().hash(&mut hash);
+        image.as_raw().hash(&mut hash);
+        hash.finish()
+    }
+
+    fn prepare(self, source: &str, warning: Option<String>) -> Result<Frame, String> {
+        let (bytes, (w, h)) = Self::jpeg(&self.image)?;
+        let mut frame = Frame::new(
+            &bytes,
+            self.image.dimensions(),
+            Self::fingerprint(&self.image),
+            &self.language,
+            self.lines,
+            warning,
+            source,
+        );
+        frame.packet["width"] = json!(w);
+        frame.packet["height"] = json!(h);
         frame.packet["capturedAt"] = json!(self.captured_at);
         Ok(frame)
     }
@@ -151,6 +177,7 @@ impl Reader {
             ready,
             obs_input: None,
             opened: VecDeque::new(),
+            frozen: None,
         });
         Lease(self)
     }
@@ -250,6 +277,7 @@ impl Obs {
         app: &tauri::AppHandle,
         identity: &str,
         scene: &str,
+        mode: SnapshotMode,
     ) -> Result<Value, String> {
         let reader = &self.0.remote.reader;
         let (owner, mut ready) = reader.subscribe(identity, scene)?;
@@ -257,10 +285,32 @@ impl Obs {
         if session["remote_capture"] != true || session["scene"] != scene {
             return Err("The shared game is no longer the active capture.".into());
         }
+        if let SnapshotMode::Result(id) = mode {
+            let _scan = reader.scan.lock().await;
+            let (image, at) = {
+                let active = reader.active.lock().unwrap();
+                let (_, image, at) = active
+                    .as_ref()
+                    .filter(|s| s.id == owner)
+                    .and_then(|s| s.frozen.as_ref())
+                    .filter(|f| f.0 == id)
+                    .ok_or("This screenshot has expired. Refresh the reader.")?;
+                (image.clone(), *at)
+            };
+            let mut result = self
+                .recognize_reader_image(app, owner, (*image).clone(), at)
+                .await?;
+            result.as_object_mut().unwrap().remove("image");
+            return Ok(result);
+        }
         let status = app
             .state::<crate::ocr::Ocr>()
             .command(json!({"action":"status"}))?;
-        if status["isRunning"] == true && status["manual"] == false && status["paused"] == false {
+        if matches!(mode, SnapshotMode::Latest)
+            && status["isRunning"] == true
+            && status["manual"] == false
+            && status["paused"] == false
+        {
             let latest = ready.borrow_and_update().clone();
             if let Some(frame) = latest {
                 return reader.open(owner, &frame);
@@ -274,10 +324,6 @@ impl Obs {
                 }
             }
         }
-        let _scan = reader
-            .scan
-            .try_lock()
-            .map_err(|_| "A screenshot is already being read.")?;
         let captured_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -318,6 +364,41 @@ impl Obs {
             .map_err(err)?
             .map_err(err)?
         };
+        if matches!(mode, SnapshotMode::Fresh) {
+            let latest = ready.borrow().clone();
+            let id = Uuid::new_v4();
+            if let Some(frame) = latest.filter(|f| f.pixels == OcrFrame::fingerprint(&image)) {
+                return reader.open(owner, &frame);
+            }
+            let (image, preview) = tokio::task::spawn_blocking(move || -> Result<_, String> {
+                let (bytes,(w,h)) = OcrFrame::jpeg(&image)?;
+                let preview = json!({"width":w,"height":h,"lines":[],"capturedAt":captured_at,"pending":id,
+                    "image":format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))});
+                Ok((image, preview))
+            }).await.map_err(err)??;
+            let mut active = reader.active.lock().unwrap();
+            let session = active
+                .as_mut()
+                .filter(|s| s.id == owner)
+                .ok_or("The shared game changed.")?;
+            session.frozen = Some((id, Arc::new(image), captured_at));
+            return Ok(preview);
+        }
+        let _scan = reader
+            .scan
+            .try_lock()
+            .map_err(|_| "A screenshot is already being read.")?;
+        self.recognize_reader_image(app, owner, image, captured_at)
+            .await
+    }
+
+    async fn recognize_reader_image(
+        &self,
+        app: &tauri::AppHandle,
+        owner: Uuid,
+        image: image::RgbaImage,
+        captured_at: u128,
+    ) -> Result<Value, String> {
         let paths = self.paths()?;
         let profile = paths.profile()?;
         let policy = crate::ocr_coordinator::try_read_ocr_thread_policy(app);
@@ -351,7 +432,7 @@ impl Obs {
         })
         .await
         .map_err(err)??;
-        reader.open(owner, &frame)
+        self.0.remote.reader.open(owner, &frame)
     }
 }
 

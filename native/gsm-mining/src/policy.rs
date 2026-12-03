@@ -682,7 +682,7 @@ pub fn extract_replay_audio(
                     ctx.timing_fallback = true;
                 }
                 let rec_str = rec_path.to_string_lossy().into_owned();
-                let mut vr = VadResult::new(false, 0.0, 0.0, "No VAD");
+                let mut vr = VadResult::new(!config.vad.do_vad_postprocessing, 0.0, 0.0, "No VAD");
                 vr.output_audio = rec_str.clone();
                 vr.trimmed_audio_path = rec_str.clone();
                 return Ok(ReplayAudioResult {

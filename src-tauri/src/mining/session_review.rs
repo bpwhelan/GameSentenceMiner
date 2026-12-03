@@ -76,7 +76,12 @@ pub fn epoch_to_local_iso(epoch: f64) -> String {
                 .format("%Y-%m-%dT%H:%M:%S%.6f")
                 .to_string()
         })
-        .unwrap_or_else(|| Local::now().naive_local().format("%Y-%m-%dT%H:%M:%S%.6f").to_string())
+        .unwrap_or_else(|| {
+            Local::now()
+                .naive_local()
+                .format("%Y-%m-%dT%H:%M:%S%.6f")
+                .to_string()
+        })
 }
 
 fn media_copy_name(source: &Path) -> String {
@@ -86,12 +91,12 @@ fn media_copy_name(source: &Path) -> String {
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
     let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let raw = if ext.eq_ignore_ascii_case(".png") && (name.contains("_raw") || name.contains("frame_"))
-    {
-        "_raw"
-    } else {
-        ""
-    };
+    let raw =
+        if ext.eq_ignore_ascii_case(".png") && (name.contains("_raw") || name.contains("frame_")) {
+            "_raw"
+        } else {
+            ""
+        };
     format!("{}{raw}{ext}", Uuid::new_v4().simple())
 }
 
@@ -104,6 +109,10 @@ fn line_entry_json(line: &GameLine, role: &str) -> Value {
         "source": line.source,
         "role": role,
     });
+    // Phone hooks can emit several lines in one millisecond. Keep their receipt order on reopen.
+    if line.source.as_deref() == Some("mobile") {
+        obj["time_epoch"] = json!(line.time_epoch);
+    }
     if let Some(first) = line.first_seen_time_epoch {
         obj["first_seen_time"] = json!(epoch_to_local_iso(first));
     }
@@ -160,7 +169,9 @@ pub fn save_pending_review(
     config: &ProfileConfig,
     card: &AnkiCard,
     assets: &MediaAssets,
-    video_path: &Path,
+    phone_capture: bool,
+    phone_audio: Option<[f64; 2]>,
+    video_path: Option<&Path>,
     all_lines: &[GameLine],
     game_line: Option<&GameLine>,
     selected_lines: &[GameLine],
@@ -174,7 +185,7 @@ pub fn save_pending_review(
     tools: &MediaTools,
     pauses: &PauseHistory,
 ) -> Result<PendingReviewHandle, String> {
-    if !video_path.is_file() {
+    if video_path.is_some_and(|p| !p.is_file()) {
         return Err("The replay could not be saved for later review.".into());
     }
     if anki_profile.trim().is_empty() {
@@ -186,13 +197,23 @@ pub fn save_pending_review(
 
     let result: Result<PendingReviewHandle, String> = (|| {
         let mut copied = HashMap::new();
-        let replay_name = keep_file(&folder, &mut copied, &video_path.to_string_lossy(), true);
-        if replay_name.is_empty() {
-            return Err("Could not retain the replay for session review.".into());
-        }
-        let capture_end_epoch = file_mtime_epoch(video_path)
-            .ok_or_else(|| format!("stat {}", video_path.display()))?;
-        let duration = tools.get_video_duration(video_path).max(0.0);
+        let (replay_name, capture_end_epoch, duration) = if let Some(video) = video_path {
+            let name = keep_file(&folder, &mut copied, &video.to_string_lossy(), true);
+            if name.is_empty() {
+                return Err("Could not retain the replay for session review.".into());
+            }
+            (
+                Some(name),
+                file_mtime_epoch(video).ok_or_else(|| format!("stat {}", video.display()))?,
+                tools.get_video_duration(video).max(0.),
+            )
+        } else {
+            (
+                None,
+                game_line.ok_or("Missing review dialogue")?.time_epoch,
+                0.,
+            )
+        };
         let capture_start_epoch = capture_end_epoch - duration;
 
         let selected: Vec<&GameLine> = if !selected_lines.is_empty() {
@@ -212,9 +233,9 @@ pub fn save_pending_review(
             included.insert(gl.id.clone(), gl.clone());
         }
         for l in all_lines {
-            if duration > 0.0
+            if phone_capture || (duration > 0.0
                 && l.time_epoch >= capture_start_epoch
-                && l.time_epoch <= capture_end_epoch
+                && l.time_epoch <= capture_end_epoch)
             {
                 included.entry(l.id.clone()).or_insert_with(|| l.clone());
             }
@@ -247,15 +268,23 @@ pub fn save_pending_review(
 
         let edit_data = audio_edit_context.map(|ctx| {
             let mut val = serde_json::to_value(ctx).unwrap_or(Value::Null);
-            val["source_audio_path"] =
-                json!(keep_file(&folder, &mut copied, &ctx.source_audio_path, false));
+            val["source_audio_path"] = json!(keep_file(
+                &folder,
+                &mut copied,
+                &ctx.source_audio_path,
+                false
+            ));
             val
         });
         let vad_data = vad_result.map(|v| {
             let mut val = serde_json::to_value(v).unwrap_or(Value::Null);
             val["output_audio"] = json!(keep_file(&folder, &mut copied, &v.output_audio, false));
-            val["trimmed_audio_path"] =
-                json!(keep_file(&folder, &mut copied, &v.trimmed_audio_path, false));
+            val["trimmed_audio_path"] = json!(keep_file(
+                &folder,
+                &mut copied,
+                &v.trimmed_audio_path,
+                false
+            ));
             val
         });
 
@@ -280,7 +309,9 @@ pub fn save_pending_review(
             json!({})
         };
 
+        let profile = config.saved_mining_options()?;
         let data = json!({
+            "profile": profile,
             "version": 1,
             "status": "pending",
             "created_at": Local::now().to_rfc3339(),
@@ -298,6 +329,9 @@ pub fn save_pending_review(
             "translation": translation,
             "scene": scene,
             "line_id": game_line.map(|l| l.id.clone()),
+            "has_image": !assets.screenshot_path.is_empty() || !card.tags.iter().any(|t| t.starts_with("gsm_mobile_")),
+            "phone_capture": phone_capture,
+            "phone_audio_window": phone_audio,
             "selected_ids": selected.iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
             "fields": fields_map,
             "tags": card.tags,
@@ -333,7 +367,11 @@ pub fn record_initial_update(
     updated_fields: &HashMap<String, String>,
     assets: &MediaAssets,
 ) -> Result<(), String> {
-    if let Some(fields_obj) = handle.data.get_mut("fields").and_then(|v| v.as_object_mut()) {
+    if let Some(fields_obj) = handle
+        .data
+        .get_mut("fields")
+        .and_then(|v| v.as_object_mut())
+    {
         for (k, v) in updated_fields {
             fields_obj.insert(k.clone(), Value::String(v.clone()));
         }
@@ -408,18 +446,11 @@ pub fn extract_audio_for_review(
     vad: &VadSystem,
     http_client: &reqwest::Client,
 ) -> Result<Value, String> {
-    let video_path = PathBuf::from(
-        payload["video_path"]
-            .as_str()
-            .ok_or("missing video_path")?,
-    );
-    let game_line =
-        parse_game_line_value(&payload["game_line"]).ok_or("invalid game_line")?;
+    let video_path = PathBuf::from(payload["video_path"].as_str().ok_or("missing video_path")?);
+    let game_line = parse_game_line_value(&payload["game_line"]).ok_or("invalid game_line")?;
     let next_line_epoch = parse_epoch_value(&payload["next_line_time"]);
     let anki_card_creation_epoch = parse_epoch_value(&payload["anki_card_creation_time"]);
-    let mined_line = payload
-        .get("mined_line")
-        .and_then(parse_game_line_value);
+    let mined_line = payload.get("mined_line").and_then(parse_game_line_value);
     let full_text = payload["full_text"].as_str().unwrap_or(&game_line.text);
     let game_name = payload["game_name"]
         .as_str()
@@ -454,8 +485,8 @@ pub fn attach_future_replay(
     if !video_path.is_file() || targets.is_empty() {
         return Ok(0);
     }
-    let capture_end_epoch = file_mtime_epoch(video_path)
-        .ok_or_else(|| format!("stat {}", video_path.display()))?;
+    let capture_end_epoch =
+        file_mtime_epoch(video_path).ok_or_else(|| format!("stat {}", video_path.display()))?;
     let duration = tools.get_video_duration(video_path).max(0.0);
     let capture_start_epoch = capture_end_epoch - duration;
     let pause_spans: Vec<[f64; 2]> = pauses
@@ -488,7 +519,8 @@ pub fn attach_future_replay(
         let Ok(review_val) = serde_json::from_str::<Value>(&raw_review) else {
             continue;
         };
-        if review_val["status"].as_str() != Some("pending") || entry_folder.join("future").exists() {
+        if review_val["status"].as_str() != Some("pending") || entry_folder.join("future").exists()
+        {
             continue;
         }
         let original_lines = target["original_lines"]
@@ -508,11 +540,7 @@ pub fn attach_future_replay(
 
         let required_ok = original_lines
             .iter()
-            .filter(|l| {
-                l["id"]
-                    .as_str()
-                    .is_some_and(|id| selected_ids.contains(id))
-            })
+            .filter(|l| l["id"].as_str().is_some_and(|id| selected_ids.contains(id)))
             .chain(future_lines.iter())
             .all(|l| {
                 parse_line_epoch(l)
@@ -534,7 +562,8 @@ pub fn attach_future_replay(
             .unwrap_or_else(|| ".mp4".into());
         let dest_name = format!("replay{ext}");
         let dest = staged.join(&dest_name);
-        let copied = fs::hard_link(video_path, &dest).is_ok() || fs::copy(video_path, &dest).is_ok();
+        let copied =
+            fs::hard_link(video_path, &dest).is_ok() || fs::copy(video_path, &dest).is_ok();
         if copied {
             let mut merged: HashMap<String, Value> = HashMap::new();
             for l in original_lines.into_iter().chain(future_lines) {

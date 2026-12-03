@@ -141,7 +141,7 @@ pub(super) fn save_game_character_summary(
 }
 
 impl MinedLine {
-    pub(super) fn update(self, conn: &mut Connection) -> Result<bool> {
+    pub(super) fn update(self, conn: &Connection) -> Result<bool> {
         // One atomic UPDATE preserves tokenization, sync triggers, and media
         // written by a second card finishing against the same line. Legacy
         // rows can store NULL, an empty string or invalid JSON for note_ids.

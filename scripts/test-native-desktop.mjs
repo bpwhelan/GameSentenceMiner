@@ -32,7 +32,10 @@ for(const mode of targets) {
   const pythonless = mode === 'pythonless';
   const miningSettings = mode === 'mining-settings';
   const cardReview = mode === 'card-review';
-  const miningReview = mode === 'mining-review';
+  const silentPhone = mode === 'phone-review-silence';
+  const textOnlyPhone = mode === 'phone-review-text';
+  const phoneReview = mode === 'phone-review' || silentPhone || textOnlyPhone;
+  const miningReview = mode === 'mining-review' || phoneReview;
   if (speech && (!process.env.GSM_WINDOWS_AUDIO_HELPER || !process.env.GSM_WINDOWS_SAPI_HELPER)) {
     throw Error('Set GSM_WINDOWS_AUDIO_HELPER and GSM_WINDOWS_SAPI_HELPER to the compiled speech fixture.');
   }
@@ -76,6 +79,7 @@ for(const mode of targets) {
   }
   let reviewedSentence = '本を読む';
   const animationWrites = [];
+  const phoneAudioWrites = [];
   const uploads = new Map();
   if (miningReview) {
     const tools = process.env.GSM_SMOKE_FFMPEG_DIR;
@@ -83,17 +87,28 @@ for(const mode of targets) {
     await fs.symlink(tools, path.join(profile, 'ffmpeg'), process.platform === 'win32' ? 'junction' : 'dir');
     const clip = path.join(profile, 'output', 'Clips', 'day', 'line');
     await fs.mkdir(clip, {recursive:true});
+    if (silentPhone) {
+      const assets = path.join(appRoot, 'resources', 'assets');
+      await fs.mkdir(assets, {recursive:true});
+      await fs.symlink(path.join(resources, 'resources', 'assets', 'fireredvad'), path.join(assets, 'fireredvad'),
+        process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    const audioSource = silentPhone ? 'anullsrc=r=48000:cl=stereo' : 'sine=frequency=440';
     execFileSync(path.join(tools, 'ffmpeg'), ['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15',
-      '-f','lavfi','-i','sine=frequency=440','-t','4','-c:v','mpeg4','-c:a','aac',path.join(clip,'replay.mp4')], {windowsHide:true});
+      '-f','lavfi','-i',audioSource,'-t','4','-c:v','mpeg4','-c:a','aac',path.join(clip,'replay.mp4')], {windowsHide:true});
     await fs.writeFile(path.join(clip, 'manifest.json'), JSON.stringify({clip:{file:'replay.mp4',end_time:'2026-01-01T00:00:04Z'},
       lines:[{id:'fixture',time:'2026-01-01T00:00:01Z',role:'selected',text:reviewedSentence,scene:'Fixture'}]}));
+    if (phoneReview) {
+      execFileSync(path.join(tools,'ffmpeg'), ['-v','error','-i',path.join(clip,'replay.mp4'),'-frames:v','1',path.join(clip,'frame.png')], {windowsHide:true});
+      await fs.utimes(path.join(clip,'replay.mp4'),1700000004,1700000004);
+    }
     const fields = {Vocabulary:'読む', Sentence:reviewedSentence, Picture:'', SentenceAudio:''};
     ankiFixture = createHttpServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const {action, params} = JSON.parse(Buffer.concat(chunks));
       let result = {version:6,getActiveProfile:'Fixture',findNotes:[],guiSelectedNotes:[],modelNames:[]}[action] ?? null;
-      if (action === 'notesInfo') result = [{noteId:101,modelName:'Mining',tags:['fixture-mining'],cards:[201],
+      if (action === 'notesInfo') result = [{noteId:101,modelName:'Mining',tags:phoneReview ? ['fixture-mining','gsm_mobile_0123456789ab4def80123456789abcde'] : ['fixture-mining'],cards:[201],
         fields:Object.fromEntries(Object.entries(fields).map(([name,value],order)=>[name,{value,order}]))}];
       if (action === 'storeMediaFile') {
         uploads.set(params.filename, Buffer.from(params.data, 'base64'));
@@ -112,6 +127,10 @@ for(const mode of targets) {
           }
         }
         Object.assign(fields,params.note.fields);
+        if (phoneReview) {
+          phoneAudioWrites.push(fields.SentenceAudio);
+          reviewedSentence = fields.Sentence;
+        }
         if (params.note.fields.Picture) animationWrites.push(fields.Picture);
       }
       response.setHeader('Content-Type','application/json');
@@ -147,7 +166,7 @@ for(const mode of targets) {
     await fs.writeFile(path.join(entry, 'replay.mkv'), '');
     await fs.writeFile(path.join(entry, 'manifest.json'), JSON.stringify({ clip: { file: 'replay.mkv' }, lines: [] }));
     await fs.writeFile(path.join(entry, 'review.json'), JSON.stringify({
-      version: 1, status: 'pending', profile_name: 'Default', created_at: '2026-11-21T10:00:00Z',
+      version: 1, status: 'pending', profile_name: 'Earlier game profile', created_at: '2026-11-21T10:00:00Z',
       scene: 'Fixture', note_id: 101, model_name: 'Mining', anki_profile: 'Fixture',
       anki_url: 'http://127.0.0.1:' + ankiFixture.address().port,
       anki_config: { word_field: 'Vocabulary', sentence_field: 'Sentence', picture_field: 'Picture',
@@ -286,7 +305,7 @@ for(const mode of targets) {
         ...(longplay || capture ? {paths:{output_folder:path.join(profile,'output'),remove_video:false,copy_trimmed_replay_to_output_folder:capture}} : {}),
         ...(capture ? {screenshot:{extension:'jpg',width:160,height:0,trim_black_bars_wip:false}} : {}),
         ...(miningReview ? {paths:{output_folder:path.join(profile,'output')},
-          vad:{do_vad_postprocessing:false},screenshot:{animated:true,animated_settings:{extension:'avif',only_when_voice:false}},
+          vad:{do_vad_postprocessing:silentPhone},screenshot:{animated:true,animated_settings:{extension:'avif',only_when_voice:false}},
         } : {}),
         features:{generate_longplay:longplay,...(miningReview ? {review_after_session:{enabled:true,open_on_card_queued:true}} : {})},obs:capture ? {host:'127.0.0.1',port:Number(process.env.GSM_SMOKE_OBS_PORT),open_obs:false,close_obs:false} :
           {disable_recording:true, ...(offlineObs ? {host:'127.0.0.1',port:Number(process.env.GSM_SMOKE_AREA_OBS_PORT || offlineObs.address().port),open_obs:false,close_obs:false} : {})},
@@ -349,7 +368,24 @@ for(const mode of targets) {
     if (cardReview && reviewedSentence !== '小説を読む') {
       throw Error(`Session review did not update the fixture note: ${reviewedSentence}`);
     }
-    if (miningReview) {
+    if (phoneReview) {
+      if (!textOnlyPhone && (!animationWrites[0]?.includes('<img') || ![...uploads.values()].some(bytes => bytes.length > 1000))) {
+        throw Error('Phone media failed to reach the collection');
+      }
+      if (!phoneAudioWrites.length || phoneAudioWrites.some(audio => (silentPhone || textOnlyPhone) ? audio !== '' : !audio.startsWith('[sound:'))) {
+        throw Error('Unexpected phone SentenceAudio before or after review: ' + JSON.stringify(phoneAudioWrites));
+      }
+      if (!reviewedSentence.includes('さっき') || !reviewedSentence.includes('そして')) {
+        throw Error('The reviewed Anki sentence lost its surrounding lines: ' + reviewedSentence);
+      }
+      if (silentPhone) {
+        const log = await fs.readFile(path.join(profile, 'logs', 'desktop.log'), 'utf8');
+        if (!/VAD=FIRERED, detected_voice=false, VAD_success=false/i.test(log) || log.includes('VAD reported:')) {
+          throw Error('FireRed did not complete voice detection on the silent fixture');
+        }
+      }
+    }
+    if (miningReview && !phoneReview) {
       const {strict:assert} = await import('node:assert');
       assert.equal(animationWrites.length,2,'Expected a background AVIF and an edited replacement');
       const durations = [];

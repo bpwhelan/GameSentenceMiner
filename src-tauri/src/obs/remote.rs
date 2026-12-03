@@ -1,5 +1,7 @@
 #[path = "remote_preview.rs"]
 mod preview;
+#[path = "mobile_mine.rs"]
+mod mobile_mine;
 #[path = "remote_reader.rs"]
 mod reader;
 use super::*;
@@ -18,6 +20,7 @@ const STREAM_ENDED: &str = "Remote hosting stopped or a newer stream took over";
 pub(super) struct Host {
     server: AsyncMutex<Option<Server>>,
     stream: AsyncMutex<()>,
+    mobile_mines: AsyncMutex<()>,
     latest_stream: Mutex<Option<CancellationToken>>,
     prompt: Arc<AsyncMutex<Option<Instant>>>,
     scene: Mutex<Option<String>>,
@@ -175,8 +178,21 @@ impl Obs {
             }
             Ok((identity, action @ (Request::HistoryGames | Request::HistoryCreate { .. } | Request::HistoryUpload(_)))) =>
                 mobile_history(app, identity, action).await,
+            Ok((identity, Request::MobileMine { mine, image_bytes, audio_bytes, digest })) => {
+                use tokio::io::AsyncReadExt;
+                let mut body = vec![0; image_bytes + audio_bytes];
+                match tokio::time::timeout(Duration::from_secs(30), socket.read_exact(&mut body)).await {
+                    Ok(Ok(_)) => {
+                        let _guard = self.0.remote.mobile_mines.lock().await;
+                        // A slow translation or backup provider can outlive the phone's connection.
+                        // Finish under the same lease so its retry can recover the original note.
+                        mobile_mine::finish(app, &identity, mine, body, image_bytes, digest).await
+                    }
+                    _ => Err("Mobile media transfer was interrupted".into()),
+                }
+            }
             Ok((_, Request::Feed(scene))) => remote_feed(app, &scene).await,
-            Ok((identity, Request::Snapshot(scene))) => self.reader_snapshot(app, &identity, &scene).await,
+            Ok((identity, Request::Snapshot(scene, mode))) => self.reader_snapshot(app, &identity, &scene, mode).await,
             Ok((_, Request::Dictionary(text))) => tokio::select! {
                 _ = stopped.cancelled() => return,
                 r = crate::reader_service::remote_dictionary(app, &text, None) => r,

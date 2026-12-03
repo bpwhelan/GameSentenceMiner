@@ -1,4 +1,5 @@
 //! Route desktop dialog requests to their native windows.
+use tauri::Manager;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -139,7 +140,10 @@ pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, Strin
         }
         Dialog::AnkiConfirmation(_) => {
             let request = serde_json::to_value(dialog).map_err(|e| e.to_string())?;
-            crate::card_dialog::open_confirmation(app, request).await
+            let config = app.state::<std::sync::Arc<crate::mining::MiningService>>().load_config()?;
+            let lines = request["selected_lines"].as_array().into_iter().flatten()
+                .filter_map(crate::mining::session_review::parse_game_line_value).collect();
+            crate::card_dialog::open_confirmation(app, request, config, lines, true).await
         }
         Dialog::Settings {
             root_tab_key,

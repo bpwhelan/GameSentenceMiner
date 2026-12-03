@@ -36,13 +36,12 @@ impl Entry {
         Ok(Self { path, data })
     }
 
-    fn matches(&self, profile: &ProfileConfig, status: &str) -> bool {
-        self.data["status"] == status
-            && self.data["profile_name"] == profile.name
-            && self.data["anki_url"] == profile.anki.url
-    }
-
     fn config(&self, mut profile: ProfileConfig) -> ProfileConfig {
+        if let Some(saved) = self.data.get("profile") {
+            if let Ok(snapshot) = profile.restore_mining_options(saved.clone()) {
+                return snapshot;
+            }
+        }
         // Python and Rust saved the same manifest with different representations of Anki field settings.
         let snapshot = json!({"anki":self.data["anki_config"],"audio":self.data["audio_config"],"screenshot":self.data["screenshot_config"]});
         let compatible =
@@ -99,46 +98,46 @@ pub(super) async fn wait_for_mining(app: &AppHandle, id: &str) {
     .await;
 }
 
-fn entries(app: &AppHandle, config: &ProfileConfig, status: &str) -> Vec<Entry> {
+fn entries(app: &AppHandle, status: &str) -> Vec<Entry> {
     let mut rows: Vec<_> = fs::read_dir(root(app))
         .into_iter()
         .flatten()
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_dir()))
         .filter_map(|entry| Entry::read(entry.path()).ok())
-        .filter(|entry| entry.matches(config, status))
+        .filter(|entry| entry.data["status"] == status)
         .collect();
     rows.sort_by(|a, b| string(&a.data["created_at"]).cmp(string(&b.data["created_at"])));
     rows
 }
 
-fn active(app: &AppHandle) -> Result<ProfileConfig, String> {
-    app.state::<Arc<MiningService>>().load_config()
+fn original_profile(app: &AppHandle, entry: &Entry) -> ProfileConfig {
+    app.state::<Arc<MiningService>>()
+        .named_profile(string(&entry.data["profile_name"]))
 }
 
 fn pending(app: &AppHandle, id: &str) -> Result<(Entry, ProfileConfig), String> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Err("Invalid saved review ID".into());
     }
-    let profile = active(app)?;
     let path = root(app).join(id);
     if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
         return Err("This review is no longer pending".into());
     }
     let entry = Entry::read(path)?;
-    if !entry.matches(&profile, "pending") {
-        return Err("This review is no longer pending for the current profile".into());
+    if entry.data["status"] != "pending" {
+        return Err("This review is no longer pending".into());
     }
+    let profile = original_profile(app, &entry);
     Ok((entry, profile))
 }
 
 pub(super) fn count(app: &AppHandle) -> usize {
-    active(app).map_or(0, |config| entries(app, &config, "pending").len())
+    entries(app, "pending").len()
 }
 
 pub(super) fn list(app: &AppHandle) -> Result<Value, String> {
-    let profile = active(app)?;
-    let queue = entries(app, &profile, "pending")
+    let queue = entries(app, "pending")
         .into_iter()
         .map(|entry| {
             json!({
@@ -171,12 +170,18 @@ fn inside_file(directory: &Path, name: &str) -> Option<PathBuf> {
     (path.starts_with(&root) && path.is_file()).then_some(path)
 }
 
-fn manifest(directory: &Path) -> Result<(Value, PathBuf, Vec<GameLine>), String> {
+fn manifest(directory: &Path) -> Result<(Value, Option<PathBuf>, Vec<GameLine>), String> {
     let file =
         inside_file(directory, "manifest.json").ok_or("The saved replay manifest is missing")?;
     let data = gsm_settings::read_object(&file)?;
-    let video = inside_file(directory, string(&data["clip"]["file"]))
-        .ok_or("The saved replay is missing")?;
+    let video = if data["clip"]["file"].is_null() {
+        None
+    } else {
+        Some(
+            inside_file(directory, string(&data["clip"]["file"]))
+                .ok_or("The saved replay is missing")?,
+        )
+    };
     let mut lines = data["lines"]
         .as_array()
         .into_iter()
@@ -209,17 +214,21 @@ pub(super) fn editor(app: &AppHandle, id: &str) -> Result<Editor, String> {
             edit["timing_fallback"] = false.into();
         }
     }
-    let request = json!({
+    let mut request = json!({
         "expression":data["expression"],"sentence":data["sentence"],"translation":data["translation"],
         "screenshot_path":entry.media(&data["screenshot"]),"previous_screenshot_path":entry.media(&data["previous_screenshot"]),
         "audio_path":entry.media(&data["audio"]),"vad_result":vad,"audio_edit_context":edit,
         "reusing_audio":entry.media(&data["audio"]).is_none() && file_missing(&vad["trimmed_audio_path"])
             && !string(&data["fields"][&config.anki.sentence_audio.name]).trim().is_empty(),
         "screenshot_timestamp":data["screenshot_time"],"previous_screenshot_timestamp":data["previous_screenshot_time"],
-        "video_path":video,"anki_card_creation_time":manifest["clip"]["end_time"],"pauses":manifest["pauses"],
+        "phone_capture":data["phone_capture"] == true || data["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| string(t).starts_with("gsm_mobile_"))),
+        "has_image":data["has_image"],"video_path":video,"anki_card_creation_time":manifest["clip"]["end_time"],"pauses":manifest["pauses"],
         "mined_line":lines.iter().find(|line|line.id == string(&data["line_id"])),
         "selected_lines":selected,"pending_animated":data["pending_animated"]
     });
+    if let Some(window) = data.get("phone_audio_window") {
+        request["phone_audio_window"] = window.clone();
+    }
     let mut editor = Editor::new(app, request, config, lines, true)?;
     set_future(&entry.path, &mut editor);
     Ok(editor)
@@ -239,7 +248,7 @@ pub(super) fn refresh_future(app: &AppHandle, id: &str, editor: &mut Editor) -> 
 fn set_future(path: &Path, editor: &mut Editor) {
     let directory = path.join("future");
     if fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
-        if let Ok((data, video, lines)) = manifest(&directory) {
+        if let Ok((data, Some(video), lines)) = manifest(&directory) {
             if let Some(end) = parse_iso_to_epoch(string(&data["clip"]["end_time"])) {
                 editor.request["future_pauses"] = data["pauses"].clone();
                 editor.future = Some((video, end, lines));
@@ -897,20 +906,25 @@ async fn cleanup(anki: &Collection<'_>, mut files: Vec<String>) -> Vec<String> {
 }
 
 pub(super) async fn retry_cleanup(app: &AppHandle) -> Result<Value, String> {
-    let config = active(app)?;
-    let url = url(&config)?;
     let desktop = app.state::<DesktopState>();
-    let anki = Collection {
-        client: &desktop.http,
-        url: &url,
-    };
-    let profile = pipeline::anki_active_profile(anki.client, anki.url).await?;
     let mut remaining = 0;
-    for mut entry in entries(app, &config, "reviewed") {
-        if entry.data["anki_profile"] != profile {
+    for mut entry in entries(app, "reviewed") {
+        let config = entry.config(original_profile(app, &entry));
+        let files = names(&entry.data["cleanup_pending"]);
+        let Ok(url) = url(&config) else {
+            remaining += files.len();
+            continue;
+        };
+        let anki = Collection {
+            client: &desktop.http,
+            url: &url,
+        };
+        let profile = pipeline::anki_active_profile(anki.client, anki.url).await;
+        if profile.as_deref().ok() != entry.data["anki_profile"].as_str() || profile.is_err() {
+            remaining += files.len();
             continue;
         }
-        let retry = cleanup(&anki, names(&entry.data["cleanup_pending"])).await;
+        let retry = cleanup(&anki, files).await;
         remaining += retry.len();
         entry.data["cleanup_pending"] = json!(retry);
         entry.finish()?;
@@ -940,8 +954,14 @@ pub(super) async fn capture_future(
     let intake = app.state::<crate::text_intake::Intake>();
     let mut targets = Vec::new();
     let mut ids = Vec::new();
-    for entry in entries(app, config, "pending") {
-        if entry.data["scene"] != scene || entry.path.join("future").exists() {
+    for entry in entries(app, "pending") {
+        if entry.data["profile_name"] != config.name
+            || entry.data["scene"] != scene
+            || entry.path.join("future").exists()
+            || entry.data["tags"]
+                .as_array()
+                .is_some_and(|tags| tags.iter().any(|t| string(t).starts_with("gsm_mobile_")))
+        {
             continue;
         }
         let Some(id) = entry.path.file_name().and_then(|s| s.to_str()) else {

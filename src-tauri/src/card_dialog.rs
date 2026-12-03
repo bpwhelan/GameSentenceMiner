@@ -36,6 +36,7 @@ pub(crate) struct Windows {
 struct Confirmation {
     editor: SharedEditor,
     answer: oneshot::Sender<Value>,
+    focus: bool,
     ready: Option<oneshot::Sender<()>>,
 }
 
@@ -48,19 +49,6 @@ fn media_tools(app: &AppHandle) -> MediaTools {
 
 fn string(value: &Value) -> &str {
     value.as_str().unwrap_or("")
-}
-
-fn settings(app: &AppHandle) -> Value {
-    let service = app.state::<Arc<MiningService>>();
-    service
-        .load_snapshot()
-        .ok()
-        .and_then(|snapshot| {
-            gsm_settings::gsm_config::active_profile(&snapshot.document)
-                .and_then(|p| p.get("anki"))
-                .cloned()
-        })
-        .unwrap_or_default()
 }
 
 fn create_window(
@@ -159,10 +147,16 @@ fn create_window(
     Ok(window)
 }
 
-pub(crate) async fn open_confirmation(app: &AppHandle, request: Value) -> Result<Value, String> {
+pub(crate) async fn open_confirmation(
+    app: &AppHandle,
+    request: Value,
+    config: ProfileConfig,
+    context: Vec<GameLine>,
+    pause_game: bool,
+) -> Result<Value, String> {
     let windows = app.state::<Windows>();
     let _opening = windows.opening_confirmation.lock().await;
-    if windows.confirmation_disabled.load(Ordering::Acquire) {
+    if pause_game && windows.confirmation_disabled.load(Ordering::Acquire) {
         let reused = request["reusing_audio"] == true;
         return Ok(json!([
             reused || request["vad_result"]["success"] == true,
@@ -179,19 +173,19 @@ pub(crate) async fn open_confirmation(app: &AppHandle, request: Value) -> Result
             {}
         ]));
     }
-    let config = app.state::<Arc<MiningService>>().load_config()?;
-    let anki = settings(app);
+    let anki = &config.anki.confirmation_preferences;
+    let top = anki["confirmation_always_on_top"] != false;
     let focus = anki["confirmation_focus_on_show"] != false;
     let previous = (focus && anki["confirmation_restore_focus"] != false)
         .then(foreground)
         .flatten();
-    let hold = crate::obs::game_pause::ConfirmationHold::new(app);
+    let hold = pause_game.then(|| crate::obs::game_pause::ConfirmationHold::new(app));
     let (answer, result) = oneshot::channel();
     let (ready, loaded) = oneshot::channel();
     let handle = app.clone();
     let editor = Arc::new(AsyncMutex::new(
         tauri::async_runtime::spawn_blocking(move || {
-            Editor::new(&handle, request, config, Vec::new(), false)
+            Editor::new(&handle, request, config, context, false)
         })
         .await
         .map_err(|e| e.to_string())??,
@@ -202,6 +196,7 @@ pub(crate) async fn open_confirmation(app: &AppHandle, request: Value) -> Result
             *active = Some(Confirmation {
                 editor: editor.clone(),
                 answer,
+                focus,
                 ready: Some(ready),
             });
             true
@@ -213,12 +208,7 @@ pub(crate) async fn open_confirmation(app: &AppHandle, request: Value) -> Result
         editor.lock().await.unmount(app);
         return Err("Anki confirmation is already open".into());
     }
-    let value = match create_window(
-        app,
-        false,
-        focus,
-        anki["confirmation_always_on_top"] != false,
-    ) {
+    let value = match create_window(app, false, focus, top) {
         Ok(window) => {
             let value = match tokio::time::timeout(Duration::from_secs(30), loaded).await {
                 Ok(Ok(())) => Ok(result.await.unwrap_or(Value::Null)),
@@ -260,11 +250,9 @@ enum ReviewTrigger {
 }
 
 pub(crate) async fn review_queued(app: &AppHandle, mined: &ProfileConfig) -> Result<(), String> {
-    let current = app.state::<Arc<MiningService>>().load_config()?;
-    if current.name == mined.name
-        && current.anki.url == mined.anki.url
-        && current.review_after_session_enabled()
-        && current.features.review_after_session.open_on_card_queued
+    if app.get_webview_window(REVIEW).is_some()
+        || (mined.review_after_session_enabled()
+            && mined.features.review_after_session.open_on_card_queued)
     {
         show_review(app, ReviewTrigger::CardQueued).await?;
     }
@@ -287,8 +275,7 @@ async fn show_review(app: &AppHandle, trigger: ReviewTrigger) -> Result<Value, S
 }
 
 pub(crate) fn start(app: &AppHandle) {
-    if app.state::<Windows>().started.swap(true, Ordering::AcqRel)
-    {
+    if app.state::<Windows>().started.swap(true, Ordering::AcqRel) {
         return;
     }
     let app = app.clone();
@@ -328,6 +315,11 @@ pub(crate) fn start(app: &AppHandle) {
             let review = &cfg.features.review_after_session;
             let name = string(&snapshot["scene"]);
             if scene != name {
+                if was_active && reviews::count(&app) > 0 {
+                    if let Err(error) = show_review(&app, ReviewTrigger::GameClosed).await {
+                        crate::desktop_log::warn(&app, "session review", error);
+                    }
+                }
                 scene = name.into();
                 was_active = false;
                 closed_since = None;
@@ -357,7 +349,7 @@ pub(crate) fn start(app: &AppHandle) {
                         && service.card_lane.try_lock().is_ok()
                     {
                         was_active = false;
-                        if review.enabled && reviews::count(&app) > 0 {
+                        if reviews::count(&app) > 0 {
                             let result = if review.open_on_card_queued {
                                 show_review(&app, ReviewTrigger::GameClosed).await
                             } else {
@@ -415,7 +407,14 @@ pub(crate) async fn invoke(
                 } else {
                     window.show().map_err(|e| e.to_string())?;
                 }
-                if !live_review && (review || settings(app)["confirmation_focus_on_show"] != false)
+                if !live_review
+                    && (review
+                        || windows
+                            .confirmation
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .is_some_and(|c| c.focus))
                 {
                     let _ = window.set_focus();
                 }
@@ -469,20 +468,6 @@ pub(crate) async fn invoke(
                 .store(payload["enabled"] == true, Ordering::Release);
             return Ok(Value::Null);
         }
-        "cardDialog.autoplay" => {
-            let file = app.state::<Settings>().paths.active.join("config.json");
-            let target = app.state::<Arc<MiningService>>().load_config()?.name;
-            let enabled = payload["enabled"] == true;
-            tauri::async_runtime::spawn_blocking(move || {
-                let state = gsm_settings::mining_scopes::read(&file,&json!({"target":target}))?;
-                let field = state["fields"].as_array().into_iter().flatten()
-                    .find(|field|field["path"] == "anki.autoplay_audio").ok_or("Audio autoplay setting is unavailable")?;
-                gsm_settings::mining_scopes::apply(&file,&json!({"op":"edit","target":target,"changes":[
-                    {"path":"anki.autoplay_audio","value":enabled,"before":field["value"],"pinned":field["pinned"]}]}))
-            }).await.map_err(|e| e.to_string())??;
-            app.state::<Arc<MiningService>>().invalidate_config_cache();
-            return Ok(Value::Null);
-        }
         _ => {}
     }
     let editor = if review {
@@ -527,6 +512,22 @@ pub(crate) async fn invoke(
             .ok_or("Anki confirmation is closed")?
     };
     match channel {
+        "cardDialog.autoplay" => {
+            let file = app.state::<Settings>().paths.active.join("config.json");
+            let target = editor.lock().await.config.name.clone();
+            let enabled = payload["enabled"] == true;
+            tauri::async_runtime::spawn_blocking(move || {
+                let state = gsm_settings::mining_scopes::read(&file,&json!({"target":target}))?;
+                let field = state["fields"].as_array().into_iter().flatten()
+                    .find(|field|field["path"] == "anki.autoplay_audio").ok_or("Audio autoplay setting is unavailable")?;
+                gsm_settings::mining_scopes::apply(&file,&json!({"op":"edit","target":target,"changes":[
+                    {"path":"anki.autoplay_audio","value":enabled,"before":field["value"],"pinned":field["pinned"]}]}))
+            }).await.map_err(|e| e.to_string())??;
+            app.state::<Arc<MiningService>>().invalidate_config_cache();
+            editor.lock().await.config.anki.confirmation_preferences["autoplay_audio"] =
+                enabled.into();
+            Ok(Value::Null)
+        }
         "cardDialog.form" => Ok(editor.lock().await.form(app)),
         "cardDialog.context" => {
             let mut editor = editor.lock().await;
@@ -599,11 +600,9 @@ async fn translate(
     config: &ProfileConfig,
     sentence: &str,
     line: &GameLine,
+    lines: &[GameLine],
 ) -> Result<String, String> {
     let service = app.state::<Arc<MiningService>>();
-    let (_, lines) = app
-        .state::<crate::text_intake::Intake>()
-        .dialogue_context(&line.id, 12);
     let character =
         crate::mining::pipeline::fetch_character_context(app, &service, config, &line.scene).await;
     let translated = service

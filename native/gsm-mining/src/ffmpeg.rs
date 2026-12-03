@@ -279,13 +279,16 @@ impl MediaTools {
             .unwrap_or_else(|| file_mtime_epoch(video_path).unwrap_or_else(crate::text::now_epoch));
         let file_length = self.get_video_duration(video_path);
         let time_delta = file_mod_time - game_line.time_epoch;
-        let total_seconds = file_length - time_delta;
-        let total_seconds_after_offset = total_seconds + config.audio.beginning_offset;
-
-        if total_seconds < 0.0 || total_seconds >= file_length {
+        let mut total_seconds = file_length - time_delta;
+        if game_line.source.as_deref() == Some("mobile") {
+            // Phone selections have already been intersected with the PCM clock. A container
+            // duration rounded by FFmpeg must not trigger the desktop last-30-seconds fallback.
+            total_seconds = total_seconds.clamp(0.0, file_length.max(0.0));
+        } else if total_seconds < 0.0 || total_seconds >= file_length {
             let fallback = (file_length - 30.0).max(0.0);
             return (fallback, 0.0, fallback, file_length);
         }
+        let total_seconds_after_offset = total_seconds + config.audio.beginning_offset;
         (
             total_seconds_after_offset,
             total_seconds,
@@ -526,7 +529,7 @@ impl MediaTools {
         let mut end_trim_seconds = 0.0;
         let mut audio_end = 0.0;
         if let Some(next_t) = next_line_epoch {
-            if next_t > game_line.time_epoch && total_seconds != 0.0 {
+            if next_t > game_line.time_epoch && (total_seconds != 0.0 || game_line.source.as_deref() == Some("mobile")) {
                 end_trim_seconds = total_seconds
                     + (next_t - game_line.time_epoch)
                     + config.audio.pre_vad_end_offset;

@@ -57,7 +57,7 @@ fn provider_error(reason: &str) -> Reply {
     )
 }
 
-pub(super) fn provider_error_message(reason: &str) -> &'static str {
+pub(crate) fn provider_error_message(reason: &str) -> &'static str {
     let detail = reason.to_lowercase();
     let has = |tokens: &[&str]| tokens.iter().any(|s| detail.contains(s));
     if has(&[

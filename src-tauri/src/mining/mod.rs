@@ -6,7 +6,7 @@
 pub mod furigana;
 pub(crate) mod clip_library;
 mod clip_capture;
-pub(crate) use clip_capture::{save_mining_replay, save_stable_replay};
+pub(crate) use clip_capture::save_mining_replay;
 pub(crate) mod reader_media;
 pub(crate) mod media_folder;
 pub(crate) mod reader_audio;
@@ -172,6 +172,17 @@ impl MiningService {
     /// metadata `(len, modified_ns)` is unchanged so idle polling performs zero file reads/parses.
     pub fn load_config(&self) -> Result<ProfileConfig, String> {
         Ok(self.load_snapshot()?.profile.clone())
+    }
+
+    pub(crate) fn named_profile(&self, name: &str) -> ProfileConfig {
+        let snapshot = self.load_snapshot().ok();
+        let source = snapshot.as_ref().and_then(|s| {
+            if s.document["configs"].is_object() { s.document["configs"][name].as_object() }
+            else { s.document.as_object() }
+        });
+        source.map(|p| ProfileConfig::from_profile_object(name,p)).unwrap_or_else(|| ProfileConfig {
+            name: name.into(), ..Default::default()
+        })
     }
 
     pub(crate) fn load_snapshot(&self) -> Result<Arc<ProfileSnapshot>, String> {

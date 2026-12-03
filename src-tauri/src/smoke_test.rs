@@ -421,7 +421,9 @@ async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
     if suite == "ocr-model-settings" { return model_settings::run(app).await; }
     if suite == "anki-grouping" { return anki_grouping::run(app).await; }
     if suite == "card-review" { return card_review::run(app).await; }
-    if suite == "mining-review" { return card_review::mining(app).await; }
+    if matches!(suite.as_str(), "mining-review" | "phone-review" | "phone-review-silence" | "phone-review-text") {
+        return card_review::mining(app, &suite).await;
+    }
     #[cfg(windows)]
     if suite == "speech" { return speech::run(app).await; }
     if suite == "clip-capture" { return longplay::clip_capture(app).await; }
@@ -911,6 +913,11 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
                         partsOfSpeechFilter:true,
                         useDeinflections:true
                     }});
+                    const anki=options.profiles[options.profileCurrent].options.anki;
+                    anki.enable=true;
+                    anki.server='http://127.0.0.1:1';
+                    Object.assign(anki.cardFormats[0],{{deck:'Fixture',model:'Fixture',
+                        fields:{{Definition:{{value:'{{single-glossary-hachidori-fixture}}',overwriteMode:'overwrite'}}}}}});
                     await api.setAllSettings(options,'native-smoke');
                     await api.triggerDatabaseUpdated('dictionary','import');
                     return {{title:imported.result?.title,errors:(imported.errors||[]).map(e=>e.message||String(e))}};
@@ -980,6 +987,15 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         return Err(format!(
             "Dictionary lookup for 食べる missing 'to eat': {lookup}"
         ));
+    }
+
+    if reader == "yomitan" {
+        let draft = crate::reader_service::remote_dictionary(app, "食べる", Some(json!({
+            "reader":"local","term":"食べる","reading":"たべる","sentence":"食べる","scene":"Fixture","offset":0
+        }))).await?;
+        if !draft["note"]["fields"]["Definition"].as_str().is_some_and(|s| s.contains("to eat") && !s.contains("-render-error")) {
+            return Err("Offline Yomitan draft failed to render its dictionary-specific glossary".into());
+        }
     }
 
     #[cfg(windows)]

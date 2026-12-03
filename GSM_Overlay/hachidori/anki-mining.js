@@ -398,6 +398,11 @@ export function createAnkiMiningService({
   }
 
   async function preflight(request) {
+    if (request.gsmOfflineDraft === true) { // GSM hook
+      const prepared = await prepare(request, true);
+      await prepareAdd({ request, ...prepared, target: null, appliedFields: prepared.note.fields });
+      return { state: "draft", note: prepared.note };
+    }
     try {
       const prepared = await prepare(request, false);
       if (prepared.resources.deferDuplicateCheck === true) return deferredReply(request, prepared);

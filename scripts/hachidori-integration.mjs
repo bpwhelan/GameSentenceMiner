@@ -146,6 +146,17 @@ export function patchEngineLookups(source) {
     return source;
 }
 
+function patchOfflineNoteDraft(source) {
+    const anchor = '  async function preflight(request) {';
+    const marker = '    if (request.gsmOfflineDraft === true) { // GSM hook';
+    if (source.includes(marker)) return source;
+    return replaceOnce(source, anchor, [anchor, marker,
+        '      const prepared = await prepare(request, true);',
+        '      await prepareAdd({ request, ...prepared, target: null, appliedFields: prepared.note.fields });',
+        '      return { state: "draft", note: prepared.note };',
+        '    }'].join('\n'));
+}
+
 export async function prepareIntegration(extensionDir) {
     const content = patchContent(await fs.readFile(path.join(extensionDir, 'content.js'), 'utf8'));
     const offscreen = await fs.readFile(path.join(extensionDir, 'chrome-offscreen.js'), 'utf8');
@@ -158,6 +169,7 @@ export async function prepareIntegration(extensionDir) {
     scripts[0].js = scripts[0].js.filter(file => ![...files.values()].includes(file));
     scripts[0].js.splice(scripts[0].js.indexOf('content.js'), 0, ...files.values());
     const assets = new Map([['search-shell.js', Buffer.from(patchSearchShell(await fs.readFile(path.join(extensionDir, 'search-shell.js'), 'utf8')))]]);
+    assets.set('anki-mining.js', Buffer.from(patchOfflineNoteDraft(await fs.readFile(path.join(extensionDir, 'anki-mining.js'), 'utf8'))));
     assets.set('search-frame.html', Buffer.from(patchSearchFrame(await fs.readFile(path.join(extensionDir, 'search-frame.html'), 'utf8'))));
     assets.set('offscreen.js', Buffer.from(patchNativeEngine(await fs.readFile(path.join(extensionDir, 'offscreen.js'), 'utf8'))));
     assets.set('engine-service.js', Buffer.from(patchEngineLookups(await fs.readFile(path.join(extensionDir, 'engine-service.js'), 'utf8'))));
