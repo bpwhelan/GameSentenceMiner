@@ -467,7 +467,11 @@ fn edit_fields(doc: &mut Value, target: Option<&str>, changes: &Value, view: Vie
             Scope::Profile => get(&doc["configs"][target.unwrap()], key),
         }
         .unwrap_or(&field.default);
-        if Some(old) != change.get("before") || change["pinned"].as_bool() != Some(pinned) {
+        // The webview sends whole-valued floats such as 0.0 back as JSON integers.
+        let unchanged = change.get("before").is_some_and(|before| {
+            old == before || (old.is_f64() && old.as_f64() == before.as_f64())
+        });
+        if !unchanged || change["pinned"].as_bool() != Some(pinned) {
             return Err(format!("Setting changed while editing: {key}"));
         }
         if change["inherit"] == true {

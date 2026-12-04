@@ -34,6 +34,20 @@ it('keeps the existing portal/device path on Linux', async () => {
   expect(invoke).toHaveBeenCalledWith('obs.getWindows', { quick: true });
 });
 
+it('ranks the latest focus first and keeps unseen windows in desktop stacking order', async () => {
+  const sources = [
+    { ...game, id: 'window:40:7', title: 'Zulu' },
+    { ...game, id: 'window:41:7', title: 'Alpha' },
+    { ...game, id: 'window:42:7', title: 'First game', lastFocusedAt: 100 },
+    { ...game, id: 'window:43:7', title: 'Second game', lastFocusedAt: 200 },
+  ];
+  bridge(vi.fn(async channel => channel === 'capture.listWindows' ? sources : []));
+  const titles = async () => (await loadCaptureTargets({})).map(target => target.title);
+  expect(await titles()).toEqual(['Second game', 'First game', 'Zulu', 'Alpha']);
+  sources[2].lastFocusedAt = 300;
+  expect(await titles()).toEqual(['First game', 'Second game', 'Zulu', 'Alpha']);
+});
+
 it('does not promise a particular window when OBS cannot distinguish duplicate titles', async () => {
   bridge(vi.fn(async channel => channel === 'capture.listWindows' ? [game, { ...game, id:'window:43:7' }] : []));
   const result = await loadCaptureTargets({});

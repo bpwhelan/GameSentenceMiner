@@ -37,6 +37,17 @@
     "matchClass": "Preferir el título y luego el mismo tipo de ventana",
     "preview": "Vista previa de la captura",
     "editCrop": "Recortar la salida",
+    "cropBlackBars": "Recortar bandas negras",
+    "sideBars": "Bandas negras a ambos lados de {game}",
+    "topBottomBars": "Bandas negras encima y debajo de {game}",
+    "bordersAround": "Bordes negros alrededor de {game}",
+    "cropToAspect": "Recortar a {aspect}",
+    "keepFullFrame": "Conservar la imagen completa",
+    "pictureFillsFrame": "{game} ahora ocupa toda la ventana de captura",
+    "restoreFullAspect": "Restaurar la imagen completa en {aspect}",
+    "keepCurrentCrop": "Mantener el recorte actual",
+    "cropSuggestionFailed": "No se pudo aplicar el recorte. Revisa la vista previa de la captura y vuelve a intentarlo.",
+    "noBlackBars": "No se detectó un par de bandas negras bien definidas. Puedes ajustar el recorte manualmente.",
     "fullSource": "Fuente de captura completa",
     "resizeCrop": "Arrastra una esquina para ajustar el recorte o indica cuántos píxeles recortar de cada borde.",
     "left": "Izquierda",
@@ -72,6 +83,9 @@
   },
   "nativeDialogs": {
     "area": {
+      "overlayTitle": "Áreas de OCR de la superposición · {scene}",
+      "overlayInclude": "Incluir",
+      "overlayHelp": "Arrastra para incluir texto en la superposición. Mantén Mayús al arrastrar para excluirlo. Si solo dibujas exclusiones, se lee el resto de la imagen. Haz clic derecho en un recuadro para eliminarlo y guarda los cambios.",
       "tips": {
         "normal": "Captura automáticamente el diálogo de esta zona. Dibuja el recuadro alrededor del panel de diálogo.",
         "exclusion": "Ignora las líneas cuyo centro cae dentro del recuadro. Úsalo para omitir el nombre del hablante o un indicador de la interfaz.",
@@ -86,7 +100,7 @@
     "renameProfile": "Renombrar perfil",
     "deleteProfile": "Eliminar perfil",
     "newSceneProfile": "Nuevo perfil de escena",
-    "fields": { "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
+    "fields": { "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición", "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
   },
   "gameLauncher": {
     "mode": "Iniciar con",
@@ -1416,6 +1430,7 @@
       "capture": "Captura",
       "textMatching": "Comparación de texto",
       "captureAreas": "Áreas de captura",
+      "captureAreaScope": "Estas áreas alimentan el historial de texto del OCR. Para elegir dónde aparece texto en la superposición, abre «Edit overlay OCR areas» en sus ajustes.",
       "editAreas": "Editar áreas",
       "thisSession": "Esta sesión",
       "engine": "Reconocimiento de texto",

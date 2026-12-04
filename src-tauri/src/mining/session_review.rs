@@ -288,11 +288,6 @@ pub fn save_pending_review(
             val
         });
 
-        let fields_map: serde_json::Map<String, Value> = card
-            .fields
-            .iter()
-            .map(|(k, v)| (k.clone(), Value::String(v.value.clone())))
-            .collect();
         let scene = game_line
             .map(|l| l.scene.clone())
             .filter(|s| !s.is_empty())
@@ -309,32 +304,13 @@ pub fn save_pending_review(
             json!({})
         };
 
-        let profile = config.saved_mining_options()?;
-        let data = json!({
-            "profile": profile,
-            "version": 1,
-            "status": "pending",
-            "created_at": Local::now().to_rfc3339(),
-            "profile_name": config.name,
-            "anki_url": config.anki.url,
-            "anki_profile": anki_profile,
-            "anki_config": serde_json::to_value(&config.anki).unwrap_or_default(),
-            "note_id": card.note_id,
-            "model_name": card.model_name,
-            "audio_config": serde_json::to_value(&config.audio).unwrap_or_default(),
-            "screenshot_config": serde_json::to_value(&config.screenshot).unwrap_or_default(),
-            "translation_field": if config.ai.enabled { &config.ai.anki_field } else { "" },
-            "expression": card.get_field(&config.anki.word.name).unwrap_or(""),
-            "sentence": sentence,
-            "translation": translation,
+        let capture = json!({
             "scene": scene,
             "line_id": game_line.map(|l| l.id.clone()),
             "has_image": !assets.screenshot_path.is_empty() || !card.tags.iter().any(|t| t.starts_with("gsm_mobile_")),
             "phone_capture": phone_capture,
             "phone_audio_window": phone_audio,
             "selected_ids": selected.iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
-            "fields": fields_map,
-            "tags": card.tags,
             "screenshot": keep_file(&folder, &mut copied, &assets.screenshot_path, false),
             "previous_screenshot": keep_file(&folder, &mut copied, &assets.prev_screenshot_path, false),
             "audio": keep_file(&folder, &mut copied, &assets.audio_path, false),
@@ -347,19 +323,175 @@ pub fn save_pending_review(
             "pending_animated": assets.pending_animated,
             "pending_video": assets.pending_video,
             "video_params": video_params,
-            "owned_media": [],
-            "cleanup_pending": [],
         });
-
-        let handle = PendingReviewHandle::new(folder.clone(), data);
-        atomic_write_json(&folder.join("review.json"), &handle.data)?;
-        Ok(handle)
+        publish_review(
+            folder.clone(),
+            capture,
+            anki_profile,
+            config,
+            card,
+            sentence,
+            translation,
+        )
     })();
 
     if result.is_err() {
         let _ = fs::remove_dir_all(&folder);
     }
     result
+}
+
+fn publish_review(
+    folder: PathBuf,
+    mut capture: Value,
+    anki_profile: &str,
+    config: &ProfileConfig,
+    card: &AnkiCard,
+    sentence: &str,
+    translation: &str,
+) -> Result<PendingReviewHandle, String> {
+    let fields_map: serde_json::Map<String, Value> = card
+        .fields
+        .iter()
+        .map(|(k, v)| (k.clone(), Value::String(v.value.clone())))
+        .collect();
+    let profile = config.saved_mining_options()?;
+    let note = json!({
+        "profile": profile,
+        "version": 1,
+        "status": "pending",
+        "created_at": Local::now().to_rfc3339(),
+        "profile_name": config.name,
+        "anki_url": config.anki.url,
+        "anki_profile": anki_profile,
+        "anki_config": serde_json::to_value(&config.anki).unwrap_or_default(),
+        "note_id": card.note_id,
+        "model_name": card.model_name,
+        "audio_config": serde_json::to_value(&config.audio).unwrap_or_default(),
+        "screenshot_config": serde_json::to_value(&config.screenshot).unwrap_or_default(),
+        "translation_field": if config.ai.enabled { &config.ai.anki_field } else { "" },
+        "expression": card.get_field(&config.anki.word.name).unwrap_or(""),
+        "sentence": sentence,
+        "translation": translation,
+        "fields": fields_map,
+        "tags": card.tags,
+        "owned_media": [],
+        "cleanup_pending": [],
+    });
+    capture
+        .as_object_mut()
+        .unwrap()
+        .extend(note.as_object().unwrap().clone());
+    let handle = PendingReviewHandle::new(folder, capture);
+    atomic_write_json(&handle.folder.join("review.json"), &handle.data)?;
+    Ok(handle)
+}
+
+/// Each word gets a separate review and private metadata. The replay and extracted previews are
+/// immutable inputs to the editor, so links survive the source review being retired.
+pub(super) struct ReusedReview {
+    staging: tempfile::TempDir,
+    capture: Value,
+}
+
+impl ReusedReview {
+    pub(super) fn copy(source: &Path) -> Result<Self, String> {
+        let data = gsm_settings::read_object(&source.join("review.json"))?;
+        if data["status"] != "pending" || data["phone_capture"] == true {
+            return Err("Source review is no longer available".into());
+        }
+        let manifest = gsm_settings::read_object(&source.join("manifest.json"))?;
+        let staging = tempfile::Builder::new()
+            .prefix("reuse-")
+            .tempdir_in(source.parent().ok_or("Missing review root")?)
+            .map_err(|e| e.to_string())?;
+        let mut capture = json!({});
+        for key in [
+            "scene",
+            "line_id",
+            "has_image",
+            "phone_capture",
+            "phone_audio_window",
+            "selected_ids",
+            "screenshot",
+            "previous_screenshot",
+            "audio",
+            "vad",
+            "audio_edit_context",
+            "screenshot_time",
+            "previous_screenshot_time",
+            "start_time",
+            "end_time",
+            "pending_animated",
+            "pending_video",
+            "video_params",
+        ] {
+            capture[key] = data[key].clone();
+        }
+        let replay = manifest["clip"]["file"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("Missing review replay")?;
+        let files = [
+            Some(replay),
+            data["screenshot"].as_str(),
+            data["previous_screenshot"].as_str(),
+            data["audio"].as_str(),
+            data["vad"]["output_audio"].as_str(),
+            data["vad"]["trimmed_audio_path"].as_str(),
+            data["audio_edit_context"]["source_audio_path"].as_str(),
+        ];
+        for name in files
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<HashSet<_>>()
+        {
+            if Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name) {
+                return Err("Invalid saved review filename".into());
+            }
+            let input = source.join(name);
+            let output = staging.path().join(name);
+            fs::hard_link(&input, &output)
+                .or_else(|_| fs::copy(&input, &output).map(|_| ()))
+                .map_err(|e| format!("Retaining review media {name}: {e}"))?;
+        }
+        atomic_write_json(&staging.path().join("manifest.json"), &manifest)?;
+        Ok(Self { staging, capture })
+    }
+
+    pub(super) fn publish(
+        mut self,
+        anki_profile: &str,
+        config: &ProfileConfig,
+        card: &AnkiCard,
+        sentence: &str,
+        translation: &str,
+    ) -> Result<PendingReviewHandle, String> {
+        let folder = self
+            .staging
+            .path()
+            .with_file_name(Uuid::new_v4().simple().to_string());
+        if self.capture["pending_video"] == true {
+            let manifest = gsm_settings::read_object(&self.staging.path().join("manifest.json"))?;
+            self.capture["video_params"]["video_path"] =
+                json!(folder.join(manifest["clip"]["file"].as_str().ok_or("Missing replay")?));
+        }
+        fs::rename(self.staging.path(), &folder).map_err(|e| e.to_string())?;
+        let result = publish_review(
+            folder.clone(),
+            self.capture,
+            anki_profile,
+            config,
+            card,
+            sentence,
+            translation,
+        );
+        if result.is_err() {
+            let _ = fs::remove_dir_all(folder);
+        }
+        result
+    }
 }
 
 pub fn record_initial_update(

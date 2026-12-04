@@ -174,7 +174,7 @@ impl Actor {
     fn publish_status(&self) {
         (self.sink)("texthook.status", self.status());
     }
-    fn start(&mut self, options: Value) -> Result<Value, String> {
+    fn start(&mut self, mut options: Value) -> Result<Value, String> {
         if self.engine.is_some() {
             return Err("A text hook session is already running.".into());
         }
@@ -192,6 +192,16 @@ impl Actor {
         let target = Target::open(pid)?;
         if !target.alive() {
             return Err("The target process has exited.".into());
+        }
+        if options["engine"] == "luna" {
+            let modules = crate::target::loaded_hook_modules(pid);
+            if !modules.is_empty() {
+                self.log(format!(
+                    "Before LunaHook attached, PID {pid} already had {} loaded. If capture fails, save and restart the game, then start LunaHook first.",
+                    modules.join(", ")
+                ));
+                options["preloadedHookModules"] = json!(modules);
+            }
         }
         let cli = Path::new(
             options["cliPath"]
@@ -281,6 +291,30 @@ impl Actor {
                 .or(engine.session.options["pid"].as_u64())
                 .unwrap_or_default();
             let _ = engine.write(&format!("detach -P{pid}\n"));
+            // Detach is asynchronous. Keep the helper alive until its DLL unloads.
+            if engine.target.alive() {
+                let started = Instant::now();
+                while started.elapsed() < Duration::from_secs(2)
+                    && matches!(engine.child.try_wait(), Ok(None))
+                {
+                    thread::sleep(Duration::from_millis(40));
+                    #[cfg(windows)]
+                    if started.elapsed() >= Duration::from_millis(160) {
+                        let options = &engine.session.options;
+                        let module = match (options["engine"].as_str(), options["arch"].as_str()) {
+                            (Some("luna"), Some("x86")) => "LunaHook32.dll",
+                            (Some("luna"), _) => "LunaHook64.dll",
+                            _ => "texthook.dll",
+                        };
+                        if !crate::loaded_hook_modules(pid as u32)
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case(module))
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
             engine.child.stdin.take();
             let deadline = Instant::now() + Duration::from_millis(250);
             while Instant::now() < deadline && matches!(engine.child.try_wait(), Ok(None)) {
@@ -438,7 +472,7 @@ impl Actor {
             }
             self.deliver(true)?;
         }
-        let mut ended = false;
+        let mut ended = None;
         if let Some(e) = self.engine.as_mut() {
             e.session.tick(now());
             if !e.show_sent && e.started.elapsed() >= Duration::from_secs(1) {
@@ -456,11 +490,18 @@ impl Actor {
                     e.write(&e.session.manual(code)?)?;
                 }
             }
-            ended = !e.target.alive() || e.child.try_wait().map_err(|e| e.to_string())?.is_some();
+            let game = e.session.options["exeName"].as_str().unwrap_or("Game");
+            let pid = e.session.options["pid"].as_u64().unwrap_or_default();
+            if !e.target.alive() {
+                ended = Some(format!("Target {game} (PID {pid}) exited."));
+            } else if let Some(exit) = e.child.try_wait().map_err(|e| e.to_string())? {
+                let engine = e.session.options["engine"].as_str().unwrap_or("hook");
+                ended = Some(format!("The {engine} helper exited ({exit}) while {game} (PID {pid}) was still running."));
+            }
         }
         self.deliver(true)?;
-        if ended {
-            self.log("Hook engine or target exited.");
+        if let Some(message) = ended {
+            self.log(message);
             self.stop(true);
         }
         Ok(())

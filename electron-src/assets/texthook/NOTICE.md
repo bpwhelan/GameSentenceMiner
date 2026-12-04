@@ -10,6 +10,8 @@ licenses. See the linked license files for full terms.
 - Upstream: https://github.com/Artikash/Textractor
 - License: GNU General Public License v3.0
 
+The Textractor host CLI is built from Artikash/Textractor commit df5b830d1757a66aa162f8081e99d42c9bd50488 with GSM's sentence-buffer and CLI selection changes. The corresponding source, license and CMake build files are in textractor_builds/cli-source.zip.
+
 ## Luna Hook
 
 - Location: `luna_builds/`

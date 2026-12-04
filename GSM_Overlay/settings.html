@@ -371,13 +371,24 @@
 
               <section class="settings-page" data-page="capture-source">
                 <div class="setting-group full-width" data-tab="capture">
+                  <h4>Overlay OCR areas</h4>
+                  <p class="hotkey-info">Choose where the reading overlay can show text for the current game. The OCR tab has its own capture areas for the text feed and sentence mining.</p>
+                  <label>
+                    <span class="label-text">Use saved overlay areas
+                      <span class="hotkey-info">Applies to overlay scans and reused text positions. With no areas drawn, the whole capture is available.</span>
+                    </span>
+                    <input type="checkbox" id="use_overlay_area_config" />
+                  </label>
+                  <button type="button" id="selectOcrAreaButton" class="secondary">Edit overlay OCR areas…</button>
+                </div>
+                <div class="setting-group full-width" data-tab="capture">
                   <h4>OCR / Capture Source</h4>
                   <p class="hotkey-info">
                     Stored with your active GSM profile.
                   </p>
                   <label>
                     <span class="label-text">Use GSM OCR text and positions
-                      <span class="hotkey-info">Show the text GSM OCR found in its capture areas. Turn this off to also scan the rest of the game window. The overlay scans automatically when a line has no usable positions.</span>
+                      <span class="hotkey-info">Show text found in the OCR tab’s capture areas. Turn this off to scan for additional text. Overlay OCR areas still limit where text can appear.</span>
                     </span>
                     <input type="checkbox" id="reuse_ocr_positions" checked />
                   </label>

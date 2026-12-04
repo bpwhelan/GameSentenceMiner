@@ -93,7 +93,7 @@ impl Decoder {
 
     pub(super) fn read_frames(&mut self, session: &mut Session) {
         let state = session.shared.clone();
-        let frame = session.frame();
+        let frame = lock(&state.latest).frame.clone();
         let mut video = self.child.stdout.take().expect("piped decoder frames");
         session.threads.push(thread::spawn(move || {
             while !state.stop.load(Ordering::Acquire) {

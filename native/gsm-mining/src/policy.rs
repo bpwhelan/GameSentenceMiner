@@ -5,9 +5,9 @@ use crate::ffmpeg::{file_mtime_epoch, MediaTools};
 use crate::pause_gaps::{AudioTimeline, PauseHistory};
 use crate::text::{
     combine_dialogue, fix_overlay_whitespace, html_escape_attr, lines_match, make_unique_file_name,
-    media_filename_for_game, normalize_line_breaks_to_br, normalize_text_for_comparison,
-    preserve_html_tags, remove_html_and_cloze_tags, sanitize_filename,
-    strip_sentence_formatting_for_reuse, GameLine, SOURCE_HOTKEY,
+    media_filename_for_game, normalize_line_breaks_to_br, preserve_html_tags,
+    remove_html_and_cloze_tags, sanitize_filename, strip_sentence_formatting_for_reuse, GameLine,
+    SOURCE_HOTKEY,
 };
 use crate::vad::{VadResult, VadSystem};
 use chrono::Local;
@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const OVERLAY_RECOVERY_AUDIO_SECONDS: f64 = 10.0;
 pub const ANIMATED_TIMING_EPSILON_SECONDS: f64 = 0.02;
@@ -76,11 +76,9 @@ pub struct MediaAssets {
 
     pub audio_in_anki: String,
     pub reused_audio: bool,
-    pub reused_audio_result_id: String,
     pub screenshot_in_anki: String,
     pub screenshot_media_in_anki: Vec<String>,
     pub reused_screenshot: bool,
-    pub reused_screenshot_result_id: String,
     pub prev_screenshot_in_anki: String,
     pub prev_screenshot_media_in_anki: Vec<String>,
     pub video_in_anki: String,
@@ -145,76 +143,6 @@ impl AnkiUpdateResult {
             failure_reason: reason.into(),
         }
     }
-}
-
-pub type SentenceAudioKey = (String, Vec<(String, String)>, (String, String));
-
-#[derive(Debug, Clone)]
-pub struct SentenceAudioCacheEntry {
-    pub line_id: String,
-    pub word: String,
-    pub created_at: Instant,
-}
-
-pub fn build_sentence_audio_key(
-    game_line: &GameLine,
-    selected_lines: &[GameLine],
-) -> Option<SentenceAudioKey> {
-    let line_sig: Vec<(String, String)> = if !selected_lines.is_empty() {
-        selected_lines
-            .iter()
-            .map(|l| {
-                (
-                    l.id.trim().to_string(),
-                    normalize_text_for_comparison(&remove_html_and_cloze_tags(&l.text)),
-                )
-            })
-            .filter(|(_, t)| !t.is_empty())
-            .collect()
-    } else if !game_line.text.is_empty() {
-        vec![(
-            game_line.id.trim().to_string(),
-            normalize_text_for_comparison(&remove_html_and_cloze_tags(&game_line.text)),
-        )]
-    } else {
-        Vec::new()
-    };
-
-    let mined_sig = (
-        game_line.id.trim().to_string(),
-        normalize_text_for_comparison(&remove_html_and_cloze_tags(&game_line.text)),
-    );
-    if line_sig.is_empty() || line_sig.iter().all(|(_, t)| t.is_empty()) || mined_sig.1.is_empty() {
-        return None;
-    }
-    let sentence_sig: String = line_sig.iter().map(|(_, t)| t.as_str()).collect();
-    Some((sentence_sig, line_sig, mined_sig))
-}
-
-pub fn find_same_selection_reuse_entry<'a>(
-    cache: &'a HashMap<SentenceAudioKey, SentenceAudioCacheEntry>,
-    reuse_key: &SentenceAudioKey,
-    current_word: &str,
-) -> Option<&'a SentenceAudioCacheEntry> {
-    let (sentence_sig, line_sig, mined_sig) = reuse_key;
-    for (k, entry) in cache {
-        if k == reuse_key {
-            continue;
-        }
-        if &k.0 == sentence_sig && &k.1 == line_sig && &k.2 != mined_sig && entry.word != current_word
-        {
-            return Some(entry);
-        }
-    }
-    None
-}
-
-pub fn prune_sentence_audio_cache(
-    cache: &mut HashMap<SentenceAudioKey, SentenceAudioCacheEntry>,
-    replay_buffer_length: u64,
-) {
-    let ttl = Duration::from_secs(replay_buffer_length.saturating_add(120).max(120));
-    cache.retain(|_, entry| entry.created_at.elapsed() < ttl);
 }
 
 // --- Confirmation & Animation Policy ---
@@ -754,7 +682,8 @@ pub fn extract_replay_audio(
     );
     rebase_vad_on_video(&timeline, start_time, &mut vad_result);
     let trimmed_str = trimmed_audio.to_string_lossy().into_owned();
-    if vad_result.success && vad_result.trimmed_audio_path.is_empty() {
+    // Review can audition the recorded line even when the automatic card has no audio.
+    if trimmed_audio.is_file() && vad_result.trimmed_audio_path.is_empty() {
         vad_result.trimmed_audio_path = trimmed_str.clone();
     }
 
@@ -764,7 +693,6 @@ pub fn extract_replay_audio(
             || (config.anki.show_update_confirmation_dialog_v2
                 && !config.anki.skip_confirmation_for_unvoiced)
         {
-            vad_result.trimmed_audio_path = trimmed_str.clone();
             if trimmed_audio.is_file() {
                 final_audio_output = trimmed_str.clone();
             }
@@ -808,7 +736,7 @@ pub fn extract_replay_audio(
         final_audio_output.clone()
     } else {
         final_audio_output.clear();
-        String::new()
+        vad_result.trimmed_audio_path.clone()
     };
 
     let mut edit_ctx = build_audio_edit_context(
@@ -927,10 +855,9 @@ fn fetch_tts_sync(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String
 pub fn handle_file_management(
     media: &MediaTools,
     tango: &str,
-    reuse_audio: bool,
     previous_word_path: Option<&str>,
     assets: &mut MediaAssets,
-    video_path: &Path,
+    video_path: Option<&Path>,
     start_time: f64,
     end_time: f64,
     config: &ProfileConfig,
@@ -959,8 +886,8 @@ pub fn handle_file_management(
             .map(|_| dst.to_string_lossy().into_owned())
     };
 
-    if reuse_audio {
-        if let Some(prev_dir) = previous_word_path.filter(|p| Path::new(p).is_dir()) {
+    if let Some(prev_dir) = previous_word_path.filter(|p| Path::new(p).is_dir()) {
+        if Path::new(prev_dir).canonicalize().ok() != word_dir.canonicalize().ok() {
             let _ = copy_dir_flat(Path::new(prev_dir), &word_dir);
         }
     } else {
@@ -1000,7 +927,9 @@ pub fn handle_file_management(
             if let Some(p) = copy_media(&assets.video_path, false, &g) {
                 assets.final_video_path = p;
             }
-        } else if config.paths.copy_trimmed_replay_to_output_folder && video_path.is_file() {
+        } else if let Some(video_path) =
+            video_path.filter(|p| config.paths.copy_trimmed_replay_to_output_folder && p.is_file())
+        {
             if let Ok(trimmed) =
                 media.trim_replay_for_gameline(video_path, start_time, end_time, true)
             {

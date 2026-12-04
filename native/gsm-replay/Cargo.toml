@@ -23,3 +23,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))'.dependencies]
+gsm-window-geometry = { path = "../gsm-window-geometry" }

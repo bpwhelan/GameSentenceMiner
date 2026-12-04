@@ -690,6 +690,7 @@ const SETTING_BINDING_DEFINITIONS = [
   createCheckboxBinding("showRecycledIndicator", "#showRecycledIndicator"),
   // GSM-owned OCR/Capture settings (persisted by the backend per GSM profile).
   createCheckboxBinding("reuse_ocr_positions", "#reuse_ocr_positions"),
+  createCheckboxBinding("use_overlay_area_config", "#use_overlay_area_config"),
   createSelectBinding("engine_v2", "#engine_v2", {
     afterApply: () => {
       window.GSMVitaModelSettings?.sync();

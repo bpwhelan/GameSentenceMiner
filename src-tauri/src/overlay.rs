@@ -2,6 +2,7 @@
 //! invalidate an in-flight result before it can reach the webview.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use gsm_overlay::{
+    areas::OverlayAreas,
     adaptive::{self, Focus, HookTiming, LearnedDelay, Region, Retry},
     engines::Engines,
     pipeline::{self, Projection, TextBox},
@@ -65,6 +66,32 @@ impl Overlay {
             state.thread_policy = policy;
             wake.notify_one();
         }
+    }
+    pub(crate) fn area_editor_frame(
+        &self,
+        app: &tauri::AppHandle,
+        scene: &str,
+    ) -> Result<(RgbaImage, Projection), String> {
+        let mut config = self.0.0.lock().unwrap().config.clone();
+        // Settings can be opened before the overlay worker starts.
+        if config["scene"] != scene || !available(&config) {
+            config = crate::text_intake::overlay_control::CaptureConfig::default()
+                .refresh(app)?
+                .into_iter()
+                .find_map(|event| event.get("config").cloned())
+                .unwrap_or(Value::Null);
+            if config.is_object() {
+                config["obs"] = app.state::<crate::obs::Obs>().startup_config().ok().into();
+            }
+        }
+        if scene.is_empty() || config["scene"] != scene || !available(&config) {
+            return Err("Open the game and select its capture source to edit overlay OCR areas.".into());
+        }
+        // Show the original frame, including pixels excluded by the previous edit.
+        config["areas"] = Value::Null;
+        config["settings"]["base_scale"] = json!(1.0);
+        let (image, projection, _) = capture(Some(app), &config, false, &mut Capture::default())?;
+        Ok((image, projection))
     }
     pub(crate) fn ready_for_line(&self,scene:&str)->bool {
         let state=self.0.0.lock().unwrap();
@@ -279,7 +306,10 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                         capture,
                         image_size: result.projection.image_size,
                     };
-                    if result.reproject(&projection) {
+                    if state.config["areas"]["rects"].as_array().is_some_and(|r| !r.is_empty()) && projection != result.projection {
+                        // Legacy monitor areas stay fixed on screen when the game moves.
+                        state.pending.get_or_insert_with(|| json!({"action":"scan","retries":0}));
+                    } else if result.reproject(&projection) {
                         if let Some(watch) = watch.as_mut() {
                             watch.reproject(&projection);
                         }
@@ -541,6 +571,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 }
                 timer.mark("capture");
                 let bypass = matches!(input, ScanInput::Coordinates { .. });
+                let areas = OverlayAreas::project(&config["areas"], &projection);
                 let (mut payload, image) = match input {
                     ScanInput::Coordinates { layout, baseline } => {
                         focus.clear();
@@ -578,12 +609,14 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                             },
                         )?;
                         correction.apply(&mut lines, reference);
+                        areas.filter(&mut lines);
                         // A full overlay scan supplements the incoming text with the
                         // rest of the screen. Prefer the sender's boxes where they overlap.
                         if coordinate_source.is_none()
                             && coordinates_match_target(&config, &request)
                         {
-                            if let Some(supplied) = pipeline::precomputed(supplied, &projection) {
+                            if let Some(mut supplied) = pipeline::precomputed(supplied, &projection) {
+                                areas.filter(&mut supplied);
                                 lines
                                     .retain(|l| !supplied.iter().any(|s| pipeline::overlaps(l, s)));
                                 lines.extend(supplied);
@@ -679,7 +712,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                                 .as_millis();
                             format!("Overlay OCR complete: {engine} sent {box_count} text boxes (total: {total_ms}ms, queue: {queue_ms}ms, frame: {frame_ms}ms ({backend}), resize: {resize_ms}ms, OCR: {ocr_ms}ms, other: {other_ms}ms, tries: {tries}, source: {source}, {timing})")
                         };
-                        completed_summary = Some(summary);
+                        completed_summary = Some(area_scan_summary(summary, areas.counts(), config["scene"].as_str().unwrap_or("")));
                     }
                     if crate::overlay_host::OverlayHost::is_unbacked_scan(&payload) &&
                         app.state::<Arc<crate::mining::MiningService>>().is_enabled() {
@@ -730,7 +763,15 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
 fn normalized(text: &str) -> String {
     adaptive::normalize(text)
 }
+fn area_scan_summary(summary: String, (included, excluded): (usize, usize), scene: &str) -> String {
+    if included == 0 && excluded == 0 { return summary; }
+    format!("{summary}. Overlay OCR areas active for '{scene}' ({included} included, {excluded} excluded). If text is missing, check Edit overlay OCR areas in Overlay Settings.")
+}
 fn coordinates_match_target(config: &Value, request: &Value) -> bool {
+    // Area Select captures the desktop, even when the game is fullscreen.
+    if request["source"] == "screen_cropper" {
+        return false;
+    }
     // The Linux overlay can target an attached X11 window while main OCR
     // reads a portal stream whose selected window/display is undisclosed.
     if config["hook_window"] == true
@@ -763,7 +804,7 @@ fn direct_coordinate_source(config: &Value, request: &Value) -> Option<&'static 
     }
     let ocr_source = matches!(
         request["source"].as_str(),
-        Some("ocr" | "ocr_manual" | "manual" | "secondary" | "screen_cropper" | "hotkey")
+        Some("ocr" | "ocr_manual" | "manual" | "secondary" | "hotkey")
     );
     (ocr_source && flag(config, "reuse_ocr_positions", true)).then_some("GSM OCR")
 }
@@ -1059,7 +1100,8 @@ fn check_watch(
                 "meikiocr"
             };
             let language = config["language"].as_str().unwrap_or("ja");
-            let lines = recognize(image, engine, language).unwrap_or_default();
+            let mut lines = recognize(image, engine, language).unwrap_or_default();
+            OverlayAreas::project(&config["areas"], projection).filter(&mut lines);
             timer.mark("confirm_ocr");
             if let Some(lines) = presence::match_lines(&watch.presence.lines, &lines) {
                 let mut payload = pipeline::prepare(
@@ -1159,14 +1201,16 @@ fn scan_input(
     frame: impl FnOnce() -> Result<(RgbaImage, Projection, CaptureTiming), String>,
 ) -> Result<(ScanInput, Projection, CaptureTiming), String> {
     let layout = |p: &Projection| {
-        let lines = pipeline::precomputed(supplied?, p)?;
+        let mut lines = pipeline::precomputed(supplied?, p)?;
+        OverlayAreas::project(&config["areas"], p).filter(&mut lines);
+        let all_outside = lines.is_empty();
         let payload = pipeline::prepare(
             lines,
             language,
             number(config, "minimum_character_size", 0.),
             p,
         );
-        (!payload["data"].as_array()?.is_empty()).then_some(payload)
+        (all_outside || !payload["data"].as_array()?.is_empty()).then_some(payload)
     };
     // A presence check needs an image to compare against later. Otherwise
     // live window bounds are enough to place the original recognition.
@@ -1215,7 +1259,7 @@ fn capture(
     background: bool,
     state: &mut Capture,
 ) -> Result<(RgbaImage, Projection, CaptureTiming), String> {
-    capture_frame(
+    let (mut image, projection, timing) = capture_frame(
         config,
         background,
         || {
@@ -1241,7 +1285,11 @@ fn capture(
             let image = OBS_CAPTURE.with(|c| c.borrow_mut().grab(&config["obs"], source))?;
             Ok(((*image).clone(), monitor, bounds))
         },
-    )
+    )?;
+    if !background {
+        OverlayAreas::project(&config["areas"], &projection).mask(&mut image);
+    }
+    Ok((image, projection, timing))
 }
 
 type SourceFrame = (RgbaImage, [f64; 4], [f64; 4]);
@@ -1394,6 +1442,11 @@ mod tests {
             panic!("expected direct layout")
         };
         assert_eq!(layout["blocks"].as_array().unwrap().len(), 1);
+        config["areas"] = json!({"rectangles":[{"coordinates":[0.,0.,1.,1.],"is_excluded":true}]});
+        let (restricted, _, _) = scan_input(&config, Some(&coords), "ja", || Ok((p.monitor, p.capture)),
+            || panic!("An intentionally empty overlay must not trigger a second OCR pass")).unwrap();
+        assert!(matches!(restricted, ScanInput::Coordinates { layout, .. } if layout["data"] == json!([])));
+        config["areas"] = Value::Null;
         config["settings"]["last_sent_ocr_presence_check"] = json!(true);
         let frame = || {
             Ok((
@@ -1463,6 +1516,29 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(input, ScanInput::Frame(_)));
+    }
+
+    #[test]
+    fn scan_log_only_mentions_areas_when_rectangles_are_active() {
+        assert_eq!(area_scan_summary("scan".into(), (0, 0), "Game"), "scan");
+        for counts in [(1, 0), (0, 1)] {
+            let log = area_scan_summary("scan".into(), counts, "Game");
+            assert!(log.contains("Game") && log.contains("If text is missing") && log.contains("Edit overlay OCR areas"));
+        }
+    }
+
+    #[test]
+    fn area_select_coordinates_are_ineligible_for_bypass_and_scan_merging() {
+        let request = json!({
+            "source": "screen_cropper", "source_instance": "gsm-native-ocr",
+            "line_scene": "Game", "ocr_scene": "Game",
+            "precomputed": {"coordinate_space": {"mode": "absolute_screen"}}
+        });
+        for reuse in [true, false] {
+            let config = json!({"scene":"Game","settings":{"reuse_ocr_positions":reuse}});
+            assert!(!coordinates_match_target(&config, &request));
+            assert_eq!(direct_coordinate_source(&config, &request), None);
+        }
     }
 
     #[test]
@@ -1824,18 +1900,9 @@ mod tests {
             );
             if let Some(stop) = config["fixture_stop"].as_str() {
                 let id = config["target_id"].as_u64().unwrap();
-                let window = xcap::Window::all()
-                    .unwrap()
-                    .into_iter()
-                    .find(|w| w.id().unwrap() as u64 == id)
-                    .unwrap();
-                let expected = (window.width().unwrap(), window.height().unwrap());
                 std::fs::write(stop, "stop").unwrap();
                 let deadline = Instant::now() + Duration::from_secs(5);
-                while capture_state
-                    .grab(wgc::Target::Window(id), expected)
-                    .is_ok()
-                {
+                while capture_state.window(id).is_ok() {
                     assert!(
                         Instant::now() < deadline,
                         "A closed target must not serve cached frames"

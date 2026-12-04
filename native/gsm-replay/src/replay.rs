@@ -19,6 +19,15 @@ pub fn error(code: &'static str, message: impl ToString) -> CaptureError {
     CaptureError::new(code, message)
 }
 
+/// Keep the user's capture rectangle authoritative when this file is mined later.
+pub(crate) fn mp4_output(command: &mut Command, cropped: bool) -> &mut Command {
+    if cropped {
+        // A standard MP4 tag survives FFmpeg's normal remux of a mining clip.
+        command.args(["-metadata", "comment=GSM capture crop applied"]);
+    }
+    command.args(["-movflags", "+faststart", "-f", "mp4"])
+}
+
 pub fn parse_segments(csv: &str) -> Result<Vec<Segment>> {
     let mut segments = Vec::new();
     // The segment muxer can be in the middle of writing its final CSV row.
@@ -31,9 +40,11 @@ pub fn parse_segments(csv: &str) -> Result<Vec<Segment>> {
             return Err(error("segment_index", "Invalid replay segment index"));
         }
         let name = parts[0].trim_matches('"');
-        let digits = name
-            .strip_prefix("segment-")
-            .and_then(|s| s.strip_suffix(".ts").or_else(|| s.strip_suffix(".mp4")));
+        let digits = name.strip_prefix("segment-").and_then(|s| {
+            s.strip_suffix(".ts")
+                .or_else(|| s.strip_suffix(".ivf"))
+                .or_else(|| s.strip_suffix(".mp4"))
+        });
         if !digits.is_some_and(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())) {
             return Err(error("segment_index", "Unsafe replay segment filename"));
         }

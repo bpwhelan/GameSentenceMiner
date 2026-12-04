@@ -1,5 +1,6 @@
 use crate::replay::{error, hidden_command, video_packet_timing, wait_child_cancel, ExportPlan};
 use crate::session::aac::{EncodedAudio, PacketCache};
+use crate::session::video::{VideoEncoder, VideoInput};
 use crate::session::{SavedReplay, SessionOptions};
 use kimochi_capture::audio::{AudioRing, Clip};
 use kimochi_capture::Result;
@@ -54,6 +55,7 @@ fn write_silence(out: &mut impl Write, samples: usize) -> io::Result<()> {
 
 /// The snapshot owns the segments and audio even if capture switches sources.
 pub struct ExportJob {
+    pub(crate) encoder: VideoEncoder,
     pub(crate) options: SessionOptions,
     pub(crate) snapshot: TempDir,
     pub(crate) plan: ExportPlan,
@@ -111,47 +113,61 @@ impl ExportJob {
 
     fn trim_first_segment(&self, cancel: &AtomicBool) -> Result<()> {
         // A cut between keyframes needs a new independently decodable first picture.
-        // Expand held pictures in this GOP so cuts inside minimized windows work too.
+        // An open segment can end with a single held picture. Its last packet
+        // has no following timestamp, so extend it through the indexed end.
         let fps = self.options.fps;
         let first = &self.plan.segments[0];
         let frames = ((first.end - first.start) * f64::from(fps)).round() as usize;
         let skip = self.first_frame();
-        let filter = format!("fps={fps},tpad=stop_mode=clone:stop=1,trim=start_frame={skip}:end_frame={frames},setpts=PTS-STARTPTS");
-        let threads = std::thread::available_parallelism()
-            .map_or(2, |cores| (cores.get() / 2).clamp(1, 6))
-            .to_string();
-        let mut command = self.ffmpeg();
-        command
-            .args([
+        let filter = format!("fps={fps}:eof_action=pass,tpad=stop_mode=clone:stop={frames},trim=start_frame={skip}:end_frame={frames},setpts=PTS-STARTPTS");
+        let av1 = self.encoder.is_av1();
+        // The first GOP must have the same codec and demuxer time base as the
+        // following stream-copied pictures. The full replay is never re-encoded.
+        let trim = |encoder: &'static str| -> Result<()> {
+            let mut command = self.ffmpeg();
+            command.args([
                 "-threads",
                 "2",
                 "-f",
-                "mpegts",
+                if av1 { "ivf" } else { "mpegts" },
                 "-i",
-                &self.plan.segments[0].name,
+                &first.name,
                 "-an",
-                "-vf",
-                &filter,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "superfast",
-                "-tune",
-                "zerolatency",
-                "-crf",
-                &self.options.crf.min(18).to_string(),
+            ]);
+            VideoEncoder(encoder).video_args(
+                &mut command,
+                self.options.crf.min(18),
+                VideoInput::Filtered(&filter),
+            );
+            command.args([
                 "-threads",
-                &threads,
+                "2",
                 "-bf",
                 "0",
+                "-fps_mode",
+                "passthrough",
                 "-enc_time_base",
-                &format!("1:{fps}"),
-                "-video_track_timescale",
-                "90000",
-                "first.mp4",
-            ])
-            .stdin(Stdio::null());
-        self.wait(&mut self.spawn(&mut command)?, cancel)
+                &self.encoder.time_base(fps),
+            ]);
+            if av1 {
+                command.arg("first.ivf");
+            } else {
+                command.args(["-video_track_timescale", "90000", "first.mp4"]);
+            }
+            command.stdin(Stdio::null());
+            self.wait(&mut self.spawn(&mut command)?, cancel)
+        };
+        let fallback = if av1 { "libaom-av1" } else { "libx264" };
+        match trim(self.encoder.0) {
+            Err(e)
+                if self.encoder.0 != fallback
+                    && e.code == "export"
+                    && !cancel.load(std::sync::atomic::Ordering::Acquire) =>
+            {
+                trim(fallback)
+            }
+            result => result,
+        }
     }
 
     fn video_playlist(&self, cancel: &AtomicBool) -> Result<()> {
@@ -159,25 +175,44 @@ impl ExportJob {
         let mut segments = self.plan.segments.as_slice();
         if !self.video_preroll && self.first_frame() > 0 {
             self.trim_first_segment(cancel)?;
-            playlist.push_str("file 'first.mp4'\n");
+            let trimmed = if self.encoder.is_av1() {
+                "first.ivf"
+            } else {
+                "first.mp4"
+            };
+            let duration = segments[0].end
+                - segments[0].start
+                - self.first_frame() as f64 / f64::from(self.options.fps);
+            playlist.push_str(&format!("file '{trimmed}'\nduration {duration:.9}\n"));
             segments = &segments[1..];
         }
-        // TS segments share one continuous clock. Read their bytes as one input
-        // instead of probing/decoding each file separately. Bound the number of
-        // file handles concatf can open for very long replay buffers.
-        for (i, group) in segments.chunks(64).enumerate() {
-            let list_name = format!("segments-{i}.txt");
-            let mut files = String::new();
-            for segment in group {
-                files.push_str(&segment.name);
-                files.push('\n');
+        if self.encoder.is_av1() {
+            // Each IVF file has its own header. A sparse file's packet count
+            // is shorter than its playback time, so use the capture index.
+            for segment in segments {
+                playlist.push_str(&format!(
+                    "file '{}'\nduration {:.9}\n",
+                    segment.name,
+                    segment.end - segment.start
+                ));
             }
-            fs::write(self.snapshot.path().join(&list_name), files)
-                .map_err(|e| error("replay_copy", e))?;
-            let duration = group.last().unwrap().end - group[0].start;
-            playlist.push_str(&format!(
-                "file 'concatf:{list_name}'\nduration {duration:.9}\n"
-            ));
+        } else {
+            // TS segments share one clock. Read their bytes as one input, with
+            // bounded file handles even for hour-long replay buffers.
+            for (i, group) in segments.chunks(64).enumerate() {
+                let list_name = format!("segments-{i}.txt");
+                let mut files = String::new();
+                for segment in group {
+                    files.push_str(&segment.name);
+                    files.push('\n');
+                }
+                fs::write(self.snapshot.path().join(&list_name), files)
+                    .map_err(|e| error("replay_copy", e))?;
+                let duration = group.last().unwrap().end - group[0].start;
+                playlist.push_str(&format!(
+                    "file 'concatf:{list_name}'\nduration {duration:.9}\n"
+                ));
+            }
         }
         fs::write(self.snapshot.path().join("replay.txt"), playlist)
             .map_err(|e| error("replay_copy", e))
@@ -270,17 +305,8 @@ impl ExportJob {
                 &cap_duration,
             ]);
         }
-        command
-            .args([
-                "-avoid_negative_ts",
-                "disabled",
-                "-use_editlist",
-                "1",
-                "-movflags",
-                "+faststart",
-                "-f",
-                "mp4",
-            ])
+        command.args(["-avoid_negative_ts", "disabled", "-use_editlist", "1"]);
+        crate::replay::mp4_output(&mut command, self.options.crop.is_some())
             .arg(output)
             .stdin(Stdio::piped());
         let mut child = self.spawn(&mut command)?;
@@ -382,43 +408,58 @@ mod tests {
     #[ignore = "requires GSM_CAPTURE_TEST_FFMPEG"]
     fn middle_segments_are_lossless_and_the_last_held_picture_ends_at_the_cut() {
         let ffmpeg = PathBuf::from(std::env::var_os("GSM_CAPTURE_TEST_FFMPEG").unwrap());
+        for encoder in [VideoEncoder("libx264"), VideoEncoder("libaom-av1")] {
+            check_segment_cuts(&ffmpeg, encoder);
+        }
+    }
+
+    fn check_segment_cuts(ffmpeg: &Path, encoder: VideoEncoder) {
         let directory = tempfile::tempdir().unwrap();
-        let made = hidden_command(&ffmpeg)
-            .current_dir(directory.path())
-            .args([
-                "-v",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=s=64x48:r=30:d=6",
-                "-vf",
-                "select='lte(t,4)+eq(n,179)'",
-                "-fps_mode",
-                "vfr",
-                "-enc_time_base",
-                "1:30",
-                "-c:v",
-                "libx264",
-                "-tune",
-                "zerolatency",
-                "-bf",
-                "0",
-                "-g",
-                "60",
-                "-sc_threshold",
-                "0",
-                "-f",
-                "segment",
-                "-segment_time",
-                "2",
+        let mut command = hidden_command(ffmpeg);
+        command.current_dir(directory.path()).args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x48:r=30:d=6",
+        ]);
+        encoder.video_args(
+            &mut command,
+            23,
+            VideoInput::Filtered("select='lte(t,4)+eq(n,179)'"),
+        );
+        command.args([
+            "-fps_mode",
+            "vfr",
+            "-enc_time_base",
+            &encoder.time_base(30),
+            "-bf",
+            "0",
+            "-g",
+            "60",
+            "-force_key_frames",
+            "expr:gte(t,n_forced*2)",
+            "-f",
+            "segment",
+            "-segment_time",
+            "2",
+        ]);
+        if encoder.is_av1() {
+            command.args(["-segment_format", "ivf"]);
+        } else {
+            command.args([
                 "-segment_format",
                 "mpegts",
                 "-segment_format_options",
                 "mpegts_copyts=1:mpegts_flags=+initial_discontinuity",
+            ]);
+        }
+        let made = command
+            .args([
                 "-segment_list",
                 "segments.csv",
-                "segment-%06d.ts",
+                &format!("segment-%06d.{}", encoder.extension()),
             ])
             .output()
             .unwrap();
@@ -457,17 +498,37 @@ mod tests {
             (0.7, true),
             (0.71, true),
             (1.994, true),
+            (4.4, false),
             (4.4, true),
         ] {
-            let plan = ExportPlan::new(&segments, end, end - start).unwrap();
             let snapshot = tempfile::tempdir_in(directory.path()).unwrap();
-            plan.pin(directory.path(), snapshot.path()).unwrap();
+            let plan = if start >= 4. {
+                // Save while only the opening picture of this GOP is available.
+                // The next timestamp proves it was still on screen at the cut.
+                let tail = crate::live_tail::LiveTail::default()
+                    .snapshot(
+                        directory.path(),
+                        snapshot.path(),
+                        &segments[..2],
+                        157,
+                        30,
+                        encoder,
+                    )
+                    .unwrap()
+                    .expect("A complete held picture in the open segment");
+                ExportPlan::new(&[tail], end, end - start).unwrap()
+            } else {
+                let plan = ExportPlan::new(&segments, end, end - start).unwrap();
+                plan.pin(directory.path(), snapshot.path()).unwrap();
+                plan
+            };
             let job = ExportJob {
+                encoder,
                 options: SessionOptions {
                     presentation: None,
                     presentation_canvas: None,
                     source_id: "fixture".into(),
-                    ffmpeg: ffmpeg.clone(),
+                    ffmpeg: ffmpeg.into(),
                     directory: directory.path().into(),
                     crop: None,
                     fps: 30,
@@ -496,16 +557,20 @@ mod tests {
             let pixels = decode(&saved.path);
             let frame_size = 64 * 48;
             let start_frame = (start * 30.).round() as usize;
-            assert_eq!(pixels.len(), (157 - start_frame) * frame_size);
+            assert_eq!(
+                pixels.len(),
+                (157 - start_frame) * frame_size,
+                "{encoder:?} start={start} preroll={video_preroll}"
+            );
             let copied_from = if video_preroll || start_frame == 0 {
                 start_frame
             } else {
-                60
+                ((start_frame / 60 + 1) * 60).min(157)
             };
             assert!(
                 pixels[(copied_from - start_frame) * frame_size..]
                     == original[copied_from * frame_size..157 * frame_size],
-                "Every copied picture must match its original pixels at the same playback time"
+                "Every copied picture must match its original pixels at the same playback time: {encoder:?}, {start}, preroll={video_preroll}, original bytes={}", original.len()
             );
         }
     }

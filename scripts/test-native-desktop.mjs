@@ -80,6 +80,8 @@ for(const mode of targets) {
   let reviewedSentence = '本を読む';
   const animationWrites = [];
   const phoneAudioWrites = [];
+  const initialMedia = new Map();
+  const mediaUploads = [];
   const uploads = new Map();
   if (miningReview) {
     const tools = process.env.GSM_SMOKE_FFMPEG_DIR;
@@ -94,23 +96,29 @@ for(const mode of targets) {
         process.platform === 'win32' ? 'junction' : 'dir');
     }
     const audioSource = silentPhone ? 'anullsrc=r=48000:cl=stereo' : 'sine=frequency=440';
-    execFileSync(path.join(tools, 'ffmpeg'), ['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=15',
-      '-f','lavfi','-i',audioSource,'-t','4','-c:v','mpeg4','-c:a','aac',path.join(clip,'replay.mp4')], {windowsHide:true});
+    const videoSource = silentPhone ? 'color=white:size=320x180:rate=15,pad=320:240:0:30' : 'testsrc2=size=320x180:rate=15';
+    const videoCodec = silentPhone ? ['-c:v','libx264','-qp','0'] : ['-c:v','mpeg4'];
+    execFileSync(path.join(tools, 'ffmpeg'), ['-v','error','-f','lavfi','-i',videoSource,
+      '-f','lavfi','-i',audioSource,'-t','4',...videoCodec,'-c:a','aac',path.join(clip,'replay.mp4')], {windowsHide:true});
     await fs.writeFile(path.join(clip, 'manifest.json'), JSON.stringify({clip:{file:'replay.mp4',end_time:'2026-01-01T00:00:04Z'},
       lines:[{id:'fixture',time:'2026-01-01T00:00:01Z',role:'selected',text:reviewedSentence,scene:'Fixture'}]}));
     if (phoneReview) {
       execFileSync(path.join(tools,'ffmpeg'), ['-v','error','-i',path.join(clip,'replay.mp4'),'-frames:v','1',path.join(clip,'frame.png')], {windowsHide:true});
       await fs.utimes(path.join(clip,'replay.mp4'),1700000004,1700000004);
     }
-    const fields = {Vocabulary:'読む', Sentence:reviewedSentence, Picture:'', SentenceAudio:''};
+    const firstNote = {Vocabulary:'読む', Sentence:reviewedSentence, Picture:'', SentenceAudio:''};
+    const fixtureNotes = new Map([[101, firstNote], [102, {...firstNote, Vocabulary:'本'}]]);
     ankiFixture = createHttpServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const {action, params} = JSON.parse(Buffer.concat(chunks));
       let result = {version:6,getActiveProfile:'Fixture',findNotes:[],guiSelectedNotes:[],modelNames:[]}[action] ?? null;
-      if (action === 'notesInfo') result = [{noteId:101,modelName:'Mining',tags:phoneReview ? ['fixture-mining','gsm_mobile_0123456789ab4def80123456789abcde'] : ['fixture-mining'],cards:[201],
-        fields:Object.fromEntries(Object.entries(fields).map(([name,value],order)=>[name,{value,order}]))}];
+      const noteId = params.notes?.[0] ?? params.note?.id;
+      const fields = fixtureNotes.get(noteId);
+      if (action === 'notesInfo') result = fields ? [{noteId,modelName:'Mining',tags:phoneReview ? ['fixture-mining','gsm_mobile_0123456789ab4def80123456789abcde'] : ['fixture-mining'],cards:[201],
+        fields:Object.fromEntries(Object.entries(fields).map(([name,value],order)=>[name,{value,order}]))}] : [];
       if (action === 'storeMediaFile') {
+        mediaUploads.push(params.filename);
         uploads.set(params.filename, Buffer.from(params.data, 'base64'));
         result = params.filename;
       }
@@ -131,7 +139,15 @@ for(const mode of targets) {
           phoneAudioWrites.push(fields.SentenceAudio);
           reviewedSentence = fields.Sentence;
         }
-        if (params.note.fields.Picture) animationWrites.push(fields.Picture);
+        if (!initialMedia.has(noteId)) initialMedia.set(noteId, {picture: fields.Picture, audio: fields.SentenceAudio, uploads: mediaUploads.length});
+        if (noteId === 101 && params.note.fields.Picture) animationWrites.push(fields.Picture);
+      }
+      if (action === 'findNotes' && params.query.startsWith('"')) {
+        const name = params.query.slice(1, -1);
+        result = [...fixtureNotes].filter(([, note]) => Object.values(note).some(v => v.includes(name))).map(([id]) => id);
+      }
+      if (action === 'deleteMediaFile') {
+        uploads.delete(params.filename);
       }
       response.setHeader('Content-Type','application/json');
       response.end(JSON.stringify({result,error:null}));
@@ -296,6 +312,7 @@ for(const mode of targets) {
       configs:{Default:{general:{single_port:port,use_websocket:false,use_clipboard:false,target_language:'zh', ...(pythonless || miningSettings ? {open_multimine_on_startup:false} : {})},
         anki:ankiFixture ? {enabled:longplay || miningReview,url:'http://127.0.0.1:'+ankiFixture.address().port,
           note_type:'Mining',word_field:'Vocabulary',tags_to_check:['fixture-mining'],
+          ...(silentPhone ? {skip_confirmation_for_unvoiced:true} : {}),
           ...(longplay ? {show_update_confirmation_dialog_v2:false, sentence_field:'Sentence',
             sentence_field_overwrite:true, picture_field:'', previous_image_field:'', sentence_audio_field:'',
             polling_rate_v2:250} : {})} : {enabled:false},
@@ -372,7 +389,10 @@ for(const mode of targets) {
       if (!textOnlyPhone && (!animationWrites[0]?.includes('<img') || ![...uploads.values()].some(bytes => bytes.length > 1000))) {
         throw Error('Phone media failed to reach the collection');
       }
-      if (!phoneAudioWrites.length || phoneAudioWrites.some(audio => (silentPhone || textOnlyPhone) ? audio !== '' : !audio.startsWith('[sound:'))) {
+      const expectedAudio = silentPhone
+        ? phoneAudioWrites[0] === '' && phoneAudioWrites.at(-1)?.startsWith('[sound:')
+        : phoneAudioWrites.length && phoneAudioWrites.every(audio => textOnlyPhone ? audio === '' : audio.startsWith('[sound:'));
+      if (!expectedAudio) {
         throw Error('Unexpected phone SentenceAudio before or after review: ' + JSON.stringify(phoneAudioWrites));
       }
       if (!reviewedSentence.includes('さっき') || !reviewedSentence.includes('そして')) {
@@ -387,6 +407,11 @@ for(const mode of targets) {
     }
     if (miningReview && !phoneReview) {
       const {strict:assert} = await import('node:assert');
+      const first = initialMedia.get(101);
+      assert.ok(first?.audio.startsWith('[sound:') && first?.picture.includes('<img'));
+      assert.deepEqual(initialMedia.get(102), first, 'Both notes must reference the same files with no additional uploads');
+      const log = await fs.readFile(path.join(profile, 'logs', 'desktop.log'), 'utf8');
+      assert.equal(log.match(/Preparing replay from a saved clip/g)?.length, 1, 'Only the first word needs a replay');
       assert.equal(animationWrites.length,2,'Expected a background AVIF and an edited replacement');
       const durations = [];
       for (const [index,html] of animationWrites.entries()) {

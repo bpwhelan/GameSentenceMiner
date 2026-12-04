@@ -267,6 +267,8 @@ fn migrate(doc: &mut Value, paths: &Paths, version: &str) -> Result<()> {
             // Inactive profiles also need the new default before the user switches scenes.
             saved.entry("reuse_ocr_positions")
                 .or_insert_with(|| global["overlay"]["reuse_ocr_positions"].clone());
+            saved.entry("use_overlay_area_config")
+                .or_insert_with(|| global["overlay"]["use_overlay_area_config"].clone());
         }
     }
     doc["current_profile"] = json!(selected);

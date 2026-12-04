@@ -74,22 +74,22 @@ fn native_ocr_real_capture_benchmark() {
 #[test]
 #[ignore = "Requires visible capture fixture"]
 fn shared_capture_session_benchmark() {
-    use gsm_capture::{statistics, Capture, Target};
+    use gsm_capture::{statistics, Capture};
     use std::sync::Arc;
     let config: Value = serde_json::from_slice(
         &std::fs::read(std::env::var("GSM_OCR_BENCH_CONFIG").unwrap()).unwrap(),
     )
     .unwrap();
-    let target = Target::Window(config["target_id"].as_u64().unwrap());
+    let target = config["target_id"].as_u64().unwrap();
     let (mut a, mut b) = (Capture::default(), Capture::default());
     let before = statistics();
-    a.grab_shared(target, (1920, 1080)).unwrap();
+    a.window(target).unwrap();
     let baseline_cpu = cpu();
     let baseline_wall = Instant::now();
     let mut baseline_latencies = Vec::new();
     for _ in 0..100 {
         let start = Instant::now();
-        a.grab_shared(target, (1920, 1080)).unwrap();
+        a.window(target).unwrap();
         baseline_latencies.push(start.elapsed().as_secs_f64() * 1000.);
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -102,10 +102,10 @@ fn shared_capture_session_benchmark() {
     let wall = Instant::now();
     for _ in 0..100 {
         let start = Instant::now();
-        let first = a.grab_shared(target, (1920, 1080)).unwrap();
+        let (first, _) = a.window(target).unwrap();
         let first_ms = start.elapsed().as_secs_f64() * 1000.;
         let second_at = Instant::now();
-        let second = b.grab_shared(target, (1920, 1080)).unwrap();
+        let (second, _) = b.window(target).unwrap();
         if Arc::ptr_eq(&first, &second) {
             shared += 1;
         }
@@ -150,7 +150,7 @@ fn shared_capture_session_benchmark() {
     );
     a.clear();
     assert!(
-        b.grab_shared(target, (1920, 1080)).is_ok(),
+        b.window(target).is_ok(),
         "stopping one consumer must not stop another"
     );
     b.clear();

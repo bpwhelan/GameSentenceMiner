@@ -2415,6 +2415,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "fast_image_resize",
+ "gsm-window-geometry",
  "image",
  "serde_json",
  "sha2",
@@ -2676,7 +2677,9 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
+ "cc",
  "gsm-process",
+ "gsm-window-geometry",
  "hound",
  "kimochi-capture",
  "libc",
@@ -2782,6 +2785,13 @@ dependencies = [
  "tempfile",
  "uuid",
  "zip 4.6.1",
+]
+
+[[package]]
+name = "gsm-window-geometry"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -3617,6 +3627,7 @@ dependencies = [
  "async-io",
  "block2",
  "futures-util",
+ "gsm-window-geometry",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

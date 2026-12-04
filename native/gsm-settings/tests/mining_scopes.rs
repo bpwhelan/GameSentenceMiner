@@ -42,6 +42,34 @@ fn renaming_profiles_preserves_active_settings_and_scene_links() {
 }
 
 #[test]
+fn mining_editor_can_edit_float_offsets_that_javascript_serializes_as_integers() {
+    let tmp = tempdir().unwrap();
+    let paths = Paths {
+        active: tmp.path().into(),
+        shared: tmp.path().into(),
+        has_profile: true,
+    };
+    let file = tmp.path().join("config.json");
+    write_atomic(&file, &json!({"current_profile":"VN","configs":{"Default":{},"VN":{"audio":{"beginning_offset":0.0}}}})).unwrap();
+    profile_config::prepare(&paths, tmp.path(), "2026.11.0").unwrap();
+    let edit = |before: Value, value: Value| {
+        scopes::apply(
+            &file,
+            &json!({"op":"edit","view":"mining","target":"VN","changes":[{
+                "path":"audio.beginning_offset","before":before,"value":value,"pinned":false
+            }]}),
+        )
+    };
+
+    edit(json!(0), json!(-0.1)).unwrap();
+    assert!(edit(json!(0), json!(0.25)).is_err());
+    assert_eq!(
+        read_object(&file).unwrap()["configs"]["VN"]["audio"]["beginning_offset"],
+        -0.1
+    );
+}
+
+#[test]
 fn scene_overrides_and_shared_connections_survive_reopen_and_other_settings_writers() {
     let tmp = tempdir().unwrap();
     let paths = Paths {

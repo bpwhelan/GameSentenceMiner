@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 const MAX_REPLAY_SECONDS: f64 = 3.0 * 60.0 * 60.0;
-const REPLAY_INFO: &str = "format=start_time,duration:stream=codec_type,codec_name,sample_rate,channels,width,height,avg_frame_rate";
+const REPLAY_INFO: &str = "format=start_time,duration:format_tags=comment:stream=codec_type,codec_name,sample_rate,channels,width,height,avg_frame_rate";
 const RATIO_TOLERANCE: f64 = 0.05;
 const ADAPTIVE_AVIF_BASE_CRF: i32 = 40;
 const STATIC_AVIF_SVT_PRESET: u32 = 9;
@@ -250,15 +250,7 @@ impl MediaTools {
     }
 
     pub fn get_video_dimensions(&self, video_path: &Path) -> Option<(u32, u32)> {
-        let info = self.probe_replay(video_path)?;
-        let s = first_video_stream(&info)?;
-        let w = s.get("width")?.as_u64()? as u32;
-        let h = s.get("height")?.as_u64()? as u32;
-        if w > 0 && h > 0 {
-            Some((w, h))
-        } else {
-            None
-        }
+        video_dimensions(&self.probe_replay(video_path)?)
     }
 
     pub fn get_format_start_time(&self, file_path: &Path) -> Option<f64> {
@@ -851,7 +843,13 @@ impl MediaTools {
     }
 
     pub fn find_black_bars(&self, video_file: &Path, screenshot_timing: f64) -> Option<String> {
-        let (orig_w, orig_h) = self.get_video_dimensions(video_file)?;
+        // Native replays and longplays carry this only after applying a saved
+        // source crop. Older files and OBS recordings retain mining-time detection.
+        let info = self.probe_replay(video_file)?;
+        if info["format"]["tags"]["comment"] == "GSM capture crop applied" {
+            return None;
+        }
+        let (orig_w, orig_h) = video_dimensions(&info)?;
         let ss_seek = (screenshot_timing - 0.5).max(0.0);
         let mut args = self.base_ffmpeg_args("info");
         args.extend([
@@ -898,6 +896,31 @@ impl MediaTools {
             }
         }
         Some(last[0].to_string())
+    }
+
+    /// Render the same crop used for the Anki image onto a display copy of the raw frame.
+    pub fn crop_review_screenshot(
+        &self,
+        image: &Path,
+        video: &Path,
+        time: f64,
+        config: &ProfileConfig,
+        output: &Path,
+    ) -> Result<bool, String> {
+        let filters = self.build_screenshot_filters(Some(video), Some(time), config);
+        if filters.is_empty() {
+            return Ok(false);
+        }
+        let mut args = self.base_ffmpeg_args("error");
+        args.extend([
+            "-i".into(), image.to_string_lossy().into_owned(),
+            "-vf".into(), filters.join(","),
+            "-frames:v".into(), "1".into(),
+            "-compression_level".into(), "1".into(),
+            output.to_string_lossy().into_owned(),
+        ]);
+        self.run_ffmpeg_checked(&args, 0)?;
+        Ok(true)
     }
 
     pub fn encode_screenshot(
@@ -1898,6 +1921,13 @@ fn value_as_u64(v: &Value) -> Option<u64> {
         .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
 }
 
+fn video_dimensions(info: &Value) -> Option<(u32, u32)> {
+    let stream = first_video_stream(info)?;
+    let width = u32::try_from(stream["width"].as_u64()?).ok()?;
+    let height = u32::try_from(stream["height"].as_u64()?).ok()?;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
 pub(crate) fn first_video_stream(info: &Value) -> Option<&Value> {
     info.get("streams")?
         .as_array()?
@@ -1935,6 +1965,28 @@ mod tests {
         std::fs::write(&old, b"older clip").unwrap();
         assert!(tools.trim_replay_for_gameline(&dir.path().join("game.mkv"), 0., 1., true).is_err());
         assert_eq!(std::fs::read(&old).unwrap(), b"older clip");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg on PATH"]
+    fn capture_crop_survives_clip_export_and_skips_mining_time_detection() {
+        let dir = tempfile::tempdir().unwrap();
+        let media = MediaTools::discover(None, dir.path().into());
+        let source = dir.path().join("source.mp4");
+        for tagged in [false, true] {
+            let mut encode = gsm_process::media_command(&media.ffmpeg);
+            encode.args(["-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                "color=white:s=120x90:r=15:d=2,pad=160:90:20:0", "-c:v", "libx264", "-qp", "0"]);
+            if tagged {
+                encode.args(["-metadata", "comment=GSM capture crop applied"]);
+            }
+            assert!(encode.arg(&source).status().unwrap().success());
+            let clip = media.save_trimmed_replay(&source, 0., 1.5, false, &dir.path().join("clip.mp4")).unwrap();
+            for path in [&source, &clip] {
+                assert_eq!(media.find_black_bars(path, 0.5).as_deref(),
+                    if tagged { None } else { Some("crop=120:90:20:0") });
+            }
+        }
     }
 
     #[test]

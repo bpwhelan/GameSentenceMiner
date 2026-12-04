@@ -62,6 +62,8 @@ interface RuntimeStatusRunning {
   exeName: string;
   selectedHookId: string | null;
   hookCount: number;
+  preloadedHookModules?: string[] | null;
+  lunaAlreadyInjected?: boolean;
   flushDelayMs?: number;
   adaptiveFlushDelay?: boolean;
   effectiveFlushDelayMs?: number;
@@ -86,6 +88,7 @@ interface ActiveCapture {
   exeName: string | null;
   windowTitle?: string | null;
   pid?: number | null;
+  loadedHookModules?: string[];
   arch?: "x86" | "x64" | null;
   error?: string;
 }
@@ -261,12 +264,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [engineActionNotice, setEngineActionNotice] = useState<NoticeState | null>(null);
   const [engineStatus, setEngineStatus] = useState<EngineUpdateState | null>(null);
-  const [selectedEngineVersion, setSelectedEngineVersion] = useState("");
-  const engineVersions = engineStatus?.availableVersions ?? [];
-  const engineVersionChoice = selectedEngineVersion ||
-    (engineVersions.some(({ version }) => version === engineStatus?.version)
-      ? engineStatus?.version : engineStatus?.remoteVersion) || "";
-  const selectedEnginePackage = engineVersions.find(({ version }) => version === engineVersionChoice);
   const [checkingEngines, setCheckingEngines] = useState(false);
   const [engineCheckFailed, setEngineCheckFailed] = useState(false);
   const [updatingEngines, setUpdatingEngines] = useState(false);
@@ -339,15 +336,13 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     }
   }, []);
 
-  const downloadEngines = useCallback(async (version?: string) => {
+  const downloadEngines = useCallback(async () => {
     if (busy || preparingCapture || updatingEnginesRef.current) return;
     updatingEnginesRef.current = true;
     setUpdatingEngines(true);
     setEngineActionNotice(null);
     try {
-      const result = version
-        ? await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.installEngineVersion", version)
-        : await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.downloadEngines");
+      const result = await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.downloadEngines");
       if (!result?.success) {
         setEngineActionNotice({
           message: result?.error ?? t("texthook.updates.downloadFailed"),
@@ -367,21 +362,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       void refreshEngineStatus();
     }
   }, [busy, preparingCapture, refreshEngineStatus, t]);
-
-  const setAutomaticEngineUpdates = useCallback(
-    async (enabled: boolean) => {
-      try {
-        const next = await invokeIpc<EngineUpdateState>(
-          "texthook.setAutomaticEngineUpdates",
-          enabled,
-        );
-        if (next) setEngineStatus(next);
-      } catch {
-        setEngineActionNotice({ message: t("texthook.updates.preferenceFailed"), type: "error" });
-      }
-    },
-    [t],
-  );
 
   const applyRuntimeStatus = useCallback((next: RuntimeStatus) => {
     statusRunningRef.current = next.running;
@@ -425,7 +405,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   }, []);
 
   const refreshActiveCapture = useCallback(async () => {
-    const info = await invokeIpc<ActiveCapture>("texthook.getActiveCapture");
+    const info = await invokeIpc<ActiveCapture>("texthook.getActiveCapture", {
+      inspectLoadedHooks: engine === "luna" && !statusRunningRef.current,
+    });
     setCapture(info);
     if (info?.exeName) {
       const profile = await invokeIpc<SavedProfile | null>("texthook.getProfile", {
@@ -461,7 +443,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         setAgentDetached(true);
       }
     }
-  }, [syncFlushDelayState]);
+  }, [engine, syncFlushDelayState]);
 
   // Auto-scroll text and log windows when content changes.
   useEffect(() => {
@@ -943,6 +925,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     ? status.exeName
     : (capture?.exeName ?? t("texthook.capture.unknown"));
   const sceneDisplay = capture?.sceneName || t("texthook.capture.noScene");
+  const loadedHookModules = status.running ? status.preloadedHookModules : capture?.loadedHookModules;
 
   const rankHooks = engine === "luna" || engine === "textractor";
   const finder = useHookFinder(
@@ -987,8 +970,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const engineUpdateInProgress =
     updatingEngines ||
     ["downloading", "verifying", "waiting", "installing"].includes(engineStatus?.phase ?? "");
-  const engineVersionChangeBlocked =
-    updatingEngines || ["downloading", "verifying", "installing"].includes(engineStatus?.phase ?? "");
   const engineUpdateLabel =
     checkingEngines || engineStatus?.phase === "checking"
       ? t("texthook.updates.checking")
@@ -1006,14 +987,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   ? t("texthook.updates.downloading")
                   : engineStatus?.installed === false
                     ? t("texthook.updates.notInstalled")
-                    : engineStatus?.updateAvailable
-                      ? t("texthook.updates.updateAvailable")
-                      : engineStatus?.remoteVersion &&
-                          engineStatus.version === engineStatus.remoteVersion
-                        ? t("texthook.updates.upToDate")
-                        : engineStatus?.version
-                          ? t("texthook.updates.installed", { version: engineStatus.version })
-                          : "";
+                    : engineStatus?.installed ? t("texthook.updates.upToDate") : "";
 
   const currentView = HOOK_WORKSPACE_VIEWS.find((view) => view.id === workspaceView)!;
   const engineLabel = t("texthook.engine." + engine);
@@ -1375,6 +1349,18 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                     </div>
                   </section>
                 ) : null}
+                {status.running && status.lunaAlreadyInjected ? (
+                  <p className="th-hook-warning" role="status">
+                    {t("texthook.notice.lunaAlreadyInjected", { game: exeNameDisplay })}
+                  </p>
+                ) : engine === "luna" && !!loadedHookModules?.length && (
+                  <p className="th-hook-warning" role="status">
+                    {t("texthook.notice.preloadedHooks", {
+                      game: exeNameDisplay,
+                      modules: loadedHookModules.join(", "),
+                    })}
+                  </p>
+                )}
               </div>
 
               <div className="texthook-live-grid">
@@ -1735,17 +1721,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         {engineUpdateLabel}
                       </span>
                     </div>
-                    <p>{t("texthook.updates.description")}</p>
-                    <label className="texthook-maintenance-toggle">
-                      <input
-                        type="checkbox"
-                        checked={engineStatus?.automatic ?? true}
-                        disabled={!engineStatus || engineStatus.phase === "installing"}
-                        onChange={(event) => void setAutomaticEngineUpdates(event.target.checked)}
-                      />
-                      {t("texthook.updates.automatic")}
-                    </label>
-                    <p>{t("texthook.updates.verificationHint")}</p>
+                    <p>{t("texthook.updates.buildPinDescription")}</p>
                     {engineStatus?.installed ? (
                       <p>
                         {t("texthook.updates.installed", {
@@ -1753,35 +1729,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         })}
                       </p>
                     ) : null}
-                    {engineStatus?.remoteVersion ? (
-                      <p>
-                        {t("texthook.updates.available", { version: engineStatus.remoteVersion })}
-                      </p>
+                    {engineStatus?.pinnedVersion ? (
+                      <p>{t("texthook.updates.buildPin", { version: engineStatus.pinnedVersion })}</p>
                     ) : null}
-                    {engineVersions.length ? (
-                      <>
-                        <label className="texthook-maintenance-version">
-                          <span>{t("texthook.updates.versionChoice")}</span>
-                          <select
-                            value={engineVersionChoice}
-                            disabled={engineVersionChangeBlocked || preparingCapture}
-                            onChange={(event) => setSelectedEngineVersion(event.target.value)}
-                          >
-                            {engineVersions.map(({ version }, index) => (
-                              <option key={version} value={version}>
-                                {version}
-                                {version === engineStatus?.remoteVersion ? ` · ${t("texthook.updates.recommended")}` : ""}
-                                {index === 0 ? ` · ${t("texthook.updates.latest")}` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        {selectedEnginePackage?.engineVersions ? (
-                          <p>{t("texthook.updates.buildVersions", selectedEnginePackage.engineVersions)}</p>
-                        ) : null}
-                        {selectedEnginePackage?.notes ? <p>{selectedEnginePackage.notes}</p> : null}
-                        <p>{t("texthook.updates.pinHint")}</p>
-                      </>
+                    {engineStatus?.engineVersions ? (
+                      <p>{t("texthook.updates.buildVersions", engineStatus.engineVersions)}</p>
                     ) : null}
                     {engineStatus?.progress ? (
                       <p>
@@ -1824,32 +1776,12 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         type="button"
                         className="secondary"
                         disabled={
-                          busy || (engineVersions.length ? engineVersionChangeBlocked : engineUpdateInProgress) || preparingCapture || !engineStatus
+                          busy || engineUpdateInProgress || preparingCapture || !engineStatus
                         }
-                        onClick={() => void downloadEngines(engineVersions.length ? engineVersionChoice : undefined)}
+                        onClick={() => void downloadEngines()}
                       >
-                        {t(
-                          engineVersions.length
-                            ? engineVersionChoice === engineStatus?.version
-                              ? "texthook.updates.repair"
-                              : "texthook.updates.installSelected"
-                            : !engineStatus?.installed
-                            ? "texthook.updates.install"
-                            : engineStatus.updateAvailable
-                              ? "texthook.updates.updateNow"
-                              : "texthook.updates.repair",
-                        )}
+                        {t(engineStatus?.installed ? "texthook.updates.repair" : "texthook.updates.install")}
                       </button>
-                      {engineVersions.length ? (
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy || engineVersionChangeBlocked || preparingCapture || engineVersions[0].version === engineStatus?.version}
-                          onClick={() => void downloadEngines(engineVersions[0].version)}
-                        >
-                          {t("texthook.updates.updateLatest")}
-                        </button>
-                      ) : null}
                     </div>
                   </div>
                 </section>

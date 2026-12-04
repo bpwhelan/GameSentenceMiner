@@ -324,7 +324,7 @@ impl Obs {
             games.push(game.clone());
         }
         *self.0.native.view.lock().unwrap() = json!({"running":running,"profile":current_profile,"collection":rt.library.as_ref().map(|v| &v["collection"]),"games":games,"game":game["id"],"gameName":game["name"],"source":rt.source["id"],
-            "windowMatch":game["match"],"seconds":rt.status["buffered_seconds"],"error":rt.error.as_deref().or(rt.status["error"]["message"].as_str())});
+            "windowMatch":game["match"],"videoEncoder":rt.status["video_encoder"],"seconds":rt.status["buffered_seconds"],"error":rt.error.as_deref().or(rt.status["error"]["message"].as_str())});
         let changed_game = game["id"].as_str() != old["game"].as_str();
         if old["collection"].is_null() && rt.library.is_some() {
             self.0.state.lock().unwrap().switcher.connected_at = Some(Instant::now());
@@ -520,6 +520,9 @@ impl Obs {
         op: &str,
         arg: &Value,
     ) -> Result<Value, String> {
+        if op == "cropSuggestion" && !self.native_enabled() {
+            return Ok(Value::Null);
+        }
         let native = self.native()?;
         if self.0.shutting_down.load(Ordering::Acquire) {
             return Err("Capture is shutting down".into());
@@ -538,6 +541,30 @@ impl Obs {
         let mut rt = native.runtime.lock().await;
         if self.0.shutting_down.load(Ordering::Acquire) {
             return Err("Capture is shutting down".into());
+        }
+        if op == "cropSuggestion" {
+            let running = rt.running();
+            let desktop = arg["game"].is_null();
+            if rt.remote_game.is_some() || (desktop && !running) {
+                return Ok(Value::Null);
+            }
+            rt.library(&paths)?;
+            let target = rt.target();
+            let game = target["id"].clone();
+            if !game.is_string() || (!desktop && arg["game"] != game) {
+                return Ok(Value::Null);
+            }
+            let name = target["name"].clone();
+            let previous = target["crop"].clone();
+            let source = rt.preview_source(app, &game).await?;
+            let reply = rt.worker(app)?.request(
+                "suggest_crop", json!({"source_id":source,"recording_only":desktop,"previous_crop":previous}),
+            )?;
+            drop(rt);
+            let crop = Worker::receive("suggest_crop", reply).await?;
+            return Ok(if crop.is_null() { Value::Null } else {
+                json!({"game":game,"name":name,"source":source,"crop":crop,"previousCrop":previous,"running":running})
+            });
         }
         let mut library = rt.library(&paths)?.clone();
         if let Some((game, _)) = &rt.remote_game {
@@ -612,7 +639,7 @@ impl Obs {
                 "screenshot",
                 json!({
                     "source_id":source, "source_frame":raw, "crop":crop, "presentation":presentation, "max_height":max_height,
-                    "edge":if raw {1280} else {800}
+                    "edge":if raw {1280} else {800}, "detect_black_bars":raw && arg["detectBlackBars"] == true
                 }),
             )?;
             drop(rt);
@@ -795,7 +822,10 @@ impl Obs {
                 let crop = arg.get("crop").ok_or("Missing crop")?;
                 let checked = rt
                     .worker(app)?
-                    .call("check_crop", json!({"source_id":source,"crop":crop}))
+                    .call("check_crop", json!({
+                        "source_id": source, "crop": crop, "previous_crop": previous["crop"],
+                        "require_detected": arg["requireDetected"] == true,
+                    }))
                     .await?;
                 if checked == previous["crop"] {
                     return Ok(Value::Null);

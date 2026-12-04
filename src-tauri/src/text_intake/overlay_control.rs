@@ -325,10 +325,13 @@ impl CaptureConfig {
         let profile = active(doc);
         let overlay = settings(doc);
         let mut config = target.clone();
+        let areas = gsm_settings::read_object(&area_file).unwrap_or_else(|error| {
+            crate::desktop_log::warn(app, "overlay", error);
+            Value::Null
+        });
         let prefs = gsm_settings::read_object(&prefs_file)
             .ok()
-            .filter(|prefs| prefs.as_object().is_some_and(|m| !m.is_empty()))
-            .or_else(|| gsm_settings::read_object(&area_file).ok());
+            .filter(|prefs| prefs.as_object().is_some_and(|m| !m.is_empty()));
         config["settings"] = overlay.clone();
         #[cfg(target_os = "linux")]
         if config["target_id"].is_u64() {
@@ -343,12 +346,15 @@ impl CaptureConfig {
         // Older OCR area files can carry a per-scene size. An explicit
         // override in the scoped editor takes precedence for that game.
         let name = doc["current_profile"].as_str().unwrap_or("Default");
-        if let Some(size) = prefs.as_ref()
-            .and_then(|prefs| prefs.get("minimum_character_size"))
+        if let Some(size) = prefs.as_ref().unwrap_or(&areas)
+            .get("minimum_character_size")
             .and_then(|v| coerce("minimum_character_size", v))
             .filter(|_|doc["profile_layers"]["scenes"][name]["overrides"].get("overlay.minimum_character_size").is_none())
         {
             config["settings"]["minimum_character_size"] = size;
+        }
+        if overlay["use_overlay_area_config"] == true {
+            config["areas"] = areas;
         }
         if profile["advanced"]["screenshot_capture_backend_v2"] == "obs" {
             config["capture_kind"] = json!("obs");
@@ -459,6 +465,7 @@ pub(super) async fn request(app: &AppHandle, kind: &str, frame: &str) -> bool {
             };
             intake.overlay_event(json!({"type":"native-overlay-command","action":action,"manual":true,"source":"hotkey","retries":0}));
         }
+        "select-ocr-area" => crate::ocr_coordinator::desktop_selector::open_overlay(app),
         "open-gsm-settings" => {
             let Ok(req) = serde_json::from_str::<Value>(frame) else { return false };
             let handle = app.clone();

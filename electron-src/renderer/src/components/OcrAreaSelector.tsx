@@ -10,8 +10,8 @@ type Mode = 'normal' | 'exclusion' | 'secondary' | 'exclusive' | 'blackHole';
 type Flags = { excluded?: boolean; secondary?: boolean; exclusive?: boolean; blackHole?: boolean };
 export type SelectorArea = Flags & { xywh: Bounds; monitor?: number };
 type Area = SelectorArea;
-type Frame = { image: string; rects: Area[]; width: number; height: number; monitor?: number };
-type Options = { obs: boolean; single: boolean; monitorOnly: boolean; live: boolean; help: boolean };
+type Frame = { image: string; rects: Area[]; width: number; height: number; monitor?: number; scene?: string };
+type Options = { obs: boolean; single: boolean; monitorOnly: boolean; overlay?: boolean; live: boolean; help: boolean };
 type Action = { index: number; area: Area; add: boolean };
 type Menu = { x: number; y: number; hits: number[] };
 const modes: Mode[] = ['normal', 'exclusion', 'secondary', 'exclusive', 'blackHole'];
@@ -42,6 +42,7 @@ function hits(areas: Area[], [x, y]: Point) {
 
 function flagsForDrag(options: Options, mode: Mode | null, event: ReactPointerEvent): Flags {
     if (mode) return modeFlags[mode];
+    if (options.overlay) return { excluded: event.shiftKey };
     if (options.monitorOnly) return {};
     if (event.altKey) return event.ctrlKey ? { blackHole: true } : { exclusive: true };
     return { secondary: event.ctrlKey, excluded: event.shiftKey };
@@ -96,9 +97,12 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const refreshing = useRef(false);
     const finishing = useRef(false);
     const areaRef = useRef<Area[]>([]);
-    const modeLabel = (id: Mode) => t(`nativeDialogs.area.modes.${id}`);
+    const modeLabel = (id: Mode) => options?.overlay && id === 'normal'
+        ? t('nativeDialogs.area.overlayInclude') : t(`nativeDialogs.area.modes.${id}`);
     const report = (e: unknown) => setError(String(e));
-    const requestedTitle = t(options?.single ? 'nativeDialogs.area.addTitle' : 'nativeDialogs.area.title');
+    const requestedTitle = options?.overlay && frame?.scene
+        ? t('nativeDialogs.area.overlayTitle', { scene: frame.scene })
+        : t(options?.single ? 'nativeDialogs.area.addTitle' : 'nativeDialogs.area.title');
 
     useEffect(() => {
         let active = true;
@@ -352,7 +356,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         setDraft(undefined);
     }
 
-    const availableModes = modes.slice(0, options?.monitorOnly ? 1 : 5);
+    const availableModes = modes.slice(0, options?.overlay ? 2 : options?.monitorOnly ? 1 : 5);
     const display = preview ?? frame;
     const fit = display ? Math.min(stageSize[0] / display.width, stageSize[1] / display.height) : 0;
     const instructionMode = options?.single ? 'single' : options?.monitorOnly ? 'monitor' : 'standard';
@@ -370,7 +374,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         <main className="ocr-selector" onContextMenu={(e) => e.preventDefault()}>
             {frame && options && <header className="ocr-selector-toolbar">
                 {availableModes.map((id) => <button type="button" key={id} disabled={closing}
-                    title={t('nativeDialogs.area.tips.' + id)}
+                    title={options.overlay ? modeLabel(id) : t('nativeDialogs.area.tips.' + id)}
                     aria-pressed={(mode ?? 'normal') === id} onClick={() => setMode(mode === id ? null : id)}>{glyphs[id]} {modeLabel(id)}</button>)}
                 <i />
                 {options.single ? <span>{t('nativeDialogs.area.singleHint')}</span> : <>
@@ -380,7 +384,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 </>}
                 {options.obs && <button type="button" disabled={closing} onClick={() => void refresh(true)}>{t('nativeDialogs.area.refresh')}</button>}
                 <button type="button" disabled={closing} onClick={toggleHelp}>{t('nativeDialogs.area.help')}</button>
-                {!options.single && <>
+                {!options.single && !options.overlay && <>
                     <i />
                     <button type="button" className="live" disabled={closing} aria-pressed={live}
                         title={t('nativeDialogs.area.autoSendTip')} onClick={() => {
@@ -394,7 +398,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                     </button>}
                 </>}
                 <div className="ocr-selector-space" />
-                {host && <button type="button" disabled={closing} onClick={() => void finish(false)}>
+                {(host || options.overlay) && <button type="button" disabled={closing} onClick={() => void finish(false)}>
                     {t(live ? 'nativeDialogs.close' : 'nativeDialogs.cancel')}
                 </button>}
                 <button type="button" disabled={closing} onClick={() => void finish(!options.single)}>
@@ -414,8 +418,9 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                         {draft && putBox(draft, -2)}
                     </div>
                     {help && <aside ref={helpBox} className={`ocr-selector-help${dimHelp ? ' dimmed' : ''}`}>
-                        <strong>{t('nativeDialogs.area.title')}</strong>
-                        <p>{t(`nativeDialogs.area.instructions.${instructionMode}`, { monitor: frame.monitor ?? 0 })}</p>
+                        <strong>{requestedTitle}</strong>
+                        <p>{options?.overlay ? t('nativeDialogs.area.overlayHelp')
+                            : t(`nativeDialogs.area.instructions.${instructionMode}`, { monitor: frame.monitor ?? 0 })}</p>
                     </aside>}
                 </> : <div className="ocr-selector-progress">
                     <p role="status">{error || t('nativeDialogs.area.capturing')}</p>
@@ -434,7 +439,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                         {t('nativeDialogs.area.delete', { number: order + 1, type: modeLabel(kind(areas[index])) })}
                     </button>) : <>
                         {availableModes.map((id) => <button type="button" role="menuitem" key={id} onClick={() => menuAction(() => setMode(id))}>
-                            {glyphs[id]} {t(`nativeDialogs.area.draw.${id}`)}
+                            {glyphs[id]} {options?.overlay ? modeLabel(id) : t(`nativeDialogs.area.draw.${id}`)}
                         </button>)}
                         <hr />
                         <button type="button" role="menuitem" onClick={() => menuAction(() => void finish(true))}>{t('nativeDialogs.area.save')}</button>

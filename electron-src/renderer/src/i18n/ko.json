@@ -37,6 +37,17 @@
     "matchClass": "제목 우선, 없으면 같은 유형의 창",
     "preview": "캡처 미리보기",
     "editCrop": "출력 자르기",
+    "cropBlackBars": "검은 여백 자르기",
+    "sideBars": "{game} 화면 좌우에 검은 여백이 있습니다",
+    "topBottomBars": "{game} 화면 위아래에 검은 여백이 있습니다",
+    "bordersAround": "{game} 화면 가장자리에 검은 여백이 있습니다",
+    "cropToAspect": "{aspect}(으)로 자르기",
+    "keepFullFrame": "전체 화면 유지",
+    "pictureFillsFrame": "{game} 화면이 이제 캡처 창 전체를 채웁니다",
+    "restoreFullAspect": "전체 {aspect} 화면으로 복원",
+    "keepCurrentCrop": "현재 자르기 유지",
+    "cropSuggestionFailed": "자르기를 적용할 수 없습니다. 캡처 미리보기를 확인한 후 다시 시도하세요.",
+    "noBlackBars": "양쪽의 검은 여백을 명확하게 감지하지 못했습니다. 자를 영역을 직접 조정할 수 있습니다.",
     "fullSource": "전체 캡처 원본",
     "resizeCrop": "네 모서리 중 하나를 드래그해 자르기 영역을 조정하거나 각 가장자리에서 자를 픽셀 수를 입력하세요.",
     "left": "왼쪽",
@@ -72,6 +83,9 @@
   },
   "nativeDialogs": {
     "area": {
+      "overlayTitle": "오버레이 OCR 영역 · {scene}",
+      "overlayInclude": "포함",
+      "overlayHelp": "드래그하여 오버레이에 텍스트를 표시할 영역을 지정하세요. Shift를 누른 채 드래그하면 제외할 수 있습니다. 제외 영역만 지정하면 나머지 화면을 읽습니다. 상자를 오른쪽 클릭하면 삭제할 수 있습니다. 편집 후 변경 사항을 저장하세요.",
       "tips": {
         "normal": "자동 OCR로 대사를 읽을 영역입니다. 대화창을 둘러싸도록 그리세요.",
         "exclusion": "중심이 이 영역 안에 있는 줄을 무시합니다. 화자 이름이나 화면 표시를 제외할 때 유용합니다.",
@@ -86,7 +100,7 @@
     "renameProfile": "프로필 이름 변경",
     "deleteProfile": "프로필 삭제",
     "newSceneProfile": "새 장면 프로필",
-    "fields": { "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
+    "fields": { "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용", "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
   },
   "gameLauncher": {
     "mode": "실행 방식",
@@ -1420,6 +1434,7 @@
       "capture": "캡처",
       "textMatching": "텍스트 비교",
       "captureAreas": "캡처 영역",
+      "captureAreaScope": "이 영역에서 읽은 내용이 OCR 텍스트 피드에 표시됩니다. 읽기 오버레이에 텍스트를 표시할 영역은 오버레이 설정의 ‘Edit overlay OCR areas’에서 지정하세요.",
       "editAreas": "영역 편집",
       "thisSession": "현재 세션",
       "engine": "텍스트 인식",

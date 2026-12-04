@@ -12,6 +12,7 @@ import { WhatsChangedDialog } from "./components/WhatsChangedDialog";
 import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { DictionaryTransferNotice } from "./components/DictionaryTransferNotice";
 import { GamePrivilegeNotice } from "./components/GamePrivilegeNotice";
+import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import type { ControlledTab } from "./types/models";
 import { OCRTab } from "./components/tabs/OCRTab";
@@ -602,6 +603,7 @@ function ConsolePanel({
 }
 
 export default function App() {
+  const [cropBannerLocation, setCropBannerLocation] = useState<CropBannerLocation | null>(null);
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
@@ -945,6 +947,7 @@ export default function App() {
   }, []);
 
   return (
+    <CropBannerLocationContext.Provider value={setCropBannerLocation}>
     <div className="app-root">
       <header className="tab-bar">
         <div className="tab-buttons">
@@ -994,8 +997,11 @@ export default function App() {
         </div>
       </header>
 
-      <DictionaryTransferNotice />
-      <GamePrivilegeNotice />
+      <div className="app-banners">
+        <DictionaryTransferNotice />
+        <GamePrivilegeNotice />
+        <DesktopCropBanner location={cropBannerLocation} />
+      </div>
       {wizardVisible ? (
         <SetupWizard key={wizardSession} onComplete={() => setShowWizard(false)}
           onGuideStep={guideWorkspace} canTextHook={canTextHook} downloads={startupDownloads} />
@@ -1046,5 +1052,6 @@ export default function App() {
         />
       ) : null}
     </div>
+    </CropBannerLocationContext.Provider>
   );
 }

@@ -22,7 +22,7 @@ use gsm_mining::config::ProfileConfig;
 use gsm_mining::ffmpeg::MediaTools;
 use gsm_mining::gateway::{start_with_services, GatewayHandle};
 use gsm_mining::pause_gaps::PauseHistory;
-use gsm_mining::policy::{AnkiUpdateResult, SentenceAudioCacheEntry, SentenceAudioKey};
+use gsm_mining::reuse::SentenceMediaQueue;
 use gsm_mining::vad::VadSystem;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -92,9 +92,7 @@ pub struct MiningService {
     pub vad: Arc<VadSystem>,
     pub pause_history: Arc<PauseHistory>,
     pub card_lane: Arc<tokio::sync::Mutex<()>>,
-    pub results: Arc<Mutex<HashMap<String, AnkiUpdateResult>>>,
-    line_locks: Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
-    pub sentence_audio_cache: Arc<Mutex<HashMap<SentenceAudioKey, SentenceAudioCacheEntry>>>,
+    pub media_queue: SentenceMediaQueue,
     pub mismatch_prompted: Mutex<HashSet<String>>,
     note_claims: Mutex<NoteClaims>,
     seeded: AtomicBool,
@@ -139,9 +137,7 @@ impl MiningService {
             ),
             pause_history: Arc::new(PauseHistory::new(&data_dir)),
             card_lane: Arc::new(tokio::sync::Mutex::new(())),
-            results: Arc::new(Mutex::new(HashMap::new())),
-            line_locks: Mutex::new(HashMap::new()),
-            sentence_audio_cache: Arc::new(Mutex::new(HashMap::new())),
+            media_queue: Default::default(),
             mismatch_prompted: Mutex::new(HashSet::new()),
             note_claims: Mutex::default(),
             seeded: AtomicBool::new(false),
@@ -260,17 +256,6 @@ impl MiningService {
             words: Arc::clone(&self.words_being_processed),
             word: label,
         }
-    }
-
-    fn line_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut locks = self.line_locks.lock().unwrap();
-        if let Some(lock) = locks.get(id).and_then(std::sync::Weak::upgrade) {
-            return lock;
-        }
-        locks.retain(|_, lock| lock.strong_count() > 0);
-        let lock = Arc::new(tokio::sync::Mutex::new(()));
-        locks.insert(id.into(), Arc::downgrade(&lock));
-        lock
     }
 
     pub fn status_snapshot(&self) -> Value {
@@ -448,6 +433,7 @@ impl MiningService {
                                                     diff.push(id);
                                                 }
                                             }
+                                            diff.sort_unstable(); // Anki note IDs are creation timestamps.
                                             diff
                                         }
                                     };

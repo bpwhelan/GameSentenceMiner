@@ -1,5 +1,6 @@
 //! A persistent WGC session. Keep only the latest GPU frame; copy pixels to the
 //! CPU when OCR asks, rather than rebuilding capture or reading back at 60+ FPS.
+use gsm_window_geometry::WindowGeometry;
 use image::RgbaImage;
 use std::{
     sync::{Arc, Condvar, Mutex},
@@ -31,7 +32,7 @@ use windows::{
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Target {
+enum Target {
     Window(u64),
     Monitor(usize),
 }
@@ -100,19 +101,28 @@ impl Capture {
             session.pace();
         }
     }
-    pub fn grab_shared(
+    pub fn window(&mut self, id: u64) -> Result<(Arc<RgbaImage>, [f64; 4]), String> {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
+        let hwnd = HWND(id as usize as *mut _);
+        if unsafe { !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() } {
+            self.clear();
+            return Err("Capture target is closed or minimized".into());
+        }
+        let geometry = WindowGeometry::read(hwnd).map_err(|e| e.to_string())?;
+        let image = self.grab_region(Target::Window(id), |w, h| geometry.client_region(w, h))?;
+        Ok((image, geometry.client_bounds()))
+    }
+    pub(crate) fn monitor(&mut self, bounds: [f64; 4]) -> Result<RgbaImage, String> {
+        let image = self.grab_region(Target::monitor(bounds), |w, h| {
+            ((w, h) == (bounds[2] as u32, bounds[3] as u32)).then_some([0, 0, w, h])
+        })?;
+        Ok((*image).clone())
+    }
+    fn grab_region(
         &mut self,
         target: Target,
-        expected: (u32, u32),
+        region: impl Fn(u32, u32) -> Option<[u32; 4]>,
     ) -> Result<Arc<RgbaImage>, String> {
-        if let Target::Window(id) = target {
-            use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
-            let hwnd = HWND(id as usize as *mut _);
-            if unsafe { !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() } {
-                self.clear();
-                return Err("Capture target is closed or minimized".into());
-            }
-        }
         if self.session.as_ref().is_none_or(|(t, _)| *t != target) {
             self.clear();
             let mut registry = registry().lock().unwrap();
@@ -141,7 +151,7 @@ impl Capture {
             .1
             .lock()
             .unwrap()
-            .grab(expected);
+            .grab(region);
         if result.is_err() {
             let mut registry = registry().lock().unwrap();
             // Another subscriber may already have replaced this failed session.
@@ -158,10 +168,6 @@ impl Capture {
             self.clear();
         }
         result
-    }
-    pub fn grab(&mut self, target: Target, expected: (u32, u32)) -> Result<RgbaImage, String> {
-        self.grab_shared(target, expected)
-            .map(|image| (*image).clone())
     }
 }
 #[derive(Default)]
@@ -187,7 +193,7 @@ struct Session {
     closed_token: i64,
     latest: Arc<(Mutex<Latest>, Condvar)>,
     staging: Option<(u32, u32, ID3D11Texture2D)>,
-    cached: Option<(u64, Arc<RgbaImage>)>,
+    cached: Option<(u64, [u32; 4], Arc<RgbaImage>)>,
     consumers: std::collections::HashMap<u64, Duration>,
 }
 // D3D11 device is multithread-capable; immediate context access is exclusively
@@ -339,16 +345,18 @@ impl Session {
             .map_err(|e| format!("WGC StartCapture: {e}"))?;
         Ok(this)
     }
-    fn grab(&mut self, expected: (u32, u32)) -> Result<Arc<RgbaImage>, String> {
+    fn grab(
+        &mut self,
+        region: impl Fn(u32, u32) -> Option<[u32; 4]>,
+    ) -> Result<Arc<RgbaImage>, String> {
         let (lock, wake) = &*self.latest;
-        let matches = |frame: &Direct3D11CaptureFrame| {
-            frame
-                .ContentSize()
-                .is_ok_and(|size| (size.Width as u32, size.Height as u32) == expected)
+        let locate = |frame: &Direct3D11CaptureFrame| {
+            let size = frame.ContentSize().ok()?;
+            region(size.Width as u32, size.Height as u32)
         };
         let (state, _) = wake
             .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(2), |s| {
-                !s.closed && !s.frame.as_ref().is_some_and(matches)
+                !s.closed && s.frame.as_ref().and_then(locate).is_none()
             })
             .unwrap();
         if state.closed {
@@ -358,11 +366,9 @@ impl Session {
             .frame
             .as_ref()
             .ok_or("Timed out waiting for a WGC frame")?;
-        if !matches(frame) {
-            return Err("WGC target geometry changed during capture".into());
-        }
-        if let Some((sequence, image)) = &self.cached {
-            if *sequence == state.sequence && image.dimensions() == expected {
+        let region = locate(frame).ok_or("WGC target geometry changed during capture")?;
+        if let Some((sequence, cached_region, image)) = &self.cached {
+            if *sequence == state.sequence && *cached_region == region {
                 REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Ok(image.clone());
             }
@@ -370,8 +376,7 @@ impl Session {
         // Keep the frame locked until the readback is finished: a cloned WinRT
         // reference alone would not prevent the callback from calling Close().
         let mut read = || -> windows::core::Result<RgbaImage> {
-            let size = frame.ContentSize()?;
-            let (width, height) = (size.Width as u32, size.Height as u32);
+            let [x, y, width, height] = region;
             let source: ID3D11Texture2D = unsafe {
                 frame
                     .Surface()?
@@ -402,11 +407,11 @@ impl Session {
             }
             let staging = &self.staging.as_ref().unwrap().2;
             let region = D3D11_BOX {
-                left: 0,
-                top: 0,
+                left: x,
+                top: y,
                 front: 0,
-                right: width,
-                bottom: height,
+                right: x + width,
+                bottom: y + height,
                 back: 1,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -436,7 +441,7 @@ impl Session {
         };
         let image = Arc::new(read().map_err(|e| format!("WGC readback failed: {e}"))?);
         READBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.cached = Some((state.sequence, image.clone()));
+        self.cached = Some((state.sequence, region, image.clone()));
         Ok(image)
     }
 }

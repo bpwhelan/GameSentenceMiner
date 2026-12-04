@@ -1548,6 +1548,11 @@ async fn try_invoke_inner(
                 };
                 (pid, None)
             };
+            let loaded_hook_modules = if args.first().is_some_and(|v| v["inspectLoadedHooks"] == true) {
+                pid.map(gsm_texthook::loaded_hook_modules).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             Ok(json!({
                 "sceneId": scene_id,
                 "sceneName": active_scene_name,
@@ -1556,6 +1561,7 @@ async fn try_invoke_inner(
                 "pid": pid,
                 "arch": arch,
                 "gameExePath": configured_exe,
+                "loadedHookModules": loaded_hook_modules,
             }))
         }
         "texthook.start" => {
@@ -2007,13 +2013,13 @@ mod tests {
     ];
 
     #[test]
-    fn engine_cli_paths_support_legacy_installations() {
+    fn engine_cli_paths_ignore_an_unpinned_flat_installation() {
         let dir = tempfile::tempdir().unwrap();
         for &(engine, arch, relative) in ENGINE_CLIS {
             let cli = dir.path().join("texthook").join(relative);
             std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
             std::fs::write(&cli, b"legacy").unwrap();
-            assert_eq!(engine_cli_path(dir.path(), engine, arch), cli);
+            assert_ne!(engine_cli_path(dir.path(), engine, arch), cli);
         }
     }
 
@@ -2032,22 +2038,17 @@ mod tests {
         for package in ["a".repeat(32), "b".repeat(32)] {
             let package_directory = format!("packages/{package}");
             let root = engines.root.join(&package_directory);
-            for relative in SENTINELS {
-                let file = root.join(relative);
+            for file_entry in engines.pin()["files"].as_array().unwrap() {
+                let file = root.join(file_entry["path"].as_str().unwrap());
                 std::fs::create_dir_all(file.parent().unwrap()).unwrap();
                 std::fs::write(file, b"package").unwrap();
             }
+            let mut pointer = engines.pin().clone();
+            pointer["packageDirectory"] = json!(package_directory);
             write_atomic(
                 &engines.root.join("texthook_manifest.json"),
-                &json!({
-                    "version": "1.0.4",
-                    "packageDirectory": package_directory,
-                    "files": SENTINELS.iter().map(|path| json!({
-                        "path": path, "sha256": "0".repeat(64)
-                    })).collect::<Vec<_>>()
-                }),
-            )
-            .unwrap();
+                &pointer,
+            ).unwrap();
             assert!(engines.installed());
             for &(engine, arch, relative) in ENGINE_CLIS {
                 assert_eq!(

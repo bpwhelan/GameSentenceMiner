@@ -13,6 +13,7 @@ export type AudioFilter = typeof audioFilters[number]["value"];
 
 export type AudioForm = {
   id: number;
+  recording?: AudioForm | null;
   url: string | null;
   duration: number;
   initialRange?: Range;

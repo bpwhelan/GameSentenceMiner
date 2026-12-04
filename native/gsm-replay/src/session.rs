@@ -1,6 +1,9 @@
 //! Native capture session and recorder ownership.
 pub(crate) mod aac;
 mod remote;
+#[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+mod gpu;
+pub(crate) mod video;
 pub use remote::RemoteInput;
 
 use crate::audio_target;
@@ -15,10 +18,10 @@ use kimochi_capture::{
     crop_rect, CaptureBackend, CaptureError, CaptureRequest, Crop, Frame, Result,
 };
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -176,6 +179,8 @@ pub struct SessionStatus {
     pub duration_seconds: f64,
     pub buffered_seconds: f64,
     pub audio_source: Option<String>,
+    pub video_encoder: &'static str,
+    pub video_transport: &'static str,
     pub width: u32,
     pub height: u32,
     pub error: Option<CaptureError>,
@@ -196,12 +201,20 @@ enum Input {
     Android(remote::Decoder),
 }
 
+struct SnapshotRequest {
+    uncropped: bool,
+    reply: std::sync::mpsc::SyncSender<Result<Arc<Frame>>>,
+}
+type SnapshotRequests = std::sync::mpsc::Sender<SnapshotRequest>;
+
 pub struct Session {
     options: SessionOptions,
     output_size: (u32, u32),
     shared: Arc<Shared>,
     directory: TempDir,
-    child: Child,
+    child: Option<Child>,
+    snapshots: Option<SnapshotRequests>,
+    encoder: video::VideoEncoder,
     audio_encoder: Option<aac::Encoder>,
     decoder: Option<remote::Decoder>,
     threads: Vec<JoinHandle<()>>,
@@ -228,40 +241,34 @@ impl Session {
         Self::start_inner(Input::Local(backend), options, first, audio)
     }
 
-    pub fn start_remote(options: SessionOptions, input: RemoteInput) -> Result<Self> {
+    pub fn start_remote(mut options: SessionOptions, input: RemoteInput) -> Result<Self> {
         options.validate_input(true)?;
         let (decoder, first) = remote::Decoder::open(&options, input)?;
-        Self::start_inner(Input::Android(decoder), options, first, None)
+        // Remote streams arrive precomposed and bypass the local capture backend.
+        options.crop = None;
+        Self::start_inner(Input::Android(decoder), options, Arc::new(first), None)
     }
 
     fn start_inner(
         input_source: Input,
         options: SessionOptions,
-        first: Frame,
+        first: Arc<Frame>,
         audio: Option<SystemAudio>,
     ) -> Result<Self> {
         prepare_media_processes()?;
         fs::create_dir_all(&options.directory).map_err(|e| error("storage", e))?;
-        let directory = tempfile::Builder::new()
-            .prefix("gsm-capture-")
-            .tempdir_in(&options.directory)
-            .map_err(|e| error("storage", e))?;
         if first.info.width < 2 || first.info.height < 2 {
             return Err(error("empty_source", "The selected window has no image"));
         }
         let (width, height) = canvas_size(&first, &options);
+
         let audio_source = audio.as_ref().map(SystemAudio::source);
-        let archive = options
-            .longplay_path
-            .as_ref()
-            .map(|path| Archive::new(path, &options.source_id))
-            .transpose()?;
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             failure: Mutex::new(None),
             presentation: Mutex::new(options.presentation.clone()),
             latest: Mutex::new(CaptureImage {
-                frame: Arc::new(first),
+                frame: first.clone(),
                 signal: VideoSignal::Visible,
             }),
             audio: Mutex::new(AudioRing::new(48_000, options.replay_seconds as f64 + 12.0)),
@@ -270,94 +277,33 @@ impl Session {
             start_ms: Mutex::new(None),
             file_gate: Mutex::new(()),
             writer_progress: Mutex::new(Instant::now()),
-            archive: Mutex::new(archive),
+            archive: Mutex::new(None),
         });
-        let log =
-            File::create(directory.path().join("encoder.log")).map_err(|e| error("storage", e))?;
-        let mut child = hidden_command(&options.ffmpeg)
-            .current_dir(directory.path())
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostdin",
-                "-y",
-                "-f",
-                "ivf",
-                "-c:v",
-                "rawvideo",
-                "-probesize",
-                "32",
-                "-fpsprobesize",
-                "0",
-                "-i",
-                "pipe:0",
-                "-an",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-tune",
-                "zerolatency",
-                "-fps_mode",
-                "vfr",
-                "-enc_time_base",
-                &format!("1:{}", options.fps),
-                "-crf",
-                &options.crf.to_string(),
-                "-pix_fmt",
-                "yuv420p",
-                "-threads",
-                "2",
-                "-bf",
-                "0",
-                "-g",
-                &(options.fps * 2).to_string(),
-                "-sc_threshold",
-                "0",
-                "-force_key_frames",
-                "expr:gte(t,n_forced*2)",
-                "-maxrate",
-                "20M",
-                "-bufsize",
-                "40M",
-                "-f",
-                "segment",
-                "-segment_time",
-                "2",
-                "-segment_format",
-                "mpegts",
-                "-segment_format_options",
-                "mpegts_copyts=1:mpegts_flags=+initial_discontinuity:flush_packets=1",
-                "-segment_list",
-                "segments.csv",
-                "-segment_list_type",
-                "csv",
-                "-segment_list_size",
-                &(options.replay_seconds.div_ceil(2) + 8).to_string(),
-                "segment-%06d.ts",
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(log))
-            .spawn()
-            .map_err(|e| error("encoder", e))?;
-        let input = child
-            .stdin
-            .take()
-            .ok_or_else(|| error("encoder", "Encoder input is unavailable"))?;
+        let StartedVideo { encoder, directory, child, writer, snapshots } =
+            FrameWriter::start(&input_source, &options, first, width, height)?;
         let mut session = Self {
             options,
             output_size: (width, height),
             shared,
             directory,
             child,
+            snapshots,
+            encoder,
             audio_encoder: None,
             decoder: None,
             threads: Vec::new(),
             audio_source,
             longplay_info: None,
         };
+        if let Some(path) = &session.options.longplay_path {
+            match Archive::new(path, &session.options.source_id, session.options.crop.is_some()) {
+                Ok(archive) => *lock(&session.shared.archive) = Some(archive),
+                Err(e) => {
+                    drop(writer);
+                    return Err(e);
+                }
+            }
+        }
         let state = session.shared.clone();
         let fps = session.options.fps;
         match input_source {
@@ -366,6 +312,7 @@ impl Session {
                 session.decoder = Some(decoder);
                 if session.options.audio { session.audio_source = Some("Android playback".into()); }
             }
+            Input::Local(_) if session.snapshots.is_some() => {}
             Input::Local(backend) => {
                 let request = CaptureRequest {
                     source_id: session.options.source_id.clone(),
@@ -381,7 +328,7 @@ impl Session {
                         match result {
                             Ok(frame) => {
                                 *lock(&state.latest) = CaptureImage {
-                                    frame: Arc::new(frame),
+                                    frame,
                                     signal: VideoSignal::Visible,
                                 };
                                 failing_since = None;
@@ -439,7 +386,7 @@ impl Session {
         let root = session.directory.path().to_path_buf();
         let seconds = session.options.replay_seconds;
         session.threads.push(thread::spawn(move || {
-            if let Err(e) = write_frames(input, &state, &root, fps, seconds, width, height) {
+            if let Err(e) = write_frames(writer, &state, &root, fps, seconds) {
                 state.fail(e);
             }
         }));
@@ -464,7 +411,7 @@ impl Session {
 
     pub fn status(&mut self) -> SessionStatus {
         if !self.shared.stop.load(Ordering::SeqCst) {
-            if let Ok(Some(status)) = self.child.try_wait() {
+            if let Some(status) = self.child.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
                 self.shared.fail(error(
                     "encoder",
                     format!("Encoder exited ({status}): {}", self.encoder_error()),
@@ -475,7 +422,7 @@ impl Session {
                     "encoder_stalled",
                     "The encoder stopped accepting frames",
                 ));
-                let _ = self.child.kill();
+                if let Some(child) = self.child.as_mut() { let _ = child.kill(); }
             }
         }
         let duration = self.shared.frames.load(Ordering::SeqCst) as f64 / self.options.fps as f64;
@@ -498,6 +445,12 @@ impl Session {
             duration_seconds: duration,
             buffered_seconds: duration.min(self.options.replay_seconds as f64),
             audio_source: self.audio_source.clone(),
+            video_encoder: self.encoder.0,
+            video_transport: if self.uses_direct_gpu() {
+                "d3d11-nvenc"
+            } else {
+                "rgba-pipe"
+            },
             width: self.output_size.0,
             height: self.output_size.1,
             error: lock(&self.shared.failure).clone(),
@@ -517,18 +470,41 @@ impl Session {
             .collect()
     }
 
-    pub fn frame(&self) -> Arc<Frame> {
-        lock(&self.shared.latest).frame.clone()
+    pub fn frame(&self) -> Result<Arc<Frame>> {
+        self.request_frame(false)
+    }
+
+    pub fn uses_direct_gpu(&self) -> bool {
+        self.snapshots.is_some()
+    }
+
+    fn request_frame(&self, uncropped: bool) -> Result<Arc<Frame>> {
+        if let Some(requests) = self
+            .snapshots
+            .as_ref()
+            .filter(|_| !self.shared.stop.load(Ordering::Acquire))
+        {
+            let (reply, response) = std::sync::mpsc::sync_channel(1);
+            requests
+                .send(SnapshotRequest { uncropped, reply })
+                .map_err(|_| error("capture", "GPU capture stopped"))?;
+            return response
+                .recv_timeout(Duration::from_secs(2))
+                .map_err(|_| error("capture", "GPU snapshot timed out"))?;
+        }
+        Ok(lock(&self.shared.latest).frame.clone())
     }
 
     pub fn set_presentation(&self, request: Option<CaptureRequest>) {
         *lock(&self.shared.presentation) = request;
     }
 
-    pub fn uncropped_game_frame(&self) -> Option<Arc<Frame>> {
-        let frame = self.frame();
-        (self.options.crop.is_none() && frame.info.source_id == self.options.source_id)
-            .then_some(frame)
+    pub fn uncropped_game_frame(&self) -> Result<Option<Arc<Frame>>> {
+        if self.options.crop.is_some() && self.snapshots.is_none() {
+            return Ok(None);
+        }
+        let frame = self.request_frame(true)?;
+        Ok((frame.info.source_id == self.options.source_id).then_some(frame))
     }
 
     pub fn recording_source(&self, source: &str) -> bool {
@@ -536,9 +512,9 @@ impl Session {
     }
 
     /// Use the same fixed canvas as the encoder when a running window changes size.
-    pub fn output_frame(&self) -> Arc<Frame> {
+    pub fn output_frame(&self) -> Result<Arc<Frame>> {
         let (width, height) = self.output_size;
-        on_canvas(self.frame(), width, height)
+        Ok(on_canvas(self.frame()?, width, height))
     }
 
     pub fn stop(&mut self) {
@@ -550,13 +526,17 @@ impl Session {
             thread::sleep(Duration::from_millis(20));
         }
         if self.threads.iter().any(|t| !t.is_finished()) {
-            let _ = self.child.kill();
+            if let Some(child) = self.child.as_mut() {
+                let _ = child.kill();
+            }
         }
         for worker in self.threads.drain(..) {
             let _ = worker.join();
         }
-        if let Err(e) = wait_child(&mut self.child, Duration::from_secs(5)) {
-            self.shared.fail(e);
+        if let Some(child) = self.child.as_mut() {
+            if let Err(e) = wait_child(child, Duration::from_secs(5)) {
+                self.shared.fail(e);
+            }
         }
         if let Some(mut archive) = lock(&self.shared.archive).take() {
             if let Some(start) = *lock(&self.shared.start_ms) {
@@ -611,7 +591,9 @@ impl Session {
             }
             let _gate = lock(&self.shared.file_gate);
             let mut segments = read_segments(self.directory.path())?;
-            let open = tail.snapshot(self.directory.path(), snapshot.path(), &segments, end)?;
+            let open = tail.snapshot(
+                self.directory.path(), snapshot.path(), &segments, end_tick, self.options.fps, self.encoder,
+            )?;
             let open_name = open.as_ref().map(|s| s.name.clone());
             segments.extend(open);
             match ExportPlan::new(&segments, end, seconds) {
@@ -632,6 +614,7 @@ impl Session {
         let end_ms = started + plan.end * 1000.0;
         let audio = ReplayAudio::snapshot(&lock(&self.shared.audio), start_ms, end_ms);
         Ok(ExportJob {
+            encoder: self.encoder,
             audio,
             video_preroll: false,
             cached_audio: self.audio_encoder.as_ref().map(|e| e.cache.clone()),
@@ -676,48 +659,139 @@ fn write_packet(input: &mut impl Write, tick: u64, pixels: &[u8]) -> Result<()> 
         .map_err(|e| error("encoder", e))
 }
 
+enum FrameWriter {
+    Pipe {
+        input: ChildStdin,
+        source: Arc<Frame>,
+        output: Arc<Frame>,
+    },
+    #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+    Gpu(gpu::Writer),
+}
+
+struct StartedVideo {
+    encoder: video::VideoEncoder,
+    directory: TempDir,
+    child: Option<Child>,
+    writer: FrameWriter,
+    snapshots: Option<SnapshotRequests>,
+}
+
+impl FrameWriter {
+    fn start(
+        _source: &Input,
+        options: &SessionOptions,
+        first: Arc<Frame>,
+        width: u32,
+        height: u32,
+    ) -> Result<StartedVideo> {
+        #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+        if let Input::Local(backend) = _source {
+            if lock(backend).capabilities().backend == "windows-graphics-capture"
+                && options.source_id.starts_with("windows:window:")
+                && std::env::var_os("GSM_REPLAY_DISABLE_DIRECT_GPU").is_none()
+            {
+                let (requests, snapshots) = std::sync::mpsc::channel();
+                match gpu::Writer::start(options, width, height, snapshots) {
+                    Ok((writer, dir)) => {
+                        lock(backend).close();
+                        return Ok(StartedVideo {
+                            encoder: video::VideoEncoder("av1_nvenc"),
+                            directory: dir,
+                            child: None,
+                            writer: Self::Gpu(writer),
+                            snapshots: Some(requests),
+                        });
+                    }
+                    Err(e) => eprintln!(
+                        "Direct GPU replay unavailable, trying FFmpeg: {}",
+                        e.message
+                    ),
+                }
+            }
+        }
+        let output = on_canvas(first.clone(), width, height);
+        let started = video::start(options, &output)?;
+        Ok(StartedVideo {
+            encoder: started.encoder,
+            directory: started.spool,
+            child: Some(started.child),
+            writer: Self::Pipe {
+                input: started.input,
+                source: first,
+                output,
+            },
+            snapshots: None,
+        })
+    }
+
+    fn tick(&mut self, state: &Shared, tick: u64, required: bool) -> Result<bool> {
+        match self {
+            Self::Pipe {
+                input,
+                source,
+                output,
+            } => {
+                let frame = lock(&state.latest).frame.clone();
+                let unchanged = Arc::ptr_eq(source, &frame)
+                    || (source.info.width == frame.info.width
+                        && source.info.height == frame.info.height
+                        && source.pixels == frame.pixels);
+                if !unchanged {
+                    *output = on_canvas(frame.clone(), output.info.width, output.info.height);
+                }
+                *source = frame;
+                if required || !unchanged {
+                    write_packet(input, tick, &output.pixels)?;
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+            Self::Gpu(writer) => writer.tick(state, tick, required),
+        }
+    }
+
+    fn finish(&mut self, count: u64, skipped: bool) -> Result<()> {
+        match self {
+            Self::Pipe { input, output, .. } => {
+                if skipped {
+                    write_packet(input, count - 1, &output.pixels)?;
+                }
+                Ok(())
+            }
+            #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+            Self::Gpu(writer) => {
+                if skipped {
+                    writer.packet(count - 1)?;
+                }
+                writer.finish(count)
+            }
+        }
+    }
+}
+
 fn write_frames(
-    mut input: impl Write,
+    mut writer: FrameWriter,
     state: &Shared,
     directory: &Path,
     fps: u32,
     seconds: u32,
-    width: u32,
-    height: u32,
 ) -> Result<()> {
-    input
-        .write_all(&video_header(width, height, fps)?)
-        .map_err(|e| error("encoder", e))?;
     let origin = Instant::now();
     *lock(&state.start_ms) = Some(now_ms());
+    *lock(&state.writer_progress) = origin;
     let interval = Duration::from_secs_f64(1.0 / fps as f64);
     let segment_ticks = u64::from(fps) * 2;
-    let mut black: Option<Arc<Frame>> = None;
     let mut skipped = false;
-    let mut count = 0u64;
+    // The startup handshake committed tick zero to the live encoder.
+    let mut count = 1u64;
+    state.frames.store(count, Ordering::SeqCst);
+    thread::sleep(interval);
     while !state.stop.load(Ordering::SeqCst) {
-        let (frame, hidden) = {
-            let latest = lock(&state.latest);
-            (latest.frame.clone(), latest.signal != VideoSignal::Visible)
-        };
-        // Bookend each two-second segment so it can be exported independently
-        // with its exact duration, even if the window is hidden the whole time.
-        skipped = hidden
-            && black.is_some()
-            && count > state.flush_through.load(Ordering::Acquire)
-            && !count.is_multiple_of(segment_ticks)
-            && !(count + 1).is_multiple_of(segment_ticks);
-        if !skipped {
-            let output = if hidden {
-                black
-                    .get_or_insert_with(|| on_canvas(frame, width, height))
-                    .clone()
-            } else {
-                black = None;
-                on_canvas(frame, width, height)
-            };
-            write_packet(&mut input, count, &output.pixels)?;
-        }
+        let required = count <= state.flush_through.load(Ordering::Acquire)
+            || count.is_multiple_of(segment_ticks) || (count + 1).is_multiple_of(segment_ticks);
+        skipped = !writer.tick(state, count, required)?;
         count += 1;
         state.frames.store(count, Ordering::SeqCst);
         *lock(&state.writer_progress) = Instant::now();
@@ -744,10 +818,7 @@ fn write_frames(
         }
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
     }
-    if let Some(black) = black.filter(|_| skipped) {
-        write_packet(&mut input, count - 1, &black.pixels)?;
-    }
-    Ok(())
+    writer.finish(count, skipped)
 }
 
 fn prune(directory: &Path, seconds: u32) -> Result<()> {
@@ -763,7 +834,7 @@ fn prune(directory: &Path, seconds: u32) -> Result<()> {
         let entry = entry.map_err(|e| error("storage", e))?;
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with("segment-")
-            && name.ends_with(".ts")
+            && (name.ends_with(".ts") || name.ends_with(".ivf"))
             && name < first.name
             && entry
                 .file_type()
@@ -782,16 +853,16 @@ fn capture_video(
     backend: &Backend,
     game: &CaptureRequest,
     presentation: Option<&CaptureRequest>,
-) -> Result<Frame> {
+) -> Result<Arc<Frame>> {
     let mut backend = lock(backend);
     if let Some(request) =
         presentation.filter(|p| crate::presentation_matches(&game.source_id, &p.source_id))
     {
-        if let Ok(frame) = backend.capture(request) {
+        if let Ok(frame) = backend.capture_shared(request) {
             return Ok(frame);
         }
     }
-    backend.capture(game)
+    backend.capture_shared(game)
 }
 
 fn canvas_size(frame: &Frame, options: &SessionOptions) -> (u32, u32) {
@@ -813,7 +884,7 @@ fn canvas_size(frame: &Frame, options: &SessionOptions) -> (u32, u32) {
     recording_size(width, height, options.max_height)
 }
 
-/// H.264 with yuv420p requires even dimensions. Only scale down after cropping.
+/// Our 4:2:0 encoders require even dimensions. Only scale down after cropping.
 fn recording_size(width: u32, height: u32, max_height: u32) -> (u32, u32) {
     let capped = if max_height == 0 {
         height
@@ -844,15 +915,26 @@ fn on_canvas(frame: Arc<Frame>, width: u32, height: u32) -> Arc<Frame> {
     let left = (width - w) / 2;
     let top = (height - h) / 2;
     let mut pixels = vec![0; width as usize * height as usize * 4];
+    let columns: Vec<_> = (0..w)
+        .map(|x| (u64::from(x) * u64::from(frame.info.width) / u64::from(w)) as usize)
+        .collect();
+    let source_pixels = frame.pixels.as_chunks::<4>().0;
+    let dest_pixels = pixels.as_chunks_mut::<4>().0;
+    let mut previous_y = None;
     for y in 0..h {
-        for x in 0..w {
-            let source = (((y as u64 * frame.info.height as u64 / h as u64)
-                * frame.info.width as u64
-                + x as u64 * frame.info.width as u64 / w as u64)
-                * 4) as usize;
-            let target = (((y + top) * width + x + left) * 4) as usize;
-            pixels[target..target + 4].copy_from_slice(&frame.pixels[source..source + 4]);
+        let source_y = (u64::from(y) * u64::from(frame.info.height) / u64::from(h)) as usize;
+        let start = (y + top) as usize * width as usize + left as usize;
+        let end = start + w as usize;
+        if previous_y == Some(source_y) {
+            dest_pixels.copy_within(start - width as usize..end - width as usize, start);
+        } else {
+            let row_start = source_y * frame.info.width as usize;
+            let row = &source_pixels[row_start..row_start + frame.info.width as usize];
+            for (target, &x) in dest_pixels[start..end].iter_mut().zip(&columns) {
+                *target = row[x];
+            }
         }
+        previous_y = Some(source_y);
     }
     let mut info = frame.info.clone();
     info.width = width;
@@ -872,6 +954,41 @@ mod tests {
         assert_eq!(recording_size(900, 1600, 720), (404, 720));
         assert_eq!(recording_size(801, 601, 1080), (800, 600));
         assert_eq!(recording_size(1919, 1079, 0), (1918, 1078));
+    }
+
+    #[test]
+    fn canvas_scaling_duplicates_the_correct_rows_and_centers_padding() {
+        let frame = Arc::new(Frame {
+            info: FrameInfo {
+                source_id: "fixture".into(),
+                width: 3,
+                height: 2,
+                stride: 12,
+                full_width: 3,
+                full_height: 2,
+                crop_pixels: [0, 0, 3, 2],
+                scale_factor: 1.,
+                source_bounds: None,
+                pixel_format: "rgba",
+                color_space: "srgb",
+                resolve_ms: 0.,
+                acquisition_ms: 0.,
+                pixels_ms: 0.,
+                total_ms: 0.,
+            },
+            pixels: (1..=6).flat_map(|v| [v, 0, 0, 255]).collect(),
+        });
+        let red = |w, h| {
+            on_canvas(frame.clone(), w, h)
+                .pixels
+                .chunks_exact(4)
+                .map(|p| p[0])
+                .collect::<Vec<_>>()
+        };
+        let top = [1, 1, 2, 2, 3];
+        let bottom = [4, 4, 5, 5, 6];
+        assert_eq!(red(5, 5), [[0; 5], top, top, bottom, [0; 5]].concat());
+        assert_eq!(red(4, 1), [0, 1, 0, 0]);
     }
 
     #[derive(Default)]
@@ -975,6 +1092,7 @@ mod tests {
                 .unwrap()
                 .info
                 .source_id
+                .clone()
         };
         unsafe {
             assert_eq!(frame_source(), source.source_id);
@@ -998,7 +1116,7 @@ mod tests {
             source_id: "fixture".into(),
             crop: None,
         };
-        let first = backend.capture(&request).unwrap();
+        let first = backend.capture_shared(&request).unwrap();
         let options = SessionOptions {
             presentation: None,
             presentation_canvas: None,
@@ -1199,7 +1317,7 @@ mod tests {
                     .any(|&v| i16::from_le_bytes(v) > 4000),
             "Game audio continues during black video"
         );
-        let segment = session.directory.path().join("segment-000001.ts");
+        let segment = session.directory.path().join(format!("segment-000001.{}", session.encoder.extension()));
         assert_eq!(
             decode(&segment, false),
             vec![0; 2],
@@ -1269,6 +1387,24 @@ mod tests {
             .collect::<Vec<_>>();
         lock(&session.shared.audio).push(audio_start, 48_000, &tone);
         thread::sleep(Duration::from_millis(3300));
+        let closed = read_segments(session.directory.path()).unwrap();
+        let format = if session.encoder.is_av1() { "ivf" } else { "mpegts" };
+        let packets = hidden_command(&ffmpeg)
+            .args(["-v", "error", "-f", format, "-i"])
+            .arg(session.directory.path().join(&closed[0].name))
+            .args(["-map", "0:v", "-c", "copy", "-f", "framecrc", "-"])
+            .output()
+            .unwrap();
+        assert!(packets.status.success());
+        let count = String::from_utf8(packets.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .count();
+        assert!(
+            (2..=3).contains(&count),
+            "Expected segment bookends and at most one resize, got {count} pictures"
+        );
         let first = session
             .save(&dir.path().join("first.mp4"), Some(2.0))
             .unwrap();
@@ -1288,12 +1424,12 @@ mod tests {
         );
         assert!(session.status().running);
         assert_eq!(
-            session.frame().info.crop_pixels,
+            session.frame().unwrap().info.crop_pixels,
             [50, 0, 100, 90],
             "Scale the crop on resize"
         );
         assert_eq!(
-            session.output_frame().info.width,
+            session.output_frame().unwrap().info.width,
             64,
             "Keep the encoder canvas fixed"
         );

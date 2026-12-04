@@ -49,8 +49,11 @@
         field("reuse_ocr_positions", "Use GSM OCR text and positions",
           "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text.", { inlineHelp: true }),
         field("engine_v2", "Overlay scan engine"),
+        field("use_overlay_area_config", "Use saved overlay areas",
+          "Limit overlay text to the areas saved for this game. The OCR tab has separate areas for sentence capture.", { inlineHelp: true }),
         field("monitor_to_capture", "Capture monitor"),
       ],
+      actions: [["selectOcrAreaButton", "Edit overlay OCR areas…"]],
     },
     {
       id: "readings",

@@ -6,8 +6,11 @@ declare global {
 export const NATIVE_VISIBILITY_EVENT = 'gsm-native-visibilitychange';
 export const isDocumentVisible = () => document.visibilityState !== 'hidden' && window.__GSM_NATIVE_WINDOW_VISIBLE__ !== false;
 
-export function startVisiblePolling(poll: () => void | Promise<unknown>, intervalMs: number): () => void {
+export function startVisiblePolling(
+  poll: () => void | Promise<unknown>, intervalMs: number, onShow: 'refresh' | 'resume' = 'refresh',
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let nextPollAt = 0;
   let stopped = false;
   let pending = false;
   const visible = isDocumentVisible;
@@ -18,13 +21,17 @@ export function startVisiblePolling(poll: () => void | Promise<unknown>, interva
     catch { /* Callers own error presentation; a failed refresh must not stop recovery. */ }
     finally {
       pending = false;
+      if (onShow === 'resume') nextPollAt = performance.now() + intervalMs;
       if (!stopped && visible()) timer = setTimeout(run, intervalMs);
     }
   };
   const changed = () => {
     clearTimeout(timer);
     timer = undefined;
-    if (visible()) void run();
+    if (!visible() || pending) return;
+    const remaining = onShow === 'resume' ? nextPollAt - performance.now() : 0;
+    if (remaining > 0) timer = setTimeout(run, Math.ceil(remaining));
+    else void run();
   };
   document.addEventListener('visibilitychange', changed);
   window.addEventListener(NATIVE_VISIBILITY_EVENT, changed);

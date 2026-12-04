@@ -25,12 +25,12 @@ pub const SENTINELS: &[&str] = &[
 pub struct Engines {
     pub root: PathBuf,
     pub base_url: String,
+    pin: std::sync::Arc<Value>,
 }
 #[derive(Clone)]
 pub struct Prepared {
     pub directory: PathBuf,
     pub manifest: Value,
-    pub allow_downgrade: bool,
 }
 fn valid_hash(value: &Value) -> bool {
     value
@@ -98,46 +98,50 @@ pub fn validate_manifest(value: &Value) -> Result<Value> {
     }
     Ok(result)
 }
-pub fn catalog(value: Value) -> Result<Value> {
-    if value["schemaVersion"] != 2 {
-        return Err("Expected hook catalog schema 2".into());
+/// This selection and its archive and member hashes are compiled into the desktop.
+pub const BUILD_ENGINE_VERSION: &str = "1.0.5";
+static BUILD_PIN: std::sync::LazyLock<std::sync::Arc<Value>> = std::sync::LazyLock::new(|| {
+    let catalog: Value = serde_json::from_str(include_str!("../../../texthook_manifest_v2.json"))
+        .expect("invalid embedded engine catalog");
+    let entry = catalog["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["version"] == BUILD_ENGINE_VERSION)
+        .expect("missing build engine pin");
+    validated_pin(entry)
+        .expect("invalid build engine pin")
+        .into()
+});
+
+fn validated_pin(entry: &Value) -> Result<Value> {
+    let pin = validate_manifest(entry)?;
+    let version = pin["version"].as_str().unwrap();
+    if pin["archive"]["path"] != format!("versions/{version}/texthook.zip") {
+        return Err("The build requires an immutable engine archive".into());
     }
-    let mut releases = Vec::new();
-    let mut seen = HashSet::new();
-    for item in value["releases"].as_array().ok_or("Missing releases")? {
-        let manifest = validate_manifest(item)?;
-        let version = manifest["version"].as_str().unwrap();
-        if !seen.insert(version.to_owned())
-            || manifest["archive"]["path"] != format!("versions/{version}/texthook.zip")
-        {
-            return Err("Duplicate version or mutable archive in catalog".into());
-        }
-        releases.push(manifest);
-    }
-    if !seen.contains(value["recommendedVersion"].as_str().unwrap_or("")) {
-        return Err("Recommended engine version missing".into());
-    }
-    releases.sort_by(|a, b| {
-        semver::Version::parse(b["version"].as_str().unwrap())
-            .unwrap()
-            .cmp(&semver::Version::parse(a["version"].as_str().unwrap()).unwrap())
-    });
-    Ok(
-        json!({"schemaVersion":2,"recommendedVersion":value["recommendedVersion"],"releases":releases}),
-    )
+    Ok(pin)
 }
-fn newer(a: &Value, b: &Value) -> bool {
-    a.as_str()
-        .and_then(|s| semver::Version::parse(s).ok())
-        .zip(b.as_str().and_then(|s| semver::Version::parse(s).ok()))
-        .is_some_and(|(a, b)| a > b)
-}
+
 impl Engines {
     pub fn new(shared: &Path) -> Self {
+        Self::for_pin(shared, BUILD_PIN.clone())
+    }
+    pub fn with_manifest(shared: &Path, entry: &Value) -> Result<Self> {
+        Ok(Self::for_pin(shared, validated_pin(entry)?.into()))
+    }
+    fn for_pin(shared: &Path, pin: std::sync::Arc<Value>) -> Self {
         Self {
-            root: shared.join("texthook"),
+            root: shared
+                .join("texthook/builds")
+                .join(pin["version"].as_str().unwrap())
+                .join(pin["archive"]["sha256"].as_str().unwrap()),
             base_url: "https://r2.gamesentenceminer.com/texthook/zip".into(),
+            pin,
         }
+    }
+    pub fn pin(&self) -> &Value {
+        &self.pin
     }
     fn pointer(&self) -> PathBuf {
         self.root.join("texthook_manifest.json")
@@ -145,6 +149,9 @@ impl Engines {
     pub fn local(&self) -> Option<Value> {
         let raw = read_object(&self.pointer()).ok()?;
         let mut value = validate_manifest(&raw).ok()?;
+        if &value != self.pin() || !package(&raw["packageDirectory"]) {
+            return None;
+        }
         for key in ["packageDirectory", "previousPackageDirectory"] {
             if !raw[key].is_null() {
                 if !package(&raw[key]) {
@@ -161,101 +168,57 @@ impl Engines {
             .unwrap_or(self.root.clone())
     }
     pub fn installed(&self) -> bool {
-        let root = self.runtime_dir();
-        self.local()
-            .map(|v| {
-                v["files"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|f| root.join(f["path"].as_str().unwrap()).is_file())
-            })
-            .unwrap_or_else(|| SENTINELS.iter().all(|s| root.join(s).is_file()))
+        self.local().is_some_and(|v| {
+            let root = self.root.join(v["packageDirectory"].as_str().unwrap());
+            self.pin["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| root.join(f["path"].as_str().unwrap()).is_file())
+        })
     }
     pub fn local_status(&self) -> Value {
-        json!({"installed":self.installed(),"version":self.local().map(|v|v["version"].clone()),"remoteVersion":null,"updateAvailable":false})
+        let installed = self.installed();
+        json!({"installed":installed,"version":installed.then(|| &self.pin["version"]),
+            "pinnedVersion":self.pin["version"],"remoteVersion":self.pin["version"],
+            "engineVersions":self.pin["engineVersions"],"updateAvailable":false,"automatic":false})
     }
-    pub fn remote(&self) -> Result<Value> {
-        let origin = format!("{}/texthook_manifest_v2.json", self.base_url);
-        match crate::fetch_json(&origin).and_then(catalog) {
-            Ok(value) => Ok(value),
-            Err(error) => {
-                let mut last = error;
-                // This mutable index remains authoritative on its existing
-                // origin. Validate the mirror before accepting it as a backup.
-                for url in crate::downloads::sources(&origin, None).into_iter().filter(|url| url != &origin) {
-                    match crate::fetch_json(&url).and_then(catalog) {
-                        Ok(value) => return Ok(value),
-                        Err(error) => last = error,
-                    }
-                }
-                Err(last)
-            }
+    pub fn check_installed(&self) -> Result<()> {
+        if self.pointer().exists() {
+            let local = self
+                .local()
+                .ok_or("Installed engine manifest differs from this build's pin")?;
+            let directory = self.root.join(local["packageDirectory"].as_str().unwrap());
+            self.assert_directory(&directory)?;
+            self.verify_files(&directory)?;
         }
-    }
-    pub fn status(&self) -> Value {
-        let mut status = self.local_status();
-        if let Ok(catalog) = self.remote() {
-            status["remoteVersion"] = catalog["recommendedVersion"].clone();
-            status["updateAvailable"] = json!(
-                status["installed"] == true && newer(&status["remoteVersion"], &status["version"])
-            );
-            status["availableVersions"] = Value::Array(
-                catalog["releases"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| {
-                        let mut r = json!({"version":v["version"]});
-                        for key in ["notes", "engineVersions"] {
-                            if !v[key].is_null() {
-                                r[key] = v[key].clone();
-                            }
-                        }
-                        r
-                    })
-                    .collect(),
-            );
-        }
-        status
+        Ok(())
     }
     pub fn prepare(&self, selected: Option<&str>, event: &dyn Fn(&str, Value)) -> Result<Prepared> {
-        let local = self.local();
-        let catalog = self.remote()?;
-        let releases = catalog["releases"].as_array().unwrap();
-        let repair = local
-            .as_ref()
-            .filter(|_| !self.installed())
-            .and_then(|v| v["version"].as_str())
-            .filter(|version| releases.iter().any(|r| r["version"] == *version));
-        let version = selected
-            .or(repair)
-            .unwrap_or(catalog["recommendedVersion"].as_str().unwrap());
-        let manifest = releases
-            .iter()
-            .find(|r| r["version"] == version)
-            .ok_or("Requested package unavailable")?
-            .clone();
-        if selected.is_none()
-            && local
-                .as_ref()
-                .is_some_and(|l| newer(&l["version"], &manifest["version"]))
-        {
-            return Err("Refusing automatic engine downgrade".into());
+        if selected.is_some_and(|version| self.pin["version"] != version) {
+            return Err(format!(
+                "This GSM build requires engine package {}",
+                self.pin["version"]
+            ));
         }
         let prepared = Prepared {
             directory: self
                 .root
                 .join("packages")
                 .join(uuid::Uuid::new_v4().simple().to_string()),
-            manifest,
-            allow_downgrade: selected.is_some(),
+            manifest: (*self.pin).clone(),
         };
         fs::create_dir_all(&prepared.directory).map_err(|e| e.to_string())?;
         let result = (|| {
             let archive = &prepared.manifest["archive"];
             let name = archive["path"].as_str().unwrap();
-            let zip = prepared.directory.join("texthook.zip");
+            // The downloader atomically renames its temporary file. Use the
+            // extended Windows path when the shared data directory is nested.
+            let zip = prepared
+                .directory
+                .canonicalize()
+                .map_err(|e| e.to_string())?
+                .join("texthook.zip");
             crate::download(
                 &format!("{}/{name}", self.base_url),
                 &zip,
@@ -320,12 +283,12 @@ impl Engines {
     }
     fn verify(&self, p: &Prepared) -> Result<()> {
         self.assert_directory(&p.directory)?;
-        let manifest = validate_manifest(&p.manifest)?;
-        for file in manifest["files"].as_array().unwrap() {
+        if &p.manifest != self.pin() {
+            return Err("Engine package differs from the build pin".into());
+        }
+        self.verify_files(&p.directory)?;
+        for file in self.pin["files"].as_array().unwrap() {
             let path = p.directory.join(file["path"].as_str().unwrap());
-            if crate::hash(&path)? != file["sha256"].as_str().unwrap() {
-                return Err(format!("Engine file SHA-256 mismatch: {}", path.display()));
-            }
             fs::OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -335,21 +298,20 @@ impl Engines {
         }
         Ok(())
     }
+    fn verify_files(&self, directory: &Path) -> Result<()> {
+        for file in self.pin["files"].as_array().unwrap() {
+            let path = directory.join(file["path"].as_str().unwrap());
+            if crate::hash(&path)? != file["sha256"].as_str().unwrap() {
+                return Err(format!("Engine file SHA-256 mismatch: {}", path.display()));
+            }
+        }
+        Ok(())
+    }
     pub fn activate(&self, p: &Prepared) -> Result<()> {
         with_lock(&self.pointer(), || {
             self.verify(p)?;
             let local = self.local();
-            if !p.allow_downgrade
-                && local
-                    .as_ref()
-                    .is_some_and(|v| newer(&v["version"], &p.manifest["version"]))
-            {
-                return Err("Refusing engine downgrade during activation".into());
-            }
-            let mut next = validate_manifest(&p.manifest)?;
-            if !next["archive"].is_null() {
-                next["archive"]["path"] = json!("texthook.zip");
-            }
+            let mut next = (*self.pin).clone();
             next["packageDirectory"] = json!(format!(
                 "packages/{}",
                 p.directory.file_name().unwrap().to_string_lossy()

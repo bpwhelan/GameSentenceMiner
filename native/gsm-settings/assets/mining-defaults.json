@@ -474,6 +474,7 @@
     "engine": "lens",
     "engine_v2": "oneocr",
     "reuse_ocr_positions": true,
+    "use_overlay_area_config": false,
     "monitor_to_capture": 0,
     "monitor_to_capture_id": "",
     "monitor_to_capture_bounds": {},

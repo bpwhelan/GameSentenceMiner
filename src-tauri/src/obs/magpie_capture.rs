@@ -69,8 +69,7 @@ impl Rect {
             })
     }
 
-    // A saved crop is relative to the full game window. Magpie may scale only
-    // its client area. Intersect in game coordinates before mapping to output.
+    // Intersect the game client or its saved crop with what Magpie is scaling.
     fn project_axis(
         start: i32,
         length: i32,
@@ -99,11 +98,11 @@ pub(super) struct Presentation {
 
 impl Presentation {
     fn output_region(&self, crop: &Value) -> Option<Rect> {
-        if crop.is_null() {
-            return Some(self.image);
-        }
         let axis =
             |offset: &str, length: &str, reference: &str, origin: i32, size: i32, src, dst| {
+                if crop.is_null() {
+                    return Rect::project_axis(origin, size, src, dst);
+                }
                 let reference = crop[reference].as_u64()? as f64;
                 let start = crop[offset].as_u64()? as f64;
                 let end = start + crop[length].as_u64()? as f64;
@@ -247,11 +246,8 @@ impl Presentation {
 #[cfg(windows)]
 pub(super) fn resolve(state: &Value) -> Option<Presentation> {
     use windows::Win32::{
-        Foundation::{HWND, RECT},
-        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
-        UI::WindowsAndMessaging::{
-            GetWindowDisplayAffinity, GetWindowRect, GetWindowThreadProcessId,
-        },
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetWindowDisplayAffinity, GetWindowThreadProcessId},
     };
     let info = &state["window_state"]["magpie_info"];
     let source = state["target_id"].as_u64()?;
@@ -261,17 +257,7 @@ pub(super) fn resolve(state: &Value) -> Option<Presentation> {
     let scaling = info["scaling_hwnd"].as_u64()?;
     let handle = |id| HWND(id as usize as *mut _);
     let bounds = |id| {
-        let mut rect = RECT::default();
-        unsafe {
-            DwmGetWindowAttribute(
-                handle(id),
-                DWMWA_EXTENDED_FRAME_BOUNDS,
-                (&mut rect as *mut RECT).cast(),
-                size_of::<RECT>() as u32,
-            )
-            .or_else(|_| GetWindowRect(handle(id), &mut rect))
-            .ok()?;
-        }
+        let rect = gsm_capture::WindowGeometry::read(handle(id)).ok()?.client;
         Some(Rect {
             x: rect.left,
             y: rect.top,
@@ -634,10 +620,10 @@ mod tests {
     #[test]
     fn scaling_maps_a_saved_game_crop_without_borders_or_letterboxing() {
         let rect = |x, y, w, h| Rect { x, y, w, h };
-        let output = Presentation {
+        let mut output = Presentation {
             hwnd: 0x42,
             pid: 99,
-            game: rect(100, 80, 800, 640),
+            game: rect(100, 120, 800, 600),
             scaled_region: rect(100, 120, 800, 600),
             window: rect(-1920, 0, 1920, 1080),
             image: rect(-1680, 0, 1440, 1080),
@@ -648,15 +634,17 @@ mod tests {
             "source_id":"windows:window:0x42:99","crop":{"x":240,"y":0,"width":1440,"height":1080,
             "reference_width":1920,"reference_height":1080}})
         );
-        let crop = json!({"x":100,"y":0,"width":200,"height":170,"reference_width":400,"reference_height":320});
+        let crop = json!({"x":100,"y":0,"width":200,"height":150,"reference_width":400,"reference_height":300});
         assert_eq!(
             output.native_request(&crop).unwrap()["crop"],
             json!({
             "x":600,"y":0,"width":720,"height":540,"reference_width":1920,"reference_height":1080})
         );
-        let mut title_bar = crop;
-        title_bar["height"] = json!(10);
-        assert!(output.native_request(&title_bar).is_none());
+        // Even when Magpie scales the caption too, capture starts at the client.
+        output.scaled_region = rect(100, 80, 800, 640);
+        output.image = rect(-1600, 0, 800, 640);
+        assert_eq!(output.native_request(&Value::Null).unwrap()["crop"],
+            json!({"x":320,"y":40,"width":800,"height":600,"reference_width":1920,"reference_height":1080}));
     }
 
     #[test]

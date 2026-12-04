@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 /// A catalog entry is metadata only. OBS selectors belong to the consumer.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -16,37 +16,53 @@ pub struct CaptureWindow {
     pub last_focused_at: Option<u64>,
 }
 
-static HISTORY: OnceLock<Mutex<Vec<(String, u32, u64)>>> = OnceLock::new();
+#[derive(Default)]
+struct FocusHistory {
+    // Oldest to newest, keyed by both the handle and its owning process.
+    windows: Vec<((u32, u32), u64)>,
+}
+
+impl FocusHistory {
+    fn last_focused_at(&self, window: (u32, u32)) -> Option<u64> {
+        self.windows
+            .iter()
+            .find(|(key, _)| *key == window)
+            .map(|(_, at)| *at)
+    }
+
+    #[cfg(any(windows, test))]
+    fn record(&mut self, window: (u32, u32), now: u64) {
+        let mut at = now;
+        if let Some(&(last, time)) = self.windows.last() {
+            if last == window {
+                return;
+            }
+            // Even events delivered in the same millisecond have a definite order.
+            at = now.max(time + 1);
+        }
+        self.windows.retain(|(key, _)| *key != window);
+        self.windows.push((window, at));
+        if self.windows.len() > 256 {
+            self.windows.remove(0);
+        }
+    }
+}
+
+static HISTORY: Mutex<FocusHistory> = Mutex::new(FocusHistory {
+    windows: Vec::new(),
+});
 static PREVIEWS: Mutex<()> = Mutex::new(());
 
-pub fn record_focus(snapshot: &Value) {
-    let (Some(hwnd), Some(pid), Some(at)) = (
-        snapshot["hwnd"].as_str(),
-        snapshot["pid"].as_u64(),
-        snapshot["capturedAt"].as_u64(),
-    ) else {
-        return;
-    };
-    let hwnd = if let Some(hex) = hwnd.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16).ok()
-    } else {
-        hwnd.parse::<u64>().ok()
-    };
-    let Some(hwnd) = hwnd else {
-        return;
-    };
-    let id = format!("window:{hwnd}:{pid}");
-    let mut history = HISTORY.get_or_init(Default::default).lock().unwrap();
-    if history
-        .iter()
-        .any(|(key, _, previous)| key == &id && *previous >= at)
-    {
-        return;
-    }
-    history.retain(|(key, _, _)| key != &id);
-    history.push((id, pid as u32, at));
-    if history.len() > 256 {
-        history.remove(0);
+#[cfg(windows)]
+pub fn record_focus(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if pid != 0 && pid != std::process::id() {
+        HISTORY.lock().unwrap().record(
+            (hwnd.0 as u32, pid),
+            chrono::Utc::now().timestamp_millis() as u64,
+        );
     }
 }
 
@@ -61,16 +77,9 @@ fn metadata(window: &xcap::Window) -> Option<CaptureWindow> {
     let window_class = window_class(id)?;
     #[cfg(not(windows))]
     let window_class = window.app_name().unwrap_or_default();
-    let id = format!("window:{id}:{pid}");
-    let last_focused_at = HISTORY
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(key, _, _)| key == &id)
-        .map(|(_, _, at)| *at);
+    let last_focused_at = HISTORY.lock().unwrap().last_focused_at((id, pid));
     Some(CaptureWindow {
-        id,
+        id: format!("window:{id}:{pid}"),
         pid,
         title,
         process_path: process_path(pid),
@@ -85,16 +94,14 @@ fn window_class(id: u32) -> Option<String> {
     use windows::Win32::{
         Foundation::HWND,
         UI::WindowsAndMessaging::{
-            GetClassNameW, GetWindow, GetWindowLongW, GWL_EXSTYLE, GW_OWNER, WS_EX_APPWINDOW,
-            WS_EX_TOOLWINDOW,
+            GetClassNameW, GetWindowLongW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
         },
     };
     let hwnd = HWND(id as usize as *mut _);
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         if style & WS_EX_APPWINDOW.0 == 0
-            && (style & WS_EX_TOOLWINDOW.0 != 0
-                || GetWindow(hwnd, GW_OWNER).is_ok_and(|owner| !owner.is_invalid()))
+            && (style & WS_EX_TOOLWINDOW.0 != 0 || gsm_capture::has_visible_owner(hwnd))
         {
             return None;
         }
@@ -271,12 +278,15 @@ mod tests {
     }
 
     #[test]
-    fn focus_history_is_monotonic_and_scoped_to_process_identity() {
-        record_focus(&json!({"hwnd":"0x2a","pid":7,"capturedAt":200}));
-        record_focus(&json!({"hwnd":"42","pid":7,"capturedAt":100}));
-        let history = HISTORY.get().unwrap().lock().unwrap();
-        assert!(history.contains(&("window:42:7".into(), 7, 200)));
-        assert!(!history.iter().any(|(id, _, _)| id == "window:42:8"));
+    fn quick_focus_changes_keep_event_order_and_process_identity() {
+        let mut history = FocusHistory::default();
+        let first = (42, 7);
+        let second = (43, 7);
+        history.record(first, 200);
+        history.record(second, 200);
+        history.record(first, 200);
+        assert!(history.last_focused_at(first).unwrap() > history.last_focused_at(second).unwrap());
+        assert_eq!(history.last_focused_at((42, 8)), None);
     }
 
     #[test]

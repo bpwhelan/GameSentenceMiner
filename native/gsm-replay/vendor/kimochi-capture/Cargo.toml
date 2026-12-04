@@ -45,6 +45,7 @@ block2 = "0.6"
 # process image names). `windows` is pinned to the minor `windows-capture` builds on,
 # so HWND/HMONITOR are the same types on both sides.
 [target.'cfg(target_os = "windows")'.dependencies]
+gsm-window-geometry = { path = "../../../gsm-window-geometry" }
 windows-capture = "2"
 windows = { version = "0.62", features = [
   "Graphics_Capture",

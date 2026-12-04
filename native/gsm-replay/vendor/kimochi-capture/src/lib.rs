@@ -2,6 +2,7 @@
 //! Frames own their bytes; dropping a frame releases them. A backend may keep a
 //! source's capture session running between calls, so later captures are a copy.
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Instant;
 
 #[cfg(target_os = "macos")]
@@ -12,7 +13,7 @@ pub use macos::MacCapture;
 // WGC backend inside it is Windows-only. Inside, the `windows` crate is `::windows`.
 mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::WgcCapture;
+pub use windows::{recording_hwnd, WgcCapture};
 // Compiled everywhere for the same reason; the X11 backend and the shared X11 desktop
 // queries inside it are Linux-only.
 mod linux_x11;
@@ -64,7 +65,7 @@ pub struct Capabilities {
     pub system_picker_required: bool,
     pub retained_session: bool,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -81,14 +82,12 @@ pub struct Source {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_class: Option<String>,
     /// The platform's global desktop coordinates, top-left origin. Can be negative.
-    /// macOS: desktop points. Windows: physical virtual-screen pixels (the app is
-    /// Per-Monitor-V2 DPI aware under tao), the visible frame without the invisible
-    /// resize borders. X11: desktop units (root pixels / GDK scale), the client area.
+    /// macOS: desktop points. Windows: physical virtual-screen pixels of the client area. X11: desktop units (root pixels / GDK scale), the client area.
     /// Other backends may not disclose global coordinates (e.g. Wayland).
     pub bounds: Option<Rect>,
     pub on_screen: Option<bool>,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Crop {
     /// Integer pixels in a saved full-frame reference. Source-relative, top-left.
     pub x: u32,
@@ -154,6 +153,11 @@ pub trait CaptureBackend: Send {
     fn request_permission(&self) -> bool;
     fn enumerate(&mut self) -> Result<Vec<Source>>;
     fn capture(&mut self, request: &CaptureRequest) -> Result<Frame>;
+    /// A recorder may retain the last picture across ticks. Stream backends can
+    /// return the same immutable frame while the source and geometry are unchanged.
+    fn capture_shared(&mut self, request: &CaptureRequest) -> Result<Arc<Frame>> {
+        self.capture(request).map(Arc::new)
+    }
     /// Linux streamed captures must not reuse a buffer from before UI suppression.
     #[cfg(target_os = "linux")]
     fn capture_after(&mut self, request: &CaptureRequest, _after: Instant) -> Result<Frame> {

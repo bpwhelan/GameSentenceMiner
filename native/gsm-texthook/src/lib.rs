@@ -6,7 +6,7 @@ mod runtime;
 mod target;
 pub use revision_window::RevisionWindow;
 pub use runtime::Controller;
-pub use target::{list_processes, process_info};
+pub use target::{list_processes, loaded_hook_modules, process_info};
 
 #[cfg(test)]
 mod tests;

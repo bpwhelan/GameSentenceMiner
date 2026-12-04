@@ -43,7 +43,9 @@ export async function loadCaptureTargets(options: { quick?: boolean; refresh?: b
     } else bySelector.set(selector, target);
   }
   const windows = [...bySelector.values()];
-  windows.sort((a, b) => (b.lastFocusedAt ?? 0) - (a.lastFocusedAt ?? 0) || a.title.localeCompare(b.title));
+  // The native catalog is front to back. Keep that order for windows GSM
+  // hasn't seen focused yet, including games opened before GSM started.
+  windows.sort((a, b) => (b.lastFocusedAt ?? 0) - (a.lastFocusedAt ?? 0));
   return [...windows, ...devices];
 }
 

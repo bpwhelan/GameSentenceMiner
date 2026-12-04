@@ -6,7 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startVisiblePolling } from '../lib/visiblePolling';
 import { invokeIpc, onIpc, sendIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
-import type { ObsCaptureMode, ObsScene, SceneLaunchProfile, SceneOcrMode } from "../types/models";
+import { CaptureWizardPreviewStep } from "./CaptureWizardPreviewStep";
+import { PreviewCropBanner } from "./CaptureCropBanner";
+import type { ObsScene, SceneLaunchProfile, SceneOcrMode } from "../types/models";
 import { AgentScriptDisplay } from "./AgentScriptDisplay";
 import { AgentScriptSearchDialog } from "./AgentScriptSearchDialog";
 import {
@@ -35,6 +37,7 @@ type NavigateTab = "ocr" | "texthook" | "launcher" | "settings";
 
 interface TextCaptureWizardProps {
   initialScene?: ObsScene | null;
+  nativeCapture?: boolean | null;
   onClose: () => void;
   onNavigateTab?: (tab: NavigateTab) => void;
 }
@@ -45,14 +48,6 @@ interface ActiveCapture {
   exeName: string | null;
   windowTitle?: string | null;
   error?: string;
-}
-
-interface ObsScenePreviewSnapshot {
-  sceneName: string;
-  sceneId: string;
-  sourceName: string | null;
-  captureMode: ObsCaptureMode | null;
-  imageData: string | null;
 }
 
 interface ResolveAgentScriptResponse {
@@ -173,22 +168,15 @@ function hasHookText(hook: HookEntry): boolean {
   return hook.samples.some((sample) => sample.trim().length > 0);
 }
 
-function normalizeCaptureMode(value: unknown): ObsCaptureMode | null {
-  return value === "window_capture" || value === "game_capture" ? value : null;
-}
-
 export function TextCaptureWizard({
   initialScene,
+  nativeCapture = false,
   onClose,
 }: TextCaptureWizardProps) {
   const t = useTranslation();
   const [step, setStep] = useState<WizardStep>("preview");
   const [scene, setScene] = useState<ObsScene | null>(initialScene ?? null);
   const [capture, setCapture] = useState<ActiveCapture | null>(null);
-  const [preview, setPreview] = useState<ObsScenePreviewSnapshot | null>(null);
-  const [previewCaptureMode, setPreviewCaptureMode] = useState<ObsCaptureMode | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(true);
-  const [previewError, setPreviewError] = useState<string | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentCandidates, setAgentCandidates] = useState<AgentScriptCandidate[]>([]);
   const [agentSamples, setAgentSamples] = useState<string[]>([]);
@@ -230,7 +218,6 @@ export function TextCaptureWizard({
     processorOverrides?: ProcessorOverrides | null;
   } | null>(null);
   const loadedSceneRef = useRef<string | null>(null);
-  const previewInFlightRef = useRef(false);
   const [selectorInitial, setSelectorInitial] = useState<OcrPreviewFrame | null>(null);
   const [selectorAutoRefresh, setSelectorAutoRefresh] = useSelectorAutoRefresh();
   const pendingInitialOcrStartRef = useRef(false);
@@ -320,8 +307,6 @@ export function TextCaptureWizard({
         setSavedSceneProfile(null);
         setSavedHookProfile(null);
         setStatusMessage(null);
-        setPreview(null);
-        setPreviewCaptureMode(null);
         if (!targetScene?.id) return;
         const [automationResult, hookResult] = await Promise.allSettled([
           invokeIpc<SceneLaunchProfile | null>("settings.getSceneLaunchProfile", targetScene),
@@ -359,70 +344,15 @@ export function TextCaptureWizard({
     } catch {
       loadedSceneRef.current = null;
       setContextFailed(true);
-      setPreviewError(t("captureWizard.errors.contextFailed"));
       setStatusMessage(t("captureWizard.errors.contextFailed"));
     } finally {
       setContextLoading(false);
-      setPreviewLoading(false);
     }
   }, [initialScene, t]);
 
   useEffect(() => {
-    void refreshContext();
-  }, [refreshContext]);
-
-  const refreshPreview = useCallback(async () => {
-    if (previewInFlightRef.current || !activeScene?.id) return;
-    previewInFlightRef.current = true;
-    try {
-      const [snapshotResult, captureModeResult] = await Promise.allSettled([
-        invokeIpc<ObsScenePreviewSnapshot | null>(
-          "obs.getScenePreviewSnapshot",
-          activeScene.id
-        ),
-        invokeIpc<ObsCaptureMode | null>("obs.getSceneCaptureMode", activeScene.id)
-      ]);
-      const snapshot = snapshotResult.status === "fulfilled" ? snapshotResult.value : null;
-      const captureMode =
-        normalizeCaptureMode(snapshot?.captureMode) ??
-        (captureModeResult.status === "fulfilled"
-          ? normalizeCaptureMode(captureModeResult.value)
-          : null);
-      setPreview(snapshot);
-      setPreviewCaptureMode(captureMode);
-      setPreviewError(snapshot ? null : t("captureWizard.preview.noPreview"));
-    } catch {
-      setPreviewError(t("captureWizard.preview.noPreview"));
-    } finally {
-      setPreviewLoading(false);
-      previewInFlightRef.current = false;
-    }
-  }, [activeScene?.id, t]);
-
-  useEffect(() => {
-    if (step !== "preview" || !activeScene?.id) return undefined;
-    setPreviewLoading(true);
-    return startVisiblePolling(refreshPreview, 1000);
-  }, [activeScene?.id, refreshPreview, step]);
-
-  const switchCaptureMode = useCallback(async () => {
-    if (!activeScene?.id || !previewCaptureMode) return;
-    const targetMode: ObsCaptureMode =
-      previewCaptureMode === "window_capture" ? "game_capture" : "window_capture";
-    setPreviewLoading(true);
-    try {
-      const result = await invokeIpc<ObsCaptureMode | null>("obs.switchSceneCaptureMode", {
-        sceneUuid: activeScene.id,
-        targetMode
-      });
-      setPreviewCaptureMode(normalizeCaptureMode(result) ?? targetMode);
-      await refreshPreview();
-    } catch {
-      setPreviewError(t("captureWizard.preview.switchFailed"));
-    } finally {
-      setPreviewLoading(false);
-    }
-  }, [activeScene?.id, previewCaptureMode, refreshPreview, t]);
+    if (nativeCapture !== null) void refreshContext();
+  }, [refreshContext, nativeCapture]);
 
   const loadAgentCandidates = useCallback(async () => {
     if (!activeScene) return;
@@ -991,60 +921,18 @@ export function TextCaptureWizard({
           ))}
         </div>
 
+        {step === "preview" && nativeCapture && activeScene && <PreviewCropBanner game={activeScene.id} />}
         <div className="capture-wizard-body">
           {contextFailed || statusMessage ? <div className="capture-wizard-note" role="status">{contextFailed ? t("captureWizard.errors.contextFailed") : statusMessage}</div> : null}
           {step === "preview" ? (
-            <section className="capture-wizard-step-panel capture-wizard-step-panel--preview">
-              <div className="capture-wizard-copy">
-                <h3>{t("captureWizard.preview.title")}</h3>
-                <p>{t("captureWizard.preview.description")}</p>
-              </div>
-              <div className="capture-wizard-preview-shell">
-                {preview?.imageData ? (
-                  <img
-                    src={preview.imageData}
-                    alt={t("captureWizard.preview.imageAlt")}
-                    className="capture-wizard-preview-image"
-                  />
-                ) : (
-                  <div className="capture-wizard-preview-empty">
-                    {previewLoading ? t("captureWizard.preview.loading") : !activeScene ? t("captureWizard.guided.noScene") : previewError ?? t("captureWizard.preview.noPreview")}
-                  </div>
-                )}
-              </div>
-              <div className="capture-wizard-meta-grid">
-                <div>
-                  <span>{t("captureWizard.preview.scene")}</span>
-                  <strong>{activeScene?.name ?? t("captureWizard.preview.unknown")}</strong>
-                </div>
-                <div>
-                  <span>{t("captureWizard.preview.executable")}</span>
-                  <strong>{exeName ?? t("captureWizard.preview.unknown")}</strong>
-                </div>
-                <div>
-                  <span>{t("captureWizard.preview.captureType")}</span>
-                  <strong>
-                    {previewCaptureMode === "game_capture"
-                      ? t("captureWizard.preview.gameCapture")
-                      : previewCaptureMode === "window_capture"
-                        ? t("captureWizard.preview.windowCapture")
-                        : t("captureWizard.preview.unknown")}
-                  </strong>
-                </div>
-              </div>
-              <div className="capture-wizard-action-row">
-                <button type="button" className="secondary" disabled={previewLoading || contextLoading} onClick={() => { void refreshContext(); void refreshPreview(); }}>
-                  {t("captureWizard.preview.refresh")}
-                </button>
-                {previewCaptureMode ? (
-                  <button type="button" className="secondary" onClick={() => void switchCaptureMode()}>
-                    {previewCaptureMode === "window_capture"
-                      ? t("captureWizard.preview.switchToGame")
-                      : t("captureWizard.preview.switchToWindow")}
-                  </button>
-                ) : null}
-              </div>
-            </section>
+            <CaptureWizardPreviewStep
+              key={`${nativeCapture}-${activeScene?.id}`}
+              scene={activeScene}
+              exeName={exeName}
+              nativeCapture={nativeCapture}
+              contextLoading={contextLoading}
+              refreshContext={refreshContext}
+            />
           ) : null}
 
           {step === "hook" ? (

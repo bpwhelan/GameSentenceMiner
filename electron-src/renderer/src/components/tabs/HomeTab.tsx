@@ -460,16 +460,18 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   /* ---- Status ---------------------------------------------------- */
   const [status, setStatus] = useState<GsmStatus | null>(null);
-  const [nativeCapture, setNativeCapture] = useState(false);
+  const [nativePreference, setNativePreference] = useState<boolean | null>(null);
+  const nativeCapture = nativePreference === true;
   const canEnumerateWindows = isWindows || isLinux || platform === "darwin" || nativeCapture;
   useEffect(() => {
     if (!active) return;
     let current = true;
     void invokeIpc<{active: boolean}>("obs.native.preference")
-      .then(value => { if (current) setNativeCapture(value?.active === true); }).catch(() => {});
+      .then(value => { if (current) setNativePreference(value?.active === true); })
+      .catch(() => { if (current) setNativePreference(false); });
     const unsubscribe = onIpc("obs.native.changed", (_, value) => {
       current = false;
-      setNativeCapture((value as { active: boolean }).active);
+      setNativePreference((value as { active: boolean }).active);
     });
     return () => { current = false; unsubscribe(); };
   }, [active]);
@@ -1419,7 +1421,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
       {gameMenu && <HomeGameMenu key={gameMenu.scene.id} scene={gameMenu.scene} anchor={gameMenu.anchor} current={gameMenu.scene.id === selectedSceneId}
         onClose={closeGameMenu} onRename={setRenameTarget} onRemove={handleRemoveScene}
-        onSwitchCaptureMode={handleSwitchCaptureMode} onCaptureWizard={handleOpenCaptureWizard} />}
+        onSwitchCaptureMode={nativePreference === false ? handleSwitchCaptureMode : undefined} onCaptureWizard={handleOpenCaptureWizard} />}
 
       {/* Rename modal */}
       {renameTarget && (
@@ -1438,6 +1440,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       {captureWizardOpen ? (
         <TextCaptureWizard
           initialScene={captureWizardScene}
+          nativeCapture={nativePreference}
           onNavigateTab={onNavigateTab}
           onClose={handleCaptureWizardClose}
         />

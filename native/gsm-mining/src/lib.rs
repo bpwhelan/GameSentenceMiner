@@ -19,6 +19,7 @@ pub mod gateway;
 pub mod longplay;
 pub mod pause_gaps;
 pub mod policy;
+pub mod reuse;
 pub mod reader_media;
 pub mod reader_folder;
 pub mod frame_selector;

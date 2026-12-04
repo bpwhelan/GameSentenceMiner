@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { GAME_PRIVILEGE_WARNING_CHANNEL, type GamePrivilegeWarning } from "../../../shared/game_privileges";
 import { useTranslation } from "../i18n";
+import { AppBanner } from "./AppBanner";
 
 export function GamePrivilegeNotice() {
   const t = useTranslation();
@@ -36,13 +37,7 @@ export function GamePrivilegeNotice() {
   };
 
   return (
-    <aside className="game-privilege-notice" role="alert" aria-labelledby="game-privilege-title">
-      <div className="game-privilege-notice__body">
-        <strong id="game-privilege-title">{t("gamePrivileges.title", { game: warning.exeName })}</strong>
-        <p>{t("gamePrivileges.description")}</p>
-        {restartError ? <p>{t("gamePrivileges.restartError")}</p> : null}
-      </div>
-      <div className="game-privilege-notice__actions">
+    <AppBanner tone="warning" role="alert" title={t("gamePrivileges.title", { game: warning.exeName })} actions={<>
         <button type="button" disabled={restarting} onClick={() => void restart()}>
           {t(restarting ? "gamePrivileges.restarting" : "gamePrivileges.restart")}
         </button>
@@ -51,7 +46,9 @@ export function GamePrivilegeNotice() {
         }}>
           {t("gamePrivileges.dismiss")}
         </button>
-      </div>
-    </aside>
+    </>}>
+      <p>{t("gamePrivileges.description")}</p>
+      {restartError && <p>{t("gamePrivileges.restartError")}</p>}
+    </AppBanner>
   );
 }

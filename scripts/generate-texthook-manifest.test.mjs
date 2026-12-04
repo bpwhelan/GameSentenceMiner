@@ -11,8 +11,8 @@ test('generates exactly one reproducible ZIP and one UTF-8 manifest containing o
     const root = mkdtempSync(path.join(os.tmpdir(), 'gsm-texthook-zip-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const source = path.join(root, 'source');
-    const runtime = ['NOTICE.md', 'luna_builds/LunaHook32.dll', 'textractor_builds/_x64/TextractorCLI.exe'];
-    for (const file of [...runtime, 'luna_builds/host.lib', 'textractor_builds/debug.pdb', 'profiles.json']) {
+    const runtime = ['NOTICE.md', 'luna_builds/LunaHook32.dll', 'textractor_builds/_x64/TextractorCLI.exe', 'textractor_builds/cli-source.zip'];
+    for (const file of [...runtime, 'luna_builds/host.lib', 'textractor_builds/debug.pdb', 'textractor_builds/debug.zip', 'profiles.json']) {
         const fullPath = path.join(source, file);
         mkdirSync(path.dirname(fullPath), { recursive: true });
         writeFileSync(fullPath, `bytes of ${file}\r\n`);
@@ -27,7 +27,7 @@ test('generates exactly one reproducible ZIP and one UTF-8 manifest containing o
     assert.equal(createHash('sha256').update(readFileSync(zip)).digest('hex'), manifest.archive.sha256);
     const extracted = path.join(root, 'extracted');
     await extract(zip, { dir: extracted });
-    assert.deepEqual(readdirSync(extracted, { recursive: true }).filter(file => /\.(md|dll|exe|lib|pdb|json)$/.test(file)).map(file => file.replaceAll('\\', '/')).sort(), runtime);
+    assert.deepEqual(readdirSync(extracted, { recursive: true }).filter(file => /\.(md|dll|exe|lib|pdb|json|zip)$/.test(file)).map(file => file.replaceAll('\\', '/')).sort(), runtime);
     for (const entry of manifest.files) {
         assert.equal(createHash('sha256').update(readFileSync(path.join(extracted, entry.path))).digest('hex'), entry.sha256);
     }

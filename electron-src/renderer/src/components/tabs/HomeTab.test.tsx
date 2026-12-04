@@ -1213,11 +1213,26 @@ describe("HomeTab", () => {
     });
   });
 
-  it("opens the text capture wizard for the selected active scene", async () => {
+  it.each([false, true])("opens the wizard for the active scene with native capture %s", async (native) => {
     const scene = { id: "scene-1", name: "Example Game" };
-    invokeMock.mockImplementation(async (channel: string) => {
+    const crop = { x: 40, y: 0, width: 600, height: 480, reference_width: 640, reference_height: 480 };
+    const suggestedCrop = { ...crop, x: 20 };
+    let savedCrop: typeof crop | null = crop;
+    invokeMock.mockImplementation(async (channel: string, args?: { fullSource?: boolean; crop?: typeof crop | null }) => {
       if (channel === "get_gsm_status") return okStatus;
       if (channel === "settings.getSettings") return { runOverlayOnStartup: false };
+      if (channel === "obs.native.preference") return { active: native };
+      if (channel === "obs.native.cropSuggestion") return savedCrop ? null : {
+        game: scene.id, name: scene.name, source: "game-window", previousCrop: null, crop: suggestedCrop, running: false,
+      };
+      if (channel === "obs.native.capturePreview") {
+        const width = args?.fullSource || !savedCrop ? 640 : 600;
+        return { source: "game-window", crop: savedCrop, width, height: 480, image: `data:image/png;base64,${width}` };
+      }
+      if (channel === "obs.native.setCrop") {
+        savedCrop = args?.crop ?? null;
+        return null;
+      }
       if (channel === "obs.getScenes") return [scene];
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "obs.getSceneCaptureMode") return "window_capture";
@@ -1252,6 +1267,7 @@ describe("HomeTab", () => {
     });
 
     const menu = await openGameMenu(container, scene.id);
+    expect(menu.textContent?.includes("Switch to Game Capture")).toBe(!native);
     const wizardButton = Array.from(menu.querySelectorAll("button")).find(
       (button) => button.textContent === "Run Capture Wizard",
     );
@@ -1262,7 +1278,42 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
 
-    expect(container.textContent).toContain("Text Capture Wizard");
-    expect(invokeMock).toHaveBeenCalledWith("obs.getScenePreviewSnapshot", "scene-1");
+    const wizard = container.querySelector<HTMLElement>(".capture-wizard-overlay")!;
+    expect(wizard.textContent).toContain("Text Capture Wizard");
+    expect(wizard.textContent?.includes("Switch to Game Capture")).toBe(!native);
+    if (!native) {
+      expect(invokeMock).not.toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
+      expect(invokeMock).toHaveBeenCalledWith("obs.getScenePreviewSnapshot", scene.id);
+      expect(wizard.textContent).not.toContain("Crop output");
+      return;
+    }
+
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.getScenePreviewSnapshot", scene.id);
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
+    expect(wizard.textContent).not.toContain("try switching the capture type");
+    const wizardButtonWithText = (label: string) => [...wizard.querySelectorAll("button")].find(button => button.textContent === label)!;
+    expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,600");
+    await act(async () => wizardButtonWithText("Crop output").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.capturePreview", { game: scene.id, fullSource: true });
+    await act(async () => wizardButtonWithText("Use full frame").click());
+    await act(async () => wizardButtonWithText("Apply crop").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.setCrop", { game: scene.id, source: "game-window", previousCrop: crop, crop: null });
+    expect(wizard.querySelector("dialog")).toBeNull();
+    expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,640");
+    const firstCheck = performance.now() + 10_000;
+    const now = vi.spyOn(performance, "now").mockReturnValue(firstCheck);
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(wizardButtonWithText("Crop to 5:4")).toBeUndefined();
+      now.mockReturnValue(firstCheck + 10_000);
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await act(async () => wizardButtonWithText("Crop to 5:4").click());
+      expect(invokeMock).toHaveBeenCalledWith("obs.native.setCrop", {
+        game: scene.id, source: "game-window", previousCrop: null, crop: suggestedCrop, requireDetected: true,
+      });
+      expect(wizard.querySelector("dialog")).toBeNull();
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,600");
+    } finally { now.mockRestore(); }
   });
 });

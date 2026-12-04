@@ -87,6 +87,7 @@ pub struct Session {
     dropping: bool,
     continuation: Option<(String, String, bool)>,
     hooks: BTreeMap<String, Hook>,
+    luna_already_injected: bool,
     selected: Option<String>,
     selection_revision: u64,
     processor_overrides: Value,
@@ -156,6 +157,7 @@ impl Session {
             dropping: false,
             continuation: None,
             hooks: BTreeMap::new(),
+            luna_already_injected: false,
             selected: None,
             selection_revision: 0,
             processor_overrides: Value::Null,
@@ -176,6 +178,7 @@ impl Session {
     pub fn status(&self) -> Value {
         json!({"running":true,"engine":self.options["engine"],"pid":self.options["pid"],"arch":self.options["arch"],
             "exeName":self.options["exeName"],"source":self.options["source"],"selectedHookId":self.selected,
+            "preloadedHookModules":self.options["preloadedHookModules"],"lunaAlreadyInjected":self.luna_already_injected,
             "sceneId":self.options["sceneId"],"processorOverrides":self.processor_overrides,
             "hookCount":self.hooks.len(),"flushDelayMs":self.window.configured_ms,
             "adaptiveFlushDelay":self.window.adaptive,"effectiveFlushDelayMs":self.window.effective_ms,
@@ -241,6 +244,20 @@ impl Session {
     }
     pub fn diagnostic(&mut self, text: &str) {
         self.events.push(Event::Log(format!("[Engine] {text}")));
+        let message = text.strip_prefix("[Console]").unwrap_or(text).trim();
+        if self.options["engine"] == "luna"
+            && !self.luna_already_injected
+            && (message == "已经注入"
+                || message
+                    .trim_end_matches('.')
+                    .eq_ignore_ascii_case("already injected"))
+        {
+            self.luna_already_injected = true;
+            self.events.push(Event::Log(
+                "LunaHook reports it was already injected. If dialogue is missing, close any other Luna session. If capture still fails, save and restart the game before retrying.".into(),
+            ));
+            self.events.push(Event::StatusChanged);
+        }
         if let Some(c) = ARCH.captures(text) {
             self.continuation = None;
             self.events

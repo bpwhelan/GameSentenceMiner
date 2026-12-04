@@ -2,16 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "../../i18n";
 import { invokeIpc } from "../../lib/ipc";
 import { startVisiblePolling } from "../../lib/visiblePolling";
+import { PreviewCropBanner, type CaptureCrop as Crop } from "../CaptureCropBanner";
 import "./NativeCapturePreview.css";
-
-interface Crop {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  reference_width: number;
-  reference_height: number;
-}
 
 interface Preview {
   image: string;
@@ -19,6 +11,7 @@ interface Preview {
   height: number;
   source: string;
   crop: Crop | null;
+  suggestedCrop?: Crop | null;
 }
 
 const fullFrame = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -35,7 +28,7 @@ interface CornerDrag {
   clientY: number;
 }
 
-function savedEdges({ crop, width, height }: Preview): Edges {
+function savedEdges({ width, height }: Preview, crop: Crop | null): Edges {
   if (!crop) return fullFrame;
   return {
     left: Math.floor(crop.x * width / crop.reference_width),
@@ -45,20 +38,24 @@ function savedEdges({ crop, width, height }: Preview): Edges {
   };
 }
 
-function CropEditor({ frame, game, running, onDone, saving, setSaving }: {
-  frame: Preview; game: string; running: boolean; onDone: () => void;
+function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving }: {
+  frame: Preview; game: string; showRestartNotice: boolean; onDone: () => void;
   saving: boolean; setSaving: (value: boolean) => void;
 }) {
   const t = useTranslation();
-  const [edges, setEdges] = useState(() => savedEdges(frame));
+  const [edges, setEdges] = useState(() => savedEdges(frame, frame.suggestedCrop ?? frame.crop));
   const [error, setError] = useState("");
   const drag = useRef<CornerDrag | null>(null);
   const { width, height } = frame;
   const w = width - edges.left - edges.right;
   const h = height - edges.top - edges.bottom;
   const valid = edgeNames.every(key => Number.isInteger(edges[key]) && edges[key] >= 0) && w >= 2 && h >= 2;
-  const original = savedEdges(frame);
+  const original = savedEdges(frame, frame.crop);
   const changed = edgeNames.some(key => edges[key] !== original[key]);
+  const selectionStyle = {
+    left: edges.left / width * 100 + "%", top: edges.top / height * 100 + "%",
+    width: w / width * 100 + "%", height: h / height * 100 + "%",
+  };
 
   function startResize(event: PointerEvent<HTMLSpanElement>, corner: Corner) {
     if (saving || drag.current || event.button !== 0 || !event.isPrimary) return;
@@ -104,16 +101,15 @@ function CropEditor({ frame, game, running, onDone, saving, setSaving }: {
 
   return <>
     <p>{t("nativeReplay.resizeCrop")}</p>
+    {frame.suggestedCrop === null && <p role="status">{t("nativeReplay.noBlackBars")}</p>}
     <div className="native-preview-stage native-crop-stage">
       <div className="native-crop-image" style={{
         width: `min(100%, ${width}px, ${52 * width / height}vh)`, aspectRatio: `${width} / ${height}`,
       }} onPointerMove={resize} onPointerUp={event => { resize(event); endResize(event); }}
         onPointerCancel={endResize} onLostPointerCapture={endResize}>
         <img src={frame.image} draggable={false} alt={t("nativeReplay.fullSource")} />
-        {valid && <div className="native-crop-outline" style={{
-          left: edges.left / width * 100 + "%", top: edges.top / height * 100 + "%",
-          width: w / width * 100 + "%", height: h / height * 100 + "%",
-        }}>
+        {valid && <div className="native-crop-mask" aria-hidden="true"><div style={selectionStyle} /></div>}
+        {valid && <div className="native-crop-outline" style={selectionStyle}>
           {corners.map(corner => {
             const [horizontal, vertical] = corner;
             const name = `${vertical}-${horizontal}`;
@@ -136,7 +132,7 @@ function CropEditor({ frame, game, running, onDone, saving, setSaving }: {
       <button type="button" disabled={saving || edgeNames.every(key => edges[key] === 0)}
         onClick={() => setEdges(fullFrame)}>{t("nativeReplay.resetCrop")}</button>
     </div>
-    {running && <p className="muted">{t("nativeReplay.cropRestart")}</p>}
+    {showRestartNotice && <p className="muted">{t("nativeReplay.cropRestart")}</p>}
     {error && <p role="alert">{error}</p>}
     <footer>
       <button type="button" disabled={saving} onClick={onDone}>{t("nativeDialogs.cancel")}</button>
@@ -146,27 +142,35 @@ function CropEditor({ frame, game, running, onDone, saving, setSaving }: {
   </>;
 }
 
-export function NativeCapturePreview({ game, name, running, onClose }: {
-  game: string; name: string; running: boolean; onClose: () => void;
-}) {
+type NativeCapturePreviewProps = { game: string; name: string } & (
+  | { inline: true; running?: never; onClose?: never }
+  | { inline?: false; running: boolean; onClose: () => void }
+);
+
+export function NativeCapturePreview({ game, name, running, inline, onClose }: NativeCapturePreviewProps) {
   const t = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"preview" | "manual" | "bars">("preview");
+  const editing = mode !== "preview";
   const [saving, setSaving] = useState(false);
   const [frame, setFrame] = useState<Preview | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const showDialog = !inline || editing;
 
   useEffect(() => {
+    if (!showDialog) return;
     const element = dialog.current!;
     element.showModal();
     return () => element.close();
-  }, []);
+  }, [showDialog]);
 
   useEffect(() => {
     let current = true;
     const stop = startVisiblePolling(async () => {
       try {
-        const next = await invokeIpc<Preview>("obs.native.capturePreview", { game, fullSource: editing });
+        const next = await invokeIpc<Preview>("obs.native.capturePreview", {
+          game, fullSource: editing, ...(mode === "bars" && { detectBlackBars: true }),
+        });
         if (!current) return;
         setFrame(next);
         setUnavailable(false);
@@ -176,34 +180,42 @@ export function NativeCapturePreview({ game, name, running, onClose }: {
       }
     }, 1000);
     return () => { current = false; stop(); };
-  }, [game, editing]);
+  }, [game, editing, mode]);
 
-  function changeMode(edit: boolean) {
+  function changeMode(next: typeof mode) {
     setFrame(null);
     setUnavailable(false);
-    setEditing(edit);
+    setMode(next);
   }
 
-  return <dialog ref={dialog} className="native-capture-preview" aria-labelledby="native-preview-title"
-    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
+  const content = !frame ? <p role="status">{t(unavailable ? "nativeReplay.unavailable" : "nativeReplay.loading")}</p>
+    : editing ? <CropEditor key={frame.source} frame={frame} game={game} showRestartNotice={inline || running} onDone={() => changeMode("preview")}
+        saving={saving} setSaving={setSaving} />
+    : <>
+        <div className="native-preview-stage"><img src={frame.image} alt={t("nativeReplay.preview")} /></div>
+        <div className="native-preview-caption">
+          <span>{t("nativeReplay.dimensions", { width: frame.width, height: frame.height })}</span>
+          {!frame.source.startsWith("android:") && <div className="native-preview-actions">
+            <button type="button" aria-haspopup={inline ? "dialog" : undefined} onClick={() => changeMode("bars")}>{t("nativeReplay.cropBlackBars")}</button>
+            <button type="button" aria-haspopup={inline ? "dialog" : undefined} onClick={() => changeMode("manual")}>{t("nativeReplay.editCrop")}</button>
+          </div>}
+        </div>
+      </>;
+
+  if (!showDialog) return <div className="native-preview-inline">{content}</div>;
+
+  const close = inline ? () => changeMode("preview") : onClose;
+  return <dialog ref={dialog} className="native-capture-preview" aria-label={t(editing ? "nativeReplay.editCrop" : "nativeReplay.preview")}
+    onCancel={event => { event.preventDefault(); if (!saving) close(); }}>
     <header>
       <div>
-        <h2 id="native-preview-title">{t(editing ? "nativeReplay.editCrop" : "nativeReplay.preview")}</h2>
+        <h2>{t(editing ? "nativeReplay.editCrop" : "nativeReplay.preview")}</h2>
         <span className="muted">{name}</span>
-        {!running && <p className="muted">{t("nativeReplay.stopped")}</p>}
+        {running === false && <p className="muted">{t("nativeReplay.stopped")}</p>}
       </div>
-      <button type="button" disabled={saving} onClick={onClose}>{t("nativeDialogs.close")}</button>
+      <button type="button" disabled={saving} onClick={close}>{t("nativeDialogs.close")}</button>
     </header>
-    {!frame && <p role="status">{t(unavailable ? "nativeReplay.unavailable" : "nativeReplay.loading")}</p>}
-    {frame && (editing
-      ? <CropEditor frame={frame} game={game} running={running} onDone={() => changeMode(false)}
-          saving={saving} setSaving={setSaving} />
-      : <>
-          <div className="native-preview-stage"><img src={frame.image} alt={t("nativeReplay.preview")} /></div>
-          <div className="native-preview-caption">
-            <span>{t("nativeReplay.dimensions", { width: frame.width, height: frame.height })}</span>
-            <button type="button" onClick={() => changeMode(true)}>{t("nativeReplay.editCrop")}</button>
-          </div>
-        </>)}
+    {!inline && !editing && <PreviewCropBanner game={game} />}
+    {content}
   </dialog>;
 }

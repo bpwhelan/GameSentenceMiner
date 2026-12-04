@@ -24,6 +24,7 @@ const listeners = new Map<string, () => void>();
 type Destination = { root: string; subtab: string };
 let pinned: boolean;
 let audioEnabled: boolean;
+let audioOffset: number;
 let active: string;
 let beforeApply: () => void | Promise<void>;
 
@@ -33,6 +34,7 @@ beforeEach(() => {
     listeners.clear();
     pinned = false;
     audioEnabled = true;
+    audioOffset = 0;
     active = 'Game';
     beforeApply = () => {};
     invoke.mockReset();
@@ -44,6 +46,8 @@ beforeEach(() => {
                 if (edit.path === field.path) {
                     pinned = !edit.inherit;
                     audioEnabled = edit.inherit ? true : edit.value;
+                } else if (edit.path === 'audio.beginning_offset') {
+                    audioOffset = edit.value;
                 }
             }
         }
@@ -62,6 +66,7 @@ beforeEach(() => {
                       ? [{ ...field, path: 'ai.api_key', value: 'private' }]
                       : [
                             { ...field, pinned, value: audioEnabled },
+                            { ...field, path: 'audio.beginning_offset', value: audioOffset },
                             { ...field, path: 'general.single_port', global: true, value: 7275 },
                             { ...field, path:'anki.url', global:true, value:'http://127.0.0.1:8765' },
                           { ...field, path:'anki.note_type', value:'Mining' },
@@ -273,6 +278,28 @@ it('retains rejected edits for retry', async () => {
     expect(applyCalls()).toHaveLength(2);
     expect(audioEnabled).toBe(false);
     expect(node.querySelector('[role=alert]')).toBeNull();
+});
+
+it('keeps the minus sign through autosave and steps an offset from its typed precision', async () => {
+    await render();
+    const offset = document.getElementById('mining-field-audio.beginning_offset') as HTMLInputElement;
+    const type = (value: string) => act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(offset, value);
+        offset.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await type('-0');
+    await advance();
+    expect(offset.value).toBe('-0');
+    await type('-0.25');
+    await advance();
+    expect(audioOffset).toBe(-0.25);
+    expect(offset.step).toBe('0.1');
+    await act(async () => {
+        offset.stepUp();
+        offset.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await advance();
+    expect(audioOffset).toBe(-0.15);
 });
 
 it('autosaves valid edits while an invalid field is still being corrected', async () => {

@@ -14,7 +14,6 @@ impl HookUpdates {
                 let event_app = app.clone();
                 gsm_packages::updates::Updater::new(
                     gsm_packages::engines::Engines::new(&paths.shared),
-                    gsm_settings::preferences::Preferences::new(&paths.active),
                     move || {
                         busy_app.state::<crate::texthook::TextHook>().is_running()
                             || busy_app.state::<crate::agent::Agent>().current_state()["status"]
@@ -57,10 +56,7 @@ pub async fn dispatch(app: &tauri::AppHandle, action: &str, args: Value) -> Resu
             updater.release(args["token"].as_str().ok_or("Missing attachment token")?);
             Ok(Value::Null)
         }
-        "automatic" => updater.set_automatic(
-            args.as_bool()
-                .ok_or("Expected an automatic updates preference")?,
-        ),
+        "automatic" => Err("Engine versions are pinned to this GSM build.".into()),
         "check" | "download" | "version" => {
             let reply = updater.spawn(action.to_owned(), args);
             tauri::async_runtime::spawn_blocking(move || reply.recv().map_err(|e| e.to_string()))

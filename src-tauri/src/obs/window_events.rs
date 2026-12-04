@@ -1,6 +1,6 @@
 //! Out-of-context events are delivered on Tauri's existing UI message pump.
-//! Callbacks only signal work. Window titles and executable paths are resolved
-//! outside the callback, which can be re-entered by Win32.
+//! Record foreground identities before coalescing notifications. Window titles
+//! and executable paths are resolved outside the callback.
 use super::*;
 use std::cell::RefCell;
 use tokio::sync::{mpsc, watch};
@@ -48,6 +48,9 @@ unsafe extern "system" fn event(
     }
     HOOKS.with_borrow(|hooks| {
         let Some(h) = hooks else { return };
+        if event == EVENT_SYSTEM_FOREGROUND {
+            crate::capture_windows::record_focus(hwnd);
+        }
         if event == EVENT_SYSTEM_FOREGROUND
             || (matches!(event, EVENT_OBJECT_NAMECHANGE | EVENT_OBJECT_SHOW)
                 && hwnd == GetForegroundWindow())
@@ -94,6 +97,7 @@ pub(super) fn start(app: &tauri::AppHandle, obs: Obs) -> Result<(), String> {
             hooks.handles.push(hook);
         }
         HOOKS.with_borrow_mut(|slot| *slot = Some(hooks));
+        crate::capture_windows::record_focus(unsafe { GetForegroundWindow() });
         obs.0.session.window_hooks.store(true, Ordering::Relaxed);
         let focus_app = handle.clone();
         tauri::async_runtime::spawn(async move {

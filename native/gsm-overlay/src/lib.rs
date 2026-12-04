@@ -1,5 +1,6 @@
 //! Overlay computation independent of Python, Node and the window system.
 pub mod adaptive;
+pub mod areas;
 pub mod correction;
 pub mod engines;
 mod inference;

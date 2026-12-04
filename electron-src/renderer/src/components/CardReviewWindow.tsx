@@ -115,6 +115,7 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
   const t = useTranslation();
   const { form, draft } = document;
   const { audio, dialogue, range, cuts, filter, filterUrl } = draft;
+  const recording = audio.recording;
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [autoplay, setAutoplay] = useState(form.preferences.autoplay);
@@ -214,10 +215,12 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
         filterUrl: await filterPreview(next.audio, filter) });
     });
   };
-  const tts = () => work(async () => {
-    const next = await call<AudioForm>("tts", { entry, sentence: draft.sentence });
+  const replaceAudio = async (next: AudioForm) => {
     change({ audio: next, ...audioSelection(next), filterUrl: await filterPreview(next, filter) });
     setCutMode(false);
+  };
+  const tts = () => work(async () => {
+    await replaceAudio(await call<AudioForm>("tts", { entry, sentence: draft.sentence }));
   });
   const play = () => { window.clearTimeout(trimTimer.current); cancelTimer(); player.toggle(); };
   const editRange = (next: Range) => {
@@ -386,6 +389,9 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
               {audioFilters.map(({ value, labelKey }) => <option key={value} value={value}>{t(labelKey)}</option>)}
             </select>
           </label>}
+          {recording && <button type="button" onClick={() => void work(() => replaceAudio(recording))}>
+            {t("cardReview.useRecording")}
+          </button>}
           {form.canTts && !audio.reused && !!draft.sentence.trim() && <button className="cr-tts" type="button" onClick={() => void tts()}>
             {t(audio.tts ? "cardReview.regenerateTts" : "cardReview.generateTts")}
           </button>}

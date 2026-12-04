@@ -344,6 +344,12 @@
 .texthook-desk .texthook-engine-extras:empty {
   display: none;
 }
+.texthook-desk .th-hook-warning {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--gsm-warning-text);
+  font-size: 13px;
+}
 .texthook-desk .th-live-setup .texthook-subsection {
   margin: 0;
   padding: 0;

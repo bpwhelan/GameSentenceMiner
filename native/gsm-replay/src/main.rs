@@ -1,4 +1,5 @@
 //! JSON-lines control protocol. An OCR frame header is followed by packed RGBA bytes.
+mod black_bars;
 use base64::Engine;
 use gsm_replay::replay::error;
 use gsm_replay::session::{lock, Backend, Session, SessionOptions};
@@ -60,10 +61,44 @@ fn string<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
 }
 
 impl Service {
+    fn crop_suggestion(&mut self, source: &str, params: &Value) -> Result<Option<Crop>> {
+        let previous: Option<Crop> = serde_json::from_value(params["previous_crop"].clone())
+            .map_err(|e| error("invalid_crop", e))?;
+        let live = self.session.as_ref().filter(|s| s.recording_source(source));
+        let recording_only = params["recording_only"] == true;
+        if recording_only && live.is_none() {
+            return Ok(None);
+        }
+        let frame = match live.map(Session::uncropped_game_frame).transpose()?.flatten() {
+            Some(frame) => frame,
+            None if recording_only && previous.is_none() => return Ok(None),
+            None => {
+                // Never keep an uncropped WGC stream running just for border
+                // checks, or hold the recorder's mutex while WGC starts up.
+                #[cfg(windows)]
+                let frame = if live.is_some() {
+                    platform_backend()?.thumbnail(source, u32::MAX)?
+                } else {
+                    lock(&self.backend).thumbnail(source, u32::MAX)?
+                };
+                #[cfg(not(windows))]
+                let frame = lock(&self.backend).thumbnail(source, u32::MAX)?;
+                Arc::new(frame)
+            }
+        };
+        Ok(black_bars::change(&frame.pixels, frame.info.width, frame.info.height, previous))
+    }
+
     fn source_frame(&mut self, source: &str) -> Result<Arc<Frame>> {
         if let Some(session) = self.session.as_ref().filter(|s| s.recording_source(source)) {
-            if let Some(frame) = session.uncropped_game_frame() {
+            if let Some(frame) = session.uncropped_game_frame()? {
                 return Ok(frame);
+            }
+            // A presentation surface can belong to Magpie. Read the game's
+            // client once for OCR without keeping a second WGC stream running.
+            #[cfg(windows)]
+            if session.uses_direct_gpu() {
+                return Ok(Arc::new(platform_backend()?.thumbnail(source, u32::MAX)?));
             }
             return Ok(Arc::new(lock(&self.backend).capture(&CaptureRequest {
                 source_id: source.into(),
@@ -98,18 +133,29 @@ impl Service {
                     .clamp(64, 1280) as u32;
                 frame_result(&lock(&self.backend).thumbnail(source, edge)?)
             }
+            "suggest_crop" => {
+                let source = string(&params, "source_id")?;
+                Ok(json!(self.crop_suggestion(source, &params)?))
+            }
             "screenshot" | "check_crop" => {
                 let source = string(&params, "source_id")?;
                 let raw = params["source_frame"] == true;
                 let crop: Option<Crop> = serde_json::from_value(params["crop"].clone())
                     .map_err(|e| error("invalid_crop", e))?;
+                if method == "check_crop" && params["require_detected"] == true {
+                    let detected = self.crop_suggestion(source, &params)?;
+                    if crop.is_none() || crop != detected {
+                        return Err(error("stale_crop", "The black borders changed. Check the capture preview again."));
+                    }
+                    return Ok(json!(crop.filter(|c| c.width != c.reference_width || c.height != c.reference_height)));
+                }
                 let live = self.session.as_ref().filter(|s| s.recording_source(source));
                 if method == "check_crop" {
                     let Some(crop) = crop else {
                         return Ok(Value::Null);
                     };
                     let frame = match live
-                        .map(Session::frame)
+                        .map(Session::frame).transpose()?
                         .filter(|frame| frame.info.source_id == source)
                     {
                         Some(frame) => frame,
@@ -128,7 +174,7 @@ impl Service {
                 let frame = if raw {
                     self.source_frame(source)?
                 } else if let Some(session) = live {
-                    session.output_frame()
+                    session.output_frame()?
                 } else {
                     let presentation: Option<CaptureRequest> =
                         serde_json::from_value(params["presentation"].clone())
@@ -157,7 +203,15 @@ impl Service {
                     }
                 };
                 match params["edge"].as_u64() {
-                    Some(edge) => preview_result(&frame, edge.clamp(64, 1280) as u32),
+                    Some(edge) => {
+                        let mut result = preview_result(&frame, edge.clamp(64, 1280) as u32)?;
+                        if raw && params["detect_black_bars"] == true {
+                            result["suggestedCrop"] = json!(black_bars::suggest(
+                                &frame.pixels, frame.info.width, frame.info.height,
+                            ));
+                        }
+                        Ok(result)
+                    }
                     None => frame_result(&frame),
                 }
             }

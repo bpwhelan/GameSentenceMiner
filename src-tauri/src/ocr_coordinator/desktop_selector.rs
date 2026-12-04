@@ -20,6 +20,7 @@ const TOOLBAR_HEIGHT: f64 = 34.;
 
 #[derive(Default)]
 pub(crate) struct Options {
+    pub overlay: bool,
     pub window_name: String,
     pub use_window_as_config: bool,
     pub obs: bool,
@@ -44,6 +45,15 @@ impl Geometry {
             width,
             height,
         }
+    }
+
+    fn bounds(self) -> [f64; 4] {
+        [
+            f64::from(self.left),
+            f64::from(self.top),
+            f64::from(self.width),
+            f64::from(self.height),
+        ]
     }
 
     fn pixel(self, [x, y, w, h]: [f64; 4]) -> [f64; 4] {
@@ -250,11 +260,30 @@ pub(crate) struct Selector {
     revision: AtomicU64,
 }
 
+pub(crate) fn open_overlay(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = open(
+            &handle,
+            Options {
+                overlay: true,
+                ..Default::default()
+            },
+        )
+        .await
+        {
+            crate::desktop_log::warn(&handle, "overlay", error);
+        }
+    });
+}
+
 pub(crate) async fn open(app: &AppHandle, options: Options) -> Result<Value, String> {
     let _open = OPEN
         .try_lock()
         .map_err(|_| "An OCR area selector is already open.")?;
-    let title = if options.single {
+    let title = if options.overlay {
+        "Overlay OCR areas"
+    } else if options.single {
         "OCR — Add new area"
     } else {
         "OCR Area Selector"
@@ -318,7 +347,7 @@ pub(crate) async fn invoke(
     }
     if command == "ocrArea.options" {
         return Ok(
-            json!({"obs":options.obs,"single":options.single,
+            json!({"obs":options.obs,"single":options.single,"overlay":options.overlay,
             "monitorOnly":options.monitor.is_some(),"live":options.live && !options.single,
             "help":read_help(&root)}),
         );
@@ -338,7 +367,7 @@ pub(crate) async fn invoke(
         selector.ready.store(true, Ordering::Release);
         let (width, height) = initial.space.base_size;
         return Ok(
-            json!({"image":image_url(0),"rects":initial.rects,"width":width,"height":height,"monitor":initial.space.monitor}),
+            json!({"image":image_url(0),"rects":initial.rects,"width":width,"height":height,"monitor":initial.space.monitor,"scene":initial.scene}),
         );
     }
     if command == "ocrArea.help" {
@@ -381,7 +410,11 @@ pub(crate) async fn invoke(
         let rects = submitted(&value["rects"], options)?;
         if command != "ocrArea.dismiss" {
             save(initial, options, &rects)?;
-            reload_active_ocr(app).await;
+            if options.overlay {
+                app.state::<Obs>().refresh_session();
+            } else {
+                reload_active_ocr(app).await;
+            }
         }
         if command != "ocrArea.save" {
             let output = if options.single && command == "ocrArea.dismiss" {
@@ -532,8 +565,30 @@ async fn initialize(
         (space, bytes)
     } else {
         let session = Windows::get(app, label)?;
+        let handle = app.clone();
+        let capture_scene = scene.clone();
         tokio::task::spawn_blocking(move || {
-            let (image, space) = desktop_frame(&session.data.options)?;
+            let (image, space) = if session.data.options.overlay {
+                let (image, projection) = handle
+                    .state::<crate::overlay::Overlay>()
+                    .area_editor_frame(&handle, &capture_scene)?;
+                let geometry =
+                    |[x, y, w, h]: [f64; 4]| Geometry::at(x as i32, y as i32, (w as u32, h as u32));
+                let capture = geometry(projection.capture);
+                let space = Space {
+                    capture,
+                    target: capture,
+                    monitor: None,
+                    displays: vec![Display {
+                        index: 0,
+                        bounds: geometry(projection.monitor),
+                    }],
+                    base_size: crate::ocr_preview::preview_size(image.width(), image.height()),
+                };
+                (image, space)
+            } else {
+                desktop_frame(&session.data.options)?
+            };
             let (w, h) = space.base_size;
             let image = image::DynamicImage::ImageRgba8(image);
             let image = if (w, h) == (image.width(), image.height()) {
@@ -560,7 +615,7 @@ async fn initialize(
             &scene
         },
     );
-    let suffix = if options.monitor.is_some() {
+    let suffix = if options.overlay || options.monitor.is_some() {
         "_overlay.json"
     } else {
         ".json"
@@ -574,7 +629,26 @@ async fn initialize(
     } else {
         json!({})
     };
-    let rects = if options.monitor.is_some() {
+    let rects = if options.overlay {
+        // The editor draws in fractions. Project the saved areas through the
+        // same transform as recognition, using a unit-sized output frame.
+        let projection = gsm_overlay::pipeline::Projection {
+            monitor: space.displays[0].bounds.bounds(),
+            capture: space.capture.bounds(),
+            image_size: (1, 1),
+        };
+        gsm_overlay::areas::OverlayAreas::project(&config, &projection)
+            .rectangles()
+            .map(|([x, y, right, bottom], excluded)| Rect {
+                xywh: [x, y, right - x, bottom - y],
+                excluded,
+                secondary: false,
+                exclusive: false,
+                black_hole: false,
+                monitor: None,
+            })
+            .collect()
+    } else if options.monitor.is_some() {
         Vec::new()
     } else {
         space.load(&config)
@@ -670,11 +744,13 @@ fn submitted(value: &Value, options: &Options) -> Result<Vec<Rect>, String> {
         if w <= 0. || h <= 0. {
             return Err("Invalid OCR area dimensions".into());
         }
-        if options.monitor.is_some() {
+        if options.monitor.is_some() || options.overlay {
             rect.secondary = false;
             rect.exclusive = false;
             rect.black_hole = false;
-            rect.excluded = false;
+            if !options.overlay {
+                rect.excluded = false;
+            }
         }
     }
     Ok(rects)
@@ -881,11 +957,8 @@ mod tests {
             single: true,
             ..Default::default()
         };
-        let new_rect = Rect::from_file(
-            &json!({"is_black_hole":true}),
-            [0.25, 0.5, 0.5, 0.25],
-            None,
-        );
+        let new_rect =
+            Rect::from_file(&json!({"is_black_hole":true}), [0.25, 0.5, 0.5, 0.25], None);
         save(&initial, &options, &[new_rect]).unwrap();
         let edited = gsm_settings::read_object(&path).unwrap();
         assert_eq!(edited["extra"], true);

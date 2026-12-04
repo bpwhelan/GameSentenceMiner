@@ -19,6 +19,7 @@ members = [
     "native/gsm-text-preview",
     "native/gsm-texthook",
     "native/gsm-web",
+    "native/gsm-window-geometry",
 ]
 default-members = ["src-tauri"]
 exclude = [

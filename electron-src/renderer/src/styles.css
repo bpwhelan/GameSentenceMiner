@@ -119,35 +119,40 @@ body {
   min-height: 0;
 }
 
-.game-privilege-notice {
+.app-banners { flex: 0 1 auto; max-height: 35vh; overflow-y: auto; }
+.crop-banner-location:empty { display: none; }
+.app-banner {
+  --banner-color: var(--gsm-accent, #7da2ff);
   display: flex;
   flex-shrink: 0;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--gsm-warning, #dca94c);
-  background: color-mix(in srgb, var(--gsm-warning, #dca94c) 12%, var(--gsm-surface-1, #2a2a2a));
+  border-bottom: 1px solid var(--banner-color);
+  background: color-mix(in srgb, var(--banner-color) 12%, var(--gsm-surface-1, #2a2a2a));
 }
+.app-banner--warning { --banner-color: var(--gsm-warning, #dca94c); }
+.app-banner--error { --banner-color: var(--gsm-danger, #ec7575); }
 
-.game-privilege-notice__body {
+.app-banner__body {
   flex: 1 1 420px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.game-privilege-notice p {
+.app-banner p {
   margin: 4px 0 0;
   font-size: 13px;
 }
 
-.game-privilege-notice__actions {
+.app-banner__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.game-privilege-notice__actions button {
+.app-banner__actions button {
   min-height: 34px;
   padding: 7px 12px;
   border: 1px solid transparent;
@@ -159,13 +164,13 @@ body {
   cursor: pointer;
 }
 
-.game-privilege-notice__actions button.secondary {
+.app-banner__actions button.secondary {
   border-color: var(--gsm-border-default, #4a4a4a);
   background: var(--gsm-surface-1, #2a2a2a);
   color: var(--gsm-text-primary, #eee);
 }
 
-.game-privilege-notice__actions button:disabled {
+.app-banner__actions button:disabled {
   cursor: default;
   opacity: 0.6;
 }

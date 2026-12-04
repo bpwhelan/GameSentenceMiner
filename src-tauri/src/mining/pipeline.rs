@@ -17,13 +17,13 @@ use gsm_mining::config::{
 use gsm_mining::ffmpeg::MediaTools;
 use gsm_mining::policy::{
     animated_requested_window, animated_target_window, apply_field_policy,
-    build_selected_lines_sentence, build_sentence_audio_key, extract_replay_audio,
-    field_should_write, find_same_selection_reuse_entry, force_set_field_value,
+    build_selected_lines_sentence, extract_replay_audio, field_should_write, force_set_field_value,
     handle_file_management, normalize_anki_sentence_line_breaks, prepare_anki_tags,
     put_selected_images_in_field, sentence_for_current_card_html, should_animate_screenshot,
     should_show_confirmation_dialog, AnkiUpdateResult, AudioEditContext, MediaAssets,
-    ScreenshotMediaItem, ScreenshotSelection, SentenceAudioCacheEntry,
+    ScreenshotMediaItem, ScreenshotSelection,
 };
+use gsm_mining::reuse::{CachedMedia, MediaFields, SentenceKey};
 use gsm_mining::text::{
     find_matching_line, fix_overlay_whitespace, get_previous_context_line, media_filename_for_game,
     remove_html_and_cloze_tags, GameLine, SOURCE_OVERLAY,
@@ -424,6 +424,7 @@ pub fn spawn_card_processing(
         );
         return;
     }
+    let intake = service.media_queue.reserve_intake();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
         let log = MiningLog {
@@ -437,7 +438,17 @@ pub fn spawn_card_processing(
             "AnkiConnect polling"
         };
         log.emit("INFO", format_args!("Mining started via {source}"));
-        if let Err(err) = process_card(&app, &service, note_id, event, None, &log).await {
+        if let Err(err) = process_card(
+            &app,
+            &service,
+            note_id,
+            event,
+            None,
+            Some(intake.await),
+            &log,
+        )
+        .await
+        {
             log.emit(
                 "ERROR",
                 format_args!("Mining failed after {:.2?}: {err}", started.elapsed()),
@@ -499,7 +510,7 @@ pub(crate) async fn process_phone_card(
             capture.audio_window.is_some(), capture.has_image
         ),
     );
-    process_card(app, service, note_id, None, Some(capture), &log).await
+    process_card(app, service, note_id, None, Some(capture), None, &log).await
 }
 
 async fn process_card(
@@ -508,6 +519,7 @@ async fn process_card(
     note_id: u64,
     event: Option<gsm_mining::beacon::BeaconNoteEvent>,
     phone: Option<PhoneCapture>,
+    intake_turn: Option<tokio::sync::OwnedMutexGuard<()>>,
     log: &MiningLog<'_>,
 ) -> Result<u64, String> {
     let data_dir = app
@@ -834,85 +846,6 @@ async fn process_card(
             .map(|l| l.time_epoch)
     });
 
-    // --- Same-line reuse check (wait if another card for this line is actively processing) ---
-    let line_id = mined_line.id.clone();
-    let line_lock = service.line_lock(&line_id);
-    let session_review = config.review_after_session_enabled();
-    let mut _line_guard = if session_review {
-        None
-    } else {
-        // Give existing media reuse the same bounded wait as immediate confirmation.
-        tokio::time::timeout(Duration::from_secs(15), line_lock.lock())
-            .await
-            .ok()
-    };
-
-    let prior_result: Option<AnkiUpdateResult> =
-        service.results.lock().unwrap().get(&line_id).cloned();
-    let sentence_cache_key = build_sentence_audio_key(&mined_line, &selected_lines);
-    let mut assets = MediaAssets {
-        game_name: effective_game_name.clone(),
-        ..Default::default()
-    };
-
-    if !session_review && phone.is_none() {
-        let prior_selection_result: Option<(String, AnkiUpdateResult)> =
-            sentence_cache_key.as_ref().and_then(|k| {
-                let cache = service.sentence_audio_cache.lock().unwrap();
-                let entry = find_same_selection_reuse_entry(&cache, k, &word_plain)?;
-                let target_id = entry.line_id.clone();
-                drop(cache);
-                let res = service.results.lock().unwrap().get(&target_id).cloned()?;
-                Some((target_id, res))
-            });
-
-        if let Some(ref prev) = prior_result {
-            if prev.success && prev.multi_line == multi_line && prev.word != word_plain {
-                if !prev.audio_in_anki.is_empty() {
-                    assets.audio_in_anki = prev.audio_in_anki.clone();
-                    assets.reused_audio = true;
-                    assets.reused_audio_result_id = line_id.clone();
-                }
-                if !prev.screenshot_in_anki.is_empty() {
-                    assets.screenshot_in_anki = prev.screenshot_in_anki.clone();
-                    assets.screenshot_media_in_anki = prev.screenshot_media_in_anki.clone();
-                    assets.reused_screenshot = true;
-                    assets.reused_screenshot_result_id = line_id.clone();
-                }
-                if !prev.prev_screenshot_in_anki.is_empty() {
-                    assets.prev_screenshot_in_anki = prev.prev_screenshot_in_anki.clone();
-                    assets.prev_screenshot_media_in_anki =
-                        prev.prev_screenshot_media_in_anki.clone();
-                }
-            }
-        }
-        if let Some((ref reuse_id, ref reuse_res)) = prior_selection_result {
-            if reuse_res.success {
-                if !assets.reused_audio
-                    && config
-                        .anki
-                        .reuse_audio_for_same_selected_lines_different_mined_line
-                    && !reuse_res.audio_in_anki.is_empty()
-                {
-                    assets.audio_in_anki = reuse_res.audio_in_anki.clone();
-                    assets.reused_audio = true;
-                    assets.reused_audio_result_id = reuse_id.clone();
-                }
-                if !assets.reused_screenshot
-                    && config
-                        .anki
-                        .reuse_screenshot_for_same_selected_lines_different_mined_line
-                    && !reuse_res.screenshot_in_anki.is_empty()
-                {
-                    assets.screenshot_in_anki = reuse_res.screenshot_in_anki.clone();
-                    assets.screenshot_media_in_anki = reuse_res.screenshot_media_in_anki.clone();
-                    assets.reused_screenshot = true;
-                    assets.reused_screenshot_result_id = reuse_id.clone();
-                }
-            }
-        }
-    }
-
     // --- Concurrent Rust AI Translation ---
     let mut ai_task = None;
     let existing_translation = if !config.ai.anki_field.is_empty() {
@@ -956,21 +889,119 @@ async fn process_card(
         Some(p) => phone_audio_start(&start_line, next_line_epoch, p.audio_window),
         None => Some(start_line.clone()),
     };
-    let want_audio = audio_start.is_some()
-        && config.audio.enabled
-        && !assets.reused_audio
-        && field_should_write(&card, "sentence_audio_field", &HashMap::new(), &config.anki);
-    let want_screenshot = phone.as_ref().is_none_or(|p| p.has_image)
-        && config.screenshot.enabled
-        && !assets.reused_screenshot
-        && field_should_write(&card, "picture_field", &HashMap::new(), &config.anki);
-    let want_prev_screenshot = phone.is_none()
-        && config.screenshot.enabled
-        && previous_line.is_some()
-        && assets.prev_screenshot_in_anki.is_empty()
-        && field_should_write(&card, "previous_image_field", &HashMap::new(), &config.anki);
+    let requests = MediaFields {
+        audio: audio_start.is_some()
+            && config.audio.enabled
+            && field_should_write(
+                &card,
+                "sentence_audio_field",
+                &initial_note_fields,
+                &config.anki,
+            ),
+        picture: phone.as_ref().is_none_or(|p| p.has_image)
+            && config.screenshot.enabled
+            && field_should_write(&card, "picture_field", &initial_note_fields, &config.anki),
+        previous: phone.is_none()
+            && config.screenshot.enabled
+            && previous_line.is_some()
+            && field_should_write(
+                &card,
+                "previous_image_field",
+                &initial_note_fields,
+                &config.anki,
+            ),
+        video: phone.is_none()
+            && field_should_write(&card, "video_field", &initial_note_fields, &config.anki),
+    };
+    let line_id = mined_line.id.clone();
+    let session_review = config.review_after_session_enabled();
+    let selected_ids = if selected_lines.is_empty() {
+        vec![line_id.clone()]
+    } else {
+        selected_lines.iter().map(|line| line.id.clone()).collect()
+    };
+    let wait_started = Instant::now();
+    let reserved = service.media_queue.enter(selected_ids);
+    drop(intake_turn); // The next delivery can now resolve its own dialogue and reserve media.
+    let media_turn = reserved.await;
+    log.finished("Sentence media queue wait", wait_started);
+    let anki_profile = match &phone {
+        Some(p) => Some(p.anki_profile.clone()),
+        None => log
+            .optional(
+                "Finding the Anki media collection",
+                anki_active_profile(&http, &anki_url).await,
+            )
+            .filter(|profile| !profile.trim().is_empty()),
+    };
+    let cache_key = anki_profile
+        .as_ref()
+        .filter(|_| phone.is_none())
+        .map(|profile| SentenceKey::new(&config, profile, &mined_line, &selected_lines));
+    let cached = cache_key.as_ref().and_then(|key| {
+        service
+            .media_queue
+            .lookup(key, &word_plain, replay_len as u64)
+    });
+    let mut assets = MediaAssets {
+        game_name: effective_game_name.clone(),
+        ..Default::default()
+    };
+    let mut reused_review = None;
+    let mut prior_word_path = None;
+    let mut source_word = word_plain.clone();
+    let mut omitted_audio = false;
+    if let Some((prior, exact)) = cached {
+        if session_review && exact && prior.fields == requests {
+            if let Some(folder) = prior.review_folder.clone() {
+                let copy = tauri::async_runtime::spawn_blocking(move || {
+                    session_review::ReusedReview::copy(&folder)
+                });
+                reused_review = log
+                    .wait_for_media("Retaining editable media from the same sentence", copy)
+                    .await;
+            }
+        }
+        if !session_review || reused_review.is_some() {
+            let fields = if exact || config.screenshot.animated {
+                requests
+            } else {
+                MediaFields {
+                    audio: requests.audio
+                        && config
+                            .anki
+                            .reuse_audio_for_same_selected_lines_different_mined_line,
+                    picture: requests.picture
+                        && config
+                            .anki
+                            .reuse_screenshot_for_same_selected_lines_different_mined_line,
+                    ..Default::default()
+                }
+            };
+            prior.apply(&mut assets, fields);
+            if exact || config.screenshot.animated {
+                source_word = prior.source_word;
+                omitted_audio = fields.audio && prior.omitted_audio;
+                assets.extra_tags = prior.result.extra_tags;
+                prior_word_path = Some(prior.result.word_path).filter(|p| !p.is_empty());
+                if !session_review && !prior.result.sentence_in_anki.is_empty() {
+                    let approved = sentence_for_current_card_html(
+                        &card,
+                        &prior.result.sentence_in_anki,
+                        &config.anki,
+                    );
+                    dialog_edited_sentence = approved != sentence;
+                    sentence = approved;
+                }
+            }
+        }
+    }
+    let want_audio = requests.audio && !assets.reused_audio && !omitted_audio && reused_review.is_none();
+    let want_screenshot = requests.picture && !assets.reused_screenshot && reused_review.is_none();
+    let want_prev_screenshot =
+        requests.previous && assets.prev_screenshot_in_anki.is_empty() && reused_review.is_none();
     let want_video_field =
-        phone.is_none() && field_should_write(&card, "video_field", &HashMap::new(), &config.anki);
+        requests.video && assets.video_in_anki.is_empty() && reused_review.is_none();
     let need_replay = want_audio || want_screenshot || want_prev_screenshot || want_video_field;
     log.emit("DEBUG", format_args!(
         "Enhancement plan: audio={want_audio}, screenshot={want_screenshot}, previous_screenshot={want_prev_screenshot}, video={want_video_field}, ai={want_ai}, reused_audio={}, reused_screenshot={}",
@@ -1166,6 +1197,7 @@ async fn process_card(
                         end_time = res.end_time;
                         // An unvoiced clip can still be available to audition in review.
                         use_voice = res.vad_result.success;
+                        omitted_audio = !use_voice && res.vad_result.error.is_empty();
                         vad_result = Some(res.vad_result);
                         audio_edit_context = res.audio_edit_context;
                     }
@@ -1253,22 +1285,26 @@ async fn process_card(
             }
         }
 
-        let show_confirm =
-            should_show_confirmation_dialog(&config, vad_result.as_ref(), assets.reused_audio);
+        let show_confirm = should_show_confirmation_dialog(
+            &config,
+            vad_result.as_ref(),
+            !need_replay
+                && (omitted_audio || assets.reused_audio
+                    || assets.reused_screenshot
+                    || !assets.video_in_anki.is_empty()),
+        );
 
         // Durable Session Review save (if enabled, replaces immediate confirmation dialog).
-        let mut review_fallback =
-            config.features.review_after_session.enabled && !assets.reused_audio;
-        if review_fallback && (video_path.is_some() || phone.is_some()) {
+        let mut review_fallback = session_review;
+        if let Some(reused) = reused_review.take() {
+            let profile = anki_profile
+                .as_deref()
+                .expect("a reused review has a collection");
+            review_handle =
+                Some(reused.publish(profile, &config, &card, &sentence, &translation)?);
+        } else if review_fallback && (video_path.is_some() || phone.is_some()) {
             let review_started = Instant::now();
-            let collection_name = match &phone {
-                Some(p) => Ok(p.anki_profile.clone()),
-                None => anki_active_profile(&http, &anki_url).await,
-            };
-            if let Some(anki_profile) = log.optional(
-                "Finding the Anki profile for session review",
-                collection_name,
-            ) {
+            if let Some(anki_profile) = anki_profile.clone() {
                 let tools_c = media_tools.clone();
                 let pauses_c = Arc::clone(&pauses);
                 let data_c = data_dir.clone();
@@ -1326,13 +1362,6 @@ async fn process_card(
                             ),
                         );
                         review_handle = Some(handle);
-                        review_fallback = false;
-                        let result = crate::card_dialog::review_queued(app, &config).await;
-                        let _ = log.timed_result(
-                            "Review queue notification from mining start",
-                            log.started,
-                            result,
-                        );
                     }
                     Ok(Err(err)) => {
                         log.emit("WARNING", format_args!("Session review save failed: {err}"));
@@ -1342,6 +1371,15 @@ async fn process_card(
                     }
                 }
             }
+        }
+        if review_handle.is_some() {
+            review_fallback = false;
+            let result = crate::card_dialog::review_queued(app, &config).await;
+            log.timed_result(
+                "Review queue notification from mining start",
+                log.started,
+                result,
+            );
         }
         if review_fallback {
             log.emit(
@@ -1464,7 +1502,10 @@ async fn process_card(
                         return Ok(note_id);
                     }
 
-                    use_voice = items[0].as_bool().unwrap_or(use_voice);
+                    if let Some(keep_audio) = items[0].as_bool() {
+                        use_voice = keep_audio;
+                        omitted_audio = requests.audio && !keep_audio;
+                    }
                     if let Some(s) = items[1].as_str() {
                         if s != sentence {
                             dialog_edited_sentence = true;
@@ -1664,11 +1705,6 @@ async fn process_card(
     } // <-- Card lane released here; heavy encoding & Anki upload run asynchronously!
 
     // --- Stage 2: Encode media, upload to AnkiConnect, commit note, update SQLite ---
-    if session_review {
-        // Each queued note has its own replay. Let it open before waiting for an
-        // earlier card on the same line to finish writing history and reuse caches.
-        _line_guard = Some(line_lock.lock().await);
-    }
     if let Some(p) = &phone {
         if anki_active_profile(&http, &anki_url).await? != p.anki_profile {
             return Err(format!(
@@ -2184,22 +2220,20 @@ async fn process_card(
     }
 
     // Output folder file management
-    let word_path = if let Some(ref vp) = video_path {
+    let word_path = if video_path.is_some() || prior_word_path.is_some() {
         let tools_c = media_tools.clone();
-        let vp_c = vp.clone();
+        let vp_c = video_path.clone();
         let cfg_c = config.clone();
-        let prev_wp = prior_result.as_ref().map(|r| r.word_path.clone());
-        let reused = assets.reused_audio;
+        let prev_wp = prior_word_path.filter(|_| vp_c.is_none());
         let word_c = word_plain.clone();
         let mut assets_c = assets.clone();
         let task = tauri::async_runtime::spawn_blocking(move || {
             let wp = handle_file_management(
                 &tools_c,
                 &word_c,
-                reused,
                 prev_wp.as_deref(),
                 &mut assets_c,
-                &vp_c,
+                vp_c.as_deref(),
                 start_time,
                 end_time,
                 &cfg_c,
@@ -2219,7 +2253,7 @@ async fn process_card(
         String::new()
     };
 
-    // Publish AnkiUpdateResult & SentenceAudioCacheEntry and wake waiters
+    // Publish complete media names only after the Anki write succeeds.
     let update_result = AnkiUpdateResult {
         success: true,
         audio_in_anki: assets.audio_in_anki.clone(),
@@ -2235,25 +2269,30 @@ async fn process_card(
         extra_tags: assets.extra_tags.clone(),
         failure_reason: String::new(),
     };
-    {
-        let mut map = service.results.lock().unwrap();
-        if map.len() > 256 {
-            map.clear();
-        }
-        map.insert(line_id.clone(), update_result.clone());
-    }
-    if let Some(key) = sentence_cache_key {
-        if !assets.audio_in_anki.is_empty() {
-            let mut cache = service.sentence_audio_cache.lock().unwrap();
-            if cache.len() > 128 {
-                cache.clear();
-            }
-            cache.insert(
+    if let (Some(key), Some(profile)) = (cache_key, anki_profile.as_deref()) {
+        // A confirmation may have switched to a different replay or selection.
+        if key == SentenceKey::new(&config, profile, &mined_line, &selected_lines) {
+            service.media_queue.publish(
                 key,
-                SentenceAudioCacheEntry {
-                    line_id: line_id.clone(),
-                    word: word_plain.clone(),
-                    created_at: Instant::now(),
+                CachedMedia {
+                    result: update_result,
+                    source_word: if need_replay {
+                        word_plain.clone()
+                    } else {
+                        source_word
+                    },
+                    omitted_audio,
+                    fields: requests,
+                    review_folder: review_handle
+                        .as_ref()
+                        .filter(|_| {
+                            (!requests.audio || omitted_audio || !assets.audio_in_anki.is_empty())
+                                && (!requests.picture || !assets.screenshot_in_anki.is_empty())
+                                && (!requests.previous
+                                    || !assets.prev_screenshot_in_anki.is_empty())
+                                && (!requests.video || !assets.video_in_anki.is_empty())
+                        })
+                        .map(|handle| handle.folder.clone()),
                 },
             );
         }
@@ -2298,6 +2337,8 @@ async fn process_card(
             mined_line.excluded_from_stats,
         );
     }
+
+    drop(media_turn);
 
     // Notify the optional session review and compatibility UI.
     if let Ok(runtime) = crate::runtime::get(app) {

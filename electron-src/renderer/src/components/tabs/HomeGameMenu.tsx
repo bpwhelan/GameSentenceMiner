@@ -11,7 +11,7 @@ interface HomeGameMenuProps {
   onClose: () => void;
   onRename: (scene: ObsScene) => void;
   onRemove: (scene: ObsScene) => Promise<void>;
-  onSwitchCaptureMode: (scene: ObsScene, mode: ObsCaptureMode) => Promise<void>;
+  onSwitchCaptureMode?: (scene: ObsScene, mode: ObsCaptureMode) => Promise<void>;
   onCaptureWizard: () => void;
 }
 
@@ -26,12 +26,13 @@ export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onRemo
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!onSwitchCaptureMode) return;
     let cancelled = false;
     void invokeIpc<ObsCaptureMode | null>("obs.getSceneCaptureMode", scene.id)
       .then(value => { if (!cancelled) setMode(value === "window_capture" || value === "game_capture" ? value : null); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [scene.id]);
+  }, [scene.id, onSwitchCaptureMode]);
 
   useLayoutEffect(() => {
     const menu = menuRef.current!;
@@ -98,7 +99,7 @@ export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onRemo
       <div className="home-game-menu__title">{scene.name}</div>
       <button type="button" role="menuitem" disabled={busy} onClick={() => { dismiss(); onRename(scene); }}>{t("home.obs.rename")}</button>
       {current && <button type="button" role="menuitem" disabled={busy} onClick={() => { dismiss(); onCaptureWizard(); }}>{t("home.obs.runCaptureWizard")}</button>}
-      {mode && <button type="button" role="menuitem" disabled={busy} onClick={() => void perform(() => onSwitchCaptureMode(scene, mode))}>
+      {onSwitchCaptureMode && mode && <button type="button" role="menuitem" disabled={busy} onClick={() => void perform(() => onSwitchCaptureMode(scene, mode))}>
         {t(mode === "window_capture" ? "home.obs.switchToGameCapture" : "home.obs.switchToWindowCapture")}
       </button>}
       <div role="separator" className="home-game-menu__separator" />

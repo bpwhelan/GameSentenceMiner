@@ -147,6 +147,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "gamepadQuickActionsQuestion"
             | "engine_v2"
             | "reuse_ocr_positions"
+            | "use_overlay_area_config"
             | "monitor_to_capture"
             | "monitor_to_capture_id"
             | "periodic"
@@ -171,6 +172,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
 pub const GSM_OWNED_OVERLAY_FIELD_MAP: &[(&str, &str)] = &[
     ("engine_v2", "engine_v2"),
     ("reuse_ocr_positions", "reuse_ocr_positions"),
+    ("use_overlay_area_config", "use_overlay_area_config"),
     ("monitor_to_capture", "monitor_to_capture"),
     ("monitor_to_capture_id", "monitor_to_capture_id"),
     ("periodic", "periodic"),
@@ -343,6 +345,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         // GSM-owned OCR defaults mirrored locally for immediate UI readiness
         "engine_v2": if cfg!(windows) { "oneocr" } else { "meikiocr" },
         "reuse_ocr_positions": true,
+        "use_overlay_area_config": false,
         "monitor_to_capture": 0,
         "monitor_to_capture_id": "",
         "periodic": false,
@@ -1370,7 +1373,7 @@ mod tests {
         });
         apply_gsm_owned_config_update(&mut settings, old_profile.as_object().unwrap());
         assert_eq!(default_user_settings_map()["reuse_ocr_positions"], true);
-        assert_eq!(Value::Object(settings.clone()), json!({"base_scale": 0.5, "adaptive_ocr_retries": false}));
+        assert_eq!(Value::Object(settings.clone()), json!({"base_scale": 0.5, "adaptive_ocr_retries": false, "use_overlay_area_config": true}));
         let saved = json!({"reuse_ocr_positions": false});
         apply_gsm_owned_config_update(&mut settings, saved.as_object().unwrap());
         assert_eq!(settings["reuse_ocr_positions"], false);

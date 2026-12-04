@@ -108,6 +108,47 @@ pub fn process_info(pid: u32) -> Result<Value, String> {
     Ok(Target::open(pid)?.info())
 }
 
+/// Best-effort diagnostic. Only report the names of known text hook DLLs.
+#[cfg(windows)]
+pub fn loaded_hook_modules(pid: u32) -> Vec<String> {
+    use windows::{core::Owned, Win32::System::Diagnostics::ToolHelp::*};
+
+    let mut modules = Vec::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
+        else {
+            return modules;
+        };
+        let snapshot = Owned::new(snapshot);
+        let mut entry = MODULEENTRY32W {
+            dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut result = Module32FirstW(*snapshot, &mut entry);
+        while result.is_ok() {
+            let end = entry
+                .szModule
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szModule.len());
+            let name = String::from_utf16_lossy(&entry.szModule[..end]);
+            if ["LunaHook32.dll", "LunaHook64.dll", "texthook.dll"]
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known))
+            {
+                modules.push(name);
+            }
+            result = Module32NextW(*snapshot, &mut entry);
+        }
+    }
+    modules
+}
+
+#[cfg(not(windows))]
+pub fn loaded_hook_modules(_: u32) -> Vec<String> {
+    Vec::new()
+}
+
 #[cfg(windows)]
 pub fn list_processes() -> Result<Value, String> {
     use windows::Win32::{

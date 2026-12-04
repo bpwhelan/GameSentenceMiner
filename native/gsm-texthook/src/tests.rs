@@ -38,6 +38,21 @@ fn selected(engine: &str, delay: u64) -> Session {
     s
 }
 #[test]
+fn luna_distinguishes_duplicate_injection_from_hook_installation_and_dialogue() {
+    let mut luna = session("luna", 0);
+    luna.feed(&line("luna", "1", "已经注入"), 0);
+    assert_eq!(luna.status()["lunaAlreadyInjected"], false);
+    for (console, expected) in [("注入钩子: BGI", false), ("已经注入", true)] {
+        let bytes: Vec<_> = format!("[Console] {console}\r\n")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        luna.feed(&bytes, 1);
+        assert_eq!(luna.status()["lunaAlreadyInjected"], expected);
+    }
+}
+
+#[test]
 fn unicode_survives_every_byte_boundary_and_status_is_never_dialogue() {
     for engine in ["luna", "textractor"] {
         let mut s = selected(engine, 0);

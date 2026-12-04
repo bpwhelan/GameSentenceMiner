@@ -141,6 +141,15 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     )
     .await?;
     let editor_ms = started.elapsed().as_millis();
+    if !phone {
+        // Deliver a different word while the fixture still holds the first Anki write.
+        crate::mining::pipeline::spawn_card_processing(
+            app.clone(),
+            service.inner().clone(),
+            102,
+            None,
+        );
+    }
     std::fs::write(
         app.state::<crate::settings::Settings>()
             .paths
@@ -154,10 +163,36 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     };
     let list = invoke("cardDialog.list", json!({})).await?;
     let id = &list["entries"][0]["id"];
+    let second = if phone {
+        None
+    } else {
+        let id = tokio::time::timeout(Duration::from_secs(25), async {
+            loop {
+                let queue = invoke("cardDialog.list", json!({})).await?;
+                if let Some(entry) = queue["entries"]
+                    .as_array()
+                    .and_then(|entries| entries.iter().find(|e| e["expression"] == "本"))
+                {
+                    return Ok::<_, String>(entry["id"].clone());
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Second word never reached the review queue")??;
+        Some(id)
+    };
     let form = invoke("cardDialog.form", json!({"entry":id})).await?;
     let duration = form["audio"]["duration"].as_f64().ok_or("Missing audio")?;
     if silent_phone && (form["audio"]["vadRan"] != true || form["audio"]["voice"] != false) {
         return Err("Silence did not reach review as an unvoiced clip".into());
+    }
+    if silent_phone {
+        wait(app, label, r#"
+            const image = document.querySelector('.cr-image img');
+            return image?.naturalWidth === 320 && image.naturalHeight === 180
+                && !!document.querySelector('.cr-wave-graph path')?.getAttribute('d');
+        "#).await?;
     }
     if phone
         && (list["entries"][0]["scene"] != "EVE R"
@@ -187,7 +222,7 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     let result = invoke(
         "cardDialog.save",
         json!({"entry":id, "edit":{
-            "sentence":edited["sentence"],"translation":edited["translation"],"voice":!silent_phone && !text_only,
+            "sentence":edited["sentence"],"translation":edited["translation"],"voice":!text_only,
             "nsfw":false,"audio":edited["audio"]["id"],"start":0.25,"end":0.75,"cuts":[],
             "picture":0,"previousPicture":0,"dialogue":edited["dialogue"]["id"]
         }}),
@@ -195,6 +230,16 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     .await?;
     if result != "saved" {
         return Err(format!("Review edit did not save: {result}"));
+    }
+    if let Some(id) = second {
+        let second_form = invoke("cardDialog.form", json!({"entry": id})).await?;
+        if second_form["expression"] != "本"
+            || second_form["picture"].as_str().is_none_or(str::is_empty)
+            || second_form["audio"]["duration"].as_f64() != Some(duration)
+            || second_form["animated"] != true
+        {
+            return Err("Retiring the source review lost the second word’s editable media".into());
+        }
     }
     if let Some(job) = job {
         job.await.map_err(|e| e.to_string())??;

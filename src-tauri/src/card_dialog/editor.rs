@@ -24,6 +24,7 @@ struct Picture {
 
 struct Audio {
     source: PathBuf,
+    recording: Option<usize>,
     url: Option<String>,
     wav: Option<PathBuf>,
     duration: f64,
@@ -165,18 +166,28 @@ impl Editor {
             previous: Vec::new(),
             audio: Vec::new(),
         };
-        let picture = editor.picture(editor.request["screenshot_path"].clone(), false);
-        let previous = editor.picture(editor.request["previous_screenshot_path"].clone(), true);
+        let tools = editor.scratch_tools(app);
+        let picture = editor.initial_picture(&tools, false);
+        let previous = editor.initial_picture(&tools, true);
         editor.pictures.push(picture);
         editor.previous.push(previous);
         let vad = editor.request["vad_result"].clone();
+        let context = serde_json::from_value(editor.request["audio_edit_context"].clone()).ok();
         let source = if editor.request["reusing_audio"] == true {
             None
         } else {
-            file(&editor.request["audio_path"]).or_else(|| file(&vad["trimmed_audio_path"]))
+            file(&editor.request["audio_path"])
+                .or_else(|| file(&vad["trimmed_audio_path"]))
+                .or_else(|| {
+                    // Older pending reviews kept the source soundtrack and line bounds only.
+                    if vad["success"] != false {
+                        return None;
+                    }
+                    let context = context.as_ref()?;
+                    recover_recorded_line(&tools, &editor.config, context)
+                })
         };
-        let context = serde_json::from_value(editor.request["audio_edit_context"].clone()).ok();
-        editor.add_audio(&media_tools(app), source, context, vad);
+        editor.add_replay_audio(&tools, source, context, vad);
         app.state::<DesktopState>()
             .assets
             .mount(&editor.label, editor.dir.path())?;
@@ -197,6 +208,25 @@ impl Editor {
 
     fn asset_url(&self, name: &str) -> String {
         format!("{}/{}/{name}", assets::origin(), self.label)
+    }
+
+    fn initial_picture(&self, tools: &MediaTools, previous: bool) -> Picture {
+        let (path, time) = if previous {
+            ("previous_screenshot_path", "previous_screenshot_timestamp")
+        } else {
+            ("screenshot_path", "screenshot_timestamp")
+        };
+        let result = self.request[path].clone();
+        if let (Some(image), Some(video), Some(time)) = (
+            file(&result), self.dialogues[0].video.as_deref(), self.request[time].as_f64(),
+        ) {
+            let name = format!("preview-{previous}.png");
+            let output = self.dir.path().join(&name);
+            if tools.crop_review_screenshot(&image, video, time, &self.config, &output) == Ok(true) {
+                return Picture { url: self.asset_url(&name), result, export: None };
+            }
+        }
+        self.picture(result, previous)
     }
 
     fn picture(&self, result: Value, previous: bool) -> Picture {
@@ -230,6 +260,26 @@ impl Editor {
         let mut tools = media_tools(app);
         tools.temp_dir = self.dir.path().to_owned();
         tools
+    }
+
+    fn add_replay_audio(
+        &mut self,
+        tools: &MediaTools,
+        source: Option<PathBuf>,
+        context: Option<AudioEditContext>,
+        vad: Value,
+    ) -> usize {
+        // An automatic TTS fallback can coexist with the line that VAD rejected.
+        let recording = (vad["tts_used"] == true && source.is_some())
+            .then(|| file(&vad["trimmed_audio_path"]))
+            .flatten()
+            .filter(|path| Some(path) != source.as_ref());
+        let key = self.add_audio(tools, source, context, vad);
+        if let Some(recording) = recording {
+            let id = self.add_audio(tools, Some(recording), None, json!({"success":false,"voice_detected":false}));
+            self.audio[key].recording = Some(id);
+        }
+        key
     }
 
     fn add_audio(
@@ -278,6 +328,7 @@ impl Editor {
             };
         self.audio.push(Audio {
             source: source.unwrap_or_default(),
+            recording: None,
             url: (duration > 0.0).then(|| self.asset_url(&name)),
             wav: (duration > 0.0).then_some(path),
             duration,
@@ -323,6 +374,7 @@ impl Editor {
         let context = audio.context.as_ref();
         json!({
             "id":key, "url":audio.url, "duration":audio.duration,
+            "recording":audio.recording.map(|id| self.audio_form(id)),
             "initialRange":audio.initial_range, "initialCuts":audio.initial_cuts,
             "available":!audio.source.as_os_str().is_empty(), "reused":key == 0 && self.request["reusing_audio"] == true,
             "voice":audio.vad["voice_detected"].as_bool().unwrap_or(audio.vad["success"] == true),
@@ -482,7 +534,7 @@ impl Editor {
                     let path = file(&json!(&replay.final_audio_output))
                         .or_else(|| file(&json!(&replay.vad_trimmed_audio)));
                     audio_result = serde_json::to_value(&replay).map_err(|e| e.to_string())?;
-                    audio = self.add_audio(&tools, path, replay.audio_edit_context, audio_result["vad_result"].clone());
+                    audio = self.add_replay_audio(&tools, path, replay.audio_edit_context, audio_result["vad_result"].clone());
                 }
                 Err(error) if phone => {
                     crate::desktop_log::warn(app, "mining", format!("Phone dialogue audio unavailable: {error}"));
@@ -837,6 +889,18 @@ pub(super) fn index(value: &Value, size: usize) -> Result<usize, String> {
 fn file(value: &Value) -> Option<PathBuf> {
     let path = PathBuf::from(value.as_str()?);
     path.is_file().then_some(path)
+}
+
+fn recover_recorded_line(
+    tools: &MediaTools,
+    config: &ProfileConfig,
+    context: &AudioEditContext,
+) -> Option<PathBuf> {
+    let source = Path::new(&context.source_audio_path);
+    if !source.is_file() || context.range_end <= context.range_start {
+        return None;
+    }
+    render_ranges(tools, config, source, &[[context.range_start, context.range_end]]).ok()
 }
 
 fn handoff(tools: &MediaTools, source: &Path) -> Result<PathBuf, String> {

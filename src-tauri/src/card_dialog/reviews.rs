@@ -316,6 +316,8 @@ pub(super) async fn open_in_anki(app: &AppHandle, id: &str) -> Result<Value, Str
 
 pub(super) async fn discard(app: &AppHandle, id: &str, delete: bool) -> Result<Value, String> {
     let (mut entry, profile) = pending(app, id)?;
+    let mining = app.state::<Arc<MiningService>>();
+    let _media_guard = mining.media_queue.enter(names(&entry.data["selected_ids"])).await;
     let config = entry.config(profile);
     if delete {
         let url = url(&config)?;
@@ -414,6 +416,8 @@ pub(super) async fn save(
     values: Value,
 ) -> Result<Value, String> {
     let (mut entry, _) = pending(app, id)?;
+    let mining = app.state::<Arc<MiningService>>();
+    let _media_guard = mining.media_queue.enter(names(&entry.data["selected_ids"])).await;
     let url = url(config)?;
     let desktop = app.state::<DesktopState>();
     let anki = Collection {
@@ -836,27 +840,7 @@ async fn group(
 
 fn invalidate_media(app: &AppHandle, line: &str, obsolete: &[String]) {
     let service = app.state::<Arc<MiningService>>();
-    let mut removed = HashSet::new();
-    service.results.lock().unwrap().retain(|id, result| {
-        let invalidate = id == line
-            || obsolete.iter().any(|name| {
-                name == &result.audio_in_anki
-                    || name == &result.screenshot_in_anki
-                    || name == &result.prev_screenshot_in_anki
-                    || name == &result.video_in_anki
-                    || result.screenshot_media_in_anki.contains(name)
-                    || result.prev_screenshot_media_in_anki.contains(name)
-            });
-        if invalidate {
-            removed.insert(id.clone());
-        }
-        !invalidate
-    });
-    service
-        .sentence_audio_cache
-        .lock()
-        .unwrap()
-        .retain(|_, item| !removed.contains(&item.line_id));
+    service.media_queue.invalidate(line, obsolete);
 }
 
 async fn cleanup(anki: &Collection<'_>, mut files: Vec<String>) -> Vec<String> {

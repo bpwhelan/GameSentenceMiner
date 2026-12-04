@@ -5295,6 +5295,10 @@ impl OverlayHost {
                 let _ = self.open_settings(app, tab).await;
                 true
             }
+            "overlay-select-ocr-area" if label == OVERLAY_SETTINGS_LABEL => {
+                crate::ocr_coordinator::desktop_selector::open_overlay(app);
+                true
+            }
             "open-offset-helper" => {
                 let _ = self.open_offset_helper(app, label);
                 true

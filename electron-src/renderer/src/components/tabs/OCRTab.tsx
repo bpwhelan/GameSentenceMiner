@@ -2584,6 +2584,7 @@ export function OCRTab({ active }: OcrTabProps) {
                   <div className="desk-section-heading">
                     <div>
                       <h2>{t("ocr.desk.captureAreas")}</h2>
+                      <p>{t("ocr.desk.captureAreaScope")}</p>
                       <span className="desk-muted">{footerSummaryWhenIdle}</span>
                     </div>
                   </div>

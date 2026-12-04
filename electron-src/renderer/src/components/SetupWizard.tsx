@@ -3,6 +3,7 @@ import { SUPPORTED_LOCALES, useLocale, useTranslation } from '../i18n';
 import { invokeIpc } from '../lib/ipc';
 import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
 import { WorkspaceIcon } from './Workspace';
+import { AppBanner } from './AppBanner';
 import {
   ONBOARDING_STEPS, ONBOARDING_VERSION,
   type DictionarySetupStatus, type OnboardingSnapshot, type OnboardingStep,
@@ -169,12 +170,11 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
   const languageNames = new Intl.DisplayNames([locale === 'ukr' ? 'uk' : locale], { type: 'language' });
   const languages = [...new Set([...LEARNING_LANGUAGES, language])];
   const dictionaryNotice = watchInstall && step !== 'dictionary' && dictionary && (
-    <div className="setup-downloads">
-      <strong>{dictionary.recommended?.name ?? t('onboarding.steps.dictionary')}</strong>
-      <span role="status">{dictionary.error || dictionaryError ? t('onboarding.dictionaryError') : dictionaryStatus}</span>
-      {(dictionary.error || dictionaryError) && <button disabled={busy} type="button"
-        onClick={() => void run(() => saveProgress('dictionary'))}>{t('onboarding.steps.dictionary')}</button>}
-    </div>
+    <AppBanner className="setup-downloads" title={dictionary.recommended?.name ?? t('onboarding.steps.dictionary')}
+      tone={dictionary.error || dictionaryError ? "error" : "info"} actions={(dictionary.error || dictionaryError) && <button disabled={busy} type="button"
+        onClick={() => void run(() => saveProgress('dictionary'))}>{t('onboarding.steps.dictionary')}</button>}>
+      <span>{dictionary.error || dictionaryError ? t('onboarding.dictionaryError') : dictionaryStatus}</span>
+    </AppBanner>
   );
   const navigation = <>
     <button type="button" className="setup-link" disabled={busy} onClick={pause}>{t('onboarding.pause')}</button>
@@ -187,16 +187,15 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
     </div>
   </>;
   if (guidedStep) return (<>
-    <aside className="setup-guide" aria-label={t('onboarding.title')}>
+    <AppBanner className="setup-guide" role="region" label={t('onboarding.title')} actions={navigation}>
       <WorkspaceIcon name={guidedStep === 'game' ? 'play' : 'capture'} />
       <div className="setup-guide-copy">
         <strong>{t('onboarding.stepOf', {step: index + 1, total: ONBOARDING_STEPS.length})} · {t('onboarding.steps.' + guidedStep)}</strong>
         <span id="setup-guide-hint">{t(guidedStep === 'game' ? (hasGame ? 'onboarding.gameReady' : 'onboarding.gameGuide')
           : canTextHook ? 'onboarding.captureGuide' : 'onboarding.captureOcrGuide')}</span>
       </div>
-      {navigation}
       {error && <span role="alert">{t('onboarding.error')}</span>}
-    </aside>
+    </AppBanner>
     {downloads}{dictionaryNotice}
   </>);
 

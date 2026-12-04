@@ -69,6 +69,22 @@ it("sends immediate edits with the selected audio choice", async () => {
   }));
 });
 
+it("can audition and keep the original recording after an automatic TTS fallback", async () => {
+  const fetch = vi.fn(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  const recording = { ...form.audio, id: 1, url: "/recording.wav", duration: 11, available: true, vadRan: true };
+  invoke.mockImplementation(async channel => channel === "cardDialog.form" ? {
+    ...form, audio: { ...form.audio, url: "/tts.wav", duration: 2, available: true, tts: true, recording },
+  } : null);
+  await render();
+  await click("Use recorded audio");
+  expect(fetch).toHaveBeenCalledWith("/recording.wav", expect.anything());
+  await click("Keep Audio");
+  expect(invoke).toHaveBeenCalledWith("cardDialog.save", expect.objectContaining({
+    edit: expect.objectContaining({ audio: 1, voice: true, start: 0, end: 11 }),
+  }));
+});
+
 it("advances while saving and keeps both drafts if the first card fails to save", async () => {
   window.history.replaceState(null, "", "/?window=session-review");
   let fail: (error: Error) => void = () => {};

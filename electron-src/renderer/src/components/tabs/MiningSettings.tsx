@@ -261,16 +261,16 @@ function FieldInput({
                 <input
                     {...props}
                     type="number"
-                    step={meta.step ?? 'any'}
+                    step={meta.arrowStep ?? meta.step ?? 'any'}
                     min={min}
                     max={max}
-                    value={String(value)}
-                    onChange={(e) =>
-                        change(
-                            e.target.value === '' ? '' : Number(e.target.value),
-                            !e.target.validity.valid || e.target.value === '',
-                        )
-                    }
+                    value={numVal}
+                    onChange={({ currentTarget: input }) => {
+                        const { rangeUnderflow, rangeOverflow, stepMismatch } = input.validity;
+                        const invalid = !Number.isFinite(input.valueAsNumber) ||
+                            rangeUnderflow || rangeOverflow || (!meta.arrowStep && stepMismatch);
+                        change(input.value === '' ? '' : input.valueAsNumber, invalid);
+                    }}
                 />
                 {meta.unit && <span className="mining-unit">{meta.unit}</span>}
                 {meta.zeroLabelKey && numVal === 0 && (

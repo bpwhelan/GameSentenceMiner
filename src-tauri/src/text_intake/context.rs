@@ -253,19 +253,19 @@ impl Intake {
     }
     pub fn remember_scan(&self, scene: String, text: String, now: f64) {
         let mut scan = self.scan.lock().unwrap();
-        let time = scan
-            .as_ref()
-            .filter(|p| {
-                p.scene == scene
-                    && (0.0..=30.).contains(&(now - p.time_epoch))
-                    && gsm_history::recycled::same_scan(&text, &p.text)
-            })
-            .map_or(now, |p| p.time_epoch);
+        if let Some(previous) = scan.as_mut().filter(|p| {
+            p.scene == scene
+                && (0.0..=30.).contains(&(now - p.time_epoch))
+                && gsm_history::recycled::same_scan(&text, &p.text)
+        }) {
+            previous.text = text;
+            return;
+        }
         *scan = Some(GameLine {
             id: uuid::Uuid::new_v4().to_string(),
             text,
             scene,
-            time_epoch: time,
+            time_epoch: now,
             index: -1,
             source: Some("overlay".into()),
             source_padding: Some(3.),
@@ -383,6 +383,7 @@ mod tests {
         assert!(s.reader.select(&old, true));
         drop(s);
         intake.remember_scan("Game".into(), "猫".into(), 95.);
+        let scan_id = intake.scan.lock().unwrap().as_ref().unwrap().id.clone();
         intake.remember_scan("Game".into(), "猫".into(), 100.);
         let context = intake.mining_context();
         assert_eq!(
@@ -393,7 +394,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             [old.as_str()]
         );
-        assert_eq!(context.last_overlay_scan_line.unwrap().time_epoch, 95.);
+        let repeated = context.last_overlay_scan_line.unwrap();
+        assert_eq!(repeated.time_epoch, 95.);
+        assert_eq!(repeated.id, scan_id);
         let next = intake.mining_context();
         assert!(next.selected_lines.is_empty());
         assert_eq!(next.lines.len(), 1);

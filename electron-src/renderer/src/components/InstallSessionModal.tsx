@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "../i18n";
+import { AppBanner } from "./AppBanner";
 import { DEBUG_LOG_HISTORY_LIMIT } from "../lib/debugHistory";
 
 import type {
@@ -210,19 +211,19 @@ export function StartupDownloads({ snapshot, onRetry, onOpenLogs }: {
   const transfer = active.find(stage => stage.downloadedBytes != null && stage.totalBytes != null);
   const bytes = transfer ? [formatBytes(transfer.downloadedBytes), formatBytes(transfer.totalBytes)].join(" / ") : "";
   return (
-    <section className="setup-downloads" aria-label={t("onboarding.downloads")}>
-      <strong>{t("onboarding.downloads")}</strong>
+    <AppBanner className="setup-downloads" title={t("onboarding.downloads")} role="region"
+      tone={failed ? "error" : "info"} actions={failed && <>
+        <button type="button" onClick={onRetry} disabled={snapshot.retryAvailable === false}>{t("install.retry")}</button>
+        <button type="button" className="secondary" onClick={onOpenLogs}>{t("install.openLogs")}</button>
+      </>}>
       <span role={failed ? "alert" : "status"}>{failed
         ? snapshot.error || t("install.status.failed")
         : labels.join(" · ") || t("install.preparing")}</span>
-      {failed ? <div>
-        <button type="button" onClick={onRetry} disabled={snapshot.retryAvailable === false}>{t("install.retry")}</button>
-        <button type="button" onClick={onOpenLogs}>{t("install.openLogs")}</button>
-      </div> : <>
+      {!failed && <>
         <progress aria-label={t("onboarding.downloads")} max={1} value={snapshot.overallProgress} />
         <small>{bytes || formatPercent(snapshot.overallProgress)}</small>
       </>}
-    </section>
+    </AppBanner>
   );
 }
 

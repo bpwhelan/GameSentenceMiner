@@ -112,6 +112,40 @@ describe("TextHookTab", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("warns about hooks loaded before Luna starts and excludes Luna's own active DLL", async () => {
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "texthook.getStatus") return { running: false };
+      if (channel === "texthook.listHooks") return { hooks: [], selectedHookId: null };
+      if (channel === "texthook.getActiveCapture") {
+        return { sceneId: "eve", exeName: "EVE_R.exe", pid: 1234, loadedHookModules: ["texthook.DLL"] };
+      }
+      return null;
+    });
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    const warning = () => container.querySelector(".th-hook-warning")?.textContent;
+    expect(warning()).toContain("EVE_R.exe");
+    expect(warning()).toContain("texthook.DLL");
+    expect(warning()).toContain("restart the game");
+
+    const running = { running: true, engine: "luna", pid: 1234, exeName: "EVE_R.exe" };
+    await act(async () => ipcListeners.get("texthook.status")?.({}, running));
+    expect(warning()).toBeUndefined();
+    await act(async () => ipcListeners.get("texthook.status")?.({}, {
+      ...running, preloadedHookModules: ["LunaHook32.dll"],
+    }));
+    expect(warning()).toContain("LunaHook32.dll");
+    await act(async () => ipcListeners.get("texthook.status")?.({}, {
+      ...running, lunaAlreadyInjected: true, preloadedHookModules: ["texthook.DLL"],
+    }));
+    expect(warning()).toContain("already injected into EVE_R.exe");
+    expect(warning()).not.toContain("texthook.DLL");
+    await act(async () => ipcListeners.get("texthook.status")?.({}, { ...running, engine: "textractor" }));
+    expect(warning()).toBeUndefined();
+  });
+
   it("hides detected hooks until they have emitted text", async () => {
     await act(async () => {
       root.render(<TextHookTab active />);

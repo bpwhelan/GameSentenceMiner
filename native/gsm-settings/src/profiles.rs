@@ -43,6 +43,7 @@ impl Profiles {
                 .filter(|v| v.is_object())
                 .cloned()
                 .unwrap_or(json!({}));
+            migrate_combined_hook(&mut value);
             for (key, field) in patch.as_object().ok_or("Expected profile object")? {
                 value[key] = field.clone();
             }
@@ -95,14 +96,35 @@ fn normalized(all: &Value) -> Value {
             .collect(),
     )
 }
+
+fn migrate_combined_hook(profile: &mut Value) {
+    if profile["engine"] != "combined" {
+        return;
+    }
+    match profile["hookId"].as_str().and_then(|id| id.split_once(':')) {
+        Some((engine @ ("luna" | "textractor"), id)) if !id.is_empty() => {
+            let id = json!(id);
+            profile["engine"] = json!(engine);
+            profile["hookId"] = id;
+        }
+        _ => {
+            profile["engine"] = json!("luna");
+            profile["hookId"] = Value::Null;
+            profile["hookFunction"] = Value::Null;
+            profile["processorOverrides"] = Value::Null;
+        }
+    }
+}
+
 pub fn normalize(value: &Value) -> Option<Value> {
     let exe = value["exeName"].as_str()?.trim();
     if exe.is_empty() {
         return None;
     }
     let mut result = value.clone();
+    migrate_combined_hook(&mut result);
     result["exeName"] = json!(exe.to_lowercase());
-    let engine = match value["engine"].as_str() {
+    let engine = match result["engine"].as_str() {
         Some("agent") => "agent",
         Some("textractor") => "textractor",
         Some("mages") => "mages",
@@ -118,7 +140,7 @@ pub fn normalize(value: &Value) -> Option<Value> {
         "manualHookCode",
         "agentScriptPath",
     ] {
-        result[field] = value[field]
+        result[field] = result[field]
             .as_str()
             .map(|s| {
                 json!(if matches!(field, "manualHookCode" | "agentScriptPath") {
@@ -140,6 +162,29 @@ pub fn normalize(value: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_combined_profiles_keep_the_selected_engine_and_hook() {
+        let root = tempfile::tempdir().unwrap();
+        let profiles = Profiles::new(root.path());
+        for engine in ["textractor", "luna"] {
+            let exe = format!("{engine}.exe");
+            let saved = profiles.upsert(json!({
+                "exeName":exe, "engine":"combined", "hookId":format!("{engine}:43"),
+                "hookFunction":"Dialogue", "processorOverrides":{"remove_numbers":false}
+            })).unwrap();
+            let updated = profiles.upsert(json!({"exeName":exe,"flushDelayMs":225})).unwrap();
+            for profile in [saved, updated, profiles.get(&exe, None).unwrap()] {
+                assert_eq!(profile["engine"], engine);
+                assert_eq!(profile["hookId"], "43");
+                assert_eq!(profile["hookFunction"], "Dialogue");
+                assert_eq!(profile["processorOverrides"]["remove_numbers"], false);
+            }
+        }
+        let empty = normalize(&json!({"exeName":"game.exe","engine":"combined"})).unwrap();
+        assert_eq!(empty["engine"], "luna");
+        assert!(empty["hookId"].is_null());
+    }
 
     #[test]
     fn scene_lookup_falls_back_to_legacy_executable_profile() {

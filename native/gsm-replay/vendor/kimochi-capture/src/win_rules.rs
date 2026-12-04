@@ -40,8 +40,8 @@ pub struct WindowMeta<'a> {
     pub iconic: bool,
     /// `DWMWA_CLOAKED != 0`: suspended UWP apps, windows on other virtual desktops.
     pub cloaked: bool,
-    /// `GetWindow(GW_OWNER)` is non-null: a dialog, palette or popup of another window.
-    pub has_owner: bool,
+    /// A visible, nonempty owner distinguishes a secondary dialog from a game's main surface.
+    pub has_visible_owner: bool,
     /// `WS_EX_TOOLWINDOW` is set.
     pub tool_window: bool,
     /// `WS_EX_APPWINDOW` is set (overrides `tool_window`, as for the taskbar).
@@ -93,7 +93,7 @@ pub fn is_shell_surface(class_name: &str, title_nonempty: bool) -> bool {
 /// Spaces); their rectangle is the iconic placeholder, so size is not judged. Callers
 /// report such a window with `bounds: None` and `on_screen: Some(false)`.
 pub fn listable(w: &WindowMeta<'_>) -> bool {
-    if !w.visible || w.cloaked || w.has_owner || w.pid == w.own_pid || !w.title_nonempty {
+    if !w.visible || w.cloaked || w.has_visible_owner || w.pid == w.own_pid || !w.title_nonempty {
         return false;
     }
     if is_shell_surface(w.class_name, w.title_nonempty) {
@@ -132,7 +132,7 @@ mod tests {
             visible: true,
             iconic: false,
             cloaked: false,
-            has_owner: false,
+            has_visible_owner: false,
             tool_window: false,
             app_window: false,
             title_nonempty: true,
@@ -174,7 +174,7 @@ mod tests {
             (
                 "owned",
                 WindowMeta {
-                    has_owner: true,
+                    has_visible_owner: true,
                     ..meta()
                 },
             ),

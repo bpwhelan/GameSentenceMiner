@@ -9,26 +9,20 @@
 //! Coordinates. `Source.bounds` and `FrameInfo.source_bounds` are in the Windows
 //! desktop's own space: **physical virtual-screen pixels**, top-left origin, possibly
 //! negative. That is what `DWMWA_EXTENDED_FRAME_BOUNDS` and `GetMonitorInfoW` report
-//! to a Per-Monitor-V2 DPI aware process, which the app is under tao. Frames are
+//! when queried in a per-monitor DPI aware context. Frames are
 //! physical pixels too, so `scale_factor` is 1.0 (frame pixels per desktop unit).
 //!
-//! Window frames. WGC sizes a window's frame like `GetWindowRect`, which on Windows 10
-//! and 11 includes the invisible resize borders around the visible frame. Each capture
-//! measures both rectangles and cuts the visible one out, so a frame (and every crop
-//! reference) is exactly the rectangle `Source.bounds` describes.
+//! Window captures use the physical client area. Match each WGC surface to the
+//! visible or outer window bounds before applying the user's game-relative crop.
 //!
 //! Border removal uses Windows' Borderless access request, then disables the border
 //! for recording and preview sessions. If access is unavailable or denied, capture
 //! keeps the system border. Cursor capture is turned off where the OS allows it.
 //!
-//! The pure decisions compile on every platform, so they are tested on the macOS
-//! development machine too: which windows are listed and how handles are spelled live
-//! in `win_rules` (shared with the app's Windows adapter); where the visible rectangle
-//! sits in a frame lives at the top of this file.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 #[cfg(target_os = "windows")]
-pub use wgc::WgcCapture;
+pub use wgc::{recording_hwnd, WgcCapture};
 
 /// The file stem of a process image path: `C:\Games\vn.exe` -> `vn`.
 pub(crate) fn image_stem(path: &str) -> Option<String> {
@@ -40,72 +34,20 @@ pub(crate) fn image_stem(path: &str) -> Option<String> {
     (!stem.is_empty()).then(|| stem.to_string())
 }
 
-/// A Win32 `RECT`, as plain values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PxRect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl PxRect {
-    pub fn width(&self) -> i32 {
-        self.right - self.left
-    }
-    pub fn height(&self) -> i32 {
-        self.bottom - self.top
-    }
-    pub fn to_rect(self) -> crate::Rect {
-        crate::Rect {
-            x: f64::from(self.left),
-            y: f64::from(self.top),
-            width: f64::from(self.width()),
-            height: f64::from(self.height()),
-        }
-    }
-}
-
-/// Where the visible frame of a window sits in a captured frame, as `[x, y, w, h]`.
-///
-/// `outer` is `GetWindowRect` (invisible borders included) and `visible` is
-/// `DWMWA_EXTENDED_FRAME_BOUNDS`. A frame the size of `outer` has the visible
-/// rectangle at their offset; a frame already the size of `visible` is all visible.
-/// `None` means the frame matches neither, which happens for the frame or two after a
-/// resize, before a frame of the new size arrives.
-pub(crate) fn visible_region(
-    frame_width: u32,
-    frame_height: u32,
-    outer: PxRect,
-    visible: PxRect,
-) -> Option<[u32; 4]> {
-    let near = |frame: u32, size: i32| size > 0 && (i64::from(frame) - i64::from(size)).abs() <= 1;
-    if near(frame_width, outer.width()) && near(frame_height, outer.height()) {
-        let x = (visible.left - outer.left).max(0) as u32;
-        let y = (visible.top - outer.top).max(0) as u32;
-        let width = (visible.width().max(0) as u32).min(frame_width.saturating_sub(x));
-        let height = (visible.height().max(0) as u32).min(frame_height.saturating_sub(y));
-        return (width > 0 && height > 0).then_some([x, y, width, height]);
-    }
-    if near(frame_width, visible.width()) && near(frame_height, visible.height()) {
-        return Some([0, 0, frame_width, frame_height]);
-    }
-    None
-}
-
 #[cfg(target_os = "windows")]
 mod wgc {
-    use super::{image_stem, visible_region, PxRect};
+    use super::image_stem;
     use crate::win_rules::{hex_handle, listable, parse_hex_handle, WindowMeta};
     use crate::pixels::{bgra_crop_to_rgba, box_downscale, crop_pixels, fit_within, unpremultiply};
     use crate::{
         crop_rect, elapsed_ms, Capabilities, CaptureBackend, CaptureError, CaptureRequest, Crop,
         Frame, FrameInfo, Platform, Rect, Result, Source, SourceId,
     };
+    use gsm_window_geometry::{has_visible_owner, WindowGeometry};
     use std::collections::HashMap;
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
     use std::time::{Duration, Instant};
 
     use ::windows::core::{Interface, BOOL, PWSTR};
@@ -114,12 +56,12 @@ mod wgc {
     use ::windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
     use ::windows::Win32::Graphics::Direct3D11::{
         ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
-        D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC,
+        D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ, D3D11_TEXTURE2D_DESC,
         D3D11_USAGE_STAGING,
     };
     use ::windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
     use ::windows::Win32::Graphics::Dwm::{
-        DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+        DwmGetWindowAttribute, DWMWA_CLOAKED,
     };
     use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
     use ::windows::Win32::System::Threading::{
@@ -127,8 +69,8 @@ mod wgc {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use ::windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, GWL_EXSTYLE, GW_OWNER,
+        EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, GWL_EXSTYLE,
     };
     use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
     use windows_capture::frame::Frame as WgcFrame;
@@ -176,12 +118,12 @@ mod wgc {
     fn hwnd(raw: usize) -> HWND {
         HWND(raw as *mut c_void)
     }
-    fn px(r: RECT) -> PxRect {
-        PxRect {
-            left: r.left,
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
+    fn desktop_rect(r: RECT) -> Rect {
+        Rect {
+            x: r.left.into(),
+            y: r.top.into(),
+            width: (r.right - r.left).into(),
+            height: (r.bottom - r.top).into(),
         }
     }
     fn window_pid(h: HWND) -> u32 {
@@ -199,26 +141,6 @@ mod wgc {
         let n = unsafe { GetClassNameW(h, &mut buf) };
         String::from_utf16_lossy(&buf[..n.clamp(0, buf.len() as i32) as usize])
     }
-    /// `GetWindowRect`: invisible resize borders included.
-    fn outer_rect(h: HWND) -> Option<PxRect> {
-        let mut r = RECT::default();
-        unsafe { GetWindowRect(h, &mut r) }.ok()?;
-        Some(px(r))
-    }
-    /// `DWMWA_EXTENDED_FRAME_BOUNDS`: the visible frame, always physical pixels.
-    fn visible_rect(h: HWND) -> Option<PxRect> {
-        let mut r = RECT::default();
-        unsafe {
-            DwmGetWindowAttribute(
-                h,
-                DWMWA_EXTENDED_FRAME_BOUNDS,
-                &mut r as *mut RECT as *mut c_void,
-                std::mem::size_of::<RECT>() as u32,
-            )
-        }
-        .ok()?;
-        Some(px(r))
-    }
     fn is_cloaked(h: HWND) -> bool {
         let mut cloaked = 0u32;
         unsafe {
@@ -231,9 +153,6 @@ mod wgc {
         }
         .is_ok()
             && cloaked != 0
-    }
-    fn has_owner(h: HWND) -> bool {
-        unsafe { GetWindow(h, GW_OWNER) }.is_ok_and(|owner| !owner.is_invalid())
     }
     fn process_stem(pid: u32) -> Option<String> {
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
@@ -278,14 +197,14 @@ mod wgc {
             .collect())
     }
     /// The monitor's rectangle in physical virtual-screen pixels.
-    fn monitor_rect(raw: usize) -> Option<PxRect> {
+    fn monitor_rect(raw: usize) -> Option<Rect> {
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
         unsafe { GetMonitorInfoW(HMONITOR(raw as *mut c_void), &mut info) }
             .as_bool()
-            .then(|| px(info.rcMonitor))
+            .then(|| desktop_rect(info.rcMonitor))
     }
 
     fn window_source(raw: usize, own_pid: u32) -> Option<Source> {
@@ -297,21 +216,25 @@ mod wgc {
         let title = window_text(h);
         let class = class_name(h);
         let minimized = unsafe { IsIconic(h) }.as_bool();
-        let bounds = visible_rect(h).or_else(|| outer_rect(h))?;
+        let bounds = if minimized {
+            None
+        } else {
+            Some(desktop_rect(WindowGeometry::read(h).ok()?.client))
+        };
         let pid = window_pid(h);
         let meta = WindowMeta {
             visible,
             iconic: minimized,
             cloaked: is_cloaked(h),
-            has_owner: has_owner(h),
+            has_visible_owner: has_visible_owner(h),
             tool_window: false,
             app_window: false,
             title_nonempty: !title.trim().is_empty(),
             class_name: &class,
             pid,
             own_pid,
-            width: f64::from(bounds.width()),
-            height: f64::from(bounds.height()),
+            width: bounds.map_or(0., |r| r.width),
+            height: bounds.map_or(0., |r| r.height),
         }
         .with_ex_style(unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32);
         if !listable(&meta) {
@@ -325,7 +248,7 @@ mod wgc {
             window_class: Some(class),
             // A minimized window's rectangle is the iconic placeholder, not where it
             // will be: say nothing rather than something wrong.
-            bounds: (!minimized).then(|| bounds.to_rect()),
+            bounds,
             on_screen: Some(!minimized),
         })
     }
@@ -345,7 +268,7 @@ mod wgc {
             },
             app: None,
             window_class: None,
-            bounds: Some(bounds.to_rect()),
+            bounds: Some(bounds),
             on_screen: Some(true),
         })
     }
@@ -370,6 +293,16 @@ mod wgc {
                 pid: pid.ok_or_else(stale_source)?,
             },
         })
+    }
+
+    /// Resolve the window and verify its owning process and current visibility.
+    pub fn recording_hwnd(id: &str) -> Result<usize> {
+        let target = parse_target(id)?;
+        check_target(target)?;
+        match target {
+            Target::Window { hwnd, .. } => Ok(hwnd),
+            Target::Display { .. } => Err(native_error("Direct recording requires a window")),
+        }
     }
 
     /// Whether the target still exists and can deliver pixels now.
@@ -409,8 +342,10 @@ mod wgc {
     /// One frame, already converted to tightly packed RGBA (still premultiplied).
     struct LatestFrame {
         pixels: Vec<u8>,
+        /// Full WGC surface size and the rectangle actually copied from it.
         width: u32,
         height: u32,
+        readback: [u32; 4],
         /// Increases by one per frame; the first is 1.
         generation: u64,
     }
@@ -424,6 +359,7 @@ mod wgc {
         context: ID3D11DeviceContext,
         width: u32,
         height: u32,
+        readback: [u32; 4],
         generation: u64,
     }
 
@@ -434,7 +370,7 @@ mod wgc {
 
     impl GpuFrame {
         fn read(&self) -> Option<LatestFrame> {
-            let (width, height) = (self.width, self.height);
+            let [_, _, width, height] = self.readback;
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             unsafe {
                 self.context
@@ -452,8 +388,9 @@ mod wgc {
             unsafe { self.context.Unmap(&self.texture, 0) };
             Some(LatestFrame {
                 pixels: pixels?,
-                width,
-                height,
+                width: self.width,
+                height: self.height,
+                readback: self.readback,
                 generation: self.generation,
             })
         }
@@ -462,10 +399,12 @@ mod wgc {
     fn staging_texture(
         device: &ID3D11Device,
         source: &D3D11_TEXTURE2D_DESC,
+        width: u32,
+        height: u32,
     ) -> ::windows::core::Result<Option<ID3D11Texture2D>> {
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: source.Width,
-            Height: source.Height,
+            Width: width,
+            Height: height,
             MipLevels: 1,
             ArraySize: 1,
             Format: source.Format,
@@ -557,6 +496,8 @@ mod wgc {
     /// Runs on the session's own thread (windows-capture's message loop).
     struct Handler {
         slot: Arc<Slot>,
+        target: Target,
+        crop: Option<Crop>,
         /// The immediate context is multithread-protected, so frames may stay on the
         /// GPU for the capture thread to map. Without it (it never fails on the
         /// Windows versions WGC runs on), each frame is read back here as before.
@@ -564,12 +505,14 @@ mod wgc {
     }
 
     impl GraphicsCaptureApiHandler for Handler {
-        type Flags = Arc<Slot>;
+        type Flags = (Arc<Slot>, Target, Option<Crop>);
         type Error = String;
 
         fn new(ctx: Context<Self::Flags>) -> std::result::Result<Self, Self::Error> {
             Ok(Self {
-                slot: ctx.flags,
+                slot: ctx.flags.0,
+                target: ctx.flags.1,
+                crop: ctx.flags.2,
                 protected: None,
             })
         }
@@ -583,6 +526,26 @@ mod wgc {
             if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
                 return Ok(());
             }
+            let readback = match self.crop {
+                None => [0, 0, width, height],
+                Some(crop) => {
+                    let source = match self.target {
+                        Target::Display { .. } => [0, 0, width, height],
+                        Target::Window { hwnd: raw, .. } => {
+                            let Some(client) = WindowGeometry::read(hwnd(raw))
+                                .ok()
+                                .and_then(|g| g.client_region(width, height))
+                            else {
+                                // The WGC surface is catching up to a resize.
+                                return Ok(());
+                            };
+                            client
+                        }
+                    };
+                    absolute_crop(source, Some(crop)).map_err(|e| e.message)?
+                }
+            };
+            let [x, y, w, h] = readback;
             let context = frame.device_context();
             let protected = *self.protected.get_or_insert_with(|| {
                 context
@@ -596,23 +559,36 @@ mod wgc {
                 let reuse = frames
                     .gpu
                     .take()
-                    .filter(|g| (g.width, g.height) == (width, height))
+                    .filter(|g| g.readback[2..] == readback[2..])
                     .map(|g| g.texture);
                 let texture = match reuse {
                     Some(texture) => texture,
-                    None => match staging_texture(frame.device(), frame.desc()) {
+                    None => match staging_texture(frame.device(), frame.desc(), w, h) {
                         Ok(Some(texture)) => texture,
                         Ok(None) => return Ok(()),
                         Err(e) => return Err(e.to_string()),
                     },
                 };
-                unsafe { context.CopyResource(&texture, frame.as_raw_texture()) };
+                if readback == [0, 0, width, height] {
+                    unsafe { context.CopyResource(&texture, frame.as_raw_texture()) };
+                } else {
+                    let region = D3D11_BOX {
+                        left: x, top: y, front: 0,
+                        right: x + w, bottom: y + h, back: 1,
+                    };
+                    unsafe {
+                        context.CopySubresourceRegion(
+                            &texture, 0, 0, 0, 0, frame.as_raw_texture(), 0, Some(&region),
+                        );
+                    }
+                }
                 let generation = self.slot.generation.fetch_add(1, Ordering::SeqCst) + 1;
                 frames.gpu = Some(GpuFrame {
                     texture,
                     context: context.clone(),
                     width,
                     height,
+                    readback,
                     generation,
                 });
                 if !protected {
@@ -687,7 +663,7 @@ mod wgc {
         })
     }
 
-    fn start_session(target: Target) -> Result<Session> {
+    fn start_session(target: Target, crop: Option<Crop>) -> Result<Session> {
         let slot = Arc::new(Slot::default());
         slot.touch();
         // Older Windows 10 builds lack these properties; the library refuses a
@@ -713,7 +689,7 @@ mod wgc {
                 interval,
                 DirtyRegionSettings::Default,
                 ColorFormat::Bgra8,
-                slot.clone(),
+                (slot.clone(), target, crop),
             )),
             Target::Display { hmonitor } => Handler::start_free_threaded(Settings::new(
                 Monitor::from_raw_hmonitor(hmonitor as *mut c_void),
@@ -723,7 +699,7 @@ mod wgc {
                 interval,
                 DirtyRegionSettings::Default,
                 ColorFormat::Bgra8,
-                slot.clone(),
+                (slot.clone(), target, crop),
             )),
         }
         .map_err(native_error)?;
@@ -759,27 +735,37 @@ mod wgc {
         bounds: Option<Rect>,
     }
 
-    fn locate(target: Target, slot: &Slot, frame: Arc<LatestFrame>) -> Located {
+    fn absolute_crop(source: [u32; 4], crop: Option<Crop>) -> Result<[u32; 4]> {
+        let [x, y, w, h] = crop_rect(crop, source[2], source[3])?;
+        Ok([source[0] + x, source[1] + y, w, h])
+    }
+
+    fn locate(
+        target: Target,
+        crop: Option<Crop>,
+        slot: &Slot,
+        frame: Arc<LatestFrame>,
+    ) -> Result<Located> {
         match target {
-            Target::Display { hmonitor } => Located {
+            Target::Display { hmonitor } => Ok(Located {
                 region: [0, 0, frame.width, frame.height],
-                bounds: monitor_rect(hmonitor).map(PxRect::to_rect),
+                bounds: monitor_rect(hmonitor),
                 frame,
-            },
+            }),
             Target::Window { hwnd: raw, .. } => {
                 let h = hwnd(raw);
                 let mut frame = frame;
                 for attempt in 0..2 {
-                    let (Some(outer), Some(visible)) = (outer_rect(h), visible_rect(h)) else {
-                        break;
-                    };
-                    if let Some(region) = visible_region(frame.width, frame.height, outer, visible)
-                    {
-                        return Located {
+                    let geometry = WindowGeometry::read(h).map_err(native_error)?;
+                    let client = geometry.client_region(frame.width, frame.height);
+                    if let Some(region) = client.filter(|r| {
+                        crop.is_none() || absolute_crop(*r, crop).ok() == Some(frame.readback)
+                    }) {
+                        return Ok(Located {
                             frame,
                             region,
-                            bounds: Some(visible.to_rect()),
-                        };
+                            bounds: Some(desktop_rect(geometry.client)),
+                        });
                     }
                     // Just resized: the newest frame predates the new size. WGC
                     // recreates its pool and sends one of the new size; wait once.
@@ -790,14 +776,7 @@ mod wgc {
                         }
                     }
                 }
-                // Best effort: the whole frame, labelled with where the window is.
-                Located {
-                    region: [0, 0, frame.width, frame.height],
-                    bounds: visible_rect(h)
-                        .or_else(|| outer_rect(h))
-                        .map(PxRect::to_rect),
-                    frame,
-                }
+                Err(CaptureError::new("unavailable", "Game client geometry changed during capture"))
             }
         }
     }
@@ -828,10 +807,15 @@ mod wgc {
         let copying = Instant::now();
         let frame = &located.frame;
         let absolute = [rx + crop[0], ry + crop[1], crop[2], crop[3]];
-        let mut pixels = if absolute == [0, 0, frame.width, frame.height] {
+        let mut pixels = if absolute == frame.readback {
             frame.pixels.clone()
-        } else {
+        } else if frame.readback == [0, 0, frame.width, frame.height] {
             crop_pixels(&frame.pixels, frame.width, absolute)
+        } else {
+            return Err(CaptureError::new(
+                "unavailable",
+                "Capture geometry changed during readback",
+            ));
         };
         let (mut info_crop, mut full, mut scale) = (crop, (rw, rh), 1.0);
         if let Some(edge) = edge {
@@ -883,18 +867,60 @@ mod wgc {
     }
 
     pub struct WgcCapture {
-        sessions: HashMap<String, Session>,
+        // Raw OCR/preview reads can coexist with a cropped recording.
+        sessions: HashMap<(String, Option<Crop>), Session>,
+        composed: Option<ComposedFrame>,
+    }
+
+    struct ComposedFrame {
+        surface: Weak<LatestFrame>,
+        region: [u32; 4],
+        frame: Weak<Frame>,
     }
 
     impl WgcCapture {
         pub fn new() -> Self {
             Self {
                 sessions: HashMap::new(),
+                composed: None,
             }
         }
 
-        fn drop_session(&mut self, source_id: &str) {
-            if let Some(session) = self.sessions.remove(source_id) {
+        fn locate_request(&mut self, request: &CaptureRequest) -> Result<(Located, Timings)> {
+            let start = Instant::now();
+            let target = parse_target(&request.source_id)?;
+            if let Err(error) = check_target(target) {
+                if matches!(error.code, "stale_source" | crate::WINDOW_HIDDEN) {
+                    self.sessions.retain(|(id, _), session| {
+                        if id != &request.source_id {
+                            return true;
+                        }
+                        session.stop();
+                        false
+                    });
+                }
+                return Err(error);
+            }
+            if let Some(crop) = request.crop {
+                crop_rect(Some(crop), crop.reference_width, crop.reference_height)?;
+            }
+            let slot = self.session((request.source_id.clone(), request.crop), target)?;
+            let resolve_ms = elapsed_ms(start);
+            let acquisition = Instant::now();
+            let frame = slot
+                .wait_newer(0, FIRST_FRAME_WAIT)
+                .ok_or_else(|| no_frame(target, &slot))?;
+            let located = locate(target, request.crop, &slot, frame)?;
+            let timings = Timings {
+                start,
+                resolve_ms,
+                acquisition_ms: elapsed_ms(acquisition),
+            };
+            Ok((located, timings))
+        }
+
+        fn drop_session(&mut self, key: &(String, Option<Crop>)) {
+            if let Some(session) = self.sessions.remove(key) {
                 session.stop();
             }
         }
@@ -924,16 +950,16 @@ mod wgc {
         }
 
         /// The running session for a source, started (or restarted) if need be.
-        fn session(&mut self, source_id: &str, target: Target) -> Result<Arc<Slot>> {
-            if self.sessions.get(source_id).is_some_and(|s| !s.alive()) {
-                self.drop_session(source_id);
+        fn session(&mut self, key: (String, Option<Crop>), target: Target) -> Result<Arc<Slot>> {
+            if self.sessions.get(&key).is_some_and(|s| !s.alive()) {
+                self.drop_session(&key);
             }
-            if !self.sessions.contains_key(source_id) {
+            if !self.sessions.contains_key(&key) {
                 self.evict_for_new_session();
-                let session = start_session(target)?;
-                self.sessions.insert(source_id.to_string(), session);
+                let session = start_session(target, key.1)?;
+                self.sessions.insert(key.clone(), session);
             }
-            let slot = self.sessions[source_id].slot.clone();
+            let slot = self.sessions[&key].slot.clone();
             slot.touch();
             Ok(slot)
         }
@@ -976,32 +1002,34 @@ mod wgc {
             Ok(result)
         }
         fn capture(&mut self, request: &CaptureRequest) -> Result<Frame> {
-            let start = Instant::now();
-            let target = parse_target(&request.source_id)?;
-            if let Err(error) = check_target(target) {
-                if matches!(error.code, "stale_source" | crate::WINDOW_HIDDEN) {
-                    self.drop_session(&request.source_id);
-                }
-                return Err(error);
+            let (located, timings) = self.locate_request(request)?;
+            compose(&request.source_id, &located, request.crop, None, timings)
+        }
+        fn capture_shared(&mut self, request: &CaptureRequest) -> Result<Arc<Frame>> {
+            let (located, timings) = self.locate_request(request)?;
+            // A surface belongs to one source/crop session. Check geometry too:
+            // moving the window can change its desktop bounds without a new image.
+            let surface = Arc::downgrade(&located.frame);
+            if let Some(frame) = self.composed.as_ref()
+                .filter(|c| c.surface.ptr_eq(&surface) && c.region == located.region)
+                .and_then(|c| c.frame.upgrade())
+                .filter(|f| f.info.source_bounds == located.bounds)
+            {
+                return Ok(frame);
             }
-            let slot = self.session(&request.source_id, target)?;
-            let resolve_ms = elapsed_ms(start);
-            let acquisition = Instant::now();
-            let frame = slot
-                .wait_newer(0, FIRST_FRAME_WAIT)
-                .ok_or_else(|| no_frame(target, &slot))?;
-            let located = locate(target, &slot, frame);
-            compose(
+            let frame = Arc::new(compose(
                 &request.source_id,
                 &located,
                 request.crop,
                 None,
-                Timings {
-                    start,
-                    resolve_ms,
-                    acquisition_ms: elapsed_ms(acquisition),
-                },
-            )
+                timings,
+            )?);
+            self.composed = Some(ComposedFrame {
+                surface,
+                region: located.region,
+                frame: Arc::downgrade(&frame),
+            });
+            Ok(frame)
         }
         fn thumbnail(&mut self, source_id: &str, edge: u32) -> Result<Frame> {
             let start = Instant::now();
@@ -1013,23 +1041,20 @@ mod wgc {
             // not keep a session alive, nor evict the one the user selected.
             let running = self
                 .sessions
-                .get(source_id)
+                .get(&(source_id.to_owned(), None))
                 .filter(|s| s.alive())
                 .and_then(|s| s.slot.current().map(|f| (s.slot.clone(), f)));
             let located = match running {
-                Some((slot, frame)) => locate(target, &slot, frame),
+                Some((slot, frame)) => locate(target, None, &slot, frame),
                 None => {
-                    let session = start_session(target)?;
-                    let frame = session.slot.wait_newer(0, FIRST_FRAME_WAIT);
-                    let located = frame.map(|f| locate(target, &session.slot, f));
-                    let error = located.is_none().then(|| no_frame(target, &session.slot));
+                    let session = start_session(target, None)?;
+                    let located = session.slot.wait_newer(0, FIRST_FRAME_WAIT)
+                        .ok_or_else(|| no_frame(target, &session.slot))
+                        .and_then(|frame| locate(target, None, &session.slot, frame));
                     session.stop();
-                    match (located, error) {
-                        (Some(located), _) => located,
-                        (None, error) => return Err(error.unwrap_or_else(stale_source)),
-                    }
+                    located
                 }
-            };
+            }?;
             compose(
                 source_id,
                 &located,
@@ -1064,64 +1089,5 @@ mod tests {
         assert_eq!(image_stem("noext").as_deref(), Some("noext"));
         assert_eq!(image_stem(r"C:\dir\.hidden").as_deref(), Some(".hidden"));
         assert_eq!(image_stem(r"C:\dir\"), None);
-    }
-
-    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> PxRect {
-        PxRect {
-            left,
-            top,
-            right,
-            bottom,
-        }
-    }
-
-    #[test]
-    fn a_frame_with_invisible_borders_is_cut_to_the_visible_rect() {
-        // Windows 10/11: 7px invisible borders left, right and bottom; none on top.
-        let outer = rect(93, 50, 1307, 777);
-        let visible = rect(100, 50, 1300, 770);
-        assert_eq!(
-            visible_region(1214, 727, outer, visible),
-            Some([7, 0, 1200, 720])
-        );
-    }
-
-    #[test]
-    fn negative_origins_on_a_left_monitor_keep_the_same_offsets() {
-        let outer = rect(-1927, -10, -713, 717);
-        let visible = rect(-1920, -10, -720, 710);
-        assert_eq!(
-            visible_region(1214, 727, outer, visible),
-            Some([7, 0, 1200, 720])
-        );
-    }
-
-    #[test]
-    fn a_frame_already_the_visible_size_is_used_whole() {
-        let outer = rect(93, 50, 1307, 777);
-        let visible = rect(100, 50, 1300, 770);
-        assert_eq!(
-            visible_region(1200, 720, outer, visible),
-            Some([0, 0, 1200, 720])
-        );
-        // Borderless windows: both rectangles agree.
-        let same = rect(0, 0, 800, 600);
-        assert_eq!(visible_region(800, 600, same, same), Some([0, 0, 800, 600]));
-    }
-
-    #[test]
-    fn a_stale_frame_from_before_a_resize_matches_nothing() {
-        let outer = rect(93, 50, 1607, 977);
-        let visible = rect(100, 50, 1600, 970);
-        assert_eq!(visible_region(1214, 727, outer, visible), None);
-    }
-
-    #[test]
-    fn the_visible_region_never_reaches_outside_the_frame() {
-        // Off-by-one frame (rounding at fractional DPI) still yields an in-bounds rect.
-        let outer = rect(0, 0, 1214, 727);
-        let visible = rect(7, 0, 1207, 720);
-        let [x, y, w, h] = visible_region(1213, 726, outer, visible).unwrap();
-        assert!(x + w <= 1213 && y + h <= 726);
     }
 }

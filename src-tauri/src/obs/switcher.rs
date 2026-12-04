@@ -295,7 +295,6 @@ impl Obs {
         {
             return;
         }
-        crate::capture_windows::record_focus(&snapshot);
         let (fg_pid, fg_exe, title) = {
             let mut state = self.0.state.lock().unwrap();
             let s = &mut state.switcher;
@@ -338,7 +337,9 @@ impl Obs {
                 return;
             }
             if !self.0.session.has_window_hooks() {
-                if let Some(snapshot) = process::foreground() {
+                let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                crate::capture_windows::record_focus(hwnd);
+                if let Some(snapshot) = process::window_snapshot(hwnd) {
                     self.foreground(&app, snapshot);
                 }
             }

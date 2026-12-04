@@ -45,11 +45,14 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
   vi.useFakeTimers();
   const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
   const crop = { x: 100, y: 0, width: 800, height: 500, reference_width: 1000, reference_height: 500 };
-  const invoke = vi.fn(async (channel: string, args?: { fullSource?: boolean }) => {
+  const suggestion = { x: 320, y: 0, width: 1360, height: 1000, reference_width: 2000, reference_height: 1000 };
+  let suggestedCrop: typeof crop | null = suggestion;
+  const invoke = vi.fn(async (channel: string, args?: { fullSource?: boolean; detectBlackBars?: boolean }) => {
     if (channel === "obs.native.state") return { running: true };
     if (channel === "obs.native.capturePreview") return {
       crop, source: "window", image: "data:image/png;base64,eA==",
       width: args?.fullSource ? 2000 : 1600, height: 1000,
+      ...(args?.detectBlackBars && { suggestedCrop }),
     };
     if (channel === "obs.native.setCrop") return null;
     throw Error(channel);
@@ -64,8 +67,19 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
     expect(invoke.mock.calls.map(([channel]) => channel)).toEqual(["obs.native.state"]);
     await act(async () => button("Capture preview").click());
     expect(host.querySelector("dialog")?.textContent).toContain("1600 × 1000 px");
-    await act(async () => button("Crop output").click());
     const trims = () => [...host.querySelectorAll("input")].map(input => input.valueAsNumber);
+    await act(async () => button("Crop black bars").click());
+    expect(trims()).toEqual([320, 320, 0, 0]);
+    expect(invoke.mock.calls.some(([channel]) => channel === "obs.native.setCrop")).toBe(false);
+    await act(async () => button("Apply crop").click());
+    expect(invoke).toHaveBeenCalledWith("obs.native.setCrop", { game: "game", source: "window", previousCrop: crop, crop: suggestion });
+    suggestedCrop = null;
+    await act(async () => button("Crop black bars").click());
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("No clear pair");
+    expect(trims()).toEqual([200, 200, 0, 0]);
+    expect(button("Apply crop").disabled).toBe(true);
+    await act(async () => button("Cancel").click());
+    await act(async () => button("Crop output").click());
     expect(trims()).toEqual([200, 200, 0, 0]);
     const stage = host.querySelector<HTMLElement>(".native-crop-image")!;
     stage.getBoundingClientRect = () => new DOMRect(10, 10, 500, 250);

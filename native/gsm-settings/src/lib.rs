@@ -102,6 +102,10 @@ fn replace(from: &Path, to: &Path) -> Result<()> {
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
+    // write_atomic stages beside the destination. Give Win32 extended-length
+    // paths even on the first write, when only the temporary file exists.
+    let from = from.canonicalize().map_err(|e| e.to_string())?;
+    let to = from.with_file_name(to.file_name().ok_or("Missing file name")?);
     let source: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
     let destination: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
     // Readers can briefly prevent replacement. Keep the flushed source and

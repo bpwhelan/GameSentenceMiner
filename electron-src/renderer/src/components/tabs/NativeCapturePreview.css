@@ -25,13 +25,18 @@
   justify-content: space-between;
 }
 .native-capture-preview footer { justify-content: flex-end; }
+.native-preview-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.native-preview-caption { flex-wrap: wrap; }
 .native-preview-stage {
   display: flex;
   justify-content: center;
   align-items: center;
   overflow: hidden;
-  background: #000;
-  border-radius: 4px;
+  padding: 1px;
+}
+.native-preview-stage > img,
+.native-crop-image {
+  outline: 1px solid var(--gsm-text-muted, #526174);
 }
 .native-preview-stage img {
   display: block;
@@ -41,6 +46,15 @@
   height: auto;
   user-select: none;
 }
+.native-preview-inline {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+.native-preview-inline .native-preview-stage img { max-height: 100%; }
+.native-preview-inline [role="status"] { place-self: center; text-align: center; }
 .native-crop-stage { padding: 12px; }
 .native-crop-image {
   position: relative;
@@ -48,10 +62,12 @@
   user-select: none;
 }
 .native-crop-image img { width: 100%; height: 100%; }
+.native-crop-mask { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.native-crop-mask > div { position: absolute; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%); }
 .native-crop-outline {
   position: absolute;
   box-sizing: border-box;
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%), inset 0 0 0 2px white, inset 0 0 0 3px #333;
+  box-shadow: inset 0 0 0 2px white, inset 0 0 0 3px #333;
   pointer-events: none;
 }
 .native-crop-handle {

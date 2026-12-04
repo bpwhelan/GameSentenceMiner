@@ -3,6 +3,7 @@ import type { ReaderDictionaryTransfer } from "../../../shared/reader";
 import { useLocale, useTranslation } from "../i18n";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { retainEqual } from "../lib/visiblePolling";
+import { AppBanner } from "./AppBanner";
 
 export function DictionaryTransferNotice() {
   const [transfers, setTransfers] = useState<ReaderDictionaryTransfer[]>([]);
@@ -28,8 +29,8 @@ export function DictionaryTransferNotice() {
   }, []);
 
   return transfers.map(({ name, phase, records }) => (
-    <div key={name} className={phase === "failed" ? "alert alert-error" : "alert alert-info"} role="status">
+    <AppBanner key={name} tone={phase === "failed" ? "error" : "info"}>
       <span>{t(`reader.transfer.${phase}`, { name, count: records.toLocaleString(locale === "ukr" ? "uk" : locale) })}</span>
-    </div>
+    </AppBanner>
   ));
 }

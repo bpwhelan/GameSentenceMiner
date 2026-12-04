@@ -22,6 +22,8 @@ pub struct ArchiveInfo {
     pub directory: PathBuf,
     pub output_path: PathBuf,
     pub source_id: String,
+    #[serde(default)]
+    pub capture_cropped: bool,
     pub start_ms: Option<f64>,
     pub end_ms: Option<f64>,
     pub ready: bool,
@@ -38,7 +40,7 @@ pub struct Archive {
 }
 
 impl Archive {
-    pub fn new(output_path: &Path, source_id: &str) -> Result<Self> {
+    pub fn new(output_path: &Path, source_id: &str, capture_cropped: bool) -> Result<Self> {
         let parent = output_path
             .parent()
             .ok_or_else(|| error("longplay", "Missing output folder"))?;
@@ -62,6 +64,7 @@ impl Archive {
         );
         Ok(Self {
             info: ArchiveInfo {
+                capture_cropped,
                 directory,
                 output_path: output_path.into(),
                 source_id: source_id.into(),
@@ -219,7 +222,8 @@ pub fn finish_archive(
         .tempfile_in(&parent)
         .map_err(|e| error("longplay", e))?;
     let log = File::create(directory.join("export.log")).map_err(|e| error("longplay", e))?;
-    let mut child = hidden_command(ffmpeg)
+    let mut command = hidden_command(ffmpeg);
+    command
         .current_dir(directory)
         .args([
             "-hide_banner",
@@ -257,11 +261,8 @@ pub fn finish_archive(
             &format!("apad,{}", crate::PLAYBACK_AUDIO_FILTER),
             "-t",
             &duration.to_string(),
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-        ])
+        ]);
+    let mut child = crate::replay::mp4_output(&mut command, info.capture_cropped)
         .arg(output.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())

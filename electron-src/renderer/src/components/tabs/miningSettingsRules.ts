@@ -7,6 +7,8 @@ export interface FieldRuleMeta {
     bold?: boolean;
     unit?: string;
     step?: number;
+    /** Spinner increment for fields that accept finer typed values. */
+    arrowStep?: number;
     zeroLabelKey?: string;
     browse?: 'directory' | 'file';
     hotkey?: boolean;
@@ -280,7 +282,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
 
     // Screenshot
     'screenshot.quality': { range: [0, 100] },
-    'screenshot.seconds_after_line': { importance: 'important', unit: 's' },
+    'screenshot.seconds_after_line': { importance: 'important', unit: 's', arrowStep: 0.1 },
     'screenshot.custom_ffmpeg_settings': { importance: 'advanced' },
     'screenshot.trim_black_bars_wip': { importance: 'recommended' },
     'screenshot.animated_settings.fps': { unit: 'FPS', range: [10, 30], step: 1 },
@@ -314,13 +316,13 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     },
 
     // Audio & VAD
-    'audio.beginning_offset': { importance: 'recommended', unit: 's' },
-    'audio.pre_vad_end_offset': { importance: 'important', unit: 's' },
-    'audio.end_offset': { importance: 'important', unit: 's' },
+    'audio.beginning_offset': { importance: 'recommended', unit: 's', arrowStep: 0.1 },
+    'audio.pre_vad_end_offset': { importance: 'important', unit: 's', arrowStep: 0.1 },
+    'audio.end_offset': { importance: 'important', unit: 's', arrowStep: 0.1 },
     'audio.anki_media_collection': { browse: 'directory' },
     'audio.external_tool': { importance: 'deprecated', browse: 'file' },
-    'vad.beginning_offset': { unit: 's' },
-    'vad.splice_padding': { unit: 's' },
+    'vad.beginning_offset': { unit: 's', arrowStep: 0.1 },
+    'vad.splice_padding': { unit: 's', arrowStep: 0.1 },
     'vad.adaptive_preroll': { importance: 'advanced' },
 
     // Hotkeys
@@ -402,7 +404,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     'advanced.mute_game_on_background_delay_seconds': { unit: 's', range: [0, 300], step: 1 },
     'advanced.dont_collect_stats': { importance: 'advanced' },
     'advanced.slowest_polling_rate': { unit: 'ms' },
-    'advanced.longest_sleep_time': { unit: 's' },
+    'advanced.longest_sleep_time': { unit: 's', arrowStep: 0.1 },
     'advanced.cloud_sync_key': { secret: true },
     'advanced.cloud_sync_api_token': { secret: true },
     'advanced.cloud_sync_interval_seconds': { unit: 's' },
@@ -410,7 +412,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
 
     // Stats
     'stats.session_gap_seconds': { unit: 's' },
-    'stats.streak_requirement_hours': { unit: 'h' },
+    'stats.streak_requirement_hours': { unit: 'h', arrowStep: 0.01 },
     'stats.tadoku_password': { secret: true },
     'stats.tadoku_session_cookie': { secret: true },
 };

@@ -51,6 +51,10 @@ document.getElementById("openOffsetHelper").addEventListener("click", () => {
   ipcRenderer.send("open-offset-helper");
 });
 
+document.getElementById("selectOcrAreaButton").addEventListener("click", () => {
+  ipcRenderer.send("overlay-select-ocr-area");
+});
+
 // Populate the monitor dropdown from the backend-provided monitor list, preserving selection.
 function populateMonitorOptions(monitors) {
   const select = document.getElementById("monitor_to_capture");

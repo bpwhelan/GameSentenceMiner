@@ -326,7 +326,7 @@ describe("overlay settings home dashboard", () => {
       const values = (id: string) => Array.from(doc.getElementById(id).options).map((option: any) => option.value);
       expect(values("home-manualModeType")).toEqual(values("manualModeType"));
       expect(doc.getElementById("home-manualModeType").options[0].textContent).toBe("Hold to show");
-      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(12);
+      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(13);
       expect(doc.querySelectorAll(".home-card")).toHaveLength(4);
       for (const id of ["manualMode", "showHotkey", "reuse_ocr_positions", "engine_v2", "monitor_to_capture", "showFurigana", "showTextIndicators", "dictionaryReaderSelection", "textHoverClickThrough"]) {
         const shortcut = doc.getElementById(`home-${id}`);
@@ -505,9 +505,15 @@ describe("overlay settings home dashboard", () => {
       await nextTick();
       expect(doc.getElementById("showHotkey").value).toBe("Alt+Shift+J");
       expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({ key: "showHotkey", value: "Alt+Shift+J" });
-      expect(doc.querySelector('[data-home-action="selectOcrAreaButton"]')).toBeNull();
+      doc.querySelector('[data-home-action="selectOcrAreaButton"]').click();
+      expect(page.sent.at(-1)?.channel).toBe("overlay-select-ocr-area");
+      doc.getElementById("home-use_overlay_area_config").click();
+      await nextTick();
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "use_overlay_area_config", value: true });
+      expect(doc.getElementById("use_overlay_area_config").checked).toBe(true);
       for (const id of [
-        "selectOcrAreaButton", "use_overlay_area_config", "use_ocr_result_v2",
+        "use_ocr_result_v2",
         "supplement_ocr_result_with_overlay", "use_text_filtering", "ocr_area_config_include_primary_areas",
         "ocr_area_config_include_secondary_areas", "ocr_area_config_use_exclusion_zones", "ocr_full_screen_instead_of_obs"
       ]) {
