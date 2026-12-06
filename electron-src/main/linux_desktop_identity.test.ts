@@ -74,7 +74,7 @@ describe('Linux desktop identity', () => {
         expect(env.GSM_INPUT_SERVER_APP_ID).toBe('com.beangate.gamesentenceminer');
     });
 
-    it('installs a stable hidden desktop entry for a fresh AppImage profile', () => {
+    it('installs a visible stable desktop entry for a fresh AppImage profile', () => {
         const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gsm-linux-identity-'));
         const appImagePath = path.join(home, 'Downloads', 'GameSentenceMiner beta.AppImage');
         fs.mkdirSync(path.dirname(appImagePath), { recursive: true });
@@ -102,7 +102,7 @@ describe('Linux desktop identity', () => {
             expect(desktopEntry).toContain(
                 `Exec="${escapedAppImagePath}" --no-sandbox %U`
             );
-            expect(desktopEntry).toContain('NoDisplay=true');
+            expect(desktopEntry).toContain('NoDisplay=false');
             expect(desktopEntry).toContain('X-GSM-Portal-Identity=true');
         } finally {
             fs.rmSync(home, { recursive: true, force: true });
