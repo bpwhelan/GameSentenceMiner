@@ -1,5 +1,8 @@
 #include "UnixLite.h"
+#include <asm/prctl.h>
 #include <dlfcn.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 // Resolve the downloaded Chrome component before starting any worker threads.
 // A link-time dependency would cause linuxdeploy to pull it into the AppImage.
@@ -36,6 +39,11 @@ SCREENAI_FUNCTIONS(FORWARD)
 #undef FORWARD
 
 const char *gsm_screenai_load_library(const char *path) {
+    // Chrome's TensorFlow Lite can select AMX on capable CPUs. Linux requires
+    // each new process to request access to the AMX tile data state first.
+    const unsigned long xfeature_tile_data = 18;
+    (void)syscall(SYS_arch_prctl, ARCH_REQ_XCOMP_PERM, xfeature_tile_data);
+
     // Keep the component loaded for the lifetime of this worker.
     // The Chrome build leaves optional, unused function imports unresolved.
     void *library = dlopen(path, RTLD_LAZY | RTLD_LOCAL);

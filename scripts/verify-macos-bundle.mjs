@@ -45,7 +45,7 @@ for (const binary of binaries) {
   assert.ok(parts[0] < 14 || (parts[0] === 14 && parts.slice(1).every(n => n === 0)),
     `${binary} requires macOS ${target[1]} but the app advertises ${minimum}`);
   // Homebrew or build-tree install names can work on CI and fail on a clean Mac.
-  for (const line of run('/usr/bin/otool', ['-L', binary]).split('\n').slice(1)) {
+  for (const line of run('/usr/bin/otool', ['-arch', arch, '-L', binary]).split('\n').slice(1)) {
     assert.match(line.trim(), /^(?:@(?:rpath|executable_path|loader_path)\/|\/System\/Library\/|\/usr\/lib\/)/, binary);
   }
 }
