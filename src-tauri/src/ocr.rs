@@ -470,7 +470,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 return Ok(None);
             };
             let engine = engines.as_mut().unwrap();
-            let mut frame_hash = image_hash(&prepared.image);
+            let mut frame_hash = image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
             if automatic && pending_frame.is_none() && settled_frame == Some(frame_hash) {
                 unchanged_frames += 1;
                 return Ok(None);
@@ -534,7 +534,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     // subtitle can still finish its second pass.
                     let old = pending_frame.take().unwrap();
                     prepared = old.prepared;
-                    frame_hash = image_hash(&prepared.image);
+                    frame_hash = image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
                     reader_image = old.reader_image;
                     recognized = old.recognized;
                     captured_at = old.captured_at;
@@ -722,11 +722,11 @@ fn fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
     }
     hash.finish()
 }
-fn image_hash(image: &DynamicImage) -> u64 {
+fn image_hash(dimensions: (u32, u32), pixels: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
-    image.dimensions().hash(&mut hash);
-    image.as_bytes().hash(&mut hash);
+    dimensions.hash(&mut hash);
+    pixels.hash(&mut hash);
     hash.finish()
 }
 fn capture_frame(

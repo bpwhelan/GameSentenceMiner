@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// A line of recognized text. Boxes are normalized to the image (0–1, origin at the top left).
 public struct RecognizedLine {

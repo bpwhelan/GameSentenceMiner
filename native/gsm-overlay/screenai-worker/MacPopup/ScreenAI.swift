@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Screen AI OCR: Chrome's OCR models (text line detector, line recognizers per script, language identifier),
 /// run directly with TFLite and XNNPACK in the GSM worker.

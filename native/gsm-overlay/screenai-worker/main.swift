@@ -1,6 +1,9 @@
 // Binary stdin/stdout protocol shared with engines/screenai/worker.rs.
 // A bad request or failed interpreter ends this worker. GSM can safely retry via PerformOCR.
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 private let input = FileHandle.standardInput
 private let output = FileHandle.standardOutput

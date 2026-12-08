@@ -334,7 +334,7 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
                             ) {
                                 #[cfg(not(windows))]
                                 {
-                                    let hash = image_hash(&image);
+                                    let hash = image_hash(image.dimensions(), image.as_raw());
                                     if previous == Some(hash) {
                                         continue;
                                     }
