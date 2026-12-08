@@ -369,7 +369,7 @@ fn switching_hooks_restarts_learning_and_respects_sub_floor_manual_windows() {
 }
 
 #[test]
-fn selection_like_dialogue_is_preserved_and_distinct_contexts_do_not_auto_match() {
+fn selection_like_dialogue_is_preserved() {
     let mut s = selected("luna", 0);
     s.feed(
         &line(
@@ -380,9 +380,21 @@ fn selection_like_dialogue_is_preserved_and_distinct_contexts_do_not_auto_match(
         1,
     );
     assert_eq!(texts(s.drain()).len(), 3);
-    let mut s = Session::new(json!({"engine":"luna","autoSelectHookFunction":"TextOutW (999:0)"}));
+}
+
+#[test]
+fn saved_hook_context_fallback_is_linux_only() {
+    let mut s = Session::new(json!({
+        "engine":"luna",
+        "autoSelectHookFunction":"TextOutW (999:0)"
+    }));
     s.feed(&line("luna", "43", "text"), 1);
-    assert_eq!(s.status()["selectedHookId"], Value::Null);
+    let expected = if cfg!(target_os = "linux") {
+        json!("43")
+    } else {
+        Value::Null
+    };
+    assert_eq!(s.status()["selectedHookId"], expected);
 }
 #[test]
 fn architecture_mismatch_is_a_control_event_and_samples_are_bounded() {

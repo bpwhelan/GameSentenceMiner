@@ -147,7 +147,11 @@ fn base_name(name: &str) -> &str {
         .map_or(name, |(base, _)| base)
 }
 fn matches(saved: &str, name: &str) -> bool {
-    saved == name || base_name(saved) == base_name(name)
+    saved == name
+        || saved == base_name(name)
+        // Linux hook contexts can change between launches, so match the saved
+        // function name when its context suffix no longer matches.
+        || (cfg!(target_os = "linux") && base_name(saved) == base_name(name))
 }
 impl Session {
     pub fn new(options: Value) -> Self {
