@@ -1,6 +1,7 @@
 //! Overlay user settings, defaults, normalization, profile scoping,
 //! GSM-owned config reconciliation, and hotkey validation/accelerator parsing.
 
+use gsm_settings::gsm_config::DEFAULT_SUDACHI_DICTIONARY;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -417,7 +418,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "gamepadShowNavigationStatus": true,
         "gamepadTokenizerBackend": "sudachi",
         "gamepadLocalTokenizerFallbackBackend": "sudachi",
-        "gamepadSudachiDictionary": "core",
+        "gamepadSudachiDictionary": DEFAULT_SUDACHI_DICTIONARY,
         "gamepadYomitanApiUrl": "http://127.0.0.1:19633",
         "gamepadYomitanScanLength": 10,
         "gamepadJitenApiKey": "",
@@ -901,7 +902,7 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
         json!(norm_enum(
             settings.get("gamepadSudachiDictionary"),
             &["small", "core", "full"],
-            "core"
+            DEFAULT_SUDACHI_DICTIONARY
         )),
     );
     let yomitan_url = settings
@@ -1396,6 +1397,18 @@ mod tests {
         save_settings_atomic(directory.path(), &settings).unwrap();
         assert_eq!(load()["manualMode"], false);
         assert_eq!(load()["overlayProfileSettings"]["Game"]["manualMode"], false);
+    }
+
+    #[test]
+    fn sudachi_defaults_to_small_and_preserves_selected_editions() {
+        let key = "gamepadSudachiDictionary";
+        let mut settings = default_user_settings_map();
+        assert_eq!(settings[key], "small");
+        for (saved, expected) in [("invalid", "small"), (" CORE ", "core"), ("full", "full")] {
+            settings.insert(key.into(), json!(saved));
+            normalize_user_settings(&mut settings, 7275);
+            assert_eq!(settings[key], expected);
+        }
     }
 
     #[test]

@@ -69,6 +69,7 @@ const VALID_GAMEPAD_TOKENIZER_BACKENDS = new Set([
   "jpdb-api",
 ]);
 const VALID_LOCAL_TOKENIZER_FALLBACK_BACKENDS = new Set(["sudachi"]);
+const DEFAULT_SUDACHI_DICTIONARY = "small";
 const VALID_SUDACHI_DICTIONARIES = new Set(["small", "core", "full"]);
 const VALID_LIVE_STATS_SCOPES = new Set(["session", "today"]);
 const VALID_LIVE_STATS_DISPLAY_MODES = new Set(["always", "new-line"]);
@@ -132,7 +133,7 @@ function normalizeSudachiDictionaryValue(value) {
   const normalized = String(value || "")
     .trim()
     .toLowerCase();
-  return VALID_SUDACHI_DICTIONARIES.has(normalized) ? normalized : "core";
+  return VALID_SUDACHI_DICTIONARIES.has(normalized) ? normalized : DEFAULT_SUDACHI_DICTIONARY;
 }
 
 function normalizeLocalTokenizerFallbackBackendValue(value) {
@@ -1079,6 +1080,7 @@ const SETTING_BINDING_DEFINITIONS = [
   }),
   createSelectBinding("gamepadSudachiDictionary", ["#gamepadSudachiDictionary", "#furiganaSudachiDictionary"], {
     normalize: normalizeSudachiDictionaryValue,
+    getDefault: () => DEFAULT_SUDACHI_DICTIONARY,
     afterApply: () => updateTokenizerBackendFieldState(),
   }),
   createTextBinding("gamepadYomitanApiUrl", ["#gamepadYomitanApiUrl", "#furiganaYomitanApiUrl"], {

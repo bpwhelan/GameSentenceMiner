@@ -1,6 +1,11 @@
 {
   "releases": [
     {
+      "version": "2026.11.2-beta.7",
+      "title": "What's Changed in 2026.11.2-beta.7",
+      "file": "releases/2026.11.2-beta.7.md"
+    },
+    {
       "version": "2026.11.2-beta.6",
       "title": "What's Changed in 2026.11.2-beta.6",
       "file": "releases/2026.11.2-beta.6.md"

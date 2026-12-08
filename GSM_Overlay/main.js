@@ -2244,7 +2244,7 @@ function normalizeGamepadSudachiDictionary(value) {
   if (VALID_SUDACHI_DICTIONARIES.has(normalized)) {
     return normalized;
   }
-  return "core";
+  return DEFAULT_USER_SETTINGS.gamepadSudachiDictionary;
 }
 
 function normalizeGamepadYomitanScanLength(value) {

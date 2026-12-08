@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 pub const DEFAULT_GSM_SINGLE_PORT: u16 = 7275;
+pub const DEFAULT_SUDACHI_DICTIONARY: &str = "small";
 
 pub fn to_python_locale(locale: &str) -> &'static str {
     match locale.trim().to_ascii_lowercase().as_str() {
@@ -195,7 +196,7 @@ pub fn dictionary_edition(document: &Value) -> &'static str {
     } else if value.eq_ignore_ascii_case("core") {
         "core"
     } else {
-        "small"
+        DEFAULT_SUDACHI_DICTIONARY
     }
 }
 

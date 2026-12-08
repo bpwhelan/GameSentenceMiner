@@ -280,6 +280,28 @@ describe("overlay settings navigation", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("defaults and resets both Sudachi selectors to small while honoring saved editions", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const doc = page.dom.window.document;
+      const controller = doc.getElementById("gamepadSudachiDictionary");
+      const readings = doc.getElementById("furiganaSudachiDictionary");
+      const editions = () => [controller.value, readings.value];
+      expect(editions()).toEqual(["small", "small"]);
+      for (const [saved, expected] of [["invalid", "small"], [" CORE ", "core"], ["full", "full"]]) {
+        page.listeners.get("settings-updated")?.(null, { gamepadSudachiDictionary: saved });
+        expect(editions()).toEqual([expected, expected]);
+      }
+      readings.closest(".setting-control-shell").querySelector(".setting-reset-button").click();
+      await nextTick();
+      expect(editions()).toEqual(["small", "small"]);
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({
+        key: "gamepadSudachiDictionary", value: "small"
+      });
+    } finally { page.dom.window.close(); }
+  });
+
   it("keeps shared tokenizer controls, defaults, and profile updates synchronized across pages", async () => {
     const page = loadOverlaySettingsPage();
     try {
