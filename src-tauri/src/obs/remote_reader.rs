@@ -401,7 +401,7 @@ impl Obs {
     ) -> Result<Value, String> {
         let paths = self.paths()?;
         let profile = paths.profile()?;
-        let policy = crate::ocr_coordinator::try_read_ocr_thread_policy(app);
+        let (policy, preprocess) = crate::ocr_coordinator::ocr_worker_settings(app);
         let frame = tokio::task::spawn_blocking(move || -> Result<Frame, String> {
             policy.apply_to_current_thread();
             let language = profile["general"]["target_language"]
@@ -414,9 +414,9 @@ impl Obs {
             };
             let engine = profile["overlay"]["engine_v2"].as_str().unwrap_or(fallback);
             let mut engines = Engines::with_thread_policy(&paths.base, policy);
-            let mut recognition = engines.recognize(&image, engine, language);
+            let mut recognition = engines.recognize_configured(&image, engine, language, preprocess);
             if engine != fallback && recognition.is_err() {
-                recognition = engines.recognize(&image, fallback, language);
+                recognition = engines.recognize_configured(&image, fallback, language, preprocess);
             }
             let (lines, warning) = match recognition {
                 Ok(r) => (r.lines, None),

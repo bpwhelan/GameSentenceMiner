@@ -836,11 +836,6 @@ const CustomGoalsManager = {
 
 document.addEventListener('DOMContentLoaded', function () {
 
-    // Initialize checkbox states for new day
-    CustomGoalCheckboxManager.initializeForNewDay().catch(err => {
-        console.error('Error initializing checkbox states:', err);
-    });
-
     // Global variable to store time format preference - synced from shared.js
     let globalUseRawHours = window.globalUseRawHours !== undefined ? window.globalUseRawHours : true;
 
@@ -848,6 +843,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const useRawHours = goalsSettings?.useRawHours;
         globalUseRawHours = useRawHours === undefined || useRawHours === null ? true : Boolean(useRawHours);
         window.globalUseRawHours = globalUseRawHours;
+        updateTimeFormatCheckbox(globalUseRawHours);
     }
 
     // Helper function to format large numbers
@@ -2737,6 +2733,9 @@ document.addEventListener('DOMContentLoaded', function () {
             console.error('Error initializing goals dashboard:', err);
         }
 
+        await CustomGoalCheckboxManager.initializeForNewDay().catch(err => {
+            console.error('Error initializing checkbox states:', err);
+        });
         loadDailiesStreak(dashboardData?.current_streak || null);
         await Promise.allSettled([
             loadGoalProgress(dashboardData),

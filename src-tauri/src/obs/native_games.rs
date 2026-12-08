@@ -123,6 +123,38 @@ pub(super) fn is_game_source(source: &Value) -> bool {
     !crate::overlay_magpie::is_scaling_window_class(text(source, "window_class"))
 }
 
+fn windows_window_id(id: &str) -> Option<(u64, u32)> {
+    let (handle, pid) = id.strip_prefix("windows:window:")?.split_once(':')?;
+    let hwnd = u64::from_str_radix(handle.trim_start_matches("0x"), 16).ok()?;
+    Some((hwnd, pid.parse().ok()?))
+}
+
+#[cfg(windows)]
+pub(super) fn retained_window(previous: &Value) -> Option<Value> {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetWindowLongW, IsIconic, IsWindowVisible, GWL_EXSTYLE},
+    };
+
+    // Enumeration can miss a live window while Windows animates its restore.
+    // Verify the stored handle and owner, then match the current title as usual.
+    let (id, pid) = windows_window_id(text(previous, "id"))?;
+    let hwnd = HWND(usize::try_from(id).ok()? as *mut _);
+    let minimized = unsafe { IsIconic(hwnd).as_bool() };
+    let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+    if !unsafe { IsWindowVisible(hwnd).as_bool() }
+        || (!minimized && super::window_state::invisible_surface(hwnd, style))
+    {
+        return None;
+    }
+    let title = crate::process_probe::window_title_for_target(id, pid)?;
+    let mut window = previous.clone();
+    window["name"] = json!(title);
+    window["on_screen"] = json!(!minimized);
+    window["bounds"] = Value::Null;
+    Some(window)
+}
+
 /// The shared Windows picker returns a decimal HWND/PID pair. Match both
 /// against a fresh worker catalog so a recycled window cannot be selected.
 pub(super) fn picker_source<'a>(id: &str, sources: &'a Value) -> Option<&'a Value> {
@@ -131,16 +163,7 @@ pub(super) fn picker_source<'a>(id: &str, sources: &'a Value) -> Option<&'a Valu
         let (hwnd, pid) = rest.split_once(':')?;
         let hwnd = hwnd.parse::<u64>().ok()?;
         let pid = pid.parse::<u32>().ok().filter(|p| *p != 0)?;
-        return sources.find(|s| {
-            let Some(parts) = text(s, "id").strip_prefix("windows:window:") else {
-                return false;
-            };
-            let Some((handle, owner)) = parts.split_once(':') else {
-                return false;
-            };
-            u64::from_str_radix(handle.trim_start_matches("0x"), 16).ok() == Some(hwnd)
-                && owner.parse().ok() == Some(pid)
-        });
+        return sources.find(|s| windows_window_id(text(s, "id")) == Some((hwnd, pid)));
     }
     sources.find(|s| s["id"] == id)
 }
@@ -176,7 +199,7 @@ pub(super) fn inputs_for(
         );
         return scenes::plan(
             name,
-            &json!({"value":selector,"captureMode":"window_capture"}),
+            &json!({"value":selector,"captureMode":selection["captureMode"].as_str().unwrap_or("window_capture")}),
             "win32",
         );
     }
@@ -452,6 +475,50 @@ mod tests {
         let remaining = config::read_json(&file).unwrap();
         assert_eq!(remaining["sources"], json!([source("One"), source("Two")]));
         assert_eq!(load(&f.0).unwrap()["targets"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn changing_an_inactive_window_preserves_its_scene_items_and_the_active_games_source() {
+        let f = config::tests::Fixture::new();
+        let path = f.0.obs().join("basic/scenes/Untitled.json");
+        let old = "Original:Class:old.exe";
+        let new = "Replacement:NewClass:new.exe";
+        let original_items = json!([{"name":"Shared video","id":7,"pos":{"x":32}},
+            {"name":"Game audio","id":9},{"name":"Voice chat","id":10},{"name":"Overlay","id":11}]);
+        config::write_json(&path, &json!({"name":"Untitled","current_program_scene":"Playing",
+            "sources":[
+                {"id":"scene","uuid":"active","name":"Playing","settings":{"items":[{"name":"Shared video","id":1}]}},
+                {"id":"scene","uuid":"edit","name":"Saved game","settings":{"items":original_items},
+                    "private_settings":{"gsm_native_match_priority":"title"}},
+                {"id":"game_capture","uuid":"shared","name":"Shared video","settings":{"window":old,"cursor":true}},
+                {"id":"wasapi_process_output_capture","name":"Game audio","settings":{"window":old},"volume":0.7},
+                {"id":"wasapi_process_output_capture","name":"Voice chat","settings":{"window":"Chat:Voice:chat.exe"}},
+                {"id":"image_source","name":"Overlay","settings":{"file":"overlay.png"}}
+            ]})).unwrap();
+        let inputs = scenes::plan("Saved game", &json!({"value":new,"captureMode":"game_capture"}), "win32").unwrap();
+        let mut collection = Collection::open(&f.0).unwrap();
+        collection.change_window("edit", &inputs, json!({"kind":"window","title":"Replacement"})).unwrap();
+        collection.save().unwrap();
+        let saved = Collection::open(&f.0).unwrap();
+        let library = project(&saved.data);
+        assert_eq!(selected(&library).unwrap()["id"], "active");
+        assert_eq!(selected(&library).unwrap()["match"]["title"], "Original");
+        let edited = library["targets"].as_array().unwrap().iter().find(|g| g["id"] == "edit").unwrap();
+        assert_eq!(edited["name"], "Saved game");
+        assert_eq!(edited["mode"], "game_capture");
+        assert_eq!(edited["match"]["title"], "Replacement");
+        assert_eq!(edited["match"]["priority"], "title");
+        let sources = saved.data["sources"].as_array().unwrap();
+        let source = |name: &str| sources.iter().find(|s| s["name"] == name).unwrap();
+        let items = &source("Saved game")["settings"]["items"];
+        assert_eq!(items.as_array().unwrap().len(), 4);
+        assert_eq!(items[0]["id"], 7);
+        assert_eq!(items[0]["pos"]["x"], 32);
+        assert_eq!(source(text(&items[0], "name"))["settings"]["cursor"], true);
+        assert_eq!(source("Game audio")["settings"]["window"], new);
+        assert_eq!(source("Game audio")["volume"], 0.7);
+        assert_eq!(source("Voice chat")["settings"]["window"], "Chat:Voice:chat.exe");
+        assert_eq!(items[3], original_items[3]);
     }
 
     #[test]

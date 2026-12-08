@@ -471,6 +471,8 @@ input[type="checkbox"]:disabled {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--gsm-danger) 14%, transparent);
 }
 
+#vn-guide-current { white-space: pre-line; }
+
 /* Unified tactile button style (replaces neon green gradients & raw browser buttons) */
 .guide-button,
 button.secondary,

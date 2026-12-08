@@ -179,10 +179,7 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
   const feed = (
     <section className="desk-text-feed" aria-labelledby="ocr-text-title">
       <div className="desk-section-heading">
-        <div>
-          <h2 id="ocr-text-title">{t("ocr.activity.title")}</h2>
-          <span className="desk-muted">{t("ocr.activity.recent", { count: HISTORY_LIMIT })}</span>
-        </div>
+        <h2 id="ocr-text-title" title={t("ocr.activity.recent", { count: HISTORY_LIMIT })}>{t("ocr.activity.title")}</h2>
         <button
           type="button"
           className="desk-text-clear"

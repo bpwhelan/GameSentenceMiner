@@ -1,7 +1,7 @@
 //! Crop selection and retry timing. Times are capture-relative seconds so the
 //! policy can be tested without sleeping or depending on OCR execution speed.
 use crate::pipeline::TextBox;
-use image::RgbaImage;
+use image::DynamicImage;
 use std::collections::{HashMap, VecDeque};
 use unicode_normalization::UnicodeNormalization;
 
@@ -81,9 +81,8 @@ impl Region {
             bottom: self.bottom.max(other.bottom),
         }
     }
-    pub fn image(self, image: &RgbaImage) -> RgbaImage {
-        image::imageops::crop_imm(image, self.left, self.top, self.width(), self.height())
-            .to_image()
+    pub fn image(self, image: &DynamicImage) -> DynamicImage {
+        image.crop_imm(self.left, self.top, self.width(), self.height())
     }
 }
 

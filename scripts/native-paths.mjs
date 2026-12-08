@@ -5,7 +5,7 @@ import {parseArgs, promisify} from 'node:util';
 
 export const root = path.resolve(import.meta.dirname, '..');
 export const macSidecarDir = path.join(root, 'build/native-desktop/macos-sidecars');
-export const macSidecars = ['gsm-replay', 'gsm_overlay_server'];
+export const macSidecars = ['gsm-replay', 'gsm_overlay_server', 'gsm-screenai'];
 export function macSidecarSource(name) {
   const cpu = {arm64: 'aarch64', x64: 'x86_64'}[process.arch];
   if (!cpu) throw Error(`Unsupported macOS architecture: ${process.arch}`);

@@ -824,8 +824,12 @@ fn write_areas(
     if config != old {
         backup_ocr_config(path)?;
         gsm_settings::write_atomic(path, &config)?;
+        // The next revision check parses the file. Fractional coordinates can
+        // round differently on decoding, so acknowledge that same representation.
+        // Parse our own payload to avoid acknowledging a concurrent writer's file.
+        return serde_json::from_str(&config.to_string()).map_err(|e| e.to_string());
     }
-    Ok(config)
+    Ok(old)
 }
 
 // The hub already has a capture. Only opening or saving an edit touches the area file.
@@ -856,7 +860,7 @@ pub(super) async fn preview_layout(
         // Treat the revision as opaque in JS. Numeric formatting differs between runtimes.
         let revision = config.to_string();
         if saving && req["revision"].as_str() != Some(revision.as_str()) {
-            return Ok(json!({"error":"conflict"}));
+            return Ok(json!({"error":"conflict", "revision":revision}));
         }
         let size: (u32, u32) =
             serde_json::from_value(req["size"].clone()).map_err(|e| e.to_string())?;
@@ -931,6 +935,33 @@ mod tests {
         {
             assert!((actual - expect).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn preview_save_revision_matches_the_next_read_for_fractional_areas() {
+        let temp = tempfile::tempdir().unwrap();
+        let bounds = Geometry::at(0, 0, (1920, 1080));
+        let initial = Opening {
+            scene: "Game".into(),
+            path: temp.path().join("Game.json"),
+            rects: vec![],
+            space: Space {
+                capture: bounds,
+                target: bounds,
+                base_size: (1920, 1080),
+                monitor: None,
+                displays: vec![Display { index: 0, bounds }],
+            },
+        };
+        let options = Options {
+            obs: true,
+            ..Default::default()
+        };
+        // Projection through source pixels can move a coordinate by one ULP.
+        let rect = Rect::from_file(&Value::Null, [0.0927404028886355, 0.2, 0.3, 0.4], None);
+        let saved = write_areas(&initial, &options, &[rect], json!({})).unwrap();
+        let next = existing_config(&initial.path).unwrap();
+        assert_eq!(saved.to_string(), next.to_string());
     }
 
     #[test]

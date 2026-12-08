@@ -15,6 +15,16 @@ use tokio::sync::Mutex as AsyncMutex;
 
 const OPT_IN: &str = "experimentalNativeReplay";
 
+#[cfg(windows)]
+fn direct_wgc_for_ocr(source: &str, status: &Value, presentation: Option<&Value>) -> bool {
+    // A Magpie presentation carries the game's recording ID but a different texture.
+    let gpu_recording = presentation.is_none()
+        && status["running"] == true
+        && status["source_id"] == source
+        && status["video_transport"] == "d3d11-nvenc";
+    !gpu_recording && (source.starts_with("windows:window:") || source.starts_with("windows:display:"))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Stop {
     Manual,
@@ -104,10 +114,16 @@ impl Runtime {
         let source = if let Some(source) = selected {
             Some(source)
         } else if self.target()["match"].is_object() {
-            let catalog = self.worker(app)?.call("sources", Value::Null).await?;
+            let mut catalog = self.worker(app)?.call("sources", Value::Null).await?;
             let sources = catalog["sources"]
-                .as_array()
+                .as_array_mut()
                 .ok_or("Missing native capture sources")?;
+            #[cfg(windows)]
+            if !sources.iter().any(|source| source["id"] == self.source["id"]) {
+                if let Some(window) = games::retained_window(&self.source) {
+                    sources.push(window);
+                }
+            }
             // Keep polling the recorded window even if its caption changes mid-game.
             sources
                 .iter()
@@ -610,13 +626,14 @@ impl Obs {
                 })
                 .collect::<Vec<_>>()));
         }
-        if op == "mode" {
+        if op == "mode" || op == "windowKind" {
             return Ok(library["targets"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .find(|v| v["id"] == *arg)
-                .map(|v| v["mode"].clone())
+                .filter(|v| op == "mode" || v["match"]["kind"] == "window")
+                .map(|v| if op == "mode" { v["mode"].clone() } else { json!("window") })
                 .unwrap_or(Value::Null));
         }
         if op == "capturePreview" {
@@ -651,6 +668,7 @@ impl Obs {
         if matches!(
             op,
             "create"
+                | "changeWindow"
                 | "rename"
                 | "remove"
                 | "select"
@@ -768,6 +786,7 @@ impl Obs {
         let mut new_source = None;
         let mut result = Value::Null;
         let mut rule = None;
+        let mut changed_window = None;
         let mut renamed = None;
         let mut removed = None;
         match op {
@@ -833,6 +852,23 @@ impl Obs {
                 collection.set_native_crop(text(arg, "game"), checked)?;
                 if rt.status["running"] == true {
                     new_source = Some(rt.source.clone());
+                }
+            }
+            "changeWindow" => {
+                let id = text(arg, "sceneUuid");
+                let snapshot = games::project(&collection.data);
+                let game = snapshot["targets"].as_array().unwrap().iter()
+                    .find(|game| game["id"] == id).ok_or("Unknown saved game")?;
+                let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+                let source = games::picker_source(text(arg, "value"), &catalog["sources"])
+                    .filter(|s| s["kind"] == "window").ok_or("The selected capture window has closed")?;
+                let binding = games::rule(source);
+                let selection = json!({"value":source["id"],"captureMode":game["mode"],"targetKind":"window"});
+                let inputs = games::inputs_for(text(game, "name"), &selection, &binding)?;
+                collection.change_window(id, &inputs, binding)?;
+                changed_window = Some((id, text(source, "name").to_owned(), text(&inputs[0]["inputSettings"], "window").to_owned()));
+                if snapshot["selected_target_id"] == id {
+                    new_source = Some(source.clone());
                 }
             }
             "create" => {
@@ -928,6 +964,10 @@ impl Obs {
                 .err();
         }
         self.publish_native(app, rt, paths);
+        if let Some((id, title, selector)) = changed_window.filter(|_| cfg!(windows)) {
+            self.update_window_rule(text(&collection.data, "name"), id, &title, &selector)?;
+            self.emit(app, "scene-switcher.stateChanged", Value::Null);
+        }
         Ok(if op == "setMatchPriority" {
             self.native_view()
         } else {
@@ -970,13 +1010,58 @@ impl Obs {
     }
 
     pub(crate) async fn native_ocr_frame(&self, scene: &str, remote_only: bool) -> Result<image::RgbaImage, String> {
+        Ok(self.native_ocr_pixels(scene, remote_only, None, false).await?.into_rgba8())
+    }
+
+    // Called only from dedicated OCR and overlay threads. A live D3D recorder
+    // already owns the texture. Otherwise share the host's WGC session to avoid
+    // a second process, full-color readback and IPC for local grayscale scans.
+    pub(crate) fn native_scan_pixels(
+        &self,
+        scene: &str,
+        remote_only: bool,
+        gray: Option<gsm_overlay::ocr::GrayMode>,
+        continuous: bool,
+        _capture: &mut gsm_capture::Capture,
+    ) -> Result<image::DynamicImage, String> {
+        #[cfg(windows)]
+        if let Some(mode) = gray.filter(|_| !remote_only) {
+            let runtime = &self.native()?.runtime;
+            let source = {
+                let rt = tauri::async_runtime::block_on(runtime.lock());
+                let (_, source) = rt.frame_source(Some(scene))?;
+                direct_wgc_for_ocr(source, &rt.status, rt.presentation.as_ref()).then(|| source.to_owned())
+            };
+            if let Some(source) = source {
+                // Never hold the replay lock while waiting for a WGC frame.
+                if let Ok(frame) = _capture.native_gray(&source, mode) {
+                    let rt = tauri::async_runtime::block_on(runtime.lock());
+                    if rt.frame_source(Some(scene))?.1 != source {
+                        return Err("The capture target changed".into());
+                    }
+                    return Ok(frame.into());
+                }
+            }
+        }
+        #[cfg(windows)]
+        _capture.clear();
+        tauri::async_runtime::block_on(self.native_ocr_pixels(scene, remote_only, gray, continuous))
+    }
+
+    async fn native_ocr_pixels(
+        &self,
+        scene: &str,
+        remote_only: bool,
+        gray: Option<gsm_overlay::ocr::GrayMode>,
+        continuous: bool,
+    ) -> Result<image::DynamicImage, String> {
         let reply = {
             let rt = self.native()?.runtime.lock().await;
             if remote_only && rt.source["kind"] != "remote" {
                 return Err("The shared game is no longer the active capture.".into());
             }
             let (worker, source) = rt.frame_source(Some(scene))?;
-            worker.request("ocr_frame", json!({"source_id":source}))?
+            worker.request("ocr_frame", json!({"source_id":source, "gray":gray, "continuous":continuous}))?
         };
         Worker::receive_frame(reply).await
     }
@@ -1211,11 +1296,6 @@ impl Obs {
                 Ok(false) => {}
             }
             drop(rt);
-            if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
-                if host.is_running() {
-                    host.present_session(&app, &self.game_session()).await;
-                }
-            }
             self.0.session.wait_for_refresh().await;
         }
     }
@@ -1224,6 +1304,24 @@ impl Obs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[cfg(windows)]
+    fn standalone_wgc_is_independent_of_recording_and_reuses_a_matching_gpu_stream() {
+        let source = "windows:window:0x1234:56";
+        assert!(direct_wgc_for_ocr(source, &Value::Null, None));
+        let mut status = json!({"source_id":source,"running":true,"video_transport":"d3d11-nvenc"});
+        assert!(!direct_wgc_for_ocr(source, &status, None));
+        let magpie = json!({"source_id":"windows:window:0x789:99"});
+        assert!(direct_wgc_for_ocr(source, &status, Some(&magpie)));
+        assert!(direct_wgc_for_ocr("windows:display:0x123", &status, None));
+        assert!(!direct_wgc_for_ocr("remote:phone", &status, None));
+        status["running"] = json!(false);
+        assert!(direct_wgc_for_ocr(source, &status, None));
+        status["running"] = json!(true);
+        status["video_transport"] = json!("rgba-pipe");
+        assert!(direct_wgc_for_ocr(source, &status, None));
+    }
+
     #[test]
     fn native_capture_requires_a_literal_opt_in_and_never_uses_old_trial_artifacts() {
         let dir = tempfile::tempdir().unwrap();

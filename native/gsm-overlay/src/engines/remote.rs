@@ -56,11 +56,6 @@ fn line(value: &Value, bounds: [f64; 4]) -> TextBox {
         ..Default::default()
     }
 }
-fn png(image: &RgbaImage) -> Result<Vec<u8>> {
-    let mut out = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut out, image::ImageFormat::Png)?;
-    Ok(out.into_inner())
-}
 impl Remote {
     pub fn new(root: &Path) -> Result<Self> {
         let cookies = std::sync::Arc::new(reqwest::cookie::Jar::default());
@@ -81,12 +76,12 @@ impl Remote {
             token: None,
         })
     }
-    pub fn recognize(&mut self, image: &RgbaImage, engine: &str) -> Result<Recognition> {
+    pub fn recognize(&mut self, image: Pixels<'_>, engine: &str) -> Result<Recognition> {
         match engine {
             "bing" => self.bing(image),
             "gvision" => {
                 let token = self.google_token()?;
-                let content = STANDARD.encode(png(image)?);
+                let content = STANDARD.encode(image.png()?);
                 let data = response(
                     self.client
                         .post("https://vision.googleapis.com/v1/images:annotate")
@@ -155,33 +150,34 @@ impl Remote {
         ));
         Ok(token)
     }
-    fn bing(&self, image: &RgbaImage) -> Result<Recognition> {
-        let mut scaled = image.clone();
-        let scale = (50. / image.width().min(image.height()) as f64)
+    fn bing(&self, image: Pixels<'_>) -> Result<Recognition> {
+        let (width, height) = image.dimensions();
+        let scale = (50. / width.min(height) as f64)
             .max(1.)
-            .min(4000. / image.width().max(image.height()) as f64);
-        if scale != 1. {
-            scaled = image::imageops::resize(
-                image,
-                (image.width() as f64 * scale).round().max(1.) as u32,
-                (image.height() as f64 * scale).round().max(1.) as u32,
-                image::imageops::FilterType::Lanczos3,
-            );
-        }
+            .min(4000. / width.max(height) as f64);
+        let mut scaled = (scale != 1.).then(|| image.resize(
+            (width as f64 * scale).round().max(1.) as u32,
+            (height as f64 * scale).round().max(1.) as u32,
+            image::imageops::FilterType::Lanczos3,
+        ));
         let bytes = loop {
-            let bytes = png(&scaled)?;
+            let current = match &scaled {
+                Some(frame) => Pixels::from_frame(frame)?,
+                None => image,
+            };
+            let bytes = current.png()?;
             if bytes.len() <= 767772 {
                 break bytes;
             }
-            if scaled.width().min(scaled.height()) <= 50 {
+            let (w, h) = current.dimensions();
+            if w.min(h) <= 50 {
                 bail!("Image exceeds Bing upload size");
             }
-            scaled = image::imageops::resize(
-                &scaled,
-                (scaled.width() * 3 / 4).max(1),
-                (scaled.height() * 3 / 4).max(1),
+            scaled = Some(current.resize(
+                (w * 3 / 4).max(1),
+                (h * 3 / 4).max(1),
                 image::imageops::FilterType::Triangle,
-            );
+            ));
         };
         let mut url =
             reqwest::Url::parse("https://www.bing.com/images/search?view=detailv2&iss=sbiupload")?;
@@ -247,8 +243,8 @@ impl Remote {
         )?;
         Ok(parse_bing(
             &data,
-            image.width() as f64,
-            image.height() as f64,
+            width as f64,
+            height as f64,
         ))
     }
 }
@@ -355,7 +351,7 @@ mod tests {
             .into_rgba8();
         let mut engine = Remote::new(Path::new(".")).unwrap();
         let start = std::time::Instant::now();
-        let result = engine.recognize(&image, "bing").unwrap();
+        let result = engine.recognize(Pixels::Rgba(&image), "bing").unwrap();
         assert!(!result.text.trim().is_empty());
         println!(
             "BING_REAL {}",

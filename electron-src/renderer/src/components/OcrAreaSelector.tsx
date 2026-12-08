@@ -54,9 +54,15 @@ function apply(areas: Area[], { add, area, index }: Action) {
     return result;
 }
 
+export class AreaSaveConflict extends Error {
+    constructor(message: string, readonly revision: string) {
+        super(message);
+    }
+}
+
 export interface InlineSelectorHost {
     load: () => Promise<{help: boolean; capture: Frame}>;
-    save: (areas: SelectorArea[]) => Promise<void>;
+    save: (areas: SelectorArea[], overwriteRevision?: string) => Promise<void>;
     close: (saved: boolean) => void;
     refresh: () => void;
 }
@@ -82,7 +88,8 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const [dimHelp, setDimHelp] = useState(false);
     const [live, setLive] = useState(Boolean(host));
     const [autoRefresh, setAutoRefresh] = useState(false);
-    const [error, setError] = useState('');
+    const [error, setError] = useState<Error>();
+    const conflict = error instanceof AreaSaveConflict ? error : undefined;
     const [closing, setClosing] = useState(false);
     const [stageSize, setStageSize] = useState<Point>([0, 0]);
     const stage = useRef<HTMLDivElement>(null);
@@ -99,14 +106,23 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const areaRef = useRef<Area[]>([]);
     const modeLabel = (id: Mode) => options?.overlay && id === 'normal'
         ? t('nativeDialogs.area.overlayInclude') : t(`nativeDialogs.area.modes.${id}`);
-    const report = (e: unknown) => setError(String(e));
+    const report = useCallback((e: unknown) => setError(e instanceof Error ? e : new Error(String(e))), []);
+    const reportSaveError = useCallback((e: unknown) => {
+        // Close and Escape normally flush Auto-Send. After a failed write they
+        // must let the user discard the draft without retrying that same save.
+        if (host) {
+            window.clearTimeout(liveTimer.current);
+            setLive(false);
+        }
+        report(e);
+    }, [host, report]);
     const requestedTitle = options?.overlay && frame?.scene
         ? t('nativeDialogs.area.overlayTitle', { scene: frame.scene })
         : t(options?.single ? 'nativeDialogs.area.addTitle' : 'nativeDialogs.area.title');
 
     useEffect(() => {
         let active = true;
-        setError('');
+        setError(undefined);
         const load = async () => {
             let capture: Frame;
             if (host) {
@@ -133,7 +149,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         };
         void load().catch((e) => { if (active) report(e); });
         return () => { active = false; };
-    }, [captureNonce, host]);
+    }, [captureNonce, host, report]);
     useEffect(() => {
         if (!host) void invokeIpc('ocrArea.title', requestedTitle).catch(() => {});
     }, [host, requestedTitle]);
@@ -168,13 +184,13 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
             next.src = url;
             await next.decode();
             setImage(url);
-            if (manual) setError('');
+            if (manual) setError(undefined);
         } catch (e) {
             if (manual) report(e);
         } finally {
             refreshing.current = false;
         }
-    }, [host]);
+    }, [host, report]);
     useEffect(() => {
         if (host || !frame || !autoRefresh) return;
         const timer = window.setInterval(() => void refresh(false), 1000);
@@ -185,11 +201,13 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         window.clearTimeout(liveTimer.current);
         if (finishing.current) return;
         const rects = areaRef.current;
-        void (host ? host.save(rects) : invokeIpc('ocrArea.save', { rects })).catch(report);
-    }, [host]);
+        if (host) void host.save(rects).then(() => setError(undefined), reportSaveError);
+        else void invokeIpc('ocrArea.save', { rects }).catch(report);
+    }, [host, report, reportSaveError]);
 
-    const finish = useCallback(async (save: boolean, single?: Area) => {
+    const finish = useCallback(async (save: boolean, single?: Area, overwriteRevision?: string) => {
         if (finishing.current) return;
+        if (save && conflict && !overwriteRevision) return;
         finishing.current = true;
         window.clearTimeout(liveTimer.current);
         setClosing(true);
@@ -197,16 +215,16 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         try {
             if (host) {
                 const applyAreas = Boolean(frame && (save || (live && rects !== frame.rects)));
-                if (applyAreas) await host.save(rects);
+                if (applyAreas) await host.save(rects, overwriteRevision);
                 host.close(applyAreas);
             } else if (!frame || (options?.single && !single)) await invokeIpc('ocrArea.cancel');
             else await invokeIpc(save || live ? 'ocrArea.finish' : 'ocrArea.dismiss', { rects });
         } catch (e) {
-            report(e);
+            reportSaveError(e);
             finishing.current = false;
             setClosing(false);
         }
-    }, [host, frame, live, options?.single]);
+    }, [host, frame, live, options?.single, conflict, reportSaveError]);
 
     useEffect(() => host ? undefined : onIpc('ocrArea.requestClose', () => void finish(false)), [finish, host]);
 
@@ -386,7 +404,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 <button type="button" disabled={closing} onClick={toggleHelp}>{t('nativeDialogs.area.help')}</button>
                 {!options.single && !options.overlay && <>
                     <i />
-                    <button type="button" className="live" disabled={closing} aria-pressed={live}
+                    <button type="button" className="live" disabled={closing || !!conflict} aria-pressed={live}
                         title={t('nativeDialogs.area.autoSendTip')} onClick={() => {
                             if (live) window.clearTimeout(liveTimer.current);
                             else liveSave();
@@ -401,7 +419,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 {(host || options.overlay) && <button type="button" disabled={closing} onClick={() => void finish(false)}>
                     {t(live ? 'nativeDialogs.close' : 'nativeDialogs.cancel')}
                 </button>}
-                <button type="button" disabled={closing} onClick={() => void finish(!options.single)}>
+                <button type="button" disabled={closing || !!conflict} onClick={() => void finish(!options.single)}>
                     {t(options.single ? 'nativeDialogs.cancel' : host ? 'ocr.desk.editor.save' : 'nativeDialogs.area.save')}
                 </button>
             </header>}
@@ -423,14 +441,19 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                             : t(`nativeDialogs.area.instructions.${instructionMode}`, { monitor: frame.monitor ?? 0 })}</p>
                     </aside>}
                 </> : <div className="ocr-selector-progress">
-                    <p role="status">{error || t('nativeDialogs.area.capturing')}</p>
+                    <p role="status">{error?.message || t('nativeDialogs.area.capturing')}</p>
                     <div>
                         {error && <button type="button" onClick={() => retry((n) => n + 1)}>{t('nativeDialogs.area.retry')}</button>}
                         <button type="button" onClick={() => void finish(false)}>{t('nativeDialogs.cancel')}</button>
                     </div>
                 </div>}
             </div>
-            {frame && error && <div className="ocr-selector-error" role="alert">{error}</div>}
+            {frame && error && <div className="ocr-selector-error" role="alert">
+                {error.message}
+                {conflict && <button type="button" disabled={closing} onClick={() => void finish(true, undefined, conflict.revision)}>
+                    {t('ocr.desk.editor.overwrite')}
+                </button>}
+            </div>}
             {menu && <div className="ocr-selector-menu-dismiss" onPointerDown={closeMenu}>
                 <div className="ocr-selector-menu" ref={menuBox} role="menu" onPointerDown={(e) => e.stopPropagation()}>
                     {menu.hits.length ? menu.hits.map((index, order) => <button type="button" role="menuitem" key={index}
@@ -442,7 +465,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                             {glyphs[id]} {options?.overlay ? modeLabel(id) : t(`nativeDialogs.area.draw.${id}`)}
                         </button>)}
                         <hr />
-                        <button type="button" role="menuitem" onClick={() => menuAction(() => void finish(true))}>{t('nativeDialogs.area.save')}</button>
+                        <button type="button" role="menuitem" disabled={!!conflict} onClick={() => menuAction(() => void finish(true))}>{t('nativeDialogs.area.save')}</button>
                         <hr />
                         <button type="button" role="menuitem" disabled={!undo.current.length} onClick={() => menuAction(() => history(true))}>{t('nativeDialogs.area.undo')}</button>
                         <button type="button" role="menuitem" disabled={!redo.current.length} onClick={() => menuAction(() => history(false))}>{t('nativeDialogs.area.redo')}</button>

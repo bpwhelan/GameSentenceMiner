@@ -976,6 +976,10 @@
       "snapshotHint": "Previews refresh when you open this dialog or refresh the list."
     },
     "workspace": {
+      "changeWindow": "Change window",
+      "changeWindowHint": "Choose the window to capture for {name}.",
+      "changeWindowError": "Couldn’t change the capture window. Refresh the window list and try again.",
+      "sharedWindowError": "Another OBS scene or group uses this capture source. Make a separate copy of the source in OBS to change it for this game.",
       "library": "Your games",
       "savedGames": "Saved games",
       "searchGames": "Search games",
@@ -2316,6 +2320,13 @@
       "navigation": "OCR views",
       "scanSettings": "Scan settings",
       "imageSettings": "Image settings",
+      "configuration": "Configuration",
+      "quickActions": {
+        "manual": "Manual",
+        "area": "Area",
+        "window": "Window"
+      },
+      "popOutQuickCapture": "Open quick capture in a separate window",
       "quickCapture": "Quick capture",
       "quickCaptureHint": "Use a shortcut or choose an action.",
       "startToCapture": "Start OCR to use quick capture.",
@@ -2572,7 +2583,7 @@
       "schedulingCustomEmpty": "Enter 0-based logical CPU indices or ranges (e.g. 4-7, 10-11).",
       "schedulingCustomInvalid": "Some entries are invalid or outside 0-{max}: {tokens}",
       "defaultFuriganaSensitivity": "Default Furigana Sensitivity:",
-      "obsCapturePreprocess": "OBS Capture Preprocess:",
+      "preprocessImages": "Preprocess Images",
       "compactBoxes": "Compact OCR Areas (Experimental):",
       "compactBoxesGap": "Compact Area Gap (px):",
       "installDependency": "Install Dependency:",
@@ -2606,6 +2617,7 @@
       "needAreasFirst": "Draw OCR areas for this game before starting {mode} OCR."
     },
     "tooltips": {
+      "preprocessImages": "Automatically applies grayscale or sharpening when recommended for each OCR engine. Saved screenshots and recordings keep their original colors.",
       "scene": "Select the OBS Scene to capture for OCR. You can make a new Scene in the Home tab. Each scene can have its own OCR rectangles and furigana sensitivity.",
       "refreshScenes": "Reload the OBS scene list and re-read the active scene's OCR area file.",
       "selectAreas": "Open the OCR area selector for the current scene. Draw the rectangles GSM should scan.",
@@ -2765,11 +2777,6 @@
       "above_normal": "Above Normal",
       "high": "High"
     },
-    "preprocess": {
-      "none": "Off",
-      "grayscale": "Grayscale",
-      "grayscale_unsharp": "Grayscale + Autocontrast + Unsharp"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "Faster PNG (Recommended on Windows 11)",
@@ -2786,6 +2793,7 @@
     },
     "notices": {
       "areaConfigImported": "OCR area config imported.",
+      "quickCaptureOpenFailed": "Could not open the quick capture window.",
       "furiganaPreviewFailed": "Could not open the Furigana Filter Preview.",
       "importFailed": "Import failed.",
       "areaConfigExported": "OCR area config copied to clipboard.",
@@ -2863,9 +2871,10 @@
         "canvas": "Draw OCR areas on the game preview",
         "hint": "Drag to draw. Click an area to select it. Preview is paused; save to apply your changes.",
         "legacyHint": "Use Open Area Selector to edit this older or unsupported layout.",
+        "overwrite": "Overwrite saved areas",
         "errors": {
           "sceneChanged": "The scene changed. Cancel and reopen the preview editor for the current scene.",
-          "conflict": "The saved areas changed elsewhere. Cancel and reload the scene before editing again.",
+          "conflict": "The saved areas changed elsewhere. Cancel to keep them or overwrite them with your edits.",
           "invalid": "This layout cannot be saved here. Use Open Area Selector.",
           "failed": "Could not save areas. Your changes are still here; please try again."
         },

@@ -976,6 +976,10 @@
       "snapshotHint": "プレビューは、この画面を開くか一覧を更新すると更新されます。"
     },
     "workspace": {
+      "changeWindow": "ウィンドウを変更",
+      "changeWindowHint": "「{name}」でキャプチャするウィンドウを選んでください。",
+      "changeWindowError": "キャプチャするウィンドウを変更できませんでした。一覧を更新してもう一度お試しください。",
+      "sharedWindowError": "このキャプチャソースは別の OBS シーンまたはグループでも使われています。このゲームだけ変更するには、OBS でソースを複製してください。",
       "library": "ゲーム一覧",
       "savedGames": "保存済みのゲーム",
       "searchGames": "ゲームを検索",
@@ -2293,6 +2297,13 @@
       "navigation": "OCRビュー",
       "scanSettings": "スキャン設定",
       "imageSettings": "画像設定",
+      "configuration": "設定",
+      "quickActions": {
+        "manual": "手動",
+        "area": "範囲",
+        "window": "ウィンドウ"
+      },
+      "popOutQuickCapture": "クイックキャプチャを別ウィンドウで開く",
       "quickCapture": "クイックキャプチャ",
       "quickCaptureHint": "ショートカットまたは操作ボタンでスキャンします。",
       "startToCapture": "OCRを開始するとキャプチャできます。",
@@ -2532,7 +2543,7 @@
       "ignoreRun1Logs": "「OCR Run 1」ログを無視:",
       "processPriority": "プロセス優先度:",
       "defaultFuriganaSensitivity": "デフォルトふりがな感度:",
-      "obsCapturePreprocess": "OBSキャプチャ前処理:",
+      "preprocessImages": "画像を前処理する",
       "installDependency": "依存関係をインストール:",
       "installBtn": "インストール",
       "removeDependency": "依存関係を削除:",
@@ -2562,6 +2573,7 @@
       "needAreasFirst": "{mode} OCRを開始する前にこのゲームのOCRエリアを描画してください。"
     },
     "tooltips": {
+      "preprocessImages": "各OCRエンジンの推奨設定に応じて、グレースケール化やシャープ化を自動で行います。保存するスクリーンショットや録画は元の色のままです。",
       "scene": "OCRでキャプチャするOBSシーンを選択します。ホームタブで新しいシーンを作成できます。各シーンには個別のOCR矩形とふりがな感度を設定できます。",
       "refreshScenes": "OBSシーン一覧を再読み込みし、アクティブなシーンのOCRエリアファイルを読み直します。",
       "selectAreas": "現在のシーンのOCRエリア選択ツールを開きます。GSMがスキャンする矩形を描画してください。",
@@ -2715,11 +2727,6 @@
       "above_normal": "やや高い",
       "high": "高"
     },
-    "preprocess": {
-      "none": "オフ",
-      "grayscale": "グレースケール",
-      "grayscale_unsharp": "グレースケール + 自動コントラスト + アンシャープ"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "高速PNG（Windows 11推奨）",
@@ -2736,6 +2743,7 @@
     },
     "notices": {
       "areaConfigImported": "OCRエリア設定をインポートしました。",
+      "quickCaptureOpenFailed": "クイックキャプチャのウィンドウを開けませんでした。",
       "furiganaPreviewFailed": "ふりがなフィルターのプレビューを開けませんでした。",
       "importFailed": "インポートに失敗しました。",
       "areaConfigExported": "OCRエリア設定をクリップボードにコピーしました。",
@@ -2813,9 +2821,10 @@
         "canvas": "ゲームのプレビューにOCR範囲を描画",
         "hint": "ドラッグで範囲を描画し、クリックで選択します。プレビューは一時停止中です。保存すると変更が適用されます。",
         "legacyHint": "この古い形式または未対応の配置は「範囲選択ツールを開く」から編集してください。",
+        "overwrite": "保存済みの範囲を上書き",
         "errors": {
           "sceneChanged": "シーンが変わりました。キャンセルして現在のシーンで編集を開き直してください。",
-          "conflict": "保存済みの範囲が別の場所で変更されました。キャンセルしてシーンを再読み込みしてください。",
+          "conflict": "保存済みの範囲が別の場所で変更されました。キャンセルして保存済みの範囲を残すか、編集中の範囲で上書きしてください。",
           "invalid": "この配置はここでは保存できません。範囲選択ツールを使用してください。",
           "failed": "範囲を保存できませんでした。変更内容は保持されています。もう一度お試しください。"
         },

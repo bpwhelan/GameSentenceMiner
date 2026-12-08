@@ -152,6 +152,7 @@ pub fn order_layout(
         return Vec::new();
     }
 
+    let lines = engine.join_wrapped_rows(lines);
     let candidates = engine.create_paragraphs_from_lines(&lines);
     let paragraphs = engine.merge_close_paragraphs(&candidates);
     let rows = engine.group_paragraphs_into_rows(&paragraphs);
@@ -251,6 +252,61 @@ impl LayoutEngine<'_> {
         Some(pixel_width / pixel_height < 0.8)
     }
 
+    // Paragraph discovery only compares horizontally overlapping spans. If OCR
+    // splits a row at a space, its left part can otherwise take the next row
+    // with it, leaving the right part until after the wrap.
+    fn join_wrapped_rows(&self, lines: Vec<Line>) -> Vec<Line> {
+        if self.language != "ja" || lines.len() < 3 {
+            return lines;
+        }
+        let candidates: Vec<_> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.is_vertical == Some(false) && !l.is_rtl && l.has_japanese_text)
+            .map(|(i, _)| i)
+            .collect();
+        if candidates.len() < 3 {
+            return lines;
+        }
+        let rows = find_connected_components(
+            &candidates,
+            |&a, &b| same_dialogue_row(&lines[a], &lines[b]),
+            |&i| lines[i].bounding_box.top(),
+            |&i| lines[i].bounding_box.bottom(),
+        );
+        let wraps = |i: usize| {
+            candidates
+                .iter()
+                .any(|&j| continues_below(&lines[i], &lines[j]))
+        };
+        let mut joins = Vec::new();
+        for row in rows.into_iter().filter(|row| row.len() > 1) {
+            let mut indices: Vec<_> = row.into_iter().map(|i| candidates[i]).collect();
+            indices.sort_by(|&a, &b| {
+                lines[a]
+                    .bounding_box
+                    .left()
+                    .total_cmp(&lines[b].bounding_box.left())
+            });
+            // Require a continuation under the start of the row. Independent
+            // continuations under other fragments indicate separate columns.
+            if wraps(indices[0]) && !indices[1..].iter().copied().any(wraps) {
+                joins.push(indices);
+            }
+        }
+        if joins.is_empty() {
+            return lines;
+        }
+        // Components are disjoint. Move each original box into exactly one row.
+        let mut lines: Vec<_> = lines.into_iter().map(Some).collect();
+        for row in joins {
+            let first = row[0];
+            let fragments = row.into_iter().map(|i| lines[i].take().unwrap()).collect();
+            lines[first] = Some(merge_multiple_lines(fragments, false));
+        }
+        lines.into_iter().flatten().collect()
+    }
+
     fn create_paragraphs_from_lines(&self, lines: &[Line]) -> Vec<ParagraphCandidate> {
         let mut grouped = HashSet::new();
         let mut paragraphs = Vec::new();
@@ -322,9 +378,9 @@ impl LayoutEngine<'_> {
             if !grouped.contains(&index)
                 && let Some(paragraph) =
                     self.create_paragraph_from_lines(vec![line.clone()], None, false)
-                {
-                    paragraphs.push(paragraph);
-                }
+            {
+                paragraphs.push(paragraph);
+            }
         }
         paragraphs
     }
@@ -765,6 +821,39 @@ fn merge_multiple_lines(mut lines: Vec<Line>, is_vertical: bool) -> Line {
         is_furigana,
         paragraph_id: None,
     }
+}
+
+fn similar_text_size(left: &Line, right: &Line) -> bool {
+    let (a, b) = (left.bounding_box, right.bounding_box);
+    a.height.max(b.height) <= 1.6 * a.height.min(b.height)
+        && left.character_size.max(right.character_size)
+            <= 1.5 * left.character_size.min(right.character_size)
+}
+
+fn same_dialogue_row(a: &Line, b: &Line) -> bool {
+    if !similar_text_size(a, b) || !should_merge_lines(a, b, false) {
+        return false;
+    }
+    let (left, right) = if a.bounding_box.left() < b.bounding_box.left() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let gap = right.bounding_box.left() - left.bounding_box.right();
+    let advance = left.character_size.min(right.character_size);
+    // Allow tight splits inside words. A larger gap needs evidence of the
+    // full-width space often inserted after an exclamation or question mark.
+    gap <= 0.5 * advance
+        || (gap <= 2.0 * advance && left.text.trim_end().ends_with(['！', '？', '!', '?']))
+}
+
+fn continues_below(line: &Line, next: &Line) -> bool {
+    let (a, b) = (line.bounding_box, next.bounding_box);
+    similar_text_size(line, next)
+        && b.center_y > a.center_y
+        && vertical_overlap(a, b) < 0.2
+        && calculate_vertical_distance(a, b) <= 1.5 * a.height.max(b.height)
+        && (a.left() - b.left()).abs() <= 2.0 * line.character_size
 }
 
 fn should_merge_lines(line1: &Line, line2: &Line, is_vertical: bool) -> bool {

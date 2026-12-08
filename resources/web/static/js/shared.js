@@ -1315,23 +1315,24 @@ function updateTimeFormatCheckbox(useRawHours) {
 }
 
 async function initializeTimeFormatToggle() {
-    // Load preference from server
-    try {
-        const response = await fetch('/api/goals/current');
-        if (response.ok) {
-            const data = await response.json();
-            const pref = data.goals_settings?.useRawHours;
-            // Default to true (raw hours) if not set
-            window.globalUseRawHours = pref === undefined || pref === null ? true : pref;
-        }
-    } catch (e) {
-        console.warn('Could not load time format preference, defaulting to raw hours:', e);
-        window.globalUseRawHours = true;
-    }
-
-    updateTimeFormatCheckbox(window.globalUseRawHours);
-
+    // The Goals dashboard supplies this preference with its initial response.
     if (!window.skipInitialTimeDisplayRefresh) {
+        // Load preference from server
+        try {
+            const response = await fetch('/api/goals/current');
+            if (response.ok) {
+                const data = await response.json();
+                const pref = data.goals_settings?.useRawHours;
+                // Default to true (raw hours) if not set
+                window.globalUseRawHours = pref === undefined || pref === null ? true : pref;
+            }
+        } catch (e) {
+            console.warn('Could not load time format preference, defaulting to raw hours:', e);
+            window.globalUseRawHours = true;
+        }
+
+        updateTimeFormatCheckbox(window.globalUseRawHours);
+
         // Re-render page time displays with loaded preference.
         // Page-specific JS registers window.refreshTimeDisplays in its own DOMContentLoaded
         // handler which may not have run yet when this async fetch resolves, so retry for a

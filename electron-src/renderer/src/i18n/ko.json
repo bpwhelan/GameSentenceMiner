@@ -169,6 +169,10 @@
       "snapshotHint": "이 대화상자를 열거나 목록을 새로고침하면 미리보기가 갱신됩니다."
     },
     "workspace": {
+      "changeWindow": "창 변경",
+      "changeWindowHint": "{name}에서 캡처할 창을 선택하세요.",
+      "changeWindowError": "캡처 창을 변경할 수 없습니다. 창 목록을 새로 고친 후 다시 시도하세요.",
+      "sharedWindowError": "다른 OBS 장면이나 그룹에서 이 캡처 소스를 사용하고 있습니다. 이 게임의 창만 변경하려면 OBS에서 소스를 복제하세요.",
       "library": "내 게임",
       "savedGames": "저장된 게임",
       "searchGames": "게임 검색",
@@ -1039,6 +1043,13 @@
       "navigation": "OCR 보기",
       "scanSettings": "스캔 설정",
       "imageSettings": "이미지 설정",
+      "configuration": "설정",
+      "quickActions": {
+        "manual": "수동",
+        "area": "영역",
+        "window": "창"
+      },
+      "popOutQuickCapture": "빠른 캡처를 별도 창에서 열기",
       "quickCapture": "빠른 캡처",
       "quickCaptureHint": "단축키를 사용하거나 작업을 선택하세요.",
       "startToCapture": "빠른 캡처를 사용하려면 OCR을 시작하세요.",
@@ -1215,7 +1226,7 @@
       "ignoreRun1Logs": "\"OCR 실행 1\" 로그 무시:",
       "processPriority": "프로세스 우선순위:",
       "defaultFuriganaSensitivity": "기본 후리가나 감도:",
-      "obsCapturePreprocess": "OBS 캡처 전처리:",
+      "preprocessImages": "이미지 전처리",
       "installDependency": "의존성 설치:",
       "installBtn": "설치",
       "removeDependency": "의존성 제거:",
@@ -1245,6 +1256,7 @@
       "needAreasFirst": "{mode} OCR을 시작하기 전에 이 게임의 OCR 영역을 그리세요."
     },
     "tooltips": {
+      "preprocessImages": "각 OCR 엔진의 권장 설정에 따라 회색조 변환이나 선명도 향상을 자동으로 적용합니다. 저장된 스크린샷과 녹화 영상은 원래 색상을 유지합니다.",
       "scene": "OCR로 캡처할 OBS 장면을 선택합니다. 홈 탭에서 새 장면을 만들 수 있습니다. 각 장면은 자체 OCR 사각형과 후리가나 민감도를 가질 수 있습니다.",
       "refreshScenes": "OBS 장면 목록을 다시 불러오고 활성 장면의 OCR 영역 파일을 다시 읽습니다.",
       "selectAreas": "현재 장면의 OCR 영역 선택기를 엽니다. GSM이 스캔할 사각형을 그리세요.",
@@ -1390,11 +1402,6 @@
       "above_normal": "보통 이상",
       "high": "높음"
     },
-    "preprocess": {
-      "none": "끄기",
-      "grayscale": "회색조",
-      "grayscale_unsharp": "회색조 + 자동 대비 + 선명화"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "더 빠른 PNG (Windows 11 권장)",
@@ -1411,6 +1418,7 @@
     },
     "notices": {
       "areaConfigImported": "OCR 영역 설정이 가져와졌습니다.",
+      "quickCaptureOpenFailed": "빠른 캡처 창을 열 수 없습니다.",
       "importFailed": "가져오기 실패.",
       "areaConfigExported": "OCR 영역 설정이 클립보드에 복사되었습니다.",
       "exportFailed": "내보내기 실패."
@@ -1484,9 +1492,10 @@
         "canvas": "게임 미리보기에 OCR 영역 그리기",
         "hint": "드래그하여 그리고 영역을 클릭하여 선택하세요. 미리보기가 일시 정지되었습니다. 저장하면 변경 사항이 적용됩니다.",
         "legacyHint": "이전 형식 또는 지원되지 않는 배치는 영역 선택기 열기를 사용하여 편집하세요.",
+        "overwrite": "저장된 영역 덮어쓰기",
         "errors": {
           "sceneChanged": "장면이 변경되었습니다. 취소한 후 현재 장면의 편집기를 다시 여세요.",
-          "conflict": "저장된 영역이 다른 곳에서 변경되었습니다. 취소한 후 장면을 다시 불러오세요.",
+          "conflict": "다른 곳에서 저장된 영역이 변경되었습니다. 취소하면 저장된 영역을 유지하고, 덮어쓰면 현재 편집한 내용으로 바꿉니다.",
           "invalid": "이 배치는 여기서 저장할 수 없습니다. 영역 선택기를 사용하세요.",
           "failed": "영역을 저장하지 못했습니다. 변경 사항은 유지됩니다. 다시 시도하세요."
         },

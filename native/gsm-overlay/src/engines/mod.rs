@@ -1,5 +1,7 @@
 mod composite;
 mod lens;
+mod pixels;
+use pixels::Pixels;
 mod line_cache;
 #[cfg(target_os = "macos")]
 mod livetext;
@@ -8,6 +10,7 @@ mod mida;
 mod oneocr;
 mod remote;
 mod screenai;
+pub use screenai::set_worker_directory as set_screenai_worker_directory;
 pub mod telemetry;
 pub mod vocr;
 use crate::pipeline::Recognition;
@@ -21,10 +24,10 @@ pub fn loaded_models_snapshot() -> Vec<ModelUsageSnapshot> {
     telemetry::snapshot()
 }
 
-/// OneOCR is shared by capture workers. Its explicit destructor can release the
-/// process-wide pipeline once neither worker has used it for the idle interval.
+/// Release shared OCR engines once no capture worker has used them for the idle interval.
 pub fn release_idle_models(idle_for: std::time::Duration) -> bool {
-    oneocr::release_idle(idle_for)
+    let oneocr = oneocr::release_idle(idle_for);
+    screenai::release_idle(idle_for) || oneocr
 }
 
 pub struct Engines {
@@ -109,15 +112,55 @@ impl Engines {
         engine: &str,
         language: &str,
     ) -> Result<Recognition> {
+        self.read(Pixels::Rgba(image), engine, language)
+    }
+
+    /// For callers that also display the source image, process only the OCR copy.
+    pub fn recognize_configured(
+        &mut self,
+        image: &RgbaImage,
+        engine: &str,
+        language: &str,
+        preprocess_images: bool,
+    ) -> Result<Recognition> {
+        let mode = crate::ocr::Preprocess::for_engine(engine, preprocess_images);
+        match mode.convert_rgba(image) {
+            Some(gray) => self.read(Pixels::Gray(&gray), engine, language),
+            None => self.recognize(image, engine, language),
+        }
+    }
+
+    /// Keep one-channel frames compact until a particular model requires RGBA.
+    pub fn recognize_frame(
+        &mut self,
+        image: &image::DynamicImage,
+        engine: &str,
+        language: &str,
+    ) -> Result<Recognition> {
+        self.read(Pixels::from_frame(image)?, engine, language)
+    }
+
+    fn read(&mut self, pixels: Pixels<'_>, engine: &str, language: &str) -> Result<Recognition> {
         match engine {
-            "oneocr" => oneocr::ocr_image(image),
-            "screenai" => screenai::ocr_image(image),
+            "screenai" => return screenai::ocr_image(pixels, language),
             "lens" | "glens" => {
                 if self.lens.is_none() {
                     self.lens = Some(lens::Lens::new()?);
                 }
-                self.lens.as_ref().unwrap().recognize(image, language)
+                return self.lens.as_ref().unwrap().recognize(pixels, language);
             }
+            "bing" | "gvision" => {
+                if self.remote.is_none() {
+                    self.remote = Some(remote::Remote::new(&self.root)?);
+                }
+                return self.remote.as_mut().unwrap().recognize(pixels, engine);
+            }
+            _ => {}
+        }
+        let rgba = pixels.rgba();
+        let image = rgba.as_ref();
+        match engine {
+            "oneocr" => oneocr::ocr_image(image),
             "meikiocr" | "meiki_text_detector" => {
                 let selected = meiki::selection::Detector::read(&self.root)?;
                 if self.meiki.as_ref().is_none_or(|m| m.model != selected) {
@@ -147,6 +190,7 @@ impl Engines {
                 if engine == "mida_detector" {
                     return Ok(Recognition {
                         detections: boxes.iter().map(|b| b.edges()).collect(),
+                        model: serde_json::json!({"checkpoint": mida::CHECKPOINT}),
                         ..Default::default()
                     });
                 }
@@ -158,7 +202,10 @@ impl Engines {
                     .as_mut()
                     .unwrap()
                     .read_lines(image, boxes, true)?;
-                result.model = serde_json::json!({"size":"large","mode":"fast","finder":"mida","revision":vocr::selection::REVISION});
+                result.model = serde_json::json!({
+                    "size": "large", "mode": "fast", "revision": vocr::selection::REVISION,
+                    "finder": "mida", "finder_checkpoint": mida::CHECKPOINT,
+                });
                 Ok(result)
             }
             "vitaocr" => {
@@ -208,15 +255,6 @@ impl Engines {
             }
             #[cfg(target_os = "macos")]
             "alivetext" => livetext::recognize(image, language),
-            "bing" | "gvision" => {
-                if self.remote.is_none() {
-                    self.remote = Some(remote::Remote::new(&self.root)?);
-                }
-                self.remote
-                    .as_mut()
-                    .unwrap()
-                    .recognize(image, engine)
-            }
             _ => bail!("Unsupported native overlay OCR engine: {engine}"),
         }
     }

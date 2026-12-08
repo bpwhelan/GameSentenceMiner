@@ -18,13 +18,22 @@ OneOCR loads prepared models into ONNX Runtime from Rust.
   selection. Native inference already inside a DLL cannot be forcibly aborted,
   but its obsolete result is discarded. Stop acknowledges worker cleanup; a
   30-second timeout reports failure instead of claiming the worker stopped.
-- `native/gsm-capture` owns acquisition for the OCR worker, reading overlay,
-  preview images, source-picker thumbnails and native screen picker. On Windows,
-  continuous capture uses a process-wide weak registry sharing one WGC session
-  per HWND/monitor. The session keeps the latest
-  GPU frame and one decoded `Arc<RgbaImage>`; consumers of the same frame reuse
-  the CPU readback. Mutable image processing gets its own copy. There is no
-  frame streaming over IPC, extra capture process, or unbounded frame queue.
+- On Windows, OCR and the reading overlay can request GPU grayscale from
+  Windows Graphics Capture (WGC) with either replay backend. For standalone
+  WGC, the desktop renders the requested region to an R8_UINT texture and
+  reads back one byte per pixel. This also works with native replay selected
+  and the buffer stopped. An active D3D11 recorder for the same game can
+  supply the grayscale frame directly from its existing texture. Both paths
+  use the same shader. If GPU conversion fails, the session falls back to
+  CPU conversion. An OBS screenshot already arrives as encoded color data,
+  so GSM converts it after decoding. See the
+  [capture and preprocessing measurements](benchmarks/ocr-gray8-2026-12-07.md).
+- The desktop capture library in `native/gsm-capture` serves both OCR consumers,
+  preview images, source-picker thumbnails and the native screen picker.
+  Its process-wide weak registry shares one WGC session per window or monitor.
+  The session keeps the latest GPU frame and one decoded readback. Reuse
+  requires the same frame sequence, region, pixel format, luma formula and
+  alpha handling. Color and grayscale requests cannot reuse each other's data.
   D3D context access is serialized. Each consumer registers its cadence; the
   fastest active consumer determines capture pacing. Stopping one consumer
   leaves the others alive; the final consumer releases capture. Closed targets,
@@ -50,6 +59,32 @@ OneOCR loads prepared models into ONNX Runtime from Rust.
 - The OCR worker sleeps between scans and while paused or unavailable; slow
   inference never causes catch-up bursts. Priority applies to the worker
   thread, not the whole Tauri process.
+- **Image settings → Preprocess Images** defaults to on for new and existing
+  profiles. It replaces the old preprocessing dropdown. Turning it off passes
+  the original colors to each engine. Engines still perform their own required
+  conversions, such as grayscale inside the ScreenAI worker. The setting
+  affects only OCR inputs. Saved screenshots and recordings keep their colors.
+  With the setting on, GSM uses the following
+  [tested defaults](benchmarks/ocr-gray8-2026-12-07.md) for each pass.
+
+  | OCR engine | Image sent to the engine |
+  |---|---|
+  | ScreenAI, Google Lens, VOCR, VOCR + Lens | BT.601 grayscale |
+  | OneOCR | Standard grayscale |
+  | MeikiOCR | Standard grayscale with sharpening |
+  | MIDA + VOCR, Bing, standalone detectors and other engines | Original colors |
+
+  If both passes use the same grayscale conversion, GSM can request a
+  one-channel frame from native capture. OneOCR and MeikiOCR can share this
+  frame because only MeikiOCR's copy needs sharpening. If either pass needs
+  color or the conversions differ, GSM keeps the original pixels and prepares
+  each pass separately. The remote reader always retains a color display copy.
+- The reading overlay uses the same setting and engine defaults. Windows
+  capture can provide Gray8 directly. Other local and OBS sources convert
+  from the shared frame before resizing. Area masks, focus crops, recovery
+  probes and text presence checks all accept Gray8.
+  MeikiOCR sharpens only the region being recognized. The area editor and
+  manual desktop background always receive color images.
 - `native/gsm-overlay/src/ocr.rs` handles area masking/cropping, preprocessing,
   Unicode normalization, stability, duplicate checks, source coordinates,
   language/furigana filtering, compact area packing, exclusive/black-hole areas
@@ -162,6 +197,16 @@ downloaded service account key as `~/.config/google_vision.json` or as
 `GOOGLE_APPLICATION_CREDENTIALS` can point to a key saved elsewhere. Saved
 recognition or stability passes that referenced a retired engine use ScreenAI.
 
+On Windows x64, Linux x64 and macOS (Intel and Apple Silicon), selecting
+ScreenAI uses a bundled [MacPopup-based worker](../native/gsm-overlay/screenai-worker/UPSTREAM.md)
+with the existing Chrome ScreenAI models. It shares one process across capture
+passes and unloads when idle. A missing worker, incompatible models, a crash or
+a timeout send the current image to the original component's `PerformOCR` API
+when available. GSM retries the worker after one minute. Set
+`GSM_SCREENAI_BACKEND=dll` before launch to force the original path on any
+platform or `GSM_SCREENAI_BACKEND=worker` to surface worker errors during testing.
+See the [comparison and build instructions](benchmarks/screenai-2026-12-07.md).
+
 Real-engine comparisons cover ScreenAI, OneOCR and live Bing on Windows.
 Local socket tests cover OBS authentication and sharing. Portable OneOCR has also been exercised
 with a native Linux build under Ubuntu on WSL. A physical macOS run is outstanding.
@@ -184,8 +229,14 @@ settles, the main engine reads the detected area at full resolution.
 The default applies to a fresh Advanced configuration. Existing profiles open
 with their saved settings. Changing either engine, disabling two-pass OCR, or
 disabling the second-pass crop can produce a Custom configuration. Basic mode
-has a separate online-scans switch. MIDA downloads its detector on first use
-and GSM bundles the fast large VOCR6-L recognizer. [CPU benchmark](benchmarks/ocr-mida-cpu-2026-11-17.md)
+has a separate online-scans switch.
+
+Both MIDA presets use **MIDA-S 0.0.2** for horizontal lines. The first scan
+downloads and verifies the 721 kB detector, including on upgrades from MIDA-L.
+GSM bundles the fast VOCR6-L recognizer. For a lightweight local setup, use
+**Horizontal Japanese dialogue**. For mixed scripts, vertical writing or
+unreliable line breaks, try ScreenAI. See the
+[checkpoint and recognizer comparison](benchmarks/ocr-mida-2026-12-07.md).
 
 ### Portable OneOCR setup
 

@@ -154,6 +154,12 @@ jobs:
           name: desktop-web-resources
       - name: Build the native input helper
         run: npm run build:input-server
+      - name: Set up Swift for the ScreenAI worker
+        if: runner.os != 'macOS'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
       - name: Record prerelease metadata
         if: inputs.prerelease
         run: |
@@ -164,6 +170,12 @@ jobs:
           npm run build:windows-helpers
           npm run stage:native -- ${{ inputs.portable_preview && '--portable-preview' || '' }}
           node scripts/verify-native-package.mjs
+      - name: Read the dialogue fixture with the staged Linux ScreenAI worker
+        if: runner.os == 'Linux'
+        env:
+          GSM_SCREENAI_BACKEND: worker
+          GSM_SCREENAI_TEST_DIR: ${{ github.workspace }}/build/native-desktop/app/native/screenai
+        run: cargo test --locked --release -p gsm-overlay real_worker_reads -- --ignored
       - name: Build native bundles
         if: ${{ !inputs.portable_preview && (!inputs.publish || (runner.os == 'Windows' && !inputs.prerelease)) }}
         run: node scripts/build-native-desktop.mjs
@@ -199,6 +211,15 @@ jobs:
           EXPECT_NOTARIZATION: ${{ inputs.macos_developer_id || (inputs.publish && secrets.APPLE_ID != '') }}
           APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
         run: node scripts/verify-macos-bundle.mjs "$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app"
+      - name: Read the dialogue fixture with the signed macOS ScreenAI worker
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GSM_SCREENAI_BACKEND: worker
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+        run: |
+          export GSM_SCREENAI_TEST_DIR="$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app/Contents/Resources/app/native/screenai"
+          cargo test --locked --release -p gsm-overlay real_worker_reads -- --ignored
       - name: Save compiler outputs
         if: steps.rust.outputs.save-key != ''
         uses: actions/cache/save@v6

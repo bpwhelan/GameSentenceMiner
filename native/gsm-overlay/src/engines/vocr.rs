@@ -256,6 +256,7 @@ impl Finder {
 struct Recognizer {
     session: Session,
     vocab: Vec<String>,
+    fast: bool,
     reg: super::telemetry::ModelRegistration,
 }
 impl Recognizer {
@@ -308,6 +309,7 @@ impl Recognizer {
         Ok(Self {
             session,
             vocab,
+            fast,
             reg,
         })
     }
@@ -344,6 +346,7 @@ impl Recognizer {
             image.height() as i64,
             width as i64,
             &pixels::ink_profile(&grey),
+            self.fast.then_some(self.vocab.as_slice()),
         );
         let words: Vec<_> = boxes
             .iter()

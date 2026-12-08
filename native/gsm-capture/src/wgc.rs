@@ -1,7 +1,10 @@
 //! A persistent WGC session. Keep only the latest GPU frame; copy pixels to the
 //! CPU when OCR asks, rather than rebuilding capture or reading back at 60+ FPS.
+use gsm_ocr_frame::GrayMode;
 use gsm_window_geometry::WindowGeometry;
-use image::RgbaImage;
+use image::{GrayImage, RgbaImage};
+#[cfg(wgc_gray_shader)]
+mod gray;
 use std::{
     sync::{Arc, Condvar, Mutex},
     time::Duration,
@@ -65,6 +68,65 @@ pub fn statistics() -> [u64; 3] {
         REUSED.load(Relaxed),
     ]
 }
+static GPU_GRAY_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn gpu_gray_readbacks() -> u64 {
+    GPU_GRAY_READS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GrayRequest {
+    mode: GrayMode,
+    // Match the replay backend's straight-alpha pixels for its Windows sources.
+    straight: bool,
+}
+
+impl GrayRequest {
+    fn cpu(self, image: &RgbaImage) -> GrayImage {
+        let mut straight;
+        let rgba = if self.straight {
+            straight = image.clone();
+            for [r, g, b, a] in straight.as_mut().as_chunks_mut::<4>().0 {
+                let alpha = u32::from(*a);
+                if (1..255).contains(&alpha) {
+                    for channel in [r, g, b] {
+                        *channel = ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+                    }
+                }
+            }
+            &straight
+        } else {
+            image
+        };
+        GrayImage::from_raw(
+            image.width(),
+            image.height(),
+            self.mode.convert(rgba.as_raw()),
+        )
+        .unwrap()
+    }
+}
+
+#[derive(Clone)]
+enum Pixels {
+    Color(Arc<RgbaImage>),
+    Gray(Arc<GrayImage>),
+}
+impl Pixels {
+    fn color(self) -> Arc<RgbaImage> {
+        let Self::Color(image) = self else {
+            unreachable!("requested RGBA")
+        };
+        image
+    }
+    fn gray(self) -> GrayImage {
+        let Self::Gray(image) = self else {
+            unreachable!("requested Gray8")
+        };
+        Arc::unwrap_or_clone(image)
+    }
+}
+
 pub struct Capture {
     session: Option<(Target, Handle)>,
     consumer: u64,
@@ -102,6 +164,90 @@ impl Capture {
         }
     }
     pub fn window(&mut self, id: u64) -> Result<(Arc<RgbaImage>, [f64; 4]), String> {
+        self.window_pixels(id, None)
+            .map(|(frame, rect)| (frame.color(), rect))
+    }
+    pub fn window_gray(
+        &mut self,
+        id: u64,
+        mode: GrayMode,
+    ) -> Result<(GrayImage, [f64; 4]), String> {
+        self.window_pixels(
+            id,
+            Some(GrayRequest {
+                mode,
+                straight: false,
+            }),
+        )
+        .map(|(frame, rect)| (frame.gray(), rect))
+    }
+    /// Resolve the pinned native source, including its process identity. Keep
+    /// replay's straight-alpha convention when using WGC directly in the host.
+    pub fn native_gray(&mut self, source: &str, mode: GrayMode) -> Result<GrayImage, String> {
+        use windows::Win32::{
+            Graphics::Gdi::{GetMonitorInfoW, MONITORINFO},
+            UI::WindowsAndMessaging::GetWindowThreadProcessId,
+        };
+        let mut fields = source.split(':');
+        let (Some("windows"), Some(kind), Some(handle)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            return Err("Expected a Windows capture source".into());
+        };
+        let id = usize::from_str_radix(handle.trim_start_matches("0x"), 16)
+            .ok()
+            .filter(|&id| id != 0)
+            .ok_or("Invalid capture handle")?;
+        let request = Some(GrayRequest {
+            mode,
+            straight: true,
+        });
+        match kind {
+            "window" => {
+                let pid = fields
+                    .next()
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .filter(|&pid| pid != 0 && fields.next().is_none())
+                    .ok_or("Missing capture process")?;
+                let valid = || {
+                    let mut owner = 0;
+                    unsafe {
+                        GetWindowThreadProcessId(HWND(id as *mut _), Some(&mut owner));
+                    }
+                    owner == pid
+                };
+                if valid() {
+                    let (frame, _) = self.window_pixels(id as u64, request)?;
+                    if valid() {
+                        return Ok(frame.gray());
+                    }
+                }
+                self.clear();
+                Err("Capture window owner changed".into())
+            }
+            "display" if fields.next().is_none() => {
+                let mut info = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if !unsafe { GetMonitorInfoW(HMONITOR(id as *mut _), &mut info) }.as_bool() {
+                    return Err("Capture display disconnected".into());
+                }
+                let rect = info.rcMonitor;
+                self.grab_region(Target::Monitor(id), request, |w, h| {
+                    (w == (rect.right - rect.left) as u32 && h == (rect.bottom - rect.top) as u32)
+                        .then_some([0, 0, w, h])
+                })
+                .map(Pixels::gray)
+            }
+            _ => Err("Unsupported Windows capture source".into()),
+        }
+    }
+    fn window_pixels(
+        &mut self,
+        id: u64,
+        gray: Option<GrayRequest>,
+    ) -> Result<(Pixels, [f64; 4]), String> {
         use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
         let hwnd = HWND(id as usize as *mut _);
         if unsafe { !IsWindow(Some(hwnd)).as_bool() || IsIconic(hwnd).as_bool() } {
@@ -109,20 +255,39 @@ impl Capture {
             return Err("Capture target is closed or minimized".into());
         }
         let geometry = WindowGeometry::read(hwnd).map_err(|e| e.to_string())?;
-        let image = self.grab_region(Target::Window(id), |w, h| geometry.client_region(w, h))?;
+        let image = self.grab_region(Target::Window(id), gray, |w, h| {
+            geometry.client_region(w, h)
+        })?;
         Ok((image, geometry.client_bounds()))
     }
-    pub(crate) fn monitor(&mut self, bounds: [f64; 4]) -> Result<RgbaImage, String> {
-        let image = self.grab_region(Target::monitor(bounds), |w, h| {
+    pub(crate) fn monitor(&mut self, bounds: [f64; 4]) -> Result<Arc<RgbaImage>, String> {
+        self.monitor_pixels(bounds, None).map(Pixels::color)
+    }
+    pub fn monitor_gray(&mut self, bounds: [f64; 4], mode: GrayMode) -> Result<GrayImage, String> {
+        self.monitor_pixels(
+            bounds,
+            Some(GrayRequest {
+                mode,
+                straight: false,
+            }),
+        )
+        .map(Pixels::gray)
+    }
+    fn monitor_pixels(
+        &mut self,
+        bounds: [f64; 4],
+        gray: Option<GrayRequest>,
+    ) -> Result<Pixels, String> {
+        self.grab_region(Target::monitor(bounds), gray, |w, h| {
             ((w, h) == (bounds[2] as u32, bounds[3] as u32)).then_some([0, 0, w, h])
-        })?;
-        Ok((*image).clone())
+        })
     }
     fn grab_region(
         &mut self,
         target: Target,
+        gray: Option<GrayRequest>,
         region: impl Fn(u32, u32) -> Option<[u32; 4]>,
-    ) -> Result<Arc<RgbaImage>, String> {
+    ) -> Result<Pixels, String> {
         if self.session.as_ref().is_none_or(|(t, _)| *t != target) {
             self.clear();
             let mut registry = registry().lock().unwrap();
@@ -151,7 +316,7 @@ impl Capture {
             .1
             .lock()
             .unwrap()
-            .grab(region);
+            .grab(gray, region);
         if result.is_err() {
             let mut registry = registry().lock().unwrap();
             // Another subscriber may already have replaced this failed session.
@@ -193,7 +358,9 @@ struct Session {
     closed_token: i64,
     latest: Arc<(Mutex<Latest>, Condvar)>,
     staging: Option<(u32, u32, ID3D11Texture2D)>,
-    cached: Option<(u64, [u32; 4], Arc<RgbaImage>)>,
+    #[cfg(wgc_gray_shader)]
+    gray_reader: gray::Reader,
+    cached: Option<(u64, [u32; 4], Option<GrayRequest>, Pixels)>,
     consumers: std::collections::HashMap<u64, Duration>,
 }
 // D3D11 device is multithread-capable; immediate context access is exclusively
@@ -258,7 +425,12 @@ impl Session {
             3,
             size,
         )
-        .map_err(|e| format!("WGC CreateFreeThreaded({}x{}): {e}", size.Width, size.Height))?;
+        .map_err(|e| {
+            format!(
+                "WGC CreateFreeThreaded({}x{}): {e}",
+                size.Width, size.Height
+            )
+        })?;
         let runtime_device = windows::core::AgileReference::new(&runtime_device)
             .map_err(|e| format!("WGC AgileReference: {e}"))?;
         let session = pool
@@ -276,68 +448,72 @@ impl Session {
             closed_token: 0,
             latest: latest.clone(),
             staging: None,
+            #[cfg(wgc_gray_shader)]
+            gray_reader: gray::Reader::default(),
             cached: None,
             consumers: Default::default(),
         };
         let frame_size = Mutex::new(size);
-        this.frame_token = this.pool.FrameArrived(&TypedEventHandler::<
-            Direct3D11CaptureFramePool,
-            IInspectable,
-        >::new({
-            let latest = latest.clone();
-            move |pool, _| {
-                let Some(pool) = pool.as_ref() else {
-                    return Ok(());
-                };
-                let (lock, wake) = &*latest;
-                let mut state = lock.lock().unwrap();
-                if state.closed {
-                    return Ok(());
-                }
-                let result = (|| -> windows::core::Result<()> {
-                    let frame = pool.TryGetNextFrame()?;
-                    let size = frame.ContentSize()?;
-                    let mut previous_size = frame_size.lock().unwrap();
-                    state.discard();
-                    if size != *previous_size {
-                        let _ = frame.Close();
-                        // Release all outstanding frames before recreating the pool.
-                        if size.Width > 0 && size.Height > 0 {
-                            pool.Recreate(
-                                &runtime_device.resolve()?,
-                                DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                                3,
-                                size,
-                            )?;
-                            *previous_size = size;
+        this.frame_token = this
+            .pool
+            .FrameArrived(
+                &TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new({
+                    let latest = latest.clone();
+                    move |pool, _| {
+                        let Some(pool) = pool.as_ref() else {
+                            return Ok(());
+                        };
+                        let (lock, wake) = &*latest;
+                        let mut state = lock.lock().unwrap();
+                        if state.closed {
+                            return Ok(());
                         }
-                    } else {
-                        state.sequence += 1;
-                        state.frame = Some(frame);
+                        let result = (|| -> windows::core::Result<()> {
+                            let frame = pool.TryGetNextFrame()?;
+                            let size = frame.ContentSize()?;
+                            let mut previous_size = frame_size.lock().unwrap();
+                            state.discard();
+                            if size != *previous_size {
+                                let _ = frame.Close();
+                                // Release all outstanding frames before recreating the pool.
+                                if size.Width > 0 && size.Height > 0 {
+                                    pool.Recreate(
+                                        &runtime_device.resolve()?,
+                                        DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                                        3,
+                                        size,
+                                    )?;
+                                    *previous_size = size;
+                                }
+                            } else {
+                                state.sequence += 1;
+                                state.frame = Some(frame);
+                            }
+                            Ok(())
+                        })();
+                        if result.is_err() {
+                            state.closed = true;
+                            state.discard();
+                        }
+                        wake.notify_all();
+                        Ok(())
                     }
-                    Ok(())
-                })();
-                if result.is_err() {
+                }),
+            )
+            .map_err(|e| format!("WGC FrameArrived: {e}"))?;
+        this.closed_token = this
+            .item
+            .Closed(
+                &TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
+                    let (lock, wake) = &*latest;
+                    let mut state = lock.lock().unwrap();
                     state.closed = true;
                     state.discard();
-                }
-                wake.notify_all();
-                Ok(())
-            }
-        }))
-        .map_err(|e| format!("WGC FrameArrived: {e}"))?;
-        this.closed_token = this.item.Closed(&TypedEventHandler::<
-            GraphicsCaptureItem,
-            IInspectable,
-        >::new(move |_, _| {
-            let (lock, wake) = &*latest;
-            let mut state = lock.lock().unwrap();
-            state.closed = true;
-            state.discard();
-            wake.notify_all();
-            Ok(())
-        }))
-        .map_err(|e| format!("WGC Closed: {e}"))?;
+                    wake.notify_all();
+                    Ok(())
+                }),
+            )
+            .map_err(|e| format!("WGC Closed: {e}"))?;
         let _ = this.session.SetIsBorderRequired(false);
         let _ = this.session.SetIsCursorCaptureEnabled(false);
         this.session
@@ -347,8 +523,9 @@ impl Session {
     }
     fn grab(
         &mut self,
+        gray: Option<GrayRequest>,
         region: impl Fn(u32, u32) -> Option<[u32; 4]>,
-    ) -> Result<Arc<RgbaImage>, String> {
+    ) -> Result<Pixels, String> {
         let (lock, wake) = &*self.latest;
         let locate = |frame: &Direct3D11CaptureFrame| {
             let size = frame.ContentSize().ok()?;
@@ -367,15 +544,15 @@ impl Session {
             .as_ref()
             .ok_or("Timed out waiting for a WGC frame")?;
         let region = locate(frame).ok_or("WGC target geometry changed during capture")?;
-        if let Some((sequence, cached_region, image)) = &self.cached {
-            if *sequence == state.sequence && *cached_region == region {
+        if let Some((sequence, cached_region, format, image)) = &self.cached {
+            if *sequence == state.sequence && *cached_region == region && *format == gray {
                 REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Ok(image.clone());
             }
         }
         // Keep the frame locked until the readback is finished: a cloned WinRT
         // reference alone would not prevent the callback from calling Close().
-        let mut read = || -> windows::core::Result<RgbaImage> {
+        let mut read = || -> windows::core::Result<Pixels> {
             let [x, y, width, height] = region;
             let source: ID3D11Texture2D = unsafe {
                 frame
@@ -383,6 +560,16 @@ impl Session {
                     .cast::<IDirect3DDxgiInterfaceAccess>()?
                     .GetInterface()?
             };
+            #[cfg(wgc_gray_shader)]
+            if let Some(request) = gray {
+                if let Some(image) =
+                    self.gray_reader
+                        .read(&self.device, &self.context, &source, region, request)
+                {
+                    GPU_GRAY_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return Ok(Pixels::Gray(Arc::new(image)));
+                }
+            }
             if self
                 .staging
                 .as_ref()
@@ -437,11 +624,14 @@ impl Session {
             for pixel in image.as_mut().as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
-            Ok(image)
+            Ok(match gray {
+                Some(request) => Pixels::Gray(Arc::new(request.cpu(&image))),
+                None => Pixels::Color(Arc::new(image)),
+            })
         };
-        let image = Arc::new(read().map_err(|e| format!("WGC readback failed: {e}"))?);
+        let image = read().map_err(|e| format!("WGC readback failed: {e}"))?;
         READBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.cached = Some((state.sequence, region, image.clone()));
+        self.cached = Some((state.sequence, region, gray, image.clone()));
         Ok(image)
     }
 }
@@ -462,5 +652,28 @@ impl Drop for Session {
         }
         let _ = self.session.Close();
         let _ = self.pool.Close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_fallback_matches_each_sources_alpha_convention_and_keeps_color() {
+        let source =
+            RgbaImage::from_raw(3, 1, vec![17, 63, 104, 128, 0, 0, 0, 0, 50, 12, 90, 255]).unwrap();
+        let original = source.clone();
+        for mode in [GrayMode::Bt601, GrayMode::Grayscale] {
+            for straight in [false, true] {
+                let gray = GrayRequest { mode, straight }.cpu(&source);
+                let mut reference = original.clone();
+                if straight {
+                    reference.put_pixel(0, 0, image::Rgba([34, 126, 207, 128]));
+                }
+                assert_eq!(*gray.as_raw(), mode.convert(reference.as_raw()));
+                assert_eq!(source, original);
+            }
+        }
     }
 }

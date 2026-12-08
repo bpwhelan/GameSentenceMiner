@@ -1,6 +1,6 @@
 //! One private pipe per capture worker. Replies can arrive out of order
 //! because replay exports continue while capture and source selection proceed.
-use image::RgbaImage;
+use image::DynamicImage;
 use serde_json::{json, Value};
 use std::{collections::HashMap, io, path::Path, process::Stdio, time::Duration};
 use tokio::{
@@ -11,7 +11,7 @@ use tokio::{
 
 pub(super) enum Output {
     Json(Value),
-    Frame(RgbaImage),
+    Frame(DynamicImage),
 }
 
 type Reply = oneshot::Sender<Result<Output, String>>;
@@ -20,8 +20,10 @@ type Request = (&'static str, Value, Reply);
 
 async fn read_frame(
     reader: &mut (impl AsyncRead + Unpin),
-    dimensions: Value,
-) -> io::Result<RgbaImage> {
+    header: &mut Value,
+) -> io::Result<DynamicImage> {
+    let gray = header.get("gray8").is_some();
+    let dimensions = header[if gray { "gray8" } else { "rgba" }].take();
     let [width, height]: [u32; 2] = serde_json::from_value(dimensions)?;
     // Match the capture backends' pixel limit before allocating the payload.
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > 64_000_000 {
@@ -30,9 +32,15 @@ async fn read_frame(
             "Invalid native frame size",
         ));
     }
-    let mut frame = RgbaImage::new(width, height);
-    reader.read_exact(frame.as_mut()).await?;
-    Ok(frame)
+    if gray {
+        let mut frame = image::GrayImage::new(width, height);
+        reader.read_exact(frame.as_mut()).await?;
+        Ok(frame.into())
+    } else {
+        let mut frame = image::RgbaImage::new(width, height);
+        reader.read_exact(frame.as_mut()).await?;
+        Ok(frame.into())
+    }
 }
 
 #[derive(Clone)]
@@ -78,8 +86,8 @@ impl Worker {
                         let Ok(mut message) = serde_json::from_str::<Value>(&line) else { break };
                         let Some(id) = message["id"].as_u64() else { break };
                         // Consume the entire binary payload even if its caller timed out.
-                        let result = if let Some(dimensions) = message.get_mut("rgba") {
-                            let Ok(frame) = read_frame(output.get_mut(), dimensions.take()).await else { break };
+                        let result = if message.get("rgba").is_some() || message.get("gray8").is_some() {
+                            let Ok(frame) = read_frame(output.get_mut(), &mut message).await else { break };
                             Ok(Output::Frame(frame))
                         } else if let Some(error) = message["error"]["message"].as_str() {
                             Err(error.to_owned())
@@ -117,7 +125,7 @@ impl Worker {
         }
     }
 
-    pub async fn receive_frame(rx: Response) -> Result<RgbaImage, String> {
+    pub async fn receive_frame(rx: Response) -> Result<DynamicImage, String> {
         match Self::receive_output("ocr_frame", rx).await? {
             Output::Frame(image) => Ok(image),
             Output::Json(_) => Err("Missing native OCR frame".into()),
@@ -141,6 +149,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::GenericImageView;
 
     #[tokio::test]
     async fn binary_frame_preserves_pixels_and_the_following_reply() {
@@ -148,13 +157,11 @@ mod tests {
         let data = b"{\"rgba\":[2,1]}\n\x0a\xff\x00\x80\x0d\x0a\xfe\xff{\"id\":2}\n";
         for capacity in [1, data.len()] {
             let mut replies = BufReader::with_capacity(capacity, &data[..]).lines();
-            let header: Value =
+            let mut header: Value =
                 serde_json::from_str(&replies.next_line().await.unwrap().unwrap()).unwrap();
-            let frame = read_frame(replies.get_mut(), header["rgba"].clone())
-                .await
-                .unwrap();
+            let frame = read_frame(replies.get_mut(), &mut header).await.unwrap();
             assert_eq!(frame.dimensions(), (2, 1));
-            assert_eq!(frame.as_raw(), &[10, 255, 0, 128, 13, 10, 254, 255]);
+            assert_eq!(frame.as_bytes(), &[10, 255, 0, 128, 13, 10, 254, 255]);
             assert_eq!(
                 replies.next_line().await.unwrap().as_deref(),
                 Some("{\"id\":2}")
@@ -163,9 +170,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn gray_frame_consumes_one_byte_per_pixel() {
+        let mut stream = &b"\x0a\xff{\"id\":2}\n"[..];
+        let frame = read_frame(&mut stream, &mut json!({"gray8":[2,1]}))
+            .await
+            .unwrap();
+        assert_eq!(frame.as_luma8().unwrap().as_raw(), &[10, 255]);
+        assert_eq!(stream, b"{\"id\":2}\n");
+        assert!(read_frame(&mut &[0u8][..], &mut json!({"gray8":[2,1]}))
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
     async fn rejects_truncated_or_invalid_native_frames() {
         for dimensions in [json!([2, 1]), json!([0, 1]), json!([u32::MAX, u32::MAX])] {
-            assert!(read_frame(&mut &[0u8; 4][..], dimensions).await.is_err());
+            assert!(
+                read_frame(&mut &[0u8; 4][..], &mut json!({"rgba":dimensions}))
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
+    /// Compare the real helper and Tokio receiver on a static, colored fixture.
+    /// The caller owns the fixture and supplies an isolated temporary directory.
+    #[tokio::test]
+    #[ignore = "Requires GSM_OCR_PIPE_BENCH with a native helper and a stable test window"]
+    async fn native_ocr_pipe_benchmark() {
+        use gsm_overlay::ocr::GrayMode;
+        let config: Value =
+            serde_json::from_str(&std::env::var("GSM_OCR_PIPE_BENCH").unwrap()).unwrap();
+        let worker = Worker::start(Path::new(config["binary"].as_str().unwrap())).unwrap();
+        let options = &config["options"];
+        let reading = |gray: Option<GrayMode>| {
+            let params = json!({"source_id":options["source_id"],"gray":gray,"continuous":true});
+            Worker::receive_frame(worker.request("ocr_frame", params).unwrap())
+        };
+        for recording in [false, true] {
+            if recording {
+                let status = worker.call("start", options.clone()).await.unwrap();
+                assert_eq!(status["running"], true);
+                println!("Video transport {}", status["video_transport"]);
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            let color = reading(None).await.unwrap();
+            let modes = [None, Some(GrayMode::Bt601), Some(GrayMode::Grayscale)];
+            let references = modes.map(|mode| match mode {
+                Some(mode) => mode.convert(color.as_bytes()),
+                None => color.as_bytes().to_vec(),
+            });
+            let mut times = [vec![], vec![], vec![]];
+            for n in 0..=20 {
+                for i in if n % 2 == 0 { [0, 1, 2] } else { [2, 1, 0] } {
+                    tokio::time::sleep(Duration::from_millis(37)).await;
+                    let start = std::time::Instant::now();
+                    let frame = reading(modes[i]).await.unwrap();
+                    let ms = start.elapsed().as_secs_f64() * 1000.;
+                    assert_eq!(frame.dimensions(), color.dimensions());
+                    assert!(
+                        frame.as_bytes() == references[i],
+                        "pixel mismatch for {:?}",
+                        modes[i]
+                    );
+                    if n != 0 {
+                        times[i].push(ms);
+                    }
+                }
+            }
+            for (i, mut samples) in times.into_iter().enumerate() {
+                samples.sort_by(f64::total_cmp);
+                println!(
+                    "OCR_PIPE {}",
+                    json!({
+                        "recording":recording, "gray":modes[i], "dimensions":color.dimensions(),
+                        "bytes":references[i].len(), "median_ms":(samples[9]+samples[10])/2.,
+                        "p95_ms":samples[18], "count":samples.len()
+                    })
+                );
+            }
+            worker.call("stop", Value::Null).await.unwrap();
         }
     }
 }

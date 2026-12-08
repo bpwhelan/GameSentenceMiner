@@ -50,6 +50,7 @@ pub enum Route {
     AchievedGoals,
     CharacterIndex,
     Dashboard,
+    Vocabulary,
     Overview,
     GoalsProjection,
     LatestGoals,
@@ -121,6 +122,7 @@ impl Route {
             "/api/goals/today" => TodaysGoals,
             "/api/goals/achieved" => AchievedGoals,
             "/api/stats" => Dashboard,
+            "/api/stats/vocabulary" => Vocabulary,
             "/api/stats/all-lines-data" => Overview,
             "/api/goals-projection" => GoalsProjection,
             "/api/goals/latest_goals" => LatestGoals,
@@ -616,6 +618,18 @@ impl Reports {
                     },
                 })
             }
+            Vocabulary => {
+                let start_date = match q.float("start")? {
+                    Some(ts) => local_date(ts)?,
+                    None => self.history.first_rollup_date(&self.database)?
+                        .map(|s| s.parse()).transpose()?.unwrap_or(today),
+                };
+                Request::GlobalWordNovelty(GlobalNoveltyQuery {
+                    start_date: Some(start_date),
+                    end_date: Some(q.float("end")?.map(local_date).transpose()?.unwrap_or(today)),
+                    tokenization_enabled: self.preferences()?.tokenization,
+                })
+            }
             Dashboard | Overview | KanjiGrid | GameStats(_) => {
                 let prefs = self.preferences()?;
                 let Some(configured) = &prefs.cleaner else { return Ok(None); };
@@ -634,6 +648,7 @@ impl Reports {
                             today,
                             session_gap: prefs.gap,
                             filter_year: q.text("year"),
+                            include_current_game: q.get("include_current_game") != Some("false"),
                             start_timestamp: start,
                             end_timestamp: end,
                             include_tokenization: !q.get("include_tokenization").is_some_and(|s| {

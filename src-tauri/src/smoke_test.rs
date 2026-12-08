@@ -1960,6 +1960,47 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         return Err("ocr.get-running-state did not return an object".into());
     }
 
+    if suite == "ocr" {
+        let hub = crate::app_lifecycle::create_hub_window(app)?;
+        let timeout = Duration::from_secs(20);
+        wait_window_ready(app, hub.label(), timeout).await?;
+        let desktop = app.state::<DesktopState>();
+        desktop.evaluate(&hub, r#"
+            for (let i = 0; i < 100; i++) {
+                window.__GSM_DESKTOP_DISPATCH__("app.navigateToTab", ["ocr"]);
+                const open = document.querySelector(".desk-sidebar .desk-popout");
+                if (open) { open.click(); return; }
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+            throw Error("Quick capture pop-out button is missing");
+        "#).await?;
+        let popup = wait_window_ready(app, "gsm-ocr-quick-capture", timeout).await?;
+        desktop.evaluate(&popup, r#"
+            for (let i = 0; i < 100; i++) {
+                const buttons = [...document.querySelectorAll("button")];
+                if (buttons.length === 4 && buttons.every(b => b.disabled && b.getBoundingClientRect().width > 0)) {
+                    window.initialQuickCaptureDocument = true;
+                    return;
+                }
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            throw Error("Expected four quick capture actions with OCR stopped");
+        "#).await?;
+        desktop.evaluate(&hub, "await window.ipcRenderer.invoke('ocr.open-quick-capture', 'Quick capture');").await?;
+        if desktop.evaluate(&popup, "return window.initialQuickCaptureDocument;").await? != true {
+            return Err("Reopening quick capture replaced its document".into());
+        }
+        crate::ocr_coordinator::save_ocr_config(app, &json!({"menuOcrHotkey": "F15"}))?;
+        desktop.evaluate(&popup, r#"
+            for (let i = 0; i < 100; i++) {
+                if ([...document.querySelectorAll("kbd")].some(k => k.textContent === "F15")) return;
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            throw Error("Quick capture did not receive the changed shortcut");
+        "#).await?;
+        popup.close().map_err(|err| err.to_string())?;
+    }
+
     if matches!(suite, "ocr-flow" | "ocr-hotkeys" | "ocr-preview") {
         return run_ocr_flow_smoke(app, &bus_info).await;
     }
@@ -2487,6 +2528,29 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
                     monitor.label
                 ));
             }
+            #[cfg(windows)]
+            {
+                use crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL;
+                host.open_texthooker(app)?;
+                let feed = app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL)
+                    .ok_or("Text Feed window missing")?;
+                host.hide_aux_window(app, OVERLAY_TEXTHOOKER_LABEL);
+                // Simulate Windows relocating the hidden window without a
+                // lasting change to the monitor list or capture settings.
+                feed.set_size(tauri::PhysicalSize::new(640u32, 480u32))
+                    .map_err(|e| e.to_string())?;
+                feed.set_position(tauri::PhysicalPosition::new(40, 40))
+                    .map_err(|e| e.to_string())?;
+                host.open_texthooker(app)?;
+                let position = feed.outer_position().map_err(|e| e.to_string())?;
+                let size = feed.inner_size().map_err(|e| e.to_string())?;
+                host.hide_aux_window(app, OVERLAY_TEXTHOOKER_LABEL);
+                if position != main_win.outer_position().map_err(|e| e.to_string())?
+                    || size != main_win.inner_size().map_err(|e| e.to_string())?
+                {
+                    return Err(format!("Text Feed reopened at {position:?} {size:?} on target {}", monitor.label));
+                }
+            }
         }
         evaluate_raw(app, &main_win, include_str!("../smoke/overlay.js")).await?;
         evaluate_raw(app, &main_win, "window.__gsmSmokeOverlay.geometry()").await?;
@@ -2513,12 +2577,16 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
             "active",
         ] {
             let previous_samples = evaluate_raw(app, &main_win, "window.__gsmNativePointerSamples").await?;
-            host.present_session(app, &json!({
+            let _ = host.present_session(app, &json!({
                 "scene":"Guide game", "available": !matches!(state, "closed" | "minimized"),
                 "window_state":{"type":"window_state", "data":state, "game":"Guide game",
                     "target_hwnd":fixture_hwnd, "occlusion_rects":[]}
-            })).await;
+            }));
             let expected = matches!(state, "active" | "background");
+            // A hidden WebView may acknowledge a previous frame after refocus.
+            let stale = if expected { "minimized" } else { "active" };
+            host.handle_send(app, OVERLAY_MAIN_LABEL, "window-state-changed",
+                &[json!({"state":stale,"game":"Guide game","targetHwnd":fixture_hwnd})]).await;
             let mut matched = false;
             for _ in 0..40 {
                 tokio::time::sleep(Duration::from_millis(25)).await;
@@ -2690,8 +2758,24 @@ async fn smoke_overlay_clickthrough(app: &AppHandle, window: &WebviewWindow) -> 
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }
-    evaluate_raw(app, window, "window.__gsmClickthrough.cleanup()").await?;
+    // Reproduce the native foreground ownership a click inside the popup gives
+    // WebView2, with automatic lookup focus disabled and the real mouse untouched.
+    let game = crate::app_lifecycle::create_hub_window(app)?;
+    game.show().map_err(|e| e.to_string())?;
+    evaluate_raw(app, window, "window.__gsmClickthrough.point('popup')").await?;
+    crate::window_platform::apply(window, "focus", &Value::Null)?;
+    if !crate::window_platform::is_foreground_window(window) {
+        return Err("Could not focus the lookup fixture".into());
+    }
     host.handle_send(app, OVERLAY_MAIN_LABEL, "yomitan-event", &[json!(false)]).await;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !crate::window_platform::is_foreground_window(&game) {
+        if Instant::now() >= deadline {
+            return Err("Dismissing the focused popup did not return focus to the game".into());
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    evaluate_raw(app, window, "window.__gsmClickthrough.cleanup()").await?;
     // Let visibility messages complete before checking the actual native timer.
     for visible in [false, true, false, true] {
         if visible { window.show() } else { window.hide() }.map_err(|e| e.to_string())?;

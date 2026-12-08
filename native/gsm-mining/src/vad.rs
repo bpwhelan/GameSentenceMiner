@@ -1,4 +1,4 @@
-//! Native ONNX Voice Activity Detection: FireRedVAD (Kaldi 80-bin Fbank + CMVN) and Silero VAD v6.
+//! Native ONNX Voice Activity Detection: FireRedVAD (Kaldi 80-bin Fbank + CMVN) and Silero VAD v6.3.
 //! Whisper VAD has been retired in the Rust mining stack.
 use crate::config::{ProfileConfig, FIRERED, OFF, SILERO};
 use crate::ffmpeg::MediaTools;
@@ -884,7 +884,7 @@ impl VadSystem {
             if let Some(eng) = guard.as_ref() {
                 models.push(VadModelSnapshot {
                     id: "vad_silero",
-                    name: "Silero VAD v6",
+                    name: "Silero VAD v6.3",
                     file_bytes: eng.file_bytes,
                     estimated_ram_bytes: eng.estimated_ram_bytes,
                     idle_seconds: now.saturating_duration_since(eng.last_used).as_secs(),
@@ -1173,8 +1173,7 @@ impl VadSystem {
         if model == OFF || model.is_empty() {
             return VadResult::new(false, 0.0, 0.0, OFF);
         }
-        let use_filters = model == SILERO;
-        let pcm = match Self::decode_input_audio(media, input_audio, use_filters) {
+        let pcm = match Self::decode_input_audio(media, input_audio) {
             Ok(samples) => samples,
             Err(e) => {
                 let mut r = VadResult::new(false, 0.0, 0.0, model);
@@ -1227,7 +1226,6 @@ impl VadSystem {
     fn decode_input_audio(
         media: &MediaTools,
         input_audio: &Path,
-        use_filters: bool,
     ) -> Result<Vec<i16>, String> {
         if !input_audio.is_file() {
             return Err(format!("Input audio does not exist: '{}'", input_audio.display()));
@@ -1236,7 +1234,7 @@ impl VadSystem {
         if in_size == 0 {
             return Err(format!("Input audio is empty: '{}'", input_audio.display()));
         }
-        media.decode_vad_audio(input_audio, use_filters)
+        media.decode_vad_audio(input_audio)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1445,6 +1443,24 @@ mod tests {
         let si = vad.detect_silero_wav(&wav).unwrap();
         assert!(fr.is_empty(), "silence should produce no FireRed speech: {fr:?}");
         assert!(si.is_empty(), "silence should produce no Silero speech: {si:?}");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg on PATH"]
+    fn silero_keeps_the_final_phrase_over_long_background_music() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let input = repo.join("tests/assets/firered/long_background_139s.opus");
+        let dir = tempfile::tempdir().unwrap();
+        let media = MediaTools::discover(None, dir.path().into());
+        let vad = VadSystem::new(vec![repo.join("resources/assets")]);
+        let mut cfg = ProfileConfig::default();
+        cfg.vad.selected_vad_model_v2 = SILERO.into();
+        let result = vad.trim_audio_with_vad(
+            &media, &input, &dir.path().join("trimmed.opus"), None, false, &cfg,
+        );
+        assert!(result.success, "{result:?}");
+        let end = result.segments.last().unwrap().end;
+        assert!((3.5..4.0).contains(&end), "detected speech ended at {end}s");
     }
 
     #[test]

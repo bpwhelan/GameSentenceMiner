@@ -6,7 +6,6 @@ use crate::{
     Result,
 };
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone};
-use flate2::read::ZlibDecoder;
 use indexmap::IndexMap;
 use rusqlite::{params, types::ValueRef, Connection};
 use serde::Deserialize;
@@ -62,7 +61,7 @@ fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
-fn val_str(val: ValueRef<'_>) -> String {
+pub(super) fn val_str(val: ValueRef<'_>) -> String {
     match val {
         ValueRef::Null => String::new(),
         ValueRef::Text(b) => String::from_utf8_lossy(b).into_owned(),
@@ -306,8 +305,7 @@ pub(super) fn fetch_live_and_archived_lines(
             let gid = val_str(row.get_ref(0)?);
             let gname = val_str(row.get_ref(1)?);
             let blob = row.get_ref(2)?.as_blob()?;
-            let events: Vec<ArchivedLineEvent> =
-                serde_json::from_reader(std::io::BufReader::new(ZlibDecoder::new(blob)))?;
+            let events: Vec<ArchivedLineEvent> = crate::stats::decode_archive_day(blob)?;
             for ArchivedLineEvent(ts, chars, cards, ..) in events {
                 if start.is_some_and(|s| ts < s) || end.is_some_and(|e| ts > e) {
                     continue;
@@ -1192,6 +1190,8 @@ pub struct DashboardStatsQuery {
     pub end_timestamp: Option<f64>,
     #[serde(default = "default_true")]
     pub include_tokenization: bool,
+    #[serde(default = "default_true")]
+    pub include_current_game: bool,
     #[serde(default)]
     pub tokenization_enabled: bool,
 }
@@ -2096,14 +2096,11 @@ impl DashboardStatsQuery {
         }
 
         // Current game stats
-        let current_game_stats = self.build_current_game_stats(
-            conn,
-            timestamp,
-            &today_lines,
-            &today_breaks,
-            &rollups,
-            &today_str,
-        )?;
+        let current_game_stats = if self.include_current_game {
+            self.build_current_game_stats(conn, timestamp, &today_lines, &today_breaks, &rollups, &today_str)?
+        } else {
+            json!({})
+        };
 
         // All games summary
         let all_games_hours = c_time / 3600.0;

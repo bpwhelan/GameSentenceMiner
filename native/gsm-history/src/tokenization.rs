@@ -684,12 +684,21 @@ impl WordDetailQuery {
 
 pub fn words_by_game(tx: &Transaction<'_>, limit: i64) -> Result<Value> {
     let limit = limit.min(100);
-    let src = word_occurrence_source(has_archives(tx));
+    let archive = if has_archives(tx) {
+        "UNION ALL SELECT d.game_name,a.word_id FROM archived_game_days d
+         CROSS JOIN archived_word_stats a ON a.game_id=d.game_id AND a.date=d.date"
+    } else {
+        ""
+    };
+    // Visit each line once. Look up part of speech after deduplicating the
+    // (scene, word) pairs, instead of once per occurrence.
     let mut stmt = tx.prepare(&format!(
-        "SELECT gl.game_name, COUNT(DISTINCT gl.word_id) AS unique_words \
-         FROM ({src}) gl JOIN words w ON w.id = gl.word_id \
-         WHERE w.pos NOT IN ('記号', 'その他') \
-         GROUP BY gl.game_name ORDER BY unique_words DESC LIMIT ?1"
+        "WITH pairs AS (SELECT DISTINCT game_name,word_id FROM (
+            SELECT l.game_name,o.word_id FROM game_lines l
+            CROSS JOIN word_occurrences o ON o.line_id=l.id {archive}))
+         SELECT p.game_name,count(*) AS unique_words FROM pairs p
+         CROSS JOIN words w ON w.id=p.word_id WHERE w.pos NOT IN ('記号','その他')
+         GROUP BY p.game_name ORDER BY unique_words DESC LIMIT ?1"
     ))?;
     let games: Vec<Value> = stmt
         .query_map([limit], |r| {

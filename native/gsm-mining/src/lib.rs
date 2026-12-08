@@ -4,7 +4,7 @@
 //! - Process pause silence removal & timeline mapping (`pause_gaps`)
 //! - FFmpeg/FFprobe media extraction, screenshots, AVIF/WebP animations (`ffmpeg`, `avif_sizing`)
 //! - Saved clips loading & card matching (`clips`)
-//! - Native ONNX VAD: FireRedVAD + Silero VAD v6 (`vad`)
+//! - Native ONNX VAD: FireRedVAD + Silero VAD (`vad`)
 //! - Multi-provider AI prompting, caching, study presets, overlay block translation (`ai`)
 //! - AnkiBeacon push receiver & single-port HTTP/WebSocket reverse proxy gateway (`beacon`, `gateway`)
 //! - Field policies, media asset rules, reuse cache, and replay audio extraction (`policy`)
@@ -79,7 +79,7 @@ mod bench_tests {
         let cfg = ProfileConfig::default();
         let rss_before_mb = current_rss_mb();
 
-        // 1. FireRedVAD & Silero VAD v6 on 10s 16kHz audio (160,000 samples)
+        // 1. FireRedVAD & Silero VAD on 10s 16kHz audio (160,000 samples)
         let assets_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../resources/assets");
         let vad = VadSystem::new(vec![assets_root]);
@@ -240,7 +240,7 @@ mod bench_tests {
         println!(
             "\n=== RUST GSM-MINING BENCHMARKS (release) ===\n\
              FireRedVAD (10s 16kHz audio):     {firered_ms:8.3} ms/call\n\
-             Silero VAD v6 (10s 16kHz audio):  {silero_ms:8.3} ms/call\n\
+             Silero VAD (10s 16kHz audio):     {silero_ms:8.3} ms/call\n\
              Pause-Gap Splice (60s 48kHz 2ch): {pause_ms:8.3} ms/call\n\
              Card-to-Line Match (250 lines):   {match_us:8.2} us/card\n\
              AnkiBeacon HTTP POST (loopback):  {beacon_http_ms:8.3} ms/req\n\

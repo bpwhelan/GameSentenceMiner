@@ -30,6 +30,7 @@ vi.mock('@xterm/xterm', () => ({
         loadAddon() {}
         open() {}
         write(data: string) { terminalWriteMock(data); }
+        reset() { terminalWriteMock.mockClear(); }
         dispose() {}
         hasSelection() {
             return false;
@@ -387,7 +388,9 @@ describe('App install-session integration', () => {
         expect(data).not.toContain('History 199\r\n');
     });
 
-    it('parses origin-tagged Python and Rust logs, filters BACKGROUND in simple mode, and replays recent logs without duplicates', async () => {
+    it('simplifies recent and live logs and restores full diagnostics in Advanced without duplicates', async () => {
+        const scan = '2026-12-07 15:38:39 | INFO       | Overlay OCR | total 18ms | OCR 11ms | capture 4ms | tries 1';
+        const detail = '2026-12-07 15:38:39 | INFO       | Overlay OCR complete: mida_vocr sent 1 text boxes (total: 18ms, queue: 0ms, frame: 4ms (native), resize: 0ms, OCR: 11ms, other: 2ms, tries: 1, source: texthook). Overlay OCR areas active for Game.';
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') return null;
             if (channel === 'changelog.getPendingDesktopUpdate') return null;
@@ -428,6 +431,8 @@ describe('App install-session integration', () => {
                 listener({}, { seq: 3, message: '[py:backend] 2026-11-19 12:30:03 | ANKI       | INFO       | Card updated', source: 'py:backend' });
                 listener({}, { seq: 4, message: '[py:backend] UpdateProgress: 2/4 Syncing', source: 'py:backend' });
                 listener({}, { seq: 6, message: '[rust:text-intake] 2026-11-19 12:30:05 | TEXT_RECEIVED | Line received from [agent]: こんにちは', level: 'TEXT_RECEIVED', source: 'rust:text-intake' });
+                listener({}, { seq: 7, message: '[rust:overlay] ' + detail, simpleMessage: scan, source: 'rust:overlay' });
+                listener({}, { seq: 8, message: 'Source without an embedded prefix', source: 'rust:audio' });
             }
             for (const listener of listeners.get('terminal-error') ?? []) {
                 listener({}, { seq: 5, message: '[rust:obs] 2026-11-19 12:30:04 | ERROR      | Connection lost', source: 'rust:obs' });
@@ -437,16 +442,34 @@ describe('App install-session integration', () => {
         const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
         await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 
-        const written = terminalWriteMock.mock.calls.map(([data]) => data).join('');
+        const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
+        const written = output();
         expect(written.match(/Desktop started/g)).toHaveLength(1);
-        expect(written).toContain('\x1b[38;5;208m[rust:startup]\x1b[0m');
-        expect(written).toContain('\x1b[93m[py:backend]\x1b[0m');
+        expect(written).not.toMatch(/\[(rust|py):/);
         expect(written).toContain('Card updated');
-        expect(written).toContain('\x1b[38;5;208m[rust:text-intake]\x1b[0m \x1b[36m2026-11-19 12:30:05 | TEXT_RECEIVED | Line received from [agent]: こんにちは\r\n\x1b[0m');
+        expect(written).toContain('\x1b[36m2026-11-19 12:30:05 | TEXT_RECEIVED | Line received from [agent]: こんにちは\r\n\x1b[0m');
         expect(written).toContain('Update: [############------------] 50% Syncing');
-        expect(written).toContain('\x1b[38;5;208m[rust:obs]\x1b[0m');
         expect(written).toContain('\x1b[91m2026-11-19 12:30:04 | ERROR      | Connection lost');
         expect(written).not.toContain('Hidden in simple mode');
+        expect(written).toContain(scan);
+        expect(written).not.toMatch(/mida_vocr|queue:|areas active/);
+
+        const toggle = container.querySelector<HTMLButtonElement>('.console-mode-toggle')!;
+        await act(async () => { toggle.click(); });
+        const advanced = output();
+        expect(advanced.match(/Desktop started/g)).toHaveLength(1);
+        expect(advanced).toContain('\x1b[38;5;208m[rust:startup]\x1b[0m');
+        expect(advanced).toContain('\x1b[93m[py:backend]\x1b[0m');
+        expect(advanced).toContain('\x1b[38;5;208m[rust:text-intake]\x1b[0m \x1b[36m2026-11-19 12:30:05 | TEXT_RECEIVED');
+        expect(advanced).toContain('\x1b[38;5;208m[rust:obs]\x1b[0m');
+        expect(advanced).toContain('[rust:audio]');
+        expect(advanced).toContain('Hidden in simple mode');
+        expect(advanced).toContain('[rust:overlay]');
+        expect(advanced).toContain(detail);
+        expect(advanced).not.toContain(scan);
+
+        await act(async () => { toggle.click(); });
+        expect(output()).toBe(written);
     });
 
     it('loads stats from the configured port and releases the page on leaving the tab', async () => {

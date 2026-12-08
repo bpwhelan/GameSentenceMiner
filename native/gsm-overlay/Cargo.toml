@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 gsm-downloads = { path = "../gsm-downloads" }
+gsm-ocr-frame = { path = "../gsm-ocr-frame" }
 anyhow = "1"
 base64 = "0.22"
 tempfile = "3"

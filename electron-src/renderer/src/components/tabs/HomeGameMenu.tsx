@@ -10,26 +10,28 @@ interface HomeGameMenuProps {
   current: boolean;
   onClose: () => void;
   onRename: (scene: ObsScene) => void;
+  onChangeWindow: (scene: ObsScene, anchor: HTMLButtonElement, kind: string) => void;
   onRemove: (scene: ObsScene) => Promise<void>;
   onSwitchCaptureMode?: (scene: ObsScene, mode: ObsCaptureMode) => Promise<void>;
   onCaptureWizard: () => void;
 }
 
-export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onRemove, onSwitchCaptureMode, onCaptureWizard }: HomeGameMenuProps) {
+export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onChangeWindow, onRemove, onSwitchCaptureMode, onCaptureWizard }: HomeGameMenuProps) {
   const t = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(false);
   const workingRef = useRef(false);
   const [position, setPosition] = useState({ left: 0, top: 0 });
-  const [mode, setMode] = useState<ObsCaptureMode | null>(null);
+  const [windowKind, setWindowKind] = useState<string | null>(null);
+  const mode = windowKind === "window_capture" || windowKind === "game_capture" ? windowKind : null;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!onSwitchCaptureMode) return;
     let cancelled = false;
-    void invokeIpc<ObsCaptureMode | null>("obs.getSceneCaptureMode", scene.id)
-      .then(value => { if (!cancelled) setMode(value === "window_capture" || value === "game_capture" ? value : null); })
+    const channel = onSwitchCaptureMode && window.gsmEnv?.platform === "win32" ? "obs.getSceneCaptureMode" : "obs.getSceneWindowKind";
+    void invokeIpc<string | null>(channel, scene.id)
+      .then(value => { if (!cancelled) setWindowKind(value); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [scene.id, onSwitchCaptureMode]);
@@ -43,7 +45,7 @@ export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onRemo
       left: Math.max(margin, Math.min(target.right + margin, window.innerWidth - bounds.width - margin)),
       top: Math.max(margin, Math.min(target.top, window.innerHeight - bounds.height - margin)),
     });
-  }, [anchor, mode, current, failed]);
+  }, [anchor, windowKind, current, failed]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -98,6 +100,8 @@ export function HomeGameMenu({ scene, anchor, current, onClose, onRename, onRemo
       }}>
       <div className="home-game-menu__title">{scene.name}</div>
       <button type="button" role="menuitem" disabled={busy} onClick={() => { dismiss(); onRename(scene); }}>{t("home.obs.rename")}</button>
+      {windowKind && <button type="button" role="menuitem" disabled={busy} aria-haspopup="dialog"
+        onClick={() => { dismiss(); onChangeWindow(scene, anchor, windowKind); }}>{t("home.workspace.changeWindow")}</button>}
       {current && <button type="button" role="menuitem" disabled={busy} onClick={() => { dismiss(); onCaptureWizard(); }}>{t("home.obs.runCaptureWizard")}</button>}
       {onSwitchCaptureMode && mode && <button type="button" role="menuitem" disabled={busy} onClick={() => void perform(() => onSwitchCaptureMode(scene, mode))}>
         {t(mode === "window_capture" ? "home.obs.switchToGameCapture" : "home.obs.switchToWindowCapture")}

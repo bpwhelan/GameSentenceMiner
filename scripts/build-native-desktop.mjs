@@ -4,6 +4,7 @@ import {execFileSync, spawn} from 'node:child_process';
 import {signingEnvironment} from './native-signing.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
 import {macSidecarDir, macSidecars, nativeTargetDirectory} from './native-paths.mjs';
+import {macScreenAILibrary} from './build-screenai.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2),signed=args.includes('--signed');
@@ -41,12 +42,13 @@ if (process.platform === 'darwin') {
   if (portablePreview || (!environment.APPLE_SIGNING_IDENTITY && !environment.APPLE_CERTIFICATE)) {
     config.bundle.macOS = {signingIdentity: '-'};
   }
+  config.bundle.macOS ??= {};
+  config.bundle.macOS.frameworks = [macScreenAILibrary];
 }
 const macOrt = process.platform === 'darwin' && process.arch === 'x64' && environment.GSM_MACOS_ORT_DIR;
 if (macOrt) {
   const library = path.join(macOrt, 'libonnxruntime.1.24.2.dylib');
-  config.bundle.macOS ??= {};
-  config.bundle.macOS.frameworks = [library];
+  config.bundle.macOS.frameworks.push(library);
   config.bundle.resources = {
     [path.join(macOrt, 'LICENSE')]: 'onnxruntime/LICENSE',
     [path.join(macOrt, 'ThirdPartyNotices.txt')]: 'onnxruntime/ThirdPartyNotices.txt',

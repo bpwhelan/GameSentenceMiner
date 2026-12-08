@@ -15,5 +15,6 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=src/session/windows_gpu.cpp");
+    println!("cargo:rerun-if-changed=../gsm-ocr-frame/src/gray_shader.h");
     println!("cargo:rerun-if-changed=vendor/nv-codec-headers/nvEncodeAPI.h");
 }

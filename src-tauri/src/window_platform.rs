@@ -33,6 +33,17 @@ pub fn is_capture_target_focused(id: u64) -> bool {
     })
 }
 
+pub fn is_foreground_window(window: &WebviewWindow) -> bool {
+    // Keyboard focus can be inside a WebView2 child while its top-level
+    // overlay HWND still owns the foreground.
+    #[cfg(windows)]
+    {
+        window.hwnd().is_ok_and(|hwnd| is_capture_target_focused(hwnd.0 as usize as u64))
+    }
+    #[cfg(not(windows))]
+    window.is_focused().unwrap_or(false)
+}
+
 // GTK, AppKit and window subclasses must be touched on their owning UI thread.
 pub fn apply(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), String> {
     let action = action.to_owned();

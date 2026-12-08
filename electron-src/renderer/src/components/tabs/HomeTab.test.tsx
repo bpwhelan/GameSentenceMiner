@@ -685,6 +685,51 @@ describe("HomeTab", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", expect.anything());
   });
 
+  it.each([false, true])("changes an inactive game's window using native capture %s", async (native) => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scenes = [{ id: "active", name: "Playing" }, { id: "edit", name: "Saved game" }];
+    let fail = true;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.native.preference") return { active: native };
+      if (channel === "obs.getScenes") return scenes;
+      if (channel === "obs.getActiveScene") return scenes[0];
+      if (channel === "obs.getSceneCaptureMode") return "game_capture";
+      if (channel === "obs.getSceneWindowKind") return "window";
+      if (channel === "obs.getWindows") return [
+        { title: "Replacement", value: "replacement", targetKind: "window" },
+        { title: "Monitor", value: "display", targetKind: "monitor" },
+      ];
+      if (channel === "obs.changeSceneWindow" && fail) throw new Error("disconnected");
+      return fallback(channel);
+    });
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    const openPicker = async () => {
+      const menu = await openGameMenu(container, "edit");
+      await act(async () => Array.from(menu.querySelectorAll("button")).find(b => b.textContent === "Change window")!.click());
+      return container.querySelector<HTMLElement>("#home-new-capture")!;
+    };
+    let dialog = await openPicker();
+    expect(dialog.textContent).toContain("Choose the window to capture for Saved game.");
+    expect(dialog.querySelector('[data-window-value="display"]')).toBeNull();
+    expect(dialog.querySelector("#home-scene-name-override")).toBeNull();
+    await act(async () => selectCaptureTarget(dialog, "replacement"));
+    await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(invokeMock.mock.calls.some(([channel]) => channel === "obs.changeSceneWindow")).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector('[data-game-menu-id="edit"]'));
+    dialog = await openPicker();
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    await act(async () => selectCaptureTarget(dialog, "replacement"));
+    await act(async () => submit.click());
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("change the capture window");
+    fail = false;
+    await act(async () => submit.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.changeSceneWindow", expect.objectContaining({ sceneUuid: "edit", value: "replacement" }));
+    expect(invokeMock.mock.calls.some(([channel]) => ["obs.createScene", "obs.switchScene.id"].includes(channel))).toBe(false);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Playing");
+  });
+
   it("removes an unselected game from its own menu and preserves the current game", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     let scenes = [{ id: "current", name: "Current Game" }, { id: "other", name: "Other Game" }];

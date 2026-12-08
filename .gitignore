@@ -154,6 +154,7 @@ electron-src/assets/prerelease.json
 /native/windows-speech-recognition/bin/x64/*.exe
 /native/gsm-native/target
 /native/gsm-overlay/target
+/native/screenai/
 /GameSentenceMiner/_native*.pyd
 /GameSentenceMiner/_native*.pyd~
 /GameSentenceMiner/_native*.so

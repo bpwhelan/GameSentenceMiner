@@ -27,6 +27,11 @@ class KanjiGridRenderer {
             return;
         }
         
+        this.container.addEventListener('click', event => {
+            const item = event.target.closest('.kanji-cell')?.kanjiItem;
+            if (item) (this.config.clickHandler || this.defaultClickHandler)(item);
+        });
+
         // Sorting state
         this.currentKanjiData = null;
         this.sortingConfigs = [];
@@ -210,10 +215,9 @@ class KanjiGridRenderer {
         // Add flat-mode class for CSS Grid layout
         this.container.classList.add('flat-mode');
         
-        kanjiList.forEach(item => {
-            const cell = this.createKanjiCell(item);
-            this.container.appendChild(cell);
-        });
+        const cells = document.createDocumentFragment();
+        for (const item of kanjiList) cells.appendChild(this.createKanjiCell(item));
+        this.container.appendChild(cells);
     }
     
     /**
@@ -245,11 +249,11 @@ class KanjiGridRenderer {
             
             // Handle leftover kanji (add as additional group if exists)
             if (config.leftover_group) {
-                const leftoverKanji = Array.from(kanjiMap.values()).filter(item => {
-                    return !groups.some(group =>
-                        group.characters && group.characters.includes(item.kanji)
-                    );
-                });
+                const grouped = new Set();
+                for (const group of groups) {
+                    for (const kanji of group.characters || '') grouped.add(kanji);
+                }
+                const leftoverKanji = Array.from(kanjiMap.values()).filter(item => !grouped.has(item.kanji));
                 
                 if (leftoverKanji.length > 0) {
                     groups = [...groups, {
@@ -365,12 +369,8 @@ class KanjiGridRenderer {
         // Add tooltip
         cell.title = `${item.kanji}: ${item.frequency} encounters`;
         
-        // Add click handler
-        const clickHandler = this.config.clickHandler || this.defaultClickHandler;
-        if (clickHandler) {
-            cell.style.cursor = 'pointer';
-            cell.addEventListener('click', () => clickHandler(item));
-        }
+        cell.style.cursor = 'pointer';
+        cell.kanjiItem = item;
         
         return cell;
     }

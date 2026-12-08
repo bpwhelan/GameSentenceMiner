@@ -4,8 +4,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {nativeTargetDirectory, pruneAgentRuntimeArchives, root} from './native-paths.mjs';
 import {packageAgentRuntime} from './package-agent-runtime.mjs';
+import {buildScreenAI} from './build-screenai.mjs';
 
 export async function buildNativeHelpers(profile) {
+  await buildScreenAI({required: false});
   const inputTarget = await nativeTargetDirectory({manifest: 'GSM_Overlay/input_server/Cargo.toml'});
   const agentTarget = await nativeTargetDirectory({manifest: 'native/gsm-agent/Cargo.toml'});
   const agentFlags = profile === 'release' ? ['--release'] : [];

@@ -21,6 +21,11 @@ assert.equal(minimum, '14.0');
 assert.ok(property('NSScreenCaptureUsageDescription'));
 run('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', bundle]);
 const binaries = [desktop, ...macSidecars.map(name => path.join(bin, name))];
+const screenAI = path.join(bin, 'gsm-screenai');
+binaries.push(path.join(contents, 'Frameworks/libtensorflowlite_c.dylib'));
+assert.ok(run('/usr/bin/otool', ['-L', screenAI]).includes('@rpath/libtensorflowlite_c.dylib'));
+assert.ok(run('/usr/bin/otool', ['-l', screenAI]).includes('path @executable_path/../Frameworks (offset'));
+fs.accessSync(path.join(contents, 'Resources/app/native/screenai/LICENSE.TensorFlowLite'));
 if (arch === 'x86_64') {
   const library = 'libonnxruntime.1.24.2.dylib';
   binaries.push(path.join(contents, 'Frameworks', library));
@@ -52,4 +57,4 @@ if (process.env.EXPECT_NOTARIZATION === 'true') {
   run('/usr/bin/xcrun', ['stapler', 'validate', bundle]);
   run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle]);
 }
-console.log(`Verified ${path.basename(bundle)} (${arch}) and both native helpers.`);
+console.log(`Verified ${path.basename(bundle)} (${arch}) and its native helpers.`);

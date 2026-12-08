@@ -7,6 +7,7 @@ pub(crate) mod video;
 pub use remote::RemoteInput;
 
 use crate::audio_target;
+use gsm_ocr_frame::GrayMode;
 pub use crate::export::ExportJob;
 use crate::export::ReplayAudio;
 use crate::longplay::{Archive, ArchiveInfo};
@@ -201,9 +202,24 @@ enum Input {
     Android(remote::Decoder),
 }
 
+pub enum Snapshot {
+    Color(Arc<Frame>),
+    Gray { width: u32, height: u32, pixels: Vec<u8> },
+}
+
+impl Snapshot {
+    pub fn color(self) -> Result<Arc<Frame>> {
+        match self {
+            Self::Color(frame) => Ok(frame),
+            Self::Gray { .. } => Err(error("capture", "Expected a color snapshot")),
+        }
+    }
+}
+
 struct SnapshotRequest {
     uncropped: bool,
-    reply: std::sync::mpsc::SyncSender<Result<Arc<Frame>>>,
+    gray: Option<GrayMode>,
+    reply: std::sync::mpsc::SyncSender<Result<Snapshot>>,
 }
 type SnapshotRequests = std::sync::mpsc::Sender<SnapshotRequest>;
 
@@ -471,14 +487,14 @@ impl Session {
     }
 
     pub fn frame(&self) -> Result<Arc<Frame>> {
-        self.request_frame(false)
+        self.request_frame(false, None)?.color()
     }
 
     pub fn uses_direct_gpu(&self) -> bool {
         self.snapshots.is_some()
     }
 
-    fn request_frame(&self, uncropped: bool) -> Result<Arc<Frame>> {
+    fn request_frame(&self, uncropped: bool, gray: Option<GrayMode>) -> Result<Snapshot> {
         if let Some(requests) = self
             .snapshots
             .as_ref()
@@ -486,13 +502,13 @@ impl Session {
         {
             let (reply, response) = std::sync::mpsc::sync_channel(1);
             requests
-                .send(SnapshotRequest { uncropped, reply })
+                .send(SnapshotRequest { uncropped, gray, reply })
                 .map_err(|_| error("capture", "GPU capture stopped"))?;
             return response
                 .recv_timeout(Duration::from_secs(2))
                 .map_err(|_| error("capture", "GPU snapshot timed out"))?;
         }
-        Ok(lock(&self.shared.latest).frame.clone())
+        Ok(Snapshot::Color(lock(&self.shared.latest).frame.clone()))
     }
 
     pub fn set_presentation(&self, request: Option<CaptureRequest>) {
@@ -500,11 +516,20 @@ impl Session {
     }
 
     pub fn uncropped_game_frame(&self) -> Result<Option<Arc<Frame>>> {
+        self.game_snapshot(None)?.map(Snapshot::color).transpose()
+    }
+
+    pub fn game_snapshot(&self, gray: Option<GrayMode>) -> Result<Option<Snapshot>> {
         if self.options.crop.is_some() && self.snapshots.is_none() {
             return Ok(None);
         }
-        let frame = self.request_frame(true)?;
-        Ok((frame.info.source_id == self.options.source_id).then_some(frame))
+        let snapshot = self.request_frame(true, gray)?;
+        if let Snapshot::Color(frame) = &snapshot {
+            if frame.info.source_id != self.options.source_id {
+                return Ok(None);
+            }
+        }
+        Ok(Some(snapshot))
     }
 
     pub fn recording_source(&self, source: &str) -> bool {
@@ -752,6 +777,15 @@ impl FrameWriter {
         }
     }
 
+    fn wait_until(&mut self, _state: &Shared, deadline: Instant) -> Result<()> {
+        #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+        if let Self::Gpu(writer) = self {
+            return writer.wait_until(_state, deadline);
+        }
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        Ok(())
+    }
+
     fn finish(&mut self, count: u64, skipped: bool) -> Result<()> {
         match self {
             Self::Pipe { input, output, .. } => {
@@ -787,7 +821,7 @@ fn write_frames(
     // The startup handshake committed tick zero to the live encoder.
     let mut count = 1u64;
     state.frames.store(count, Ordering::SeqCst);
-    thread::sleep(interval);
+    writer.wait_until(state, origin + interval)?;
     while !state.stop.load(Ordering::SeqCst) {
         let required = count <= state.flush_through.load(Ordering::Acquire)
             || count.is_multiple_of(segment_ticks) || (count + 1).is_multiple_of(segment_ticks);
@@ -816,7 +850,7 @@ fn write_frames(
                 "Recording cannot keep up; lower the capture frame rate",
             ));
         }
-        thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        writer.wait_until(state, deadline)?;
     }
     writer.finish(count, skipped)
 }

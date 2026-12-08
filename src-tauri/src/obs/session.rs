@@ -58,7 +58,7 @@ struct Control {
     replay_seconds: Option<u32>,
     profiles: Profiles,
     #[cfg(windows)]
-    native_window: super::window_state::Sampler,
+    native_output: Option<bool>,
     smoke_fixture: bool,
 }
 
@@ -68,10 +68,15 @@ pub(super) struct Session {
     recycled: watch::Sender<crate::recycled_lines::Context>,
     wake: Notify,
     #[cfg(windows)]
-    coverage_exclusions: std::sync::RwLock<super::window_state::CoverageExclusions>,
+    window_tracker: Mutex<super::window_state::WindowTracker>,
+    #[cfg(windows)]
+    coverage_exclusions: std::sync::RwLock<std::sync::Arc<super::window_state::CoverageExclusions>>,
     #[cfg(windows)]
     pub(super) window_hooks: std::sync::atomic::AtomicBool,
+    #[cfg(windows)]
     pub(super) window_dirty: Notify,
+    #[cfg(windows)]
+    pub(super) window_focus: Notify,
 }
 
 impl Default for Session {
@@ -87,10 +92,15 @@ impl Default for Session {
             recycled: watch::channel(Default::default()).0,
             wake: Notify::new(),
             #[cfg(windows)]
+            window_tracker: Default::default(),
+            #[cfg(windows)]
             coverage_exclusions: Default::default(),
             #[cfg(windows)]
             window_hooks: Default::default(),
+            #[cfg(windows)]
             window_dirty: Notify::new(),
+            #[cfg(windows)]
+            window_focus: Notify::new(),
         }
     }
 }
@@ -108,7 +118,6 @@ impl Session {
         status: &Value,
         paths: &super::config::Paths,
     ) -> Option<super::policy::Settings> {
-        let mut control = self.control.lock().unwrap();
         let name = text(game, "name");
         let id = text(game, "id");
         let live = status["running"] == true;
@@ -155,31 +164,10 @@ impl Session {
                 }
                 let path = process_path.unwrap_or_else(|| exe.into());
                 next["process_path"] = json!(path);
-                #[cfg(windows)]
-                if let (Some(id), Some(pid)) = (hwnd, pid) {
-                    let mut displays = super::window_state::Displays::default();
-                    let target = Target {
-                        id,
-                        pid,
-                        path,
-                        visible: true,
-                    };
-                    let frame = control.native_window.sample(
-                        &target, title, displays.bounds(), &self.coverage_exclusions.read().unwrap(),
-                    );
-                    next["displays"] = json!(displays.bounds());
-                    next["window_inactive"] = json!(matches!(
-                        frame["data"].as_str(),
-                        Some("minimized" | "obscured" | "background")
-                    ));
-                    if frame["data"] == "closed" {
-                        next["active"] = json!(false);
-                        next["available"] = json!(false);
-                    }
-                    next["window_state"] = frame;
-                }
             }
         }
+        #[cfg(windows)]
+        let _window = self.sample_window(&mut next, true);
         if next["window_state"].is_null() {
             let state = match output {
                 Some(true) => "active",
@@ -188,6 +176,11 @@ impl Session {
             };
             next["window_state"] = json!({"type":"window_state","data":state,
                 "game":name,"target_hwnd":next["target_id"],"obs_output_active":next["available"]});
+        }
+        let mut control = self.control.lock().unwrap();
+        #[cfg(windows)]
+        {
+            control.native_output = output;
         }
         control.connection = Some("native-replay".into());
         control.replay_active = Some(live);
@@ -209,6 +202,59 @@ impl Session {
         #[cfg(not(windows))]
         {
             false
+        }
+    }
+
+    // Serialize sampling through publication so a slower recorder pass cannot
+    // overwrite a newer hook observation. Win32 calls run outside the control lock.
+    #[cfg(windows)]
+    fn sample_window(
+        &self,
+        state: &mut Value,
+        native: bool,
+    ) -> std::sync::MutexGuard<'_, super::window_state::WindowTracker> {
+        let mut tracker = self.window_tracker.lock().unwrap();
+        let exclusions = self.coverage_exclusions.read().unwrap().clone();
+        tracker.update(state, native, &exclusions);
+        tracker
+    }
+
+    #[cfg(windows)]
+    pub(super) fn refresh_tracked_window(&self) {
+        let mut tracker = self.window_tracker.lock().unwrap();
+        let (mut state, native) = {
+            let control = self.control.lock().unwrap();
+            let current = self.state.borrow();
+            if control.smoke_fixture
+                || control.connection.is_none()
+                || !current["target_id"].is_u64()
+                || !current["target_pid"].is_u64()
+                || current["remote_capture"] == true
+            {
+                return;
+            }
+            let native = control.connection.as_deref() == Some("native-replay");
+            let mut state = current.clone();
+            if native {
+                state["active"] = json!(control.native_output);
+            }
+            (state, native)
+        };
+        let exclusions = self.coverage_exclusions.read().unwrap().clone();
+        tracker.update(&mut state, native, &exclusions);
+        let control = self.control.lock().unwrap();
+        // A scene invalidation or disconnect may have arrived during sampling.
+        if self.state.borrow()["revision"] != state["revision"] {
+            self.window_dirty.notify_one();
+            return;
+        }
+        let recorder_changed = self.with_state(|old| {
+            old["window_inactive"] != state["window_inactive"]
+                || old["available"] != state["available"]
+                || old["window_state"]["magpie_info"] != state["window_state"]["magpie_info"]
+        });
+        if self.publish(state, &control) && recorder_changed {
+            self.wake.notify_one();
         }
     }
 
@@ -413,7 +459,7 @@ impl Obs {
     pub(crate) fn set_window_coverage_exclusions(&self, value: &str) {
         let session = &self.0.session;
         *session.coverage_exclusions.write().unwrap() =
-            super::window_state::CoverageExclusions::parse(value);
+            super::window_state::CoverageExclusions::parse(value).into();
         session.window_dirty.notify_one();
     }
 
@@ -600,10 +646,6 @@ impl Obs {
         let mut fit_scene = None;
         let mut dictionary_scene = String::new();
         let mut fit_at = None;
-        #[cfg(windows)]
-        let mut window_state = super::window_state::Sampler::default();
-        #[cfg(windows)]
-        let mut displays = super::window_state::Displays::default();
         loop {
             if self.capture_tasks_stopping() {
                 return;
@@ -670,17 +712,6 @@ impl Obs {
                         state["available"] = json!(t.visible);
                         state["active"] = json!(true);
                         state["process_path"] = json!(t.path);
-                        #[cfg(windows)]
-                        {
-                            let frame = window_state.sample(
-                                t, &window.title, displays.bounds(), &session.coverage_exclusions.read().unwrap(),
-                            );
-                            state["window_inactive"] = json!(matches!(
-                                frame["data"].as_str(),
-                                Some("minimized" | "obscured" | "background")
-                            ));
-                            state["window_state"] = frame;
-                        }
                     } else if tracked {
                         state["active"] = json!(false);
                     }
@@ -701,10 +732,6 @@ impl Obs {
                     }
                 }
             }
-            #[cfg(windows)]
-            {
-                state["displays"] = json!(displays.bounds());
-            }
             if state["window_state"].is_null() {
                 let available =
                     state["available"] == true || state["obs_fallback_available"] == true;
@@ -722,6 +749,8 @@ impl Obs {
             #[cfg(windows)]
             let magpie_output;
             let profile_changed = {
+                #[cfg(windows)]
+                let _window = session.sample_window(&mut state, false);
                 let mut control = session.control.lock().unwrap();
                 if control.smoke_fixture {
                     return;
@@ -775,11 +804,6 @@ impl Obs {
                     &app, crate::game_metadata::dictionary::Selection::Scene(scene_name),
                 );
             }
-            if let Some(host) = tauri::Manager::try_state::<crate::overlay_host::OverlayHost>(&app) {
-                if host.is_running() {
-                    host.present_session(&app, &self.game_session()).await;
-                }
-            }
             if profile_changed {
                 crate::mining_settings::changed(&app).await;
             }
@@ -797,13 +821,7 @@ impl Obs {
                     }
                 }
             }
-            tokio::select! {
-                _=session.wake.notified()=>{},
-                _=session.window_dirty.notified(), if target.is_some()=>{
-                    tokio::time::sleep(Duration::from_millis(65)).await;
-                },
-                _=tokio::time::sleep(Duration::from_secs(1))=>{}
-            }
+            session.wait_for_refresh().await;
         }
     }
 }

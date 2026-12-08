@@ -61,7 +61,7 @@ it("opens the shared selector in the hub and keeps edits through live frames", a
 it("keeps drafts on a conflicting save and discards them on cancel", async () => {
   await click("Auto-Send");
   await click("All");
-  invoke.mockResolvedValueOnce({error:"conflict"});
+  invoke.mockResolvedValueOnce({error:"conflict", revision:"external"});
   await click("Save areas");
   expect(container.querySelector("[role=alert]")?.textContent).toContain("changed elsewhere");
   expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(1);
@@ -69,6 +69,68 @@ it("keeps drafts on a conflicting save and discards them on cancel", async () =>
   expect(saved).not.toHaveBeenCalled();
   expect(container.querySelector(".ocr-selector-workspace")).toBeNull();
 });
+it("pauses Auto-Send on conflict and lets Escape discard the draft without retrying", async () => {
+  await click("All");
+  invoke.mockResolvedValueOnce({error:"conflict", revision:"external"});
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector("[role=alert]")?.textContent).toContain("changed elsewhere");
+  expect(container.querySelector(".ocr-selector-toolbar .live")?.getAttribute("aria-pressed")).toBe("false");
+  await click("Undo");
+  await click("Redo");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300);
+    container.querySelector(".ocr-selector-workspace")!.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
+  });
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === "ocr.apply-preview-layout")).toHaveLength(1);
+  expect(saved).not.toHaveBeenCalled();
+  expect(container.querySelector(".ocr-selector-workspace")).toBeNull();
+});
+
+it("stops a queued Save when the in-flight Auto-Send conflicts and keeps the latest draft", async () => {
+  let resolve!: (value: unknown) => void;
+  invoke.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  await click("All");
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  await click("Undo");
+  await click("Save areas");
+  await act(async () => { resolve({error:"conflict", revision:"external"}); });
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === "ocr.apply-preview-layout")).toHaveLength(1);
+  expect(saved).not.toHaveBeenCalled();
+  await click("Overwrite saved areas");
+  expect(invoke).toHaveBeenCalledWith("ocr.apply-preview-layout", expect.objectContaining({
+    revision:"external", rects:[]
+  }));
+  expect(saved).toHaveBeenCalledOnce();
+});
+
+it("only overwrites the conflicting revision explicitly and checks for further changes", async () => {
+  await click("All");
+  invoke.mockResolvedValueOnce({error:"conflict", revision:"external"});
+  await click("Close");
+  expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(1);
+  invoke.mockResolvedValueOnce({error:"conflict", revision:"newer"});
+  await click("Overwrite saved areas");
+  expect(saved).not.toHaveBeenCalled();
+  expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(1);
+  await click("Overwrite saved areas");
+  const writes = invoke.mock.calls.filter(([cmd]) => cmd === "ocr.apply-preview-layout");
+  expect(writes.map(([,req]) => req.revision)).toEqual(["before", "external", "newer"]);
+  expect(writes[2][1].rects).toEqual(writes[0][1].rects);
+  expect(saved).toHaveBeenCalledOnce();
+  expect(container.querySelector(".ocr-selector-workspace")).toBeNull();
+});
+
+it("allows cancel after a scene change during Auto-Send without offering overwrite", async () => {
+  await click("All");
+  invoke.mockResolvedValueOnce({error:"sceneChanged"});
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(container.querySelector("[role=alert]")?.textContent).toContain("scene changed");
+  expect(container.querySelector("[role=alert] button")).toBeNull();
+  await click("Cancel");
+  expect(saved).not.toHaveBeenCalled();
+  expect(container.querySelector(".ocr-selector-workspace")).toBeNull();
+});
+
 it("serializes the final save after Auto-Send with the updated file revision", async () => {
   await click("All");
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });

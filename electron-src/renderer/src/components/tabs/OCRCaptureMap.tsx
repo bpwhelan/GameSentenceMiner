@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useSelectorAutoRefresh } from "./useSelectorAutoRefresh";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "../../i18n";
 import type { ObsScene } from "../../types/models";
 import { useOCRPreview } from "./useOCRPreview";
@@ -87,7 +87,8 @@ export function OCRCaptureMap({
   workspace,
   active,
   scene,
-  ocrRunning
+  ocrRunning,
+  areaActions
 }: {
   workspace?: HTMLElement | null;
   config: CaptureMapConfig | null;
@@ -97,6 +98,7 @@ export function OCRCaptureMap({
   active: boolean;
   scene: ObsScene | null;
   ocrRunning: boolean;
+  areaActions?: ReactNode;
 }) {
   const t = useTranslation();
   const [showBoxes, setShowBoxes] = useState(true);
@@ -115,7 +117,7 @@ export function OCRCaptureMap({
   // Only the enlarged image needs updates while editing.
   const mapFrame = editing ?? frame;
   const detectedBoxes = showBoxes && ocrRunning ? (mapFrame?.boxes ?? []) : [];
-  const hasAreas = Boolean(config?.rectangles?.length);
+  const areaCount = config?.rectangles?.length ?? 0;
   const geometry = config?.window_geometry;
   const aspectRatio = mapFrame
     ? mapFrame.width / mapFrame.height
@@ -144,6 +146,24 @@ export function OCRCaptureMap({
   return (
     <div className="desk-map">
       {workspace && editor ? createPortal(editor, workspace) : editor}
+      <div className="desk-map-heading">
+        <h2 title={t("ocr.desk.captureAreaScope")}>{t("ocr.desk.captureAreas")}</h2>
+        <span>{t(areaCount === 1 ? "ocr.sceneAndAreas.areaCount" : "ocr.sceneAndAreas.areaCountPlural", { count: areaCount })}</span>
+        {available ? (
+          <div className="desk-map-legend">
+            {AREA_KINDS.filter((kind) => areas.some((area) => area.kind === kind)).map((kind) => (
+              <span
+                key={kind}
+                title={t("nativeDialogs.area.tips." + tipMode[kind])}
+                className={"desk-map-key desk-map-key--" + kind}
+              >
+                <i aria-hidden="true" />
+                {t("ocr.desk.areaKinds." + kind)}
+              </span>
+            ))}
+          </div>
+        ) : null}
+      </div>
       <button type="button" ref={editButton}
         className={"desk-map-canvas" + (frame ? " desk-map-canvas--preview" : "")}
         disabled={disabled || !active || !frame || unavailable}
@@ -217,8 +237,8 @@ export function OCRCaptureMap({
             >
               <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 12h8m-4-4v8" />
             </svg>
-            <strong>{t(hasAreas ? "ocr.desk.savedLayout" : "ocr.desk.wholeWindow")}</strong>
-            <span>{t(hasAreas ? "ocr.desk.savedLayoutHint" : "ocr.desk.wholeWindowHint")}</span>
+            <strong>{t(areaCount ? "ocr.desk.savedLayout" : "ocr.desk.wholeWindow")}</strong>
+            <span>{t(areaCount ? "ocr.desk.savedLayoutHint" : "ocr.desk.wholeWindowHint")}</span>
           </span>
         )}
         <span className="desk-map-edit" aria-hidden="true">
@@ -229,6 +249,7 @@ export function OCRCaptureMap({
       </button>
       <div className="desk-preview-controls">
         <span
+          title={frame?.sourceName}
           className={"desk-preview-state" + (frame && !unavailable ? " is-live" : "")}
         >
           <i aria-hidden="true" />
@@ -246,14 +267,15 @@ export function OCRCaptureMap({
                       : "ocr.desk.preview.loading"
           )}
         </span>
-        <div>
+        <div className="desk-preview-actions">
+          {areaActions}
           <label className="desk-preview-box-toggle">
             <input
               type="checkbox"
               checked={showBoxes}
               onChange={(event) => setShowBoxes(event.target.checked)}
             />
-            <span>{t("ocr.desk.preview.textBoxes")}</span>
+            <span>{t("ocr.desk.preview.textBoxes")}{detectedBoxes.length > 0 && ` (${detectedBoxes.length})`}</span>
           </label>
           <button
             type="button"
@@ -264,33 +286,6 @@ export function OCRCaptureMap({
             {t(refreshing ? "ocr.desk.preview.refreshing" : "ocr.desk.preview.refresh")}
           </button>
         </div>
-      </div>
-      <div className="desk-map-caption">
-        <span>
-          {frame
-            ? !showBoxes
-              ? frame.sourceName
-              : !ocrRunning
-                ? t("ocr.desk.preview.startHint")
-                : detectedBoxes.length
-                  ? t("ocr.desk.preview.detected", { count: detectedBoxes.length })
-                  : t("ocr.desk.preview.waiting")
-            : t("ocr.desk.layoutOverview")}
-        </span>
-        {available ? (
-          <div className="desk-map-legend">
-            {AREA_KINDS.filter((kind) => areas.some((area) => area.kind === kind)).map((kind) => (
-              <span
-                key={kind}
-                title={t("nativeDialogs.area.tips." + tipMode[kind])}
-                className={"desk-map-key desk-map-key--" + kind}
-              >
-                <i aria-hidden="true" />
-                {t("ocr.desk.areaKinds." + kind)}
-              </span>
-            ))}
-          </div>
-        ) : null}
       </div>
     </div>
   );

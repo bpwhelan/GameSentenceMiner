@@ -1,5 +1,6 @@
 //! Explicit, ignored benchmark against a separate real WGC window.
 use crate::overlay::Capture;
+use image::GenericImageView;
 use gsm_overlay::{engines::Engines, ocr};
 use serde_json::{json, Value};
 use std::{
@@ -25,6 +26,72 @@ fn cpu() -> f64 {
     };
     seconds(k) + seconds(u)
 }
+/// The OBS-backed desktop and idle native backend share one GPU source. Alternate
+/// formats on every request so a static window cannot hide a format-cache bug.
+#[test]
+#[ignore = "Requires scripts/benchmark-native-ocr-pipe.mjs and GPU Gray8 support"]
+fn native_ocr_pipe_benchmark_direct_wgc() {
+    let fixture: Value = serde_json::from_str(&std::env::var("GSM_OCR_PIPE_BENCH").unwrap()).unwrap();
+    let source = fixture["options"]["source_id"].as_str().unwrap();
+    let config = json!({"target_id":fixture["hwnd"].as_u64().unwrap()});
+    let mut capture = Capture::default();
+    let mut native = Capture::default();
+    let before = gsm_capture::statistics()[0];
+    let original = super::capture_frame(&config, &mut capture, None).unwrap();
+    assert_eq!(original.dimensions(), (1920, 1080));
+    let modes = [ocr::GrayMode::Bt601, ocr::GrayMode::Grayscale];
+    let expected = modes.map(|mode| mode.convert(original.as_bytes()));
+    // The capture library preserves WGC's premultiplied RGB. Native replay
+    // exposes straight RGBA, so its reference needs the same alpha correction.
+    let mut straight = original.as_bytes().to_vec();
+    let mut translucent = 0;
+    for pixel in straight.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        if (1..255).contains(&alpha) {
+            translucent += 1;
+            for c in &mut pixel[..3] {
+                *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
+    println!("DIRECT_WGC translucent_pixels={translucent}");
+    let native_expected = modes.map(|mode| mode.convert(&straight));
+    let mut samples: [Vec<f64>; 5] = Default::default();
+    let gpu = gsm_capture::gpu_gray_readbacks();
+    for n in 0..=20 {
+        let start = Instant::now();
+        let color = super::capture_frame(&config, &mut capture, None).unwrap();
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        assert!(color == original, "grayscale requests modified the color frame");
+        if n != 0 {
+            samples[0].push(ms);
+        }
+        for (i, mode) in modes.into_iter().enumerate() {
+            let start = Instant::now();
+            let image = super::capture_frame(&config, &mut capture, Some(mode)).unwrap();
+            let ms = start.elapsed().as_secs_f64() * 1000.;
+            assert!(image.as_luma8().is_some() && image.as_bytes() == expected[i]);
+            let start = Instant::now();
+            let native_frame = native.native_gray(source, mode).unwrap();
+            let native_ms = start.elapsed().as_secs_f64() * 1000.;
+            assert!(native_frame.as_raw() == &native_expected[i], "native {mode:?} mismatch");
+            if n != 0 {
+                samples[i + 1].push(ms);
+                samples[i + 3].push(native_ms);
+            }
+        }
+    }
+    assert_eq!(gsm_capture::statistics()[0] - before, 1);
+    assert_eq!(gsm_capture::gpu_gray_readbacks() - gpu, 84);
+    let labels = ["RGBA", "BT.601", "Grayscale", "NativeBT.601", "NativeGrayscale"];
+    for (label, mut times) in labels.into_iter().zip(samples) {
+        times.sort_by(f64::total_cmp);
+        println!("DIRECT_WGC {label} median_ms={:.2} p95_ms={:.2}",
+                 (times[9] + times[10]) * 0.5, times[18]);
+    }
+    assert!(native.native_gray(&format!("{source}:stale"), modes[0]).is_err());
+}
+
 #[test]
 #[ignore = "Requires a visible external capture fixture and local OCR models"]
 fn native_ocr_real_capture_benchmark() {
@@ -42,12 +109,13 @@ fn native_ocr_real_capture_benchmark() {
     for sample in 0..=count {
         let start = Instant::now();
         let before = cpu();
-        let image = super::capture_frame(&config, &mut capture_state).unwrap();
+        let mode = ocr::Preprocess::for_engine(engine, ocr::preprocess_images(&config["settings"]));
+        let image = super::capture_frame(&config, &mut capture_state, mode.gray_mode()).unwrap();
         capture_state.set_interval(Duration::from_millis(100));
         let captured = start.elapsed().as_secs_f64() * 1000.;
         let prepared =
-            ocr::prepare(&image, &config["areas"], false, false, &config["settings"]).unwrap();
-        let recognized = engines.recognize(&prepared.image, engine, "ja").unwrap();
+            ocr::prepare(&image, &config["areas"], false, false, &config["settings"], mode).unwrap();
+        let recognized = engines.recognize_frame(&prepared.image, engine, "ja").unwrap();
         let entry = json!({"capture_ms":captured,"total_ms":start.elapsed().as_secs_f64()*1000.,"cpu_ms":(cpu()-before)*1000.,"text":recognized.text,"image_size":image.dimensions(),"ocr_size":prepared.image.dimensions()});
         if sample == 0 {
             println!(

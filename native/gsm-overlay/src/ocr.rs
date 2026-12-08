@@ -1,13 +1,21 @@
 //! OCR-tab computation. No window, webview, Python, or asynchronous runtime access.
 use crate::pipeline::{self, Recognition};
-use image::RgbaImage;
+pub use gsm_ocr_frame::GrayMode;
+use image::{DynamicImage, GenericImageView, GrayImage, RgbaImage};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+mod preprocessing;
 mod replacements;
+pub use preprocessing::{Preprocess, PreprocessingPlan, preprocess_images};
 
 /// Cover the first pass's lines with the same 20 source-pixel margin on every side.
 pub fn second_pass_crop(image: &RgbaImage, first: &Recognition) -> Option<(RgbaImage, u32, u32)> {
+    let [x, y, w, h] = second_pass_bounds(image.dimensions(), first)?;
+    Some((image::imageops::crop_imm(image, x, y, w, h).to_image(), x, y))
+}
+
+pub fn second_pass_bounds((width, height): (u32, u32), first: &Recognition) -> Option<[u32; 4]> {
     let mut boxes = first
         .lines
         .iter()
@@ -22,12 +30,9 @@ pub fn second_pass_crop(image: &RgbaImage, first: &Recognition) -> Option<(RgbaI
     }
     let x = (left - 20.).max(0.) as u32;
     let y = (top - 20.).max(0.) as u32;
-    let r = (right + 20.).ceil().min(image.width() as f64) as u32;
-    let b = (bottom + 20.).ceil().min(image.height() as f64) as u32;
-    (r > x && b > y).then(|| {
-        let crop = image::imageops::crop_imm(image, x, y, r - x, b - y).to_image();
-        (crop, x, y)
-    })
+    let r = (right + 20.).ceil().min(width as f64) as u32;
+    let b = (bottom + 20.).ceil().min(height as f64) as u32;
+    (r > x && b > y).then(|| [x, y, r - x, b - y])
 }
 
 pub fn number(settings: &Value, key: &str, default: f64) -> f64 {
@@ -264,7 +269,7 @@ impl Stability {
 
 #[derive(Clone)]
 pub struct Prepared {
-    pub image: RgbaImage,
+    pub image: DynamicImage,
     pub offset: (u32, u32),
     pub excluded: Vec<[u32; 4]>,
     pub regions: Vec<pipeline::PackedRegion>,
@@ -273,12 +278,14 @@ pub struct Prepared {
 }
 /// Areas use source pixels (or fractions of the current client size), never CSS pixels.
 pub fn prepare(
-    image: &RgbaImage,
+    image: &DynamicImage,
     areas: &Value,
     secondary: bool,
     whole: bool,
     settings: &Value,
+    preprocess: Preprocess,
 ) -> Option<Prepared> {
+    let gray = preprocess.gray_mode();
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return None;
@@ -344,21 +351,7 @@ pub fn prepare(
         includes.iter().map(|r| r[2]).max()?,
         includes.iter().map(|r| r[3]).max()?,
     ];
-    let mut crop = image::imageops::crop_imm(
-        image,
-        bounds[0],
-        bounds[1],
-        bounds[2] - bounds[0],
-        bounds[3] - bounds[1],
-    )
-    .to_image();
-    let inside = |r: &[u32; 4], x, y| x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
-    for (x, y, px) in crop.enumerate_pixels_mut() {
-        let (x, y) = (x + bounds[0], y + bounds[1]);
-        if !includes.iter().any(|r| inside(r, x, y)) || excludes.iter().any(|r| inside(r, x, y)) {
-            *px = image::Rgba([0, 0, 0, 255]);
-        }
-    }
+    let mut size = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
     let mut regions = Vec::new();
     if !whole && !secondary && flag(settings, "compactBoxes", false) && includes.len() > 1 {
         let gap = number(settings, "compactBoxesGap", 12.).clamp(0., 256.) as u32;
@@ -395,36 +388,68 @@ pub fn prepare(
         if width as u64 * height as u64 > 64_000_000 {
             return None;
         }
-        let mut packed = RgbaImage::from_pixel(width, height, image::Rgba([0, 0, 0, 255]));
-        for region in &regions {
-            let src = region.source;
-            let pixels = image::imageops::crop_imm(
-                &crop,
-                src[0] - bounds[0],
-                src[1] - bounds[1],
-                src[2] - src[0],
-                src[3] - src[1],
-            )
-            .to_image();
-            image::imageops::replace(&mut packed, &pixels, region.at[0] as i64, region.at[1] as i64);
-        }
-        crop = packed;
+        size = (width, height);
     }
-    match settings["obs_capture_preprocess"]
-        .as_str()
-        .unwrap_or("none")
-    {
-        "grayscale" | "grayscale_unsharp" => {
-            let gray = image::imageops::grayscale(&crop);
-            let gray = if settings["obs_capture_preprocess"] == "grayscale_unsharp" {
-                image::imageops::unsharpen(&gray, 1., 3)
+    // Copy only the selected rows. Packed areas never need a full intermediate
+    // bounding box. Convert directly into the destination when capture gave us RGBA.
+    let src = image.as_bytes();
+    let stride = match image {
+        DynamicImage::ImageLuma8(_) => 1,
+        DynamicImage::ImageRgba8(_) => 4,
+        _ => return None,
+    };
+    let channels = if gray.is_some() { 1 } else { stride };
+    let (width, height) = size;
+    let mut dst = vec![0; width as usize * height as usize * channels];
+    if channels == 4 && includes.len() > 1 {
+        // Disjoint areas and packing gaps are opaque black.
+        for alpha in dst.iter_mut().skip(3).step_by(4) {
+            *alpha = 255;
+        }
+    }
+    let mut copy = |[x, y, right, bottom]: [u32; 4], [dx, dy]: [u32; 2]| {
+        for row in y..bottom {
+            let start = (row as usize * w as usize + x as usize) * stride;
+            let len = (right - x) as usize;
+            let from = &src[start..start + len * stride];
+            let pos = ((dy + row - y) as usize * width as usize + dx as usize) * channels;
+            let to = &mut dst[pos..pos + len * channels];
+            if let (4, Some(mode)) = (stride, gray) {
+                mode.write(to, from);
             } else {
-                gray
-            };
-            crop = image::DynamicImage::ImageLuma8(gray).into_rgba8();
+                to.copy_from_slice(from);
+            }
+            for &[left, top, end, base] in &excludes {
+                if row < top || row >= base || end <= x || left >= right {
+                    continue;
+                }
+                let a = (left.max(x) - x) as usize * channels;
+                let b = (end.min(right) - x) as usize * channels;
+                if channels == 1 {
+                    to[a..b].fill(0);
+                } else {
+                    for px in to[a..b].chunks_exact_mut(4) {
+                        px.copy_from_slice(&[0, 0, 0, 255]);
+                    }
+                }
+            }
         }
-        _ => {}
+    };
+    if regions.is_empty() {
+        for &rect in &includes {
+            copy(rect, [rect[0] - bounds[0], rect[1] - bounds[1]]);
+        }
+    } else {
+        for region in &regions {
+            copy(region.source, region.at);
+        }
     }
+    let crop = if channels == 1 {
+        let luma = GrayImage::from_raw(width, height, dst)?;
+        preprocess.finish_gray(luma).into()
+    } else {
+        RgbaImage::from_raw(width, height, dst)?.into()
+    };
     Some(Prepared {
         image: crop,
         offset: (bounds[0], bounds[1]),
@@ -572,6 +597,11 @@ mod tests {
     use super::*;
     use crate::pipeline::TextBox;
     use serde_json::json;
+
+    fn prepare(image: &RgbaImage, areas: &Value, secondary: bool, whole: bool, settings: &Value) -> Option<Prepared> {
+        super::prepare(&image.clone().into(), areas, secondary, whole, settings, Preprocess::Original)
+    }
+
     #[test]
     fn second_pass_covers_lines_and_detections_and_clips_padding() {
         let image = RgbaImage::new(100, 80);
@@ -668,6 +698,42 @@ mod tests {
         assert_eq!(frame.image.get_pixel(1, 1).0, [255, 255, 255, 255]);
     }
     #[test]
+    fn gray_capture_and_local_crops_match_the_original_preprocessing_order() {
+        let rgba = RgbaImage::from_fn(110, 80, |x, y| {
+            image::Rgba([(x * 11) as u8, (y * 17) as u8, (x * y) as u8, (x + y) as u8])
+        });
+        let raw = DynamicImage::from(rgba.clone());
+        let early = image::imageops::grayscale(&rgba);
+        assert_eq!(GrayMode::Grayscale.convert(rgba.as_raw()), *early.as_raw());
+        let early = DynamicImage::from(early);
+        let areas = json!({"rectangles":[
+            {"coordinates":[3,4,48,26]}, {"coordinates":[16,48,90,26]},
+            {"coordinates":[11,13,21,48],"is_excluded":true}
+        ]});
+        for compact in [false, true] {
+            let settings = json!({"compactBoxes":compact});
+            let color = super::prepare(&raw, &areas, false, false, &settings, Preprocess::Original).unwrap();
+            let color = color.image.as_rgba8().unwrap();
+            assert_eq!(color.get_pixel(0, 0), rgba.get_pixel(3, 4));
+            assert_eq!(color.get_pixel(10, 10).0, [0, 0, 0, 255]);
+            assert_eq!(color.get_pixel(0, 29).0, [0, 0, 0, 255]);
+            for mode in [Preprocess::Grayscale, Preprocess::Sharpen] {
+                let mut expected = image::imageops::grayscale(color);
+                if mode == Preprocess::Sharpen {
+                    expected = image::imageops::unsharpen(&expected, 1., 3);
+                }
+                for source in [&raw, &early] {
+                    let frame = super::prepare(source, &areas, false, false, &settings, mode).unwrap();
+                    assert_eq!(frame.image.as_luma8(), Some(&expected));
+                    let scaled = frame.image.resize_exact(55, 38, image::imageops::FilterType::Triangle);
+                    assert!(scaled.crop_imm(2, 3, 40, 20).as_luma8().is_some());
+                    let old = image::imageops::resize(&frame.image.to_rgba8(), 55, 38, image::imageops::FilterType::Triangle);
+                    assert_eq!(scaled.to_rgba8(), old);
+                }
+            }
+        }
+    }
+    #[test]
     fn missing_secondary_area_and_outside_area_never_scan_whole_window() {
         let image = RgbaImage::new(100, 100);
         assert!(prepare(&image, &json!({}), true, false, &json!({})).is_none());
@@ -712,7 +778,7 @@ mod tests {
     #[test]
     fn language_filter_and_source_coordinates_survive_a_crop() {
         let prepared = Prepared {
-            image: RgbaImage::new(100, 40),
+            image: RgbaImage::new(100, 40).into(),
             offset: (200, 300),
             excluded: vec![],
             regions: vec![],
@@ -833,7 +899,7 @@ mod tests {
             "dog catfish 日本cat cat_"
         );
         let prepared = Prepared {
-            image: RgbaImage::new(100, 40),
+            image: RgbaImage::new(100, 40).into(),
             offset: (0, 0),
             excluded: vec![],
             regions: vec![],

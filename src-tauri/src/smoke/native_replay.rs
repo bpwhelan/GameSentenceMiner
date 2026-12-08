@@ -137,6 +137,31 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     if rule_state["migrationReady"] != true || rule_state["rule"]["sceneUuid"] != *game {
         return Err(format!("Missing native scene switcher rule: {rule_state}"));
     }
+    service_call(app, "obs.native.stop", &[]).await?;
+    // With the recorder stopped, the foreground hook must still publish both
+    // sides of a minimize/restore before the one-second capture poll.
+    let mut sessions = obs.subscribe_game_session();
+    for minimized in [true, false, true, false] {
+        let start = Instant::now();
+        if minimized {
+            win.minimize().map_err(|e| e.to_string())?;
+        } else {
+            win.unminimize().map_err(|e| e.to_string())?;
+            win.set_focus().map_err(|e| e.to_string())?;
+        }
+        let expected = if minimized { "minimized" } else { "active" };
+        let observed = matches!(tokio::time::timeout(Duration::from_millis(500), sessions.wait_for(|state| {
+            state["target_id"] == hwnd && state["window_state"]["data"] == expected
+                && state["available"] == !minimized
+        })).await, Ok(Ok(_)));
+        if !observed {
+            let catalog = service_call(app, "obs.native.sources", &[]).await?;
+            let fixture = catalog["sources"].as_array().and_then(|s| s.iter().find(|s| s["id"] == *source));
+            return Err(format!("Did not publish {expected} promptly for {fixture:?}: {}", obs.game_session()));
+        }
+        eprintln!("[smoke] Window hook published {expected} in {:?}", start.elapsed());
+    }
+    service_call(app, "obs.native.start", &[]).await?;
     let preview = |full| json!({"game":game,"fullSource":full});
     let full = service_call(app, "obs.native.capturePreview", &[preview(true)]).await?;
     let crop = json!({"x":40,"y":32,"width":128,"height":96,
@@ -204,7 +229,13 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     win.set_title(&title).map_err(|e| e.to_string())?;
     tokio::time::sleep(Duration::from_secs(3)).await;
     // This is the same method used by the Anki and Text Feed pipelines.
-    let replay = crate::mining::save_mining_replay(app, true).await?;
+    let replay = match crate::mining::save_mining_replay(app, true).await {
+        Ok(path) => path,
+        Err(error) => {
+            let state = service_call(app, "obs.native.state", &[]).await?;
+            return Err(format!("{error} ({})", state["error"]));
+        }
+    };
     if !replay.starts_with(crate::desktop_services::paths_for(app).active) || !replay.is_file() {
         return Err("Missing replay in the isolated profile".into());
     }

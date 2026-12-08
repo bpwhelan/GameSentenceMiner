@@ -4,8 +4,10 @@ import {validateReleaseMetadata} from './sync-hachidori.mjs';
 import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
 import {macSidecars, macSidecarSource} from './native-paths.mjs';
+import {supportsScreenAIWorker, verifyScreenAIWorker} from './build-screenai.mjs';
 
 const root=path.resolve(process.argv[2]||'build/native-desktop/app');
+if (supportsScreenAIWorker) await verifyScreenAIWorker(path.join(root, 'native/screenai'));
 for(const relative of [
   'dist/renderer/index.html',
   'resources/locales/en_us.json',

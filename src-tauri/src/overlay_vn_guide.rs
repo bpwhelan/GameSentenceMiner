@@ -12,10 +12,13 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
+
+mod eve_commands;
 
 #[allow(dead_code)]
 pub const VN_GUIDE_SITE: &str = "https://kanjieater.github.io/VN-Guide/";
@@ -2472,6 +2475,9 @@ struct ArmedChoice {
 
 pub struct GuideTracker {
     pub steps: Vec<GuideStep>,
+    // Sorted source-row ranges. OCR, fingerprints, links and persisted indexes
+    // continue to use the original route rows.
+    chains: Vec<Range<usize>>,
     pub index: usize,
     pub tentative: bool,
     pub recovered_from: Option<usize>,
@@ -2487,9 +2493,15 @@ pub struct GuideTracker {
 }
 
 impl GuideTracker {
-    pub fn new(steps: Vec<GuideStep>, index: usize) -> Self {
+    pub fn new(steps: Vec<GuideStep>, index: usize, title: &str) -> Self {
+        let chains = if title.eq_ignore_ascii_case("EVE burst error") {
+            eve_commands::chains(&steps)
+        } else {
+            Vec::new()
+        };
         let mut tracker = Self {
             steps,
+            chains,
             index: 0,
             tentative: false,
             recovered_from: None,
@@ -2520,8 +2532,18 @@ impl GuideTracker {
         self.index == self.steps.len()
     }
 
+    fn chain(&self, index: usize) -> Option<&Range<usize>> {
+        self.chains
+            .get(self.chains.partition_point(|chain| chain.end <= index))
+            .filter(|chain| chain.contains(&index))
+    }
+
+    fn command_start(&self, index: usize) -> usize {
+        self.chain(index).map_or(index, |chain| chain.start)
+    }
+
     pub fn start_index(&self) -> usize {
-        let mut start = self.index;
+        let mut start = self.command_start(self.index);
         if self.current().is_some_and(|s| s.kind == "choice") {
             while start > 0 && self.steps.get(start - 1).is_some_and(|s| s.kind == "save") {
                 start -= 1;
@@ -2531,8 +2553,7 @@ impl GuideTracker {
     }
 
     pub fn save_instructions(&self) -> Vec<String> {
-        let start = self.start_index();
-        self.steps[start..self.index]
+        self.steps[self.start_index()..self.command_start(self.index)]
             .iter()
             .map(|s| s.text.clone())
             .collect()
@@ -2599,13 +2620,16 @@ impl GuideTracker {
     }
 
     pub fn next(&mut self) {
-        let _ = self.jump((self.index + 1).min(self.steps.len()));
+        let end = self
+            .chain(self.index)
+            .map_or(self.index + 1, |chain| chain.end);
+        let _ = self.jump(end.min(self.steps.len()));
     }
 
     pub fn back(&mut self) {
         let target = self
             .recovered_from
-            .unwrap_or_else(|| self.start_index().saturating_sub(1));
+            .unwrap_or_else(|| self.command_start(self.start_index().saturating_sub(1)));
         let _ = self.jump(target);
     }
 
@@ -2622,7 +2646,12 @@ impl GuideTracker {
             return None;
         }
         let has_saves = !self.save_instructions().is_empty();
-        let limit = if has_saves { 1 } else { LOOK_AHEAD_CHOICES };
+        let chain = self.chain(self.index);
+        let limit = if has_saves || chain.is_some() {
+            1
+        } else {
+            LOOK_AHEAD_CHOICES
+        };
         let mut idx = self.index + 1;
         let mut candidates = vec![self.current()?.text.as_str()];
         let mut matches = Vec::new();
@@ -2635,6 +2664,11 @@ impl GuideTracker {
                 idx = self.choice_after_save(idx);
             }
             if self.steps.get(idx).is_none_or(|s| s.kind != "choice") {
+                break;
+            }
+            // A recurring top-level menu cannot prove that the player has
+            // already completed an intervening command or its destinations.
+            if self.chain(idx) != chain {
                 break;
             }
             candidates.push(self.steps[idx].text.as_str());
@@ -3027,7 +3061,7 @@ impl GuideTracker {
 
         self.reset_detection(false);
         if auto_advance {
-            self.next();
+            let _ = self.jump(self.index + 1);
             self.tentative = true;
             self.observe(message, now, false);
         }
@@ -3272,6 +3306,12 @@ impl VnGuideController {
             .map(|r| json!({ "id": r.id, "title": r.title }));
 
         let cur = self.tracker.as_ref().and_then(|t| t.current());
+        let chain = self.tracker.as_ref().and_then(|t| t.chain(t.index));
+        let text = self
+            .tracker
+            .as_ref()
+            .zip(chain)
+            .map(|(t, range)| eve_commands::instruction(&t.steps, range, t.index));
 
         json!({
             "enabled": self.enabled,
@@ -3297,9 +3337,10 @@ impl VnGuideController {
             "changed": self.loaded.as_ref().is_some_and(|l| l.changed),
             "index": self.tracker.as_ref().map(|t| t.index).unwrap_or(0),
             "startIndex": self.tracker.as_ref().map(GuideTracker::start_index).unwrap_or(0),
+            "chainEndIndex": chain.map(|range| range.end - 1),
             "total": self.tracker.as_ref().map(|t| t.steps.len()).unwrap_or(0),
             "kind": cur.map(|c| c.kind.as_str()).unwrap_or(""),
-            "text": cur.map(|c| c.text.as_str()).unwrap_or(""),
+            "text": text.as_deref().or_else(|| cur.map(|c| c.text.as_str())).unwrap_or(""),
             "complete": self.tracker.as_ref().is_some_and(GuideTracker::complete),
             "detected": detected && !remembered,
             "choiceClickThrough": detected && !remembered && self.available && !self.loading && self.click_through_on_choice,
@@ -3384,7 +3425,8 @@ impl VnGuideController {
         match self.store.load(&url, route_opt.as_deref(), refresh).await {
             Ok(loaded) => {
                 if self.epoch == gen {
-                    let tracker = GuideTracker::new(loaded.steps.clone(), loaded.index);
+                    let tracker =
+                        GuideTracker::new(loaded.steps.clone(), loaded.index, &loaded.guide.title);
                     self.loaded = Some(loaded);
                     self.tracker = Some(tracker);
                     self.update_available = false;
@@ -3475,7 +3517,8 @@ impl VnGuideController {
                     switched_route = Some(route_id.clone());
                     self.route_pref = route_id.clone();
                     self.source_key = format!("{}|{}|{}", self.enabled, self.url, route_id);
-                    let tracker = GuideTracker::new(loaded.steps.clone(), loaded.index);
+                    let tracker =
+                        GuideTracker::new(loaded.steps.clone(), loaded.index, &loaded.guide.title);
                     self.loaded = Some(loaded);
                     self.tracker = Some(tracker);
                     self.update_available = false;
@@ -3588,7 +3631,7 @@ impl VnGuideController {
         }
         let now = now_ms();
         let auto_adv = self.auto_advance;
-        let (prev_state, next_state, step_changed, prev_step, detected_now, choice_observed) = {
+        let (prev_state, next_state, card_changed, prev_step, detected_now, choice_observed) = {
             let t = self.tracker.as_mut().unwrap();
             let before = (t.index, t.detected, t.remembered_choice(), t.tentative);
             let prev_idx = t.index;
@@ -3601,18 +3644,20 @@ impl VnGuideController {
             (
                 before,
                 after,
-                t.index != prev_idx,
+                t.command_start(t.index) != t.command_start(prev_idx),
                 prev_step,
                 t.detected,
                 choice_observed,
             )
         };
 
-        if step_changed {
+        if card_changed {
             self.enter_step();
             if !detected_now {
                 self.log_choice(prev_step.as_ref());
             }
+        }
+        if prev_state.0 != next_state.0 {
             self.persist_progress();
         }
         if detected_now {
@@ -3855,8 +3900,25 @@ pub fn compute_vn_guide_hud_bounds(
         .and_then(Value::as_array)
         .is_some_and(|a| !a.is_empty());
 
+    let width = (if plain { 600 } else { 400 }).min((area_w - 36).max(200));
     let height = if logged {
         96
+    } else if !save_notice && state["chainEndIndex"].is_number() {
+        let chars_per_line = ((width - 36) / 22) as usize;
+        let lines: usize = state["text"]
+            .as_str()
+            .unwrap_or("")
+            .lines()
+            .map(|line| line.chars().count().div_ceil(chars_per_line).max(1))
+            .sum();
+        let chrome = if plain {
+            6
+        } else if has_saves {
+            208
+        } else {
+            164
+        };
+        (chrome + 32 * lines as i32).clamp(if plain { 40 } else { 216 }, (area_h - 36).max(216))
     } else if plain {
         300.min((area_h - 36).max(96))
     } else if save_notice {
@@ -3866,7 +3928,6 @@ pub fn compute_vn_guide_hud_bounds(
     } else {
         246
     };
-    let width = (if plain { 600 } else { 400 }).min((area_w - 36).max(200));
     (area_x + 18, area_y + 18, width, height)
 }
 
@@ -4048,7 +4109,7 @@ mod tests {
                 kind: "choice".into(),
             },
         ];
-        let mut tracker = GuideTracker::new(steps, 0);
+        let mut tracker = GuideTracker::new(steps, 0, "Muv-Luv");
 
         let choice_frame = json!({
             "type": "word_coordinates",
@@ -4137,7 +4198,7 @@ mod tests {
                 "presence_id":presence, "data":data})
         };
         let steps = validate_route(&json!([{"simpleJp":"ゲーム"}, {"simpleJp":"続ける"}])).unwrap();
-        let mut tracker = GuideTracker::new(steps, 0);
+        let mut tracker = GuideTracker::new(steps, 0, "Muv-Luv");
         tracker.observe(&frame(&rows[2..], "single"), 500, true);
         assert!(tracker.detected);
         assert!(!tracker.armed.as_ref().unwrap().stable);
@@ -4336,7 +4397,7 @@ mod tests {
             text: "図書館へ行く".into(),
             kind: "choice".into(),
         }];
-        let mut tracker = GuideTracker::new(steps, 0);
+        let mut tracker = GuideTracker::new(steps, 0, "Muv-Luv");
         let frame = json!({
             "type": "word_coordinates",
             "is_final": false,

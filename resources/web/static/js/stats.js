@@ -78,6 +78,7 @@ document.addEventListener('DOMContentLoaded', function () {
             },
             options: {
                 responsive: true,
+                animation: false,
                 plugins: {
                     legend: {
                         position: 'top',
@@ -2384,7 +2385,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Function to load and render daily activity charts
-    async function loadDailyActivityCharts(startTimestamp = null, endTimestamp = null) {
+    async function loadDailyActivityCharts(startTimestamp, endTimestamp, signal) {
         try {
             let url = '/api/daily-activity';
             const params = new URLSearchParams();
@@ -2399,13 +2400,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 url += `?${queryString}`;
             }
 
-            const response = await fetch(url);
+            const response = await fetch(url, { signal });
             if (!response.ok) {
                 throw new Error('Failed to load daily activity data');
             }
             
             const data = await response.json();
             
+            if (signal.aborted) return;
             if (data.labels && data.labels.length > 0) {
                 createDailyTimeChart('dailyTimeChart', data);
                 createDailyCharsChart('dailyCharsChart', data);
@@ -2414,7 +2416,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 console.log('No daily activity data available');
             }
         } catch (error) {
-            console.error('Error loading daily activity charts:', error);
+            if (!signal.aborted) console.error('Error loading daily activity charts:', error);
         }
     }
 
@@ -2455,183 +2457,178 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Function to load stats data with optional year filter
-    function loadStatsData(start_timestamp = null, end_timestamp = null) {
-        let url = '/api/stats';
+    let currentStatsRequest;
+    async function loadStatsData(start_timestamp = null, end_timestamp = null) {
+        currentStatsRequest?.abort();
+        currentStatsRequest = new AbortController();
+        const { signal } = currentStatsRequest;
         const params = new URLSearchParams();
-
-        if (start_timestamp && end_timestamp) {
-            // Only filter by timestamps
-            params.append('start', start_timestamp);
-            params.append('end', end_timestamp);
+        if (start_timestamp != null && end_timestamp != null) {
+            params.set('start', start_timestamp);
+            params.set('end', end_timestamp);
         }
-
-        const queryString = params.toString();
-        if (queryString) {
-            url += `?${queryString}`;
-        }
-        
-        return fetch(url)
-            .then(response => response.json())
-            .then(data => {
-                renderVocabularySnapshot(data.tokenizationStatus, data.vocabularyStats);
-                renderNewWordsChartSection(data.tokenizationStatus, data.newWordsSeries);
-                renderNewWordsByGameChartSection(
-                    data.tokenizationStatus,
-                    data.newWordsByGame,
-                    true
-                );
-
-                if (!data.labels || data.labels.length === 0) {
-                    console.log("No data to display.");
-                    showNoDataPopup();
-                    return data;
-                }
-
-                // Get filtered datasets (cached if possible)
-                const filtered = getFilteredDatasets(data);
-                const linesData = filtered.linesData;
-                const charsData = filtered.charsData;
-
-                // Charts are re-created with the new data 
-                createChart('linesChart', linesData, 'Cumulative Lines Received');
-                createChart('charsChart', charsData, 'Cumulative Characters Read');
-
-                // Create reading chars quantity chart if data exists (with trendline)
-                if (data.totalCharsPerGame) {
-                    createGameBarChart('readingCharsChart', data.totalCharsPerGame, {
-                        maxItems: MAX_GAME_COMPARISON_ITEMS,
-                    });
-                }
-
-                // Create reading time quantity chart if data exists (with trendline)
-                if (data.readingTimePerGame) {
-                    createGameBarChartWithCustomFormat(
-                        'readingTimeChart',
-                        data.readingTimePerGame,
-                        'Reading Time',
-                        'Time (hours)',
-                        formatTime,
-                        { maxItems: MAX_GAME_COMPARISON_ITEMS }
-                    );
-                }
-
-                // Create reading speed per game chart if data exists (with trendline)
-                if (data.readingSpeedPerGame) {
-                    createGameBarChartWithCustomFormat(
-                        'readingSpeedPerGameChart',
-                        data.readingSpeedPerGame,
-                        'Reading Speed',
-                        'Reading Speed (chars/hour)',
-                        formatSpeed,
-                        { maxItems: MAX_GAME_COMPARISON_ITEMS }
-                    );
-                }
-
-                // Create hourly activity polar chart if data exists
-                if (data.hourlyActivityData) {
-                    createHourlyActivityChart('hourlyActivityChart', data.hourlyActivityData);
-                }
-
-                // Create hourly reading speed chart if data exists
-                if (data.hourlyReadingSpeedData) {
-                    createHourlyReadingSpeedChart('hourlyReadingSpeedChart', data.hourlyReadingSpeedData);
-                }
-
-                // Create top 5 reading speed days chart if data exists
-                if (data.readingSpeedHeatmapData) {
-                    createTopReadingSpeedDaysChart('topReadingSpeedDaysChart', data.readingSpeedHeatmapData);
-                }
-
-                // Create top 5 character count days chart if data exists
-                if (data.heatmapData) {
-                    createTopCharacterDaysChart('topCharacterDaysChart', data.heatmapData);
-                }
-
-                // Create day of week activity chart if data exists
-                if (data.dayOfWeekData) {
-                    createDayOfWeekChart('dayOfWeekChart', data.dayOfWeekData);
-                }
-
-                // Create average hours by day chart if data exists
-                if (data.dayOfWeekData) {
-                    createAvgHoursByDayChart('avgHoursByDayChart', data.dayOfWeekData);
-                }
-
-                // Create difficulty speed chart if data exists
-                if (data.difficultySpeedData) {
-                    createDifficultySpeedChart('difficultySpeedChart', data.difficultySpeedData);
-                }
-
-                // Create game type chart if data exists
-                if (data.gameTypeData) {
-                    createGameTypeChart('gameTypeChart', data.gameTypeData);
-                }
-
-                // Create genre and tag charts if data exists
-                if (data.genreTagData) {
-                    if (data.genreTagData.genres) {
-                        createGenreSpeedChart('genreSpeedChart', data.genreTagData.genres.top_speed);
-                        createGenreCharsChart('genreCharsChart', data.genreTagData.genres.top_chars);
-                    }
-                    if (data.genreTagData.tags) {
-                        createTagSpeedChart('tagSpeedChart', data.genreTagData.tags.top_speed);
-                        createTagCharsChart('tagCharsChart', data.genreTagData.tags.top_chars);
-                    }
-                }
-
-                createCardsMinedChart('cardsMinedChart', data.cardsMinedLast30Days || null);
-
-                // Create mining heatmap if data exists
-                if (data.miningHeatmapData) {
-                    if (Object.keys(data.miningHeatmapData).length > 0) {
-                        createMiningHeatmap(data.miningHeatmapData);
-                    } else {
-                        const container = document.getElementById('miningHeatmapContainer');
-                        if (container) {
-                            container.innerHTML = '<p style="text-align: center; color: var(--text-tertiary); padding: 20px;">No mining data available for the selected date range.</p>';
-                        }
-                    }
-                }
-
-                // Load and create daily activity charts
-                loadDailyActivityCharts(start_timestamp, end_timestamp);
-
-                // Update peak statistics if data exists
-                if (data.peakDailyStats && data.peakSessionStats) {
-                    _cachedPeakDailyStats = data.peakDailyStats;
-                    _cachedPeakSessionStats = data.peakSessionStats;
-                    updatePeakStatistics(data.peakDailyStats, data.peakSessionStats);
-                }
-
-                // Update time period averages if data exists
-                if (data.timePeriodAverages) {
-                    _cachedTimePeriodAverages = data.timePeriodAverages;
-                    updateTimePeriodAverages(data.timePeriodAverages);
-                }
-
-                // Fire parallel fetches for lazy-loaded sections
-                const kanjiUrl = '/api/stats/kanji-grid' + (queryString ? `?${queryString}` : '');
-                fetch(kanjiUrl)
-                    .then(resp => resp.json())
-                    .then(kanjiData => createKanjiGrid(kanjiData))
-                    .catch(err => console.error('Failed to load kanji grid:', err));
-
-                fetch('/api/stats/game-milestones')
-                    .then(resp => resp.json())
-                    .then(milestones => {
-                        if (milestones) {
-                            updateGameMilestones(milestones);
-                        }
-                    })
-                    .catch(err => console.error('Failed to load game milestones:', err));
-
+        const range = params.toString();
+        const report = async (path, query) => {
+            const response = await fetch(path + (query ? '?' + query : ''), { signal });
+            if (!response.ok) throw new Error(`HTTP ${response.status} loading ${path}`);
+            return response.json();
+        };
+        const section = (path, query, render) => report(path, query).then(data => {
+            if (!signal.aborted) render(data);
+        }).catch(error => {
+            if (!signal.aborted) console.error(error);
+        });
+        params.set('include_current_game', 'false');
+        params.set('include_tokenization', 'false');
+        try {
+            const data = await report('/api/stats', params.toString());
+            if (signal.aborted) return;
+            if (window.statsConfig?.tokenizationEnabled) {
+                section('/api/stats/vocabulary', range, vocabulary => {
+                    renderVocabularySnapshot(vocabulary.tokenizationStatus, vocabulary.vocabularyStats);
+                    renderNewWordsChartSection(vocabulary.tokenizationStatus, vocabulary.newWordsSeries);
+                    renderNewWordsByGameChartSection(vocabulary.tokenizationStatus, vocabulary.newWordsByGame);
+                });
+            }
+            if (!data.labels || data.labels.length === 0) {
+                console.log("No data to display.");
+                showNoDataPopup();
                 return data;
-            })
-            .catch(error => {
+            }
+
+            // Update peak statistics if data exists
+            if (data.peakDailyStats && data.peakSessionStats) {
+                _cachedPeakDailyStats = data.peakDailyStats;
+                _cachedPeakSessionStats = data.peakSessionStats;
+                updatePeakStatistics(data.peakDailyStats, data.peakSessionStats);
+            }
+
+            // Update time period averages if data exists
+            if (data.timePeriodAverages) {
+                _cachedTimePeriodAverages = data.timePeriodAverages;
+                updateTimePeriodAverages(data.timePeriodAverages);
+            }
+
+            // Let the summary paint before constructing the chart canvases.
+            loadDailyActivityCharts(start_timestamp, end_timestamp, signal);
+            section('/api/stats/kanji-grid', range, createKanjiGrid);
+            section('/api/stats/game-milestones', '', updateGameMilestones);
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            if (signal.aborted) return;
+
+            // Get filtered datasets (cached if possible)
+            const filtered = getFilteredDatasets(data);
+            const linesData = filtered.linesData;
+            const charsData = filtered.charsData;
+
+            // Charts are re-created with the new data
+            createChart('linesChart', linesData, 'Cumulative Lines Received');
+            createChart('charsChart', charsData, 'Cumulative Characters Read');
+
+            // Create reading chars quantity chart if data exists (with trendline)
+            if (data.totalCharsPerGame) {
+                createGameBarChart('readingCharsChart', data.totalCharsPerGame, {
+                    maxItems: MAX_GAME_COMPARISON_ITEMS,
+                });
+            }
+
+            // Create reading time quantity chart if data exists (with trendline)
+            if (data.readingTimePerGame) {
+                createGameBarChartWithCustomFormat(
+                    'readingTimeChart',
+                    data.readingTimePerGame,
+                    'Reading Time',
+                    'Time (hours)',
+                    formatTime,
+                    { maxItems: MAX_GAME_COMPARISON_ITEMS }
+                );
+            }
+
+            // Create reading speed per game chart if data exists (with trendline)
+            if (data.readingSpeedPerGame) {
+                createGameBarChartWithCustomFormat(
+                    'readingSpeedPerGameChart',
+                    data.readingSpeedPerGame,
+                    'Reading Speed',
+                    'Reading Speed (chars/hour)',
+                    formatSpeed,
+                    { maxItems: MAX_GAME_COMPARISON_ITEMS }
+                );
+            }
+
+            // Create hourly activity polar chart if data exists
+            if (data.hourlyActivityData) {
+                createHourlyActivityChart('hourlyActivityChart', data.hourlyActivityData);
+            }
+
+            // Create hourly reading speed chart if data exists
+            if (data.hourlyReadingSpeedData) {
+                createHourlyReadingSpeedChart('hourlyReadingSpeedChart', data.hourlyReadingSpeedData);
+            }
+
+            // Create top 5 reading speed days chart if data exists
+            if (data.readingSpeedHeatmapData) {
+                createTopReadingSpeedDaysChart('topReadingSpeedDaysChart', data.readingSpeedHeatmapData);
+            }
+
+            // Create top 5 character count days chart if data exists
+            if (data.heatmapData) {
+                createTopCharacterDaysChart('topCharacterDaysChart', data.heatmapData);
+            }
+
+            // Create day of week activity chart if data exists
+            if (data.dayOfWeekData) {
+                createDayOfWeekChart('dayOfWeekChart', data.dayOfWeekData);
+            }
+
+            // Create average hours by day chart if data exists
+            if (data.dayOfWeekData) {
+                createAvgHoursByDayChart('avgHoursByDayChart', data.dayOfWeekData);
+            }
+
+            // Create difficulty speed chart if data exists
+            if (data.difficultySpeedData) {
+                createDifficultySpeedChart('difficultySpeedChart', data.difficultySpeedData);
+            }
+
+            // Create game type chart if data exists
+            if (data.gameTypeData) {
+                createGameTypeChart('gameTypeChart', data.gameTypeData);
+            }
+
+            // Create genre and tag charts if data exists
+            if (data.genreTagData) {
+                if (data.genreTagData.genres) {
+                    createGenreSpeedChart('genreSpeedChart', data.genreTagData.genres.top_speed);
+                    createGenreCharsChart('genreCharsChart', data.genreTagData.genres.top_chars);
+                }
+                if (data.genreTagData.tags) {
+                    createTagSpeedChart('tagSpeedChart', data.genreTagData.tags.top_speed);
+                    createTagCharsChart('tagCharsChart', data.genreTagData.tags.top_chars);
+                }
+            }
+
+            createCardsMinedChart('cardsMinedChart', data.cardsMinedLast30Days || null);
+
+            // Create mining heatmap if data exists
+            if (data.miningHeatmapData) {
+                if (Object.keys(data.miningHeatmapData).length > 0) {
+                    createMiningHeatmap(data.miningHeatmapData);
+                } else {
+                    const container = document.getElementById('miningHeatmapContainer');
+                    if (container) {
+                        container.innerHTML = '<p style="text-align: center; color: var(--text-tertiary); padding: 20px;">No mining data available for the selected date range.</p>';
+                    }
+                }
+            }
+
+            return data;
+        } catch (error) {
+            if (!signal.aborted) {
                 console.error('Error fetching chart data:', error);
                 throw error;
-            });
+            }
+        }
     }
 
     // ================================

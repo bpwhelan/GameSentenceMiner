@@ -24,6 +24,7 @@ extern "C" {
     fn gsm_gpu_read(
         handle: *mut c_void,
         rect: *const u32,
+        gray: u32,
         data: *mut *const u8,
         stride: *mut u32,
     ) -> i32;
@@ -129,6 +130,8 @@ pub(super) struct Writer {
     crop: [u32; 4],
     source_id: String,
     snapshots: std::sync::mpsc::Receiver<SnapshotRequest>,
+    pending_change: bool,
+    gray_failed: bool,
     failing_since: Option<Instant>,
     retry_presentation: Option<(String, Instant)>,
 }
@@ -174,6 +177,8 @@ impl Writer {
             crop: [0; 4],
             source_id: options.source_id.clone(),
             snapshots,
+            pending_change: false,
+            gray_failed: false,
             failing_since: None,
             retry_presentation: None,
         };
@@ -264,7 +269,12 @@ impl Writer {
         Ok(true)
     }
 
-    fn snapshot(&self, state: &Shared, uncropped: bool) -> Result<Arc<Frame>> {
+    fn snapshot(
+        &mut self,
+        state: &Shared,
+        uncropped: bool,
+        gray: Option<GrayMode>,
+    ) -> Result<Snapshot> {
         let [x, y, w, h] = self.client;
         let crop = if uncropped {
             [0, 0, w as u32, h as u32]
@@ -282,7 +292,25 @@ impl Writer {
                     height,
                 ];
             }
-            (self.read_pixels(rect)?, true)
+            // A Magpie presentation is not the source requested by OCR.
+            if let Some(mode) =
+                gray.filter(|_| !self.gray_failed && self.source_id == self.game.source_id)
+            {
+                match self.read_pixels(rect, Some(mode)) {
+                    Ok(pixels) => {
+                        return Ok(Snapshot::Gray {
+                            width,
+                            height,
+                            pixels,
+                        })
+                    }
+                    Err(e) => {
+                        self.gray_failed = true;
+                        eprintln!("GPU Gray8 unavailable, using CPU conversion: {}", e.message);
+                    }
+                }
+            }
+            (self.read_pixels(rect, None)?, true)
         } else if lock(&state.latest).signal != VideoSignal::Visible {
             (
                 vec![[0, 0, 0, 255]; width as usize * height as usize].into_flattened(),
@@ -313,15 +341,22 @@ impl Writer {
             pixels_ms: start.elapsed().as_secs_f64() * 1000.,
             total_ms: start.elapsed().as_secs_f64() * 1000.,
         };
-        Ok(Arc::new(Frame { info, pixels }))
+        Ok(Snapshot::Color(Arc::new(Frame { info, pixels })))
     }
 
-    fn read_pixels(&self, rect: [u32; 4]) -> Result<Vec<u8>> {
+    fn read_pixels(&self, rect: [u32; 4], gray: Option<GrayMode>) -> Result<Vec<u8>> {
         let [_, _, width, height] = rect;
         let (mut data, mut stride) = (std::ptr::null(), 0);
         let native = self.native.0.as_ptr();
+        let format = gray.map_or(0, GrayMode::shader_id);
         unsafe {
-            checked(gsm_gpu_read(native, rect.as_ptr(), &mut data, &mut stride))?;
+            checked(gsm_gpu_read(
+                native,
+                rect.as_ptr(),
+                format,
+                &mut data,
+                &mut stride,
+            ))?;
         }
         struct Mapping(*mut c_void);
         impl Drop for Mapping {
@@ -332,11 +367,19 @@ impl Writer {
             }
         }
         let mapping = Mapping(native);
-        if data.is_null() || stride < width * 4 {
+        let row_bytes = if gray.is_some() { width } else { width * 4 };
+        if data.is_null() || stride < row_bytes {
             return Err(error("capture", "Invalid GPU readback pitch"));
         }
-        let len = (height - 1) as usize * stride as usize + width as usize * 4;
+        let len = (height - 1) as usize * stride as usize + row_bytes as usize;
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+        if gray.is_some() {
+            let mut pixels = Vec::with_capacity(width as usize * height as usize);
+            for row in bytes.chunks(stride as usize) {
+                pixels.extend_from_slice(&row[..width as usize]);
+            }
+            return Ok(pixels);
+        }
         let mut pixels = kimochi_capture::pixels::bgra_crop_to_rgba(
             bytes,
             stride as usize,
@@ -347,7 +390,7 @@ impl Writer {
         Ok(pixels)
     }
 
-    pub fn tick(&mut self, state: &Shared, tick: u64, required: bool) -> Result<bool> {
+    fn refresh(&mut self, state: &Shared) -> Result<bool> {
         let presentation = lock(&state.presentation).clone();
         let changed = match self.capture(presentation.as_ref()) {
             Ok(changed) => {
@@ -386,8 +429,35 @@ impl Writer {
                 false
             }
         };
+        Ok(changed)
+    }
+
+    /// Wake for snapshots between encoder deadlines. The same thread owns
+    /// D3D11 throughout. Poll the latest texture so OCR does not see a stale
+    /// frame, and preserve any update for the next scheduled video packet.
+    pub fn wait_until(&mut self, state: &Shared, deadline: Instant) -> Result<()> {
+        while !state.stop.load(Ordering::Acquire) {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let Ok(request) = self.snapshots.recv_timeout(remaining) else {
+                break;
+            };
+            self.pending_change |= self.refresh(state)?;
+            let _ = request
+                .reply
+                .send(self.snapshot(state, request.uncropped, request.gray));
+        }
+        Ok(())
+    }
+
+    pub fn tick(&mut self, state: &Shared, tick: u64, required: bool) -> Result<bool> {
+        let changed = self.refresh(state)? | std::mem::take(&mut self.pending_change);
+        // A busy encoder may have had no time between successive deadlines.
         if let Ok(request) = self.snapshots.try_recv() {
-            let _ = request.reply.send(self.snapshot(state, request.uncropped));
+            let _ = request
+                .reply
+                .send(self.snapshot(state, request.uncropped, request.gray));
         }
         if required || changed {
             self.packet(tick)?;

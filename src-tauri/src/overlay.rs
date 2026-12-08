@@ -5,11 +5,12 @@ use gsm_overlay::{
     areas::OverlayAreas,
     adaptive::{self, Focus, HookTiming, LearnedDelay, Region, Retry},
     engines::Engines,
+    ocr::Preprocess,
     pipeline::{self, Projection, TextBox},
     presence::{self, Decision, Landing, Presence},
     scheduling::ThreadPolicy,
 };
-use image::RgbaImage;
+use image::{DynamicImage, GenericImageView, RgbaImage};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,
@@ -32,6 +33,7 @@ struct Inner {
     label: String,
     config: Value,
     thread_policy: ThreadPolicy,
+    preprocess_images: bool,
     pending: Option<Value>,
     requested_at: Option<Instant>,
     background: Option<Value>,
@@ -43,10 +45,11 @@ struct Inner {
 pub struct Overlay(Arc<(Mutex<Inner>, Condvar)>);
 impl Overlay {
     pub fn new(app: tauri::AppHandle) -> Self {
-        let initial_policy = crate::ocr_coordinator::try_read_ocr_thread_policy(&app);
+        let (thread_policy, preprocess_images) = crate::ocr_coordinator::ocr_worker_settings(&app);
         let shared = Arc::new((
             Mutex::new(Inner {
-                thread_policy: initial_policy,
+                thread_policy,
+                preprocess_images,
                 ..Inner::default()
             }),
             Condvar::new(),
@@ -59,11 +62,12 @@ impl Overlay {
         shared.0.lock().unwrap().worker = Some(thread);
         Self(shared)
     }
-    pub fn set_thread_policy(&self, policy: ThreadPolicy) {
+    pub fn set_ocr_settings(&self, policy: ThreadPolicy, preprocess_images: bool) {
         let (lock, wake) = &*self.0;
         let mut state = lock.lock().unwrap();
-        if state.thread_policy != policy {
+        if state.thread_policy != policy || state.preprocess_images != preprocess_images {
             state.thread_policy = policy;
+            state.preprocess_images = preprocess_images;
             wake.notify_one();
         }
     }
@@ -90,8 +94,8 @@ impl Overlay {
         // Show the original frame, including pixels excluded by the previous edit.
         config["areas"] = Value::Null;
         config["settings"]["base_scale"] = json!(1.0);
-        let (image, projection, _) = capture(Some(app), &config, false, &mut Capture::default())?;
-        Ok((image, projection))
+        let (image, projection, _) = capture(Some(app), &config, CaptureMode::Editor, &mut Capture::default())?;
+        Ok((image.into_rgba8(), projection))
     }
     pub(crate) fn ready_for_line(&self,scene:&str)->bool {
         let state=self.0.0.lock().unwrap();
@@ -243,6 +247,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
         if state.closed {
             break;
         }
+        let preprocess_images = state.preprocess_images;
         if observed_policy.as_ref() != Some(&state.thread_policy) {
             let policy = state.thread_policy.clone();
             policy.apply_to_current_thread();
@@ -337,6 +342,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 &mut capture_state,
                 &mut engines,
                 observed_policy.as_ref(),
+                preprocess_images,
             );
             let state = lock.lock().unwrap();
             if state.generation == generation && state.label == label && !state.closed {
@@ -452,9 +458,9 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 if config["settings"]["manual_mode_desktop_background"] == "off" {
                     return Ok(());
                 }
-                let (image, _, _) = capture(Some(&app), &config, true, &mut capture_state)?;
+                let (image, _, _) = capture(Some(&app), &config, CaptureMode::Background, &mut capture_state)?;
                 let mut bytes = std::io::Cursor::new(Vec::new());
-                image::DynamicImage::ImageRgba8(image)
+                image
                     .write_to(&mut bytes, image::ImageFormat::Jpeg)
                     .map_err(|e| e.to_string())?;
                 let state = lock.lock().unwrap();
@@ -468,15 +474,10 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 return Ok(());
             }
             let language = config["language"].as_str().unwrap_or("ja");
-            let engine = config["settings"]["engine_v2"].as_str().unwrap_or(if cfg!(windows) { "oneocr" } else { "meikiocr" });
-            let engine = if !cfg!(windows) && engine == "lens" {
-                "meikiocr"
-            } else {
-                engine
-            };
-            // A presence check may need a local fallback for a cloud reader.
-            let fallback = if cfg!(windows) { "oneocr" } else { "meikiocr" };
-            engines.as_mut().unwrap().1.retain_for(&[engine, fallback]);
+            let engine = overlay_engine(&config);
+            let preprocess = Preprocess::for_engine(engine, preprocess_images);
+            let mode = CaptureMode::Scan(preprocess);
+            engines.as_mut().unwrap().1.retain_for(&[engine, presence_engine(&config)]);
             if request["recovery"] == true {
                 let mut landing = Landing::default();
                 for _ in 0..8 {
@@ -484,7 +485,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                         return Ok(());
                     }
                     let Ok((image, _, _)) =
-                        capture(Some(&app), &config, false, &mut capture_state)
+                        capture(Some(&app), &config, mode, &mut capture_state)
                     else {
                         break;
                     };
@@ -561,7 +562,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     coordinate_source.map(|_| supplied),
                     language,
                     || gsm_capture::source_projection(&config),
-                    || capture(Some(&app), &config, false, &mut capture_state),
+                    || capture(Some(&app), &config, mode, &mut capture_state),
                 )?;
                 frame_time += timing.frame;
                 resize_time += timing.resize;
@@ -601,7 +602,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                                     .as_mut()
                                     .unwrap()
                                     .1
-                                    .recognize(input, engine, language)
+                                    .recognize_frame(&preprocess.apply(input), engine, language)
                                     .map(|r| r.lines)
                                     .map_err(|e| format!("{e:#}"));
                                 ocr_time += start.elapsed();
@@ -687,8 +688,9 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     if final_pass {
                         let total = requested_at.elapsed();
                         let total_ms = total.as_millis();
-                        let summary = if let Some(source) = coordinate_source.filter(|_| bypass) {
-                            format!("Overlay used {source} coordinates ({box_count} text boxes, total: {total_ms}ms)")
+                        let (detail, simple) = if let Some(source) = coordinate_source.filter(|_| bypass) {
+                            let message = format!("Overlay used {source} coordinates ({box_count} text boxes, total: {total_ms}ms)");
+                            (message.clone(), message)
                         } else {
                             let source = request["source"].as_str().unwrap_or(if automatic {
                                 "periodic"
@@ -710,9 +712,13 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                             let other_ms = total
                                 .saturating_sub(queue_time + frame_time + resize_time + ocr_time)
                                 .as_millis();
-                            format!("Overlay OCR complete: {engine} sent {box_count} text boxes (total: {total_ms}ms, queue: {queue_ms}ms, frame: {frame_ms}ms ({backend}), resize: {resize_ms}ms, OCR: {ocr_ms}ms, other: {other_ms}ms, tries: {tries}, source: {source}, {timing})")
+                            (
+                                format!("Overlay OCR complete: {engine} sent {box_count} text boxes (total: {total_ms}ms, queue: {queue_ms}ms, frame: {frame_ms}ms ({backend}), resize: {resize_ms}ms, OCR: {ocr_ms}ms, other: {other_ms}ms, tries: {tries}, source: {source}, {timing})"),
+                                simple_ocr_summary(total_ms, ocr_ms, frame_ms, tries),
+                            )
                         };
-                        completed_summary = Some(area_scan_summary(summary, areas.counts(), config["scene"].as_str().unwrap_or("")));
+                        let detail = area_scan_summary(detail, areas.counts(), config["scene"].as_str().unwrap_or(""));
+                        completed_summary = Some((detail, simple));
                     }
                     if crate::overlay_host::OverlayHost::is_unbacked_scan(&payload) &&
                         app.state::<Arc<crate::mining::MiningService>>().is_enabled() {
@@ -722,8 +728,10 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     last_text = text;
                 }
                 drop(state);
-                if let Some(summary) = completed_summary {
-                    crate::desktop_log::info(&app, "overlay", &summary);
+                if let Some((detail, simple)) = completed_summary {
+                    crate::desktop_log::emit_rust_with_summary(
+                        Some(&app), "overlay", "INFO", &detail, Some(&simple),
+                    );
                 }
                 timer.mark("dispatch");
                 if final_pass {
@@ -762,6 +770,9 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
 }
 fn normalized(text: &str) -> String {
     adaptive::normalize(text)
+}
+fn simple_ocr_summary(total_ms: u128, ocr_ms: u128, capture_ms: u128, tries: u32) -> String {
+    format!("Overlay OCR | total {total_ms}ms | OCR {ocr_ms}ms | capture {capture_ms}ms | tries {tries}")
 }
 fn area_scan_summary(summary: String, (included, excluded): (usize, usize), scene: &str) -> String {
     if included == 0 && excluded == 0 { return summary; }
@@ -837,6 +848,25 @@ fn scan_attempts(config: &Value, request: &Value) -> u32 {
     }
 }
 
+fn default_local_engine() -> &'static str {
+    if cfg!(windows) { "oneocr" } else { "meikiocr" }
+}
+
+fn overlay_engine(config: &Value) -> &str {
+    let selected = config["settings"]["engine_v2"].as_str().unwrap_or(default_local_engine());
+    if !cfg!(windows) && selected == "lens" {
+        "meikiocr"
+    } else {
+        selected
+    }
+}
+
+// Presence checks always use a local engine, even when the main reader is online.
+fn presence_engine(config: &Value) -> &str {
+    let selected = overlay_engine(config);
+    if local_engine(selected) { selected } else { default_local_engine() }
+}
+
 fn local_engine(engine: &str) -> bool {
     matches!(
         engine,
@@ -844,11 +874,11 @@ fn local_engine(engine: &str) -> bool {
     )
 }
 fn recognize_frame(
-    image: &RgbaImage,
+    image: &DynamicImage,
     reference: &str,
     mut focus: Option<&mut Focus>,
     now: f64,
-    mut recognize: impl FnMut(&RgbaImage) -> Result<Vec<TextBox>, String>,
+    mut recognize: impl FnMut(&DynamicImage) -> Result<Vec<TextBox>, String>,
 ) -> Result<Vec<TextBox>, String> {
     let full = Region::full(image.dimensions());
     let learned = focus
@@ -982,7 +1012,7 @@ impl Watch {
                 || flag(config, "last_sent_ocr_presence_invalidate_lookups", true))
     }
 
-    fn arm(payload: &mut Value, image: &RgbaImage, p: &Projection, config: &Value) -> Option<Self> {
+    fn arm(payload: &mut Value, image: &DynamicImage, p: &Projection, config: &Value) -> Option<Self> {
         if !Self::enabled(config) {
             return None;
         }
@@ -1027,9 +1057,11 @@ fn poll_watch(
     capture_state: &mut Capture,
     engines: &mut Option<(PathBuf, Engines)>,
     thread_policy: Option<&ThreadPolicy>,
+    preprocess_images: bool,
 ) -> Result<(Vec<Value>, bool), String> {
     watch.deadline = Instant::now() + PRESENCE_POLL_INTERVAL;
-    let (image, projection, _) = capture(Some(app), config, false, capture_state)?;
+    let preprocess = Preprocess::for_engine(presence_engine(config), preprocess_images);
+    let (image, projection, _) = capture(Some(app), config, CaptureMode::Scan(preprocess), capture_state)?;
     let mut ran_ocr = false;
     let events = check_watch(
         watch,
@@ -1053,7 +1085,7 @@ fn poll_watch(
                 .as_mut()
                 .unwrap()
                 .1
-                .recognize(input, engine, language)
+                .recognize_frame(&preprocess.apply(input), engine, language)
                 .map(|r| r.lines)
                 .map_err(|e| format!("{e:#}"))
         },
@@ -1064,9 +1096,9 @@ fn poll_watch(
 fn check_watch(
     watch: &mut Watch,
     config: &Value,
-    image: &RgbaImage,
+    image: &DynamicImage,
     projection: &Projection,
-    mut recognize: impl FnMut(&RgbaImage, &str, &str) -> Result<Vec<TextBox>, String>,
+    mut recognize: impl FnMut(&DynamicImage, &str, &str) -> Result<Vec<TextBox>, String>,
 ) -> Result<Vec<Value>, String> {
     let mut timer = gsm_overlay::timing::Timer::new("presence");
     let reprojected = watch.reproject(projection);
@@ -1088,17 +1120,7 @@ fn check_watch(
             json!({"type":"ocr_text_revalidated","presence_id":watch.payload["presence_id"],"payload":watch.payload}),
         ]),
         Decision::Confirm => {
-            // Cloud OCR is never called by a background presence check.
-            let selected = config["settings"]["engine_v2"].as_str().unwrap_or(if cfg!(windows) { "oneocr" } else { "meikiocr" });
-            let engine = if !cfg!(windows) && selected == "lens" {
-                "meikiocr"
-            } else if local_engine(selected) {
-                selected
-            } else if cfg!(windows) {
-                "oneocr"
-            } else {
-                "meikiocr"
-            };
+            let engine = presence_engine(config);
             let language = config["language"].as_str().unwrap_or("ja");
             let mut lines = recognize(image, engine, language).unwrap_or_default();
             OverlayAreas::project(&config["areas"], projection).filter(&mut lines);
@@ -1188,9 +1210,9 @@ struct CaptureTiming {
 enum ScanInput {
     Coordinates {
         layout: Value,
-        baseline: Option<RgbaImage>,
+        baseline: Option<DynamicImage>,
     },
-    Frame(RgbaImage),
+    Frame(DynamicImage),
 }
 
 fn scan_input(
@@ -1198,7 +1220,7 @@ fn scan_input(
     supplied: Option<&Value>,
     language: &str,
     geometry: impl FnOnce() -> Result<([f64; 4], [f64; 4]), String>,
-    frame: impl FnOnce() -> Result<(RgbaImage, Projection, CaptureTiming), String>,
+    frame: impl FnOnce() -> Result<(DynamicImage, Projection, CaptureTiming), String>,
 ) -> Result<(ScanInput, Projection, CaptureTiming), String> {
     let layout = |p: &Projection| {
         let mut lines = pipeline::precomputed(supplied?, p)?;
@@ -1253,25 +1275,66 @@ fn scan_input(
     Ok((input, projection, timing))
 }
 
+#[derive(Clone, Copy)]
+enum CaptureMode {
+    Background,
+    Editor,
+    Scan(Preprocess),
+}
+
+impl CaptureMode {
+    fn preprocess(self) -> Preprocess {
+        match self {
+            Self::Scan(mode) => mode,
+            Self::Background | Self::Editor => Preprocess::Original,
+        }
+    }
+
+    // Convert directly from the shared WGC/OBS buffer, before resize and masks.
+    fn shared_pixels(self, image: Arc<RgbaImage>) -> DynamicImage {
+        match self.preprocess().capture_gray(&image) {
+            Some(gray) => gray.into(),
+            None => Arc::unwrap_or_clone(image).into(),
+        }
+    }
+}
+
 fn capture(
     app: Option<&tauri::AppHandle>,
     config: &Value,
-    background: bool,
+    mode: CaptureMode,
     state: &mut Capture,
-) -> Result<(RgbaImage, Projection, CaptureTiming), String> {
-    let (mut image, projection, timing) = capture_frame(
+) -> Result<(DynamicImage, Projection, CaptureTiming), String> {
+    let background = matches!(mode, CaptureMode::Background);
+    capture_frame(
         config,
-        background,
+        mode,
         || {
             if !background {
                 if let Some(obs) = app.and_then(|a| a.try_state::<crate::obs::Obs>()).filter(|o| o.native_enabled()) {
-                    let image = obs.native_frame(config["scene"].as_str().unwrap_or(""))?;
+                    let image = obs.native_scan_pixels(
+                        config["scene"].as_str().unwrap_or(""),
+                        false,
+                        mode.preprocess().gray_mode(),
+                        matches!(mode, CaptureMode::Scan(_)),
+                        state,
+                    )?;
                     let rect = [0.,0.,f64::from(image.width()),f64::from(image.height())];
                     let (monitor, bounds) = gsm_capture::source_projection(config).unwrap_or((rect,rect));
                     return Ok((image, monitor, bounds));
                 }
             }
-            gsm_capture::capture(config, background, state)
+            #[cfg(windows)]
+            if let Some(gray) = mode.preprocess().gray_mode() {
+                let monitor = gsm_capture::monitor_projection(config)?;
+                let (image, bounds) = match config["target_id"].as_u64() {
+                    Some(id) => state.window_gray(id, gray)?,
+                    None => (state.monitor_gray(monitor, gray)?, monitor),
+                };
+                return Ok((image.into(), monitor, bounds));
+            }
+            let (image, monitor, bounds) = gsm_capture::capture_shared(config, background, state)?;
+            Ok((mode.shared_pixels(image), monitor, bounds))
         },
         |source| {
             // The portal may be sharing a whole display. Its fallback frame
@@ -1283,25 +1346,22 @@ fn capture(
                 gsm_capture::source_projection(config)?
             };
             let image = OBS_CAPTURE.with(|c| c.borrow_mut().grab(&config["obs"], source))?;
-            Ok(((*image).clone(), monitor, bounds))
+            Ok((mode.shared_pixels(image), monitor, bounds))
         },
-    )?;
-    if !background {
-        OverlayAreas::project(&config["areas"], &projection).mask(&mut image);
-    }
-    Ok((image, projection, timing))
+    )
 }
 
-type SourceFrame = (RgbaImage, [f64; 4], [f64; 4]);
+type SourceFrame = (DynamicImage, [f64; 4], [f64; 4]);
 
 fn capture_frame(
     config: &Value,
-    background: bool,
+    mode: CaptureMode,
     grab_native: impl FnOnce() -> Result<SourceFrame, String>,
     grab_obs: impl FnOnce(&str) -> Result<SourceFrame, String>,
-) -> Result<(RgbaImage, Projection, CaptureTiming), String> {
+) -> Result<(DynamicImage, Projection, CaptureTiming), String> {
     let started_at = Instant::now();
     let mut timer = gsm_overlay::timing::Timer::new("capture");
+    let background = matches!(mode, CaptureMode::Background);
     let obs_source = config["obs_source"]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -1325,7 +1385,7 @@ fn capture_frame(
     let frame = started_at.elapsed();
     timer.mark("frame");
     let resize_started = Instant::now();
-    let image = gsm_capture::scale_for_ocr(image, scale);
+    let mut image = gsm_capture::scale_for_ocr(image, scale);
     let resize = resize_started.elapsed();
     let projection = Projection {
         monitor: bounds,
@@ -1333,6 +1393,9 @@ fn capture_frame(
         image_size: image.dimensions(),
     };
     timer.mark("resize");
+    if matches!(mode, CaptureMode::Scan(_)) {
+        OverlayAreas::project(&config["areas"], &projection).mask_frame(&mut image);
+    }
     Ok((image, projection, CaptureTiming { backend, frame, resize }))
 }
 
@@ -1378,7 +1441,7 @@ mod tests {
     fn overlay_scale_applies_to_both_backends_and_preserves_desktop_geometry() {
         let monitor = [-1920., 0., 1920., 1080.];
         let bounds = [-1800., 200., 80., 40.];
-        let frame = || (RgbaImage::new(80, 40), monitor, bounds);
+        let frame = || (DynamicImage::new_rgba8(80, 40), monitor, bounds);
         for (backend, native_available, background, expected, expected_backend) in [
             ("window", true, false, (40, 20), "native"),
             ("obs", true, false, (40, 20), "OBS"),
@@ -1389,7 +1452,7 @@ mod tests {
                 "settings":{"base_scale":0.5,"ocr_full_screen_instead_of_obs":true}});
             let (image, projection, timing) = capture_frame(
                 &config,
-                background,
+                if background { CaptureMode::Background } else { CaptureMode::Scan(Preprocess::Original) },
                 || native_available.then(frame).ok_or_else(|| "WGC unavailable".into()),
                 |source| {
                     assert_eq!(source, "game");
@@ -1401,6 +1464,54 @@ mod tests {
             assert_eq!(projection.image_size, expected);
             assert_eq!(projection.monitor, monitor);
             assert_eq!(projection.capture, bounds);
+        }
+    }
+
+    #[test]
+    fn overlay_converts_before_scaling_and_preserves_gray_through_masks_and_focus() {
+        let source = Arc::new(RgbaImage::from_fn(80, 40, |x, y| {
+            image::Rgba([(x * 13) as u8, (y * 17) as u8, (x * y) as u8, 255])
+        }));
+        let rect = [0., 0., 80., 40.];
+        let config = json!({"settings":{"base_scale":0.5}, "obs":{}, "source_name":"game",
+            "areas":{"rectangles":[{"coordinates":[0.,0.,0.25,1.],"is_excluded":true}]}});
+        for engine in ["screenai", "oneocr", "meikiocr", "vitaocr", "glens"] {
+            let preprocess = Preprocess::for_engine(engine, true);
+            let mode = CaptureMode::Scan(preprocess);
+            let raw = preprocess.gray_mode().unwrap().convert(source.as_raw());
+            let gray = image::GrayImage::from_raw(80, 40, raw).unwrap();
+            let mut expected = gsm_capture::scale_for_ocr(gray.clone().into(), 0.5);
+            for row in expected.as_mut_luma8().unwrap().as_mut().chunks_exact_mut(40) {
+                row[..10].fill(0);
+            }
+            for native in [true, false] {
+                let (frame, projection, _) = capture_frame(
+                    &config,
+                    mode,
+                    || native.then(|| (gray.clone().into(), rect, rect)).ok_or("no source".into()),
+                    |_| Ok((mode.shared_pixels(source.clone()), rect, rect)),
+                ).unwrap();
+                assert_eq!(frame, expected, "{engine}, native {native}");
+                assert_eq!(projection.image_size, (40, 20));
+                let crop = Region::from_bounds([10., 0., 30., 18.], frame.dimensions()).unwrap().image(&frame);
+                let input = preprocess.apply(&crop);
+                let plane = crop.as_luma8().unwrap();
+                if engine == "meikiocr" {
+                    assert_eq!(input.as_luma8().unwrap(), &image::imageops::unsharpen(plane, 1., 3));
+                } else {
+                    assert!(matches!(input, std::borrow::Cow::Borrowed(_)));
+                }
+            }
+        }
+        for mode in [
+            CaptureMode::Background,
+            CaptureMode::Editor,
+            CaptureMode::Scan(Preprocess::for_engine("screenai", false)),
+            CaptureMode::Scan(Preprocess::for_engine("mida_vocr", true)),
+            CaptureMode::Scan(Preprocess::for_engine("bing", true)),
+        ] {
+            assert!(mode.preprocess().gray_mode().is_none());
+            assert_eq!(mode.shared_pixels(source.clone()).as_rgba8(), Some(source.as_ref()));
         }
     }
 
@@ -1519,6 +1630,14 @@ mod tests {
     }
 
     #[test]
+    fn simple_ocr_log_only_shows_scan_timings_and_attempts() {
+        assert_eq!(
+            simple_ocr_summary(43, 36, 3, 2),
+            "Overlay OCR | total 43ms | OCR 36ms | capture 3ms | tries 2"
+        );
+    }
+
+    #[test]
     fn scan_log_only_mentions_areas_when_rectangles_are_active() {
         assert_eq!(area_scan_summary("scan".into(), (0, 0), "Game"), "scan");
         for counts in [(1, 0), (0, 1)] {
@@ -1589,7 +1708,7 @@ mod tests {
         assert_eq!(scan_attempts(&json!({}), &json!({"retries":0})), 1);
     }
 
-    fn movement_fixture() -> (RgbaImage, Projection, Value) {
+    fn movement_fixture() -> (DynamicImage, Projection, Value) {
         let image = RgbaImage::from_fn(400, 200, |x, y| {
             let v = if (20..100).contains(&x) && (40..70).contains(&y) && (x % 12 < 4 || y % 12 < 3)
             {
@@ -1620,7 +1739,7 @@ mod tests {
         payload["latest_text"] = json!("日本語");
         payload["is_sentence_recycled"] = json!(true);
         payload["engine"] = json!("meikiocr");
-        (image, p, payload)
+        (image.into(), p, payload)
     }
 
     #[test]
@@ -1698,6 +1817,7 @@ mod tests {
     #[test]
     fn presence_moves_existing_boxes_without_calling_ocr() {
         let (image, mut p, mut payload) = movement_fixture();
+        let image = image.grayscale();
         let config = json!({"settings":{"last_sent_ocr_presence_check":true}});
         let mut watch = Watch::arm(&mut payload, &image, &p, &config).unwrap();
         for _ in 0..20 {
@@ -1726,7 +1846,7 @@ mod tests {
         let mut watch = Watch::arm(&mut payload, &image, &p, &config).unwrap();
         watch.presence.invalidate();
         p.capture[0] += 100.;
-        let blank = RgbaImage::from_pixel(400, 200, image::Rgba([30, 30, 30, 255]));
+        let blank = RgbaImage::from_pixel(400, 200, image::Rgba([30, 30, 30, 255])).into();
         assert!(
             check_watch(&mut watch, &config, &blank, &p, |_, _, _| panic!(
                 "Still missing"
@@ -1748,7 +1868,7 @@ mod tests {
         let (image, mut p, mut payload) = movement_fixture();
         let config = json!({"settings":{"last_sent_ocr_presence_check":true}});
         let mut watch = Watch::arm(&mut payload, &image, &p, &config).unwrap();
-        let blank = RgbaImage::from_pixel(400, 200, image::Rgba([30, 30, 30, 255]));
+        let blank = RgbaImage::from_pixel(400, 200, image::Rgba([30, 30, 30, 255])).into();
         assert!(
             check_watch(&mut watch, &config, &blank, &p, |_, _, _| panic!(
                 "First miss"
@@ -1778,7 +1898,7 @@ mod tests {
 
     #[test]
     fn empty_focus_crop_reacquires_on_the_same_frame() {
-        let image = RgbaImage::from_pixel(1000, 600, image::Rgba([17, 31, 53, 255]));
+        let image = DynamicImage::from(image::GrayImage::from_pixel(1000, 600, image::Luma([31])));
         let old = TextBox {
             text: "日本語の文章".into(),
             bounds: [100., 440., 350., 490.],
@@ -1799,6 +1919,7 @@ mod tests {
             |input| {
                 calls += 1;
                 if calls == 1 {
+                    assert!(input.as_luma8().is_some());
                     assert!(input.height() < 600);
                     Ok(vec![])
                 } else {
@@ -1830,6 +1951,55 @@ mod tests {
         actor.command("overlay", json!({"action":"scan"})).unwrap();
         assert!(!worker.join().unwrap());
     }
+    /// Use the same static fixture as the replay pipe test, with in-process WGC.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires the window created by scripts/benchmark-native-ocr-pipe.mjs"]
+    fn native_ocr_pipe_benchmark_overlay() {
+        let fixture: Value =
+            serde_json::from_str(&std::env::var("GSM_OCR_PIPE_BENCH").unwrap()).unwrap();
+        let mut config = json!({"target_id":fixture["hwnd"].as_u64().unwrap(),
+            "settings":{"monitor_to_capture":0, "base_scale":1.0}});
+        let mut state = Capture::default();
+        let (original, _, _) = capture(None, &config, CaptureMode::Editor, &mut state).unwrap();
+        assert_eq!(original.dimensions(), (1920, 1080));
+        config["settings"]["base_scale"] = json!(0.75);
+        for (label, preprocess) in [
+            ("BT.601", Preprocess::Bt601),
+            ("Grayscale", Preprocess::Grayscale),
+        ] {
+            let expected = gsm_capture::scale_for_ocr(
+                preprocess.capture_gray(original.as_rgba8().unwrap()).unwrap().into(),
+                0.75,
+            );
+            let mut times = [Vec::new(), Vec::new()];
+            let gpu = gsm_capture::gpu_gray_readbacks();
+            for n in 0..=20 {
+                for early in [n % 2 == 0, n % 2 != 0] {
+                    let mode = CaptureMode::Scan(if early { preprocess } else { Preprocess::Original });
+                    let start = Instant::now();
+                    let (frame, projection, _) = capture(None, &config, mode, &mut state).unwrap();
+                    let input = preprocess.apply(&frame);
+                    let ms = start.elapsed().as_secs_f64() * 1000.;
+                    assert_eq!(projection.image_size, (1440, 810));
+                    assert_eq!(frame.as_luma8().is_some(), early);
+                    if early {
+                        assert!(input.as_ref() == &expected, "early capture pixels changed");
+                    }
+                    if n > 0 {
+                        times[early as usize].push(ms);
+                    }
+                }
+            }
+            assert!(gsm_capture::gpu_gray_readbacks() > gpu, "overlay fell back to CPU");
+            let [late, early] = times.map(|mut samples| {
+                samples.sort_by(f64::total_cmp);
+                (samples[9] + samples[10]) / 2.
+            });
+            println!("OVERLAY_CAPTURE {label} late_ms={late:.2} early_ms={early:.2}");
+        }
+    }
+
     /// Run explicitly against the separate fixture window, never in normal tests.
     #[test]
     #[ignore]
@@ -1846,9 +2016,9 @@ mod tests {
         for sample in 0..10 {
             let start = Instant::now();
             let (image, projection, timing) =
-                capture(None, &config, false, &mut capture_state).unwrap();
+                capture(None, &config, CaptureMode::Scan(Preprocess::Original), &mut capture_state).unwrap();
             let captured = Instant::now();
-            let result = engines.recognize(&image, "meikiocr", "ja").unwrap();
+            let result = engines.recognize_frame(&image, "meikiocr", "ja").unwrap();
             let recognized = Instant::now();
             let payload = pipeline::prepare(result.lines, "ja", 0., &projection);
             let grouped = Instant::now();
@@ -1864,7 +2034,7 @@ mod tests {
             std::fs::write(control, r##"{"color":"#123456"}"##).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
+                let (image, _, _) = capture(None, &config, CaptureMode::Scan(Preprocess::Original), &mut capture_state).unwrap();
                 let pixel = image.get_pixel(image.width() - 30, image.height() - 30).0;
                 if pixel[..3] == [0x12, 0x34, 0x56] {
                     break;
@@ -1875,7 +2045,7 @@ mod tests {
             std::fs::write(control, r#"{"width":800,"height":440}"#).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
+                let (image, _, _) = capture(None, &config, CaptureMode::Scan(Preprocess::Original), &mut capture_state).unwrap();
                 if image.width() == 800 && image.height() == 440 {
                     break;
                 }
@@ -1883,16 +2053,16 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
             capture_state.clear();
-            let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
+            let (image, _, _) = capture(None, &config, CaptureMode::Scan(Preprocess::Original), &mut capture_state).unwrap();
             assert_eq!(
                 image.dimensions(),
                 (800, 440),
                 "A released session can reopen"
             );
-            let (image, projection, _) = capture(None, &config, true, &mut capture_state).unwrap();
+            let (image, projection, _) = capture(None, &config, CaptureMode::Background, &mut capture_state).unwrap();
             assert_eq!(image.width(), projection.monitor[2] as u32);
             assert_eq!(image.height(), projection.monitor[3] as u32);
-            let (image, _, _) = capture(None, &config, false, &mut capture_state).unwrap();
+            let (image, _, _) = capture(None, &config, CaptureMode::Scan(Preprocess::Original), &mut capture_state).unwrap();
             assert_eq!(
                 image.dimensions(),
                 (800, 440),
@@ -2009,9 +2179,10 @@ mod tests {
             custom_cores: Vec::new(),
             onnx_threads: Some(2),
         };
-        actor.set_thread_policy(policy.clone());
+        actor.set_ocr_settings(policy.clone(), true);
         let state = actor.0 .0.lock().unwrap();
         assert_eq!(state.generation, before);
         assert_eq!(state.thread_policy, policy);
+        assert!(state.preprocess_images);
     }
 }

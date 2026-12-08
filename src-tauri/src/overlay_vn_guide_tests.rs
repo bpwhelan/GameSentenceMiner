@@ -41,6 +41,141 @@ fn detect(ctrl: &mut VnGuideController) {
     assert_eq!(ctrl.snapshot()["detected"], true);
 }
 
+#[tokio::test]
+async fn eve_chains_navigate_as_cards_and_resume_at_the_saved_source_row() {
+    let (dir, mut ctrl, settings) = setup("always").await;
+    let game = dir.path().join("game");
+    fs::write(
+        game.join("guide.json"),
+        json!({
+            "title": "EVE burst error", "routes": [{"id":"one","title":"小次郎編"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        game.join("route_one.json"),
+        json!([
+            "見る・調べる",
+            "あたりの様子",
+            "茜",
+            "カメラ",
+            "話す",
+            "茜 ×5",
+            "移動する",
+            "外に出る",
+            "移動する",
+            "桂木探偵事務所",
+            "移動する",
+            "桂木探偵事務所",
+            "まりな編にサイトチェンジ"
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let first = ctrl.configure(&settings, true).await;
+    assert_eq!(
+        first["text"],
+        "見る・調べる\n• あたりの様子\n• 茜\n• カメラ"
+    );
+    assert_eq!(first["chainEndIndex"], 3);
+    let (talk, _) = ctrl.command("next", None, &settings).await;
+    assert_eq!(talk["text"], "話す\n• 茜 ×5");
+    let (travel, _) = ctrl.command("next", None, &settings).await;
+    assert_eq!(
+        travel["text"],
+        "移動する → 外に出る → 桂木探偵事務所 → 桂木探偵事務所"
+    );
+    assert_eq!(travel["startIndex"], 6);
+    assert_eq!(travel["chainEndIndex"], 11);
+    let (jumped, _) = ctrl.command("jump", Some(&json!(9)), &settings).await;
+    assert_eq!(jumped["text"], "移動する → 桂木探偵事務所 → 桂木探偵事務所");
+    let mut reopened = VnGuideController::new(reqwest::Client::new(), dir.path());
+    let saved = reopened.configure(&settings, false).await;
+    assert_eq!(saved["index"], 9);
+    assert_eq!(saved["text"], jumped["text"]);
+    let (switch, _) = reopened.command("next", None, &settings).await;
+    assert_eq!(switch["text"], "まりな編にサイトチェンジ");
+    assert!(switch["chainEndIndex"].is_null());
+    let (back, _) = reopened.command("back", None, &settings).await;
+    assert_eq!(back["text"], travel["text"]);
+}
+
+#[test]
+fn eve_grouping_stops_at_saves_loads_and_standalone_commands() {
+    let steps = validate_route(&json!([
+        "セーブ1",
+        "考える",
+        "孔の事",
+        "茜の事",
+        "セーブ1にロード",
+        "聞く",
+        "依頼のこと ×5",
+        "話す ×3",
+        "移動する",
+        "見る・調べる",
+        "移動",
+        "倉庫街",
+        "移動する",
+        "学校に入る"
+    ]))
+    .unwrap();
+    let other = GuideTracker::new(steps.clone(), 0, "Other game");
+    assert!(other.chains.is_empty());
+    let mut eve = GuideTracker::new(steps, 0, "EVE burst error");
+    assert_eq!(eve.chains, [1..4, 5..7, 10..14]);
+    assert_eq!(eve.start_index(), 0);
+    assert_eq!(eve.save_instructions(), ["セーブ1"]);
+    eve.next();
+    assert_eq!(eve.current().unwrap().kind, "load");
+    eve.back();
+    assert_eq!(eve.index, 1);
+    eve.jump(14).unwrap();
+    assert!(eve.complete());
+    eve.back();
+    assert_eq!(eve.index, 10);
+}
+
+#[test]
+fn eve_repeated_talk_menus_preserve_every_name_and_repeat_count() {
+    let steps = validate_route(&json!([
+        "話す",
+        "茜",
+        "話す",
+        "桂木 ×6",
+        "話す",
+        "茜",
+        "話す ×3"
+    ]))
+    .unwrap();
+    let eve = GuideTracker::new(steps, 0, "EVE burst error");
+    assert_eq!(eve.chains, [0..6]);
+    assert_eq!(
+        eve_commands::instruction(&eve.steps, &eve.chains[0], 0),
+        "話す\n• 茜\n• 桂木 ×6\n• 茜"
+    );
+}
+
+#[tokio::test]
+async fn eve_ocr_advances_a_single_source_row_inside_the_visible_command() {
+    let (_dir, mut ctrl, _) = setup("always").await;
+    ctrl.tracker = Some(GuideTracker::new(
+        validate_route(&json!(["話す", "本部長", "真弥子", "移動する", "外に出る"])).unwrap(),
+        0,
+        "EVE burst error",
+    ));
+    ctrl.set_available(true, None);
+    ctrl.observe(&frame(&["話す", "考える"], "menu"));
+    assert_eq!(ctrl.snapshot()["detected"], true);
+    ctrl.observe(&frame(&["新しい会話"], "dialogue"));
+    let state = ctrl.snapshot();
+    assert_eq!(state["index"], 1);
+    assert_eq!(state["text"], "話す\n• 本部長\n• 真弥子");
+    assert!(state["loggedChoice"].is_null());
+    ctrl.observe(&frame(&["移動する", "見る・調べる"], "other-actions"));
+    assert_eq!(ctrl.snapshot()["index"], 1);
+}
+
 fn advance_choice(ctrl: &mut VnGuideController) {
     ctrl.tracker
         .as_mut()
@@ -70,7 +205,7 @@ async fn exact_current_ocr_row_opens_the_guide_even_without_menu_evidence() {
         (vec![row("言えない", 0.35, 0.7, 0.65, 0.85)], false),
         (vec![choice, row("言えない", 0.06, 0.1, 0.15, 0.14)], false),
     ] {
-        ctrl.tracker = Some(GuideTracker::new(steps.clone(), 0));
+        ctrl.tracker = Some(GuideTracker::new(steps.clone(), 0, "Test Game"));
         ctrl.observe(&json!({"type":"word_coordinates","native_layout":true,"is_final":true,
             "line_id":"choice","data":data}));
         let state = ctrl.snapshot();

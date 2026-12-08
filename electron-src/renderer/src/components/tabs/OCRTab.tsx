@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import "./OCRTab.css";
+import { OCR_HOTKEY_ACTIONS, QuickCaptureButtons, quickCaptureBindings } from "./OCRQuickCapture";
 import { startVisiblePolling, isDocumentVisible, NATIVE_VISIBILITY_EVENT } from '../../lib/visiblePolling';
 import { OCRCaptureMap, type CaptureMapConfig } from "./OCRCaptureMap";
 import { OCRTextFeed } from "./OCRTextFeed";
@@ -104,7 +104,7 @@ interface OcrStoredConfig {
   keep_newline_auto?: boolean;
   keep_newline_menu?: boolean;
   keep_newline_area_select?: boolean;
-  obs_capture_preprocess?: string;
+  preprocessImages?: boolean;
   compactBoxes?: boolean;
   compactBoxesGap?: number;
   ignore_ocr_run_1_text?: boolean;
@@ -155,7 +155,7 @@ interface OcrUiConfig {
   keepNewlineAuto: boolean;
   keepNewlineMenu: boolean;
   keepNewlineAreaSelect: boolean;
-  obsCapturePreprocess: string;
+  preprocessImages: boolean;
   compactBoxes: boolean;
   compactBoxesGap: number;
   ignoreOcrRun1Text: boolean;
@@ -205,31 +205,6 @@ interface NoticeState {
 
 interface OcrTabProps {
   active: boolean;
-}
-
-type HotkeyConfigKey =
-  | "manualOcrHotkey"
-  | "menuOcrHotkey"
-  | "areaSelectOcrHotkey"
-  | "addAreaOcrHotkey"
-  | "wholeWindowOcrHotkey"
-  | "globalPauseHotkey";
-
-type GamepadConfigKey =
-  | "manualOcrGamepad"
-  | "menuOcrGamepad"
-  | "areaSelectOcrGamepad"
-  | "addAreaOcrGamepad"
-  | "wholeWindowOcrGamepad"
-  | "globalPauseGamepad";
-
-interface HotkeyActionDefinition {
-  id: string;
-  labelKey: string;
-  tooltip: string;
-  hotkeyKey: HotkeyConfigKey;
-  gamepadKey: GamepadConfigKey;
-  trigger?: () => void;
 }
 
 interface Option {
@@ -348,12 +323,6 @@ const CPU_PARKING_OPTIONS: Array<{ value: CpuParkingMode; labelKey: string }> = 
 ];
 
 const ONNX_MAX_THREADS_OPTIONS = [0, 1, 2, 4, 8] as const;
-
-const PREPROCESS_OPTIONS: Option[] = [
-  { value: "none", label: "Off" },
-  { value: "grayscale", label: "Grayscale" },
-  { value: "grayscale_unsharp", label: "Grayscale + Autocontrast + Unsharp" }
-];
 
 const DEPENDENCY_INSTALL_OPTIONS: Option[] = [
   {
@@ -895,31 +864,19 @@ function normalizeOcrConfig(
       0
     ),
     gamepadHotkeysEnabled,
-    manualOcrHotkey:
-      hasSeparateMenuBinding && typeof value?.manualOcrHotkey === "string"
-        ? value.manualOcrHotkey
-        : "Ctrl+Shift+M",
+    ...quickCaptureBindings(value),
     manualOcrGamepad:
       hasSeparateMenuBinding && typeof value?.manualOcrGamepad === "string"
         ? value.manualOcrGamepad
         : "",
     manualOcrDelayMs: Math.max(0, integerValue(value?.manualOcrDelayMs, 0)),
     manualOcrDelayGamepadOnly: value?.manualOcrDelayGamepadOnly === true,
-    menuOcrHotkey: hasSeparateMenuBinding
-      ? value.menuOcrHotkey ?? "Ctrl+Shift+G"
-      : typeof value?.manualOcrHotkey === "string"
-        ? value.manualOcrHotkey
-        : "Ctrl+Shift+G",
     menuOcrGamepad:
       typeof value?.menuOcrGamepad === "string"
         ? value.menuOcrGamepad
         : typeof value?.manualOcrGamepad === "string"
           ? value.manualOcrGamepad
           : "",
-    areaSelectOcrHotkey:
-      typeof value?.areaSelectOcrHotkey === "string"
-        ? value.areaSelectOcrHotkey
-        : "Ctrl+Shift+O",
     areaSelectOcrGamepad:
       typeof value?.areaSelectOcrGamepad === "string"
         ? value.areaSelectOcrGamepad
@@ -932,10 +889,6 @@ function normalizeOcrConfig(
       typeof value?.addAreaOcrGamepad === "string"
         ? value.addAreaOcrGamepad
         : "",
-    wholeWindowOcrHotkey:
-      typeof value?.wholeWindowOcrHotkey === "string"
-        ? value.wholeWindowOcrHotkey
-        : "Ctrl+Shift+W",
     wholeWindowOcrGamepad:
       typeof value?.wholeWindowOcrGamepad === "string"
         ? value.wholeWindowOcrGamepad
@@ -956,10 +909,7 @@ function normalizeOcrConfig(
     keepNewlineAuto: keepNewlineEnabled(value, "keep_newline_auto"),
     keepNewlineMenu: keepNewlineEnabled(value, "keep_newline_menu"),
     keepNewlineAreaSelect: keepNewlineEnabled(value, "keep_newline_area_select"),
-    obsCapturePreprocess:
-      typeof value?.obs_capture_preprocess === "string"
-        ? value.obs_capture_preprocess
-        : "none",
+    preprocessImages: value?.preprocessImages !== false,
     compactBoxes: value?.compactBoxes === true,
     compactBoxesGap: numericValue(value?.compactBoxesGap, 12),
     ignoreOcrRun1Text: value?.ignore_ocr_run_1_text === true,
@@ -1025,7 +975,7 @@ function buildPersistedConfig(
     keep_newline_auto: config.keepNewlineAuto,
     keep_newline_menu: config.keepNewlineMenu,
     keep_newline_area_select: config.keepNewlineAreaSelect,
-    obs_capture_preprocess: config.obsCapturePreprocess,
+    preprocessImages: config.preprocessImages,
     compactBoxes: config.compactBoxes,
     compactBoxesGap: config.compactBoxesGap,
     ignore_ocr_run_1_text: config.ignoreOcrRun1Text,
@@ -1051,6 +1001,7 @@ function buildPersistedConfig(
     next[field.key] = config.comparison[field.key];
   }
 
+  delete next.obs_capture_preprocess;
   delete next.wgcCaptureFps;
   return next;
 }
@@ -1146,13 +1097,8 @@ const OCR_TOOLTIP_KEYS = {
   stabilityOcr: "ocr.tooltips.stabilityOcr",
   optimizeSecondScan: "ocr.tooltips.optimizeSecondScan",
   ocrScreenshots: "ocr.tooltips.ocrScreenshots",
-  manualHotkey: "ocr.tooltips.manualHotkey",
-  menuHotkey: "ocr.tooltips.menuHotkey",
-  areaSelectHotkey: "ocr.tooltips.areaSelectHotkey",
-  addAreaHotkey: "ocr.tooltips.addAreaHotkey",
-  wholeWindowHotkey: "ocr.tooltips.wholeWindowHotkey",
-  pauseHotkey: "ocr.tooltips.pauseHotkey",
   defaultSceneFurigana: "ocr.tooltips.defaultSceneFurigana",
+  preprocessImages: "ocr.tooltips.preprocessImages",
   compactBoxes: "ocr.tooltips.compactBoxes",
   compactBoxesGap: "ocr.tooltips.compactBoxesGap",
   ignoreRun1Logs: "ocr.tooltips.ignoreRun1Logs",
@@ -1167,8 +1113,7 @@ const OCR_TOOLTIP_KEYS = {
 
 const OCR_WORKSPACE_VIEWS = [
   { id: "capture", labelKey: "ocr.desk.capture" },
-  { id: "recognition", labelKey: "ocr.workspace.recognition" },
-  { id: "filtering", labelKey: "ocr.workspace.filtering" },
+  { id: "configuration", labelKey: "ocr.workspace.configuration" },
   { id: "comparison", labelKey: "ocr.desk.textMatching" },
   { id: "shortcuts", labelKey: "ocr.workspace.shortcuts" },
   { id: "tools", labelKey: "ocr.workspace.tools" }
@@ -1249,8 +1194,7 @@ const DEPENDENCY_REMOVE_LABEL_KEYS: Record<string, string> = {
 function WorkspaceIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     capture: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 12h8m-4-4v8",
-    recognition: "M4 7h16M4 17h16M8 4v6m8 4v6",
-    filtering: "M4 4h16v16H4zM4 15l5-5 4 4 3-3 4 4M15 8h.01",
+    configuration: "M4 7h16M4 17h16M8 4v6m8 4v6",
     comparison: "M4 6h11m3 0h2M4 12h5m3 0h8M4 18h11m3 0h2",
     shortcuts:
       "M3 6h18v12H3zM6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h4M7 15h10",
@@ -1260,11 +1204,7 @@ function WorkspaceIcon({ name }: { name: string }) {
     edit: "m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z",
     import: "M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5",
     export: "M12 15V3m-4 4 4-4 4 4M4 16v5h16v-5",
-    add: "M12 5v14M5 12h14",
-    manual: "M4 6h16v12H4zM8 10h8m-8 4h5",
-    menu: "M4 5h16v14H4zM8 9h8m-8 3h8m-8 3h5",
-    area: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8h8v8H8z",
-    "whole-window": "M3 4h18v16H3zM3 8h18"
+    popOut: "M14 3h7v7m0-7L10 14M10 5H4v15h15v-6"
   };
   return (
     <svg
@@ -1466,8 +1406,7 @@ export function OCRTab({ active }: OcrTabProps) {
     }
   }, [selectedScene, selectedAutostartMode, savingAutostart, t]);
 
-  const configuredAreaCount = activeSceneAreaConfig?.rectangles?.length ?? 0;
-  const hasConfiguredAreas = configuredAreaCount > 0;
+  const hasConfiguredAreas = Boolean(activeSceneAreaConfig?.rectangles?.length);
   const effectiveScanRate = config.advancedMode
     ? config.advancedScanRate
     : config.basicScanRate;
@@ -1502,9 +1441,7 @@ export function OCRTab({ active }: OcrTabProps) {
   const scanSummary = config.advancedMode
     ? `${effectiveScanRate.toFixed(1)}s`
     : t(basicSpeedLabelKey(config.basicScanRate));
-  const footerSummaryWhenIdle = configuredAreaCount === 1
-    ? t("ocr.sceneAndAreas.areaCount", { count: configuredAreaCount })
-    : t("ocr.sceneAndAreas.areaCountPlural", { count: configuredAreaCount });
+
 
   useEffect(() => {
     configRef.current = config;
@@ -2293,26 +2230,6 @@ export function OCRTab({ active }: OcrTabProps) {
     sendIpc("ocr.toggle-pause");
   }, []);
 
-  const triggerManualOcr = useCallback(() => {
-    sendIpc("ocr.manual-ocr");
-  }, []);
-
-  const triggerMenuOcr = useCallback(() => {
-    sendIpc("ocr.menu-ocr");
-  }, []);
-
-  const triggerWholeWindowOcr = useCallback(() => {
-    sendIpc("ocr.whole-window-ocr");
-  }, []);
-
-  const triggerAreaSelectOcr = useCallback(() => {
-    sendIpc("ocr.area-select-ocr");
-  }, []);
-
-  const triggerAddOcrArea = useCallback(() => {
-    sendIpc("ocr.add-area");
-  }, []);
-
   const installSelectedDependency = useCallback(() => {
     appendTerminalLine(`\x1b[36mInstalling ${installDependency}...\x1b[0m`);
     sendIpc("ocr.install-selected-dep", installDependency);
@@ -2327,56 +2244,7 @@ export function OCRTab({ active }: OcrTabProps) {
     window.open(getLegacyAssetPath("ocr_replacements.html"), "_blank", "noopener");
   }, []);
 
-  const hotkeyActions: HotkeyActionDefinition[] = [
-    {
-      id: "manual",
-      labelKey: "ocr.hotkeys.manual",
-      tooltip: ocrTooltips.manualHotkey,
-      hotkeyKey: "manualOcrHotkey",
-      gamepadKey: "manualOcrGamepad",
-      trigger: triggerManualOcr
-    },
-    {
-      id: "menu",
-      labelKey: "ocr.hotkeys.menu",
-      tooltip: ocrTooltips.menuHotkey,
-      hotkeyKey: "menuOcrHotkey",
-      gamepadKey: "menuOcrGamepad",
-      trigger: triggerMenuOcr
-    },
-    {
-      id: "area",
-      labelKey: "ocr.hotkeys.areaSelect",
-      tooltip: ocrTooltips.areaSelectHotkey,
-      hotkeyKey: "areaSelectOcrHotkey",
-      gamepadKey: "areaSelectOcrGamepad",
-      trigger: triggerAreaSelectOcr
-    },
-    {
-      id: "add-area",
-      labelKey: "ocr.hotkeys.addArea",
-      tooltip: ocrTooltips.addAreaHotkey,
-      hotkeyKey: "addAreaOcrHotkey",
-      gamepadKey: "addAreaOcrGamepad",
-      trigger: triggerAddOcrArea
-    },
-    {
-      id: "whole-window",
-      labelKey: "ocr.hotkeys.wholeWindow",
-      tooltip: ocrTooltips.wholeWindowHotkey,
-      hotkeyKey: "wholeWindowOcrHotkey",
-      gamepadKey: "wholeWindowOcrGamepad",
-      trigger: triggerWholeWindowOcr
-    },
-    {
-      id: "pause",
-      labelKey: "ocr.hotkeys.pause",
-      tooltip: ocrTooltips.pauseHotkey,
-      hotkeyKey: "globalPauseHotkey",
-      gamepadKey: "globalPauseGamepad"
-    }
-  ];
-  const configuredGamepadHotkeyCount = hotkeyActions.filter(
+  const configuredGamepadHotkeyCount = OCR_HOTKEY_ACTIONS.filter(
     (action) => config[action.gamepadKey]
   ).length;
 
@@ -2499,6 +2367,28 @@ export function OCRTab({ active }: OcrTabProps) {
               </button>
             ))}
           </nav>
+          <section className="desk-quick-capture" aria-labelledby="ocr-quick-heading">
+            <div className="desk-section-heading">
+              <h2 id="ocr-quick-heading">{t("ocr.workspace.quickCapture")}</h2>
+              <button
+                type="button"
+                className="desk-popout"
+                aria-label={t("ocr.workspace.popOutQuickCapture")}
+                {...tooltipProps(t("ocr.workspace.popOutQuickCapture"))}
+                onClick={async () => {
+                  try {
+                    await invokeIpc("ocr.open-quick-capture", t("ocr.workspace.quickCapture"));
+                  } catch (error) {
+                    console.error("Failed to open quick capture:", error);
+                    setNotice({ type: "error", message: t("ocr.notices.quickCaptureOpenFailed") });
+                  }
+                }}
+              >
+                <WorkspaceIcon name="popOut" />
+              </button>
+            </div>
+            <QuickCaptureButtons compact running={runningState.isRunning} bindings={config} />
+          </section>
           <div className={"desk-transport desk-transport--" + footerTone}>
             <div className="desk-transport-status">
               <i aria-hidden="true" />
@@ -2550,7 +2440,7 @@ export function OCRTab({ active }: OcrTabProps) {
         </aside>
 
         <div className="desk-workspace">
-          <header className="desk-page-header">
+          <header className={workspaceView === "capture" ? "desk-page-header desk-capture-header" : "desk-page-header"}>
             <div>
               <h1>
                 {workspaceView === "capture"
@@ -2581,13 +2471,6 @@ export function OCRTab({ active }: OcrTabProps) {
             >
               <div className="desk-capture-grid">
                 <section className="desk-capture-layout">
-                  <div className="desk-section-heading">
-                    <div>
-                      <h2>{t("ocr.desk.captureAreas")}</h2>
-                      <p>{t("ocr.desk.captureAreaScope")}</p>
-                      <span className="desk-muted">{footerSummaryWhenIdle}</span>
-                    </div>
-                  </div>
                   <OCRCaptureMap
                     key={selectedScene ? JSON.stringify([selectedScene.id, selectedScene.name]) : "no-scene"}
                     config={activeSceneAreaConfig}
@@ -2598,25 +2481,31 @@ export function OCRTab({ active }: OcrTabProps) {
                     active={active}
                     scene={selectedScene}
                     ocrRunning={runningState.isRunning}
+                    areaActions={
+                      <div className="desk-area-tools">
+                        <button
+                          type="button"
+                          disabled={loadingScenes || scenes.length === 0}
+                          aria-label={t("ocr.sceneAndAreas.importAreas")}
+                          {...tooltipProps(t("ocr.tooltips.importAreas"))}
+                          onClick={() => void importAreaConfig()}
+                        >
+                          <WorkspaceIcon name="import" />
+                          <span>{t("ocr.sceneAndAreas.importAreas")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={loadingScenes || scenes.length === 0}
+                          aria-label={t("ocr.sceneAndAreas.exportAreas")}
+                          {...tooltipProps(t("ocr.tooltips.exportAreas"))}
+                          onClick={() => void exportAreaConfig()}
+                        >
+                          <WorkspaceIcon name="export" />
+                          <span>{t("ocr.sceneAndAreas.exportAreas")}</span>
+                        </button>
+                      </div>
+                    }
                   />
-                  <div className="desk-area-tools">
-                    <button
-                      type="button"
-                      disabled={loadingScenes || scenes.length === 0}
-                      onClick={() => void importAreaConfig()}
-                    >
-                      <WorkspaceIcon name="import" />
-                      {t("ocr.sceneAndAreas.importAreas")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loadingScenes || scenes.length === 0}
-                      onClick={() => void exportAreaConfig()}
-                    >
-                      <WorkspaceIcon name="export" />
-                      {t("ocr.sceneAndAreas.exportAreas")}
-                    </button>
-                  </div>
                 </section>
                 <OCRTextFeed
                   viewerTarget={viewerFeedTarget}
@@ -2630,60 +2519,9 @@ export function OCRTab({ active }: OcrTabProps) {
                 <p className="desk-empty-hint">{t("ocr.sceneAndAreas.noScenesHint")}</p>
               ) : null}
 
-              <section className="desk-quick-capture">
-                <div className="desk-section-heading">
-                  <div>
-                    <h2>{t("ocr.workspace.quickCapture")}</h2>
-                    <p>
-                      {t(
-                        runningState.isRunning
-                          ? "ocr.workspace.quickCaptureHint"
-                          : "ocr.workspace.startToCapture"
-                      )}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="desk-text-button"
-                    onClick={() => openWorkspace("shortcuts")}
-                  >
-                    {t("ocr.desk.editShortcuts")}
-                    <span aria-hidden="true">→</span>
-                  </button>
-                </div>
-                <div className="desk-quick-actions">
-                  {hotkeyActions
-                    .filter((action) => action.trigger && action.id !== "add-area")
-                    .map((action) => (
-                      <button
-                        key={action.id}
-                        type="button"
-                        disabled={!runningState.isRunning}
-                        aria-label={t(action.labelKey)}
-                        onClick={action.trigger}
-                      >
-                        <WorkspaceIcon name={action.id} />
-                        <span>{t(action.labelKey)}</span>
-                        <kbd>{config[action.hotkeyKey] || t("ocr.desk.unbound")}</kbd>
-                      </button>
-                    ))}
-                </div>
-              </section>
-            </section>
-
-            <section
-              id="ocr-view-recognition"
-              role="tabpanel"
-              aria-labelledby="ocr-nav-recognition"
-              hidden={workspaceView !== "recognition"}
-              className="desk-view"
-              tabIndex={0}
-            >
               <div className="desk-recognition-top">
-                <div>
-                  <h2>{t("ocr.workspace.scanSettings")}</h2>
-                  <p>{engineFlowLabel}</p>
-                </div>
+                <h2>{t("ocr.workspace.scanSettings")}</h2>
+                <span className="desk-engine-summary">{engineFlowLabel}</span>
                 <label
                   className="desk-advanced-toggle"
                   htmlFor="ocr-advanced-toggle"
@@ -2775,6 +2613,28 @@ export function OCRTab({ active }: OcrTabProps) {
                       ))}
                     </select>
                   </div>
+                  <div className="input-group ocr-menu-area-engine">
+                    <div className="ocr-engine-label">
+                      <label htmlFor="ocr-menu-area-engine">{t("ocr.settings.menuAreaEngine")}</label>
+                      <HelpTip label={t("ocr.settings.menuAreaEngine")} text={t("ocr.settings.menuAreaEngineHelp")} />
+                    </div>
+                    <select
+                      id="ocr-menu-area-engine"
+                      value={config.menuAreaOcrEngine}
+                      aria-description={t("ocr.settings.menuAreaEngineHelp")}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setConfig((current) => ({
+                          ...current,
+                          menuAreaOcrEngine: value === "glens" || value === "bing" ? value : "main"
+                        }));
+                      }}
+                    >
+                      <option value="main">{t("ocr.settings.useMainOcr")}</option>
+                      <option value="glens">{t("ocr.engines.glens")}</option>
+                      <option value="bing">{t("ocr.engines.bing")}</option>
+                    </select>
+                  </div>
                 </div>
 
                 {!config.advancedMode && (
@@ -2803,12 +2663,44 @@ export function OCRTab({ active }: OcrTabProps) {
 
                 {config.advancedMode ? (
                   <div className="ocr-pipeline-section">
-                    <h3
-                      className="ocr-pipeline-heading"
-                      {...tooltipProps(ocrTooltips.advancedRecognition)}
-                    >
-                      {t("ocr.pipeline.title")}
-                    </h3>
+                    <div className="ocr-pipeline-toolbar">
+                      <h3
+                        className="ocr-pipeline-heading"
+                        {...tooltipProps(ocrTooltips.advancedRecognition)}
+                      >
+                        {t("ocr.pipeline.title")}
+                      </h3>
+                      <label className="ocr-instant-toggle" {...tooltipProps(ocrTooltips.twoPassOCR)}>
+                        <input
+                          id="ocr-two-pass"
+                          type="checkbox"
+                          checked={config.twoPassOCR}
+                          onChange={(event) => {
+                            setConfig((current) => ({
+                              ...current,
+                              twoPassOCR: event.target.checked
+                            }));
+                          }}
+                        />
+                        {t("ocr.pipeline.twoPassOcr")}
+                      </label>
+                      {config.twoPassOCR && (
+                        <label className="ocr-instant-toggle" {...tooltipProps(ocrTooltips.optimizeSecondScan)}>
+                          <input
+                            id="ocr-optimize-second-scan"
+                            type="checkbox"
+                            checked={config.optimizeSecondScan}
+                            onChange={(event) => {
+                              setConfig((current) => ({
+                                ...current,
+                                optimizeSecondScan: event.target.checked
+                              }));
+                            }}
+                          />
+                          {t("ocr.pipeline.optimizeSecondScan")}
+                        </label>
+                      )}
+                    </div>
                     <div className="ocr-pipeline-grid">
                       <div className="input-group ocr-pipeline-control">
                         <label htmlFor="ocr-preset">{t("ocr.pipeline.preset")}</label>
@@ -2834,25 +2726,6 @@ export function OCRTab({ active }: OcrTabProps) {
                           <option value="" disabled>{t("ocr.pipeline.custom")}</option>
                           {OCR_PRESETS.map((p) => <option key={p.labelKey} value={p.labelKey}>{t(p.labelKey)}</option>)}
                         </select>
-                      </div>
-                      <div className="input-group ocr-pipeline-control ocr-pipeline-control--toggle">
-                        <label
-                          htmlFor="ocr-two-pass"
-                          {...tooltipProps(ocrTooltips.twoPassOCR)}
-                        >
-                          {t("ocr.pipeline.twoPassOcr")}
-                        </label>
-                        <input
-                          id="ocr-two-pass"
-                          type="checkbox"
-                          checked={config.twoPassOCR}
-                          onChange={(event) => {
-                            setConfig((current) => ({
-                              ...current,
-                              twoPassOCR: event.target.checked
-                            }));
-                          }}
-                        />
                       </div>
 
                       {config.twoPassOCR ? (
@@ -2934,192 +2807,129 @@ export function OCRTab({ active }: OcrTabProps) {
                         )}
                       </div>
 
-                      {config.twoPassOCR ? (
-                        <div className="input-group ocr-pipeline-control ocr-pipeline-control--toggle">
-                          <label
-                            htmlFor="ocr-optimize-second-scan"
-                            {...tooltipProps(ocrTooltips.optimizeSecondScan)}
-                          >
-                            {t("ocr.pipeline.optimizeSecondScan")}
-                          </label>
-                          <input
-                            id="ocr-optimize-second-scan"
-                            type="checkbox"
-                            checked={config.optimizeSecondScan}
-                            onChange={(event) => {
-                              setConfig((current) => ({
-                                ...current,
-                                optimizeSecondScan: event.target.checked
-                              }));
-                            }}
-                          />
-                        </div>
-                      ) : null}
-
                       {config.mainOcr === "vitaocr" || (config.twoPassOCR && config.stabilityOcr === "vitaocr")
-                        ? <VitaOcrModel active={active && workspaceView === 'recognition'} /> : null}
+                        ? <VitaOcrModel active={active && workspaceView === "capture"} /> : null}
                       {config.mainOcr === "meikiocr" || (config.twoPassOCR && ["meikiocr", "meiki_text_detector"].includes(config.stabilityOcr))
-                        ? <MeikiOcrModel active={active && workspaceView === 'recognition'} /> : null}
-
-                      <div className="input-group ocr-pipeline-control ocr-pipeline-control--toggle">
-                        <label
-                          htmlFor="ocr-clipboard-screenshots"
-                          {...tooltipProps(ocrTooltips.ocrScreenshots)}
-                        >
-                          {t("ocr.pipeline.ocrClipboardImages")}
-                        </label>
-                        <input
-                          id="ocr-clipboard-screenshots"
-                          type="checkbox"
-                          checked={config.ocrScreenshots}
-                          onChange={(event) => {
-                            setConfig((current) => ({
-                              ...current,
-                              ocrScreenshots: event.target.checked
-                            }));
-                          }}
-                        />
-                      </div>
+                        ? <MeikiOcrModel active={active && workspaceView === "capture"} /> : null}
                     </div>
                   </div>
                 ) : null}
-
-                <div className="desk-recognition-tuning">
-                  <div className="input-group ocr-menu-area-engine">
-                    <label htmlFor="ocr-menu-area-engine">
-                      {t("ocr.settings.menuAreaEngine")}
-                    </label>
-                    <select
-                      id="ocr-menu-area-engine"
-                      value={config.menuAreaOcrEngine}
-                      aria-describedby="ocr-menu-area-engine-help"
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        setConfig((current) => ({
-                          ...current,
-                          menuAreaOcrEngine: value === "glens" || value === "bing" ? value : "main"
-                        }));
-                      }}
-                    >
-                      <option value="main">{t("ocr.settings.useMainOcr")}</option>
-                      <option value="glens">{t("ocr.engines.glens")}</option>
-                      <option value="bing">{t("ocr.engines.bing")}</option>
-                    </select>
-                    <small id="ocr-menu-area-engine-help">{t("ocr.settings.menuAreaEngineHelp")}</small>
-                  </div>
-                  <div className="desk-field-grid">
-                    <div className="ocr-slider-field">
-                      <div className="ocr-slider-header">
-                        <label
-                          htmlFor="ocr-furigana-filter"
-                          {...tooltipProps(ocrTooltips.furiganaFilter)}
-                        >
-                          {t("ocr.settings.furiganaFilter")}
-                        </label>
-                        <span>{config.furiganaFilterSensitivity}</span>
-                      </div>
-                      <div className="ocr-slider-row">
-                        <input
-                          id="ocr-furigana-filter"
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={1}
-                          value={config.furiganaFilterSensitivity}
-                          onChange={(event) => {
-                            const next = integerValue(event.target.value, 0);
-                            setConfig((current) => ({
-                              ...current,
-                              furiganaFilterSensitivity: next
-                            }));
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={furiganaPreviewOpen}
-                          onClick={() => void openFuriganaPreview()}
-                        >
-                          {t("ocr.settings.preview")}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="input-group">
-                      <label
-                        htmlFor="default-furigana-sensitivity"
-                        {...tooltipProps(ocrTooltips.defaultSceneFurigana)}
-                      >
-                        {t("ocr.debug.defaultFuriganaSensitivity")}
-                      </label>
-                      <input
-                        id="default-furigana-sensitivity"
-                        type="number"
-                        min={0}
-                        max={100}
-                        step={1}
-                        value={config.defaultSceneFuriganaFilterSensitivity}
-                        onChange={(event) => {
-                          setConfig((current) => ({
-                            ...current,
-                            defaultSceneFuriganaFilterSensitivity: integerValue(
-                              event.target.value,
-                              0
-                            )
-                          }));
-                        }}
-                      />
-                    </div>
-                  </div>
-                  <div className="ocr-linebreak-row ocr-linebreak-row--warning">
-                    <label
-                      className="ocr-instant-toggle"
-                      htmlFor="ocr-text-appears-instantly"
-                      {...tooltipProps(ocrTooltips.textAppearsInstantly)}
-                    >
-                      <input
-                        id="ocr-text-appears-instantly"
-                        type="checkbox"
-                        checked={config.textAppearsInstantly}
-                        disabled={config.advancedMode && !config.twoPassOCR}
-                        onChange={(event) => {
-                          setConfig((current) => ({
-                            ...current,
-                            textAppearsInstantly: event.target.checked
-                          }));
-                        }}
-                      />
-                      <span className="ocr-instant-copy">
-                        <span className="ocr-linebreak-label ocr-instant-label">
-                          <span>{t("ocr.settings.textAppearsInstantly")}</span>
-                          <span className="ocr-instant-qualifier">
-                            (
-                            <span
-                              className="ocr-warning-icon"
-                              aria-hidden="true"
-                            >
-                              ⚠
-                            </span>
-                            <span>{t("ocr.settings.textAppearsInstantlyQualifier")}</span>)
-                          </span>
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                </div>
               </div>
             </section>
 
             <section
-              id="ocr-view-filtering"
+              id="ocr-view-configuration"
               role="tabpanel"
-              aria-labelledby="ocr-nav-filtering"
-              hidden={workspaceView !== "filtering"}
+              aria-labelledby="ocr-nav-configuration"
+              hidden={workspaceView !== "configuration"}
               className="desk-view"
               tabIndex={0}
             >
               <div className="desk-recognition-layout">
                 <div className="desk-capture-settings">
+                  <div className="desk-recognition-tuning">
+                    <h2>{t("ocr.workspace.recognition")}</h2>
+                    <div className="desk-field-grid">
+                      <div className="ocr-slider-field">
+                        <div className="ocr-slider-header">
+                          <label
+                            htmlFor="ocr-furigana-filter"
+                            {...tooltipProps(ocrTooltips.furiganaFilter)}
+                          >
+                            {t("ocr.settings.furiganaFilter")}
+                          </label>
+                          <span>{config.furiganaFilterSensitivity}</span>
+                        </div>
+                        <div className="ocr-slider-row">
+                          <input
+                            id="ocr-furigana-filter"
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={config.furiganaFilterSensitivity}
+                            onChange={(event) => {
+                              const next = integerValue(event.target.value, 0);
+                              setConfig((current) => ({
+                                ...current,
+                                furiganaFilterSensitivity: next
+                              }));
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={furiganaPreviewOpen}
+                            onClick={() => void openFuriganaPreview()}
+                          >
+                            {t("ocr.settings.preview")}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="input-group">
+                        <label
+                          htmlFor="default-furigana-sensitivity"
+                          {...tooltipProps(ocrTooltips.defaultSceneFurigana)}
+                        >
+                          {t("ocr.debug.defaultFuriganaSensitivity")}
+                        </label>
+                        <input
+                          id="default-furigana-sensitivity"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={config.defaultSceneFuriganaFilterSensitivity}
+                          onChange={(event) => {
+                            setConfig((current) => ({
+                              ...current,
+                              defaultSceneFuriganaFilterSensitivity: integerValue(
+                                event.target.value,
+                                0
+                              )
+                            }));
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="ocr-linebreak-row ocr-linebreak-row--warning">
+                      <label
+                        className="ocr-instant-toggle"
+                        htmlFor="ocr-text-appears-instantly"
+                        {...tooltipProps(ocrTooltips.textAppearsInstantly)}
+                      >
+                        <input
+                          id="ocr-text-appears-instantly"
+                          type="checkbox"
+                          checked={config.textAppearsInstantly}
+                          disabled={config.advancedMode && !config.twoPassOCR}
+                          onChange={(event) => {
+                            setConfig((current) => ({
+                              ...current,
+                              textAppearsInstantly: event.target.checked
+                            }));
+                          }}
+                        />
+                        <span className="ocr-instant-copy">
+                          <span className="ocr-linebreak-label ocr-instant-label">
+                            <span>{t("ocr.settings.textAppearsInstantly")}</span>
+                            <span className="ocr-instant-qualifier">
+                              (
+                              <span
+                                className="ocr-warning-icon"
+                                aria-hidden="true"
+                              >
+                                ⚠
+                              </span>
+                              <span>{t("ocr.settings.textAppearsInstantlyQualifier")}</span>)
+                            </span>
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="desk-section-heading">
                     <div>
                       <h2>{t("ocr.workspace.imageSettings")}</h2>
@@ -3174,34 +2984,24 @@ export function OCRTab({ active }: OcrTabProps) {
                     </div>
                   </div>
 
-                  <div className="desk-field-grid desk-preprocess-grid">
-                    <div className="input-group">
-                      <label htmlFor="obs-preprocess">
-                        {t("ocr.debug.obsCapturePreprocess")}
-                      </label>
-                      <select
-                        id="obs-preprocess"
-                        value={config.obsCapturePreprocess}
-                        onChange={(event) => {
-                          setConfig((current) => ({
-                            ...current,
-                            obsCapturePreprocess: event.target.value
-                          }));
-                        }}
-                      >
-                        {PREPROCESS_OPTIONS.map((option) => (
-                          <option
-                            key={option.value}
-                            value={option.value}
-                          >
-                            {t("ocr.preprocess." + option.value)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
                   <div className="desk-toggle-row-group">
+                    <label
+                      className="ocr-instant-toggle"
+                      htmlFor="preprocess-images"
+                      {...tooltipProps(ocrTooltips.preprocessImages)}
+                    >
+                      <input
+                        id="preprocess-images"
+                        type="checkbox"
+                        checked={config.preprocessImages}
+                        onChange={(event) => {
+                          const enabled = event.currentTarget.checked;
+                          setConfig((current) => ({ ...current, preprocessImages: enabled }));
+                        }}
+                      />
+                      <span className="ocr-linebreak-label">{t("ocr.debug.preprocessImages")}</span>
+                    </label>
+
                     <div className="desk-compact-boxes-row">
                       <label
                         className="ocr-instant-toggle"
@@ -3316,6 +3116,27 @@ export function OCRTab({ active }: OcrTabProps) {
                         ))}
                       </tbody>
                     </table>
+                    {config.advancedMode && (
+                      <div className="input-group ocr-pipeline-control ocr-pipeline-control--toggle">
+                        <label
+                          htmlFor="ocr-clipboard-screenshots"
+                          {...tooltipProps(ocrTooltips.ocrScreenshots)}
+                        >
+                          {t("ocr.pipeline.ocrClipboardImages")}
+                        </label>
+                        <input
+                          id="ocr-clipboard-screenshots"
+                          type="checkbox"
+                          checked={config.ocrScreenshots}
+                          onChange={(event) => {
+                            setConfig((current) => ({
+                              ...current,
+                              ocrScreenshots: event.target.checked
+                            }));
+                          }}
+                        />
+                      </div>
+                    )}
                   </section>
                 </aside>
               </div>
@@ -3490,7 +3311,7 @@ export function OCRTab({ active }: OcrTabProps) {
                     {config.gamepadHotkeysEnabled ? <span>{t("ocr.hotkeys.gamepad")}</span> : null}
                     <span />
                   </div>
-                  {hotkeyActions.map((action) => {
+                  {OCR_HOTKEY_ACTIONS.map((action) => {
                     const actionLabel = t(action.labelKey);
                     const hotkeyInputId = `${action.id}-hotkey`;
                     const gamepadInputId = `${action.id}-gamepad-hotkey`;
@@ -3503,7 +3324,7 @@ export function OCRTab({ active }: OcrTabProps) {
                         <div className="ocr-hotkey-item-header">
                           <h3
                             id={action.id + "-action-label"}
-                            {...tooltipProps(action.tooltip)}
+                            {...tooltipProps(t(action.tooltipKey))}
                           >
                             {actionLabel}
                           </h3>
@@ -3613,7 +3434,7 @@ export function OCRTab({ active }: OcrTabProps) {
                             ) : null}
                           </div>
                         ) : null}
-                        {action.trigger ? (
+                        {action.command ? (
                           <button
                             type="button"
                             className="secondary ocr-hotkey-run"
@@ -3621,7 +3442,7 @@ export function OCRTab({ active }: OcrTabProps) {
                             aria-labelledby={
                               action.id + "-run-label " + action.id + "-action-label"
                             }
-                            onClick={action.trigger}
+                            onClick={() => sendIpc(action.command!)}
                           >
                             <span id={action.id + "-run-label"}>{t("ocr.hotkeys.runAction")}</span>
                           </button>

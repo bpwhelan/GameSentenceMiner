@@ -233,6 +233,21 @@ impl Obs {
     pub(super) fn remove_rule(&self, id: &str) -> Result<(), String> {
         self.edit_rules(id, None)
     }
+    pub(super) fn update_window_rule(&self, collection: &str, id: &str, title: &str, selector: &str) -> Result<(), String> {
+        let _lock = config::SETTINGS_LOCK.lock().unwrap();
+        let path = self.paths()?.desktop();
+        let mut data = config::read_json(&path)?;
+        let rule = collections(&mut data).iter_mut().find(|c| c["collectionName"] == collection)
+            .and_then(|c| c["rules"].as_array_mut())
+            .and_then(|rules| rules.iter_mut().find(|r| r["sceneUuid"] == id && r["source"] == "gsm-generated"));
+        if let Some(rule) = rule {
+            rule["titlePattern"] = json!(scenes::game_info(title).1);
+            rule["executableName"] = json!(executable(&scenes::selector_parts(selector).2));
+            config::write_json(&path, &data)?;
+            self.0.state.lock().unwrap().switcher.resolved_context.clear();
+        }
+        Ok(())
+    }
     pub(super) fn rename_rule(&self, id: &str, name: &str) -> Result<(), String> {
         self.edit_rules(id, Some(name))
     }
@@ -317,14 +332,11 @@ impl Obs {
             &title,
         );
         crate::game_privileges::handle_foreground(app, fg_pid, fg_exe.as_deref());
-        #[cfg(windows)]
-        if let Some(pid) = fg_pid {
-            crate::obs::game_audio::focus(app, pid);
-        }
         self.emit(app, "scene-switcher.stateChanged", Value::Null);
     }
     #[cfg(windows)]
     pub(super) async fn run_scene_switcher(self, app: tauri::AppHandle) {
+        let mut previous = None;
         loop {
             // One worker serializes OBS requests. A focus change during a request
             // leaves a permit for the latest window. Idle checks reconcile rule edits and retries.
@@ -339,6 +351,7 @@ impl Obs {
             if !self.0.session.has_window_hooks() {
                 let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
                 crate::capture_windows::record_focus(hwnd);
+                game_audio::observe_foreground(&app, hwnd, &mut previous);
                 if let Some(snapshot) = process::window_snapshot(hwnd) {
                     self.foreground(&app, snapshot);
                 }

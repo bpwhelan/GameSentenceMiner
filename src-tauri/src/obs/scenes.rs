@@ -4,7 +4,7 @@ pub(super) fn helper_source(scene: &str, source: &str) -> bool {
     scene.trim().eq_ignore_ascii_case(HELPER) || ["window_getter", "game_window_getter", "capture_card_getter", "audio_input_getter"]
         .iter().any(|name| source.trim().eq_ignore_ascii_case(name))
 }
-const PIPEWIRE: &[&str] = &[
+pub(super) const PIPEWIRE: &[&str] = &[
     "pipewire-screen-capture-source",
     "pipewire-window-capture-source",
     "pipewire-desktop-capture-source",
@@ -17,7 +17,7 @@ pub(super) fn video(kind: &str) -> bool {
         || matches!(kind, "monitor_capture" | "dshow_input" | "xcomposite_input" | "screen_capture")
         || PIPEWIRE.contains(&kind)
 }
-fn capture_item<'a>(items: &'a [Value], only_switchable: bool, scene: &str) -> Option<&'a Value> {
+pub(super) fn capture_item<'a>(items: &'a [Value], only_switchable: bool, scene: &str) -> Option<&'a Value> {
     let paired: Vec<_> = items.iter()
         .filter_map(|i| super::magpie_capture::original_item(scene, text(i, "sourceName")))
         .collect();
@@ -829,6 +829,11 @@ impl Obs {
                 Ok(Value::Null)
             }
             "obs.createScene" | "obs.createScene.Game" => self.create_scene(app, arg).await,
+            "obs.getSceneWindowKind" => {
+                let items = self.items(app, id).await?;
+                Ok(json!(super::window_change::window_item(&items, id).map(|item| text(item, "inputKind"))))
+            }
+            "obs.changeSceneWindow" => self.change_scene_window(app, arg).await,
             "obs.renameScene" => {
                 let id = text(&arg, "sceneUuid").trim();
                 let name = text(&arg, "newSceneName").trim();

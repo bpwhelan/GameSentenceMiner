@@ -151,14 +151,24 @@ fn frame(text: bool, noise: u8) -> RgbaImage {
 
 #[test]
 fn presence_ignores_background_noise_confirms_misses_and_restores() {
-    let expected = vec![line("日本語の文章", [23., 28., 182., 67.])];
-    let mut presence = Presence::new(&frame(true, 0), expected).unwrap();
-    assert_eq!(presence.observe(&frame(true, 5)), Decision::Unchanged);
-    assert_eq!(presence.observe(&frame(false, 0)), Decision::Unchanged);
-    assert_eq!(presence.observe(&frame(false, 1)), Decision::Confirm);
-    presence.invalidate();
-    assert_eq!(presence.observe(&frame(false, 2)), Decision::Unchanged);
-    assert_eq!(presence.observe(&frame(true, 9)), Decision::Restore);
+    for gray in [false, true] {
+        let pixels = |text, noise| {
+            let rgba = frame(text, noise);
+            if gray {
+                image::DynamicImage::from(image::imageops::grayscale(&rgba))
+            } else {
+                rgba.into()
+            }
+        };
+        let expected = vec![line("日本語の文章", [23., 28., 182., 67.])];
+        let mut presence = Presence::new(&pixels(true, 0), expected).unwrap();
+        assert_eq!(presence.observe(&pixels(true, 5)), Decision::Unchanged);
+        assert_eq!(presence.observe(&pixels(false, 0)), Decision::Unchanged);
+        assert_eq!(presence.observe(&pixels(false, 1)), Decision::Confirm);
+        presence.invalidate();
+        assert_eq!(presence.observe(&pixels(false, 2)), Decision::Unchanged);
+        assert_eq!(presence.observe(&pixels(true, 9)), Decision::Restore);
+    }
 }
 
 #[test]
@@ -226,7 +236,7 @@ fn landing_probe_is_bounded_even_with_animation() {
     let mut gate = gsm_overlay::presence::Landing::default();
     for i in 0..8 {
         let image = RgbaImage::from_pixel(100, 100, Rgba([if i % 2 == 0 { 0 } else { 255 }; 4]));
-        assert_eq!(gate.observe(&image), i == 7);
+        assert_eq!(gate.observe(&image.into()), i == 7);
     }
 }
 
@@ -240,14 +250,19 @@ fn presence_checks_each_text_region_without_using_the_scenery_between_them() {
         line("first", [23., 28., 182., 67.]),
         line("second", [23., 228., 182., 267.]),
     ];
+    let mut image = image::DynamicImage::from(image);
     let mut presence = Presence::new(&image, lines).unwrap();
     for y in 90..200 {
         for x in 0..240 {
-            image.put_pixel(x, y, Rgba([((x * 13 + y * 17) % 256) as u8; 4]));
+            image.as_mut_rgba8().unwrap().put_pixel(
+                x,
+                y,
+                Rgba([((x * 13 + y * 17) % 256) as u8; 4]),
+            );
         }
     }
     assert_eq!(presence.observe(&image), Decision::Unchanged);
-    image::imageops::replace(&mut image, &frame(false, 0), 0, 200);
+    image::imageops::replace(image.as_mut_rgba8().unwrap(), &frame(false, 0), 0, 200);
     assert_eq!(presence.observe(&image), Decision::Unchanged);
     assert_eq!(presence.observe(&image), Decision::Confirm);
 }

@@ -41,17 +41,15 @@ void apartment() {
         check_hresult(init.hr);
 }
 
-constexpr char shader[] = R"(
-cbuffer Geometry : register(b0) { uint4 crop; uint4 dest; };
-Texture2D<float4> source : register(t0);
-float4 vertex(uint i : SV_VertexID) : SV_Position {
-    return float4(i == 1 ? 3 : -1, i == 2 ? -3 : 1, 0, 1);
-}
+constexpr char shader[] =
+#include "../../../gsm-ocr-frame/src/gray_shader.h"
+R"(
 float4 pixel(float4 p : SV_Position) : SV_Target {
     uint2 xy = crop.xy + (uint2(p.xy) - dest.xy) * crop.zw / dest.zw;
     float4 c = source.Load(int3(xy, 0));
     return float4(c.a > 0 ? saturate(c.rgb / c.a) : c.rgb, 1);
-})";
+}
+)";
 
 com_ptr<ID3DBlob> compile(char const *entry, char const *target) {
     com_ptr<ID3DBlob> code;
@@ -83,7 +81,9 @@ struct Recorder {
     com_ptr<ID3D11RenderTargetView> target;
     com_ptr<ID3D11ShaderResourceView> view;
     com_ptr<ID3D11VertexShader> vs;
-    com_ptr<ID3D11PixelShader> ps;
+    com_ptr<ID3D11PixelShader> ps, gray_ps;
+    com_ptr<ID3D11Texture2D> gray_surface;
+    com_ptr<ID3D11RenderTargetView> gray_target;
     com_ptr<ID3D11Buffer> geometry;
     IDirect3DDevice runtime{nullptr};
     Direct3D11CaptureFramePool pool{nullptr};
@@ -319,7 +319,7 @@ struct Recorder {
         context->ClearRenderTargetView(target.get(), black);
     }
 
-    void read(uint32_t const *rect, uint8_t const **bytes, uint32_t *stride) {
+    void read(uint32_t const *rect, uint32_t gray, uint8_t const **bytes, uint32_t *stride) {
         if (!source)
             throw std::runtime_error("Capture is changing size");
         D3D11_TEXTURE2D_DESC src{};
@@ -330,19 +330,46 @@ struct Recorder {
         D3D11_TEXTURE2D_DESC desc{};
         if (staging)
             staging->GetDesc(&desc);
-        if (desc.Width != rect[2] || desc.Height != rect[3]) {
+        const auto format = gray ? DXGI_FORMAT_R8_UINT : src.Format;
+        if (desc.Width != rect[2] || desc.Height != rect[3] || desc.Format != format) {
             staging = nullptr;
-            source->GetDesc(&desc);
+            desc = src;
             desc.Width = rect[2];
             desc.Height = rect[3];
+            desc.Format = format;
+            desc.BindFlags = 0;
             desc.Usage = D3D11_USAGE_STAGING;
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            desc.BindFlags = 0;
-            desc.MiscFlags = 0;
             check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
         }
-        D3D11_BOX box{rect[0], rect[1], 0, rect[0] + rect[2], rect[1] + rect[3], 1};
-        context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, source.get(), 0, &box);
+        if (gray) {
+            // Keep the encoder's color canvas untouched. Allocate the smaller
+            // render target on the first gray request and reuse it across scans.
+            if (!gray_ps) {
+                auto p = compile("gray_pixel", "ps_4_0");
+                check_hresult(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(),
+                                                        nullptr, gray_ps.put()));
+            }
+            D3D11_TEXTURE2D_DESC current{};
+            if (gray_surface)
+                gray_surface->GetDesc(&current);
+            if (!gray_target || current.Width != desc.Width || current.Height != desc.Height) {
+                gray_target = nullptr;
+                gray_surface = nullptr;
+                desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+                desc.Usage = D3D11_USAGE_DEFAULT;
+                desc.CPUAccessFlags = 0;
+                check_hresult(device->CreateTexture2D(&desc, nullptr, gray_surface.put()));
+                check_hresult(device->CreateRenderTargetView(gray_surface.get(), nullptr,
+                                                             gray_target.put()));
+            }
+            uint32_t data[] = {rect[0], rect[1], rect[2], rect[3], gray, 1, 0, 0};
+            render(gray_target.get(), gray_ps.get(), data, 0, 0, rect[2], rect[3]);
+            context->CopyResource(staging.get(), gray_surface.get());
+        } else {
+            D3D11_BOX box{rect[0], rect[1], 0, rect[0] + rect[2], rect[1] + rect[3], 1};
+            context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, source.get(), 0, &box);
+        }
         D3D11_MAPPED_SUBRESOURCE mapped{};
         check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
         *bytes = static_cast<uint8_t const *>(mapped.pData);
@@ -357,16 +384,20 @@ struct Recorder {
         if (w != width || h != height)
             clear();
         uint32_t data[] = {rect[0], rect[1], sw, sh, x, y, w, h};
+        render(target.get(), ps.get(), data, x, y, w, h);
+    }
+
+    void render(ID3D11RenderTargetView *rt, ID3D11PixelShader *shader, uint32_t const *data,
+                uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
         context->UpdateSubresource(geometry.get(), 0, nullptr, data, 0, 0);
         D3D11_VIEWPORT viewport{float(x), float(y), float(w), float(h), 0, 1};
         context->RSSetViewports(1, &viewport);
-        auto rt = target.get();
         auto srv = view.get();
         auto cb = geometry.get();
         context->OMSetRenderTargets(1, &rt, nullptr);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(vs.get(), nullptr, 0);
-        context->PSSetShader(ps.get(), nullptr, 0);
+        context->PSSetShader(shader, nullptr, 0);
         context->PSSetConstantBuffers(0, 1, &cb);
         context->PSSetShaderResources(0, 1, &srv);
         context->Draw(3, 0);
@@ -448,8 +479,8 @@ void gsm_gpu_black(Recorder *r) {
     r->clear();
 }
 void gsm_gpu_draw(Recorder *r, uint32_t const *rect) { r->draw(rect); }
-int gsm_gpu_read(Recorder *r, uint32_t const *rect, uint8_t const **bytes, uint32_t *stride) {
-    return guarded([&] { r->read(rect, bytes, stride); });
+int gsm_gpu_read(Recorder *r, uint32_t const *rect, uint32_t gray, uint8_t const **bytes, uint32_t *stride) {
+    return guarded([&] { r->read(rect, gray, bytes, stride); });
 }
 void gsm_gpu_unmap(Recorder *r) { r->context->Unmap(r->staging.get(), 0); }
 int gsm_gpu_packet(Recorder *r, uint64_t tick, int keyframe, uint8_t const **bytes, size_t *len) {

@@ -5,6 +5,7 @@ use rusqlite::{params, types::ValueRef, Connection};
 use serde::{de::IgnoredAny, Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::Read;
 
 type Heatmap = BTreeMap<i32, BTreeMap<NaiveDate, usize>>;
 
@@ -65,8 +66,25 @@ struct ArchiveEvent(
     IgnoredAny,
 );
 
+// Each blob contains one game-day. Parsing a slice lets serde skip unused
+// strings in bulk instead of making a Read call for every byte of JSON.
+pub(super) fn decode_archive_day<T: serde::de::DeserializeOwned>(blob: &[u8]) -> Result<T> {
+    const SLICE_LIMIT: u64 = 512 * 1024;
+    let mut decoder = ZlibDecoder::new(blob);
+    let mut bytes = Vec::new();
+    decoder.by_ref().take(SLICE_LIMIT).read_to_end(&mut bytes)?;
+    if bytes.len() < SLICE_LIMIT as usize {
+        return Ok(serde_json::from_slice(&bytes)?);
+    }
+    // Unusually long days can still be read without keeping their entire
+    // decompressed JSON alongside the deserialized events.
+    Ok(serde_json::from_reader(std::io::BufReader::new(
+        bytes.as_slice().chain(decoder),
+    ))?)
+}
+
 pub(super) fn first_archive_event_in_range(blob: &[u8], start: f64, end: f64) -> Result<Option<f64>> {
-    let events: Vec<ArchiveEvent> = serde_json::from_reader(std::io::BufReader::new(ZlibDecoder::new(blob)))?;
+    let events: Vec<ArchiveEvent> = decode_archive_day(blob)?;
     Ok(events.into_iter().map(|e| e.0).find(|&t| (start..=end).contains(&t)))
 }
 
@@ -87,13 +105,15 @@ pub(super) fn mining_heatmap(
     // Keep the timestamp index usable for bounded requests and skip fetching
     // dialogue, translation and media paths unrelated to the chart.
     let (condition, bounds) = match (start, end) {
-        (Some(a), Some(b)) => ("WHERE timestamp BETWEEN ? AND ?", vec![a, b]),
-        (Some(a), None) => ("WHERE timestamp >= ?", vec![a]),
-        (None, Some(b)) => ("WHERE timestamp <= ?", vec![b]),
+        (Some(a), Some(b)) => ("AND timestamp BETWEEN ? AND ?", vec![a, b]),
+        (Some(a), None) => ("AND timestamp >= ?", vec![a]),
+        (None, Some(b)) => ("AND timestamp <= ?", vec![b]),
         (None, None) => ("", vec![]),
     };
     let mut stmt = conn.prepare(&format!(
-        "SELECT timestamp, note_ids, audio_in_anki, screenshot_in_anki FROM game_lines {condition}"
+        "SELECT timestamp, note_ids, audio_in_anki, screenshot_in_anki FROM game_lines
+         WHERE (audio_in_anki != '' OR screenshot_in_anki != ''
+                OR note_ids NOT IN ('', '[]', 'null')) {condition}"
     ))?;
     let mut rows = stmt.query(rusqlite::params_from_iter(bounds))?;
     while let Some(row) = rows.next()? {
@@ -132,8 +152,7 @@ pub(super) fn visit_archive_events(
     end: Option<f64>,
     mut visit: impl FnMut(f64, usize, u64) -> Result<()>,
 ) -> Result<()> {
-    let events: Vec<ArchiveEvent> =
-        serde_json::from_reader(std::io::BufReader::new(ZlibDecoder::new(blob)))?;
+    let events: Vec<ArchiveEvent> = decode_archive_day(blob)?;
     for ArchiveEvent(time, chars, cards, ..) in events {
         if start.is_none_or(|s| time >= s) && end.is_none_or(|e| time <= e) {
             visit(time, chars, cards)?;

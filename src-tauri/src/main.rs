@@ -140,6 +140,10 @@ async fn desktop_call(
     match scope.as_deref() {
         Some("desktop") => {}
         Some("overlay") => {}
+        Some("ocr-quick-capture") if matches!((mode.as_str(), channel.as_str()),
+            ("invoke", "settings.getSettings" | "ocr.get-running-state" | "ocr.get-ocr-config")
+            | ("send", "ocr.manual-ocr" | "ocr.menu-ocr" | "ocr.area-select-ocr" | "ocr.whole-window-ocr")
+        ) => {}
         Some("card-dialog") if mode == "invoke" &&
             (channel.starts_with("cardDialog.") || channel == "settings.getSettings") => {}
         Some("vn-guide") => {
@@ -508,6 +512,7 @@ fn main() {
                 Some(root) => root,
                 None => app.path().resource_dir()?.join("app"),
             };
+            gsm_overlay::engines::set_screenai_worker_directory(root.join("native/screenai"));
             gsm_overlay::engines::vocr::set_asset_directory(
                 root.join("resources/assets/vocr"),
                 gsm_packages::download_cache().map_err(std::io::Error::other)?,
@@ -599,7 +604,7 @@ fn main() {
             );
             let mining_http = desktop_state.http.clone();
             app.manage(desktop_state);
-            ocr_coordinator::sync_overlay_thread_policy(
+            ocr_coordinator::sync_overlay_ocr_settings(
                 app.handle(),
                 &ocr_coordinator::read_ocr_config(app.handle()),
             );

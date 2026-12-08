@@ -50,4 +50,14 @@ fn timed_goals_bound_half_open_intervals_and_count_imports_only_for_complete_day
         history.exact_goal_values(&path, &query, &ranges).unwrap(),
         [2., 2.]
     );
+
+    // The same archive day is partial for one range and whole for the other.
+    use flate2::{write::ZlibEncoder, Compression};
+    use std::io::Write;
+    let mut events = ZlibEncoder::new(Vec::new(), Compression::default());
+    events.write_all(b"[[10,7,0,0,7,0,\"a\"],[30,9,0,0,9,0,\"b\"]]").unwrap();
+    db.execute("INSERT INTO archived_game_days VALUES('g','1970-01-01','G',?,'{}','{}',0,2,16,10,30,0,'{}')",
+        [events.finish().unwrap()]).unwrap();
+    query.scope = Scope::Game { id: "g", name: "" };
+    assert_eq!(history.exact_goal_values(&path, &query, &ranges).unwrap(), [10., 20.]);
 }

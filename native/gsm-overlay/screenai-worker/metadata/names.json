@@ -1,0 +1,211 @@
+{
+  "gocr_group_rpn_text_detection_model_2024_q4": {
+    "input": [
+      "input_features",
+      "input_features_1",
+      "input_features_2",
+      "input_features_3"
+    ],
+    "output": [
+      "Identity",
+      "Identity_1",
+      "Identity_2",
+      "Identity_3",
+      "Identity_4",
+      "Identity_5",
+      "Identity_6",
+      "Identity_7",
+      "Identity_8",
+      "Identity_9",
+      "Identity_10"
+    ]
+  },
+  "arab": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "bede": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "beng_deva_gujr_guru": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "cyrl": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "geor": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "gocr_mobile_und": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "direction_gates",
+      "direction_activations",
+      "content_type_activations",
+      "script_gates",
+      "symbol_left_offset",
+      "script_activations",
+      "symbol_height",
+      "content_type_gates",
+      "symbol_top"
+    ]
+  },
+  "grek": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "gujr": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "hanijpan": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "hebr": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "khmr_laoo_thai": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "direction_gates",
+      "direction_activations",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "knda_sinh_telu": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "kore": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "mlym": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  },
+  "taml": {
+    "input": [
+      "image_tensor"
+    ],
+    "output": [
+      "symbol_right_offset",
+      "decode_logits",
+      "symbol_left_offset",
+      "symbol_height",
+      "symbol_top"
+    ]
+  }
+}

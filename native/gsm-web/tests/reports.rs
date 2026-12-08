@@ -640,6 +640,12 @@ fn dashboard_pages_and_reports_run_without_a_python_upstream() {
     )
     .unwrap();
     assert!(call("/api/tokenization/maturity-history", "").body["series"].is_object());
+    let range = "start=1577836800&end=1578009600";
+    let full = call("/api/stats", range).body;
+    let vocabulary = call("/api/stats/vocabulary", range).body;
+    for key in ["tokenizationStatus", "vocabularyStats", "newWordsSeries", "newWordsByGame"] {
+        assert_eq!(vocabulary[key], full[key], "{key}");
+    }
     let exported = call(
         "/api/tokenization/words/not-in-anki/export",
         "game_scope=selected",

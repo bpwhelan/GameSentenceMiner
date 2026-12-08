@@ -28,7 +28,11 @@ impl Context<'_> {
             let daily = if goal.timed() {
                 let window = bound(Some(goal.start), &self.zone, false).ok()
                     .zip(bound(Some(goal.end), &self.zone, true).ok());
-                if !goal.valid_metric() || !window.is_some_and(|(start,end)| start < end) {
+                let Some((start, end)) = window else { continue };
+                if !goal.valid_metric() || start >= end
+                    || end <= self.midnight(day)?
+                    || start >= self.midnight(day.succ_opt().ok_or("Invalid date")?)?
+                    || (day == self.today && (self.now < start || self.now >= end)) {
                     continue;
                 }
                 goal.exact(self, day, true)?.1

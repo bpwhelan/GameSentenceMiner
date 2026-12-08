@@ -193,12 +193,7 @@ function ConsolePanel({
   const updateProgressStarted = useRef(false);
   const [consoleMode, setConsoleMode] = useState<'simple' | 'advanced'>('simple');
 
-  // Load console mode from settings on mount
-  useEffect(() => {
-    window.ipcRenderer.invoke('settings.getSettings').then((settings: any) => {
-      setConsoleMode(settings.consoleMode || 'simple');
-    });
-  }, []);
+  const replayLogsRef = useRef<(() => void) | null>(null);
 
   // Persist console mode changes
   const toggleConsoleMode = useCallback(() => {
@@ -213,7 +208,9 @@ function ConsolePanel({
 
   const consoleModeRef = useRef(consoleMode);
   useEffect(() => {
+    if (consoleModeRef.current === consoleMode) return;
     consoleModeRef.current = consoleMode;
+    replayLogsRef.current?.();
   }, [consoleMode]);
 
   useEffect(() => {
@@ -264,13 +261,18 @@ function ConsolePanel({
     type TerminalChannel = "basic" | "background";
     type TerminalPayload = {
       message: string;
-      stream?: TerminalStream;
+      simpleMessage?: string;
+      stream: TerminalStream;
       channel?: TerminalChannel;
       level?: string;
       source?: string;
       seq?: number;
     };
 
+    // Keep the original events so switching to Advanced can reveal details
+    // for a scan that has already finished.
+    const history: TerminalPayload[] = [];
+    let historyCharacters = 0;
     const seenSeqs = new Set<number>();
 
     const parseTerminalPayload = (
@@ -281,6 +283,7 @@ function ConsolePanel({
         const record = payload as Record<string, unknown>;
         return {
           message: String(record.message ?? ""),
+          simpleMessage: typeof record.simpleMessage === "string" ? record.simpleMessage : undefined,
           stream:
             record.stream === "stderr"
               ? "stderr"
@@ -432,38 +435,17 @@ function ConsolePanel({
       output.write(`${prefix}\x1b[37m${text}\x1b[0m`);
     };
 
-    const handleTerminalEvent = (payload: unknown, fallbackStream: TerminalStream) => {
-      const event = parseTerminalPayload(payload, fallbackStream);
-      if (typeof event.seq === "number") {
-        if (seenSeqs.has(event.seq)) {
-          return;
-        }
-        seenSeqs.add(event.seq);
-        if (seenSeqs.size > 1000) {
-          const oldest = seenSeqs.values().next().value;
-          if (typeof oldest === "number") seenSeqs.delete(oldest);
-        }
-      }
-      const data = event.message ?? "";
-      if (!data.trim()) {
+    const renderTerminalEvent = (event: TerminalPayload) => {
+      const simple = consoleModeRef.current === "simple";
+      const level = event.level ?? parseLogLevelFromLine(event.message);
+      if (simple && inferChannel(event, level) === "background") {
         return;
       }
 
-      if (data.includes("Python not found")) {
-        onRequestConsole();
-      }
-
-      const { origin: embeddedOrigin, rest } = splitLogOrigin(data);
-      const origin = embeddedOrigin ?? normalizeOriginSource(event.source);
-      const body = embeddedOrigin ? rest : data;
+      const { origin: embeddedOrigin, rest } = splitLogOrigin(event.message);
+      const origin = simple ? null : embeddedOrigin ?? normalizeOriginSource(event.source);
+      const body = simple ? event.simpleMessage ?? rest : rest;
       const cleanBody = stripAnsi(body);
-
-      const level = event.level ?? parseLogLevelFromLine(data);
-      const channel = inferChannel(event, level);
-
-      if (consoleModeRef.current === "simple" && channel === "background") {
-        return;
-      }
 
       if (
         cleanBody.includes("Download:") ||
@@ -489,7 +471,34 @@ function ConsolePanel({
       }
 
       resetInlineStatus();
-      writeLine(body, level, event.stream ?? fallbackStream, origin);
+      writeLine(body, level, event.stream, origin);
+    };
+
+    const eventLength = (event: TerminalPayload) => event.message.length + (event.simpleMessage?.length ?? 0);
+    const handleTerminalEvent = (payload: unknown, fallbackStream: TerminalStream) => {
+      const event = parseTerminalPayload(payload, fallbackStream);
+      if (!event.message.trim()) return;
+      if (event.seq !== undefined) {
+        if (seenSeqs.has(event.seq)) return;
+        seenSeqs.add(event.seq);
+      }
+      history.push(event);
+      historyCharacters += eventLength(event);
+      while (history.length > LOGS_TERMINAL_HISTORY_LIMIT || historyCharacters > LOGS_TERMINAL_BUFFER_CHARACTERS) {
+        const removed = history.shift()!;
+        historyCharacters -= eventLength(removed);
+        if (removed.seq !== undefined) seenSeqs.delete(removed.seq);
+      }
+      if (event.message.includes("Python not found")) onRequestConsole();
+      renderTerminalEvent(event);
+    };
+
+    replayLogsRef.current = () => {
+      resetInlineStatus();
+      output.clear();
+      termInstanceRef.current?.reset();
+      history.forEach(renderTerminalEvent);
+      output.flush();
     };
 
     let disposed = false;
@@ -509,8 +518,8 @@ function ConsolePanel({
 
     void Promise.resolve(window.ipcRenderer.invoke("settings.getSettings"))
       .then((settings: any) => {
-        if (!disposed && settings && typeof settings === "object" && settings.consoleMode) {
-          consoleModeRef.current = settings.consoleMode;
+        if (!disposed && settings?.consoleMode === "advanced") {
+          setConsoleMode("advanced");
         }
         return window.ipcRenderer.invoke("logs.getRecent");
       })
@@ -549,6 +558,7 @@ function ConsolePanel({
 
     return () => {
       disposed = true;
+      replayLogsRef.current = null;
       offStdout();
       offStderr();
       window.removeEventListener("resize", handleResize);

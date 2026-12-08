@@ -2414,7 +2414,9 @@ name = "gsm-capture"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "fast_image_resize",
+ "gsm-ocr-frame",
  "gsm-window-geometry",
  "image",
  "serde_json",
@@ -2619,6 +2621,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gsm-ocr-frame"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "gsm-overlay"
 version = "0.1.0"
 dependencies = [
@@ -2628,6 +2637,7 @@ dependencies = [
  "dirs 6.0.0",
  "fancy-regex 0.17.0",
  "gsm-downloads",
+ "gsm-ocr-frame",
  "image",
  "jsonwebtoken",
  "libc",
@@ -2678,6 +2688,7 @@ dependencies = [
  "base64 0.22.1",
  "bytemuck",
  "cc",
+ "gsm-ocr-frame",
  "gsm-process",
  "gsm-window-geometry",
  "hound",

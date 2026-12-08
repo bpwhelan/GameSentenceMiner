@@ -84,7 +84,18 @@
 .ocr-selector-help.dimmed { color: #ffffff20; border-color: #ffffff12; background: #00000005; }
 .ocr-selector-progress { cursor: default; text-align: center; padding: 20px; }
 .ocr-selector-progress button { margin: 6px 3px; }
-.ocr-selector-error { position: absolute; bottom: 8px; right: 8px; max-width: 85%; padding: 5px 9px; background: #661c1c; }
+.ocr-selector-error {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 85%;
+    padding: 5px 9px;
+    background: #661c1c;
+}
+.ocr-selector-error button { flex: none; max-width: 50%; }
 .ocr-selector-menu-dismiss { position: fixed; inset: 0; }
 .ocr-selector-menu {
     position: absolute;

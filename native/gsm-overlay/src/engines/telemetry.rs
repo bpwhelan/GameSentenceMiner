@@ -37,16 +37,20 @@ fn registry() -> &'static Mutex<BTreeMap<&'static str, RegistryEntry>> {
 
 #[cfg(windows)]
 fn current_process_private_working_set() -> Option<u64> {
+    private_working_set(unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() })
+}
+
+#[cfg(windows)]
+fn private_working_set(handle: std::os::windows::io::RawHandle) -> Option<u64> {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
     };
-    use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
     let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
     counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
     let ok = unsafe {
         K32GetProcessMemoryInfo(
-            GetCurrentProcess(),
+            handle,
             (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX2).cast::<PROCESS_MEMORY_COUNTERS>(),
             counters.cb,
         )
@@ -95,15 +99,32 @@ impl ModelRegistration {
             entry.last_used = now;
             entry.unloads_on_idle = unloads_on_idle;
             if let Some(delta) = ram_delta {
-                entry.estimated_ram_bytes = Some(
-                    entry
-                        .estimated_ram_bytes
-                        .unwrap_or(0)
-                        .saturating_add(delta),
-                );
+                entry.estimated_ram_bytes =
+                    Some(entry.estimated_ram_bytes.unwrap_or(0).saturating_add(delta));
             }
         }
         Ok((value, Self { id, ram_delta }))
+    }
+
+    /// Out-of-process models allocate most of their memory on the first read,
+    /// and can load additional scripts as the input changes.
+    #[cfg(windows)]
+    pub(crate) fn touch_child(&mut self, child: &std::process::Child) {
+        use std::os::windows::io::AsRawHandle;
+        let bytes = private_working_set(child.as_raw_handle());
+        if let Ok(mut guard) = registry().try_lock()
+            && let Some(entry) = guard.get_mut(self.id)
+        {
+            entry.last_used = Instant::now();
+            if let Some(bytes) = bytes {
+                let others = entry
+                    .estimated_ram_bytes
+                    .unwrap_or(0)
+                    .saturating_sub(self.ram_delta.unwrap_or(0));
+                entry.estimated_ram_bytes = Some(others.saturating_add(bytes));
+                self.ram_delta = Some(bytes);
+            }
+        }
     }
 
     pub(crate) fn touch(&self) {
@@ -174,7 +195,10 @@ mod tests {
         )
         .unwrap();
         let snap = snapshot();
-        let item = snap.iter().find(|item| item.id == "test_ocr_model").unwrap();
+        let item = snap
+            .iter()
+            .find(|item| item.id == "test_ocr_model")
+            .unwrap();
         assert_eq!(item.name, "Test OCR");
         assert_eq!(item.detail.as_deref(), Some("tiny"));
         assert_eq!(item.instances, 1);

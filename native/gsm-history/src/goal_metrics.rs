@@ -179,6 +179,70 @@ fn reading_duration<'a>(
     let samples: Vec<_> = rows.map(|l| (l.ts, l.chars)).collect();
     calc_reading_time(&samples, gap, breaks) / 3600.
 }
+
+// Finish-game goals ask for several overlapping windows. Sum complete archive
+// days from their headers, and clean each selected live line only once.
+fn game_characters(
+    conn: &Connection,
+    cleaner: &ReportCleaner,
+    game: &str,
+    start: f64,
+    end: f64,
+    ranges: &[ExactRange],
+) -> Result<Vec<f64>> {
+    let mut totals = vec![0u64; ranges.len()];
+    let mut live = conn.prepare_cached(
+        "SELECT CAST(timestamp AS REAL), line_text FROM game_lines
+         WHERE game_id=?1 AND CAST(timestamp AS REAL)>=?2 AND CAST(timestamp AS REAL)<?3",
+    )?;
+    let mut rows = live.query(rusqlite::params![game, start, end])?;
+    while let Some(row) = rows.next()? {
+        let ts: f64 = row.get(0)?;
+        let text = row.get_ref(1)?;
+        let chars = match text {
+            rusqlite::types::ValueRef::Text(b) => cleaner.count(&String::from_utf8_lossy(b))?,
+            _ => cleaner.count(&crate::game_stats::val_str(text))?,
+        } as u64;
+        for (range, total) in ranges.iter().zip(&mut totals) {
+            if range.start <= ts && ts < range.end {
+                *total += chars;
+            }
+        }
+    }
+    if table_exists(conn, "archived_game_days")? {
+        let mut days = conn.prepare_cached(
+            "SELECT rowid, first_timestamp, last_timestamp, character_count FROM archived_game_days
+             WHERE game_id=?1 AND last_timestamp>=?2 AND first_timestamp<?3",
+        )?;
+        let mut blob = conn.prepare_cached("SELECT events FROM archived_game_days WHERE rowid=?")?;
+        let mut rows = days.query(rusqlite::params![game, start, end])?;
+        while let Some(row) = rows.next()? {
+            let first: f64 = row.get(1)?;
+            let last: f64 = row.get(2)?;
+            let whole = |r: &ExactRange| r.start <= first && last < r.end;
+            let partial = |r: &ExactRange| r.start < r.end && r.start <= last && first < r.end && !whole(r);
+            for (range, total) in ranges.iter().zip(&mut totals) {
+                if whole(range) {
+                    *total += row.get::<_, u64>(3)?;
+                }
+            }
+            if ranges.iter().any(partial) {
+                let mut events = blob.query([row.get::<_, i64>(0)?])?;
+                let day = events.next()?.ok_or("Missing archive day")?.get_ref(0)?.as_blob()?;
+                crate::stats::visit_archive_events(day, None, None, |ts, chars, _| {
+                    for (range, total) in ranges.iter().zip(&mut totals) {
+                        if partial(range) && range.start <= ts && ts < range.end {
+                            *total += chars as u64;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+        }
+    }
+    Ok(totals.into_iter().map(|n| n as f64).collect())
+}
+
 fn exact(conn: &Connection, query: &Query<'_>, ranges: &[ExactRange]) -> Result<Vec<f64>> {
     let mut values = vec![0.; ranges.len()];
     let mut valid = ranges.iter().filter(|r| r.end > r.start);
@@ -211,6 +275,9 @@ fn exact(conn: &Connection, query: &Query<'_>, ranges: &[ExactRange]) -> Result<
     let (start, end) = valid.fold((first.start, first.end), |(s, e), r| {
         (s.min(r.start), e.max(r.end))
     });
+    if let (Metric::Characters, Some(game)) = (query.metric, id.as_deref()) {
+        return game_characters(conn, query.cleaner, game, start, end, ranges);
+    }
     let mut lines = fetch_live_and_archived_lines(
         conn,
         query.cleaner,

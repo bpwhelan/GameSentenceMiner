@@ -17,6 +17,7 @@ mod remote;
 pub(crate) mod game_pause;
 mod runtime;
 mod scenes;
+mod window_change;
 mod scene_library;
 mod session;
 mod session_profile;
@@ -907,6 +908,8 @@ impl Obs {
                 "obs.getActiveScene" => self.current_scene(app).await,
                 "obs.getCollection" => Ok(view["collection"].clone()),
                 "obs.getSceneCaptureMode" => self.native_action(app,"mode",&arg).await,
+                "obs.getSceneWindowKind" => self.native_action(app,"windowKind",&arg).await,
+                "obs.changeSceneWindow" => self.native_action(app,"changeWindow",&arg).await,
                 "obs.getWindows" => self.native_action(app,"windows",&arg).await,
                 "obs.getCaptureDevices" | "obs.getWindowPreviews" => Ok(json!([])),
                 "obs.createScene" | "obs.createScene.Game" => self.native_action(app,"create",&arg).await,
@@ -933,6 +936,7 @@ impl Obs {
                     | "obs.switchScene.id"
                     | "obs.createScene"
                     | "obs.createScene.Game"
+                    | "obs.changeSceneWindow"
                     | "obs.renameScene"
                     | "obs.removeScene"
                     | "obs.switchSceneCaptureMode"

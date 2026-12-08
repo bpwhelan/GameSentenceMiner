@@ -733,12 +733,22 @@ impl OverlayHost {
         }
     }
 
+    fn game_focus_request(inner: &OverlayInner) -> Value {
+        json!({"type":"restore-focus-request","expected_target_hwnd":inner.target_hwnd})
+    }
+
     fn restore_game_focus(&self, app: &AppHandle) {
-        let hwnd = self.inner.lock().unwrap().target_hwnd;
-        self.deliver_game_input(
-            app,
-            json!({"type":"restore-focus-request","expected_target_hwnd":hwnd}),
-        );
+        let request = Self::game_focus_request(&self.inner.lock().unwrap());
+        self.deliver_game_input(app, request);
+    }
+
+    fn overlay_focus_return(&self, window: &tauri::WebviewWindow) -> Option<Value> {
+        if window.label() != OVERLAY_MAIN_LABEL || !window_platform::is_foreground_window(window) {
+            return None;
+        }
+        let inner = self.inner.lock().unwrap();
+        matches!(inner.game_state.state.as_str(), "active" | "background" | "obscured")
+            .then(|| Self::game_focus_request(&inner))
     }
 
     pub(crate) fn restore_after_confirmation(&self, app: &AppHandle, previous: &str) -> bool {
@@ -1341,6 +1351,7 @@ impl OverlayHost {
         self.spawn_ws1_worker(app.clone(), gen);
         self.spawn_input_server_worker(app.clone(), gen);
         self.spawn_maintenance_worker(app.clone(), gen);
+        self.spawn_session_worker(app.clone(), gen);
         self.spawn_magpie_worker(app.clone(), gen);
 
         self.sync_all_hotkeys(app);
@@ -1426,6 +1437,11 @@ impl OverlayHost {
         }
         for source in sources {
             self.set_process_pause(&source, false);
+        }
+        if let Some(request) = app.get_webview_window(OVERLAY_MAIN_LABEL)
+            .and_then(|window| self.overlay_focus_return(&window))
+        {
+            self.deliver_game_input(app, request);
         }
         {
             let mut inner = self.inner.lock().unwrap();
@@ -1576,8 +1592,12 @@ impl OverlayHost {
     }
 
     fn resolve_display(inner: &OverlayInner) -> Option<DisplayInfo> {
+        Self::resolve_display_on(inner, &inner.displays)
+    }
+
+    fn resolve_display_on(inner: &OverlayInner, displays: &[DisplayInfo]) -> Option<DisplayInfo> {
         if let Some(display) = inner.user_settings.get("monitor_to_capture_bounds")
-            .and_then(|bounds| Self::display_for_bounds(&inner.displays, bounds)) {
+            .and_then(|bounds| Self::display_for_bounds(displays, bounds)) {
             return Some(display.clone());
         }
         let monitor_id = inner
@@ -1593,7 +1613,24 @@ impl OverlayHost {
                     .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
             })
             .unwrap_or(inner.selected_display_index as i64);
-        select_target_display(&inner.displays, monitor_idx, monitor_id)
+        select_target_display(displays, monitor_idx, monitor_id)
+    }
+
+    fn texthooker_display(
+        inner: &OverlayInner,
+        current: &[DisplayInfo],
+        game_bounds: &Value,
+    ) -> Option<DisplayInfo> {
+        // Keep this snapshot local so the monitor worker still detects layout
+        // changes and updates the other windows and renderer.
+        let displays = if current.is_empty() {
+            &inner.displays[..]
+        } else {
+            current
+        };
+        Self::display_for_bounds(displays, game_bounds)
+            .cloned()
+            .or_else(|| Self::resolve_display_on(inner, displays))
     }
 
     async fn ensure_main_window(&self, app: &AppHandle) -> Result<(), String> {
@@ -1839,6 +1876,23 @@ impl OverlayHost {
 
     pub fn open_texthooker(&self, app: &AppHandle) -> Result<(), String> {
         self.ensure_loaded(app);
+        let win = match app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL) {
+            Some(win) => win,
+            None => self.create_texthooker(app)?,
+        };
+        // Windows may have moved the hidden window even if the original
+        // monitor layout was restored between two display polls.
+        self.position_overlay_window(&win);
+        win.show()
+            .map_err(|e| format!("Failed showing texthooker window: {e}"))?;
+        crate::memory::sync_visibility(&win);
+        crate::memory::restore(&win);
+        let _ = win.set_focus();
+        self.set_process_pause("texthooker_hotkey", true);
+        Ok(())
+    }
+
+    fn create_texthooker(&self, app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         let raw_url = {
             let inner = self.inner.lock().unwrap();
             inner
@@ -1853,14 +1907,6 @@ impl OverlayHost {
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err("Texthooker URL must be http or https".into());
         }
-        if let Some(win) = app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL) {
-            let _ = win.show();
-            crate::memory::sync_visibility(&win);
-            crate::memory::restore(&win);
-            let _ = win.set_focus();
-            self.set_process_pause("texthooker_hotkey", true);
-            return Ok(());
-        }
         let builder = dictionary_host::apply_shared_webview_options(WebviewWindowBuilder::new(
             app,
             OVERLAY_TEXTHOOKER_LABEL,
@@ -1872,7 +1918,7 @@ impl OverlayHost {
         .always_on_top(true)
         .skip_taskbar(true)
         .inner_size(1100.0, 760.0)
-        .visible(true)
+        .visible(false)
         .initialization_script(AUX_WINDOW_SCRIPT)
         .on_navigation(|url| matches!(url.scheme(), "http" | "https"));
         let directory = self.inner.lock().unwrap().overlay_data_dir.clone();
@@ -1880,12 +1926,10 @@ impl OverlayHost {
             .build()
             .map_err(|e| format!("Failed opening texthooker window: {e}"))?;
         self.install_aux_window(app, &win);
-        self.set_process_pause("texthooker_hotkey", true);
-        Ok(())
+        Ok(win)
     }
 
     fn install_aux_window(&self, app: &AppHandle, window: &tauri::WebviewWindow) {
-        self.position_overlay_window(window);
         let _ = window_platform::apply(window, "opacity", &json!(0.95));
         let host = self.clone();
         let app = app.clone();
@@ -2530,9 +2574,17 @@ impl OverlayHost {
     }
 
     fn position_overlay_window(&self, win: &tauri::WebviewWindow) {
-        let disp = {
-            let inner = self.inner.lock().unwrap();
-            Self::resolve_display(&inner)
+        let disp = if win.label() == OVERLAY_TEXTHOOKER_LABEL {
+            let app = win.app_handle();
+            let displays = collect_displays(app);
+            let session = app.state::<crate::obs::Obs>().game_session();
+            Self::texthooker_display(
+                &self.inner.lock().unwrap(),
+                &displays,
+                &session["window_state"]["overlay_monitor_bounds"],
+            )
+        } else {
+            Self::resolve_display(&self.inner.lock().unwrap())
         };
         if let Some(d) = disp {
             #[cfg(target_os = "linux")]
@@ -2623,8 +2675,12 @@ impl OverlayHost {
                     let _ = window_platform::apply(&win, "moveTop", &Value::Null);
                 }
             } else {
+                let restore = self.overlay_focus_return(&win);
                 self.reset_interactions(app);
                 let _ = win.hide();
+                if let Some(request) = restore {
+                    self.deliver_game_input(app, request);
+                }
             }
             // Losing the game stops forwarding. Showing the retained HWND does
             // not restore that flag, so every capture/visibility transition must
@@ -3276,6 +3332,7 @@ impl OverlayHost {
             return;
         };
         if let Ok(window) = builder.build() {
+            self.position_overlay_window(&window);
             self.install_aux_window(app, &window);
         }
     }
@@ -4131,9 +4188,13 @@ impl OverlayHost {
         if let Some(config) = message.get("config") {
             let updates = {
                 let mut inner = self.inner.lock().unwrap();
-                inner.target_hwnd = config["target_id"].as_u64();
-                if let Some(available) = config["available"].as_bool() {
-                    inner.capture_available = Some(available);
+                // An OCR configuration can arrive after a newer Windows focus event.
+                // Once tracking starts, the window session owns visibility and the HWND.
+                if !cfg!(windows) || inner.last_window_state.is_none() {
+                    inner.target_hwnd = config["target_id"].as_u64();
+                    if let Some(available) = config["available"].as_bool() {
+                        inner.capture_available = Some(available);
+                    }
                 }
                 [
                     "monitor_to_capture",
@@ -4160,42 +4221,97 @@ impl OverlayHost {
         self.inner.lock().unwrap().running
     }
 
-    pub(crate) async fn present_session(&self, app: &AppHandle, session: &Value) {
+    fn spawn_session_worker(&self, app: AppHandle, generation: u64) {
+        let host = self.clone();
+        let mut sessions = app.state::<crate::obs::Obs>().subscribe_game_session();
+        tauri::async_runtime::spawn(async move {
+            let (guide_tx, mut guide_rx) = watch::channel(None);
+            let present = async {
+                loop {
+                    if host.inner.lock().unwrap().worker_gen != generation {
+                        return;
+                    }
+                    let session = sessions.borrow_and_update().clone();
+                    if let Some(capture) = host.present_session(&app, &session) {
+                        guide_tx.send_replace(Some(capture));
+                    }
+                    // Reconcile overlay reconnects even when the game is idle.
+                    let _ = tokio::time::timeout(Duration::from_secs(1), sessions.changed()).await;
+                }
+            };
+            let guide = async {
+                while guide_rx.changed().await.is_ok() {
+                    let capture = guide_rx.borrow_and_update().clone();
+                    if let Some((available, scene)) = capture {
+                        host.sync_vn_guide_capture(&app, available, scene.as_deref()).await;
+                    }
+                }
+            };
+            // A guide load may await the network while visibility keeps tracking the game.
+            tokio::select! { _ = present => {}, _ = guide => {} }
+        });
+    }
+
+    pub(crate) fn present_session(
+        &self,
+        app: &AppHandle,
+        session: &Value,
+    ) -> Option<(bool, Option<String>)> {
         let frame = &session["window_state"];
         if !frame.is_object() {
-            return;
+            return None;
         }
-        let available = crate::obs::desktop_overlay_available(session);
-        let (window_changed, capture_changed) = {
-            let inner = self.inner.lock().unwrap();
+        let available = crate::obs::desktop_overlay_available(session) && frame["data"] != "closed";
+        let scene = session["scene"].as_str();
+        let (window_changed, capture_changed, guide_changed) = {
+            let mut inner = self.inner.lock().unwrap();
             if !inner.running {
-                return;
+                return None;
             }
             let previous = inner.last_window_state.as_ref();
-            (
-                previous != Some(frame),
-                inner.capture_available != Some(available)
-                    || inner.game_state.game.as_deref() != session["scene"].as_str()
-                    || previous.map(|p| &p["data"]) != Some(&frame["data"]),
-            )
+            let window_changed = previous != Some(frame);
+            let guide_changed = inner.capture_available != Some(available)
+                || inner.vn_guide_available != available
+                || inner.game_state.game.as_deref() != scene;
+            let state = frame["data"].as_str().unwrap_or("unknown");
+            let capture_changed = guide_changed || inner.game_state.state != state;
+            if !window_changed && !capture_changed {
+                return None;
+            }
+            if window_changed {
+                Self::set_window_frame(&mut inner, frame);
+            }
+            inner.game_state.state = state.to_owned();
+            inner.game_state.pid = session["target_pid"]
+                .as_u64().and_then(|p| u32::try_from(p).ok());
+            inner.game_state.game = scene.map(str::to_owned);
+            inner.vn_guide_available = available;
+            Self::set_capture_available(&mut inner, available);
+            (window_changed, capture_changed, guide_changed)
         };
         if window_changed {
-            self.present_window(app, &frame.to_string(), frame).await;
+            Self::emit_ws2_data(app, &frame.to_string());
+            self.refresh_magpie_state(app);
         }
+        self.sync_game_visibility(app);
         if capture_changed {
-            self.present_capture(app,&json!({"window_state":frame["data"],"scene_name":session["scene"],"available":available})).await;
+            desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "game-state", &[frame["data"].clone()]);
         }
+        guide_changed.then(|| (available, scene.map(str::to_owned)))
     }
-    async fn present_window(&self, app: &AppHandle, raw_txt: &str, msg: &Value) {
-        {
-            let mut inner = self.inner.lock().unwrap();
-            inner.target_hwnd = msg["target_hwnd"].as_u64();
-            inner.last_window_state = Some(msg.clone());
-            inner.game_state.state = msg["data"].as_str().unwrap_or("unknown").to_owned();
-        }
-        self.publish_ws2_data(app, raw_txt, Some(msg)).await;
+    fn set_window_frame(inner: &mut OverlayInner, msg: &Value) {
+        inner.target_hwnd = msg["target_hwnd"].as_u64();
+        inner.last_window_state = Some(msg.clone());
+        inner.game_state.state = msg["data"].as_str().unwrap_or("unknown").to_owned();
+        inner.game_state.fullscreen = msg["is_fullscreen"] == true;
+    }
+
+    fn present_window(&self, app: &AppHandle, raw_txt: &str, msg: &Value) {
+        Self::set_window_frame(&mut self.inner.lock().unwrap(), msg);
+        Self::emit_ws2_data(app, raw_txt);
         self.refresh_magpie_state(app);
         self.sync_game_visibility(app);
+        desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "game-state", &[msg["data"].clone()]);
     }
 
     async fn present_capture(&self, app: &AppHandle, msg: &Value) {
@@ -4219,10 +4335,9 @@ impl OverlayHost {
             inner.vn_guide_available = avail;
             Self::set_capture_available(&mut inner, avail);
         }
-        self.sync_vn_guide_capture(app, avail, scene.as_deref())
-            .await;
         desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "game-state", &[json!(state)]);
         self.sync_game_visibility(app);
+        self.sync_vn_guide_capture(app, avail, scene.as_deref()).await;
     }
 
     pub(crate) async fn handle_ws2_text(&self, app: &AppHandle, raw_txt: &str) {
@@ -4297,7 +4412,7 @@ impl OverlayHost {
             }
             "window_state" => {
                 if msg["desktop_projection"] != true {
-                    self.present_window(app, raw_txt, &msg).await;
+                    self.present_window(app, raw_txt, &msg);
                 }
             }
             "capture_status" => {
@@ -4480,6 +4595,10 @@ impl OverlayHost {
                 }
             }
         }
+        Self::emit_ws2_data(app, raw_txt);
+    }
+
+    fn emit_ws2_data(app: &AppHandle, raw_txt: &str) {
         desktop_state::emit_to_window(
             app,
             OVERLAY_MAIN_LABEL,
@@ -4950,35 +5069,36 @@ impl OverlayHost {
                 if label != OVERLAY_MAIN_LABEL {
                     return true;
                 }
-                let (focus, restore, release) = {
+                let (focus, dismiss, release) = {
                     let mut inner = self.inner.lock().unwrap();
-                    inner.yomitan_showing = showing;
+                    let was_showing = std::mem::replace(&mut inner.yomitan_showing, showing);
                     let mode = ManualModeType::from_settings(&inner.user_settings);
                     let release = !showing && inner.manual_hotkey.popup_closed(mode);
                     inner.magpie_pointer_pending = None;
                     let focus = showing
                         && inner.user_settings["focusOverlayOnYomitanLookup"] == true
                         && Self::capture_available(&inner);
-                    let restore = !showing
+                    let dismiss = was_showing
+                        && !showing
                         && !release
-                        && inner.lookup_focus_owned
-                        && !inner.navigation_active
-                        && !inner.manual_hotkey.active;
+                        && !Self::interaction_active(&inner)
+                        && !inner.resize_mode;
                     inner.lookup_focus_owned = focus;
-                    (focus, restore, release)
+                    (focus, dismiss, release)
                 };
+                let window = app.get_webview_window(OVERLAY_MAIN_LABEL);
+                // Sample before changing focusability or hiding the native window.
+                let restore = window.as_ref().filter(|_| dismiss).and_then(|w| self.overlay_focus_return(w));
                 if release {
                     self.emit_manual_hotkey_state(app, false);
                 }
                 self.sync_window_ignore_mouse(app);
                 self.sync_game_visibility(app);
-                if let Some(window) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
+                if let Some(window) = window {
                     if focus {
                         let _ = window_platform::apply(&window, "focus", &Value::Null);
-                    }
-                    if restore {
-                        let _ = window_platform::apply(&window, "blur", &Value::Null);
-                        self.restore_game_focus(app);
+                    } else if let Some(request) = restore {
+                        self.deliver_game_input(app, request);
                     }
                     let _ = window_platform::apply(&window, "moveTop", &Value::Null);
                 }
@@ -5152,59 +5272,18 @@ impl OverlayHost {
                 true
             }
             "window-state-changed" => {
-                let state = first
-                    .get("state")
-                    .and_then(Value::as_str)
-                    .unwrap_or("closed")
-                    .to_string();
-                let game = first
-                    .get("game")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let pid = first.get("pid").and_then(Value::as_u64).map(|p| p as u32);
-                let fs = first
-                    .get("isFullscreen")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                {
-                    let mut inner = self.inner.lock().unwrap();
-                    inner.game_state = GameWindowState {
-                        state: state.clone(),
-                        game: game.clone(),
-                        pid,
-                        fullscreen: fs,
-                    };
-                    inner.vn_guide_available = state != "closed";
-                }
-                self.ensure_vn_guide_initialized(app).await;
-                let (changed, snap) = {
-                    let mut guard = self.vn_guide.lock().await;
-                    if let Some(ctrl) = guard.as_mut() {
-                        // Renderer echoes carry a window title, not a guide scene.
-                        // Only capture_status may change the guide's identity.
-                        let avail = state != "closed";
-                        let mut ch = ctrl.set_available(avail, None);
-                        if avail && self.replay_pending_vn_guide_payload(ctrl) {
-                            ch = true;
-                        }
-                        (ch, Some(ctrl.snapshot()))
-                    } else {
-                        (false, None)
-                    }
+                // The renderer acknowledges frames after processing them. A hidden WebView
+                // can return an old frame after the game has already regained focus.
+                let current = {
+                    let inner = self.inner.lock().unwrap();
+                    inner.last_window_state.as_ref().is_some_and(|frame| {
+                        frame["data"] == first["state"] && frame["game"] == first["game"]
+                            && frame["target_hwnd"] == first["targetHwnd"]
+                    })
                 };
-                if changed {
-                    if let Some(s) = snap {
-                        self.sync_vn_guide_windows(app, &s);
-                    }
+                if current {
+                    self.show_recommendations(app, &first);
                 }
-                desktop_state::emit_to_window(
-                    app,
-                    OVERLAY_MAIN_LABEL,
-                    "game-state",
-                    &[json!(state)],
-                );
-                self.sync_game_visibility(app);
-                self.show_recommendations(app, &first);
                 true
             }
             "show" => {
@@ -5220,7 +5299,11 @@ impl OverlayHost {
             }
             "hide" => {
                 if let Some(win) = app.get_webview_window(label) {
+                    let restore = self.overlay_focus_return(&win);
                     let _ = win.hide();
+                    if let Some(request) = restore {
+                        self.deliver_game_input(app, request);
+                    }
                 }
                 true
             }
@@ -6222,11 +6305,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn capture_bounds_override_unrelated_monitor_ids_and_order() {
-        let mut inner = OverlayInner::default();
-        let display = |id, x, primary| {
-            serde_json::from_value::<DisplayInfo>(json!({
+    fn display(id: usize, x: f64, primary: bool) -> DisplayInfo {
+        serde_json::from_value::<DisplayInfo>(json!({
             "id": id, "label": format!("DISPLAY{id}"), "scaleFactor":1.5,
             "bounds":{"x":x / 1.5,"y":0,"width":2560,"height":1440},
             "physicalBounds":{"x":x,"y":0,"width":3840,"height":2160},
@@ -6236,7 +6316,30 @@ mod tests {
             "physicalSize":{"width":3840,"height":2160}, "physicalWorkAreaSize":{"width":3840,"height":2100},
             "primary":primary
         })).unwrap()
+    }
+
+    #[test]
+    fn texthooker_uses_the_game_screen_before_monitor_settings_catch_up() {
+        let mut inner = OverlayInner::default();
+        inner.displays = vec![display(0, 0.0, true)];
+        inner.user_settings.insert(
+            "monitor_to_capture_bounds".into(),
+            json!({"left":0,"top":0,"width":3840,"height":2160}),
+        );
+        let current = [display(0, -3840.0, false), display(1, 0.0, true)];
+        let game = json!({"left":-3840,"top":0,"width":3840,"height":2160});
+        let pick = |screens: &[DisplayInfo], bounds: &Value| {
+            OverlayHost::texthooker_display(&inner, screens, bounds).unwrap()
         };
+        assert_eq!(pick(&current, &game), current[0]);
+        assert_eq!(pick(&current, &Value::Null), current[1]);
+        assert_eq!(pick(&current[1..], &game), current[1]);
+        assert_eq!(pick(&[], &game), inner.displays[0]);
+    }
+
+    #[test]
+    fn capture_bounds_override_unrelated_monitor_ids_and_order() {
+        let mut inner = OverlayInner::default();
         inner.displays = vec![display(0, 0.0, true), display(1, -3840.0, false)];
         inner
             .user_settings

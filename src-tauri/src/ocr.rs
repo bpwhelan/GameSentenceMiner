@@ -8,6 +8,7 @@ use gsm_overlay::{
     pipeline::{ocr_coordinates, CoordinateSpace, Recognition},
     scheduling::ThreadPolicy,
 };
+use image::{DynamicImage, GenericImageView};
 use serde::Serialize;
 use tauri::Manager;
 use serde_json::{json, Value};
@@ -401,22 +402,41 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 pending_frame = None;
                 gate = Stability::default();
             }
+            let two = automatic && flag(settings, "twoPassOCR", true);
+            let first = settings["ocr1"].as_str().unwrap_or("screenai");
+            let main = settings["ocr2"].as_str().unwrap_or("glens");
+            let selected = if matches!(action.as_str(), "menu_ocr" | "area_select_ocr")
+                && settings["menuAreaOcrEngine"].as_str().is_some_and(|engine|
+                    crate::ocr_coordinator::NATIVE_ENGINES.contains(&engine)) {
+                settings["menuAreaOcrEngine"].as_str().unwrap()
+            } else {
+                main
+            };
+            let scale = if two {
+                number(settings, "base_scale", 0.75).clamp(0.25, 1.)
+            } else {
+                1.
+            };
+            let first_engine = if two { first } else { selected };
+            let preprocessing = ocr::PreprocessingPlan::new(settings, first_engine, selected);
+            // The remote reader also displays the unmodified game frame.
+            let transfer_gray = if remote.is_none() { preprocessing.shared.gray_mode() } else { None };
             let (image, coordinate_space) = if action == "clipboard_ocr" {
                 let image = clipboard.ok_or("Clipboard image is no longer available")?;
-                (image, None)
+                (DynamicImage::from(image), None)
             } else if action == "area_select_ocr" {
                 let Some(image) = crate::ocr_selector::select(&shared_cancel(&shared, generation))?
                 else {
                     return Ok(None);
                 };
                 let space = image.origin.map(|capture_origin| CoordinateSpace::AbsoluteScreen { capture_origin });
-                (image.image, space)
+                (DynamicImage::from(image.image), space)
             } else {
                 if !capture_service.native_enabled() && config["target_id"].is_null() && config["capture_kind"] != "obs" {
                     return Err("Waiting for a game capture target".into());
                 }
                 let image = if capture_service.native_enabled() {
-                    tauri::async_runtime::block_on(capture_service.native_ocr_frame(scene, remote.is_some()))?
+                    capture_service.native_scan_pixels(scene, remote.is_some(), transfer_gray, automatic, &mut capture)?
                 } else if config["capture_kind"] == "obs" {
                     (*obs_capture.grab(
                         &config["obs"],
@@ -424,9 +444,9 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                             .or_else(|| config["capture_source"].as_str().filter(|s| !s.is_empty()))
                             .unwrap_or(scene),
                     )?)
-                    .clone()
+                    .clone().into()
                 } else {
-                    capture_frame(&config, &mut capture)?
+                    capture_frame(&config, &mut capture, transfer_gray)?
                 };
                 #[cfg(windows)]
                 capture.set_interval(period.min(Duration::from_millis(100)));
@@ -444,6 +464,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     "whole_window_ocr" | "area_select_ocr" | "clipboard_ocr"
                 ),
                 settings,
+                preprocessing.shared,
             ) else {
                 activity = Some(AutoActivity::NoCaptureArea);
                 return Ok(None);
@@ -455,17 +476,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 return Ok(None);
             }
             let language = settings["language"].as_str().unwrap_or("ja");
-            let mut reader_image = remote.map(|(owner, _)| ReaderImage { owner, pixels: image, captured_at });
-            let two = automatic && flag(settings, "twoPassOCR", true);
-            let first = settings["ocr1"].as_str().unwrap_or("screenai");
-            let main = settings["ocr2"].as_str().unwrap_or("glens");
-            let selected = if matches!(action.as_str(), "menu_ocr" | "area_select_ocr")
-                && settings["menuAreaOcrEngine"].as_str().is_some_and(|engine|
-                    crate::ocr_coordinator::NATIVE_ENGINES.contains(&engine)) {
-                settings["menuAreaOcrEngine"].as_str().unwrap()
-            } else {
-                main
-            };
+            let mut reader_image = remote.map(|(owner, _)| ReaderImage { owner, pixels: image.into_rgba8(), captured_at });
             // A temporary menu/clipboard action must not evict the configured
             // automatic passes and force a reload on the next frame.
             let configured_first = if config["mode"] == "auto" && flag(settings, "twoPassOCR", true) {
@@ -475,27 +486,22 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             };
             engine.1.retain_for(&[configured_first, main, selected]);
             let ocr_start = Instant::now();
-            let scale = if two {
-                number(settings, "base_scale", 0.75).clamp(0.25, 1.)
-            } else {
-                1.
-            };
+            let first_input = preprocessing.first.apply(&prepared.image);
             let scaled;
             let first_image = if scale < 1. {
-                scaled = image::imageops::resize(
-                    &prepared.image,
+                scaled = first_input.resize_exact(
                     (prepared.image.width() as f64 * scale).round().max(1.) as u32,
                     (prepared.image.height() as f64 * scale).round().max(1.) as u32,
                     image::imageops::FilterType::Triangle,
                 );
                 &scaled
             } else {
-                &prepared.image
+                first_input.as_ref()
             };
             inference_calls += 1;
             let mut recognized = engine
                 .1
-                .recognize(first_image, if two { first } else { selected }, language)
+                .recognize_frame(first_image, first_engine, language)
                 .map_err(|e| e.to_string())?;
             if scale < 1. {
                 let (sx, sy) = (
@@ -504,6 +510,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 );
                 recognized.remap((0., 0.), (sx, sy));
             }
+            drop(first_input);
             let first_ms = ocr_start.elapsed().as_secs_f64() * 1000.;
             if !current(&shared, generation) {
                 return Ok(None);
@@ -551,18 +558,17 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             }
             if two && (first != selected || scale < 1.) {
                 let crop = if flag(settings, "optimize_second_scan", true) {
-                    ocr::second_pass_crop(&prepared.image, &recognized)
+                    ocr::second_pass_bounds(prepared.image.dimensions(), &recognized)
+                        .map(|[x, y, w, h]| (prepared.image.crop_imm(x, y, w, h), x, y))
                 } else {
                     None
                 };
+                let source = crop.as_ref().map(|c| &c.0).unwrap_or(&prepared.image);
+                let second_input = preprocessing.second.apply(source);
                 inference_calls += 1;
                 recognized = engine
                     .1
-                    .recognize(
-                        crop.as_ref().map(|c| &c.0).unwrap_or(&prepared.image),
-                        selected,
-                        language,
-                    )
+                    .recognize_frame(&second_input, selected, language)
                     .map_err(|e| {
                         gate.retry();
                         e.to_string()
@@ -704,7 +710,7 @@ fn shared_cancel(shared: &Shared, generation: u64) -> impl Fn() -> bool + use<> 
     let shared = shared.clone();
     move || !current(&shared, generation)
 }
-fn fingerprint(image: &image::RgbaImage, boxes: &[[f64; 4]]) -> u64 {
+fn fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     for b in boxes {
@@ -716,14 +722,25 @@ fn fingerprint(image: &image::RgbaImage, boxes: &[[f64; 4]]) -> u64 {
     }
     hash.finish()
 }
-fn image_hash(image: &image::RgbaImage) -> u64 {
+fn image_hash(image: &DynamicImage) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     image.dimensions().hash(&mut hash);
-    image.as_raw().hash(&mut hash);
+    image.as_bytes().hash(&mut hash);
     hash.finish()
 }
-use gsm_capture::capture_window as capture_frame;
+fn capture_frame(
+    config: &Value,
+    capture: &mut Capture,
+    _gray: Option<ocr::GrayMode>,
+) -> Result<DynamicImage, String> {
+    #[cfg(windows)]
+    if let Some(mode) = _gray {
+        let id = config["target_id"].as_u64().filter(|id| *id != 0).ok_or("No game capture target")?;
+        return capture.window_gray(id, mode).map(|(image, _)| image.into());
+    }
+    gsm_capture::capture_window(config, capture).map(DynamicImage::from)
+}
 
 #[cfg(test)]
 mod tests {

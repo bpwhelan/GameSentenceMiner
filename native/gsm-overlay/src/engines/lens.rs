@@ -7,7 +7,7 @@
 
 use crate::pipeline::{Recognition, TextBox};
 use anyhow::{Context, Result, bail};
-use image::RgbaImage;
+use super::Pixels;
 use prost::Message;
 use rand::RngExt;
 
@@ -212,11 +212,11 @@ impl Lens {
     }
 
     /// Retain the client across scans, including its TLS connection pool.
-    pub fn recognize(&self, img: &RgbaImage, language: &str) -> Result<Recognition> {
+    pub fn recognize(&self, img: Pixels<'_>, language: &str) -> Result<Recognition> {
         self.recognize_at(img, language, ENDPOINT)
     }
 
-    fn recognize_at(&self, img: &RgbaImage, language: &str, endpoint: &str) -> Result<Recognition> {
+    fn recognize_at(&self, img: Pixels<'_>, language: &str, endpoint: &str) -> Result<Recognition> {
         let (payload, width, height) = preprocess(img)?;
         let request = build_request(payload, width, height, language);
         let body = request.encode_to_vec();
@@ -288,8 +288,8 @@ fn build_request(image_bytes: Vec<u8>, width: i32, height: i32, language: &str) 
 }
 
 /// Downscale oversized images (matching GSM) and PNG-encode for upload.
-fn preprocess(img: &RgbaImage) -> Result<(Vec<u8>, i32, i32)> {
-    let (mut w, mut h) = (img.width(), img.height());
+fn preprocess(img: Pixels<'_>) -> Result<(Vec<u8>, i32, i32)> {
+    let (mut w, mut h) = img.dimensions();
     let pixels = w as u64 * h as u64;
 
     let encoded = if pixels > MAX_PIXELS {
@@ -298,26 +298,13 @@ fn preprocess(img: &RgbaImage) -> Result<(Vec<u8>, i32, i32)> {
         let new_h = (new_w as f64 / aspect) as u32;
         w = new_w.max(1);
         h = new_h.max(1);
-        let resized = image::imageops::resize(img, w, h, image::imageops::FilterType::Lanczos3);
-        encode_png(&resized)?
+        let resized = img.resize(w, h, image::imageops::FilterType::Lanczos3);
+        Pixels::from_frame(&resized)?.png()?
     } else {
-        encode_png(img)?
+        img.png()?
     };
 
     Ok((encoded, w as i32, h as i32))
-}
-
-fn encode_png(img: &RgbaImage) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut buf)
-        .write_image(
-            img.as_raw(),
-            img.width(),
-            img.height(),
-            image::ExtendedColorType::Rgba8,
-        )
-        .context("encode PNG")?;
-    Ok(buf)
 }
 
 fn geometry_bounds(
@@ -397,7 +384,6 @@ fn extract_result(
     Recognition::from_lines(lines)
 }
 
-use image::ImageEncoder as _;
 
 #[cfg(test)]
 mod connection_tests {
@@ -440,9 +426,9 @@ mod connection_tests {
             }
         });
         let lens = Lens::new().unwrap();
-        let image = RgbaImage::new(60, 60);
+        let image = image::RgbaImage::new(60, 60);
         for _ in 0..2 {
-            lens.recognize_at(&image, "ja", &endpoint).unwrap();
+            lens.recognize_at(Pixels::Rgba(&image), "ja", &endpoint).unwrap();
         }
         server.join().unwrap();
     }

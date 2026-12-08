@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {includeSource, stageChangelog, auditNativePackage} from './native-package-policy.mjs';
 import {packageAgentRuntime} from './package-agent-runtime.mjs';
+import {buildScreenAI} from './build-screenai.mjs';
 import {macSidecarSource, nativeTargetDirectory} from './native-paths.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
@@ -41,6 +42,7 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   const overlayPackage=JSON.parse(await fs.readFile(path.join(root,'GSM_Overlay/package.json')));
   await fs.writeFile(path.join(destination,'GSM_Overlay/package.json'),JSON.stringify({name:overlayPackage.name,version:overlayPackage.version,main:'main.js',type:'commonjs'}));
   await copy(path.join(root,'LICENSE'),path.join(destination,'LICENSE'));
+  await buildScreenAI({destination: path.join(destination,'native/screenai')});
   const agentTarget=await nativeTargetDirectory({manifest:'native/gsm-agent/Cargo.toml'});
   const inputTarget=await nativeTargetDirectory({manifest:'GSM_Overlay/input_server/Cargo.toml'});
   await run('cargo',['build','--locked','--release','--manifest-path','native/gsm-agent/Cargo.toml','--bin','gsm-agent-host','--target-dir',agentTarget]);

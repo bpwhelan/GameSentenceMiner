@@ -169,6 +169,10 @@
       "snapshotHint": "打开此对话框或刷新列表时会更新预览。"
     },
     "workspace": {
+      "changeWindow": "更改窗口",
+      "changeWindowHint": "选择要为「{name}」捕获的窗口。",
+      "changeWindowError": "无法更改捕获窗口。请刷新窗口列表后重试。",
+      "sharedWindowError": "其他 OBS 场景或组也在使用这个捕获源。要仅为此游戏更改窗口，请在 OBS 中创建独立的源副本。",
       "library": "我的游戏",
       "savedGames": "已保存的游戏",
       "searchGames": "搜索游戏",
@@ -1039,6 +1043,13 @@
       "navigation": "OCR 视图",
       "scanSettings": "扫描设置",
       "imageSettings": "图像设置",
+      "configuration": "配置",
+      "quickActions": {
+        "manual": "手动",
+        "area": "区域",
+        "window": "窗口"
+      },
+      "popOutQuickCapture": "在独立窗口中打开快速捕获",
       "quickCapture": "快速捕获",
       "quickCaptureHint": "使用快捷键或选择操作。",
       "startToCapture": "启动 OCR 后即可快速捕获。",
@@ -1212,7 +1223,7 @@
       "ignoreRun1Logs": "忽略 \"OCR 运行 1\" 日志：",
       "processPriority": "进程优先级：",
       "defaultFuriganaSensitivity": "默认假名灵敏度：",
-      "obsCapturePreprocess": "OBS 捕获预处理：",
+      "preprocessImages": "图像预处理",
       "installDependency": "安装依赖：",
       "installBtn": "安装",
       "removeDependency": "移除依赖：",
@@ -1242,6 +1253,7 @@
       "needAreasFirst": "在启动 {mode} OCR 之前，请先为此游戏绘制 OCR 区域。"
     },
     "tooltips": {
+      "preprocessImages": "根据各 OCR 引擎的推荐设置自动进行灰度转换或锐化。保存的截图和录像保留原始颜色。",
       "scene": "选择用于 OCR 捕获的 OBS 场景。你可以在主页标签中新建场景。每个场景都可以有自己的 OCR 矩形和振假名灵敏度。",
       "refreshScenes": "重新加载 OBS 场景列表，并重新读取活动场景的 OCR 区域文件。",
       "selectAreas": "打开当前场景的 OCR 区域选择器。绘制 GSM 应扫描的矩形。",
@@ -1386,11 +1398,6 @@
       "above_normal": "高于正常",
       "high": "高"
     },
-    "preprocess": {
-      "none": "关闭",
-      "grayscale": "灰度",
-      "grayscale_unsharp": "灰度 + 自动对比度 + 锐化"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "更快的 PNG（推荐在 Windows 11 上使用）",
@@ -1407,6 +1414,7 @@
     },
     "notices": {
       "areaConfigImported": "OCR 区域配置已导入。",
+      "quickCaptureOpenFailed": "无法打开快速捕获窗口。",
       "importFailed": "导入失败。",
       "areaConfigExported": "OCR 区域配置已复制到剪贴板。",
       "exportFailed": "导出失败。"
@@ -1480,9 +1488,10 @@
         "canvas": "在游戏预览上绘制 OCR 区域",
         "hint": "拖动以绘制，点击区域以选中。预览已暂停；保存后应用更改。",
         "legacyHint": "请使用“打开区域选择器”编辑此旧版或不受支持的布局。",
+        "overwrite": "覆盖已保存的区域",
         "errors": {
           "sceneChanged": "场景已更改。请取消并重新打开当前场景的编辑器。",
-          "conflict": "已保存的区域在其他位置发生了更改。请取消并重新加载场景后再编辑。",
+          "conflict": "已保存的区域已在其他位置更改。取消可保留已保存的区域，或用当前编辑的内容覆盖它们。",
           "invalid": "无法在此处保存此布局。请使用区域选择器。",
           "failed": "无法保存区域。您的更改仍保留在此处，请重试。"
         },

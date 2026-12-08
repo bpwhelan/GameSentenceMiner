@@ -1,13 +1,23 @@
 //! ScreenAI native runtime integration.
 //!
-//! ScreenAI exposes a small C ABI. Its OCR result is a protobuf payload; the
-//! parser below intentionally reads only the line/word text fields needed by
-//! this clipboard utility, while skipping fields added by newer runtimes.
+//! The model worker and the component's original PerformOCR implementation
+//! return the same VisualAnnotation wire format, in source-image pixels.
 
+use super::Pixels;
 use crate::pipeline::{Recognition, TextBox};
 use anyhow::{Context, Result, bail};
 use image::RgbaImage;
 use prost::Message;
+use std::{path::PathBuf, sync::OnceLock, time::Duration};
+
+mod worker;
+
+static WORKER_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+
+/// Set from the desktop's trusted resource root, never from an OCR profile.
+pub fn set_worker_directory(directory: PathBuf) {
+    let _ = WORKER_DIRECTORY.set(directory);
+}
 
 #[derive(Clone, PartialEq, Message)]
 struct Annotation {
@@ -22,6 +32,10 @@ struct Line {
     rect: Option<Rect>,
     #[prost(string, tag = "3")]
     text: String,
+    #[prost(int32, tag = "7")]
+    direction: i32,
+    #[prost(int32, tag = "8")]
+    content_type: i32,
 }
 #[derive(Clone, PartialEq, Message)]
 struct Word {
@@ -67,6 +81,7 @@ fn parse_annotation(bytes: &[u8]) -> Result<Recognition> {
     Ok(Recognition::from_lines(
         data.lines
             .into_iter()
+            .filter(|l| matches!(l.content_type, 0 | 1))
             .map(|l| {
                 let text = if l.text.is_empty() {
                     l.words
@@ -80,7 +95,8 @@ fn parse_annotation(bytes: &[u8]) -> Result<Recognition> {
                 TextBox {
                     text: text.trim().to_owned(),
                     bounds: bbox,
-                    vertical: bbox[3] - bbox[1] > bbox[2] - bbox[0],
+                    vertical: l.direction == 3
+                        || (l.direction == 0 && bbox[3] - bbox[1] > bbox[2] - bbox[0]),
                     words: l
                         .words
                         .into_iter()
@@ -92,6 +108,7 @@ fn parse_annotation(bytes: &[u8]) -> Result<Recognition> {
                         .collect(),
                 }
             })
+            .filter(|line| !line.text.is_empty())
             .collect(),
     ))
 }
@@ -317,7 +334,7 @@ mod native_impl {
             };
             let mut output_length = 0_u32;
             let result = unsafe { (self.api.perform_ocr)(&bitmap, &mut output_length) };
-            if result.is_null() || output_length == 0 {
+            if result.is_null() {
                 return Ok(Recognition::default());
             }
             let payload =
@@ -386,6 +403,17 @@ mod native_impl {
     }
 }
 
-pub fn ocr_image(image: &RgbaImage) -> Result<Recognition> {
-    native_impl::ocr_image(image)
+pub fn release_idle(idle_for: Duration) -> bool {
+    worker::release_idle(idle_for)
+}
+
+pub(super) fn ocr_image(image: Pixels<'_>, language: &str) -> Result<Recognition> {
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 {
+        return Ok(Recognition::default());
+    }
+    if let Some(result) = worker::recognize(image, language) {
+        return result;
+    }
+    native_impl::ocr_image(&image.rgba())
 }

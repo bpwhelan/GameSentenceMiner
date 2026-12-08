@@ -4,7 +4,6 @@ use crate::{
     Result,
 };
 use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
-use flate2::read::ZlibDecoder;
 use rusqlite::{params, types::ValueRef, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -191,9 +190,9 @@ fn game_display_titles(conn: &Connection) -> HashMap<String, String> {
     if !table_exists(conn, "games") {
         return titles;
     }
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT id, title_original, title_romaji, title_english FROM games",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT id, title_original, title_romaji, title_english FROM games")
+    else {
         return titles;
     };
     let Ok(mut rows) = stmt.query([]) else {
@@ -244,8 +243,8 @@ pub(crate) fn build_global_word_novelty(
 ) -> Result<Value> {
     let labels = build_date_labels(start_date, end_date);
     let status = tokenization_status_snapshot(conn, tokenization_enabled)?;
-    let (empty_series, _) = build_series(&labels, &HashMap::new());
     let empty = || {
+        let (empty_series, _) = build_series(&labels, &HashMap::new());
         json!({
             "tokenizationStatus": status,
             "vocabularyStats": {
@@ -268,13 +267,7 @@ pub(crate) fn build_global_word_novelty(
     }
 
     let (start_ts, end_ts) = local_day_bounds(start_d, end_d);
-    let unique_words_seen: i64 = conn.query_row(
-        "SELECT COUNT(DISTINCT wo.word_id) \
-         FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id \
-         WHERE gl.tokenized = 1 AND CAST(gl.timestamp AS REAL) >= ?1 AND CAST(gl.timestamp AS REAL) <= ?2",
-        params![start_ts, end_ts],
-        |r| r.get(0),
-    )?;
+    let unique_words_seen = unique_words(conn, start_ts, end_ts.next_up(), None, false)?;
     let tokenized_chars: i64 = conn.query_row(
         "SELECT COALESCE(SUM(LENGTH(COALESCE(line_text, ''))), 0) \
          FROM game_lines \
@@ -287,8 +280,7 @@ pub(crate) fn build_global_word_novelty(
         let mut stmt = conn.prepare(
             "SELECT first_seen FROM words \
              WHERE first_seen IS NOT NULL \
-               AND CAST(first_seen AS REAL) >= ?1 AND CAST(first_seen AS REAL) <= ?2 \
-             ORDER BY CAST(first_seen AS REAL) ASC",
+               AND CAST(first_seen AS REAL) >= ?1 AND CAST(first_seen AS REAL) <= ?2",
         )?;
         let mut rows = stmt.query(params![start_ts, end_ts])?;
         while let Some(row) = rows.next()? {
@@ -373,8 +365,8 @@ pub(crate) fn build_game_word_novelty(
 ) -> Result<Value> {
     let labels = build_date_labels(first_date, last_date);
     let status = tokenization_status_snapshot(conn, tokenization_enabled)?;
-    let (empty_series, _) = build_series(&labels, &HashMap::new());
     let empty = || {
+        let (empty_series, _) = build_series(&labels, &HashMap::new());
         json!({
             "tokenizationStatus": status,
             "vocabulary": {
@@ -394,7 +386,13 @@ pub(crate) fn build_game_word_novelty(
         return Ok(empty());
     }
     if has_archives(conn) {
-        return build_word_novelty_with_archives(conn, status, first_date, last_date, Some(game_id));
+        return build_word_novelty_with_archives(
+            conn,
+            status,
+            first_date,
+            last_date,
+            Some(game_id),
+        );
     }
 
     let unique_words: i64 = conn.query_row(
@@ -404,19 +402,12 @@ pub(crate) fn build_game_word_novelty(
         [game_id],
         |r| r.get(0),
     )?;
-    let tokenized_chars: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(LENGTH(COALESCE(line_text, ''))), 0) \
-         FROM game_lines WHERE game_id = ?1 AND tokenized = 1",
-        [game_id],
-        |r| r.get(0),
-    )?;
     let mut counts: HashMap<String, i64> = HashMap::new();
     {
         let mut stmt = conn.prepare(
             "SELECT w.first_seen \
              FROM words w JOIN game_lines gl ON gl.id = w.first_seen_line_id \
-             WHERE w.first_seen IS NOT NULL AND gl.game_id = ?1 \
-             ORDER BY CAST(w.first_seen AS REAL) ASC",
+             WHERE w.first_seen IS NOT NULL AND gl.game_id = ?1",
         )?;
         let mut rows = stmt.query([game_id])?;
         while let Some(row) = rows.next()? {
@@ -433,12 +424,6 @@ pub(crate) fn build_game_word_novelty(
     } else {
         0.0
     };
-    let per_10k = if tokenized_chars > 0 {
-        round1((globally_new as f64 / tokenized_chars as f64) * 10_000.0)
-    } else {
-        0.0
-    };
-
     // Compute cumulative character positions for new words in this game.
     let mut cumulative = 0i64;
     let mut line_end_positions: HashMap<String, i64> = HashMap::new();
@@ -473,6 +458,12 @@ pub(crate) fn build_game_word_novelty(
         }
     }
 
+    let per_10k = if cumulative > 0 {
+        round1(globally_new as f64 / cumulative as f64 * 10_000.0)
+    } else {
+        0.0
+    };
+
     Ok(json!({
         "tokenizationStatus": status,
         "vocabulary": {
@@ -487,6 +478,58 @@ pub(crate) fn build_game_word_novelty(
             "newWordCharacterPositions": positions,
         },
     }))
+}
+
+// For a full-history report, walk the covering word index and stop at the
+// first qualifying line for each word. A short range or single game is cheaper
+// in the opposite direction, starting with just the selected lines.
+fn unique_words(
+    conn: &Connection,
+    start: f64,
+    end: f64,
+    game_id: Option<&str>,
+    archives: bool,
+) -> Result<i64> {
+    let timestamp = crate::game_stats::timestamp_expression(conn)?;
+    let game_filter = if game_id.is_some() {
+        " AND game_id=?3"
+    } else {
+        ""
+    };
+    let mut bounds = vec![rusqlite::types::Value::from(start), end.into()];
+    if let Some(id) = game_id {
+        bounds.push(id.to_owned().into());
+    }
+    let all_live = game_id.is_none() && conn.query_row(
+        &format!("SELECT NOT EXISTS(SELECT 1 FROM game_lines WHERE {timestamp}<?1)
+                    AND NOT EXISTS(SELECT 1 FROM game_lines WHERE {timestamp}>=?2)
+                    AND EXISTS(SELECT 1 FROM pragma_index_list('word_occurrences') i,
+                        pragma_index_info(i.name) c WHERE i.partial=0 AND c.seqno=0 AND c.name='word_id')"),
+        params![start, end], |row| row.get::<_, bool>(0),
+    )?;
+    let live = if all_live {
+        format!("SELECT ids.word_id FROM (SELECT DISTINCT word_id FROM word_occurrences) ids
+            WHERE EXISTS(SELECT 1 FROM word_occurrences o CROSS JOIN game_lines gl ON gl.id=o.line_id
+                WHERE o.word_id=ids.word_id AND gl.tokenized=1 AND {timestamp}>=?1 AND {timestamp}<?2)")
+    } else {
+        format!(
+            "SELECT o.word_id FROM game_lines gl CROSS JOIN word_occurrences o ON o.line_id=gl.id
+            WHERE likely(gl.tokenized=1) AND {timestamp}>=?1 AND {timestamp}<?2{game_filter}"
+        )
+    };
+    let archived = if archives {
+        format!(
+            " UNION ALL SELECT word_id FROM archived_word_stats
+                 WHERE first_seen>=?1 AND first_seen<?2{game_filter}"
+        )
+    } else {
+        String::new()
+    };
+    Ok(conn.query_row(
+        &format!("SELECT COUNT(DISTINCT word_id) FROM ({live}{archived})"),
+        rusqlite::params_from_iter(bounds),
+        |row| row.get(0),
+    )?)
 }
 
 fn build_word_novelty_with_archives(
@@ -514,120 +557,111 @@ fn build_word_novelty_with_archives(
         })
         .unwrap_or_else(|| Local::now().timestamp() as f64);
 
-    struct Rec {
-        id: String,
-        game_id: String,
-        ts: f64,
-        raw_chars: i64,
-    }
-    let mut records: Vec<Rec> = Vec::new();
+    let timestamp = crate::game_stats::timestamp_expression(conn)?;
+    let mut counts = HashMap::new();
+    let mut games_counts = HashMap::new();
+    let mut archived_origins: HashMap<String, Vec<NaiveDate>> = HashMap::new();
+    let mut position_counts: HashMap<String, usize> = HashMap::new();
+    let mut add_words = |gid: &str, day: NaiveDate| {
+        *counts.entry(day.to_string()).or_insert(0i64) += 1;
+        *games_counts.entry(gid.to_owned()).or_insert(0i64) += 1;
+    };
 
-    if table_exists(conn, "archived_game_days") {
-        let mut stmt = conn.prepare("SELECT game_id, events FROM archived_game_days")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let gid = val_str(row.get_ref(0)?);
-            let blob = row.get_ref(1)?.as_blob()?;
-            let events: Vec<ArchivedEvent> =
-                serde_json::from_reader(std::io::BufReader::new(ZlibDecoder::new(blob)))?;
-            for ev in events {
-                if !ev.5.is_truthy() {
-                    continue;
-                }
-                if let Some(lid) = ev.6 {
-                    let raw = ev.4.unwrap_or(ev.1) as i64;
-                    records.push(Rec {
-                        id: lid,
-                        game_id: gid.clone(),
-                        ts: ev.0,
-                        raw_chars: raw,
-                    });
+    // Resolve live origins by primary key. Only missing origins need to be
+    // matched against archive events. Multiple words can debut on one line.
+    let mut words = conn.prepare(
+        "SELECT w.first_seen, w.first_seen_line_id, gl.id, gl.game_id FROM words w
+         LEFT JOIN game_lines gl ON gl.id=w.first_seen_line_id AND gl.tokenized=1
+         WHERE CAST(w.first_seen AS REAL)>=?1 AND CAST(w.first_seen AS REAL)<?2",
+    )?;
+    let mut rows = words.query(params![start_ts, end_ts])?;
+    while let Some(row) = rows.next()? {
+        let Some(day) = val_f64(row.get_ref(0)?).and_then(|ts| local_date(ts).ok()) else {
+            continue;
+        };
+        let line = val_str(row.get_ref(1)?);
+        if row.get_ref(2)? == ValueRef::Null {
+            archived_origins.entry(line).or_default().push(day);
+        } else {
+            let gid = val_str(row.get_ref(3)?);
+            if game_id.is_none_or(|g| g == gid) {
+                add_words(&gid, day);
+                if game_id.is_some() {
+                    *position_counts.entry(line).or_default() += 1;
                 }
             }
         }
     }
-    {
-        let mut stmt = conn.prepare(
-            "SELECT id, game_id, CAST(timestamp AS REAL), LENGTH(COALESCE(line_text, '')) \
-             FROM game_lines WHERE tokenized = 1",
+
+    // Only the per-game report needs character positions in timestamp/id order.
+    let mut position_lines = Vec::new();
+    let mut chars: i64 = if let Some(id) = game_id {
+        let mut live = conn.prepare(
+            "SELECT CAST(timestamp AS REAL), id, length(coalesce(line_text,'')) FROM game_lines
+             WHERE game_id=? AND tokenized=1",
         )?;
-        let mut rows = stmt.query([])?;
+        let mut rows = live.query([id])?;
+        let mut chars = 0;
         while let Some(row) = rows.next()? {
-            records.push(Rec {
-                id: val_str(row.get_ref(0)?),
-                game_id: val_str(row.get_ref(1)?),
-                ts: val_f64(row.get_ref(2)?).unwrap_or(0.0),
-                raw_chars: row.get(3)?,
-            });
+            let ts = val_f64(row.get_ref(0)?).unwrap_or_default();
+            let n: i64 = row.get(2)?;
+            if start_ts <= ts && ts < end_ts {
+                chars += n;
+            }
+            position_lines.push((ts, val_str(row.get_ref(1)?), n));
         }
-    }
-    records.sort_by(|a, b| a.ts.total_cmp(&b.ts).then_with(|| a.id.cmp(&b.id)));
-    let by_id: HashMap<&str, usize> = records
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.id.as_str(), i))
-        .collect();
-
-    let chars: i64 = records
-        .iter()
-        .filter(|r| {
-            r.ts >= start_ts
-                && r.ts < end_ts
-                && game_id.is_none_or(|gid| r.game_id == gid)
-        })
-        .map(|r| r.raw_chars)
-        .sum();
-
-    let src = "SELECT wo.word_id, gl.game_id, CAST(gl.timestamp AS REAL) AS timestamp, gl.tokenized \
-               FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id \
-               UNION ALL \
-               SELECT a.word_id, a.game_id, a.first_seen, 1 FROM archived_word_stats a";
-    let unique: i64 = match game_id {
-        Some(gid) => conn.query_row(
+        chars
+    } else {
+        conn.query_row(
             &format!(
-                "SELECT COUNT(DISTINCT word_id) FROM ({src}) \
-                 WHERE tokenized = 1 AND timestamp >= ?1 AND timestamp < ?2 AND game_id = ?3"
-            ),
-            params![start_ts, end_ts, gid],
-            |r| r.get(0),
-        )?,
-        None => conn.query_row(
-            &format!(
-                "SELECT COUNT(DISTINCT word_id) FROM ({src}) \
-                 WHERE tokenized = 1 AND timestamp >= ?1 AND timestamp < ?2"
+                "SELECT coalesce(sum(length(coalesce(line_text,''))),0) FROM game_lines
+             WHERE likely(tokenized=1) AND {timestamp}>=?1 AND {timestamp}<?2"
             ),
             params![start_ts, end_ts],
             |r| r.get(0),
-        )?,
+        )?
     };
 
-    let mut counts: HashMap<String, i64> = HashMap::new();
-    let mut games_counts: HashMap<String, i64> = HashMap::new();
-    let mut new_ids: Vec<String> = Vec::new();
-    {
-        let mut stmt = conn.prepare(
-            "SELECT first_seen, first_seen_line_id FROM words WHERE first_seen IS NOT NULL",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let Some(ts) = val_f64(row.get_ref(0)?) else {
-                continue;
-            };
-            let lid = val_str(row.get_ref(1)?);
-            let Some(&idx) = by_id.get(lid.as_str()) else {
-                continue;
-            };
-            let origin = &records[idx];
-            if ts < start_ts || ts >= end_ts || game_id.is_some_and(|gid| origin.game_id != gid) {
+    let archive_sql = if game_id.is_some() {
+        "SELECT game_id, events FROM archived_game_days WHERE game_id=?1"
+    } else if archived_origins.is_empty() {
+        "SELECT game_id, events FROM archived_game_days WHERE last_timestamp>=?1 AND first_timestamp<?2"
+    } else {
+        "SELECT game_id, events FROM archived_game_days"
+    };
+    let mut days = conn.prepare(archive_sql)?;
+    let mut rows = match game_id {
+        Some(id) => days.query([id])?,
+        None if archived_origins.is_empty() => days.query(params![start_ts, end_ts])?,
+        None => days.query([])?,
+    };
+    while let Some(row) = rows.next()? {
+        let gid = val_str(row.get_ref(0)?);
+        let events: Vec<ArchivedEvent> =
+            crate::stats::decode_archive_day(row.get_ref(1)?.as_blob()?)?;
+        for ev in events {
+            if !ev.5.is_truthy() {
                 continue;
             }
-            if let Ok(d) = local_date(ts) {
-                *counts.entry(d.format("%Y-%m-%d").to_string()).or_insert(0) += 1;
+            let Some(line) = ev.6 else { continue };
+            let n = ev.4.unwrap_or(ev.1) as i64;
+            if start_ts <= ev.0 && ev.0 < end_ts {
+                chars += n;
             }
-            *games_counts.entry(origin.game_id.clone()).or_insert(0) += 1;
-            new_ids.push(lid);
+            if let Some(dates) = archived_origins.remove(&line) {
+                if game_id.is_some() {
+                    position_counts.insert(line.clone(), dates.len());
+                }
+                for day in dates {
+                    add_words(&gid, day);
+                }
+            }
+            if game_id.is_some() {
+                position_lines.push((ev.0, line, n));
+            }
         }
     }
+    let unique = unique_words(conn, start_ts, end_ts, game_id, true)?;
 
     let labels = build_date_labels(start_date, end_date);
     let (series, _) = build_series(&labels, &counts);
@@ -663,20 +697,15 @@ fn build_word_novelty_with_archives(
         }));
     }
 
-    let gid = game_id.unwrap();
-    let mut total = 0i64;
-    let mut pos_map: HashMap<&str, i64> = HashMap::new();
-    for rec in &records {
-        if rec.game_id == gid {
-            total += rec.raw_chars;
-            pos_map.insert(rec.id.as_str(), total);
+    position_lines.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut positions = Vec::new();
+    let mut total = 0;
+    for (_, line, n) in position_lines {
+        total += n;
+        if let Some(count) = position_counts.remove(&line) {
+            positions.extend(std::iter::repeat_n(total, count));
         }
     }
-    let mut positions: Vec<i64> = new_ids
-        .iter()
-        .filter_map(|lid| pos_map.get(lid.as_str()).copied())
-        .collect();
-    positions.sort_unstable();
     let novelty_rate = if unique > 0 {
         round1((new_count as f64 / unique as f64) * 100.0)
     } else {

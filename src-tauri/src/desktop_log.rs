@@ -186,17 +186,26 @@ fn truncate_message(message: &str) -> String {
 /// Emit a structured Rust component log to stderr, `desktop.log`, the recent buffer,
 /// and (when `app` is provided) desktop windows' Logs tab.
 pub fn emit_rust(app: Option<&tauri::AppHandle>, component: &str, level: &str, message: &str) {
+    emit_rust_with_summary(app, component, level, message, None);
+}
+
+/// The optional summary is only for the Simple Logs view. Keep one event and
+/// the original message for Advanced, stderr, and desktop.log.
+pub fn emit_rust_with_summary(
+    app: Option<&tauri::AppHandle>,
+    component: &str,
+    level: &str,
+    message: &str,
+    summary: Option<&str>,
+) {
     let body = truncate_message(message);
     if body.trim().is_empty() {
         return;
     }
     let normalized = normalize_level(level).unwrap_or("INFO");
     let now = Local::now();
-    let console_line = format!(
-        "[rust:{component}] {} | {:<10} | {body}",
-        now.format("%Y-%m-%d %H:%M:%S"),
-        normalized
-    );
+    let header = format!("{} | {normalized:<10} |", now.format("%Y-%m-%d %H:%M:%S"));
+    let console_line = format!("[rust:{component}] {header} {body}");
     let file_line = format!(
         "[rust:{component}] {} | {:<8} | PID {} | {body}",
         now.format("%Y-%m-%d %H:%M:%S%.3f"),
@@ -227,6 +236,9 @@ pub fn emit_rust(app: Option<&tauri::AppHandle>, component: &str, level: &str, m
         "channel": channel,
         "source": format!("rust:{component}"),
     });
+    if let Some(summary) = summary {
+        payload["simpleMessage"] = json!(format!("{header} {}", truncate_message(summary)));
+    }
 
     {
         let mut guard = state().lock().unwrap();
@@ -307,6 +319,39 @@ pub fn recent_terminal_logs() -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_log_keeps_the_full_message_and_summary_on_one_event() {
+        emit_rust_with_summary(
+            None,
+            "overlay",
+            "INFO",
+            "Full scan details",
+            Some("Short scan"),
+        );
+        let recent = recent_terminal_logs();
+        let event = recent
+            .iter()
+            .find(|entry| {
+                entry["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("Full scan details")
+            })
+            .unwrap();
+        let detailed = event["message"].as_str().unwrap();
+        let header = detailed
+            .strip_prefix("[rust:overlay] ")
+            .unwrap()
+            .strip_suffix(" | INFO       | Full scan details")
+            .unwrap();
+        assert_eq!(
+            event["simpleMessage"],
+            format!("{header} | INFO       | Short scan")
+        );
+        assert_eq!(event["source"], "rust:overlay");
+        assert_eq!(event["channel"], "basic");
+    }
 
     #[test]
     fn ensure_origin_prefixes_plain_lines_without_double_tagging() {

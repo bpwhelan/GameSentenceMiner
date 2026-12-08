@@ -1,8 +1,9 @@
-//! JSON-lines control protocol. An OCR frame header is followed by packed RGBA bytes.
+//! JSON-lines control protocol. OCR headers precede packed RGBA or Gray8 bytes.
 mod black_bars;
 use base64::Engine;
+use gsm_ocr_frame::GrayMode;
 use gsm_replay::replay::error;
-use gsm_replay::session::{lock, Backend, Session, SessionOptions};
+use gsm_replay::session::{lock, Backend, Session, SessionOptions, Snapshot};
 use kimochi_capture::pixels::{box_downscale, crop_pixels, fit_within};
 use kimochi_capture::{crop_rect, platform_backend, CaptureRequest, Crop, Frame, Result};
 use serde::Deserialize;
@@ -89,23 +90,38 @@ impl Service {
         Ok(black_bars::change(&frame.pixels, frame.info.width, frame.info.height, previous))
     }
 
-    fn source_frame(&mut self, source: &str) -> Result<Arc<Frame>> {
+    fn source_frame(&mut self, source: &str, gray: Option<GrayMode>, continuous: bool) -> Result<Snapshot> {
         if let Some(session) = self.session.as_ref().filter(|s| s.recording_source(source)) {
-            if let Some(frame) = session.uncropped_game_frame()? {
+            if let Some(frame) = session.game_snapshot(gray)? {
                 return Ok(frame);
             }
             // A presentation surface can belong to Magpie. Read the game's
             // client once for OCR without keeping a second WGC stream running.
             #[cfg(windows)]
             if session.uses_direct_gpu() {
-                return Ok(Arc::new(platform_backend()?.thumbnail(source, u32::MAX)?));
+                return Ok(Snapshot::Color(Arc::new(platform_backend()?.thumbnail(source, u32::MAX)?)));
             }
-            return Ok(Arc::new(lock(&self.backend).capture(&CaptureRequest {
+            return lock(&self.backend).capture_shared(&CaptureRequest {
                 source_id: source.into(),
                 crop: None,
-            })?));
+            }).map(Snapshot::Color);
         }
-        Ok(Arc::new(lock(&self.backend).thumbnail(source, u32::MAX)?))
+        let mut backend = lock(&self.backend);
+        if continuous && self.session.is_none() {
+            // A thumbnail opens and tears down WGC on every call. Reuse the
+            // backend's bounded, idle-expiring session for automatic scans.
+            let request = CaptureRequest { source_id: source.into(), crop: None };
+            let frame = backend.capture_shared(&request);
+            // An idle resized window may never repaint into the new WGC pool.
+            // Rebind once, only when no recording owns the backend.
+            #[cfg(windows)]
+            if matches!(&frame, Err(e) if e.code == "unavailable") {
+                backend.close();
+                return backend.capture_shared(&request).map(Snapshot::Color);
+            }
+            return frame.map(Snapshot::Color);
+        }
+        Ok(Snapshot::Color(Arc::new(backend.thumbnail(source, u32::MAX)?)))
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -172,7 +188,7 @@ impl Service {
                     return Ok(json!(crop));
                 }
                 let frame = if raw {
-                    self.source_frame(source)?
+                    self.source_frame(source, None, false)?.color()?
                 } else if let Some(session) = live {
                     session.output_frame()?
                 } else {
@@ -312,10 +328,12 @@ fn main() {
         let request = serde_json::from_str::<Request>(&line);
         if let Ok(request) = &request {
             if request.method == "ocr_frame" {
-                let frame =
-                    string(&request.params, "source_id").and_then(|id| service.source_frame(id));
+                let gray = serde_json::from_value(request.params["gray"].clone()).ok();
+                let continuous = request.params["continuous"] == true;
+                let frame = string(&request.params, "source_id")
+                    .and_then(|id| service.source_frame(id, gray, continuous));
                 let written = match frame {
-                    Ok(frame) => respond_frame(request.id, &frame),
+                    Ok(frame) => respond_frame(request.id, frame, gray),
                     Err(error) => respond(json!({"id":request.id,"error":error})),
                 };
                 if written.is_err() {
@@ -428,15 +446,34 @@ fn respond(response: Value) -> io::Result<()> {
     writeln!(output, "{response}").and_then(|_| output.flush())
 }
 
-fn respond_frame(id: u64, frame: &Frame) -> io::Result<()> {
-    let (width, height) = (frame.info.width, frame.info.height);
+fn respond_frame(id: u64, frame: Snapshot, gray: Option<GrayMode>) -> io::Result<()> {
+    // Never modify shared recording/screenshot pixels. When the GPU supplied
+    // Gray8, send its readback directly, otherwise use the portable conversion.
+    let luma;
+    let (width, height, data) = match &frame {
+        Snapshot::Gray { width, height, pixels } => (*width, *height, pixels.as_slice()),
+        Snapshot::Color(color) => {
+            let (w, h) = (color.info.width, color.info.height);
+            if !(1..=64_000_000).contains(&(u64::from(w) * u64::from(h)))
+                || color.pixels.len() != w as usize * h as usize * 4 {
+                return respond(json!({"id":id,"error":error("invalid_frame", "Invalid RGBA frame size")}));
+            }
+            luma = gray.map(|mode| mode.convert(&color.pixels));
+            (w, h, luma.as_deref().unwrap_or(&color.pixels))
+        }
+    };
     let pixels = u64::from(width) * u64::from(height);
-    if !(1..=64_000_000).contains(&pixels) || frame.pixels.len() as u64 != pixels * 4 {
-        return respond(json!({"id":id,"error":error("invalid_frame", "Invalid RGBA frame size")}));
+    if !(1..=64_000_000).contains(&pixels) || data.len() as u64 != pixels * if gray.is_some() { 1 } else { 4 } {
+        return respond(json!({"id":id,"error":error("invalid_frame", "Invalid OCR frame size")}));
     }
+    let header = if gray.is_some() {
+        json!({"id":id,"gray8":[width,height]})
+    } else {
+        json!({"id":id,"rgba":[width,height]})
+    };
     // Keep the header and pixels together even when a replay export finishes mid-write.
     let mut output = io::stdout().lock();
-    writeln!(output, "{}", json!({"id":id,"rgba":[width,height]}))?;
-    output.write_all(&frame.pixels)?;
+    writeln!(output, "{header}")?;
+    output.write_all(data)?;
     output.flush()
 }

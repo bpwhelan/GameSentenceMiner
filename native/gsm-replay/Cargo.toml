@@ -7,6 +7,7 @@ publish = false
 
 [dependencies]
 gsm-process = { path = "../gsm-process" }
+gsm-ocr-frame = { path = "../gsm-ocr-frame" }
 base64 = "0.22"
 bytemuck = "1"
 kimochi-capture = { path = "vendor/kimochi-capture" }

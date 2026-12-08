@@ -4,6 +4,7 @@
 pub(crate) mod meiki;
 pub(crate) mod area_selector;
 mod capture_preview;
+mod quick_capture;
 pub(crate) mod desktop_selector;
 pub(crate) mod vocr;
 use crate::desktop_services::paths_for;
@@ -231,7 +232,7 @@ fn default_ocr_config() -> Value {
         "change_detection_threshold": 5,
         "pile_up_prevention_wait_time": 0,
         "keep_newline": false,
-        "obs_capture_preprocess": "none",
+        "preprocessImages": true,
     });
     if let Some(obj) = config.as_object_mut() {
         obj.insert("processPriority".into(), json!("normal"));
@@ -265,7 +266,14 @@ fn write_json_atomic(path: &Path, value: &Value) -> Result<(), String> {
     })
 }
 
-fn replace_retired_ocr_engines(config: &mut Value) {
+fn normalize_ocr_config(config: &mut Value) {
+    // The old dropdown was written as "none" even for untouched profiles.
+    // Only the new checkbox can explicitly opt out of engine defaults.
+    let enabled = gsm_overlay::ocr::preprocess_images(config);
+    if let Some(obj) = config.as_object_mut() {
+        obj.remove("obs_capture_preprocess");
+        obj.insert("preprocessImages".into(), json!(enabled));
+    }
     for (key, fallback) in [
         ("ocr1", "screenai"),
         ("ocr2", "screenai"),
@@ -313,29 +321,28 @@ pub fn read_ocr_config(app: &tauri::AppHandle) -> Value {
             base.insert("addAreaOcrHotkey".into(), json!("Alt+Shift+N"));
         }
     }
-    replace_retired_ocr_engines(&mut merged);
+    normalize_ocr_config(&mut merged);
     merged
 }
 
-/// Read the shared OCR/Overlay thread scheduling policy when desktop state is ready.
-pub fn try_read_ocr_thread_policy(
-    app: &tauri::AppHandle,
-) -> gsm_overlay::scheduling::ThreadPolicy {
-    if app
-        .try_state::<crate::desktop_state::DesktopState>()
-        .is_none()
-    {
-        return gsm_overlay::scheduling::ThreadPolicy::default();
+/// The overlay is constructed before the desktop profile may be available.
+pub fn ocr_worker_settings(app: &tauri::AppHandle) -> (gsm_overlay::scheduling::ThreadPolicy, bool) {
+    if app.try_state::<crate::desktop_state::DesktopState>().is_none() {
+        return (gsm_overlay::scheduling::ThreadPolicy::default(), true);
     }
-    let ocr_config = read_ocr_config(app);
-    gsm_overlay::scheduling::ThreadPolicy::from_ocr_settings(&ocr_config)
+    let config = read_ocr_config(app);
+    (
+        gsm_overlay::scheduling::ThreadPolicy::from_ocr_settings(&config),
+        gsm_overlay::ocr::preprocess_images(&config),
+    )
 }
 
-pub fn sync_overlay_thread_policy(app: &tauri::AppHandle, ocr_config: &Value) {
+pub fn sync_overlay_ocr_settings(app: &tauri::AppHandle, config: &Value) {
     if let Some(overlay) = app.try_state::<crate::overlay::Overlay>() {
-        overlay.set_thread_policy(gsm_overlay::scheduling::ThreadPolicy::from_ocr_settings(
-            ocr_config,
-        ));
+        overlay.set_ocr_settings(
+            gsm_overlay::scheduling::ThreadPolicy::from_ocr_settings(config),
+            gsm_overlay::ocr::preprocess_images(config),
+        );
     }
 }
 
@@ -357,9 +364,11 @@ pub fn save_ocr_config(app: &tauri::AppHandle, next: &Value) -> Result<Value, St
             }
         }
     }
-    replace_retired_ocr_engines(&mut merged);
+    normalize_ocr_config(&mut merged);
     store.insert("OCR".into(), merged.clone());
     write_json_atomic(&config_path, &Value::Object(store))?;
+    drop(_lock);
+    quick_capture::notify(app);
     Ok(merged)
 }
 
@@ -711,6 +720,7 @@ pub fn stop_ocr_sync(
     }
     emit_to_desktop_windows(app, "ocr-ipc-stopped", &[]);
     emit_to_desktop_windows(app, "ocr-stopped", &[]);
+    quick_capture::notify(app);
     crate::text_intake::producer_activity(app, crate::text_intake::Producer::Ocr, false);
     true
 }
@@ -786,6 +796,7 @@ async fn start_native_ocr(
     })) {
         Ok(status) => {
             emit_to_desktop_windows(app, "ocr-started", &[]);
+            quick_capture::notify(app);
             emit_to_desktop_windows(app, "ocr-ipc-started", &[]);
             let scene = config["scene"].as_str().unwrap_or("");
             let msg = if scene.is_empty() {
@@ -805,8 +816,10 @@ async fn start_native_ocr(
             if s.generation == generation {
                 s.active = None;
             }
+            drop(s);
             emit_to_desktop_windows(app, "ocr-ipc-error", &[json!(err)]);
             emit_to_desktop_windows(app, "ocr-stopped", &[]);
+            quick_capture::notify(app);
             crate::text_intake::producer_activity(app, crate::text_intake::Producer::Ocr, false);
             Err(err)
         }
@@ -1045,7 +1058,7 @@ fn spawn_ocr_result_worker(app: tauri::AppHandle, shared: Arc<Mutex<OcrState>>) 
 
 pub async fn reload_active_ocr(app: &tauri::AppHandle) {
     let shared_ocr_config = read_ocr_config(app);
-    sync_overlay_thread_policy(app, &shared_ocr_config);
+    sync_overlay_ocr_settings(app, &shared_ocr_config);
     let Some(coord) = app.try_state::<OcrCoordinator>() else {
         return;
     };
@@ -1237,8 +1250,9 @@ pub async fn scan_scene_text(
         policy.apply_to_current_thread();
         let mut engines = gsm_overlay::engines::Engines::with_thread_policy(&profile, policy);
         let mut last_error = None;
+        let preprocess = gsm_overlay::ocr::preprocess_images(&config);
         for candidate in candidates {
-            match engines.recognize(&frame, candidate, language) {
+            match engines.recognize_configured(&frame, candidate, language, preprocess) {
                 Ok(recognition) => {
                     return Ok(gsm_overlay::pipeline::text_blocks(recognition, language));
                 }
@@ -1421,6 +1435,9 @@ pub async fn try_invoke(
             Some(Ok(json!(sanitize_ocr_filename(&scene))))
         }
         "ocr.get-ocr-config" => Some(Ok(read_ocr_config(app))),
+        "ocr.open-quick-capture" => Some(
+            quick_capture::open(app, args.first().and_then(Value::as_str).unwrap_or("OCR")).await
+        ),
         "ocr.get-cpu-info" => Some(Ok(json!(gsm_overlay::scheduling::cpu_topology_info()))),
         "ocr.get-running-state" => {
             let snap = app
@@ -1561,7 +1578,7 @@ pub fn try_send(app: &tauri::AppHandle, channel: &str, args: &[Value]) -> bool {
             let next = args.first().cloned().unwrap_or_else(|| json!({}));
             tauri::async_runtime::spawn(async move {
                 if let Ok(saved) = save_ocr_config(&app, &next) {
-                    sync_overlay_thread_policy(&app, &saved);
+                    sync_overlay_ocr_settings(&app, &saved);
                     let paths = paths_for(&app);
                     let scene = resolve_active_scene_name(&app, None).await;
                     let (_, settings_path) = ocr_config_paths(&paths.active, &scene);
@@ -1681,6 +1698,20 @@ mod tests {
     }
 
     #[test]
+    fn preprocessing_defaults_on_for_old_profiles_and_preserves_an_explicit_opt_out() {
+        assert_eq!(default_ocr_config()["preprocessImages"], true);
+        for old in ["none", "grayscale", "grayscale_unsharp", "screenai_gray"] {
+            let mut cfg = json!({"obs_capture_preprocess":old});
+            normalize_ocr_config(&mut cfg);
+            assert_eq!(cfg["preprocessImages"], true);
+            assert!(cfg.get("obs_capture_preprocess").is_none());
+            cfg["preprocessImages"] = json!(false);
+            normalize_ocr_config(&mut cfg);
+            assert_eq!(runtime_ocr_settings(cfg)["preprocessImages"], false);
+        }
+    }
+
+    #[test]
     fn retired_selections_fall_back_without_changing_supported_engines() {
         let mut config = json!({
             "ocr1": "  MLKitOCR ",
@@ -1689,7 +1720,7 @@ mod tests {
             "ocr2_advanced": "mangaocrs",
             "menuAreaOcrEngine": "gemini",
         });
-        replace_retired_ocr_engines(&mut config);
+        normalize_ocr_config(&mut config);
         assert_eq!(config["ocr1"], "screenai");
         assert_eq!(config["ocr2"], "gvision");
         assert_eq!(config["ocr1_advanced"], "oneocr");

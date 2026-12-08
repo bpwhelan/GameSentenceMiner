@@ -1,5 +1,4 @@
 //! Physical desktop coordinates for the OBS capture window and the overlay.
-use super::session_target::Target;
 use crate::overlay_magpie::{magpie_info_to_renderer_json, read_native_magpie_info};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -175,7 +174,7 @@ impl CoverageExclusions {
     }
 }
 
-fn invisible_surface(hwnd: HWND, style: u32) -> bool {
+pub(super) fn invisible_surface(hwnd: HWND, style: u32) -> bool {
     let mut cloaked = 0u32;
     unsafe {
         if DwmGetWindowAttribute(
@@ -404,27 +403,64 @@ pub(super) struct Sampler {
     exclusive: Option<Instant>,
     last_repair: Vec<usize>,
 }
-impl Sampler {
-    pub(super) fn sample(
+
+#[derive(Default)]
+pub(super) struct WindowTracker {
+    sampler: Sampler,
+    displays: Displays,
+}
+
+impl WindowTracker {
+    pub(super) fn update(
         &mut self,
-        target: &Target,
+        state: &mut Value,
+        native: bool,
+        exclusions: &CoverageExclusions,
+    ) {
+        let target = state["target_id"].as_u64().zip(
+            state["target_pid"].as_u64().and_then(|p| u32::try_from(p).ok()),
+        );
+        if target.is_none() && native {
+            return;
+        }
+        let bounds = self.displays.bounds();
+        state["displays"] = json!(bounds);
+        let Some((hwnd, pid)) = target else { return };
+        let frame = self.sampler.sample(
+            hwnd, pid, super::text(&state["window_info"], "title"), bounds, exclusions,
+        );
+        let status = super::text(&frame, "data");
+        state["window_inactive"] = json!(matches!(status, "minimized" | "obscured" | "background"));
+        if native && status == "closed" {
+            state["active"] = json!(false);
+        }
+        state["available"] = json!(state["active"] == true && !matches!(status, "minimized" | "closed"));
+        state["window_state"] = frame;
+    }
+}
+
+impl Sampler {
+    fn sample(
+        &mut self,
+        id: u64,
+        expected_pid: u32,
         title: &str,
         displays: &[[i32; 4]],
         exclusions: &CoverageExclusions,
     ) -> Value {
-        let identity = Some((target.id, target.pid));
+        let identity = Some((id, expected_pid));
         if self.identity != identity {
             *self = Self {
                 identity,
                 ..Default::default()
             };
         }
-        let hwnd = HWND(target.id as usize as *mut _);
+        let hwnd = HWND(id as usize as *mut _);
         let mut pid = 0;
         unsafe {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
         }
-        let mut state = if pid != target.pid {
+        let mut state = if pid != expected_pid {
             "closed"
         } else if unsafe { IsIconic(hwnd).as_bool() } {
             "minimized"
@@ -439,7 +475,7 @@ impl Sampler {
         let rect = visible.then(|| window_rect(hwnd)).flatten();
         let magpie = rect
             .and_then(|_| read_native_magpie_info())
-            .filter(|m| m.source_hwnd == target.id);
+            .filter(|m| m.source_hwnd == id);
         let presentation = magpie
             .as_ref()
             .map_or(hwnd, |m| HWND(m.hwnd as usize as *mut _));
@@ -491,7 +527,7 @@ impl Sampler {
             && unsafe { GetCursorInfo(&mut cursor) }.is_ok()
             && cursor.flags.0 & CURSOR_SHOWING.0 == 0;
         let hidden = sustained(&mut self.hidden, hidden, 3);
-        json!({"type":"window_state","data":state,"target_hwnd":target.id,"game":title,"is_fullscreen":full,
+        json!({"type":"window_state","data":state,"target_hwnd":id,"game":title,"is_fullscreen":full,
             "is_exclusive_fullscreen":sustained(&mut self.exclusive,exclusive,2),"cursor_hidden":hidden,"recommend_manual_mode":hidden,
             "overlay_monitor_bounds":screen.map(|r| json!({"left":r.left,"top":r.top,"width":r.right-r.left,"height":r.bottom-r.top})),
             "capture_monitor":capture_monitor,"target_window_rect":rect.map(rect_json),"target_client_rect":rect.and_then(|_|client_rect(hwnd)).map(rect_json),
@@ -506,7 +542,7 @@ mod tests {
 
     #[test]
     fn overlay_monitor_follows_the_window_across_connected_displays() {
-        use super::{CoverageExclusions, Displays, Sampler, Target};
+        use super::{CoverageExclusions, Displays, Sampler};
         use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
 
         let mut displays = Displays::default();
@@ -517,12 +553,8 @@ mod tests {
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("STATIC"), w!("Monitor tracking fixture"),
                 WS_POPUP, 0, 0, 20, 20, None, None, None, None,
             ).unwrap();
-            let target = Target {
-                id: hwnd.0 as usize as u64, pid: std::process::id(),
-                path: String::new(), visible: true,
-            };
             let mut sampler = Sampler::default();
-            let mut sample = || sampler.sample(&target, "", layout, &CoverageExclusions::default());
+            let mut sample = || sampler.sample(hwnd.0 as usize as u64, std::process::id(), "", layout, &CoverageExclusions::default());
             for &[left, top, width, height] in layout {
                 SetWindowPos(hwnd, None, left + width / 2, top + height / 2, 20, 20,
                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW).unwrap();

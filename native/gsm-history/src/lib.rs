@@ -48,6 +48,7 @@ pub mod reports {
     pub use super::anki_impact::Report as AnkiImpactQuery;
     pub use super::anki_coverage::Report as AnkiCoverageQuery;
     pub use super::kanji::is_kanji;
+    pub use super::novelty::GlobalNoveltyQuery;
     pub use super::maturity::Report as MaturityQuery;
     pub use super::tokenization::WordsNotInAnkiQuery;
     pub use super::game_stats::{DashboardStatsQuery, GameStatsQuery};

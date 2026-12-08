@@ -278,12 +278,21 @@ pub(crate) fn toggle(app: &AppHandle) -> Result<(), String> {
     audio.apply(pid).map_err(|e| e.to_string())
 }
 
-pub(crate) fn focus(app: &AppHandle, pid: u32) {
-    if !app.state::<Hotkeys>().unmute_on_focus() {
+pub(super) fn observe_foreground(
+    app: &AppHandle,
+    hwnd: windows::Win32::Foundation::HWND,
+    previous: &mut Option<usize>,
+) {
+    let id = hwnd.0 as usize;
+    if previous.replace(id) == Some(id) || !app.state::<Hotkeys>().unmute_on_focus() {
         return;
     }
+    let mut pid = 0;
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     let obs = app.state::<Obs>();
-    if obs.game_session()["target_pid"] != pid || !obs.0.audio.lock().unwrap().manual.remove(&pid) {
+    if !obs.0.session.with_state(|state| state["target_pid"] == pid)
+        || !obs.0.audio.lock().unwrap().manual.remove(&pid)
+    {
         return;
     }
     let app = app.clone();

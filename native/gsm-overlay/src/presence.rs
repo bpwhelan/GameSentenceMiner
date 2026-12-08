@@ -4,7 +4,7 @@ use crate::{
     adaptive::{Region, normalize},
     pipeline::TextBox,
 };
-use image::{GrayImage, RgbaImage};
+use image::{DynamicImage, GenericImageView, GrayImage};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -19,13 +19,24 @@ struct Signature {
     dark: Vec<bool>,
 }
 impl Signature {
-    fn new(image: &RgbaImage, region: Region) -> Self {
-        let mut gray = GrayImage::from_fn(region.width(), region.height(), |x, y| {
-            let p = image.get_pixel(x + region.left, y + region.top).0;
-            image::Luma([
-                ((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32 + 128) >> 8) as u8,
-            ])
-        });
+    fn new(image: &DynamicImage, region: Region) -> Self {
+        let mut gray = if let Some(plane) = image.as_luma8() {
+            image::imageops::crop_imm(
+                plane,
+                region.left,
+                region.top,
+                region.width(),
+                region.height(),
+            )
+            .to_image()
+        } else {
+            GrayImage::from_fn(region.width(), region.height(), |x, y| {
+                let p = image.get_pixel(x + region.left, y + region.top).0;
+                image::Luma([
+                    ((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32 + 128) >> 8) as u8,
+                ])
+            })
+        };
         let scale = (640. / gray.width() as f64)
             .min(256. / gray.height() as f64)
             .min(1.);
@@ -115,7 +126,7 @@ impl Presence {
     pub fn invalidated(&self) -> bool {
         self.invalidated
     }
-    pub fn new(image: &RgbaImage, lines: Vec<TextBox>) -> Option<Self> {
+    pub fn new(image: &DynamicImage, lines: Vec<TextBox>) -> Option<Self> {
         let size = image.dimensions();
         let signatures = lines
             .iter()
@@ -147,7 +158,7 @@ impl Presence {
             invalidated: false,
         })
     }
-    pub fn observe(&mut self, image: &RgbaImage) -> Decision {
+    pub fn observe(&mut self, image: &DynamicImage) -> Decision {
         if image.dimensions() != self.size {
             return Decision::Confirm;
         }
@@ -274,15 +285,18 @@ pub struct Landing {
     samples: u8,
 }
 impl Landing {
-    pub fn observe(&mut self, image: &RgbaImage) -> bool {
+    pub fn observe(&mut self, image: &DynamicImage) -> bool {
         let mut samples = Vec::with_capacity(96 * 54);
         for y in 0..54 {
             for x in 0..96 {
-                let p = image
-                    .get_pixel(x * image.width() / 96, y * image.height() / 54)
-                    .0;
-                samples
-                    .push(((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32) >> 8) as u8);
+                let (x, y) = (x * image.width() / 96, y * image.height() / 54);
+                let value = if let Some(gray) = image.as_luma8() {
+                    gray.get_pixel(x, y).0[0]
+                } else {
+                    let p = image.get_pixel(x, y).0;
+                    ((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32) >> 8) as u8
+                };
+                samples.push(value);
             }
         }
         let difference = samples

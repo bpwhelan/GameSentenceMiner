@@ -169,11 +169,11 @@ pub(crate) async fn invoke(
         "ocrPreview.detect" => data
             .lines
             .get_or_try_init(|| async {
-                let (image, profile, language, policy) = (
+                let (image, profile, language, (policy, preprocess)) = (
                     data.image.clone(),
                     data.profile.clone(),
                     data.language.clone(),
-                    crate::ocr_coordinator::try_read_ocr_thread_policy(app),
+                    crate::ocr_coordinator::ocr_worker_settings(app),
                 );
                 tokio::task::spawn_blocking(move || {
                     policy.apply_to_current_thread();
@@ -181,7 +181,7 @@ pub(crate) async fn invoke(
                         gsm_overlay::engines::Engines::with_thread_policy(&profile, policy);
                     let boxes = ["lens", "oneocr", "meikiocr"].map(|name| {
                         engines
-                            .recognize(&image, name, &language)
+                            .recognize_configured(&image, name, &language, preprocess)
                             .map(|result| {
                                 result
                                     .lines

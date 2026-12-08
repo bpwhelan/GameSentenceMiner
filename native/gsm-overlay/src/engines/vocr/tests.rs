@@ -64,6 +64,7 @@ fn character_cells_and_detection_order_match_the_reference() {
             case["h"].as_i64().unwrap(),
             case["nw"].as_i64().unwrap(),
             &serde_json::from_value::<Vec<i64>>(case["profile"].clone()).unwrap(),
+            None,
         );
         assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"]);
     }
@@ -82,6 +83,70 @@ fn character_cells_and_detection_order_match_the_reference() {
         assert_eq!(actual.truncated, case["truncated"] == true);
     }
 }
+#[test]
+fn fast_cells_use_full_runs_and_reject_valleys_inside_the_next_glyph() {
+    let vocab = ["", "ル", "バ", "。"].map(String::from);
+    let mut ink = [10; 96];
+    ink[53] = 0;
+    let best = [0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0];
+    let cells = charbox::positions(&best, 96, 32, 96, &ink, Some(&vocab));
+    assert_eq!(cells[0].x1, cells[1].x0);
+    // The calibrated midpoint is at input pixel 44 minus the model offset.
+    assert_eq!(cells[0].x1, 44 * 16 - 107);
+
+    let run = charbox::positions(&[0, 0, 0, 1, 1, 1], 96, 32, 96, &[], Some(&vocab));
+    assert_eq!(run.len(), 1);
+    assert_eq!(run[0].c, cells[0].c + 8 * 16);
+    let stop = charbox::positions(&[0, 0, 0, 3], 96, 32, 96, &[], Some(&vocab));
+    assert_eq!(stop[0].c, cells[0].c + 183);
+}
+
+#[test]
+fn fast_cells_leave_spaces_clear_and_keep_crowded_punctuation_in_order() {
+    let vocab = ["", "あ", "。", "」"].map(String::from);
+    let spaced = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1];
+    let cells = charbox::positions(&spaced, 112, 32, 112, &[], Some(&vocab));
+    assert_eq!(cells.len(), 2);
+    assert!(cells[0].x1 < 52 * 16 && cells[1].x0 > 52 * 16);
+
+    // A closing mark's positive correction can put it past the next center.
+    // The last frame also includes right padding beyond the source crop.
+    let cells = charbox::positions(&[1, 2, 3, 1, 2], 33, 32, 33, &[], Some(&vocab));
+    assert_eq!(cells.len(), 5);
+    let mut prev = 0;
+    for cell in cells {
+        assert!(prev <= cell.x0 && cell.x0 < cell.c && cell.c < cell.x1 && cell.x1 <= 33 * 16);
+        prev = cell.x1;
+    }
+}
+
+#[test]
+fn mida_line_keeps_the_final_stop_selectable_in_source_coordinates() -> Result<()> {
+    let image =
+        image::load_from_memory(include_bytes!("../../../tests/fixtures/dialogue.png"))?.to_rgba8();
+    let mut reader = Vocr::large_fast()?;
+    // Replay the MIDA crop without requiring a detector download.
+    let line = LineBox {
+        x: 4,
+        y: 25,
+        w: 582,
+        h: 38,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let result = reader.read_lines(&image, vec![line.clone()], true)?;
+        let row = &result.lines[0];
+        assert_eq!(row.text, "日本語の文章を読み取ります。");
+        let stop = row.words.last().unwrap();
+        assert_eq!(stop.text, "。");
+        assert!((548.0..562.0).contains(&stop.bounds[0]));
+        assert_eq!(stop.bounds[1], 25.0);
+        assert!(stop.bounds[2] <= 586.0);
+        assert!(row.words.windows(2).all(|p| p[0].bounds[2] <= p[1].bounds[0]));
+    }
+    Ok(())
+}
+
 #[test]
 fn gradient_fallback_preserves_polarity_and_refuses_truncation() {
     for case in reference()["grad"].as_array().unwrap() {

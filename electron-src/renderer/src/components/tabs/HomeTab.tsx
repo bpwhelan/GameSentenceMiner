@@ -524,11 +524,24 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const [renameTarget, setRenameTarget] = useState<ObsScene | null>(null);
   const [selectedSceneCaptureMode, setSelectedSceneCaptureMode] = useState<ObsCaptureMode | null>(null);
   const [newCaptureOpen, setNewCaptureOpen] = useState(false);
+  const [windowEdit, setWindowEdit] = useState<{ scene: ObsScene; kind: string } | null>(null);
+  const [replacementValue, setReplacementValue] = useState("");
+  const [windowEditError, setWindowEditError] = useState("");
+  const [windowRevision, setWindowRevision] = useState(0);
   const [sceneCreating, setSceneCreating] = useState(false);
   const [sceneCreateError, setSceneCreateError] = useState(false);
   const addGameTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openNewCapture = useCallback((trigger: HTMLButtonElement) => {
     addGameTriggerRef.current = trigger;
+    setWindowEdit(null);
+    setPickerWindowsReady(false);
+    setNewCaptureOpen(true);
+  }, []);
+  const openWindowEdit = useCallback((scene: ObsScene, trigger: HTMLButtonElement, kind: string) => {
+    addGameTriggerRef.current = trigger;
+    setWindowEdit({ scene, kind });
+    setReplacementValue("");
+    setWindowEditError("");
     setPickerWindowsReady(false);
     setNewCaptureOpen(true);
   }, []);
@@ -585,6 +598,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       if (request !== windowRequestRef.current) return;
       const nextWindows = res ?? [];
       setWindows(before => retainEqual(before, nextWindows));
+      setReplacementValue(prev => nextWindows.some(w => w.value === prev) ? prev : "");
       setSelectedWindowValue((prev) => {
         const currentWindow = nextWindows.find((w) => w.value === prev);
         if (currentWindow) {
@@ -669,7 +683,10 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     if (active && libraryOpen && !newCaptureOpen) selectedGameRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [active, selectedSceneId, newCaptureOpen, gameSearch, libraryOpen]);
 
-  const selectedWindow = windows.find((w) => w.value === selectedWindowValue) ?? null;
+  const pickerWindows = windowEdit ? windows.filter(w => windowEdit.kind.startsWith("pipewire-")
+    ? w.targetKind === "wayland_pipewire" : (w.targetKind ?? "window") === "window") : windows;
+  const pickerValue = windowEdit ? replacementValue : selectedWindowValue;
+  const selectedWindow = pickerWindows.find((w) => w.value === pickerValue) ?? null;
   const isCaptureCardSelection = selectedWindow?.targetKind === "capture_card";
   const isMonitorSelection = selectedWindow?.targetKind === "monitor";
   const isWaylandPipewireSelection = selectedWindow?.targetKind === "wayland_pipewire";
@@ -730,7 +747,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       .then((c) => { if (!cancelled) setWindowsDetectedExe(c?.exeName ?? ""); })
       .catch(() => { if (!cancelled) setWindowsDetectedExe(""); });
     return () => { cancelled = true; };
-  }, [active, selectedSceneId]);
+  }, [active, selectedSceneId, windowRevision]);
 
   const persistGameExePath = useCallback(async (value: string) => {
     const name = selectedScene?.name;
@@ -806,16 +823,16 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     setCaptureWizardOpen(true);
   }, [isHelperScene, selectedScene]);
 
-  const handleCreateScene = useCallback(async () => {
+  const handleSaveCapture = useCallback(async () => {
     const win = selectedWindow;
     if (!win || sceneCreating) return;
     setSceneCreating(true);
     setSceneCreateError(false);
+    setWindowEditError("");
     try {
       const payload = {
         title: win.title,
         value: win.value,
-        sceneName: overrideSceneName.trim() || win.title,
         targetKind: win.targetKind ?? "window",
         captureMode: canSelectCaptureMode ? selectedCaptureMode : undefined,
         captureValues: win.captureValues ?? {},
@@ -825,7 +842,13 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         monitorId: win.monitorId,
         pipewireInputKind: win.pipewireInputKind,
       };
-      await invokeIpc("obs.createScene", payload);
+      if (windowEdit) {
+        await invokeIpc("obs.changeSceneWindow", { ...payload, sceneUuid: windowEdit.scene.id });
+        setWindowRevision(revision => revision + 1);
+        setNewCaptureOpen(false);
+        return;
+      }
+      await invokeIpc("obs.createScene", { ...payload, sceneName: overrideSceneName.trim() || win.title });
       await refreshAll();
       setNewCaptureOpen(false);
       setGameSearch("");
@@ -843,12 +866,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         setCaptureWizardScene(null);
         setCaptureWizardOpen(true);
       }
-    } catch {
-      setSceneCreateError(true);
+    } catch (error) {
+      if (windowEdit) setWindowEditError(String(error).includes("shared_capture_input")
+        ? "home.workspace.sharedWindowError" : "home.workspace.changeWindowError");
+      else setSceneCreateError(true);
     } finally {
       setSceneCreating(false);
     }
-  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, refreshAll, sceneCreating, guideAddGame]);
+  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, refreshAll, sceneCreating, guideAddGame, windowEdit]);
 
   const handleCaptureCardToggle = useCallback(async (enabled: boolean) => {
     try {
@@ -1028,11 +1053,12 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   const setupSection = (
     <form className="capture-wizard-card home-add-game-card" aria-busy={sceneCreating}
-      onSubmit={(event) => { event.preventDefault(); if (canCreateScene) void handleCreateScene(); }}>
+      onSubmit={(event) => { event.preventDefault(); if (windowEdit ? selectedWindow : canCreateScene) void handleSaveCapture(); }}>
       <div className="capture-wizard-header">
         <div>
-          <h2 id="home-new-game-heading">{t("home.workspace.addGame")}</h2>
-          <p id="home-new-game-hint">{t(hasUserScenes ? "home.workspace.addGameHint" : "home.workspace.firstGameHint")}</p>
+          <h2 id="home-new-game-heading">{t(windowEdit ? "home.workspace.changeWindow" : "home.workspace.addGame")}</h2>
+          <p id="home-new-game-hint">{windowEdit ? t("home.workspace.changeWindowHint", { name: windowEdit.scene.name })
+            : t(hasUserScenes ? "home.workspace.addGameHint" : "home.workspace.firstGameHint")}</p>
         </div>
         <button type="button" className="secondary home-add-game-close" disabled={sceneCreating}
           aria-label={t("home.rename.cancel")} onClick={() => setNewCaptureOpen(false)}>
@@ -1041,20 +1067,20 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       </div>
       <div className="capture-wizard-body home-section-body">
         {/* Capture target selector */}
-        <CaptureTargetPicker windows={windows} selectedValue={selectedWindowValue}
+        <CaptureTargetPicker windows={pickerWindows} selectedValue={pickerValue}
           disabled={sceneCreating} loading={windowsLoading} supported={canEnumerateWindows}
-          previewsEnabled={isWindows && pickerWindowsReady} onSelect={handleWindowSelectionChange}
+          previewsEnabled={isWindows && pickerWindowsReady} onSelect={windowEdit ? setReplacementValue : handleWindowSelectionChange}
           onRefresh={() => loadWindows(false, true)} />
 
         {nativeCapture && !isWindows && (
           <button type="button" className="secondary" onClick={async () => {
             try { await invokeIpc("obs.native.permission"); await loadWindows(false, true); }
-            catch { setSceneCreateError(true); }
+            catch { if (windowEdit) setWindowEditError("home.workspace.changeWindowError"); else setSceneCreateError(true); }
           }}>{t("nativeReplay.permission")}</button>
         )}
 
         {/* Capture mode selector */}
-        {canSelectCaptureMode && <div className="home-row home-row--capture-mode">
+        {!windowEdit && canSelectCaptureMode && <div className="home-row home-row--capture-mode">
           <label className="home-row__label" htmlFor="home-capture-mode-window">
             {t("home.obs.captureModeLabel")}
           </label>
@@ -1086,7 +1112,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         </div>}
 
         {/* Override scene name — only shown once a target is selected */}
-        {selectedWindowValue && <div className="home-row home-row--scene-name-override">
+        {!windowEdit && selectedWindowValue && <div className="home-row home-row--scene-name-override">
           <label className="home-row__label" htmlFor="home-scene-name-override">
             {t("home.obs.overrideSceneName")}
           </label>
@@ -1104,7 +1130,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         </div>}
 
         {/* Capture card toggle */}
-        <div className="home-row home-row--toggle">
+        {!windowEdit && <div className="home-row home-row--toggle">
           <span className="home-row__label" aria-hidden="true" />
           <div className="home-row__controls">
             <label
@@ -1122,9 +1148,10 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               <span>{t("home.obs.captureCardToggle")}</span>
             </label>
           </div>
-        </div>
+        </div>}
 
-        {sceneCreateError && <p role="alert">{t("home.workspace.addGameError")}</p>}
+        {windowEdit ? windowEditError && <p role="alert">{t(windowEditError)}</p>
+          : sceneCreateError && <p role="alert">{t("home.workspace.addGameError")}</p>}
       </div>
       <div className="capture-wizard-footer">
         <div className="capture-wizard-footer-actions">
@@ -1134,8 +1161,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           <button
             type="submit"
             className="ws-primary"
-            disabled={!canCreateScene || sceneCreating}
-            data-tip={t(
+            disabled={(windowEdit ? !selectedWindow : !canCreateScene) || sceneCreating}
+            data-tip={windowEdit ? undefined : t(
               isWaylandPipewireSelection
                 ? "home.obs.waylandPipewireTooltip"
                 : isMonitorSelection
@@ -1143,7 +1170,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                   : "home.obs.setupCaptureTooltip",
             )}
           >
-            {t(sceneCreating ? "home.workspace.addingGame" : "home.obs.setupCapture")}
+            {t(windowEdit ? "home.workspace.changeWindow" : sceneCreating ? "home.workspace.addingGame" : "home.obs.setupCapture")}
           </button>
         </div>
       </div>
@@ -1420,7 +1447,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       </div>
 
       {gameMenu && <HomeGameMenu key={gameMenu.scene.id} scene={gameMenu.scene} anchor={gameMenu.anchor} current={gameMenu.scene.id === selectedSceneId}
-        onClose={closeGameMenu} onRename={setRenameTarget} onRemove={handleRemoveScene}
+        onClose={closeGameMenu} onRename={setRenameTarget} onChangeWindow={openWindowEdit} onRemove={handleRemoveScene}
         onSwitchCaptureMode={nativePreference === false ? handleSwitchCaptureMode : undefined} onCaptureWizard={handleOpenCaptureWizard} />}
 
       {/* Rename modal */}

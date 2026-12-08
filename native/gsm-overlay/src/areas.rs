@@ -1,6 +1,6 @@
 //! Scene-specific reading overlay areas, projected into the current OCR frame.
 use crate::pipeline::{Projection, TextBox};
-use image::{Rgba, RgbaImage};
+use image::{DynamicImage, ImageBuffer, Luma, Pixel, Rgba, RgbaImage};
 use serde_json::Value;
 
 #[derive(Default)]
@@ -77,7 +77,19 @@ impl OverlayAreas {
             .chain(self.exclude.iter().map(|r| (*r, true)))
     }
 
+    pub fn mask_frame(&self, image: &mut DynamicImage) {
+        match image {
+            DynamicImage::ImageLuma8(gray) => self.mask_pixels(gray, Luma([0])),
+            DynamicImage::ImageRgba8(rgba) => self.mask(rgba),
+            _ => unreachable!("overlay capture only supplies Gray8 or RGBA8"),
+        }
+    }
+
     pub fn mask(&self, image: &mut RgbaImage) {
+        self.mask_pixels(image, Rgba([0, 0, 0, 255]));
+    }
+
+    fn mask_pixels<P: Pixel<Subpixel = u8>>(&self, image: &mut ImageBuffer<P, Vec<u8>>, black: P) {
         if self.counts() == (0, 0) {
             return;
         }
@@ -90,14 +102,14 @@ impl OverlayAreas {
                 (bottom.ceil() as u32).min(height),
             ]
         };
-        let black = Rgba([0, 0, 0, 255]);
+        let channels = P::CHANNEL_COUNT as usize;
         if !self.include.is_empty() {
-            let mut kept = RgbaImage::from_pixel(width, height, black);
+            let mut kept = ImageBuffer::from_pixel(width, height, black);
             for &rect in &self.include {
                 let [x, y, right, bottom] = clip(rect);
                 for row in y..bottom {
-                    let start = (row as usize * width as usize + x as usize) * 4;
-                    let end = start + (right - x) as usize * 4;
+                    let start = (row as usize * width as usize + x as usize) * channels;
+                    let end = start + (right - x) as usize * channels;
                     kept.as_mut()[start..end].copy_from_slice(&image.as_raw()[start..end]);
                 }
             }
@@ -169,6 +181,12 @@ mod tests {
             let areas = OverlayAreas::project(&file, &p);
             let mut image = RgbaImage::from_pixel(50, 20, white);
             areas.mask(&mut image);
+            let mut gray = DynamicImage::from(image::GrayImage::from_pixel(50, 20, Luma([255])));
+            areas.mask_frame(&mut gray);
+            assert_eq!(
+                gray.as_luma8().unwrap(),
+                &image::imageops::grayscale(&image)
+            );
             assert_eq!(areas.counts(), (1, 1));
             for (x, _, pixel) in image.enumerate_pixels() {
                 assert_eq!(*pixel == white, x < 10 || (20..30).contains(&x));

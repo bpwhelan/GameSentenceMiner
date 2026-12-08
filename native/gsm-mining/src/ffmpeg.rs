@@ -642,47 +642,24 @@ impl MediaTools {
         self.run_ffmpeg_checked(&args, 0).map(|_| ())
     }
 
-    /// Feed VAD the same PCM samples as a 16 kHz mono WAV, directly from stdout.
-    pub(crate) fn decode_vad_audio(
-        &self,
-        input_audio: &Path,
-        use_filters: bool,
-    ) -> Result<Vec<i16>, String> {
-        let run = |filter: Option<&str>| -> Result<Output, String> {
-            let mut args = self.base_ffmpeg_args("error");
-            args.extend([
-                "-i".into(),
-                input_audio.to_string_lossy().into_owned(),
-                "-vn".into(),
-                "-ar".into(),
-                "16000".into(),
-                "-ac".into(),
-                "1".into(),
-            ]);
-            if let Some(f) = filter {
-                args.extend(["-af".into(), f.into()]);
-            }
-            args.extend([
-                "-c:a".into(),
-                "pcm_s16le".into(),
-                "-f".into(),
-                "s16le".into(),
-                "pipe:1".into(),
-            ]);
-            self.run_ffmpeg(&args, 0, true)
-        };
-        let primary = if cfg!(target_os = "linux") {
-            "afftdn"
-        } else {
-            "afftdn,dialoguenhance"
-        };
-        let mut out = run(use_filters.then_some(primary))?;
-        if use_filters && !out.status.success() && primary != "afftdn" {
-            out = run(Some("afftdn"))?;
-        }
-        if use_filters && out.status.success() && out.stdout.is_empty() {
-            out = run(None)?;
-        }
+    /// Decode plain 16 kHz mono PCM. Dialogue enhancement can make background music trigger VAD.
+    pub(crate) fn decode_vad_audio(&self, input_audio: &Path) -> Result<Vec<i16>, String> {
+        let mut args = self.base_ffmpeg_args("error");
+        args.extend([
+            "-i".into(),
+            input_audio.to_string_lossy().into_owned(),
+            "-vn".into(),
+            "-ar".into(),
+            "16000".into(),
+            "-ac".into(),
+            "1".into(),
+            "-c:a".into(),
+            "pcm_s16le".into(),
+            "-f".into(),
+            "s16le".into(),
+            "pipe:1".into(),
+        ]);
+        let out = self.run_ffmpeg(&args, 0, true)?;
         if !out.status.success() {
             return Err(format!(
                 "FFmpeg failed to decode audio for VAD: {}",
@@ -2041,37 +2018,25 @@ mod tests {
         ]);
         tools.run_ffmpeg_checked(&fixture, 0).unwrap();
 
-        for use_filters in [false, true] {
-            let mut args = tools.base_ffmpeg_args("error");
-            args.extend([
-                "-y".into(),
-                "-i".into(),
-                source.to_string_lossy().into_owned(),
-                "-vn".into(),
-                "-ar".into(),
-                "16000".into(),
-                "-ac".into(),
-                "1".into(),
-            ]);
-            if use_filters {
-                let filters = if cfg!(target_os = "linux") {
-                    "afftdn"
-                } else {
-                    "afftdn,dialoguenhance"
-                };
-                args.extend(["-af".into(), filters.into()]);
-            }
-            args.extend([
-                "-c:a".into(),
-                "pcm_s16le".into(),
-                wav.to_string_lossy().into_owned(),
-            ]);
-            tools.run_ffmpeg_checked(&args, 0).unwrap();
-            let expected = crate::vad::load_pcm16_mono_wav(&wav).unwrap();
-            let actual = tools.decode_vad_audio(&source, use_filters).unwrap();
-            assert_eq!(actual.len(), expected.len());
-            assert!(actual.iter().eq(&expected), "PCM samples differ");
-        }
+        let mut args = tools.base_ffmpeg_args("error");
+        args.extend([
+            "-y".into(),
+            "-i".into(),
+            source.to_string_lossy().into_owned(),
+            "-vn".into(),
+            "-ar".into(),
+            "16000".into(),
+            "-ac".into(),
+            "1".into(),
+            "-c:a".into(),
+            "pcm_s16le".into(),
+            wav.to_string_lossy().into_owned(),
+        ]);
+        tools.run_ffmpeg_checked(&args, 0).unwrap();
+        let expected = crate::vad::load_pcm16_mono_wav(&wav).unwrap();
+        let actual = tools.decode_vad_audio(&source).unwrap();
+        assert_eq!(actual.len(), expected.len());
+        assert!(actual.iter().eq(&expected), "PCM samples differ");
     }
 
     #[test]

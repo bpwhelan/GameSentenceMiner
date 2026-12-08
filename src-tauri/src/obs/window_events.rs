@@ -60,7 +60,15 @@ unsafe extern "system" fn event(
         if matches!(event, EVENT_OBJECT_NAMECHANGE | EVENT_OBJECT_SHOW) {
             let _ = h.emulator.try_send(hwnd.0 as usize);
         }
-        h.obs.0.session.window_dirty.notify_one();
+        let session = &h.obs.0.session;
+        if matches!(
+            event,
+            EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND
+        ) {
+            session.window_focus.notify_one();
+        } else {
+            session.window_dirty.notify_one();
+        }
     });
 }
 
@@ -99,10 +107,40 @@ pub(super) fn start(app: &tauri::AppHandle, obs: Obs) -> Result<(), String> {
         HOOKS.with_borrow_mut(|slot| *slot = Some(hooks));
         crate::capture_windows::record_focus(unsafe { GetForegroundWindow() });
         obs.0.session.window_hooks.store(true, Ordering::Relaxed);
+        let window_obs = obs.clone();
+        tauri::async_runtime::spawn(async move {
+            let session = &window_obs.0.session;
+            let mut next_geometry = tokio::time::Instant::now();
+            loop {
+                // A foreground or minimize event can interrupt geometry throttling.
+                // One pending permit is enough: sample the current HWND state.
+                let focus = tokio::select! {
+                    biased;
+                    _ = session.window_focus.notified() => true,
+                    _ = async {
+                        session.window_dirty.notified().await;
+                        tokio::time::sleep_until(next_geometry).await;
+                    } => false,
+                };
+                if window_obs.0.shutting_down.load(Ordering::Acquire) {
+                    return;
+                }
+                session.refresh_tracked_window();
+                // Windows can finish its placement just after the focus event.
+                // Let the first geometry notification pick it up immediately.
+                next_geometry = tokio::time::Instant::now();
+                if !focus {
+                    next_geometry += Duration::from_millis(65);
+                }
+            }
+        });
         let focus_app = handle.clone();
         tauri::async_runtime::spawn(async move {
+            let mut previous = None;
             loop {
-                if let Some(snapshot) = process::foreground() {
+                let hwnd = unsafe { GetForegroundWindow() };
+                game_audio::observe_foreground(&focus_app, hwnd, &mut previous);
+                if let Some(snapshot) = process::window_snapshot(hwnd) {
                     obs.foreground(&focus_app, snapshot);
                 }
                 if changes.changed().await.is_err() {

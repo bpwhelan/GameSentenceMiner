@@ -4,7 +4,7 @@ mod wgc;
 #[cfg(windows)]
 pub use gsm_window_geometry::{has_visible_owner, WindowGeometry};
 #[cfg(windows)]
-pub use wgc::{statistics, Capture};
+pub use wgc::{gpu_gray_readbacks, statistics, Capture};
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod obs;
@@ -41,7 +41,7 @@ pub fn monitor_image(monitor: &xcap::Monitor, state: &mut Capture) -> Result<Rgb
             monitor.width().map_err(|e| e.to_string())? as f64,
             monitor.height().map_err(|e| e.to_string())? as f64,
         ];
-        state.monitor(bounds)
+        state.monitor(bounds).map(Arc::unwrap_or_clone)
     }
     #[cfg(not(windows))]
     {
@@ -108,17 +108,18 @@ pub fn desktop_snapshot() -> Result<DesktopSnapshot, String> {
     Ok(DesktopSnapshot { left, top, image })
 }
 
-use image::RgbaImage;
+use image::{DynamicImage, RgbaImage};
+use std::sync::Arc;
 
-pub fn scale_for_ocr(image: RgbaImage, scale: f64) -> RgbaImage {
+pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
     use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 
-    if scale >= 1. || image.is_empty() {
+    if scale >= 1. || image.as_bytes().is_empty() {
         return image;
     }
     let width = (image.width() as f64 * scale).max(1.) as u32;
     let height = (image.height() as f64 * scale).max(1.) as u32;
-    let mut scaled = RgbaImage::new(width, height);
+    let mut scaled = DynamicImage::new(width, height, image.color());
     // Match the previous triangle filter with independent RGBA channels.
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
@@ -127,12 +128,7 @@ pub fn scale_for_ocr(image: RgbaImage, scale: f64) -> RgbaImage {
         .resize(&image, &mut scaled, &options)
         .is_err()
     {
-        return image::imageops::resize(
-            &image,
-            width,
-            height,
-            image::imageops::FilterType::Triangle,
-        );
+        return image.resize_exact(width, height, image::imageops::FilterType::Triangle);
     }
     scaled
 }
@@ -241,12 +237,22 @@ pub fn capture(
     background: bool,
     state: &mut Capture,
 ) -> Result<(RgbaImage, [f64; 4], [f64; 4]), String> {
+    capture_shared(config, background, state)
+        .map(|(image, monitor, bounds)| (Arc::unwrap_or_clone(image), monitor, bounds))
+}
+
+/// Borrow cached capture pixels for read-only conversion before scaling or masking.
+pub fn capture_shared(
+    config: &Value,
+    background: bool,
+    state: &mut Capture,
+) -> Result<(Arc<RgbaImage>, [f64; 4], [f64; 4]), String> {
     #[cfg(target_os = "linux")]
     if !background {
         if let Some(id) = config["target_id"].as_u64() {
             let bounds = monitor_projection(config)?;
             let (image, capture) = state.window(id, config["target_pid"].as_u64())?;
-            return Ok((image, bounds, capture));
+            return Ok((Arc::new(image), bounds, capture));
         }
     }
     let monitor = monitor(config)?;
@@ -261,7 +267,7 @@ pub fn capture(
         #[cfg(windows)]
         let image = state.monitor(bounds)?;
         #[cfg(not(windows))]
-        let image = monitor.capture_image().map_err(err)?;
+        let image = Arc::new(monitor.capture_image().map_err(err)?);
         (image, bounds)
     } else {
         let id = config["target_id"]
@@ -269,8 +275,7 @@ pub fn capture(
             .ok_or("Select a game window before scanning the overlay")?;
         #[cfg(windows)]
         {
-            let (image, client) = state.window(id)?;
-            ((*image).clone(), client)
+            state.window(id)?
         }
         #[cfg(not(windows))]
         {
@@ -288,7 +293,7 @@ pub fn capture(
                 window.width().map_err(err)? as f64,
                 window.height().map_err(err)? as f64,
             ];
-            (window.capture_image().map_err(err)?, capture)
+            (Arc::new(window.capture_image().map_err(err)?), capture)
         }
     };
     Ok((image, bounds, capture))
@@ -325,6 +330,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grayscale_ocr_resize_keeps_one_channel_and_matches_triangle_filter() {
+        let image = image::GrayImage::from_fn(65, 37, |x, y| image::Luma([(x * y) as u8]));
+        for scale in [0.25, 0.5, 0.75, 1.] {
+            let expected = image::imageops::resize(
+                &image,
+                (65. * scale) as u32,
+                (37. * scale) as u32,
+                image::imageops::FilterType::Triangle,
+            );
+            let resized = scale_for_ocr(image.clone().into(), scale);
+            let actual = resized.as_luma8().unwrap();
+            assert_eq!(actual.dimensions(), expected.dimensions());
+            assert!(actual
+                .as_raw()
+                .iter()
+                .zip(expected.as_raw())
+                .all(|(a, b)| a.abs_diff(*b) <= 1));
+        }
+    }
+
+    #[test]
     fn ocr_resize_preserves_triangle_filter_and_frame_dimensions() {
         let image = RgbaImage::from_fn(65, 37, |x, y| {
             image::Rgba([
@@ -334,8 +360,8 @@ mod tests {
                 (x * y) as u8,
             ])
         });
-        let original = scale_for_ocr(image.clone(), 1.);
-        assert_eq!(original, image);
+        let original = scale_for_ocr(image.clone().into(), 1.);
+        assert_eq!(original.as_rgba8(), Some(&image));
         for scale in [0.25, 0.5, 0.75, 0.95] {
             let width = (image.width() as f64 * scale) as u32;
             let height = (image.height() as f64 * scale) as u32;
@@ -345,7 +371,8 @@ mod tests {
                 height,
                 image::imageops::FilterType::Triangle,
             );
-            let actual = scale_for_ocr(image.clone(), scale);
+            let resized = scale_for_ocr(image.clone().into(), scale);
+            let actual = resized.as_rgba8().unwrap();
             assert_eq!(actual.dimensions(), expected.dimensions());
             assert!(actual
                 .as_raw()

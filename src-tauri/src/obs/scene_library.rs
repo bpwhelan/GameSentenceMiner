@@ -165,6 +165,50 @@ impl Collection {
         Ok(())
     }
 
+    pub fn change_window(&mut self, id: &str, inputs: &[Value], binding: Value) -> Result<(), String> {
+        let index = self.index(id)?;
+        let sources = self.data["sources"].as_array().unwrap();
+        let scene_items = sources[index]["settings"]["items"].as_array().ok_or("Missing scene items")?;
+        let items: Vec<_> = scene_items.iter().filter_map(|item| {
+            let src = sources.iter().find(|s| s["name"] == item["name"])?;
+            Some(json!({"sourceName":src["name"],"inputKind":src["id"],"inputSettings":src["settings"],
+                "sceneItemId":item["id"],"sceneItemEnabled":item["visible"]}))
+        }).collect();
+        let edits = super::window_change::changes(&items, id, inputs)?;
+        for edit in edits {
+            let shared = ["sources", "groups"].iter().any(|key| self.data[key].as_array().into_iter().flatten()
+                .filter(|s| s["uuid"] != id)
+                .any(|s| s["settings"]["items"].as_array().into_iter().flatten().any(|i| i["name"] == edit.name)));
+            let sources = self.data["sources"].as_array_mut().unwrap();
+            let src = sources.iter_mut().find(|s| s["name"] == edit.name).unwrap();
+            let mut updated = src.clone();
+            updated["settings"].as_object_mut().ok_or("Invalid capture source settings")?
+                .extend(edit.patch.as_object().unwrap().clone());
+            if !shared {
+                *src = updated;
+                continue;
+            }
+            // Give this scene its own copy of a shared source, including its filters.
+            let base = format!("{} - {}", text(&sources[index], "name"), edit.name);
+            let mut name = base.clone();
+            let mut suffix = 2;
+            while sources.iter().any(|s| s["name"] == name) {
+                name = format!("{base} ({suffix})");
+                suffix += 1;
+            }
+            updated["name"] = json!(name);
+            updated["uuid"] = json!(uuid::Uuid::new_v4());
+            updated["private_settings"]["gsm_library_input"] = json!(true);
+            for item in sources[index]["settings"]["items"].as_array_mut().unwrap().iter_mut().filter(|i| i["name"] == edit.name) {
+                item["name"] = updated["name"].clone();
+                item["source_uuid"] = updated["uuid"].clone();
+            }
+            sources.push(updated);
+        }
+        self.data["sources"][index]["private_settings"]["gsm_native_match"] = binding;
+        Ok(())
+    }
+
     fn prune_owned_inputs(&mut self) {
         let mut referenced = std::collections::HashSet::new();
         for key in ["sources", "groups"] {

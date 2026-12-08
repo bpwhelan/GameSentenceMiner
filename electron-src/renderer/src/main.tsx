@@ -60,6 +60,8 @@ function loadWindow() {
       return import("./components/RecommendedAnkiSetup").then(module => module.RecommendedAnkiSetup);
     case "ocr-area-selector":
       return import("./components/OcrAreaSelector").then(module => module.OcrAreaSelector);
+    case "ocr-quick-capture":
+      return import("./components/tabs/OCRQuickCapture").then(module => module.OCRQuickCaptureWindow);
     case "scene-switcher-picker":
       return import("./components/SceneSwitchConflictWindow").then(module => module.SceneSwitchConflictWindow);
     default:

@@ -21,7 +21,14 @@ fn rounded(a: i64, b: i64) -> i64 {
         -((-a + b / 2) / b)
     }
 }
-pub fn positions(best: &[i64], w: i64, h: i64, nw: i64, profile: &[i64]) -> Vec<Character> {
+pub fn positions(
+    best: &[i64],
+    w: i64,
+    h: i64,
+    nw: i64,
+    profile: &[i64],
+    fast_vocab: Option<&[String]>,
+) -> Vec<Character> {
     let mut spans: Vec<(i64, usize, usize)> = vec![];
     let mut last = 0;
     for (frame, &class) in best.iter().enumerate() {
@@ -34,7 +41,7 @@ pub fn positions(best: &[i64], w: i64, h: i64, nw: i64, profile: &[i64]) -> Vec<
     }
     spans.truncate(256);
     let n = spans.len() as i64;
-    if n == 0 || w <= 0 || nw <= 0 {
+    if n == 0 || w <= 0 || h <= 0 || nw <= 0 || (fast_vocab.is_some() && w * 16 < 2 * n) {
         return vec![];
     }
     let mut centers: Vec<_> = spans
@@ -99,16 +106,19 @@ pub fn positions(best: &[i64], w: i64, h: i64, nw: i64, profile: &[i64]) -> Vec<
             }
         })
         .collect();
-    if profile.len() == w as usize {
-        ink(&mut output, profile, w);
+    let peak = profile.iter().copied().max().unwrap_or(0);
+    let has_ink = profile.len() == w as usize && peak > 0;
+    if has_ink {
+        ink_cuts(&mut output, profile);
+    }
+    if let Some(vocab) = fast_vocab {
+        calibrate_fast(&mut output, vocab, w, h, nw);
+    } else if has_ink {
+        tighten(&mut output, profile, w, peak);
     }
     output
 }
-fn ink(output: &mut [Character], profile: &[i64], w: i64) {
-    let peak = profile.iter().copied().max().unwrap_or(0);
-    if peak <= 0 {
-        return;
-    }
+fn ink_cuts(output: &mut [Character], profile: &[i64]) {
     for i in 0..output.len().saturating_sub(1) {
         let a = (output[i].c + 15) / 16;
         let b = output[i + 1].c / 16;
@@ -136,11 +146,102 @@ fn ink(output: &mut [Character], profile: &[i64], w: i64) {
         }
         let cut = best_start * 16 + best_len * 8;
         output[i].x1 = cut;
-        output[i].i1 = cut;
         output[i + 1].x0 = cut;
-        output[i + 1].i0 = cut;
     }
+}
+
+// VOCR6-L fast calibration from rtr46/meikipop 91734954, mida_vocr6/vocr_onnx.py.
+// Offsets are in sixteenths of a pixel at the recognizer's 32 px input height.
+const CLOSE_OFFSET: i64 = 183;
+const SMALL_KANA: &str =
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ";
+fn fast_offset(text: &str) -> i64 {
+    let mut chars = text.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return 0;
+    };
+    match c {
+        _ if "、。，．」』）】〉》〕｝］〙〗”’".contains(c) => CLOSE_OFFSET,
+        _ if "「『（【〈《〔｛［〘〖“‘".contains(c) => 4,
+        '…' | '‥' | '・' => 38,
+        _ if SMALL_KANA.contains(c) => 7,
+        _ if "ー―─～〜－".contains(c) => -4,
+        _ if "！？♪☆★♥♡※".contains(c) => 44,
+        _ if c.is_ascii() || ('｡'..='ﾟ').contains(&c) => 8,
+        _ => 0,
+    }
+}
+
+fn calibrate_fast(cells: &mut [Character], vocab: &[String], w: i64, h: i64, nw: i64) {
+    let (width, em, n) = (w * 16, h * 16, cells.len() as i64);
+    let mut centers: Vec<i64> = Vec::with_capacity(cells.len());
+    let mut after_close = false;
+    for cell in cells.iter() {
+        // Use the entire CTC run. Each frame advances eight input pixels.
+        let mid = 64 * (cell.f0 + cell.f1 + 1) as i64;
+        let offset = fast_offset(&vocab[cell.cls as usize]);
+        let c = rounded((mid - 107 + offset) * w, nw).clamp(0, width);
+        // Half-width closing punctuation needs less of the full-width offset.
+        if after_close && let Some(prev) = centers.last_mut() {
+            let gap = c - *prev;
+            *prev -= ((7 * em / 8 - gap) / 2).clamp(0, em / 4);
+        }
+        after_close = offset == CLOSE_OFFSET;
+        centers.push(c);
+    }
+    // Reserve room for adjacent symbols even if calibration reverses two centers.
+    let step = (em / 8).min(width / n);
+    let mut left = step / 2;
+    for (i, center) in centers.iter_mut().enumerate() {
+        let right = width - step / 2 - (n - 1 - i as i64) * step;
+        *center = (*center).clamp(left, right);
+        left = *center + step;
+    }
+    // Limit the reach on either side of a glyph so spaces stay unassigned.
+    let radius = 9 * em / 16;
+    let mut gaps: Vec<_> = centers.windows(2).map(|p| p[1] - p[0]).collect();
+    gaps.sort_unstable();
+    let pitch = if gaps.is_empty() {
+        em
+    } else {
+        gaps[(gaps.len() - 1) / 2]
+    };
+    let end = (pitch / 2).min(radius);
+    cells[0].x0 = (centers[0] - end).max(0);
+    for (i, pair) in centers.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        // Keep neighboring cells touching. Only split off whitespace when
+        // there is room for at least half an extra glyph between centers.
+        if b - a > 3 * em / 2 {
+            cells[i].x1 = a + radius;
+            cells[i + 1].x0 = b - radius;
+            continue;
+        }
+        let mid = rounded(a + b, 2);
+        // A stroke or a background seam can be the deepest valley in a glyph.
+        // Only let nearby ink boundaries pull the cut away from the midpoint.
+        let delta = cells[i].x1 - mid;
+        let cut = if delta.abs() <= em / 4 {
+            mid + rounded(5 * delta, 8)
+        } else {
+            mid
+        }
+        .clamp(a + 1, b - 1);
+        cells[i].x1 = cut;
+        cells[i + 1].x0 = cut;
+    }
+    let last = cells.len() - 1;
+    cells[last].x1 = (centers[last] + end).min(width);
+    for (cell, c) in cells.iter_mut().zip(centers) {
+        cell.c = c;
+        cell.i0 = cell.x0;
+        cell.i1 = cell.x1;
+    }
+}
+fn tighten(output: &mut [Character], profile: &[i64], w: i64, peak: i64) {
     for character in output {
+        character.i0 = character.x0;
+        character.i1 = character.x1;
         let a = character.x0 / 16;
         let b = w.min((character.x1 + 15) / 16);
         let mut first = None;

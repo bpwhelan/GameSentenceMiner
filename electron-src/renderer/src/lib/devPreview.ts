@@ -172,10 +172,18 @@ export function installDevPreviewBridge(): void {
     return;
   }
 
+  const previewParameters = new URLSearchParams(window.location.search);
+  if (previewParameters.get("window") === "ocr-quick-capture" &&
+      document.referrer && new URL(document.referrer).origin === location.origin &&
+      window.opener?.ipcRenderer) {
+    Object.defineProperty(window, "ipcRenderer", { configurable: true, value: window.opener.ipcRenderer });
+    return;
+  }
   const listeners = new Map<string, Set<IpcListener>>();
   let previewMode: "auto" | "manual" | null = null;
   let previewPaused = false;
-  const previewParameters = new URLSearchParams(window.location.search);
+  let ocrConfig = previewInvokeResult("ocr.get-ocr-config");
+  let quickCaptureWindow: Window | null = null;
   let onboardingProgress = initialOnboardingProgress(getDevPreviewTab() !== 'setup');
   const previewStep = previewParameters.get('step') as OnboardingStep;
   if (ONBOARDING_STEPS.includes(previewStep)) onboardingProgress.step = previewStep;
@@ -232,6 +240,17 @@ export function installDevPreviewBridge(): void {
 
   const bridge: IpcBridge = {
     invoke: async <T>(channel: string, ...args: unknown[]) => {
+      if (channel === "ocr.get-ocr-config") return ocrConfig as T;
+      if (channel === "ocr.open-quick-capture") {
+        if (!quickCaptureWindow || quickCaptureWindow.closed) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("window", "ocr-quick-capture");
+          quickCaptureWindow = window.open(url, "ocr-quick-capture", "popup,width=380,height=160");
+          if (!quickCaptureWindow) throw Error("Quick capture window was blocked");
+        }
+        quickCaptureWindow.focus();
+        return null as T;
+      }
       if (channel === 'getOverlayStatus') return { isRunning: overlayEnabled } as T;
       if (channel === 'setOverlayEnabled') {
         overlayEnabled = args[0] === true;
@@ -394,17 +413,23 @@ export function installDevPreviewBridge(): void {
           : previewInvokeResult(channel)
       ) as T;
     },
-    send: (channel) => {
+    send: (channel, ...args) => {
+      if (channel === "ocr.save-ocr-config") {
+        ocrConfig = args[0];
+        emit("ocr.quick-capture-changed");
+      }
       if (channel === "ocr.start-ocr" || channel === "ocr.start-ocr-ss-only") {
         previewMode = channel === "ocr.start-ocr" ? "auto" : "manual";
         previewPaused = false;
         emit("ocr-started");
+        emit("ocr.quick-capture-changed");
         emitStatus();
         if (previewMode === "auto") emitOcrCapture("ocr");
       } else if (channel === "ocr.kill-ocr") {
         previewMode = null;
         previewPaused = false;
         emit("ocr-stopped");
+        emit("ocr.quick-capture-changed");
       } else if (channel === "ocr.toggle-pause" && previewMode !== null) {
         previewPaused = !previewPaused;
         emitStatus();

@@ -169,6 +169,10 @@
       "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista."
     },
     "workspace": {
+      "changeWindow": "Cambiar ventana",
+      "changeWindowHint": "Elige la ventana que se capturará para {name}.",
+      "changeWindowError": "No se pudo cambiar la ventana de captura. Actualiza la lista de ventanas y vuelve a intentarlo.",
+      "sharedWindowError": "Otra escena o grupo de OBS usa esta fuente de captura. Crea una copia independiente de la fuente en OBS para cambiarla solo en este juego.",
       "library": "Tus juegos",
       "savedGames": "Juegos guardados",
       "searchGames": "Buscar juegos",
@@ -1039,6 +1043,13 @@
       "navigation": "Vistas de OCR",
       "scanSettings": "Ajustes de escaneo",
       "imageSettings": "Ajustes de imagen",
+      "configuration": "Configuración",
+      "quickActions": {
+        "manual": "Manual",
+        "area": "Área",
+        "window": "Ventana"
+      },
+      "popOutQuickCapture": "Abrir la captura rápida en una ventana independiente",
       "quickCapture": "Captura rápida",
       "quickCaptureHint": "Usa un atajo o elige una acción.",
       "startToCapture": "Inicia OCR para usar la captura rápida.",
@@ -1212,7 +1223,7 @@
       "ignoreRun1Logs": "Ignorar registros de \"OCR Ejecución 1\":",
       "processPriority": "Prioridad del proceso:",
       "defaultFuriganaSensitivity": "Sensibilidad de furigana predeterminada:",
-      "obsCapturePreprocess": "Preprocesamiento de captura OBS:",
+      "preprocessImages": "Preprocesar imágenes",
       "installDependency": "Instalar dependencia:",
       "installBtn": "Instalar",
       "removeDependency": "Eliminar dependencia:",
@@ -1242,6 +1253,7 @@
       "needAreasFirst": "Dibuja áreas OCR para este juego antes de iniciar OCR {mode}."
     },
     "tooltips": {
+      "preprocessImages": "Aplica automáticamente la escala de grises o el enfoque según lo recomendado para cada motor de OCR. Las capturas de pantalla y las grabaciones conservan sus colores originales.",
       "scene": "Selecciona la escena de OBS que se capturará para OCR. Puedes crear una escena nueva en la pestaña Inicio. Cada escena puede tener sus propios rectángulos OCR y sensibilidad de furigana.",
       "refreshScenes": "Recarga la lista de escenas de OBS y vuelve a leer el archivo de áreas OCR de la escena activa.",
       "selectAreas": "Abre el selector de áreas OCR para la escena actual. Dibuja los rectángulos que GSM debe escanear.",
@@ -1386,11 +1398,6 @@
       "above_normal": "Superior a normal",
       "high": "Alto"
     },
-    "preprocess": {
-      "none": "Desactivado",
-      "grayscale": "Escala de grises",
-      "grayscale_unsharp": "Escala de grises + Autocontraste + Enfoque"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "PNG más rápido (Recomendado en Windows 11)",
@@ -1407,6 +1414,7 @@
     },
     "notices": {
       "areaConfigImported": "Configuración de área OCR importada.",
+      "quickCaptureOpenFailed": "No se pudo abrir la ventana de captura rápida.",
       "importFailed": "Importación fallida.",
       "areaConfigExported": "Configuración de área OCR copiada al portapapeles.",
       "exportFailed": "Exportación fallida."
@@ -1480,9 +1488,10 @@
         "canvas": "Dibujar áreas de OCR en la vista previa del juego",
         "hint": "Arrastra para dibujar. Haz clic en un área para seleccionarla. La vista previa está pausada; guarda para aplicar los cambios.",
         "legacyHint": "Usa Abrir selector de áreas para editar esta distribución antigua o no compatible.",
+        "overwrite": "Sobrescribir áreas guardadas",
         "errors": {
           "sceneChanged": "La escena ha cambiado. Cancela y vuelve a abrir el editor para la escena actual.",
-          "conflict": "Las áreas guardadas han cambiado en otro lugar. Cancela y recarga la escena antes de editar de nuevo.",
+          "conflict": "Las áreas guardadas han cambiado en otro lugar. Cancela para conservarlas o sobrescríbelas con tus cambios.",
           "invalid": "Esta distribución no se puede guardar aquí. Usa Abrir selector de áreas.",
           "failed": "No se pudieron guardar las áreas. Tus cambios siguen aquí; inténtalo de nuevo."
         },
