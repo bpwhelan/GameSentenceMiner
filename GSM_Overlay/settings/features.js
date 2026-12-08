@@ -153,14 +153,18 @@ function applyPreloadedSettings(userSettings = {}, defaultSettings = {}, runtime
     ...defaultSettings,
     platformOverride: null,
   };
+  const waylandShortcutPortal = runtimeSettings.waylandShortcutPortal === true;
+  const portalModeChanged = waylandShortcutPortal !== Boolean(manualHotkeyRuntimeState.waylandShortcutPortal);
   manualHotkeyRuntimeState = {
     ...manualHotkeyRuntimeState,
+    waylandShortcutPortal,
     backend: runtimeSettings.manualHotkeyBackend || manualHotkeyRuntimeState.backend,
     backendReason: runtimeSettings.manualHotkeyBackendReason || manualHotkeyRuntimeState.backendReason,
     assignedHotkey: runtimeSettings.manualHotkeyAssigned || null,
     keyboardAvailable: runtimeSettings.manualHotkeyKeyboardAvailable !== false,
     keyboardError: runtimeSettings.manualHotkeyKeyboardError || null,
   };
+  if (portalModeChanged) renderOverlayPresetCards();
   mainBoxStartupWarningAcknowledged = resolvedSettings.mainBoxStartupWarningAcknowledged === true;
 
   settingBindingMap.forEach((binding) => {

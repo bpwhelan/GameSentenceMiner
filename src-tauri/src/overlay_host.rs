@@ -993,11 +993,12 @@ impl OverlayHost {
     #[cfg(target_os = "linux")]
     pub(crate) fn update_linux_game_focus(&self, app: &AppHandle, focused: Option<bool>) {
         let mut inner = self.inner.lock().unwrap();
-        let reading = inner.overlay_focused
-            && (inner.yomitan_showing || inner.navigation_active || inner.resize_mode);
+        // The overlay is part of the game interaction while it owns focus.
+        // Hiding it at that point returns focus to the game and remaps it,
+        // which can make a regular Wayland toplevel flash repeatedly.
         let focused = focused
             .filter(|_| Self::linux_automatic(&inner))
-            .map(|active| active || reading);
+            .map(|active| active || inner.overlay_focused);
         if inner.linux_game_focused != focused {
             inner.linux_game_focused = focused;
             drop(inner);
@@ -2155,6 +2156,7 @@ impl OverlayHost {
                 "defaultSettings": Value::Object(default_user_settings_map()),
                 "runtimeSettings": {
                     "coverageHistory": inner.coverage_history,
+                    "waylandShortcutPortal": window_platform::uses_wayland_shortcut_portal(),
                     "manualHotkeyBackend": inner.manual_hotkey_backend,
                     "manualHotkeyBackendReason": inner.manual_hotkey_backend_reason,
                     "manualHotkeyKeyboardAvailable": inner.keyboard_available,
@@ -2306,6 +2308,15 @@ impl OverlayHost {
                 updates.extend(build_profile_snapshot(&restored));
             }
             for (k, v) in updates {
+                if window_platform::uses_wayland_shortcut_portal()
+                    && (k == "showHotkey" || GLOBAL_HOTKEY_KEYS.iter().any(|(key, _)| *key == k))
+                    && v.as_str().is_some_and(is_modifier_only_hotkey)
+                {
+                    if let Some(previous) = inner.user_settings.get(&k) {
+                        applied.insert(k, previous.clone());
+                    }
+                    continue;
+                }
                 if !from_gsm_backend {
                     if let Some(gsm_field) = overlay_key_to_gsm_field(&k) {
                         gsm_sync_patch.insert(gsm_field.to_string(), v.clone());
@@ -2668,6 +2679,9 @@ impl OverlayHost {
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
             if available && !afk && !hidden {
                 if !win.is_visible().unwrap_or(false) {
+                    #[cfg(target_os = "linux")]
+                    let _ = window_platform::apply(&win, "showWithoutActivating", &Value::Null);
+                    #[cfg(not(target_os = "linux"))]
                     let _ = win.show();
                     // A topmost game can regain the front of the topmost band
                     // while the overlay is hidden. Raise it without taking focus.
@@ -5287,8 +5301,15 @@ impl OverlayHost {
                 true
             }
             "show" => {
-                if label == OVERLAY_MAIN_LABEL && !self.inner.lock().unwrap().running {
-                    return true;
+                if label == OVERLAY_MAIN_LABEL {
+                    if !self.inner.lock().unwrap().running {
+                        return true;
+                    }
+                    #[cfg(target_os = "linux")]
+                    if self.linux_automatic_enabled() {
+                        self.sync_game_visibility(app);
+                        return true;
+                    }
                 }
                 if let Some(win) = app.get_webview_window(label) {
                     let _ = win.show();
@@ -5913,8 +5934,16 @@ impl OverlayHost {
                     resolve_gamepad_port(&inner.user_settings, Some(app))
                 };
                 let ws_url = format!("ws://127.0.0.1:{port}");
-                let prepare = first.get("action").and_then(Value::as_str) == Some("install")
-                    || first.get("prepare").and_then(Value::as_bool) == Some(true);
+                let action = first["action"].as_str();
+                if action == Some("auto-install") {
+                    // Smoke profiles test explicit setup and must stay offline.
+                    return Some(if std::env::var_os("GSM_SMOKE_TEST").is_some() {
+                        Ok(json!({"state":"setup_required"}))
+                    } else {
+                        crate::sudachi_setup::request(&ws_url, true, None, None).await
+                    });
+                }
+                let prepare = action == Some("install") || first["prepare"] == true;
                 let dict = first
                     .get("dictionary")
                     .and_then(Value::as_str)

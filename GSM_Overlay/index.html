@@ -5880,6 +5880,9 @@ background: rgba(202, 12, 12, 0.692);
     ['gamepadAnalogAcceleration', 'analogAcceleration'],
   ];
   let gamepadSettings = {
+    prepareSudachi: window.__GSM_DESKTOP_DISPATCH__
+      ? () => ipcRenderer.invoke('sudachi-setup', { action: 'auto-install' })
+      : null,
     enabled: true,
     serverUrl: 'ws://localhost:7276', // Python gamepad server
     activationMode: 'modifier', // 'modifier' or 'toggle'

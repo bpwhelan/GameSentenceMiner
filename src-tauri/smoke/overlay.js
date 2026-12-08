@@ -132,6 +132,14 @@
           // Use the same visibility signal and geometry that key-up will inspect.
           const visible = reader === 'hachidori' ? hachidoriShown : getVisibleYomitanPopupFrames().length > 0;
           if (shownAt !== undefined && visible) {
+            if (reader === 'yomitan') {
+              const [frame] = getVisibleYomitanPopupFrames();
+              check(getComputedStyle(frame).position === 'fixed', 'Yomitan popup stylesheet was not applied');
+              const popup = frame.getBoundingClientRect();
+              check(Math.abs(popup.top - Number.parseFloat(frame.style.top)) < 1 &&
+                Math.abs(popup.left - Number.parseFloat(frame.style.left)) < 1,
+                'Yomitan popup does not follow its computed position');
+            }
             if (shownAt - hoveredAt > 1000) {
               const marks = performance.getEntriesByType('mark')
                 .filter(entry => entry.startTime >= hoveredAt)

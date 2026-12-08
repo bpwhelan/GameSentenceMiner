@@ -10,7 +10,9 @@ mod windows_keyboard_listener;
 
 #[cfg(target_os = "linux")]
 use ashpd::desktop::{
-    global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut},
+    global_shortcuts::{
+        BindShortcutsOptions, ConfigureShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
+    },
     CreateSessionOptions,
 };
 #[cfg(target_os = "linux")]
@@ -2643,7 +2645,7 @@ fn publish_portal_shortcuts(
     tx: &broadcast::Sender<String>,
     configured: &PortalShortcutBindings,
     shortcuts: &[Shortcut],
-) {
+) -> bool {
     let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
         desktop.split(':').any(|name| name.eq_ignore_ascii_case("KDE"))
     });
@@ -2689,6 +2691,7 @@ fn publish_portal_shortcuts(
             .map(|s| s.trigger_description().trim().to_owned())
             .filter(|s| !s.is_empty()),
     );
+    !missing.is_empty()
 }
 
 #[cfg(target_os = "linux")]
@@ -2699,6 +2702,7 @@ async fn wayland_portal_hotkey_loop(
     mut rebind_rx: mpsc::UnboundedReceiver<()>,
 ) {
     let mut pending_rebind = true;
+    let mut opened_configuration = false;
     'updates: loop {
         if !pending_rebind && rebind_rx.recv().await.is_none() {
             return;
@@ -2863,13 +2867,29 @@ async fn wayland_portal_hotkey_loop(
                 continue;
             }
         };
-        publish_portal_shortcuts(&manual_hotkey, &tx, &configured, response.shortcuts());
+        let unassigned = publish_portal_shortcuts(
+            &manual_hotkey, &tx, &configured, response.shortcuts(),
+        );
         info!("Wayland GlobalShortcuts portal initialized");
+        // A compositor can remember unassigned actions (for example after a
+        // conflict). BindShortcuts returns those without a new approval UI.
+        // Use the portal's configuration request once, and respect cancellation.
+        if unassigned && !opened_configuration && portal.version() >= 2 {
+            opened_configuration = true;
+            let result = portal.configure_shortcuts(
+                &session, None, ConfigureShortcutsOptions::default(),
+            ).await;
+            if let Err(error) = result {
+                warn!("could not open Wayland shortcut configuration: {error}");
+            }
+        }
 
         loop {
             tokio::select! {
                 changed = shortcuts_changed.next() => match changed {
-                    Some(signal) => publish_portal_shortcuts(&manual_hotkey, &tx, &configured, signal.shortcuts()),
+                    Some(signal) => {
+                        publish_portal_shortcuts(&manual_hotkey, &tx, &configured, signal.shortcuts());
+                    },
                     None => {
                         pending_rebind = true;
                         break;

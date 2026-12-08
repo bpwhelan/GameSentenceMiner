@@ -603,6 +603,7 @@ class GamepadHandler {
       tokenizerBackend: options.tokenizerBackend || 'sudachi',
       localTokenizerFallbackBackend: options.localTokenizerFallbackBackend || 'sudachi',
       sudachiDictionary: options.sudachiDictionary || 'small',
+      prepareSudachi: options.prepareSudachi || null,
       yomitanApiUrl: options.yomitanApiUrl || 'http://127.0.0.1:19633',
       yomitanScanLength: Number.isFinite(options.yomitanScanLength) ? options.yomitanScanLength : 10,
       yomitanRequestTimeout: Number.isFinite(options.yomitanRequestTimeout) ? options.yomitanRequestTimeout : 1800,
@@ -1106,6 +1107,7 @@ class GamepadHandler {
         break;
         
       case 'sudachi_dictionary_changed':
+        if (this.sudachiPreparing) break;
         this.cancelPendingTokenization('Japanese dictionary changed');
         if (data.dictionary) this.config.sudachiDictionary = data.dictionary;
         this.tokenCacheByBlock.clear();
@@ -1121,8 +1123,12 @@ class GamepadHandler {
         break;
       case 'sudachi_configuration':
         if (data.dictionary) this.config.sudachiDictionary = data.dictionary;
-        if (data.state === 'setup_required' || data.state === 'error') this.reportDictionarySetup(data.error);
-        else if (data.state === 'ready' || data.state === 'installed') {
+        if (!this.getRequestedServiceFeatures().includes('sudachi')) break;
+        if (data.state === 'setup_required' && this.config.prepareSudachi && !this.sudachiAutoSetupAttempted) {
+          void this.prepareMissingSudachi();
+        } else if (data.state === 'setup_required' || data.state === 'error') {
+          this.reportDictionarySetup(data.error);
+        } else if (data.state === 'ready' || data.state === 'installed') {
           this.dictionarySetupError = null;
           this.sudachiAvailable = true;
           window.dispatchEvent(new CustomEvent('gsm-sudachi-ready'));
@@ -1799,6 +1805,11 @@ class GamepadHandler {
         return;
       }
 
+
+      if (normalizedBackend === 'sudachi' && this.sudachiPreparing) {
+        reject(new Error('Downloading Japanese dictionary'));
+        return;
+      }
 
       const requestId = ++this.furiganaRequestId;
 
@@ -4654,6 +4665,9 @@ class GamepadHandler {
 
   requestTokenizationFromServer(blockIndex, text, backend = 'sudachi') {
     const normalizedBackend = this.normalizeLocalTokenizerFallbackBackend(backend);
+    if (normalizedBackend === 'sudachi' && this.sudachiPreparing) {
+      throw new Error('Downloading Japanese dictionary');
+    }
     if (!this.wsConnected || !this.ws) {
       throw new Error('Not connected to server');
     }
@@ -6748,7 +6762,29 @@ class GamepadHandler {
     return true;
   }
   
+  async prepareMissingSudachi() {
+    this.sudachiAutoSetupAttempted = true;
+    this.sudachiPreparing = true;
+    this.updateModeIndicatorText();
+    let result;
+    try {
+      result = await this.config.prepareSudachi();
+    } catch (error) {
+      result = { state: 'error', error: error.message };
+    } finally {
+      this.sudachiPreparing = false;
+    }
+    if (this.destroyed) return;
+    if (result?.state === 'ready' || result?.state === 'installed') {
+      this.processServerMessage({ ...result, type: 'sudachi_dictionary_changed' });
+    } else {
+      this.reportDictionarySetup(result?.error);
+    }
+    this.updateModeIndicatorText();
+  }
+
   reportDictionarySetup(error) {
+    if (this.sudachiPreparing) return;
     this.dictionarySetupError = error || 'Open Settings > Furigana and Tokenization, set up the Japanese dictionary, and retry.';
     this.sudachiAvailable = false;
     window.dispatchEvent(new CustomEvent('gsm-sudachi-setup-required', { detail: { error: this.dictionarySetupError } }));
@@ -6773,6 +6809,10 @@ class GamepadHandler {
         tokenBackendReady = this.jitenApiReachable || this.tokens.length > 0;
       } else if (this.isUsingJpdbApi()) {
         tokenBackendReady = this.jpdbApiReachable || this.tokens.length > 0;
+      }
+      if (this.sudachiPreparing) {
+        this.setGeneratedText(this.modeIndicator, 'Downloading Japanese dictionary…');
+        return;
       }
       if (this.dictionarySetupError) {
         this.setGeneratedText(this.modeIndicator, 'Japanese dictionary setup required - open Settings and retry');

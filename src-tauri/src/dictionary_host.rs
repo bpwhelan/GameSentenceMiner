@@ -4850,7 +4850,10 @@ impl DictionaryManager {
                 let files = spec["files"].as_array().cloned().unwrap_or_default();
                 let mut combined = String::new();
                 for f in files.iter().filter_map(Value::as_str) {
-                    combined.push_str(&read_extension_resource(&ext.path, f)?);
+                    // Chrome accepts extension-root-relative CSS paths such as
+                    // Yomitan's /css/popup-outer.css.
+                    let resource = f.strip_prefix('/').unwrap_or(f);
+                    combined.push_str(&read_extension_resource(&ext.path, resource)?);
                     combined.push('\n');
                 }
                 combined

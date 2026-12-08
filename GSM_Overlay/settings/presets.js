@@ -87,6 +87,16 @@ const OVERLAY_PRESETS = [
 ];
 let applyingOverlayPreset = false;
 
+function overlayPresetsForSession() {
+  if (!manualHotkeyRuntimeState.waylandShortcutPortal) return OVERLAY_PRESETS;
+  return OVERLAY_PRESETS.map(preset => preset.id === "manual-hold" ? {
+    ...preset,
+    blurb: "Hold Shift+Space to reveal the overlay. Release it to return to your game.",
+    effect: "Push to show · Hold · Shift+Space · Hide when released.",
+    values: { ...preset.values, showHotkey: "Shift+Space" },
+  } : preset);
+}
+
 function getOverlayPresetCardsContainer() {
   return document.getElementById("overlayPresetCards");
 }
@@ -111,7 +121,7 @@ function isOverlayPresetActive(preset) {
 }
 
 async function applyOverlayPreset(presetId) {
-  const preset = OVERLAY_PRESETS.find((entry) => entry.id === presetId);
+  const preset = overlayPresetsForSession().find((entry) => entry.id === presetId);
   if (!preset || applyingOverlayPreset || isOverlayPresetUnavailable(preset)) return;
   applyingOverlayPreset = true;
   refreshActivePresetHighlight();
@@ -133,7 +143,7 @@ function renderOverlayPresetCards() {
     const container = document.getElementById(id);
     if (!container) continue;
     container.replaceChildren(
-      ...OVERLAY_PRESETS.filter((preset) => preset.family === family).map((preset) => {
+      ...overlayPresetsForSession().filter((preset) => preset.family === family).map((preset) => {
         const card = document.createElement("button");
         card.type = "button";
         card.className = `preset-card ${family === "activation" ? "home-mode-card" : "home-recipe-card"}`;
@@ -173,7 +183,7 @@ function renderOverlayPresetCards() {
 }
 
 function refreshActivePresetHighlight() {
-  OVERLAY_PRESETS.forEach((preset) => {
+  overlayPresetsForSession().forEach((preset) => {
     const card = document.querySelector(`[data-preset-id="${preset.id}"]`);
     if (!card) return;
     const unavailable = isOverlayPresetUnavailable(preset);

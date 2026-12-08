@@ -229,8 +229,11 @@
         platformWarning = "Input-server manual hotkeys on macOS require Accessibility permission.";
       } else if (waylandPortal) {
         platformWarning = runtimeState.assignedHotkey
-          ? `Desktop shortcut: ${runtimeState.assignedHotkey}. Change it in your desktop’s keyboard shortcuts settings.`
-          : "Your desktop assigns the Push to Show shortcut. Check its keyboard shortcuts settings for the active binding.";
+          ? `Desktop shortcut: ${runtimeState.assignedHotkey}`
+          : "GSM requests this shortcut through the desktop portal when Push to Show is enabled.";
+        if (isModifierOnlyHotkey(hotkey)) {
+          platformWarning += " Wayland shortcuts need a regular key. Try Shift+Space or F8.";
+        }
       } else if (platform === "linux") {
         platformWarning = "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
       }

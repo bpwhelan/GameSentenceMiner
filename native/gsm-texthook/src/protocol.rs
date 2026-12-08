@@ -141,11 +141,13 @@ fn ignorable(line: &str) -> bool {
         || SELECTED.is_match(line)
         || SHOWING.is_match(line)
 }
+fn base_name(name: &str) -> &str {
+    name.rsplit_once(" (")
+        .filter(|(_, suffix)| suffix.ends_with(')'))
+        .map_or(name, |(base, _)| base)
+}
 fn matches(saved: &str, name: &str) -> bool {
-    saved == name
-        || name
-            .rsplit_once(" (")
-            .is_some_and(|(base, suffix)| suffix.ends_with(')') && saved == base)
+    saved == name || base_name(saved) == base_name(name)
 }
 impl Session {
     pub fn new(options: Value) -> Self {

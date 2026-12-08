@@ -555,6 +555,38 @@ describe("overlay settings home dashboard", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("rejects modifier-only global shortcuts and offers Shift+Space Hold on Wayland", async () => {
+    const page = loadOverlaySettingsPage("linux", true);
+    try {
+      await page.ready;
+      const { window } = page.dom;
+      const doc = window.document;
+      const warnings: string[] = [];
+      window.alert = (message: string) => warnings.push(message);
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { showHotkey: "F8" },
+        defaultSettings: { showHotkey: "Shift+Space" },
+        runtimeSettings: { waylandShortcutPortal: true },
+        websocketStates: {},
+      });
+
+      const hotkey = doc.getElementById("home-showHotkey");
+      hotkey.focus();
+      hotkey.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }));
+      hotkey.blur();
+      expect(hotkey.value).toBe("F8");
+      expect(warnings).toEqual(["Wayland shortcuts need a regular key. Try Shift+Space or F8."]);
+      expect(page.sent.filter(entry => entry.payload?.key === "showHotkey")).toHaveLength(0);
+
+      const hold = doc.querySelector('[data-preset-id="manual-hold"]');
+      expect(hold.textContent).toContain("Hold Shift+Space");
+      hold.click();
+      await nextTick();
+      expect(page.sent).toContainEqual({ channel: "setting-changed", payload: { key: "manualModeType", value: "hold" } });
+      expect(page.sent).toContainEqual({ channel: "setting-changed", payload: { key: "showHotkey", value: "Shift+Space" } });
+    } finally { page.dom.window.close(); }
+  });
+
   it("names settings actions for the reader on load, profile updates, and user changes", async () => {
     const page = loadOverlaySettingsPage();
     try {

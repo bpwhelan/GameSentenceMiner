@@ -191,6 +191,32 @@ test('missing dictionary rejects furigana and does not emit successful reading d
   assert.ok(!events.some(event => event.type === 'gsm-furigana-received'));
 });
 
+test('missing Sudachi starts one download and refreshes tokenization when ready', async () => {
+  const { handler, events } = setup();
+  const install = deferred();
+  let attempts = 0;
+  let refreshed = 0;
+  handler.config.prepareSudachi = () => {
+    attempts++;
+    return install.promise;
+  };
+  handler.prefetchTokenizationForAllBlocks = () => refreshed++;
+  const missing = { type: 'sudachi_configuration', dictionary: 'core', state: 'setup_required' };
+  handler.processServerMessage(missing);
+  handler.processServerMessage(missing);
+  assert.equal(attempts, 1);
+  assert.equal(handler.sudachiPreparing, true);
+  assert.equal(events.length, 0);
+
+  install.resolve({ dictionary: 'core', state: 'ready' });
+  await new Promise(setImmediate);
+  assert.equal(handler.sudachiPreparing, false);
+  assert.equal(handler.sudachiAvailable, true);
+  assert.equal(handler.config.sudachiDictionary, 'core');
+  assert.equal(refreshed, 1);
+  assert.deepEqual(events.map(event => event.type), ['gsm-sudachi-ready']);
+});
+
 test('switching the shared dictionary discards old selections and pending results', async () => {
   const { handler, events } = setup();
   handler.config.tokenizerBackend = 'sudachi';
