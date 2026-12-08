@@ -23,3 +23,7 @@ typedef struct {
 
 const char *TfLiteVersion(void);
 GSMXNNOptions TfLiteXNNPackDelegateOptionsDefault(void);
+
+#if defined(__linux__)
+const char *gsm_screenai_load_library(const char *path);
+#endif

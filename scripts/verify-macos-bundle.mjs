@@ -34,7 +34,7 @@ if (arch === 'x86_64') {
   assert.ok(run('/usr/bin/otool', ['-l', desktop]).includes('path @executable_path/../Frameworks (offset'));
 }
 for (const binary of binaries) {
-  fs.accessSync(binary, fs.constants.X_OK);
+  fs.accessSync(binary, binary.endsWith('.dylib') ? fs.constants.R_OK : fs.constants.X_OK);
   run('/usr/bin/lipo', [binary, '-verify_arch', arch]);
   run('/usr/bin/codesign', ['--verify', '--strict', binary]);
   const commands = run('/usr/bin/otool', ['-arch', arch, '-l', binary]);

@@ -63,16 +63,9 @@ async function compile(tmp, swift) {
       '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
       '-Xlinker', '-rpath', '-Xlinker', '@executable_path');
   } else {
-    // Like the Windows import library, this link-only stub records the SONAME
-    // and symbols. The runtime loader resolves them from the actual component.
-    const header = (await Promise.all(['Lite.h', 'UnixLite.h'].map(
-      name => fs.readFile(path.join(source, name), 'utf8')))).join('\n');
-    const stub = [...new Set([...header.matchAll(/(TfLite\w+)\(/g)].map(m => m[1]))]
-      .map(name => 'void ' + name + '(void) {}').join('\n');
-    const lib = path.join(tmp, 'libchromescreenai.so');
-    execFileSync('cc', ['-shared', '-fPIC', '-Wl,-soname,libchromescreenai.so', '-x', 'c', '-', '-o', lib],
-      {input: stub, cwd: tmp});
-    args.push('-static-stdlib', '-L', tmp, '-lchromescreenai');
+    const loader = path.join(tmp, 'LinuxLite.o');
+    execFileSync('cc', ['-O2', '-fvisibility=hidden', '-c', 'LinuxLite.c', '-o', loader], options);
+    args.push('-static-stdlib', loader, '-ldl');
   }
   const binary = path.join(tmp, executable);
   execFileSync('swiftc', [...args, '-o', binary], options);
@@ -88,7 +81,8 @@ export async function buildScreenAI({required = true, destination} = {}) {
     .filter(n => n.endsWith('.swift')).sort().map(n => 'MacPopup/' + n)];
   const hash = createHash('sha256').update(await fs.readFile(import.meta.filename))
     .update(process.platform + '-' + process.arch);
-  for (const name of [...swift, 'Lite.h', 'UnixLite.h', ...metadata, ...notices, 'MacPopup/LICENSE']) {
+  const bridge = ['Lite.h', 'UnixLite.h', ...(linux ? ['LinuxLite.c'] : [])];
+  for (const name of [...swift, ...bridge, ...metadata, ...notices, 'MacPopup/LICENSE']) {
     hash.update(name).update(await fs.readFile(path.join(source, name)));
   }
   const digest = hash.digest('hex');

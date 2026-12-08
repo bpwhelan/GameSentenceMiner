@@ -76,7 +76,13 @@ private func annotate(_ lines: [ScreenAIEngine.Line], language: String, image: G
 
 private func serve() throws {
     guard CommandLine.arguments.count == 3 else { throw ScreenAIError("Expected models and metadata") }
-    let engine = try ScreenAIEngine(modelsDirectory: URL(fileURLWithPath: CommandLine.arguments[1]),
+    let models = URL(fileURLWithPath: CommandLine.arguments[1])
+    #if os(Linux)
+    if let error = gsm_screenai_load_library(models.appendingPathComponent("libchromescreenai.so").path) {
+        throw ScreenAIError(String(cString: error))
+    }
+    #endif
+    let engine = try ScreenAIEngine(modelsDirectory: models,
                                     metadata: URL(fileURLWithPath: CommandLine.arguments[2]))
     try output.write(contentsOf: Data("GSA1".utf8))
     while true {

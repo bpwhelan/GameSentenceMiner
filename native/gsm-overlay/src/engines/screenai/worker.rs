@@ -178,8 +178,6 @@ impl Worker {
                     use std::os::windows::process::CommandExt;
                     cmd.env("PATH", models).creation_flags(0x08000000); // CREATE_NO_WINDOW
                 }
-                #[cfg(target_os = "linux")]
-                cmd.env("LD_LIBRARY_PATH", models);
                 Ok(cmd
                     .args([models, &dir.join("metadata")])
                     .current_dir(dir)
