@@ -37,7 +37,8 @@ SCREENAI_FUNCTIONS(FORWARD)
 
 const char *gsm_screenai_load_library(const char *path) {
     // Keep the component loaded for the lifetime of this worker.
-    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    // The Chrome build leaves optional, unused function imports unresolved.
+    void *library = dlopen(path, RTLD_LAZY | RTLD_LOCAL);
     if (!library) return dlerror();
 
 #define LOAD(result, name, parameters, arguments) \
