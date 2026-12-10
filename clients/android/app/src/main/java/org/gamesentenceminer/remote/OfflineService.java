@@ -18,6 +18,7 @@ public final class OfflineService extends Service {
     private String game, title, last = "", session;
     private long seq;
     private volatile boolean stopping;
+    private boolean standaloneOcr;
     private FloatingStats stats;
     private long statsRevision = -1;
     private String statsSession;
@@ -46,6 +47,7 @@ public final class OfflineService extends Service {
         game = intent.getStringExtra("game");
         title = intent.getStringExtra("title");
         boolean ocr = intent.hasExtra("projection");
+        standaloneOcr = ocr && intent.getBooleanExtra("standaloneOcr", false);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(
             new NotificationChannel("offline", "Offline reading", NotificationManager.IMPORTANCE_LOW));
@@ -157,14 +159,17 @@ public final class OfflineService extends Service {
                 JSONObject info = frames != null || showStats ? gameState() : null;
                 if (showStats) updateStats(info);
                 if (frames != null) {
-                    String active = currentSession(info);
+                    String active = standaloneOcr
+                        ? (session != null ? session : UUID.randomUUID().toString())
+                        : currentSession(info);
                     if (active != null) {
                         if (!active.equals(session)) {
                             session = active;
                             seq = 0;
                             last = "";
                         }
-                        String text = RegionPickerService.editing ? null : frames.sample();
+                        boolean paused = RegionPickerService.editing || (floating != null && floating.isPanelOpen());
+                        String text = paused ? null : frames.sample();
                         if (text != null && !text.equals(last)) {
                             if (ignorePrefixes == null) ignorePrefixes = new GameFolder(OfflineService.this).ignoredPrefixes(game);
                             if (!text.isEmpty() && !GameFolder.ignored(text,ignorePrefixes)) {
