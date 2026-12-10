@@ -13,6 +13,13 @@ pub struct Paths {
     pub policy: PathBuf,
 }
 
+pub(super) fn local_server(settings: &Value) -> bool {
+    matches!(
+        settings["host"].as_str().unwrap_or("localhost"),
+        "localhost" | "127.0.0.1" | "::1" | "[::1]"
+    )
+}
+
 /// OBS stores paths in Qt configuration files. A Win32 verbatim prefix cannot
 /// be made portable by simply converting its backslashes to forward slashes.
 pub(super) fn recording_directory(path: &Path) -> PathBuf {
@@ -110,7 +117,6 @@ impl Paths {
     }
     pub fn managed(&self) -> Result<bool, String> {
         let settings = self.settings()?;
-        let host = settings["host"].as_str().unwrap_or("localhost");
         let configured = settings["obs_path"]
             .as_str()
             .filter(|s| !s.trim().is_empty())
@@ -118,7 +124,7 @@ impl Paths {
             .unwrap_or_else(|| self.executable());
         Ok(cfg!(windows)
             && process::same_path(&configured, &self.executable())
-            && ["localhost", "127.0.0.1", "::1"].contains(&host))
+            && local_server(&settings))
     }
     pub fn connection(&self) -> Result<(String, String), String> {
         let settings = self.settings()?;

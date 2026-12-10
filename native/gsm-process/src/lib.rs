@@ -5,7 +5,13 @@ pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(program);
     #[cfg(target_os = "linux")]
-    if let Some(dir) = std::env::var_os("APPDIR") {
+    configure_host_env(&mut command, |key| std::env::var_os(key));
+    command
+}
+
+#[cfg(target_os = "linux")]
+fn configure_host_env(command: &mut Command, getenv: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    if let Some(dir) = getenv("APPDIR") {
         let dir = Path::new(&dir);
         if dir.is_absolute() && dir.parent().is_some() {
             // linuxdeploy resolves symlinks when it sets LD_LIBRARY_PATH, while
@@ -16,6 +22,11 @@ pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
             for key in [
                 "LD_LIBRARY_PATH",
                 "PATH",
+                // AppRun redirects embedded Python (including OBS scripting)
+                // and Qt plugins into GSM's bundle as well.
+                "PYTHONHOME",
+                "PYTHONPATH",
+                "QT_PLUGIN_PATH",
                 "XDG_DATA_DIRS",
                 "GTK_DATA_PREFIX",
                 "GTK_EXE_PREFIX",
@@ -25,12 +36,13 @@ pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
                 "GSETTINGS_SCHEMA_DIR",
                 "GI_TYPELIB_PATH",
                 "GIO_MODULE_DIR",
+                "GST_PLUGIN_SYSTEM_PATH",
                 "GST_PLUGIN_SYSTEM_PATH_1_0",
                 "GST_PLUGIN_PATH_1_0",
                 "GST_PLUGIN_SCANNER_1_0",
                 "GST_PTP_HELPER_1_0",
             ] {
-                if let Some(paths) = std::env::var_os(key) {
+                if let Some(paths) = getenv(key) {
                     if let Some(host) = outside_app_dir(dir, &resolved, &paths) {
                         if host.is_empty() {
                             command.env_remove(key);
@@ -43,7 +55,6 @@ pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
             command.env_remove("APPDIR").env_remove("APPIMAGE");
         }
     }
-    command
 }
 
 pub fn media_command(program: &Path) -> Command {
@@ -77,6 +88,25 @@ fn outside_app_dir(
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn appimage_does_not_redirect_obs_python_or_qt_into_gsm() {
+        let mut obs = Command::new("obs");
+        configure_host_env(&mut obs, |key| {
+            let value = match key {
+                "APPDIR" => "/app/GSM",
+                "PYTHONHOME" => "/app/GSM/usr/",
+                "PYTHONPATH" => "/app/GSM/usr/share/pyshared/:/opt/python:",
+                "QT_PLUGIN_PATH" => "/app/GSM/usr/lib/qt5/plugins/:/opt/qt/plugins",
+                _ => return None,
+            };
+            Some(value.into())
+        });
+        let env: std::collections::BTreeMap<_, _> = obs.get_envs().collect();
+        assert_eq!(env[OsStr::new("PYTHONHOME")], None);
+        assert_eq!(env[OsStr::new("PYTHONPATH")], Some(OsStr::new("/opt/python")));
+        assert_eq!(env[OsStr::new("QT_PLUGIN_PATH")], Some(OsStr::new("/opt/qt/plugins")));
+    }
 
     #[test]
     fn host_media_uses_only_external_library_directories() {

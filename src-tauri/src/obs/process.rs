@@ -115,7 +115,41 @@ pub fn image_path(pid: u32) -> Option<PathBuf> {
 pub fn image_path(pid: u32) -> Option<PathBuf> {
     crate::process_probe::process_executable_path(pid)
 }
-pub fn find(executable: &Path, remembered: Option<u32>) -> Result<Option<u32>, String> {
+#[cfg(target_os = "linux")]
+fn find_system_obs(executable: &Path) -> Result<Option<u32>, String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let expected = executable.metadata().map_err(err)?;
+    let uid = rustix::process::geteuid().as_raw();
+    let entries = std::fs::read_dir("/proc").map_err(err)?;
+    let mut matches = entries.flatten().filter_map(|entry| {
+        let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+        let image = std::fs::metadata(entry.path().join("exe")).ok()?;
+        (image.dev() == expected.dev()
+            && image.ino() == expected.ino()
+            && entry.metadata().ok()?.uid() == uid)
+            .then_some(pid)
+    });
+    let pid = matches.next();
+    if matches.next().is_some() {
+        return Err("Multiple copies of OBS are running. Close extra copies before continuing.".into());
+    }
+    Ok(pid)
+}
+
+pub fn find(
+    executable: &Path,
+    remembered: Option<u32>,
+    local_server: bool,
+) -> Result<Option<u32>, String> {
+    // Only discover the native OBS executable. A configured command can also be
+    // a shared launcher such as flatpak, whose other instances belong to other apps.
+    #[cfg(target_os = "linux")]
+    if local_server && executable.is_absolute() && executable.file_name() == Some("obs".as_ref()) {
+        return find_system_obs(executable);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = local_server;
     #[cfg(windows)]
     {
         use windows::Win32::{
@@ -269,8 +303,14 @@ pub async fn close_with_options(
     }
     #[cfg(not(windows))]
     {
-        let status = Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
+        // On Linux OBS handles SIGINT by saving and closing its main window.
+        let signal = if cfg!(target_os = "linux") {
+            "-INT"
+        } else {
+            "-TERM"
+        };
+        let status = gsm_process::host_command("kill")
+            .args([signal, &pid.to_string()])
             .status()
             .map_err(err)?;
         if !status.success() && !force_kill_on_timeout {
@@ -403,12 +443,44 @@ mod tests {
         let executable = std::env::current_exe().unwrap();
         let image = image_path(pid).expect("process executable path");
         assert!(same_path(&image, &executable), "process image {image:?}, current executable {executable:?}");
-        assert_eq!(find(&executable, Some(pid)).unwrap(), Some(pid));
+        assert_eq!(find(&executable, Some(pid), true).unwrap(), Some(pid));
         assert_eq!(
-            find(&executable.with_file_name("different-obs.exe"), Some(pid)).unwrap(),
+            find(&executable.with_file_name("different-obs.exe"), Some(pid), true).unwrap(),
             None
         );
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn system_obs_discovery_handles_manual_relaunch_and_ambiguous_instances() {
+        let dir = tempfile::tempdir().unwrap();
+        let obs = dir.path().join("obs");
+        std::fs::copy("/bin/sh", &obs).unwrap();
+        let spawn = || {
+            Command::new(&obs)
+                .args(["-c", "read line"])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+
+        let mut first = spawn();
+        let stale_pid = first.id();
+        assert_eq!(find(&obs, None, true).unwrap(), Some(stale_pid));
+        assert_eq!(find(&obs, None, false).unwrap(), None);
+        let wrapper = dir.path().join("launcher");
+        std::fs::hard_link(&obs, &wrapper).unwrap();
+        assert_eq!(find(&wrapper, None, true).unwrap(), None);
+
+        let mut second = spawn();
+        assert!(find(&obs, Some(stale_pid), true).is_err());
+        first.stdin.take();
+        first.wait().unwrap();
+        assert_eq!(find(&obs, Some(stale_pid), true).unwrap(), Some(second.id()));
+        second.stdin.take();
+        second.wait().unwrap();
+        assert_eq!(find(&obs, Some(stale_pid), true).unwrap(), None);
+    }
+
     #[tokio::test]
     async fn close_rejects_recycled_or_unrelated_process_before_signaling() {
         let error = close_with_options(std::process::id(), Path::new("unrelated-obs.exe"), false)

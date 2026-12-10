@@ -677,7 +677,7 @@ impl Obs {
                 .parse()
                 .ok()
         });
-        process::find(&executable, remembered)
+        process::find(&executable, remembered, config::local_server(&paths.settings()?))
     }
     pub(crate) async fn launch_on_startup(&self, app: &tauri::AppHandle) -> Result<(), String> {
         let _mode = self.0.capture_change.read().await;
@@ -718,7 +718,7 @@ impl Obs {
             }
         };
         let remembered = self.0.state.lock().unwrap().pid;
-        if let Some(pid) = process::find(&executable, remembered)? {
+        if let Some(pid) = process::find(&executable, remembered, config::local_server(&settings))? {
             let migration = self.migration_pending(&paths)?;
             if options["forceRestart"] != true
                 && (!migration || self.assert_idle(app).await.is_err())
@@ -762,12 +762,15 @@ impl Obs {
             }
             paths.prepare_port()?;
         }
-        args.push("--disable-shutdown-check".into());
-        if !cfg!(target_os = "macos") {
-            args.push("--portable".into());
-        }
-        if settings["allow_automatic_updates"] != true {
-            args.push("--disable-updater".into());
+        // Linux uses the system OBS installation and its normal profile.
+        if !cfg!(target_os = "linux") {
+            args.push("--disable-shutdown-check".into());
+            if cfg!(windows) {
+                args.push("--portable".into());
+            }
+            if settings["allow_automatic_updates"] != true {
+                args.push("--disable-updater".into());
+            }
         }
         let pid = process::start(&executable, &args)?;
         config::atomic_write(&paths.base.join("obs_pid.txt"), pid.to_string().as_bytes())?;
