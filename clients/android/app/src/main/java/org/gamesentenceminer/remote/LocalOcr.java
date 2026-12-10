@@ -31,6 +31,10 @@ final class LocalOcr implements AutoCloseable {
                 if (!new File(root, file).isFile())
                     throw new IOException("Install offline models first. Missing " + file);
             try {
+                android.system.Os.setenv("HOME", root.toString(), false);
+            } catch (Exception ignored) {
+            }
+            try {
                 System.loadLibrary("gsm_android_ocr");
             } catch (UnsatisfiedLinkError e) {
                 throw new IOException("Native OCR is unavailable for this CPU.", e);

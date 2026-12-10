@@ -13,7 +13,7 @@ final class FloatingFeed {
     private final WindowManager windows;
     private final WindowManager.LayoutParams buttonPosition;
     private ImageButton button;
-    private FeedView panel;
+    private volatile FeedView panel;
     private int startX, startY;
     private float downX, downY;
     private boolean dragged, dockRight;
@@ -67,6 +67,9 @@ final class FloatingFeed {
             dockRight ? new float[] {r, r, 0, 0, 0, 0, r, r} : new float[] {0, 0, r, r, r, r, 0, 0});
         view.setBackground(surface);
         view.setAlpha(.73f);
+    }
+    boolean isPanelOpen() {
+        return panel != null;
     }
     void sync() {
         String preference = localGame == null ? "floating" : "liteFloating";

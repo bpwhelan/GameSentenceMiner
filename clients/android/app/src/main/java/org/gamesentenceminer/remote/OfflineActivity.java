@@ -14,11 +14,13 @@ import org.json.*;
 
 public final class OfflineActivity extends Activity {
     private static final int TREE = 81, PROJECTION = 82, OVERLAY = 83;
+    static final String ACTION_START_OCR = "org.gamesentenceminer.remote.action.START_OCR";
+    static final String ACTION_STOP_OCR = "org.gamesentenceminer.remote.action.STOP_OCR";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
     private OfflineScreen screen;
-    private String game, title, pendingOverlay, sourceEngine;
-    private boolean updating, configured;
+    private String game, title, pendingOverlay, sourceEngine, targetPackage;
+    private boolean updating, configured, standaloneOcr, autoFinishAfterStart;
     private long pageRevision = -1;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable controls = new Runnable() {
@@ -86,6 +88,111 @@ public final class OfflineActivity extends Activity {
         screen.changeProfile.setOnClickListener(v -> profiles());
         screen.assets.setOnClickListener(
             v -> task(() -> show("Installed " + OfflineAssets.install(this) + " offline files.")));
+        handleAutomationIntent(getIntent());
+    }
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutomationIntent(intent);
+    }
+    private void handleAutomationIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (ACTION_STOP_OCR.equals(action)) {
+            stopService(new Intent(this, OfflineService.class));
+            HistorySync.schedule(this);
+            finish();
+            return;
+        }
+        if (!ACTION_START_OCR.equals(action)) return;
+        if (!configured) {
+            show("Choose the GSM-Lite folder first.");
+            return;
+        }
+        String reqGame = intent.getStringExtra("game");
+        String reqTitleId = intent.getStringExtra("titleId");
+        String reqMatchTitle = intent.getStringExtra("matchTitle");
+        String reqEngine = intent.getStringExtra("engine");
+        String reqReturnPkg = intent.getStringExtra("returnPackage");
+        task(() -> {
+            GameFolder f = new GameFolder(this);
+            Map<String, Uri> profs = f.children(f.subdir("profiles"));
+            String matchedKey = null;
+            JSONObject matchedProf = null;
+            String needle = reqMatchTitle == null ? "" : reqMatchTitle.toLowerCase(Locale.ROOT);
+            for (Map.Entry<String, Uri> entry : profs.entrySet()) {
+                if (!entry.getKey().matches("[A-Za-z0-9_-]{1,80}\\.json")) continue;
+                String k = entry.getKey().replaceFirst("\\.json$", "");
+                JSONObject p = f.read(entry.getValue());
+                if (reqGame != null && !reqGame.isEmpty() && k.equals(reqGame)) {
+                    matchedKey = k;
+                    matchedProf = p;
+                    break;
+                }
+                if (reqTitleId != null && !reqTitleId.isEmpty()
+                    && reqTitleId.equalsIgnoreCase(p.optString("titleId", ""))) {
+                    matchedKey = k;
+                    matchedProf = p;
+                    break;
+                }
+                if (!needle.isEmpty()) {
+                    String pt = p.optString("title", "").toLowerCase(Locale.ROOT);
+                    boolean hit = !pt.isEmpty() && (needle.contains(pt) || pt.contains(needle));
+                    JSONArray aliases = p.optJSONArray("aliases");
+                    if (!hit && aliases != null) {
+                        for (int ai = 0; ai < aliases.length(); ai++) {
+                            String a = aliases.optString(ai, "").toLowerCase(Locale.ROOT);
+                            if (!a.isEmpty() && needle.contains(a)) {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) {
+                        matchedKey = k;
+                        matchedProf = p;
+                        break;
+                    }
+                }
+            }
+            if (matchedKey == null || matchedProf == null) {
+                ui(this::finish);
+                return;
+            }
+            final String fk = matchedKey;
+            final String ft = matchedProf.optString("title", fk);
+            final String fpkg = (reqReturnPkg != null && !reqReturnPkg.isEmpty())
+                ? reqReturnPkg
+                : matchedProf.optString("package", "");
+            final String feng = (reqEngine != null && !reqEngine.isEmpty())
+                ? reqEngine
+                : prefs.getString("liteOcr", "meikiocr");
+            f.choose(fk, "ocr", "");
+            prefs.edit()
+                .putString("liteGame", fk)
+                .putString("liteTitle", ft)
+                .putString("liteOcr", feng)
+                .apply();
+            ui(() -> {
+                if (OfflineService.running) {
+                    stopService(new Intent(this, OfflineService.class));
+                }
+                game = fk;
+                title = ft;
+                sourceEngine = "ocr";
+                standaloneOcr = true;
+                targetPackage = fpkg;
+                autoFinishAfterStart = true;
+                screen.title.setText(ft);
+                MediaProjectionManager mpm = getSystemService(MediaProjectionManager.class);
+                Intent capIntent = Build.VERSION.SDK_INT >= 34
+                    ? mpm.createScreenCaptureIntent(
+                        android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+                    : mpm.createScreenCaptureIntent();
+                startActivityForResult(capIntent, PROJECTION);
+            });
+        });
     }
     private void chooseFolder() {
         startActivityForResult(
@@ -106,9 +213,14 @@ public final class OfflineActivity extends Activity {
         GameFolder folder = new GameFolder(this);
         Map<String, Uri> files = folder.children(folder.subdir("state"));
         Uri choice = files.get(key + ".choice"), state = files.get(key + ".json");
+        Uri profUri = folder.children(folder.subdir("profiles")).get(key + ".json");
+        JSONObject prof = profUri == null ? new JSONObject() : folder.read(profUri);
         JSONObject saved = choice == null ? new JSONObject() : folder.read(choice);
         JSONObject live = state == null ? new JSONObject() : folder.read(state);
-        String engine = saved.optString("engine", live.optString("engine", "luna"));
+        boolean isStandalone = prof.optBoolean("standaloneOcr", false);
+        String pkg = prof.optString("package", "");
+        String defaultEngine = prof.optString("engine", "luna");
+        String engine = saved.optString("engine", live.optString("engine", defaultEngine));
         String label = engine.equals("ocr") ? "Screen OCR"
             : engine.equals("textractor")   ? "Textractor"
                                             : "LunaHook";
@@ -117,6 +229,8 @@ public final class OfflineActivity extends Activity {
         ui(() -> {
             if (key.equals(game)) {
                 sourceEngine = engine;
+                standaloneOcr = isStandalone;
+                targetPackage = pkg;
                 screen.source.setText(detail);
             }
         });
@@ -204,9 +318,10 @@ public final class OfflineActivity extends Activity {
             updateSwitches();
             return;
         }
-        Intent launch = getPackageManager().getLaunchIntentForPackage("app.gamenative");
+        String pkg = (targetPackage != null && !targetPackage.isEmpty()) ? targetPackage : "app.gamenative";
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
         if (launch == null) {
-            show("Install GameNative to draw over the game.");
+            show("Install the target app (" + pkg + ") to draw over the game.");
             return;
         }
         startService(new Intent(this, RegionPickerService.class).putExtra("game", game));
@@ -330,11 +445,13 @@ public final class OfflineActivity extends Activity {
         pick("Screen OCR engine", labels, i -> task(() -> {
             new GameFolder(this).choose(game, "ocr", "");
             prefs.edit().putString("liteOcr", engines[i]).apply();
+            String prompt = standaloneOcr
+                ? "Share your screen (or the target app's window) to start OCR for " + title + "."
+                : "Launch or restart this GameNative game with the OCR profile, then share its "
+                    + "window. Capture begins when the launcher reports the game is running.";
             ui(()
                     -> new AlertDialog.Builder(this)
-                        .setMessage(
-                            "Launch or restart this GameNative game with the OCR profile, then share its "
-                            + "window. Capture begins when the launcher reports the game is running.")
+                        .setMessage(prompt)
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Choose window",
                             (dlg, w)
@@ -348,10 +465,20 @@ public final class OfflineActivity extends Activity {
         if (!ready())
             return;
         Intent run = new Intent(this, OfflineService.class).putExtra("game", game).putExtra("title", title);
-        if (ocr)
-            run.putExtra("projection", data).putExtra("engine", prefs.getString("liteOcr", "meikiocr"));
+        if (ocr) {
+            run.putExtra("projection", data)
+                .putExtra("engine", prefs.getString("liteOcr", "meikiocr"))
+                .putExtra("standaloneOcr", standaloneOcr);
+        }
         startForegroundService(run);
         screen.feedback.setVisibility(android.view.View.GONE);
+        if (autoFinishAfterStart) {
+            autoFinishAfterStart = false;
+            finish();
+        } else if (ocr && standaloneOcr && targetPackage != null && !targetPackage.isEmpty()) {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(targetPackage);
+            if (launch != null) startActivity(launch);
+        }
     }
     private void link() {
         task(() -> {
