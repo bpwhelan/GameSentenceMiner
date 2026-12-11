@@ -23,6 +23,7 @@ AUTOMATIC_SOURCES = frozenset(
     }
 )
 WINDOW_NS = 1_500_000_000
+FAST_WINDOW_NS = 750_000_000
 
 
 def compact_text(text: str) -> str:
@@ -49,6 +50,7 @@ class SkipDetector:
 
     def observe(self, source: tuple, text: str, now_ns: int, *, skip_control: bool = False) -> bool:
         """Return whether the payload adds evidence (duplicates add none)."""
+        raw_text = text
         text = compact_text(text)
         activity = self.sources.setdefault(source, SourceActivity())
         previous = activity.text
@@ -62,7 +64,8 @@ class SkipDetector:
                     novel = text[length:]
                     break
         activity.text = text
-        activity.samples.append((now_ns, len(novel), not extends, skip_control))
+        multiline_batch = not extends and len(novel) >= 120 and len(raw_text.splitlines()) >= 4
+        activity.samples.append((now_ns, len(novel), not extends, skip_control, multiline_batch))
         while activity.samples and now_ns - activity.samples[0][0] > WINDOW_NS:
             activity.samples.popleft()
         self.last_activity_ns = now_ns
@@ -73,12 +76,14 @@ class SkipDetector:
         total = sum(counts)
         other = total - max(counts, default=0)
         span = now_ns - activity.samples[0][0]
-        replacements = [s for s in substantial if s[2] and now_ns - s[0] <= 750_000_000]
+        advances = [s for s in substantial if s[2]]
+        replacements = [s for s in advances if now_ns - s[0] <= FAST_WINDOW_NS]
         volume = total >= 300 and other >= 180 and span >= 150_000_000
         rapid = len(replacements) >= 4 and sum(s[1] for s in replacements) >= 100 and span >= 150_000_000
+        batched = self._batch_volume(advances, 200, 80) or self._batch_volume(replacements, 300, 55)
         controlled = [s for s in substantial if s[2] and s[3]]
         control_burst = len(controlled) >= 2 and sum(s[1] for s in controlled) >= 48 and span >= 150_000_000
-        if volume or rapid or control_burst:
+        if volume or rapid or batched or control_burst:
             self.confirmed = True
             self.last_confirmation_ns = now_ns
             self.reason = (
@@ -86,6 +91,8 @@ class SkipDetector:
                 if volume
                 else "Ctrl with changing dialogue"
                 if control_burst
+                else "batched dialogue volume"
+                if batched
                 else "rapid dialogue replacements"
             )
         suspect = other >= 48 and total >= 100 and 100_000_000 <= span <= 750_000_000
@@ -102,6 +109,16 @@ class SkipDetector:
         if len(self.sources) > 32:
             self.sources.pop(next(iter(self.sources)))
         return True
+
+    @staticmethod
+    def _batch_volume(advances: list[tuple], minimum_total: int, minimum_other: int) -> bool:
+        # Agent may flush many dialogue lines as one update. Require separate,
+        # substantial advances over real time before counting it as a burst.
+        if len(advances) < 2 or advances[-1][0] - advances[0][0] < 150_000_000:
+            return False
+        counts = [sample[1] for sample in advances]
+        total = sum(counts)
+        return total >= minimum_total and total - max(counts) >= minimum_other and any(s[4] for s in advances)
 
     def quiet(self, now_ns: int) -> bool:
         if not self.suspended:

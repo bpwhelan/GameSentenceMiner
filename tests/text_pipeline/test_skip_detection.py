@@ -41,6 +41,41 @@ def test_batched_skip_excludes_first_batches_before_stats_commit():
     assert not any(e.kind is TextEventKind.STATS_READY for e in settle(state, 4))
 
 
+def test_large_agent_batch_followed_by_smaller_advances_is_skipping():
+    state = TextCoordinatorState(skip_detection=True)
+    batch = "\n".join(["あ" * 24] * 11)
+    ingest(state, batch, 0)
+    ingest(state, "い" * 38, 0.50)
+    events = ingest(state, "う" * 57, 0.98).events
+    assert any(e.kind is TextEventKind.SKIP_STARTED for e in events)
+    assert [r.stats_status for r in state.snapshot().records] == ["skipped"] * 3
+    assert any(e.kind is TextEventKind.SKIP_ENDED for e in settle(state, 4))
+
+
+def test_large_agent_batch_and_brief_prompt_remain_eligible():
+    state = TextCoordinatorState(skip_detection=True)
+    ingest(state, "\n".join(["あ" * 24] * 11), 0)
+    ingest(state, "選択肢を選ぶ。", 0.5)
+    settle(state, 4)
+    assert all(r.stats_status == "accepted" for r in state.snapshot().records)
+
+
+def test_large_agent_batch_and_one_substantial_follow_up_can_confirm_a_burst():
+    state = TextCoordinatorState(skip_detection=True)
+    ingest(state, "\n".join(["あ" * 28] * 9), 0)
+    ingest(state, "い" * 60, 0.43)
+    assert [r.stats_status for r in state.snapshot().records] == ["skipped"] * 2
+
+
+def test_large_agent_batch_and_same_frame_fragments_remain_eligible():
+    state = TextCoordinatorState(skip_detection=True)
+    ingest(state, "\n".join(["あ" * 24] * 11), 0)
+    ingest(state, "い" * 38, 0.01)
+    ingest(state, "う" * 57, 0.02)
+    settle(state, 4)
+    assert all(r.stats_status == "accepted" for r in state.snapshot().records)
+
+
 def test_large_single_line_and_name_are_not_skipping():
     state = TextCoordinatorState(skip_detection=True)
     ingest(state, "太郎", 0)
