@@ -229,7 +229,7 @@ Runtime includes libraries compiled into the shipped web interfaces. Their usage
 | Package | Purpose | Usage | Justification |
 | --- | --- | --- | --- |
 | `Hachidori` 0.5.2 | Dictionary lookup | [`GSM_Overlay/hachidori/manifest.json`](GSM_Overlay/hachidori/manifest.json) | The overlay integrates this extension through the GSM Hachidori bridge. |
-| `Jiten Reader` 1.4.1 | Reader integration | [`GSM_Overlay/jiten.reader/manifest.json`](GSM_Overlay/jiten.reader/manifest.json) | The overlay ships the reader extension and its lookup scripts. |
+| `Jiten Reader` | Reader integration | [Pinned Chromium release](vendor/jiten-reader-release.json) | The overlay assembles the released Reader with GSM's settings bridge and parser hooks. |
 | `Jiten.Parser rewrite rules` a2fd4a6ccbbc | Japanese morphological rewrite rules | [`GSM_Overlay/third_party/jiten-parser/manifest.json`](GSM_Overlay/third_party/jiten-parser/manifest.json) | The input server applies the imported rules in language/src/jiten_rules.rs. |
 | `libasound2t64 or libasound2` distribution version | ALSA output | [`src-tauri/tauri.bundle.conf.json`](src-tauri/tauri.bundle.conf.json) | Provides the audio library on both sides of the distribution ABI transition. |
 | `libayatana-appindicator3-1` distribution version | System tray | [`src-tauri/tauri.bundle.conf.json`](src-tauri/tauri.bundle.conf.json) | Exposes the Linux tray indicator. |

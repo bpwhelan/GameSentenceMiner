@@ -30,6 +30,11 @@ test('includeSource excludes Node runtime, JS backend, build caches, sourcemaps,
   assert.equal(includeSource('dist/main/preload.d.ts'), false);
   assert.equal(includeSource('GameSentenceMiner/__pycache__/gsm.cpython-311.pyc'), false);
   assert.equal(includeSource('GSM_Overlay/input_server/target/release/gsm_overlay_server.exe'), false);
+  assert.equal(includeSource('GSM_Overlay/integrations/yomitan/js/app/frontend.js'), false);
+  assert.equal(includeSource('GSM_Overlay/integrations/jiten-reader/gsm-settings-bridge.js'), false);
+  assert.equal(includeSource('GSM_Overlay/jiten.reader/js/gsm-settings-bridge.js'), true);
+  assert.equal(includeSource('GSM_Overlay/yomitan/js/app/frontend.js'), true);
+  assert.equal(includeSource('GSM_Overlay/yomitan/js/app/frontend.upstream.js'), true);
   assert.equal(includeSource('GSM_Overlay/yomitan/test/dictionary.test.js'), false);
   assert.equal(includeSource('GSM_Overlay/out/gsm_overlay-win32-x64/gsm_overlay.exe'), false);
 });

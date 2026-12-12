@@ -22,6 +22,7 @@ runs:
       shell: bash
       run: |
         npm run test:ts -- --maxWorkers=3
+        node --test GSM_Overlay/tests/jiten_renderer.test.cjs GSM_Overlay/tests/jiten_blocks.test.cjs
         node --test scripts/hachidori-integration.test.mjs scripts/sync-hachidori.test.mjs GSM_Overlay/tests/hachidori_engine_host.test.cjs GSM_Overlay/tests/native_dictionary_transport.test.cjs GSM_Overlay/tests/text_hover.test.cjs
         node --test scripts/native-package-policy.test.mjs scripts/package-agent-runtime.test.mjs scripts/native-paths.test.mjs scripts/package-native-portable.test.mjs
     - uses: actions/upload-artifact@v4

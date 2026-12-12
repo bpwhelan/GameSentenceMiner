@@ -65,6 +65,8 @@ function ignorePackagerFile(filePath) {
     return true;
   }
 
+  if (/^integrations\/(?:yomitan|jiten-reader)(?:\/|$)/.test(relativePath)) return true;
+
   const topLevelEntry = relativePath.split('/')[0];
   return ignoredPackagerEntries.has(topLevelEntry) || ignoredPackagerFiles.has(relativePath);
 }

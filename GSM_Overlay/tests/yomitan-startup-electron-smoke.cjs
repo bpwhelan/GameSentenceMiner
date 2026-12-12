@@ -19,8 +19,9 @@ const timeout = setTimeout(() => { console.error('Yomitan startup smoke timed ou
 
 app.whenReady().then(async () => {
   const overlaySession = session.fromPath(path.join(root, 'overlay-profile'));
+  const characters = phase === 'characters' ? await require('./yomitan-character-dictionary-fixture.cjs').characterDictionaryFixture() : null;
   overlaySession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] },
-    (_details, callback) => callback({ cancel: true }));
+    (details, callback) => callback({ cancel: new URL(details.url).origin !== characters?.origin }));
   const context = vm.createContext({
     isDev: true, path, fs, __dirname: path.join(root, 'GSM_Overlay'), setTimeout, clearTimeout, console,
     dataPath: path.join(root, 'overlay-profile'),
@@ -47,7 +48,7 @@ app.whenReady().then(async () => {
     window.addEventListener('pointermove', event => { if (event.isTrusted) window.rawMoves++; });
   </script>` : '';
   const renderer = fs.readFileSync(path.join(overlay, 'index.html'), 'utf8');
-  const miningBootstrap = phase === 'mining' ? `<script>
+  const miningBootstrap = ['controller', 'mining'].includes(phase) ? `<script>
     let dictionaryReader = 'yomitan', hideYomitanAfterMine = false, yomitanShowing = false, hideOnYomitanClose = false;
     window.minedNotes = 0; window.popupHideCount = 0;
     window.addEventListener('yomitan-popup-shown', () => { yomitanShowing = true; });
@@ -97,6 +98,44 @@ app.whenReady().then(async () => {
     app.exit(0);
     return;
   }
+  if (phase === 'upgrade') {
+    const settings = new BrowserWindow({show: false, webPreferences: {session: overlaySession}});
+    await settings.loadURL(`chrome-extension://${extension.id}/settings.html`);
+    await settings.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; document.body.hidden && i < 100; i++) await new Promise(r => setTimeout(r, 40));
+      document.getElementById('gsm-overlay-recommended-settings-open-button').click();
+      const modal = document.getElementById('gsm-overlay-recommended-settings-modal');
+      for (let i = 0; i < 100; i++) {
+        if (!modal.hidden && modal.querySelector('.gsm-overlay-recommended-settings-pack-checkbox')) return;
+        await new Promise(r => setTimeout(r, 40));
+      }
+      throw Error('GSM recommended settings did not open with selectable packs');
+    })()`);
+    settings.destroy();
+  }
+  if (phase === 'characters') {
+    const settings = new BrowserWindow({show: false, webPreferences: {session: overlaySession}});
+    await settings.loadURL(`chrome-extension://${extension.id}/settings.html`);
+    const ensure = () => settings.webContents.executeJavaScript(`(async () => {
+      const {API} = await import('./js/comm/api.js');
+      const {WebExtension} = await import('./js/extension/web-extension.js');
+      const api = new API(new WebExtension());
+      const {data} = await api.gsmYomitanApiInvoke('ensureGsmCharacterDictionary', ${JSON.stringify(characters.urls)});
+      const options = await api.optionsGetFull();
+      if (!options.profiles[0].options.dictionaries.some(d => d.name === data.title && d.enabled)) throw Error('Character dictionary not enabled');
+      return data;
+    })()`);
+    const firstImports = await Promise.all([ensure(), ensure()]);
+    assert.deepEqual(firstImports.map(result => result.action).sort(), ['imported', 'unchanged']);
+    characters.index.revision = '2';
+    assert.deepEqual(await ensure(), {action: 'updated', title: characters.index.title, revision: '2'});
+    settings.destroy();
+    characters.server.close();
+    clearTimeout(timeout);
+    console.log('PASS: GSM character dictionary import, portrait decoding, revision check and replacement');
+    app.exit(0);
+    return;
+  }
   if (phase === 'idle') {
     // With no content pages open, observe the worker without waking it. Two
     // idle periods also catch a heartbeat that fires only once at startup.
@@ -114,7 +153,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: {
     session: overlaySession, nodeIntegration: true, contextIsolation: false, backgroundThrottling: false, webSecurity: false,
   } });
-  if (['auto-hide', 'mining'].includes(phase)) {
+  if (['auto-hide', 'controller', 'mining'].includes(phase)) {
     const settings = new BrowserWindow({ show: false, webPreferences: { session: overlaySession } });
     await settings.loadURL(`chrome-extension://${extension.id}/settings.html`);
     await settings.webContents.executeJavaScript(`(async () => {
@@ -127,7 +166,7 @@ app.whenReady().then(async () => {
       scanning.autoHideResults = true;
       scanning.hideDelay = 80;
       scanning.hidePopupOnCursorExit = false;
-      if (${phase === 'mining'}) {
+      if (${['controller', 'mining'].includes(phase)}) {
         scanning.hidePopupOnCursorExit = true;
         scanning.hidePopupOnCursorExitDelay = 50;
         profile.anki.enable = true;
@@ -135,6 +174,9 @@ app.whenReady().then(async () => {
         profile.anki.cardFormats = [{...profile.anki.cardFormats[0], type: 'term', deck: 'Fixture', model: 'Fixture',
           fields: {Word: {value: '{expression}', overwriteMode: 'overwrite'},
             Screenshot: {value: '{screenshot}', overwriteMode: 'overwrite'}}}];
+        if (${phase === 'controller'}) {
+          profile.anki.cardFormats.push({...profile.anki.cardFormats[0], name: 'Second format', deck: 'Fixture 2'});
+        }
       }
       await api.setAllSettings(options, 'gsm-auto-hide-smoke');
     })()`);
@@ -248,17 +290,41 @@ app.whenReady().then(async () => {
           throw new Error('A forwarded mouse scan dismissed the controller auto-lookup');
         }
       }
+      Object.assign(window, {fixtureHandler: handler, fixtureBlock: block, fixtureWait: wait});
       window.removeEventListener('yomitan-popup-hidden', onHidden);
+    })()`);
+    // Inspect the extension DOM in its own renderer, as in the native cross-origin popup.
+    const waitForPopup = (condition) => popup.executeJavaScript(`(async () => {
+      for (let i = 0; i < 100; i++) {
+        const selected = document.querySelector('.gsm-controller-selected-action');
+        const save = document.querySelector('[data-action="save-note"]');
+        if (${condition}) return true;
+        await new Promise(resolve => setTimeout(resolve, 30));
+      }
+      throw Error('Popup action assertion failed: ' + ${JSON.stringify(condition)} + ' ' +
+        JSON.stringify([...document.querySelectorAll('.action-button')].map(b => [b.dataset.action, b.disabled, b.className])));
+    })()`);
+    await waitForPopup('save && !save.disabled');
+    await win.webContents.executeJavaScript('fixtureHandler.resetDictionaryPopupActionSelection()');
+    await waitForPopup('selected === save');
+    await win.webContents.executeJavaScript('fixtureHandler.processRightStickHorizontalForPopup(1, 0.5)');
+    await waitForPopup('selected && selected !== save');
+    await win.webContents.executeJavaScript('fixtureHandler.processRightStickHorizontalForPopup(0, 0.5); fixtureHandler.processRightStickHorizontalForPopup(-1, 0.5)');
+    await waitForPopup('selected === save');
+    await win.webContents.executeJavaScript(`(async () => {
+      const handler = window.fixtureHandler, wait = window.fixtureWait, block = window.fixtureBlock;
+      handler.confirmSelection();
+      await wait(() => window.minedNotes === 1, 'Controller confirm did not mine the selected entry');
       handler.deactivateNavigation();
       await wait(() => !handler.dictionaryPopupVisible, 'Controller exit did not close the popup');
       handler.destroy();
-      await delay(50);
+      await new Promise(resolve => setTimeout(resolve, 50));
       window.popupShown = false;
       const r = block.firstElementChild.getBoundingClientRect();
       hoverFixture.forward({ x: r.x + r.width / 2, y: r.y + r.height / 2, buttons: 0 });
       await wait(() => window.popupShown, 'Mouse lookup did not resume after controller navigation');
     })()`);
-    console.log('PASS: controller activation and repeated Jiten jumps retain auto-lookups; mouse scanning resumes on exit');
+    console.log('PASS: controller activation, Jiten word jumps, right-stick action selection, confirm-to-mine and mouse handoff');
     win.destroy(); clearTimeout(timeout); app.exit(0); return;
   }
   if (phase === 'mining') {

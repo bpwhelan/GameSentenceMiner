@@ -128,6 +128,8 @@ GSM_Overlay/overlay_ideas.txt
 GSM_Overlay/index_legacy.html
 GSM_Overlay/gamepad_legacy.js
 /GSM_Overlay/input_server/target
+/GSM_Overlay/yomitan/
+/GSM_Overlay/jiten.reader/
 /GSM_Overlay/input_server/bin/linux/
 /GSM_Overlay/input_server/bin/darwin/
 /GSM_Overlay/input_server/bin/win32/
@@ -193,3 +195,4 @@ electron-src/assets/prerelease.json
 /clients/android/local.properties
 /clients/steam-deck/capture/target/
 /clients/steam-deck/dist/
+/GSM_Overlay/owotan/

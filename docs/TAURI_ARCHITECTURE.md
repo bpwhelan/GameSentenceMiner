@@ -185,10 +185,9 @@ behavior, as they can suppress lookups.
 
 To restore configurable Home gestures, remove the two marker attributes from
 `ReadingPane.tsx` and the footer hint. Overlay and nested dictionary popups never
-receive those markers. Yomitan source changes live in the sibling
-`../yomitan-gsm/ext/js/language/text-scanner.js`, with regression tests in
-`../yomitan-gsm/test/gsm-home-scan.test.js`; rebuild using that repository's
-`local-build-chrome-overlay.ps1`. Hachidori's helper is in
+receive those markers. The Yomitan scanner adapter is in
+`GSM_Overlay/integrations/yomitan/js/language/text-scanner.js`. Rebuild it with
+`npm run build:yomitan`. Hachidori's helper is in
 `GSM_Overlay/integrations/hachidori/bridge.js` and all upstream hooks remain in
 `scripts/hachidori-integration.mjs`; regenerate with the documented integration
 command. Do not edit generated dictionary files to undo the behavior.

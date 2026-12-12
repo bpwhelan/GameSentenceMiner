@@ -1,8 +1,3 @@
-GSM_Overlay/yomitan/** linguist-vendored
-
-# Prevent CRLF churn when updating vendored Yomitan files on Windows.
-GSM_Overlay/yomitan/** text eol=lf
-
 # Keep repo source files consistent.
 *.css   text eol=lf
 *.html  text eol=lf
@@ -18,3 +13,8 @@ GSM_Overlay/yomitan/** text eol=lf
 *.png binary
 *.wasm binary
 *.onnx binary
+
+# Preserve the released extension exactly, including its original line endings.
+vendor/yomitan/** -text linguist-vendored
+vendor/owotan/** -text linguist-vendored
+vendor/jiten-reader/** -text linguist-vendored

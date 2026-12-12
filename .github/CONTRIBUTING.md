@@ -23,5 +23,5 @@ Run checks appropriate to your change:
 - `npm run build:tauri`, then `node scripts/test-native-desktop.mjs overlay yomitan hachidori` for native integration.
 
 Follow [AGENTS.md](../AGENTS.md) for localization, vendor source ownership and
-[restart handoff](../docs/AGENT_RESTART.md). Yomitan and Hachidori output must be
-regenerated from their sources, not patched in place.
+[restart handoff](../docs/AGENT_RESTART.md). Regenerate Yomitan, Jiten Reader
+and Hachidori from their sources when changing a bundled extension.

@@ -13,9 +13,9 @@ The desktop entry point is in `src-tauri/`. Edit backend features in the Rust wo
 
 ## Yomitan and Jiten Reader Edit Workflow
 
-- Edit Yomitan in the `bpwhelan/yomitan-gsm` fork under `ext/`. Edit Jiten Reader in `bpwhelan/JitenReader-GSM` under `src/`.
-- Each fork contains `local-build-chrome-overlay.ps1`. Run it from the fork with `-GsmRoot <path-to-GameSentenceMiner>` to rebuild and sync its generated extension into the intended checkout.
-- Fetch upstream tags when updating Yomitan. Its build uses the newest version tag merged into the fork.
+- Keep the released Yomitan extension in `vendor/yomitan/` byte-for-byte identical to its published Chrome ZIP. Keep GSM behavior in `GSM_Overlay/integrations/yomitan/`.
+- Run `npm run build:yomitan` to assemble the extension at `GSM_Overlay/yomitan/`. To update the pinned release, run `node scripts/sync-yomitan.mjs <upstream-version>`. See [the integration and verification guide](GSM_Overlay/yomitan_update_instructions.md).
+- Keep `vendor/jiten-reader/` byte-for-byte identical to the released Jiten Reader Chromium ZIP. Edit GSM behavior in `GSM_Overlay/integrations/jiten-reader/` and run `npm run build:jiten-reader` to assemble `GSM_Overlay/jiten.reader/`. Use `node scripts/sync-jiten-reader.mjs <upstream-version>` for updates. See [the Jiten Reader guide](GSM_Overlay/JITEN_REQUESTS.md#updating-the-bundled-reader).
 
 ## Hachidori Integration Workflow
 

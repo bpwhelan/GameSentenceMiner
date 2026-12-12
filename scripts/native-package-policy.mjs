@@ -67,6 +67,7 @@ export function includeSource(relative, platform = process.platform) {
   if (/^(?:electron-src\/)?assets\/qt(?:\/|$)/.test(name)) return false;
   if (name === 'assets/scripts/legacy_dictionary_export.py' || name.startsWith('assets/scripts/vendor/chromium-reader') || name.startsWith('assets/scripts/vendor/simple-snappy')) return false;
   if (name === 'GSM_Overlay/window.js') return false;
+  if (/^GSM_Overlay\/integrations\/(?:yomitan|jiten-reader)(?:\/|$)/.test(name)) return false;
   if (name.endsWith('/mecab_bridge.py') || /(?:^|\/)system_(?:small|core|full)\.dic$/.test(name)) return false;
   return true;
 }

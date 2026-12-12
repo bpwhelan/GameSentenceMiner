@@ -5,6 +5,35 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { textContainsJapanese } = require('../furigana_utils');
 
+test('the assembled Reader keeps its extension identity and parser page scope', () => {
+  const directory = path.join(__dirname, '../jiten.reader');
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
+  assert.equal(manifest.key, 'RDnU8X9qESWlTcGD55Vsdlfna93HJo1g');
+  assert.equal(manifest.name, 'Jiten Reader for GSM Overlay');
+  const scripts = manifest.content_scripts.find(entry => entry.js.includes('js/ajb.js')).js;
+  assert.ok(scripts.includes('js/gsm-settings-bridge.js'));
+  assert.ok(scripts.every(file => fs.existsSync(path.join(directory, file))));
+
+  const source = fs.readFileSync(path.join(directory, 'js/ajb.js'), 'utf8');
+  const start = source.indexOf('const isBuiltInReader =');
+  const end = source.indexOf('\n})();', start);
+  assert.ok(start >= 0 && end > start);
+  for (const [scope, url, builtIn, expected] of [
+    [undefined, 'file:///overlay.html', false, 1],
+    ['feed', 'file:///home.html', false, 0],
+    ['disabled', 'file:///settings.html', false, 0],
+    [undefined, 'about:blank', false, 0],
+    [undefined, 'file:///reader.html', true, 0],
+  ]) {
+    let starts = 0;
+    vm.runInNewContext(source.slice(start, end), {
+      document: { documentElement: { dataset: { gsmReaderScope: scope } }, querySelector: () => builtIn },
+      location: { href: url }, AJB: class { constructor() { starts++; } },
+    });
+    assert.equal(starts, expected, url);
+  }
+});
+
 test('shipped Reader bundles reuse one request ID across retries', async () => {
   for (const name of ['background-worker.js', 'settings.js']) {
     const source = fs.readFileSync(path.join(__dirname, '../jiten.reader/js', name), 'utf8');
