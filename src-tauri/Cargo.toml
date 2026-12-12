@@ -54,6 +54,7 @@ url = "2"
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
 dirs = "6"
 regex = "1"
+unicode-segmentation = "1"
 caseless = "0.2"
 web_atoms = "0.3"
 gsm-text-preview = { path = "../native/gsm-text-preview" }

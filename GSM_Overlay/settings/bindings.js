@@ -726,12 +726,6 @@ const SETTING_BINDING_DEFINITIONS = [
     min: 0.25,
     max: 1,
   }),
-  createNumberBinding("minimum_character_size", "#minimum_character_size", {
-    fallback: 0,
-    min: 0,
-    max: 500,
-    integer: true,
-  }),
   createCheckboxBinding("scan_on_overlay_activation", "#scan_on_overlay_activation"),
   createCheckboxBinding("text_appears_instantly", "#text_appears_instantly"),
   createCheckboxBinding("adaptive_ocr_retries", "#adaptive_ocr_retries"),
@@ -852,7 +846,7 @@ const SETTING_BINDING_DEFINITIONS = [
   createCheckboxBinding("openSettingsOnStartup", "#openSettingsOnStartup"),
   ...(dictionarySettingsInDesktop ? [] : [
     createSelectBinding("dictionaryReaderSelection", "#dictionaryReaderSelection", {
-      normalize: (value) => (value === "hachidori" ? "hachidori" : "yomitan"),
+      normalize: (value) => (["owotan", "hachidori"].includes(value) ? value : "yomitan"),
       afterApply: () => syncDictionaryReaderUi(),
     }),
   ]),

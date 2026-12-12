@@ -100,7 +100,7 @@
     "renameProfile": "重命名配置文件",
     "deleteProfile": "删除配置文件",
     "newSceneProfile": "新建场景专用配置文件",
-    "fields": { "overlay_use_overlay_area_config": "使用已保存的叠加层 OCR 区域", "overlay_base_scale": "叠加层 OCR 采集缩放比例", "obs_capture_magpie_output": "Magpie 缩放所选游戏时捕获缩放后的画面", "advanced_allow_automatic_browser_mute": "允许自动静音浏览器", "ai_auto_generate_character_summary": "自动生成角色简介" }
+    "fields": { "anki_tag_tts_cards": "GSM 保存合成语音时添加 tts 标签", "anki_field_grouping_tags": "包含带有以下任一标签的笔记", "overlay_use_overlay_area_config": "使用已保存的叠加层 OCR 区域", "overlay_base_scale": "叠加层 OCR 采集缩放比例", "obs_capture_magpie_output": "Magpie 缩放所选游戏时捕获缩放后的画面", "advanced_allow_automatic_browser_mute": "允许自动静音浏览器", "ai_auto_generate_character_summary": "自动生成角色简介" }
   },
   "gameLauncher": {
     "mode": "启动方式",
@@ -194,7 +194,9 @@
       "addGame": "添加游戏",
       "addGameHint": "捕获其他窗口、显示器或采集卡。",
       "overlayHint": "在游玩时查词并收集例句。",
-      "connections": "连接状态"
+      "connections": "连接状态",
+      "session": "会话",
+      "profileHelp": "关于配置文件"
     },
     "status": {
       "title": "状态",
@@ -796,9 +798,11 @@
       "iconAnimeGirl": "动漫女孩",
       "iconJacked": "肌肉",
       "iconCursed": "诡异",
+      "iconMetalSlime": "金属史莱姆",
       "iconAnimeGirlTray": "动漫女孩（含托盘图标）",
       "iconJackedTray": "肌肉（含托盘图标）",
       "iconCursedTray": "诡异（含托盘图标）",
+      "iconMetalSlimeTray": "金属史莱姆（含托盘图标）",
       "iconRandom": "随机",
       "iconRandomTray": "随机（含托盘图标）",
       "language": "显示语言（AI）：",
@@ -1644,13 +1648,11 @@
   },
   "speechRecognition": {
     "workspace": {
-      "title": "Windows 语音",
-      "brandHint": "语音识别",
       "capture": "实时转录",
       "captureHelp": "从所选 OBS 场景中的游戏识别语音对话。",
       "advanced": "高级设置",
       "activity": "运行日志",
-      "navigation": "Windows 语音视图",
+      "navigation": "语音识别视图",
       "session": "语音识别会话",
       "unsaved": "有未保存的更改",
       "transcript": "识别的对话",
@@ -1660,7 +1662,7 @@
       "empty": "开始语音识别后，对话将显示在此处。",
       "forwarding": "识别的对话会应用 GSM 的文本处理规则。"
     },
-    "title": "Windows Speech Recognition",
+    "title": "语音识别",
     "subtitle": "Run speech recognition for the current OBS scene and send recognized dialogue through GSM's text pipeline.",
     "experimental": "Experimental · Windows only",
     "loading": "Loading speech recognition workspace...",

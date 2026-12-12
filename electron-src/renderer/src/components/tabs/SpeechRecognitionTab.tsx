@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
 import "./SpeechRecognitionTab.css";
 
+import { useActiveScene } from "../../lib/useActiveScene";
 import { useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { originCategory, splitLogOrigin } from "../../lib/logFormat";
@@ -84,18 +85,6 @@ const SPEECH_VIEWS = [
   },
 ] as const;
 
-function toObsScenes(value: unknown): ObsScene[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((scene): scene is ObsScene =>
-    Boolean(
-      scene &&
-        typeof scene === "object" &&
-        typeof (scene as ObsScene).id === "string" &&
-        typeof (scene as ObsScene).name === "string",
-    ),
-  );
-}
-
 function normalizeStatus(value: unknown): WindowsSpeechStatus {
   if (!value || typeof value !== "object") return DEFAULT_STATUS;
   const payload = value as Partial<WindowsSpeechStatus>;
@@ -115,73 +104,35 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<SpeechView>("capture");
   const transcriptRef = useRef<HTMLDivElement>(null);
-  const [scenes, setScenes] = useState<ObsScene[]>([]);
-  const [selectedSceneId, setSelectedSceneId] = useState("");
-  const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const activeScene = useActiveScene(active);
+  const [profile, setProfile] = useState<WindowsSpeechSnapshot | null>(null);
+  const [drafts, setDrafts] = useState(() => new Map<string, WindowsSpeechSettings>());
+  const draft = activeScene ? drafts.get(activeScene.id) : undefined;
+  const savedSettings = activeScene && profile?.scene.id === activeScene.id ? profile.settings : null;
+  const settings = draft ?? savedSettings ?? DEFAULT_SETTINGS;
   const [status, setStatus] = useState(DEFAULT_STATUS);
   const [logs, setLogs] = useBufferedState<SpeechLogLine[]>([], active);
-  const [loaded, setLoaded] = useState(false);
-  const [loadingScene, setLoadingScene] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "start" | "stop">("");
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const settingsRef = useRef(settings);
   const logIdRef = useRef(0);
   const consoleRef = useRef<HTMLDivElement>(null);
 
-  const selectedScene = useMemo(
-    () => scenes.find((scene) => scene.id === selectedSceneId) ?? null,
-    [scenes, selectedSceneId],
-  );
-
-  const loadScene = useCallback(
-    async (scene: ObsScene) => {
-      setLoadingScene(true);
-      try {
-        const snapshot = await invokeIpc<WindowsSpeechSnapshot>("speech-recognition.loadScene", {
-          scene,
-        });
-        if (!snapshot.success) {
-          setNotice({ type: "error", text: snapshot.error || t("speechRecognition.loadFailed") });
-          return;
-        }
-        settingsRef.current = snapshot.settings;
-        setSettings(snapshot.settings);
-        setDirty(false);
-        setNotice(null);
-      } catch {
-        setNotice({ type: "error", text: t("speechRecognition.loadFailed") });
-      } finally {
-        setLoadingScene(false);
-      }
-    },
-    [t],
-  );
-
-  const refreshScenes = useCallback(async () => {
-    try {
-      const [sceneResponse, activeScene] = await Promise.all([
-        invokeIpc<unknown>("obs.getScenes"),
-        invokeIpc<ObsScene | null>("obs.getActiveScene"),
-      ]);
-      const nextScenes = toObsScenes(sceneResponse);
-      const nextScene =
-        (activeScene && nextScenes.find((scene) => scene.id === activeScene.id)) ??
-        nextScenes[0] ??
-        null;
-      setScenes(nextScenes);
-      setSelectedSceneId(nextScene?.id ?? "");
-      if (nextScene) {
-        await loadScene(nextScene);
-      }
-    } catch {
-      setScenes([]);
-      setSelectedSceneId("");
-      setNotice({ type: "error", text: t("speechRecognition.scenesLoadFailed") });
-    } finally {
-      setLoaded(true);
-    }
-  }, [loadScene, t]);
+  useEffect(() => {
+    setProfile(null);
+    setNotice(null);
+    if (!active || !activeScene) return;
+    let cancelled = false;
+    void invokeIpc<WindowsSpeechSnapshot>("speech-recognition.loadScene", { scene: activeScene })
+      .then(snapshot => {
+        if (cancelled) return;
+        if (snapshot.success) setProfile(snapshot);
+        else setNotice({ type: "error", text: snapshot.error || t("speechRecognition.loadFailed") });
+      })
+      .catch(() => {
+        if (!cancelled) setNotice({ type: "error", text: t("speechRecognition.loadFailed") });
+      });
+    return () => { cancelled = true; };
+  }, [active, activeScene, t]);
 
   useEffect(() => {
     const offStatus = onIpc("speech-recognition.status", (_event, payload) => {
@@ -207,9 +158,8 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
 
   useEffect(() => {
     if (!active) return;
-    void refreshScenes();
     void invokeIpc("speech-recognition.getStatus");
-  }, [active, refreshScenes]);
+  }, [active]);
 
   useEffect(() => {
     const consoleElement = consoleRef.current;
@@ -219,81 +169,54 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [logs, workspaceView, active]);
 
-  const updateSettings = useCallback((patch: Partial<WindowsSpeechSettings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch };
-      settingsRef.current = next;
+  const updateSettings = (patch: Partial<WindowsSpeechSettings>) => {
+    if (!activeScene) return;
+    setDrafts(current => {
+      const previous = current.get(activeScene.id) ?? settings;
+      return new Map(current).set(activeScene.id, { ...previous, ...patch });
+    });
+    setNotice(null);
+  };
+
+  const markSaved = useCallback((scene: ObsScene, saved: WindowsSpeechSettings) => {
+    setProfile(current => current?.scene.id === scene.id ? { ...current, settings: saved } : current);
+    setDrafts(current => {
+      if (current.get(scene.id) !== saved) return current;
+      const next = new Map(current);
+      next.delete(scene.id);
       return next;
     });
-    setDirty(true);
-    setNotice(null);
   }, []);
 
-  const persistScene = useCallback(
-    async (scene: ObsScene, nextSettings: WindowsSpeechSettings, showNotice: boolean) => {
-      const result = await invokeIpc<CommandResult>("speech-recognition.saveScene", {
-        scene,
-        settings: nextSettings,
-      });
-      if (!result.success) {
-        setNotice({ type: "error", text: result.error || t("speechRecognition.saveFailed") });
-        return false;
-      }
-      setDirty(false);
-      if (showNotice) {
-        setNotice({
-          type: "success",
-          text: t("speechRecognition.savedForScene", { scene: scene.name }),
-        });
-      }
-      return true;
-    },
-    [t],
-  );
-
   const save = useCallback(async () => {
-    if (!selectedScene) return;
+    if (!activeScene || !draft) return;
     setBusy("save");
     try {
-      await persistScene(selectedScene, settingsRef.current, true);
+      const result = await invokeIpc<CommandResult>("speech-recognition.saveScene", {
+        scene: activeScene, settings: draft,
+      });
+      if (result.success) {
+        markSaved(activeScene, draft);
+        setNotice({ type: "success", text: t("speechRecognition.savedForScene", { scene: activeScene.name }) });
+      } else {
+        setNotice({ type: "error", text: result.error || t("speechRecognition.saveFailed") });
+      }
     } catch {
       setNotice({ type: "error", text: t("speechRecognition.saveFailed") });
     } finally {
       setBusy("");
     }
-  }, [persistScene, selectedScene, t]);
-
-  const switchScene = useCallback(
-    async (sceneId: string) => {
-      const nextScene = scenes.find((scene) => scene.id === sceneId);
-      if (!nextScene) return;
-      setBusy("save");
-      try {
-        if (dirty && selectedScene) {
-          const saved = await persistScene(selectedScene, settingsRef.current, false);
-          if (!saved) return;
-        }
-        setSelectedSceneId(sceneId);
-        await invokeIpc("obs.switchScene.id", sceneId);
-        await loadScene(nextScene);
-      } catch {
-        setNotice({ type: "error", text: t("speechRecognition.sceneSwitchFailed") });
-      } finally {
-        setBusy("");
-      }
-    },
-    [dirty, loadScene, persistScene, scenes, selectedScene, t],
-  );
+  }, [activeScene, draft, markSaved, t]);
 
   const start = useCallback(async () => {
-    if (!selectedScene) return;
+    if (!activeScene || !savedSettings) return;
     setBusy("start");
     setNotice(null);
     setStatus((current) => ({ ...current, state: "starting", error: "" }));
     try {
       const result = await invokeIpc<CommandResult>("speech-recognition.start", {
-        scene: selectedScene,
-        settings: settingsRef.current,
+        scene: activeScene,
+        settings,
       });
       if (!result.success) {
         const message = result.error || t("speechRecognition.startFailed");
@@ -301,7 +224,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
         setNotice({ type: "error", text: message });
         return;
       }
-      setDirty(false);
+      markSaved(activeScene, settings);
     } catch {
       setStatus((current) => ({
         ...current,
@@ -312,7 +235,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
     } finally {
       setBusy("");
     }
-  }, [selectedScene, t]);
+  }, [activeScene, markSaved, savedSettings, settings, t]);
 
   const stop = useCallback(async () => {
     setBusy("stop");
@@ -331,7 +254,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
 
   const statusLabel = t(`speechRecognition.status.${status.state}`);
   const isRunning = status.state === "running" || status.state === "starting";
-  const controlsDisabled = Boolean(busy) || loadingScene || !selectedScene;
+  const controlsDisabled = Boolean(busy) || !savedSettings;
 
   const currentView = SPEECH_VIEWS.find((view) => view.id === workspaceView)!;
   const transcriptLines = useMemo(() => {
@@ -351,7 +274,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
   }, [logs]);
 
   if (!active) return null;
-  if (!loaded)
+  if (activeScene === undefined)
     return (
       <div className="tab-panel active">
         <div className="speech-recognition-loading">{t("speechRecognition.loading")}</div>
@@ -367,48 +290,10 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
               <WorkspaceIcon name="speech" />
             </span>
             <div>
-              <strong>{t("speechRecognition.workspace.title")}</strong>
-              <span>{t("speechRecognition.workspace.brandHint")}</span>
+              <strong>{t("speechRecognition.title")}</strong>
             </div>
           </div>
           <span className="speech-experimental">{t("speechRecognition.experimental")}</span>
-          <div className="speech-scene-picker">
-            <div className="speech-scene-heading">
-              <label htmlFor="speech-scene">{t("speechRecognition.scene.label")}</label>
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                aria-label={t("speechRecognition.scene.refresh")}
-                onClick={() => void refreshScenes()}
-              >
-                <WorkspaceIcon name="updates" />
-              </button>
-            </div>
-            <select
-              id="speech-scene"
-              value={selectedSceneId}
-              disabled={Boolean(busy) || scenes.length === 0}
-              onChange={(event) => void switchScene(event.target.value)}
-            >
-              {scenes.length === 0 ? (
-                <option value="">{t("speechRecognition.scene.none")}</option>
-              ) : (
-                scenes.map((scene) => (
-                  <option
-                    key={scene.id}
-                    value={scene.id}
-                  >
-                    {scene.name}
-                  </option>
-                ))
-              )}
-            </select>
-            <p>
-              {selectedScene
-                ? t("speechRecognition.scene.savedPerScene", { scene: selectedScene.name })
-                : t("speechRecognition.scene.connectObs")}
-            </p>
-          </div>
           <WorkspaceNavigation
             prefix="speech"
             items={SPEECH_VIEWS.map((view) => ({ id: view.id, label: t(view.labelKey) }))}
@@ -437,7 +322,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
               {statusLabel}
             </div>
             <strong>
-              {status.sceneName || selectedScene?.name || t("speechRecognition.footer.noScene")}
+              {(isRunning ? status.sceneName : "") || activeScene?.name || t("speechRecognition.footer.noScene")}
             </strong>
             <p>
               {status.error ||
@@ -484,15 +369,15 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
               ) : null}
             </div>
             <div className="ws-header-actions">
-              {dirty ? (
+              {draft ? (
                 <span className="ws-state is-pending">
                   {t("speechRecognition.workspace.unsaved")}
                 </span>
               ) : null}
               <button
                 type="button"
-                className={dirty ? "ws-primary" : ""}
-                disabled={!dirty || controlsDisabled}
+                className={draft ? "ws-primary" : ""}
+                disabled={!draft || controlsDisabled}
                 onClick={() => void save()}
               >
                 {t(busy === "save" ? "speechRecognition.saving" : "speechRecognition.save")}
@@ -515,7 +400,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                     <select
                       id="speech-backend"
                       value={settings.backend}
-                      disabled={loadingScene || Boolean(busy)}
+                      disabled={controlsDisabled}
                       onChange={(event) =>
                         updateSettings({
                           backend: event.target.value === "sapi" ? "sapi" : "embedded",
@@ -531,7 +416,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                     <select
                       id="speech-language"
                       value={settings.language}
-                      disabled={loadingScene || Boolean(busy)}
+                      disabled={controlsDisabled}
                       onChange={(event) =>
                         updateSettings({ language: event.target.value === "en" ? "en" : "ja" })
                       }
@@ -621,7 +506,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                     id="speech-model-path"
                     type="text"
                     value={settings.modelPath}
-                    disabled={loadingScene || Boolean(busy)}
+                    disabled={controlsDisabled}
                     placeholder={t("speechRecognition.automatic")}
                     onChange={(event) => updateSettings({ modelPath: event.target.value })}
                   />
@@ -632,7 +517,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                     id="speech-runtime-path"
                     type="text"
                     value={settings.runtimePath}
-                    disabled={loadingScene || Boolean(busy)}
+                    disabled={controlsDisabled}
                     placeholder={t("speechRecognition.automatic")}
                     onChange={(event) => updateSettings({ runtimePath: event.target.value })}
                   />
@@ -643,7 +528,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                     id="speech-license-path"
                     type="text"
                     value={settings.licenseFile}
-                    disabled={loadingScene || Boolean(busy)}
+                    disabled={controlsDisabled}
                     placeholder={t("speechRecognition.optional")}
                     onChange={(event) => updateSettings({ licenseFile: event.target.value })}
                   />

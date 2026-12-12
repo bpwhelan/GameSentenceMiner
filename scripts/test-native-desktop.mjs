@@ -14,7 +14,7 @@ const resources = packagedRoot || root;
 const executable=nativeExecutable();
 const temp=await fs.mkdtemp(path.join(process.env.GSM_SMOKE_PARENT || os.tmpdir(),'gsm-native-smoke-'));
 const modes=process.argv.slice(2);
-const targets=modes.length?modes:['runtime','foundation','yomitan','hachidori','home','overlay'];
+const targets=modes.length?modes:['runtime','foundation','yomitan','owotan','hachidori','home','overlay'];
 
 for(const mode of targets) {
   const profile=path.join(temp,mode);await fs.mkdir(profile,{recursive:true});
@@ -329,7 +329,8 @@ for(const mode of targets) {
         advanced:{direct_websocket_port:0}}},
     }));
   }
-  if (mode === 'yomitan' || mode === 'hachidori') {
+  const dictionaryMode = ['yomitan', 'owotan', 'hachidori'].includes(mode);
+  if (dictionaryMode) {
     await createDictionaryFixture(root, path.join(profile, 'dictionary.zip'));
     seedDictionaryGame(profile);
   }
@@ -340,7 +341,7 @@ for(const mode of targets) {
     await fs.mkdir(path.join(profile,'obs-studio/config/obs-studio/basic/scenes'), {recursive: true});
     await fs.writeFile(path.join(profile,'config.json'),JSON.stringify({current_profile:'Default',configs:{Default:{obs:{open_obs:false,replay_buffer_duration_seconds:5}}}}));
   }
-  const phases=nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : mode==='yomitan'||mode==='hachidori'?['import','reopen']:['run'];
+  const phases=nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : dictionaryMode?['import','reopen']:['run'];
   let toolStamps;
   for(const phase of phases) {
     if (pythonless && phase === 'reopen') {
@@ -364,7 +365,7 @@ for(const mode of targets) {
       GSM_PROFILE_DIR:profile,
       GSM_SMOKE_TEST:'1',
       GSM_SMOKE_SUITE:mode,
-      GSM_SMOKE_DICTIONARY:mode==='yomitan'||mode==='hachidori'?mode:'',
+      GSM_SMOKE_DICTIONARY:dictionaryMode?mode:'',
       GSM_SMOKE_PHASE:phase,
       GSM_TEST_RESULT:resultFile,
     };

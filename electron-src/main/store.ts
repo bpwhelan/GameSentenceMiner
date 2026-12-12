@@ -1,4 +1,5 @@
 import Store from "electron-store";
+import { DEFAULT_VISIBLE_TABS } from "../shared/desktopTabs.js";
 import { initialOnboardingProgress, type OnboardingProgress } from '../shared/onboarding.js';
 import { migrateLegacyNotificationPreferences, normalizeNotificationPreferences, type NotificationPreferences } from '../shared/notifications.js';
 import { getLegacyNotificationFeatures } from './gsm_config.js';
@@ -62,6 +63,7 @@ interface OCRConfig {
     text_appears_instantly?: boolean;
     advanced_debug_logging?: boolean;
     useOnlineOcr?: boolean;
+    basicOcrEngine?: string;
     ocr1: string;
     ocr2: string;
     menuAreaOcrEngine?: "main" | "glens" | "bing";
@@ -202,6 +204,7 @@ interface StoreConfig {
     forceManualOcrAllProfiles: boolean; // Turn on manual OCR for every scene/profile not already set to auto OCR
     ignoreActiveSceneForOcr: boolean; // Keep auto-launched OCR running regardless of the active OBS scene
     visibleTabs: string[]; // Array of visible tab IDs
+    visibleTabsVersion: number;
     statsEndpoint: string; // Stats tab endpoint
     databaseBackupEnabled: boolean;
     databaseBackupDirectory: string;
@@ -354,7 +357,8 @@ export const store = new Store<StoreConfig>({
         runManualOCROnStartup: false,
         forceManualOcrAllProfiles: false,
         ignoreActiveSceneForOcr: false,
-        visibleTabs: ['launcher', 'stats', 'console'], // Default all tabs visible
+        visibleTabs: DEFAULT_VISIBLE_TABS,
+        visibleTabsVersion: 1,
         statsEndpoint: 'overview', // Default stats endpoint
         databaseBackupEnabled: true,
         databaseBackupDirectory: '',
@@ -370,6 +374,12 @@ export const store = new Store<StoreConfig>({
     },
     cwd: path.join(APP_BASE_DIR, 'electron')
 });
+
+if (store.get('visibleTabsVersion') < 2) {
+    const saved = store.get('visibleTabs');
+    const tabs = Array.isArray(saved) ? saved : DEFAULT_VISIBLE_TABS;
+    store.set({ visibleTabs: tabs.includes('speech') ? tabs : [...tabs, 'speech'], visibleTabsVersion: 2 });
+}
 
 // Decide before the dependency installer marks its separate setup flag complete.
 // Existing installations can opt in from Settings without an unexpected wizard.
@@ -1041,7 +1051,7 @@ export function setGameExePathForScene(sceneName: string, exePath: string): void
 }
 
 export function getVisibleTabs(): string[] {
-    return store.get("visibleTabs", ['launcher', 'stats', 'console']);
+    return store.get("visibleTabs", DEFAULT_VISIBLE_TABS);
 }
 
 export function setVisibleTabs(tabs: string[]): void {

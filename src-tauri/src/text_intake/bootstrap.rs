@@ -58,6 +58,10 @@ pub fn configure(
     s.policy.processing = std::sync::Arc::new(processing);
     s.policy.language = language;
     s.policy.max_chars = general["texthook_max_buffer_size"].as_u64().unwrap_or(3000) as usize;
+    let encounters = &config.anki.encounters;
+    s.encounters = (config.anki.enabled && encounters.enabled &&
+        ((config.audio.enabled && encounters.audio > 0) || (config.screenshot.enabled && encounters.screenshots > 0)))
+        .then(|| crate::mining::encounters::start(app, config.clone(), gsm_settings::gsm_config::dictionary_edition(doc)));
     s.native_reader = true;
     s.retention = (config.obs.replay_buffer_duration_seconds as i64).max(0) + 5;
     s.sources.configure(

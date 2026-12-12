@@ -22,6 +22,8 @@ pub(super) struct Reader {
     scan: tokio::sync::Mutex<()>,
 }
 
+type FrameReceiver = watch::Receiver<Option<Arc<Frame>>>;
+
 struct Session {
     identity: String,
     scene: String,
@@ -29,7 +31,7 @@ struct Session {
     obs_input: Option<String>,
     pending: Arc<Mutex<Option<OcrFrame>>>,
     wake: mpsc::Sender<()>,
-    ready: watch::Receiver<Option<Arc<Frame>>>,
+    ready: FrameReceiver,
     // Keep the sentences of frames actually opened on the client. Automatic
     // recognition can advance many times while the player reads one popup.
     opened: VecDeque<(Uuid, Arc<HashMap<String, String>>)>,
@@ -66,7 +68,7 @@ impl Frame {
             capture: rect,
             image_size: size,
         };
-        let mut lines = pipeline::prepare(boxes, language, 0., &projection)["data"].take();
+        let mut lines = pipeline::prepare(boxes, language, &projection)["data"].take();
         let id = Uuid::new_v4();
         let mut sentences = HashMap::new();
         for (index, line) in lines.as_array_mut().unwrap().iter_mut().enumerate() {
@@ -188,11 +190,7 @@ impl Reader {
         }
     }
 
-    fn subscribe(
-        &self,
-        identity: &str,
-        scene: &str,
-    ) -> Result<(Uuid, watch::Receiver<Option<Arc<Frame>>>), String> {
+    fn subscribe(&self, identity: &str, scene: &str) -> Result<(Uuid, FrameReceiver), String> {
         self.active
             .lock()
             .unwrap()
@@ -448,20 +446,21 @@ mod tests {
         assert!(reader.subscribe("another device", "game").is_err());
 
         for n in 0..7 {
-            let active = reader.active.lock().unwrap();
-            let s = active.as_ref().unwrap();
-            *s.pending.lock().unwrap() = Some(OcrFrame {
-                image: image::RgbaImage::new(160, 80),
-                lines: vec![TextBox {
-                    text: "日本".into(),
-                    bounds: [40., 20., 120., 60.],
-                    ..TextBox::default()
-                }],
-                language: "ja".into(),
-                captured_at: n,
-            });
-            s.wake.try_send(()).unwrap();
-            drop(active);
+            {
+                let active = reader.active.lock().unwrap();
+                let s = active.as_ref().unwrap();
+                *s.pending.lock().unwrap() = Some(OcrFrame {
+                    image: image::RgbaImage::new(160, 80),
+                    lines: vec![TextBox {
+                        text: "日本".into(),
+                        bounds: [40., 20., 120., 60.],
+                        ..TextBox::default()
+                    }],
+                    language: "ja".into(),
+                    captured_at: n,
+                });
+                s.wake.try_send(()).unwrap();
+            }
             ready.changed().await.unwrap();
             let frame = ready.borrow_and_update().clone().unwrap();
             if n == 0 {

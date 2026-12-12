@@ -72,6 +72,8 @@ beforeEach(() => {
                           { ...field, path:'anki.note_type', value:'Mining' },
                           { ...field, path: 'anki.sentence.name', value: 'Sentence' },
                             { ...field, path: 'anki.custom_tags', value: [] },
+                            { ...field, path: 'anki.tag_tts_cards', value: false },
+                            { ...field, path: 'anki.field_grouping_tags', value: ['tts', 'Study::More'] },
                             { ...field, path: 'overlay.enabled' },
                             { ...field, path: 'obs.open_obs' },
                             { ...field, path: 'text_processing.remove_numbers' },
@@ -217,7 +219,11 @@ it('exposes categories directly in the settings window', async () => {
     await render({ root: 'anki', subtab: 'tags' });
     expect(node.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Tags');
     expect(document.getElementById('mining-field-anki.custom_tags')).toBeTruthy();
+    expect(document.getElementById('mining-field-anki.tag_tts_cards')).toBeTruthy();
     expect((document.getElementById('mining-search') as HTMLInputElement).value).toBe('');
+    await render({ root: 'anki', subtab: 'field_grouping' });
+    const tags = document.getElementById('mining-field-anki.field_grouping_tags') as HTMLTextAreaElement;
+    expect(tags.value).toBe('tts\nStudy::More');
 });
 
 it('follows a queued shortcut after autosaving and keeps the selected profile', async () => {

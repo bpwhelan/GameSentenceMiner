@@ -40,11 +40,17 @@ export class Application extends UpstreamApplication {
         const api = new API(extension, null, null);
         const ready = deferPromise();
         const onReady = message => { if (message.action === 'applicationBackendReady') ready.resolve(); };
-        chrome.runtime.onMessage.addListener(onReady);
-        try {
+        if (/owotan/i.test(chrome.runtime.getManifest().name)) {
+            // OwOtan answers this request after startup. It no longer sends
+            // the separate applicationBackendReady notification.
             await extension.sendMessagePromise({action: 'requestBackendReadySignal'});
-            await ready.promise;
-        } finally { chrome.runtime.onMessage.removeListener(onReady); }
+        } else {
+            chrome.runtime.onMessage.addListener(onReady);
+            try {
+                await extension.sendMessagePromise({action: 'requestBackendReadySignal'});
+                await ready.promise;
+            } finally { chrome.runtime.onMessage.removeListener(onReady); }
+        }
         setInterval(() => { void api.heartbeat(); }, 20000);
         const {tabId, frameId} = await api.frameInformationGet();
         const crossFrame = new CrossFrameAPI(api, tabId, frameId);

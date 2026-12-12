@@ -292,7 +292,24 @@ pub(super) async fn json_report(
             Action::TomorrowGoals=>reports.tomorrow_goals(&body,timezone.as_deref()),
             Action::StatsSettings => reports.save_stats_settings(body),
             Action::DatabaseSettings => Some(reports.save_maintenance_settings(body)),
-            Action::Game(edit) => Some(reports.edit_game(edit,body)),
+            Action::Game(edit) => {
+                let refresh = match &edit {
+                    gsm_web::GameEdit::Update(id) if body["refresh_characters"] == true => {
+                        let provider = if body.get("vndb_id").is_some() { Some(super::CastProvider::Vndb) }
+                            else if body.get("anilist_id").is_some() { Some(super::CastProvider::Anilist) }
+                            else { None };
+                        provider.map(|source| super::MetadataAction::LinkedCast(id.clone(), source))
+                    }
+                    _ => None,
+                };
+                let reply = reports.edit_game(edit, body);
+                if reply.status == 200 {
+                    if let (Some(action), Some(reader)) = (refresh, reader) {
+                        tokio::spawn(async move { reader.update_metadata(action, Value::Null).await });
+                    }
+                }
+                Some(reply)
+            },
             Action::RemoveGame(id, removal) => reports.remove_game(&id,removal),
             Action::Maintenance(operation) => reports.maintenance(operation, body),
         }

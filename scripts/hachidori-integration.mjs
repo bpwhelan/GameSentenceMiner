@@ -12,6 +12,8 @@ const files = new Map([
     ['integrations/hachidori/bridge.js', 'gsm/bridge.js'],
 ]);
 const engineHostFiles = new Map([
+    ['integrations/hachidori/character-dictionary-state.js', 'gsm/character-dictionary-state.js'],
+    ['integrations/hachidori/character-dictionary.js', 'gsm/character-dictionary.js'],
     ['integrations/hachidori/engine-host.html', 'gsm/engine-host.html'],
     ['integrations/hachidori/engine-host.js', 'gsm/engine-host.js'],
     ['integrations/hachidori/memory-probe.html', 'gsm/memory-probe.html'],
@@ -169,6 +171,11 @@ export async function prepareIntegration(extensionDir) {
     scripts[0].js = scripts[0].js.filter(file => ![...files.values()].includes(file));
     scripts[0].js.splice(scripts[0].js.indexOf('content.js'), 0, ...files.values());
     const assets = new Map([['search-shell.js', Buffer.from(patchSearchShell(await fs.readFile(path.join(extensionDir, 'search-shell.js'), 'utf8')))]]);
+    const stateHook = 'import "./gsm/character-dictionary-state.js"; // GSM hook';
+    const background = (await fs.readFile(path.join(extensionDir, 'background.js'), 'utf8'))
+        .replaceAll('\r\n', '\n').replace(stateHook + '\n', '');
+    const workerImport = 'import { netflixMining } from "./background-netflix.js";';
+    assets.set('background.js', Buffer.from(replaceOnce(background, workerImport, stateHook + '\n' + workerImport)));
     assets.set('anki-mining.js', Buffer.from(patchOfflineNoteDraft(await fs.readFile(path.join(extensionDir, 'anki-mining.js'), 'utf8'))));
     assets.set('search-frame.html', Buffer.from(patchSearchFrame(await fs.readFile(path.join(extensionDir, 'search-frame.html'), 'utf8'))));
     assets.set('offscreen.js', Buffer.from(patchNativeEngine(await fs.readFile(path.join(extensionDir, 'offscreen.js'), 'utf8'))));

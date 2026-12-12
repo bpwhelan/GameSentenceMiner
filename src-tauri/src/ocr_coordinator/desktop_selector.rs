@@ -501,7 +501,7 @@ fn desktop_frame(options: &Options) -> Result<(image::RgbaImage, Space), String>
         let capture = Geometry::at(shot.left, shot.top, shot.image.dimensions());
         (shot.image, capture, target, None)
     };
-    let base_size = crate::ocr_preview::preview_size(image.width(), image.height());
+    let base_size = preview_size(image.width(), image.height());
     Ok((
         image,
         Space {
@@ -560,7 +560,7 @@ async fn initialize(
             target: bounds,
             displays: vec![Display { index: 0, bounds }],
             monitor: None,
-            base_size: crate::ocr_preview::preview_size(size.0, size.1),
+            base_size: preview_size(size.0, size.1),
         };
         (space, bytes)
     } else {
@@ -583,7 +583,7 @@ async fn initialize(
                         index: 0,
                         bounds: geometry(projection.monitor),
                     }],
-                    base_size: crate::ocr_preview::preview_size(image.width(), image.height()),
+                    base_size: preview_size(image.width(), image.height()),
                 };
                 (image, space)
             } else {
@@ -999,5 +999,35 @@ mod tests {
             json!([0.25, 0.5, 0.5, 0.25])
         );
         assert_eq!(edited["rectangles"][1]["is_black_hole"], true);
+    }
+
+    #[test]
+    fn preview_size_scales_large_captures() {
+        assert_eq!(preview_size(1920, 1080), (1440, 810));
+        assert_eq!(preview_size(1600, 900), (1280, 720));
+        assert_eq!(preview_size(1600, 1200), (1280, 960));
+        assert_eq!(preview_size(1200, 800), (1200, 800));
+        assert_eq!(preview_size(2560, 1080), (1920, 810));
+    }
+}
+
+fn preview_size(w: u32, h: u32) -> (u32, u32) {
+    let (width, height) = (f64::from(w), f64::from(h));
+    let (sx, sy) = (1280. / width, 720. / height);
+    let floor_even = |value: f64| (value as u32) & !1;
+    if sx.max(sy) >= 1. {
+        (w, h)
+    } else if sx.max(sy) <= 0.75 {
+        (floor_even(width * 0.75), floor_even(height * 0.75))
+    } else if sx >= sy {
+        (
+            1280,
+            floor_even((1280. * height / width).round_ties_even()).max(720),
+        )
+    } else {
+        (
+            floor_even((720. * width / height).round_ties_even()).max(1280),
+            720,
+        )
     }
 }

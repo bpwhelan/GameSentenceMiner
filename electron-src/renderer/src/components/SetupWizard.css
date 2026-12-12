@@ -27,7 +27,7 @@
 .setup-fields select { width: 100%; padding: 12px; background: var(--gsm-surface-0); color: var(--gsm-text-primary); border: 1px solid var(--gsm-border-default); border-radius: 8px; font: inherit; }
 .setup-note, .setup-status { font-size: 12px; line-height: 1.6; color: var(--gsm-text-secondary); }
 .setup-status { margin-top: 18px; }
-.setup-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.setup-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; margin-bottom: 18px; }
 .setup-choices button { display: grid; gap: 7px; text-align: left; padding: 15px; }
 .setup-choices button[aria-pressed=true] { border-color: var(--gsm-accent, #78b7ff); background: var(--gsm-surface-0); }
 .setup-choices span { font-size: 12px; color: var(--gsm-text-secondary); line-height: 1.45; }

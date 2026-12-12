@@ -12,7 +12,7 @@ mod file_import;
 mod media_search;
 mod stats_export;
 mod tadoku;
-pub use media_search::{MetadataAction, MediaSearch};
+pub use media_search::{CastProvider, MetadataAction, MediaSearch};
 pub use area_selector::{AreaRequest, AreaResponse};
 pub use onboarding::Setup;
 pub use reader_ai::AiAction;

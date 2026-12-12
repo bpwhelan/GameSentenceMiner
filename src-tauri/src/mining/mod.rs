@@ -12,6 +12,7 @@ pub(crate) mod media_folder;
 pub(crate) mod reader_audio;
 pub(crate) mod reader_ai;
 pub(crate) mod overlay_ai;
+pub(crate) mod encounters;
 pub mod pipeline;
 pub mod session_review;
 
@@ -94,6 +95,7 @@ pub struct MiningService {
     pub card_lane: Arc<tokio::sync::Mutex<()>>,
     pub media_queue: SentenceMediaQueue,
     pub mismatch_prompted: Mutex<HashSet<String>>,
+    pub(crate) encounter_updates: Mutex<HashSet<u64>>,
     note_claims: Mutex<NoteClaims>,
     seeded: AtomicBool,
     anki_connected: AtomicBool,
@@ -139,6 +141,7 @@ impl MiningService {
             card_lane: Arc::new(tokio::sync::Mutex::new(())),
             media_queue: Default::default(),
             mismatch_prompted: Mutex::new(HashSet::new()),
+            encounter_updates: Mutex::default(),
             note_claims: Mutex::default(),
             seeded: AtomicBool::new(false),
             anki_connected: AtomicBool::new(false),
@@ -223,6 +226,10 @@ impl MiningService {
     pub fn set_obs_replay_active(&self, active: bool) {
         self.obs_replay_active.store(active, Ordering::SeqCst);
         self.wake_monitor.notify_one();
+    }
+
+    pub(crate) async fn lock_encounter_note(&self, id: u64) -> tokio::sync::OwnedMutexGuard<()> {
+        self.media_queue.enter(vec![format!("anki-note:{id}")]).await
     }
 
     pub fn forget_note(&self, note_id: u64) {

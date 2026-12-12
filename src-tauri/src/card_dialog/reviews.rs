@@ -8,7 +8,7 @@ use gsm_mining::{
     config::{AnkiCard, ProfileConfig},
     policy::{
         image_tags, normalize_anki_sentence_line_breaks, put_selected_images_in_field,
-        sentence_for_current_card_html, windows_match,
+        sentence_for_current_card_html, windows_match, TTS_TAG,
     },
     text::{media_filename_for_game, parse_iso_to_epoch, remove_html_and_cloze_tags, GameLine},
 };
@@ -111,6 +111,12 @@ fn entries(app: &AppHandle, status: &str) -> Vec<Entry> {
     rows
 }
 
+pub(crate) fn pending_note_ids(app: &AppHandle, url: &str, profile: &str) -> HashSet<u64> {
+    entries(app, "pending").into_iter()
+        .filter(|entry| entry.data["anki_url"] == url && entry.data["anki_profile"] == profile)
+        .filter_map(|entry| entry.note_id().ok()).collect()
+}
+
 fn original_profile(app: &AppHandle, entry: &Entry) -> ProfileConfig {
     app.state::<Arc<MiningService>>()
         .named_profile(string(&entry.data["profile_name"]))
@@ -194,7 +200,11 @@ fn manifest(directory: &Path) -> Result<(Value, Option<PathBuf>, Vec<GameLine>),
 
 pub(super) fn editor(app: &AppHandle, id: &str) -> Result<Editor, String> {
     let (entry, profile) = pending(app, id)?;
-    let config = entry.config(profile);
+    let encounter_settings = profile.anki.encounters.clone();
+    let tag_tts_cards = profile.anki.tag_tts_cards;
+    let mut config = entry.config(profile);
+    config.anki.encounters = encounter_settings;
+    config.anki.tag_tts_cards = tag_tts_cards;
     let (manifest, video, lines) = manifest(&entry.path)?;
     let data = &entry.data;
     let selected_ids = names(&data["selected_ids"]);
@@ -317,6 +327,7 @@ pub(super) async fn open_in_anki(app: &AppHandle, id: &str) -> Result<Value, Str
 pub(super) async fn discard(app: &AppHandle, id: &str, delete: bool) -> Result<Value, String> {
     let (mut entry, profile) = pending(app, id)?;
     let mining = app.state::<Arc<MiningService>>();
+    let _note_guard = mining.lock_encounter_note(entry.note_id()?).await;
     let _media_guard = mining.media_queue.enter(names(&entry.data["selected_ids"])).await;
     let config = entry.config(profile);
     if delete {
@@ -336,6 +347,9 @@ pub(super) async fn discard(app: &AppHandle, id: &str, delete: bool) -> Result<V
             .forget_note(entry.note_id()?);
     }
     entry.finish()?;
+    if config.anki.encounters.enabled {
+        mining.encounter_updates.lock().unwrap().insert(entry.note_id()?);
+    }
     Ok(json!(if delete { "deleted" } else { "kept" }))
 }
 
@@ -417,6 +431,7 @@ pub(super) async fn save(
 ) -> Result<Value, String> {
     let (mut entry, _) = pending(app, id)?;
     let mining = app.state::<Arc<MiningService>>();
+    let _note_guard = mining.lock_encounter_note(entry.note_id()?).await;
     let _media_guard = mining.media_queue.enter(names(&entry.data["selected_ids"])).await;
     let url = url(config)?;
     let desktop = app.state::<DesktopState>();
@@ -517,6 +532,10 @@ pub(super) async fn save(
             },
         );
         history_audio = Some(name);
+        if settings.tag_tts_cards {
+            // Save the intended tag alongside the field snapshot so a failed tag write can be retried.
+            entry.data["review_tts_tag"] = json!(voice && meta["tts_used"] == true);
+        }
     }
     if let Some((start, end)) = animation {
         let tools = media_tools(app);
@@ -594,9 +613,17 @@ pub(super) async fn save(
     if values[5] == true && !latest.tags.iter().any(|tag| tag == "NSFW") {
         tags.push("NSFW".to_owned());
     }
+    if settings.encounters.enabled && meta["watch_encounters"] == true {
+        tags.push(gsm_mining::encounters::WATCH_TAG.into());
+    }
     let unvoiced = latest.tags.iter().any(|tag| tag == "unvoiced");
     if change_audio && settings.tag_unvoiced_cards && !voice && !unvoiced {
         tags.push("unvoiced".to_owned());
+    }
+    let tts_tag = entry.data["review_tts_tag"].as_bool();
+    let has_tts = gsm_mining::encounters::tagged(&latest, TTS_TAG);
+    if tts_tag == Some(true) && !has_tts {
+        tags.push(TTS_TAG.into());
     }
     let note_id = entry.note_id()?;
     if !fields.is_empty() {
@@ -635,11 +662,24 @@ pub(super) async fn save(
         )
         .await?;
     }
+    let mut remove = Vec::new();
     if change_audio && settings.tag_unvoiced_cards && voice && unvoiced {
+        remove.push("unvoiced");
+    }
+    if tts_tag == Some(false)
+        && has_tts
+        && !names(&entry.data["tags"])
+            .iter()
+            .chain(&gsm_mining::policy::prepare_anki_tags(config, string(&entry.data["scene"])))
+            .any(|tag| tag.eq_ignore_ascii_case(TTS_TAG))
+    {
+        remove.push(TTS_TAG);
+    }
+    if !remove.is_empty() {
         call(
             &anki,
             "removeTags",
-            json!({"notes":[note_id],"tags":"unvoiced"}),
+            json!({"notes":[note_id],"tags":remove.join(" ")}),
         )
         .await?;
     }
@@ -685,6 +725,9 @@ pub(super) async fn save(
     }
     entry.data["cleanup_pending"] = json!(cleanup(&anki, obsolete).await);
     entry.finish()?;
+    if settings.encounters.enabled {
+        mining.encounter_updates.lock().unwrap().insert(final_id);
+    }
     crate::anki_sync::trigger_incremental(
         app.clone(),
         url,

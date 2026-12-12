@@ -459,14 +459,12 @@ pub fn prepare(
         black_holes,
     })
 }
-/// Returns whether the size threshold removed all eligible text.
 pub fn finish(
     result: &mut Recognition,
     prepared: &Prepared,
     settings: &Value,
     replacements: &Value,
-    apply_size_threshold: bool,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let language = settings["language"]
         .as_str()
         .unwrap_or("ja")
@@ -488,7 +486,7 @@ pub fn finish(
             && prepared.black_holes.iter().any(|r| overlaps(l.bounds, r))
     }) {
         *result = Recognition::default();
-        return Ok(false);
+        return Ok(());
     }
     let in_exclusive = |b: [f64; 4]| {
         prepared.exclusive.iter().any(|r| {
@@ -523,14 +521,6 @@ pub fn finish(
         let mut keep = keep.into_iter();
         result.lines.retain(|_| keep.next().unwrap());
     }
-    let has_text = !result.lines.is_empty();
-    let sensitivity = number(settings, "furigana_filter_sensitivity", 0.);
-    if apply_size_threshold && sensitivity > 0. {
-        result.lines.retain(|l| {
-            l.bounds[2] - l.bounds[0] > sensitivity && l.bounds[3] - l.bounds[1] > sensitivity
-        });
-    }
-    let all_text_filtered = has_text && result.lines.is_empty();
     let rules: Vec<(&str, &str)> = if let Some(rules) = replacements.as_array() {
         rules
             .iter()
@@ -565,7 +555,7 @@ pub fn finish(
         .map(|l| l.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(all_text_filtered)
+    Ok(())
 }
 fn replace_literal(text: &str, from: &str, to: &str) -> String {
     if from.is_empty() {
@@ -802,17 +792,16 @@ mod tests {
             &prepared,
             &json!({"language":"ja"}),
             &json!({}),
-            true,
         )
         .unwrap();
         assert_eq!(result.text, "日本語");
         assert_eq!(result.lines[0].bounds, [200., 300., 260., 330.]);
     }
     #[test]
-    fn furigana_filter_works_for_automatic_and_manual_scans() {
+    fn automatic_furigana_filter_works_for_japanese_scans() {
         let image = RgbaImage::new(400, 200);
         let prepared = prepare(&image, &Value::Null, false, false, &json!({})).unwrap();
-        let recognized = Recognition::from_lines(vec![
+        let mut result = Recognition::from_lines(vec![
             TextBox {
                 text: "かんじ".into(),
                 bounds: [20., 18., 50., 28.],
@@ -841,56 +830,10 @@ mod tests {
                 ..Default::default()
             },
         ]);
-        for (automatic, sensitivity) in [(false, 0), (false, 20), (true, 0)] {
-            let mut result = recognized.clone();
-            let settings = json!({"language":"ja-JP","furigana_filter_sensitivity":sensitivity});
-            assert!(!finish(&mut result, &prepared, &settings, &json!([]), automatic).unwrap());
-            assert_eq!(result.text, "漢字です\n縦書きです\nかなだけ");
-            assert_eq!(result.lines[1].bounds, [300., 25., 320., 125.]);
-        }
-    }
-    #[test]
-    fn reports_when_the_furigana_filter_removes_all_eligible_text() {
-        let image = RgbaImage::new(100, 40);
-        let prepared = prepare(&image, &Value::Null, false, false, &json!({})).unwrap();
-        let mut result = line("日本語");
-        assert!(
-            finish(
-                &mut result,
-                &prepared,
-                &json!({"language":"ja","furigana_filter_sensitivity":30}),
-                &json!([]),
-                true,
-            )
-            .unwrap()
-        );
-        assert!(result.text.is_empty());
-
-        let mut result = line("日本語");
-        assert!(
-            !finish(
-                &mut result,
-                &prepared,
-                &json!({"language":"ja","furigana_filter_sensitivity":12}),
-                &json!([]),
-                true,
-            )
-            .unwrap()
-        );
-        assert_eq!(result.text, "日本語");
-
-        let mut result = line("English UI");
-        assert!(
-            !finish(
-                &mut result,
-                &prepared,
-                &json!({"language":"ja","furigana_filter_sensitivity":30}),
-                &json!([]),
-                true,
-            )
-            .unwrap()
-        );
-        assert!(result.text.is_empty());
+        let settings = json!({"language":"ja-JP"});
+        finish(&mut result, &prepared, &settings, &json!([])).unwrap();
+        assert_eq!(result.text, "漢字です\n縦書きです\nかなだけ");
+        assert_eq!(result.lines[1].bounds, [300., 25., 320., 125.]);
     }
     #[test]
     fn replacements_keep_order_and_ascii_word_boundaries() {
@@ -913,7 +856,6 @@ mod tests {
             &prepared,
             &json!({"language":"ja"}),
             &json!([["日本語", "英語"], ["英語", "翻訳"]]),
-            true,
         )
         .unwrap();
         assert_eq!(result.text, "翻訳の文章");
@@ -944,7 +886,7 @@ mod tests {
                 ..Default::default()
             },
         ]);
-        finish(&mut r, &p, &json!({"language":"ja"}), &json!([]), true).unwrap();
+        finish(&mut r, &p, &json!({"language":"ja"}), &json!([])).unwrap();
         assert_eq!(r.text, "優先");
         assert_eq!(r.lines[0].bounds, [701., 801., 780., 830.]);
     }
@@ -953,10 +895,10 @@ mod tests {
         let image = RgbaImage::new(100, 100);
         let p=prepare(&image,&json!({"rectangles":[{"coordinates":[0,0,100,100]},{"coordinates":[40,0,50,30],"is_black_hole":true}]}),false,false,&json!({})).unwrap();
         let mut r = line("日本語");
-        finish(&mut r, &p, &json!({}), &json!([]), true).unwrap();
+        finish(&mut r, &p, &json!({}), &json!([])).unwrap();
         assert!(r.text.is_empty());
         let mut r = line("English");
-        finish(&mut r, &p, &json!({"language":"ja"}), &json!([]), true).unwrap();
+        finish(&mut r, &p, &json!({"language":"ja"}), &json!([])).unwrap();
         assert!(r.text.is_empty());
     }
 }

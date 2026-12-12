@@ -1,4 +1,5 @@
 import type { IpcBridge, IpcEventLike } from "../types/global";
+import { DEFAULT_VISIBLE_TABS } from '../../../shared/desktopTabs';
 import { initialOnboardingProgress, ONBOARDING_STEPS, type OnboardingProgress, type OnboardingStep } from '../../../shared/onboarding';
 import { normalizeGameLaunchOptions } from '../../../shared/game_launcher';
 import { normalizeNotificationPreferences, NOTIFICATION_TONES, isNotificationSound, synthesizeNotificationSound } from '../../../shared/notifications';
@@ -30,7 +31,7 @@ export function getDevPreviewTab(): string | null {
   return new URLSearchParams(window.location.search).get(DEV_PREVIEW_PARAMETER);
 }
 
-function previewInvokeResult(channel: string): unknown {
+function previewInvokeResult(channel: string, args: unknown[] = []): unknown {
   const params = new URLSearchParams(window.location.search);
   const homePreview = getDevPreviewTab() === "home";
   const emptyHome = homePreview && params.get("homeState") === "empty";
@@ -48,8 +49,9 @@ function previewInvokeResult(channel: string): unknown {
       return {
         locale: params.get("locale") ?? "en",
         theme: params.get("theme") ?? "gsm-dark",
-        visibleTabs: ["speech", "launcher", "stats", "console"],
+        visibleTabs: DEFAULT_VISIBLE_TABS,
         runOverlayWithActiveGame: homePreview,
+        isDev: true,
       };
     case "obs.getScenes":
       return emptyHome ? [] : homePreview ? homeScenes : [PREVIEW_SCENE];
@@ -96,6 +98,7 @@ function previewInvokeResult(channel: string): unknown {
         anki_connected: !offlineHome,
         anki_beacon_connected: !offlineHome && params.get("homeState") !== "beacon",
         clipboard_enabled: false,
+        clipboard_state: "disabled",
         websockets_connected: offlineHome ? {} : { "ws://127.0.0.1:6677": "GSM OCR" },
         last_line_received: offlineHome ? undefined : new Date(Date.now() - 12000).toISOString(),
       } : null;
@@ -112,7 +115,7 @@ function previewInvokeResult(channel: string): unknown {
         ],
       };
     case "ocr.getActiveSceneSettings":
-      return { furigana_filter_sensitivity: 35 };
+      return {};
     case "ocr.get-running-state":
       return { isRunning: false, mode: null, source: "preview" };
     case "ocr.get-ocr-config":
@@ -147,6 +150,93 @@ function previewInvokeResult(channel: string): unknown {
       return { status: "success", scripts: ["C:\\GSM\\scripts\\PC - Agent Preview.js"] };
     case "settings.resolveAgentScriptForScene":
       return { status: "success", path: "C:\\GSM\\scripts\\PC - Agent Preview.js" };
+    case "reader.history":
+      if (!homePreview || emptyHome || params.get("homeState") === "empty-feed") {
+        return { lines: [], hasMore: false, nextCursor: null };
+      }
+      return {
+        hasMore: false,
+        nextCursor: null,
+        lines: [
+          {
+            id: "preview-hist-1",
+            sessionId: "prev-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "夕暮れの校舎に、チャイムの音が静かに響いていた。",
+            capturedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            timestamp: Date.now() - 3_600_000,
+            rowid: 1,
+          },
+          {
+            id: "preview-hist-2",
+            sessionId: "prev-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「ねえ、少しだけ遠回りして帰らない？」",
+            capturedAt: new Date(Date.now() - 3_540_000).toISOString(),
+            timestamp: Date.now() - 3_540_000,
+            rowid: 2,
+          },
+          {
+            id: "preview-line-1",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「大丈夫。きっと、うまくいくよ。」",
+            translation: "It's okay. I'm sure everything will work out.",
+            capturedAt: new Date(Date.now() - 180_000).toISOString(),
+            timestamp: Date.now() - 180_000,
+            rowid: 3,
+          },
+          {
+            id: "preview-line-2",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "窓の向こうで、雨が静かに降っている。\nもう少しだけ、ここで待っていよう。",
+            capturedAt: new Date(Date.now() - 120_000).toISOString(),
+            timestamp: Date.now() - 120_000,
+            rowid: 4,
+          },
+          {
+            id: "preview-line-3",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「明日、またここで会おう。」",
+            capturedAt: new Date(Date.now() - 30_000).toISOString(),
+            timestamp: Date.now() - 30_000,
+            rowid: 5,
+          },
+        ],
+      };
+    case "reader.request":
+      if (args[0] === "state") {
+        const hasSession = homePreview && !emptyHome && params.get("homeState") !== "empty-feed";
+        return {
+          session_id: "preview-session",
+          selected_ids: [],
+          timed_out_ids: [],
+          text_intake_paused: false,
+          session_stats: hasSession
+            ? {
+                game_name: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+                session_active: true,
+                session_start_time: Date.now() / 1000 - 754,
+                last_line_time: Date.now() / 1000 - 30,
+                values: {
+                  total_characters: 1420,
+                  chars_per_hour: 6780,
+                  active_reading_time: 754,
+                  raw_reading_time: 812,
+                  cards_mined: 3,
+                },
+              }
+            : null,
+        };
+      }
+      return {};
     case "getOverlayStatus":
       return { isRunning: false };
     case "python.getPythonInfo":
@@ -410,7 +500,7 @@ export function installDevPreviewBridge(): void {
       return (
         channel === "ocr.get-running-state"
           ? { isRunning: previewMode !== null, mode: previewMode, source: "preview" }
-          : previewInvokeResult(channel)
+          : previewInvokeResult(channel, args)
       ) as T;
     },
     send: (channel, ...args) => {

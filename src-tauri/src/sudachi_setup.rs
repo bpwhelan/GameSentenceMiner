@@ -6,6 +6,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tauri::Manager;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 pub async fn request(
@@ -106,8 +107,10 @@ impl SudachiSetup {
         };
         if install {
             let state = self.0.clone();
+            let app_handle = app.clone();
             tauri::async_runtime::spawn(async move {
                 let result = request(&url, true, edition.as_deref(), Some(&configured)).await;
+                let ready = matches!(&result, Ok(reply) if reply["state"] == "ready");
                 let mut state = state.lock().unwrap();
                 state.running = false;
                 state.error = match result {
@@ -120,6 +123,12 @@ impl SudachiSetup {
                     ),
                     Err(error) => Some(error),
                 };
+                drop(state);
+                if ready {
+                    if let Some(readings) = app_handle.try_state::<crate::reading_index::ReadingIndex>() {
+                        readings.schedule_backfill();
+                    }
+                }
             });
             return Ok(installing);
         }

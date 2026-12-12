@@ -33,6 +33,18 @@ pub struct Batch {
     dictionary: Option<String>,
 }
 
+impl crate::History {
+    /// The link picker can open before a newly added scene has any recorded lines.
+    pub fn ensure_scene_game(&self, path: &std::path::Path, scene: &str) -> Result<String> {
+        self.with_writer(path, |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let id = game_id(&tx, scene)?;
+            tx.commit()?;
+            Ok(id)
+        })
+    }
+}
+
 pub(super) fn game_id(conn: &Connection, scene: &str) -> Result<String> {
     if scene.is_empty() {
         return Ok(String::new());
@@ -163,7 +175,7 @@ impl Batch {
 
 fn invalidate_tokens(conn: &Connection, id: &str) -> Result<()> {
     // A revised frozen line can keep its media and identity. Discard only
-    // token records derived from the old text, in the same transaction.
+    // token and reading records derived from the old text, in the same transaction.
     if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_lines') WHERE name='tokenized')",
         [],
@@ -175,6 +187,13 @@ fn invalidate_tokens(conn: &Connection, id: &str) -> Result<()> {
             }
         }
         conn.execute("UPDATE game_lines SET tokenized=0 WHERE id=?", [id])?;
+    }
+    if conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_lines') WHERE name='line_reading')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        conn.execute("UPDATE game_lines SET line_reading=NULL WHERE id=?", [id])?;
     }
     Ok(())
 }

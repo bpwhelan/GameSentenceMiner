@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     window.addEventListener('yomitan-popup-shown', () => { yomitanShowing = true; });
     window.addEventListener('yomitan-popup-hidden', () => { yomitanShowing = false; window.popupHideCount++; });
     window.addEventListener('gsm-anki-note-added', () => { window.minedNotes++; });
-    ${between(renderer, '  async function closeDictionaryLookups(', '  function getGsmDictionaryUrls(')}
+    ${between(renderer, '  async function closeDictionaryLookups(', '  function isYomitanPopupElement(')}
     ${between(renderer, '  // Listen for mining success signal', '  let unHoverTimer')}
   </script>` : '';
   // Like index.html, install hover routing before Yomitan's document_idle script.
@@ -122,13 +122,19 @@ app.whenReady().then(async () => {
       const api = new API(new WebExtension());
       const {data} = await api.gsmYomitanApiInvoke('ensureGsmCharacterDictionary', ${JSON.stringify(characters.urls)});
       const options = await api.optionsGetFull();
-      if (!options.profiles[0].options.dictionaries.some(d => d.name === data.title && d.enabled)) throw Error('Character dictionary not enabled');
+      if (data.reason !== 'removed' && !options.profiles[0].options.dictionaries.some(d => d.name === data.title && d.enabled)) throw Error('Character dictionary not enabled');
       return data;
     })()`);
+    characters.index.revision = 'empty';
     const firstImports = await Promise.all([ensure(), ensure()]);
     assert.deepEqual(firstImports.map(result => result.action).sort(), ['imported', 'unchanged']);
     characters.index.revision = '2';
     assert.deepEqual(await ensure(), {action: 'updated', title: characters.index.title, revision: '2'});
+    await settings.webContents.executeJavaScript(`(async () => {
+      const {DictionaryWorker} = await import('./js/dictionary/dictionary-worker.js');
+      await new DictionaryWorker().deleteDictionary('GSM Character Dictionary', () => {});
+    })()`);
+    assert.equal((await ensure()).reason, 'removed');
     settings.destroy();
     characters.server.close();
     clearTimeout(timeout);

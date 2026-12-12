@@ -17,7 +17,7 @@ async function characterDictionaryFixture() {
     const bytes = buffer(zip);
     zip.append(JSON.stringify(index), {name: 'index.json'});
     zip.append(portrait, {name: 'portrait.png'});
-    zip.append(JSON.stringify([['試験名', 'しけんめい', '', '', 0, [
+    zip.append(JSON.stringify(index.revision === 'empty' ? [[index.title, '', '', '', 0, ['Link a game on GSM Home to look up its characters.'], 0, '']] : [['試験名', 'しけんめい', '', '', 0, [
       {type: 'structured-content', content: {tag: 'img', path: 'portrait.png'}},
     ], 1, '']]), {name: 'term_bank_1.json'});
     await zip.finalize();
@@ -25,7 +25,9 @@ async function characterDictionaryFixture() {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  return {server, origin, index, urls: {downloadUrl: origin + '/api/yomitan-dict', indexUrl: origin + '/api/yomitan-index'}};
+  const urls = {downloadUrl: origin + '/api/yomitan-dict', indexUrl: origin + '/api/yomitan-index'};
+  Object.assign(index, urls);
+  return {server, origin, index, urls};
 }
 
 module.exports = {characterDictionaryFixture};

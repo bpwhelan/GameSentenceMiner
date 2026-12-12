@@ -241,6 +241,32 @@ describe("SettingsTab data folder controls", () => {
     expect(toggle.checked).toBe(false);
   });
 
+  it("shows Metal Slime icon style options only in dev builds", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, payload?: unknown) => {
+      if (channel === "settings.getSettings") return { iconStyle: "gsm", isDev: false };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const prodOptions = Array.from(
+      container.querySelectorAll<HTMLOptionElement>("#icon-style option"),
+    ).map((opt) => opt.value);
+    expect(prodOptions).not.toContain("gsm_rare_metal_slime");
+    expect(prodOptions).not.toContain("gsm_rare_metal_slime[tray]");
+
+    invokeMock.mockImplementation(async (channel: string, payload?: unknown) => {
+      if (channel === "settings.getSettings") return { iconStyle: "gsm", isDev: true };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active={false} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const devOptions = Array.from(
+      container.querySelectorAll<HTMLOptionElement>("#icon-style option"),
+    ).map((opt) => opt.value);
+    expect(devOptions).toContain("gsm_rare_metal_slime");
+    expect(devOptions).toContain("gsm_rare_metal_slime[tray]");
+  });
+
   it("opens GPU controls in their own settings section", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-gpu")!.click());
@@ -344,16 +370,21 @@ describe("SettingsTab data folder controls", () => {
     expect(document.activeElement?.id).toBe("settings-view-python");
   });
 
-  it("preserves Windows Speech visibility when another desktop preference is saved", async () => {
-    const fallback = invokeMock.getMockImplementation()!;
-    invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "settings.getSettings") return { visibleTabs: ["speech", "stats"] };
-      return fallback(channel);
-    });
+  it("lets users hide the default Speech Recognition tab and keeps it hidden on later saves", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const label = Array.from(container.querySelectorAll("#visible-tabs-selector label"))
+      .find(option => option.textContent === "Speech Recognition");
+    const checkbox = label!.querySelector("input")!;
+    expect(checkbox.checked).toBe(true);
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
+      visibleTabs: ["launcher", "stats", "console"],
+    }));
+    invokeMock.mockClear();
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["speech", "stats"],
+      visibleTabs: ["launcher", "stats", "console"],
     }));
   });
 

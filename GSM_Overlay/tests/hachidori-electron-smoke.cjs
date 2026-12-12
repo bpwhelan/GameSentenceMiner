@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
     const setManualInteractionSuppressed = () => {}, shouldHideOverlayWhenManualInactive = () => true;
     const applyManualInactivePresentation = () => { releaseFinished = true; };
     const requestJitenReaderGradingSettings = () => {}, pushJitenGradingConfig = () => {};
-    ${between(renderer, '  async function closeDictionaryLookups', '  function getGsmDictionaryUrls')}
+    ${between(renderer, '  async function closeDictionaryLookups', '  function isYomitanPopupElement')}
     ${between(renderer, '  function handleDictionaryPopupShown', '  const HACHIDORI_EXTERNAL_LINK_RESULT_EVENT')}
     ${between(renderer, "  ipcRenderer.on('show-overlay-hotkey'", '  // Dedicated AFK hide channel')}
     for (const mode of ['toggle', 'hold', 'hybrid']) {

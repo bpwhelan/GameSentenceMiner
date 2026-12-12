@@ -21,7 +21,7 @@ use gsm_mining::policy::{
     handle_file_management, normalize_anki_sentence_line_breaks, prepare_anki_tags,
     put_selected_images_in_field, sentence_for_current_card_html, should_animate_screenshot,
     should_show_confirmation_dialog, AnkiUpdateResult, AudioEditContext, MediaAssets,
-    ScreenshotMediaItem, ScreenshotSelection,
+    ScreenshotMediaItem, ScreenshotSelection, TTS_TAG,
 };
 use gsm_mining::reuse::{CachedMedia, MediaFields, SentenceKey};
 use gsm_mining::text::{
@@ -553,6 +553,7 @@ async fn process_card(
         url: &anki_url,
     };
 
+    let _note_guard = service.lock_encounter_note(note_id).await;
     let mut card = match event
         .as_ref()
         .and_then(|e| AnkiCard::from_beacon_payload(&e.payload))
@@ -1193,6 +1194,7 @@ async fn process_card(
                             );
                         }
                         assets.audio_path = res.final_audio_output.clone();
+                        assets.audio_is_tts = res.vad_result.tts_used;
                         start_time = res.start_time;
                         end_time = res.end_time;
                         // An unvoiced clip can still be available to audition in review.
@@ -1534,16 +1536,24 @@ async fn process_card(
                         assets.prev_screenshot_path = prev_out;
                         assets.selected_prev_screenshots = prev_sel;
                     }
+                    if config.anki.encounters.enabled && meta["watch_encounters"] == true {
+                        assets.extra_tags.push(gsm_mining::encounters::WATCH_TAG.into());
+                    }
                     nsfw = items[5].as_bool().unwrap_or(false);
                     if let Some(a) = items[6].as_str() {
                         if !a.is_empty() {
                             assets.audio_path = a.to_string();
+                            assets.audio_in_anki.clear();
+                            if let Some(tts) = meta["tts_used"].as_bool() {
+                                assets.audio_is_tts = tts;
+                            }
                             assets.reused_audio = false;
                         }
                     }
                     if !use_voice {
                         assets.audio_path.clear();
                         assets.audio_in_anki.clear();
+                        assets.audio_is_tts = false;
                         assets.reused_audio = false;
                     }
                     if let Some(range) = meta.get("audio_edit_range").and_then(|v| v.as_array()) {
@@ -2131,6 +2141,11 @@ async fn process_card(
     {
         tags.push("unvoiced".to_string());
     }
+    if assets.should_tag_tts(&config.anki, &note_fields)
+        && !tags.iter().any(|tag| tag.eq_ignore_ascii_case(TTS_TAG))
+    {
+        tags.push(TTS_TAG.into());
+    }
     let remove_overlay = config.anki.remove_overlay_tag && overlay_tag;
 
     // --- Commit to AnkiConnect (either field-group merge or direct updateNoteFields) ---
@@ -2200,6 +2215,9 @@ async fn process_card(
         );
     }
 
+    if config.anki.encounters.enabled {
+        service.encounter_updates.lock().unwrap().insert(final_note_id);
+    }
     // Record initial update in durable session review if created
     let deferred_review = review_handle.is_some();
     let review_entry_id = review_handle
@@ -2257,6 +2275,7 @@ async fn process_card(
     let update_result = AnkiUpdateResult {
         success: true,
         audio_in_anki: assets.audio_in_anki.clone(),
+        audio_is_tts: assets.audio_is_tts,
         screenshot_in_anki: assets.screenshot_in_anki.clone(),
         prev_screenshot_in_anki: assets.prev_screenshot_in_anki.clone(),
         screenshot_media_in_anki: assets.screenshot_media_in_anki.clone(),

@@ -173,3 +173,31 @@ fn conflicting_indexes_roll_back_entire_adoption_and_allow_retry() {
         .unwrap();
     migrate(&mut conn, "").unwrap();
 }
+
+#[test]
+fn adds_line_reading_column_and_missing_reading_index_on_upgrade() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE game_lines (id TEXT PRIMARY KEY, game_name TEXT, line_text TEXT, timestamp REAL, language TEXT);
+         INSERT INTO game_lines (id, game_name, line_text, timestamp, language) VALUES ('l1', 'Game', '適当', 1.0, 'ja');
+         PRAGMA user_version = 5;",
+    )
+    .unwrap();
+    migrate(&mut conn, "ja").unwrap();
+    let has_col: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_lines') WHERE name='line_reading')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(has_col);
+    let has_idx: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name='idx_game_lines_missing_reading')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(has_idx);
+}

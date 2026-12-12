@@ -266,6 +266,9 @@ pub(super) fn validate_value(key: &str, value: &Value, default: &Value) -> Resul
     if !valid {
         return Err(format!("Invalid value for {key}"));
     }
+    if matches!(key, "anki.field_grouping_max_audio" | "anki.field_grouping_max_screenshots") && value.as_u64().is_none() {
+        return Err(format!("Value for {key} must be a nonnegative whole number"));
+    }
     if let Some((low, high)) = range(key) {
         if !value.as_f64().is_some_and(|n| (low..=high).contains(&n)) {
             return Err(format!("Value for {key} must be between {low} and {high}"));

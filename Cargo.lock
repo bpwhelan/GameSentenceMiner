@@ -2504,6 +2504,7 @@ dependencies = [
  "tokio-util",
  "trash",
  "tungstenite",
+ "unicode-segmentation",
  "url",
  "uuid",
  "web_atoms 0.3.0",

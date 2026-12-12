@@ -15,14 +15,6 @@ impl TextBox {
         json!({"text": self.text, "bounding_rect": bounding_rect(self.bounds),
             "is_vertical": self.vertical, "words": self.words.iter().map(Self::to_legacy).collect::<Vec<_>>()})
     }
-
-    pub fn character_size(&self) -> f64 {
-        if self.vertical {
-            self.bounds[2] - self.bounds[0]
-        } else {
-            self.bounds[3] - self.bounds[1]
-        }
-    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Recognition {
@@ -410,7 +402,6 @@ fn visual_lines(line: TextBox, language: &str) -> Vec<TextBox> {
 pub fn prepare(
     lines: Vec<TextBox>,
     language: &str,
-    minimum: f64,
     projection: &Projection,
 ) -> Value {
     let mut output = Vec::new();
@@ -425,15 +416,14 @@ pub fn prepare(
     }
     let mut lines: Vec<_> = lines
         .into_iter()
-        .filter(|l| valid(&l.bounds) && l.character_size() >= minimum && !l.text.trim().is_empty())
+        .filter(|l| valid(&l.bounds) && !l.text.trim().is_empty())
         .collect();
     lines.retain_mut(|line| {
         let count = line.words.len();
         for word in &mut line.words {
             word.vertical = line.vertical;
         }
-        line.words
-            .retain(|w| valid(&w.bounds) && w.character_size() >= minimum);
+        line.words.retain(|w| valid(&w.bounds));
         if count > 0 && line.words.is_empty() {
             return false;
         }
@@ -555,7 +545,6 @@ mod tests {
         let result = prepare(
             vec![line("テスト", [50., 50., 150., 70.])],
             "ja",
-            0.,
             &projection(),
         );
         assert!(
@@ -569,15 +558,13 @@ mod tests {
         assert_eq!(result["native_layout"], true);
     }
     #[test]
-    fn language_and_size_filters_preserve_valid_words() {
+    fn language_filter_preserves_valid_words() {
         let result = prepare(
             vec![
                 line("MENU", [0., 0., 80., 20.]),
-                line("かな", [0., 30., 80., 35.]),
                 line("日本語", [0., 60., 80., 80.]),
             ],
             "ja",
-            10.,
             &projection(),
         );
         assert_eq!(result["data"].as_array().unwrap().len(), 1);
@@ -589,7 +576,7 @@ mod tests {
             line("にほんご", [10., 18., 50., 28.]),
             line("日本語の文章", [10., 30., 130., 50.]),
         ];
-        let filtered = prepare(lines, "ja", 0., &projection());
+        let filtered = prepare(lines, "ja", &projection());
         assert_eq!(filtered["data"].as_array().unwrap().len(), 1);
         assert_eq!(filtered["data"][0]["text"], "日本語の文章");
     }
@@ -601,7 +588,6 @@ mod tests {
                 line("二つ目", [20., 110., 120., 130.]),
             ],
             "ja",
-            0.,
             &projection(),
         );
         assert_eq!(result["blocks"].as_array().unwrap().len(), 2);
@@ -611,7 +597,6 @@ mod tests {
         let result = prepare(
             vec![line("日本語", [f64::NAN, 0., 1., 2.])],
             "ja",
-            0.,
             &projection(),
         );
         assert_eq!(result["data"], json!([]));
@@ -629,7 +614,7 @@ mod tests {
             capture: [0., 0., 2560., 1440.],
             image_size: (2560, 1440),
         };
-        let output = prepare(lines, "ja", 0., &p);
+        let output = prepare(lines, "ja", &p);
         assert_eq!(output["blocks"].as_array().unwrap().len(), 1);
         assert_eq!(
             output["data"]
@@ -657,10 +642,10 @@ mod tests {
         assert_eq!(lines[1].bounds, [0., 40., 100., 60.]);
     }
     #[test]
-    fn removing_small_words_does_not_restore_them_as_a_whole_line() {
+    fn removing_invalid_words_does_not_restore_them_as_a_whole_line() {
         let mut source = line("かな", [0., 0., 100., 40.]);
-        source.words = vec![line("かな", [0., 0., 40., 4.])];
-        let result = prepare(vec![source], "ja", 10., &projection());
+        source.words = vec![line("かな", [f64::NAN, 0., 40., 4.])];
+        let result = prepare(vec![source], "ja", &projection());
         assert_eq!(result["data"], json!([]));
     }
     #[test]
@@ -695,7 +680,7 @@ mod tests {
     fn absolute_precomputed_boxes_keep_capture_origin() {
         let value = json!({"schema":"gsm_overlay_coords_v1","coordinate_space":{"mode":"absolute_screen","source_width":1000,"source_height":600,"capture_origin":{"x":-1800,"y":100}},"lines":[{"text":"日本語","bounding_rect":{"x1":0,"x2":80,"x3":80,"x4":0,"y1":20,"y2":20,"y3":40,"y4":40}}]});
         let p = projection();
-        let result = prepare(precomputed(&value, &p).unwrap(), "ja", 0., &p);
+        let result = prepare(precomputed(&value, &p).unwrap(), "ja", &p);
         assert!(
             (result["data"][0]["bounding_rect"]["x1"].as_f64().unwrap() - 120. / 1920.).abs()
                 < 1e-9

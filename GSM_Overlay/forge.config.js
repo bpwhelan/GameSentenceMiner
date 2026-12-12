@@ -17,6 +17,7 @@ const ignoredPackagerEntries = new Set([
   'scripts',
   'tests',
   'yomitan',
+  'owotan',
 ]);
 
 const ignoredPackagerFiles = new Set([
@@ -65,7 +66,7 @@ function ignorePackagerFile(filePath) {
     return true;
   }
 
-  if (/^integrations\/(?:yomitan|jiten-reader)(?:\/|$)/.test(relativePath)) return true;
+  if (/^integrations\/(?:yomitan|owotan|jiten-reader)(?:\/|$)/.test(relativePath)) return true;
 
   const topLevelEntry = relativePath.split('/')[0];
   return ignoredPackagerEntries.has(topLevelEntry) || ignoredPackagerFiles.has(relativePath);
@@ -92,7 +93,7 @@ module.exports = {
     asar: true,
     icon: isWindows ? './overlay.ico' : (isMac ? undefined : './overlay-256.png'),
     ignore: ignorePackagerFile,
-    "extraResource": ["yomitan", "hachidori", "jiten.reader", resolveInputServerExtraResource()],
+    "extraResource": ["yomitan", "owotan", "hachidori", "jiten.reader", resolveInputServerExtraResource()],
   },
   rebuildConfig: {},
   makers: [

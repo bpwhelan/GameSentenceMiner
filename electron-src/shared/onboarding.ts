@@ -21,7 +21,7 @@ export function normalizeOnboardingProgress(value: unknown): OnboardingProgress 
 }
 
 export interface DictionarySetupStatus {
-    reader: 'yomitan' | 'hachidori';
+    reader: 'yomitan' | 'owotan' | 'hachidori';
     recommended: { name: string; homepage: string } | null;
     installed: string[];
     recommendedInstalled?: boolean;

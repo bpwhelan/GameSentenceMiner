@@ -1535,6 +1535,10 @@
             loadGameKanjiGrid();
 
             showState('loaded');
+            if (location.hash === '#link-game') {
+                history.replaceState(history.state, '', location.pathname + location.search);
+                openLinkSearchModal();
+            }
         } catch (error) {
             console.error('Error loading game data:', error);
             gameDetailErrorMessage.textContent = error.message || 'Failed to load game data';

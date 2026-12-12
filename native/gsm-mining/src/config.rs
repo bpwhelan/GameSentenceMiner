@@ -186,7 +186,11 @@ pub struct AnkiConfig {
     pub field_grouping_delete_duplicate: bool,
     pub field_grouping_additional_fields: Vec<String>,
     pub field_grouping_overwrite: bool,
+    #[serde(default)]
+    pub encounters: crate::encounters::Options,
     pub tag_unvoiced_cards: bool,
+    #[serde(default)]
+    pub tag_tts_cards: bool,
     pub remove_overlay_tag: bool,
 }
 
@@ -280,7 +284,9 @@ impl Default for AnkiConfig {
                 "Tag".into(),
             ],
             field_grouping_overwrite: false,
+            encounters: Default::default(),
             tag_unvoiced_cards: false,
+            tag_tts_cards: false,
             remove_overlay_tag: false,
         }
     }
@@ -1071,9 +1077,28 @@ impl ProfileConfig {
             if let Some(v) = get_bool(a, "field_grouping_overwrite") {
                 cfg.anki.field_grouping_overwrite = v;
             }
+            cfg.anki.encounters = crate::encounters::Options {
+                enabled: get_bool(a, "field_grouping_encounters").unwrap_or(false),
+                tags: {
+                    let mut seen = HashSet::new();
+                    get_string_list(a, "field_grouping_tags")
+                        .unwrap_or_default()
+                        .iter()
+                        .flat_map(|line| line.split_whitespace())
+                        .filter(|tag| seen.insert(tag.to_lowercase()))
+                        .map(str::to_owned)
+                        .collect()
+                },
+                unvoiced: get_bool(a, "field_grouping_unvoiced").unwrap_or(false),
+                leeches: get_bool(a, "field_grouping_leeches").unwrap_or(false),
+                young: get_bool(a, "field_grouping_young").unwrap_or(false),
+                screenshots: get_u64(a, "field_grouping_max_screenshots").unwrap_or(3) as usize,
+                audio: get_u64(a, "field_grouping_max_audio").unwrap_or(3) as usize,
+            };
             if let Some(v) = get_bool(a, "tag_unvoiced_cards") {
                 cfg.anki.tag_unvoiced_cards = v;
             }
+            cfg.anki.tag_tts_cards = get_bool(a, "tag_tts_cards").unwrap_or(false);
             if let Some(v) = get_bool(a, "remove_overlay_tag") {
                 cfg.anki.remove_overlay_tag = v;
             }
@@ -1911,7 +1936,9 @@ mod tests {
                 "VN": {
                     "anki": {
                         "sentence": {"name": "Sentence", "enabled": false, "overwrite": true, "append": true},
-                        "field_grouping_additional_fields": "MiscInfo, Tag, miscinfo"
+                        "field_grouping_additional_fields": "MiscInfo, Tag, miscinfo",
+                        "field_grouping_tags": [" tts ", "", "TTS", "Study::More"],
+                        "tag_tts_cards": true
                     },
                     "screenshot": {
                         "width": 1280,
@@ -1929,6 +1956,8 @@ mod tests {
         });
         let cfg = ProfileConfig::from_config_json(&doc).unwrap();
         assert_eq!(cfg.name, "VN");
+        assert!(cfg.anki.tag_tts_cards);
+        assert_eq!(cfg.anki.encounters.tags, ["tts", "Study::More"]);
         assert!(cfg.anki.sentence.enabled); // core fields forced enabled
         assert!(cfg.anki.sentence.overwrite);
         assert!(!cfg.anki.sentence.append); // overwrite + append clears append

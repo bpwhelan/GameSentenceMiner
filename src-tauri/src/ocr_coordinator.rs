@@ -1,5 +1,5 @@
 //! Native OCR coordinator owning OCR config/backups, replacements, model status,
-//! preview captures/areas, furigana preview, and OCR runtime sessions.
+//! preview captures/areas, and OCR runtime sessions.
 
 pub(crate) mod meiki;
 pub(crate) mod area_selector;
@@ -14,7 +14,7 @@ use crate::obs::Obs;
 use crate::ocr::Ocr;
 use gsm_settings::paths::owocr_config_path;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,7 +42,6 @@ pub(crate) const NATIVE_ENGINES: &[&str] = &[
 ];
 
 const MAX_AREA_BACKUPS: usize = 10;
-const SCENE_CONFIG_DEBOUNCE: Duration = Duration::from_millis(500);
 const CONTEXT_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_DELIVERY_QUEUE: usize = 16;
 
@@ -109,7 +108,6 @@ struct OcrState {
     active: Option<ActiveSession>,
     delivery_queue: VecDeque<(String, String, Value)>,
     delivery_worker_active: bool,
-    scene_debounce: HashMap<PathBuf, u64>,
 }
 
 #[derive(Default)]
@@ -205,8 +203,6 @@ fn default_ocr_config() -> Value {
         "scanRate": 0.5,
         "language": "ja",
         "ocr_screenshots": false,
-        "furigana_filter_sensitivity": 0,
-        "defaultSceneFuriganaFilterSensitivity": 0,
         "gamepadHotkeysEnabled": true,
         "manualOcrHotkey": "Ctrl+Shift+G",
         "manualOcrGamepad": "",
@@ -439,7 +435,7 @@ pub fn backup_ocr_config(area_path: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(backup_path))
 }
 
-pub fn read_scene_settings(base_dir: &Path, scene_name: &str, ocr_config: &Value) -> Value {
+pub fn read_scene_settings(base_dir: &Path, scene_name: &str) -> Value {
     let (_, settings_path) = ocr_config_paths(base_dir, scene_name);
     let _lock = OCR_FILE_LOCK.lock().unwrap();
     if let Ok(raw) = fs::read_to_string(&settings_path) {
@@ -449,47 +445,7 @@ pub fn read_scene_settings(base_dir: &Path, scene_name: &str, ocr_config: &Value
             }
         }
     }
-    let default_furi = ocr_config
-        .get("defaultSceneFuriganaFilterSensitivity")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
-    json!({ "furigana_filter_sensitivity": default_furi })
-}
-
-fn schedule_scene_settings_write(
-    state: &Arc<Mutex<OcrState>>,
-    settings_path: PathBuf,
-    payload: Value,
-) {
-    let token = {
-        let mut s = state.lock().unwrap();
-        let next = s
-            .scene_debounce
-            .get(&settings_path)
-            .copied()
-            .unwrap_or(0)
-            .wrapping_add(1);
-        s.scene_debounce.insert(settings_path.clone(), next);
-        next
-    };
-    let shared = state.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(SCENE_CONFIG_DEBOUNCE).await;
-        let still_latest = {
-            let mut s = shared.lock().unwrap();
-            let current = s.scene_debounce.get(&settings_path).copied();
-            if current == Some(token) {
-                s.scene_debounce.remove(&settings_path);
-                true
-            } else {
-                false
-            }
-        };
-        if still_latest {
-            let _lock = OCR_FILE_LOCK.lock().unwrap();
-            let _ = write_json_atomic(&settings_path, &payload);
-        }
-    });
+    json!({})
 }
 
 fn replacements_path(base_dir: &Path) -> PathBuf {
@@ -599,8 +555,7 @@ async fn build_native_ocr_config(
         .unwrap_or_else(|| "Default".to_owned());
 
     let areas = read_scene_areas(&paths.active, &scene);
-    let scene_settings = read_scene_settings(&paths.active, &scene, ocr_config);
-    let mut settings = native_ocr_settings(ocr_config, &scene_settings);
+    let mut settings = native_ocr_settings(ocr_config);
     if settings["ocr2"].as_str().is_none_or(str::is_empty) {
         settings["ocr2"] = settings["ocr1"].clone();
     }
@@ -652,17 +607,45 @@ async fn build_native_ocr_config(
     })
 }
 
+const BASIC_OCR_ENGINES: &[&str] = &["screenai", "glens", "oneocr", "meikiocr", "mida_vocr"];
+
+fn resolve_basic_main_ocr(settings: &Value) -> &'static str {
+    if let Some(engine) = settings.get("basicOcrEngine").and_then(Value::as_str) {
+        let normalized = engine.trim().to_ascii_lowercase();
+        for &candidate in BASIC_OCR_ENGINES {
+            if candidate == normalized {
+                return candidate;
+            }
+        }
+    }
+    if settings["useOnlineOcr"] == true {
+        "glens"
+    } else {
+        "screenai"
+    }
+}
+
+fn resolve_basic_stability_ocr(main_ocr: &'static str) -> &'static str {
+    if main_ocr == "glens" {
+        "screenai"
+    } else {
+        main_ocr
+    }
+}
+
 fn runtime_ocr_settings(mut settings: Value) -> Value {
     if settings["advancedMode"] == false {
-        settings["ocr1"] = json!("screenai");
-        settings["ocr2"] = json!(if settings["useOnlineOcr"] == true { "glens" } else { "screenai" });
+        let main_ocr = resolve_basic_main_ocr(&settings);
+        let stability_ocr = resolve_basic_stability_ocr(main_ocr);
+        settings["ocr1"] = json!(stability_ocr);
+        settings["ocr2"] = json!(main_ocr);
         settings["twoPassOCR"] = json!(true);
         settings["optimize_second_scan"] = json!(true);
     }
     settings
 }
 
-fn native_ocr_settings(ocr_config: &Value, scene_settings: &Value) -> Value {
+fn native_ocr_settings(ocr_config: &Value) -> Value {
     let mut settings = runtime_ocr_settings(ocr_config.clone());
     if let Some(obj) = settings.as_object_mut() {
         // The first heartbeat includes this value. Normalize it from the first
@@ -671,9 +654,6 @@ fn native_ocr_settings(ocr_config: &Value, scene_settings: &Value) -> Value {
             "force_stable".into(),
             json!(ocr_config["force_stable"].as_bool().unwrap_or(false)),
         );
-        if let Some(furi) = scene_settings.get("furigana_filter_sensitivity") {
-            obj.insert("furigana_filter_sensitivity".into(), furi.clone());
-        }
     }
     settings
 }
@@ -1330,25 +1310,6 @@ async fn handle_save_preview_areas(app: &tauri::AppHandle, req: Value) -> Value 
     })
 }
 
-async fn run_furigana_preview(
-    app: &tauri::AppHandle,
-    sensitivity: Option<f64>,
-) -> Result<Value, String> {
-    let current = sensitivity
-        .or_else(|| read_ocr_config(app)["furigana_filter_sensitivity"].as_f64())
-        .unwrap_or_default()
-        .clamp(0., 100.) as i32;
-    let selected = crate::ocr_preview::open(app, current, None, false).await?;
-    if !selected.is_null() {
-        emit_to_desktop_windows(
-            app,
-            "furigana-script-result",
-            std::slice::from_ref(&selected),
-        );
-    }
-    Ok(selected)
-}
-
 pub async fn try_invoke(
     app: &tauri::AppHandle,
     channel: &str,
@@ -1427,8 +1388,7 @@ pub async fn try_invoke(
         "ocr.getActiveSceneSettings" => {
             let paths = paths_for(app);
             let scene = resolve_active_scene_name(app, None).await;
-            let ocr_cfg = read_ocr_config(app);
-            Some(Ok(read_scene_settings(&paths.active, &scene, &ocr_cfg)))
+            Some(Ok(read_scene_settings(&paths.active, &scene)))
         }
         "ocr.getActiveOCRConfigWindowName" => {
             let scene = resolve_active_scene_name(app, None).await;
@@ -1445,9 +1405,6 @@ pub async fn try_invoke(
                 .map(|c| c.running_snapshot())
                 .unwrap_or_else(|| json!({ "isRunning": false, "source": null, "mode": null }));
             Some(Ok(snap))
-        }
-        "run-furigana-window" => {
-            Some(run_furigana_preview(app, args.first().and_then(Value::as_f64)).await)
         }
         "ocr.export-ocr-config" => {
             let paths = paths_for(app);
@@ -1579,21 +1536,6 @@ pub fn try_send(app: &tauri::AppHandle, channel: &str, args: &[Value]) -> bool {
             tauri::async_runtime::spawn(async move {
                 if let Ok(saved) = save_ocr_config(&app, &next) {
                     sync_overlay_ocr_settings(&app, &saved);
-                    let paths = paths_for(&app);
-                    let scene = resolve_active_scene_name(&app, None).await;
-                    let (_, settings_path) = ocr_config_paths(&paths.active, &scene);
-                    if let Some(furi) = next
-                        .get("furigana_filter_sensitivity")
-                        .and_then(Value::as_f64)
-                    {
-                        if let Some(coord) = app.try_state::<OcrCoordinator>() {
-                            schedule_scene_settings_write(
-                                &coord.0,
-                                settings_path,
-                                json!({ "furigana_filter_sensitivity": furi }),
-                            );
-                        }
-                    }
                     reload_active_ocr(&app).await;
                 }
             });
@@ -1678,7 +1620,7 @@ mod tests {
     use std::time::Instant;
 
     #[test]
-    fn advanced_defaults_to_two_pass_lens_and_basic_follows_online_switch() {
+    fn advanced_defaults_to_two_pass_lens_and_basic_follows_engine_selection() {
         let mut cfg = default_ocr_config();
         cfg["advancedMode"] = json!(true);
         let advanced = runtime_ocr_settings(cfg.clone());
@@ -1690,11 +1632,30 @@ mod tests {
         cfg["twoPassOCR"] = json!(false);
         assert_eq!(runtime_ocr_settings(cfg.clone()), cfg);
         cfg["advancedMode"] = json!(false);
-        assert_eq!(runtime_ocr_settings(cfg.clone())["ocr2"], "screenai");
+        let basic_default = runtime_ocr_settings(cfg.clone());
+        assert_eq!(basic_default["ocr1"], "screenai");
+        assert_eq!(basic_default["ocr2"], "screenai");
         cfg["useOnlineOcr"] = json!(true);
-        let online = runtime_ocr_settings(cfg);
+        let online = runtime_ocr_settings(cfg.clone());
+        assert_eq!(online["ocr1"], "screenai");
         assert_eq!(online["ocr2"], "glens");
         assert_eq!(online["twoPassOCR"], true);
+
+        for (engine, expected_stability) in [
+            ("screenai", "screenai"),
+            ("glens", "screenai"),
+            ("oneocr", "oneocr"),
+            ("meikiocr", "meikiocr"),
+            ("mida_vocr", "mida_vocr"),
+        ] {
+            let mut basic = cfg.clone();
+            basic["basicOcrEngine"] = json!(engine);
+            let resolved = runtime_ocr_settings(basic);
+            assert_eq!(resolved["ocr1"], expected_stability);
+            assert_eq!(resolved["ocr2"], engine);
+            assert_eq!(resolved["twoPassOCR"], true);
+            assert_eq!(resolved["optimize_second_scan"], true);
+        }
     }
 
     #[test]
@@ -1733,10 +1694,9 @@ mod tests {
         let initial = default_ocr_config();
         let mut heartbeat = initial.clone();
         heartbeat["force_stable"] = json!(false);
-        let scene = json!({"furigana_filter_sensitivity":0});
         assert_eq!(
-            native_ocr_settings(&initial, &scene),
-            native_ocr_settings(&heartbeat, &scene)
+            native_ocr_settings(&initial),
+            native_ocr_settings(&heartbeat)
         );
     }
 

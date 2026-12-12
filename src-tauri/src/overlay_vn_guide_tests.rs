@@ -149,7 +149,8 @@ fn eve_repeated_talk_menus_preserve_every_name_and_repeat_count() {
     ]))
     .unwrap();
     let eve = GuideTracker::new(steps, 0, "EVE burst error");
-    assert_eq!(eve.chains, [0..6]);
+    assert_eq!(eve.chains.len(), 1);
+    assert_eq!(eve.chains[0], 0..6);
     assert_eq!(
         eve_commands::instruction(&eve.steps, &eve.chains[0], 0),
         "話す\n• 茜\n• 桂木 ×6\n• 茜"

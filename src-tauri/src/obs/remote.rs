@@ -33,6 +33,13 @@ struct Server {
     task: tauri::async_runtime::JoinHandle<()>,
 }
 
+struct RemoteStreamRequest<'a> {
+    identity: &'a str,
+    scene: &'a str,
+    format: wire::Format,
+    portrait: bool,
+}
+
 impl Host {
     async fn claim_stream(
         &self,
@@ -172,8 +179,18 @@ impl Obs {
                 format,
                 portrait,
             })) => {
-                self.remote_stream(app, &mut socket, &identity, &scene, format, portrait, stopped)
-                    .await;
+                self.remote_stream(
+                    app,
+                    &mut socket,
+                    RemoteStreamRequest {
+                        identity: &identity,
+                        scene: &scene,
+                        format,
+                        portrait,
+                    },
+                    stopped,
+                )
+                .await;
                 return;
             }
             Ok((identity, action @ (Request::HistoryGames | Request::HistoryCreate { .. } | Request::HistoryUpload(_)))) =>
@@ -336,12 +353,15 @@ impl Obs {
         &self,
         app: &tauri::AppHandle,
         socket: &mut BufReader<TcpStream>,
-        identity: &str,
-        scene: &str,
-        format: wire::Format,
-        portrait: bool,
+        stream: RemoteStreamRequest<'_>,
         server: CancellationToken,
     ) {
+        let RemoteStreamRequest {
+            identity,
+            scene,
+            format,
+            portrait,
+        } = stream;
         let (_lease, stopped) = match self.0.remote.claim_stream(&server).await {
             Ok(owner) => owner,
             Err(e) => {

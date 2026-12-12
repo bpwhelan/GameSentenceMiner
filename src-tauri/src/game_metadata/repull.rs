@@ -7,7 +7,7 @@ use gsm_history::{
     library::{CharacterSource, RepullSources, RepullTarget},
     History,
 };
-use gsm_mining::gateway::StatusCode;
+use gsm_mining::gateway::{CastProvider, StatusCode};
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -77,7 +77,11 @@ impl Sources {
     }
 }
 
-pub(super) async fn repull(app: &AppHandle, id: String) -> (StatusCode, Value) {
+pub(super) async fn repull(
+    app: &AppHandle,
+    id: String,
+    cast_only: Option<CastProvider>,
+) -> (StatusCode, Value) {
     let history = app.state::<Arc<History>>().inner().clone();
     let db = app
         .state::<crate::settings::Settings>()
@@ -113,23 +117,42 @@ pub(super) async fn repull(app: &AppHandle, id: String) -> (StatusCode, Value) {
             id,
             manga: target.manga,
         });
-    let (jiten, vndb, igdb, anilist) = tokio::join!(
-        async { api.deck_detail(target.deck?).await.ok() },
-        async { api.detail(vn.as_ref()?).await },
-        async { api.igdb_metadata(target.igdb.as_deref()?).await },
-        async { api.detail(anime.as_ref()?).await }
-    );
-    let mut sources = RepullSources {
-        jiten,
-        vndb,
-        igdb,
-        anilist,
-        ..Default::default()
+    let source = match &cast_only {
+        Some(CastProvider::Vndb) => vn.as_ref(),
+        Some(CastProvider::Anilist) => anime.as_ref(),
+        None => vn.as_ref().or(anime.as_ref()),
     };
-    let source = vn.as_ref().or(anime.as_ref());
-    let (image, characters) = tokio::join!(api.repull_image(&target, &sources), async {
-        api.characters(source?).await
-    });
+    let mut sources = RepullSources::default();
+    if cast_only.is_none() {
+        let (jiten, vndb, igdb, anilist) = tokio::join!(
+            async { api.deck_detail(target.deck?).await.ok() },
+            async { api.detail(vn.as_ref()?).await },
+            async { api.igdb_metadata(target.igdb.as_deref()?).await },
+            async { api.detail(anime.as_ref()?).await }
+        );
+        (sources.jiten, sources.vndb, sources.igdb, sources.anilist) = (jiten, vndb, igdb, anilist);
+    }
+    let (image, characters) = tokio::join!(
+        async {
+            if cast_only.is_some() {
+                None
+            } else {
+                api.repull_image(&target, &sources).await
+            }
+        },
+        async { api.characters(source?).await }
+    );
+    if cast_only.is_some() && characters.is_none() {
+        crate::desktop_log::warn(
+            app,
+            "metadata",
+            format!("Could not fetch the linked cast for game {id}"),
+        );
+        return error(
+            StatusCode::BAD_GATEWAY,
+            "Could not fetch the linked character data",
+        );
+    }
     let reason = characters.as_ref().and(source).map(|s| match s {
         CharacterSource::Vndb(_) => "jiten-repull:vndb-character-data",
         CharacterSource::Anilist { .. } => "jiten-repull:anilist-character-data",

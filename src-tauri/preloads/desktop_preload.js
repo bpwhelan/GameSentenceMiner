@@ -1,15 +1,15 @@
 (() => {
   // The desktop shares its extension profile with the overlay. Mark the DOM
   // so native content scripts in isolated worlds see this window's scope.
-  const dictionaryPage = /^gsm-(?:yomitan|hachidori|jiten)(?:\.localhost)?$/.test(location.hostname)
-    || /^gsm-(?:yomitan|hachidori|jiten):$/.test(location.protocol);
+  const dictionaryPage = /^gsm-(?:yomitan|owotan|hachidori|jiten)(?:\.localhost)?$/.test(location.hostname)
+    || /^gsm-(?:yomitan|owotan|hachidori|jiten):$/.test(location.protocol);
   const restrictToFeed = __GSM_RESTRICT_TO_FEED__ && !dictionaryPage && location.protocol !== 'chrome-extension:';
   if (restrictToFeed) {
     const markScope = () => { document.documentElement.dataset.gsmReaderScope = window === window.top ? 'feed' : 'disabled'; };
     if (document.documentElement) markScope();
     else document.addEventListener('DOMContentLoaded', markScope, { once: true });
   }
-  const local = /^http:\/\/gsm(?:-yomitan|-hachidori|-jiten)?\.localhost$/.test(location.origin) || /^gsm(?:-yomitan|-hachidori|-jiten)?:$/.test(location.protocol) || location.origin === __GSM_DEV_ORIGIN__;
+  const local = /^http:\/\/gsm(?:-yomitan|-owotan|-hachidori|-jiten)?\.localhost$/.test(location.origin) || /^gsm(?:-yomitan|-owotan|-hachidori|-jiten)?:$/.test(location.protocol) || location.origin === __GSM_DEV_ORIGIN__;
   if (!local) {
     if (restrictToFeed) return;
     // External reading pages receive a gesture-only lookup bridge, never the

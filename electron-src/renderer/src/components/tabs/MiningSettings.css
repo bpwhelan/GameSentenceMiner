@@ -42,8 +42,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
+    gap: 8px;
+    padding: 7px 12px;
     border-bottom: 1px solid var(--gsm-border-subtle);
     background: var(--gsm-surface-1);
 }
@@ -170,7 +170,7 @@
 
 .mining-body {
     display: grid;
-    grid-template-columns: 204px minmax(0, 1fr);
+    grid-template-columns: 176px minmax(0, 1fr);
     min-height: 0;
 }
 
@@ -179,7 +179,7 @@
     flex-direction: column;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px 10px;
+    padding: 8px;
     background: var(--gsm-surface-1);
     border-right: 1px solid var(--gsm-border-subtle);
 }
@@ -195,15 +195,15 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 9px;
+    gap: 8px;
     width: 100%;
-    min-height: 34px;
-    padding: 6px 10px;
+    min-height: 30px;
+    padding: 5px 8px;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 6px;
     background: transparent;
     color: var(--gsm-text-secondary);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     text-align: start;
 }
@@ -257,11 +257,11 @@
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 18px 24px 28px;
+    padding: 12px 16px 18px;
 }
 
 .mining-page.is-key-settings {
-    padding: 12px 16px;
+    padding: 10px 14px;
 }
 
 .mining-page > :not(.mining-key-section) {
@@ -273,21 +273,21 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 8px;
+    margin-bottom: 10px;
 }
 
 .mining-page-title-group {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
 }
 
 .mining-page-head h2 {
     margin: 0;
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 650;
     letter-spacing: -0.02em;
 }
@@ -320,7 +320,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin: 0 0 16px;
+    margin: 0 0 12px;
     padding-bottom: 1px;
     border-bottom: 1px solid var(--gsm-border-subtle);
 }
@@ -329,12 +329,12 @@
     border: 0;
     border-bottom: 2px solid transparent;
     border-radius: 6px 6px 0 0;
-    min-height: 32px;
-    padding: 5px 13px;
+    min-height: 28px;
+    padding: 4px 10px;
     margin-bottom: -1px;
     background: transparent;
     color: var(--gsm-text-muted);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
 }
 
@@ -354,7 +354,7 @@
 .mining-cards {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
 }
 
 .mining-card {
@@ -369,8 +369,8 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 11px 16px;
+    gap: 6px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--gsm-border-subtle);
     background: color-mix(in srgb, var(--gsm-surface-2) 38%, var(--gsm-surface-1));
 }
@@ -388,11 +388,11 @@
     margin: 2px 0 0;
     font-size: 12px;
     color: var(--gsm-text-muted);
-    line-height: 1.5;
+    line-height: 1.45;
 }
 
 .mining-card-body {
-    padding: 6px 16px 10px;
+    padding: 4px 12px 8px;
 }
 
 .mining-card--compact .mining-card-head {
@@ -421,11 +421,11 @@
 .mining-row {
     display: grid;
     grid-template-columns: var(--mining-label-width) minmax(0, 1fr);
-    column-gap: 14px;
-    row-gap: 6px;
+    column-gap: 12px;
+    row-gap: 4px;
     align-items: center;
-    min-height: 38px;
-    padding: 7px 0;
+    min-height: 34px;
+    padding: 5px 0;
     border-bottom: 1px solid color-mix(in srgb, var(--gsm-border-subtle) 65%, transparent);
 }
 
@@ -445,9 +445,9 @@
 .mining-row.is-modified::before {
     content: '';
     position: absolute;
-    left: -16px;
-    top: 8px;
-    bottom: 8px;
+    left: -12px;
+    top: 6px;
+    bottom: 6px;
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--gsm-accent);
@@ -1392,7 +1392,7 @@
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 10px 18px;
+    padding: 7px 14px;
     background: var(--gsm-surface-1);
     border-top: 1px solid var(--gsm-warning-border);
 }

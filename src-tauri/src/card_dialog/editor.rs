@@ -66,6 +66,8 @@ pub(super) struct Edit {
     sentence: String,
     translation: String,
     nsfw: bool,
+    #[serde(default)]
+    watch_encounters: bool,
     voice: bool,
     audio: usize,
     start: f64,
@@ -171,13 +173,21 @@ impl Editor {
         let previous = editor.initial_picture(&tools, true);
         editor.pictures.push(picture);
         editor.previous.push(previous);
-        let vad = editor.request["vad_result"].clone();
+        let mut vad = editor.request["vad_result"].clone();
         let context = serde_json::from_value(editor.request["audio_edit_context"].clone()).ok();
         let source = if editor.request["reusing_audio"] == true {
             None
         } else {
             file(&editor.request["audio_path"])
-                .or_else(|| file(&vad["trimmed_audio_path"]))
+                .or_else(|| {
+                    let recording = file(&vad["trimmed_audio_path"])?;
+                    // A missing synthesized clip can leave only its rejected game recording.
+                    if vad["tts_used"] == true {
+                        vad["tts_used"] = false.into();
+                        vad["success"] = false.into();
+                    }
+                    Some(recording)
+                })
                 .or_else(|| {
                     // Older pending reviews kept the source soundtrack and line bounds only.
                     if vad["success"] != false {
@@ -361,6 +371,7 @@ impl Editor {
             "animated": self.request["pending_animated"],
             "reusedPicture": self.request["reusing_screenshot"], "overlayOnly": self.request["overlay_only"],
             "canScreenshot": self.request["has_image"] != false && self.dialogues[0].video.is_some(),
+            "canWatchEncounters": self.config.anki.encounters.enabled,
             "canDisableSession": self.request["phone_capture"] != true,
             "canTranslate": self.config.ai.enabled && !self.config.ai.anki_field.trim().is_empty(),
             "canTts": !matches!(self.config.vad.tts_url.as_str(), "" | "http://127.0.0.1:5050/?term=$s"),
@@ -867,9 +878,10 @@ impl Editor {
         Ok(
             json!([edit.voice || reused,edit.sentence.trim(),edit.translation.trim(),
                 current_picture,previous_picture,edit.nsfw,output,
-                {"selected_lines":dialogue.lines,"line_selection_changed":edit.dialogue != 0,
+                {"watch_encounters":edit.watch_encounters,"selected_lines":dialogue.lines,"line_selection_changed":edit.dialogue != 0,
                  "audio_result":dialogue.audio_result,"translation_regenerated":dialogue.translation_regenerated,
                  "audio_edit_range":range,"reusing_audio":reused,"audio_changed":modified,
+                 "tts_used":edit.voice && audio.vad["tts_used"] == true,
                  "audio_range_changed":edit.audio != 0 || bounds != audio.initial_range,
                  "picture_changed":edit.picture != 0,"previous_changed":edit.previous_picture != 0,
                  "replay_path":replay}

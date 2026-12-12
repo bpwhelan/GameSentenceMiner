@@ -189,7 +189,6 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
         for (id, label) in [
             ("tray::dev::test_anki_confirmation", "Anki Confirmation Dialog"),
             ("tray::dev::test_screenshot_selector", "Screenshot Selector"),
-            ("tray::dev::test_furigana_filter", "Furigana Filter Preview"),
             ("tray::dev::test_area_selector", "Area Selector"),
         ] {
             dev_submenu

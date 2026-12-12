@@ -17,6 +17,7 @@ pub fn snapshot(app: &AppHandle) -> Value {
         "cards_created":0,
         "websockets_connected":intake["sources"]["websockets"],
         "clipboard_enabled":intake["sources"]["clipboard"],
+        "clipboard_state":intake["sources"]["clipboard_state"],
         "last_line_received":intake["last_line_received"],
         "obs_connected":app.state::<Obs>().state()["connected"],
         "anki_connected":mining["anki_connected"],

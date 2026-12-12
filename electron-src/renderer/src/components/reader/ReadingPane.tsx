@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { ReaderLine, ReaderScanModifier } from '../../../../shared/reader';
 import { useLocale, useTranslation } from '../../i18n';
@@ -15,7 +16,7 @@ import { invokeIpc, onIpc } from '../../lib/ipc';
 import {
   READER_FOLLOW_TRIM_THRESHOLD,
   READER_PAGE_SIZE,
-  countCodePoints,
+  formatSessionDuration,
   matchesReaderQuery,
   normalizeScanModifier,
   readerLineKey,
@@ -28,6 +29,8 @@ import './ReadingPane.css';
 const NOOP = () => {};
 const TOP_LOAD_THRESHOLD_PX = 120;
 const BOTTOM_FOLLOW_THRESHOLD_PX = 70;
+const DRAG_AUTOSCROLL_EDGE_PX = 36;
+const DRAG_AUTOSCROLL_MAX_STEP_PX = 14;
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_FONT_SIZE = 16;
 const MAX_FONT_SIZE = 40;
@@ -79,6 +82,7 @@ function loadScanModifier(): ReaderScanModifier {
 interface RowLabels {
   selectPrefix: string;
   historyOnly: string;
+  historyOnlyShort: string;
   stop: string;
   preparingAudio: string;
   replay: string;
@@ -93,6 +97,7 @@ interface ReadingLineRowProps {
   line: ReaderLine;
   checked: boolean;
   usable: boolean;
+  isLatest: boolean;
   selecting: boolean;
   isPlaying: boolean;
   isPreparing: boolean;
@@ -100,8 +105,8 @@ interface ReadingLineRowProps {
   translationText: string | null;
   timeText: string;
   showSession: boolean;
-  sessionTitle: string;
-  sessionStateLabel: string;
+  sessionDividerLabel: string;
+  isHistorySession: boolean;
   scanModifier: ReaderScanModifier;
   labels: RowLabels;
 }
@@ -115,6 +120,7 @@ const ReadingLineRow = memo(function ReadingLineRow({
   line,
   checked,
   usable,
+  isLatest,
   selecting,
   isPlaying,
   isPreparing,
@@ -122,31 +128,39 @@ const ReadingLineRow = memo(function ReadingLineRow({
   translationText,
   timeText,
   showSession,
-  sessionTitle,
-  sessionStateLabel,
+  sessionDividerLabel,
+  isHistorySession,
   scanModifier,
   labels,
 }: ReadingLineRowProps) {
   const replayLabel = isPlaying ? labels.stop : isPreparing ? labels.preparingAudio : labels.replay;
   const replayTip = isPlaying ? labels.stop : labels.replay;
+  const isAudioActive = isPlaying || isPreparing;
+  const metaParts = [timeText, line.source || '', !usable ? labels.historyOnlyShort : ''].filter(Boolean);
   return (
     <li data-line-key={lineKey}>
       {showSession && (
-        <div className="reading-session">
-          <span>{sessionTitle}</span>
-          <span>{sessionStateLabel}</span>
+        <div className={`reading-session ${isHistorySession ? 'reading-session--history' : ''}`}>
+          <span>{sessionDividerLabel}</span>
         </div>
       )}
-      <article className={`reading-line ${checked ? 'selected' : ''}`}>
+      <article
+        className={`reading-line ${checked ? 'selected' : ''} ${isAudioActive ? 'is-active' : ''} ${isLatest ? 'is-latest' : ''} ${!usable ? 'is-history' : ''}`}
+      >
+        {usable && (
+          <label className="reading-line-select" data-action="select-cell">
+            <input
+              type="checkbox"
+              className="reading-line-check"
+              data-action="select"
+              checked={checked}
+              disabled={selecting}
+              aria-label={labels.selectPrefix.replace('{text}', line.text)}
+              onChange={NOOP}
+            />
+          </label>
+        )}
         <div className="reading-line-body">
-          <input
-            type="checkbox"
-            data-action="select"
-            checked={checked}
-            disabled={!usable || selecting}
-            aria-label={labels.selectPrefix.replace('{text}', line.text)}
-            onChange={NOOP}
-          />
           <div className="reading-text-block">
             <p className="reading-text" data-gsm-reader-scan={scanModifier}>
               {line.text}
@@ -156,25 +170,35 @@ const ReadingLineRow = memo(function ReadingLineRow({
                 {translationText}
               </p>
             )}
-            <div className="reading-line-meta">
-              <span>
+          </div>
+          <div className="reading-line-controls">
+            {timeText && (
+              <time className="reading-line-time" dateTime={line.capturedAt || undefined}>
                 {timeText}
-                {line.source ? ` · ${line.source}` : ''}
-                {!usable ? ` · ${labels.historyOnly}` : ''}
-              </span>
+              </time>
+            )}
+            <div className="reading-line-toolbar">
+              {metaParts.length > 0 && (
+                <span className="reading-line-toolbar__meta" title={!usable ? labels.historyOnly : undefined}>
+                  {metaParts.join(' · ')}
+                </span>
+              )}
               <div className="reading-line-actions">
+                {usable && (
+                  <button
+                    type="button"
+                    className={isAudioActive ? 'is-active' : undefined}
+                    data-action="play"
+                    aria-label={replayLabel}
+                    data-tip={replayTip}
+                  >
+                    <Icon name={isPlaying ? 'stop' : 'play'} />
+                    {isPreparing && <span className="reading-spinner" />}
+                  </button>
+                )}
                 <button
                   type="button"
-                  data-action="play"
-                  disabled={!usable}
-                  aria-label={replayLabel}
-                  data-tip={replayTip}
-                >
-                  <Icon name={isPlaying ? 'stop' : 'play'} />
-                  {isPreparing && <span className="reading-spinner" />}
-                </button>
-                <button
-                  type="button"
+                  className={translationText ? 'is-active' : undefined}
                   data-action="translate"
                   disabled={pendingAction === 'translate'}
                   aria-label={labels.translate}
@@ -182,24 +206,28 @@ const ReadingLineRow = memo(function ReadingLineRow({
                 >
                   <Icon name="translate" />
                 </button>
-                <button
-                  type="button"
-                  data-action="screenshot"
-                  disabled={!usable || pendingAction === 'screenshot'}
-                  aria-label={labels.screenshot}
-                  data-tip={labels.screenshot}
-                >
-                  <Icon name="camera" />
-                </button>
-                <button
-                  type="button"
-                  data-action="saveClip"
-                  disabled={!usable || pendingAction === 'saveClip'}
-                  aria-label={labels.saveClip}
-                  data-tip={labels.saveClip}
-                >
-                  <Icon name="clip" />
-                </button>
+                {usable && (
+                  <button
+                    type="button"
+                    data-action="screenshot"
+                    disabled={pendingAction === 'screenshot'}
+                    aria-label={labels.screenshot}
+                    data-tip={labels.screenshot}
+                  >
+                    <Icon name="camera" />
+                  </button>
+                )}
+                {usable && (
+                  <button
+                    type="button"
+                    data-action="saveClip"
+                    disabled={pendingAction === 'saveClip'}
+                    aria-label={labels.saveClip}
+                    data-tip={labels.saveClip}
+                  >
+                    <Icon name="clip" />
+                  </button>
+                )}
                 <button
                   type="button"
                   data-action="copy"
@@ -240,6 +268,10 @@ export const ReadingPane = memo(function ReadingPane({
       }),
     [locale],
   );
+  const numberFormat = useMemo(
+    () => new Intl.NumberFormat(locale === 'ukr' ? 'uk' : locale),
+    [locale],
+  );
   const [fontSize, setFontSize] = useState(loadSize);
   const stepFontSize = useCallback((direction: -1 | 1) => {
     setFontSize(size => clampFontSize(size + direction * 2));
@@ -255,6 +287,8 @@ export const ReadingPane = memo(function ReadingPane({
     Record<string, { source: string; text: string; visible: boolean }>
   >({});
   const [pending, setPending] = useState<string | null>(null);
+  const [dragSelection, setDragSelection] = useState<Set<string> | null>(null);
+  const [isDraggingSelection, setIsDraggingSelection] = useState(false);
 
   const visible = useDocumentVisible();
   const presenting = active && visible;
@@ -277,6 +311,7 @@ export const ReadingPane = memo(function ReadingPane({
 
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
   const savedScrollTop = useRef(0);
   const prependAnchor = useRef<{ scrollHeight: number; scrollTop: number; firstKey: string } | null>(
     null,
@@ -286,12 +321,28 @@ export const ReadingPane = memo(function ReadingPane({
   const previousKeys = useRef(new Set<string>());
   const previousLastKey = useRef<string | null>(null);
   const selectionFocus = useRef<HTMLInputElement | null>(null);
+  const dragRef = useRef<{
+    base: Set<string>;
+    anchorId: string;
+    currentId: string;
+    targetChecked: boolean;
+    next: Set<string>;
+  } | null>(null);
+  const dragCommitVersion = useRef(0);
+  const suppressSelectClick = useRef(false);
+  const suppressSelectClickTimer = useRef<number | null>(null);
+  const dragPointerY = useRef<number | null>(null);
+  const autoScrollFrame = useRef<number | null>(null);
+  const stopDragListenersRef = useRef<(() => void) | null>(null);
 
   const trimmedGameName = (gameName ?? '').trim();
   const hasLinkedGame = gameName === undefined || Boolean(trimmedGameName);
 
   const filtered = useMemo(
-    () => (query.trim() ? reader.lines.filter(line => matchesReaderQuery(line.text, query)) : reader.lines),
+    () =>
+      query.trim()
+        ? reader.lines.filter(line => matchesReaderQuery(line.text, query, line.reading))
+        : reader.lines,
     [reader.lines, query],
   );
   const searching = Boolean(query.trim() || debouncedQuery);
@@ -321,23 +372,72 @@ export const ReadingPane = memo(function ReadingPane({
     [reader.connection, reader.sessionId],
   );
 
+  const effectiveSelected = dragSelection ?? reader.selected;
+
   const selectedLines = useMemo(
     () =>
       reader.lines.filter(
-        line => Boolean(reader.sessionId) && line.sessionId === reader.sessionId && reader.selected.has(line.id),
+        line => Boolean(reader.sessionId) && line.sessionId === reader.sessionId && effectiveSelected.has(line.id),
       ),
-    [reader.lines, reader.sessionId, reader.selected],
+    [reader.lines, reader.sessionId, effectiveSelected],
   );
 
-  const characterCount = useMemo(
-    () => filtered.reduce((count, line) => count + countCodePoints(line.text), 0),
-    [filtered],
+  const usableOrder = useMemo(
+    () => filtered.filter(canUseMedia).map(item => item.id),
+    [filtered, canUseMedia],
   );
+  const lineByKeyRef = useRef(lineByKey);
+  lineByKeyRef.current = lineByKey;
+  const canUseMediaRef = useRef(canUseMedia);
+  canUseMediaRef.current = canUseMedia;
+  const usableOrderRef = useRef(usableOrder);
+  usableOrderRef.current = usableOrder;
+  const readerSelectRef = useRef(reader.select);
+  readerSelectRef.current = reader.select;
+
+  const sessionStats = useMemo(() => {
+    const raw = reader.sessionStats;
+    if (!raw || !raw.sessionActive) return null;
+    if (trimmedGameName && raw.gameName.trim() !== trimmedGameName) return null;
+    return raw;
+  }, [reader.sessionStats, trimmedGameName]);
+
+  const sessionTooltip = useMemo(() => {
+    if (!sessionStats) return t('reader.sessionStats.tooltipIdle');
+    const parts = [
+      t('reader.sessionStats.tooltipActive', {
+        chars: t('reader.sessionStats.characters', {
+          count: numberFormat.format(sessionStats.totalCharacters),
+        }),
+        activeTime: formatSessionDuration(sessionStats.activeReadingTime),
+        rawTime: formatSessionDuration(sessionStats.rawReadingTime),
+      }),
+    ];
+    if (sessionStats.charsPerHour > 0) {
+      parts.push(
+        t('reader.sessionStats.tooltipSpeed', {
+          count: numberFormat.format(sessionStats.charsPerHour),
+        }),
+      );
+    }
+    if (sessionStats.cardsMined > 0) {
+      parts.push(
+        t(
+          sessionStats.cardsMined === 1
+            ? 'reader.sessionStats.tooltipCardOne'
+            : 'reader.sessionStats.tooltipCards',
+          { count: numberFormat.format(sessionStats.cardsMined) },
+        ),
+      );
+    }
+    return parts.join(' · ');
+  }, [sessionStats, numberFormat, t]);
 
   const rowLabels = useMemo<RowLabels>(
     () => ({
       selectPrefix: t('reader.selectLine', { text: '{text}' }),
       historyOnly: t('reader.historyOnly'),
+      historyOnlyShort: t('reader.historyOnlyShort'),
       stop: t('reader.stop'),
       preparingAudio: t('reader.preparingAudio'),
       replay: t('reader.replay'),
@@ -381,8 +481,36 @@ export const ReadingPane = memo(function ReadingPane({
     if (searchOpen) search.current?.focus();
   }, [searchOpen]);
 
+  const stopAutoScroll = useCallback(() => {
+    if (autoScrollFrame.current !== null) {
+      window.cancelAnimationFrame(autoScrollFrame.current);
+      autoScrollFrame.current = null;
+    }
+  }, []);
+
+  const clearSuppressSelectClick = useCallback(() => {
+    if (suppressSelectClickTimer.current !== null) {
+      window.clearTimeout(suppressSelectClickTimer.current);
+      suppressSelectClickTimer.current = null;
+    }
+    suppressSelectClick.current = false;
+  }, []);
+
+  const cancelDragSelection = useCallback(() => {
+    stopDragListenersRef.current?.();
+    stopDragListenersRef.current = null;
+    stopAutoScroll();
+    dragPointerY.current = null;
+    dragRef.current = null;
+    setIsDraggingSelection(false);
+    setDragSelection(null);
+    clearSuppressSelectClick();
+  }, [stopAutoScroll, clearSuppressSelectClick]);
+
   // Reset per-game UI state when switching games.
   useEffect(() => {
+    dragCommitVersion.current++;
+    cancelDragSelection();
     setFollowing(true);
     setUnseen(0);
     setQuery('');
@@ -395,7 +523,9 @@ export const ReadingPane = memo(function ReadingPane({
     previousLastKey.current = null;
     savedScrollTop.current = 0;
     prependAnchor.current = null;
-  }, [gameName]);
+  }, [gameName, cancelDragSelection]);
+
+  useEffect(() => () => cancelDragSelection(), [cancelDragSelection]);
 
   // Drop translations for lines no longer in memory so the map never leaks.
   useEffect(() => {
@@ -574,18 +704,217 @@ export const ReadingPane = memo(function ReadingPane({
     [translations, reader],
   );
 
+  const resolveUsableLineId = useCallback((target: EventTarget | null, clientY: number): string | null => {
+    const element = target instanceof Element ? target : null;
+    const directRow = element?.closest<HTMLElement>('[data-line-key]');
+    if (directRow?.dataset.lineKey) {
+      const line = lineByKeyRef.current.get(directRow.dataset.lineKey);
+      if (line && canUseMediaRef.current(line)) return line.id;
+    }
+    const list = listRef.current;
+    if (!list) return null;
+    const items = list.children;
+    let firstUsableId: string | null = null;
+    let lastUsableId: string | null = null;
+    let closestUsableId: string | null = null;
+    let closestDistance = Infinity;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] as HTMLElement;
+      const key = item.dataset.lineKey;
+      if (!key) continue;
+      const line = lineByKeyRef.current.get(key);
+      if (!line || !canUseMediaRef.current(line)) continue;
+      if (!firstUsableId) firstUsableId = line.id;
+      lastUsableId = line.id;
+      const rect = item.getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0) continue;
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        return line.id;
+      }
+      const distance = clientY < rect.top ? rect.top - clientY : clientY - rect.bottom;
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestUsableId = line.id;
+      }
+    }
+    return closestUsableId ?? (clientY <= 0 ? firstUsableId : lastUsableId);
+  }, []);
+
+  const updateDragTarget = useCallback(
+    (target: EventTarget | null, clientY: number) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const hoveredId = resolveUsableLineId(target, clientY);
+      if (!hoveredId || hoveredId === drag.currentId) return;
+      const next = selectReaderRange(
+        drag.base,
+        usableOrderRef.current,
+        drag.anchorId,
+        hoveredId,
+        drag.targetChecked,
+      );
+      drag.currentId = hoveredId;
+      drag.next = next;
+      setDragSelection(next);
+    },
+    [resolveUsableLineId],
+  );
+
+  const scheduleAutoScroll = useCallback(() => {
+    if (autoScrollFrame.current !== null) return;
+    const tick = () => {
+      autoScrollFrame.current = null;
+      const container = scroll.current;
+      const y = dragPointerY.current;
+      if (!dragRef.current || !container || y === null) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.height <= 0) return;
+      let delta = 0;
+      if (y < rect.top + DRAG_AUTOSCROLL_EDGE_PX) {
+        const ratio = Math.min(1, (rect.top + DRAG_AUTOSCROLL_EDGE_PX - y) / DRAG_AUTOSCROLL_EDGE_PX);
+        delta = -Math.max(2, Math.round(ratio * DRAG_AUTOSCROLL_MAX_STEP_PX));
+      } else if (y > rect.bottom - DRAG_AUTOSCROLL_EDGE_PX) {
+        const ratio = Math.min(1, (y - (rect.bottom - DRAG_AUTOSCROLL_EDGE_PX)) / DRAG_AUTOSCROLL_EDGE_PX);
+        delta = Math.max(2, Math.round(ratio * DRAG_AUTOSCROLL_MAX_STEP_PX));
+      }
+      if (delta !== 0) {
+        const before = container.scrollTop;
+        container.scrollTop += delta;
+        if (container.scrollTop !== before) {
+          savedScrollTop.current = container.scrollTop;
+          updateDragTarget(null, y);
+          autoScrollFrame.current = window.requestAnimationFrame(tick);
+        }
+      }
+    };
+    autoScrollFrame.current = window.requestAnimationFrame(tick);
+  }, [updateDragTarget]);
+
+  const finishDragSelection = useCallback(
+    (commit: boolean) => {
+      stopDragListenersRef.current?.();
+      stopDragListenersRef.current = null;
+      stopAutoScroll();
+      dragPointerY.current = null;
+      const drag = dragRef.current;
+      dragRef.current = null;
+      setIsDraggingSelection(false);
+      if (suppressSelectClickTimer.current !== null) {
+        window.clearTimeout(suppressSelectClickTimer.current);
+      }
+      suppressSelectClickTimer.current = window.setTimeout(() => {
+        suppressSelectClickTimer.current = null;
+        suppressSelectClick.current = false;
+      }, 0);
+      if (!drag || !commit) {
+        setDragSelection(null);
+        return;
+      }
+      anchor.current = drag.currentId;
+      const commitId = ++dragCommitVersion.current;
+      void readerSelectRef
+        .current(drag.next)
+        .catch(() => {
+          /* The hook shows action errors. */
+        })
+        .finally(() => {
+          if (dragCommitVersion.current === commitId) {
+            setDragSelection(null);
+          }
+        });
+    },
+    [stopAutoScroll],
+  );
+
+  const handleListPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLOListElement>) => {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      const target = event.target as HTMLElement | null;
+      const cell = target?.closest<HTMLElement>('[data-action="select-cell"]');
+      if (!cell || reader.selecting) return;
+      const row = cell.closest<HTMLElement>('[data-line-key]');
+      const key = row?.dataset.lineKey;
+      if (!key) return;
+      const line = lineByKey.get(key);
+      if (!line || !canUseMedia(line)) return;
+
+      const base = new Set(reader.selected);
+      const targetChecked = !base.has(line.id);
+      const order = usableOrderRef.current;
+      const anchorId =
+        event.shiftKey && anchor.current && order.includes(anchor.current) ? anchor.current : line.id;
+      const next = selectReaderRange(base, order, anchorId, line.id, targetChecked);
+
+      if (suppressSelectClickTimer.current !== null) {
+        window.clearTimeout(suppressSelectClickTimer.current);
+        suppressSelectClickTimer.current = null;
+      }
+      suppressSelectClick.current = true;
+      dragRef.current = {
+        base,
+        anchorId,
+        currentId: line.id,
+        targetChecked,
+        next,
+      };
+      dragPointerY.current = event.clientY;
+      setDragSelection(next);
+      setIsDraggingSelection(true);
+      setFollowing(false);
+
+      const checkbox = cell.querySelector<HTMLInputElement>('input[data-action="select"]');
+      if (checkbox) {
+        selectionFocus.current = checkbox;
+        checkbox.focus({ preventScroll: true });
+      }
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        dragPointerY.current = moveEvent.clientY;
+        updateDragTarget(moveEvent.target, moveEvent.clientY);
+        scheduleAutoScroll();
+      };
+      const handlePointerUp = () => finishDragSelection(true);
+      const handlePointerCancel = () => finishDragSelection(false);
+
+      stopDragListenersRef.current?.();
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerCancel);
+      window.addEventListener('blur', handlePointerUp);
+      stopDragListenersRef.current = () => {
+        window.removeEventListener('pointermove', handlePointerMove);
+        window.removeEventListener('pointerup', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerCancel);
+        window.removeEventListener('blur', handlePointerUp);
+      };
+    },
+    [reader.selecting, reader.selected, lineByKey, canUseMedia, updateDragTarget, scheduleAutoScroll, finishDragSelection],
+  );
+
+  const handleListMouseDown = useCallback((event: MouseEvent<HTMLOListElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-action="select-cell"]')) {
+      event.preventDefault();
+    }
+  }, []);
+
   // Single delegated click handler for all transcript rows (checkboxes + action buttons).
   const handleListClick = useCallback(
     (event: MouseEvent<HTMLOListElement>) => {
       const target = event.target as HTMLElement | null;
       const control = target?.closest<HTMLElement>('[data-action]');
       if (!control) return;
+      const act = control.dataset.action;
+      if ((act === 'select' || act === 'select-cell') && suppressSelectClick.current) {
+        event.preventDefault();
+        return;
+      }
       const row = control.closest<HTMLElement>('[data-line-key]');
       const key = row?.dataset.lineKey;
       if (!key) return;
       const line = lineByKey.get(key);
       if (!line) return;
-      const act = control.dataset.action;
       if (act === 'select' && control instanceof HTMLInputElement) {
         if (control.disabled) return;
         selectionFocus.current = control;
@@ -637,16 +966,70 @@ export const ReadingPane = memo(function ReadingPane({
         <div className="reading-title">
           <Icon name="book" />
           <h2>{t('reader.title')}</h2>
-          {trimmedGameName && (
-            <span className="reading-game-badge" title={trimmedGameName}>
-              {trimmedGameName}
-            </span>
+          {hasLinkedGame && (
+            <div
+              className={`reading-toolbar-stats ${sessionStats && !reader.paused ? 'is-active' : ''}`}
+              aria-label={t('reader.sessionStats.ariaLabel')}
+              title={sessionTooltip}
+            >
+              <span className="reading-toolbar-stats-indicator" aria-hidden="true" />
+              <span className="reading-toolbar-stats-label">{t('reader.sessionStats.label')}</span>
+              <span className="reading-toolbar-dot" aria-hidden="true">·</span>
+              <span>
+                {t('reader.sessionStats.characters', {
+                  count: numberFormat.format(sessionStats?.totalCharacters ?? 0),
+                })}
+              </span>
+              <span className="reading-toolbar-dot" aria-hidden="true">·</span>
+              <span>{formatSessionDuration(sessionStats?.activeReadingTime ?? 0)}</span>
+              {sessionStats && sessionStats.charsPerHour > 0 && (
+                <>
+                  <span className="reading-toolbar-dot" aria-hidden="true">·</span>
+                  <span>
+                    {t('reader.sessionStats.charsPerHour', {
+                      count: numberFormat.format(sessionStats.charsPerHour),
+                    })}
+                  </span>
+                </>
+              )}
+              {sessionStats && sessionStats.cardsMined > 0 && (
+                <>
+                  <span className="reading-toolbar-dot" aria-hidden="true">·</span>
+                  <span>
+                    {t(
+                      sessionStats.cardsMined === 1
+                        ? 'reader.sessionStats.cardMinedOne'
+                        : 'reader.sessionStats.cardsMined',
+                      { count: numberFormat.format(sessionStats.cardsMined) },
+                    )}
+                  </span>
+                </>
+              )}
+            </div>
           )}
-          <span className={`reading-status ${reader.connection}`} role="status">
-            {t(`reader.connection.${reader.connection}`)}
-          </span>
         </div>
         <div className="reading-tools">
+          <label className="reading-scan-modifier">
+            <select
+              aria-label={t('reader.lookupModifier')}
+              value={scanModifier}
+              onChange={event => setScanModifier(normalizeScanModifier(event.target.value))}
+            >
+              <option value="shift">{t('reader.modifier.shift')}</option>
+              <option value="ctrl">{t('reader.modifier.ctrl')}</option>
+              <option value="alt">{t('reader.modifier.alt')}</option>
+              {IS_MAC && <option value="meta">{t('reader.modifier.meta')}</option>}
+              <option value="none">{t('reader.modifier.none')}</option>
+            </select>
+            <span>
+              {t(
+                scanModifier === 'none'
+                  ? 'reader.lookupHintHoverOnly'
+                  : 'reader.lookupHintWithModifier',
+              )}
+            </span>
+          </label>
+          <span className="reading-tools-divider" aria-hidden="true" />
           <button
             type="button"
             onClick={() => {
@@ -658,28 +1041,41 @@ export const ReadingPane = memo(function ReadingPane({
           >
             <Icon name="search" />
           </button>
+          <div className="reading-font-group">
+            <button
+              type="button"
+              onClick={() => stepFontSize(-1)}
+              disabled={fontSize <= MIN_FONT_SIZE}
+              aria-label={t('reader.smaller')}
+            >
+              {t('reader.smallerSymbol')}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFontSize(1)}
+              disabled={fontSize >= MAX_FONT_SIZE}
+              aria-label={t('reader.larger')}
+            >
+              {t('reader.largerSymbol')}
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => stepFontSize(-1)}
-            disabled={fontSize <= MIN_FONT_SIZE}
-            aria-label={t('reader.smaller')}
+            className={`reading-follow-btn ${!following && unseen > 0 ? 'has-unseen' : ''}`}
+            aria-pressed={following}
+            onClick={following ? () => setFollowing(false) : follow}
           >
-            {t('reader.smallerSymbol')}
+            <Icon name="down" />
+            {t(following ? 'reader.following' : unseen ? 'reader.newLines' : 'reader.follow', {
+              count: unseen,
+            })}
           </button>
-          <button
-            type="button"
-            onClick={() => stepFontSize(1)}
-            disabled={fontSize >= MAX_FONT_SIZE}
-            aria-label={t('reader.larger')}
-          >
-            {t('reader.largerSymbol')}
-          </button>
+          <span className="reading-tools-divider" aria-hidden="true" />
           <button
             type="button"
             onClick={onToggleFocus}
             aria-pressed={focus}
             aria-label={t(focus ? 'reader.showControls' : 'reader.focus')}
-            data-tip={t(focus ? 'reader.showControls' : 'reader.focus')}
           >
             <Icon name="focus" />
           </button>
@@ -687,7 +1083,6 @@ export const ReadingPane = memo(function ReadingPane({
             type="button"
             onClick={onOpenBrowser}
             aria-label={t('reader.browser')}
-            data-tip={t('reader.browser')}
           >
             <Icon name="external" />
           </button>
@@ -704,6 +1099,9 @@ export const ReadingPane = memo(function ReadingPane({
             placeholder={t('reader.search')}
             aria-label={t('reader.search')}
           />
+          {query.trim() && (
+            <span className="reading-search-count">{filtered.length}</span>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -747,7 +1145,7 @@ export const ReadingPane = memo(function ReadingPane({
           if (!atEnd) {
             if (query.trim() && searchStart === null) setSearchStart(firstVisible);
             setFollowing(false);
-          } else if (!reader.selected.size) {
+          } else if (!effectiveSelected.size && !dragRef.current) {
             setFollowing(true);
             setUnseen(0);
             if (reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD) {
@@ -769,7 +1167,9 @@ export const ReadingPane = memo(function ReadingPane({
         )}
         {!filtered.length && !reader.loadingInitial && (
           <div className="reading-empty">
-            <Icon name="book" />
+            <span className="reading-empty-icon" aria-hidden="true">
+              <Icon name="book" />
+            </span>
             <h3>
               {t(
                 !hasLinkedGame
@@ -791,7 +1191,10 @@ export const ReadingPane = memo(function ReadingPane({
           </div>
         )}
         <ol
-          className="reading-lines"
+          ref={listRef}
+          className={`reading-lines ${effectiveSelected.size > 0 ? 'has-selection' : ''} ${isDraggingSelection ? 'is-drag-selecting' : ''}`}
+          onPointerDown={handleListPointerDown}
+          onMouseDown={handleListMouseDown}
           onClick={handleListClick}
           onMouseUp={handleListMouseUp}
         >
@@ -802,13 +1205,24 @@ export const ReadingPane = memo(function ReadingPane({
               const checked =
                 Boolean(reader.sessionId) &&
                 line.sessionId === reader.sessionId &&
-                reader.selected.has(line.id);
+                effectiveSelected.has(line.id);
               const translation = translations[key];
               const translationText =
                 translation?.source === line.text && translation.visible ? translation.text : null;
               const isCurrentSession =
                 Boolean(reader.sessionId) && line.sessionId === reader.sessionId;
-              const newSession = !index || visibleLines[index - 1].sessionId !== line.sessionId;
+              const sessionChanged = !index || visibleLines[index - 1].sessionId !== line.sessionId;
+              const sceneDiffers = Boolean(line.scene && line.scene !== trimmedGameName);
+              // Keep single live sessions clean; show dividers for previous-session history or transitions.
+              const showSession = sessionChanged && (!isCurrentSession || index > 0 || sceneDiffers);
+              const sessionStateLabel = t(
+                isCurrentSession ? 'reader.currentSession' : 'reader.previousSession',
+              );
+              const dividerParts = [
+                sceneDiffers ? line.scene : '',
+                sessionStateLabel,
+                !isCurrentSession ? rowLabels.historyOnlyShort : '',
+              ].filter(Boolean);
               const date = line.capturedAt ? new Date(line.capturedAt) : null;
               const timeText =
                 date && Number.isFinite(date.getTime()) ? timeFormat.format(date) : '';
@@ -821,20 +1235,16 @@ export const ReadingPane = memo(function ReadingPane({
                   line={line}
                   checked={checked}
                   usable={usable}
+                  isLatest={usable && index === visibleLines.length - 1}
                   selecting={reader.selecting}
                   isPlaying={reader.playing === line.id}
                   isPreparing={reader.preparing === line.id}
                   pendingAction={pendingAction}
                   translationText={translationText}
                   timeText={timeText}
-                  showSession={newSession}
-                  sessionTitle={
-                    line.scene ||
-                    t(isCurrentSession ? 'reader.currentSession' : 'reader.previousSession')
-                  }
-                  sessionStateLabel={t(
-                    isCurrentSession ? 'reader.currentSession' : 'reader.previousSession',
-                  )}
+                  showSession={showSession}
+                  sessionDividerLabel={dividerParts.join(' · ')}
+                  isHistorySession={!isCurrentSession}
                   scanModifier={scanModifier}
                   labels={rowLabels}
                 />
@@ -842,12 +1252,12 @@ export const ReadingPane = memo(function ReadingPane({
             })}
         </ol>
       </div>
-      {reader.selected.size > 0 && (
+      {effectiveSelected.size > 0 && (
         <div className="reading-selection">
-          <span aria-live="polite">{t('reader.selected', { count: reader.selected.size })}</span>
+          <span aria-live="polite">{t('reader.selected', { count: effectiveSelected.size })}</span>
           <button
             type="button"
-            disabled={reader.selecting}
+            disabled={reader.selecting || isDraggingSelection}
             onClick={() =>
               void reader
                 .select(new Set())
@@ -862,6 +1272,7 @@ export const ReadingPane = memo(function ReadingPane({
             disabled={
               reader.connection !== 'live' ||
               reader.selecting ||
+              isDraggingSelection ||
               !selectedLines.length ||
               selectedLines.some(line => !canUseMedia(line))
             }
@@ -885,40 +1296,6 @@ export const ReadingPane = memo(function ReadingPane({
           </button>
         </div>
       )}
-      <footer className="reading-footer">
-        <span>{t('reader.lineCount', { count: filtered.length })}</span>
-        <span>{t('reader.characterCount', { count: characterCount })}</span>
-        <label className="reading-scan-modifier">
-          <select
-            aria-label={t('reader.lookupModifier')}
-            value={scanModifier}
-            onChange={event => setScanModifier(normalizeScanModifier(event.target.value))}
-          >
-            <option value="shift">{t('reader.modifier.shift')}</option>
-            <option value="ctrl">{t('reader.modifier.ctrl')}</option>
-            <option value="alt">{t('reader.modifier.alt')}</option>
-            {IS_MAC && <option value="meta">{t('reader.modifier.meta')}</option>}
-            <option value="none">{t('reader.modifier.none')}</option>
-          </select>
-          <span>
-            {t(
-              scanModifier === 'none'
-                ? 'reader.lookupHintHoverOnly'
-                : 'reader.lookupHintWithModifier',
-            )}
-          </span>
-        </label>
-        <button
-          type="button"
-          aria-pressed={following}
-          onClick={following ? () => setFollowing(false) : follow}
-        >
-          <Icon name="down" />
-          {t(following ? 'reader.following' : unseen ? 'reader.newLines' : 'reader.follow', {
-            count: unseen,
-          })}
-        </button>
-      </footer>
     </section>
   );
 });

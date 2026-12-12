@@ -160,7 +160,6 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "adaptive_ocr_retries"
             | "inject_scanned_lines"
             | "base_scale"
-            | "minimum_character_size"
             | "last_sent_ocr_presence_check"
             | "last_sent_ocr_presence_remove_notation"
             | "last_sent_ocr_presence_invalidate_lookups"
@@ -185,7 +184,6 @@ pub const GSM_OWNED_OVERLAY_FIELD_MAP: &[(&str, &str)] = &[
     ("adaptive_ocr_retries", "adaptive_ocr_retries"),
     ("inject_scanned_lines", "inject_scanned_lines"),
     ("base_scale", "base_scale"),
-    ("minimum_character_size", "minimum_character_size"),
     (
         "last_sent_ocr_presence_check",
         "last_sent_ocr_presence_check",
@@ -358,7 +356,6 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "adaptive_ocr_retries": true,
         "inject_scanned_lines": false,
         "base_scale": 0.75,
-        "minimum_character_size": 0,
         "last_sent_ocr_presence_check": true,
         "last_sent_ocr_presence_remove_notation": true,
         "last_sent_ocr_presence_invalidate_lookups": true,
@@ -666,7 +663,7 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
         "dictionaryReaderSelection".into(),
         json!(norm_enum(
             settings.get("dictionaryReaderSelection"),
-            &["yomitan", "hachidori"],
+            &["yomitan", "owotan", "hachidori"],
             "yomitan"
         )),
     );

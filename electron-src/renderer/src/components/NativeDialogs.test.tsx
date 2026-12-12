@@ -3,7 +3,6 @@ import React, { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
-import { FuriganaPreview } from './FuriganaPreview';
 import { OcrAreaSelector } from './OcrAreaSelector';
 import { RecommendedAnkiSetup } from './RecommendedAnkiSetup';
 
@@ -109,21 +108,6 @@ it('submits only the new box in Add OCR Area mode', async () => {
     await render(<OcrAreaSelector />);
     await dragArea();
     expect(invoke).toHaveBeenLastCalledWith('ocrArea.finish', { rects: [secondary] });
-});
-
-it('cycles furigana engines and accepts zero as a valid sensitivity', async () => {
-    invoke.mockImplementation(async (channel) => {
-        if (channel === 'ocrPreview.read') return { image: '/sample.png', width: 800, height: 600, source: 'Game', sensitivity: 0 };
-        if (channel === 'ocrPreview.detect') return [[[0, 10, 20, 40]], [[4, 10, 24, 40]], []];
-        return null;
-    });
-    await render(<FuriganaPreview />);
-    expect(container.querySelector('rect[stroke="magenta"]')).toBeTruthy();
-    await click('Switch View (Unified)');
-    expect(container.querySelectorAll('rect[stroke="green"]')).toHaveLength(1);
-    expect(container.querySelector('rect[stroke="blue"]')).toBeFalsy();
-    await click('OK');
-    expect(invoke).toHaveBeenLastCalledWith('ocrPreview.resolve', 0);
 });
 
 it('waits for the Anki import and copies the verified installed fields', async () => {

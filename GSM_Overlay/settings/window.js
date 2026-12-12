@@ -41,7 +41,7 @@ if (dictionarySettingsInDesktop) {
 }
 
 function syncDictionaryReaderUi() {
-  const reader = document.getElementById("dictionaryReaderSelection")?.value === "hachidori" ? "Hachidori" : "Yomitan";
+  const reader = document.getElementById("dictionaryReaderSelection")?.selectedOptions[0]?.textContent || "Yomitan";
   document.querySelectorAll("[data-dictionary-settings-label]").forEach((label) => {
     label.textContent = `${reader} Settings${label.dataset.dictionarySettingsLabel}`;
   });

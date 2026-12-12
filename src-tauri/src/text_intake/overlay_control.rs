@@ -65,7 +65,7 @@ fn public_settings(overlay: &Value, screens: &[Value]) -> Value {
 fn coerce(field: &str, raw: &Value) -> Option<Value> {
     let string = raw.as_str().unwrap_or("").trim();
     Some(match field {
-        "monitor_to_capture" | "minimum_character_size" => {
+        "monitor_to_capture" => {
             json!(raw.as_i64().or_else(|| string.parse().ok())?)
         }
         "base_scale" => {
@@ -217,7 +217,7 @@ pub(crate) struct CaptureConfig {
     window_focus: gsm_capture::linux::WindowFocus,
     profile: Option<Arc<ProfileSnapshot>>,
     target: Value,
-    files: [FileStamp; 2],
+    files: [FileStamp; 1],
 }
 
 #[cfg(target_os = "linux")]
@@ -312,8 +312,7 @@ impl CaptureConfig {
         let name = crate::ocr_coordinator::sanitize_ocr_filename(scene);
         let dir = base.join("ocr_config");
         let area_file = dir.join(format!("{name}_overlay.json"));
-        let prefs_file = dir.join(format!("{name}_overlay_settings.json"));
-        let files = [stamp(&area_file), stamp(&prefs_file)];
+        let files = [stamp(&area_file)];
         let profile_changed = self
             .profile
             .as_ref()
@@ -329,9 +328,6 @@ impl CaptureConfig {
             crate::desktop_log::warn(app, "overlay", error);
             Value::Null
         });
-        let prefs = gsm_settings::read_object(&prefs_file)
-            .ok()
-            .filter(|prefs| prefs.as_object().is_some_and(|m| !m.is_empty()));
         config["settings"] = overlay.clone();
         #[cfg(target_os = "linux")]
         if config["target_id"].is_u64() {
@@ -342,16 +338,6 @@ impl CaptureConfig {
             if let Ok([left, top, width, height]) = gsm_capture::monitor_projection(&config) {
                 config["display_bounds"] = json!({"left":left, "top":top, "width":width, "height":height});
             }
-        }
-        // Older OCR area files can carry a per-scene size. An explicit
-        // override in the scoped editor takes precedence for that game.
-        let name = doc["current_profile"].as_str().unwrap_or("Default");
-        if let Some(size) = prefs.as_ref().unwrap_or(&areas)
-            .get("minimum_character_size")
-            .and_then(|v| coerce("minimum_character_size", v))
-            .filter(|_|doc["profile_layers"]["scenes"][name]["overrides"].get("overlay.minimum_character_size").is_none())
-        {
-            config["settings"]["minimum_character_size"] = size;
         }
         if overlay["use_overlay_area_config"] == true {
             config["areas"] = areas;

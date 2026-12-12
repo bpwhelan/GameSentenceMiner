@@ -1061,7 +1061,7 @@ background: rgba(202, 12, 12, 0.692);
   }
 
   function normalizeDictionaryReader(value) {
-    return value === 'hachidori' ? 'hachidori' : 'yomitan';
+    return ['owotan', 'hachidori'].includes(value) ? value : 'yomitan';
   }
 
   function shouldHideOverlayWhenManualInactive() {
@@ -1239,12 +1239,6 @@ background: rgba(202, 12, 12, 0.692);
   let lastPopupChangeTime = Date.now();
   let lastPopupCount = 0;
   const STALE_TIMEOUT = 12000;
-  const GSM_CHARACTER_DICTIONARY_STARTUP_DELAY_MS = 30000;
-  const GSM_CHARACTER_DICTIONARY_REFRESH_DELAY_MS = 2000;
-  let gsmCharacterDictionaryEnsureStarted = false;
-  let gsmCharacterDictionaryEnsureTimeoutId = null;
-  let gsmCharacterDictionaryEnsureInProgress = false;
-
   async function closeDictionaryLookups(reason = 'manual-hide') {
     // Close through the loaded reader, including lookups that have not reported
     // a visible popup yet, so a late result cannot reopen it after deactivation.
@@ -1264,86 +1258,6 @@ background: rgba(202, 12, 12, 0.692);
       console.warn(`[${readerName}] Failed to close popups via bridge (${reason}):`, error);
       return false;
     }
-  }
-
-  function getGsmDictionaryUrls() {
-    const sourceUrl = overlaySocketUrls.ws1 || overlaySocketUrls.ws2;
-    if (!sourceUrl) {
-      return null;
-    }
-
-    try {
-      const parsed = new URL(sourceUrl);
-      const protocol = parsed.protocol === 'wss:' ? 'https:' : 'http:';
-      const port = parsed.port ? `:${parsed.port}` : '';
-      const baseUrl = `${protocol}//${parsed.hostname}${port}`;
-      return {
-        downloadUrl: `${baseUrl}/api/yomitan-dict`,
-        indexUrl: `${baseUrl}/api/yomitan-index`,
-      };
-    } catch (error) {
-      console.warn('[Yomitan] Failed to derive GSM dictionary URLs from overlay transport:', error);
-      return null;
-    }
-  }
-
-  async function ensureGsmCharacterDictionaryFresh(reason = 'startup', options = {}) {
-    const force = options.force === true;
-    if (gsmCharacterDictionaryEnsureInProgress || (gsmCharacterDictionaryEnsureStarted && !force)) {
-      return;
-    }
-    gsmCharacterDictionaryEnsureStarted = true;
-    gsmCharacterDictionaryEnsureInProgress = true;
-
-    const bridge = window.gsmYomitanBridge;
-    if (!bridge || typeof bridge.ensureGsmCharacterDictionary !== 'function') {
-      console.warn(`[Yomitan] GSM dictionary bridge unavailable (${reason})`);
-      gsmCharacterDictionaryEnsureInProgress = false;
-      return;
-    }
-
-    const urls = getGsmDictionaryUrls();
-    if (!urls) {
-      console.warn(`[Yomitan] GSM dictionary URLs unavailable (${reason})`);
-      gsmCharacterDictionaryEnsureInProgress = false;
-      return;
-    }
-
-    try {
-      const result = await bridge.ensureGsmCharacterDictionary(urls, { timeoutMs: 60000 });
-      console.log(`[Yomitan] GSM character dictionary ensure result (${reason}):`, result);
-    } catch (error) {
-      console.warn(`[Yomitan] Failed to ensure GSM character dictionary (${reason}):`, error);
-    } finally {
-      gsmCharacterDictionaryEnsureInProgress = false;
-    }
-  }
-
-  // Auto-updating the GSM character dictionary caused more problems than it
-  // solved, so it's disabled. Leave the plumbing in place but never schedule.
-  const GSM_CHARACTER_DICTIONARY_AUTO_UPDATE_ENABLED = false;
-
-  function scheduleGsmCharacterDictionaryEnsure(reason = 'startup', options = {}) {
-    if (!GSM_CHARACTER_DICTIONARY_AUTO_UPDATE_ENABLED) {
-      return;
-    }
-    const force = options.force === true;
-    if (gsmCharacterDictionaryEnsureStarted && !force) {
-      return;
-    }
-    if (gsmCharacterDictionaryEnsureTimeoutId !== null) {
-      if (!force) {
-        return;
-      }
-      window.clearTimeout(gsmCharacterDictionaryEnsureTimeoutId);
-      gsmCharacterDictionaryEnsureTimeoutId = null;
-    }
-
-    const delayMs = Number.isFinite(options.delayMs) ? options.delayMs : GSM_CHARACTER_DICTIONARY_STARTUP_DELAY_MS;
-    gsmCharacterDictionaryEnsureTimeoutId = window.setTimeout(() => {
-      gsmCharacterDictionaryEnsureTimeoutId = null;
-      void ensureGsmCharacterDictionaryFresh(reason, { force });
-    }, delayMs);
   }
 
   function isYomitanPopupElement(element) {
@@ -1394,7 +1308,7 @@ background: rgba(202, 12, 12, 0.692);
 
   // The native key listener can see key-up before it receives popup-shown over IPC.
   function isManualLookupVisible() {
-    return yomitanShowing || (dictionaryReader === 'yomitan' && syncYomitanPopupStateFromDom('hotkey-release'));
+    return yomitanShowing || (dictionaryReader !== 'hachidori' && syncYomitanPopupStateFromDom('hotkey-release'));
   }
   
   setInterval(() => {
@@ -3206,14 +3120,7 @@ background: rgba(202, 12, 12, 0.692);
         }
 
         if (data.type === "yomitan_character_dictionary_changed") {
-          console.log("[Yomitan] Character dictionary change event received:", data);
-          scheduleGsmCharacterDictionaryEnsure(
-            data.reason || "character-dictionary-changed",
-            {
-              force: true,
-              delayMs: GSM_CHARACTER_DICTIONARY_REFRESH_DELAY_MS,
-            }
-          );
+          // The desktop dictionary service owns background imports, including while the overlay is closed.
           return;
         }
 
@@ -5177,7 +5084,6 @@ background: rgba(202, 12, 12, 0.692);
 
     // Initialize gamepad handler now that settings are loaded
     void initGamepad();
-    scheduleGsmCharacterDictionaryEnsure('startup');
   })
 
   ipcRenderer.on('display-info', (event, newDisplay) => {

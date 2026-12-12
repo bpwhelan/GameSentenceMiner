@@ -46,7 +46,10 @@ export function normalizeDictionaryResult(value: unknown, reader: string): Reade
 }
 
 function selection(): string {
-  try { return JSON.parse(fs.readFileSync(path.join(getOverlayDataPath(), 'settings.json'), 'utf8')).dictionaryReaderSelection === 'hachidori' ? 'hachidori' : 'yomitan'; }
+  try {
+    const { dictionaryReaderSelection } = JSON.parse(fs.readFileSync(path.join(getOverlayDataPath(), 'settings.json'), 'utf8'));
+    return ['hachidori', 'owotan'].includes(dictionaryReaderSelection) ? dictionaryReaderSelection : 'yomitan';
+  }
   catch { return 'yomitan'; }
 }
 
@@ -64,7 +67,7 @@ function extensionSource(reader: string, resourceRoot: string, existing?: Extens
   try { versions = JSON.parse(fs.readFileSync(versionsFile, 'utf8')); } catch {}
   const moduleRoot = path.join(resourceRoot, ...(isDev || process.env.GSM_NATIVE_SERVICE ? [] : ['app.asar']));
   let revision: string;
-  if (reader === 'yomitan') revision = createRequire(import.meta.url)(path.join(moduleRoot, 'extension_revision.js')).getExtensionContentRevision(bundled);
+  if (reader === 'yomitan' || reader === 'owotan') revision = createRequire(import.meta.url)(path.join(moduleRoot, 'extension_revision.js')).getExtensionContentRevision(bundled);
   else {
     const manifest = JSON.parse(fs.readFileSync(path.join(bundled, 'manifest.json'), 'utf8'));
     const source = JSON.parse(fs.readFileSync(path.join(bundled, 'SOURCE.json'), 'utf8'));
@@ -85,7 +88,7 @@ export function homeReaderSession(): Session {
   const native = readerSession as Session & { configureDictionaryBootstrap?: (directories: string[], active: string) => void };
   if (native.configureDictionaryBootstrap) {
     const root = isDev ? path.join(getResourcesDir(), 'GSM_Overlay') : getOverlayResourcesPath();
-    native.configureDictionaryBootstrap(['yomitan', 'hachidori', 'jiten.reader'].map(reader => reader==='jiten.reader'?path.join(root,reader):extensionSource(reader, root)), selection());
+    native.configureDictionaryBootstrap(['yomitan', 'hachidori', 'owotan', 'jiten.reader'].map(reader => reader==='jiten.reader'?path.join(root,reader):extensionSource(reader, root)), selection());
   }
   return readerSession;
 }
@@ -139,11 +142,12 @@ async function prepare(): Promise<{ reader: string; extension: Extension; page: 
     if (!page || page.isDestroyed() || !page.webContents.getURL().startsWith(`chrome-extension://${extension.id}/`)) {
       page?.destroy();
       page = new BrowserWindow({ show: false, skipTaskbar: true, width: 1, height: 1, webPreferences: { session: readerSession, nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
-      await page.loadURL(`chrome-extension://${extension.id}/${reader === 'yomitan' ? 'templates-display.html' : 'settings.html'}`);
+      await page.loadURL(`chrome-extension://${extension.id}/${reader !== 'hachidori' ? 'templates-display.html' : 'settings.html'}`);
     }
-    if (reader === 'hachidori') {
-      const { ensureHachidoriEngine } = createRequire(import.meta.url)(path.join(resourceRoot, ...(isDev || process.env.GSM_NATIVE_SERVICE ? [] : ['app.asar']), 'shared_dictionary_engine.cjs'));
-      shared[SHARED_DICTIONARY]!.engineWindow = await ensureHachidoriEngine(BrowserWindow, readerSession, extension.id) ?? undefined;
+    if (reader === 'hachidori' || reader === 'owotan') {
+      const hosts = createRequire(import.meta.url)(path.join(resourceRoot, ...(isDev || process.env.GSM_NATIVE_SERVICE ? [] : ['app.asar']), 'shared_dictionary_engine.cjs'));
+      const prepareHost = reader === 'owotan' ? hosts.ensureOwotanBackground : hosts.ensureHachidoriEngine;
+      shared[SHARED_DICTIONARY]!.engineWindow = await prepareHost(BrowserWindow, readerSession, extension.id) ?? undefined;
     }
     return { reader, extension, page };
   })();
@@ -154,7 +158,7 @@ export async function lookupReaderDictionary(value: unknown): Promise<ReaderDict
   if (typeof value !== 'string' || !value.trim() || value.length > 200) throw new Error('Select up to 200 characters to look up.');
   const { reader, page: host } = await prepare();
   const argument = JSON.stringify(value);
-  const script = reader === 'yomitan' ? `(async () => {
+  const script = reader !== 'hachidori' ? `(async () => {
     const {API} = await import('./js/comm/api.js');
     const {WebExtension} = await import('./js/extension/web-extension.js');
     const api = globalThis.__gsmReaderDictionaryApi ??= new API(new WebExtension());

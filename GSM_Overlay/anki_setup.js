@@ -29,10 +29,10 @@ function configureProfile(options, input) {
   const next = structuredClone(options);
   const active = next.profiles?.[next.profileCurrent];
   if (!active?.options?.anki || !active.options.general) {
-    throw new Error('Yomitan settings are not ready. Open its settings once and retry.');
+    throw new Error('Open the selected dictionary reader’s settings, then retry.');
   }
   if (!Array.isArray(active.options.anki.cardFormats)) {
-    throw new Error('Unsupported Yomitan settings format. Update the GSM overlay and retry.');
+    throw new Error('Unsupported dictionary settings format. Update the GSM overlay and retry.');
   }
   const baseName = `GSM - ${name}`;
   const existing = next.profiles.findIndex((profile) =>
@@ -76,7 +76,7 @@ function configureProfile(options, input) {
 
 async function configureYomitan(BrowserWindow, extension, input, deadline) {
   if (!extension?.id) {
-    throw new Error('Start the GSM overlay with Yomitan selected, then retry.');
+    throw new Error('Start the GSM overlay with Yomitan or OwOtan selected, then retry.');
   }
   const remaining = Math.min(20000, deadline - Date.now());
   if (remaining <= 0) throw new Error('Setup request expired. Retry from GSM settings.');
@@ -102,13 +102,13 @@ async function configureYomitan(BrowserWindow, extension, input, deadline) {
           const saved = await api.optionsGetFull();
           const current = saved.profiles[saved.profileCurrent];
           if (current?.name !== result.profileName || !profileHasSetup(current, input)) {
-            throw new Error('Yomitan did not keep the selected deck, note type and fields. Retry setup.');
+            throw new Error('The dictionary reader could not save the selected deck, note type and fields. Retry setup.');
           }
           return {profileName: result.profileName};
         })()`);
       })(),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Yomitan setup timed out. Open its settings and retry.')), remaining);
+        timer = setTimeout(() => reject(new Error('Dictionary setup timed out. Open the reader settings and retry.')), remaining);
       }),
     ]);
   } finally {

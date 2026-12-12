@@ -54,8 +54,6 @@ function loadWindow() {
       return import("./components/AnkiGroupingDialog").then(module => module.AnkiGroupingDialog);
     case "screenshot-selector":
       return import("./components/ScreenshotSelector").then(module => module.ScreenshotSelector);
-    case "furigana-preview":
-      return import("./components/FuriganaPreview").then(module => module.FuriganaPreview);
     case "recommended-anki":
       return import("./components/RecommendedAnkiSetup").then(module => module.RecommendedAnkiSetup);
     case "ocr-area-selector":

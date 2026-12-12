@@ -44,6 +44,8 @@ pub enum DictionaryRequest {
     Select {
         reader: String,
     },
+    LinkGame { scene: String },
+    GameLinkStatus { scene: String },
     BrowserSources,
     BrowseProfile,
     ImportBrowser {
@@ -73,7 +75,7 @@ pub async fn dictionary_service(
             "browserImport": manager.browser_import_status(app),
         })),
         DictionaryRequest::Select { reader } => {
-            if !matches!(reader.as_str(), "yomitan" | "hachidori") {
+            if !matches!(reader.as_str(), "yomitan" | "owotan" | "hachidori") {
                 return Err("Invalid dictionary reader".into());
             }
             app.state::<crate::overlay_host::OverlayHost>()
@@ -88,6 +90,33 @@ pub async fn dictionary_service(
         }
         DictionaryRequest::OpenJitenSettings => {
             manager.open_jiten_options(app).await.map(|()| Value::Null)
+        }
+        DictionaryRequest::LinkGame { scene } => {
+            if scene.trim().is_empty() || std::env::var("GSM_DB_READ_ONLY").as_deref() == Ok("1") {
+                return Err("A writable game library and a scene name are required".into());
+            }
+            let active = crate::desktop_services::paths_for(app).active;
+            let db = active.join("gsm.db");
+            let history = app.state::<std::sync::Arc<gsm_history::History>>().inner().clone();
+            let id = tokio::task::spawn_blocking(move || history.ensure_scene_game(&db, &scene))
+                .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+            let mut url = url::Url::parse(&gsm_settings::gsm_config::gsm_backend_url(&active.join("config.json"), "/game/"))
+                .map_err(|e| e.to_string())?;
+            url.path_segments_mut().expect("HTTP URL").pop_if_empty().push(&id);
+            url.set_fragment(Some("link-game"));
+            crate::native::shell_open_external(url.as_str()).map(|()| Value::Null)
+        }
+        DictionaryRequest::GameLinkStatus { scene } => {
+            if scene.trim().is_empty() {
+                return Ok(json!({ "linked": false }));
+            }
+            let db = crate::desktop_services::paths_for(app).active.join("gsm.db");
+            let history = app.state::<std::sync::Arc<gsm_history::History>>().inner().clone();
+            let linked = tokio::task::spawn_blocking(move || history.is_scene_metadata_linked(&db, &scene))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "linked": linked }))
         }
         DictionaryRequest::BrowserSources => {
             let sources = tokio::task::spawn_blocking(crate::browser_dictionary::discover)

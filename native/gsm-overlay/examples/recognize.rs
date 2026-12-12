@@ -22,7 +22,7 @@ fn main() -> anyhow::Result<()> {
     };
     println!(
         "{}",
-        serde_json::to_string_pretty(&prepare(result.lines, "ja", 0., &projection))?
+        serde_json::to_string_pretty(&prepare(result.lines, "ja", &projection))?
     );
     Ok(())
 }

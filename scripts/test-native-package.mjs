@@ -54,7 +54,7 @@ for (const forbidden of ['runtime', 'node_modules', 'desktop-runtime', 'dist/mai
 }
 
 const scenarios = requested.includes('--all') ? [] : requested.length ? requested :
-  ['windows', 'workspace', 'settings', 'yomitan', 'hachidori', 'overlay'];
+  ['windows', 'workspace', 'settings', 'yomitan', 'owotan', 'hachidori', 'overlay'];
 const env = {
   ...process.env,
   GSM_NATIVE_TEST_EXECUTABLE: executable,

@@ -17,6 +17,8 @@ for(const relative of [
   'resources/web/templates/components/word_frequency_sources/jiten_global.json',
   'GSM_Overlay/index.html',
   'GSM_Overlay/yomitan/manifest.json',
+  'GSM_Overlay/owotan/manifest.json',
+  'GSM_Overlay/owotan/lib/hoshidicts.wasm',
   'GSM_Overlay/hachidori/manifest.json',
   'LICENSE',
 ]) {

@@ -7,7 +7,8 @@
   "scripts": {
     "build:yomitan": "node scripts/yomitan-integration.mjs",
     "build:jiten-reader": "node scripts/jiten-reader-integration.mjs",
-    "build:readers": "npm run build:yomitan && npm run build:jiten-reader",
+    "build:owotan": "node scripts/owotan-integration.mjs",
+    "build:readers": "npm run build:owotan && npm run build:yomitan && npm run build:jiten-reader",
     "prepare": "npm run build:readers",
     "prebuild": "npm run build:readers",
     "predev:prepare": "npm run build:readers",

@@ -20,6 +20,7 @@ use std::time::Duration;
 
 pub const OVERLAY_RECOVERY_AUDIO_SECONDS: f64 = 10.0;
 pub const ANIMATED_TIMING_EPSILON_SECONDS: f64 = 0.02;
+pub const TTS_TAG: &str = "tts";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioEditContext {
@@ -75,6 +76,7 @@ pub struct MediaAssets {
     pub prev_screenshot_timestamp: f64,
 
     pub audio_in_anki: String,
+    pub audio_is_tts: bool,
     pub reused_audio: bool,
     pub screenshot_in_anki: String,
     pub screenshot_media_in_anki: Vec<String>,
@@ -108,10 +110,23 @@ pub struct MediaAssets {
     pub game_name: String,
 }
 
+impl MediaAssets {
+    pub fn should_tag_tts(&self, anki: &AnkiConfig, fields: &HashMap<String, String>) -> bool {
+        anki.tag_tts_cards
+            && self.audio_is_tts
+            && !self.audio_in_anki.is_empty()
+            && fields.get(&anki.sentence_audio.name).is_some_and(|field| {
+                field.contains(&format!("[sound:{}]", self.audio_in_anki))
+            })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnkiUpdateResult {
     pub success: bool,
     pub audio_in_anki: String,
+    #[serde(default)]
+    pub audio_is_tts: bool,
     pub screenshot_in_anki: String,
     pub prev_screenshot_in_anki: String,
     pub screenshot_media_in_anki: Vec<String>,
@@ -130,6 +145,7 @@ impl AnkiUpdateResult {
         Self {
             success: false,
             audio_in_anki: String::new(),
+            audio_is_tts: false,
             screenshot_in_anki: String::new(),
             prev_screenshot_in_anki: String::new(),
             screenshot_media_in_anki: Vec::new(),
@@ -689,13 +705,12 @@ pub fn extract_replay_audio(
 
     let mut final_audio_output = String::new();
     if !vad_result.success {
-        if overlay_only
+        if (overlay_only
             || (config.anki.show_update_confirmation_dialog_v2
-                && !config.anki.skip_confirmation_for_unvoiced)
+                && !config.anki.skip_confirmation_for_unvoiced))
+            && trimmed_audio.is_file()
         {
-            if trimmed_audio.is_file() {
-                final_audio_output = trimmed_str.clone();
-            }
+            final_audio_output = trimmed_str.clone();
         }
         if config.vad.add_audio_on_no_results {
             if trimmed_audio.is_file() {
@@ -989,6 +1004,29 @@ mod tests {
         let mut fields2 = HashMap::new();
         assert!(!apply_field_policy(&mut fields2, &card, "sentence_field", "New", "<br>", &cfg));
         assert!(!fields2.contains_key("Sentence"));
+    }
+
+    #[test]
+    fn tts_tag_requires_opt_in_and_the_selected_audio_in_the_note_update() {
+        let mut anki = AnkiConfig::default();
+        let mut assets = MediaAssets {
+            audio_is_tts: true,
+            audio_in_anki: "clip.opus".into(),
+            ..Default::default()
+        };
+        let fields = HashMap::from([(
+            anki.sentence_audio.name.clone(),
+            "[sound:previous.opus][sound:clip.opus]".into(),
+        )]);
+        assert!(!assets.should_tag_tts(&anki, &fields));
+        anki.tag_tts_cards = true;
+        assert!(assets.should_tag_tts(&anki, &fields));
+        assert!(!assets.should_tag_tts(&anki, &HashMap::new()));
+        assets.audio_is_tts = false;
+        assert!(!assets.should_tag_tts(&anki, &fields));
+        assets.audio_is_tts = true;
+        assets.audio_in_anki.clear();
+        assert!(!assets.should_tag_tts(&anki, &fields));
     }
 
     #[test]

@@ -50,9 +50,11 @@
                         <option value="gsm_cute">Anime Girl</option>
                         <option value="gsm_jacked">Jacked</option>
                         <option value="gsm_cursed">Cursed</option>
+                        <option value="gsm_rare_metal_slime" data-dev-only="true" hidden>Metal Slime</option>
                         <option value="gsm_cute[tray]">Anime Girl (Tray Icon Also)</option>
                         <option value="gsm_jacked[tray]">Jacked (Tray Icon Also)</option>
                         <option value="gsm_cursed[tray]">Cursed (Tray Icon Also)</option>
+                        <option value="gsm_rare_metal_slime[tray]" data-dev-only="true" hidden>Metal Slime (Tray Icon Also)</option>
                         <option value="random">Random</option>
                         <option value="random[tray]">Random (Tray Icon Also)</option>
                     </select>
@@ -213,6 +215,13 @@
             const settings = await ipcRenderer.invoke('settings.getSettings');
             if (settings) {
                 autoUpdateGSMAppCheckbox.checked = settings.autoUpdateGSMApp || false;
+                iconStyleSelect.querySelectorAll('option[data-dev-only="true"]').forEach(option => {
+                    if (settings.isDev) {
+                        option.hidden = false;
+                    } else {
+                        option.remove();
+                    }
+                });
                 iconStyleSelect.value = settings.iconStyle || 'gsm';
                 // autoUpdateElectronCheckbox.checked = settings.autoUpdateElectron || false;
                 // pythonPathInput.value = settings.pythonPath || '';

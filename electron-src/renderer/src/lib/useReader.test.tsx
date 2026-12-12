@@ -228,6 +228,57 @@ describe('live desktop reader', () => {
     expect(renders).toBe(before);
   });
 
+  it('tracks session stats from reader state polls without redundant re-renders', async () => {
+    const statsPayload = {
+      game_name: 'Game A',
+      session_active: true,
+      session_start_time: 1000,
+      last_line_time: 1125,
+      values: {
+        total_characters: 850,
+        chars_per_hour: 9600,
+        active_reading_time: 318,
+        raw_reading_time: 340,
+        cards_mined: 2,
+      },
+    };
+    invoke.mockImplementation(async (channel, action) => {
+      if (channel === 'reader.connection') {
+        return { websocketUrl: 'ws://localhost:9000', baseUrl: 'http://localhost:9000', storageKey: 'reader-test' };
+      }
+      if (channel === 'reader.history') {
+        return { lines: [], hasMore: false, nextCursor: null };
+      }
+      if (action === 'state') {
+        return { session_id: 'live', selected_ids: [], timed_out_ids: [], session_stats: statsPayload };
+      }
+      return {};
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+      await flush();
+    });
+    expect(reader.sessionStats).toEqual({
+      gameName: 'Game A',
+      sessionActive: true,
+      sessionStartTime: 1000,
+      lastLineTime: 1125,
+      totalCharacters: 850,
+      charsPerHour: 9600,
+      activeReadingTime: 318,
+      rawReadingTime: 340,
+      cardsMined: 2,
+    });
+
+    const before = renders;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(7500);
+      await flush();
+    });
+    expect(renders).toBe(before);
+  });
+
   it('stops state polling when hidden or on another tab, and catches up on return', async () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));

@@ -9,7 +9,7 @@ const scenarios = [
   'windows', 'settings', 'database', 'database-recovery', 'vocabulary', 'longplay',
   ...(process.platform === 'linux' ? ['card-review'] : []),
   ...(windows ? ['input', 'notifications', 'pythonless'] : []),
-  'yomitan', 'hachidori', 'workspace', 'overlay', ...transfers,
+  'yomitan', 'owotan', 'hachidori', 'workspace', 'overlay', ...transfers,
 ];
 const requested = process.argv.slice(2);
 for (const scenario of requested.length ? requested : scenarios) {

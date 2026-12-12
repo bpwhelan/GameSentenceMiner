@@ -50,7 +50,7 @@ async function yomitanAction(action, language, recommendation, matches) {
       const { DictionaryWorker } = await import('./js/dictionary/dictionary-worker.js');
       const archive = await new Blob(chunks).arrayBuffer();
       const result = await new DictionaryWorker().importDictionary(archive, {
-        prefixWildcardsSupported: options.global.database.prefixWildcardsSupported,
+        prefixWildcardsSupported: options.global.database?.prefixWildcardsSupported ?? false,
         yomitanVersion: chrome.runtime.getManifest().version,
       }, () => {});
       if (!result.result || result.errors?.length) {
@@ -94,7 +94,7 @@ async function yomitanAction(action, language, recommendation, matches) {
   return {
     installed: current.general.enable && current.general.language === language
       ? dictionaries.filter(item => enabled.has(item.title) && item.importSuccess !== false
-        && item.counts?.terms?.total > 0 && (!item.sourceLanguage || item.sourceLanguage === language
+        && item.title !== 'GSM Character Dictionary' && item.counts?.terms?.total > 0 && (!item.sourceLanguage || item.sourceLanguage === language
           // The catalogue also maps aliases such as Norwegian (no) to Bokmål
           // (nb). Its recommendation remains valid despite that metadata alias.
           || (recommendation && (known[recommendation.downloadUrl] === item.title || matches(item, recommendation, language))))).map(item => item.title) : [],
@@ -129,7 +129,7 @@ async function hachidoriStatus(language, enableExisting = false) {
       dictionaries = api.projectDictionaryState(reply.state, profileId)?.dictionaries || [];
     }
   }
-  const installed = profile?.language === language ? dictionaries.filter(item => item.enabled !== false && item.termCount > 0).map(item => item.title) : [];
+  const installed = profile?.language === language ? dictionaries.filter(item => item.enabled !== false && item.termCount > 0 && item.title !== 'GSM Character Dictionary').map(item => item.title) : [];
   return {
     installed,
     busy: run.finished === false,
@@ -162,7 +162,7 @@ function createDictionarySetup({ BrowserWindow, getReader, getExtension, openSet
           // Yomitan's Settings controller reconciles its cached inventory on
           // every options event. Running imports beside that controller can
           // disable a just-added dictionary. Use its inert template document.
-          const document = getReader() === 'yomitan' ? 'templates-display.html' : 'settings.html';
+          const document = getReader() !== 'hachidori' ? 'templates-display.html' : 'settings.html';
           await window.loadURL(`chrome-extension://${extension.id}/${document}`);
           window.on('closed', () => { pagePromise = null; });
           return window;
@@ -197,7 +197,7 @@ function createDictionarySetup({ BrowserWindow, getReader, getExtension, openSet
     const { action, language } = input || {};
     if (!['status', 'install', 'open', 'select'].includes(action) || typeof language !== 'string') throw new Error('Invalid dictionary setup request.');
     if (action === 'select') {
-      if (!['yomitan', 'hachidori'].includes(input.reader)) throw new Error('Invalid dictionary reader.');
+      if (!['yomitan', 'owotan', 'hachidori'].includes(input.reader)) throw new Error('Invalid dictionary reader.');
       if ((await status(language)).busy) throw new Error('Wait for dictionary installation to finish before switching readers.');
       await selectReader(input.reader);
       return { reader: getReader(), restarting: input.reader !== getReader(), installed: [], busy: false, recommended: null };

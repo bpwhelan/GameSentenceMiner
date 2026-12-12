@@ -504,6 +504,101 @@ class SentenceSearchApp {
         return div;
     }
     
+    expandHighlightTerms(query) {
+        const rawTerms = query.split(' ').filter(term => term.length > 0);
+        const terms = new Set(rawTerms);
+        const romajiMap = {
+            ltsu: 'っ', xtsu: 'っ',
+            kya: 'きゃ', kyi: 'きぃ', kyu: 'きゅ', kye: 'きぇ', kyo: 'きょ',
+            gya: 'ぎゃ', gyi: 'ぎぃ', gyu: 'ぎゅ', gye: 'ぎぇ', gyo: 'ぎょ',
+            sha: 'しゃ', shi: 'し', shu: 'しゅ', she: 'しぇ', sho: 'しょ',
+            sya: 'しゃ', syi: 'しぃ', syu: 'しゅ', sye: 'しぇ', syo: 'しょ',
+            zya: 'じゃ', zyi: 'じぃ', zyu: 'じゅ', zye: 'じぇ', zyo: 'じょ',
+            jya: 'じゃ', jyi: 'じぃ', jyu: 'じゅ', jye: 'じぇ', jyo: 'じょ',
+            cha: 'ちゃ', chi: 'ち', chu: 'ちゅ', che: 'ちぇ', cho: 'ちょ',
+            cya: 'ちゃ', cyi: 'ちぃ', cyu: 'ちゅ', cye: 'ちぇ', cyo: 'ちょ',
+            tya: 'ちゃ', tyi: 'ちぃ', tyu: 'ちゅ', tye: 'ちぇ', tyo: 'ちょ',
+            dya: 'ぢゃ', dyi: 'ぢぃ', dyu: 'ぢゅ', dye: 'ぢぇ', dyo: 'ぢょ',
+            tsu: 'つ', tsa: 'つぁ', tsi: 'つぃ', tse: 'つぇ', tso: 'つぉ',
+            tha: 'てゃ', thi: 'てぃ', thu: 'てゅ', the: 'てぇ', tho: 'てょ',
+            dha: 'でゃ', dhi: 'でぃ', dhu: 'でゅ', dhe: 'でぇ', dho: 'でょ',
+            nya: 'にゃ', nyi: 'にぃ', nyu: 'にゅ', nye: 'にぇ', nyo: 'にょ',
+            hya: 'ひゃ', hyi: 'ひぃ', hyu: 'ひゅ', hye: 'ひぇ', hyo: 'ひょ',
+            bya: 'びゃ', byi: 'びぃ', byu: 'びゅ', bye: 'びぇ', byo: 'びょ',
+            pya: 'ぴゃ', pyi: 'ぴぃ', pyu: 'ぴゅ', pye: 'ぴぇ', pyo: 'ぴょ',
+            mya: 'みゃ', myi: 'みぃ', myu: 'みゅ', mye: 'みぇ', myo: 'みょ',
+            rya: 'りゃ', ryi: 'りぃ', ryu: 'りゅ', rye: 'りぇ', ryo: 'りょ',
+            fya: 'ふゃ', fyi: 'ふぃ', fyu: 'ふゅ', fye: 'ふぇ', fyo: 'ふょ',
+            lya: 'ゃ', lyi: 'ぃ', lyu: 'ゅ', lye: 'ぇ', lyo: 'ょ',
+            xya: 'ゃ', xyi: 'ぃ', xyu: 'ゅ', xye: 'ぇ', xyo: 'ょ',
+            ltu: 'っ', xtu: 'っ', lwa: 'ゎ', xwa: 'ゎ',
+            ka: 'か', ki: 'き', ku: 'く', ke: 'け', ko: 'こ',
+            ga: 'が', gi: 'ぎ', gu: 'ぐ', ge: 'げ', go: 'ご',
+            sa: 'さ', si: 'し', su: 'す', se: 'せ', so: 'そ',
+            za: 'ざ', zi: 'じ', zu: 'ず', ze: 'ぜ', zo: 'ぞ',
+            ta: 'た', ti: 'ち', tu: 'つ', te: 'て', to: 'と',
+            da: 'だ', di: 'ぢ', du: 'づ', de: 'で', do: 'ど',
+            na: 'な', ni: 'に', nu: 'ぬ', ne: 'ね', no: 'の',
+            ha: 'は', hi: 'ひ', fu: 'ふ', hu: 'ふ', he: 'へ', ho: 'ほ',
+            fa: 'ふぁ', fi: 'ふぃ', fe: 'ふぇ', fo: 'ふぉ',
+            ba: 'ば', bi: 'び', bu: 'ぶ', be: 'べ', bo: 'ぼ',
+            pa: 'ぱ', pi: 'ぴ', pu: 'ぷ', pe: 'ぺ', po: 'ぽ',
+            ma: 'ま', mi: 'み', mu: 'む', me: 'め', mo: 'も',
+            ya: 'や', yu: 'ゆ', yo: 'よ', ye: 'いぇ',
+            ra: 'ら', ri: 'り', ru: 'る', re: 'れ', ro: 'ろ',
+            wa: 'わ', wi: 'うぃ', wu: 'う', we: 'うぇ', wo: 'を',
+            ja: 'じゃ', ji: 'じ', ju: 'じゅ', je: 'じぇ', jo: 'じょ',
+            va: 'ゔぁ', vi: 'ゔぃ', vu: 'ゔ', ve: 'ゔぇ', vo: 'ゔぉ',
+            la: 'ぁ', li: 'ぃ', lu: 'ぅ', le: 'ぇ', lo: 'ぉ',
+            xa: 'ぁ', xi: 'ぃ', xu: 'ぅ', xe: 'ぇ', xo: 'ぉ',
+            ca: 'か', cu: 'く', co: 'こ', ci: 'し', ce: 'せ',
+            xn: 'ん', a: 'あ', i: 'い', u: 'う', e: 'え', o: 'お',
+        };
+        const toHiragana = (raw) => {
+            const s = raw.normalize('NFKC').replace(/[\u30a1-\u30f6\u30fd-\u30fe]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60)).toLowerCase();
+            let out = '';
+            let i = 0;
+            let lastKana = false;
+            while (i < s.length) {
+                const ch = s[i];
+                if (ch === '-' && lastKana) { out += 'ー'; i++; continue; }
+                if (ch >= 'a' && ch <= 'z') {
+                    if (s.startsWith("n'", i)) { out += 'ん'; lastKana = true; i += 2; continue; }
+                    if (s.startsWith('nn', i)) {
+                        out += 'ん'; lastKana = true;
+                        i += (s[i + 2] && 'aiueoy'.includes(s[i + 2])) ? 1 : 2;
+                        continue;
+                    }
+                    if (s.startsWith('tch', i)) { out += 'っ'; lastKana = true; i += 1; continue; }
+                    let hit = false;
+                    for (let len = Math.min(4, s.length - i); len >= 1; len--) {
+                        const k = romajiMap[s.slice(i, i + len)];
+                        if (k) { out += k; lastKana = true; i += len; hit = true; break; }
+                    }
+                    if (hit) continue;
+                    const next = s[i + 1];
+                    if ('bcdfghjkpqrstvwxz'.includes(ch) && next === ch) { out += 'っ'; lastKana = true; i += 1; continue; }
+                    if (ch === 'm' && next && 'bpm'.includes(next)) { out += 'ん'; lastKana = true; i += 1; continue; }
+                    if (ch === 'n' && (!next || !'aiueoy'.includes(next))) { out += 'ん'; lastKana = true; i += 1; continue; }
+                    return null;
+                }
+                out += ch;
+                lastKana = /[\u3041-\u3096\u309d-\u309e\u30fc]/.test(ch);
+                i++;
+            }
+            return out;
+        };
+        const toKatakana = (hira) => hira.replace(/[\u3041-\u3096\u309d-\u309e]/g, ch => String.fromCharCode(ch.charCodeAt(0) + 0x60));
+        rawTerms.forEach(term => {
+            const hira = toHiragana(term);
+            if (hira && /[\u3041-\u3096]/.test(hira)) {
+                terms.add(hira);
+                terms.add(toKatakana(hira));
+            }
+        });
+        return [...terms].sort((a, b) => b.length - a.length);
+    }
+
     highlightSearchTerms(text, query) {
         if (!query) return escapeHtml(text);
 
@@ -521,14 +616,11 @@ class SentenceSearchApp {
                 return escapedText;
             }
         } else {
-            const searchTerms = query.split(' ').filter(term => term.length > 0);
-            let result = escapedText;
-            searchTerms.forEach(term => {
-                const flags = caseSensitive ? 'g' : 'gi';
-                const regex = new RegExp(`(${escapeRegex(term)})`, flags);
-                result = result.replace(regex, '<span class="search-highlight">$1</span>');
-            });
-            return result;
+            const searchTerms = this.expandHighlightTerms(query);
+            if (searchTerms.length === 0) return escapedText;
+            const flags = caseSensitive ? 'g' : 'gi';
+            const regex = new RegExp(`(${searchTerms.map(escapeRegex).join('|')})`, flags);
+            return escapedText.replace(regex, '<span class="search-highlight">$1</span>');
         }
     }
     

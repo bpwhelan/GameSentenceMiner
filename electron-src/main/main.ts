@@ -856,8 +856,17 @@ function refreshSeasonalPresentation(): void {
     refreshIconPresentation();
 }
 
+function sanitizeConfiguredIconStyle(style: string): string {
+    const trimmed = style.trim();
+    const base = trimmed.replace(/\[.*\]/, '');
+    if (!trimmed || (!isDev && (base === 'gsm_rare' || base === 'gsm_rare_metal_slime'))) {
+        return 'gsm';
+    }
+    return trimmed;
+}
+
 export function getIconPath(forTray: boolean = false): string {
-    const configuredIconStyle = getIconStyle();
+    const configuredIconStyle = sanitizeConfiguredIconStyle(getIconStyle());
     let style = getResolvedIconStyle(configuredIconStyle);
     const extension: 'ico' | 'png' = isWindows() ? 'ico' : 'png';
     const seasonalEvent = getActiveSeasonalEvent();
@@ -873,7 +882,7 @@ export function getIconPath(forTray: boolean = false): string {
     style = style.replace(/\[.*\]/, ''); // Remove any [.*] suffix if present
     const seasonalStyle = resolveSeasonalIconStyle(style, seasonalEvent);
     if (useRareIcon && seasonalStyle === style) {
-        return path.join(getAssetsDir(), isWindows() ? 'gsm_rare.ico' : 'gsm_rare.png');
+        return path.join(getAssetsDir(), isWindows() ? 'gsm_rare_metal_slime.ico' : 'gsm_rare_metal_slime.png');
     }
     const filename = `${seasonalStyle}.${extension}`;
     return path.join(getAssetsDir(), filename);
@@ -881,7 +890,8 @@ export function getIconPath(forTray: boolean = false): string {
 
 export function applyIconStyle(nextIconStyle?: string): void {
     if (typeof nextIconStyle === 'string') {
-        setIconStyle(nextIconStyle || 'gsm');
+        useRareIcon = false;
+        setIconStyle(sanitizeConfiguredIconStyle(nextIconStyle));
     }
 
     refreshResolvedRandomIconStyle();
@@ -1487,8 +1497,8 @@ export async function createWindow() {
         screen.getPrimaryDisplay().workAreaSize;
 
     mainWindow = new BrowserWindow({
-        width: Math.min(1280, workWidth),
-        height: Math.min(1000, workHeight),
+        width: Math.min(1080, workWidth),
+        height: Math.min(700, workHeight),
         minWidth: 800,
         minHeight: 500,
         icon: getIconPath(),

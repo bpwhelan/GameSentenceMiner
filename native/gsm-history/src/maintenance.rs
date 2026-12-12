@@ -67,7 +67,14 @@ fn strip_regex(tx: &Transaction<'_>, pattern: &str, case_sensitive: bool) -> Res
     }
     if result.count>0 {
         let tokenized:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_lines') WHERE name='tokenized')",[],|r|r.get(0))?;
-        let reset=if tokenized {",tokenized=0"} else {""};
+        let has_reading:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('game_lines') WHERE name='line_reading')",[],|r|r.get(0))?;
+        let mut reset=String::new();
+        if tokenized {
+            reset.push_str(",tokenized=0");
+        }
+        if has_reading {
+            reset.push_str(",line_reading=NULL");
+        }
         tx.execute(&format!("UPDATE game_lines SET line_text=t.text{reset} FROM gsm_rewritten_lines t WHERE game_lines.id=t.id"),[])?;
         for table in ["word_occurrences","kanji_occurrences"] {
             if crate::stats::table_exists(tx,table)? {

@@ -13,7 +13,7 @@ use gsm_packages::{
 };
 use gsm_settings::{
     gsm_config::{
-        clamp_backup_retention, desktop_settings_snapshot, get_configured_single_port,
+        clamp_backup_retention, desktop_preferences_snapshot, desktop_settings_snapshot, get_configured_single_port,
         get_configured_target_language, get_legacy_notification_features, save_target_language,
         sync_python_display_locale,
     },
@@ -85,9 +85,6 @@ pub async fn invoke(
     args: &[Value],
 ) -> Option<Result<Value, String>> {
     let input = args.first().unwrap_or(&Value::Null);
-    if channel.starts_with("ocrPreview.") {
-        return Some(crate::ocr_preview::invoke(app, label, channel, input).await);
-    }
     if channel.starts_with("ocrArea.") {
         return Some(
             crate::ocr_coordinator::desktop_selector::invoke(app, label, channel, input).await,
@@ -736,7 +733,13 @@ async fn handle_onboarding(
                 save_target_language(&paths.active.join("config.json"), &language)?;
                 Ok::<_, String>(json!({"success": true, "language": language}))
             }).await.map_err(|e| e.to_string())??;
+            let is_ja = result["language"]
+                .as_str()
+                .is_some_and(|lang| lang.is_empty() || lang.eq_ignore_ascii_case("ja"));
             crate::mining_settings::changed(app).await;
+            if is_ja && app.try_state::<crate::reading_index::ReadingIndex>().is_some() {
+                crate::reading_index::ReadingIndex::spawn_ensure_sudachi_and_backfill(app.clone());
+            }
             Ok(result)
         }
         _ => Err(format!("Unsupported onboarding channel: {channel}")),
@@ -746,10 +749,22 @@ async fn handle_onboarding(
 async fn handle_get_settings(app: &tauri::AppHandle) -> Result<Value, String> {
     let paths = paths_for(app);
     tokio::task::spawn_blocking(move || {
-        desktop_settings_snapshot(
+        let mut snapshot = desktop_settings_snapshot(
             &Preferences::new(&paths.active),
             &paths.active.join("config.json"),
-        )
+        )?;
+        if let Some(obj) = snapshot.as_object_mut() {
+            let current_style = obj
+                .get("iconStyle")
+                .and_then(Value::as_str)
+                .unwrap_or("gsm");
+            let sanitized =
+                crate::app_identity::sanitize_configured_icon_style(current_style, crate::LOCAL_BUILD)
+                    .to_owned();
+            obj.insert("iconStyle".into(), json!(sanitized));
+            obj.insert("isDev".into(), json!(crate::LOCAL_BUILD));
+        }
+        Ok(snapshot)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -798,7 +813,7 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
     let paths_write = paths.clone();
     let outcome = tokio::task::spawn_blocking(move || -> Result<SaveOutcome, String> {
         let prefs = Preferences::new(&paths_write.active);
-        let current_doc = prefs.snapshot()?;
+        let current_doc = desktop_preferences_snapshot(&prefs)?;
         let mut patch = serde_json::Map::new();
 
         for bool_key in [
@@ -843,7 +858,8 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             );
         }
         let icon_style_changed = payload.get("iconStyle").and_then(Value::as_str).map(|v| {
-            let next = if v.is_empty() { "gsm" } else { v };
+            let next =
+                crate::app_identity::sanitize_configured_icon_style(v, crate::LOCAL_BUILD);
             patch.insert("iconStyle".into(), json!(next));
             next.to_owned()
         });
@@ -905,7 +921,18 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             Some(loc) => sync_python_display_locale(loc, &gsm_config_path)?,
             None => false,
         };
-        let snapshot = desktop_settings_snapshot(&prefs, &gsm_config_path)?;
+        let mut snapshot = desktop_settings_snapshot(&prefs, &gsm_config_path)?;
+        if let Some(obj) = snapshot.as_object_mut() {
+            let current_style = obj
+                .get("iconStyle")
+                .and_then(Value::as_str)
+                .unwrap_or("gsm");
+            let sanitized =
+                crate::app_identity::sanitize_configured_icon_style(current_style, crate::LOCAL_BUILD)
+                    .to_owned();
+            obj.insert("iconStyle".into(), json!(sanitized));
+            obj.insert("isDev".into(), json!(crate::LOCAL_BUILD));
+        }
         Ok(SaveOutcome {
             snapshot,
             next_theme,

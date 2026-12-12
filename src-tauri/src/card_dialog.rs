@@ -1,6 +1,7 @@
 //! Native windows for reviewing a mined note now or after the game closes.
 mod editor;
 mod reviews;
+pub(crate) use reviews::pending_note_ids;
 
 use crate::{desktop_state::DesktopState, mining::MiningService, settings::Settings};
 use editor::Editor;
@@ -113,6 +114,8 @@ fn create_window(
             e.to_string()
         })?;
     crate::screenshot_selector::geometry::restore_named(app, geometry, size, min_size, &window);
+    let card_hwnd_key = crate::app_identity::window_hwnd_key(&window);
+    crate::app_identity::apply_current_window_icon(app, &window);
     let owner = app.clone();
     let handle = window.clone();
     window.on_window_event(move |event| {
@@ -128,6 +131,7 @@ fn create_window(
                 }
             }
             WindowEvent::Destroyed => {
+                crate::app_identity::clear_window_icons(&owner, card_hwnd_key);
                 desktop.unregister_window(label);
                 if review {
                     let editors = std::mem::take(&mut *windows.review.lock().unwrap());
@@ -610,7 +614,7 @@ async fn translate(
         .translate(
             config,
             gsm_mining::ai::TranslationRequest {
-                lines: &lines,
+                lines,
                 sentence: &gsm_mining::text::remove_html_and_cloze_tags(sentence),
                 current_line: Some(line),
                 game_title: &line.scene,

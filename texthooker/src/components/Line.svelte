@@ -553,6 +553,21 @@
 		data-line-id={line.id}
 		data-mining-id={isActiveGSMLine ? line.id : undefined}
 	>
+		{#if isActiveGSMLine}
+			<div
+				class="mining-selector unselectable"
+				class:hidden={$settingsOpen$}
+				role="checkbox"
+				tabindex={$settingsOpen$ ? -1 : 0}
+				aria-checked={miningSelected}
+				aria-label={miningSelected ? 'Selected line for mining' : 'Select line for mining'}
+				aria-keyshortcuts="Space Enter"
+				title="Click or drag to select lines for mining (Shift+click for range)"
+				use:miningSelectorEvents
+			>
+				<span class="mining-checkbox" style:--line-icon={masks.check} aria-hidden="true"></span>
+			</div>
+		{/if}
 		<div class="line-body" aria-busy={isTranslating}>
 		{#if lineTextMounted}
 			<!-- Yomitan's sentence scan needs literal newlines around the dialogue. -->
@@ -781,21 +796,6 @@
 				</div>
 			{/if}
 		</div>
-		{#if isActiveGSMLine}
-			<div
-				class="mining-selector unselectable"
-				class:hidden={$settingsOpen$}
-				role="checkbox"
-				tabindex={$settingsOpen$ ? -1 : 0}
-				aria-checked={miningSelected}
-				aria-label={miningSelected ? 'Selected line for mining' : 'Select line for mining'}
-				aria-keyshortcuts="Space Enter"
-				title="Click or drag to select lines for mining (Shift+click for range)"
-				use:miningSelectorEvents
-			>
-				<span class="mining-checkbox" style:--line-icon={masks.check} aria-hidden="true"></span>
-			</div>
-		{/if}
 	</div>
 {#if aiError}
 	<p role="alert" class="mx-4 text-sm">{aiError} <a class="underline" href="https://docs.gamesentenceminer.com/docs/features/ai-features" target="_blank" rel="noreferrer">AI setup guide</a></p>
@@ -841,7 +841,8 @@
 		mask: var(--line-icon) center / contain no-repeat;
 	}
 	.line-indicator::before { width: 32px; height: 32px; }
-	.mining-checkbox::before { width: 18px; height: 18px; }
+	.mining-checkbox::before { width: 14px; height: 14px; visibility: hidden; }
+	.mining-selector[aria-checked='true'] .mining-checkbox::before { visibility: visible; }
 	@media (forced-colors: active) {
 		.action-button::before, .line-indicator::before, .mining-checkbox::before {
 			forced-color-adjust: none;
@@ -954,19 +955,20 @@
 	}
 
 	.textline2 {
+		--row-padding: 14px;
+		--gutter-width: 32px;
+		position: relative;
 		margin: 4px 0;
-		padding: 14px 12px;
+		padding: var(--row-padding) 12px var(--row-padding) 0;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: var(--gutter-width) minmax(0, 1fr) auto;
+		grid-template-areas: 'selector body actions';
 		align-items: center;
-		gap: 12px;
+		gap: 8px;
 		border: 1px solid transparent;
 		border-left-width: 3px;
 		border-radius: 10px;
 		transition: background-color 140ms, border-color 140ms;
-	}
-	.textline2.mining-selectable {
-		grid-template-columns: minmax(0, 1fr) auto auto;
 	}
 	.textline2.mining-selectable:not(.mining-selected):has(.mining-selector:hover),
 	.textline2.mining-selectable:not(.mining-selected):has(.mining-selector:focus-visible) {
@@ -979,33 +981,36 @@
 	}
 	.textline2.mining-selected:has(.mining-selector:hover) { background: color-mix(in srgb, var(--color-primary) 16%, transparent); }
 	.mining-selector {
-		align-self: stretch;
-		margin: -14px -12px -14px -6px;
-		padding: 14px 12px 14px 8px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
+		grid-area: selector;
+		text-align: center;
 		cursor: pointer;
 		touch-action: pan-y;
 	}
+	/* Follow the first dialogue baseline even when ruby adds space above it. */
+	.mining-selectable:not(.vertical) > :is(.mining-selector, .line-body) {
+		align-self: first baseline;
+	}
+	/* Keep the whole gutter clickable when the dialogue wraps or has a translation. */
+	.textline2:not(.vertical) > .mining-selector::after {
+		content: '';
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: 0;
+		width: var(--gutter-width);
+	}
 	.mining-checkbox {
-		min-width: 40px;
-		min-height: 36px;
-		padding: 7px 10px;
-		border-radius: 7px;
-		border: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
-		background-color: color-mix(in srgb, var(--color-base-content) 3%, transparent);
-		color: color-mix(in srgb, var(--color-base-content) 26%, transparent);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex-shrink: 0;
-		transition: background-color 140ms, border-color 140ms, color 140ms, box-shadow 140ms;
+		width: 16px;
+		height: 16px;
+		border-radius: 4px;
+		border: 1px solid color-mix(in srgb, var(--color-base-content) 55%, transparent);
+		display: inline-grid;
+		vertical-align: middle;
+		place-items: center;
+		transition: background-color 140ms, border-color 140ms;
 	}
 	.mining-selector:hover .mining-checkbox {
 		background-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-base-content) 4%);
-		border-color: color-mix(in srgb, var(--color-primary) 45%, transparent);
-		color: color-mix(in srgb, var(--color-primary) 85%, var(--color-base-content));
+		border-color: var(--color-base-content);
 	}
 	.mining-selector:focus-visible .mining-checkbox {
 		outline: 2px solid var(--color-primary);
@@ -1015,12 +1020,11 @@
 		border-color: color-mix(in srgb, var(--color-primary) 80%, transparent);
 		background-color: var(--color-primary);
 		color: var(--color-primary-content, #fff);
-		box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 16%, transparent);
 	}
 	.textline2.mining-selected .mining-selector:hover .mining-checkbox {
 		background-color: color-mix(in srgb, var(--color-primary) 88%, var(--color-base-content));
 	}
-	.line-body { min-width: 0; }
+	.line-body { grid-area: body; min-width: 0; }
 	.line-source {
 		margin: 0;
 		padding: 0;
@@ -1060,23 +1064,32 @@
 	button.translation-text { cursor: pointer; }
 	.translation-blurred { filter: blur(6px); user-select: none; }
 	.translation-blurred:hover, .translation-blurred:focus-visible { filter: none; }
-	.textline2.vertical { display: flex; gap: 10px; }
+	.textline2.vertical { display: flex; gap: 10px; padding: var(--row-padding) 12px; }
 	.textline2[hidden] { display: none; }
 	.vertical .line-body { display: flex; flex-direction: column; gap: 12px; }
 	.vertical .line-translation { writing-mode: horizontal-tb; inline-size: 16rem; max-inline-size: 70vh; margin: 0; align-self: flex-start; }
 	.vertical .line-actions-container { writing-mode: horizontal-tb; }
+	.vertical:not(.mining-selectable)::before { content: ''; }
+	.vertical:not(.mining-selectable)::before, .vertical .mining-selector { min-height: 32px; }
 	.vertical .mining-selector {
 		writing-mode: horizontal-tb;
-		margin: 0;
+		align-self: stretch;
+		display: grid;
+		place-items: center;
 		padding: 4px;
+		touch-action: pan-x;
 	}
 	@media (max-width: 640px) {
-		.textline2 { padding: 12px 2px; gap: 6px; grid-template-columns: minmax(0, 1fr); }
-		.textline2.mining-selectable { grid-template-columns: minmax(0, 1fr) auto; }
-		.line-actions-container { grid-column: 1; grid-row: 2; padding-block-start: 0; }
-		.mining-selector { grid-column: 2; grid-row: 1 / span 2; margin: -12px -2px -12px 0; padding: 12px 8px; }
-		.action-button, .mining-checkbox { padding: 5px; min-width: 32px; min-height: 32px; }
+		.textline2 {
+			--row-padding: 12px;
+			padding-right: 2px;
+			gap: 6px;
+			grid-template-columns: var(--gutter-width) minmax(0, 1fr);
+			grid-template-areas: 'selector body' 'selector actions';
+		}
+		.action-button { padding: 5px; min-width: 32px; min-height: 32px; }
 	}
+	@media (pointer: coarse) { .textline2 { --gutter-width: 40px; } }
 	@media (prefers-reduced-motion: reduce) { .textline2, .translation-text, .action-button, .mining-checkbox { transition: none; } }
 
 	.unselectable,
@@ -1116,6 +1129,7 @@
 	}
 
 	.line-actions-container {
+		grid-area: actions;
 		margin-left: auto;
 		min-width: 0;
 		display: flex;

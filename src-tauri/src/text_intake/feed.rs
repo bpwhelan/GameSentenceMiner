@@ -76,6 +76,12 @@ impl Feed {
     }
 }
 impl Session {
+    pub(super) fn reader_state(&mut self) -> Value {
+        let mut state = self.reader.state(self.stream.session_id(), self.policy.paused);
+        state["session_stats"] = self.projection.live.values();
+        state
+    }
+
     pub(super) fn publish_reader(&mut self, event: &Event) {
         if self.reader.observe(event) {
             self.feed.control(&json!({"event":"reset_checkboxes"}));
@@ -186,6 +192,9 @@ impl ReaderEndpoint for Endpoint {
     }
     fn lines_rewritten(&self) -> BoxFuture<'_, ()> {
         Box::pin(async {
+            if let Some(readings) = self.0.try_state::<crate::reading_index::ReadingIndex>() {
+                readings.schedule_backfill();
+            }
             if let Err(error) = self.0.state::<crate::cron::Scheduler>().force_tokenization() {
                 crate::desktop_log::warn(&self.0, "database", error);
             }
@@ -198,6 +207,9 @@ impl ReaderEndpoint for Endpoint {
     fn imported_lines(&self, dictionary: &'static str, ids: Vec<String>, generation:u64) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             if !ids.is_empty() {
+                if let Some(readings) = self.0.try_state::<crate::reading_index::ReadingIndex>() {
+                    readings.schedule_backfill();
+                }
                 self.0.state::<crate::word_index::WordIndex>().enqueue_at(dictionary,ids,Some(generation));
             }
             let queued = self.0.state::<crate::cron::Scheduler>().force_rollup();
@@ -286,10 +298,7 @@ impl ReaderEndpoint for Endpoint {
         let intake = self.0.state::<Intake>();
         let mut s = intake.state.lock().unwrap();
         match path {
-            "/get_ids" => (
-                StatusCode::OK,
-                s.reader.state(s.stream.session_id(), s.policy.paused),
-            ),
+            "/get_ids" => (StatusCode::OK, s.reader_state()),
             "/data" => {
                 let rows: Vec<_> = s
                     .reader
@@ -596,6 +605,11 @@ fn saved_textfeed_history(app: &AppHandle, input: &Value) -> (StatusCode, Value)
         query: input["query"].as_str().map(str::to_owned),
         all_matches: input["allMatches"].as_bool().unwrap_or(false),
     };
+    if query.query.as_deref().is_some_and(|q| !q.trim().is_empty()) {
+        if let Some(readings) = app.try_state::<crate::reading_index::ReadingIndex>() {
+            readings.flush_recent_blocking(std::time::Duration::from_millis(50));
+        }
+    }
     match app.state::<std::sync::Arc<gsm_history::History>>().reader_history_before_line(
         &db, query, before_line_id,
     ) {
@@ -723,5 +737,41 @@ mod tests {
         ));
         assert_eq!(s.stream.records().len(), 300);
         assert_eq!(s.feed.backlog.len(), 100);
+    }
+
+    #[test]
+    fn reader_state_includes_live_session_stats() {
+        let mut s = Session::default();
+        let clean = gsm_history::live::Cleaner::default();
+        let observe = |s: &mut Session, id: &str, text: &str, time: f64| {
+            let owned: std::sync::Arc<str> = text.into();
+            s.projection.live.observe(
+                gsm_history::live::ObservedLine {
+                    id,
+                    text: &owned,
+                    scene: "Steins;Gate",
+                    time,
+                    revision: 1,
+                },
+                &clean,
+                1800.,
+            );
+        };
+        observe(&mut s, "1", "一二三四五", 10.0);
+        observe(&mut s, "2", "六七八九十", 15.0);
+        observe(&mut s, "3", "あいうえお", 20.0);
+        observe(&mut s, "4", "かきくけこ", 25.0);
+        observe(&mut s, "5", "さしすせそ", 30.0);
+        s.projection.live.mined("Steins;Gate");
+
+        let state = s.reader_state();
+        let stats = &state["session_stats"];
+        assert_eq!(stats["game_name"], "Steins;Gate");
+        assert_eq!(stats["session_active"], true);
+        assert_eq!(stats["values"]["total_characters"], 20);
+        assert_eq!(stats["values"]["active_reading_time"], 20.0);
+        assert_eq!(stats["values"]["raw_reading_time"], 20.0);
+        assert_eq!(stats["values"]["chars_per_hour"], 3600);
+        assert_eq!(stats["values"]["cards_mined"], 1);
     }
 }

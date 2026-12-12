@@ -879,7 +879,7 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
             .map_err(|e| format!("Failed reading dictionary.zip fixture: {e}"))?;
         let archive_b64 = STANDARD.encode(&zip_bytes);
 
-        if reader == "yomitan" {
+        if reader != "hachidori" {
             // Close any onboarding/welcome popups so the import owns settings changes cleanly.
             for (lbl, w) in app.webview_windows() {
                 if lbl != LOOKUP_PAGE_LABEL {
@@ -926,7 +926,12 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
             );
             let imported = evaluate_raw(app, &host_win, &script).await?;
             if imported["title"].as_str() != Some("hachidori-fixture") {
-                return Err(format!("Unexpected Yomitan import result: {imported}"));
+                return Err(format!("Unexpected {reader} import result: {imported}"));
+            }
+            if reader == "owotan" {
+                evaluate_raw(app, &host_win, include_str!("../smoke/owotan-collection.js")).await
+                    .map_err(|error| format!("Yomitan collection migration: {error}"))?;
+                eprintln!("[smoke] Imported a Yomitan collection into OwOtan");
             }
         } else {
             let script = format!(
@@ -989,7 +994,7 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         ));
     }
 
-    if reader == "yomitan" {
+    if reader != "hachidori" {
         let draft = crate::reader_service::remote_dictionary(app, "食べる", Some(json!({
             "reader":"local","term":"食べる","reading":"たべる","sentence":"食べる","scene":"Fixture","offset":0
         }))).await?;
@@ -2214,34 +2219,51 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         }
         if suite == "home" {
             crate::desktop_state::focus_window(&hub)?;
+            #[cfg(windows)]
             evaluate_raw(app, &hub, r#"(async () => {
                 for (let i = 0; i < 80; i++) {
-                    const button = [...document.querySelectorAll('.home-overlay-card__actions button')]
-                        .find(button => button.textContent.trim() === 'Calibrate Overlay');
-                    if (button) { button.click(); return true; }
+                    const actions = document.querySelector('.home-overlay-card__actions');
+                    if (actions) {
+                        const button = [...actions.querySelectorAll('button')]
+                            .find(button => button.textContent.trim() === 'Calibrate Overlay');
+                        if (button) throw Error('Home overlay calibration button must not show on Windows');
+                        return true;
+                    }
                     await new Promise(resolve => setTimeout(resolve, 100));
                 }
-                throw Error('Home overlay calibration button is missing');
+                throw Error('Home overlay actions are missing');
             })()"#).await?;
-            let offset = wait_window_ready(app, crate::overlay_host::OVERLAY_OFFSET_LABEL, Duration::from_secs(20)).await?;
-            evaluate_raw(app, &offset, r#"(async () => {
-                for (let i = 0; i < 40; i++) {
-                    if (innerWidth >= screen.width - 4 && innerHeight >= screen.height - 4
-                        && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)') return true;
-                    await new Promise(resolve => setTimeout(resolve, 50));
+            #[cfg(not(windows))]
+            {
+                evaluate_raw(app, &hub, r#"(async () => {
+                    for (let i = 0; i < 80; i++) {
+                        const button = [...document.querySelectorAll('.home-overlay-card__actions button')]
+                            .find(button => button.textContent.trim() === 'Calibrate Overlay');
+                        if (button) { button.click(); return true; }
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                    }
+                    throw Error('Home overlay calibration button is missing');
+                })()"#).await?;
+                let offset = wait_window_ready(app, crate::overlay_host::OVERLAY_OFFSET_LABEL, Duration::from_secs(20)).await?;
+                evaluate_raw(app, &offset, r#"(async () => {
+                    for (let i = 0; i < 40; i++) {
+                        if (innerWidth >= screen.width - 4 && innerHeight >= screen.height - 4
+                            && getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)') return true;
+                        await new Promise(resolve => setTimeout(resolve, 50));
+                    }
+                    throw Error(`Calibration is ${innerWidth}×${innerHeight} on ${screen.width}×${screen.height}`);
+                })()"#).await?;
+                if hub.is_visible().unwrap_or(true) {
+                    return Err("Calibration left the Home window in front of the game".into());
                 }
-                throw Error(`Calibration is ${innerWidth}×${innerHeight} on ${screen.width}×${screen.height}`);
-            })()"#).await?;
-            if hub.is_visible().unwrap_or(true) {
-                return Err("Calibration left the Home window in front of the game".into());
-            }
-            offset.close().map_err(|e| e.to_string())?;
-            for _ in 0..40 {
-                if hub.is_visible().unwrap_or(false) { break; }
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
-            if !hub.is_visible().unwrap_or(false) {
-                return Err("Closing calibration did not restore Home".into());
+                offset.close().map_err(|e| e.to_string())?;
+                for _ in 0..40 {
+                    if hub.is_visible().unwrap_or(false) { break; }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                if !hub.is_visible().unwrap_or(false) {
+                    return Err("Closing calibration did not restore Home".into());
+                }
             }
         }
         if suite == "workspace" {
@@ -2542,11 +2564,13 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
                 feed.set_position(tauri::PhysicalPosition::new(40, 40))
                     .map_err(|e| e.to_string())?;
                 host.open_texthooker(app)?;
-                let position = feed.outer_position().map_err(|e| e.to_string())?;
+                // A frameless window with a native shadow can have the correct
+                // outer origin while its client area spills onto the next screen.
+                let position = feed.inner_position().map_err(|e| e.to_string())?;
                 let size = feed.inner_size().map_err(|e| e.to_string())?;
                 host.hide_aux_window(app, OVERLAY_TEXTHOOKER_LABEL);
-                if position != main_win.outer_position().map_err(|e| e.to_string())?
-                    || size != main_win.inner_size().map_err(|e| e.to_string())?
+                if position != tauri::PhysicalPosition::new(bounds.x as i32, bounds.y as i32)
+                    || size != tauri::PhysicalSize::new(bounds.width as u32, bounds.height as u32)
                 {
                     return Err(format!("Text Feed reopened at {position:?} {size:?} on target {}", monitor.label));
                 }

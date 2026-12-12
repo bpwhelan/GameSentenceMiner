@@ -93,11 +93,11 @@ pub(super) fn suggest(pixels: &[u8], width: u32, height: u32) -> Option<Crop> {
     let sides = paired(left, w - 1 - right, w)
         && [left, right]
             .into_iter()
-            .all(|x| (top..=bottom).filter(|&y| bright(x, y)).count() * 3 >= bottom - top + 1);
+            .all(|x| (top..=bottom).filter(|&y| bright(x, y)).count() * 3 > bottom - top);
     let ends = paired(top, h - 1 - bottom, h)
         && [top, bottom]
             .into_iter()
-            .all(|y| (left..=right).filter(|&x| bright(x, y)).count() * 3 >= right - left + 1);
+            .all(|y| (left..=right).filter(|&x| bright(x, y)).count() * 3 > right - left);
     if !sides && !ends {
         return None;
     }

@@ -1,3 +1,4 @@
+import { useActiveScene } from "../../lib/useActiveScene";
 import { OverlayStartupOptions, useOverlayStartupOptions } from "./OverlayStartupOptions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
@@ -347,8 +348,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
   );
   const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
   const sceneListRevision = useRef(0);
-  const [activeScene, setActiveScene] = useState<ObsScene | null>(null);
-  const [configuredSceneId, setConfiguredSceneId] = useState("");
+  const activeScene = useActiveScene(active);
   const [sceneProfile, setSceneProfile] = useState<SceneLaunchProfile | null>(null);
   const overlayStartup = useOverlayStartupOptions(active);
   const overlayManaged = overlayStartup.options?.runOverlayOnStartup || overlayStartup.options?.runOverlayWithActiveGame;
@@ -413,26 +413,6 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     }
   }, []);
 
-  const refreshActiveScene = useCallback(async () => {
-    try {
-      const fetchedScene = await invokeIpc<ObsScene | null>("obs.getActiveScene");
-      const nextScene = toObsScene(fetchedScene);
-      setActiveScene((current) => {
-        if (
-          current &&
-          nextScene &&
-          current.id === nextScene.id &&
-          current.name === nextScene.name
-        ) {
-          return current;
-        }
-        return nextScene;
-      });
-    } catch (error) {
-      console.error("Failed to fetch active OBS scene:", error);
-    }
-  }, []);
-
   const loadObsScenes = useCallback(async () => {
     const revision = ++sceneListRevision.current;
     try {
@@ -442,12 +422,6 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
       // Keep scene identity stable: polling must not cancel an in-flight profile
       // request or replace unsaved controls when OBS reports the same catalog.
       setObsScenes(current => retainEqual(current, nextScenes));
-      setConfiguredSceneId((current) => {
-        if (current && nextScenes.some((scene) => scene.id === current)) {
-          return current;
-        }
-        return nextScenes[0]?.id ?? "";
-      });
     } catch (error) {
       console.error("Failed to fetch OBS scenes:", error);
     }
@@ -461,49 +435,6 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     void loadSharedSettings();
     return startVisiblePolling(loadObsScenes, 5000);
   }, [active, loadObsScenes, loadSharedSettings]);
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-
-    const removeStateListener = onIpc("state-changed", (_event, payload) => {
-      const statePayload = payload as {
-        key?: string;
-        value?: unknown;
-      };
-
-      if (statePayload?.key !== "obs.activeScene") {
-        return;
-      }
-
-      const nextScene = toObsScene(statePayload.value);
-      if (!nextScene) {
-        return;
-      }
-
-      setActiveScene((current) => {
-        if (current && current.id === nextScene.id && current.name === nextScene.name) {
-          return current;
-        }
-        return nextScene;
-      });
-    });
-
-    const stop = startVisiblePolling(refreshActiveScene, 1000);
-
-    return () => {
-      removeStateListener();
-      stop();
-    };
-  }, [active, refreshActiveScene]);
-
-  useEffect(() => {
-    if (!activeScene) {
-      return;
-    }
-    setConfiguredSceneId(activeScene.id);
-  }, [activeScene]);
 
   useEffect(() => {
     const removeDownloadProgressListener = onIpc(
@@ -542,13 +473,14 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
   }, [downloadingTool, getToolLabel]);
 
   const configuredScene =
-    obsScenes.find((scene) => scene.id === configuredSceneId) ?? activeScene;
+    obsScenes.find((scene) => scene.id === activeScene?.id && scene.name === activeScene.name) ?? activeScene;
 
   useEffect(() => {
     setCandidateDialog(null);
-  }, [configuredSceneId]);
+  }, [activeScene?.id]);
 
   useEffect(() => {
+    if (!active) return;
     if (!configuredScene) {
       setSceneProfile(null);
       return;
@@ -570,7 +502,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
 
     void loadSceneProfile();
     return () => { cancelled = true; };
-  }, [configuredScene]);
+  }, [active, configuredScene]);
 
   const saveSharedField = useCallback(
     async (
@@ -963,24 +895,6 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
               <strong>{t("launcher.workspace.brand")}</strong>
               <span>{t("launcher.workspace.tagline")}</span>
             </div>
-          </div>
-          <div className="automation-scene-picker">
-            <div className="automation-scene-heading">
-              <label htmlFor="launcher-scene-selector">
-                {t("launcher.scene.configureScene")}
-              </label>
-              <button type="button" aria-label={t("launcher.scene.refresh")}
-                onClick={() => void loadObsScenes()}>
-                <WorkspaceIcon name="updates" />
-              </button>
-            </div>
-            <select id="launcher-scene-selector" value={configuredSceneId}
-              disabled={obsScenes.length === 0}
-              onChange={(event) => setConfiguredSceneId(event.target.value)}>
-              {obsScenes.length === 0 && <option value="">{t("launcher.scene.noScenesFound")}</option>}
-              {obsScenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
-            </select>
-            <p>{t("launcher.workspace.sceneHint")}</p>
           </div>
           <WorkspaceNavigation
             prefix="automation"

@@ -470,7 +470,7 @@ mod tests {
         );
         let segments = read_segments(directory.path()).unwrap();
         let decode = |path: &Path| {
-            let result = hidden_command(&ffmpeg)
+            let result = hidden_command(ffmpeg)
                 .args(["-v", "error", "-i"])
                 .arg(path)
                 .args([

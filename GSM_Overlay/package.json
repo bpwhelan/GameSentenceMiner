@@ -24,6 +24,8 @@
     "test:hachidori-persistence": "node tests/run-hachidori-persistence-electron.cjs",
     "pretest:yomitan-electron": "npm --prefix .. run build:yomitan",
     "test:yomitan-electron": "node tests/run-yomitan-startup-electron-smoke.cjs",
+    "pretest:owotan-electron": "npm --prefix .. run build:readers",
+    "test:owotan-electron": "electron tests/owotan-collection-electron.cjs",
     "test:dictionary-setup-electron": "node tests/run-dictionary-setup-electron-smoke.cjs",
     "package": "npm --prefix .. run app:dir",
     "make": "npm --prefix .. run app:dist"

@@ -367,6 +367,14 @@ pub fn open_docs_window(
     }
 
     let built = builder.build().map_err(|e| e.to_string())?;
+    let docs_hwnd_key = crate::app_identity::window_hwnd_key(&built);
+    crate::app_identity::apply_current_window_icon(app, &built);
+    let docs_app = app.clone();
+    built.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            crate::app_identity::clear_window_icons(&docs_app, docs_hwnd_key);
+        }
+    });
     let _ = built.hide_menu();
     Ok(())
 }

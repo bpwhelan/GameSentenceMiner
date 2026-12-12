@@ -3,9 +3,13 @@ import {
   applyReaderEvent,
   countCodePoints,
   emptyReaderState,
+  formatSessionDuration,
+  matchesReaderQuery,
   mergeHistoryPage,
   normalizeScanModifier,
+  parseReaderSessionStats,
   restoreReaderState,
+  sameReaderSessionStats,
   selectReaderRange,
   trimLinesToLatest,
   READER_HISTORY_CHARACTER_LIMIT,
@@ -163,5 +167,95 @@ describe('desktop reader history', () => {
     expect(state.lines).toHaveLength(1201);
     expect(state.lines[0].id).toBe('h-0');
     expect(state.lines.at(-1)?.id).toBe('live-1');
+  });
+
+  it('parses, compares, and formats live session stats', () => {
+    expect(parseReaderSessionStats(null)).toBeNull();
+    const parsed = parseReaderSessionStats({
+      game_name: 'Steins;Gate',
+      session_active: true,
+      session_start_time: 1000,
+      last_line_time: 1420,
+      values: {
+        total_characters: 1420,
+        chars_per_hour: 12400,
+        active_reading_time: 412.4,
+        raw_reading_time: 420,
+        cards_mined: 3,
+      },
+    });
+    expect(parsed).toEqual({
+      gameName: 'Steins;Gate',
+      sessionActive: true,
+      sessionStartTime: 1000,
+      lastLineTime: 1420,
+      totalCharacters: 1420,
+      charsPerHour: 12400,
+      activeReadingTime: 412.4,
+      rawReadingTime: 420,
+      cardsMined: 3,
+    });
+    expect(sameReaderSessionStats(parsed, { ...parsed! })).toBe(true);
+    expect(sameReaderSessionStats(parsed, { ...parsed!, cardsMined: 4 })).toBe(false);
+    expect(formatSessionDuration(0)).toBe('0:00');
+    expect(formatSessionDuration(65.9)).toBe('1:05');
+    expect(formatSessionDuration(3661)).toBe('1:01:01');
+    expect(formatSessionDuration(-5)).toBe('0:00');
+  });
+
+  it('preserves stored readings across history merges and live upgrades for romaji and hiragana search', () => {
+    let state = mergeHistoryPage(emptyReaderState(), [
+      {
+        id: 'k1',
+        text: 'それは適当に選んだ',
+        scene: 'Game A',
+        capturedAt: '2026-01-01T00:00:00.000Z',
+        timestamp: 100,
+        rowid: 1,
+        reading: 'それはてきとうにえらんだ',
+      },
+    ]);
+    expect(matchesReaderQuery(state.lines[0].text, 'tekitou', state.lines[0].reading)).toBe(true);
+    expect(matchesReaderQuery(state.lines[0].text, 'てきとう', state.lines[0].reading)).toBe(true);
+
+    // Upgrading the DB line with a live snapshot during an active romaji search keeps it and its reading.
+    state = applyReaderEvent(
+      state,
+      {
+        event: 'text_v2_snapshot',
+        session_id: 'session-a',
+        snapshot_sequence: 1,
+        lines: [line('k1', 1, { text: 'それは適当に選んだ', scene: 'Game A', state: 'frozen' })],
+      },
+      'Game A',
+      'tekitou',
+    );
+    expect(state.lines).toHaveLength(1);
+    expect(state.lines[0]).toMatchObject({
+      id: 'k1',
+      sessionId: 'session-a',
+      state: 'frozen',
+      reading: 'それはてきとうにえらんだ',
+    });
+
+    // If a live line already exists before history arrives, mergeHistoryPage patches its reading in place.
+    let liveFirst = applyReaderEvent(
+      emptyReaderState(),
+      append(line('k2', 2, { text: '学校へ行く', scene: 'Game A' })),
+      'Game A',
+    );
+    liveFirst = mergeHistoryPage(liveFirst, [
+      {
+        id: 'k2',
+        text: '学校へ行く',
+        scene: 'Game A',
+        capturedAt: '2026-01-01T00:00:01.000Z',
+        timestamp: 200,
+        rowid: 2,
+        reading: 'がっこうへいく',
+      },
+    ]);
+    expect(liveFirst.lines[0].reading).toBe('がっこうへいく');
+    expect(matchesReaderQuery(liveFirst.lines[0].text, 'gakkou', liveFirst.lines[0].reading)).toBe(true);
   });
 });

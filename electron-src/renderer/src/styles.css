@@ -90,7 +90,7 @@ body {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .icon-link {
@@ -2976,26 +2976,6 @@ button:disabled {
   font-weight: 600;
 }
 
-/* --- Scene row (label + select + refresh on one line) --- */
-.ocr-scene-row {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-
-.ocr-scene-row label {
-  white-space: nowrap;
-}
-
-.ocr-scene-row .tooltip-trigger {
-  min-width: 0;
-}
-
-.ocr-scene-select {
-  min-width: 0;
-}
-
 .ocr-empty-state {
   padding: 8px 10px;
   border: 1px solid var(--gsm-border-default, #55472a);
@@ -5591,7 +5571,8 @@ body {
 .tab-bar {
   background: var(--gsm-surface-1);
   border-bottom: 1px solid var(--gsm-border-subtle);
-  padding: 8px 14px;
+  padding: 5px 10px;
+  gap: 8px;
 }
 
 .tab-buttons {
@@ -5603,9 +5584,10 @@ body {
   color: var(--gsm-text-muted);
   border: none;
   border-radius: var(--gsm-radius-sm);
-  padding: 7px 14px;
-  font-size: 0.86rem;
+  padding: 5px 10px;
+  font-size: 0.82rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   position: relative;
   transition: color 120ms ease, background 120ms ease;
@@ -5624,9 +5606,9 @@ body {
 .tab-button.active::after {
   content: "";
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: -9px;
+  left: 8px;
+  right: 8px;
+  bottom: -6px;
   height: 2px;
   border-radius: 2px;
   background: var(--gsm-accent);

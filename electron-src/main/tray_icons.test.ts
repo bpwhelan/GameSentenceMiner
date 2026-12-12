@@ -16,6 +16,8 @@ describe('tray icon helpers', () => {
 
     it('uses the tray override style when configured', () => {
         expect(resolveTrayStyleName('gsm_cute[tray]', 'gsm_jacked')).toBe('gsm_cute');
+        expect(resolveTrayStyleName('gsm_rare_metal_slime', 'gsm_jacked')).toBe('gsm');
+        expect(resolveTrayStyleName('gsm_rare_metal_slime[tray]', 'gsm_jacked')).toBe('gsm_rare_metal_slime');
     });
 
     it('uses the resolved random style for random tray icons', () => {

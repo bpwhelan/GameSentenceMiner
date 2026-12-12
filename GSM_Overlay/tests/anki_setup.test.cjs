@@ -97,10 +97,10 @@ test('adds a term format when only kanji formats exist', () => {
   assertTermFormats(configured, input);
 });
 
-test('does not silently configure an unsupported Yomitan schema', () => {
+test('rejects an unsupported dictionary settings format', () => {
   const { options, input } = fixture();
   delete options.profiles[0].options.anki.cardFormats;
-  assert.throws(() => configureProfile(options, input), /Yomitan/);
+  assert.throws(() => configureProfile(options, input), /Unsupported dictionary settings format/);
 });
 
 test('invalid presets and incomplete inputs cannot change settings', () => {

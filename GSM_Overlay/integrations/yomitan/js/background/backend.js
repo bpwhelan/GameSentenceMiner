@@ -53,7 +53,29 @@ export class Backend extends UpstreamBackend {
             throw new Error('Invalid GSM character dictionary URLs');
         }
 
-        const latestIndexResponse = await fetch(indexUrl, {cache: 'no-store'});
+        const title = 'GSM Character Dictionary';
+        const dictionaries = await this._dictionaryDatabase.getDictionaryInfo();
+        const existing = dictionaries.find((dictionary) => dictionary.title === title);
+        const {gsmCharacterDictionaryState} = await chrome.storage.local.get('gsmCharacterDictionaryState');
+        if (!existing && ['installed', 'removed'].includes(gsmCharacterDictionaryState)) {
+            return {action: 'skipped', reason: 'removed', title};
+        }
+        if (existing && existing.importSuccess !== false && gsmCharacterDictionaryState !== 'installed') {
+            await chrome.storage.local.set({gsmCharacterDictionaryState: 'installed'});
+        }
+        // Keep the user's game count and spoiler settings across automatic upgrades.
+        const indexRequest = new URL(indexUrl);
+        const archiveRequest = new URL(downloadUrl);
+        if (existing?.indexUrl && URL.canParse(existing.indexUrl)) {
+            const options = new URL(existing.indexUrl).searchParams;
+            for (const key of ['game_count', 'spoiler_level']) {
+                if (options.has(key)) {
+                    indexRequest.searchParams.set(key, options.get(key));
+                    archiveRequest.searchParams.set(key, options.get(key));
+                }
+            }
+        }
+        const latestIndexResponse = await fetch(indexRequest, {cache: 'no-store'});
         if (!latestIndexResponse.ok) {
             return {
                 action: 'skipped',
@@ -67,16 +89,13 @@ export class Backend extends UpstreamBackend {
             throw new Error('Invalid GSM character dictionary index response');
         }
 
-        const title = 'GSM Character Dictionary';
         if (latestIndex.title !== title) throw new Error('Unexpected GSM character dictionary title');
         const latestRevision = typeof latestIndex.revision === 'string' ? latestIndex.revision : '';
         if (latestRevision.length === 0) {
             throw new Error('Invalid GSM character dictionary revision');
         }
 
-        const dictionaries = await this._dictionaryDatabase.getDictionaryInfo();
-        const existing = dictionaries.find((dictionary) => dictionary.title === title);
-        if (existing && existing.revision === latestRevision) {
+        if (existing && existing.importSuccess !== false && existing.revision === latestRevision) {
             await this._ensureDictionaryEnabled(title, existing.styles);
             return {
                 action: 'unchanged',
@@ -85,13 +104,19 @@ export class Backend extends UpstreamBackend {
             };
         }
 
-        const params = {downloadUrl, title, latestRevision, replace: Boolean(existing), yomitanVersion: chrome.runtime.getManifest().version};
+        const params = {downloadUrl: archiveRequest.href, title, latestRevision, replace: Boolean(existing), previousRevision: existing?.revision, yomitanVersion: chrome.runtime.getManifest().version};
+        // Only the background has storage access. If replacement fails after deletion, retry it.
+        if (existing) await chrome.storage.local.set({gsmCharacterDictionaryState: 'replacing'});
         const result = this._offscreen
             ? await this._offscreen.sendMessagePromise({action: 'gsmImportCharacterDictionaryOffscreen', params})
             : await importCharacterDictionary(params, this._dictionaryDatabase);
-        if (result.action === 'skipped') return result;
+        if (result.action === 'skipped') {
+            if (existing) await chrome.storage.local.set({gsmCharacterDictionaryState: 'installed'});
+            return result;
+        }
+        await chrome.storage.local.set({gsmCharacterDictionaryState: 'installed'});
         await this._ensureDictionaryEnabled(title, result.styles);
-        this._triggerDatabaseUpdated('dictionary', existing ? 'update' : 'import');
+        await this._triggerDatabaseUpdated('dictionary', existing ? 'update' : 'import');
 
         return {
             action: existing ? 'updated' : 'imported',
@@ -179,6 +204,10 @@ export class Backend extends UpstreamBackend {
 
     async _openWelcomeGuidePageOnce() {
         if (typeof chrome.tabs?.create === 'function') await super._openWelcomeGuidePageOnce();
+    }
+
+    async _openWelcomeGuidePageOnFirstStart() {
+        if (typeof chrome.tabs?.create === 'function') await super._openWelcomeGuidePageOnFirstStart();
     }
 
     async _getScreenshot(...args) {

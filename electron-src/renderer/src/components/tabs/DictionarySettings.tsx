@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 
-type Reader = "yomitan" | "hachidori";
+type Reader = "yomitan" | "owotan" | "hachidori";
 type BrowserSource = {
   browser: string;
   profile: string;
@@ -20,12 +20,9 @@ type DictionaryState = {
   };
 };
 
-function readerName(reader: Reader) {
-  return reader === "hachidori" ? "Hachidori" : "Yomitan";
-}
-
 export function DictionarySettings({ active }: { active: boolean }) {
   const t = useTranslation();
+  const readerName = (reader: Reader) => t(`onboarding.${reader}`);
   const [settings, setSettings] = useState<DictionaryState>();
   const [sources, setSources] = useState<BrowserSource[]>();
   const [source, setSource] = useState<BrowserSource>();
@@ -84,6 +81,7 @@ export function DictionarySettings({ active }: { active: boolean }) {
           });
         }}>
           <option value="yomitan">{readerName("yomitan")}</option>
+          <option value="owotan">{readerName("owotan")}</option>
           <option value="hachidori">{readerName("hachidori")}</option>
         </select>
       </label>
@@ -95,6 +93,7 @@ export function DictionarySettings({ active }: { active: boolean }) {
           await invokeIpc("dictionary.openJitenSettings");
         })}>{t("settings.dictionary.openJiten")}</button>
       </div>
+      {reader === "owotan" && <p>{t("settings.dictionary.owotanImport")}</p>}
       {switching && <p role="status">{t("onboarding.switching")}</p>}
     </section>
     {settings?.browserImport.supported && <section className="ws-section">

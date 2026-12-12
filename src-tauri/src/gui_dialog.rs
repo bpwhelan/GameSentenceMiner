@@ -35,16 +35,6 @@ pub enum Dialog {
         #[serde(default)]
         monitor_index: usize,
     },
-    MinimumCharacterSize {
-        current_size: i32,
-        image_path: Option<String>,
-        #[serde(default)]
-        for_overlay: bool,
-    },
-    FuriganaPreview {
-        current_sensitivity: i32,
-        image_path: Option<String>,
-    },
     AnkiFieldGrouping {
         expression: String,
         candidates: Vec<Value>,
@@ -97,15 +87,6 @@ pub async fn open(app: &tauri::AppHandle, dialog: Dialog) -> Result<Value, Strin
     match dialog {
         Dialog::SessionReview => crate::card_dialog::open_review(app).await,
         Dialog::RecommendedAnkiSetup => crate::recommended_anki::open(app).await,
-        Dialog::FuriganaPreview {
-            current_sensitivity,
-            image_path,
-        } => crate::ocr_preview::open(app, current_sensitivity, image_path, false).await,
-        Dialog::MinimumCharacterSize {
-            current_size,
-            image_path,
-            for_overlay,
-        } => crate::ocr_preview::open(app, current_size, image_path, for_overlay).await,
         Dialog::AreaSelector {
             window_name,
             use_window_as_config,
@@ -187,7 +168,6 @@ pub(crate) async fn preview(app: &tauri::AppHandle, name: &str) -> Result<(), St
         "test_anki_confirmation" => {
             json!({"dialog":"ankiConfirmation","expression":"世界","sentence":"おはよう世界。","translation":"Good morning, world."})
         }
-        "test_furigana_filter" => json!({"dialog":"furiganaPreview","current_sensitivity":50}),
         "test_area_selector" => json!({"dialog":"areaSelector","use_obs_screenshot":true}),
         "test_screenshot_selector" => {
             let Some(video) = rfd::AsyncFileDialog::new()

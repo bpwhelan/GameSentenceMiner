@@ -19,6 +19,9 @@ pub(crate) enum Selection<'a> {
 }
 
 pub(crate) fn queue(app: &AppHandle, selection: Selection<'_>) {
+    if let Selection::Scene(scene) = &selection {
+        app.state::<crate::reader_service::characters::Updates>().scene(scene, false);
+    }
     if !*ENABLED {
         return;
     }

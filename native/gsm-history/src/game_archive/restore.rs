@@ -65,13 +65,16 @@ impl InsertTable {
         if self.sql.is_empty()
             || !self.fields.iter().eq(row
                 .keys()
-                .filter(|k| k.as_str() != "tokenized" || self.columns.contains(*k)))
+                .filter(|k| {
+                    !matches!(k.as_str(), "tokenized" | "line_reading")
+                        || self.columns.contains(*k)
+                }))
         {
             self.fields.clear();
             for name in row.keys() {
                 if self.columns.contains(name) {
                     self.fields.push(name.clone());
-                } else if name != "tokenized" {
+                } else if !matches!(name.as_str(), "tokenized" | "line_reading") {
                     return Err(
                         "Archive file contains unsupported columns; update GSM before restoring it"
                             .into(),

@@ -86,7 +86,11 @@ impl Sources {
             .values()
             .filter_map(|s| s.connected.as_ref().map(|u| (u, &s.label)))
             .collect();
-        json!({"clipboard":self.clipboard_enabled(),"websockets":connected})
+        json!({
+            "clipboard": self.clipboard_enabled(),
+            "clipboard_state": self.clipboard_state(),
+            "websockets": connected
+        })
     }
     pub(super) fn configure(&mut self, app: &AppHandle, epoch: u64, config: &Value) {
         if epoch != self.epoch {
@@ -313,6 +317,7 @@ mod tests {
             assert!(!activity.set(source, active));
             sources.set_inhouse(activity.any());
             assert_eq!(sources.clipboard_state(), clipboard);
+            assert_eq!(sources.status()["clipboard_state"], clipboard);
             assert_eq!(
                 sources.accepts(&Origin::Clipboard(1), 0),
                 clipboard == "listening"
@@ -321,6 +326,10 @@ mod tests {
         sources.both = true;
         sources.set_inhouse(true);
         assert_eq!(sources.clipboard_state(), "listening");
+        assert_eq!(sources.status()["clipboard_state"], "listening");
+        sources.clipboard = None;
+        assert_eq!(sources.clipboard_state(), "disabled");
+        assert_eq!(sources.status()["clipboard_state"], "disabled");
     }
 
     #[test]

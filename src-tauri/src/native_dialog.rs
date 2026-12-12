@@ -107,6 +107,8 @@ impl<T: Send + Sync + 'static> Sessions<T> {
         );
         let outcome = match builder.initialization_script(preload).build() {
             Ok(window) => {
+                let dialog_hwnd_key = crate::app_identity::window_hwnd_key(&window);
+                crate::app_identity::apply_current_window_icon(app, &window);
                 let owner = app.clone();
                 let closed = label.clone();
                 window.on_window_event(move |event| match event {
@@ -123,6 +125,7 @@ impl<T: Send + Sync + 'static> Sessions<T> {
                         }
                     }
                     WindowEvent::Destroyed => {
+                        crate::app_identity::clear_window_icons(&owner, dialog_hwnd_key);
                         if let Ok(session) = Self::get(&owner, &closed) {
                             session.resolve(Value::Null);
                         }

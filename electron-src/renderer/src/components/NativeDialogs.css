@@ -16,27 +16,6 @@
 .native-dialog button:hover:not(:disabled) { background: var(--color-base-300); }
 .native-dialog input[type="checkbox"] { margin: 0; }
 
-.furigana-preview { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.furigana-preview-scroll { position: relative; display: flex; overflow: auto; }
-.furigana-preview-image { position: relative; flex: none; margin: auto; }
-.furigana-preview-image img,
-.furigana-preview-image svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.furigana-preview-image svg { pointer-events: none; }
-.furigana-preview-loading {
-    position: fixed;
-    inset: 50% auto auto 50%;
-    transform: translate(-50%, -50%);
-    min-width: 200px;
-    padding: 12px;
-    color: white;
-    background: black;
-    border: 2px solid white;
-    text-align: center;
-}
-.furigana-preview footer { display: flex; align-items: center; gap: 8px; padding: 10px; }
-.furigana-preview input[type="range"] { min-width: 0; flex: 1; }
-.furigana-preview output { min-width: 46px; }
-
 .recommended-anki {
     display: flex;
     flex-direction: column;

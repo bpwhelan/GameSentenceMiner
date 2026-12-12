@@ -48,7 +48,7 @@
       const port = event.ports[0];
       if (channel !== channelName || !port || !Number.isSafeInteger(childFrame) || childFrame <= 0) return;
       const context = contexts.get(id);
-      if (!context || event.origin !== context.config.base || !/yomitan/i.test(context.config.manifest.name)) return;
+      if (!context || event.origin !== context.config.base || !/yomitan|owotan/i.test(context.config.manifest.name)) return;
       const children = Array.from(window.frames);
       if (!children.includes(event.source)) return;
       for (const [key, entry] of popupFrames) {
@@ -112,7 +112,7 @@
     // Yomitan already supports a persistent background page on WebKit/Firefox.
     // Its Chrome offscreen path transfers MessagePorts through a service worker;
     // select the existing direct IndexedDB/translator implementation instead.
-    if (/yomitan/i.test(config.manifest.name)) {
+    if (/yomitan|owotan/i.test(config.manifest.name)) {
       delete api.offscreen;
       // Use upstream's SharedWorker MessagePort handshake between the
       // persistent background and lookup pages on every desktop webview.
@@ -207,7 +207,7 @@
     const target=new URL(request.url);
     // Tauri's Windows IPC itself uses fetch to ipc.localhost. Routing that
     // request through dictionary_call would recursively invoke this wrapper.
-    if(!/^https?:/.test(request.url)||target.origin===location.origin||target.hostname==='ipc.localhost'||/^gsm(?:-yomitan|-hachidori|-jiten)?\.localhost$/.test(target.hostname))return originalFetch(input,options);
+    if(!/^https?:/.test(request.url)||target.origin===location.origin||target.hostname==='ipc.localhost'||/^gsm(?:-yomitan|-owotan|-hachidori|-jiten)?\.localhost$/.test(target.hostname))return originalFetch(input,options);
     const body=['GET','HEAD'].includes(request.method)?null:new Uint8Array(await request.arrayBuffer());
     let encoded='';if(body){for(let i=0;i<body.length;i+=32768)encoded+=String.fromCharCode(...body.subarray(i,i+32768));encoded=btoa(encoded);}
     const context=contexts.get(initial.id)||contexts.values().next().value;

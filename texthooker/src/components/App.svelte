@@ -30,6 +30,7 @@
 	import { onMount, tick } from 'svelte';
 	import { quintInOut } from 'svelte/easing';
 	import { fade, fly } from 'svelte/transition';
+	import { matchesJapaneseSearch, parseJapaneseQuery } from '../japanese-search';
 	import {
 		autoTranslateLines$,
 		actionHistory$,
@@ -560,9 +561,9 @@
 
 	// Automatic translations currently belong to mounted rows. Keep that mode's
 	// background processing live even while the window is hidden.
-	$: needle = searchText.trim().toLocaleLowerCase();
+	$: needle = searchText.trim();
 	$: searchScene = historyScene || (needle && $lineData$.findLast(line => line.scene)?.scene) || '';
-	$: scheduleSearch(searchText.trim(), searchScene);
+	$: scheduleSearch(needle, searchScene);
 	$: feedLines = needle ? mergeSearchLines(searchHistory, $lineData$, needle, searchScene, removedGSMLineIds) : $lineData$;
 	$: sourceIndices = needle || $autoTranslateLines$ ? new Map($lineData$.map((line, index) => [line.id, index])) : undefined;
 	$: pageStart = historyAnchor
@@ -691,6 +692,7 @@
 
 	function mergeSearchLines(saved: LineItem[], live: LineItem[], query: string, scene: string, removed: Set<string>) {
 		// Keep saved rows in capture order, but let live revisions supply the text and actions.
+		const parsed = parseJapaneseQuery(query);
 		const byId = new Map(live.map(line => [line.id, line]));
 		const matches: LineItem[] = [];
 		for (const line of saved) {
@@ -698,15 +700,20 @@
 			byId.delete(line.id);
 			if (removed.has(line.id)) continue;
 			if (!current) matches.push(line);
-			else if (matchesLive(current)) matches.push(current);
+			else {
+				const reading = current.reading ?? (current.text === line.text ? line.reading : undefined);
+				if (current.text === line.text || matchesLive(current, reading)) {
+					matches.push(reading && !current.reading ? { ...current, reading } : current);
+				}
+			}
 		}
 		for (const line of byId.values()) {
-			if (matchesLive(line)) matches.push(line);
+			if (matchesLive(line, line.reading)) matches.push(line);
 		}
 		return matches;
 
-		function matchesLive(line: LineItem) {
-			return (!scene || !line.scene || line.scene === scene) && line.text.toLocaleLowerCase().includes(query);
+		function matchesLive(line: LineItem, reading?: string) {
+			return (!scene || !line.scene || line.scene === scene) && matchesJapaneseSearch(line.text, parsed, reading);
 		}
 	}
 

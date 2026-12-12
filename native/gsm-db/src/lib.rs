@@ -32,6 +32,7 @@ const MIGRATIONS: &[Migration] = &[
     |tx| Ok(tx.execute_batch(include_str!("../migrations/003_archives.sql"))?),
     |tx| Ok(tx.execute_batch(include_str!("../migrations/004_goal_dates.sql"))?),
     |tx| Ok(tx.execute_batch(include_str!("../migrations/005_failed_character_summaries.sql"))?),
+    add_line_reading,
 ];
 
 pub fn migrate_file(path: &Path, language: &str) -> Result<()> {
@@ -129,6 +130,21 @@ fn columns(conn: &Connection, table: &str) -> Result<Vec<Column>> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(cols)
+}
+
+fn add_line_reading(tx: &Transaction<'_>) -> Result<()> {
+    if !columns(tx, "game_lines")?
+        .iter()
+        .any(|c| c.name.eq_ignore_ascii_case("line_reading"))
+    {
+        tx.execute_batch("ALTER TABLE game_lines ADD COLUMN line_reading TEXT;")?;
+    }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_game_lines_missing_reading
+         ON game_lines(line_reading)
+         WHERE line_reading IS NULL AND line_text IS NOT NULL AND line_text != '';",
+    )?;
+    Ok(())
 }
 
 fn adopt_core(tx: &Transaction<'_>) -> Result<()> {

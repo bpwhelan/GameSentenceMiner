@@ -19,6 +19,7 @@ type Form = {
   reusedPicture: boolean;
   overlayOnly: boolean;
   canDisableSession?: boolean;
+  canWatchEncounters?: boolean;
   canScreenshot: boolean;
   canTranslate: boolean;
   canTts: boolean;
@@ -38,6 +39,7 @@ type Draft = {
   filter: AudioFilter;
   filterUrl?: string;
   nsfw: boolean;
+  watchEncounters: boolean;
   refreshTranslation: boolean;
 };
 type Document = { form: Form; past: Draft[]; draft: Draft; future: Draft[] };
@@ -55,7 +57,7 @@ function initial(form: Form): Document {
     sentence: form.sentence ?? "", translation: form.translation ?? "",
     picture: { id: 0, url: form.picture }, previousPicture: { id: 0, url: form.previousPicture },
     audio: form.audio, dialogue: form.dialogue, ...audioSelection(form.audio), filter: "none",
-    nsfw: false, refreshTranslation: true,
+    nsfw: false, watchEncounters: false, refreshTranslation: true,
   } };
 }
 
@@ -65,7 +67,7 @@ function audioSelection(audio: AudioForm): Pick<Draft, "range" | "cuts"> {
 
 function editPayload(draft: Draft, voice: boolean) {
   return {
-    sentence: draft.sentence, translation: draft.translation, nsfw: draft.nsfw,
+    sentence: draft.sentence, translation: draft.translation, nsfw: draft.nsfw, watchEncounters: draft.watchEncounters,
     voice, audio: draft.audio.id, start: draft.range[0], end: draft.range[1], cuts: draft.cuts, filter: draft.filter,
     picture: draft.picture.id, previousPicture: draft.previousPicture.id, dialogue: draft.dialogue.id,
   };
@@ -404,6 +406,8 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
     </div>}
     <fieldset className="cr-editor-footer" disabled={busy}>
       <div className="cr-tools">
+        {form.canWatchEncounters && <label><input type="checkbox" checked={draft.watchEncounters}
+          onChange={e => change({ watchEncounters: e.currentTarget.checked })}/>{t("cardReview.watchEncounters")}</label>}
         <label><input type="checkbox" checked={draft.nsfw} onChange={e => change({ nsfw: e.currentTarget.checked })}/>{t("cardReview.nsfw")}</label>
         <label><input type="checkbox" checked={autoplay} onChange={e => {
           const enabled = e.currentTarget.checked;

@@ -66,6 +66,19 @@ app.whenReady().then(async () => {
     assert.equal(engineDocuments.length, 1, 'startup must create exactly one engine document; two IDBFS mirrors can erase committed files');
 
     if (phase === 'import') {
+      const fixture = await require('./yomitan-character-dictionary-fixture.cjs').characterDictionaryFixture();
+      try {
+        const ensure = () => page.webContents.executeJavaScript(
+          `import('./gsm/character-dictionary.js').then(m => m.ensureCharacterDictionary(${JSON.stringify(fixture.urls)}))`);
+        fixture.index.revision = 'empty';
+        assert.equal((await ensure()).action, 'imported');
+        fixture.index.revision = '1';
+        assert.equal((await ensure()).action, 'updated');
+        assert.equal((await ensure()).action, 'unchanged');
+        const removed = await request('hd_remove', {title: fixture.index.title});
+        assert.equal(removed.ok, true, JSON.stringify(removed));
+        assert.equal((await ensure()).reason, 'removed');
+      } finally { fixture.server.close(); }
       for (const file of [path.join(__dirname, 'fixtures/hachidori-fixture.zip'), path.join(directory, 'second.zip')]) {
         const bytes = [...fs.readFileSync(file)];
         const blobUrl = await page.webContents.executeJavaScript(
@@ -81,6 +94,13 @@ app.whenReady().then(async () => {
       }));
       const applied = await request('hd_apply_state', { baseRevision: state.revision, dictionaries });
       assert.equal(applied.ok, true, JSON.stringify(applied));
+    }
+
+    if (phase === 'restart') {
+      // Confirm the removal survives a fresh process even with the index server offline.
+      const removed = await page.webContents.executeJavaScript(
+        "import('./gsm/character-dictionary.js').then(m => m.ensureCharacterDictionary({}))");
+      assert.equal(removed.reason, 'removed');
     }
 
     if (phase === 'overlay-restart') {

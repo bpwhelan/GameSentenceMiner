@@ -9,7 +9,7 @@ type MiningRequest = {action:'loadText'|'latestText'|'exclusions'|'stopSpeech'|'
     | {action:'loadSpeech';scene:unknown} | {action:'saveSpeech'|'startSpeech';scene:unknown;settings:unknown};
 type SessionRequest = {action:'snapshot'} | {action:'retry';sessionId:string;attempt:number};
 type DictionaryRequest = {action:'openSettings'|'openJitenSettings'|'settings'|'browserSources'|'browseProfile'}
-    | {action:'lookup';text:string} | {action:'select'|'useOriginal';reader:string}
+    | {action:'linkGame'|'gameLinkStatus';scene:string} | {action:'lookup';text:string} | {action:'select'|'useOriginal';reader:string}
     | {action:'importBrowser';directory:string;id:string};
 type Request = {command:'overlay_lifecycle';request:{action:'status'|'openSettings'|'openCalibration'}|{action:'setEnabled';enabled:boolean}} | {command:'dictionary_service';request:DictionaryRequest} | {command:'hook_profiles';request:ProfilesRequest} | {command:'hook_updates';request:UpdatesRequest} | {command:'mining_workspace';request:MiningRequest} | {command:'installation_session';request:SessionRequest} | {command:'python_environment';request:{action:'info'|'packages'|'cleanCache'}};
 function identity(value:unknown):ProfileIdentity {
@@ -23,6 +23,8 @@ export function nativeRequest(channel:string,args:unknown[]):Request|null {
         case 'setOverlayEnabled':return {command:'overlay_lifecycle',request:{action:'setEnabled',enabled:args[0] as boolean}};
         case 'settings.openOverlaySettings':return {command:'overlay_lifecycle',request:{action:'openSettings'}};
         case 'settings.openOverlayCalibration':return {command:'overlay_lifecycle',request:{action:'openCalibration'}};
+        case 'dictionary.linkGame':return {command:'dictionary_service',request:{action:'linkGame',scene:args[0] as string}};
+        case 'dictionary.gameLinkStatus':return {command:'dictionary_service',request:{action:'gameLinkStatus',scene:args[0] as string}};
         case 'reader.lookup':return {command:'dictionary_service',request:{action:'lookup',text:args[0] as string}};
         case 'dictionary.openSettings':return {command:'dictionary_service',request:{action:'openSettings'}};
         case 'dictionary.settings':return {command:'dictionary_service',request:{action:'settings'}};

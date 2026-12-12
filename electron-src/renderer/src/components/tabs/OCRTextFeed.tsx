@@ -47,8 +47,7 @@ const AUTO_ACTIVITY_KEYS = new Map([
   ["waiting_for_target", "ocr.activity.events.waitingForTarget"],
   ["no_capture_area", "ocr.activity.events.noCaptureArea"],
   ["no_text", "ocr.activity.events.noText"],
-  ["stabilizing", "ocr.activity.events.stabilizing"],
-  ["furigana_filtered", "ocr.activity.events.furiganaFiltered"]
+  ["stabilizing", "ocr.activity.events.stabilizing"]
 ]);
 
 function isRecognitionLog(payload: unknown): boolean {

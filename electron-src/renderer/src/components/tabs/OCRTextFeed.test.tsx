@@ -224,15 +224,15 @@ describe("OCR captured text", () => {
     await act(async () => emit("ocr-ipc-status", { auto_activity: "scanning" }));
     expect(status()).toContain("Scanning for text");
     expect(status()).not.toContain("Waiting for the backend");
-    await act(async () => emit("ocr-ipc-status", { auto_activity: "furigana_filtered" }));
-    expect(status()).toContain("The Furigana Filter removed all text");
+    await act(async () => emit("ocr-ipc-status", { auto_activity: "no_text" }));
+    expect(status()).toContain("No text detected");
     expect(container.querySelectorAll(".desk-text-entry")).toHaveLength(0);
     await act(async () => {
       emit("ocr-ipc-status", { auto_activity: "watching" });
       result("Recognized dialogue", { source: "ocr" });
     });
     expect(status()).toContain("Text captured");
-    expect(status()).not.toContain("Furigana Filter");
+    expect(status()).not.toContain("No text detected");
   });
 
   it("copies a capture and clears only this view", async () => {

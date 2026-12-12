@@ -14,7 +14,7 @@ The speech build downloads Microsoft Cognitive Services Speech SDK 1.41.1 throug
 
 ## Run
 
-The Windows Speech tab in the main Electron app owns the workflow. The tab is hidden by default; enable it under **Settings → Visibility Settings → Visible Tabs**. Select an OBS scene, configure its recognizer, and use **Start Speech Recognition** and **Stop Speech Recognition** in the tab. Runtime messages and recognized partial/final text appear in the tab's local recognition log.
+The **Speech Recognition** tab is visible by default on Windows. To hide it, clear **Speech Recognition** under **Settings → Tabs & windows → Visible Tabs**. Select an OBS scene, configure its recognizer, and use **Start Speech Recognition** and **Stop Speech Recognition** in the tab. Runtime messages and recognized partial/final text appear in the tab's local recognition log.
 
 Settings are saved per OBS scene under `windows_speech_config` in GSM's data directory. They are not part of GSM profiles. Changing profiles does not start, stop, or reconfigure recognition. Changing the active OBS scene invalidates the current service immediately and leaves it stopped; start it explicitly from the tab for the new scene.
 

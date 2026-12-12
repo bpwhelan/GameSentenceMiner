@@ -987,6 +987,20 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
                 'anki.field_grouping_additional_fields',
             ],
         },
+        {
+            id: 'repeat-encounters',
+            titleKey: 'mining.cards.repeatEncounters',
+            descKey: 'mining.encountersIntro',
+            fields: [
+                'anki.field_grouping_encounters',
+                'anki.field_grouping_tags',
+                'anki.field_grouping_unvoiced',
+                'anki.field_grouping_leeches',
+                'anki.field_grouping_young',
+                'anki.field_grouping_max_screenshots',
+                'anki.field_grouping_max_audio',
+            ],
+        },
     ],
     'anki.tags': [
         {
@@ -998,6 +1012,7 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
                 'anki.add_game_tag',
                 'anki.parent_tag',
                 'anki.tag_unvoiced_cards',
+                'anki.tag_tts_cards',
                 'anki.remove_overlay_tag',
             ],
         },

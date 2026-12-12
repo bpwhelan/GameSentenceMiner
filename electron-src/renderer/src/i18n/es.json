@@ -100,7 +100,7 @@
     "renameProfile": "Renombrar perfil",
     "deleteProfile": "Eliminar perfil",
     "newSceneProfile": "Nuevo perfil de escena",
-    "fields": { "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición", "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
+    "fields": { "anki_tag_tts_cards": "Añadir la etiqueta tts cuando GSM guarda voz sintetizada", "anki_field_grouping_tags": "Incluir notas con cualquiera de estas etiquetas", "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición", "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
   },
   "gameLauncher": {
     "mode": "Iniciar con",
@@ -194,7 +194,9 @@
       "addGame": "Añadir un juego",
       "addGameHint": "Captura otra ventana, pantalla o tarjeta de captura.",
       "overlayHint": "Busca palabras y recopila frases mientras juegas.",
-      "connections": "Conexiones"
+      "connections": "Conexiones",
+      "session": "Sesión",
+      "profileHelp": "Acerca de los perfiles"
     },
     "status": {
       "title": "Estado",
@@ -796,9 +798,11 @@
       "iconAnimeGirl": "Chica anime",
       "iconJacked": "Musculoso",
       "iconCursed": "Maldito",
+      "iconMetalSlime": "Limo metálico",
       "iconAnimeGirlTray": "Chica anime (icono de bandeja también)",
       "iconJackedTray": "Musculoso (icono de bandeja también)",
       "iconCursedTray": "Maldito (icono de bandeja también)",
+      "iconMetalSlimeTray": "Limo metálico (icono de bandeja también)",
       "iconRandom": "Aleatorio",
       "iconRandomTray": "Aleatorio (icono de bandeja también)",
       "language": "Idioma de visualización (IA):",
@@ -1644,13 +1648,11 @@
   },
   "speechRecognition": {
     "workspace": {
-      "title": "Voz de Windows",
-      "brandHint": "Reconocimiento de voz",
       "capture": "Transcripción en vivo",
       "captureHelp": "Captura los diálogos hablados del juego en la escena de OBS seleccionada.",
       "advanced": "Avanzado",
       "activity": "Registro de actividad",
-      "navigation": "Vistas de Voz de Windows",
+      "navigation": "Vistas de reconocimiento de voz",
       "session": "Sesión de reconocimiento de voz",
       "unsaved": "Cambios sin guardar",
       "transcript": "Diálogo reconocido",
@@ -1660,7 +1662,7 @@
       "empty": "Inicia el reconocimiento de voz para ver los diálogos aquí.",
       "forwarding": "Se aplican las reglas de procesamiento de texto de GSM a los diálogos reconocidos."
     },
-    "title": "Windows Speech Recognition",
+    "title": "Reconocimiento de voz",
     "subtitle": "Run speech recognition for the current OBS scene and send recognized dialogue through GSM's text pipeline.",
     "experimental": "Experimental · Windows only",
     "loading": "Loading speech recognition workspace...",

@@ -12,6 +12,7 @@ const scene = { id: "scene-1", name: "Game" };
 describe("GameAutomationTab overlay automation", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let listeners: Map<string, (...args: unknown[]) => void>;
   let runOverlayOnStartup: boolean;
   let runOverlayWithActiveGame: boolean;
 
@@ -19,6 +20,7 @@ describe("GameAutomationTab overlay automation", () => {
     window.localStorage.clear();
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     vi.useFakeTimers();
+    listeners = new Map();
     runOverlayOnStartup = false;
     runOverlayWithActiveGame = false;
     invokeMock.mockReset();
@@ -32,7 +34,13 @@ describe("GameAutomationTab overlay automation", () => {
     });
     Object.defineProperty(window, "ipcRenderer", {
       configurable: true,
-      value: { invoke: invokeMock, on: () => () => {} }
+      value: {
+        invoke: invokeMock,
+        on: (channel: string, listener: (...args: unknown[]) => void) => {
+          listeners.set(channel, listener);
+          return () => listeners.delete(channel);
+        }
+      }
     });
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -146,7 +154,26 @@ describe("GameAutomationTab overlay automation", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
-  it("edits the configured game's native window match without switching capture to it", async () => {
+  it("uses a scene change received during startup and clears the editor when capture disconnects", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let finish!: (value: unknown) => void;
+    invokeMock.mockImplementation((channel: string) => {
+      if (channel === "obs.getActiveScene") return new Promise(resolve => { finish = resolve; });
+      return original(channel);
+    });
+    await render();
+    expect(container.querySelector("#scene-launch-overlay-scene-1")).toBeNull();
+    const next = { id: "scene-2", name: "Other game" };
+    await act(async () => {
+      listeners.get("obs.sceneChanged")?.({}, next);
+      finish(scene);
+    });
+    expect(container.querySelector("#scene-launch-overlay-scene-2")).not.toBeNull();
+    await act(async () => listeners.get("obs.sceneChanged")?.({}, { id: "", name: "" }));
+    expect(container.querySelector(".automation-overlay")).toBeNull();
+  });
+
+  it("edits the active game's native window match when it changes outside the tab", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     let match = { kind: "window", title: "Trails", app: "sora_1st.exe", window_class: "FDKAppClass", priority: "executable" };
     invokeMock.mockImplementation(async (channel: string, payload) => {
@@ -160,10 +187,9 @@ describe("GameAutomationTab overlay automation", () => {
     await render();
     expect(container.querySelector("#native-window-match")).toBeNull();
     expect(invokeMock).toHaveBeenCalledWith("obs.getScenes", { includeWindowMatch: true });
+    expect(container.querySelector("#launcher-scene-selector")).toBeNull();
     await act(async () => {
-      const games = container.querySelector<HTMLSelectElement>("#launcher-scene-selector")!;
-      games.value = "trails";
-      games.dispatchEvent(new Event("change", { bubbles: true }));
+      listeners.get("obs.sceneChanged")?.({}, { id: "trails", name: "Trails" });
     });
     const select = container.querySelector<HTMLSelectElement>("#native-window-match")!;
     expect(select.closest("[hidden]")).toBeNull();
@@ -196,9 +222,7 @@ describe("GameAutomationTab overlay automation", () => {
     expect(container.querySelector("#scene-agent-script-scene-1")?.closest("details, [hidden]")).toBeNull();
     expect(container.querySelector<HTMLInputElement>("#scene-agent-script-scene-1")?.value).toBe("C:/scripts/game.js");
     await act(async () => {
-      const selector = container.querySelector<HTMLSelectElement>("#launcher-scene-selector")!;
-      selector.value = otherScene.id;
-      selector.dispatchEvent(new Event("change", { bubbles: true }));
+      listeners.get("obs.sceneChanged")?.({}, otherScene);
     });
     expect(container.querySelector('input[name="text-hook-scene-2"]')?.closest("details, [hidden]")).toBeNull();
     expect(container.querySelector("#scene-agent-script-scene-1")).toBeNull();

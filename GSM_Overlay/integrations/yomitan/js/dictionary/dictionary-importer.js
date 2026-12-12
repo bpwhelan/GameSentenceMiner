@@ -21,6 +21,7 @@ export {DictionaryImporter} from './dictionary-importer.upstream.js';
 
 // The portable URL handler cannot serve nested decompression worker scripts.
 const source = new URL(import.meta.url);
-if (source.protocol === 'gsm-yomitan:' || source.hostname === 'gsm-yomitan.localhost') {
+if (['gsm-yomitan:', 'gsm-owotan:'].includes(source.protocol) ||
+    ['gsm-yomitan.localhost', 'gsm-owotan.localhost'].includes(source.hostname)) {
     configure({useWebWorkers: false});
 }

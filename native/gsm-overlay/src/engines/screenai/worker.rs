@@ -178,13 +178,12 @@ impl Worker {
                     use std::os::windows::process::CommandExt;
                     cmd.env("PATH", models).creation_flags(0x08000000); // CREATE_NO_WINDOW
                 }
-                Ok(cmd
-                    .args([models, &dir.join("metadata")])
+                cmd.args([models, &dir.join("metadata")])
                     .current_dir(dir)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .spawn()
-                    .context("Start ScreenAI worker")?)
+                    .context("Start ScreenAI worker")
             },
         )?;
         let mut input = child.stdin.take().unwrap();

@@ -1,6 +1,8 @@
 //! Native Rust Home Reader & Dictionary lookup/search IPC service.
 //! Replaces `electron-src/main/services/reader.ts` and `reader_dictionary.ts`.
 
+pub(crate) mod characters;
+
 use crate::dictionary_host::{
     apply_profile_data_directory, evaluate_raw, overlay_data_path,
     strip_windows_verbatim_prefix, use_windows_native_extensions, DictionaryManager,
@@ -412,6 +414,13 @@ pub async fn reader_history(app: &AppHandle, payload: Option<Value>) -> Result<V
     if !db_path.exists() {
         return Ok(json!({ "lines": [], "hasMore": false, "nextCursor": Value::Null }));
     }
+    if query.query.as_deref().is_some_and(|q| !q.trim().is_empty()) {
+        if let Some(readings) = app.try_state::<crate::reading_index::ReadingIndex>() {
+            readings
+                .flush_recent(std::time::Duration::from_millis(50))
+                .await;
+        }
+    }
     let history = app.state::<Arc<gsm_history::History>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         history
@@ -452,7 +461,7 @@ async fn prepare_reader(
         manager.ensure_hachidori_engine(app, &ext).await?;
     }
     let overlay_data = overlay_data_path(app);
-    let page_rel = if reader == "yomitan" {
+    let page_rel = if reader != "hachidori" {
         "templates-display.html"
     } else {
         "settings.html"
@@ -608,7 +617,7 @@ pub async fn lookup_reader_dictionary(app: &AppHandle, text: &str) -> Result<Val
     }
     let (reader, _ext, host_page, _lease) = prepare_reader(app).await?;
     let arg_json = json!(text).to_string();
-    let script = if reader == "yomitan" {
+    let script = if reader != "hachidori" {
         format!(
             "(async () => {{\nconst {{API}} = await import('./js/comm/api.js');\nconst {{WebExtension}} = await import('./js/extension/web-extension.js');\nconst api = globalThis.__gsmReaderDictionaryApi ??= new API(new WebExtension());\nreturn api.termsFind({arg_json}, {{}}, {{current: true}});\n}})()"
         )
@@ -791,8 +800,8 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
     let input = msg.get("data").cloned().unwrap_or(Value::Null);
     let res = async {
         let (reader, _ext, win, _lease) = prepare_reader(app).await?;
-        if reader != "yomitan" {
-            return Err("Select Yomitan in dictionary settings, then retry.".to_string());
+        if reader == "hachidori" {
+            return Err("Select Yomitan or OwOtan in dictionary settings, then retry.".to_string());
         }
         let script = format!(
             r#"(async () => {{
@@ -830,10 +839,10 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                     const next = structuredClone(options);
                     const active = next.profiles?.[next.profileCurrent];
                     if (!active?.options?.anki || !active.options.general) {{
-                        throw new Error('Yomitan settings are not ready. Open its settings once and retry.');
+                        throw new Error('Open the selected dictionary reader’s settings, then retry.');
                     }}
                     if (!Array.isArray(active.options.anki.cardFormats)) {{
-                        throw new Error('Unsupported Yomitan settings format. Update the GSM overlay and retry.');
+                        throw new Error('Unsupported dictionary settings format. Update the GSM overlay and retry.');
                     }}
                     const baseName = `GSM - ${{name}}`;
                     const existing = next.profiles.findIndex((profile) =>
@@ -877,7 +886,7 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                 const saved = await api.optionsGetFull();
                 const current = saved.profiles[saved.profileCurrent];
                 if (current?.name !== result.profileName || !profileHasSetup(current, input)) {{
-                    throw new Error('Yomitan did not keep the selected deck, note type and fields. Retry setup.');
+                    throw new Error('The dictionary reader could not save the selected deck, note type and fields. Retry setup.');
                 }}
                 return {{ profileName: result.profileName }};
             }})()"#,
@@ -950,7 +959,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                 .get("reader")
                 .and_then(Value::as_str)
                 .ok_or("Invalid dictionary reader.")?;
-            if !matches!(next_reader, "yomitan" | "hachidori") {
+            if !matches!(next_reader, "yomitan" | "owotan" | "hachidori") {
                 return Err("Invalid dictionary reader.".to_string());
             }
             if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
@@ -1031,7 +1040,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                             dictionaries = api.projectDictionaryState(reply.state, profileId)?.dictionaries || [];
                         }}
                     }}
-                    const installed = profile?.language === language ? dictionaries.filter(item => item.enabled !== false && item.termCount > 0).map(item => item.title) : [];
+                    const installed = profile?.language === language ? dictionaries.filter(item => item.enabled !== false && item.termCount > 0 && item.title !== 'GSM Character Dictionary').map(item => item.title) : [];
                     const recommendedInstalled = language === 'ja' && installed.some(title => /^Jitendex(?:\.org)?(?:\s|$)/i.test(title));
                     if (enableExisting && run.finished !== false && !recommendedInstalled) {{
                         const reply = await chrome.runtime.sendMessage({{ target: 'hachidori-setup', type: 'hd_setup_install', sourceIds: ['jitendex'] }});
@@ -1076,7 +1085,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                         if (!current.general.enable || current.general.language !== language) return [];
                         const enabled = new Set(current.dictionaries.filter(item => item.enabled).map(item => item.name));
                         return dictionaries.filter(item => enabled.has(item.title) && item.importSuccess !== false
-                            && item.counts?.terms?.total > 0 && (!item.sourceLanguage || item.sourceLanguage === language
+                            && item.title !== 'GSM Character Dictionary' && item.counts?.terms?.total > 0 && (!item.sourceLanguage || item.sourceLanguage === language
                                 || (recommendation && (known[recommendation.downloadUrl] === item.title || matches(item, recommendation, language)))));
                     }}
                     if (action === 'install' && !window.__gsmDictionaryBusy) {{
@@ -1107,7 +1116,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                                     const {{ DictionaryWorker }} = await import('./js/dictionary/dictionary-worker.js');
                                     const archive = await new Blob(chunks).arrayBuffer();
                                     const result = await new DictionaryWorker().importDictionary(archive, {{
-                                        prefixWildcardsSupported: options.global.database.prefixWildcardsSupported,
+                                        prefixWildcardsSupported: options.global.database?.prefixWildcardsSupported ?? false,
                                         yomitanVersion: chrome.runtime.getManifest().version,
                                     }}, () => {{}});
                                     if (!result.result || result.errors?.length) {{
@@ -1150,7 +1159,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                     }}
                     const enabled = enabledTerms(options, dictionaries);
                     return {{
-                        reader: 'yomitan',
+                        reader: {reader_json},
                         recommended: recommendation ? {{ name: recommendation.name, homepage: recommendation.homepage }} : null,
                         installed: enabled.map(item => item.title),
                         recommendedInstalled: Boolean(recommendation && enabled.some(item =>
@@ -1161,6 +1170,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                     }};
                 }})()"#,
                 act_json = json!(yomitan_act),
+                reader_json = json!(reader),
                 lang_json = json!(language),
                 rec_json = recommendation,
             );

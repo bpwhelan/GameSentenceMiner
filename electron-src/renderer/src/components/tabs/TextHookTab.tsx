@@ -552,7 +552,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       if (!payload || typeof payload.error !== "string") return;
       if (payload.sessionId && activeAgentSessionIdRef.current && payload.sessionId !== activeAgentSessionIdRef.current) return;
       showNotice(payload.error, "error");
-      setConsoleOpen(true);
     });
     const offDownloadStarted = onIpc("texthook.engineDownloadStarted", () => {
       setPreparingCapture(true);

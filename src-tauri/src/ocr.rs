@@ -34,7 +34,6 @@ enum AutoActivity {
     NoCaptureArea,
     NoText,
     Stabilizing,
-    FuriganaFiltered,
     Watching,
 }
 
@@ -577,12 +576,11 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     recognized.remap((x as f64, y as f64), (1., 1.));
                 }
             }
-            let all_text_filtered = ocr::finish(
+            ocr::finish(
                 &mut recognized,
                 &prepared,
                 settings,
                 &config["replacements"],
-                automatic,
             )?;
             let empty = recognized.text.trim().is_empty();
             // finish() has mapped both lines and words back into source pixels.
@@ -592,9 +590,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             }
             if automatic {
                 settled_frame = Some(frame_hash);
-                activity = Some(if all_text_filtered {
-                    AutoActivity::FuriganaFiltered
-                } else if empty {
+                activity = Some(if empty {
                     AutoActivity::NoText
                 } else {
                     AutoActivity::Watching

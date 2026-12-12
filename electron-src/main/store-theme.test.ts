@@ -14,7 +14,10 @@ vi.mock('electron-store', () => ({
             for (const [key, value] of Object.entries(options?.defaults ?? {})) if (!values.has(key)) values.set(key, value);
         }
         get(key: string, fallback?: unknown) { return values.get(key) ?? fallback; }
-        set(key: string, value: unknown) { values.set(key, value); }
+        set(key: string | Record<string, unknown>, value?: unknown) {
+            if (typeof key === 'string') values.set(key, value);
+            else for (const [name, setting] of Object.entries(key)) values.set(name, setting);
+        }
     },
 }));
 vi.mock('electron', () => ({
@@ -90,6 +93,16 @@ describe('shared desktop theme', () => {
         expect(settings.getVisibleTabs()).toEqual(['speech', 'launcher']);
         expect(send).toHaveBeenCalledExactlyOnceWith('settings.visibleTabsChanged', ['speech', 'launcher']);
         expect(destroyedSend).not.toHaveBeenCalled();
+    });
+
+    it('adds Speech Recognition to older tab lists only once', async () => {
+        values.set('visibleTabs', ['console']);
+        const settings = await import('./store.js');
+        expect(settings.getVisibleTabs()).toEqual(['console', 'speech']);
+        settings.setVisibleTabs([]);
+        vi.resetModules();
+        const restarted = await import('./store.js');
+        expect(restarted.getVisibleTabs()).toEqual([]);
     });
 
     it('broadcasts the default when the selection is cleared, and skips unchanged selections', async () => {

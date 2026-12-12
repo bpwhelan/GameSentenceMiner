@@ -56,6 +56,7 @@ const {
 const { shouldRevealAutomaticOverlay, shouldShowOverlayOnReady } = require('./automatic_visibility');
 const {
   DICTIONARY_READER_HACHIDORI,
+  DICTIONARY_READER_OWOTAN,
   DICTIONARY_READER_YOMITAN,
   resolveDictionaryReader,
 } = require('./dictionary_reader');
@@ -353,7 +354,6 @@ const GSM_OWNED_OVERLAY_FIELD_MAP = {
   adaptive_ocr_retries: "adaptive_ocr_retries",
   base_scale: "base_scale",
   inject_scanned_lines: "inject_scanned_lines",
-  minimum_character_size: "minimum_character_size",
   reuse_ocr_positions: "reuse_ocr_positions",
   supplement_ocr_result_with_overlay: "supplement_ocr_result_with_overlay",
   last_sent_ocr_presence_check: "last_sent_ocr_presence_check",
@@ -3911,7 +3911,7 @@ function ensureExtensionCopy(name, sourceDir) {
   fs.mkdirSync(extensionsRoot, { recursive: true });
   const targetDir = path.join(extensionsRoot, name);
   const versions = readExtensionVersions();
-  const sourceVersion = name === 'yomitan'
+  const sourceVersion = ['yomitan', 'owotan'].includes(name)
     ? getExtensionContentRevision(sourceDir)
     : readExtensionPackageVersion(sourceDir);
   const storedVersion = versions[name] || null;
@@ -5853,7 +5853,7 @@ let dictionaryReaderSwitchPromise = null;
 
 function changeDictionaryReader(value) {
   if (dictionaryReaderSwitchPromise) return dictionaryReaderSwitchPromise;
-  if (![DICTIONARY_READER_YOMITAN, DICTIONARY_READER_HACHIDORI].includes(value)) return Promise.resolve();
+  if (![DICTIONARY_READER_YOMITAN, DICTIONARY_READER_HACHIDORI, DICTIONARY_READER_OWOTAN].includes(value)) return Promise.resolve();
   if (value === userSettings.dictionaryReaderSelection && value === activeDictionaryReader) return Promise.resolve();
 
   dictionaryReaderSwitchPromise = Promise.resolve().then(async () => {
@@ -7083,7 +7083,7 @@ function getTrayMenuTemplate() {
       click: () => openSettings()
     },
     {
-      label: 'Yomitan Settings',
+      label: 'Dictionary Settings',
       click: () => openYomitanSettings()
     },
     {
@@ -7508,6 +7508,9 @@ async function startOverlayAppImpl() {
     if (hachidoriExt) {
       await createHachidoriEngineWindow();
     }
+  } else if (dictionaryReader === DICTIONARY_READER_OWOTAN) {
+    yomitanExt = await loadExtension('owotan');
+    if (yomitanExt) await require('./shared_dictionary_engine.cjs').ensureOwotanBackground(BrowserWindow, getOverlaySession(), yomitanExt.id);
   }
 
   if (userSettings.enableJitenReader) {

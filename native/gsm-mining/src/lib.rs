@@ -14,6 +14,7 @@ pub mod avif_sizing;
 pub mod beacon;
 pub mod clips;
 pub mod config;
+pub mod encounters;
 pub mod ffmpeg;
 pub mod gateway;
 pub mod longplay;

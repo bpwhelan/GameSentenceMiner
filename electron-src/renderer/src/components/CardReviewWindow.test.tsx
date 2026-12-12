@@ -69,6 +69,19 @@ it("sends immediate edits with the selected audio choice", async () => {
   }));
 });
 
+it("includes the watchlist choice when confirming an unvoiced card", async () => {
+  invoke.mockImplementation(async channel => channel === "cardDialog.form" ? { ...form, canWatchEncounters: true } : null);
+  await render();
+  const label = [...container.querySelectorAll("label")].find(node => node.textContent === "Collect future encounters for this word");
+  const checkbox = label?.querySelector("input");
+  expect(checkbox).toBeDefined();
+  await act(async () => checkbox!.click());
+  await click("Confirm");
+  expect(invoke).toHaveBeenCalledWith("cardDialog.save", expect.objectContaining({
+    edit: expect.objectContaining({ watchEncounters: true, voice: false }),
+  }));
+});
+
 it("can audition and keep the original recording after an automatic TTS fallback", async () => {
   const fetch = vi.fn(() => new Promise(() => {}));
   vi.stubGlobal("fetch", fetch);

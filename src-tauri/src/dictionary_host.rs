@@ -156,7 +156,7 @@ pub struct DictionaryManager {
     portable_extensions: Mutex<HashMap<String, LoadedExtension>>,
     windows_extensions: Mutex<HashMap<String, LoadedExtension>>,
     #[cfg(windows)]
-    inactive_reader: Mutex<Option<LoadedExtension>>,
+    inactive_readers: Mutex<HashMap<String, LoadedExtension>>,
     contexts: Mutex<HashMap<String, ExtensionContext>>,
     content_contexts: Mutex<HashMap<(String, String), ContentContext>>,
     ports: Mutex<HashMap<String, PortState>>,
@@ -181,7 +181,7 @@ impl Default for DictionaryManager {
             portable_extensions: Mutex::new(HashMap::new()),
             windows_extensions: Mutex::new(HashMap::new()),
             #[cfg(windows)]
-            inactive_reader: Mutex::new(None),
+            inactive_readers: Mutex::new(HashMap::new()),
             contexts: Mutex::new(HashMap::new()),
             content_contexts: Mutex::new(HashMap::new()),
             ports: Mutex::new(HashMap::new()),
@@ -240,16 +240,18 @@ pub fn reader_selection(overlay_data: &Path) -> &'static str {
     let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
         return "yomitan";
     };
-    if parsed["dictionaryReaderSelection"].as_str() == Some("hachidori") {
-        "hachidori"
-    } else {
-        "yomitan"
+    match parsed["dictionaryReaderSelection"].as_str() {
+        Some("hachidori") => "hachidori",
+        Some("owotan") => "owotan",
+        _ => "yomitan",
     }
 }
 
 pub fn extension_kind(name: &str) -> &'static str {
     let lower = name.to_ascii_lowercase();
-    if lower.contains("yomitan") {
+    if lower.contains("owotan") {
+        "owotan"
+    } else if lower.contains("yomitan") {
         "yomitan"
     } else if lower.contains("hachidori") {
         "hachidori"
@@ -456,7 +458,7 @@ pub fn resolve_extension_source(
     let target = root.join(reader);
     let versions_file = root.join("versions.json");
 
-    let revision = if reader == "yomitan" {
+    let revision = if matches!(reader, "owotan" | "yomitan") {
         extension_content_revision(&bundled)?
     } else {
         let manifest = read_manifest(&bundled)?;
@@ -2420,8 +2422,8 @@ impl DictionaryManager {
                 .ensure_windows_controller(app, &overlay_data)
                 .await
                 .map_err(|e| format!("ensure_windows_controller: {e}"))?;
-            let inactive = self.inactive_reader.lock().unwrap().as_ref()
-                .filter(|ext| matches_selection(ext)).cloned();
+            let inactive = self.inactive_readers.lock().unwrap().values()
+                .find(|ext| matches_selection(ext)).cloned();
             if let Some(ext) = inactive {
                 // Adding the folder again reinstalls it. Re-enable the existing
                 // registration so a live switch preserves its service worker.
@@ -2668,23 +2670,24 @@ impl DictionaryManager {
         &self, app: &AppHandle, controller: &WebviewWindow, selected: &LoadedExtension,
     ) -> Result<(), String> {
         let desktop = app.state::<crate::desktop_state::DesktopState>();
-        if matches!(extension_kind(&selected.name), "yomitan" | "hachidori") {
+        if matches!(extension_kind(&selected.name), "yomitan" | "owotan" | "hachidori") {
             let list = crate::browser_extensions::list(controller).await?;
             for other in list.as_array().into_iter().flatten() {
                 let Some(id) = other["id"].as_str() else { continue };
                 if id == selected.id || other["enabled"] != true
-                    || !matches!(extension_kind(other["name"].as_str().unwrap_or_default()), "yomitan" | "hachidori") {
+                    || !matches!(extension_kind(other["name"].as_str().unwrap_or_default()), "yomitan" | "owotan" | "hachidori") {
                     continue;
                 }
                 crate::browser_extensions::enable(controller, id.to_owned(), false).await?;
                 if let Some(previous) = self.windows_extensions.lock().unwrap().remove(id) {
-                    *self.inactive_reader.lock().unwrap() = Some(previous);
+                    self.inactive_readers.lock().unwrap().insert(id.to_owned(), previous);
                 }
                 self.hachidori_engine_ready.lock().unwrap().remove(id);
                 desktop.assets.3.lock().unwrap().remove(id);
             }
         }
         desktop.assets.3.lock().unwrap().insert(selected.id.clone());
+        self.inactive_readers.lock().unwrap().remove(&selected.id);
         self.windows_extensions.lock().unwrap().insert(selected.id.clone(), selected.clone());
         Ok(())
     }
@@ -2729,7 +2732,7 @@ impl DictionaryManager {
             .lock()
             .unwrap()
             .insert(id.clone(), extension.clone());
-        if kind == "yomitan" {
+        if matches!(kind, "yomitan" | "owotan") {
             let config = self.portable_config_for(&extension, "popup", &format!("{base}/popup.html"), 0);
             assets.document(&id, "__gsm_popup_bridge__.js", &self.portable_preload_for_config(&config))?;
         }

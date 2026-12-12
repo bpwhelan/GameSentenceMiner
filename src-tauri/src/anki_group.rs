@@ -287,10 +287,54 @@ fn merge_tags(tags: &[String]) -> Vec<String> {
 }
 
 fn build(spec: &Merge, target: &Note) -> Result<Option<Value>, String> {
-    let (mut min, mut max) = (target.note_id, target.note_id);
+    build_fields(spec, |name| target.field(name))
+}
+
+pub(crate) fn encounter_patch(
+    note: &gsm_mining::config::AnkiCard,
+    fields: Vec<(String, String, bool, bool)>,
+    back: bool,
+) -> Result<Value, String> {
+    let spec = Merge {
+        source: chrono::Utc::now().timestamp_millis() as u64,
+        target: note.note_id,
+        fields: fields
+            .into_iter()
+            .map(|(name, value, image, line_breaks)| Field {
+                name,
+                value,
+                image,
+                line_breaks,
+            })
+            .collect(),
+        tags: vec![],
+        back,
+        overwrite: false,
+        remove_overlay: false,
+        delete_duplicate: false,
+    };
+    build_fields(&spec, |name| {
+        note.get_field(name)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("Missing Anki field {name}"))
+    })?
+    .ok_or_else(|| "Unsupported Anki group markup".into())
+}
+
+impl MergeLane {
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.0.lock().await
+    }
+}
+
+fn build_fields(
+    spec: &Merge,
+    field_value: impl Fn(&str) -> Result<String, String>,
+) -> Result<Option<Value>, String> {
+    let (mut min, mut max) = (spec.target, spec.target);
     let mut pairs = Vec::with_capacity(spec.fields.len());
     for field in &spec.fields {
-        let Ok(prior) = target.field(&field.name) else {
+        let Ok(prior) = field_value(&field.name) else {
             return Ok(None);
         };
         for value in [&field.value, &prior] {
@@ -302,9 +346,9 @@ fn build(spec: &Merge, target: &Note) -> Result<Option<Value>, String> {
     }
     let shift = spec.back && min <= 1;
     let prior_id = if shift {
-        target.note_id.max(2)
+        spec.target.max(2)
     } else {
-        target.note_id
+        spec.target
     };
     let new_id = if shift {
         if max == u64::MAX {

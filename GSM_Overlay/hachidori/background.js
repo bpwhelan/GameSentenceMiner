@@ -24,6 +24,7 @@ import {
   SHARED_STATE_KEYS, sharingHost, dictionaryCount, LOCAL_UPLOAD_OWNER, answerUploadRequest, sharingLinked,
   forwardToHost, forwardWorkerRequest, serialiseSharingTransition, SHARING_HANDLERS, initialiseSharing,
 } from "./background-sharing.js";
+import "./gsm/character-dictionary-state.js"; // GSM hook
 import { netflixMining } from "./background-netflix.js";
 import { youtubeMining } from "./background-youtube.js";
 import { crunchyrollMining } from "./background-crunchyroll.js";

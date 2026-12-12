@@ -6,8 +6,8 @@ use crate::agent_control::{
     show_restart_warning_toast, AgentBusConnection, AgentControl, AGENT_RESTART_NOTIFICATION_ID,
 };
 use crate::app_identity::{
-    apply_window_app_details, current_window_icon_path, refresh_icon_presentation,
-    write_data_dir_registry,
+    apply_window_icon, clear_window_icons, current_window_icon_path, refresh_icon_presentation,
+    window_hwnd_key, write_data_dir_registry,
 };
 use crate::desktop_state::{
     emit_to_desktop_windows, emit_to_window, find_hub_window, focus_window, open_docs_window,
@@ -459,6 +459,7 @@ pub(crate) async fn start_native_services(app: &AppHandle, lease: Option<gsm_pac
         state.backend_status_ready = true;
     }
     emit_to_desktop_windows(app, "gsm-initialized", &[json!({"status":"ready"})]);
+    crate::reading_index::ReadingIndex::spawn_ensure_sudachi_and_backfill(app.clone());
     maybe_activate_ready_tray_indicator(app);
     let _ = crate::tray::refresh_menu(app);
     crate::auto_launcher::sync_process_pausing_for_current_scene(app).await;
@@ -720,9 +721,9 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                 (area.size.height as f64 / scale).floor(),
             )
         })
-        .unwrap_or((1280.0, 1000.0));
-    let width = work_w.clamp(800.0, 1280.0);
-    let height = work_h.clamp(500.0, 1000.0);
+        .unwrap_or((1080.0, 700.0));
+    let width = work_w.clamp(800.0, 1080.0);
+    let height = work_h.clamp(500.0, 700.0);
 
     let version = &app.package_info().version;
     let title = format!("GameSentenceMiner v{version}");
@@ -770,6 +771,7 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let builder = apply_profile_data_directory(builder, &profile_dir)?;
 
     let icon_path = current_window_icon_path(app);
+    #[cfg(not(windows))]
     let builder = if icon_path.is_file() {
         match crate::native::icon_from_path(&icon_path) {
             Ok(img) => builder.icon(img).unwrap_or_else(|e| {
@@ -788,13 +790,14 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         e.to_string()
     })?;
 
+    let hub_hwnd_key = window_hwnd_key(&window);
     if icon_path.is_file() {
-        apply_window_app_details(app, &window, &icon_path);
+        apply_window_icon(app, &window, &icon_path, true);
     }
 
     let event_app = app.clone();
     window.on_window_event(move |event| match event {
-        WindowEvent::Focused(true) => {
+        WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. } => {
             refresh_icon_presentation(&event_app);
         }
         WindowEvent::CloseRequested { api, .. } => {
@@ -830,6 +833,7 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
             }
         }
         WindowEvent::Destroyed => {
+            clear_window_icons(&event_app, hub_hwnd_key);
             event_app
                 .state::<DesktopState>()
                 .unregister_window(HUB_WINDOW_LABEL);

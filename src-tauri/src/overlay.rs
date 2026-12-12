@@ -550,7 +550,6 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             let mut tries = 0;
             let supplied = &request["precomputed"];
             let coordinate_source = direct_coordinate_source(&config, &request);
-            let minimum = number(&config, "minimum_character_size", 0.);
             loop {
                 if cancelled() {
                     break;
@@ -624,7 +623,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                             }
                         }
                         (
-                            pipeline::prepare(lines, language, minimum, &projection),
+                            pipeline::prepare(lines, language, &projection),
                             Some(image),
                         )
                     }
@@ -1129,7 +1128,6 @@ fn check_watch(
                 let mut payload = pipeline::prepare(
                     lines,
                     language,
-                    number(config, "minimum_character_size", 0.),
                     projection,
                 );
                 for key in [
@@ -1229,7 +1227,6 @@ fn scan_input(
         let payload = pipeline::prepare(
             lines,
             language,
-            number(config, "minimum_character_size", 0.),
             p,
         );
         (all_outside || !payload["data"].as_array()?.is_empty()).then_some(payload)
@@ -1617,16 +1614,6 @@ mod tests {
             .unwrap();
             assert!(matches!(input, ScanInput::Frame(_)));
         }
-        config["settings"]["minimum_character_size"] = json!(10000);
-        let (input, _, _) = scan_input(
-            &config,
-            Some(&coords),
-            "ja",
-            || Ok((p.monitor, p.capture)),
-            frame,
-        )
-        .unwrap();
-        assert!(matches!(input, ScanInput::Frame(_)));
     }
 
     #[test]
@@ -1733,7 +1720,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let mut payload = pipeline::prepare(vec![line], "ja", 0., &p);
+        let mut payload = pipeline::prepare(vec![line], "ja", &p);
         payload["is_final"] = json!(true);
         payload["line_id"] = json!("hook-line");
         payload["latest_text"] = json!("日本語");
@@ -2020,7 +2007,7 @@ mod tests {
             let captured = Instant::now();
             let result = engines.recognize_frame(&image, "meikiocr", "ja").unwrap();
             let recognized = Instant::now();
-            let payload = pipeline::prepare(result.lines, "ja", 0., &projection);
+            let payload = pipeline::prepare(result.lines, "ja", &projection);
             let grouped = Instant::now();
             println!(
                 "BENCH {}",

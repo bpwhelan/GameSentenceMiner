@@ -1122,16 +1122,35 @@ describe("TextHookTab", () => {
     expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("current run");
   });
 
-  it("surfaces automatic Agent initialization failures", async () => {
+  it("shows Agent failures without taking the user away from hook selection", async () => {
     await act(async () => {
       root.render(<TextHookTab active />);
       await flushAsyncWork();
     });
+    const engine = container.querySelector<HTMLSelectElement>("#texthook-engine-select")!;
+    const log = container.querySelector<HTMLElement>("#texthook-view-console")!;
+    const toggle = container.querySelector<HTMLButtonElement>("#texthook-log-toggle")!;
+    const error = "Agent failed to attach.";
+    const reportFailure = () => ipcListeners.get("texthook.agentError")?.({}, { error });
+    await act(async () => { ipcListeners.get("texthook.status")?.({}, { running: false }); });
     await act(async () => {
-      ipcListeners.get("texthook.agentError")?.({}, { error: "Unity was not ready. Load the game and attach again." });
+      engine.focus();
+      reportFailure();
     });
-    expect(container.textContent).toContain("Unity was not ready. Load the game and attach again.");
-    expect(container.querySelector("#texthook-view-console")?.hasAttribute("hidden")).toBe(false);
+    expect(container.querySelector(".ocr-toast--error")?.textContent).toBe(error);
+    expect(log.hidden).toBe(true);
+    expect(document.activeElement).toBe(engine);
+    await act(async () => { toggle.click(); });
+    expect(log.hidden).toBe(false);
+    await act(async () => { toggle.click(); });
+    await act(async () => {
+      engine.value = "textractor";
+      engine.dispatchEvent(new Event("change", { bubbles: true }));
+      reportFailure();
+    });
+    expect(log.hidden).toBe(true);
+    expect(engine.closest("[hidden]")).toBeNull();
+    expect(engine.value).toBe("textractor");
   });
 
   it("allows Stop during manual Agent startup without reporting cancellation as a failure", async () => {

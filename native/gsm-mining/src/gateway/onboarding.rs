@@ -49,7 +49,7 @@ impl Route {
                 let reader = if action == "select" {
                     let reader = body["reader"]
                         .as_str()
-                        .filter(|s| matches!(*s, "yomitan" | "hachidori"))
+                        .filter(|s| matches!(*s, "yomitan" | "owotan" | "hachidori"))
                         .ok_or("Invalid dictionary reader.")?;
                     Some(reader.into())
                 } else {

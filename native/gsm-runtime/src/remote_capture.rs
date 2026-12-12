@@ -198,7 +198,7 @@ fn parse_action(data: &Value) -> Result<Request, String> {
                     .ok_or("Invalid dictionary entry")? as usize;
                 if line_id.is_empty()
                     || term.is_empty()
-                    || !matches!(reader.as_str(), "hachidori" | "yomitan")
+                    || !matches!(reader.as_str(), "hachidori" | "yomitan" | "owotan")
                 {
                     return Err("Choose a word from the text feed".into());
                 }

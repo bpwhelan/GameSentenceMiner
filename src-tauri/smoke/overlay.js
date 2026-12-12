@@ -49,7 +49,7 @@
           check(style.pointerEvents === 'auto', `OCR hit target ignores the pointer after key-up: ${style.pointerEvents}`);
           check(style.color === 'rgba(255, 255, 255, 0)' && style.backgroundColor === 'rgba(15, 15, 15, 0)',
             'Push to Show painted OCR text over the game');
-          if (dictionaryReader === 'yomitan') check(getVisibleYomitanPopupFrames().length > 0, 'Yomitan frame is hidden');
+          if (dictionaryReader !== 'hachidori') check(getVisibleYomitanPopupFrames().length > 0, 'Yomitan frame is hidden');
           await closeDictionaryLookups('hybrid-smoke');
           await this.waitForManualState(false);
           check(!yomitanShowing && getComputedStyle(box).display === 'none', 'Last popup close left the overlay active');
@@ -99,7 +99,7 @@
       window.__GSM_DESKTOP_DISPATCH__ = (channel, args) => {
         if (channel !== 'text-hover-pointer') nativeDispatch(channel, args);
       };
-      const shownEvent = reader === 'yomitan' ? 'yomitan-popup-shown' : 'gsm-hachidori-popup-shown';
+      const shownEvent = reader !== 'hachidori' ? 'yomitan-popup-shown' : 'gsm-hachidori-popup-shown';
       let shownAt;
       const onShown = () => { shownAt ??= performance.now(); };
       try {
@@ -132,7 +132,7 @@
           // Use the same visibility signal and geometry that key-up will inspect.
           const visible = reader === 'hachidori' ? hachidoriShown : getVisibleYomitanPopupFrames().length > 0;
           if (shownAt !== undefined && visible) {
-            if (reader === 'yomitan') {
+            if (reader !== 'hachidori') {
               const [frame] = getVisibleYomitanPopupFrames();
               check(getComputedStyle(frame).position === 'fixed', 'Yomitan popup stylesheet was not applied');
               const popup = frame.getBoundingClientRect();

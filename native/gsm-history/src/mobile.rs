@@ -15,6 +15,17 @@ pub struct Upload {
     pub events: Vec<Event>,
 }
 
+pub struct MobileMineAck<'a> {
+    pub identity: &'a str,
+    pub device: &'a str,
+    pub event: &'a str,
+    pub mine: &'a str,
+    pub note: i64,
+    pub screenshot: Option<String>,
+    pub audio: Option<String>,
+    pub translation: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub struct Event {
     id: String,
@@ -183,19 +194,18 @@ impl History {
         })
     }
 
-    pub fn acknowledge_mobile_mine(&self, path: &Path, identity: &str, device: &str, event: &str,
-        mine: &str, note: i64, screenshot: Option<String>, audio: Option<String>, translation: Option<String>) -> Result<()> {
+    pub fn acknowledge_mobile_mine(&self, path: &Path, ack: MobileMineAck<'_>) -> Result<()> {
         self.with_writer(path, |conn| {
             let tx = conn.transaction()?;
-            if library(&tx)? != identity { return Err("Desktop library changed".into()); }
-            let inserted = tx.execute("INSERT OR IGNORE INTO mobile_mines(device,mine,note) VALUES(?,?,?)", params![device,mine,note])?;
+            if library(&tx)? != ack.identity { return Err("Desktop library changed".into()); }
+            let inserted = tx.execute("INSERT OR IGNORE INTO mobile_mines(device,mine,note) VALUES(?,?,?)", params![ack.device,ack.mine,ack.note])?;
             if inserted != 0 {
                 let line = tx.query_row("SELECT g.id FROM mobile_receipts r JOIN game_lines g ON g.timestamp=r.timestamp
-                    WHERE r.device=? AND r.event=?", params![device,event], |r| r.get::<_,String>(0)).optional()?;
+                    WHERE r.device=? AND r.event=?", params![ack.device,ack.event], |r| r.get::<_,String>(0)).optional()?;
                 if let Some(line_id) = line {
-                    crate::mining::MinedLine { line_id, screenshot_in_anki: screenshot, audio_in_anki: audio,
-                        screenshot_path: None, audio_path: None, replay_path: None, translation,
-                        note_id: Some(crate::mining::NoteId::Integer(note)) }.update(&tx)?;
+                    crate::mining::MinedLine { line_id, screenshot_in_anki: ack.screenshot, audio_in_anki: ack.audio,
+                        screenshot_path: None, audio_path: None, replay_path: None, translation: ack.translation,
+                        note_id: Some(crate::mining::NoteId::Integer(ack.note)) }.update(&tx)?;
                 }
             }
             tx.commit()?;

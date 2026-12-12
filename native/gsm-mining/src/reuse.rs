@@ -69,6 +69,7 @@ impl CachedMedia {
         let result = &self.result;
         if fields.audio && !result.audio_in_anki.is_empty() {
             assets.audio_in_anki = result.audio_in_anki.clone();
+            assets.audio_is_tts = result.audio_is_tts;
             assets.reused_audio = true;
         }
         if fields.picture && !result.screenshot_in_anki.is_empty() {
@@ -210,6 +211,7 @@ mod tests {
             result: AnkiUpdateResult {
                 success: true,
                 audio_in_anki: "line.mp3".into(),
+                audio_is_tts: true,
                 screenshot_in_anki: "first.png".into(),
                 screenshot_media_in_anki: vec!["first.png".into(), "second.png".into()],
                 prev_screenshot_in_anki: "before.png".into(),
@@ -256,6 +258,7 @@ mod tests {
             },
         );
         assert!(media.reused_audio && media.reused_screenshot);
+        assert!(media.audio_is_tts);
         assert_eq!(media.screenshot_media_in_anki, ["first.png", "second.png"]);
         assert_eq!(media.prev_screenshot_in_anki, "before.png");
         assert_eq!(media.video_in_anki, "line.mp4");
@@ -288,6 +291,7 @@ mod tests {
             },
         );
         assert!(media.reused_screenshot && !media.reused_audio && media.video_in_anki.is_empty());
+        assert!(!media.audio_is_tts);
         queue.invalidate("unrelated", &["second.png".into()]);
         assert!(queue.lookup(&first, "second", 60).is_none());
     }

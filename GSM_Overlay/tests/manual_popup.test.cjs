@@ -97,7 +97,7 @@ function setup(reader, inactiveBehavior = 'hide-overlay', mode = 'toggle') {
   }
   vm.runInContext([
     between(renderer, '  function normalizeManualModeInactiveBehavior', '  /**'),
-    between(renderer, '  async function closeDictionaryLookups', '  function getGsmDictionaryUrls'),
+    between(renderer, '  async function closeDictionaryLookups', '  function isYomitanPopupElement'),
     between(renderer, '  function handleDictionaryPopupShown', '  const HACHIDORI_EXTERNAL_LINK_RESULT_EVENT'),
     between(renderer, "  ipcRenderer.on('show-overlay-hotkey'", '  // Dedicated AFK hide channel'),
     between(renderer, "  ipcRenderer.on('overlay-capture-state'", "  ipcRenderer.on('gamepad-input-test-active'"),

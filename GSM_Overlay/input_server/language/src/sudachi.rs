@@ -128,6 +128,29 @@ impl LanguageService {
         self.sudachi.lock().await.disable();
     }
 
+    /// Ensure the selected (or default) Sudachi dictionary is downloaded on disk
+    /// and verified. Safe to call in the background at startup.
+    pub async fn ensure_installed(&self, default_dictionary: &str) -> Result<(), String> {
+        let mut service = self.sudachi.lock().await;
+        service.refresh_selection_from_disk();
+        service.configure_if_unselected(default_dictionary)?;
+        if service.dictionary.is_some() {
+            return Ok(());
+        }
+        let path = service.dictionary_path();
+        if path.is_file() {
+            service.verify_installed_file(&path).await;
+            if service.verified_file.is_some() {
+                return Ok(());
+            }
+        }
+        if let Err(error) = service.prepare(None).await {
+            service.last_error = Some(error.clone());
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Snapshot the selected dictionary for a batch. Analysis can run without
     /// holding the service lock, including while the overlay requests readings.
     pub async fn mining_dictionary(
@@ -135,6 +158,7 @@ impl LanguageService {
         dictionary: &str,
     ) -> Result<crate::mining::MiningDictionary, String> {
         let mut service = self.sudachi.lock().await;
+        service.refresh_selection_from_disk();
         service.configure_if_unselected(dictionary)?;
         service.last_request_at = Some(Instant::now());
         service.ensure_tokenizer().await?;
@@ -143,6 +167,32 @@ impl LanguageService {
             .clone()
             .map(crate::mining::MiningDictionary)
             .ok_or_else(|| "Sudachi dictionary unavailable".to_string())
+    }
+
+    /// Snapshot the dictionary only if it is already installed on disk. Never
+    /// downloads or creates files on disk.
+    pub async fn installed_mining_dictionary(
+        &self,
+        default_dictionary: &str,
+    ) -> Result<Option<crate::mining::MiningDictionary>, String> {
+        let mut service = self.sudachi.lock().await;
+        service.refresh_selection_from_disk();
+        let selection_file = service.data_dir.join("sudachi/selection.txt");
+        if !selection_file.is_file() {
+            let kind = SudachiDictionaryKind::from_value(Some(default_dictionary));
+            if service.dictionary_kind != kind {
+                service.set_dictionary_kind(kind);
+            }
+        }
+        if !service.dictionary_path().is_file() {
+            return Ok(None);
+        }
+        service.last_request_at = Some(Instant::now());
+        service.ensure_tokenizer().await?;
+        Ok(service
+            .dictionary
+            .clone()
+            .map(crate::mining::MiningDictionary))
     }
 
     pub async fn execute(&self, request: Request) -> Result<Value, String> {
@@ -348,6 +398,15 @@ impl SudachiService {
             idle_timeout.as_secs()
         );
         true
+    }
+
+    fn refresh_selection_from_disk(&mut self) {
+        if let Ok(value) = fs::read_to_string(self.data_dir.join("sudachi/selection.txt")) {
+            let kind = SudachiDictionaryKind::from_value(Some(&value));
+            if kind != self.dictionary_kind {
+                self.set_dictionary_kind(kind);
+            }
+        }
     }
 
     fn set_dictionary_kind(&mut self, dictionary_kind: SudachiDictionaryKind) {
@@ -754,10 +813,17 @@ fn extract_sudachi_dictionary_from_file(zip_path: &Path, dict_path: &Path) -> Re
                 dict_path.display()
             )
         })?;
-    let partial_path = dict_path.with_file_name(format!("{file_name}.part"));
+    let partial_path = dict_path.with_file_name(format!("{file_name}.{}.part", std::process::id()));
     if partial_path.exists() {
         let _ = fs::remove_file(&partial_path);
     }
+    struct PartialGuard(PathBuf);
+    impl Drop for PartialGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let _partial_guard = PartialGuard(partial_path.clone());
 
     let reader = File::open(zip_path)
         .map_err(|e| format!("failed to open Sudachi zip archive: {e}"))?;
@@ -783,8 +849,13 @@ fn extract_sudachi_dictionary_from_file(zip_path: &Path, dict_path: &Path) -> Re
             .map_err(|e| format!("failed to extract Sudachi dictionary: {e}"))?;
         out.flush()
             .map_err(|e| format!("failed to flush Sudachi dictionary: {e}"))?;
-        fs::rename(&partial_path, dict_path)
-            .map_err(|e| format!("failed to finalize Sudachi dictionary file: {e}"))?;
+        drop(out);
+        if let Err(err) = fs::rename(&partial_path, dict_path) {
+            if dict_path.is_file() {
+                return Ok(());
+            }
+            return Err(format!("failed to finalize Sudachi dictionary file: {err}"));
+        }
         return Ok(());
     }
 

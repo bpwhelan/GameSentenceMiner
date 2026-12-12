@@ -241,12 +241,14 @@ pub fn capture(
         .map(|(image, monitor, bounds)| (Arc::unwrap_or_clone(image), monitor, bounds))
 }
 
+pub type SharedCapture = (Arc<RgbaImage>, [f64; 4], [f64; 4]);
+
 /// Borrow cached capture pixels for read-only conversion before scaling or masking.
 pub fn capture_shared(
     config: &Value,
     background: bool,
     state: &mut Capture,
-) -> Result<(Arc<RgbaImage>, [f64; 4], [f64; 4]), String> {
+) -> Result<SharedCapture, String> {
     #[cfg(target_os = "linux")]
     if !background {
         if let Some(id) = config["target_id"].as_u64() {

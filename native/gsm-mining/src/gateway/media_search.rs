@@ -5,7 +5,13 @@ use http::{header, Method, Request, Response};
 use serde_json::json;
 use std::sync::Arc;
 
+pub enum CastProvider {
+    Vndb,
+    Anilist,
+}
+
 pub enum MetadataAction {
+    LinkedCast(String, CastProvider),
     Repull(String),
     LinkJiten(String),
     LinkIgdb(String),

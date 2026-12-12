@@ -155,11 +155,22 @@ struct AutoLauncherInner {
     last_hooked_pid: Option<u32>,
     last_hooked_game_id: String,
     last_hook_error: Option<String>,
+    failed_agent_start: Option<Value>,
     texthook_suppressed_scene: Option<String>,
     ocr_suppressed_scene: Option<String>,
     switch_emu_active: bool,
     no_active_game_since: Option<Instant>,
     last_overlay_desired: Option<bool>,
+}
+
+impl AutoLauncherInner {
+    fn should_attempt_hook(&mut self, agent_start: Option<&Value>) -> bool {
+        if self.failed_agent_start.is_some() && self.failed_agent_start.as_ref() == agent_start {
+            return false;
+        }
+        self.failed_agent_start = None;
+        true
+    }
 }
 
 pub struct AutoLauncher {
@@ -229,6 +240,7 @@ pub fn notify_scene_changed(app: &tauri::AppHandle, scene_id: &str, scene_name: 
             }
             s.last_hooked_pid = None;
             s.last_hooked_game_id.clear();
+            s.failed_agent_start = None;
             s.no_active_game_since = None;
         }
         s.last_scene_id = scene_id.to_owned();
@@ -275,6 +287,7 @@ pub fn notify_texthook_user_start(app: &tauri::AppHandle) {
         {
             let mut s = state.inner.lock().unwrap();
             s.texthook_suppressed_scene = None;
+            s.failed_agent_start = None;
         }
         state.wake();
     }
@@ -525,6 +538,8 @@ async fn run_automation_tick(app: &tauri::AppHandle, session: &Value) {
             profile.as_ref(),
         )
         .await;
+    } else {
+        al.inner.lock().unwrap().failed_agent_start = None;
     }
 }
 
@@ -596,6 +611,23 @@ fn script_matches_game(script: &str, game_id: Option<&str>) -> bool {
     }
 }
 
+fn auto_agent_start_key(
+    options: &Value,
+    saved: &Value,
+    game_id: Option<&str>,
+    scripts_dir: &str,
+) -> Option<Value> {
+    (options["engine"] == "agent").then(|| {
+        json!({
+            "launch": options,
+            "gameId": game_id,
+            "scriptsDirectory": scripts_dir,
+            "savedScript": saved["agentScriptPath"],
+            "detached": saved["agentDetached"],
+        })
+    })
+}
+
 async fn run_texthook_automation_step(
     app: &tauri::AppHandle,
     prefs: &Preferences,
@@ -625,9 +657,11 @@ async fn run_texthook_automation_step(
             crate::obs::game_process_id(app, Some(scene_id), exe)
         })
     else {
+        al.inner.lock().unwrap().failed_agent_start = None;
         return;
     };
     let Some(engine) = configured_hook_engine(profile, saved) else {
+        al.inner.lock().unwrap().failed_agent_start = None;
         return;
     };
     let window_title = window_title_for_pid(pid).unwrap_or_default();
@@ -663,6 +697,7 @@ async fn run_texthook_automation_step(
         }
     }
     if switch_target && current_switch_id.is_none() {
+        al.inner.lock().unwrap().failed_agent_start = None;
         return;
     }
 
@@ -710,6 +745,7 @@ async fn run_texthook_automation_step(
             && (script_path.is_empty()
                 || !script_matches_game(&script_path, current_switch_id.as_deref()))
         {
+            al.inner.lock().unwrap().failed_agent_start = None;
             return;
         }
         if !script_path.is_empty() {
@@ -723,8 +759,21 @@ async fn run_texthook_automation_step(
         launch_opts["arch"] = json!(arch);
     }
 
-    let same_game =
-        al.inner.lock().unwrap().last_hooked_game_id == current_switch_id.as_deref().unwrap_or("");
+    // A failed Agent startup emits a stopped event that wakes this loop immediately.
+    // Wait for a different target or configuration, or let the user retry with Start.
+    let agent_start = auto_agent_start_key(
+        &launch_opts,
+        saved,
+        current_switch_id.as_deref(),
+        &game_settings.agent_scripts_path,
+    );
+    let same_game = {
+        let mut state = al.inner.lock().unwrap();
+        if !state.should_attempt_hook(agent_start.as_ref()) {
+            return;
+        }
+        state.last_hooked_game_id == current_switch_id.as_deref().unwrap_or("")
+    };
     if th_coord
         .as_ref()
         .is_some_and(|c| keep_hook_session(&c.automation_status(), &launch_opts, same_game))
@@ -776,6 +825,7 @@ async fn run_texthook_automation_step(
         Err(error) => {
             let message = format!("Auto hook for {scene_name} ({engine}): {error}");
             let mut s = al.inner.lock().unwrap();
+            s.failed_agent_start = agent_start;
             if s.last_hook_error.as_ref() != Some(&message) {
                 s.last_hook_error = Some(message.clone());
                 drop(s);
@@ -861,6 +911,33 @@ mod tests {
             "NS_0100123456789000_Game.js",
             Some("0100999999999000")
         ));
+    }
+
+    #[test]
+    fn failed_agent_start_waits_for_a_new_target_or_configuration() {
+        let options = json!({"engine":"agent","pid":123,"sceneId":"scene","agentScriptPath":"game.js"});
+        let key = |opts: &Value, game| auto_agent_start_key(opts, &Value::Null, game, "scripts");
+        let failed = key(&options, Some("game"));
+        let mut state = AutoLauncherInner::default();
+        assert!(state.should_attempt_hook(failed.as_ref()));
+        state.failed_agent_start = failed.clone();
+        for _ in 0..3 {
+            assert!(!state.should_attempt_hook(key(&options, Some("game")).as_ref()));
+        }
+        for (field, next) in [
+            ("pid", json!(124)),
+            ("sceneId", json!("other")),
+            ("agentScriptPath", json!("other.js")),
+            ("engine", json!("luna")),
+        ] {
+            let mut changed = options.clone();
+            changed[field] = next;
+            state.failed_agent_start = failed.clone();
+            assert!(state.should_attempt_hook(key(&changed, Some("game")).as_ref()));
+            assert!(state.should_attempt_hook(failed.as_ref()));
+        }
+        state.failed_agent_start = failed;
+        assert!(state.should_attempt_hook(key(&options, Some("next game")).as_ref()));
     }
 
     fn sample_profile(text_hook_mode: &str, ocr_mode: &str, overlay: bool) -> SceneLaunchProfile {

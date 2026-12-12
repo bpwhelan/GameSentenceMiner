@@ -18,7 +18,7 @@
 
 import {DictionaryWorker} from '../dictionary/dictionary-worker.js';
 
-export async function importCharacterDictionary({downloadUrl, title, latestRevision, replace, yomitanVersion}, database) {
+export async function importCharacterDictionary({downloadUrl, title, latestRevision, replace, previousRevision, yomitanVersion}, database) {
     const dictionaryResponse = await fetch(downloadUrl, {cache: 'no-store'});
     if (!dictionaryResponse.ok) {
         return {
@@ -46,11 +46,20 @@ export async function importCharacterDictionary({downloadUrl, title, latestRevis
     if (index.title !== 'GSM Character Dictionary' || index.title !== title || index.revision !== latestRevision) {
         throw new Error('GSM character dictionary download differs from its index');
     }
+    // A manual deletion or import can finish while GSM downloads the replacement.
+    const current = (await database.getDictionaryInfo()).find(dictionary => dictionary.title === title);
+    if (replace && !current) return {action: 'skipped', reason: 'removed', title};
+    if (Boolean(current) !== replace || current?.revision !== previousRevision) {
+        throw new Error('GSM character dictionary changed during download');
+    }
     const details = {prefixWildcardsSupported: false, yomitanVersion};
     let imported;
     if (typeof Worker === 'function') {
         const worker = new DictionaryWorker();
-        if (replace) await worker.deleteDictionary(title, null);
+        if (replace) {
+            if (typeof worker.deleteDictionary === 'function') await worker.deleteDictionary(title, null);
+            else await database.deleteDictionary(title);
+        }
         imported = await worker.importDictionary(archiveContent, details, null);
     } else {
         if (replace) await database.deleteDictionary(title, 1000, () => {});

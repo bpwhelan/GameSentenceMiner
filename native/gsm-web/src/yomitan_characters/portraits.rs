@@ -128,16 +128,32 @@ pub(super) fn get(c: &Value, cache: &Path) -> Option<Portrait> {
     }
     let saved = c["image_base64"].as_str().and_then(Image::from_uri);
     let url = c["image_url"].as_str().filter(|s| !s.is_empty());
-    let image = if let Some(url) = url.filter(|_| {
-        !saved
-            .as_ref()
-            .and_then(Image::dimensions)
-            .is_some_and(|(w, h)| w > 80 || h > 100)
-    }) {
-        Image::recover(url, cache).or(saved)
+    // Linking normally saves the image in SQLite. Only recover a missing or invalid image.
+    let image = saved
+        .filter(|image| image.dimensions().is_some())
+        .or_else(|| Image::recover(url?, cache))?;
+    // The popup displays an 80 x 100 portrait. Keep up to twice that resolution.
+    let image = if image.dimensions().is_some_and(|(w, h)| w > 160 || h > 200) {
+        let resized = image::load_from_memory(&image.bytes)
+            .ok()
+            .and_then(|decoded| {
+                let thumb = decoded.thumbnail(160, 200);
+                let mut bytes = Cursor::new(Vec::new());
+                let (format, ext) = if thumb.color().has_alpha() {
+                    (ImageFormat::Png, "png")
+                } else {
+                    (ImageFormat::Jpeg, "jpg")
+                };
+                thumb.write_to(&mut bytes, format).ok()?;
+                Some(Image {
+                    ext,
+                    bytes: bytes.into_inner(),
+                })
+            });
+        resized.unwrap_or(image)
     } else {
-        saved
-    }?;
+        image
+    };
     Some(Portrait {
         path: format!("img/c{id}.{}", image.ext),
         bytes: image.bytes,

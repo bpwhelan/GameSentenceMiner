@@ -60,6 +60,7 @@ struct Session {
     reader: gsm_intake::reader::Reader,
     feed: feed::Feed,
 
+    encounters: Option<crate::mining::encounters::Sender>,
     native_reader: bool,
     projected: u64,
     projection: projection::Projection,
@@ -116,6 +117,7 @@ impl Session {
     ) {
         for event in events {
             if let Event::Append(r) | Event::Update(r) = &event {
+                app.state::<crate::reader_service::characters::Updates>().scene(&r.scene, true);
                 self.last_received_at = Some(r.first_seen_at_utc);
                 let append = matches!(event, Event::Append(_));
                 let previous = self.latest.as_deref().filter(|prev| prev.scene == r.scene);
@@ -158,14 +160,21 @@ impl Session {
             if self.native_reader {
                 self.projected += 1;
                 self.publish_reader(&event);
-                if self.projection.longplay {
+                if self.projection.longplay || self.encounters.is_some() {
                     let record = match &event {
                         Event::Freeze(r) => Some(r),
                         Event::Append(r) if r.state=="frozen" => Some(r),
                         _ => None,
                     };
                     if let Some(r)=record {
-                        app.state::<crate::longplay::Service>().line(r.captured_at_utc.timestamp_micros(),r.text.clone());
+                        if self.projection.longplay {
+                            app.state::<crate::longplay::Service>().line(r.captured_at_utc.timestamp_micros(),r.text.clone());
+                        }
+                        if let Some(sender) = &self.encounters {
+                            if !r.relay_only && r.stats_status != "skipped" {
+                                let _ = sender.try_send(r.clone());
+                            }
+                        }
                     }
                 }
                 if let Some(reason) = self.projection.observe(app, &event) {

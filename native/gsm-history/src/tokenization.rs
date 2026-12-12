@@ -1,4 +1,4 @@
-use crate::{anki_notes, kanji::is_kanji, Result};
+use crate::{anki_notes, japanese_search::JapaneseSearchQuery, kanji::is_kanji, Result};
 use chrono::{DateTime, Local, NaiveDate, NaiveTime, TimeZone};
 use rusqlite::{params, params_from_iter, types::ValueRef, Connection, Transaction};
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,50 @@ const VOCAB_ONLY_EXCLUDED_POS: &[&str] = &["助詞", "助動詞", "フィラー"
 const VOCAB_ONLY_EXCLUDED_WORDS: &[&str] = &["こと", "よう", "もの"];
 const CJK_WORD_GLOB_PATTERN: &str = "*[一-龯㐀-䶿ぁ-ゖゝゞァ-ヺーｦ-ﾟ가-힣]*";
 const UNKNOWN_GAME_LABEL: &str = "Unknown game";
+
+fn escape_like(needle: &str) -> String {
+    let mut out = String::with_capacity(needle.len() + 2);
+    out.push('%');
+    for ch in needle.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push('%');
+    out
+}
+
+fn append_word_search_condition(
+    query: &str,
+    conditions: &mut Vec<String>,
+    params: &mut Vec<rusqlite::types::Value>,
+) {
+    let jp = JapaneseSearchQuery::new(query);
+    let mut terms: Vec<String> = vec![jp.raw.clone()];
+    for variant in jp
+        .text_variants
+        .into_iter()
+        .chain(jp.reading_hiragana)
+        .chain(jp.reading_katakana)
+    {
+        if !variant.is_empty() && !terms.contains(&variant) {
+            terms.push(variant);
+        }
+    }
+    let mut clauses = Vec::with_capacity(terms.len() * 2);
+    for term in terms {
+        let like = escape_like(&term);
+        clauses.push("w.word LIKE ? ESCAPE '\\'".to_owned());
+        params.push(like.clone().into());
+        clauses.push("w.reading LIKE ? ESCAPE '\\'".to_owned());
+        params.push(like.into());
+    }
+    conditions.push(format!("({})", clauses.join(" OR ")));
+}
 
 pub(crate) fn table_exists(conn: &Connection, name: &str) -> bool {
     conn.query_row(
@@ -275,8 +319,7 @@ impl WordsQuery {
             }
         }
         if let Some(q) = search {
-            conditions.push("w.word LIKE ?".to_owned());
-            params.push(format!("%{q}%").into());
+            append_word_search_condition(q, &mut conditions, &mut params);
         }
 
         struct FreqWordRow {
@@ -450,22 +493,40 @@ impl TokenSearchQuery {
     pub fn run(&self, tx: &Transaction<'_>) -> Result<Value> {
         let limit = self.limit.min(200);
         let offset = self.offset;
-        let word_row: Option<(i64, String, String, String)> = match tx.query_row(
+        let map_word_row = |r: &rusqlite::Row<'_>| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                val_string(r.get_ref(1)?),
+                val_string(r.get_ref(2)?),
+                val_string(r.get_ref(3)?),
+            ))
+        };
+        let mut word_row: Option<(i64, String, String, String)> = match tx.query_row(
             "SELECT id, word, reading, pos FROM words WHERE word = ?1",
             [self.query.as_str()],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    val_string(r.get_ref(1)?),
-                    val_string(r.get_ref(2)?),
-                    val_string(r.get_ref(3)?),
-                ))
-            },
+            map_word_row,
         ) {
             Ok(row) => Some(row),
             Err(rusqlite::Error::QueryReturnedNoRows) => None,
             Err(err) => return Err(err.into()),
         };
+        if word_row.is_none() {
+            let jp = JapaneseSearchQuery::new(&self.query);
+            if let (Some(hira), Some(kata)) = (jp.reading_hiragana, jp.reading_katakana) {
+                word_row = match tx.query_row(
+                    "SELECT id, word, reading, pos FROM words
+                     WHERE word = ?1 OR word = ?2 OR reading = ?2 OR reading = ?1
+                     ORDER BY CASE WHEN word = ?1 OR word = ?2 THEN 0 ELSE 1 END, id ASC
+                     LIMIT 1",
+                    params![hira, kata],
+                    map_word_row,
+                ) {
+                    Ok(row) => Some(row),
+                    Err(rusqlite::Error::QueryReturnedNoRows) => None,
+                    Err(err) => return Err(err.into()),
+                };
+            }
+        }
 
         let Some((word_id, word, reading, pos)) = word_row else {
             return Ok(json!({
@@ -888,10 +949,7 @@ impl WordsNotInAnkiQuery {
             }
         }
         if let Some(q) = self.search.as_deref().filter(|s| !s.is_empty()) {
-            conditions.push("(w.word LIKE ? OR w.reading LIKE ?)".to_owned());
-            let like = format!("%{q}%");
-            params.push(like.clone().into());
-            params.push(like.into());
+            append_word_search_condition(q, &mut conditions, &mut params);
         }
         (conditions, params)
     }
@@ -1410,5 +1468,70 @@ fn write_csv_field(out: &mut String, field: &str) {
         out.push('"');
     } else {
         out.push_str(field);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_and_not_in_anki_search_match_romaji_and_hiragana_against_katakana_reading() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE game_lines (id TEXT PRIMARY KEY, game_id TEXT, game_name TEXT, line_text TEXT, timestamp REAL, tokenized INTEGER);
+             CREATE TABLE words (id INTEGER PRIMARY KEY, word TEXT UNIQUE, reading TEXT, pos TEXT, in_anki INTEGER);
+             CREATE TABLE word_occurrences (id INTEGER PRIMARY KEY, word_id TEXT, line_id TEXT);
+             INSERT INTO game_lines VALUES ('l1', 'g1', 'Game', '適当に選ぶ', 100.0, 1);
+             INSERT INTO words VALUES (1, '適当', 'テキトウ', '形状詞', 0);
+             INSERT INTO word_occurrences VALUES (1, '1', 'l1');",
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+
+        for query in ["tekitou", "てきとう", "テキトウ", "適当"] {
+            let res = WordsQuery {
+                limit: 20,
+                offset: 0,
+                days: None,
+                game_id: None,
+                pos: None,
+                exclude_pos: None,
+                search: Some(query.into()),
+            }
+            .run(&tx)
+            .unwrap();
+            assert_eq!(res["total"], 1, "WordsQuery failed for {query}");
+            assert_eq!(res["words"][0]["word"], "適当");
+
+            let missing = WordsNotInAnkiQuery {
+                limit: Some(20),
+                offset: 0,
+                search: Some(query.into()),
+                sort_col: "frequency".into(),
+                sort_order: "desc".into(),
+                global_rank_min: None,
+                global_rank_max: None,
+                pos_filter: None,
+                exclude_pos: None,
+                vocab_only: false,
+                script_filter: "all".into(),
+                game_ids: Vec::new(),
+                has_game_scope: false,
+                start_timestamp: None,
+                end_timestamp: None,
+                frequency_min: None,
+                frequency_max: None,
+                has_missing_anki_kanji: false,
+                parent_tag: "Game".into(),
+                word_field: "Expression".into(),
+                today: NaiveDate::from_ymd_opt(2026, 12, 11).unwrap(),
+                export_csv: false,
+            }
+            .run(&tx)
+            .unwrap();
+            assert_eq!(missing["total"], 1, "WordsNotInAnkiQuery failed for {query}");
+            assert_eq!(missing["words"][0]["word"], "適当");
+        }
     }
 }

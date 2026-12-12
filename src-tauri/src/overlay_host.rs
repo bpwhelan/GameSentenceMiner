@@ -710,6 +710,7 @@ impl OverlayHost {
         }
         self.push_preload_settings(app);
         self.push_settings_to_main(app);
+        app.state::<crate::reader_service::characters::Updates>().changed(None);
         desktop_state::emit_to_desktop_windows(app, "dictionary-reader-switching", &[json!(false)]);
         if let Err(error) = &result {
             desktop_state::emit_to_desktop_windows(app, "dictionary-reader-error", &[json!(error)]);
@@ -1914,7 +1915,9 @@ impl OverlayHost {
             WebviewUrl::External(parsed),
         ))
         .title("GSM Texthooker")
+        .window_classname(OVERLAY_TEXTHOOKER_LABEL)
         .decorations(false)
+        .shadow(false)
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -5937,18 +5940,30 @@ impl OverlayHost {
                 let action = first["action"].as_str();
                 if action == Some("auto-install") {
                     // Smoke profiles test explicit setup and must stay offline.
-                    return Some(if std::env::var_os("GSM_SMOKE_TEST").is_some() {
+                    let result = if std::env::var_os("GSM_SMOKE_TEST").is_some() {
                         Ok(json!({"state":"setup_required"}))
                     } else {
                         crate::sudachi_setup::request(&ws_url, true, None, None).await
-                    });
+                    };
+                    if matches!(&result, Ok(reply) if reply["state"] == "ready") {
+                        if let Some(readings) = app.try_state::<crate::reading_index::ReadingIndex>() {
+                            readings.schedule_backfill();
+                        }
+                    }
+                    return Some(result);
                 }
                 let prepare = action == Some("install") || first["prepare"] == true;
                 let dict = first
                     .get("dictionary")
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                Some(crate::sudachi_setup::request(&ws_url, prepare, dict.as_deref(), None).await)
+                let result = crate::sudachi_setup::request(&ws_url, prepare, dict.as_deref(), None).await;
+                if prepare && matches!(&result, Ok(reply) if reply["state"] == "ready") {
+                    if let Some(readings) = app.try_state::<crate::reading_index::ReadingIndex>() {
+                        readings.schedule_backfill();
+                    }
+                }
+                Some(result)
             }
             "quick-action" => {
                 let action = first
@@ -6240,12 +6255,12 @@ mod tests {
         );
         merge_config_message(
             &mut pending,
-            json!({"settings":{"periodic_interval":0.7,"minimum_character_size":15}}),
+            json!({"settings":{"periodic_interval":0.7,"base_scale":0.75}}),
         );
         assert_eq!(
             pending.unwrap(),
             json!({"type":"set-gsm-overlay-config","settings":{
-            "engine_v2":"oneocr","periodic_interval":0.7,"minimum_character_size":15}})
+            "engine_v2":"oneocr","periodic_interval":0.7,"base_scale":0.75}})
         );
     }
 
@@ -6349,8 +6364,10 @@ mod tests {
 
     #[test]
     fn texthooker_uses_the_game_screen_before_monitor_settings_catch_up() {
-        let mut inner = OverlayInner::default();
-        inner.displays = vec![display(0, 0.0, true)];
+        let mut inner = OverlayInner {
+            displays: vec![display(0, 0.0, true)],
+            ..OverlayInner::default()
+        };
         inner.user_settings.insert(
             "monitor_to_capture_bounds".into(),
             json!({"left":0,"top":0,"width":3840,"height":2160}),
@@ -6368,8 +6385,10 @@ mod tests {
 
     #[test]
     fn capture_bounds_override_unrelated_monitor_ids_and_order() {
-        let mut inner = OverlayInner::default();
-        inner.displays = vec![display(0, 0.0, true), display(1, -3840.0, false)];
+        let mut inner = OverlayInner {
+            displays: vec![display(0, 0.0, true), display(1, -3840.0, false)],
+            ..OverlayInner::default()
+        };
         inner
             .user_settings
             .insert("monitor_to_capture".into(), json!(0));

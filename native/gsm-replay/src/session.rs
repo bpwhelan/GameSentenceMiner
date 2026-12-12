@@ -691,7 +691,7 @@ enum FrameWriter {
         output: Arc<Frame>,
     },
     #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
-    Gpu(gpu::Writer),
+    Gpu(Box<gpu::Writer>),
 }
 
 struct StartedVideo {
@@ -724,7 +724,7 @@ impl FrameWriter {
                             encoder: video::VideoEncoder("av1_nvenc"),
                             directory: dir,
                             child: None,
-                            writer: Self::Gpu(writer),
+                            writer: Self::Gpu(Box::new(writer)),
                             snapshots: Some(requests),
                         });
                     }

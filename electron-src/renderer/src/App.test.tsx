@@ -703,7 +703,7 @@ describe('App install-session integration', () => {
         expect(container.textContent).not.toContain('Texthook / Agent');
     });
 
-    it('keeps Windows Speech hidden by default', async () => {
+    it('shows Speech Recognition by default on Windows', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -730,7 +730,7 @@ describe('App install-session integration', () => {
 
         expect(
             Array.from(container.querySelectorAll('.tab-button')).map((button) => button.textContent)
-        ).not.toContain('Windows Speech');
+        ).toContain('Speech Recognition');
     });
 
     it('updates visible tabs from settings events without polling the full settings document', async () => {
@@ -743,13 +743,13 @@ describe('App install-session integration', () => {
             await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
             expect(reads()).toBe(initial);
             await act(async () => {
-                for (const callback of listeners.get('settings.visibleTabsChanged') ?? []) callback({}, ['speech']);
+                for (const callback of listeners.get('settings.visibleTabsChanged') ?? []) callback({}, []);
             });
-            expect(Array.from(container.querySelectorAll('.tab-button')).map(button => button.textContent)).toContain('Windows Speech');
+            expect(Array.from(container.querySelectorAll('.tab-button')).map(button => button.textContent)).not.toContain('Speech Recognition');
         } finally { vi.useRealTimers(); }
     });
 
-    it('shows Windows Speech when selected in visible tabs', async () => {
+    it('opens Speech Recognition when selected in visible tabs', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -775,7 +775,7 @@ describe('App install-session integration', () => {
         });
 
         const speechButton = Array.from(container.querySelectorAll('button')).find(
-            (button) => button.textContent === 'Windows Speech'
+            (button) => button.textContent === 'Speech Recognition'
         );
         expect(speechButton).toBeDefined();
 

@@ -15,6 +15,7 @@ export interface ReaderLine {
   timestamp?: number;
   rowid?: number;
   translation?: string;
+  reading?: string;
 }
 
 export interface ReaderHistoryCursor {
@@ -30,6 +31,7 @@ export interface ReaderHistoryLine {
   timestamp: number;
   rowid: number;
   translation?: string;
+  reading?: string;
 }
 
 export interface ReaderHistoryPage {
@@ -49,6 +51,18 @@ export interface ReaderHistoryRequest {
 export interface ReaderState {
   sessionId: string;
   lines: ReaderLine[];
+}
+
+export interface ReaderSessionStats {
+  gameName: string;
+  sessionActive: boolean;
+  sessionStartTime: number | null;
+  lastLineTime: number | null;
+  totalCharacters: number;
+  charsPerHour: number;
+  activeReadingTime: number;
+  rawReadingTime: number;
+  cardsMined: number;
 }
 
 export interface ReaderConnection {

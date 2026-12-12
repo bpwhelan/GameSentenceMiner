@@ -1,5 +1,10 @@
 //! Cursor-paged per-game dialogue history for the Home reading feed.
-use crate::{stats::table_exists, Result};
+use crate::{
+    japanese_search::JapaneseSearchQuery,
+    reading_index::has_line_reading_column,
+    stats::table_exists,
+    Result,
+};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params_from_iter, types::ValueRef, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
@@ -45,6 +50,8 @@ pub struct ReaderHistoryLine {
     pub rowid: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -156,11 +163,55 @@ impl ReaderHistoryQuery {
             params.push(scene.to_owned().into());
         }
 
+        let has_reading_col = has_line_reading_column(tx);
         let needle = self.query.as_deref().map(str::trim).filter(|q| !q.is_empty());
         let all_matches = self.all_matches && needle.is_some();
         if let Some(needle) = needle {
-            where_sql.push_str(" AND line_text LIKE ? ESCAPE '\\'");
-            params.push(escape_like(needle).into());
+            let jp = JapaneseSearchQuery::new(needle);
+            let mut clauses = vec!["line_text LIKE ? ESCAPE '\\'".to_owned()];
+            params.push(escape_like(&jp.raw).into());
+            for variant in &jp.text_variants {
+                clauses.push("line_text LIKE ? ESCAPE '\\'".to_owned());
+                params.push(escape_like(variant).into());
+            }
+            if let Some(ref hira) = jp.reading_hiragana {
+                if has_reading_col {
+                    clauses.push(
+                        "(line_reading IS NOT NULL AND line_reading LIKE ? ESCAPE '\\')"
+                            .to_owned(),
+                    );
+                    params.push(escape_like(hira).into());
+                }
+                if let Some(ref kata) = jp.reading_katakana {
+                    if table_exists(tx, "words")? && table_exists(tx, "word_occurrences")? {
+                        let mut word_stmt = tx.prepare(
+                            "SELECT id FROM words
+                             WHERE reading LIKE ?1 ESCAPE '\\' OR reading LIKE ?2 ESCAPE '\\'
+                             LIMIT 500",
+                        )?;
+                        let word_ids: Vec<i64> = word_stmt
+                            .query_map(
+                                rusqlite::params![escape_like(kata), escape_like(hira)],
+                                |row| row.get(0),
+                            )?
+                            .collect::<rusqlite::Result<Vec<_>>>()?;
+                        if !word_ids.is_empty() {
+                            let ph = vec!["?"; word_ids.len()].join(",");
+                            if has_reading_col {
+                                clauses.push(format!(
+                                    "(line_reading IS NULL AND id IN (SELECT line_id FROM word_occurrences WHERE word_id IN ({ph})))"
+                                ));
+                            } else {
+                                clauses.push(format!(
+                                    "id IN (SELECT line_id FROM word_occurrences WHERE word_id IN ({ph}))"
+                                ));
+                            }
+                            params.extend(word_ids.into_iter().map(Into::into));
+                        }
+                    }
+                }
+            }
+            where_sql.push_str(&format!(" AND ({})", clauses.join(" OR ")));
         }
 
         let anchor = if let Some(id) = before_line_id {
@@ -193,8 +244,9 @@ impl ReaderHistoryQuery {
             params.push(before_ts.into());
         }
 
+        let reading_expr = if has_reading_col { "line_reading" } else { "''" };
         let sql = format!(
-            "SELECT rowid, id, line_text, COALESCE(CAST(timestamp AS REAL), 0.0), translation \
+            "SELECT rowid, id, line_text, COALESCE(CAST(timestamp AS REAL), 0.0), translation, {reading_expr} \
              FROM game_lines {where_sql} \
              ORDER BY COALESCE(CAST(timestamp AS REAL), 0.0) DESC, rowid DESC \
              LIMIT ?"
@@ -219,6 +271,12 @@ impl ReaderHistoryQuery {
             } else {
                 Some(translation_raw)
             };
+            let reading_raw = value_to_string(row.get_ref(5)?);
+            let reading = if reading_raw.is_empty() {
+                None
+            } else {
+                Some(reading_raw)
+            };
             collected.push(ReaderHistoryLine {
                 id,
                 text,
@@ -227,6 +285,7 @@ impl ReaderHistoryQuery {
                 timestamp,
                 rowid,
                 translation,
+                reading,
             });
         }
 
@@ -456,5 +515,100 @@ mod tests {
         );
         let page = query.run_before_line(&tx, Some("other")).unwrap();
         assert_eq!(page.lines.len(), 4);
+    }
+
+    #[test]
+    fn searches_romaji_and_hiragana_against_kanji_readings_and_kana() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE games (id TEXT PRIMARY KEY, title_original TEXT, obs_scene_name TEXT);
+             CREATE TABLE game_lines (
+                id TEXT PRIMARY KEY,
+                game_name TEXT,
+                line_text TEXT,
+                timestamp REAL,
+                game_id TEXT,
+                translation TEXT,
+                line_reading TEXT
+             );
+             CREATE TABLE words (id INTEGER PRIMARY KEY, word TEXT UNIQUE, reading TEXT);
+             CREATE TABLE word_occurrences (word_id INTEGER, line_id TEXT);
+             INSERT INTO game_lines VALUES
+                ('kanji', 'GameA', 'それは適当に選んだ', 100.0, '', '', 'それはてきとうにえらんだ'),
+                ('homophone', 'GameA', '敵党が勝った', 150.0, '', '', 'てきとうがかった'),
+                ('hira', 'GameA', 'てきとうにやる', 200.0, '', '', ''),
+                ('kata', 'GameA', 'テキトウだ', 300.0, '', '', NULL),
+                ('fallback', 'GameA', '学校へ行く', 400.0, '', '', NULL);
+             INSERT INTO words VALUES (1, '学校', 'ガッコウ');
+             INSERT INTO word_occurrences VALUES (1, 'fallback');",
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+
+        let by_romaji = ReaderHistoryQuery {
+            scene: "GameA".into(),
+            limit: 40,
+            before_timestamp: None,
+            before_rowid: None,
+            all_matches: true,
+            query: Some("tekitou".into()),
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(
+            by_romaji.lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec!["kanji", "homophone", "hira", "kata"]
+        );
+        assert_eq!(
+            by_romaji.lines[0].reading.as_deref(),
+            Some("それはてきとうにえらんだ")
+        );
+
+        let by_hira_phrase = ReaderHistoryQuery {
+            scene: "GameA".into(),
+            limit: 40,
+            before_timestamp: None,
+            before_rowid: None,
+            all_matches: true,
+            query: Some("てきとうにえらんだ".into()),
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(
+            by_hira_phrase.lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec!["kanji"]
+        );
+
+        // Explicit kanji must not pull in unrelated homophones
+        let by_kanji = ReaderHistoryQuery {
+            scene: "GameA".into(),
+            limit: 40,
+            before_timestamp: None,
+            before_rowid: None,
+            all_matches: true,
+            query: Some("適当".into()),
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(
+            by_kanji.lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec!["kanji"]
+        );
+
+        // Fallback via words/word_occurrences while line_reading IS NULL
+        let by_fallback = ReaderHistoryQuery {
+            scene: "GameA".into(),
+            limit: 40,
+            before_timestamp: None,
+            before_rowid: None,
+            all_matches: true,
+            query: Some("gakkou".into()),
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(
+            by_fallback.lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec!["fallback"]
+        );
     }
 }

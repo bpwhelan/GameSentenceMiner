@@ -20,13 +20,7 @@ describe("SpeechRecognitionTab", () => {
       .IS_REACT_ACT_ENVIRONMENT = true;
     listeners = new Map();
     invokeMock.mockReset();
-    invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "obs.getScenes") {
-        return [
-          { id: "scene-a", name: "Game A" },
-          { id: "scene-b", name: "Game B" }
-        ];
-      }
+    invokeMock.mockImplementation(async (channel: string, payload) => {
       if (channel === "obs.getActiveScene") {
         return { id: "scene-a", name: "Game A" };
       }
@@ -34,7 +28,7 @@ describe("SpeechRecognitionTab", () => {
         return {
           success: true,
           exists: true,
-          scene: { id: "scene-a", name: "Game A" },
+          scene: payload.scene,
           settings: {
             backend: "embedded",
             language: "ja",
@@ -198,22 +192,29 @@ describe("SpeechRecognitionTab", () => {
     }));
   });
 
-  it("saves dirty preferences before switching the active scene", async () => {
+  it("follows the active scene and keeps unsaved speech settings with their game", async () => {
     await act(async () => root.render(<I18nProvider><SpeechRecognitionTab active /></I18nProvider>));
+    expect(container.querySelector("#speech-scene")).toBeNull();
+    const language = container.querySelector<HTMLSelectElement>("#speech-language")!;
     await act(async () => {
-      const language = container.querySelector<HTMLSelectElement>("#speech-language")!;
       language.value = "en";
       language.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await act(async () => {
-      const scene = container.querySelector<HTMLSelectElement>("#speech-scene")!;
-      scene.value = "scene-b";
-      scene.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+
+    const gameA = { id: "scene-a", name: "Game A" };
+    const gameB = { id: "scene-b", name: "Game B" };
+    await act(async () => listeners.get("obs.sceneChanged")?.({}, gameB));
+    expect(invokeMock).toHaveBeenCalledWith("speech-recognition.loadScene", { scene: gameB });
+    expect(language.value).toBe("ja");
+    expect(container.querySelector(".speech-session strong")?.textContent).toBe("Game B");
+
+    await act(async () => listeners.get("obs.sceneChanged")?.({}, gameA));
+    expect(language.value).toBe("en");
+    const save = [...container.querySelectorAll("button")].find(button => button.textContent === "Save")!;
+    await act(async () => save.click());
     expect(invokeMock).toHaveBeenCalledWith("speech-recognition.saveScene", {
-      scene: {id: "scene-a", name: "Game A"}, settings: expect.objectContaining({language: "en"})
+      scene: gameA, settings: expect.objectContaining({ language: "en" })
     });
-    expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "scene-b");
-    expect(invokeMock).toHaveBeenCalledWith("speech-recognition.loadScene", {scene:{id:"scene-b", name:"Game B"}});
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", expect.anything());
   });
 });

@@ -83,7 +83,7 @@ fn replay(
 ) -> Result<(Option<PathBuf>, f64), String> {
     let (rate, channels) = if stereo { (48000, 2) } else { (16000, 1) };
     let bytes_per_second = rate as usize * channels as usize * 2;
-    if pcm.len() % (channels as usize * 2) != 0 || pcm.len() > 60 * bytes_per_second {
+    if !pcm.len().is_multiple_of(channels as usize * 2) || pcm.len() > 60 * bytes_per_second {
         return Err("Invalid phone PCM length".into());
     }
     let duration = if pcm.is_empty() {

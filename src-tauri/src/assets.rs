@@ -50,7 +50,7 @@ impl Assets {
         Ok(())
     }
     pub fn mount_dictionary(&self, id: &str, name: &str) -> Result<String, String> {
-        if !matches!(name, "yomitan" | "hachidori" | "jiten") {
+        if !matches!(name, "yomitan" | "owotan" | "hachidori" | "jiten") {
             return Err("Unknown dictionary host".into());
         }
         self.1.lock().unwrap().insert(id.into(), name.into());
@@ -151,7 +151,7 @@ impl Assets {
         }) {
             id = key.clone();
             relative = decoded.trim_start_matches('/').into();
-            is_yomitan = name == "yomitan";
+            is_yomitan = matches!(name.as_str(), "yomitan" | "owotan");
         }
         drop(dictionaries);
         if relative == "__gsm_migration__.html" && self.0.lock().unwrap().contains_key(&id) {
@@ -236,7 +236,7 @@ fn percent_decode(value: &str) -> Result<String, ()> {
 pub fn trusted(url: &url::Url) -> bool {
     (url.scheme() == "gsm" && url.host_str() == Some("localhost"))
         || (url.scheme() == "http" && url.host_str() == Some("gsm.localhost"))
-        || ["yomitan", "hachidori", "jiten"].iter().any(|name| {
+        || ["yomitan", "owotan", "hachidori", "jiten"].iter().any(|name| {
             url.origin().ascii_serialization() == dictionary_origin(name)
                 || (url.scheme() == format!("gsm-{name}") && url.host_str() == Some("localhost"))
         })

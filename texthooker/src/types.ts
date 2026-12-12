@@ -159,6 +159,7 @@ export interface LineItem {
 	recordState?: 'provisional' | 'frozen' | 'expired';
 	scene?: string;
 	capturedAt?: string;
+	reading?: string;
 }
 
 export interface TextFeedSessionLine {
@@ -170,6 +171,7 @@ export interface TextFeedSessionLine {
 	recordState?: 'provisional' | 'frozen' | 'expired';
 	scene?: string;
 	capturedAt?: string;
+	reading?: string;
 }
 
 export interface TextFeedSessionSync {
@@ -189,7 +191,7 @@ export interface TextFeedHistoryCursor {
 
 export interface TextFeedHistoryPage {
 	scene: string;
-	lines: { id: string; text: string; translation?: string }[];
+	lines: { id: string; text: string; translation?: string; reading?: string }[];
 	hasMore: boolean;
 	nextCursor: TextFeedHistoryCursor | null;
 }

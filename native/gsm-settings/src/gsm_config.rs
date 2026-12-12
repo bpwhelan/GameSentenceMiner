@@ -280,14 +280,31 @@ fn read_string<'a>(doc: &'a Value, key: &str, default: &'a str) -> String {
         .to_owned()
 }
 
+/// Loads desktop settings and applies the one-time v2 tab visibility migration.
+pub fn desktop_preferences_snapshot(preferences: &Preferences) -> Result<Value> {
+    with_lock(&preferences.file, || {
+        let mut doc = preferences.snapshot()?;
+        if doc["visibleTabsVersion"].as_u64().unwrap_or(1) < 2 {
+            if let Some(tabs) = doc.get_mut("visibleTabs").and_then(Value::as_array_mut) {
+                if !tabs.iter().any(|tab| tab == "speech") {
+                    tabs.push(json!("speech"));
+                }
+            }
+            doc["visibleTabsVersion"] = json!(2);
+            write_atomic(&preferences.file, &doc)?;
+        }
+        Ok(doc)
+    })
+}
+
 /// Builds the full `settings.getSettings` payload matching Electron `ui/settings.ts`.
 pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Path) -> Result<Value> {
-    let doc = preferences.snapshot()?;
+    let doc = desktop_preferences_snapshot(preferences)?;
     let visible_tabs = doc
         .get("visibleTabs")
         .and_then(Value::as_array)
         .cloned()
-        .unwrap_or_else(|| vec![json!("launcher"), json!("stats"), json!("console")]);
+        .unwrap_or_else(|| vec![json!("speech"), json!("launcher"), json!("stats"), json!("console")]);
 
     let retention = doc
         .get("databaseBackupRetentionCount")
@@ -435,11 +452,34 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_saved_visible_tabs_once_and_preserves_later_opt_outs() {
+        for (original, expected) in [
+            (json!([]), json!(["speech"])),
+            (json!(["stats", "custom"]), json!(["stats", "custom", "speech"])),
+            (json!(["speech", "console"]), json!(["speech", "console"])),
+        ] {
+            let dir = tempdir().unwrap();
+            let prefs = Preferences::new(dir.path());
+            prefs.patch(&json!({"visibleTabs": original, "theme": "light"})).unwrap();
+            let config_path = dir.path().join("config.json");
+            let upgraded = desktop_settings_snapshot(&prefs, &config_path).unwrap();
+            assert_eq!(upgraded["visibleTabs"], expected);
+            assert_eq!(prefs.snapshot().unwrap(), json!({
+                "visibleTabs": expected, "visibleTabsVersion": 2, "theme": "light"
+            }));
+            prefs.patch(&json!({"visibleTabs": []})).unwrap();
+            let reopened = Preferences::new(dir.path());
+            assert_eq!(desktop_settings_snapshot(&reopened, &config_path).unwrap()["visibleTabs"], json!([]));
+        }
+    }
+
+    #[test]
     fn desktop_settings_snapshot_uses_electron_defaults_when_empty() {
         let dir = tempdir().unwrap();
         let prefs = Preferences::new(dir.path());
         let config_path = dir.path().join("config.json");
         let snap = desktop_settings_snapshot(&prefs, &config_path).unwrap();
+        assert_eq!(snap["visibleTabs"], json!(["speech", "launcher", "stats", "console"]));
         assert_eq!(snap["singlePort"], json!(7275));
         assert_eq!(snap["locale"], json!("en"));
         assert_eq!(snap["theme"], json!("gsm-dark"));

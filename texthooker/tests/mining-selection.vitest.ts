@@ -80,7 +80,7 @@ function row(id: string) { return document.querySelector(`[data-line-id="${id}"]
 function source(id: string) { return row(id).querySelector('.line-source')!; }
 function selector(id: string) { return row(id).querySelector('.mining-selector') as HTMLElement; }
 
-test('clicking the right-side selection zone toggles mining while text and row padding do not', async () => {
+test('clicking the selection gutter toggles mining while text and row padding do not', async () => {
 	for (const ignored of [source('b'), row('b')]) {
 		pointer(ignored, 'pointerdown');
 		pointer(window, 'pointerup');
@@ -119,7 +119,7 @@ test('dragging across the text area preserves native text selection without mini
 	expect(commits()).toHaveLength(0);
 });
 
-test('dragging the right-side selection zone across rows selects the range and suppresses the trailing click', async () => {
+test('dragging the selection gutter across rows selects the range and suppresses the trailing click', async () => {
 	expect(pointer(selector('a'), 'pointerdown', { clientX: 70 }).defaultPrevented).toBe(true);
 	await svelte.tick();
 	expect(checked('a')).toBe(true);
@@ -163,7 +163,7 @@ test('double-click editing leaves the original mining selection and buttons do n
 	expect(checked('b')).toBe(false);
 });
 
-test('active rows render a right-side checkbox selector after the action buttons and support keyboard mining', async () => {
+test('active rows put a keyboard-accessible checkbox before the dialogue', async () => {
 	expect(selector('c')).not.toBeNull();
 	stores.newLine$.next(['台詞c', LineType.SOCKET, 'c', { streamSequence: 3, revision: 2, recordState: 'expired', gsmStatus: 'timed_out' }]);
 	await settle();
@@ -173,7 +173,8 @@ test('active rows render a right-side checkbox selector after the action buttons
 	expect(target).not.toBeNull();
 	expect(target.getAttribute('role')).toBe('checkbox');
 	expect(target.tabIndex).toBe(0);
-	expect(row('a').lastElementChild).toBe(target);
+	expect(row('a').firstElementChild).toBe(target);
+	expect(target.nextElementSibling).toBe(row('a').querySelector('.line-body'));
 	target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
 	await settle();
 	expect(checked('a')).toBe(true);

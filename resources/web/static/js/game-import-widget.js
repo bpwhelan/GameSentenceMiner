@@ -220,6 +220,7 @@
             data = await response.json();
         } else {
             const updateData = {
+                refresh_characters: true,
                 title_original: selectedResult.title_jp || selectedResult.title || currentGame.title_original,
                 title_english: selectedResult.title_en || currentGame.title_english || '',
                 title_romaji: selectedResult.title || currentGame.title_romaji || '',

@@ -144,7 +144,7 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
       setActionError(String(cause));
     }
   });
-  const selectReader = (reader: 'yomitan' | 'hachidori') => run(async () => {
+  const selectReader = (reader: 'yomitan' | 'owotan' | 'hachidori') => run(async () => {
     if (dictionary?.reader === reader) return;
     setActionError(null);
     setReaderChanging(true);
@@ -239,7 +239,7 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
               </div>}
               {step === 'dictionary' && <>
                 <div className="setup-choices" role="group" aria-label={t('onboarding.reader')}>
-                  {(['yomitan', 'hachidori'] as const).map(reader => <button type="button" key={reader} aria-pressed={dictionary?.reader === reader}
+                  {(['yomitan', 'owotan', 'hachidori'] as const).map(reader => <button type="button" key={reader} aria-pressed={dictionary?.reader === reader}
                     disabled={busy || !dictionary || dictionary.busy} onClick={() => void selectReader(reader)}>
                     <strong>{t(`onboarding.${reader}`)}</strong><span>{t(`onboarding.${reader}Hint`)}</span>
                   </button>)}

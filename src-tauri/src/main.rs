@@ -62,7 +62,6 @@ mod obs;
 mod obs_service;
 mod ocr;
 mod ocr_coordinator;
-mod ocr_preview;
 mod ocr_selector;
 mod overlay;
 mod overlay_host;
@@ -79,6 +78,7 @@ mod resource_usage;
 mod python_install;
 mod service_maintenance;
 mod reader_service;
+mod reading_index;
 mod runtime;
 mod settings;
 mod settings_tools;
@@ -464,6 +464,7 @@ fn main() {
     let assets = Arc::new(assets::Assets::default());
     let protocol_assets = assets.clone();
     let yomitan_assets = assets.clone();
+    let owotan_assets = assets.clone();
     let hachidori_assets = assets.clone();
     let jiten_assets = assets.clone();
     let mut builder = tauri::Builder::default();
@@ -488,6 +489,14 @@ fn main() {
                 tauri::async_runtime::spawn_blocking(move || responder.respond(assets.response(request)));
             } else {
                 responder.respond(yomitan_assets.response(request));
+            }
+        })
+        .register_asynchronous_uri_scheme_protocol("gsm-owotan", move |_context, request, responder| {
+            if assets::yomitan_font_request(&request) {
+                let assets = owotan_assets.clone();
+                tauri::async_runtime::spawn_blocking(move || responder.respond(assets.response(request)));
+            } else {
+                responder.respond(owotan_assets.response(request));
             }
         })
         .register_uri_scheme_protocol("gsm-hachidori", move |_context, request| {
@@ -547,7 +556,6 @@ fn main() {
             app.manage(anki_group::chooser::GroupingWindows::default());
             app.manage(screenshot_selector::Selectors::default());
             app.manage(recommended_anki::Windows::default());
-            app.manage(ocr_preview::Windows::default());
             app.manage(ocr_coordinator::desktop_selector::Windows::default());
             let history = std::sync::Arc::new(gsm_history::History::default());
             app.manage(history.clone());
@@ -581,6 +589,7 @@ fn main() {
                 paths.active.clone(), paths.active.join("dictionaries/sudachi"),
             ));
             tauri::async_runtime::spawn(gsm_sudachi::LanguageService::unload_when_idle(std::sync::Arc::downgrade(&language)));
+            app.manage(reading_index::ReadingIndex::start(paths.active.join("gsm.db"), history.clone(), language.clone()));
             app.manage(word_index::WordIndex::start(paths.active.join("gsm.db"), history, language.clone()));
             app.manage(language);
             std::env::set_var("GSM_NATIVE_OVERLAY", "1");
@@ -628,6 +637,7 @@ fn main() {
             app.manage(auto_launcher::AutoLauncher::default());
             app.manage(dictionary_host::DictionaryManager::default());
             app.manage(reader_service::ReaderState::default());
+            app.manage(reader_service::characters::Updates::default());
             app.manage(overlay_host::OverlayHost::default());
             memory::start(app.handle());
             input_server::start_background(app.handle());
@@ -639,6 +649,7 @@ fn main() {
             if std::env::var_os("GSM_SMOKE_TEST").is_none() {
                 card_dialog::start(app.handle());
                 dictionary_service::start(app.handle());
+                reader_service::characters::start(app.handle());
                 // Presentation is allocated by OverlayHost::start on first use.
                 app.state::<hook_updates::HookUpdates>()
                     .get(app.handle())

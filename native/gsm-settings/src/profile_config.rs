@@ -54,7 +54,7 @@ pub fn prepare_with_overlay(
                     let mut overlay = crate::read_object(file)?;
                     if !matches!(
                         overlay["dictionaryReaderSelection"].as_str(),
-                        Some("yomitan" | "hachidori")
+                        Some("yomitan" | "owotan" | "hachidori")
                     ) {
                         overlay["dictionaryReaderSelection"] = json!("hachidori");
                         write_atomic(file, &overlay)?;

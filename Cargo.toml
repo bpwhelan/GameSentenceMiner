@@ -47,6 +47,10 @@ opt-level = 3
 # The local desktop runs reports over the same full history as a release build.
 [profile.dev.package.gsm-history]
 opt-level = 3
+[profile.dev.package.sudachi]
+opt-level = 3
+[profile.dev.package.gsm-sudachi]
+opt-level = 3
 [profile.dev.package.serde_json]
 opt-level = 3
 [profile.dev.package.libsqlite3-sys]

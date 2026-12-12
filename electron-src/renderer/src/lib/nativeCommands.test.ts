@@ -85,4 +85,6 @@ it('uses typed commands for overlay activation and independent dictionary lookup
     expect(invoke).toHaveBeenLastCalledWith('overlay_lifecycle', {request:{action:'setEnabled',enabled:true}});
     await invokeNative('reader.lookup', ['食べる']);
     expect(invoke).toHaveBeenLastCalledWith('dictionary_service', {request:{action:'lookup',text:'食べる'}});
+    await invokeNative('dictionary.gameLinkStatus', ['Steins;Gate']);
+    expect(invoke).toHaveBeenLastCalledWith('dictionary_service', {request:{action:'gameLinkStatus',scene:'Steins;Gate'}});
 });

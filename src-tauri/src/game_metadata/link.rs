@@ -45,7 +45,10 @@ pub(crate) async fn link(app: &AppHandle, action: MetadataAction, mut body: Valu
         return error(StatusCode::FORBIDDEN, "Database is read-only");
     }
     let (id, igdb) = match action {
-        MetadataAction::Repull(id) => return super::repull::repull(app, id).await,
+        MetadataAction::Repull(id) => return super::repull::repull(app, id, None).await,
+        MetadataAction::LinkedCast(id, source) => {
+            return super::repull::repull(app, id, Some(source)).await
+        }
         MetadataAction::Upgrade => return super::upgrade::run_api(app).await,
         MetadataAction::LinkJiten(id) => (id, false),
         MetadataAction::LinkIgdb(id) => (id, true),
@@ -152,6 +155,7 @@ pub(crate) async fn link(app: &AppHandle, action: MetadataAction, mut body: Valu
             if let Some(reason) = reason {
                 super::refresh::notify_characters(app, &id, generation, reason);
             }
+            crate::desktop_state::emit_to_desktop_windows(app, "game-metadata-changed", &[]);
             (StatusCode::OK, reply)
         }
         Err(reply) => reply,

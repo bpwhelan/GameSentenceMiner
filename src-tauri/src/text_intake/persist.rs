@@ -136,6 +136,7 @@ fn worker(app: AppHandle, rx: mpsc::Receiver<Job>, outstanding: Arc<AtomicUsize>
                         }
                     }
                     let count = lines.len();
+                    let captured_ids: Vec<String> = lines.iter().map(|line| line.id.clone()).collect();
                     let batch = Batch::captured(
                         lines,
                         options.language.clone(),
@@ -144,6 +145,9 @@ fn worker(app: AppHandle, rx: mpsc::Receiver<Job>, outstanding: Arc<AtomicUsize>
                     let index = batch.word_index();
                     retry(&app, || history.capture(&db, &batch));
                     app.state::<super::Intake>().state.lock().unwrap().feed.request_goals(false);
+                    if let Some(readings) = app.try_state::<crate::reading_index::ReadingIndex>() {
+                        readings.enqueue(captured_ids);
+                    }
                     if let Some((dict, ids)) = index {
                         app.state::<crate::word_index::WordIndex>()
                             .enqueue(&dict, ids);

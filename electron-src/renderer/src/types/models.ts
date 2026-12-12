@@ -1,4 +1,5 @@
 import type { CaptureWindow } from '../../../shared/capture';
+import type { ControlledTab } from '../../../shared/desktopTabs';
 
 export interface ObsScene {
   name: string;
@@ -85,8 +86,6 @@ export interface GameSettings {
   sceneProfiles: SceneLaunchProfile[];
 }
 
-export type ControlledTab = "speech" | "launcher" | "stats" | "console";
-
 export interface AppSettings {
   autoUpdateGSMApp: boolean;
   pullPreReleases: boolean;
@@ -118,6 +117,7 @@ export interface GsmStatus {
   last_line_received?: string;
   words_being_processed?: string | string[];
   clipboard_enabled: boolean;
+  clipboard_state?: "disabled" | "listening" | "paused";
 }
 
 export interface LaunchResponse {

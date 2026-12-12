@@ -5,6 +5,7 @@ import type {
   ReaderHistoryCursor,
   ReaderHistoryPage,
   ReaderLine,
+  ReaderSessionStats,
   ReaderState,
 } from '../../../shared/reader';
 import { invokeIpc, onIpc } from './ipc';
@@ -16,6 +17,8 @@ import {
   applyReaderEvent,
   emptyReaderState,
   mergeHistoryPage,
+  parseReaderSessionStats,
+  sameReaderSessionStats,
   trimLinesToLatest,
 } from './readerState';
 import { startVisiblePolling } from './visiblePolling';
@@ -37,6 +40,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selecting, setSelecting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [sessionStats, setSessionStats] = useState<ReaderSessionStats | null>(null);
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState<string | null>(null);
   const [preparing, setPreparing] = useState<string | null>(null);
@@ -64,6 +68,10 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
   const selectionPending = useRef(false);
   const selectionRef = useRef(selected);
   selectionRef.current = selected;
+  const sessionStatsRef = useRef<ReaderSessionStats | null>(sessionStats);
+  sessionStatsRef.current = sessionStats;
+  const syncStateRef = useRef<(() => Promise<void>) | null>(null);
+  const statsRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pendingAudio = useRef<string | null>(null);
   const audioTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,9 +128,25 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     }
   }, [trimToLatest]);
 
+  const cancelStatsSync = useCallback(() => {
+    if (statsRefreshTimer.current !== null) {
+      clearTimeout(statsRefreshTimer.current);
+      statsRefreshTimer.current = null;
+    }
+  }, []);
+
+  const scheduleStatsSync = useCallback(() => {
+    if (!presentingRef.current || statsRefreshTimer.current !== null) return;
+    statsRefreshTimer.current = setTimeout(() => {
+      statsRefreshTimer.current = null;
+      if (presentingRef.current) void syncStateRef.current?.();
+    }, 150);
+  }, []);
+
   useEffect(() => {
     if (presenting) setState(current.current);
-  }, [presenting]);
+    else cancelStatsSync();
+  }, [presenting, cancelStatsSync]);
 
   const resetAudio = useCallback(() => {
     pendingAudio.current = null;
@@ -181,6 +205,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
       return;
     }
 
+    scheduleStatsSync();
     setLoadingInitial(true);
     void invokeIpc<ReaderHistoryPage | null>('reader.history', {
       scene: trimmedGame,
@@ -207,7 +232,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
           setLoadingInitial(false);
         }
       });
-  }, [gameName, searchQuery, updateState, syncHasMore, trimToLatest]);
+  }, [gameName, searchQuery, updateState, syncHasMore, trimToLatest, scheduleStatsSync]);
 
   const loadOlder = useCallback(async (): Promise<number> => {
     if (loadingMoreRef.current) return 0;
@@ -274,6 +299,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     if (!active) return;
     let disposed = false;
     const syncState = async () => {
+      cancelStatsSync();
       const version = selectionVersion.current;
       if (!selectionPending.current) {
         try {
@@ -283,6 +309,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
             timed_out_ids?: string[];
             session_id?: string;
             text_intake_paused?: boolean;
+            session_stats?: unknown;
           }>('reader.request', 'state');
           if (!disposed && value) {
             if (
@@ -299,6 +326,13 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
               }
             }
             if (typeof value.text_intake_paused === 'boolean') setPaused(value.text_intake_paused);
+            if (value.session_stats !== undefined) {
+              const nextStats = parseReaderSessionStats(value.session_stats);
+              if (!sameReaderSessionStats(sessionStatsRef.current, nextStats)) {
+                sessionStatsRef.current = nextStats;
+                setSessionStats(nextStats);
+              }
+            }
             if (Array.isArray(value.timed_out_ids) && value.timed_out_ids.length) {
               const expired = new Set(value.timed_out_ids);
               updateState(before => {
@@ -322,12 +356,15 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
         }
       }
     };
+    syncStateRef.current = syncState;
     const stop = startVisiblePolling(syncState, 2500);
     return () => {
       disposed = true;
+      if (syncStateRef.current === syncState) syncStateRef.current = null;
+      cancelStatsSync();
       stop();
     };
-  }, [active, updateState]);
+  }, [active, updateState, cancelStatsSync]);
 
   useEffect(() => {
     mounted.current = true;
@@ -376,6 +413,14 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
           );
           if (payload.event === 'text_v2_snapshot' && followingRef.current) trimToLatest();
           else trimIfNeeded();
+          if (
+            presentingRef.current &&
+            (payload.event === 'text_v2_append' ||
+              payload.event === 'text_v2_update' ||
+              payload.event === 'text_v2_snapshot')
+          ) {
+            scheduleStatsSync();
+          }
           if (payload.event === 'reset_checkboxes') {
             selectionVersion.current++;
             setSelected(new Set());
@@ -461,8 +506,9 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
       socketRef.current = null;
       audioRef.current?.pause();
       if (audioTimeout.current) clearTimeout(audioTimeout.current);
+      cancelStatsSync();
     };
-  }, [resetAudio, updateState, trimIfNeeded, trimToLatest]);
+  }, [resetAudio, updateState, trimIfNeeded, trimToLatest, scheduleStatsSync, cancelStatsSync]);
 
   const select = useCallback(
     async (next: Set<string>) => {
@@ -527,6 +573,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     selected,
     selecting,
     paused,
+    sessionStats,
     error,
     setError,
     notice,

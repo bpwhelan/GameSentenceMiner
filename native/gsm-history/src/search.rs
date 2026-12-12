@@ -1,4 +1,9 @@
-use crate::Result;
+use crate::{
+    japanese_search::JapaneseSearchQuery,
+    reading_index::has_line_reading_column,
+    stats::table_exists,
+    Result,
+};
 use rusqlite::{params_from_iter, types::ValueRef, Connection, Row, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -131,57 +136,20 @@ impl RegexMatcher {
     }
 }
 
-/// Match SQLite's default `LIKE '%needle%'` semantics (ASCII case-insensitive,
-/// non-ASCII byte-exact) when `needle` contains no `%` or `_` wildcards.
-struct SubstringMatcher<'a> {
-    needle: &'a str,
-    lower_ascii: Option<Vec<u8>>,
-}
-
-impl<'a> SubstringMatcher<'a> {
-    fn new(needle: &'a str) -> Self {
-        let lower_ascii = if needle.bytes().any(|b| b.is_ascii_alphabetic()) {
-            Some(needle.bytes().map(|b| b.to_ascii_lowercase()).collect())
-        } else {
-            None
-        };
-        Self {
-            needle,
-            lower_ascii,
-        }
-    }
-
-    #[inline]
-    fn is_match(&self, haystack: &str) -> bool {
-        let Some(ref needle) = self.lower_ascii else {
-            return haystack.contains(self.needle);
-        };
-        let hay = haystack.as_bytes();
-        let nlen = needle.len();
-        if nlen == 0 {
-            return true;
-        }
-        if hay.len() < nlen {
-            return false;
-        }
-        let first = needle[0];
-        let first_upper = first.to_ascii_uppercase();
-        let limit = hay.len() - nlen;
-        let mut i = 0;
-        while i <= limit {
-            let b = hay[i];
-            if (b == first || b == first_upper)
-                && hay[i..i + nlen]
-                    .iter()
-                    .zip(needle.iter())
-                    .all(|(h, n)| h.to_ascii_lowercase() == *n)
-            {
-                return true;
+fn escape_like(needle: &str) -> String {
+    let mut out = String::with_capacity(needle.len() + 2);
+    out.push('%');
+    for ch in needle.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
             }
-            i += 1;
+            _ => out.push(ch),
         }
-        false
     }
+    out.push('%');
+    out
 }
 
 fn truncate_sentence(raw: &str) -> (String, usize, bool) {
@@ -384,18 +352,63 @@ impl SentenceQuery {
         page: usize,
         page_size: usize,
     ) -> std::result::Result<SearchPage, TokenizedError> {
-        let word_id: Option<i64> = match tx.query_row(
-            "SELECT id FROM words WHERE word = ?1 LIMIT 1",
-            [self.query.as_str()],
-            |row| row.get(0),
-        ) {
-            Ok(id) => Some(id),
-            Err(rusqlite::Error::QueryReturnedNoRows) => None,
-            Err(err) if is_schema_error(&err) => return Err(TokenizedError::SchemaMissing),
-            Err(err) => return Err(TokenizedError::Other(err.into())),
+        let jp = JapaneseSearchQuery::new(&self.query);
+        let mut word_terms: Vec<String> = vec![jp.raw.clone()];
+        for variant in &jp.text_variants {
+            if !word_terms.contains(variant) {
+                word_terms.push(variant.clone());
+            }
+        }
+        let mut reading_terms: Vec<String> = Vec::new();
+        if let Some(ref kata) = jp.reading_katakana {
+            reading_terms.push(kata.clone());
+        }
+        if let Some(ref hira) = jp.reading_hiragana {
+            if !reading_terms.contains(hira) {
+                reading_terms.push(hira.clone());
+            }
+        }
+
+        let mut lookup_clauses = vec![format!("word IN ({})", vec!["?"; word_terms.len()].join(","))];
+        let mut lookup_params: Vec<rusqlite::types::Value> =
+            word_terms.into_iter().map(Into::into).collect();
+        if !reading_terms.is_empty() {
+            lookup_clauses.push(format!(
+                "reading IN ({})",
+                vec!["?"; reading_terms.len()].join(",")
+            ));
+            lookup_params.extend(reading_terms.into_iter().map(Into::into));
+        }
+
+        let lookup_sql = format!(
+            "SELECT id FROM words WHERE {} LIMIT 500",
+            lookup_clauses.join(" OR ")
+        );
+        let word_ids: Vec<i64> = {
+            let mut stmt = tx.prepare(&lookup_sql).map_err(|err| {
+                if is_schema_error(&err) {
+                    TokenizedError::SchemaMissing
+                } else {
+                    TokenizedError::Other(err.into())
+                }
+            })?;
+            let rows = stmt
+                .query_map(params_from_iter(lookup_params.iter()), |row| row.get(0))
+                .map_err(|err| {
+                    if is_schema_error(&err) {
+                        TokenizedError::SchemaMissing
+                    } else {
+                        TokenizedError::Other(err.into())
+                    }
+                })?;
+            let mut ids = Vec::new();
+            for row in rows {
+                ids.push(row.map_err(|err| TokenizedError::Other(err.into()))?);
+            }
+            ids
         };
 
-        let Some(word_id) = word_id else {
+        if word_ids.is_empty() {
             return Ok(SearchPage {
                 results: Vec::new(),
                 total: 0,
@@ -403,10 +416,16 @@ impl SentenceQuery {
                 page_size,
                 total_pages: 0,
             });
-        };
+        }
 
-        let mut where_sql = String::from("WHERE wo.word_id = ?");
-        let mut params: Vec<rusqlite::types::Value> = vec![word_id.into()];
+        let single_word = word_ids.len() == 1;
+        let mut where_sql = if single_word {
+            String::from("WHERE wo.word_id = ?")
+        } else {
+            format!("WHERE wo.word_id IN ({})", vec!["?"; word_ids.len()].join(","))
+        };
+        let mut params: Vec<rusqlite::types::Value> =
+            word_ids.into_iter().map(Into::into).collect();
         if let Some(g) = game {
             where_sql.push_str(" AND gl.game_name = ?");
             params.push(g.to_owned().into());
@@ -420,10 +439,17 @@ impl SentenceQuery {
             params.push(end.into());
         }
 
-        let count_sql = format!(
-            "SELECT COUNT(*) FROM game_lines gl \
-             INNER JOIN word_occurrences wo ON gl.id = wo.line_id {where_sql}"
-        );
+        let count_sql = if single_word {
+            format!(
+                "SELECT COUNT(*) FROM game_lines gl \
+                 INNER JOIN word_occurrences wo ON gl.id = wo.line_id {where_sql}"
+            )
+        } else {
+            format!(
+                "SELECT COUNT(DISTINCT gl.id) FROM game_lines gl \
+                 INNER JOIN word_occurrences wo ON gl.id = wo.line_id {where_sql}"
+            )
+        };
         let total: usize = match tx.query_row(&count_sql, params_from_iter(params.iter()), |row| {
             row.get::<_, i64>(0)
         }) {
@@ -443,12 +469,21 @@ impl SentenceQuery {
             });
         }
 
+        let group_sql = if single_word { "" } else { "GROUP BY gl.id" };
         let order_sql = match self.sort {
             SortBy::LastSeenDesc => {
-                "ORDER BY (SELECT COALESCE(w.last_seen, 0) FROM words w WHERE w.id = wo.word_id) DESC"
+                if single_word {
+                    "ORDER BY (SELECT COALESCE(w.last_seen, 0) FROM words w WHERE w.id = wo.word_id) DESC"
+                } else {
+                    "ORDER BY MAX(COALESCE((SELECT w.last_seen FROM words w WHERE w.id = wo.word_id), 0)) DESC, gl.timestamp DESC"
+                }
             }
             SortBy::LastSeenAsc => {
-                "ORDER BY (SELECT COALESCE(w.last_seen, 0) FROM words w WHERE w.id = wo.word_id) ASC"
+                if single_word {
+                    "ORDER BY (SELECT COALESCE(w.last_seen, 0) FROM words w WHERE w.id = wo.word_id) ASC"
+                } else {
+                    "ORDER BY MIN(COALESCE((SELECT w.last_seen FROM words w WHERE w.id = wo.word_id), 0)) ASC, gl.timestamp ASC"
+                }
             }
             SortBy::DateAsc => "ORDER BY gl.timestamp ASC",
             SortBy::GameName => "ORDER BY gl.game_name, gl.timestamp DESC",
@@ -460,7 +495,7 @@ impl SentenceQuery {
         let select_sql = format!(
             "SELECT gl.id, gl.line_text, gl.game_name, gl.timestamp, gl.translation, gl.audio_path, gl.screenshot_path \
              FROM game_lines gl INNER JOIN word_occurrences wo ON gl.id = wo.line_id \
-             {where_sql} {order_sql} LIMIT ? OFFSET ?"
+             {where_sql} {group_sql} {order_sql} LIMIT ? OFFSET ?"
         );
         params.push((page_size as i64).into());
         params.push((offset as i64).into());
@@ -499,11 +534,19 @@ impl SentenceQuery {
         page: usize,
         page_size: usize,
     ) -> Result<SearchPage> {
-        self.run_streaming_filter(tx, game, page, page_size, true, |text| {
-            matcher.is_match(text)
-        })
+        self.run_streaming_filter(
+            tx,
+            game,
+            page,
+            page_size,
+            true,
+            false,
+            false,
+            |text, _, _| matcher.is_match(text),
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_streaming_filter<F>(
         &self,
         tx: &Transaction<'_>,
@@ -511,10 +554,12 @@ impl SentenceQuery {
         page: usize,
         page_size: usize,
         skip_zero_ts_on_date_filter: bool,
+        select_reading: bool,
+        select_id: bool,
         mut matches: F,
     ) -> Result<SearchPage>
     where
-        F: FnMut(&str) -> bool,
+        F: FnMut(&str, Option<&str>, Option<&str>) -> bool,
     {
         let mut where_sql = String::from("WHERE line_text IS NOT NULL AND line_text != ''");
         let mut params: Vec<rusqlite::types::Value> = Vec::new();
@@ -538,11 +583,20 @@ impl SentenceQuery {
             }
         }
 
+        let reading_col = if select_reading { ", line_reading" } else { "" };
+        let id_col = if select_id { ", id" } else { "" };
+        let read_opt_str = |row: &Row<'_>, idx: usize| -> Option<String> {
+            match row.get_ref(idx).ok()? {
+                ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(str::to_owned),
+                _ => None,
+            }
+        };
+
         let offset = page.saturating_sub(1).saturating_mul(page_size);
         let (total, page_rowids) = match self.sort {
             SortBy::GameName => {
                 let sql = format!(
-                    "SELECT rowid, line_text, COALESCE(game_name, ''), COALESCE(CAST(timestamp AS REAL), 0.0) \
+                    "SELECT rowid, line_text, COALESCE(game_name, ''), COALESCE(CAST(timestamp AS REAL), 0.0){reading_col}{id_col} \
                      FROM game_lines {where_sql}"
                 );
                 let mut stmt = tx.prepare(&sql)?;
@@ -555,7 +609,21 @@ impl SentenceQuery {
                     let Ok(text) = std::str::from_utf8(bytes) else {
                         continue;
                     };
-                    if text.is_empty() || !matches(text) {
+                    let reading = if select_reading {
+                        match row.get_ref(4)? {
+                            ValueRef::Text(b) => std::str::from_utf8(b).ok(),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let id_idx = 4 + usize::from(select_reading);
+                    let line_id = if select_id {
+                        read_opt_str(row, id_idx)
+                    } else {
+                        None
+                    };
+                    if text.is_empty() || !matches(text, reading, line_id.as_deref()) {
                         continue;
                     }
                     let rowid: i64 = row.get(0)?;
@@ -573,7 +641,9 @@ impl SentenceQuery {
                 (total, rowids)
             }
             SortBy::LengthDesc | SortBy::LengthAsc => {
-                let sql = format!("SELECT rowid, line_text FROM game_lines {where_sql}");
+                let sql = format!(
+                    "SELECT rowid, line_text{reading_col}{id_col} FROM game_lines {where_sql}"
+                );
                 let mut stmt = tx.prepare(&sql)?;
                 let mut rows = stmt.query(params_from_iter(params.iter()))?;
                 let mut hits: Vec<(usize, i64)> = Vec::new();
@@ -584,7 +654,21 @@ impl SentenceQuery {
                     let Ok(text) = std::str::from_utf8(bytes) else {
                         continue;
                     };
-                    if text.is_empty() || !matches(text) {
+                    let reading = if select_reading {
+                        match row.get_ref(2)? {
+                            ValueRef::Text(b) => std::str::from_utf8(b).ok(),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let id_idx = 2 + usize::from(select_reading);
+                    let line_id = if select_id {
+                        read_opt_str(row, id_idx)
+                    } else {
+                        None
+                    };
+                    if text.is_empty() || !matches(text, reading, line_id.as_deref()) {
                         continue;
                     }
                     let rowid: i64 = row.get(0)?;
@@ -606,7 +690,7 @@ impl SentenceQuery {
             | SortBy::LastSeenAsc
             | SortBy::Other => {
                 let sql = format!(
-                    "SELECT rowid, line_text, COALESCE(CAST(timestamp AS REAL), 0.0) \
+                    "SELECT rowid, line_text, COALESCE(CAST(timestamp AS REAL), 0.0){reading_col}{id_col} \
                      FROM game_lines {where_sql}"
                 );
                 let mut stmt = tx.prepare(&sql)?;
@@ -619,7 +703,21 @@ impl SentenceQuery {
                     let Ok(text) = std::str::from_utf8(bytes) else {
                         continue;
                     };
-                    if text.is_empty() || !matches(text) {
+                    let reading = if select_reading {
+                        match row.get_ref(3)? {
+                            ValueRef::Text(b) => std::str::from_utf8(b).ok(),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    let id_idx = 3 + usize::from(select_reading);
+                    let line_id = if select_id {
+                        read_opt_str(row, id_idx)
+                    } else {
+                        None
+                    };
+                    if text.is_empty() || !matches(text, reading, line_id.as_deref()) {
                         continue;
                     }
                     let rowid: i64 = row.get(0)?;
@@ -662,10 +760,25 @@ impl SentenceQuery {
         // Avoid two full-table SQLite LIKE scans (COUNT + ORDER BY) when the
         // query has no SQLite wildcards by scanning once in Rust.
         if !query.is_empty() && !query.contains('%') && !query.contains('_') {
-            let matcher = SubstringMatcher::new(query);
-            return self.run_streaming_filter(tx, game, page, page_size, false, |text| {
-                matcher.is_match(text)
-            });
+            let jp = JapaneseSearchQuery::new(query);
+            let select_reading =
+                jp.reading_hiragana.is_some() && has_line_reading_column(tx);
+            let fallback_ids = load_word_reading_fallback_line_ids(tx, &jp, select_reading)?;
+            let select_id = !fallback_ids.is_empty();
+            return self.run_streaming_filter(
+                tx,
+                game,
+                page,
+                page_size,
+                false,
+                select_reading,
+                select_id,
+                |text, reading, line_id| {
+                    jp.matches_line(text, reading)
+                        || (reading.is_none()
+                            && line_id.is_some_and(|id| fallback_ids.contains(id)))
+                },
+            );
         }
         let mut where_sql = String::from("WHERE ");
         let mut params: Vec<rusqlite::types::Value> = Vec::new();
@@ -847,6 +960,52 @@ impl DuplicateQuery {
     }
 }
 
+fn load_word_reading_fallback_line_ids(
+    tx: &Transaction<'_>,
+    jp: &JapaneseSearchQuery,
+    has_reading_col: bool,
+) -> Result<HashSet<String>> {
+    let (Some(ref hira), Some(ref kata)) = (&jp.reading_hiragana, &jp.reading_katakana) else {
+        return Ok(HashSet::new());
+    };
+    if !table_exists(tx, "words")? || !table_exists(tx, "word_occurrences")? {
+        return Ok(HashSet::new());
+    }
+    if has_reading_col {
+        let has_missing: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM game_lines WHERE line_reading IS NULL AND line_text IS NOT NULL AND line_text != '' LIMIT 1)",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_missing {
+            return Ok(HashSet::new());
+        }
+    }
+    let mut word_stmt = tx.prepare(
+        "SELECT id FROM words WHERE reading LIKE ?1 ESCAPE '\\' OR reading LIKE ?2 ESCAPE '\\' LIMIT 500",
+    )?;
+    let word_ids: Vec<i64> = word_stmt
+        .query_map(rusqlite::params![escape_like(kata), escape_like(hira)], |r| {
+            r.get(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if word_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let ph = vec!["?"; word_ids.len()].join(",");
+    let sql = format!("SELECT DISTINCT line_id FROM word_occurrences WHERE word_id IN ({ph})");
+    let mut occ_stmt = tx.prepare(&sql)?;
+    let mut rows = occ_stmt.query(params_from_iter(word_ids.iter().copied()))?;
+    let mut ids = HashSet::new();
+    while let Some(row) = rows.next()? {
+        let id = value_to_string(row.get_ref(0)?);
+        if !id.is_empty() {
+            ids.insert(id);
+        }
+    }
+    Ok(ids)
+}
+
 enum TokenizedError {
     SchemaMissing,
     Other(Box<dyn std::error::Error + Send + Sync>),
@@ -858,5 +1017,145 @@ fn is_schema_error(err: &rusqlite::Error) -> bool {
             msg.contains("no such table") || msg.contains("no such column")
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_search_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE game_lines (
+                id TEXT PRIMARY KEY,
+                game_name TEXT,
+                line_text TEXT,
+                timestamp REAL,
+                translation TEXT,
+                audio_path TEXT,
+                screenshot_path TEXT,
+                line_reading TEXT
+             );
+             CREATE TABLE words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                word TEXT UNIQUE,
+                reading TEXT,
+                pos TEXT,
+                last_seen REAL
+             );
+             CREATE TABLE word_occurrences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                word_id TEXT,
+                line_id TEXT
+             );
+             INSERT INTO game_lines VALUES
+                ('l1', 'GameA', 'それは適当に選んだ', 100.0, '', '', '', 'それはてきとうにえらんだ'),
+                ('l2', 'GameA', '敵党が勝った', 200.0, '', '', '', 'てきとうがかった'),
+                ('l3', 'GameA', 'てきとうにやる', 300.0, '', '', '', ''),
+                ('l4', 'GameA', '学校へ行く', 400.0, '', '', '', NULL);
+             INSERT INTO words(id, word, reading, pos, last_seen) VALUES
+                (1, '適当', 'テキトウ', '形状詞', 100.0),
+                (2, 'てきとう', 'テキトウ', '名詞', 300.0),
+                (3, '学校', 'ガッコウ', '名詞', 400.0);
+             INSERT INTO word_occurrences(word_id, line_id) VALUES
+                ('1', 'l1'),
+                ('2', 'l3'),
+                ('3', 'l4');",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn sentence_search_matches_romaji_hiragana_and_preserves_exact_kanji() {
+        let mut conn = setup_search_db();
+        let tx = conn.transaction().unwrap();
+
+        let romaji = SentenceQuery {
+            query: "tekitou".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateAsc,
+            page: 1,
+            page_size: 20,
+            use_regex: false,
+            use_tokenized: false,
+        }
+        .run(&tx)
+        .unwrap();
+        let ids: Vec<&str> = romaji["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["l1", "l2", "l3"]);
+
+        let exact_kanji = SentenceQuery {
+            query: "適当".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateAsc,
+            page: 1,
+            page_size: 20,
+            use_regex: false,
+            use_tokenized: false,
+        }
+        .run(&tx)
+        .unwrap();
+        let kanji_ids: Vec<&str> = exact_kanji["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(kanji_ids, vec!["l1"]);
+
+        // Fallback via words/word_occurrences while line_reading IS NULL (TEXT word_id affinity)
+        let fallback = SentenceQuery {
+            query: "gakkou".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateAsc,
+            page: 1,
+            page_size: 20,
+            use_regex: false,
+            use_tokenized: false,
+        }
+        .run(&tx)
+        .unwrap();
+        let fb_ids: Vec<&str> = fallback["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(fb_ids, vec!["l4"]);
+
+        // Tokenized Word Search resolves romaji/hiragana -> kanji word_ids
+        let tokenized = SentenceQuery {
+            query: "tekitou".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateAsc,
+            page: 1,
+            page_size: 20,
+            use_regex: false,
+            use_tokenized: true,
+        }
+        .run(&tx)
+        .unwrap();
+        let tok_ids: Vec<&str> = tokenized["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(tok_ids, vec!["l1", "l3"]);
     }
 }

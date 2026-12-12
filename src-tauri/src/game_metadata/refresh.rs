@@ -205,6 +205,8 @@ pub(crate) async fn sync(
 }
 
 pub(super) fn notify_characters(app: &AppHandle, id: &str, generation: u64, reason: &str) {
+    let linked = (!reason.starts_with("jiten-update:")).then_some(id);
+    app.state::<crate::reader_service::characters::Updates>().changed(linked);
     dictionary::queue(app, dictionary::Selection::Game(id, generation));
     app.state::<crate::text_intake::Intake>()
         .overlay_event(json!({

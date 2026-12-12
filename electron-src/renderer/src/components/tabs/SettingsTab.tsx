@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc, sendIpc } from "../../lib/ipc";
+import { DEFAULT_VISIBLE_TABS, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
 import type {
   AppSettings,
-  ControlledTab,
   UpdateStatusSnapshot,
   UpdateTargetStatus,
 } from "../../types/models";
@@ -56,7 +56,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   runOverlayWithActiveGame: false,
   quitOnWindowClose: false,
   textCaptureWizardEnabled: true,
-  visibleTabs: ["launcher", "stats", "console"],
+  visibleTabs: DEFAULT_VISIBLE_TABS,
   statsEndpoint: "overview",
   databaseBackupEnabled: false,
   databaseBackupDirectory: "",
@@ -89,7 +89,7 @@ const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
 };
 
 const VISIBLE_TAB_OPTIONS: Array<{ id: ControlledTab; labelKey: string }> = [
-  { id: "speech", labelKey: "settings.visibility.tabSpeech" },
+  { id: "speech", labelKey: "speechRecognition.title" },
   { id: "launcher", labelKey: "settings.visibility.tabGameSettings" },
   { id: "stats", labelKey: "settings.visibility.tabStats" },
   { id: "console", labelKey: "settings.visibility.tabConsole" },
@@ -390,9 +390,7 @@ function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppS
   }
 
   const visibleTabs = Array.isArray(value.visibleTabs)
-    ? value.visibleTabs.filter((tab): tab is ControlledTab =>
-        ["speech", "launcher", "stats", "console"].includes(tab),
-      )
+    ? value.visibleTabs.filter(isControlledTab)
     : DEFAULT_SETTINGS.visibleTabs;
 
   return {
@@ -523,6 +521,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
 
   const [workspaceView, setWorkspaceView] = useState<SettingsView>("general");
   const nativeEditor = window.gsmEnv?.shell === "tauri";
+  const [isDevBuild, setIsDevBuild] = useState(false);
   const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
   const [category, setCategory] = useState<"desktop" | "mining">("desktop");
   const [miningVisited, setMiningVisited] = useState(false);
@@ -622,10 +621,13 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
       }
       const result = await invokeIpc<{
         success?: boolean;
-        settings?: Partial<AppSettings>;
+        settings?: Partial<AppSettings> & { isDev?: boolean };
       }>("settings.saveSettings", nextSettings);
 
       if (result?.settings) {
+        if (typeof result.settings.isDev === "boolean") {
+          setIsDevBuild(result.settings.isDev);
+        }
         const normalized = normalizeSettings(result.settings);
         setSettings(normalized);
         setCustomPackageDraft(normalized.customPythonPackage);
@@ -660,7 +662,10 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
 
     const load = async () => {
       try {
-        const fetchedSettings = await invokeIpc<Partial<AppSettings>>("settings.getSettings");
+        const fetchedSettings = await invokeIpc<Partial<AppSettings> & { isDev?: boolean }>(
+          "settings.getSettings",
+        );
+        setIsDevBuild(Boolean(fetchedSettings?.isDev));
         const normalized = normalizeSettings(fetchedSettings);
         setSettings(normalized);
         setCustomPackageDraft(normalized.customPythonPackage);
@@ -1294,6 +1299,11 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
                         <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
                         <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime">
+                            {t("settings.desktop.iconMetalSlime")}
+                          </option>
+                        )}
                         <option value="gsm_cute[tray]">
                           {t("settings.desktop.iconAnimeGirlTray")}
                         </option>
@@ -1303,6 +1313,11 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         <option value="gsm_cursed[tray]">
                           {t("settings.desktop.iconCursedTray")}
                         </option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime[tray]">
+                            {t("settings.desktop.iconMetalSlimeTray")}
+                          </option>
+                        )}
                         <option value="random">{t("settings.desktop.iconRandom")}</option>
                         <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
                       </select>

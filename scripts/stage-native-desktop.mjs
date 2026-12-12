@@ -7,6 +7,7 @@ import {includeSource, stageChangelog, auditNativePackage} from './native-packag
 import {packageAgentRuntime} from './package-agent-runtime.mjs';
 import {buildScreenAI} from './build-screenai.mjs';
 import {buildYomitan} from './yomitan-integration.mjs';
+import {buildOwotan} from './owotan-integration.mjs';
 import {buildJitenReader} from './jiten-reader-integration.mjs';
 import {macSidecarSource, nativeTargetDirectory} from './native-paths.mjs';
 
@@ -21,7 +22,7 @@ async function copy(source,target,filter) {
   await fs.cp(source,target,{recursive:true,filter});
 }
 export async function stageNativeDesktop({portablePreview = false} = {}) {
-  await Promise.all([buildYomitan(), buildJitenReader()]);
+  await Promise.all([buildYomitan(), buildJitenReader(), buildOwotan()]);
   const parent=path.dirname(destination);await fs.mkdir(parent,{recursive:true});
   if(await fs.realpath(parent)!==path.join(await fs.realpath(root),'build','native-desktop'))throw Error('Unexpected native staging directory');
   const marker=path.join(parent,'.gsm-native-stage');

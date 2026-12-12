@@ -22,6 +22,6 @@ import {importCharacterDictionary} from './gsm-character-dictionary.js';
 export class Offscreen extends UpstreamOffscreen {
     constructor() {
         super();
-        this._apiMap.set('gsmImportCharacterDictionaryOffscreen', importCharacterDictionary);
+        this._apiMap.set('gsmImportCharacterDictionaryOffscreen', params => importCharacterDictionary(params, this._dictionaryDatabase));
     }
 }

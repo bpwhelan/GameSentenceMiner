@@ -157,9 +157,8 @@ impl CoverageExclusions {
     }
 
     fn ignores_class(&self, class: &str) -> bool {
-        self.classes
-            .iter()
-            .any(|name| class.eq_ignore_ascii_case(name))
+        class == crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL
+            || self.classes.iter().any(|name| class.eq_ignore_ascii_case(name))
     }
 
     fn ignores_image(&self, image: &std::path::Path) -> bool {
@@ -638,6 +637,15 @@ mod tests {
         assert!(!rules.ignores_class(""));
         assert!(!rules.ignores_class("Vendor OSD.exe"));
         assert!(!rules.ignores_image(Path::new("IndicatorWindow")));
+    }
+
+    #[test]
+    fn text_feed_is_always_excluded_from_game_coverage() {
+        for rules in ["", "class:IndicatorWindow"] {
+            let exclusions = super::CoverageExclusions::parse(rules);
+            assert!(exclusions.ignores_class(crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL));
+            assert!(!exclusions.ignores_class("Chrome_WidgetWin_1"));
+        }
     }
 
     #[test]

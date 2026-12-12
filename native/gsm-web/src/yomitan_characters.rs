@@ -37,7 +37,7 @@ struct Revision<'a> {
     version: u8,
 }
 
-fn index(games: &[Game], count: usize, spoiler: u8, port: u16) -> Result<Value> {
+fn index(games: &[Game], count: usize, spoiler: u8, port: u16, q: &Query<'_>) -> Result<Value> {
     let mut digest = Sha256::new();
     {
         let mut buffered = BufWriter::new(&mut digest);
@@ -45,7 +45,7 @@ fn index(games: &[Game], count: usize, spoiler: u8, port: u16) -> Result<Value> 
             game_count: count,
             games,
             spoiler_level: spoiler,
-            version: 2,
+            version: 3,
         }
         .serialize(&mut Serializer::with_formatter(
             &mut buffered,
@@ -67,7 +67,16 @@ fn index(games: &[Game], count: usize, spoiler: u8, port: u16) -> Result<Value> 
         description.push_str(&game.title);
         separator = ", ";
     }
-    let query = format!("game_count={count}&spoiler_level={spoiler}");
+    let mut params = form_urlencoded::Serializer::new(String::new());
+    params
+        .append_pair("game_count", &count.to_string())
+        .append_pair("spoiler_level", &spoiler.to_string());
+    for key in ["scene", "linked", "managed"] {
+        if let Some(value) = q.get(key) {
+            params.append_pair(key, value);
+        }
+    }
+    let query = params.finish();
     Ok(json!({
         "title":"GSM Character Dictionary","revision":revision,"format":3,"author":"GameSentenceMiner",
         "description":description,"isUpdatable":true,
@@ -90,10 +99,12 @@ impl Reports {
             .flatten()
             .filter(|n| (0..=2).contains(n))
             .unwrap_or(0) as u8;
-        let games = self.history.character_games(&self.database, count)?;
+        let games =
+            self.history
+                .character_games(&self.database, count, q.get("scene"), q.get("linked"))?;
         Ok(Reply {
             status: 200,
-            body: index(&games, count, spoiler, self.preferences()?.port)?,
+            body: index(&games, count, spoiler, self.preferences()?.port, q)?,
         })
     }
 
@@ -116,10 +127,14 @@ impl Reports {
             "message":format!("spoiler_level must be between 0 and 2, got: {spoiler}"),"action":"Please use a value between 0 (None), 1 (Minor), or 2 (Major)"}),
             );
         }
-        let games = self
-            .history
-            .character_games(&self.database, count as usize)?;
-        if games.is_empty() {
+        let games = self.history.character_games(
+            &self.database,
+            count as usize,
+            q.get("scene"),
+            q.get("linked"),
+        )?;
+        let managed = q.is_true("managed");
+        if games.is_empty() && !managed {
             return error(
                 404,
                 json!({"error":"No games with valid VNDB character data found",
@@ -132,6 +147,7 @@ impl Reports {
             count as usize,
             spoiler as u8,
             self.preferences()?.port,
+            &q,
         )?;
         let cache = self
             .database
@@ -186,12 +202,12 @@ impl Reports {
                     let tail = serde_json::to_vec(&(tag, "", score, [definition], 0, ""))?;
                     names::visit(c, |term, reading| terms.push(term, reading, &tail[1..]))?;
                     if let Some(p) = portrait {
-                        portraits.insert(c["id"].to_string(), p);
+                        portraits.insert(p.path.clone(), p);
                     }
                 }
             }
         }
-        if terms.count == 0 {
+        if terms.count == 0 && !managed {
             let titles = games
                 .iter()
                 .map(|g| {
@@ -209,6 +225,19 @@ impl Reports {
                 "message":format!("Character data validation passed but no entries were created from: {titles}"),
                 "action":"This may indicate a data format issue. Please report this on GitHub."}),
             );
+        }
+        if terms.count == 0 {
+            // Hoshidicts requires a nonempty bank. This self-entry only matches the dictionary's
+            // own title and disappears as soon as there is a cast to look up.
+            let tail = serde_json::to_vec(&(
+                "",
+                "",
+                0,
+                ["Link a game on GSM Home to look up its characters."],
+                0,
+                "",
+            ))?;
+            terms.push("GSM Character Dictionary", "", &tail[1..])?;
         }
         terms.finish_bank()?;
         for (_, portrait) in portraits {
@@ -230,8 +259,9 @@ impl Terms {
             if self.count > 0 {
                 self.finish_bank()?
             }
-            let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
-                .compression_level(Some(1));
+            let options = SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Deflated)
+                .compression_level(Some(6));
             self.archive.start_file(
                 format!("term_bank_{}.json", self.count / 10_000 + 1),
                 options,

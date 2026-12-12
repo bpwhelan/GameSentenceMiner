@@ -104,7 +104,7 @@ pub(super) fn visit(
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
+        .filter_map(|alias| alias.as_str().or_else(|| alias["name"].as_str()))
     {
         if add(alias, &full)? {
             suffixes(alias, &full, &mut add)?;

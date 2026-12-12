@@ -35,7 +35,7 @@ fn sakura_no_uta_keeps_wrapped_dialogue_and_lookup_boxes_in_reading_order() {
         };
         // Reading order must be independent of the engine's enumeration.
         for input in [lines.clone(), lines.iter().rev().cloned().collect()] {
-            let output = pipeline::prepare(input.clone(), "ja", 0., &projection);
+            let output = pipeline::prepare(input.clone(), "ja", &projection);
             let data = output["data"].as_array().unwrap();
             assert_eq!(output["blocks"].as_array().unwrap().len(), 1, "{name}");
             assert_eq!(data.len(), 2, "{name}");

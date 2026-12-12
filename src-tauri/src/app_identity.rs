@@ -4,12 +4,41 @@ use gsm_settings::preferences::Preferences;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::{Manager, WebviewWindow};
 
 const AVAILABLE_ICON_STYLES: [&str; 4] = ["gsm", "gsm_cute", "gsm_jacked", "gsm_cursed"];
+const RARE_ICON_STYLE: &str = "gsm_rare_metal_slime";
+
+pub fn is_dev_only_icon_style(style: &str) -> bool {
+    matches!(
+        strip_style_bracket_suffix(style),
+        "gsm_rare" | "gsm_rare_metal_slime"
+    )
+}
+
+pub fn sanitize_configured_icon_style(style: &str, allow_dev_icons: bool) -> &str {
+    let trimmed = style.trim();
+    if trimmed.is_empty() || (!allow_dev_icons && is_dev_only_icon_style(trimmed)) {
+        "gsm"
+    } else {
+        trimmed
+    }
+}
+
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AppliedWindowIcons {
+    icon_path: PathBuf,
+    dpi: u32,
+    big: isize,
+    small: isize,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SeasonalEvent {
@@ -18,9 +47,21 @@ pub enum SeasonalEvent {
 
 #[derive(Default)]
 pub struct IconPresentation {
-    use_rare_icon: bool,
+    use_rare_icon: AtomicBool,
     random_style: Mutex<String>,
     icon_downloads: Mutex<HashMap<String, Option<Instant>>>,
+    #[cfg(windows)]
+    window_icons: Mutex<HashMap<isize, AppliedWindowIcons>>,
+}
+
+#[cfg(windows)]
+impl Drop for IconPresentation {
+    fn drop(&mut self) {
+        let icons = std::mem::take(self.window_icons.get_mut().unwrap());
+        for entry in icons.into_values() {
+            destroy_windows_icon_pair(entry.big, entry.small);
+        }
+    }
 }
 
 impl IconPresentation {
@@ -29,10 +70,20 @@ impl IconPresentation {
         // ~1% chance matching Electron's `Math.random() < 0.01` rare startup icon.
         let use_rare_icon = roll < 3;
         Self {
-            use_rare_icon,
+            use_rare_icon: AtomicBool::new(use_rare_icon),
             random_style: Mutex::new(String::new()),
             icon_downloads: Mutex::new(HashMap::new()),
+            #[cfg(windows)]
+            window_icons: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn clear_rare_override(&self) {
+        self.use_rare_icon.store(false, Ordering::Relaxed);
+    }
+
+    pub fn use_rare_icon(&self) -> bool {
+        self.use_rare_icon.load(Ordering::Relaxed)
     }
 
     pub fn refresh_random_style(&self, configured_style: &str) {
@@ -126,7 +177,7 @@ pub fn get_window_icon_path(
     let seasonal_style = resolve_seasonal_icon_style(clean_style, seasonal_event);
     let ext = icon_extension();
     if use_rare_icon && seasonal_style == clean_style {
-        return assets_dir.join(format!("gsm_rare.{ext}"));
+        return assets_dir.join(format!("{RARE_ICON_STYLE}.{ext}"));
     }
     assets_dir.join(format!("{seasonal_style}.{ext}"))
 }
@@ -154,13 +205,13 @@ pub fn get_status_tray_icon_path(
 fn read_icon_prefs(app: &tauri::AppHandle) -> (String, bool) {
     let paths = &app.state::<crate::settings::Settings>().paths;
     let prefs = Preferences::new(&paths.active);
-    let style = prefs
+    let raw_style = prefs
         .get("iconStyle")
         .ok()
         .flatten()
         .and_then(|v| v.as_str().map(str::to_owned))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "gsm".into());
+        .unwrap_or_default();
+    let style = sanitize_configured_icon_style(&raw_style, crate::LOCAL_BUILD).to_owned();
     let disabled = prefs
         .get("seasonalEffectsDisabled")
         .ok()
@@ -180,7 +231,7 @@ pub fn current_window_icon_path(app: &tauri::AppHandle) -> PathBuf {
         &configured,
         &resolved,
         active_seasonal_event(disabled),
-        presentation.use_rare_icon,
+        presentation.use_rare_icon(),
     );
     available_icon(app, &desired).unwrap_or_else(|| assets_dir.join(format!("gsm.{}", icon_extension())))
 }
@@ -250,11 +301,13 @@ pub fn current_tray_icon_path(app: &tauri::AppHandle, state_suffix: Option<&str>
 
 pub fn apply_icon_style(app: &tauri::AppHandle, next_icon_style: Option<&str>) -> Result<(), String> {
     if let Some(style) = next_icon_style {
-        let trimmed = if style.trim().is_empty() { "gsm" } else { style.trim() };
+        let trimmed = sanitize_configured_icon_style(style, crate::LOCAL_BUILD);
         let paths = &app.state::<crate::settings::Settings>().paths;
         Preferences::new(&paths.active)
             .patch(&serde_json::json!({ "iconStyle": trimmed }))?;
-        app.state::<IconPresentation>().refresh_random_style(trimmed);
+        let presentation = app.state::<IconPresentation>();
+        presentation.clear_rare_override();
+        presentation.refresh_random_style(trimmed);
     } else {
         let (configured, _) = read_icon_prefs(app);
         app.state::<IconPresentation>().refresh_random_style(&configured);
@@ -264,14 +317,41 @@ pub fn apply_icon_style(app: &tauri::AppHandle, next_icon_style: Option<&str>) -
     Ok(())
 }
 
+pub fn apply_current_window_icon(app: &tauri::AppHandle, window: &WebviewWindow) {
+    let icon_path = current_window_icon_path(app);
+    if icon_path.is_file() {
+        apply_window_icon(app, window, &icon_path, true);
+    }
+}
+
 pub fn refresh_icon_presentation(app: &tauri::AppHandle) {
     let icon_path = current_window_icon_path(app);
     if icon_path.is_file() {
-        if let Some(hub) = crate::desktop_state::find_hub_window(app) {
-            if let Ok(image) = crate::native::icon_from_path(&icon_path) {
-                let _ = hub.set_icon(image);
+        let hub = crate::desktop_state::find_hub_window(app);
+        let hub_label = hub.as_ref().map(|w| w.label().to_owned());
+        if let Some(ref hub_window) = hub {
+            apply_window_icon(app, hub_window, &icon_path, true);
+        }
+        for label in crate::desktop_state::desktop_window_labels(app) {
+            if hub_label.as_deref() == Some(label.as_str()) {
+                continue;
             }
-            apply_window_app_details(app, &hub, &icon_path);
+            if let Some(window) = app.get_webview_window(&label) {
+                apply_window_icon(app, &window, &icon_path, true);
+            }
+        }
+        for (label, window) in app.webview_windows() {
+            if hub_label.as_deref() == Some(label.as_str()) {
+                continue;
+            }
+            if app
+                .state::<crate::desktop_state::DesktopState>()
+                .window_scope(&label)
+                .as_deref()
+                == Some("card-dialog")
+            {
+                apply_window_icon(app, &window, &icon_path, true);
+            }
         }
     }
     crate::tray::refresh_presentation(app);
@@ -285,6 +365,26 @@ pub fn get_windows_app_id(is_packaged: bool) -> &'static str {
     } else {
         // The old Electron development shortcut may still claim the `.dev` ID.
         "com.beangate.gamesentenceminer.desktop.dev"
+    }
+}
+
+/// Gives non-default icons a style-scoped Windows AppUserModelID so Windows 11's
+/// taskbar does not override the window icon with a cached Start Menu or
+/// ImplicitAppShortcuts `.lnk` icon bound to the base default ID.
+pub fn get_windows_window_app_id(is_packaged: bool, icon_path: &Path) -> String {
+    let base = get_windows_app_id(is_packaged);
+    let stem = icon_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("gsm");
+    let sanitized: String = stem
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        .collect();
+    if sanitized.is_empty() || sanitized.eq_ignore_ascii_case("gsm") {
+        base.to_owned()
+    } else {
+        format!("{base}.{sanitized}")
     }
 }
 
@@ -313,13 +413,18 @@ pub fn quote_windows_argument(arg: &str) -> String {
     out
 }
 
-pub fn init_process_identity(_app: &tauri::AppHandle) {
+pub fn init_process_identity(app: &tauri::AppHandle) {
     #[cfg(windows)]
     {
         use windows::core::HSTRING;
         use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-        let app_id = get_windows_app_id(!crate::LOCAL_BUILD);
+        let icon_path = current_window_icon_path(app);
+        let app_id = get_windows_window_app_id(!crate::LOCAL_BUILD, &icon_path);
         let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(app_id)) };
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
     }
     #[cfg(all(target_os = "linux", not(feature = "portable-preview")))]
     {
@@ -327,95 +432,366 @@ pub fn init_process_identity(_app: &tauri::AppHandle) {
     }
 }
 
-pub fn apply_window_app_details(
+pub fn normalize_windows_shell_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        stripped.to_owned()
+    } else {
+        raw.into_owned()
+    }
+}
+
+#[cfg(windows)]
+fn destroy_windows_icon_pair(big: isize, small: isize) {
+    use std::ffi::c_void;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
+
+    unsafe {
+        if big != 0 {
+            let _ = DestroyIcon(HICON(big as *mut c_void));
+        }
+        if small != 0 && small != big {
+            let _ = DestroyIcon(HICON(small as *mut c_void));
+        }
+    }
+}
+
+#[cfg(windows)]
+fn load_windows_hicon(
+    icon_path: &Path,
+    cx: i32,
+    cy: i32,
+) -> Option<windows::Win32::UI::WindowsAndMessaging::HICON> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, HICON, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE,
+    };
+
+    let wide: Vec<u16> = icon_path
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let (req_cx, req_cy, flags) = if cx > 0 && cy > 0 {
+        (cx, cy, LR_LOADFROMFILE)
+    } else {
+        (0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+    };
+    let handle = unsafe {
+        LoadImageW(
+            None,
+            PCWSTR(wide.as_ptr()),
+            IMAGE_ICON,
+            req_cx,
+            req_cy,
+            flags,
+        )
+        .or_else(|_| {
+            if req_cx > 0 && req_cy > 0 {
+                LoadImageW(
+                    None,
+                    PCWSTR(wide.as_ptr()),
+                    IMAGE_ICON,
+                    0,
+                    0,
+                    LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                )
+            } else {
+                Err(windows::core::Error::empty())
+            }
+        })
+    }
+    .ok()?;
+    if handle.is_invalid() {
+        return None;
+    }
+    Some(HICON(handle.0))
+}
+
+#[cfg(windows)]
+unsafe fn set_windows_app_details_on_hwnd(
+    hwnd: windows::Win32::Foundation::HWND,
+    relaunch_cmd: &str,
+    icon_resource: &str,
+    app_id: &str,
+) -> windows::core::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{GUID, PWSTR};
+    use windows::Win32::Foundation::PROPERTYKEY;
+    use windows::Win32::System::Com::CoTaskMemAlloc;
+    use windows::Win32::System::Com::StructuredStorage::{
+        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+    };
+    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+
+    let store = SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd)?;
+
+    const PKEY_AUMID_FMTID: GUID = GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3);
+    let set_str = |pid: u32, val: &str| -> windows::core::Result<()> {
+        let wide: Vec<u16> = std::ffi::OsStr::new(val)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let byte_len = wide.len() * 2;
+        let ptr = CoTaskMemAlloc(byte_len) as *mut u16;
+        if ptr.is_null() {
+            return Err(windows::core::Error::from_hresult(
+                windows::Win32::Foundation::E_OUTOFMEMORY,
+            ));
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        let pv = PROPVARIANT {
+            Anonymous: PROPVARIANT_0 {
+                Anonymous: std::mem::ManuallyDrop::new(PROPVARIANT_0_0 {
+                    vt: VT_LPWSTR,
+                    wReserved1: 0,
+                    wReserved2: 0,
+                    wReserved3: 0,
+                    Anonymous: PROPVARIANT_0_0_0 {
+                        pwszVal: PWSTR(ptr),
+                    },
+                }),
+            },
+        };
+        let key = PROPERTYKEY {
+            fmtid: PKEY_AUMID_FMTID,
+            pid,
+        };
+        let res = store.SetValue(&key, &pv);
+        let mut pv_mut = pv;
+        let _ = windows::Win32::System::Com::StructuredStorage::PropVariantClear(&mut pv_mut);
+        res
+    };
+
+    set_str(2, relaunch_cmd)?;
+    set_str(4, "GameSentenceMiner")?;
+    set_str(3, icon_resource)?;
+    // Setting the ID last tells Explorer to rebind the taskbar button.
+    set_str(5, app_id)?;
+    store.Commit()?;
+    Ok(())
+}
+
+#[cfg(windows)]
+unsafe fn refresh_windows_taskbar_tab(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
+
+    if !IsWindowVisible(hwnd).as_bool() {
+        return;
+    }
+    let was_foreground = GetForegroundWindow() == hwnd;
+    let Ok(taskbar): windows::core::Result<ITaskbarList> =
+        CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+    else {
+        return;
+    };
+    if taskbar.HrInit().is_ok() {
+        let _ = taskbar.DeleteTab(hwnd);
+        let _ = taskbar.AddTab(hwnd);
+        if was_foreground {
+            let _ = taskbar.ActivateTab(hwnd);
+        }
+    }
+}
+
+pub fn window_hwnd_key(window: &WebviewWindow) -> isize {
+    #[cfg(windows)]
+    {
+        window.hwnd().map_or(0, |h| h.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        0
+    }
+}
+
+pub fn clear_window_icons(app: &tauri::AppHandle, hwnd_key: isize) {
+    #[cfg(windows)]
+    {
+        if hwnd_key == 0 {
+            return;
+        }
+        if let Some(presentation) = app.try_state::<IconPresentation>() {
+            if let Some(prev) = presentation.window_icons.lock().unwrap().remove(&hwnd_key) {
+                destroy_windows_icon_pair(prev.big, prev.small);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, hwnd_key);
+    }
+}
+
+pub fn apply_window_icon(
     app: &tauri::AppHandle,
     window: &WebviewWindow,
     icon_path: &Path,
+    update_app_details: bool,
 ) {
     #[cfg(windows)]
     {
-        let profile_dir = app.state::<crate::desktop_state::DesktopState>().profile_dir.clone();
-        let executable = std::env::current_exe().unwrap_or_default();
-        let mut command_parts = vec![executable.to_string_lossy().into_owned()];
-        if let Some(profile) = profile_dir.as_deref() {
-            command_parts.push("-profile".into());
-            command_parts.push(profile.to_string_lossy().into_owned());
-        }
-        let relaunch_cmd = command_parts
-            .iter()
-            .map(|p| quote_windows_argument(p))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let app_id = get_windows_app_id(!crate::LOCAL_BUILD).to_owned();
-        let icon_resource = format!("{},0", icon_path.to_string_lossy());
+        let app_handle = app.clone();
         let target = window.clone();
+        let icon_path = icon_path.to_path_buf();
+        let app_details = update_app_details.then(|| {
+            let profile_dir = app
+                .state::<crate::desktop_state::DesktopState>()
+                .profile_dir
+                .clone();
+            let executable = std::env::current_exe().unwrap_or_default();
+            let mut command_parts = vec![normalize_windows_shell_path(&executable)];
+            if let Some(profile) = profile_dir.as_deref() {
+                command_parts.push("-profile".into());
+                command_parts.push(normalize_windows_shell_path(profile));
+            }
+            let relaunch_cmd = command_parts
+                .iter()
+                .map(|p| quote_windows_argument(p))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let app_id = get_windows_window_app_id(!crate::LOCAL_BUILD, &icon_path);
+            let icon_resource = format!("{},0", normalize_windows_shell_path(&icon_path));
+            (relaunch_cmd, icon_resource, app_id)
+        });
         let _ = window.run_on_main_thread(move || {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::HiDpi::{
+                GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SendMessageW, SetWindowPos, ICON_BIG, ICON_SMALL, SM_CXICON, SM_CXSMICON,
+                SM_CYICON, SM_CYSMICON, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER, WM_SETICON,
+            };
+
             let Ok(hwnd) = target.hwnd() else {
                 return;
             };
-            unsafe {
-                use std::os::windows::ffi::OsStrExt;
-                use windows::core::{GUID, PWSTR};
-                use windows::Win32::Foundation::PROPERTYKEY;
-                use windows::Win32::System::Com::CoTaskMemAlloc;
-                use windows::Win32::System::Com::StructuredStorage::{
-                    PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
-                };
-                use windows::Win32::System::Variant::VT_LPWSTR;
-                use windows::Win32::UI::Shell::PropertiesSystem::{
-                    IPropertyStore, SHGetPropertyStoreForWindow,
-                };
+            let hwnd_key = hwnd.0 as isize;
+            let dpi = unsafe {
+                let win_dpi = GetDpiForWindow(hwnd);
+                if win_dpi != 0 {
+                    win_dpi
+                } else {
+                    let sys_dpi = GetDpiForSystem();
+                    if sys_dpi != 0 { sys_dpi } else { 96 }
+                }
+            };
 
-                let Ok(store) = SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd) else {
+            if let Some(presentation) = app_handle.try_state::<IconPresentation>() {
+                let guard = presentation.window_icons.lock().unwrap();
+                if guard
+                    .get(&hwnd_key)
+                    .is_some_and(|applied| applied.icon_path == icon_path && applied.dpi == dpi)
+                {
                     return;
-                };
+                }
+            }
 
-                const PKEY_AUMID_FMTID: GUID = GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3);
-                let set_str = |pid: u32, val: &str| {
-                    let wide: Vec<u16> = std::ffi::OsStr::new(val)
-                        .encode_wide()
-                        .chain(Some(0))
-                        .collect();
-                    let byte_len = wide.len() * 2;
-                    let ptr = CoTaskMemAlloc(byte_len) as *mut u16;
-                    if ptr.is_null() {
-                        return;
-                    }
-                    std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-                    let pv = PROPVARIANT {
-                        Anonymous: PROPVARIANT_0 {
-                            Anonymous: std::mem::ManuallyDrop::new(PROPVARIANT_0_0 {
-                                vt: VT_LPWSTR,
-                                wReserved1: 0,
-                                wReserved2: 0,
-                                wReserved3: 0,
-                                Anonymous: PROPVARIANT_0_0_0 {
-                                    pwszVal: PWSTR(ptr),
-                                },
-                            }),
+            // Tauri's `set_icon` only calls tao's `set_window_icon` (`ICON_SMALL` / titlebar)
+            // and never updates `ICON_BIG`, leaving the Windows taskbar stuck on the exe default.
+            // Load DPI-native big and small HICONs directly from the `.ico` and set both.
+            let (big_cx, big_cy, small_cx, small_cy) = unsafe {
+                (
+                    GetSystemMetricsForDpi(SM_CXICON, dpi),
+                    GetSystemMetricsForDpi(SM_CYICON, dpi),
+                    GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+                    GetSystemMetricsForDpi(SM_CYSMICON, dpi),
+                )
+            };
+            let big = load_windows_hicon(&icon_path, big_cx, big_cy);
+            let small = load_windows_hicon(&icon_path, small_cx, small_cy);
+
+            let mut icon_path_changed = false;
+            if let (Some(big_icon), Some(small_icon)) = (big, small) {
+                unsafe {
+                    SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(ICON_BIG as usize)),
+                        Some(LPARAM(big_icon.0 as isize)),
+                    );
+                    SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(ICON_SMALL as usize)),
+                        Some(LPARAM(small_icon.0 as isize)),
+                    );
+                }
+                let prev = app_handle.try_state::<IconPresentation>().and_then(|p| {
+                    p.window_icons.lock().unwrap().insert(
+                        hwnd_key,
+                        AppliedWindowIcons {
+                            icon_path: icon_path.clone(),
+                            dpi,
+                            big: big_icon.0 as isize,
+                            small: small_icon.0 as isize,
                         },
-                    };
-                    let key = PROPERTYKEY {
-                        fmtid: PKEY_AUMID_FMTID,
-                        pid,
-                    };
-                    let _ = store.SetValue(&key, &pv);
-                    let mut pv_mut = pv;
-                    let _ = windows::Win32::System::Com::StructuredStorage::PropVariantClear(&mut pv_mut);
-                };
+                    )
+                });
+                if let Some(old) = prev {
+                    icon_path_changed = old.icon_path != icon_path;
+                    destroy_windows_icon_pair(old.big, old.small);
+                }
+            } else {
+                destroy_windows_icon_pair(
+                    big.map_or(0, |h| h.0 as isize),
+                    small.map_or(0, |h| h.0 as isize),
+                );
+                if let Ok(image) = crate::native::icon_from_path(&icon_path) {
+                    let _ = target.set_icon(image);
+                }
+            }
 
-                set_str(2, &relaunch_cmd);
-                set_str(4, "GameSentenceMiner");
-                set_str(3, &icon_resource);
-                // Setting the ID tells Explorer to refresh the taskbar button.
-                set_str(5, &app_id);
-                let _ = store.Commit();
+            if let Some((relaunch_cmd, icon_resource, app_id)) = app_details {
+                unsafe {
+                    if let Err(err) = set_windows_app_details_on_hwnd(
+                        hwnd,
+                        &relaunch_cmd,
+                        &icon_resource,
+                        &app_id,
+                    ) {
+                        crate::desktop_log::stderr_only(
+                            "identity",
+                            "WARNING",
+                            format!("Failed to update Windows taskbar app details: {err}"),
+                        );
+                    }
+                }
+            }
+
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                if icon_path_changed {
+                    refresh_windows_taskbar_tab(hwnd);
+                }
             }
         });
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, window, icon_path);
+        let _ = (app, update_app_details);
+        if let Ok(image) = crate::native::icon_from_path(icon_path) {
+            let _ = window.set_icon(image);
+        }
     }
 }
 
@@ -559,6 +935,211 @@ mod tests {
             "gsm_cute"
         );
         assert_eq!(strip_style_bracket_suffix("gsm_cute[tray]"), "gsm_cute");
+        assert_eq!(
+            resolve_tray_style_name("gsm_rare_metal_slime", "gsm_cute"),
+            "gsm"
+        );
+        assert_eq!(
+            resolve_tray_style_name("gsm_rare_metal_slime[tray]", "gsm_cute"),
+            "gsm_rare_metal_slime"
+        );
+        assert_eq!(
+            resolve_seasonal_icon_style("gsm_rare_metal_slime", Some(SeasonalEvent::Halloween)),
+            "gsm_rare_metal_slime"
+        );
+        let assets = Path::new("assets");
+        let ext = icon_extension();
+        assert_eq!(
+            get_window_icon_path(assets, "gsm", "", None, true),
+            assets.join(format!("gsm_rare_metal_slime.{ext}"))
+        );
+        assert_eq!(
+            get_window_icon_path(assets, "gsm_rare_metal_slime", "", None, false),
+            assets.join(format!("gsm_rare_metal_slime.{ext}"))
+        );
+        assert_eq!(
+            get_window_icon_path(assets, "gsm_rare_metal_slime[tray]", "", None, false),
+            assets.join(format!("gsm_rare_metal_slime.{ext}"))
+        );
+    }
+
+    #[test]
+    fn restricts_manual_metal_slime_selection_to_dev_builds() {
+        assert_eq!(
+            sanitize_configured_icon_style("gsm_rare_metal_slime", true),
+            "gsm_rare_metal_slime"
+        );
+        assert_eq!(
+            sanitize_configured_icon_style("gsm_rare_metal_slime[tray]", true),
+            "gsm_rare_metal_slime[tray]"
+        );
+        assert_eq!(
+            sanitize_configured_icon_style("gsm_rare_metal_slime", false),
+            "gsm"
+        );
+        assert_eq!(
+            sanitize_configured_icon_style("gsm_rare_metal_slime[tray]", false),
+            "gsm"
+        );
+        assert_eq!(sanitize_configured_icon_style("gsm_rare", false), "gsm");
+        assert_eq!(
+            sanitize_configured_icon_style("gsm_cute[tray]", false),
+            "gsm_cute[tray]"
+        );
+    }
+
+    #[test]
+    fn scopes_windows_app_id_for_non_default_icons() {
+        assert_eq!(
+            get_windows_window_app_id(true, Path::new(r"C:\app\assets\gsm.ico")),
+            get_windows_app_id(true)
+        );
+        assert_eq!(
+            get_windows_window_app_id(false, Path::new(r"G:\GSM\assets\gsm_rare_metal_slime.ico")),
+            format!("{}.gsm_rare_metal_slime", get_windows_app_id(false))
+        );
+        assert_eq!(
+            get_windows_window_app_id(true, Path::new(r"C:\app\assets\gsm_rare_metal_slime.ico")),
+            format!("{}.gsm_rare_metal_slime", get_windows_app_id(true))
+        );
+        assert!(
+            get_windows_window_app_id(false, Path::new(r"G:\GSM\assets\gsm_rare_metal_slime.ico"))
+                .len()
+                <= 128
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn writes_windows_property_store_and_taskbar_hicon_on_hwnd() {
+        use windows::core::{w, GUID};
+        use windows::Win32::Foundation::{LPARAM, PROPERTYKEY, WPARAM};
+        use windows::Win32::System::Com::{
+            CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+        };
+        use windows::Win32::System::Variant::VT_LPWSTR;
+        use windows::Win32::UI::Shell::PropertiesSystem::{
+            IPropertyStore, SHGetPropertyStoreForWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SendMessageW, ICON_BIG, ICON_SMALL, WINDOW_EX_STYLE,
+            WM_GETICON, WM_SETICON, WS_OVERLAPPEDWINDOW,
+        };
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let icon_path = manifest_dir.join("../electron-src/assets/gsm_rare_metal_slime.ico");
+        let icon_resource = format!("{},0", normalize_windows_shell_path(&icon_path));
+        let app_id = get_windows_window_app_id(false, &icon_path);
+        let big = load_windows_hicon(&icon_path, 32, 32).expect("big hicon");
+        let small = load_windows_hicon(&icon_path, 16, 16).expect("small hicon");
+
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let hwnd = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("GSM Icon Test"),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("create test hwnd");
+
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(big.0 as isize)),
+            );
+            SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                Some(LPARAM(small.0 as isize)),
+            );
+            assert_eq!(
+                SendMessageW(hwnd, WM_GETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(0))).0,
+                big.0 as isize
+            );
+            assert_eq!(
+                SendMessageW(hwnd, WM_GETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(0))).0,
+                small.0 as isize
+            );
+
+            set_windows_app_details_on_hwnd(hwnd, "gsm-desktop.exe", &icon_resource, &app_id)
+                .expect("set_windows_app_details_on_hwnd");
+
+            let store = SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd)
+                .expect("read property store");
+            const PKEY_AUMID_FMTID: GUID =
+                GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3);
+            let read_str = |pid: u32| -> String {
+                let key = PROPERTYKEY {
+                    fmtid: PKEY_AUMID_FMTID,
+                    pid,
+                };
+                let mut pv = store.GetValue(&key).expect("GetValue");
+                let text = {
+                    let inner = &pv.Anonymous.Anonymous;
+                    assert_eq!(inner.vt, VT_LPWSTR);
+                    inner.Anonymous.pwszVal.to_string().expect("utf16")
+                };
+                let _ = windows::Win32::System::Com::StructuredStorage::PropVariantClear(&mut pv);
+                text
+            };
+            assert_eq!(read_str(2), "gsm-desktop.exe");
+            assert_eq!(read_str(3), icon_resource);
+            assert_eq!(read_str(4), "GameSentenceMiner");
+            assert_eq!(read_str(5), app_id);
+
+            let _ = DestroyWindow(hwnd);
+            if com.is_ok() {
+                CoUninitialize();
+            }
+        }
+        destroy_windows_icon_pair(big.0 as isize, small.0 as isize);
+    }
+
+    #[test]
+    fn normalizes_windows_verbatim_paths() {
+        assert_eq!(
+            normalize_windows_shell_path(Path::new(r"\\?\C:\Program Files\GSM\gsm_rare_metal_slime.ico")),
+            r"C:\Program Files\GSM\gsm_rare_metal_slime.ico"
+        );
+        assert_eq!(
+            normalize_windows_shell_path(Path::new(r"\\?\UNC\server\share\gsm.ico")),
+            r"\\server\share\gsm.ico"
+        );
+        assert_eq!(
+            normalize_windows_shell_path(Path::new(r"G:\GSM\gsm.ico")),
+            r"G:\GSM\gsm.ico"
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn loads_native_windows_hicons_for_metal_slime_taskbar_and_titlebar() {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for rel in [
+            "../electron-src/assets/gsm_rare_metal_slime.ico",
+            "../electron-src/assets/gsm_rare.ico",
+            "../electron-src/assets/gsm.ico",
+        ] {
+            let path = manifest_dir.join(rel);
+            assert!(path.is_file(), "missing icon fixture: {}", path.display());
+            for size in [16, 24, 32, 48] {
+                let hicon = load_windows_hicon(&path, size, size)
+                    .unwrap_or_else(|| panic!("failed to load {size}px HICON for {rel}"));
+                assert_ne!(hicon.0 as isize, 0);
+                destroy_windows_icon_pair(hicon.0 as isize, 0);
+            }
+        }
     }
 
     #[test]

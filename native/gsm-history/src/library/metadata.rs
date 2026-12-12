@@ -368,3 +368,116 @@ fn write_link(
     tx.commit()?;
     Ok(Some(reply))
 }
+
+impl History {
+    /// Read-only check for whether a scene already resolves to a linked game record.
+    pub fn is_scene_metadata_linked(&self, path: &Path, scene: &str) -> Result<bool> {
+        let scene = scene.trim();
+        if scene.is_empty() || !path.exists() {
+            return Ok(false);
+        }
+        self.with_reader(path, |db| {
+            if !crate::stats::table_exists(db, "games")? {
+                return Ok(false);
+            }
+            let mut id: Option<String> = db
+                .prepare_cached(
+                    "SELECT id FROM games WHERE obs_scene_name=?1 OR title_original=?1
+                     ORDER BY CASE WHEN obs_scene_name=?1 THEN 0 ELSE 1 END, rowid LIMIT 1",
+                )?
+                .query_row([scene], |r| r.get(0))
+                .optional()?;
+            if id.is_none() && crate::stats::table_exists(db, "game_lines")? {
+                id = db
+                    .prepare_cached(
+                        "SELECT id FROM games WHERE id=(SELECT game_id FROM game_lines WHERE game_name=?1 AND game_id != '' LIMIT 1)",
+                    )?
+                    .query_row([scene], |r| r.get(0))
+                    .optional()?;
+            }
+            let Some(id) = id else {
+                return Ok(false);
+            };
+            Ok(Fields::read(db, &id)?.is_some_and(|fields| fields.linked))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use tempfile::tempdir;
+
+    fn setup_db(path: &Path) -> Connection {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE games (
+                id TEXT PRIMARY KEY,
+                title_original TEXT,
+                title_romaji TEXT,
+                title_english TEXT,
+                type TEXT,
+                description TEXT,
+                release_date TEXT,
+                image BLOB,
+                obs_scene_name TEXT,
+                deck_id INTEGER,
+                vndb_id TEXT,
+                anilist_id TEXT,
+                difficulty REAL,
+                character_count INTEGER,
+                genres TEXT,
+                tags TEXT,
+                links TEXT,
+                manual_overrides TEXT
+            );
+            CREATE TABLE game_lines (
+                id TEXT PRIMARY KEY,
+                game_name TEXT,
+                game_id TEXT
+            );",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn detects_linked_and_unlinked_scenes_without_creating_rows() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("gsm.db");
+        let conn = setup_db(&db_path);
+        conn.execute(
+            "INSERT INTO games (id, title_original, obs_scene_name, deck_id, vndb_id, anilist_id, links)
+             VALUES ('g-unlinked', 'Unlinked Game', 'Unlinked Game', NULL, '', '', '[]'),
+                    ('g-jiten', 'Steins;Gate', 'Steins;Gate', 42, '', '', '[]'),
+                    ('g-vndb', 'Tsukihime', 'Tsukihime', NULL, 'v7', '', '[]'),
+                    ('g-igdb', 'Trails', 'Trails', NULL, '', '', '[{\"url\":\"https://www.igdb.com/games/trails\"}]'),
+                    ('g-alias', 'Canonical Name', '', 99, '', '', '[]')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO game_lines (id, game_name, game_id) VALUES ('l1', 'Old Scene Alias', 'g-alias')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let history = History::default();
+        assert!(!history.is_scene_metadata_linked(&db_path, "").unwrap());
+        assert!(!history.is_scene_metadata_linked(&db_path, "Brand New Scene").unwrap());
+        assert!(!history.is_scene_metadata_linked(&db_path, "Unlinked Game").unwrap());
+        assert!(history.is_scene_metadata_linked(&db_path, "Steins;Gate").unwrap());
+        assert!(history.is_scene_metadata_linked(&db_path, "Tsukihime").unwrap());
+        assert!(history.is_scene_metadata_linked(&db_path, "Trails").unwrap());
+        assert!(history.is_scene_metadata_linked(&db_path, "Old Scene Alias").unwrap());
+
+        // Verify read-only check did not insert a row for Brand New Scene.
+        let conn = Connection::open(&db_path).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM games WHERE obs_scene_name='Brand New Scene'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}

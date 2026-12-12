@@ -136,24 +136,22 @@
   },
   "icons/gsm_rare.ico": {
     "source": "electron-src/assets/gsm_rare.ico",
-    "bytes": 152618,
-    "sha256": "1519ab5b3a189414ebc2639d137ae6611bfedbc125046b1cd42cdcb27bb32bfd",
-    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/cc3e429e39c4cce0bf3341910ed53f495571961e/electron-src/assets/gsm_rare.ico"
+    "bytes": 372526,
+    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a"
   },
   "icons/gsm_rare.png": {
     "source": "electron-src/assets/gsm_rare.png",
-    "bytes": 838017,
-    "sha256": "0dafd7a4dff868a6a9ca8d74ddd9691855a0fefe0d70d3e0f5cef2698451fbf4",
-    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/cc3e429e39c4cce0bf3341910ed53f495571961e/electron-src/assets/gsm_rare.png"
+    "bytes": 829867,
+    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829"
   },
   "icons/gsm_rare_metal_slime.ico": {
     "source": "electron-src/assets/gsm_rare_metal_slime.ico",
-    "bytes": 108321,
-    "sha256": "da1858f96830ab2fa1a9f924afafe5a440f7c74352de10c74be12d2cd90154bb"
+    "bytes": 372526,
+    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a"
   },
   "icons/gsm_rare_metal_slime.png": {
     "source": "electron-src/assets/gsm_rare_metal_slime.png",
-    "bytes": 762407,
-    "sha256": "59ba034273a8ee2fa3289e4c8dd83547f397802350f87882c8276a55b4e5201a"
+    "bytes": 829867,
+    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829"
   }
 }

@@ -984,6 +984,7 @@ function getSettingsSnapshot() {
         setupWizardVersion: getSetupWizardVersion(),
         uiMode: getUiMode(),
         hasCompletedSetup: getHasCompletedSetup(),
+        isDev: !app.isPackaged,
     };
 }
 

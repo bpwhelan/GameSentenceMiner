@@ -16,24 +16,28 @@ pub struct Game {
 }
 
 impl History {
-    pub fn character_games(&self, path: &Path, count: usize) -> Result<Vec<Game>> {
+    pub fn character_games(
+        &self,
+        path: &Path,
+        count: usize,
+        scene: Option<&str>,
+        linked: Option<&str>,
+    ) -> Result<Vec<Game>> {
         self.with_reader(path, |db| {
             let tx = db.transaction()?;
             // Sort only row IDs. A character payload can include multiple full-size portraits.
             let mut recent = tx.prepare_cached(
-                "SELECT g.rowid FROM games g LEFT JOIN (
-                     SELECT game_id, MAX(timestamp) AS last_played FROM game_lines
-                     WHERE game_id IS NOT NULL AND game_id != '' GROUP BY game_id
-                 ) played ON played.game_id = g.id
+                "SELECT g.rowid FROM games g
                  WHERE g.vndb_character_data IS NOT NULL AND g.vndb_character_data NOT IN ('','{}')
-                 ORDER BY played.last_played DESC, g.rowid LIMIT 50",
+                 ORDER BY CASE WHEN g.id=?1 THEN 0 WHEN g.obs_scene_name=?2 OR g.title_original=?2 THEN 1 ELSE 2 END,
+                          (SELECT MAX(timestamp) FROM game_lines WHERE game_id = g.id) DESC, g.rowid",
             )?;
             let mut detail = tx.prepare_cached(
                 "SELECT id, COALESCE(NULLIF(title_original,''), NULLIF(title_romaji,''), title_english,''),
                  vndb_character_data FROM games WHERE rowid=?",
             )?;
             let mut games = Vec::new();
-            for row in recent.query_map([], |r| r.get::<_, i64>(0))? {
+            for row in recent.query_map([linked, scene], |r| r.get::<_, i64>(0))? {
                 let game = detail.query_row([row?], |r| {
                     let ValueRef::Text(raw) = r.get_ref(2)? else { return Ok(None) };
                     let Ok(mut data) = serde_json::from_slice::<Value>(raw) else { return Ok(None) };

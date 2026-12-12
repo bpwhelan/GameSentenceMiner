@@ -100,7 +100,7 @@
     "renameProfile": "프로필 이름 변경",
     "deleteProfile": "프로필 삭제",
     "newSceneProfile": "새 장면 프로필",
-    "fields": { "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용", "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
+    "fields": { "anki_tag_tts_cards": "GSM이 합성 음성을 저장할 때 tts 태그 추가", "anki_field_grouping_tags": "다음 태그 중 하나라도 있는 노트 포함", "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용", "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
   },
   "gameLauncher": {
     "mode": "실행 방식",
@@ -194,7 +194,9 @@
       "addGame": "게임 추가",
       "addGameHint": "다른 창, 화면 또는 캡처 카드를 캡처하세요.",
       "overlayHint": "플레이하면서 단어를 찾고 문장을 수집하세요.",
-      "connections": "연결 상태"
+      "connections": "연결 상태",
+      "session": "세션",
+      "profileHelp": "프로필 정보"
     },
     "status": {
       "title": "상태",
@@ -796,9 +798,11 @@
       "iconAnimeGirl": "애니메이션 소녀",
       "iconJacked": "근육질",
       "iconCursed": "저주",
+      "iconMetalSlime": "메탈 슬라임",
       "iconAnimeGirlTray": "애니메이션 소녀 (트레이 아이콘 포함)",
       "iconJackedTray": "근육질 (트레이 아이콘 포함)",
       "iconCursedTray": "저주 (트레이 아이콘 포함)",
+      "iconMetalSlimeTray": "메탈 슬라임 (트레이 아이콘 포함)",
       "iconRandom": "랜덤",
       "iconRandomTray": "랜덤 (트레이 아이콘 포함)",
       "language": "표시 언어 (AI):",
@@ -1648,13 +1652,11 @@
   },
   "speechRecognition": {
     "workspace": {
-      "title": "Windows 음성",
-      "brandHint": "음성 인식",
       "capture": "실시간 대사",
       "captureHelp": "선택한 OBS 장면의 게임에서 음성 대사를 인식합니다.",
       "advanced": "고급 설정",
       "activity": "활동 로그",
-      "navigation": "Windows 음성 보기",
+      "navigation": "음성 인식 보기",
       "session": "음성 인식 세션",
       "unsaved": "저장하지 않은 변경 사항",
       "transcript": "인식된 대사",
@@ -1664,7 +1666,7 @@
       "empty": "음성 인식을 시작하면 여기에 대사가 표시됩니다.",
       "forwarding": "인식된 대사에는 GSM의 텍스트 처리 규칙이 적용됩니다."
     },
-    "title": "Windows Speech Recognition",
+    "title": "음성 인식",
     "subtitle": "Run speech recognition for the current OBS scene and send recognized dialogue through GSM's text pipeline.",
     "experimental": "Experimental · Windows only",
     "loading": "Loading speech recognition workspace...",

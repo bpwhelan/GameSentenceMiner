@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS game_lines (
     note_ids TEXT,
     last_modified TEXT,
     created_at TEXT,
-    tokenized INTEGER DEFAULT 0
+    tokenized INTEGER DEFAULT 0,
+    line_reading TEXT
 );
 
 CREATE TABLE IF NOT EXISTS goals (
