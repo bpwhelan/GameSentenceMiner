@@ -83,9 +83,10 @@ export class GsmJitenGrading {
         if (data.type === 'gsm-jiten-grading-config') {
             this._applyConfig(data);
         } else if (data.type === 'gsm-jiten-grade-result' && typeof data.requestId === 'string') {
+            if (!this._pending.has(data.requestId)) { return; }
             const resolve = this._pending.get(data.requestId);
-            if (resolve) {
-                this._pending.delete(data.requestId);
+            this._pending.delete(data.requestId);
+            if (typeof resolve === 'function') {
                 resolve(data);
             }
         }

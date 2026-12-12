@@ -381,7 +381,7 @@ test('all overlay inline scripts remain syntactically valid', () => {
   new vm.Script(settings.scripts);
   for (const file of ['index.html', 'settings.html']) {
     const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
       if (/\bsrc\s*=|type\s*=\s*["'](?:module|application\/json)/i.test(match[1])) continue;
       new vm.Script(match[2]);
     }

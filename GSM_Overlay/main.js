@@ -1330,9 +1330,14 @@ function isOverlayProfileScopedSetting(key) {
   );
 }
 
+const FORBIDDEN_OVERLAY_PROFILE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+
 function normalizeOverlayProfileName(profileName) {
   const normalized = String(profileName || "").trim();
-  return normalized || DEFAULT_GSM_PROFILE_NAME;
+  if (!normalized || FORBIDDEN_OVERLAY_PROFILE_NAMES.has(normalized)) {
+    return DEFAULT_GSM_PROFILE_NAME;
+  }
+  return normalized;
 }
 
 function getOverlayProfileSettingsContainer() {
@@ -1450,8 +1455,16 @@ function persistOverlaySettingForActiveProfile(key, value) {
   }
 
   const activeProfileName = normalizeOverlayProfileName(userSettings[OVERLAY_ACTIVE_PROFILE_KEY]);
+  if (FORBIDDEN_OVERLAY_PROFILE_NAMES.has(activeProfileName) || FORBIDDEN_OVERLAY_PROFILE_NAMES.has(key)) {
+    return false;
+  }
   const profiles = getOverlayProfileSettingsContainer();
-  if (!profiles[activeProfileName] || typeof profiles[activeProfileName] !== "object" || Array.isArray(profiles[activeProfileName])) {
+  if (
+    !Object.prototype.hasOwnProperty.call(profiles, activeProfileName) ||
+    !profiles[activeProfileName] ||
+    typeof profiles[activeProfileName] !== "object" ||
+    Array.isArray(profiles[activeProfileName])
+  ) {
     profiles[activeProfileName] = {};
   }
   profiles[activeProfileName][key] = cloneOverlaySettingValue(value);
@@ -1518,7 +1531,7 @@ function applyOverlayProfileSettings(profileName, reason = "unknown", options = 
   ensureManualAndTexthookerHotkeysDistinct(`overlay-profile:${reason}`);
 
   for (const key of Object.keys(profiles[normalizedName])) {
-    if (isOverlayProfileScopedSetting(key)) {
+    if (isOverlayProfileScopedSetting(key) && !FORBIDDEN_OVERLAY_PROFILE_NAMES.has(key)) {
       profiles[normalizedName][key] = cloneOverlaySettingValue(userSettings[key]);
     }
   }
@@ -3575,7 +3588,7 @@ function handleAppHotkeyInputServerMessage(rawMessage) {
       try {
         entry.handler();
       } catch (err) {
-        console.warn(`[AppHotkey] Handler for ${message.id} threw:`, err.message);
+        console.warn("[AppHotkey] Handler for %s threw: %s", message.id, err.message);
       }
     }
   }
@@ -3708,14 +3721,16 @@ function setAppHotkey(id, accelerator, handler, options = {}) {
     register: (candidate) => globalShortcut.register(candidate, effectiveHandler),
   });
   if (result.error) {
-    console.warn(`[Hotkeys] Failed to register ${accel} for ${id}:`, result.error.message);
+    console.warn("[Hotkeys] Failed to register %s for %s: %s", accel, id, result.error.message);
   }
   if (result.reset && options.settingKey) {
     resetInvalidHotkeySetting(options.settingKey, result.error);
   }
   if (result.fallbackError) {
     console.warn(
-      `[Hotkeys] Default accelerator ${result.accelerator} also failed for ${id}:`,
+      "[Hotkeys] Default accelerator %s also failed for %s: %s",
+      result.accelerator,
+      id,
       result.fallbackError.message
     );
   }
@@ -3731,7 +3746,7 @@ function clearAppHotkey(id) {
     try {
       globalShortcut.unregister(prevAccel);
     } catch (err) {
-      console.warn(`[Hotkeys] Failed to unregister ${prevAccel} for ${id}:`, err.message);
+      console.warn("[Hotkeys] Failed to unregister %s for %s: %s", prevAccel, id, err.message);
     }
     appHotkeyGlobalShortcutAccelerators.delete(id);
   }
@@ -6480,7 +6495,8 @@ function registerManualShowHotkey(oldHotkey) {
     });
     if (result.error) {
       console.warn(
-        `[ManualHotkey] Electron rejected ${userSettings.showHotkey}:`,
+        "[ManualHotkey] Electron rejected %s: %s",
+        userSettings.showHotkey,
         result.error.message
       );
     }
@@ -6489,7 +6505,8 @@ function registerManualShowHotkey(oldHotkey) {
     }
     if (result.fallbackError) {
       console.warn(
-        `[ManualHotkey] Default accelerator ${result.accelerator} also failed:`,
+        "[ManualHotkey] Default accelerator %s also failed: %s",
+        result.accelerator,
         result.fallbackError.message
       );
     }
@@ -7727,7 +7744,7 @@ async function startOverlayAppImpl() {
       try {
         globalShortcut.unregister(key);
       } catch (e) {
-        console.warn(`[Gamepad] Failed to unregister keyboard hotkey ${key}:`, e);
+        console.warn("[Gamepad] Failed to unregister keyboard hotkey %s:", key, e);
       }
     }
 
@@ -7765,7 +7782,7 @@ async function startOverlayAppImpl() {
           requestGamepadNavigationToggleFromMain(`keyboard:${hotkey}`);
         });
       } catch (e) {
-        console.warn(`[Gamepad] Invalid keyboard hotkey ${hotkey}:`, e);
+        console.warn("[Gamepad] Invalid keyboard hotkey %s:", hotkey, e);
         return false;
       }
       if (ret) {

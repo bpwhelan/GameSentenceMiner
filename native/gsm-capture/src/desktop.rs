@@ -79,7 +79,7 @@ impl DesktopBitmap {
                 return Err("Could not select desktop snapshot surface".into());
             }
             // Keep any gaps between differently-sized displays deterministic.
-            std::ptr::write_bytes(surface.bits, 0, surface.byte_len());
+            surface.bytes_mut().fill(0);
         }
         Ok(surface)
     }

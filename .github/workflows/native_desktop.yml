@@ -294,6 +294,8 @@ jobs:
   migration:
     needs: [version, build]
     if: inputs.publish && (!inputs.prerelease || inputs.electron_beta)
+    permissions:
+      contents: read
     uses: ./.github/workflows/windows_release_migration.yml
     with:
       version: ${{ needs.version.outputs.version }}

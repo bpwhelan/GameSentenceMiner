@@ -98,7 +98,7 @@ const TITLE_MATCHERS: TitleMatcher[] = [
         //   Lichii | v0.0.4 | MSVC ... | Game Name (64-bit) | ...
         // Allows emulator build text before the first pipe and additional pipe-separated
         // metadata before the segment marked with (64-bit) or (32-bit).
-        pattern: /^(?:Eden|yuzu|suyu|Lichii)\b[^|]*\|\s*(?:[^|]*\|\s*)*([^|]+?)\s*\((?:64|32)-bit\)(?:\s*\||$)/i,
+        pattern: /^(?:Eden|yuzu|suyu|Lichii)\b[^|]*\|(?:[^|]*\|)*\s*([^|]+?)\s*\((?:64|32)-bit\)(?:\s*\||$)/i,
         getName: (m) => m[1].trim(),
         getSwitcherPattern: (n) => `(?:Eden|yuzu|suyu|Lichii)[^|]*\\|.*${escapeRegexCharacters(n.trim())}.*\\((?:64|32)-bit\\).*`,
         priority: 45,

@@ -37,8 +37,13 @@ function jitenWords(payload) {
 
 function fieldText(value) {
   const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  return String(value || '').replace(/<(script|style|rt)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<[^>]*>/g, '').replace(/\[sound:[^\]]*\]/g, '').replace(/\[[^\]]*\]/g, '')
+  let text = String(value || '');
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(/<(script|style|rt)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').replace(/<[^>]*>/g, '');
+  } while (text !== previous);
+  return text.replace(/\[sound:[^\]]*\]/g, '').replace(/\[[^\]]*\]/g, '')
     .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (match, name) => {
       if (name[0] !== '#') return entities[name.toLowerCase()];
       const point = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1));

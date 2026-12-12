@@ -122,7 +122,8 @@ export async function preserveHomePreferences(window: BrowserWindow): Promise<vo
   try {
     await previous.loadURL(url);
     const saved = await previous.webContents.executeJavaScript('Object.fromEntries(Object.entries(localStorage))');
-    await window.webContents.executeJavaScript(`(() => {for(const [key,value] of Object.entries(${JSON.stringify(saved)}))if(localStorage.getItem(key)===null)localStorage.setItem(key,value);localStorage.setItem('gsm-shared-reader-profile-v1','1');})()`);
+    const encoded = Buffer.from(JSON.stringify(saved ?? {}), 'utf8').toString('base64');
+    await window.webContents.executeJavaScript(`(() => {const bytes=Uint8Array.from(atob('${encoded}'),c=>c.charCodeAt(0));const saved=JSON.parse(new TextDecoder().decode(bytes));for(const [key,value] of Object.entries(saved))if(localStorage.getItem(key)===null)localStorage.setItem(key,value);localStorage.setItem('gsm-shared-reader-profile-v1','1');})()`);
   } finally { previous.destroy(); }
 }
 
