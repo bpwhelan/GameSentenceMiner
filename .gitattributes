@@ -18,3 +18,5 @@
 vendor/yomitan/** -text linguist-vendored
 vendor/owotan/** -text linguist-vendored
 vendor/jiten-reader/** -text linguist-vendored
+GSM_Overlay/hachidori/** linguist-vendored
+native/gsm-replay/vendor/** linguist-vendored
