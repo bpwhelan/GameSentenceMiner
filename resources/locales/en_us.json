@@ -1,0 +1,1095 @@
+{
+  "python": {
+    "config": {
+      "app": {
+        "settings_heading": "Settings",
+        "title": "GameSentenceMiner Configuration",
+        "title_with_profile": "GameSentenceMiner Configuration - {profile_name}"
+      },
+      "buttons": {
+        "save": "Save Settings",
+        "save_success": "✓ Settings Saved Successfully!",
+        "sync_changes": {
+          "label": "Sync Changes to Profiles",
+          "tooltip": "Sync changes made to all profiles."
+        },
+        "reset_to_default": {
+          "text": "Reset to Default",
+          "tooltip": "Reset Current Tab Settings to default values."
+        },
+        "browse": "Browse",
+        "ok": "OK",
+        "run_function": "Run Function"
+      },
+      "search": {
+        "placeholder": "Search all settings… (WIP)",
+        "matches": "{count} matches",
+        "match": "1 match",
+        "no_results": "No settings match your search."
+      },
+      "tabs": {
+        "session_review": {
+          "open_on_card_queued": "Open review in the background when a card is queued",
+          "title": "Review After Session",
+          "description": "Mine without interruption. GSM updates cards during play and keeps their replay, audio, screenshots, and dialogue for editing after the game closes. Pending reviews survive restarts.",
+          "enabled": "Review Anki cards after session",
+          "enabled_tooltip": "Skips immediate confirmation, including its countdown. Cards are still saved to Anki during play. Confirmation changes only the fields you edit.",
+          "open_on_game_close": "Open review when the game closes",
+          "max_future_context_lines": "Maximum future context lines",
+          "max_future_context_lines_tooltip": "Save one extra replay after this many following dialogue lines. It is used only if you add future context during review, and deleted when confirmed. 0 disables this capture.",
+          "open_on_game_close_tooltip": "Uses GSM game / capture detection. Minimizing a tracked game does not end the session. You can also open the queue manually.",
+          "auto_advance": "Select the next card after confirming",
+          "auto_advance_tooltip": "Move to the next review immediately while this card saves in the background.",
+          "delete_local_after_review": "Delete saved review files when finished",
+          "delete_local_after_review_tooltip": "Deletes this feature's replay and media copies after a successful save or removal from the queue. Unreviewed cards are never automatically deleted.",
+          "cleanup_anki_media": "Remove replaced media from Anki",
+          "cleanup_anki_media_tooltip": "Uses AnkiConnect to delete GSM media only when no note or template references it. Failed cleanup can be retried from the review window.",
+          "seconds_suffix": " seconds",
+          "delay_seconds": "Wait after the game closes",
+          "review_now": "Review pending cards now",
+          "storage_note": "Saved replays use disk space until reviewed. Closing the review window leaves unfinished cards in the queue. Anki must be open to save edits."
+        },
+        "key_settings": {
+          "title": "Key Settings",
+          "description": "A simplified configuration interface for quick setup.",
+          "key_settings": {
+            "label": "Key Settings",
+            "tooltip": "These are the most important settings for quick setup. All of these settings are duplicated from other tabs."
+          },
+          "anki_enabled": {
+            "label": "Anki Enabled:",
+            "tooltip": "Enable or disable Anki integration."
+          },
+          "obs_enabled": {
+            "label": "OBS Enabled:",
+            "tooltip": "Enable or disable OBS integration."
+          },
+          "audio_enabled": {
+            "label": "Audio Enabled:",
+            "tooltip": "Enable or disable audio processing."
+          },
+          "screenshot_enabled": {
+            "label": "Screenshot Enabled:",
+            "tooltip": "Enable or disable screenshot processing."
+          },
+          "vad_enabled": {
+            "label": "VAD Enabled:",
+            "tooltip": "Enable or disable Voice Activity Detection (VAD) processing."
+          },
+          "ai_enabled": {
+            "label": "AI Enabled:",
+            "tooltip": "Enable or disable AI integration."
+          }
+        },
+        "general": {
+          "title": "General",
+          "websocket_enabled": {
+            "label": "Websocket:",
+            "tooltip": "Enable or disable WebSocket communication. Enabling this will disable the clipboard monitor."
+          },
+          "clipboard_enabled": {
+            "label": "Clipboard:",
+            "tooltip": "Enable or disable Clipboard monitoring."
+          },
+          "allow_both_simultaneously": {
+            "label": "Allow Both Simultaneously:",
+            "tooltip": "Enable to allow GSM to accept both clipboard and websocket input at the same time."
+          },
+          "merge_sequential_text": {
+            "label": "Merge Matching Sequential Text:",
+            "tooltip": "Enable to merge matching sequential text into a single entry. Designed for Luna's Speech Recognition feature. Very niche."
+          },
+          "remove_matching_prefix_on_subsequent_lines": {
+            "label": "Remove Matching Prefix from Subsequent Lines:",
+            "tooltip": "When a source sends a line beginning with its previous full line, remove the repeated prefix. Useful for cumulative text hooks; does not merge lines."
+          },
+          "websocket_uri": {
+            "label": "Input Websocket URI(s):",
+            "tooltip": "WebSocket URIs for INPUT sources (Agent, Textractor, LunaTranslator, etc.). Allows comma-separated values for multiple sources. Do NOT include GSM's output ports (Text Feed, OCR overlay)."
+          },
+          "texthook_regex": {
+            "label": "TextHook Replacement Regex:",
+            "tooltip": "Regex to run replacement on texthook input, set this to the same as what you may have in your texthook page."
+          },
+          "open_config_on_startup": {
+            "label": "Open Config on Startup:",
+            "tooltip": "Whether to open config when the script starts."
+          },
+          "open_texthooker_on_startup": {
+            "label": "Open GSM Text Feed on Startup:",
+            "tooltip": "Whether to open the Text Feed page when GSM starts. Disabled while GSM runs as administrator to avoid launching the browser with administrator privileges. Your preference is preserved for normal launches.",
+            "disabled_admin": "Disabled while GSM runs as administrator."
+          },
+          "single_port": {
+            "label": "GSM Unified Port:",
+            "tooltip": "Primary port used for both GSM web pages and websocket endpoints. Changing this requires an app restart."
+          },
+          "current_version": {
+            "label": "Current Version:",
+            "tooltip": "The current version of the application."
+          },
+          "latest_version": {
+            "label": "Latest Version:",
+            "tooltip": "The latest available version of the application."
+          },
+          "native_language": {
+            "label": "Native Language:",
+            "tooltip": "Select your native language. This is used for various features, but will not change the look of GSM."
+          },
+          "legend": {
+            "important": "Indicates important/required settings.",
+            "advanced": "Highlights Advanced Features that may break things.",
+            "recommended": "Indicates Recommended, but completely optional settings.",
+            "tooltip_info": "Every Label in settings has a tooltip with more information if you hover over them."
+          },
+          "locale": {
+            "label": "Display Language:",
+            "tooltip": "Select the application's language. This will change the interface language."
+          }
+        },
+        "paths": {
+          "title": "Paths",
+          "folder_to_watch": {
+            "label": "OBS Replay Path:",
+            "tooltip": "Path where the OBS Replays will be saved. This should be configured for you."
+          },
+          "output_folder": {
+            "label": "Output Mirror Folder:",
+            "tooltip": "Path where all exported files (screenshots, audio, etc.) will be saved in addition to Anki. Useful for accessing files outside of Anki. (Optional)"
+          },
+          "copy_temp_files_to_output_folder": {
+            "label": "Enabled:",
+            "tooltip": "Whether to copy temporary files to the output folder."
+          },
+          "open_output_folder_on_card_creation": {
+            "label": "Open Output Folder on Card Creation:",
+            "tooltip": "Open the output folder when a card is created. Useful for quick access to files."
+          },
+          "copy_trimmed_replay_to_output_folder": {
+            "label": "Copy Trimmed Replay to Output Folder:",
+            "tooltip": "Copy a loosely trimmed replay to the output folder."
+          },
+          "remove_video": {
+            "label": "Remove Replay:",
+            "tooltip": "Remove replay from the OBS output folder."
+          },
+          "remove_audio": {
+            "label": "Remove Audio from Folder:",
+            "tooltip": "Remove audio from the output. This does not affect Anki, only the audio destination folder."
+          },
+          "remove_screenshot": {
+            "label": "Remove Screenshot from Folder:",
+            "tooltip": "Remove screenshots from the screenshot destination folder. This does not affect Anki, only the screenshot destination folder."
+          }
+        },
+        "anki": {
+          "title": "Anki",
+          "enabled": {
+            "label": "Enabled:",
+            "tooltip": "Enable or disable Anki integration."
+          },
+          "confirmation_enabled": {
+            "label": "Enabled",
+            "tooltip": "Confirm Anki card updates as soon as possible or review them after the session."
+          },
+          "confirmation_immediate": {
+            "label": "As soon as possible",
+            "tooltip": "Confirm each card before GSM updates it."
+          },
+          "confirmation_after_session": {
+            "label": "After session",
+            "tooltip": "Save cards during play and review them after the game closes. Skips immediate confirmation and its countdown."
+          },
+          "show_update_confirmation_dialog": {
+            "label": "Show Update Confirmation Dialog:",
+            "tooltip": "Show a confirmation dialog before updating Anki cards."
+          },
+          "skip_confirmation_for_unvoiced": {
+            "label": "Skip Confirmation for Unvoiced Lines:",
+            "tooltip": "Warning: Skip confirmation when VAD detects no voice. The confirmation window was originally intended to let you double-check VAD results on unvoiced lines. Skipping it can leave missed speech unnoticed and create cards without voice audio."
+          },
+          "confirmation_focus_behavior": {
+            "label": "Focus Behavior"
+          },
+          "confirmation_always_on_top": {
+            "label": "Always on Top:",
+            "tooltip": "Keep the Anki confirmation dialog above other windows while open."
+          },
+          "confirmation_focus_on_show": {
+            "label": "Focus When Opened:",
+            "tooltip": "Attempt to focus the Anki confirmation dialog when it opens."
+          },
+          "confirmation_restore_focus": {
+            "label": "Return Focus After Closing:",
+            "tooltip": "Return focus to the target window or the previously focused window after the confirmation dialog closes. Disable to leave focus unchanged."
+          },
+          "confirmation_audio_step": {
+            "label": "Audio Expansion Step:",
+            "tooltip": "Seconds added by each audio expansion button click in the confirmation dialog."
+          },
+          "confirmation_gamepad_enabled": {
+            "label": "Gamepad Controls:",
+            "tooltip": "Enable configurable gamepad bindings for the Anki confirmation dialog. Other GSM gamepad controls are paused while the dialog is open."
+          },
+          "confirmation_gamepad_bindings": {
+            "label": "Gamepad Bindings:"
+          },
+          "confirmation_gamepad_add_previous_line": {
+            "label": "Add Previous Line:",
+            "tooltip": "Button that adds the previous dialogue line to this card. Defaults to the left trigger (LT)."
+          },
+          "confirmation_gamepad_add_next_line": {
+            "label": "Add Next Line:",
+            "tooltip": "Button that adds the next dialogue line to this card. Defaults to the right trigger (RT)."
+          },
+          "confirmation_gamepad_expand_audio_start": {
+            "label": "Add -0.25 Seconds (Start):",
+            "tooltip": "Button that extends the audio start by 0.25 seconds. Defaults to the left bumper (LB)."
+          },
+          "confirmation_gamepad_expand_audio_end": {
+            "label": "Add +0.25 Seconds (End):",
+            "tooltip": "Button that extends the audio end by 0.25 seconds. Defaults to the right bumper (RB)."
+          },
+          "confirmation_gamepad_focus_up": {
+            "label": "Move Focus Up:",
+            "tooltip": "Button that moves focus to the previous item."
+          },
+          "confirmation_gamepad_focus_down": {
+            "label": "Move Focus Down:",
+            "tooltip": "Button that moves focus to the next item."
+          },
+          "confirmation_gamepad_focus_left": {
+            "label": "Move Focus Left:",
+            "tooltip": "Button that moves focus to the previous item."
+          },
+          "confirmation_gamepad_focus_right": {
+            "label": "Move Focus Right:",
+            "tooltip": "Button that moves focus to the next item."
+          },
+          "confirmation_gamepad_activate": {
+            "label": "Activate Focused Component:",
+            "tooltip": "Button that activates the focused component and accepts an audio-choice warning."
+          },
+          "confirmation_gamepad_play_audio": {
+            "label": "Play Audio Snippet:",
+            "tooltip": "Button that plays or pauses the selected audio snippet. Defaults to Y."
+          },
+          "confirmation_gamepad_confirm_with_audio": {
+            "label": "Confirm With Audio:",
+            "tooltip": "Button that confirms the card while keeping audio."
+          },
+          "confirmation_gamepad_confirm_without_audio": {
+            "label": "Confirm Without Audio:",
+            "tooltip": "Button that confirms the card without audio and cancels an audio-choice warning."
+          },
+          "url": {
+            "label": "Anki URL:",
+            "tooltip": "The URL to connect to your Anki instance."
+          },
+          "sentence_field": {
+            "label": "Sentence:",
+            "tooltip": "Field in Anki for the main sentence."
+          },
+          "sentence_audio_field": {
+            "label": "Sentence Audio:",
+            "tooltip": "Field in Anki for audio associated with the sentence. Leave Blank to Disable Audio Processing."
+          },
+          "picture_field": {
+            "label": "Picture:",
+            "tooltip": "Field in Anki for associated pictures."
+          },
+          "word_field": {
+            "label": "Word:",
+            "tooltip": "Field in Anki for individual words."
+          },
+          "previous_sentence_field": {
+            "label": "Previous Sentence:",
+            "tooltip": "Field in Anki for the previous line of dialogue. If Empty, will not populate"
+          },
+          "previous_image_field": {
+            "label": "Previous VoiceLine SS:",
+            "tooltip": "Field in Anki for the screenshot of previous line. If Empty, will not populate"
+          },
+          "video_field": {
+            "label": "Video:",
+            "tooltip": "Field in Anki for associated videos. This will be AV1 encoded video of the VAD Trimmed Voiceline, if no Voice found, this will be empty. (OPTIONAL)"
+          },
+          "sentence_furigana_field": {
+            "label": "Sentence Furigana:",
+            "tooltip": "Field in Anki for furigana corresponding to the sentence."
+          },
+          "custom_tags": {
+            "label": "Add Tags:",
+            "tooltip": "Comma-separated custom tags for the Anki cards."
+          },
+          "game_name_field": {
+            "label": "Game Name:",
+            "tooltip": "Field in Anki for the game name. If empty, game name will not be added as a field. (OPTIONAL)"
+          },
+          "tags_to_check": {
+            "label": "Tags to work on:",
+            "tooltip": "Comma-separated Tags, script will only do 1-click on cards with these tags (Recommend keep empty, or use Yomitan Profile to add custom tag from Text Feed page)"
+          },
+          "add_game_tag": {
+            "label": "Add Game as Tag:",
+            "tooltip": "Include a tag for the game on the Anki card."
+          },
+          "parent_tag": {
+            "label": "Game Parent Tag:",
+            "tooltip": "Parent tag for the Game Tag. If empty, no parent tag will be added. i.e. Game::{Game_Title}. You can think of this as a \"Folder\" for your tags"
+          },
+          "overwrite_audio": {
+            "label": "Overwrite Audio:",
+            "tooltip": "Overwrite existing audio in Anki cards."
+          },
+          "overwrite_picture": {
+            "label": "Overwrite Picture:",
+            "tooltip": "Overwrite existing pictures in Anki cards."
+          },
+          "overwrite_sentence": {
+            "label": "Overwrite Sentence:",
+            "tooltip": "Overwrite the sentence field in Anki, preserving existing HTML tags (like Furigana)."
+          },
+          "tag_unvoiced_cards": {
+            "label": "Tag Unvoiced Cards:",
+            "tooltip": "Automatically add 'unvoiced' tag to cards that have no audio."
+          },
+          "reuse_audio_for_same_selected_lines_different_mined_line": {
+            "label": "Same Selection, Different Line: Reuse Audio:",
+            "tooltip": "When mining another word from the same selected lines but a different mined line, save a new replay and reuse the previous card's audio. Same selected lines plus the same mined line still uses the full-media reuse path."
+          },
+          "reuse_screenshot_for_same_selected_lines_different_mined_line": {
+            "label": "Same Selection, Different Line: Reuse Screenshot:",
+            "tooltip": "When mining another word from the same selected lines but a different mined line, save a new replay and reuse the previous card's screenshot."
+          },
+          "field_grouping_enabled": {
+            "label": "Enable Field Grouping:",
+            "tooltip": "When an exact duplicate word is found in the same note type, offer to merge the new context into an existing note."
+          },
+          "field_grouping_overwrite": {
+            "label": "Overwrite Instead of Merge (Non-Kiku):",
+            "tooltip": "Overwrite instead of merge. When enabled, every grouped field is fully replaced by the newly mined note's content instead of being combined with the original via data-group-id markup. For Non-Kiku note types."
+          },
+          "field_grouping_auto_merge": {
+            "label": "Merge Automatically:",
+            "tooltip": "Merge into the oldest exact match using the configured defaults without opening the field-grouping dialog."
+          },
+          "field_grouping_order": {
+            "label": "Default New Context Order:",
+            "tooltip": "Preselect whether newly merged context appears at the front or back of the group."
+          },
+          "field_grouping_delete_duplicate": {
+            "label": "Delete Duplicate by Default:",
+            "tooltip": "Preselect deletion of the newly created duplicate after its context has been merged successfully."
+          },
+          "field_grouping_additional_fields": {
+            "label": "Additional Grouped Fields:",
+            "tooltip": "Comma-separated text fields to group in addition to the configured sentence, audio, screenshot, furigana, and AI translation fields."
+          },
+          "multi_overwrites_sentence": {
+            "label": "Multi-line Mining Overwrite Sentence:",
+            "tooltip": "When using Multi-line Mining, overwrite the sentence with a concatenation of the lines selected."
+          }
+        },
+        "vad": {
+          "title": "Voice Detection",
+          "do_postprocessing": {
+            "label": "Voice Detection Postprocessing:",
+            "tooltip": "Enable post-processing of audio to trim just the voiceline."
+          },
+          "language": {
+            "label": "Language:",
+            "tooltip": "Select the language for VAD. This is used for Whisper Only."
+          },
+          "whisper_model": {
+            "label": "Whisper Model:",
+            "tooltip": "Select the Whisper model size for VAD."
+          },
+          "selected_model": {
+            "label": "Select VAD Model:",
+            "tooltip": "Select which VAD model to use."
+          },
+          "backup_model": {
+            "label": "Backup VAD Model:",
+            "tooltip": "Select which model to use as a backup if no audio is found."
+          },
+          "add_on_no_results": {
+            "label": "Add Audio on No Results:",
+            "tooltip": "Add audio even if no results are found by VAD."
+          },
+          "audio_end_offset": {
+            "label": "Audio End Offset:",
+            "tooltip": "Offset in seconds from end of the video to extract."
+          },
+          "trim_beginning": {
+            "label": "Trim Beginning:",
+            "tooltip": "Beginning offset after VAD Trim, Only active if \"Trim Beginning\" is ON. Negative values = more time at the beginning"
+          },
+          "beginning_offset": {
+            "label": "Beginning Offset:",
+            "tooltip": "Beginning offset after VAD Trim, Only active if \"Trim Beginning\" is ON. Negative values = more time at the beginning"
+          },
+          "adaptive_preroll": {
+            "label": "Clean VAD Pre-roll (Experimental):",
+            "tooltip": "When a negative Beginning Offset adds audio before detected speech, move past an isolated leftover sound only if a clear quiet point exists. May shorten intentional quiet onsets."
+          },
+          "cut_and_splice": {
+            "label": "Condense Audio:",
+            "tooltip": "Cut Detected Voice Segments and Paste them back together. More Padding = More Space between voicelines."
+          },
+          "splice_padding": {
+            "label": "Padding:",
+            "tooltip": "Cut Detected Voice Segments and Paste them back together. More Padding = More Space between voicelines."
+          },
+          "use_cpu_for_inference": {
+            "label": "Force CPU:",
+            "tooltip": "Even if CUDA is installed, use CPU for Whisper"
+          },
+          "preload_vad_model": {
+            "label": "Preload VAD Model:",
+            "tooltip": "Load the VAD model at startup instead of on first use. Shared across all profiles."
+          },
+          "use_tts_as_fallback": {
+            "label": "Use TTS as Fallback:",
+            "tooltip": "Use Text-to-Speech as a fallback when no audio is found."
+          },
+          "tts_url": {
+            "label": "TTS URL:",
+            "tooltip": "URL for the Text-to-Speech service. Use $s as a placeholder for the text."
+          }
+        },
+        "features": {
+          "title": "Features",
+          "open_anki_edit": {
+            "label": "Open Anki Note in Edit View:",
+            "tooltip": "Automatically open Anki for editing after updating."
+          },
+          "open_anki_browser": {
+            "label": "Open Anki Note in Browser View:",
+            "tooltip": "Open Anki note in browser after updating."
+          },
+          "browser_query": {
+            "label": "Browser Query:",
+            "tooltip": "Query to use when opening Anki notes in the browser. Ex: 'Added:1'"
+          },
+          "backfill_audio": {
+            "label": "Backfill Audio:",
+            "tooltip": "Fill in audio data for existing entries."
+          },
+          "full_auto": {
+            "label": "Full Auto Mode:",
+            "tooltip": "Yomitan 1-click anki card creation."
+          },
+          "generate_longplay": {
+            "label": "Generate Longplay:",
+            "tooltip": "Generate a Longplay video from OBS recording and write incoming GSM text to an SRT subtitle file. Restart required."
+          }
+        },
+        "screenshot": {
+          "title": "Screenshot",
+          "enabled": {
+            "label": "Enabled:",
+            "tooltip": "Enable or disable screenshot processing."
+          },
+          "width": {
+            "label": "Width:",
+            "tooltip": "Width of the screenshot in pixels."
+          },
+          "height": {
+            "label": "Height:",
+            "tooltip": "Height of the screenshot in pixels."
+          },
+          "quality": {
+            "label": "Quality:",
+            "tooltip": "Quality of the screenshot (0-100)."
+          },
+          "extension": {
+            "label": "Extension:",
+            "tooltip": "File extension for the screenshot format."
+          },
+          "capture_backend": {
+            "label": "Capture Backend:",
+            "tooltip": "Screenshot capture backend. auto uses Windows Graphics Capture (WGC) with OBS fallback, obs always uses OBS, and wgc prefers WGC."
+          },
+          "wgc_capture_fps": {
+            "label": "Main WGC Capture FPS:",
+            "tooltip": "Frame-rate cap for Windows Graphics Capture in the main GSM process. OCR has a separate capture FPS setting."
+          },
+          "animated": {
+            "label": "Animated:",
+            "tooltip": "Create an animated AVIF using Animated Screenshot Settings. Unvoiced lines can use the normal still screenshot settings."
+          },
+          "animated_target_size": {
+            "label": "Target size (KB):",
+            "disabled": "Off",
+            "tooltip": "Approximate animated AVIF size; 1 KB = 1,024 bytes. 0 keeps existing sizing. Samples the selected clip and crop, then reduces FPS, quality, or width as needed. Overrides Adaptive compact AVIF. Sampling takes extra time and final size may vary."
+          },
+          "animated_size_priority": {
+            "label": "Size preference:",
+            "tooltip": "Prefer FPS reduces quality and width first. Prefer quality reduces FPS first. Balanced reduces all three together. Very small targets may reduce all settings.",
+            "options": {
+              "balanced": "Balanced",
+              "prefer_fps": "Prefer FPS",
+              "prefer_quality": "Prefer quality"
+            }
+          },
+          "animated_only_when_voice": {
+            "label": "Only animate voiced lines:",
+            "tooltip": "Use an animated screenshot only when voice detection finds speech in the game audio and the audio is kept. Otherwise use a still screenshot. Requires voice detection; TTS and raw audio fallback do not count as detected speech."
+          },
+          "ffmpeg_options": {
+            "label": "FFmpeg Reencode Options:",
+            "tooltip": "Custom FFmpeg options for re-encoding screenshots."
+          },
+          "timing": {
+            "label": "Screenshot Timing:",
+            "tooltip": "Select when to take the screenshot relative to the line: beginning, middle, or end."
+          },
+          "offset": {
+            "label": "Screenshot Offset:",
+            "tooltip": "Time in seconds to offset the screenshot based on the Timing setting above (should almost always be positive, can be negative if you use \"middle\")"
+          },
+          "use_selector": {
+            "label": "Use Screenshot Selector for every card:",
+            "tooltip": "Enable to use the screenshot selector to choose the screenshot point on every card."
+          },
+          "hotkey": {
+            "label": "Take Screenshot Hotkey:",
+            "tooltip": "Hotkey to take a screenshot."
+          },
+          "hotkey_updates_anki": {
+            "label": "Screenshot Hotkey Updates Anki:",
+            "tooltip": "Enable to allow Screenshot hotkey/button to update the latest anki card."
+          },
+          "trim_black_bars": {
+            "label": "Trim Black Bars:",
+            "tooltip": "Automatically trim black bars from screenshots. Useful for games with letterboxing/pillarboxing (e.g., 4:3 games on 16:9 displays)."
+          }
+        },
+        "audio": {
+          "title": "Audio",
+          "enabled": {
+            "label": "Enabled:",
+            "tooltip": "Enable or disable audio processing."
+          },
+          "extension": {
+            "label": "Audio Extension:",
+            "tooltip": "File extension for audio files."
+          },
+          "beginning_offset": {
+            "label": "Audio Beginning Offset:",
+            "tooltip": "Offset in seconds from beginning of the video to extract (Should Usually be negative or 0). If you find that the beginning of your audio is cut off, try decreasing this value."
+          },
+          "find_offset_button": "Find Offset (WIP)",
+          "end_offset": {
+            "label": "Audio Extraction End Offset:",
+            "tooltip": "Offset in seconds to trim from the end before VAD processing starts. Warning: May Result in lost audio if negative."
+          },
+          "ffmpeg_preset": {
+            "label": "FFmpeg Preset Options:",
+            "tooltip": "Select a preset FFmpeg option for re-encoding screenshots.",
+            "options": {
+              "no_reencode": "No Re-encode",
+              "fade_in": "Simple Fade-in, Avoids Audio Clipping (Default)",
+              "loudness_norm": "Simple loudness normalization (Simplest, Start Here)",
+              "downmix_norm": "Downmix to mono with normalization (Recommended(?))",
+              "downmix_norm_low_bitrate": "Downmix to mono, 30kbps, normalized (Optimal(?))",
+              "custom": "Custom"
+            }
+          },
+          "ffmpeg_options": {
+            "label": "FFmpeg Reencode Options:",
+            "tooltip": "Custom FFmpeg options for re-encoding audio files."
+          },
+          "anki_media_collection": {
+            "label": "Anki Media Collection:",
+            "tooltip": "Path of the Anki Media Collection, used for external Trimming tool. NO TRAILING SLASH"
+          },
+          "external_tool": {
+            "label": "External Audio Editing Tool: (Deprecated)",
+            "tooltip": "Deprecated: The Anki confirmation dialog now includes built-in manual trimming, so an external editor is no longer needed. Path to External tool that opens the audio up for manual trimming."
+          },
+          "external_tool_enabled": {
+            "label": "Enabled:",
+            "tooltip": "Send Audio to External Tool for Editing."
+          },
+          "install_ocenaudio_button": "Install Ocenaudio",
+          "get_anki_media_button": "Get Anki Media Collection"
+        },
+        "hotkeys": {
+          "title": "Hotkeys",
+          "description": "Centralized hotkeys for GSM. Leave a shortcut blank to disable it.",
+          "keyboard_label": "Keyboard",
+          "gamepad_label": "Gamepad",
+          "gamepad_disabled": "Disabled",
+          "groups": {
+            "input": "Input",
+            "overlay": "Overlay",
+            "audio": "Audio",
+            "experimental": "Experimental"
+          },
+          "pause_text_intake": {
+            "label": "Pause GSM Text Intake Hotkey:",
+            "tooltip": "Temporarily pause or resume GSM's stats collection. Paused text is excluded from live stats, Discord activity, and the database. With text relays enabled, card mining and the overlay stay active. Leave blank to disable this shortcut; no default hotkey is assigned."
+          },
+          "copy_game_screenshot": {
+            "label": "Copy Game Screenshot Hotkey:",
+            "tooltip": "Capture the current game image and copy it to the clipboard. Defaults to F8; leave blank to disable."
+          },
+          "mute_target_window": {
+            "label": "Mute/Unmute Target Window Hotkey:",
+            "tooltip": "Toggle all audio from the currently captured target window. This is independent of Mute Game on Minimize, and GSM restores targets muted with this shortcut when GSM closes. Leave blank to disable this shortcut; no default hotkey is assigned."
+          },
+          "unmute_target_window_on_focus": {
+            "checkbox": "Unmute when the target window regains focus",
+            "tooltip": "Automatically clear the hotkey mute when the captured target window becomes active again."
+          },
+          "relay_outputs_when_paused": {
+            "checkbox": "Relay to Text Feed/output clients while paused",
+            "tooltip": "When enabled, card mining, the overlay, Text Feed, and output websocket clients stay active while stats collection is paused. Incoming text is kept in memory for mining but excluded from live stats, Discord activity, and the database. Disable this to drop incoming text entirely."
+          }
+        },
+        "obs": {
+          "title": "OBS",
+          "enabled": {
+            "label": "Enabled:",
+            "tooltip": "Enable or disable OBS integration."
+          },
+          "open_obs": {
+            "label": "Open OBS:",
+            "tooltip": "Open OBS when the GSM starts."
+          },
+          "close_obs": {
+            "label": "Close OBS:",
+            "tooltip": "Close OBS when the GSM closes."
+          },
+          "allow_automatic_updates": {
+            "label": "Allow OBS to Update Itself (Advanced):",
+            "tooltip": "Leave this off to start OBS with updates disabled. Turn it on only if you want OBS to manage its own updates outside GSM."
+          },
+          "obs_path": {
+            "label": "OBS Path:",
+            "tooltip": "Path to the OBS executable. Leave blank to use the default path."
+          },
+          "disable_recording": {
+            "label": "Disable Recording/Replay Buffer (BREAKS Anki Media):",
+            "tooltip": "Completely disable OBS replay buffer and recording in GSM. WARNING: Anki-related media features (audio recording, screenshots, replay/video clips) will NOT work while this is enabled. It will also make Beangate very sad."
+          },
+          "host": {
+            "label": "Host:",
+            "tooltip": "Host address for the OBS WebSocket server."
+          },
+          "port": {
+            "label": "Port:",
+            "tooltip": "Port number for the OBS WebSocket server."
+          },
+          "password": {
+            "label": "Password:",
+            "tooltip": "Password for the OBS WebSocket server."
+          },
+          "game_from_scene": {
+            "label": "Get Game From Scene Name:",
+            "tooltip": "Changes Current Game to Scene Name"
+          },
+          "min_replay_size": {
+            "label": "Minimum Replay Size (KB):",
+            "tooltip": "Minimum Replay Size for OBS Replays in KB. If Replay is Under this, Audio/Screenshot Will not be grabbed."
+          },
+          "turn_off_replay_buffer_management": {
+            "label": "Turn off Replay Buffer Management:",
+            "tooltip": "Disable OBS Replay Buffer Management. This is useful if you want to manually manage the replay buffer in OBS."
+          },
+          "auto_manage_replay_buffer": {
+            "label": "Auto-Manage Replay Buffer:",
+            "tooltip": "Automatically start/stop OBS replay buffer management."
+          },
+          "replay_buffer_enabled": {
+            "label": "Ensure Replay Buffer Enabled:",
+            "tooltip": "When enabled, GSM checks the active OBS profile at startup and enables the Replay Buffer setting if needed. Turning this off does not disable it in OBS."
+          },
+          "replay_buffer_duration": {
+            "label": "Replay Buffer Duration (seconds):",
+            "tooltip": "Set the maximum replay duration in OBS. GSM applies this through OBS WebSocket and restarts an active replay buffer when needed."
+          }
+        },
+        "profiles": {
+          "title": "Profiles",
+          "select_profile": {
+            "label": "Select Profile:",
+            "tooltip": "Select a profile to load its settings."
+          },
+          "add_button": "Add Profile",
+          "copy_button": "Copy Profile",
+          "delete_button": "Delete Config",
+          "obs_scene": {
+            "label": "OBS Scene (Auto Switch Profile):",
+            "tooltip": "Select an OBS scene to associate with this profile. (Optional)"
+          },
+          "refresh_scenes_button": "Refresh Scenes",
+          "switch_to_default": {
+            "label": "Switch To Default If Not Found:",
+            "tooltip": "Enable to switch to the default profile if the selected OBS scene is not found."
+          }
+        },
+        "advanced": {
+          "title": "Advanced",
+          "player_note": "Note: Only one of these will take effect, prioritizing audio.",
+          "audio_player_path": {
+            "label": "Audio Player Path:",
+            "tooltip": "Path to the audio player executable. Will open the trimmed Audio"
+          },
+          "video_player_path": {
+            "label": "Video Player Path:",
+            "tooltip": "Path to the video player executable. Will seek to the location of the line in the replay"
+          },
+          "play_latest_hotkey": {
+            "label": "Play Latest Video/Audio Hotkey:",
+            "tooltip": "Hotkey to trim and play the latest audio."
+          },
+          "multiline_linebreak": {
+            "label": "Multi-line Line-Break:",
+            "tooltip": "Line break for multi-line mining. This goes between each sentence"
+          },
+          "multiline_storage_field": {
+            "label": "Multi-Line Sentence Storage Field:",
+            "tooltip": "Field in Anki for storing the multi-line sentence temporarily."
+          },
+          "texthooker_comm_port": {
+            "label": "Text Feed Communication WebSocket Port:",
+            "tooltip": "Port for GSM Text Feed WebSocket communication. "
+          },
+          "plaintext_export_port": {
+            "label": "Plaintext/JL Websocket Export Port:",
+            "tooltip": "Port that GSM will send plaintext to. Useful for integrating with other tools like JL."
+          },
+          "reset_line_hotkey": {
+            "label": "Reset Line Hotkey:",
+            "tooltip": "Hotkey to reset the current line of dialogue."
+          },
+          "polling_rate": {
+            "label": "Polling Rate:",
+            "tooltip": "Rate at which Anki will check for updates (in milliseconds)."
+          },
+          "direct_websocket_port": {
+            "label": "Direct WebSocket Port (Fallback):",
+            "tooltip": "Optional stable port for direct /ws/texthooker, /ws/overlay, and /ws/plaintext connections. Set 0 to use automatic fallback discovery. Must differ from the Primary Port and input-server port (7276). GSM restarts after saving."
+          },
+          "mute_game_on_minimize": {
+            "label": "Mute Game When Minimized:",
+            "tooltip": "On Windows, mute the captured game while its window is minimized. Muting when the game is covered is controlled by the setting below."
+          },
+          "mute_game_on_background": {
+            "label": "Mute Game When Covered:",
+            "tooltip": "On Windows, mute the captured game after its window stays completely covered by other windows for the delay below. Keep it muted until you focus the game again, even after uncovering it. Minimized-window muting is controlled separately."
+          },
+          "allow_automatic_browser_mute": {
+            "tooltip": "Let the minimize and covered-window settings mute captured browsers. This can also mute other tabs and windows in the same browser."
+          },
+          "mute_game_on_background_delay_seconds": {
+            "label": "Background Mute Delay (seconds):",
+            "tooltip": "How long the game must stay completely covered before muting (0–300 seconds). Set 0 to mute immediately. Focusing or uncovering it before the delay expires cancels the countdown. Does not delay muting when minimized."
+          }
+        },
+        "ai": {
+          "auto_generate_character_summary": {
+            "label": "Automatically generate character summaries",
+            "tooltip": "Use your AI provider to create a missing game character summary from character metadata. Saved and hand-written summaries are used even when this is off."
+          },
+          "title": "AI / Translation",
+          "enabled": {
+            "label": "Add To Anki:",
+            "tooltip": "Enable or disable Adding AI Result to Anki."
+          },
+          "provider": {
+            "label": "Provider:",
+            "tooltip": "Select the AI provider."
+          },
+          "gemini_model": {
+            "label": "Gemini AI Model:",
+            "tooltip": "Select the AI model to use."
+          },
+          "gemini_recommendations": "Recommended free-tier models: Gemini 3.5 Flash-Lite and Gemma 4.",
+          "gemini_show_other_models": {
+            "label": "Show other API models",
+            "tooltip": "Show other text models available through the API. Pricing varies by model. Your selected models stay visible."
+          },
+          "gemini_backup_model": {
+            "label": "Gemini Backup Model:",
+            "tooltip": "Optional Gemini model to retry with when the primary model is rate-limited or fails."
+          },
+          "gemini_api_key": {
+            "label": "Gemini API Key:",
+            "tooltip": "API key for the selected AI provider (Gemini only currently)."
+          },
+          "groq_model": {
+            "label": "Groq AI Model:",
+            "tooltip": "Select the Groq AI model to use."
+          },
+          "groq_backup_model": {
+            "label": "Groq Backup Model:",
+            "tooltip": "Optional Groq model to retry with when the primary model is rate-limited or fails."
+          },
+          "groq_api_key": {
+            "label": "Groq API Key:",
+            "tooltip": "API key for Groq AI provider."
+          },
+          "local_model": {
+            "label": "Local AI Model:",
+            "tooltip": "Local AI Model to Use, Only very basic Translation is supported atm. May require some other setup, but idk."
+          },
+          "openai_model": {
+            "label": "OpenAI Model:",
+            "tooltip": "Select the OpenAI model to use."
+          },
+          "openai_backup_model": {
+            "label": "OpenAI Backup Model:",
+            "tooltip": "Optional OpenAI model to retry with when the primary model fails."
+          },
+          "openai_apikey": {
+            "label": "OpenAI API Key:",
+            "tooltip": "API key for OpenAI provider."
+          },
+          "openai_reasoning_effort": {
+            "label": "Reasoning effort",
+            "tooltip": "Model default lets the provider choose. None disables reasoning. Higher effort may increase response time and token usage. Applies to the primary and backup models; supported levels depend on the model.",
+            "options": {
+              "default": "Model default",
+              "none": "None (disabled)",
+              "minimal": "Minimal",
+              "low": "Low",
+              "medium": "Medium",
+              "high": "High",
+              "xhigh": "Extra high",
+              "max": "Maximum"
+            }
+          },
+          "openai_url": {
+            "label": "OpenAI API URL:",
+            "tooltip": "Custom URL for OpenAI API. Leave blank to use the default."
+          },
+          "ollama_backup_model": {
+            "label": "Ollama Backup Model:",
+            "tooltip": "Optional Ollama model to retry with when the primary model fails."
+          },
+          "lm_studio_backup_model": {
+            "label": "LM Studio Backup Model:",
+            "tooltip": "Optional LM Studio model to retry with when the primary model fails."
+          },
+          "anki_field": {
+            "label": "Anki Field:",
+            "tooltip": "Field in Anki for AI-generated content."
+          },
+          "context_length": {
+            "label": "Dialogue Context Length:",
+            "tooltip": "Number of previous/next lines to include as context for AI. 0 to disable. -1 for as many as possible (Use With Caution)"
+          },
+          "use_canned_translation": {
+            "label": "Use Canned Translation Prompt:",
+            "tooltip": "Use a pre-defined translation prompt for AI."
+          },
+          "use_canned_context": {
+            "label": "Use Canned Context Prompt:",
+            "tooltip": "Use a pre-defined context prompt for AI."
+          },
+          "custom_prompt": {
+            "label": "Custom Prompt:",
+            "tooltip": "Custom prompt for AI processing."
+          },
+          "deepl_api_key": {
+            "label": "DeepL API Key:",
+            "tooltip": "Your DeepL API key. Get one from https://www.deepl.com/pro-api"
+          },
+          "deepl_target_lang": {
+            "label": "Target Language:",
+            "tooltip": "DeepL target language code (e.g., EN-US, JA, ZH, ES, FR, DE, IT, NL, PL, PT-PT, RU, KO)"
+          }
+        },
+        "overlay": {
+          "websocket_port": {
+            "label": "Overlay WebSocket Port:",
+            "tooltip": "Port for the overlay WebSocket communication. Used for experimental overlay features."
+          },
+          "overlay_monitor": {
+            "label": "Monitor to Capture:",
+            "tooltip": "Select the monitor to capture (1-based index).",
+            "not_detected": "OwOCR Not Detected"
+          },
+          "overlay_engine": {
+            "label": "Overlay Engine:",
+            "tooltip": "Select the OCR engine for the overlay. If you use lens, and are on windows, it will use OneOCR to optimize the scan."
+          },
+          "periodic": {
+            "label": "Periodic Capture:",
+            "tooltip": "Re-scan the screen on an interval so the overlay stays current without a text event. You can look up and mine these scans through Yomitan in the overlay; GSM attaches audio/screenshot automatically (no need to log the line)."
+          },
+          "periodic_interval": {
+            "label": "Capture Interval (Seconds):",
+            "tooltip": "Interval in seconds for periodic screen capture."
+          },
+          "scan_on_mouse_move": {
+            "label": "Only Scan When Mouse Moves:",
+            "tooltip": "While periodic capture is on, only scan when the mouse moves and is hovering over the visible game window. Avoids constant re-OCR when you're idle or looking elsewhere. Windows only."
+          },
+          "inject_scanned_lines": {
+            "label": "Add Scanned Lines to Log (Not Recommended):",
+            "tooltip": "Not recommended. Overlay mining already works without this. When on, every distinct scan is written to the text log, which inflates your stats and floods the texthooker with OCR noise. Only enable if you specifically want scanned lines to appear there."
+          }
+          ,
+          "periodic_ratio": {
+            "label": "Periodic Match Ratio:",
+            "tooltip": "Ratio (0-1) used during periodic scanning to determine how much of the region must match to count as detected. Higher = Less Strict, more Scanning."
+          }
+          ,
+          "number_of_local_scans_per_event": {
+            "label": "Local Scans Per Text Event:",
+            "tooltip": "How many local scans to perform per text event (agent, textractor, etc.) before stopping or sending results to the OCR engine. .1s delay between scans for now."
+          }
+          ,
+          "use_overlay_area_config": {
+            "label": "Only Include Area:",
+            "tooltip": "Only use the selected overlay area instead of reusing the OCR area config. When enabled, this takes priority over OCR area config options."
+          },
+          "overlay_area_selector_button": {
+            "label": "Set Area",
+            "tooltip": "Open the overlay area selector for the current overlay monitor."
+          },
+          "use_ocr_area_config": {
+            "label": "Use OCR Area Config:",
+            "tooltip": "When enabled, uses the predefined OCR area configuration for overlay scans instead of attempting automatic region detection. Useful when the overlay should scan only a specific region (e.g., subtitle area); reduces processing and false positives."
+          },
+          "ocr_area_config_include_primary_areas": {
+            "label": "Include Primary Text Areas:",
+            "tooltip": "Use the primary OCR capture areas from the OCR area config. These are the main text regions that were previously shown as green boxes."
+          },
+          "ocr_area_config_include_secondary_areas": {
+            "label": "Include Secondary/Menu Text Areas:",
+            "tooltip": "Use the secondary OCR capture areas from the OCR area config. These are the alternate or menu regions that were previously shown as purple boxes."
+          },
+          "ocr_area_config_use_exclusion_zones": {
+            "label": "Use Exclusion Zones:",
+            "tooltip": "Apply exclusion zones from the OCR area config to mask parts of the overlay capture. These are the regions previously shown as orange boxes."
+          },
+          "use_ocr_result": {
+            "label": "Use OCR Result Only (Experimental):",
+            "tooltip": "When enabled, the overlay uses ONLY pre-computed OCR results when available. The rest of the screen becomes unlookupable. Mutually exclusive with 'Supplement with Overlay Scan'."
+          },
+          "supplement_ocr_result_with_overlay": {
+            "label": "Supplement OCR Result with Overlay Scan:",
+            "tooltip": "When enabled, the overlay immediately shows pre-computed OCR results, then performs a supplemental overlay scan to make the rest of the screen lookupable too. The supplemental results are added without clearing the primary text."
+          },
+          "manual_mode_desktop_background": {
+            "label": "Freeze Game Frame Behind Overlay (Exclusive Fullscreen):",
+            "tooltip": "For exclusive-fullscreen games (e.g. Resident Evil 7) whose frame disappears when Push to Show steals focus: the instant the overlay is shown, GSM grabs a fresh full-monitor snapshot and paints it behind the overlay, so lookups sit over the last game frame instead of your desktop. There may be some flicker, this is unavoidable."
+          },
+          "check_previous_lines_for_recycled_indicator": {
+            "label": "Check Previous Lines:",
+            "tooltip": "Compare each incoming line against previously seen lines for the current game and mark recycled lines in the overlay. Warning: this loads a normalized cache of prior lines into RAM and can substantially increase memory usage depending on how many lines you have."
+          }
+        },
+        "experimental": {
+          "title": "Experimental",
+          "enable_hachidori": {
+            "label": "Enable Hachidori:",
+            "tooltip": "Use Hachidori instead of Yomitan for overlay dictionary lookups. The master experimental toggle must also be enabled, and the overlay must be restarted."
+          }
+        },
+        "tokenization": {
+          "title": "Tokenization"
+        },
+        "game_pausing": {
+          "title": "Game Pausing",
+          "enabled": {
+            "label": "Enable Game Pausing:",
+            "tooltip": "Enable experimental game pausing features."
+          },
+          "hotkey": {
+            "label": "Game Pause Hotkey:",
+            "tooltip": "Hotkey to pause/resume the active game process."
+          },
+          "overlay_manual_hotkey_requests_pause": {
+            "label": "Overlay Manual Hotkey Requests Pause:",
+            "tooltip": "When enabled, overlay manual hotkey requests pause on enter and resume on exit."
+          },
+          "overlay_texthooker_hotkey_requests_pause": {
+            "label": "Overlay Text Feed Hotkey Requests Pause:",
+            "tooltip": "When enabled, overlay Text Feed hotkey requests pause on enter and resume on exit."
+          },
+          "overlay_gamepad_navigation_requests_pause": {
+            "label": "Overlay Gamepad Navigation Requests Pause:",
+            "tooltip": "When enabled, overlay gamepad navigation requests pause on enter and resume on exit."
+          },
+          "anki_confirmation_requests_pause": {
+            "label": "Pause While Anki Confirmation Is Open:",
+            "tooltip": "Pause the game while the Anki confirmation window is open. Requires Game Pausing to be enabled. The game resumes when the window closes, unless another pause request is still active."
+          },
+          "auto_resume_seconds": {
+            "label": "Auto Resume (Seconds):",
+            "tooltip": "Auto-resume suspended processes after this many seconds."
+          },
+          "require_game_exe_match": {
+            "label": "Require Game EXE Match:",
+            "tooltip": "Only allow pausing when the target exe matches the detected game exe."
+          },
+          "denylist": {
+            "label": "Denylist (EXE Names):",
+            "tooltip": "Comma-separated exe names that are always blocked."
+          }
+        },
+        "wip": {
+          "title": "WIP",
+          "warning_experimental": "Warning: These features are experimental and may not work as expected.",
+          "warning_overlay_deps": "Overlay requires OwOCR dependencies to be installed, and requires an external app to be running.",
+          "error_setup": "Error setting up WIP tab"
+        }
+      },
+      "dialogs": {
+        "reset_to_default": {
+          "title": "Reset to Default",
+          "message": "Are you sure you want to reset all settings in this tab to default?"
+        },
+        "select_profile": {
+          "title": "Select Profile",
+          "message": "Multiple profiles match the current scene. Please select the profile:"
+        },
+        "config_error": {
+          "title": "Configuration Error",
+          "full_auto_and_backfill": "Cannot have Full Auto and Backfill mode on at the same time! Note: Backfill is a very niche workflow.",
+          "no_input_method": "Cannot have both Clipboard and Websocket Disabled."
+        },
+        "offset_copied": {
+          "title": "Clipboard",
+          "message": "Offset copied to clipboard!"
+        },
+        "add_profile": {
+          "title": "Input",
+          "prompt": "Enter new profile name:"
+        },
+        "copy_profile": {
+          "title": "Input",
+          "prompt": "Enter new profile name:"
+        },
+        "delete_profile": {
+          "title": "Confirm Delete",
+          "message": "Are you sure you want to delete the profile '{profile_name}'?",
+          "error_title": "Error",
+          "error_cannot_delete_default": "Cannot delete the Default profile."
+        },
+        "relate_scene": {
+          "title": "Relate Scene",
+          "message": "Relate the current scene '{scene}' with profile '{profile}'?\n\nThe scene will switch to this profile automatically and be removed from any other profile."
+        },
+        "install_ocenaudio": {
+          "title": "Download OcenAudio?",
+          "message": "Would you like to download and install OcenAudio? It is a free audio editing software that works extremely well with GSM.",
+          "downloading_message": "Downloading OcenAudio...",
+          "success_title": "OcenAudio Downloaded",
+          "success_message": "OcenAudio has been downloaded and installed. You can find it at {path}."
+        },
+        "set_anki_media": {
+          "title": "Set Default Anki Media Collection?",
+          "message": "Would you like to set the default Anki media collection path? This will help the script find the media collection for external trimming.\n\nDefault: %APPDATA%/Anki2/User 1/collection.media"
+        }
+      }
+    }
+  }
+}

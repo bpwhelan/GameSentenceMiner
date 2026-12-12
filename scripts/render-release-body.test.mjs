@@ -19,8 +19,8 @@ test("renderStableReleaseBody includes only user-facing downloads", () => {
   );
   assert.match(body, /\| Linux \| \[GameSentenceMiner-2026\.4\.2\.AppImage\]/);
   assert.match(body, /\| macOS \(Apple Silicon\) \| \[GameSentenceMiner-2026\.4\.2-arm64\.dmg\]/);
-  assert.doesNotMatch(body, /x64\.dmg/);
-  assert.match(body, /Intel Mac builds are no longer provided\./);
+  assert.match(body, /\| macOS \(Intel\) \| \[GameSentenceMiner-2026\.4\.2-x64\.dmg\]/);
+  assert.doesNotMatch(body, /Intel Mac builds are no longer provided/);
 });
 
 test("renderPrereleaseBody warns users away from prereleases", () => {
@@ -55,4 +55,12 @@ test("renderStableReleaseBody appends bundled changelog with release image URLs"
     body,
     /https:\/\/github\.com\/bpwhelan\/GameSentenceMiner\/releases\/download\/v2026\.6\.15\/changelog-assets-2026\.6\.15-2026\.6\.15-gsm-ready\.png/
   );
+});
+
+test("published preview notes explain the first install and link to the matching installer", () => {
+  const version = "2026.11.1-preview.2";
+  const notes = renderPrereleaseBody({ version });
+  assert.match(notes, /receive future previews through GSM’s beta update setting/);
+  assert.match(notes, /portable preview ZIPs require this manual step/);
+  assert.ok(notes.includes(`/releases/download/v${version}/GameSentenceMiner-Setup-${version}.exe`));
 });

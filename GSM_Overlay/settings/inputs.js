@@ -242,13 +242,12 @@ function initializeHotkeyInput(inputId, options = {}) {
       return;
     }
 
-    // Handle Ctrl warning
-    if (showCtrlWarning && warningElementId) {
-      updateCtrlWarning(event.target.value, warningElementId);
-    }
-
-    // Only validate and send if we have a real hotkey, not the placeholder
-    if (validateHotkey(event.target.value)) {
+    const modifierOnlyOnWayland = manualHotkeyRuntimeState.waylandShortcutPortal
+      && isModifierOnlyHotkey(event.target.value);
+    if (modifierOnlyOnWayland) {
+      alert("Wayland shortcuts need a regular key. Try Shift+Space or F8.");
+      event.target.value = previousValue;
+    } else if (validateHotkey(event.target.value)) {
       previousValue = event.target.value; // Update previous value on successful change
       if (onValidate) {
         onValidate(event.target.value);
@@ -258,6 +257,9 @@ function initializeHotkeyInput(inputId, options = {}) {
     } else {
       alert("Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.");
       event.target.value = previousValue; // Restore previous value on invalid input
+    }
+    if (showCtrlWarning && warningElementId) {
+      updateCtrlWarning(event.target.value, warningElementId);
     }
     if (settingKey === "showHotkey") {
       syncManualHotkeyStatusUi();
@@ -291,13 +293,8 @@ function initializeHotkeyInput(inputId, options = {}) {
 
       // Auto-apply the hotkey after a short delay
       setTimeout(() => {
-        if (validateHotkey(event.target.value)) {
-          if (onValidate) {
-            onValidate(event.target.value);
-          } else {
-            handleSettingChange(settingKey, event.target.value, event.target);
-          }
-          event.target.blur(); // Exit capture mode
+        if (isCapturing && validateHotkey(event.target.value)) {
+          event.target.blur(); // Validate and save through the blur handler.
         }
       }, 500);
     }
@@ -1329,7 +1326,7 @@ function getConnectedGamepads() {
   }
   // Chromium cannot distinguish XInput from DirectInput reliably. On
   // Windows, require the server so a disabled listener stays disabled.
-  if (process.platform === "win32" || !navigator.getGamepads) return [];
+  if ((window.gsmEnv?.platform || globalThis.process?.platform) === "win32" || !navigator.getGamepads) return [];
   const gamepads = navigator.getGamepads();
   return Array.from(gamepads).filter((g) => g !== null && !isGamepadDeviceBlacklisted(g.id));
 }

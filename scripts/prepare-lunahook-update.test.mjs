@@ -24,6 +24,7 @@ function fixture(t) {
         }
     }
     for (const name of files) write(path.join(repo, 'electron-src/assets/texthook', name), `original ${name}\r\n`);
+    write(path.join(repo, 'electron-src/assets/texthook/textractor_builds/cli-source.zip'), 'corresponding CLI source');
     write(path.join(repo, 'texthook_manifest.json'), JSON.stringify({ version: '1.0.0', files: files.map(path => ({ path })) }));
     for (const bits of [32, 64]) {
         const dir = path.join(artifacts, `gsm-lunahook-${bits}`);
@@ -48,7 +49,8 @@ test('stages both architectures and a verified ZIP, preserving Textractor bytes'
     const result = await prepareLunaHookUpdate(options);
     const manifest = JSON.parse(readFileSync(result.manifestPath, 'utf8'));
     assert.equal(manifest.version, '1.0.1');
-    assert.equal(manifest.files.length, 16);
+    assert.equal(manifest.files.length, 17);
+    assert(manifest.files.some(entry => entry.path === 'textractor_builds/cli-source.zip'));
     assert.equal(manifest.archive.path, 'texthook.zip');
     const archivePath = path.join(result.texthookDirectory, manifest.archive.path);
     assert.equal(manifest.archive.sha256, createHash('sha256').update(readFileSync(archivePath)).digest('hex'));

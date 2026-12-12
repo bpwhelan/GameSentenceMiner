@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 
 const existsSyncMock = vi.fn();
 const spawnMock = vi.fn();
@@ -7,6 +8,7 @@ const sendStopOverlayMock = vi.fn();
 const startInProcessOverlayMock = vi.fn();
 const stopInProcessOverlayMock = vi.fn();
 const isInProcessOverlayRunningMock = vi.fn();
+const isInProcessOverlayTransitioningMock = vi.fn();
 const waitForInProcessOverlayShutdownMock = vi.fn();
 let isDevValue = false;
 let useInProcessOverlayValue = false;
@@ -37,6 +39,7 @@ vi.mock('../overlay_runtime.js', () => ({
     startInProcessOverlay: startInProcessOverlayMock,
     stopInProcessOverlay: stopInProcessOverlayMock,
     isInProcessOverlayRunning: isInProcessOverlayRunningMock,
+    isInProcessOverlayTransitioning: isInProcessOverlayTransitioningMock,
     waitForInProcessOverlayShutdown: waitForInProcessOverlayShutdownMock,
 }));
 
@@ -44,9 +47,9 @@ vi.mock('../util.js', () => ({
     BASE_DIR: 'C:\\test-gsm',
     getOverlayAppAsarPath: () => 'C:\\overlay-out\\resources\\app.asar',
     getOverlayExecName: () => 'gsm_overlay.exe',
-    getOverlayPath: () => 'C:\\overlay-out',
+    getOverlayPath: () => path.resolve('overlay-out'),
     getOverlayResourcesPath: () => 'C:\\overlay-out\\resources',
-    getResourcesDir: () => 'C:\\repo',
+    getResourcesDir: () => path.resolve('repo'),
     OVERLAY_RESOURCES_ENV: 'GSM_OVERLAY_RESOURCES_PATH',
     get isDev() {
         return isDevValue;
@@ -118,6 +121,7 @@ describe('runOverlayWithSource', () => {
         startInProcessOverlayMock.mockReset();
         stopInProcessOverlayMock.mockReset();
         isInProcessOverlayRunningMock.mockReset();
+        isInProcessOverlayTransitioningMock.mockReset().mockReturnValue(false);
         waitForInProcessOverlayShutdownMock.mockReset();
         Object.defineProperty(process, 'platform', {
             value: originalPlatform,
@@ -140,9 +144,11 @@ describe('runOverlayWithSource', () => {
 
         await expect(runOverlayWithSource('startup')).resolves.toBe(true);
 
-        expect(existsSyncMock).toHaveBeenCalledWith('C:\\repo\\GSM_Overlay\\package.json');
-        expect(spawnMock).toHaveBeenCalledWith('cmd.exe', ['/d', '/s', '/c', 'npm run start'], {
-            cwd: 'C:\\repo\\GSM_Overlay',
+        const directory = path.resolve('repo', 'GSM_Overlay');
+        expect(existsSyncMock).toHaveBeenCalledWith(path.join(directory, 'package.json'));
+        const windows = process.platform === 'win32';
+        expect(spawnMock).toHaveBeenCalledWith(windows ? 'cmd.exe' : 'npm', windows ? ['/d', '/s', '/c', 'npm run start'] : ['run', 'start'], {
+            cwd: directory,
             detached: false,
             stdio: 'ignore',
             env: expect.objectContaining({ GSM_OVERLAY_LAUNCH_ID: expect.any(String) }),
@@ -191,6 +197,65 @@ describe('runOverlayWithSource', () => {
         expect(stopInProcessOverlayMock).toHaveBeenCalledTimes(1);
         await waitForOverlayShutdown();
         expect(waitForInProcessOverlayShutdownMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns the overlay off, waits for cleanup, and respects manual off during automation', async () => {
+        useInProcessOverlayValue = true;
+        isInProcessOverlayRunningMock.mockReturnValue(false);
+        startInProcessOverlayMock.mockImplementation(async () => {
+            isInProcessOverlayRunningMock.mockReturnValue(true);
+            return true;
+        });
+        stopInProcessOverlayMock.mockImplementation(() => {
+            isInProcessOverlayRunningMock.mockReturnValue(false);
+            return true;
+        });
+        const front = await loadFrontModule();
+        await expect(front.setOverlayEnabled(true)).resolves.toMatchObject({ success: true, isRunning: true });
+        let finishStop!: () => void;
+        waitForInProcessOverlayShutdownMock.mockReturnValueOnce(new Promise<void>(resolve => { finishStop = resolve; }));
+        let finished = false;
+        const stopping = front.setOverlayEnabled(false).then(result => { finished = true; return result; });
+        await Promise.resolve();
+        expect(finished).toBe(false);
+        finishStop();
+        await expect(stopping).resolves.toMatchObject({ success: true, isRunning: false });
+        await expect(front.runOverlayWithSource('auto-launcher')).resolves.toBe(false);
+        expect(startInProcessOverlayMock).toHaveBeenCalledTimes(1);
+        await expect(front.setOverlayEnabled(true)).resolves.toMatchObject({ success: true, isRunning: true });
+        expect(startInProcessOverlayMock).toHaveBeenCalledTimes(2);
+        expect(spawnMock).not.toHaveBeenCalled();
+    });
+
+    it('reports failed enables and rejects invalid toggle payloads', async () => {
+        useInProcessOverlayValue = true;
+        isInProcessOverlayRunningMock.mockReturnValue(false);
+        startInProcessOverlayMock.mockResolvedValue(false);
+        const front = await loadFrontModule();
+        await expect(front.setOverlayEnabled(true)).resolves.toMatchObject({ success: false, isRunning: false });
+        await expect(front.setOverlayEnabled('false' as unknown as boolean)).rejects.toThrow();
+        expect(startInProcessOverlayMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes repeated stops through to cancel a queued in-process restart', async () => {
+        useInProcessOverlayValue = true;
+        isInProcessOverlayRunningMock.mockReturnValue(false);
+        const front = await loadFrontModule();
+        front.stopOverlay();
+        expect(stopInProcessOverlayMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('retains automation ownership during an internal dictionary-reader restart', async () => {
+        useInProcessOverlayValue = true;
+        startInProcessOverlayMock.mockResolvedValue(true);
+        isInProcessOverlayRunningMock.mockReturnValue(true);
+        const front = await loadFrontModule();
+        await front.runOverlayWithSource('auto-launcher');
+        isInProcessOverlayRunningMock.mockReturnValue(false);
+        isInProcessOverlayTransitioningMock.mockReturnValue(true);
+        expect(front.getOverlayRuntimeState().source).toBe('auto-launcher');
+        front.stopOverlay({ onlyIfSource: 'auto-launcher' });
+        expect(stopInProcessOverlayMock).toHaveBeenCalledOnce();
     });
 
     it('stops the whole Windows process tree for source-launched overlays', async () => {
@@ -246,7 +311,8 @@ describe('runOverlayWithSource', () => {
     });
 
     it('falls back to the standalone overlay executable when only the legacy package exists', async () => {
-        existsSyncMock.mockImplementation((candidate: string) => candidate === 'C:\\overlay-out\\gsm_overlay.exe');
+        const executable = path.resolve('overlay-out', 'gsm_overlay.exe');
+        existsSyncMock.mockImplementation((candidate: string) => candidate === executable);
         const processHandle = createProcessHandle();
         spawnMock.mockReturnValue(processHandle);
 
@@ -255,8 +321,8 @@ describe('runOverlayWithSource', () => {
         await expect(runOverlayWithSource('manual')).resolves.toBe(true);
 
         expect(existsSyncMock).toHaveBeenCalledWith('C:\\overlay-out\\resources\\app.asar');
-        expect(existsSyncMock).toHaveBeenCalledWith('C:\\overlay-out\\gsm_overlay.exe');
-        expect(spawnMock).toHaveBeenCalledWith('C:\\overlay-out\\gsm_overlay.exe', [], {
+        expect(existsSyncMock).toHaveBeenCalledWith(executable);
+        expect(spawnMock).toHaveBeenCalledWith(executable, [], {
             detached: false,
             stdio: 'ignore',
             env: expect.objectContaining({ GSM_OVERLAY_LAUNCH_ID: expect.any(String) }),

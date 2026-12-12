@@ -1,5 +1,117 @@
 {
+  "remoteCapture": {
+    "title": "Captura remota",
+    "help": "Conéctate desde GSM Remote en Android o Steam Deck a través de una red de confianza. Autoriza cada dispositivo aquí la primera vez.",
+    "pair": "Dirección del escritorio: {address} · Puerto: {port}",
+    "lanAddress": "la dirección Wi-Fi del ordenador",
+    "forget": "Olvidar todos los dispositivos vinculados",
+    "forgotten": "Los dispositivos volverán a pedir autorización en la próxima conexión."
+  },
+  "nativeReplay": {
+    "settingsTitle": "Captura/OBS",
+    "settingsDescription": "Elige una grabadora y configura la calidad, la resolución y la duración de las repeticiones.",
+    "nextCapture": "Los cambios de vídeo y audio se aplican al iniciar la siguiente captura.",
+    "videoPreset": "Preajuste de vídeo",
+    "lowPower": "Bajo consumo",
+    "balanced": "Equilibrado",
+    "animated": "Mucho movimiento",
+    "custom": "Personalizado",
+    "fps": "Fotogramas por segundo (FPS)",
+    "resolution": "Altura máxima del vídeo",
+    "sourceSize": "Resolución de origen",
+    "heightPixels": "{height}p",
+    "quality": "Calidad de vídeo",
+    "highQuality": "Alto nivel de detalle",
+    "standardQuality": "Estándar",
+    "compactQuality": "Archivos más pequeños",
+    "customCrf": "Personalizada (CRF {crf})",
+    "captureAudio": "Grabar audio",
+    "replayHeading": "Búfer de repetición",
+    "sharedReplay": "Ambas grabadoras comparten estos ajustes. La captura nativa conserva hasta una hora. La duración guardada se aplica al iniciar el siguiente búfer.",
+    "enableBuffer": "Activar el búfer de repetición",
+    "manageBuffer": "Iniciar y detener el búfer automáticamente",
+    "bufferLength": "Duración de la repetición (segundos)",
+    "matchPriority": "Prioridad de coincidencia de ventana",
+    "matchTitle": "Exigir que coincida el título",
+    "matchExecutable": "Preferir el título y luego el mismo ejecutable",
+    "matchClass": "Preferir el título y luego el mismo tipo de ventana",
+    "preview": "Vista previa de la captura",
+    "editCrop": "Recortar la salida",
+    "cropBlackBars": "Recortar bandas negras",
+    "sideBars": "Bandas negras a ambos lados de {game}",
+    "topBottomBars": "Bandas negras encima y debajo de {game}",
+    "bordersAround": "Bordes negros alrededor de {game}",
+    "cropToAspect": "Recortar a {aspect}",
+    "keepFullFrame": "Conservar la imagen completa",
+    "pictureFillsFrame": "{game} ahora ocupa toda la ventana de captura",
+    "restoreFullAspect": "Restaurar la imagen completa en {aspect}",
+    "keepCurrentCrop": "Mantener el recorte actual",
+    "cropSuggestionFailed": "No se pudo aplicar el recorte. Revisa la vista previa de la captura y vuelve a intentarlo.",
+    "noBlackBars": "No se detectó un par de bandas negras bien definidas. Puedes ajustar el recorte manualmente.",
+    "fullSource": "Fuente de captura completa",
+    "resizeCrop": "Arrastra una esquina para ajustar el recorte o indica cuántos píxeles recortar de cada borde.",
+    "left": "Izquierda",
+    "right": "Derecha",
+    "top": "Arriba",
+    "bottom": "Abajo",
+    "dimensions": "{width} × {height} px",
+    "invalidCrop": "Conserva al menos 2 × 2 píxeles.",
+    "resetCrop": "Usar el fotograma completo",
+    "applyCrop": "Aplicar recorte",
+    "cropRestart": "Al aplicar el recorte, el búfer de repeticiones empieza de nuevo. Si estás grabando la partida completa, la grabación continúa en un archivo nuevo.",
+    "unavailable": "Esperando la ventana del juego. Ábrela o restáurala para ver la captura.",
+    "loading": "Cargando la vista previa…",
+    "optIn": "Usar la captura nativa de repeticiones (experimental)",
+    "help": "Al cambiar de grabador se inicia un nuevo búfer de repetición. Elige una ventana de juego en Inicio. Windows graba el audio del proceso seleccionado y sus procesos secundarios. Linux y macOS usan el audio del sistema.",
+    "switching": "Cambiando el método de captura…",
+    "title": "Captura nativa de repeticiones",
+    "permission": "Permitir la captura de pantalla",
+    "buffered": "{seconds} segundos en el búfer",
+    "stopped": "Búfer de repeticiones detenido",
+    "start": "Iniciar captura",
+    "stop": "Detener captura",
+    "save": "Guardar repetición",
+    "saved": "Repetición guardada en {path}"
+  },
+  "sceneSwitcher": {
+    "buildFromText": "Crear un patrón a partir del título de la ventana",
+    "literalPlaceholder": "Por ejemplo, youtube",
+    "matchAnywhere": "Contiene",
+    "matchExactly": "Coincide exactamente",
+    "startsWith": "Empieza por",
+    "endsWith": "Termina en"
+  },
+  "nativeDialogs": {
+    "area": {
+      "overlayTitle": "Áreas de OCR de la superposición · {scene}",
+      "overlayInclude": "Incluir",
+      "overlayHelp": "Arrastra para incluir texto en la superposición. Mantén Mayús al arrastrar para excluirlo. Si solo dibujas exclusiones, se lee el resto de la imagen. Haz clic derecho en un recuadro para eliminarlo y guarda los cambios.",
+      "tips": {
+        "normal": "Captura automáticamente el diálogo de esta zona. Dibuja el recuadro alrededor del panel de diálogo.",
+        "exclusion": "Ignora las líneas cuyo centro cae dentro del recuadro. Úsalo para omitir el nombre del hablante o un indicador de la interfaz.",
+        "secondary": "Usa el atajo de OCR de menús para leer esta zona. Sirve para menús y opciones de diálogo.",
+        "exclusive": "Si una línea cabe dentro de este recuadro, el OCR automático conserva solo las líneas de los recuadros exclusivos. Sirve para leer opciones superpuestas al diálogo.",
+        "blackHole": "Si el texto reconocido se superpone al recuadro, se descarta toda la lectura. Úsalo en un título de menú o de pausa."
+      }
+    }
+  },
+  "mining": {
+    "newProfile": "Nuevo perfil",
+    "renameProfile": "Renombrar perfil",
+    "deleteProfile": "Eliminar perfil",
+    "newSceneProfile": "Nuevo perfil de escena",
+    "fields": { "anki_tag_tts_cards": "Añadir la etiqueta tts cuando GSM guarda voz sintetizada", "anki_field_grouping_tags": "Incluir notas con cualquiera de estas etiquetas", "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición", "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
+  },
   "gameLauncher": {
+    "mode": "Iniciar con",
+    "modeExecutable": "Ejecutable del juego",
+    "modeYuzu": "Yuzu",
+    "yuzuPath": "Ejecutable de Yuzu",
+    "romPath": "ROM del juego",
+    "yuzuArguments": "Argumentos de Yuzu",
+    "yuzuHelp": "Elige Yuzu y la ROM que quieres iniciar. GSM pasa la ROM con -g. Se reutilizan los ajustes de escenas de Yuzu existentes cuando están disponibles.",
+    "chooseRom": "Elige la ROM del juego abajo y luego guarda o inicia.",
+    "userLaunchHelp": "Los juegos y lanzadores personalizados se ejecutan como el usuario del escritorio, incluso cuando GSM se ejecuta como administrador.",
     "title": "Inicio de juegos",
     "launch": "Iniciar juego",
     "working": "Procesando…",
@@ -11,7 +123,7 @@
     "gameFolder": "Carpeta del juego (predeterminada)",
     "launcherPath": "Lanzador personalizado (opcional)",
     "launcherArguments": "Argumentos del lanzador",
-    "launcherHelp": "Usa un lanzador instalado, como SKIF de Special K o Locale Emulator. Déjalo vacío para iniciar el juego directamente.",
+    "launcherHelp": "Deja este campo vacío para que GSM abra los juegos de Steam que reconozca a través de Steam y los demás directamente. Para usar otro lanzador, como SKIF o Locale Emulator, selecciónalo aquí.",
     "templateHelp": "Usa {game} para la ruta del juego y {args} para sus argumentos. Por defecto: \"{game}\" {args}. Para LEProc: -run \"{game}\" {args}. Mantén {args} como argumento independiente. No se expanden comandos del intérprete ni variables de entorno.",
     "browse": "Examinar",
     "browseField": "Examinar: {field}",
@@ -23,6 +135,7 @@
     "saved": "Opciones de inicio guardadas.",
     "launched": "Solicitud de inicio enviada.",
     "errors": {
+      "missingRom": "Elige una ROM del juego que exista.",
       "unsupported": "El inicio de juegos solo está disponible en Windows.",
       "invalidScene": "Primero selecciona un juego.",
       "missingExecutable": "Elige un ejecutable de juego existente.",
@@ -45,7 +158,21 @@
     "title": "Hook del juego (experimental)"
   },
   "home": {
+    "capturePicker": {
+      "search": "Buscar ventanas y dispositivos…",
+      "recentOrder": "Ventanas activadas recientemente primero",
+      "recent": "Activada recientemente",
+      "loadingPreview": "Cargando vista previa…",
+      "previewUnavailable": "Vista previa no disponible",
+      "noMatches": "No hay ventanas ni dispositivos coincidentes.",
+      "selected": "Selección: {title}",
+      "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista."
+    },
     "workspace": {
+      "changeWindow": "Cambiar ventana",
+      "changeWindowHint": "Elige la ventana que se capturará para {name}.",
+      "changeWindowError": "No se pudo cambiar la ventana de captura. Actualiza la lista de ventanas y vuelve a intentarlo.",
+      "sharedWindowError": "Otra escena o grupo de OBS usa esta fuente de captura. Crea una copia independiente de la fuente en OBS para cambiarla solo en este juego.",
       "library": "Tus juegos",
       "savedGames": "Juegos guardados",
       "searchGames": "Buscar juegos",
@@ -67,7 +194,9 @@
       "addGame": "Añadir un juego",
       "addGameHint": "Captura otra ventana, pantalla o tarjeta de captura.",
       "overlayHint": "Busca palabras y recopila frases mientras juegas.",
-      "connections": "Conexiones"
+      "connections": "Conexiones",
+      "session": "Sesión",
+      "profileHelp": "Acerca de los perfiles"
     },
     "status": {
       "title": "Estado",
@@ -108,7 +237,7 @@
       "required": "Requerido",
       "gameLabel": "Juego:",
       "profileLabel": "Perfil:",
-      "profileTooltip": "Los perfiles permiten usar diferentes ajustes por juego.\n\nPor perfil: audio (formato, offsets, VAD), captura de pantalla (formato, temporización, calidad), tipo de nota y etiquetas de Anki, IA y traducción, procesamiento de texto, funciones, OCR del overlay.\n\nCompartido entre perfiles: conexión OBS, rutas de carpetas de salida, nombres de campos y URL de Anki, puertos websocket.\n\nNota: las áreas de OCR y la automatización de juegos son por escena de OBS, no por perfil.",
+      "profileTooltip": "Los perfiles permiten usar diferentes ajustes por juego.\n\nPor perfil: audio (formato, offsets, VAD), captura de pantalla (formato, temporización, calidad), tipo de nota y etiquetas de Anki, IA y traducción, procesamiento de texto, funciones, OCR del overlay.\n\nCompartido entre perfiles: ajustes de OBS, rutas de carpetas de salida, nombres de campos y URL de Anki, puertos websocket.\n\nNota: las áreas de OCR y la automatización de juegos son por escena de OBS, no por perfil.",
       "profileNewOption": "➕ Nuevo perfil…",
       "profileNewPlaceholder": "Nombre del nuevo perfil",
       "profileCreate": "Crear",
@@ -151,16 +280,26 @@
       "confirm": "Renombrar"
     },
     "overlay": {
+      "enabled": "Activar superposición",
+      "changing": "Actualizando…",
+      "toggleTooltip": "Activa o desactiva la superposición de GSM. Al desactivarla, se pausa el inicio automático hasta que la actives de nuevo o reinicies GSM.",
+      "toggleError": "No se pudo cambiar la superposición. Inténtalo de nuevo.",
       "title": "Superposición",
       "statusRunning": "En ejecución",
       "statusStopped": "No ejecutándose",
       "guide": "Guía de configuración",
+      "runWithActiveGame": "Abrir y cerrar con el juego activo",
+      "runWithActiveGameTooltip": "Abre la superposición al detectar un juego y la cierra al terminar la sesión. Esta opción desactiva el inicio con GSM.",
+      "settingsError": "No se pudieron cargar o guardar las opciones de la superposición. Vuelve a abrir esta pestaña e inténtalo de nuevo.",
+      "startupSettings": "Inicio de la superposición",
       "runOnStartup": "Ejecutar al inicio",
       "runOnStartupTooltip": "Iniciar la superposición de GSM automáticamente cuando se inicia GSM."
     },
     "actions": {
       "title": "Utilidades",
       "gsmSettings": "Ajustes de GSM",
+      "overlayCalibration": "Calibrar superposición",
+      "overlayCalibrationError": "No se pudo abrir la calibración de la superposición.",
       "gsmSettingsTooltip": "Abrir panel de configuración de GSM",
       "texthooker": "Abrir fuente de texto",
       "texthookerTooltip": "Abrir la fuente de texto para captura de texto del juego",
@@ -235,8 +374,6 @@
     "console": {
       "openLogsFolder": "Abrir carpeta de registros",
       "openLogsFolderTooltip": "Abrir carpeta de registros",
-      "exportLogs": "Exportar registros anonimizados",
-      "exportLogsTooltip": "Exportar un ZIP ocultando los nombres de usuario, rutas personales, nombres de equipo, direcciones de correo e IP y credenciales habituales detectados. Los registros originales no se modifican. Revisa el contenido antes de compartirlo.",
       "modeSimple": "Modo: Simple",
       "modeAdvanced": "Modo: Avanzado",
       "modeSimpleTooltip": "Cambiar a registros avanzados (muestra básicos + en segundo plano)",
@@ -557,7 +694,64 @@
     "quit": "Salir"
   },
   "settings": {
+    "notifications": {
+      "title": "Notificaciones y sonidos",
+      "description": "Elige cómo se anuncian cuatro grupos de notificaciones. Los sonidos discretos también funcionan con GSM en la bandeja del sistema.",
+      "volume": "Volumen del sonido",
+      "volumeValue": "{volume}%",
+      "quietDefaults": "Usar valores discretos",
+      "delivery": "Aviso",
+      "sound": "Sonido",
+      "preview": "Escuchar",
+      "deliveryFor": "Aviso para {event}",
+      "soundFor": "Sonido para {event}",
+      "previewFor": "Escuchar {event}",
+      "loading": "Cargando notificaciones…",
+      "saving": "Guardando…",
+      "autoSave": "Los cambios se guardan automáticamente. El volumen solo afecta a los sonidos de confirmación de GSM.",
+      "retry": "Reintentar",
+      "loadError": "No se pudo cargar la configuración de notificaciones.",
+      "saveError": "No se pudo guardar la configuración de notificaciones.",
+      "previewError": "No se pudo reproducir el sonido.",
+      "modes": {
+        "off": "Desactivado",
+        "sound": "Solo sonido",
+        "banner": "Aviso silencioso",
+        "both": "Aviso y sonido"
+      },
+      "sounds": {
+        "soft-ping": "Ping suave",
+        "bell": "Campana suave",
+        "bubble": "Burbuja",
+        "wood": "Toque de madera",
+        "glass": "Cristal",
+        "success": "Éxito",
+        "ascending": "Tonos ascendentes",
+        "descending": "Tonos descendentes",
+        "double-tap": "Doble toque",
+        "chime": "Campanillas",
+        "pause-resume": "Descendente / ascendente",
+        "marimba": "Marimba",
+        "sparkle": "Destello",
+        "low-knock": "Golpe grave"
+      },
+      "categories": {
+        "confirmation": "Confirmaciones",
+        "cardError": "Errores de tarjetas",
+        "pauseResume": "Pausa / reanudación",
+        "appAlert": "Alertas de la aplicación"
+      },
+      "categoryDescriptions": {
+        "confirmation": "Tarjetas actualizadas, audio o capturas guardados y GSM listo. Las tarjetas sin voz son normales.",
+        "cardError": "Fallos al procesar tarjetas, generar archivos o subirlos a Anki. No detectar voz no es un error.",
+        "pauseResume": "Pausar o reanudar el OCR y la recopilación de estadísticas.",
+        "appAlert": "Otros errores de la aplicación, advertencias de OBS y recordatorios de revisión."
+      },
+      "globalHint": "Se aplica a todos los juegos y perfiles. Configura aquí los sonidos y avisos."
+    },
     "workspace": {
+      "desktopCategory": "Escritorio",
+      "miningCategory": "Minería",
       "brandHint": "Preferencias y herramientas",
       "general": "General",
       "generalHelp": "Elige la apariencia, el idioma y el comportamiento al iniciar.",
@@ -604,14 +798,15 @@
       "iconAnimeGirl": "Chica anime",
       "iconJacked": "Musculoso",
       "iconCursed": "Maldito",
+      "iconMetalSlime": "Limo metálico",
       "iconAnimeGirlTray": "Chica anime (icono de bandeja también)",
       "iconJackedTray": "Musculoso (icono de bandeja también)",
       "iconCursedTray": "Maldito (icono de bandeja también)",
+      "iconMetalSlimeTray": "Limo metálico (icono de bandeja también)",
       "iconRandom": "Aleatorio",
       "iconRandomTray": "Aleatorio (icono de bandeja también)",
       "language": "Idioma de visualización (IA):",
       "startMinimized": "Iniciar consola minimizada:",
-      "runTransparencyOnStartup": "Ejecutar herramienta de transparencia al inicio:",
       "runOverlayOnStartup": "Ejecutar superposición al inicio:"
     },
     "visibility": {
@@ -623,13 +818,6 @@
       "tabConsole": "Consola",
       "statsTarget": "Objetivo de estadísticas:"
     },
-    "transparency": {
-      "title": "Herramienta de transparencia (Obsoleta)",
-      "toolHotkey": "Atajo de herramienta:",
-      "windowTarget": "Ventana objetivo:",
-      "windowTargetPlaceholder": "Dejar vacío para usar la ventana enfocada",
-      "runTool": "Ejecutar herramienta de transparencia de ventana"
-    },
     "updates": {
       "title": "Actualizaciones",
       "autoUpdate": "Actualización automática:",
@@ -638,6 +826,7 @@
       "description": "Comprueba tanto el paquete del backend como la aplicación de escritorio desde aquí.",
       "backend": "Backend de GameSentenceMiner",
       "electronApp": "Aplicación Electron",
+      "desktopApp": "Aplicación de escritorio",
       "current": "Actual: {version}",
       "latest": "Última: {version}",
       "channel": "Canal: {channel}",
@@ -651,6 +840,8 @@
       "unknown": "Desconocido"
     },
     "catalog": {
+      "openTextProcessing": "Abrir procesamiento de texto",
+      "desktopNotifications": { "label": "Notificaciones y sonidos", "description": "Elige sonidos discretos, avisos silenciosos o ninguna notificación para cada evento." },
       "alreadyOnScreen": "Ya en esta pantalla",
       "openGSMSettings": "Abrir ajustes principales de GSM",
       "openOverlaySettings": "Abrir ajustes de superposición",
@@ -856,6 +1047,13 @@
       "navigation": "Vistas de OCR",
       "scanSettings": "Ajustes de escaneo",
       "imageSettings": "Ajustes de imagen",
+      "configuration": "Configuración",
+      "quickActions": {
+        "manual": "Manual",
+        "area": "Área",
+        "window": "Ventana"
+      },
+      "popOutQuickCapture": "Abrir la captura rápida en una ventana independiente",
       "quickCapture": "Captura rápida",
       "quickCaptureHint": "Usa un atajo o elige una acción.",
       "startToCapture": "Inicia OCR para usar la captura rápida.",
@@ -930,6 +1128,8 @@
       "singlePassFlow": "Flujo de una pasada:",
       "stabilityOcr": "OCR de estabilidad:",
       "mainOcr": "OCR principal:",
+      "stabilityOcrHelp": "Ayuda sobre el OCR de estabilidad",
+      "googleVisionHelp": "Ayuda para configurar Google Vision",
       "twoPassOcr": "OCR de dos pasadas:",
       "optimizeSecondScan": "Optimizar segundo escaneo:",
       "ocrClipboardImages": "OCR de imágenes del portapapeles:"
@@ -1027,7 +1227,7 @@
       "ignoreRun1Logs": "Ignorar registros de \"OCR Ejecución 1\":",
       "processPriority": "Prioridad del proceso:",
       "defaultFuriganaSensitivity": "Sensibilidad de furigana predeterminada:",
-      "obsCapturePreprocess": "Preprocesamiento de captura OBS:",
+      "preprocessImages": "Preprocesar imágenes",
       "installDependency": "Instalar dependencia:",
       "installBtn": "Instalar",
       "removeDependency": "Eliminar dependencia:",
@@ -1057,6 +1257,7 @@
       "needAreasFirst": "Dibuja áreas OCR para este juego antes de iniciar OCR {mode}."
     },
     "tooltips": {
+      "preprocessImages": "Aplica automáticamente la escala de grises o el enfoque según lo recomendado para cada motor de OCR. Las capturas de pantalla y las grabaciones conservan sus colores originales.",
       "scene": "Selecciona la escena de OBS que se capturará para OCR. Puedes crear una escena nueva en la pestaña Inicio. Cada escena puede tener sus propios rectángulos OCR y sensibilidad de furigana.",
       "refreshScenes": "Recarga la lista de escenas de OBS y vuelve a leer el archivo de áreas OCR de la escena activa.",
       "selectAreas": "Abre el selector de áreas OCR para la escena actual. Dibuja los rectángulos que GSM debe escanear.",
@@ -1064,9 +1265,7 @@
       "exportAreas": "Copia los rectángulos OCR de la escena actual al portapapeles como JSON.",
       "docs": "Abre la guía de OCR con ayuda de configuración, notas de motores y flujos de trabajo.",
       "advancedMode": "Muestra la selección de motor y el ajuste de comparación. El modo básico mantiene visibles los ajustes comunes y oculta los controles expertos.",
-      "basicScanRate": "Con qué frecuencia escanea OCR en modo básico.\n• Lo más rápido posible (0): sin retraso de escaneo; puede exponer problemas de UTF-8/codificación y usa más CPU\n• Rápido: sondeo rápido para texto reactivo\n• Normal: equilibrado para la mayoría de diálogos\n• Lento/Muy lento: mejor para texto que aparece gradualmente",
       "advancedScanRate": "Intervalo de sondeo de OCR en segundos. Los valores bajos escanean más a menudo y reaccionan más rápido, pero usan más recursos. Los valores altos escanean menos y pueden sentirse más tranquilos con texto lento.",
-      "language": "Selecciona el idioma para el procesamiento OCR. Esto garantiza que solo se capturen bloques con los caracteres correctos. Todos los idiomas de escritura latina (inglés, español, francés, alemán, etc.) están cubiertos por inglés.",
       "baseScale": "Controla cuánto se escala la captura antes de escanear.\n• Menor = escaneos más rápidos, menos CPU, pero puede omitir texto pequeño\n• Mayor = más preciso con fuentes pequeñas, pero usa más CPU\n\n50% -> Rápido | 75% -> Equilibrado | 100% -> Más lento\n\nConsejo: si OCR omite kanji pequeños o caracteres, intenta aumentar este valor.",
       "furiganaFilter": "Filtra caracteres más pequeños que el tamaño de texto seleccionado. Si desaparece diálogo real, baja este valor o ponlo en 0.\n\nConsejo: haz clic en Vista previa para abrir una ventana que ayuda a elegir la mejor sensibilidad para el juego actual.",
       "furiganaPreview": "Abre una ventana de vista previa para ajustar la sensibilidad de furigana con un carácter de muestra del juego actual.",
@@ -1079,8 +1278,8 @@
       "keepNewlineMenu": "Conserva saltos de línea en resultados de OCR de menú.",
       "keepNewlineAreaSelect": "Conserva saltos de línea en capturas OCR de selección manual de área.",
       "twoPassOCR": "La opción OCR 1 se ejecuta con la frecuencia configurada. Si el modo de dos pasadas está activado y el texto no cambia en el siguiente escaneo, hará un segundo escaneo con el motor OCR principal.",
-      "stabilityOcr": "Se ejecuta primero para vigilar cambios y estabilidad del texto. Los motores rápidos funcionan mejor aquí. En Windows se recomienda OneOCR.",
-      "mainOcr": "Este motor envía el resultado OCR final al websocket o al portapapeles. Elige la opción más precisa que funcione bien con tu juego.",
+      "stabilityOcr": "El OCR de estabilidad detecta cambios y espera a que el texto se estabilice antes de ejecutar el OCR principal. La velocidad y el uso de CPU varían según el motor. ScreenAI es el motor predeterminado.",
+      "googleVisionKey": "Descarga la clave JSON de la cuenta de servicio de un proyecto de Google Cloud con Vision API habilitada. Guárdala en {homePath} o como {filename} en la carpeta de datos de GSM o del perfil portátil.",
       "optimizeSecondScan": "Recorta la imagen para el segundo escaneo y mejora el rendimiento (solo si el primero es OneOCR). Si el texto del juego es inusual y no se captura parte del texto, prueba a desactivarlo.",
       "ocrScreenshots": "Si está activado, OCR también procesará capturas de pantalla tomadas desde el portapapeles.",
       "manualHotkey": "Ejecuta una vez el OCR principal (OCR 2) en las áreas verdes configuradas. Durante el OCR automático, omite las comprobaciones de estabilidad y agujero negro. Pulsa Escape para borrar.",
@@ -1088,13 +1287,9 @@
       "areaSelectHotkey": "Al pulsarlo, permite seleccionar un área temporal para hacer OCR una sola vez. Útil para menús. Pulsa Escape para borrar.",
       "wholeWindowHotkey": "Ejecuta un escaneo OCR único en toda la fuente OCR activa (normalmente la fuente de juego de OBS), ignorando los rectángulos de área. Pulsa Escape para borrar.",
       "pauseHotkey": "Pausa o reanuda el escaneo OCR en todas partes. Útil durante cinemáticas o cuando quieres apartar temporalmente el OCR. Pulsa Escape para borrar.",
-      "processPriority": "Define la prioridad del proceso Python de OCR en Windows. Los valores altos pueden mejorar la respuesta de OCR, pero pueden reducir la respuesta del sistema.",
       "defaultSceneFurigana": "Se usa cuando una escena aún no tiene un archivo de configuración guardado. Las escenas existentes conservan su propio valor guardado.",
-      "obsCapturePreprocess": "Aplica preprocesamiento a las capturas de OBS antes de recortarlas para OCR. Escala de grises + Autocontraste + Enfoque puede mejorar el OCR de subtítulos en escenas con ruido.",
       "ignoreRun1Logs": "Oculta líneas de terminal OCR que contienen \"OCR Run 1: Text recognized...\" para reducir ruido duplicado cuando OCR de dos pasadas está activado. Las líneas Run 2 siguen resaltadas en verde.",
       "advancedDebugLogging": "Escribe líneas JSON estructuradas para captura OCR, estabilidad, decisiones de OCR2, cola, filtrado, deduplicación y entrega en un archivo dedicado por ejecución. La consola muestra su ruta al comenzar.",
-      "installDependency": "Instala dependencias OCR opcionales en el entorno Python de GSM. Si no estás seguro, elige una opción recomendada.",
-      "uninstallDependency": "Elimina dependencias OCR opcionales del entorno Python de GSM.",
       "replacements": "Abre la página de reglas de reemplazo OCR para corregir errores recurrentes después del reconocimiento.",
       "openConfigFile": "Abre el archivo JSON activo de configuración OCR de Electron.",
       "openConfigFolder": "Abre la carpeta de configuración OCR que guarda archivos de áreas por escena.",
@@ -1130,6 +1325,12 @@
       "events": {
         "captured": "Texto capturado",
         "noText": "No se detectó texto",
+        "scanning": "Buscando texto en la captura",
+        "waitingForContext": "Esperando la respuesta del servicio interno",
+        "waitingForTarget": "Esperando la ventana del juego o la fuente de OBS",
+        "noCaptureArea": "No hay un área de captura utilizable",
+        "stabilizing": "Esperando a que el texto se estabilice",
+        "furiganaFiltered": "El filtro de furigana descartó todo el texto. Baja su valor en Reconocimiento.",
         "unchanged": "Esperando cambios en la pantalla",
         "menu": "Texto de menú omitido",
         "ignored": "Texto en un área ignorada omitido",
@@ -1170,13 +1371,8 @@
       "oneocr": "OneOCR",
       "screenai": "ScreenAI OCR",
       "meikiocr": "Meiki OCR",
-      "gemini": "Gemini",
-      "gvision": "Google Vision",
-      "azure": "Azure Análisis de Imagen",
-      "ocrspace": "OCRSpace",
-      "local_llm_ocr": "LLM OCR local",
+      "gvision": "Google Vision (requiere clave de cuenta de servicio)",
       "alivetext": "Apple Live Text",
-      "mlkitocr": "MLKit OCR",
       "meiki_text_detector": "Meiki Detector de Texto"
     },
     "languages": {
@@ -1206,17 +1402,10 @@
       "above_normal": "Superior a normal",
       "high": "Alto"
     },
-    "preprocess": {
-      "none": "Desactivado",
-      "grayscale": "Escala de grises",
-      "grayscale_unsharp": "Escala de grises + Autocontraste + Enfoque"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "PNG más rápido (Recomendado en Windows 11)",
-        "googleVision": "Google Vision",
-        "azure": "Azure",
-        "ocrspace": "OCRSpace"
+        "googleVision": "Google Vision (requiere clave de cuenta de servicio)"
       },
       "remove": {
         "owocr": "OWOCR Base",
@@ -1224,13 +1413,12 @@
         "oneocr": "OneOCR",
         "fasterPng": "PNG más rápido",
         "transformers": "Filtrado preciso",
-        "googleVision": "Google Vision",
-        "azure": "Azure",
-        "ocrspace": "OCRSpace"
+        "googleVision": "Google Vision"
       }
     },
     "notices": {
       "areaConfigImported": "Configuración de área OCR importada.",
+      "quickCaptureOpenFailed": "No se pudo abrir la ventana de captura rápida.",
       "importFailed": "Importación fallida.",
       "areaConfigExported": "Configuración de área OCR copiada al portapapeles.",
       "exportFailed": "Exportación fallida."
@@ -1254,6 +1442,7 @@
       "capture": "Captura",
       "textMatching": "Comparación de texto",
       "captureAreas": "Áreas de captura",
+      "captureAreaScope": "Estas áreas alimentan el historial de texto del OCR. Para elegir dónde aparece texto en la superposición, abre «Edit overlay OCR areas» en sus ajustes.",
       "editAreas": "Editar áreas",
       "thisSession": "Esta sesión",
       "engine": "Reconocimiento de texto",
@@ -1303,9 +1492,10 @@
         "canvas": "Dibujar áreas de OCR en la vista previa del juego",
         "hint": "Arrastra para dibujar. Haz clic en un área para seleccionarla. La vista previa está pausada; guarda para aplicar los cambios.",
         "legacyHint": "Usa Abrir selector de áreas para editar esta distribución antigua o no compatible.",
+        "overwrite": "Sobrescribir áreas guardadas",
         "errors": {
           "sceneChanged": "La escena ha cambiado. Cancela y vuelve a abrir el editor para la escena actual.",
-          "conflict": "Las áreas guardadas han cambiado en otro lugar. Cancela y recarga la escena antes de editar de nuevo.",
+          "conflict": "Las áreas guardadas han cambiado en otro lugar. Cancela para conservarlas o sobrescríbelas con tus cambios.",
           "invalid": "Esta distribución no se puede guardar aquí. Usa Abrir selector de áreas.",
           "failed": "No se pudieron guardar las áreas. Tus cambios siguen aquí; inténtalo de nuevo."
         },
@@ -1372,6 +1562,7 @@
     },
     "agent": {
       "search": "Buscar scripts",
+      "searching": "Preparando scripts…",
       "browse": "Elegir archivo…"
     },
     "profile": {
@@ -1381,6 +1572,9 @@
       "saveHint": "Guarda un hook que funcione para reutilizarlo la próxima vez.",
       "autoHook": "Adjuntar hook automáticamente al próximo inicio",
       "flushDelay": "Ventana de revisión de texto (ms):",
+      "adaptiveFlushDelay": "Acortar automáticamente la ventana de revisión",
+      "maxWindow": "Ventana máxima de revisión (ms)",
+      "currentWindow": "Ventana actual de {ms} ms",
       "manualHook": "Código de hook manual (H/R-code, opcional):",
       "manualHookHint": "Déjalo vacío salvo que ya tengas un H-code o R-code específico. La mayoría de usuarios debería iniciar el motor y elegir un hook detectado.",
       "attachManual": "Adjuntar hook manual",
@@ -1411,7 +1605,9 @@
     "output": {
       "title": "Salida del hook seleccionado",
       "copyLine": "Copiar línea",
-      "checkHint": "Comprueba que coincida con el texto del juego.",
+      "original": "Texto original",
+      "filteredOut": "Filtrado por completo",
+      "checkHint": "Se muestra el texto después de aplicar tus filtros. Pasa el cursor sobre el icono del ojo para ver el original.",
       "waiting": "Esperando texto del hook seleccionado…",
       "selectHook": "Selecciona un hook de la lista para ver su texto."
     },
@@ -1452,13 +1648,11 @@
   },
   "speechRecognition": {
     "workspace": {
-      "title": "Voz de Windows",
-      "brandHint": "Reconocimiento de voz",
       "capture": "Transcripción en vivo",
       "captureHelp": "Captura los diálogos hablados del juego en la escena de OBS seleccionada.",
       "advanced": "Avanzado",
       "activity": "Registro de actividad",
-      "navigation": "Vistas de Voz de Windows",
+      "navigation": "Vistas de reconocimiento de voz",
       "session": "Sesión de reconocimiento de voz",
       "unsaved": "Cambios sin guardar",
       "transcript": "Diálogo reconocido",
@@ -1468,7 +1662,7 @@
       "empty": "Inicia el reconocimiento de voz para ver los diálogos aquí.",
       "forwarding": "Se aplican las reglas de procesamiento de texto de GSM a los diálogos reconocidos."
     },
-    "title": "Windows Speech Recognition",
+    "title": "Reconocimiento de voz",
     "subtitle": "Run speech recognition for the current OBS scene and send recognized dialogue through GSM's text pipeline.",
     "experimental": "Experimental · Windows only",
     "loading": "Loading speech recognition workspace...",

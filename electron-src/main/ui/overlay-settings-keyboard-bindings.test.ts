@@ -17,7 +17,7 @@ function nextTick(delay = 0) {
   return new Promise((resolve) => setTimeout(resolve, delay));
 }
 
-function loadOverlaySettingsPage(platform = "win32") {
+function loadOverlaySettingsPage(platform = "win32", native = false) {
   const settingsPath = path.resolve(process.cwd(), "GSM_Overlay/settings.html");
   // These tests assert DOM/inline state. Real Chromium layout is covered by the
   // settings Electron suite; parsing the full theme here delays JSDOM's load event.
@@ -82,6 +82,7 @@ function loadOverlaySettingsPage(platform = "win32") {
         if (moduleName === "node:os") return { homedir: () => 'C:/test-home' };
         throw new Error(`Unexpected require: ${moduleName}`);
       };
+      if (native) window.gsmEnv = { platform, shell: "tauri" };
       window.process = { platform, env: { GSM_DATA_DIR: 'C:/test-gsm', GSM_OVERLAY_IN_PROCESS: '1' } };
       window.WebSocket = FakeWebSocket;
       window.setInterval = () => 0;
@@ -132,6 +133,27 @@ describe("overlay settings navigation", () => {
       });
     } finally { page.dom.window.close(); }
   });
+  it("shows the desktop-assigned Push to Show key when Plasma overrides the preference", async () => {
+    const page = loadOverlaySettingsPage("linux");
+    try {
+      await page.ready;
+      const preload = (assigned: string | null) => page.listeners.get("preload-settings")?.(null, {
+        userSettings: { manualMode: true, showHotkey: "Shift+Space" }, defaultSettings: {}, websocketStates: {},
+        runtimeSettings: {
+          manualHotkeyBackend: "input_server", manualHotkeyBackendReason: "wayland-portal",
+          manualHotkeyAssigned: assigned,
+        },
+      });
+      const warning = page.dom.window.document.getElementById("manual-hotkey-platform-warning");
+      preload("Alt+Q");
+      expect(warning.textContent).toContain("Alt+Q");
+      expect(warning.textContent).not.toContain("Shift+Space");
+      preload(null);
+      await nextTick();
+      expect(warning.textContent).not.toContain("Alt+Q");
+    } finally { page.dom.window.close(); }
+  });
+
   it("shows the selected category and activates its section shortcuts", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -258,6 +280,28 @@ describe("overlay settings navigation", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("defaults and resets both Sudachi selectors to small while honoring saved editions", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const doc = page.dom.window.document;
+      const controller = doc.getElementById("gamepadSudachiDictionary");
+      const readings = doc.getElementById("furiganaSudachiDictionary");
+      const editions = () => [controller.value, readings.value];
+      expect(editions()).toEqual(["small", "small"]);
+      for (const [saved, expected] of [["invalid", "small"], [" CORE ", "core"], ["full", "full"]]) {
+        page.listeners.get("settings-updated")?.(null, { gamepadSudachiDictionary: saved });
+        expect(editions()).toEqual([expected, expected]);
+      }
+      readings.closest(".setting-control-shell").querySelector(".setting-reset-button").click();
+      await nextTick();
+      expect(editions()).toEqual(["small", "small"]);
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({
+        key: "gamepadSudachiDictionary", value: "small"
+      });
+    } finally { page.dom.window.close(); }
+  });
+
   it("keeps shared tokenizer controls, defaults, and profile updates synchronized across pages", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -279,8 +323,8 @@ describe("overlay settings navigation", () => {
       expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({ key: "gamepadTokenizerBackend", value: "sudachi" });
       readings.closest(".setting-control-shell").querySelector(".setting-reset-button").click();
       await nextTick();
-      expect(readings.value).toBe("mecab");
-      expect(controller.value).toBe("mecab");
+      expect(readings.value).toBe("sudachi");
+      expect(controller.value).toBe("sudachi");
       page.listeners.get("settings-updated")?.(null, { gamepadTokenizerBackend: "yomitan-api" });
       await nextTick();
       page.dom.window.GSMSettingsNavigation.navigate("gamepad-navigation");
@@ -304,9 +348,9 @@ describe("overlay settings home dashboard", () => {
       const values = (id: string) => Array.from(doc.getElementById(id).options).map((option: any) => option.value);
       expect(values("home-manualModeType")).toEqual(values("manualModeType"));
       expect(doc.getElementById("home-manualModeType").options[0].textContent).toBe("Hold to show");
-      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(12);
+      expect(doc.querySelectorAll("#settingsHome [data-setting-alias]")).toHaveLength(13);
       expect(doc.querySelectorAll(".home-card")).toHaveLength(4);
-      for (const id of ["manualMode", "showHotkey", "engine_v2", "monitor_to_capture", "showFurigana", "showTextIndicators", "dictionaryReaderSelection", "textHoverClickThrough"]) {
+      for (const id of ["manualMode", "showHotkey", "reuse_ocr_positions", "engine_v2", "monitor_to_capture", "showFurigana", "showTextIndicators", "dictionaryReaderSelection", "textHoverClickThrough"]) {
         const shortcut = doc.getElementById(`home-${id}`);
         expect(shortcut, id).not.toBeNull();
         expect(shortcut.closest("[data-page]").dataset.page, id).toBe("overview-start");
@@ -317,6 +361,74 @@ describe("overlay settings home dashboard", () => {
         expect(doc.getElementById(id).closest("[data-page]").dataset.page, id).not.toBe("overview-start");
       }
       expect(page.sent.filter(entry => entry.channel === "setting-changed")).toEqual([]);
+    } finally { page.dom.window.close(); }
+  });
+
+  it("defaults covered-text hiding to on for older profiles and saves the user's opt-out", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: {}, defaultSettings: { hideCoveredText: true },
+        websocketStates: { ws1: false, ws2: false }, runtimeSettings: {}
+      });
+      await nextTick();
+      const checkbox = page.dom.window.document.getElementById("hideCoveredText");
+      expect(checkbox.checked).toBe(true);
+      checkbox.click();
+      await nextTick();
+      expect(page.sent.filter(entry => entry.channel === "setting-changed").at(-1)?.payload)
+        .toEqual({ key: "hideCoveredText", value: false });
+      page.listeners.get("settings-updated")?.(null, { hideCoveredText: true });
+      await nextTick();
+      expect(checkbox.checked).toBe(true);
+    } finally { page.dom.window.close(); }
+  });
+
+  it("loads, edits, and clears the window coverage exclusion list", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const key = "windowCoverageExclusions";
+      const saved = "Vendor OSD.exe\nclass:Indicator";
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { [key]: saved }, defaultSettings: { [key]: "" },
+        websocketStates: { ws1: false, ws2: false }, runtimeSettings: {}
+      });
+      const field = page.dom.window.document.getElementById(key);
+      expect(field.value).toBe(saved);
+      for (const value of [saved + "\nOther.exe", ""]) {
+        field.value = value;
+        field.dispatchEvent(new page.dom.window.Event("change"));
+        await nextTick();
+        expect(page.sent.filter(entry => entry.channel === "setting-changed").at(-1)?.payload)
+          .toEqual({ key, value });
+      }
+    } finally { page.dom.window.close(); }
+  });
+
+  it("shows current and recent blockers and adds a single ignore rule", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const key = "windowCoverageExclusions";
+      const rule = "window:GSM Overlay Settings";
+      const entry = { rule, active: true, hiding: true, time: Date.now() };
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { [key]: "Existing.exe" }, defaultSettings: { [key]: "" },
+        websocketStates: {}, runtimeSettings: { coverageHistory: [entry] },
+      });
+      const list = page.dom.window.document.getElementById("coverage-history");
+      expect(list.textContent).toContain("Hiding text now");
+      list.querySelector("button").click();
+      await nextTick();
+      expect(page.sent.filter(item => item.channel === "setting-changed").at(-1)?.payload)
+        .toEqual({ key, value: "Existing.exe\n" + rule });
+      page.listeners.get("coverage-history")?.(null, [{ ...entry, active: false }]);
+      expect(list.textContent).toContain("Last hid text at");
+      expect(list.querySelector("button").disabled).toBe(true);
+      page.listeners.get("settings-updated")?.(null, { [key]: "" });
+      expect(list.querySelector("button").disabled).toBe(false);
     } finally { page.dom.window.close(); }
   });
 
@@ -370,6 +482,39 @@ describe("overlay settings home dashboard", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("syncs the OCR result preference between Home, Capture and the active profile", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const doc = page.dom.window.document;
+      const home = doc.getElementById("home-reuse_ocr_positions");
+      const capture = doc.getElementById("reuse_ocr_positions");
+      page.listeners.get("settings-updated")?.(null, { reuse_ocr_positions: true });
+      await nextTick();
+      expect(home.checked).toBe(true);
+      home.click();
+      await nextTick();
+      expect(capture.checked).toBe(false);
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "reuse_ocr_positions", value: false });
+    } finally { page.dom.window.close(); }
+  });
+
+  it("loads the stored OCR scale as a percentage and saves a fractional scale", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const control = page.dom.window.document.getElementById("base_scale");
+      page.listeners.get("settings-updated")?.(null, { base_scale: 0.85 });
+      expect(control.value).toBe("85");
+      control.value = "50";
+      control.dispatchEvent(new page.dom.window.Event("change", { bubbles: true }));
+      await nextTick();
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "base_scale", value: 0.5 });
+    } finally { page.dom.window.close(); }
+  });
+
   it("reuses hotkey capture and window actions from Home", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -383,7 +528,19 @@ describe("overlay settings home dashboard", () => {
       expect(doc.getElementById("showHotkey").value).toBe("Alt+Shift+J");
       expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload).toEqual({ key: "showHotkey", value: "Alt+Shift+J" });
       doc.querySelector('[data-home-action="selectOcrAreaButton"]').click();
-      expect(page.sent.filter(entry => entry.channel === "overlay-select-ocr-area")).toHaveLength(1);
+      expect(page.sent.at(-1)?.channel).toBe("overlay-select-ocr-area");
+      doc.getElementById("home-use_overlay_area_config").click();
+      await nextTick();
+      expect(page.sent.findLast(entry => entry.channel === "setting-changed")?.payload)
+        .toEqual({ key: "use_overlay_area_config", value: true });
+      expect(doc.getElementById("use_overlay_area_config").checked).toBe(true);
+      for (const id of [
+        "use_ocr_result_v2",
+        "supplement_ocr_result_with_overlay", "use_text_filtering", "ocr_area_config_include_primary_areas",
+        "ocr_area_config_include_secondary_areas", "ocr_area_config_use_exclusion_zones", "ocr_full_screen_instead_of_obs"
+      ]) {
+        expect(doc.getElementById(id), id).toBeNull();
+      }
       const homeDictionaryButton = doc.querySelector('[data-home-action="openDictionarySettings"]');
       homeDictionaryButton.click();
       doc.getElementById("openYomitanSettings").click();
@@ -395,6 +552,38 @@ describe("overlay settings home dashboard", () => {
       page.listeners.get("dictionary-reader-switching")?.(null, false);
       await nextTick();
       expect(homeDictionaryButton.disabled).toBe(false);
+    } finally { page.dom.window.close(); }
+  });
+
+  it("rejects modifier-only global shortcuts and offers Shift+Space Hold on Wayland", async () => {
+    const page = loadOverlaySettingsPage("linux", true);
+    try {
+      await page.ready;
+      const { window } = page.dom;
+      const doc = window.document;
+      const warnings: string[] = [];
+      window.alert = (message: string) => warnings.push(message);
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { showHotkey: "F8" },
+        defaultSettings: { showHotkey: "Shift+Space" },
+        runtimeSettings: { waylandShortcutPortal: true },
+        websocketStates: {},
+      });
+
+      const hotkey = doc.getElementById("home-showHotkey");
+      hotkey.focus();
+      hotkey.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }));
+      hotkey.blur();
+      expect(hotkey.value).toBe("F8");
+      expect(warnings).toEqual(["Wayland shortcuts need a regular key. Try Shift+Space or F8."]);
+      expect(page.sent.filter(entry => entry.payload?.key === "showHotkey")).toHaveLength(0);
+
+      const hold = doc.querySelector('[data-preset-id="manual-hold"]');
+      expect(hold.textContent).toContain("Hold Shift+Space");
+      hold.click();
+      await nextTick();
+      expect(page.sent).toContainEqual({ channel: "setting-changed", payload: { key: "manualModeType", value: "hold" } });
+      expect(page.sent).toContainEqual({ channel: "setting-changed", payload: { key: "showHotkey", value: "Shift+Space" } });
     } finally { page.dom.window.close(); }
   });
 
@@ -450,6 +639,22 @@ describe("overlay settings home dashboard", () => {
     } finally { page.dom.window.close(); }
   });
 
+  it("lets a Linux desktop user opt into automatic mode from the Always available preset", async () => {
+    const page = loadOverlaySettingsPage("linux", true);
+    try {
+      await page.ready;
+      page.listeners.get("settings-updated")?.(null, { manualMode: true });
+      await page.dom.window.applyPlatformSpecifics();
+      const doc = page.dom.window.document;
+      const automatic = doc.querySelector('[data-preset-id="automatic"]');
+      expect(doc.getElementById("home-manualMode").disabled).toBe(false);
+      expect(automatic.disabled).toBe(false);
+      automatic.click();
+      await nextTick();
+      expect(page.sent.some(entry => entry.payload?.key === "manualMode" && entry.payload.value === false)).toBe(true);
+    } finally { page.dom.window.close(); }
+  });
+
   it.each(["linux", "darwin"])("respects platform restrictions on Home on %s", async platform => {
     const page = loadOverlaySettingsPage(platform);
     try {
@@ -490,6 +695,7 @@ describe("overlay custom page settings", () => {
         }, websocketStates: { ws1: false, ws2: false }, runtimeSettings: {}
       });
       await nextTick();
+      page.dom.window.GSMSettingsNavigation.navigate("tools-custom");
       const doc = page.dom.window.document;
       const enabled = doc.getElementById("customPageEnabled");
       const url = doc.getElementById("customPageUrl");
@@ -578,7 +784,7 @@ describe("overlay live stats period settings", () => {
   });
 });
 
-describe("overlay adaptive OCR retry settings", () => {
+describe("overlay aggressive OCR retry settings", () => {
   it("defaults off, sends edits, and follows the active GSM profile", async () => {
     const page = loadOverlaySettingsPage();
     try {
@@ -589,6 +795,8 @@ describe("overlay adaptive OCR retry settings", () => {
       });
       await nextTick();
       const control = page.dom.window.document.getElementById("adaptive_ocr_retries");
+      expect(control.closest("label").textContent).toContain("Aggressive OCR Retries");
+      expect(control.closest("label").querySelector(".badge-experimental")).toBeNull();
       expect(control.checked).toBe(false);
       expect(control.closest('[data-tab="capture"]')).not.toBeNull();
 
@@ -630,7 +838,8 @@ describe("overlay settings keyboard binding capture", () => {
       expect(dinput.checked).toBe(false);
       expect(xinput.disabled).toBe(false);
       expect(dinput.disabled).toBe(false);
-      expect(xinput.closest('#gamepadSettingsDetails')).toBeNull();
+      expect(xinput.closest('[data-page="gamepad-devices"]')).not.toBeNull();
+      expect(doc.getElementById("gamepadDisabledNotice").hidden).toBe(false);
       expect(doc.getElementById("windows-gamepad-listeners").textContent).toContain("Restart GSM");
 
       for (const [control, value] of [[xinput, false], [dinput, true]] as const) {
@@ -676,6 +885,7 @@ describe("overlay settings keyboard binding capture", () => {
       await nextTick();
       const input = page.dom.window.document.getElementById("gamepadTranslateButton");
       expect(input?.value).toBe("Disabled");
+      page.dom.window.GSMSettingsNavigation.navigate("gamepad-bindings");
       expect(input.closest('[data-tab="gamepad"]')).not.toBeNull();
       input.focus();
       for (const [button, pressed] of [[5, true], [2, true], [2, false], [5, false]]) {
@@ -779,6 +989,7 @@ describe("overlay settings keyboard binding capture", () => {
       const page = loadOverlaySettingsPage();
       try {
         await page.ready;
+        page.dom.window.GSMSettingsNavigation.navigate("gamepad-bindings");
         const input = page.dom.window.document.getElementById("keyboardToggleKey") as HTMLInputElement;
 
         input.focus();
@@ -917,6 +1128,7 @@ describe("overlay settings keyboard binding capture", () => {
     const page = loadOverlaySettingsPage();
     try {
       await page.ready;
+      page.dom.window.GSMSettingsNavigation.navigate("tools-guide");
       const document = page.dom.window.document;
       const state = {
         enabled: true, title: 'Example', routeId: 'one', routeTitle: '<img src=x>', reviewed: true,
@@ -990,6 +1202,7 @@ describe("overlay settings keyboard binding capture", () => {
     const page = loadOverlaySettingsPage();
     try {
       await page.ready;
+      page.dom.window.GSMSettingsNavigation.navigate("tools-guide");
       const document = page.dom.window.document;
       const mode = document.getElementById('vnGuideMode');
       mode.value = 'always';

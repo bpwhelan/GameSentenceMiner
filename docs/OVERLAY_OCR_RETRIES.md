@@ -4,7 +4,9 @@ Long spooled dialogue keeps retrying while its match to the known texthook sente
 
 Enable **Adaptive OCR Retries (Experimental)** in **Overlay Settings → Capture → OCR / Capture** to opt into faster initial scans. The setting is saved with the active GSM profile as `overlay.adaptive_ocr_retries` and defaults to `false`. With it off, text-bearing local OCR passes keep their one-second retry delay, and empty initial results use the existing 100 ms fallback. The normal attempt limit still applies when the hook match does not improve, including with slow OCR or repeated blank results.
 
-**Text Appears Instantly** retains its existing early-exit behavior and takes precedence over retry tracking. Sources that already request a single pass, including ordinary periodic scans and OCR-originated text, still run once.
+**Use GSM OCR text and positions** is enabled by default in Overlay Settings → Home → Capture source. When GSM OCR supplies usable positions, lookups use the text and boxes from that capture. Turn it off to scan the rest of the game window for additional text. OCR lines without usable positions trigger a single overlay scan.
+
+**Text Appears Instantly** takes precedence over retry tracking. Ordinary periodic scans also run once.
 
 In both normal and adaptive retry modes:
 

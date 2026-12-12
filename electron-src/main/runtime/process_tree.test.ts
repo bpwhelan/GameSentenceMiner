@@ -18,6 +18,11 @@ function child() {
     }) as unknown as ChildProcess;
 }
 
+function stubProcess(overrides: Partial<NodeJS.Process>) {
+    // Keep Node's IPC and timer methods available to the Vitest worker.
+    vi.stubGlobal('process', Object.create(process, Object.getOwnPropertyDescriptors(overrides)));
+}
+
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -34,7 +39,7 @@ describe('owned process tree termination', () => {
             }
             return true; // A worker remains alive after the parent exits.
         });
-        vi.stubGlobal('process', { platform: 'linux', kill });
+        stubProcess({ platform: 'linux', kill });
         const stopped = vi.fn();
         const stopping = terminateProcessTree(proc);
         expect(terminateProcessTree(proc)).toBe(stopping);
@@ -53,7 +58,7 @@ describe('owned process tree termination', () => {
         const proc = child();
         proc.exitCode = 0;
         const kill = vi.fn(() => true);
-        vi.stubGlobal('process', { platform: 'linux', kill });
+        stubProcess({ platform: 'linux', kill });
         const stopping = terminateProcessTree(proc);
         await vi.advanceTimersByTimeAsync(1500);
         await stopping;
@@ -64,7 +69,7 @@ describe('owned process tree termination', () => {
         const proc = child();
         proc.exitCode = 0;
         const kill = vi.fn(() => { throw Object.assign(new Error('gone'), { code: 'ESRCH' }); });
-        vi.stubGlobal('process', { platform: 'linux', kill });
+        stubProcess({ platform: 'linux', kill });
         await terminateProcessTree(proc);
 
         kill.mockImplementation(() => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); });
@@ -77,7 +82,7 @@ describe('owned process tree termination', () => {
         [{ PATH: '' }, 'C:\\Windows\\System32\\taskkill.exe'],
     ])('kills the Windows tree without relying on PATH (%j)', async (env, command) => {
         const proc = child();
-        vi.stubGlobal('process', { platform: 'win32', env });
+        stubProcess({ platform: 'win32', env });
         execFile.mockImplementation((_command, _args, _options, callback) => {
             proc.exitCode = 0;
             proc.emit('exit', 0);
@@ -91,7 +96,7 @@ describe('owned process tree termination', () => {
 
     it('reports a Windows termination failure and allows a later retry', async () => {
         const proc = child();
-        vi.stubGlobal('process', { platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
+        stubProcess({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' } });
         const error = Object.assign(new Error('spawn taskkill ENOENT'), { code: 'ENOENT' });
         execFile.mockImplementationOnce((_command, _args, _options, callback) => callback(error));
 

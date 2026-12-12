@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslation } from "../../i18n";
 import { onIpc } from "../../lib/ipc";
@@ -14,6 +15,7 @@ const SOURCE_KEYS = new Map([
 
 interface OCRTextFeedProps {
   active?: boolean;
+  viewerTarget?: HTMLElement | null;
   running: boolean;
   paused: boolean;
   manual: boolean;
@@ -39,6 +41,15 @@ type Activity =
   | "excluded"
   | "error";
 
+const AUTO_ACTIVITY_KEYS = new Map([
+  ["scanning", "ocr.activity.events.scanning"],
+  ["waiting_for_context", "ocr.activity.events.waitingForContext"],
+  ["waiting_for_target", "ocr.activity.events.waitingForTarget"],
+  ["no_capture_area", "ocr.activity.events.noCaptureArea"],
+  ["no_text", "ocr.activity.events.noText"],
+  ["stabilizing", "ocr.activity.events.stabilizing"]
+]);
+
 function isRecognitionLog(payload: unknown): boolean {
   return typeof payload === "string" && /OCR Run [12](?:\s*\(bypassed\))?: Text recognized|\d+ text boxes recognized in [\d.]+s using/i.test(payload);
 }
@@ -58,11 +69,12 @@ function activityFromLog(payload: unknown): Activity | null {
   return null;
 }
 
-export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextFeedProps) {
+export function OCRTextFeed({ active = true, running, paused, manual, viewerTarget }: OCRTextFeedProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const [captures, setCaptures] = useBufferedState<Capture[]>([], active);
   const [activity, setActivity] = useBufferedState<Activity | null>(null, active);
+  const [autoActivityKey, setAutoActivityKey] = useBufferedState<string | null>(null, active);
   const [starting, setStarting] = useBufferedState(false, active);
   const nextId = useRef(0);
   const [lineMenu, setLineMenu] = useState<{ capture: Capture; anchor: HTMLButtonElement } | null>(null);
@@ -70,7 +82,7 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
   const closeMenu = useCallback(() => setLineMenu(null), []);
   const timeLocale = locale === "ukr" ? "uk" : locale;
 
-  useEffect(() => { if (!active) setLineMenu(null); }, [active]);
+  useEffect(() => { setLineMenu(null); }, [active, viewerTarget]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 4000);
@@ -89,8 +101,10 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
         typeof data.text !== "string" || !data.text.trim()
       ) return;
       const text = data.text;
-      const timestamp = "time" in data && typeof data.time === "string"
-        ? Date.parse(data.time) : NaN;
+      const capturedAt = "capturedAt" in data ? data.capturedAt : undefined;
+      const time = capturedAt ?? ("time" in data ? data.time : undefined);
+      const timestamp = typeof time === "number" || typeof time === "string"
+        ? new Date(time).getTime() : NaN;
       const deliveryId = "observationId" in data && typeof data.observationId === "string"
         ? data.observationId : undefined;
       const capture: Capture = {
@@ -126,10 +140,15 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
     });
     const offStarted = onIpc("ocr-started", () => {
       setActivity(null);
+      setAutoActivityKey(null);
       setStarting(true);
     });
     const offReady = onIpc("ocr-ipc-started", () => setStarting(false));
-    const offStatus = onIpc("ocr-ipc-status", () => setStarting(false));
+    const offStatus = onIpc("ocr-ipc-status", (_event, payload) => {
+      setStarting(false);
+      const nativeActivity = (payload as { auto_activity?: string } | null)?.auto_activity;
+      setAutoActivityKey(nativeActivity ? AUTO_ACTIVITY_KEYS.get(nativeActivity) ?? null : null);
+    });
     const offUnpaused = onIpc("ocr-ipc-unpaused", () => setActivity(null));
     const offError = onIpc("ocr-ipc-error", () => {
       setStarting(false);
@@ -154,14 +173,12 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
     : activity === "excluded" ? "excluded"
     : manual ? "manual"
     : "watching";
+  const autoStatusKey = state === "watching" && activity !== "error" ? autoActivityKey : null;
 
-  return (
+  const feed = (
     <section className="desk-text-feed" aria-labelledby="ocr-text-title">
       <div className="desk-section-heading">
-        <div>
-          <h2 id="ocr-text-title">{t("ocr.activity.title")}</h2>
-          <span className="desk-muted">{t("ocr.activity.recent", { count: HISTORY_LIMIT })}</span>
-        </div>
+        <h2 id="ocr-text-title" title={t("ocr.activity.recent", { count: HISTORY_LIMIT })}>{t("ocr.activity.title")}</h2>
         <button
           type="button"
           className="desk-text-clear"
@@ -184,8 +201,8 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
         >
           <i aria-hidden="true" />
           <div>
-            <strong>{t("ocr.activity.states." + state)}</strong>
-            {running && !paused && activity ? <span>{t("ocr.activity.events." + activity)}</span> : null}
+            <strong>{t(autoStatusKey ?? `ocr.activity.states.${state}`)}</strong>
+            {running && !paused && activity && !autoStatusKey ? <span>{t(`ocr.activity.events.${activity}`)}</span> : null}
           </div>
         </div>
         <div
@@ -222,7 +239,7 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
                   </svg>
                 </button>
                 <button type="button" aria-label={t("sentenceExclusions.lineActions")}
-                  title={t("sentenceExclusions.lineActions")} aria-haspopup="menu"
+                  aria-haspopup="menu"
                   aria-expanded={lineMenu?.capture.id === capture.id}
                   aria-controls={lineMenu?.capture.id === capture.id ? "ocr-line-menu" : undefined}
                   onClick={event => setLineMenu(lineMenu?.capture.id === capture.id ? null : { capture, anchor: event.currentTarget })}>
@@ -248,4 +265,5 @@ export function OCRTextFeed({ active = true, running, paused, manual }: OCRTextF
         onSaved={removed => setNotice(t(removed ? "sentenceExclusions.removed" : "sentenceExclusions.added", { game: lineMenu.capture.game }))} />}
     </section>
   );
+  return viewerTarget ? createPortal(feed, viewerTarget) : feed;
 }

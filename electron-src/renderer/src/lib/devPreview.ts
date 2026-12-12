@@ -1,5 +1,8 @@
 import type { IpcBridge, IpcEventLike } from "../types/global";
+import { DEFAULT_VISIBLE_TABS } from '../../../shared/desktopTabs';
+import { initialOnboardingProgress, ONBOARDING_STEPS, type OnboardingProgress, type OnboardingStep } from '../../../shared/onboarding';
 import { normalizeGameLaunchOptions } from '../../../shared/game_launcher';
+import { normalizeNotificationPreferences, NOTIFICATION_TONES, isNotificationSound, synthesizeNotificationSound } from '../../../shared/notifications';
 
 const DEV_PREVIEW_PARAMETER = "preview";
 const PREVIEW_SCENE = { id: "agent-preview", name: "Agent Preview" };
@@ -28,12 +31,13 @@ export function getDevPreviewTab(): string | null {
   return new URLSearchParams(window.location.search).get(DEV_PREVIEW_PARAMETER);
 }
 
-function previewInvokeResult(channel: string): unknown {
+function previewInvokeResult(channel: string, args: unknown[] = []): unknown {
   const params = new URLSearchParams(window.location.search);
   const homePreview = getDevPreviewTab() === "home";
   const emptyHome = homePreview && params.get("homeState") === "empty";
   const offlineHome = homePreview && params.get("homeState") === "offline";
   const libraryHome = homePreview && params.get("homeState") === "library";
+  const captureHome = homePreview && params.get("homeState") === "capture";
   const homeScenes = libraryHome
     ? Array.from({ length: 50 }, (_, index) => ({
         id: `preview-game-${index}`,
@@ -45,14 +49,24 @@ function previewInvokeResult(channel: string): unknown {
       return {
         locale: params.get("locale") ?? "en",
         theme: params.get("theme") ?? "gsm-dark",
-        visibleTabs: ["speech", "launcher", "stats", "console"],
+        visibleTabs: DEFAULT_VISIBLE_TABS,
         runOverlayWithActiveGame: homePreview,
+        isDev: true,
       };
     case "obs.getScenes":
       return emptyHome ? [] : homePreview ? homeScenes : [PREVIEW_SCENE];
     case "obs.getActiveScene":
       return emptyHome ? null : libraryHome ? homeScenes[39] : PREVIEW_SCENE;
     case "obs.getWindows":
+      if (captureHome) return [
+        ...["Recently played game", "Another game — a longer window title", "ゲームのウィンドウ", "Browser window", "Minimized game"].map((title, index) => ({
+          title, value: `capture-preview-${index}`, targetKind: "window",
+          lastFocusedAt: index < 2 ? Date.now() - index * 60_000 : undefined,
+          captureValues: { window_capture: `${title}:Game:game.exe`, game_capture: `${title}:Game:game.exe` },
+        })),
+        { title: "Display 1 · 2560 × 1440", value: "preview-monitor", targetKind: "monitor", monitorId: "display-1" },
+        { title: "USB Capture Card", value: "preview-card", targetKind: "capture_card", videoDeviceId: "preview-card" },
+      ];
       return homePreview
         ? [{
             title: "Game Window",
@@ -64,6 +78,12 @@ function previewInvokeResult(channel: string): unknown {
             },
           }]
         : [];
+    case "obs.getWindowPreviews":
+      // A simple image fixture exercises sizing without capturing the developer's desktop.
+      return captureHome ? [0, 1, 2].map(index => ({
+        value: `capture-preview-${index}`,
+        imageData: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="${["#18354b", "#3c2948", "#234339"][index]}"/><path d="M0 250L140 110L280 250L400 150L640 330V360H0Z" fill="#7897a0" opacity=".45"/><circle cx="490" cy="85" r="32" fill="#f3dba1"/><rect x="36" y="275" width="568" height="60" rx="5" fill="#15202a" opacity=".8"/><text x="60" y="313" font-family="sans-serif" font-size="22" fill="#e2eaf1">Game preview ${index + 1}</text></svg>`)}`,
+      })) : [];
     case "settings.listGSMProfiles":
       return homePreview
         ? { profiles: ["Default", "Japanese"], profileScenes: { Japanese: [PREVIEW_SCENE.name] } }
@@ -78,6 +98,7 @@ function previewInvokeResult(channel: string): unknown {
         anki_connected: !offlineHome,
         anki_beacon_connected: !offlineHome && params.get("homeState") !== "beacon",
         clipboard_enabled: false,
+        clipboard_state: "disabled",
         websockets_connected: offlineHome ? {} : { "ws://127.0.0.1:6677": "GSM OCR" },
         last_line_received: offlineHome ? undefined : new Date(Date.now() - 12000).toISOString(),
       } : null;
@@ -94,7 +115,7 @@ function previewInvokeResult(channel: string): unknown {
         ],
       };
     case "ocr.getActiveSceneSettings":
-      return { furigana_filter_sensitivity: 35 };
+      return {};
     case "ocr.get-running-state":
       return { isRunning: false, mode: null, source: "preview" };
     case "ocr.get-ocr-config":
@@ -129,6 +150,93 @@ function previewInvokeResult(channel: string): unknown {
       return { status: "success", scripts: ["C:\\GSM\\scripts\\PC - Agent Preview.js"] };
     case "settings.resolveAgentScriptForScene":
       return { status: "success", path: "C:\\GSM\\scripts\\PC - Agent Preview.js" };
+    case "reader.history":
+      if (!homePreview || emptyHome || params.get("homeState") === "empty-feed") {
+        return { lines: [], hasMore: false, nextCursor: null };
+      }
+      return {
+        hasMore: false,
+        nextCursor: null,
+        lines: [
+          {
+            id: "preview-hist-1",
+            sessionId: "prev-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "夕暮れの校舎に、チャイムの音が静かに響いていた。",
+            capturedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            timestamp: Date.now() - 3_600_000,
+            rowid: 1,
+          },
+          {
+            id: "preview-hist-2",
+            sessionId: "prev-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「ねえ、少しだけ遠回りして帰らない？」",
+            capturedAt: new Date(Date.now() - 3_540_000).toISOString(),
+            timestamp: Date.now() - 3_540_000,
+            rowid: 2,
+          },
+          {
+            id: "preview-line-1",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「大丈夫。きっと、うまくいくよ。」",
+            translation: "It's okay. I'm sure everything will work out.",
+            capturedAt: new Date(Date.now() - 180_000).toISOString(),
+            timestamp: Date.now() - 180_000,
+            rowid: 3,
+          },
+          {
+            id: "preview-line-2",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "窓の向こうで、雨が静かに降っている。\nもう少しだけ、ここで待っていよう。",
+            capturedAt: new Date(Date.now() - 120_000).toISOString(),
+            timestamp: Date.now() - 120_000,
+            rowid: 4,
+          },
+          {
+            id: "preview-line-3",
+            sessionId: "preview-session",
+            scene: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+            source: "ocr",
+            text: "「明日、またここで会おう。」",
+            capturedAt: new Date(Date.now() - 30_000).toISOString(),
+            timestamp: Date.now() - 30_000,
+            rowid: 5,
+          },
+        ],
+      };
+    case "reader.request":
+      if (args[0] === "state") {
+        const hasSession = homePreview && !emptyHome && params.get("homeState") !== "empty-feed";
+        return {
+          session_id: "preview-session",
+          selected_ids: [],
+          timed_out_ids: [],
+          text_intake_paused: false,
+          session_stats: hasSession
+            ? {
+                game_name: libraryHome ? homeScenes[39].name : PREVIEW_SCENE.name,
+                session_active: true,
+                session_start_time: Date.now() / 1000 - 754,
+                last_line_time: Date.now() / 1000 - 30,
+                values: {
+                  total_characters: 1420,
+                  chars_per_hour: 6780,
+                  active_reading_time: 754,
+                  raw_reading_time: 812,
+                  cards_mined: 3,
+                },
+              }
+            : null,
+        };
+      }
+      return {};
     case "getOverlayStatus":
       return { isRunning: false };
     case "python.getPythonInfo":
@@ -154,11 +262,29 @@ export function installDevPreviewBridge(): void {
     return;
   }
 
+  const previewParameters = new URLSearchParams(window.location.search);
+  if (previewParameters.get("window") === "ocr-quick-capture" &&
+      document.referrer && new URL(document.referrer).origin === location.origin &&
+      window.opener?.ipcRenderer) {
+    Object.defineProperty(window, "ipcRenderer", { configurable: true, value: window.opener.ipcRenderer });
+    return;
+  }
   const listeners = new Map<string, Set<IpcListener>>();
   let previewMode: "auto" | "manual" | null = null;
   let previewPaused = false;
+  let ocrConfig = previewInvokeResult("ocr.get-ocr-config");
+  let quickCaptureWindow: Window | null = null;
+  let onboardingProgress = initialOnboardingProgress(getDevPreviewTab() !== 'setup');
+  const previewStep = previewParameters.get('step') as OnboardingStep;
+  if (ONBOARDING_STEPS.includes(previewStep)) onboardingProgress.step = previewStep;
+  let onboardingLanguage = 'ja';
+  let onboardingReader = 'yomitan';
+  let onboardingInstalled = false;
   let previewCaptureIndex = 0;
   let hookRunning = false;
+  let overlayEnabled = false;
+  let notificationPreferences = normalizeNotificationPreferences(null);
+  let notificationAudioContext: AudioContext | null = null;
   let hookEngine = "luna";
   let previewSelectedHook: string | null = null;
   let hookProfile: unknown = null;
@@ -204,6 +330,55 @@ export function installDevPreviewBridge(): void {
 
   const bridge: IpcBridge = {
     invoke: async <T>(channel: string, ...args: unknown[]) => {
+      if (channel === "ocr.get-ocr-config") return ocrConfig as T;
+      if (channel === "ocr.open-quick-capture") {
+        if (!quickCaptureWindow || quickCaptureWindow.closed) {
+          const url = new URL(window.location.href);
+          url.searchParams.set("window", "ocr-quick-capture");
+          quickCaptureWindow = window.open(url, "ocr-quick-capture", "popup,width=380,height=160");
+          if (!quickCaptureWindow) throw Error("Quick capture window was blocked");
+        }
+        quickCaptureWindow.focus();
+        return null as T;
+      }
+      if (channel === 'getOverlayStatus') return { isRunning: overlayEnabled } as T;
+      if (channel === 'setOverlayEnabled') {
+        overlayEnabled = args[0] === true;
+        return { success: true, isRunning: overlayEnabled } as T;
+      }
+      if (channel === 'settings.saveSettings') return { success: true } as T;
+      if (channel === 'settings.onboarding.get') return {
+        progress: onboardingProgress, targetLanguage: onboardingLanguage, locale: previewParameters.get('locale') ?? 'en',
+      } as T;
+      if (channel === 'settings.onboarding.save') {
+        onboardingProgress = args[0] as OnboardingProgress;
+        return { success: true } as T;
+      }
+      if (channel === 'settings.onboarding.language') {
+        onboardingLanguage = String(args[0]);
+        return { success: true } as T;
+      }
+      if (channel === 'settings.onboarding.dictionary') {
+        const input = args[0] as { action: string; reader?: string };
+        if (input.action === 'select') onboardingReader = input.reader ?? 'yomitan';
+        if (input.action === 'install') onboardingInstalled = true;
+        return { reader: onboardingReader, recommended: { name: 'Jitendex', homepage: 'https://jitendex.org' },
+          installed: onboardingInstalled ? ['Jitendex'] : [], busy: false } as T;
+      }
+      if (channel === 'settings.notifications.get') return { preferences: notificationPreferences } as T;
+      if (channel === 'settings.notifications.save') {
+        notificationPreferences = normalizeNotificationPreferences(args[0]);
+        return notificationPreferences as T;
+      }
+      if (channel === 'settings.notifications.preview') {
+        const input = args[0] as { sound: unknown; volume: number };
+        if (isNotificationSound(input.sound)) {
+          notificationAudioContext ??= new AudioContext();
+          await notificationAudioContext.resume();
+          synthesizeNotificationSound(notificationAudioContext, NOTIFICATION_TONES[input.sound], input.volume);
+        }
+        return undefined as T;
+      }
       if (channel === 'game-launcher.getOptions') return gameLaunchOptions as T;
       if (channel === 'game-launcher.detect') return 'C:\\Games\\Agent Preview\\game.exe' as T;
       if (channel === 'game-launcher.save') {
@@ -300,12 +475,16 @@ export function installDevPreviewBridge(): void {
         const hookId = previewSelectedHook;
         // The component clears the previous hook's text when selection completes.
         window.setTimeout(
-          () =>
-            emit("texthook.text", {
+          () => {
+            const output = {
               hookId,
               text: PREVIEW_HOOKS.find((hook) => hook.id === hookId)?.preview ?? "",
+              originalText: PREVIEW_HOOKS.find((hook) => hook.id === hookId)?.preview ?? "",
               ts: Date.now(),
-            }),
+            };
+            emit("texthook.text", output);
+            emit("texthook.processed", output);
+          },
           100,
         );
         return { success: true } as T;
@@ -321,20 +500,26 @@ export function installDevPreviewBridge(): void {
       return (
         channel === "ocr.get-running-state"
           ? { isRunning: previewMode !== null, mode: previewMode, source: "preview" }
-          : previewInvokeResult(channel)
+          : previewInvokeResult(channel, args)
       ) as T;
     },
-    send: (channel) => {
+    send: (channel, ...args) => {
+      if (channel === "ocr.save-ocr-config") {
+        ocrConfig = args[0];
+        emit("ocr.quick-capture-changed");
+      }
       if (channel === "ocr.start-ocr" || channel === "ocr.start-ocr-ss-only") {
         previewMode = channel === "ocr.start-ocr" ? "auto" : "manual";
         previewPaused = false;
         emit("ocr-started");
+        emit("ocr.quick-capture-changed");
         emitStatus();
         if (previewMode === "auto") emitOcrCapture("ocr");
       } else if (channel === "ocr.kill-ocr") {
         previewMode = null;
         previewPaused = false;
         emit("ocr-stopped");
+        emit("ocr.quick-capture-changed");
       } else if (channel === "ocr.toggle-pause" && previewMode !== null) {
         previewPaused = !previewPaused;
         emitStatus();

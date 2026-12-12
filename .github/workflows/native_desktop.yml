@@ -1,0 +1,348 @@
+name: Package the native desktop
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: {required: false}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: {required: false}
+      SIGNPATH_APITOKEN: {required: false}
+      R2_STORAGE: {required: false}
+      APPLE_SIGNING_IDENTITY: {required: false}
+      APPLE_CERTIFICATE: {required: false}
+      APPLE_CERTIFICATE_PASSWORD: {required: false}
+      APPLE_ID: {required: false}
+      APPLE_PASSWORD: {required: false}
+      APPLE_TEAM_ID: {required: false}
+    inputs:
+      macos_developer_id:
+        description: Verify a Developer ID candidate without publishing
+        type: boolean
+        default: false
+      platform:
+        description: Platform for an unsigned build
+        type: string
+        default: all
+      electron_beta:
+        type: boolean
+        default: false
+      publish:
+        type: boolean
+        default: false
+      prerelease:
+        type: boolean
+        default: false
+      portable_preview:
+        type: boolean
+        default: false
+      force_rebuild:
+        type: boolean
+        default: false
+
+jobs:
+  version:
+    name: Prepare version and renderer
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.platforms.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.1'
+      - name: Select packaging platforms
+        id: platforms
+        env:
+          PLATFORM: ${{ inputs.publish && 'all' || inputs.platform || 'all' }}
+        run: |
+          matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select($platform == "all" or .platform == $platform or ($platform == "macos" and (.platform | startswith("darwin-"))))) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - name: Check updater signing is configured before starting the matrix
+        if: inputs.publish
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_SIGNING_KEY" != true ]; then
+            echo "::error::Set TAURI_SIGNING_PRIVATE_KEY to the key matching src-tauri/tauri.conf.json."
+            exit 1
+          fi
+      - name: Check Apple credentials before building a Developer ID candidate
+        if: inputs.macos_developer_id
+        env:
+          CONFIGURED: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "::error::Configure the Developer ID and notarization secrets listed in docs/DESKTOP_READER.md."
+            exit 1
+          fi
+      - id: version
+        env:
+          PRERELEASE: ${{ inputs.prerelease }}
+          ELECTRON_BETA: ${{ inputs.electron_beta }}
+          PORTABLE_PREVIEW: ${{ inputs.portable_preview }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PORTABLE_PREVIEW" = true ] && [ "$PUBLISH" = true ]; then
+            echo "Portable preview ZIPs are distributed through CI artifacts."
+            exit 1
+          fi
+          if [ "$ELECTRON_BETA" = true ]; then
+            if [ "$PRERELEASE" != true ] || [ "$PUBLISH" != true ] || [ "$PORTABLE_PREVIEW" = true ]; then
+              echo "::error::An Electron beta requires a published desktop prerelease."
+              exit 1
+            fi
+            version=$(node scripts/compute-version.cjs --pre-release --preid beta --after-published)
+          elif [ "$PRERELEASE" = true ] && [ "$PORTABLE_PREVIEW" != true ]; then
+            version=$(node scripts/compute-version.cjs --pre-release --preid preview --after-published)
+          elif [ "$PRERELEASE" = true ]; then
+            version=$(node scripts/compute-version.cjs --pre-release --preid beta)
+          else
+            version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Set the renderer version
+        env:
+          GSM_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/set-native-ci-version.mjs
+      - uses: ./.github/actions/desktop-frontend
+        with:
+          upload: true
+
+  units:
+    name: Native unit checks
+    if: inputs.publish
+    needs: version
+    uses: ./.github/workflows/desktop_verify.yml
+    permissions:
+      contents: read
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.1'
+          cache: npm
+      - id: rust
+        uses: ./.github/actions/desktop-rust
+        with:
+          profile: release
+      - name: Set the coordinated release version
+        run: |
+          node scripts/set-native-ci-version.mjs
+          npm run sync:version
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-web-resources
+      - name: Build the native input helper
+        run: npm run build:input-server
+      - name: Set up Swift for the ScreenAI worker
+        if: runner.os != 'macOS'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+      - name: Record prerelease metadata
+        if: inputs.prerelease
+        run: |
+          node scripts/write-prerelease-metadata.mjs --desktop-only --version "${{ needs.version.outputs.version }}"
+      - name: Stage the complete native application
+        shell: bash
+        run: |
+          npm run build:windows-helpers
+          npm run stage:native -- ${{ inputs.portable_preview && '--portable-preview' || '' }}
+          node scripts/verify-native-package.mjs
+      - name: Read the dialogue fixture with the staged Linux ScreenAI worker
+        if: runner.os == 'Linux'
+        env:
+          GSM_SCREENAI_BACKEND: worker
+          GSM_SCREENAI_TEST_DIR: ${{ github.workspace }}/build/native-desktop/app/native/screenai
+        run: cargo test --locked --release -p gsm-overlay real_worker_reads -- --ignored
+      - name: Build native bundles
+        if: ${{ !inputs.portable_preview && (!inputs.publish || (runner.os == 'Windows' && !inputs.prerelease)) }}
+        run: node scripts/build-native-desktop.mjs
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ inputs.macos_developer_id && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_CERTIFICATE: ${{ inputs.macos_developer_id && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ inputs.macos_developer_id && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ inputs.macos_developer_id && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ inputs.macos_developer_id && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ inputs.macos_developer_id && secrets.APPLE_TEAM_ID || '' }}
+      - name: Build signed update bundles
+        if: inputs.publish && (runner.os != 'Windows' || inputs.prerelease)
+        run: node scripts/build-native-desktop.mjs --signed
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Build and package the portable preview
+        if: inputs.portable_preview
+        shell: bash
+        run: |
+          node scripts/build-native-desktop.mjs --portable-preview
+          node scripts/package-native-preview.mjs
+      - name: Verify the macOS app signature, architecture and packaged helpers
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          EXPECT_NOTARIZATION: ${{ inputs.macos_developer_id || (inputs.publish && secrets.APPLE_ID != '') }}
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+        run: node scripts/verify-macos-bundle.mjs "$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app"
+      - name: Read the dialogue fixture with the signed macOS ScreenAI worker
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GSM_SCREENAI_BACKEND: worker
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+        run: |
+          export GSM_SCREENAI_TEST_DIR="$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app/Contents/Resources/app/native/screenai"
+          cargo test --locked --release -p gsm-overlay real_worker_reads -- --ignored
+      - name: Save compiler outputs
+        if: steps.rust.outputs.save-key != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .ci-sccache
+          key: ${{ steps.rust.outputs.save-key }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.portable_preview
+        with:
+          name: GSM-Preview-${{ matrix.platform }}
+          path: dist/native-preview/*.zip
+          if-no-files-found: error
+      - name: Collect installers and portable builds
+        if: ${{ !inputs.portable_preview }}
+        run: node scripts/collect-native-assets.mjs
+      - name: Upload Windows installer for code signing
+        id: windows-installer
+        if: inputs.publish && !inputs.prerelease && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-unsigned-installer
+          path: dist/native-release/win32-x64/*Setup*.exe
+          if-no-files-found: error
+      - name: Sign the Windows installer
+        if: inputs.publish && !inputs.prerelease && runner.os == 'Windows'
+        uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
+        with:
+          api-token: ${{ secrets.SIGNPATH_APITOKEN }}
+          organization-id: c677c167-9f3e-4577-b967-5d7730bf742d
+          project-slug: GameSentenceMiner
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.windows-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/native-release/win32-x64
+      - name: Upload Windows portable files for code signing
+        id: windows-portable
+        if: inputs.publish && !inputs.prerelease && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-unsigned-portable
+          path: build/native-desktop/portable
+          if-no-files-found: error
+      - name: Sign the Windows portable application
+        if: inputs.publish && !inputs.prerelease && runner.os == 'Windows'
+        uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
+        with:
+          api-token: ${{ secrets.SIGNPATH_APITOKEN }}
+          organization-id: c677c167-9f3e-4577-b967-5d7730bf742d
+          project-slug: GameSentenceMiner
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: Unpacked_GSM
+          github-artifact-id: ${{ steps.windows-portable.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/native-signed-portable
+      - name: Package signed portable files and sign the final updater bytes
+        if: inputs.publish && !inputs.prerelease && runner.os == 'Windows'
+        run: |
+          node scripts/package-native-portable.mjs dist/native-signed-portable "dist/native-release/win32-x64/GameSentenceMiner-${{ needs.version.outputs.version }}-win-unpacked.zip"
+          node scripts/sign-native-assets.mjs dist/native-release/win32-x64
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.portable_preview }}
+        with:
+          name: native-release-${{ matrix.platform }}
+          path: dist/native-release/${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  migration:
+    needs: [version, build]
+    if: inputs.publish && (!inputs.prerelease || inputs.electron_beta)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows_release_migration.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    # Inherit the caller's token. Requesting write here also rejects read-only
+    # build workflows at validation time, even when this job is skipped.
+    if: >-
+      !cancelled() && inputs.publish && needs.build.result == 'success' && needs.units.result == 'success' &&
+      (needs.migration.result == 'success' || (inputs.prerelease && !inputs.electron_beta && needs.migration.result == 'skipped'))
+    needs: [version, units, build, migration]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.1'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-release-*
+          path: dist/native-release
+      - name: Require a complete, consistently signed four-platform release
+        run: node scripts/merge-native-updates.mjs
+      - name: Publish on-demand assets and mirror signed update downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_STORAGE: ${{ secrets.R2_STORAGE }}
+        run: |
+          if [ -n "$R2_STORAGE" ]; then
+            sudo apt-get update
+            sudo apt-get install -y rclone
+          fi
+          node scripts/publish-download-assets.mjs --publish --release-dir dist/native-release
+      - name: Prepare release notes and in-app changelog
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          mode=stable
+          if [ "$PRERELEASE" = true ]; then mode=prerelease; fi
+          node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" > dist/native-release/release-notes.md
+          node scripts/export-changelog-release-asset.mjs --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --out "dist/native-release/changelog-v${RELEASE_VERSION}.json"
+      - name: Publish only after every platform succeeds
+        run: node scripts/publish-native-assets.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          GSM_RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          GSM_RELEASE_FORCE: ${{ inputs.force_rebuild }}

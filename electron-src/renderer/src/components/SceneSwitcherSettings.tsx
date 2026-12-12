@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
 import type { ObsScene } from "../types/models";
-import type { WindowSceneSwitcherState } from "../../../shared/window_scene_switcher";
+import type { WindowSceneSwitcherState, WindowSceneSwitcherSuggestion } from "../../../shared/window_scene_switcher";
+import { escapeRegexCharacters } from "../../../shared/capture_window_policy";
+
+const titleMatchHelpers = [
+  { labelKey: "sceneSwitcher.matchAnywhere", prefix: "", suffix: "" },
+  { labelKey: "sceneSwitcher.matchExactly", prefix: "^", suffix: "$" },
+  { labelKey: "sceneSwitcher.startsWith", prefix: "^", suffix: "" },
+  { labelKey: "sceneSwitcher.endsWith", prefix: "", suffix: "$" },
+] as const;
 
 interface SceneSwitcherSettingsProps {
   scene: ObsScene;
@@ -11,10 +19,6 @@ interface SceneSwitcherSettingsProps {
 interface SaveRuleResponse {
   success: boolean;
   error?: string;
-}
-
-interface SuggestedRuleResponse {
-  titlePattern?: string;
 }
 
 function getPatternError(pattern: string): string | null {
@@ -31,11 +35,13 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
   const t = useTranslation();
   const [state, setState] = useState<WindowSceneSwitcherState | null>(null);
   const [titlePattern, setTitlePattern] = useState("");
+  const [literalTitle, setLiteralTitle] = useState("");
   const [ruleEnabled, setRuleEnabled] = useState(false);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [loadingCaptureSource, setLoadingCaptureSource] = useState(false);
   const dirtyRef = useRef(false);
+  const literalEdited = useRef(false);
 
   const load = useCallback(async (preserveDraft = false) => {
     const next = await invokeIpc<WindowSceneSwitcherState>(
@@ -58,17 +64,30 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
     });
   }, [load, t]);
 
+  useEffect(() => {
+    if (window.gsmEnv?.platform !== "win32") return;
+    let current = true;
+    literalEdited.current = false;
+    setLiteralTitle("");
+    void invokeIpc<WindowSceneSwitcherSuggestion | null>("scene-switcher.suggestRule", scene.id)
+      .then(suggestion => {
+        if (current && !literalEdited.current) setLiteralTitle(suggestion?.windowTitle ?? "");
+      })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [scene.id]);
+
   const patternError = useMemo(() => getPatternError(titlePattern), [titlePattern]);
   const hasValidPattern = Boolean(titlePattern.trim()) && !patternError;
 
-  const save = useCallback(async (enabled: boolean) => {
-    if (!hasValidPattern || saving) return false;
+  const save = useCallback(async (enabled: boolean, pattern: string) => {
+    if (!pattern.trim() || getPatternError(pattern) || saving) return false;
     setSaving(true);
     try {
       const result = await invokeIpc<SaveRuleResponse>("scene-switcher.saveRule", {
         sceneUuid: scene.id,
         sceneName: scene.name,
-        titlePattern,
+        titlePattern: pattern,
         enabled,
       });
       if (!result.success) {
@@ -85,7 +104,7 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
     } finally {
       setSaving(false);
     }
-  }, [hasValidPattern, load, saving, scene.id, scene.name, t, titlePattern]);
+  }, [load, saving, scene.id, scene.name, t]);
 
   const savePattern = useCallback(async () => {
     if (!dirtyRef.current || patternError) return;
@@ -104,33 +123,34 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
       }
       return;
     }
-    await save(ruleEnabled);
+    await save(ruleEnabled, titlePattern);
   }, [load, patternError, ruleEnabled, save, scene.id, t, titlePattern]);
 
   const toggleRule = useCallback(async (enabled: boolean) => {
     const previous = ruleEnabled;
     setRuleEnabled(enabled);
-    if (!(await save(enabled))) {
+    if (!(await save(enabled, titlePattern))) {
       setRuleEnabled(previous);
     }
-  }, [ruleEnabled, save]);
+  }, [ruleEnabled, save, titlePattern]);
 
   const useCaptureSource = useCallback(async () => {
     if (loadingCaptureSource || saving) return;
+    literalEdited.current = true;
     setLoadingCaptureSource(true);
     try {
-      const suggested = await invokeIpc<SuggestedRuleResponse | null>(
+      const suggested = await invokeIpc<WindowSceneSwitcherSuggestion | null>(
         "scene-switcher.suggestRule",
         scene.id
       );
-      const pattern = suggested?.titlePattern?.trim();
-      if (!pattern) {
+      if (!suggested?.titlePattern.trim()) {
         setMessage(t("sceneSwitcher.status.noCaptureSource"));
         return;
       }
 
       dirtyRef.current = true;
-      setTitlePattern(pattern);
+      setTitlePattern(suggested.titlePattern.trim());
+      setLiteralTitle(suggested.windowTitle);
       setMessage(t("sceneSwitcher.status.sourceLoaded"));
     } catch {
       setMessage(t("sceneSwitcher.status.noCaptureSource"));
@@ -189,6 +209,39 @@ export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
           aria-invalid={Boolean(patternError)}
         />
         {patternError && <span className="scene-switcher-settings__error">{patternError}</span>}
+      </div>
+
+      <div className="scene-switcher-settings__field">
+        <label htmlFor={`scene-switcher-literal-${scene.id}`}>{t("sceneSwitcher.buildFromText")}</label>
+        <input
+          id={`scene-switcher-literal-${scene.id}`}
+          type="text"
+          value={literalTitle}
+          placeholder={t("sceneSwitcher.literalPlaceholder")}
+          onChange={(event) => {
+            literalEdited.current = true;
+            setLiteralTitle(event.target.value);
+          }}
+          spellCheck={false}
+        />
+        <div className="scene-switcher-settings__helpers">
+          {titleMatchHelpers.map(({ labelKey, prefix, suffix }) => (
+            <button
+              key={labelKey}
+              type="button"
+              className="secondary"
+              disabled={!literalTitle.trim() || saving || loadingCaptureSource}
+              onClick={() => {
+                const pattern = prefix + escapeRegexCharacters(literalTitle.trim()) + suffix;
+                dirtyRef.current = true;
+                setTitlePattern(pattern);
+                void save(ruleEnabled, pattern);
+              }}
+            >
+              {t(labelKey)}
+            </button>
+          ))}
+        </div>
       </div>
 
       {!state?.migrationReady && state && (

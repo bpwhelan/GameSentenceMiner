@@ -1,14 +1,59 @@
 // Settings IPC updates, goals, tokenizer state, and recommended setups.
+function updateCoverageIgnoreButtons(value) {
+  const rules = new Set(String(value ?? '').split('\n').map(line => line.trim().toLowerCase().replace(/^class:\s*/, 'class:')));
+  for (const button of document.querySelectorAll('#coverage-history button')) {
+    button.disabled = rules.has(button.dataset.rule.toLowerCase());
+    button.textContent = button.disabled ? 'Ignored' : 'Ignore';
+  }
+}
+
+function renderCoverageHistory(history) {
+  const list = document.getElementById('coverage-history');
+  list.replaceChildren();
+  const field = document.getElementById('windowCoverageExclusions');
+  for (const entry of Array.isArray(history) ? history : []) {
+    if (!entry || typeof entry.rule !== 'string' || !entry.rule.trim() || /[\r\n]/.test(entry.rule)) continue;
+    const row = document.createElement('div');
+    row.className = 'coverage-history-row';
+    const info = document.createElement('div');
+    const name = entry.rule.startsWith('window:') ? entry.rule.slice(7) : entry.rule;
+    info.textContent = name;
+    const status = document.createElement('div');
+    status.className = 'hotkey-info';
+    const time = new Date(entry.time).toLocaleTimeString();
+    if (entry.active) status.textContent = entry.hiding ? 'Hiding text now' : 'Overlapping text · hiding is off';
+    else status.textContent = entry.hiding ? 'Last hid text at ' + time : 'Last overlapped text at ' + time;
+    info.append(status);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.dataset.rule = entry.rule;
+    button.setAttribute('aria-label', 'Ignore ' + name);
+    button.addEventListener('click', () => {
+      const existing = field.value.trimEnd();
+      void commitSettingValue('windowCoverageExclusions', existing ? existing + '\n' + entry.rule : entry.rule, field);
+    });
+    row.append(info, button);
+    list.append(row);
+  }
+  if (!list.childElementCount) {
+    const empty = document.createElement('p');
+    empty.className = 'hotkey-info';
+    empty.textContent = 'No windows have covered text this session.';
+    list.append(empty);
+  }
+  updateCoverageIgnoreButtons(field.value);
+}
+
+ipcRenderer.on('coverage-history', (_event, history) => renderCoverageHistory(history));
+
 document.getElementById("openOffsetHelper").addEventListener("click", () => {
   ipcRenderer.send("open-offset-helper");
 });
 
-const selectOcrAreaButton = document.getElementById("selectOcrAreaButton");
-if (selectOcrAreaButton) {
-  selectOcrAreaButton.addEventListener("click", () => {
-    ipcRenderer.send("overlay-select-ocr-area");
-  });
-}
+document.getElementById("selectOcrAreaButton").addEventListener("click", () => {
+  ipcRenderer.send("overlay-select-ocr-area");
+});
 
 // Populate the monitor dropdown from the backend-provided monitor list, preserving selection.
 function populateMonitorOptions(monitors) {
@@ -43,11 +88,11 @@ document.getElementById("ack-main-box-warning").addEventListener("click", () => 
   acknowledgeMainBoxStartupWarning();
 });
 
-document.getElementById("openJitenReaderSettings").addEventListener("click", () => {
+document.getElementById("openJitenReaderSettings")?.addEventListener("click", () => {
   ipcRenderer.send("open-jiten-reader-settings");
 });
 
-document.getElementById("openYomitanSettings").addEventListener("click", () => {
+document.getElementById("openYomitanSettings")?.addEventListener("click", () => {
   ipcRenderer.send("open-yomitan-settings");
 });
 
@@ -61,6 +106,7 @@ if (openGSMProfileSettingsButton) {
 function buildResolvedUserSettings(userSettings = {}) {
   return {
     ...userSettings,
+    hideCoveredText: userSettings.hideCoveredText !== false,
     showTextIndicators:
       userSettings.showTextIndicators !== undefined ? userSettings.showTextIndicators !== false : true,
     fadeTextIndicators:
@@ -101,18 +147,24 @@ function buildResolvedUserSettings(userSettings = {}) {
 }
 
 function applyPreloadedSettings(userSettings = {}, defaultSettings = {}, runtimeSettings = {}) {
+  renderCoverageHistory(runtimeSettings.coverageHistory);
   const resolvedSettings = buildResolvedUserSettings(userSettings);
   overlaySettingDefaults = {
     ...defaultSettings,
     platformOverride: null,
   };
+  const waylandShortcutPortal = runtimeSettings.waylandShortcutPortal === true;
+  const portalModeChanged = waylandShortcutPortal !== Boolean(manualHotkeyRuntimeState.waylandShortcutPortal);
   manualHotkeyRuntimeState = {
     ...manualHotkeyRuntimeState,
+    waylandShortcutPortal,
     backend: runtimeSettings.manualHotkeyBackend || manualHotkeyRuntimeState.backend,
     backendReason: runtimeSettings.manualHotkeyBackendReason || manualHotkeyRuntimeState.backendReason,
+    assignedHotkey: runtimeSettings.manualHotkeyAssigned || null,
     keyboardAvailable: runtimeSettings.manualHotkeyKeyboardAvailable !== false,
     keyboardError: runtimeSettings.manualHotkeyKeyboardError || null,
   };
+  if (portalModeChanged) renderOverlayPresetCards();
   mainBoxStartupWarningAcknowledged = resolvedSettings.mainBoxStartupWarningAcknowledged === true;
 
   settingBindingMap.forEach((binding) => {
@@ -166,6 +218,10 @@ ipcRenderer.on(
     updateOverlayProfileState(profileState);
     updateWebSocketStatus("ws1", websocketStates.ws1);
     updateWebSocketStatus("ws2", websocketStates.ws2);
+    // Reveal only after saved values and the requested tab have painted.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      ipcRenderer.send('overlay-settings-painted');
+    }));
   },
 );
 
@@ -189,6 +245,10 @@ ipcRenderer.on("settings-updated", (event, updatedSettings = {}) => {
     }
     if (key === "manualHotkeyKeyboardError") {
       manualHotkeyRuntimeState.keyboardError = value || null;
+      return;
+    }
+    if (key === "manualHotkeyAssigned") {
+      manualHotkeyRuntimeState.assignedHotkey = value || null;
       return;
     }
     if (key === "gamepadDeviceBlacklist") {
@@ -442,6 +502,8 @@ ipcRenderer.on("update-offset-values", (event, { offsetX, offsetY }) => {
   setSettingValueWithoutPersist("offsetY", offsetY);
 });
 
+const tokenizerFields = document.querySelectorAll("[data-tokenizer-setting]");
+
 function updateTokenizerBackendFieldState() {
   const backend = normalizeTokenizerBackendValue(
     settingBindingState.get("gamepadTokenizerBackend") || document.getElementById("gamepadTokenizerBackend")?.value,
@@ -453,21 +515,16 @@ function updateTokenizerBackendFieldState() {
   const usesJiten = backend === "jiten-api";
   const usesJpdb = backend === "jpdb-api";
 
-  document.querySelectorAll('[data-tokenizer-setting="sudachi"]').forEach((label) => {
-    label.style.display = usesSudachi ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="yomitan-url"]').forEach((label) => {
-    label.style.display = usesYomitanApi ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="yomitan-scan"]').forEach((label) => {
-    label.style.display = usesYomitan ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="jiten-key"]').forEach((label) => {
-    label.style.display = usesJiten ? "" : "none";
-  });
-  document.querySelectorAll('[data-tokenizer-setting="jpdb-key"]').forEach((label) => {
-    label.style.display = usesJpdb ? "" : "none";
-  });
+  const visible = {
+    sudachi: usesSudachi,
+    "yomitan-url": usesYomitanApi,
+    "yomitan-scan": usesYomitan,
+    "jiten-key": usesJiten,
+    "jpdb-key": usesJpdb,
+  };
+  for (const field of tokenizerFields) {
+    field.style.display = visible[field.dataset.tokenizerSetting] ? "" : "none";
+  }
 
   [
     { ids: ["gamepadSudachiDictionary", "furiganaSudachiDictionary"], disabled: !usesSudachi },
@@ -485,13 +542,6 @@ function updateTokenizerBackendFieldState() {
   });
 
   refreshAllResetButtons();
-}
-
-function updateGamepadSettingsVisibility(enabled) {
-  const details = document.getElementById("gamepadSettingsDetails");
-  if (!details) return;
-  details.style.display = "";
-  document.getElementById("gamepadDisabledNotice").hidden = enabled;
 }
 
 function updateControllerActivationFieldState() {
@@ -533,3 +583,33 @@ function updateControllerActivationFieldState() {
   }
   refreshAllResetButtons();
 }
+
+// Status requests never download; only this explicit setup/retry action does.
+let sudachiSetupBusy = false;
+async function refreshSudachiSetup(action = 'status') {
+  const statusEl = document.getElementById('sudachiSetupStatus');
+  const button = document.getElementById('sudachiSetupRetry');
+  if (!statusEl || !button || sudachiSetupBusy) return;
+  sudachiSetupBusy = true;
+  try {
+    const state = await ipcRenderer.invoke('sudachi-setup', {
+      action,
+      dictionary: action === 'install' ? settingBindingState.get('gamepadSudachiDictionary') : undefined,
+    });
+    button.disabled = state.state === 'installing';
+    const labels = { ready: 'Japanese dictionary ready.', installed: 'Japanese dictionary ready.',
+      installing: 'Downloading and preparing the shared Japanese dictionary...',
+      setup_required: 'Japanese dictionary setup required. Choose an edition and click Download / Retry.',
+      error: 'Dictionary setup failed. Check your connection and retry.' };
+    statusEl.textContent = (labels[state.state] || labels.setup_required)
+      + (state.dictionary ? ` Shared edition: ${state.dictionary}.` : '')
+      + (state.error ? ` ${state.error}` : '');
+  } catch (error) {
+    button.disabled = false;
+    statusEl.textContent = `Could not reach Japanese dictionary setup. Start GSM and retry. ${error.message}`;
+  } finally { sudachiSetupBusy = false; }
+}
+document.getElementById('sudachiSetupRetry')?.addEventListener('click', () => refreshSudachiSetup('install'));
+void refreshSudachiSetup();
+const sudachiSetupTimer = setInterval(() => refreshSudachiSetup(), 3000);
+window.addEventListener('unload', () => clearInterval(sudachiSetupTimer));

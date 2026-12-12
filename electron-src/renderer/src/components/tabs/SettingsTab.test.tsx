@@ -85,6 +85,115 @@ describe("SettingsTab data folder controls", () => {
       .IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("lists Dictionary directly after General and selects its sidebar tab from search", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    const nativeInvoke = vi.fn().mockResolvedValue({ reader: "yomitan", browserImport: { supported: false } });
+    Object.defineProperty(window, "__GSM_INVOKE__", { configurable: true, value: nativeInvoke });
+    try {
+      await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+      const general = container.querySelector("#settings-nav-general")!;
+      const dictionary = container.querySelector("#settings-nav-dictionary")!;
+      expect(general.nextElementSibling?.id).toBe(dictionary.id);
+      const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "dictionary");
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const result = Array.from(container.querySelectorAll(".settings-directory-item"))
+        .find(item => item.querySelector("strong")?.textContent === "Dictionary")!;
+      await act(async () => result.querySelector<HTMLButtonElement>("button")!.click());
+      expect(dictionary.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement?.id).toBe("settings-view-dictionary");
+      expect(nativeInvoke).toHaveBeenCalledWith("dictionary_service", { request: { action: "settings" } });
+    } finally {
+      Reflect.deleteProperty(window, "__GSM_INVOKE__");
+    }
+  });
+
+  it("switches Capture/OBS controls immediately and saves a native video preset together", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    let enabled = true;
+    const values: Record<string, unknown> = {
+      "native_capture.fps": 15, "native_capture.max_height": 0, "native_capture.crf": 23, "native_capture.audio": true,
+      "obs.capture_magpie_output": false, "obs.host": "localhost", "obs.recording_fps": 24, "obs.replay_buffer_duration_seconds": 90,
+      "obs.automatically_manage_replay_buffer": true, "obs.replay_buffer_enabled": true, "obs.disable_recording": false,
+    };
+    const snapshot = () => ({ active: "Default", target: null, profiles: [],
+      fields: Object.entries(values).map(([path, value]) => ({ path, value, global: true, pinned: false })) });
+    invokeMock.mockImplementation(async (channel, arg) => {
+      if (channel === "obs.native.setEnabled") enabled = arg;
+      if (channel === "obs.native.preference" || channel === "obs.native.setEnabled") return { active: enabled, enabled };
+      if (channel === "settings.mining.read") return snapshot();
+      if (channel === "settings.mining.apply") {
+        for (const edit of arg.changes) values[edit.path] = edit.value;
+        return snapshot();
+      }
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const tab = container.querySelector<HTMLButtonElement>("#settings-nav-obs")!;
+    expect(tab.textContent).toBe("Capture/OBS");
+    await act(async () => tab.click());
+    const page = container.querySelector("#settings-view-obs")!;
+    const toggle = page.querySelector<HTMLInputElement>("#native-replay-enabled")!;
+    const preset = () => page.querySelector<HTMLSelectElement>(".native-capture-fields select")!;
+    expect(preset().value).toBe("balanced");
+    const magpie = Array.from(page.querySelectorAll("label")).find(label => label.textContent?.includes("Magpie"))!
+      .querySelector("input")!;
+    expect(magpie.checked).toBe(false);
+    expect(page.querySelector('[id="mining-field-obs.host"]')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.runtime.status");
+    await act(async () => {
+      magpie.click();
+      preset().value = "animated";
+      preset().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    // Switching pages during the debounce must preserve the draft.
+    await act(async () => toggle.click());
+    expect(preset()).toBeNull();
+    expect(page.querySelector('[id="mining-field-obs.host"]')).toBeTruthy();
+    expect(invokeMock).toHaveBeenCalledWith("obs.runtime.status");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 475)); });
+    expect(invokeMock).toHaveBeenCalledWith("settings.mining.apply", {
+      view: "capture", target: null, op: "edit", changes: [
+        expect.objectContaining({ path: "obs.capture_magpie_output", value: true }),
+        expect.objectContaining({ path: "native_capture.fps", value: 30 }),
+        expect.objectContaining({ path: "native_capture.max_height", value: 1080 }),
+        expect.objectContaining({ path: "native_capture.crf", value: 18 }),
+      ],
+    });
+    expect(values["obs.recording_fps"]).toBe(24);
+    expect(values["obs.replay_buffer_duration_seconds"]).toBe(90);
+    await act(async () => toggle.click());
+    expect(preset().value).toBe("animated");
+    const resolution = page.querySelectorAll<HTMLSelectElement>(".native-capture-fields select")[1];
+    await act(async () => {
+      resolution.value = "720";
+      resolution.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(preset().value).toBe("custom");
+  });
+
+  it("opens mining in the hub and keeps the selected editor mounted across categories", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => channel === "settings.mining.read"
+      ? { active: "Default", target: "Default", profiles: [{ name: "Default", parent: null, scenes: [] }],
+          fields: [{ path: "audio.enabled", value: true, baseValue: true, pinned: false }] }
+      : fallback(channel));
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.mining.read", expect.anything());
+    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-mining")!.click());
+    const input = container.querySelector<HTMLInputElement>('[id="mining-field-audio.enabled"]')!;
+    expect(input.closest("[hidden]")).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-desktop")!.click());
+    expect(input.closest("[hidden]")).toBeTruthy();
+    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-mining")!.click());
+    expect(container.querySelector('[id="mining-field-audio.enabled"]')).toBe(input);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.openGSMSettings");
+  });
+
   it("turns off active-game mode when startup is enabled from desktop settings", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel: string) => {
@@ -97,6 +206,21 @@ describe("SettingsTab data folder controls", () => {
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
       runOverlayOnStartup: true,
       runOverlayWithActiveGame: false,
+    }));
+  });
+
+  it("turns off startup mode when active-game overlay mode is enabled from desktop settings", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "settings.getSettings") return { runOverlayWithActiveGame: false, runOverlayOnStartup: true };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const activeGame = container.querySelector<HTMLInputElement>("#run-overlay-active-game")!;
+    await act(async () => activeGame.click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
+      runOverlayWithActiveGame: true,
+      runOverlayOnStartup: false,
     }));
   });
 
@@ -117,11 +241,100 @@ describe("SettingsTab data folder controls", () => {
     expect(toggle.checked).toBe(false);
   });
 
+  it("shows Metal Slime icon style options only in dev builds", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, payload?: unknown) => {
+      if (channel === "settings.getSettings") return { iconStyle: "gsm", isDev: false };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const prodOptions = Array.from(
+      container.querySelectorAll<HTMLOptionElement>("#icon-style option"),
+    ).map((opt) => opt.value);
+    expect(prodOptions).not.toContain("gsm_rare_metal_slime");
+    expect(prodOptions).not.toContain("gsm_rare_metal_slime[tray]");
+
+    invokeMock.mockImplementation(async (channel: string, payload?: unknown) => {
+      if (channel === "settings.getSettings") return { iconStyle: "gsm", isDev: true };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active={false} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const devOptions = Array.from(
+      container.querySelectorAll<HTMLOptionElement>("#icon-style option"),
+    ).map((opt) => opt.value);
+    expect(devOptions).toContain("gsm_rare_metal_slime");
+    expect(devOptions).toContain("gsm_rare_metal_slime[tray]");
+  });
+
   it("opens GPU controls in their own settings section", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-gpu")!.click());
     expect(container.querySelector<HTMLElement>("#settings-view-gpu")!.hidden).toBe(false);
     expect(invokeMock).toHaveBeenCalledWith("settings.gpu", { refresh: true });
+  });
+
+  it("samples Windows resource usage on demand and totals the helper rows", async () => {
+    const nativeInvoke = vi.fn().mockResolvedValue([
+      { group: "desktop", cpuPercent: 1, privateWorkingSetBytes: 128 * 2 ** 20 },
+      { group: "webview", cpuPercent: 2, privateWorkingSetBytes: 512 * 2 ** 20 },
+    ]);
+    Object.defineProperty(window, "gsmEnv", {
+      configurable: true,
+      value: { platform: "win32", shell: "tauri" },
+    });
+    Object.defineProperty(window, "__GSM_INVOKE__", {
+      configurable: true,
+      value: nativeInvoke,
+    });
+    try {
+      await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+      expect(nativeInvoke).not.toHaveBeenCalled();
+      await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-resources")!.click());
+      expect(nativeInvoke).toHaveBeenCalledWith("desktop_resource_usage", {});
+      const totals = container.querySelector(".settings-resource-table tfoot")!;
+      expect(totals.textContent).toBe("GSM total3%640 MiB");
+      await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-general")!.click());
+      expect(container.querySelector(".settings-resource-table")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, "__GSM_INVOKE__");
+    }
+  });
+
+  it("shows memory attribution without adding it to the process totals", async () => {
+    const mib = 2 ** 20;
+    const nativeInvoke = vi.fn(async (command: string) => command === "desktop_hachidori_memory" ? {
+      heapBytes: 200 * mib,
+      useLessRamByDefault: false,
+      dictionaries: [{ id: "example", title: "Example Dictionary", residentHashBytes: 48 * mib, hashIndexStorage: "resident" }],
+    } : {
+      groups: [
+        { group: "desktop", cpuPercent: 1, privateWorkingSetBytes: 128 * mib, privateCommitBytes: 192 * mib },
+        { group: "webview", cpuPercent: 2, privateWorkingSetBytes: 512 * mib, privateCommitBytes: 640 * mib,
+          processes: [{ pid: 42, kind: "extension", windowLabels: [], cpuPercent: 2, privateWorkingSetBytes: 512 * mib, privateCommitBytes: 640 * mib }] },
+      ],
+      models: [{ id: "sudachi", name: "Sudachi", category: "dictionary", detail: "core", instances: 1, fileBytes: 192 * mib,
+        estimatedRamBytes: null, idleSeconds: 3, unloadsOnIdle: true, storage: "mmap" }],
+      extensions: [{ id: "example", name: "Hachidori", enabled: true, kind: "hachidori" }],
+    });
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    Object.defineProperty(window, "__GSM_INVOKE__", { configurable: true, value: nativeInvoke });
+    try {
+      await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+      await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-resources")!.click());
+      expect(container.querySelector(".settings-resource-table tfoot")?.textContent).toBe("GSM total3%640 MiB832 MiB");
+      expect(container.textContent).toContain("Extension renderer");
+      expect(container.textContent).toContain("Sudachi");
+      expect(nativeInvoke).not.toHaveBeenCalledWith("desktop_hachidori_memory", {});
+      const inspect = Array.from(container.querySelectorAll("button")).find(button => button.textContent === "Inspect dictionary memory")!;
+      await act(async () => inspect.click());
+      expect(nativeInvoke).toHaveBeenCalledWith("desktop_hachidori_memory", {});
+      expect(container.textContent).toContain("200 MiB");
+      expect(container.textContent).toContain("Example Dictionary");
+      expect(container.textContent).toContain("48 MiB");
+    } finally {
+      Reflect.deleteProperty(window, "__GSM_INVOKE__");
+    }
   });
 
   it("moves Python tools into Settings without probing Python before the section opens", async () => {
@@ -157,16 +370,21 @@ describe("SettingsTab data folder controls", () => {
     expect(document.activeElement?.id).toBe("settings-view-python");
   });
 
-  it("preserves Windows Speech visibility when another desktop preference is saved", async () => {
-    const fallback = invokeMock.getMockImplementation()!;
-    invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "settings.getSettings") return { visibleTabs: ["speech", "stats"] };
-      return fallback(channel);
-    });
+  it("lets users hide the default Speech Recognition tab and keeps it hidden on later saves", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const label = Array.from(container.querySelectorAll("#visible-tabs-selector label"))
+      .find(option => option.textContent === "Speech Recognition");
+    const checkbox = label!.querySelector("input")!;
+    expect(checkbox.checked).toBe(true);
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(false);
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
+      visibleTabs: ["launcher", "stats", "console"],
+    }));
+    invokeMock.mockClear();
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["speech", "stats"],
+      visibleTabs: ["launcher", "stats", "console"],
     }));
   });
 

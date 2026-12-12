@@ -601,25 +601,12 @@ label:has(.gamepad-binding-input) > .setting-control-shell input {
   margin: 0;
 }
 
-#gamepadSettingsDetails > .settings-page {
-  margin-bottom: 20px;
-}
-
 .gamepad-disabled-notice {
   border: 1px solid var(--gsm-border-default);
   padding: 11px 14px;
   border-radius: 7px;
   background: var(--gsm-surface-1);
   margin-bottom: 14px;
-}
-
-.text-button {
-  border: 0;
-  padding: 0 2px;
-  background: none;
-  color: var(--gsm-accent-text);
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .settings-search-location {

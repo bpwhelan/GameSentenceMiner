@@ -25,7 +25,9 @@ async function run() {
     Backend.prototype._onApiGetEnvironmentInfo = () => { throw new Error('stale Yomitan worker fixture'); };
   `);
   fs.writeFileSync(path.join(extension, 'sw.js'), `import './stale-worker-fixture.js'; import './js/background/background-main.js';`);
-  for (const phase of ['seed', 'upgrade', 'lookup', 'hover', 'auto-hide', 'mining']) {
+  const requested = process.argv.slice(2);
+  const phases = requested.length ? requested : ['lookup', 'idle', 'hover', 'auto-hide', 'controller', 'mining', 'characters'];
+  for (const phase of new Set(['seed', 'upgrade', ...phases])) {
     await new Promise((resolve, reject) => {
       const child = spawn(require('electron'), [path.join(__dirname, 'yomitan-startup-electron-smoke.cjs'), root, phase], {
         env, windowsHide: true, stdio: 'inherit',

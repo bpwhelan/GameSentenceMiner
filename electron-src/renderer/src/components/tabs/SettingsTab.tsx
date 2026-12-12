@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc, sendIpc } from "../../lib/ipc";
+import { DEFAULT_VISIBLE_TABS, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
 import type {
   AppSettings,
-  ControlledTab,
   UpdateStatusSnapshot,
   UpdateTargetStatus,
 } from "../../types/models";
-import type { SettingsCatalogAction } from "../../types/settings";
+import type { MiningDestination, SettingsCatalogAction } from "../../types/settings";
 import {
   filterSettingsCatalogEntries,
   performSettingsCatalogAction,
@@ -20,8 +20,14 @@ import type { SettingsCatalogEntry, SettingsCatalogOwner } from "../../types/set
 import { applyTheme, DEFAULT_THEME, THEME_GROUPS } from "../../lib/theme";
 import { setSeasonalEffectsDisabled } from "../../lib/seasonal";
 import { GpuSettings } from "./GpuSettings";
+import { NotificationSettings } from "./NotificationSettings";
 import { PythonSettings } from "./PythonSettings";
+import { ResourceUsage } from "./ResourceUsage";
+import { MiningSettings } from "./MiningSettings";
+import { NativeReplaySetting } from "./NativeReplay";
+import { RemoteCaptureSetting } from "./RemoteCaptureSetting";
 import { ObsUpdates } from "./ObsUpdates";
+import { DictionarySettings } from "./DictionarySettings";
 import {
   SETTINGS_BACKUP_CATEGORY_IDS,
   type SettingsBackupCategoryId,
@@ -30,6 +36,7 @@ import {
 const ACTION_I18N_KEYS: Record<string, string> = {
   "current-tab": "settings.catalog.alreadyOnScreen",
   "open-gsm-settings": "settings.catalog.openGSMSettings",
+  "open-text-processing": "settings.catalog.openTextProcessing",
   "open-overlay-settings": "settings.catalog.openOverlaySettings",
 };
 
@@ -45,14 +52,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   iconStyle: "gsm",
   startConsoleMinimized: false,
   customPythonPackage: "GameSentenceMiner",
-  windowTransparencyToolHotkey: "Ctrl+Alt+Y",
-  windowTransparencyTarget: "",
-  runWindowTransparencyToolOnStartup: false,
   runOverlayOnStartup: false,
   runOverlayWithActiveGame: false,
   quitOnWindowClose: false,
   textCaptureWizardEnabled: true,
-  visibleTabs: ["launcher", "stats", "console"],
+  visibleTabs: DEFAULT_VISIBLE_TABS,
   statsEndpoint: "overview",
   databaseBackupEnabled: false,
   databaseBackupDirectory: "",
@@ -85,7 +89,7 @@ const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
 };
 
 const VISIBLE_TAB_OPTIONS: Array<{ id: ControlledTab; labelKey: string }> = [
-  { id: "speech", labelKey: "settings.visibility.tabSpeech" },
+  { id: "speech", labelKey: "speechRecognition.title" },
   { id: "launcher", labelKey: "settings.visibility.tabGameSettings" },
   { id: "stats", labelKey: "settings.visibility.tabStats" },
   { id: "console", labelKey: "settings.visibility.tabConsole" },
@@ -99,26 +103,33 @@ const STATS_ENDPOINT_OPTIONS = [
   { value: "search", labelKey: "settings.workspace.statsSearch" },
 ];
 
-type SettingsView = "general" | "gpu" | "python" | "layout" | "updates" | "backups" | "storage";
+type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "layout" | "updates" | "backups" | "storage" | "resources";
 const SETTINGS_VIEWS = [
   {
     id: "general",
     labelKey: "settings.workspace.general",
   },
+  { id: "dictionary", labelKey: "settings.dictionary.title" },
   { id: "layout", labelKey: "settings.workspace.layout" },
+  { id: "notifications", labelKey: "settings.notifications.title" },
   { id: "gpu", labelKey: "settings.gpu.title" },
+  { id: "obs", labelKey: "nativeReplay.settingsTitle" },
   { id: "updates", labelKey: "settings.updates.title" },
   { id: "backups", labelKey: "settings.backup.title" },
   { id: "python", labelKey: "settings.python.title" },
+  { id: "resources", labelKey: "settings.resources.title" },
   {
     id: "storage",
     labelKey: "settings.dataFolder.title",
   },
 ] as const;
+const GENERAL_PAGES = new Set<SettingsView>(["layout", "updates", "gpu", "python"]);
+
 const LOCAL_SETTINGS_TARGETS: Record<string, { view: SettingsView; focusId: string }> = {
+  "desktop-dictionary": { view: "dictionary", focusId: "settings-view-dictionary" },
+  "desktop-notifications": { view: "notifications", focusId: "settings-view-notifications" },
   "desktop-appearance-startup": { view: "general", focusId: "icon-style" },
   "desktop-tabs-and-stats": { view: "layout", focusId: "settings-view-layout" },
-  "desktop-transparency": { view: "layout", focusId: "window-transparency-hotkey" },
   "desktop-updates": { view: "updates", focusId: "auto-update-gsm" },
   "desktop-gpu": { view: "gpu", focusId: "settings-view-gpu" },
   "desktop-python": { view: "python", focusId: "settings-view-python" },
@@ -139,8 +150,10 @@ const SETTINGS_BACKUP_PROGRESS_CHANNEL = "settings-backup-progress";
 const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 
 interface SettingsTabProps {
+  destination?: MiningDestination;
   active: boolean;
   onRequestConsole?: () => void;
+  onOpenSetup?: () => void;
 }
 
 interface SettingsBackupResult {
@@ -377,19 +390,13 @@ function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppS
   }
 
   const visibleTabs = Array.isArray(value.visibleTabs)
-    ? value.visibleTabs.filter((tab): tab is ControlledTab =>
-        ["speech", "launcher", "stats", "console"].includes(tab),
-      )
+    ? value.visibleTabs.filter(isControlledTab)
     : DEFAULT_SETTINGS.visibleTabs;
 
   return {
     ...DEFAULT_SETTINGS,
     ...value,
     visibleTabs,
-    windowTransparencyToolHotkey:
-      value.windowTransparencyToolHotkey || DEFAULT_SETTINGS.windowTransparencyToolHotkey,
-    windowTransparencyTarget:
-      value.windowTransparencyTarget || DEFAULT_SETTINGS.windowTransparencyTarget,
     customPythonPackage: value.customPythonPackage || DEFAULT_SETTINGS.customPythonPackage,
     statsEndpoint: value.statsEndpoint || DEFAULT_SETTINGS.statsEndpoint,
     databaseBackupDirectory:
@@ -503,36 +510,75 @@ function normalizeSettingsBackupProgress(value: unknown): SettingsBackupProgress
   };
 }
 
-export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
+export function SettingsTab({ active: tabActive, destination, onRequestConsole, onOpenSetup }: SettingsTabProps) {
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
+  const pythonBackend = window.gsmEnv?.pythonBackend !== false;
+  const hasResourceUsage = isWindows && window.gsmEnv?.shell === "tauri" && Boolean(window.__GSM_INVOKE__);
   const backupSelectionTree = useMemo(() => getBackupSelectionTree(isWindows), [isWindows]);
   const [currentLocale, setCurrentLocale] = useLocale();
 
   const [workspaceView, setWorkspaceView] = useState<SettingsView>("general");
+  const nativeEditor = window.gsmEnv?.shell === "tauri";
+  const [isDevBuild, setIsDevBuild] = useState(false);
+  const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
+  const [category, setCategory] = useState<"desktop" | "mining">("desktop");
+  const [miningVisited, setMiningVisited] = useState(false);
+  const [miningDestination, setMiningDestination] = useState<MiningDestination>();
+  const [obsDestination, setObsDestination] = useState<MiningDestination>();
+  const active = tabActive && category === "desktop";
+  const capturePageActive = active && !settingsSearchQuery.trim() && workspaceView === "obs";
+  const openMining = useCallback((next?: MiningDestination) => {
+    setMiningVisited(true);
+    setCategory("mining");
+    setSettingsSearchQuery("");
+    if (next && (next.root || next.subtab)) setMiningDestination(next);
+  }, []);
   useEffect(() => {
+    if (!destination) return;
+    if (destination.root === "obs") {
+      setCategory("desktop");
+      setWorkspaceView("obs");
+      setObsDestination(destination);
+      setSettingsSearchQuery("");
+    } else {
+      openMining(destination);
+    }
+  }, [destination, openMining]);
+  const [obsVisited, setObsVisited] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      setCategory("desktop");
+      setWorkspaceView("obs");
+      setSettingsSearchQuery("");
+    };
+    window.addEventListener("gsm-open-obs-settings", open);
+    return () => window.removeEventListener("gsm-open-obs-settings", open);
+  }, []);
+  useEffect(() => {
+    if (workspaceView === "obs") setObsVisited(true);
+  }, [workspaceView]);
+  useEffect(() => {
+    if (!pythonBackend) return;
     const openPython = () => {
+      setCategory("desktop");
       setWorkspaceView("python");
       setSettingsSearchQuery("");
     };
     window.addEventListener("gsm-open-python-settings", openPython);
     return () => window.removeEventListener("gsm-open-python-settings", openPython);
-  }, []);
+  }, [pythonBackend]);
   const pendingFocusRef = useRef<string | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [customPackageDraft, setCustomPackageDraft] = useState(
     DEFAULT_SETTINGS.customPythonPackage,
-  );
-  const [transparencyTargetDraft, setTransparencyTargetDraft] = useState(
-    DEFAULT_SETTINGS.windowTransparencyTarget,
   );
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusSnapshot>(DEFAULT_UPDATE_STATUS);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
   const [isApplyingUpdates, setIsApplyingUpdates] = useState(false);
   const [isLoadingReleaseNotes, setIsLoadingReleaseNotes] = useState(false);
-  const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
   const [hubMessage, setHubMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState<"create" | "restore" | null>(null);
@@ -575,14 +621,16 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
       }
       const result = await invokeIpc<{
         success?: boolean;
-        settings?: Partial<AppSettings>;
+        settings?: Partial<AppSettings> & { isDev?: boolean };
       }>("settings.saveSettings", nextSettings);
 
       if (result?.settings) {
+        if (typeof result.settings.isDev === "boolean") {
+          setIsDevBuild(result.settings.isDev);
+        }
         const normalized = normalizeSettings(result.settings);
         setSettings(normalized);
         setCustomPackageDraft(normalized.customPythonPackage);
-        setTransparencyTargetDraft(normalized.windowTransparencyTarget);
       }
     },
     [],
@@ -614,11 +662,13 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
 
     const load = async () => {
       try {
-        const fetchedSettings = await invokeIpc<Partial<AppSettings>>("settings.getSettings");
+        const fetchedSettings = await invokeIpc<Partial<AppSettings> & { isDev?: boolean }>(
+          "settings.getSettings",
+        );
+        setIsDevBuild(Boolean(fetchedSettings?.isDev));
         const normalized = normalizeSettings(fetchedSettings);
         setSettings(normalized);
         setCustomPackageDraft(normalized.customPythonPackage);
-        setTransparencyTargetDraft(normalized.windowTransparencyTarget);
         setCurrentLocale(normalized.locale);
       } catch (error) {
         console.error("Failed to load settings:", error);
@@ -701,10 +751,6 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
     setHubMessage(null);
   }, []);
 
-  const runWindowTransparencyTool = async () => {
-    await invokeIpc("settings.runWindowTransparencyTool");
-  };
-
   const selectDatabaseBackupDirectory = useCallback(async () => {
     const result = await invokeIpc<{ canceled?: boolean; directory?: string }>(
       "settings.selectDatabaseBackupDirectory",
@@ -713,27 +759,6 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
       patchSettings({ databaseBackupDirectory: result.directory });
     }
   }, [patchSettings]);
-
-  const updateHotkey = (event: KeyboardEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    const keys: string[] = [];
-
-    if (event.ctrlKey) {
-      keys.push("Ctrl");
-    }
-    if (event.shiftKey) {
-      keys.push("Shift");
-    }
-    if (event.altKey) {
-      keys.push("Alt");
-    }
-
-    if (!["Control", "Shift", "Alt"].includes(event.key)) {
-      keys.push(event.key.toUpperCase());
-    }
-
-    patchSettings({ windowTransparencyToolHotkey: keys.join("+") });
-  };
 
   const checkForUpdates = useCallback(async () => {
     setIsCheckingUpdates(true);
@@ -989,16 +1014,23 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
   const combinedUpdateError = updateMessage || updateStatus.backend.error || updateStatus.app.error;
   const localizedCatalogEntries = useMemo(
     () =>
-      SETTINGS_CATALOG.map((entry) => {
+      SETTINGS_CATALOG
+        .filter(entry => pythonBackend || !["desktop-python", "desktop-gpu"].includes(entry.id))
+        .filter(entry => nativeEditor || entry.id !== "desktop-dictionary")
+        .map((entry) => {
         const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
         return {
           ...entry,
-          label: t(`settings.catalog.${i18nKey}.label`),
-          shortDescription: t(`settings.catalog.${i18nKey}.description`),
-          notes: entry.notes ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
+          ...(nativeEditor && entry.id === "gsm-obs" && {
+            owner: "electron" as const,
+            openAction: { type: "current-tab" as const, label: entry.label },
+          }),
+          label: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
+          shortDescription: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
+          notes: entry.notes && !(nativeEditor && entry.openAction.type === "open-gsm-settings") ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
         };
       }),
-    [currentLocale, t],
+    [currentLocale, t, pythonBackend, nativeEditor],
   );
   const filteredCatalogEntries = useMemo(
     () => filterSettingsCatalogEntries(localizedCatalogEntries, settingsSearchQuery),
@@ -1040,6 +1072,11 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
     dataDir !== null && defaultDataDir !== null && dataDir !== defaultDataDir;
   const hasBackupSelection = selectedBackupCategories.size > 0;
 
+  const availableViews = SETTINGS_VIEWS
+    .filter((view) => pythonBackend || (view.id !== "gpu" && view.id !== "python"))
+    .filter((view) => nativeEditor || (view.id !== "obs" && view.id !== "dictionary"))
+    .filter((view) => view.id !== "resources" || hasResourceUsage);
+  const generalPage = workspaceView === "general" || GENERAL_PAGES.has(workspaceView);
   const currentView = SETTINGS_VIEWS.find((view) => view.id === workspaceView)!;
   const navigateWorkspace = (view: SettingsView) => {
     setWorkspaceView(view);
@@ -1047,6 +1084,14 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
     setHubMessage(null);
   };
   const openCatalogEntry = async (entry: SettingsCatalogEntry) => {
+    if (nativeEditor && entry.id === "gsm-obs") {
+      navigateWorkspace("obs");
+      return;
+    }
+    if (nativeEditor && entry.openAction.type === "open-gsm-settings") {
+      openMining({ root: entry.openAction.rootTabKey ?? "", subtab: entry.openAction.subtabKey ?? "" });
+      return;
+    }
     const target = LOCAL_SETTINGS_TARGETS[entry.id];
     if (entry.openAction.type === "current-tab" && target) {
       pendingFocusRef.current = target.focusId;
@@ -1062,8 +1107,19 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
   }, [hasSearchQuery, workspaceView]);
 
   return (
-    <div className={`tab-panel ${active ? "active" : ""}`}>
-      <div className="gsm-workspace settings-desk">
+    <div className={`tab-panel settings-tab ${tabActive ? "active" : ""}`}>
+      {nativeEditor && (
+        <div className="settings-categories" role="group" aria-label={t("app.tabs.settings")}>
+          <button type="button" id="settings-category-desktop" aria-pressed={category === "desktop"}
+            onClick={() => setCategory("desktop")}>{t("settings.workspace.desktopCategory")}</button>
+          <button type="button" id="settings-category-mining" aria-pressed={category === "mining"}
+            onClick={() => openMining()}>{t("settings.workspace.miningCategory")}</button>
+        </div>
+      )}
+      {miningVisited && <div className="settings-category-panel" hidden={category !== "mining"}>
+        <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
+      </div>}
+      <div className="gsm-workspace settings-desk settings-category-panel" hidden={category !== "desktop"}>
         <aside className="ws-sidebar">
           <div className="ws-brand">
             <span className="ws-brand-mark">
@@ -1090,19 +1146,20 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
           </div>
           <WorkspaceNavigation
             prefix="settings"
-            items={SETTINGS_VIEWS.map((view) => ({ id: view.id, label: t(view.labelKey) }))}
-            value={hasSearchQuery ? null : workspaceView}
+            items={availableViews.filter(view => !GENERAL_PAGES.has(view.id))
+              .map((view) => ({ id: view.id, label: t(view.labelKey) }))}
+            value={hasSearchQuery ? null : generalPage ? "general" : workspaceView}
             onChange={navigateWorkspace}
             label={t("settings.workspace.navigation")}
           />
           <div className="ws-sidebar-footer settings-external-links">
-            <p>{t("settings.workspace.moreSettings")}</p>
-            <button
+            {!nativeEditor && <p>{t("settings.workspace.moreSettings")}</p>}
+            {!nativeEditor && <button
               type="button"
               onClick={() => void openGsmSettings()}
             >
               {t("settings.hub.openGSMSettings")}
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() =>
@@ -1143,12 +1200,46 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
               </div>
             ) : null}
           </header>
+          {generalPage && !hasSearchQuery && (
+            <div className="settings-general-pages" role="group" aria-label={t("settings.workspace.general")}>
+              {availableViews.filter(view => view.id === "general" || GENERAL_PAGES.has(view.id)).map(view => (
+                <button key={view.id} type="button" id={view.id === "general" ? undefined : "settings-nav-" + view.id}
+                  aria-pressed={workspaceView === view.id} onClick={() => navigateWorkspace(view.id)}>
+                  {t(view.id === "general" ? "settings.catalog.desktopAppearance.label" : view.labelKey)}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="ws-pages">
-            <section id="settings-view-gpu" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-gpu"
+            {nativeEditor && <section
+              id="settings-view-dictionary"
+              className="ws-view"
+              role="tabpanel"
+              aria-labelledby="settings-nav-dictionary"
+              hidden={hasSearchQuery || workspaceView !== "dictionary"}
+              tabIndex={0}
+            >
+              <DictionarySettings active={active && !hasSearchQuery && workspaceView === "dictionary"} />
+            </section>}
+            <section id="settings-view-obs" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-obs"
+              hidden={hasSearchQuery || workspaceView !== "obs"}>
+              {nativeEditor && obsVisited && <NativeReplaySetting active={capturePageActive}>
+                {preference => <>
+                  <MiningSettings obsOnly nativeCapture={preference.active} active={capturePageActive} destination={obsDestination} />
+                  {!preference.active && <ObsUpdates active={capturePageActive} />}
+                  {(isWindows || !preference.active) && <RemoteCaptureSetting active={capturePageActive} />}
+                </>}
+              </NativeReplaySetting>}
+            </section>
+            <section id="settings-view-notifications" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-notifications"
+              hidden={hasSearchQuery || workspaceView !== "notifications"} tabIndex={0}>
+              <NotificationSettings active={active && !hasSearchQuery && workspaceView === "notifications"} />
+            </section>
+            {pythonBackend && <section id="settings-view-gpu" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-gpu"
               hidden={hasSearchQuery || workspaceView !== "gpu"} tabIndex={0}>
               <GpuSettings active={active && !hasSearchQuery && workspaceView === "gpu"} />
-            </section>
-            <section
+            </section>}
+            {pythonBackend && <section
               id="settings-view-python"
               className="ws-view"
               role="tabpanel"
@@ -1160,7 +1251,19 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                 active={active && !hasSearchQuery && workspaceView === "python"}
                 onRequestConsole={onRequestConsole}
               />
-            </section>
+            </section>}
+            {hasResourceUsage && (
+              <section
+                id="settings-view-resources"
+                className="ws-view"
+                role="tabpanel"
+                aria-labelledby="settings-nav-resources"
+                hidden={hasSearchQuery || workspaceView !== "resources"}
+                tabIndex={0}
+              >
+                {active && !hasSearchQuery && workspaceView === "resources" && <ResourceUsage />}
+              </section>
+            )}
             <section
               id="settings-view-general"
               className="ws-view"
@@ -1170,6 +1273,11 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
               tabIndex={0}
             >
               <div className="settings-form-width">
+                {onOpenSetup && <section className="ws-section">
+                  <h2>{t('onboarding.title')}</h2>
+                  <p>{t('onboarding.settingsHint')}</p>
+                  <button type="button" onClick={onOpenSetup}>{t('onboarding.openSetup')}</button>
+                </section>}
                 <section className="ws-section">
                   <h2>{t("settings.workspace.appearance")}</h2>
                   <div className="settings-appearance-grid">
@@ -1191,6 +1299,11 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                         <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
                         <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
                         <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime">
+                            {t("settings.desktop.iconMetalSlime")}
+                          </option>
+                        )}
                         <option value="gsm_cute[tray]">
                           {t("settings.desktop.iconAnimeGirlTray")}
                         </option>
@@ -1200,6 +1313,11 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                         <option value="gsm_cursed[tray]">
                           {t("settings.desktop.iconCursedTray")}
                         </option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime[tray]">
+                            {t("settings.desktop.iconMetalSlimeTray")}
+                          </option>
+                        )}
                         <option value="random">{t("settings.desktop.iconRandom")}</option>
                         <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
                       </select>
@@ -1291,42 +1409,39 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                       />
                     </div>
 
-                    {isWindows ? (
-                      <div className="input-group">
-                        <label htmlFor="run-transparency-startup">
-                          {t("settings.desktop.runTransparencyOnStartup")}
-                        </label>
-                        <input
-                          id="run-transparency-startup"
-                          type="checkbox"
-                          checked={settings.runWindowTransparencyToolOnStartup}
-                          onChange={(event) =>
-                            patchSettings({
-                              runWindowTransparencyToolOnStartup: event.target.checked,
-                            })
-                          }
-                        />
-                      </div>
-                    ) : null}
+                    <div className="input-group">
+                      <label htmlFor="run-overlay-active-game" data-tip={t("home.overlay.runWithActiveGameTooltip")}>
+                        {t("settings.desktop.runOverlayWithActiveGame")}
+                      </label>
+                      <input
+                        id="run-overlay-active-game"
+                        type="checkbox"
+                        checked={settings.runOverlayWithActiveGame}
+                        onChange={(event) =>
+                          patchSettings({
+                            runOverlayWithActiveGame: event.target.checked,
+                            ...(event.target.checked ? { runOverlayOnStartup: false } : {}),
+                          })
+                        }
+                      />
+                    </div>
 
-                    {isWindows ? (
-                      <div className="input-group">
-                        <label htmlFor="run-overlay-startup">
-                          {t("settings.desktop.runOverlayOnStartup")}
-                        </label>
-                        <input
-                          id="run-overlay-startup"
-                          type="checkbox"
-                          checked={settings.runOverlayOnStartup}
-                          onChange={(event) =>
-                            patchSettings({
-                              runOverlayOnStartup: event.target.checked,
-                              ...(event.target.checked ? { runOverlayWithActiveGame: false } : {}),
-                            })
-                          }
-                        />
-                      </div>
-                    ) : null}
+                    <div className="input-group">
+                      <label htmlFor="run-overlay-startup" data-tip={t("home.overlay.runOnStartupTooltip")}>
+                        {t("settings.desktop.runOverlayOnStartup")}
+                      </label>
+                      <input
+                        id="run-overlay-startup"
+                        type="checkbox"
+                        checked={settings.runOverlayOnStartup}
+                        onChange={(event) =>
+                          patchSettings({
+                            runOverlayOnStartup: event.target.checked,
+                            ...(event.target.checked ? { runOverlayWithActiveGame: false } : {}),
+                          })
+                        }
+                      />
+                    </div>
 
                     <div className="input-group">
                       <label htmlFor="quit-on-window-close">
@@ -1366,7 +1481,7 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                         type="button"
                         className="launcher-docs-button secondary settings-hub-quick-link"
                         onClick={() => {
-                          void handleCatalogAction(entry.openAction);
+                          void openCatalogEntry(entry);
                         }}
                       >
                         <span>{entry.label}</span>
@@ -1439,54 +1554,6 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                     </div>
                   </div>
                 </section>
-                {isWindows ? (
-                  <section className="ws-section settings-content-section">
-                    <h2>{t("settings.transparency.title")}</h2>
-                    <div className="form-group">
-                      <div className="input-group">
-                        <label htmlFor="window-transparency-hotkey">
-                          {t("settings.transparency.toolHotkey")}
-                        </label>
-                        <input
-                          id="window-transparency-hotkey"
-                          type="text"
-                          value={settings.windowTransparencyToolHotkey}
-                          onKeyDown={updateHotkey}
-                          readOnly
-                        />
-                      </div>
-
-                      <div className="input-group">
-                        <label htmlFor="window-transparency-target">
-                          {t("settings.transparency.windowTarget")}
-                        </label>
-                        <input
-                          id="window-transparency-target"
-                          type="text"
-                          placeholder={t("settings.transparency.windowTargetPlaceholder")}
-                          value={transparencyTargetDraft}
-                          onChange={(event) => setTransparencyTargetDraft(event.target.value)}
-                          onBlur={() =>
-                            patchSettings({
-                              windowTransparencyTarget: transparencyTargetDraft.trim(),
-                            })
-                          }
-                        />
-                      </div>
-
-                      <div className="input-group">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void runWindowTransparencyTool();
-                          }}
-                        >
-                          {t("settings.transparency.runTool")}
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-                ) : null}
               </div>
             </section>
             <section
@@ -1532,10 +1599,10 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                   </div>
 
                   <div className="settings-update-panel">
-                    <p className="muted">{t("settings.updates.description")}</p>
+                    {pythonBackend && <p className="muted">{t("settings.updates.description")}</p>}
 
                     <div className="update-version-list">
-                      <div className="update-version-row">
+                      {pythonBackend && <div className="update-version-row">
                         <div>
                           <strong>{t("settings.updates.backend")}</strong>
                           <div className="update-version-meta">
@@ -1567,11 +1634,11 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                             </span>
                           )}
                         </div>
-                      </div>
+                      </div>}
 
                       <div className="update-version-row">
                         <div>
-                          <strong>{t("settings.updates.electronApp")}</strong>
+                          <strong>{t("settings.updates.desktopApp")}</strong>
                           <div className="update-version-meta">
                             {t("settings.updates.current", {
                               version: getDisplayCurrentVersion(updateStatus.app),
@@ -1656,7 +1723,7 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                       </button>
                     </div>
                   </div>
-                  <ObsUpdates active={active && workspaceView === "updates"} />
+                  {!nativeEditor && <ObsUpdates active={active && workspaceView === "updates"} />}
                 </section>
               </div>
             </section>
@@ -1956,7 +2023,7 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                             <span
                               className={`settings-owner-pill settings-owner-pill--${entry.owner}`}
                             >
-                              {t(LOCATION_I18N_KEYS[entry.owner])}
+                                {t(nativeEditor && entry.openAction.type === "open-gsm-settings" ? "mining.title" : LOCATION_I18N_KEYS[entry.owner])}
                             </span>
                           </div>
                           <p className="muted settings-directory-description">
@@ -1974,7 +2041,7 @@ export function SettingsTab({ active, onRequestConsole }: SettingsTabProps) {
                           }}
                         >
                           {t(
-                            entry.openAction.type === "current-tab"
+                            (entry.openAction.type === "current-tab" || (nativeEditor && entry.openAction.type === "open-gsm-settings"))
                               ? "settings.workspace.openSection"
                               : ACTION_I18N_KEYS[entry.openAction.type],
                           )}

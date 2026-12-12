@@ -19,6 +19,7 @@ const VARIANTS = [
   { name: "paused" },
   { name: "loading" },
   { name: "ready" },
+  { name: "recording" },
 ];
 
 function escapeXml(value) {
@@ -30,10 +31,9 @@ function escapeXml(value) {
     .replaceAll("'", "&apos;");
 }
 
-function makeBadgeSvg(iconSize, variant) {
-  const badgeSize = Math.round(iconSize * BADGE_SCALE);
+function makeBadgeSvg(badgeSize, variant) {
   const radius = badgeSize / 2;
-  const strokeWidth = Math.max(2, Math.round(badgeSize * 0.08));
+  const strokeWidth = Math.max(variant === "recording" ? 1 : 2, Math.round(badgeSize * 0.08));
   const cx = radius;
   const cy = radius;
 
@@ -67,6 +67,8 @@ function makeBadgeSvg(iconSize, variant) {
       <path d="M ${badgeSize * 0.26} ${badgeSize * 0.54} L ${badgeSize * 0.42} ${badgeSize * 0.7} L ${badgeSize * 0.73} ${badgeSize * 0.34}"
         fill="none" stroke="#FFFFFF" stroke-width="${Math.max(2, badgeSize * 0.12)}" stroke-linecap="round" stroke-linejoin="round"/>
     `;
+  } else if (variant === "recording") {
+    fill = "#E6323D";
   } else {
     throw new Error(`Unsupported badge variant: ${variant}`);
   }
@@ -152,7 +154,7 @@ function makeCenterOverlaySvg(iconSize, variant) {
 async function renderVariantBuffer(iconSize, variant) {
   const base = sharp(BASE_ICON_PATH).resize(iconSize, iconSize, { fit: "contain" });
 
-  if (iconSize <= 32) {
+  if (iconSize <= 32 && variant !== "recording") {
     const overlaySize = Math.round(iconSize * 0.68);
     return await base
       .composite([
@@ -166,12 +168,12 @@ async function renderVariantBuffer(iconSize, variant) {
       .toBuffer();
   }
 
-  const badgeSize = Math.round(iconSize * BADGE_SCALE);
+  const badgeSize = Math.max(6, Math.round(iconSize * BADGE_SCALE));
   const margin = Math.round(iconSize * BADGE_MARGIN_SCALE);
   return await base
     .composite([
       {
-        input: makeBadgeSvg(iconSize, variant),
+        input: makeBadgeSvg(badgeSize, variant),
         left: iconSize - badgeSize - margin,
         top: iconSize - badgeSize - margin,
       },

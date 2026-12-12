@@ -1,0 +1,30 @@
+/*
+ * Copyright (C) 2023-2026  Yomitan Authors
+ * Copyright (C) 2020-2022  Yomichan Authors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import {ClipboardReader as UpstreamClipboardReader} from './clipboard-reader.upstream.js';
+
+
+export class ClipboardReader extends UpstreamClipboardReader {
+    getText(useRichText) {
+        return globalThis.gsmEnv?.shell === 'tauri' ? globalThis.clipboard.readText() : super.getText(useRichText);
+    }
+
+    getImage() {
+        return globalThis.gsmEnv?.shell === 'tauri' ? globalThis.clipboard.readImage().catch(() => null) : super.getImage();
+    }
+}

@@ -30,6 +30,7 @@ vi.mock('@xterm/xterm', () => ({
         loadAddon() {}
         open() {}
         write(data: string) { terminalWriteMock(data); }
+        reset() { terminalWriteMock.mockClear(); }
         dispose() {}
         hasSelection() {
             return false;
@@ -65,9 +66,6 @@ vi.mock('./components/tabs/SpeechRecognitionTab', () => ({
         active ? <div>Speech Recognition Tab</div> : null,
 }));
 
-vi.mock('./components/SetupWizard', () => ({
-    SetupWizard: () => null,
-}));
 
 function createSnapshot(
     status: 'running' | 'failed' = 'running',
@@ -251,21 +249,70 @@ describe('App install-session integration', () => {
         (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     });
 
-    it('makes anonymization visible on the log export action', async () => {
+    it.each(['yomitan', 'hachidori'] as const)('imports a %s browser library from desktop settings', async (reader) => {
+        const { DictionarySettings } = await import('./components/tabs/DictionarySettings');
+        const profile = { browser: 'Edge', profile: 'Default', directory: 'test-profile', id: 'extension-id', reader, direct: true };
+        let imported = false;
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'dictionary.settings') {
+                return { reader, browserImport: { supported: true, selection: imported ? { [reader]: 'new-library' } : {} } };
+            }
+            if (channel === 'dictionary.browserSources') return [profile];
+            if (channel === 'dictionary.importBrowser') imported = true;
+            return null;
+        });
+        const click = async (text: string) => {
+            const button = [...container.querySelectorAll('button')].find(item => item.textContent === text);
+            expect(button).toBeDefined();
+            await act(async () => { button?.click(); });
+        };
+        await act(async () => { root.render(<DictionarySettings active />); });
+        expect(invokeMock).not.toHaveBeenCalledWith('dictionary.browserSources');
+        await click('Find browser profiles');
+        const source = container.querySelectorAll('select')[1];
+        await act(async () => {
+            source.value = '0';
+            source.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await click('Import dictionaries and settings');
+        expect(invokeMock).toHaveBeenCalledWith('dictionary.importBrowser', { directory: profile.directory, id: profile.id });
+        expect(container.textContent).toContain(`Use original ${reader === 'yomitan' ? 'Yomitan' : 'Hachidori'} library`);
+        expect(container.textContent).not.toMatch(/restart/i);
+    });
+
+    it('shows dictionary migration progress in the desktop and clears it when complete', async () => {
+        const { DictionaryTransferNotice } = await import('./components/DictionaryTransferNotice');
+        let transfers = [{ name: 'Yomitan', phase: 'reading', records: 0 }];
+        invokeMock.mockImplementation(async () => transfers);
+
+        await act(async () => { root.render(<DictionaryTransferNotice />); });
+        expect(container.querySelector('[role="status"]')?.textContent).toContain('Preparing your Yomitan');
+
+        await act(async () => {
+            transfers = [{ name: 'Yomitan', phase: 'exporting', records: 123 }];
+            listeners.get('reader.dictionaryTransfersChanged')?.forEach(listener => listener({}));
+        });
+        expect(container.querySelector('[role="status"]')?.textContent).toContain('123 records exported');
+
+        await act(async () => {
+            transfers = [];
+            listeners.get('reader.dictionaryTransfersChanged')?.forEach(listener => listener({}));
+        });
+        expect(container.querySelector('[role="status"]')).toBeNull();
+    });
+
+    it('keeps the log folder action in Logs after moving export to Help', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => {
             root.render(<App />);
         });
-        const exportButton = Array.from(container.querySelectorAll('button')).find(
-            (button) => button.textContent === 'Export Anonymized Logs'
-        );
-        expect(exportButton).toBeDefined();
-        expect(exportButton?.dataset.tip).toContain('redacted');
-        expect(exportButton?.dataset.tip).toContain('Original logs are unchanged');
+        const header = container.querySelector('.console-header')!;
+        expect(header.textContent).not.toMatch(/export/i);
+        const folderButton = header.querySelector('button.console-action-button')!;
         await act(async () => {
-            exportButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            folderButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         });
-        expect(invokeMock).toHaveBeenCalledWith('logs.export');
+        expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
     });
 
     it('defers terminal parsing until the Logs tab and window are visible', async () => {
@@ -324,7 +371,7 @@ describe('App install-session integration', () => {
     it('preserves the longer Logs history while the tab is hidden', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => { root.render(<App />); });
-        expect(terminalCreateMock).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 1000 }));
+        expect(terminalCreateMock).not.toHaveBeenCalled();
         await act(async () => {
             for (let i = 0; i < 1200; i++) {
                 for (const listener of listeners.get('terminal-output') ?? []) listener({}, { message: `History ${i}` });
@@ -333,6 +380,7 @@ describe('App install-session integration', () => {
         expect(terminalWriteMock).not.toHaveBeenCalled();
         const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
         await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        expect(terminalCreateMock).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 1000 }));
         const data = terminalWriteMock.mock.calls.map(([value]) => value).join('');
         expect(data.match(/History \d+/g)).toHaveLength(1000);
         expect(data).toContain('History 200\r\n');
@@ -340,7 +388,91 @@ describe('App install-session integration', () => {
         expect(data).not.toContain('History 199\r\n');
     });
 
-    it('loads the stats tab from the configured GSM single port', async () => {
+    it('simplifies recent and live logs and restores full diagnostics in Advanced without duplicates', async () => {
+        const scan = '2026-12-07 15:38:39 | INFO       | Overlay OCR | total 18ms | OCR 11ms | capture 4ms | tries 1';
+        const detail = '2026-12-07 15:38:39 | INFO       | Overlay OCR complete: mida_vocr sent 1 text boxes (total: 18ms, queue: 0ms, frame: 4ms (native), resize: 0ms, OCR: 11ms, other: 2ms, tries: 1, source: texthook). Overlay OCR areas active for Game.';
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'install-session.getActive') return null;
+            if (channel === 'changelog.getPendingDesktopUpdate') return null;
+            if (channel === 'settings.getSettings') return { hasCompletedSetup: true, consoleMode: 'simple' };
+            if (channel === 'logs.getRecent') {
+                return [
+                    {
+                        seq: 1,
+                        message: '[rust:startup] 2026-11-19 12:30:01 | INFO       | Desktop started',
+                        stream: 'stdout',
+                        level: 'INFO',
+                        channel: 'basic',
+                        source: 'rust:startup',
+                    },
+                    {
+                        seq: 2,
+                        message: '[py:backend] 2026-11-19 12:30:02 | MAIN       | BACKGROUND | Hidden in simple mode',
+                        stream: 'stdout',
+                        source: 'py:backend',
+                    },
+                ];
+            }
+            return {};
+        });
+
+        const { default: App } = await import('./App.js');
+        await act(async () => {
+            root.render(<App />);
+            await Promise.resolve();
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await act(async () => {
+            // Duplicate seq 1 should be ignored.
+            for (const listener of listeners.get('terminal-output') ?? []) {
+                listener({}, { seq: 1, message: '[rust:startup] 2026-11-19 12:30:01 | INFO       | Desktop started', source: 'rust:startup' });
+                listener({}, { seq: 3, message: '[py:backend] 2026-11-19 12:30:03 | ANKI       | INFO       | Card updated', source: 'py:backend' });
+                listener({}, { seq: 4, message: '[py:backend] UpdateProgress: 2/4 Syncing', source: 'py:backend' });
+                listener({}, { seq: 6, message: '[rust:text-intake] 2026-11-19 12:30:05 | TEXT_RECEIVED | Line received from [agent]: こんにちは', level: 'TEXT_RECEIVED', source: 'rust:text-intake' });
+                listener({}, { seq: 7, message: '[rust:overlay] ' + detail, simpleMessage: scan, source: 'rust:overlay' });
+                listener({}, { seq: 8, message: 'Source without an embedded prefix', source: 'rust:audio' });
+            }
+            for (const listener of listeners.get('terminal-error') ?? []) {
+                listener({}, { seq: 5, message: '[rust:obs] 2026-11-19 12:30:04 | ERROR      | Connection lost', source: 'rust:obs' });
+            }
+        });
+
+        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
+        await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+
+        const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
+        const written = output();
+        expect(written.match(/Desktop started/g)).toHaveLength(1);
+        expect(written).not.toMatch(/\[(rust|py):/);
+        expect(written).toContain('Card updated');
+        expect(written).toContain('\x1b[36m2026-11-19 12:30:05 | TEXT_RECEIVED | Line received from [agent]: こんにちは\r\n\x1b[0m');
+        expect(written).toContain('Update: [############------------] 50% Syncing');
+        expect(written).toContain('\x1b[91m2026-11-19 12:30:04 | ERROR      | Connection lost');
+        expect(written).not.toContain('Hidden in simple mode');
+        expect(written).toContain(scan);
+        expect(written).not.toMatch(/mida_vocr|queue:|areas active/);
+
+        const toggle = container.querySelector<HTMLButtonElement>('.console-mode-toggle')!;
+        await act(async () => { toggle.click(); });
+        const advanced = output();
+        expect(advanced.match(/Desktop started/g)).toHaveLength(1);
+        expect(advanced).toContain('\x1b[38;5;208m[rust:startup]\x1b[0m');
+        expect(advanced).toContain('\x1b[93m[py:backend]\x1b[0m');
+        expect(advanced).toContain('\x1b[38;5;208m[rust:text-intake]\x1b[0m \x1b[36m2026-11-19 12:30:05 | TEXT_RECEIVED');
+        expect(advanced).toContain('\x1b[38;5;208m[rust:obs]\x1b[0m');
+        expect(advanced).toContain('[rust:audio]');
+        expect(advanced).toContain('Hidden in simple mode');
+        expect(advanced).toContain('[rust:overlay]');
+        expect(advanced).toContain(detail);
+        expect(advanced).not.toContain(scan);
+
+        await act(async () => { toggle.click(); });
+        expect(output()).toBe(written);
+    });
+
+    it('loads stats from the configured port and releases the page on leaving the tab', async () => {
         const fetchMock = vi.fn(async () => ({ ok: true }));
         vi.stubGlobal('fetch', fetchMock);
 
@@ -390,6 +522,72 @@ describe('App install-session integration', () => {
         expect(container.querySelector('iframe[title="stats"]')?.getAttribute('src')).toBe(
             'http://localhost:6123/overview'
         );
+        const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Home')!;
+        await act(async () => (home as HTMLButtonElement).click());
+        expect(container.querySelector('iframe[title="stats"]')).toBeNull();
+    });
+
+    it('normalizes statsEndpoint paths and retries after transient probe failures', async () => {
+        vi.useFakeTimers();
+        try {
+            let attempts = 0;
+            const fetchMock = vi.fn(async () => {
+                attempts += 1;
+                if (attempts === 1) {
+                    throw new TypeError('Failed to fetch');
+                }
+                return { ok: true };
+            });
+            vi.stubGlobal('fetch', fetchMock);
+
+            invokeMock.mockImplementation(async (channel: string) => {
+                if (channel === 'install-session.getActive') return null;
+                if (channel === 'changelog.getPendingDesktopUpdate') return null;
+                if (channel === 'settings.getSettings') {
+                    return {
+                        hasCompletedSetup: true,
+                        statsEndpoint: '/stats',
+                        singlePort: 7275,
+                    };
+                }
+                if (channel === 'state.set') return null;
+                return {};
+            });
+
+            const { default: App } = await import('./App.js');
+            await act(async () => {
+                root.render(<App />);
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+
+            const statsButton = Array.from(container.querySelectorAll('button')).find(
+                (button) => button.textContent === 'Stats'
+            );
+            await act(async () => {
+                statsButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(container.querySelector('iframe[title="stats"]')).toBeNull();
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(2000);
+            });
+
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(fetchMock).toHaveBeenLastCalledWith(
+                'http://localhost:7275/stats',
+                expect.objectContaining({ signal: expect.any(AbortSignal) })
+            );
+            expect(container.querySelector('iframe[title="stats"]')?.getAttribute('src')).toBe(
+                'http://localhost:7275/stats'
+            );
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('reloads an already-mounted stats iframe when GSM finishes initializing', async () => {
@@ -505,7 +703,7 @@ describe('App install-session integration', () => {
         expect(container.textContent).not.toContain('Texthook / Agent');
     });
 
-    it('keeps Windows Speech hidden by default', async () => {
+    it('shows Speech Recognition by default on Windows', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -532,10 +730,26 @@ describe('App install-session integration', () => {
 
         expect(
             Array.from(container.querySelectorAll('.tab-button')).map((button) => button.textContent)
-        ).not.toContain('Windows Speech');
+        ).toContain('Speech Recognition');
     });
 
-    it('shows Windows Speech when selected in visible tabs', async () => {
+    it('updates visible tabs from settings events without polling the full settings document', async () => {
+        vi.useFakeTimers();
+        try {
+            const { default: App } = await import('./App.js');
+            await act(async () => { root.render(<App />); });
+            const reads = () => invokeMock.mock.calls.filter(([channel]) => channel === 'settings.getSettings').length;
+            const initial = reads();
+            await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+            expect(reads()).toBe(initial);
+            await act(async () => {
+                for (const callback of listeners.get('settings.visibleTabsChanged') ?? []) callback({}, []);
+            });
+            expect(Array.from(container.querySelectorAll('.tab-button')).map(button => button.textContent)).not.toContain('Speech Recognition');
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('opens Speech Recognition when selected in visible tabs', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -561,7 +775,7 @@ describe('App install-session integration', () => {
         });
 
         const speechButton = Array.from(container.querySelectorAll('button')).find(
-            (button) => button.textContent === 'Windows Speech'
+            (button) => button.textContent === 'Speech Recognition'
         );
         expect(speechButton).toBeDefined();
 
@@ -573,7 +787,48 @@ describe('App install-session integration', () => {
         expect(container.textContent).toContain('Speech Recognition Tab');
     });
 
-    it('shows the blocking install modal automatically for an active failed session', async () => {
+    it('ignores delayed progress from before the native completion event', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => { root.render(<App />); await Promise.resolve(); });
+        const completed = {...createSnapshot('running', 'repair'), status:'completed', revision:20};
+        await act(async () => {
+            listeners.get('install-session.finished')?.forEach(listener => listener({}, completed));
+        });
+        expect(container.querySelector('.install-session-overlay')).toBeNull();
+        await act(async () => {
+            listeners.get('install-session.snapshot')?.forEach(listener => listener({}, {...createSnapshot('running', 'repair'), revision:19}));
+        });
+        expect(container.querySelector('.install-session-overlay')).toBeNull();
+    });
+
+    it('keeps startup downloads beside the guide and highlights the capture tabs in the workspace', async () => {
+        const fallback = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation(async (channel, ...args) => {
+            if (channel === 'install-session.getActive') return createSnapshot('running');
+            if (channel === 'settings.onboarding.get') return { progress: { step: 'language', status: 'active' }, targetLanguage: 'ja' };
+            if (channel === 'settings.onboarding.save') return { success: true };
+            if (channel === 'settings.onboarding.dictionary') return { reader: 'yomitan', installed: [], busy: false, recommended: null };
+            return fallback(channel, ...args);
+        });
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        expect(container.querySelector('.install-session-overlay')).toBeNull();
+        expect(container.querySelector('.setup-card .setup-downloads')).toBeTruthy();
+        expect(container.querySelector('.setup-card')?.textContent).not.toMatch(/python/i);
+        for (let i = 0; i < 3; i++) {
+            await act(async () => Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Skip this step')!.click());
+        }
+        expect(container.querySelector('.setup-guide')).toBeTruthy();
+        expect(Array.from(container.querySelectorAll('.tab-button[data-setup-target]')).map(b => b.textContent)).toEqual(['OCR', 'Texthook / Agent']);
+        await act(async () => container.querySelector<HTMLButtonElement>('.tab-button[data-setup-target]')!.click());
+        expect(container.textContent).toContain('OCR Tab');
+        expect(container.querySelector('.setup-downloads')).toBeTruthy();
+    });
+
+    it('shows the blocking install modal automatically for a failed repair', async () => {
+        const fallback = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation(async (channel, ...args) => channel === 'install-session.getActive'
+            ? createSnapshot('failed', 'repair') : fallback(channel, ...args));
         const { default: App } = await import('./App.js');
 
         await act(async () => {
@@ -609,7 +864,7 @@ describe('App install-session integration', () => {
         openLogsButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         quitButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-        expect(invokeMock).toHaveBeenCalledWith('install-session.retry');
+        expect(invokeMock).toHaveBeenCalledWith('install-session.retry', {sessionId:'session-1',attempt:1});
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
         expect(sendMock).toHaveBeenCalledWith('app-close');
     });
@@ -743,6 +998,30 @@ describe('App install-session integration', () => {
         );
         expect(continueButton).toBeDefined();
         expect(continueButton?.hasAttribute('disabled')).toBe(true);
+    });
+
+    it('dismisses a pending desktop changelog without backend sync in a native session', async () => {
+        window.gsmEnv.shell = 'tauri';
+        window.gsmEnv.pythonBackend = false;
+        vi.stubGlobal('__TAURI__', { event: { listen: vi.fn().mockResolvedValue(vi.fn()) } });
+        vi.stubGlobal('__GSM_INVOKE__', vi.fn().mockResolvedValue('null'));
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'changelog.getPendingDesktopUpdate') return createChangelogSnapshot();
+            if (channel === 'settings.getSettings') return { hasCompletedSetup: true };
+            return { success: true };
+        });
+
+        const { default: App } = await import('./App.js');
+        await act(async () => { root.render(<App />); });
+
+        expect(container.querySelector('.whats-changed-progress')).toBeNull();
+        const closeButton = container.querySelector<HTMLButtonElement>('.whats-changed-continue');
+        expect(closeButton?.textContent).toBe('Close');
+        expect(closeButton?.disabled).toBe(false);
+        await act(async () => { closeButton?.click(); });
+
+        expect(invokeMock).toHaveBeenCalledWith('changelog.markDesktopUpdateSeen', '1.0.1');
+        expect(container.querySelector('.whats-changed-overlay')).toBeNull();
     });
 
     it('enables continue after the backend update session completes', async () => {
@@ -914,7 +1193,7 @@ describe('App install-session integration', () => {
             container.querySelector<HTMLButtonElement>('.install-btn-retry')?.click();
             container.querySelector<HTMLButtonElement>('.install-btn-logs')?.click();
         });
-        expect(invokeMock).toHaveBeenCalledWith('install-session.retry');
+        expect(invokeMock).toHaveBeenCalledWith('install-session.retry', {sessionId:'session-1',attempt:1});
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
     });
 
@@ -1041,7 +1320,7 @@ describe('App install-session integration', () => {
         openLogsButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         quitButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-        expect(invokeMock).toHaveBeenCalledWith('install-session.retry');
+        expect(invokeMock).toHaveBeenCalledWith('install-session.retry', {sessionId:'session-1',attempt:1});
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
         expect(sendMock).toHaveBeenCalledWith('app-close');
         expect(invokeMock).not.toHaveBeenCalledWith('changelog.markDesktopUpdateSeen', '1.0.1');

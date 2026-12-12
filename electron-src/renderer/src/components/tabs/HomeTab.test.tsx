@@ -57,10 +57,23 @@ async function openAddGameDialog(container: HTMLElement) {
   return container.querySelector<HTMLElement>("#home-new-capture")!;
 }
 
+async function openLibrary(container: HTMLElement) {
+  const toggle = container.querySelector<HTMLButtonElement>(".home-library-toggle")!;
+  if (toggle.getAttribute("aria-expanded") === "false") await act(async () => toggle.click());
+}
+
 async function openGameMenu(container: HTMLElement, sceneId: string) {
+  await openLibrary(container);
   const trigger = container.querySelector<HTMLButtonElement>(`[data-game-menu-id="${sceneId}"]`)!;
   await act(async () => { trigger.focus(); trigger.click(); await flushAsyncWork(); });
   return document.querySelector<HTMLElement>("#home-game-menu")!;
+}
+
+function selectCaptureTarget(container: HTMLElement, value: string) {
+  const button = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-window-value]'))
+    .find(button => button.dataset.windowValue === value);
+  expect(button).toBeInstanceOf(HTMLButtonElement);
+  button!.click();
 }
 
 describe("HomeTab", () => {
@@ -164,11 +177,8 @@ describe("HomeTab", () => {
     });
 
     await openAddGameDialog(container);
-    const windowSelect = container.querySelector("#home-window-select");
-    expect(windowSelect).toBeInstanceOf(HTMLSelectElement);
-
     await act(async () => {
-      setElementValue(windowSelect as HTMLSelectElement, "window-1", "change");
+      selectCaptureTarget(container, "window-1");
       await flushAsyncWork();
     });
 
@@ -193,6 +203,124 @@ describe("HomeTab", () => {
     expect((overrideInputAfterRefresh as HTMLInputElement).value).toBe("My Custom Scene");
   });
 
+  it("does not enumerate capture windows until the picker is open", async () => {
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    await advanceTimers(10000);
+    expect(windowFetchCount).toBe(0);
+    await openAddGameDialog(container);
+    expect(windowFetchCount).toBe(1);
+    await advanceTimers(3000);
+    expect(windowFetchCount).toBe(2);
+  });
+
+  it.each([false, true])("uses the shared Games list and Add a game dialog with native capture %s", async (active) => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "settings.getSettings") return { textCaptureWizardEnabled: false };
+      if (channel === "obs.native.preference") return { active, enabled: active };
+      if (channel === "obs.native.state") return { running: false };
+      if (channel === "obs.getScenes") return [{id: "existing", name: "Saved game"}];
+      if (channel === "obs.getActiveScene") return {id: "existing", name: "Saved game"};
+      if (channel === "obs.getWindows") return [{title: "Game window", value: "window-1", targetKind: "window",
+        captureValues: {window_capture: "Game window:Class:game.exe"}}];
+      return fallback(channel);
+    });
+    await act(async () => {root.render(<I18nProvider><HomeTab active /></I18nProvider>); await flushAsyncWork();});
+    expect(!!container.querySelector(".home-status-card .home-replay-status")).toBe(active);
+    await openLibrary(container);
+    expect(container.querySelector("[data-scene-id='existing']")?.textContent).toContain("Saved game");
+    const dialog = await openAddGameDialog(container);
+    await act(async () => selectCaptureTarget(dialog, "window-1"));
+    await act(async () => { dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.click(); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({value: "window-1", sceneName: "Game window"}));
+  });
+
+  it("starts, saves and stops native capture from the Home status icons", async () => {
+    const game = { id: "trails", name: "Trails" };
+    const fallback = invokeMock.getMockImplementation()!;
+    let running = false;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return [game];
+      if (channel === "obs.getActiveScene") return game;
+      if (channel === "obs.native.preference") return { active: true };
+      if (channel === "obs.native.save") return { savedReplayPath: "Replay.mp4" };
+      if (channel === "obs.native.start") running = true;
+      if (channel === "obs.native.stop") running = false;
+      if (channel.startsWith("obs.native.")) return { running, seconds: 12 };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><HomeTab active /></I18nProvider>));
+    const status = container.querySelector(".home-status-card .home-replay-status")!;
+    const icon = (label: string) => status.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(icon("Capture preview").getAttribute("aria-haspopup")).toBe("dialog");
+    expect(status.textContent).toContain("Replay buffer stopped");
+    expect(icon("Save replay").disabled).toBe(true);
+    await act(async () => icon("Start capture").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.start", { game: game.id });
+    expect(status.textContent).toContain("12 seconds buffered");
+    await act(async () => icon("Save replay").click());
+    expect(status.querySelector('[role="status"]')?.textContent).toContain("Replay.mp4");
+    await act(async () => icon("Stop capture").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.stop", { game: game.id });
+    expect(icon("Start capture").disabled).toBe(false);
+    expect(icon("Save replay").disabled).toBe(true);
+    expect(container.querySelector("#native-window-match")).toBeNull();
+  });
+
+  it("probes game background controls only while their disclosure is open", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === 'obs.getScenes') return [{ id: 'game', name: 'Saved game' }];
+      if (channel === 'obs.getActiveScene') return { id: 'game', name: 'Saved game' };
+      return fallback(channel);
+    });
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    await advanceTimers(10000);
+    expect(invokeMock).not.toHaveBeenCalledWith('game-background.getState');
+    const disclosure = container.querySelector<HTMLDetailsElement>('.home-game-details')!;
+    await act(async () => { disclosure.open = true; disclosure.dispatchEvent(new Event('toggle')); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith('game-background.getState');
+    await act(async () => { disclosure.open = false; disclosure.dispatchEvent(new Event('toggle')); });
+    invokeMock.mockClear();
+    await advanceTimers(10000);
+    expect(invokeMock).not.toHaveBeenCalledWith('game-background.getState');
+  });
+
+  it("refreshes immediately on opening and does not let background polling replace the pending list", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let resolveWindows!: (value: ObsWindow[]) => void;
+    invokeMock.mockImplementation(async (channel: string, payload?: { refresh?: boolean }) => {
+      if (channel === "obs.getWindows" && payload?.refresh) {
+        return new Promise<ObsWindow[]>(resolve => { resolveWindows = resolve; });
+      }
+      return fallback(channel);
+    });
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.getWindowPreviews");
+    await openAddGameDialog(container);
+    expect(invokeMock).toHaveBeenCalledWith("obs.getWindows", { quick: true, refresh: true });
+    const requests = invokeMock.mock.calls.filter(([channel]) => channel === "obs.getWindows").length;
+    await advanceTimers(3000);
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "obs.getWindows")).toHaveLength(requests);
+    await act(async () => resolveWindows([{ title: "Just opened game", value: "new", targetKind: "window" }]));
+    expect(container.querySelector('[data-window-value="new"]')?.textContent).toContain("Just opened game");
+    expect(invokeMock).toHaveBeenCalledWith("obs.getWindowPreviews");
+  });
+
+  it("clears the selected capture when its window disappears from an empty refresh", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let list: ObsWindow[] = [{ title: "Game", value: "game", targetKind: "window", captureValues: { window_capture: "Game:Class:game.exe" } }];
+    invokeMock.mockImplementation(async (channel: string) => channel === "obs.getWindows" ? list : fallback(channel));
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    await openAddGameDialog(container);
+    await act(async () => selectCaptureTarget(container, "game"));
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+    list = [];
+    await advanceTimers(3000);
+    expect(container.querySelector("#home-scene-name-override")).toBeNull();
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  });
+
   it("keeps the overlay, utilities, and connection controls available on Home", async () => {
     await act(async () => {
       root.render(<HomeTab active />);
@@ -200,20 +328,25 @@ describe("HomeTab", () => {
     });
 
     const overlayCard = container.querySelector(".home-overlay-card");
-    const utilities = container.querySelector(".home-quick-actions");
+    const settingsLink = container.querySelector(".home-settings-link");
     const statusCard = container.querySelector(".home-status-card");
+    const library = container.querySelector("#home-game-library");
 
     expect(container.querySelector("#home-new-capture")).toBeNull();
+    expect(container.querySelector(".home-library-toggle")).toBeNull();
+    expect(library).not.toBeNull();
+    expect(library?.hasAttribute("hidden")).toBe(false);
     expect(container.querySelector("#home-empty-game-heading")?.textContent).toBe("No games added yet.");
     expect(overlayCard).not.toBeNull();
-    expect(utilities).not.toBeNull();
+    expect(settingsLink).not.toBeNull();
     expect(statusCard).not.toBeNull();
 
     expect(overlayCard?.textContent).toContain("Overlay");
-    expect(overlayCard?.textContent).toContain("Run Overlay");
+    expect(overlayCard?.querySelector('[role="switch"]')).not.toBeNull();
     expect(overlayCard?.textContent).toContain("Run on startup");
-    expect(utilities?.textContent).toContain("Text feed");
-    expect(utilities?.textContent).not.toContain("Run Overlay");
+    expect(overlayCard?.textContent).toContain("Open and close with active game");
+    expect(overlayCard?.textContent).not.toContain("Look up words and mine sentences");
+    expect(settingsLink?.textContent).toContain("GSM Settings");
 
     const guideButton = container.querySelector(".home-overlay-guide-btn");
     expect(guideButton).toBeInstanceOf(HTMLButtonElement);
@@ -229,6 +362,52 @@ describe("HomeTab", () => {
     );
   });
 
+  it("shows the selected game's profile and assigns a new one from Home", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scenes = [
+      { id: "g1", name: "Game 1" },
+      { id: "g2", name: "Game 2" },
+    ];
+    let assigned = "Japanese";
+    invokeMock.mockImplementation(async (channel: string, input) => {
+      if (channel === "obs.getScenes") return scenes;
+      if (channel === "obs.getActiveScene") return scenes[0];
+      if (channel === "settings.listGSMProfiles") {
+        return { profiles: ["Default", "Japanese"], profileScenes: { [assigned]: ["Game 1"] } };
+      }
+      if (channel === "settings.relateSceneToProfile") assigned = input.profileName;
+      return fallback(channel);
+    });
+    await act(async () => {
+      root.render(<HomeTab active />);
+      await flushAsyncWork();
+    });
+    const picker = container.querySelector<HTMLSelectElement>("#home-scene-profile-select")!;
+    expect(picker?.value).toBe("Japanese");
+    await act(async () => setElementValue(picker, "Default", "change"));
+    expect(invokeMock).toHaveBeenCalledWith("settings.relateSceneToProfile", {
+      sceneName: "Game 1", profileName: "Default", createNew: false,
+    });
+    expect(picker.value).toBe("Default");
+    expect(container.querySelector(".home-library-search")).toBeNull();
+  });
+
+  it("switches the active profile when Home has no game to assign", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let currentProfile = "Japanese";
+    invokeMock.mockImplementation(async (channel: string, input) => {
+      if (channel === "settings.listGSMProfiles") return { profiles: ["Default", "Japanese"], currentProfile, profileScenes: {} };
+      if (channel === "settings.mining.activate") currentProfile = input.name;
+      return fallback(channel);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const picker = container.querySelector<HTMLSelectElement>("#home-scene-profile-select")!;
+    expect(picker.value).toBe("Japanese");
+    await act(async () => setElementValue(picker, "Default", "change"));
+    expect(invokeMock).toHaveBeenCalledWith("settings.mining.activate", { name: "Default" });
+    expect(picker.value).toBe("Default");
+  });
+
   it("keeps sidebar statuses visible and updates them without a disclosure", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     let status = okStatus;
@@ -237,7 +416,7 @@ describe("HomeTab", () => {
       root.render(<HomeTab active />);
       await flushAsyncWork();
     });
-    const statuses = container.querySelector<HTMLElement>(".home-library .home-status-card")!;
+    const statuses = container.querySelector<HTMLElement>(".home-session .home-status-card")!;
     expect(statuses.querySelector("[aria-expanded]")).toBeNull();
     expect(statuses.querySelector(".home-status-grid")?.closest("[hidden]")).toBeNull();
     expect(statuses.querySelector(".home-last-line")).toBeNull();
@@ -249,6 +428,26 @@ describe("HomeTab", () => {
     expect(obs.textContent).toContain("Disconnected");
     await act(async () => obs.click());
     expect(invokeMock).toHaveBeenCalledWith("openOBS");
+  });
+
+  it("opens game linking for the selected scene only when requested", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scene = { id: "new-game", name: "New game" };
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return [scene];
+      if (channel === "obs.getActiveScene") return scene;
+      return fallback(channel);
+    });
+    await act(async () => {
+      root.render(<HomeTab active />);
+      await flushAsyncWork();
+    });
+    expect(invokeMock).not.toHaveBeenCalledWith("dictionary.linkGame", scene.name);
+    const link = Array.from(container.querySelectorAll<HTMLButtonElement>(".home-game-header button"))
+      .find(button => button.textContent === "Link game metadata")!;
+    expect(link.closest("[hidden]")).toBeNull();
+    await act(async () => link.click());
+    expect(invokeMock).toHaveBeenCalledWith("dictionary.linkGame", scene.name);
   });
 
   it("filters a library of 50 games without changing the capture and scrolls the selected game into view", async () => {
@@ -267,6 +466,10 @@ describe("HomeTab", () => {
         root.render(<HomeTab active />);
         await flushAsyncWork();
       });
+      expect(container.querySelector(".home-game-button")).toBeNull();
+      expect(container.querySelector(".home-library-search")).toBeNull();
+      expect(container.querySelector(".home-add-game")?.closest("[hidden]")).toBeNull();
+      await openLibrary(container);
       expect(container.querySelectorAll(".home-game-button")).toHaveLength(50);
       expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
       const search = container.querySelector<HTMLInputElement>(".home-library-search input")!;
@@ -305,11 +508,11 @@ describe("HomeTab", () => {
     const setup = await openAddGameDialog(container);
     expect(setup.getAttribute("role")).toBe("dialog");
     expect(setup.getAttribute("aria-modal")).toBe("true");
-    expect(document.activeElement).toBe(container.querySelector("#home-window-select"));
+    expect(document.activeElement).toBe(container.querySelector("#home-window-search"));
     expect(container.querySelector<HTMLElement>(".home-current-game")?.hidden).toBe(false);
-    expect(container.querySelector('[aria-current="true"]')?.textContent).toBe("Saved Game");
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Saved Game");
     await act(async () => {
-      setElementValue(container.querySelector<HTMLSelectElement>("#home-window-select")!, "window-1", "change");
+      selectCaptureTarget(container, "window-1");
     });
     await act(async () => {
       setElementValue(container.querySelector<HTMLInputElement>("#home-scene-name-override")!, "My Capture", "input");
@@ -328,9 +531,31 @@ describe("HomeTab", () => {
     await advanceTimers(3000);
     const reopened = await openAddGameDialog(container);
     expect(container.querySelector<HTMLInputElement>("#home-scene-name-override")?.value).toBe("My Capture");
-    await act(async () => reopened.click());
+    await act(async () => {
+      reopened.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      reopened.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      reopened.click();
+    });
     expect(container.querySelector("#home-new-capture")).toBeNull();
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it("keeps Add Game open when a drag crosses the backdrop boundary", async () => {
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    const dialog = await openAddGameDialog(container);
+    const search = dialog.querySelector<HTMLInputElement>("#home-window-search")!;
+    await act(async () => setElementValue(search, "Original", "input"));
+
+    for (const [start, end] of [[search, dialog], [dialog, search]]) {
+      await act(async () => {
+        start.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        end.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        // The browser can dispatch the click to the press and release targets' common ancestor.
+        dialog.click();
+      });
+      expect(container.querySelector("#home-new-capture")).toBe(dialog);
+      expect(search.value).toBe("Original");
+    }
   });
 
   it("switches games from the library and returns from add-game setup to that game's tools", async () => {
@@ -350,10 +575,12 @@ describe("HomeTab", () => {
     await act(async () => addGame.click());
     expect(container.querySelector("#home-new-capture")?.getAttribute("role")).toBe("dialog");
     await act(async () => container.querySelector<HTMLElement>("#home-new-capture")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await openLibrary(container);
     await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="second"]')!.click());
     expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "second");
     expect(container.querySelector("#home-new-capture")).toBeNull();
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Second Game");
+    expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("returns to the add-game prompt after the last saved game is removed", async () => {
@@ -409,7 +636,7 @@ describe("HomeTab", () => {
     });
     await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
     const dialog = await openAddGameDialog(container);
-    await act(async () => setElementValue(dialog.querySelector<HTMLSelectElement>("select")!, "example-window", "change"));
+    await act(async () => selectCaptureTarget(dialog, "example-window"));
     await act(async () => setElementValue(dialog.querySelector<HTMLInputElement>("#home-scene-name-override")!, "My Game", "input"));
     const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     await act(async () => submit.click());
@@ -429,6 +656,7 @@ describe("HomeTab", () => {
     expect(attempt).toBe(2);
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("My Game");
+    await openLibrary(container);
     expect(container.querySelector('[aria-current="true"]')?.textContent).toBe("My Game");
   });
 
@@ -475,6 +703,51 @@ describe("HomeTab", () => {
     expect(invokeMock).toHaveBeenCalledWith("obs.switchSceneCaptureMode", { sceneUuid: "other", targetMode: "window_capture" });
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Current Game");
     expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", expect.anything());
+  });
+
+  it.each([false, true])("changes an inactive game's window using native capture %s", async (native) => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scenes = [{ id: "active", name: "Playing" }, { id: "edit", name: "Saved game" }];
+    let fail = true;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.native.preference") return { active: native };
+      if (channel === "obs.getScenes") return scenes;
+      if (channel === "obs.getActiveScene") return scenes[0];
+      if (channel === "obs.getSceneCaptureMode") return "game_capture";
+      if (channel === "obs.getSceneWindowKind") return "window";
+      if (channel === "obs.getWindows") return [
+        { title: "Replacement", value: "replacement", targetKind: "window" },
+        { title: "Monitor", value: "display", targetKind: "monitor" },
+      ];
+      if (channel === "obs.changeSceneWindow" && fail) throw new Error("disconnected");
+      return fallback(channel);
+    });
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    const openPicker = async () => {
+      const menu = await openGameMenu(container, "edit");
+      await act(async () => Array.from(menu.querySelectorAll("button")).find(b => b.textContent === "Change window")!.click());
+      return container.querySelector<HTMLElement>("#home-new-capture")!;
+    };
+    let dialog = await openPicker();
+    expect(dialog.textContent).toContain("Choose the window to capture for Saved game.");
+    expect(dialog.querySelector('[data-window-value="display"]')).toBeNull();
+    expect(dialog.querySelector("#home-scene-name-override")).toBeNull();
+    await act(async () => selectCaptureTarget(dialog, "replacement"));
+    await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(invokeMock.mock.calls.some(([channel]) => channel === "obs.changeSceneWindow")).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector('[data-game-menu-id="edit"]'));
+    dialog = await openPicker();
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    await act(async () => selectCaptureTarget(dialog, "replacement"));
+    await act(async () => submit.click());
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("change the capture window");
+    fail = false;
+    await act(async () => submit.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.changeSceneWindow", expect.objectContaining({ sceneUuid: "edit", value: "replacement" }));
+    expect(invokeMock.mock.calls.some(([channel]) => ["obs.createScene", "obs.switchScene.id"].includes(channel))).toBe(false);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Playing");
   });
 
   it("removes an unselected game from its own menu and preserves the current game", async () => {
@@ -551,8 +824,6 @@ describe("HomeTab", () => {
       if (channel === "settings.saveSettings") {
         if (failSave) return { success: false };
         saved = { ...saved, ...patch };
-        if (patch.runOverlayOnStartup) saved.runOverlayWithActiveGame = false;
-        if (patch.runOverlayWithActiveGame) saved.runOverlayOnStartup = false;
         return { success: true, settings: saved };
       }
       return fallback(channel);
@@ -563,7 +834,7 @@ describe("HomeTab", () => {
     expect(startup.checked).toBe(true);
     expect(activeGame.checked).toBe(false);
     await act(async () => activeGame.click());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayWithActiveGame: true });
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayWithActiveGame: true, runOverlayOnStartup: false });
     expect(startup.checked).toBe(false);
     expect(activeGame.checked).toBe(true);
     failSave = true;
@@ -577,24 +848,55 @@ describe("HomeTab", () => {
     expect(activeGame.checked).toBe(false);
   });
 
-  it("persists the overlay startup toggle from the overlay card", async () => {
-    await act(async () => {
-      root.render(<HomeTab active />);
-      await flushAsyncWork();
+  it("toggles the integrated overlay in both directions and keeps settings separate", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let running = false;
+    invokeMock.mockImplementation(async (channel: string, enabled?: boolean) => {
+      if (channel === "getOverlayStatus") return { isRunning: running };
+      if (channel === "setOverlayEnabled") {
+        running = enabled === true;
+        return { success: true, isRunning: running };
+      }
+      return fallback(channel);
     });
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    const toggle = container.querySelector<HTMLInputElement>('#home-overlay-toggle')!;
+    const settings = container.querySelector<HTMLButtonElement>('.home-overlay-primary-btn')!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.checked).toBe(false);
+    expect(settings.disabled).toBe(true);
+    await act(async () => { toggle.click(); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith("setOverlayEnabled", true);
+    expect(toggle.checked).toBe(true);
+    expect(settings.disabled).toBe(false);
+    await act(async () => { settings.click(); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith("settings.openOverlaySettings");
+    await act(async () => { toggle.click(); await flushAsyncWork(); });
+    expect(invokeMock).toHaveBeenCalledWith("setOverlayEnabled", false);
+    expect(toggle.checked).toBe(false);
+    expect(settings.disabled).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalledWith("runOverlay");
+  });
 
-    const startupToggle = container.querySelector("#home-overlay-startup-toggle");
-    expect(startupToggle).toBeInstanceOf(HTMLInputElement);
-
-    await act(async () => {
-      (startupToggle as HTMLInputElement).click();
-      await flushAsyncWork();
+  it("disables the overlay switch while changing and shows failed enables without claiming it is on", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let finish!: (value: unknown) => void;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "getOverlayStatus") return { isRunning: false };
+      if (channel === "setOverlayEnabled") return new Promise(resolve => { finish = resolve; });
+      return fallback(channel);
     });
-
-    expect(invokeMock).toHaveBeenCalledWith(
-      "settings.saveSettings",
-      { runOverlayOnStartup: true },
-    );
+    await act(async () => { root.render(<HomeTab active />); await flushAsyncWork(); });
+    const toggle = container.querySelector<HTMLInputElement>('#home-overlay-toggle')!;
+    expect(toggle).not.toBeNull();
+    await act(async () => { toggle.click(); await flushAsyncWork(); });
+    expect(toggle.disabled).toBe(true);
+    await advanceTimers(STATUS_POLL_MS);
+    expect(toggle.disabled).toBe(true);
+    await act(async () => { finish({ success: false, isRunning: false }); await flushAsyncWork(); });
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(false);
+    expect(container.querySelector('.home-overlay-card [role="alert"]')?.textContent).toContain("Could not");
   });
 
   it("starts the AnkiBeacon nudge delay only after Anki connects", async () => {
@@ -843,13 +1145,12 @@ describe("HomeTab", () => {
     });
 
     await openAddGameDialog(container);
-    const select = container.querySelector<HTMLSelectElement>("#home-window-select")!;
-    const monitorGroup = select.querySelector('optgroup[label="Monitor Capture"]');
+    const monitorGroup = container.querySelector('[aria-labelledby="home-capture-monitors"]');
     expect(monitorGroup?.textContent).toContain(monitor.title);
-    expect(select.querySelector('optgroup[label="Windows / Games"]')?.textContent).not.toContain(monitor.title);
+    expect(container.querySelector('[aria-labelledby="home-capture-windows"]')?.textContent).not.toContain(monitor.title);
 
     await act(async () => {
-      setElementValue(select, monitor.value, "change");
+      selectCaptureTarget(container, monitor.value);
       await flushAsyncWork();
     });
 
@@ -907,11 +1208,8 @@ describe("HomeTab", () => {
     });
 
     await openAddGameDialog(container);
-    const windowSelect = container.querySelector("#home-window-select");
-    expect(windowSelect).toBeInstanceOf(HTMLSelectElement);
-
     await act(async () => {
-      setElementValue(windowSelect as HTMLSelectElement, "example-window", "change");
+      selectCaptureTarget(container, "example-window");
       await flushAsyncWork();
     });
 
@@ -980,11 +1278,26 @@ describe("HomeTab", () => {
     });
   });
 
-  it("opens the text capture wizard for the selected active scene", async () => {
+  it.each([false, true])("opens the wizard for the active scene with native capture %s", async (native) => {
     const scene = { id: "scene-1", name: "Example Game" };
-    invokeMock.mockImplementation(async (channel: string) => {
+    const crop = { x: 40, y: 0, width: 600, height: 480, reference_width: 640, reference_height: 480 };
+    const suggestedCrop = { ...crop, x: 20 };
+    let savedCrop: typeof crop | null = crop;
+    invokeMock.mockImplementation(async (channel: string, args?: { fullSource?: boolean; crop?: typeof crop | null }) => {
       if (channel === "get_gsm_status") return okStatus;
       if (channel === "settings.getSettings") return { runOverlayOnStartup: false };
+      if (channel === "obs.native.preference") return { active: native };
+      if (channel === "obs.native.cropSuggestion") return savedCrop ? null : {
+        game: scene.id, name: scene.name, source: "game-window", previousCrop: null, crop: suggestedCrop, running: false,
+      };
+      if (channel === "obs.native.capturePreview") {
+        const width = args?.fullSource || !savedCrop ? 640 : 600;
+        return { source: "game-window", crop: savedCrop, width, height: 480, image: `data:image/png;base64,${width}` };
+      }
+      if (channel === "obs.native.setCrop") {
+        savedCrop = args?.crop ?? null;
+        return null;
+      }
       if (channel === "obs.getScenes") return [scene];
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "obs.getSceneCaptureMode") return "window_capture";
@@ -1019,6 +1332,7 @@ describe("HomeTab", () => {
     });
 
     const menu = await openGameMenu(container, scene.id);
+    expect(menu.textContent?.includes("Switch to Game Capture")).toBe(!native);
     const wizardButton = Array.from(menu.querySelectorAll("button")).find(
       (button) => button.textContent === "Run Capture Wizard",
     );
@@ -1029,7 +1343,274 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
 
-    expect(container.textContent).toContain("Text Capture Wizard");
-    expect(invokeMock).toHaveBeenCalledWith("obs.getScenePreviewSnapshot", "scene-1");
+    const wizard = container.querySelector<HTMLElement>(".capture-wizard-overlay")!;
+    expect(wizard.textContent).toContain("Text Capture Wizard");
+    expect(wizard.textContent?.includes("Switch to Game Capture")).toBe(!native);
+    if (!native) {
+      expect(invokeMock).not.toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
+      expect(invokeMock).toHaveBeenCalledWith("obs.getScenePreviewSnapshot", scene.id);
+      expect(wizard.textContent).not.toContain("Crop output");
+      return;
+    }
+
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.getScenePreviewSnapshot", scene.id);
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
+    expect(wizard.textContent).not.toContain("try switching the capture type");
+    const wizardButtonWithText = (label: string) => [...wizard.querySelectorAll("button")].find(button => button.textContent === label)!;
+    expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,600");
+    await act(async () => wizardButtonWithText("Crop output").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.capturePreview", { game: scene.id, fullSource: true });
+    await act(async () => wizardButtonWithText("Use full frame").click());
+    await act(async () => wizardButtonWithText("Apply crop").click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.setCrop", { game: scene.id, source: "game-window", previousCrop: crop, crop: null });
+    expect(wizard.querySelector("dialog")).toBeNull();
+    expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,640");
+    const firstCheck = performance.now() + 10_000;
+    const now = vi.spyOn(performance, "now").mockReturnValue(firstCheck);
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(wizardButtonWithText("Crop to 5:4")).toBeUndefined();
+      now.mockReturnValue(firstCheck + 10_000);
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await act(async () => wizardButtonWithText("Crop to 5:4").click());
+      expect(invokeMock).toHaveBeenCalledWith("obs.native.setCrop", {
+        game: scene.id, source: "game-window", previousCrop: null, crop: suggestedCrop, requireDetected: true,
+      });
+      expect(wizard.querySelector("dialog")).toBeNull();
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(wizard.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,600");
+    } finally { now.mockRestore(); }
+  });
+
+  it("exposes active game actions and Capture Wizard directly without opening the game library, and dismisses the library on Escape", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scenes = [{ id: "active-1", name: "Active Game" }, { id: "other-2", name: "Other Game" }];
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return scenes;
+      if (channel === "obs.getActiveScene") return scenes[0];
+      if (channel === "obs.getSceneCaptureMode") return "window_capture";
+      if (channel === "obs.getScenePreviewSnapshot") {
+        return { sceneName: scenes[0].name, sceneId: scenes[0].id, sourceName: "Active Game", captureMode: "window_capture", imageData: null };
+      }
+      if (channel === "texthook.getActiveCapture") {
+        return { sceneName: scenes[0].name, sceneId: scenes[0].id, exeName: "ActiveGame.exe" };
+      }
+      return fallback(channel);
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+
+    // Active game menu trigger works directly from the top header while library stays closed.
+    expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("false");
+    const activeMenuBtn = container.querySelector<HTMLButtonElement>("[data-active-game-menu]")!;
+    expect(activeMenuBtn).toBeInstanceOf(HTMLButtonElement);
+    await act(async () => { activeMenuBtn.click(); await flushAsyncWork(); });
+    expect(document.querySelector("#home-game-menu")?.textContent).toContain("Active Game");
+    await act(async () => {
+      document.querySelector("#home-game-menu")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.querySelector("#home-game-menu")).toBeNull();
+
+    // Library popover opens and dismisses cleanly on Escape.
+    await openLibrary(container);
+    expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("false");
+
+    // Direct Run Capture Wizard button in the Session card opens the wizard.
+    const wizardShortcut = container.querySelector<HTMLButtonElement>(".home-session-action-btn")!;
+    expect(wizardShortcut.textContent).toContain("Run Capture Wizard");
+    await act(async () => { wizardShortcut.click(); await flushAsyncWork(); });
+    expect(container.querySelector(".capture-wizard-overlay")?.textContent).toContain("Text Capture Wizard");
+  });
+
+  it("hides the clipboard status pill when clipboard monitoring is disabled in settings and shows it when enabled or paused", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let currentStatus: GsmStatus = {
+      ...okStatus,
+      clipboard_enabled: false,
+      clipboard_state: "disabled",
+      websockets_connected: { "ws://127.0.0.1:6677": "GSM OCR" },
+    };
+    invokeMock.mockImplementation(async (channel: string) =>
+      channel === "get_gsm_status" ? currentStatus : fallback(channel),
+    );
+
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    const statusBar = container.querySelector<HTMLElement>(".home-status-card")!;
+    expect(statusBar.textContent).not.toContain("Clipboard");
+
+    // Enabled in settings but paused by WebSocket -> pill appears with WebSocket pause label.
+    currentStatus = { ...currentStatus, clipboard_enabled: false, clipboard_state: "paused" };
+    await advanceTimers(STATUS_POLL_MS);
+    expect(statusBar.textContent).toContain("Clipboard");
+    expect(statusBar.textContent).toContain("Disabled (WebSocket)");
+
+    // Actively listening -> pill appears as Enabled.
+    currentStatus = { ...currentStatus, clipboard_enabled: true, clipboard_state: "listening" };
+    await advanceTimers(STATUS_POLL_MS);
+    expect(statusBar.textContent).toContain("Clipboard");
+    expect(statusBar.textContent).toContain("Enabled");
+  });
+
+  it("hides Link game metadata when the active scene is already linked and refreshes on metadata changes", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scene = { id: "sg", name: "Steins;Gate" };
+    let linked = true;
+    const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+    window.ipcRenderer.on = ((channel: string, cb: (...args: unknown[]) => void) => {
+      const set = listeners.get(channel) ?? new Set();
+      set.add(cb);
+      listeners.set(channel, set);
+      return () => set.delete(cb);
+    }) as typeof window.ipcRenderer.on;
+
+    invokeMock.mockImplementation(async (channel: string, arg?: unknown) => {
+      if (channel === "obs.getScenes") return [scene];
+      if (channel === "obs.getActiveScene") return scene;
+      if (channel === "dictionary.gameLinkStatus") {
+        expect(arg).toBe("Steins;Gate");
+        return { linked };
+      }
+      return fallback(channel);
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    const findLinkBtn = () =>
+      Array.from(container.querySelectorAll<HTMLButtonElement>(".home-game-header button"))
+        .find(b => b.textContent === "Link game metadata");
+    expect(findLinkBtn()).toBeUndefined();
+
+    // If unlinked externally and metadata-changed fires, button reappears.
+    linked = false;
+    await act(async () => {
+      listeners.get("game-metadata-changed")?.forEach(fn => fn({ sender: null }));
+      await flushAsyncWork();
+    });
+    expect(findLinkBtn()).toBeInstanceOf(HTMLButtonElement);
+
+    // Once linked again and window regains focus, button disappears.
+    linked = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await flushAsyncWork();
+    });
+    expect(findLinkBtn()).toBeUndefined();
+  });
+
+  it("does not attach tooltips to self-explanatory Home action buttons", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scene = { id: "g1", name: "Game 1" };
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return [scene];
+      if (channel === "obs.getActiveScene") return scene;
+      return fallback(channel);
+    });
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector('[aria-label="Refresh games"]')?.hasAttribute("data-tip")).toBe(false);
+    expect(container.querySelector("[data-active-game-menu]")?.hasAttribute("data-tip")).toBe(false);
+    expect(container.querySelector(".home-session-action-btn")?.hasAttribute("data-tip")).toBe(false);
+    expect(container.querySelector(".home-overlay-primary-btn")?.hasAttribute("data-tip")).toBe(false);
+    expect(container.querySelector(".home-overlay-guide-btn")?.hasAttribute("data-tip")).toBe(false);
+    expect(container.querySelector(".home-settings-link")?.hasAttribute("data-tip")).toBe(false);
+  });
+
+  it("hides Calibrate Overlay on Windows and shows it in Tauri on non-Windows platforms", async () => {
+    const nativeInvokeMock = vi.fn(async () => ({ isRunning: false }));
+    const previousNativeInvoke = window.__GSM_INVOKE__;
+    Object.defineProperty(window, "__GSM_INVOKE__", {
+      configurable: true,
+      writable: true,
+      value: nativeInvokeMock,
+    });
+    try {
+      Object.defineProperty(window, "gsmEnv", {
+        configurable: true,
+        value: { platform: "win32", shell: "tauri" },
+      });
+      await act(async () => {
+        root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+        await flushAsyncWork();
+      });
+      const findCalibrate = () =>
+        Array.from(container.querySelectorAll<HTMLButtonElement>(".home-overlay-card__actions button"))
+          .find(button => button.textContent?.trim() === "Calibrate Overlay");
+      expect(findCalibrate()).toBeUndefined();
+
+      Object.defineProperty(window, "gsmEnv", {
+        configurable: true,
+        value: { platform: "linux", shell: "tauri" },
+      });
+      await act(async () => {
+        root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+        await flushAsyncWork();
+      });
+      const linuxCalibrate = findCalibrate();
+      expect(linuxCalibrate).toBeInstanceOf(HTMLButtonElement);
+      await act(async () => {
+        linuxCalibrate!.click();
+        await flushAsyncWork();
+      });
+      expect(nativeInvokeMock).toHaveBeenCalledWith("overlay_lifecycle", {
+        request: { action: "openCalibration" },
+      });
+    } finally {
+      Object.defineProperty(window, "__GSM_INVOKE__", {
+        configurable: true,
+        writable: true,
+        value: previousNativeInvoke,
+      });
+    }
+  });
+
+  it("shows collapsed Game options with a platform-specific summary subtitle and executable tooltip", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const scene = { id: "eve", name: "EVE burst error R" };
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getScenes") return [scene];
+      if (channel === "obs.getActiveScene") return scene;
+      if (channel === "obs.getSceneCaptureMode") return "window_capture";
+      if (channel === "texthook.getActiveCapture") {
+        return { sceneName: scene.name, sceneId: scene.id, exeName: "EVE_A.exe" };
+      }
+      return fallback(channel);
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    const exeChip = container.querySelector<HTMLElement>(".home-game-executable");
+    expect(exeChip?.textContent).toBe("EVE_A.exe");
+    expect(exeChip?.getAttribute("data-tip")).toContain("OBS");
+
+    const details = container.querySelector<HTMLDetailsElement>(".home-game-details");
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector(".home-game-details__title")?.textContent).toBe("Game options");
+    expect(details?.querySelector(".home-game-details__subtitle")?.textContent).toBe("Game hook (experimental)");
+
+    Object.defineProperty(window, "gsmEnv", {
+      configurable: true,
+      value: { platform: "linux", shell: "tauri" },
+    });
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector(".home-game-details__subtitle")?.textContent).toBe("Game executable");
   });
 });

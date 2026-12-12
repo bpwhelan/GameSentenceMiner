@@ -7,6 +7,7 @@ export function WorkspaceIcon({ name }: { name: string }) {
       "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l1 3 3 1 3 3v4l-3 1-1 3-3 3h-4l-1-3-3-1-3-3v-4l3-1 1-3 3-3Z",
     general: "M4 4h16v12H4V4Zm4 16h8M12 16v4",
     layout: "M4 4h16v16H4V4Zm5 0v16M9 10h11",
+    notifications: "M9 18h6m-3-15a6 6 0 0 1 6 6v4l2 3H4l2-3V9a6 6 0 0 1 6-6Zm-2 16a2 2 0 0 0 4 0",
     updates: "M20 7v5h-5M4 17v-5h5m-4-4a8 8 0 0 1 13-3l2 2M4 17l2 2a8 8 0 0 0 13-3",
     backups: "M4 6h16v14H4V6Zm2-3h12M9 10h6M12 10v6m-3-3 3 3 3-3",
     storage: "M3 6h7l2 2h9v12H3V6Z",
@@ -18,6 +19,8 @@ export function WorkspaceIcon({ name }: { name: string }) {
     arrow: "M4 12h16m-6-6 6 6-6 6",
     play: "m8 4 12 8-12 8V4Z",
     stop: "M6 6h12v12H6z",
+    save: "M5 3h12l4 4v14H3V3h2Zm2 0v6h9V3M7 21v-8h10v8",
+    preview: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
     check: "m5 12 4 4L19 6",
   };
   return (

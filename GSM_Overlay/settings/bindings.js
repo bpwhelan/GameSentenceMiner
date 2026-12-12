@@ -2,6 +2,11 @@
 // Keep IDs and setting keys stable when moving controls between pages.
 const HOTKEY_BINDING_OPTIONS = Object.freeze({
   showHotkey: { warningElementId: "ctrl-warning", showCtrlWarning: true, placeholder: "Press keys..." },
+  toggleClickThroughHotkey: {
+    warningElementId: "clickthrough-ctrl-warning",
+    showCtrlWarning: true,
+    placeholder: "Press keys...",
+  },
   toggleFuriganaHotkey: {
     warningElementId: "furigana-ctrl-warning",
     showCtrlWarning: true,
@@ -53,18 +58,18 @@ const HOTKEY_BINDING_OPTIONS = Object.freeze({
   },
 });
 const VALID_PLATFORM_OVERRIDE_VALUES = new Set(["win32", "linux", "darwin"]);
-const VALID_MANUAL_MODE_TYPES = new Set(["hold", "toggle"]);
+const VALID_MANUAL_MODE_TYPES = new Set(["hold", "hybrid", "toggle"]);
 const VALID_MANUAL_MODE_INACTIVE_BEHAVIORS = new Set(["hide-overlay", "disable-interaction"]);
 const VALID_GAMEPAD_ACTIVATION_MODES = new Set(["modifier", "toggle"]);
 const VALID_GAMEPAD_TOKENIZER_BACKENDS = new Set([
-  "mecab",
   "sudachi",
   "yomitan-bridge",
   "yomitan-api",
   "jiten-api",
   "jpdb-api",
 ]);
-const VALID_LOCAL_TOKENIZER_FALLBACK_BACKENDS = new Set(["mecab", "sudachi"]);
+const VALID_LOCAL_TOKENIZER_FALLBACK_BACKENDS = new Set(["sudachi"]);
+const DEFAULT_SUDACHI_DICTIONARY = "small";
 const VALID_SUDACHI_DICTIONARIES = new Set(["small", "core", "full"]);
 const VALID_LIVE_STATS_SCOPES = new Set(["session", "today"]);
 const VALID_LIVE_STATS_DISPLAY_MODES = new Set(["always", "new-line"]);
@@ -128,7 +133,7 @@ function normalizeSudachiDictionaryValue(value) {
   const normalized = String(value || "")
     .trim()
     .toLowerCase();
-  return VALID_SUDACHI_DICTIONARIES.has(normalized) ? normalized : "core";
+  return VALID_SUDACHI_DICTIONARIES.has(normalized) ? normalized : DEFAULT_SUDACHI_DICTIONARY;
 }
 
 function normalizeLocalTokenizerFallbackBackendValue(value) {
@@ -377,60 +382,19 @@ function syncManualHotkeyStatusUi() {
   const manualModeType = normalizeManualModeTypeValue(
     settingBindingState.get("manualModeType") || document.getElementById("manualModeType")?.value || "hold",
   );
-  const predictedBackend = predictManualHotkeyBackend(configuredHotkey);
-  const backend = manualHotkeyRuntimeState.backend || predictedBackend;
-  const backendLabel = backend === "input_server" ? "Input Server" : "Electron";
-  let statusText = `Backend: ${backendLabel}`;
-  if (backend === "electron" && predictedBackend !== "electron") {
-    statusText = "Backend: Electron (pending reconfiguration)";
-  } else if (backend === "input_server" && manualHotkeyRuntimeState.backendReason === "electron-registration-failed") {
-    statusText = "Backend: Input Server (Electron registration fallback)";
-  }
-  if (backend === "electron" && manualModeType === "hold") {
-    statusText += " | Hold detection is best-effort";
-  }
-  backendElement.textContent = statusText;
-
-  platformWarning.style.display = "none";
-  runtimeWarning.style.display = "none";
-  mouseHoldWarning.style.display = "none";
-  platformWarning.textContent = "";
-  runtimeWarning.textContent = "";
-  mouseHoldWarning.textContent = "";
-
-  const mouseHoldWarningText = GSMManualModeCard.getMouseHotkeyHoldWarning(configuredHotkey, manualModeType);
-  if (mouseHoldWarningText) {
-    mouseHoldWarning.textContent = mouseHoldWarningText;
-    mouseHoldWarning.style.display = "block";
-  }
-
-  const platform =
-    document.getElementById("platform-override")?.value &&
-    document.getElementById("platform-override")?.value !== "null"
-      ? document.getElementById("platform-override").value
-      : process.platform;
-
-  if (backend === "input_server") {
-    if (platform === "darwin") {
-      platformWarning.textContent = "Input-server manual hotkeys on macOS require Accessibility permission.";
-      platformWarning.style.display = "block";
-    } else if (platform === "linux") {
-      platformWarning.textContent = "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
-      platformWarning.style.display = "block";
-    }
-  } else if (backend === "electron" && manualModeType === "hold") {
-    platformWarning.textContent =
-      "Electron hold mode uses repeat/watchdog release detection because global shortcuts do not expose key-up.";
-    platformWarning.style.display = "block";
-  }
-
-  if (
-    backend === "input_server" &&
-    (manualHotkeyRuntimeState.keyboardAvailable === false || manualHotkeyRuntimeState.keyboardError)
-  ) {
-    runtimeWarning.textContent =
-      manualHotkeyRuntimeState.keyboardError || "Input-server keyboard listener unavailable.";
-    runtimeWarning.style.display = "block";
+  const override = document.getElementById("platform-override")?.value;
+  const platform = override && override !== "null" ? override : (window.gsmEnv?.platform || globalThis.process?.platform);
+  const status = GSMManualModeCard.computeManualHotkeyStatus({
+    hotkey: configuredHotkey, manualModeType, runtimeState: manualHotkeyRuntimeState, platform,
+  });
+  backendElement.textContent = status.statusText;
+  for (const [element, message] of [
+    [platformWarning, status.platformWarning],
+    [runtimeWarning, status.runtimeWarning],
+    [mouseHoldWarning, status.mouseHoldWarning],
+  ]) {
+    element.textContent = message;
+    element.style.display = message ? "block" : "none";
   }
 }
 
@@ -517,19 +481,6 @@ function syncReadingLanguageUi() {
   group.style.display = select.value === "chinese" ? "" : "none";
 }
 
-// The OCR-area subset toggles only apply when OCR Area Config is enabled.
-function syncOcrAreaSubsetUi() {
-  const enabled = document.getElementById("use_overlay_area_config")?.checked === true;
-  [
-    "ocr_area_config_include_primary_areas",
-    "ocr_area_config_include_secondary_areas",
-    "ocr_area_config_use_exclusion_zones",
-  ].forEach((id) => {
-    const control = document.getElementById(id);
-    if (control) control.disabled = !enabled;
-  });
-}
-
 function syncLastSentOcrPresenceUi() {
   const enabled = document.getElementById("last_sent_ocr_presence_check")?.checked === true;
   ["last_sent_ocr_presence_remove_notation", "last_sent_ocr_presence_invalidate_lookups"].forEach((id) => {
@@ -540,7 +491,7 @@ function syncLastSentOcrPresenceUi() {
 
 function syncGamepadSettingsEnabledUi() {
   const enabled = document.getElementById("gamepadEnabled")?.checked !== false;
-  updateGamepadSettingsVisibility(enabled);
+  document.getElementById("gamepadDisabledNotice").hidden = enabled;
 
   [
     "gamepadActivationMode",
@@ -739,6 +690,8 @@ const SETTING_BINDING_DEFINITIONS = [
   createCheckboxBinding("showTextHitboxes", "#showTextHitboxes"),
   createCheckboxBinding("showRecycledIndicator", "#showRecycledIndicator"),
   // GSM-owned OCR/Capture settings (persisted by the backend per GSM profile).
+  createCheckboxBinding("reuse_ocr_positions", "#reuse_ocr_positions"),
+  createCheckboxBinding("use_overlay_area_config", "#use_overlay_area_config"),
   createSelectBinding("engine_v2", "#engine_v2", {
     afterApply: () => {
       window.GSMVitaModelSettings?.sync();
@@ -765,27 +718,17 @@ const SETTING_BINDING_DEFINITIONS = [
       return Number.isFinite(numeric) ? numeric : 0;
     },
   },
-  createCheckboxBinding("use_overlay_area_config", "#use_overlay_area_config", {
-    afterApply: () => syncOcrAreaSubsetUi(),
-  }),
-  createNumberBinding("minimum_character_size", "#minimum_character_size", {
-    fallback: 0,
-    min: 0,
-    max: 500,
-    integer: true,
+  createNumberBinding("base_scale", "#base_scale", {
+    event: "change",
+    read: (control) => control.valueAsNumber / 100,
+    write: (control, value) => { control.value = Math.round(value * 100); },
+    fallback: 0.75,
+    min: 0.25,
+    max: 1,
   }),
   createCheckboxBinding("scan_on_overlay_activation", "#scan_on_overlay_activation"),
   createCheckboxBinding("text_appears_instantly", "#text_appears_instantly"),
   createCheckboxBinding("adaptive_ocr_retries", "#adaptive_ocr_retries"),
-  createNumberBinding("base_scale", "#base_scale", {
-    fallback: 0.75,
-    min: 0.5,
-    max: 1,
-    afterApply: (value) => {
-      const output = document.getElementById("base_scale_value");
-      if (output) output.textContent = `${Math.round(value * 100)}%`;
-    },
-  }),
   createCheckboxBinding("periodic", "#periodic"),
   createNumberBinding("periodic_interval", "#periodic_interval", {
     fallback: 1,
@@ -794,21 +737,6 @@ const SETTING_BINDING_DEFINITIONS = [
   }),
   createCheckboxBinding("scan_on_mouse_move", "#scan_on_mouse_move"),
   createCheckboxBinding("inject_scanned_lines", "#inject_scanned_lines"),
-  createCheckboxBinding("use_ocr_result_v2", "#use_ocr_result_v2", {
-    afterApply: (value, options) => {
-      if (value === true && options.source === "user") {
-        void commitSettingValue("supplement_ocr_result_with_overlay", false, null);
-      }
-    },
-  }),
-  createCheckboxBinding("supplement_ocr_result_with_overlay", "#supplement_ocr_result_with_overlay", {
-    afterApply: (value, options) => {
-      if (value === true && options.source === "user") {
-        void commitSettingValue("use_ocr_result_v2", false, null);
-      }
-    },
-  }),
-  createCheckboxBinding("use_text_filtering", "#use_text_filtering"),
   createCheckboxBinding("last_sent_ocr_presence_check", "#last_sent_ocr_presence_check", {
     afterApply: () => syncLastSentOcrPresenceUi(),
   }),
@@ -820,10 +748,6 @@ const SETTING_BINDING_DEFINITIONS = [
     min: 0,
     max: 1,
   }),
-  createCheckboxBinding("ocr_area_config_include_primary_areas", "#ocr_area_config_include_primary_areas"),
-  createCheckboxBinding("ocr_area_config_include_secondary_areas", "#ocr_area_config_include_secondary_areas"),
-  createCheckboxBinding("ocr_area_config_use_exclusion_zones", "#ocr_area_config_use_exclusion_zones"),
-  createCheckboxBinding("ocr_full_screen_instead_of_obs", "#ocr_full_screen_instead_of_obs"),
   {
     key: "manual_mode_desktop_background",
     selectors: ["#manual_mode_desktop_background"],
@@ -920,12 +844,19 @@ const SETTING_BINDING_DEFINITIONS = [
     event: "change",
   }),
   createCheckboxBinding("openSettingsOnStartup", "#openSettingsOnStartup"),
-  createSelectBinding("dictionaryReaderSelection", "#dictionaryReaderSelection", {
-    normalize: (value) => (value === "hachidori" ? "hachidori" : "yomitan"),
-    afterApply: () => syncDictionaryReaderUi(),
-  }),
+  ...(dictionarySettingsInDesktop ? [] : [
+    createSelectBinding("dictionaryReaderSelection", "#dictionaryReaderSelection", {
+      normalize: (value) => (["owotan", "hachidori"].includes(value) ? value : "yomitan"),
+      afterApply: () => syncDictionaryReaderUi(),
+    }),
+  ]),
   createCheckboxBinding("focusOverlayOnYomitanLookup", "#focusOverlayOnYomitanLookup"),
+  createCheckboxBinding("hideCoveredText", "#hideCoveredText"),
+  createTextBinding("windowCoverageExclusions", "#windowCoverageExclusions", {
+    event: "change", afterApply: value => updateCoverageIgnoreButtons(value),
+  }),
   createCheckboxBinding("textHoverClickThrough", "#textHoverClickThrough"),
+  createHotkeyBinding("toggleClickThroughHotkey", "#toggleClickThroughHotkey"),
   createCheckboxBinding("hideYomitanAfterMine", "#hideYomitanAfterMine"),
   createCheckboxBinding("routeAllHotkeysThroughInputServer", "#routeAllHotkeysThroughInputServer"),
   createNumberBinding("afkTimer", "#afkTimer", {
@@ -1009,6 +940,8 @@ const SETTING_BINDING_DEFINITIONS = [
     normalize: (value) => normalizeTrimmedString(value, "600"),
   }),
   createCheckboxBinding("manualMode", "#manualMode"),
+  createCheckboxBinding("showManualModeRecommendations", "#showManualModeRecommendations"),
+  createCheckboxBinding("showExclusiveFullscreenRecommendations", "#showExclusiveFullscreenRecommendations"),
   createSelectBinding("manualModeType", "#manualModeType", {
     normalize: normalizeManualModeTypeValue,
     afterApply: () => syncManualHotkeyStatusUi(),
@@ -1020,6 +953,9 @@ const SETTING_BINDING_DEFINITIONS = [
   createCheckboxBinding("manualModeDisableInteractionFocusOverlay", "#manualModeDisableInteractionFocusOverlay"),
   createHotkeyBinding("showHotkey", "#showHotkey", {
     afterApply: () => syncManualHotkeyStatusUi(),
+  }),
+  createCheckboxBinding("requireGameFocusForPushToShow", "#requireGameFocusForPushToShow", {
+    normalize: (value) => value !== false,
   }),
   createCheckboxBinding("autoRequestTranslation", "#autoRequestTranslation"),
   createHotkeyBinding("translateHotkey", "#translateHotkey"),
@@ -1045,6 +981,7 @@ const SETTING_BINDING_DEFINITIONS = [
   createSelectBinding("vnGuideMode", "#vnGuideMode"),
   createSelectBinding("vnGuideDisplayStyle", "#vnGuideDisplayStyle"),
   createCheckboxBinding("vnGuideAutoAdvance", "#vnGuideAutoAdvance"),
+  createCheckboxBinding("vnGuideClickThroughOnChoice", "#vnGuideClickThroughOnChoice"),
   createHotkeyBinding("vnGuideToggleHotkey", "#vnGuideToggleHotkey"),
   createHotkeyBinding("vnGuideNextHotkey", "#vnGuideNextHotkey"),
   createHotkeyBinding("vnGuideBackHotkey", "#vnGuideBackHotkey"),
@@ -1137,6 +1074,7 @@ const SETTING_BINDING_DEFINITIONS = [
   }),
   createSelectBinding("gamepadSudachiDictionary", ["#gamepadSudachiDictionary", "#furiganaSudachiDictionary"], {
     normalize: normalizeSudachiDictionaryValue,
+    getDefault: () => DEFAULT_SUDACHI_DICTIONARY,
     afterApply: () => updateTokenizerBackendFieldState(),
   }),
   createTextBinding("gamepadYomitanApiUrl", ["#gamepadYomitanApiUrl", "#furiganaYomitanApiUrl"], {
@@ -1247,11 +1185,17 @@ function registerBindingListener(binding, control) {
 }
 
 function initializeSettingBindings() {
+  const aliases = new Map();
+  for (const control of document.querySelectorAll("[data-setting-alias]")) {
+    const key = control.dataset.settingAlias;
+    if (!aliases.has(key)) aliases.set(key, []);
+    aliases.get(key).push(control);
+  }
   SETTING_BINDING_DEFINITIONS.forEach((definition) => {
     const controls = definition.selectors
       .map((selector) => document.querySelector(selector))
       .filter((control) => control !== null)
-      .concat(Array.from(document.querySelectorAll(`[data-setting-alias="${definition.key}"]`)));
+      .concat(aliases.get(definition.key) || []);
 
     if (controls.length === 0) {
       return;

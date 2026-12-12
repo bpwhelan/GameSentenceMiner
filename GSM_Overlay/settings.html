@@ -371,18 +371,36 @@
 
               <section class="settings-page" data-page="capture-source">
                 <div class="setting-group full-width" data-tab="capture">
+                  <h4>Overlay OCR areas</h4>
+                  <p class="hotkey-info">Choose where the reading overlay can show text for the current game. The OCR tab has its own capture areas for the text feed and sentence mining.</p>
+                  <label>
+                    <span class="label-text">Use saved overlay areas
+                      <span class="hotkey-info">Applies to overlay scans and reused text positions. With no areas drawn, the whole capture is available.</span>
+                    </span>
+                    <input type="checkbox" id="use_overlay_area_config" />
+                  </label>
+                  <button type="button" id="selectOcrAreaButton" class="secondary">Edit overlay OCR areas…</button>
+                </div>
+                <div class="setting-group full-width" data-tab="capture">
                   <h4>OCR / Capture Source</h4>
                   <p class="hotkey-info">
                     Stored with your active GSM profile.
                   </p>
                   <label>
-                    <span class="label-text">OCR Engine</span>
+                    <span class="label-text">Use GSM OCR text and positions
+                      <span class="hotkey-info">Show text found in the OCR tab’s capture areas. Turn this off to scan for additional text. Overlay OCR areas still limit where text can appear.</span>
+                    </span>
+                    <input type="checkbox" id="reuse_ocr_positions" checked />
+                  </label>
+                  <label>
+                    <span class="label-text">Overlay scan engine</span>
                     <select id="engine_v2">
                       <option value="oneocr">OneOCR</option>
                       <option value="lens">Google Lens</option>
                       <option value="meikiocr">MeikiOCR</option>
                       <option value="screenai">ScreenAI</option>
                       <option value="vitaocr">VOCR (Japanese only, experimental)</option>
+                      <option value="mida_vocr">MIDA + VOCR (horizontal Japanese)</option>
                       <option value="vocr_lens">VOCR line detector → Google Lens</option>
                     </select>
                   </label>
@@ -424,37 +442,10 @@
                     </select>
                   </label>
                   <label>
-                    <span class="label-text">OCR Capture Area</span>
-                    <button type="button" id="selectOcrAreaButton" class="secondary">Select OCR Area...</button>
-                  </label>
-                  <label>
-                    <span class="label-text">Use OCR Area Config</span>
-                    <input type="checkbox" id="use_overlay_area_config" />
-                  </label>
-                  <label>
-                    <span class="label-text">
-                      Image Scaling
-                      <div class="hotkey-info">
-                        Scale screenshots before OCR. Lower values scan faster and use less CPU; higher values improve
-                        accuracy for small text.
-                      </div>
+                    <span class="label-text">Overlay OCR capture scale (%)
+                      <span class="hotkey-info">Lower values speed up OCR. Use 100% for small text.</span>
                     </span>
-                    <span class="input-container">
-                      <input
-                        class="range-input"
-                        type="range"
-                        id="base_scale"
-                        value="0.75"
-                        min="0.5"
-                        max="1"
-                        step="0.05"
-                      />
-                      <output class="range-value" id="base_scale_value" for="base_scale">75%</output>
-                    </span>
-                  </label>
-                  <label>
-                    <span class="label-text">Minimum Character Size (0 = disabled)</span>
-                    <input type="number" id="minimum_character_size" value="0" min="0" max="500" />
+                    <input type="number" id="base_scale" value="75" min="25" max="100" step="1" />
                   </label>
                   <label>
                     <span class="label-text">
@@ -469,8 +460,7 @@
                   </label>
                   <label>
                     <span class="label-text">
-                      Adaptive OCR Retries
-                      <span class="setting-badge badge-experimental">Experimental</span>
+                      Aggressive OCR Retries
                       <div class="hotkey-info">
                         Retry almost immediately while text is clearly expanding, and gradually wait longer when
                         progress is uncertain. Off by default; applies when Text Appears Instantly is off.
@@ -515,31 +505,7 @@
 
               <section class="settings-page" data-page="capture-results">
                 <div class="setting-group" data-tab="capture">
-                  <h4>OCR Results &amp; Filtering</h4>
-                  <label>
-                    <span class="label-text">
-                      Use OCR Result V2
-                      <div class="hotkey-info">
-                        Use only the dedicated OCR-result pipeline for overlay text. Mutually exclusive with "Supplement
-                        With Overlay".
-                      </div>
-                    </span>
-                    <input type="checkbox" id="use_ocr_result_v2" />
-                  </label>
-                  <label>
-                    <span class="label-text">
-                      Supplement OCR Result With Overlay
-                      <div class="hotkey-info">
-                        Merge overlay-scanned text into the OCR result for more complete lines. Mutually exclusive with
-                        "Use OCR Result V2".
-                      </div>
-                    </span>
-                    <input type="checkbox" id="supplement_ocr_result_with_overlay" />
-                  </label>
-                  <label>
-                    <span class="label-text">Apply Text Filtering</span>
-                    <input type="checkbox" id="use_text_filtering" />
-                  </label>
+                  <h4>OCR Text Visibility</h4>
                   <label>
                     <span class="label-text">
                       Check Whether the Last OCR Text Is Still Visible
@@ -607,41 +573,6 @@
                       </span>
                       <input type="number" id="periodic_ratio" value="0.9" min="0" max="1" step="0.05" />
                     </label>
-                    <label class="sub-option">
-                      <span class="label-text">
-                        Include Primary OCR Areas
-                        <div class="hotkey-info">
-                          When OCR Area Config is on, include primary (main) areas in the overlay.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="ocr_area_config_include_primary_areas" />
-                    </label>
-                    <label class="sub-option">
-                      <span class="label-text">
-                        Include Secondary OCR Areas
-                        <div class="hotkey-info">
-                          When OCR Area Config is on, include secondary areas in the overlay.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="ocr_area_config_include_secondary_areas" />
-                    </label>
-                    <label class="sub-option">
-                      <span class="label-text">
-                        Apply Exclusion Zones
-                        <div class="hotkey-info">When OCR Area Config is on, drop text inside exclusion zones.</div>
-                      </span>
-                      <input type="checkbox" id="ocr_area_config_use_exclusion_zones" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        OCR Full Screen Instead of OBS
-                        <span class="setting-badge badge-legacy">Legacy</span>
-                        <div class="hotkey-info">
-                          Legacy/debug capture method: captures the full screen instead of the OBS game window.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="ocr_full_screen_instead_of_obs" />
-                    </label>
                   </details>
                 </div>
               </section>
@@ -653,21 +584,71 @@
                   <h4>Mouse &amp; Text</h4>
                   <label>
                     <span class="label-text">
+                      Hide text covered by other windows
+                      <div class="hotkey-info">On Windows, hide lookup boxes and reading indicators where another window overlaps the game.</div>
+                    </span>
+                    <input type="checkbox" id="hideCoveredText" />
+                  </label>
+                  <h5>Recent windows covering text</h5>
+                  <div id="coverage-history"><p class="hotkey-info">No windows have covered text this session.</p></div>
+                  <label>
+                    <span class="label-text">
+                      Windows to ignore when checking coverage
+                      <div class="hotkey-info">Ignore a recent window above, or enter one executable name or class:WindowClass per line. Remove a line to check it again. Applies to all profiles.</div>
+                    </span>
+                    <textarea id="windowCoverageExclusions" rows="3" spellcheck="false" placeholder="VendorOverlay.exe"></textarea>
+                  </label>
+                  <label>
+                    <span class="label-text">
                       Click through overlay text
                       <div class="hotkey-info">
-                        On by default in automatic mode. Clicks on overlay text reach the game while hover lookups
-                        remain available. Turn off to select text or use click lookups.
-                        Dictionary popups and controls stay clickable.
-                        Applies on Windows and macOS; manual and controller interaction are unchanged.
+                        In automatic mode, send clicks over text to the game. On Linux, keep this off for
+                        hover lookups. Clicks outside text go to the game while the dictionary is closed.
                       </div>
                     </span>
-                    <input type="checkbox" id="textHoverClickThrough" checked />
+                    <input type="checkbox" id="textHoverClickThrough" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Toggle Click-Through Hotkey
+                      <div class="hotkey-info">Toggle clicking through overlay text on or off</div>
+                      <div id="clickthrough-ctrl-warning" class="hotkey-info ctrl-warning" style="display: none">
+                        Ctrl may trigger text skipping in visual novels
+                      </div>
+                    </span>
+                    <div class="input-container">
+                      <input
+                        type="text"
+                        id="toggleClickThroughHotkey"
+                        class="hotkey-input"
+                        value="Alt+Shift+C"
+                        title="Click and press your desired shortcut (e.g., Alt+Shift+C). Avoid Ctrl in visual novels."
+                      />
+                    </div>
                   </label>
                 </div>
               </section>
 
               <section class="settings-page" data-page="interaction-reveal">
                 <div class="setting-group full-width" data-tab="interaction" id="manualModeCardMount"></div>
+                <div class="setting-group" data-tab="interaction">
+                  <h4>Recommendation Popups</h4>
+                  <p class="hotkey-info">These preferences apply to all games and overlay profiles.</p>
+                  <label>
+                    <span class="label-text">
+                      Show Push to Show recommendation
+                      <div class="hotkey-info">Suggest Push to Show when a game hides the mouse cursor.</div>
+                    </span>
+                    <input type="checkbox" id="showManualModeRecommendations" checked />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Show exclusive fullscreen warning
+                      <div class="hotkey-info">Suggest Borderless Fullscreen or Windowed mode for exclusive fullscreen games.</div>
+                    </span>
+                    <input type="checkbox" id="showExclusiveFullscreenRecommendations" checked />
+                  </label>
+                </div>
                 <div class="setting-group" data-tab="interaction">
                   <h4>Exclusive Fullscreen Compatibility</h4>
                   <label>
@@ -826,8 +807,8 @@
 
               <!-- Controller -->
 
-              <div class="setting-group full-width" data-tab="gamepad">
-                <section class="settings-page" data-page="gamepad-setup">
+              <section class="settings-page" data-page="gamepad-setup">
+                <div class="setting-group" data-tab="gamepad">
                   <h4>Gamepad Navigation</h4>
                   <label>
                     <span class="label-text">
@@ -836,829 +817,844 @@
                     </span>
                     <input type="checkbox" id="gamepadEnabled" checked="" />
                   </label>
-                </section>
-
-                <p id="gamepadDisabledNotice" class="hotkey-info gamepad-disabled-notice">
-                  Controller navigation is off.
-                  <button type="button" class="text-button" data-open-page="gamepad-setup">Open Setup</button>
-                  to enable it and edit navigation settings.
-                </p>
-                <div id="gamepadSettingsDetails">
-                  <section class="settings-page" data-page="gamepad-setup">
-                    <label>
-                      <span class="label-text">
-                        Activation Mode
-                        <div class="hotkey-info">How to activate gamepad text navigation</div>
-                      </span>
-                      <select id="gamepadActivationMode">
-                        <option value="modifier">Modifier (hold button + DPAD)</option>
-                        <option value="toggle">Toggle (press to enter/exit mode)</option>
-                      </select>
-                    </label>
-                    <h5 class="subsection-heading">Activation Methods</h5>
-                    <label>
-                      <span class="label-text">
-                        Enable Controller Activation
-                        <div class="hotkey-info">
-                          Enable modifier/toggle controller buttons for navigation activation (D-pad and other controls
-                          still work while navigation is active)
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadControllerEnabled" checked="" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Enable Keyboard Hotkey
-                        <div class="hotkey-info">Allow keyboard hotkey to toggle navigation mode</div>
-                      </span>
-                      <input type="checkbox" id="gamepadKeyboardEnabled" checked="" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Keyboard Toggle Hotkey
-                        <div class="hotkey-info">Keyboard shortcut to toggle gamepad navigation mode</div>
-                        <div
-                          id="gamepadkeyboard-ctrl-warning"
-                          class="hotkey-info ctrl-warning"
-                          style="display: none"
-                        >
-                          Warning: Ctrl key may interfere with game controls (text skipping)
-                        </div>
-                      </span>
-                      <div class="input-container">
-                        <input
-                          type="text"
-                          id="gamepadKeyboardHotkey"
-                          value="Alt+G"
-                          title="Click and press your desired shortcut (e.g., Alt+G). Avoid Ctrl in visual novels."
-                        />
-                      </div>
-                    </label>
-                  </section>
-
-                  <section class="settings-page" data-page="gamepad-quick-actions">
-                    <h4>Quick actions</h4>
-                    <p class="hotkey-info">While controller navigation is active, press Start to open your shortcuts.
-                      Use the D-pad or either stick to move, your Confirm button to select, and Cancel to go back.
-                      The same menu works with keyboard navigation using Tab.</p>
-                    <label>
-                      <span class="label-text">Open / close quick actions</span>
-                      <input type="text" id="gamepadQuickActionsButton" class="gamepad-binding-input" value="Start" readonly="" placeholder="Click and press a controller combo" />
-                      <input type="text" id="keyboardQuickActionsKey" class="keyboard-binding-input" value="Tab" readonly="" placeholder="Click and press a key" />
-                    </label>
-                    <p class="hotkey-info">Select the buttons to include. Move enabled shortcuts up or down to arrange your menu.
-                      Translate &amp; explain includes all the Text Feed explanation options; you can also add them directly.</p>
-                    <div id="quick-actions-choices"></div>
-                    <label>
-                      <span class="label-text">Custom AI question
-                        <span class="hotkey-info">Saved here so you can ask it from the controller without typing.</span>
-                      </span>
-                      <input type="text" id="gamepadQuickActionsQuestion" maxlength="4000" value="Explain this sentence in simpler terms." />
-                    </label>
-                  </section>
-                  <section class="settings-page" data-page="gamepad-bindings">
-                    <div class="gamepad-binding-hint">
-                      Click any binding slot to capture a controller combo or keyboard key. Press Backspace/Delete to
-                      disable a binding, or Esc to cancel.
-                    </div>
-                    <div class="binding-table-header" aria-hidden="true">
-                      <span>Action</span>
-                      <span>Controller</span>
-                      <span>Keyboard</span>
-                    </div>
-                    <label>
-                      <span class="label-text">
-                        Modifier Button
-                        <div class="hotkey-info">
-                          Hold this button while using DPAD to navigate (modifier mode only)
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadModifierButton"
-                        class="gamepad-binding-input"
-                        value="LB"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardModifierKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Toggle Button
-                        <div class="hotkey-info">Press to enter/exit navigation mode (toggle mode only)</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadToggleButton"
-                        class="gamepad-binding-input"
-                        value="Back"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardToggleKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Confirm Button
-                        <div class="hotkey-info">
-                          Press to confirm selection for yomitan lookup (optional - auto-confirm is enabled). This is
-                          the same button to mine in Yomitan.
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadConfirmButton"
-                        class="gamepad-binding-input"
-                        value="A"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardConfirmKey"
-                        class="keyboard-binding-input"
-                        value="Enter"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Cancel Button
-                        <div class="hotkey-info">Press to hide Yomitan Lookup Window.</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadCancelButton"
-                        class="gamepad-binding-input"
-                        value="B"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardCancelKey"
-                        class="keyboard-binding-input"
-                        value="Escape"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Forward Enter Button
-                        <div class="hotkey-info">Send Enter to the current GSM target window</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadForwardEnterButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardForwardEnterKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Forward Space Button
-                        <div class="hotkey-info">Send Space to the current GSM target window (advance text)</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadForwardSpaceButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardForwardSpaceKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Forward Ctrl Button
-                        <div class="hotkey-info">Send Ctrl to the current GSM target window (skip in many VNs)</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadForwardCtrlButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardForwardCtrlKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Forward Escape Button
-                        <div class="hotkey-info">Send Escape to the current GSM target window (menu/back)</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadForwardEscapeButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardForwardEscapeKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Forward Click Button
-                        <div class="hotkey-info">Left-click the top left corner of the current GSM target window</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadForwardClickButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardForwardClickKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Manual Overlay Scan Button
-                        <div class="hotkey-info">Trigger the same scan as GSM's Manual Overlay Scan hotkey</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadManualOverlayScanButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardManualOverlayScanKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Translation Button
-                        <div class="hotkey-info">
-                          Request an LLM translation or toggle its visibility, just like the hotkey in Widgets &amp;
-                          tools → Translation. Works without entering navigation mode.
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadTranslateButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Pause Button
-                        <div class="hotkey-info">
-                          While navigating, pause the text source so you can take your time with lookups. Press again to
-                          resume. Activating navigation is unaffected.
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadPauseToggleButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardPauseToggleKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Next Yomitan Entry Button
-                        <div class="hotkey-info">
-                          While the Yomitan popup is open, move to the next entry in the list
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNextEntryButton"
-                        class="gamepad-binding-input"
-                        value="RT"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNextEntryKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Previous Yomitan Entry Button
-                        <div class="hotkey-info">
-                          While the Yomitan popup is open, move to the previous entry in the list
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadPrevEntryButton"
-                        class="gamepad-binding-input"
-                        value="LT"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardPrevEntryKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Previous New / i+1 Jiten Word
-                        <div class="hotkey-info">
-                          While navigating, jump to the previous new or i+1 Jiten word (for example, bind to LB)
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadPrevJitenWordButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardPrevJitenWordKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Next New / i+1 Jiten Word
-                        <div class="hotkey-info">
-                          While navigating, jump to the next new or i+1 Jiten word (for example, bind to RB)
-                        </div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNextJitenWordButton"
-                        class="gamepad-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNextJitenWordKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <div class="hotkey-info">
-                      These word jumps need Jiten Reader highlighting and follow the Left/Right at an Edge setting. With
-                      no matching word, the selection stays put.
-                    </div>
-                    <label>
-                      <span class="label-text">
-                        Token Mode Toggle
-                        <div class="hotkey-info">Press to switch between character and token navigation</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadTokenModeToggleButton"
-                        class="gamepad-binding-input"
-                        value="Y"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardTokenModeToggleKey"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Mine Button
-                        <div class="hotkey-info">Press to mine the current Yomitan entry</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadMineButton"
-                        class="gamepad-binding-input"
-                        value="A"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardMineButton"
-                        class="keyboard-binding-input"
-                        value="Disabled"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <h5 class="subsection-heading">Navigation Bindings</h5>
-                    <div class="hotkey-info">
-                      Click a controller field, press an input or combo, then release to save. Generic controllers may
-                      show numbered buttons. Unmapped axis directions can also be assigned.
-                    </div>
-                    <div class="binding-table-header" aria-hidden="true">
-                      <span>Direction</span>
-                      <span>Controller</span>
-                      <span>Keyboard</span>
-                    </div>
-                    <label>
-                      <span class="label-text">
-                        Navigate Up
-                        <div class="hotkey-info">Move to the previous text block</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNavigateUp"
-                        class="gamepad-binding-input"
-                        value="DPad Up"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNavigateUp"
-                        class="keyboard-binding-input"
-                        value="↑"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Navigate Down
-                        <div class="hotkey-info">Move to the next text block</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNavigateDown"
-                        class="gamepad-binding-input"
-                        value="DPad Down"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNavigateDown"
-                        class="keyboard-binding-input"
-                        value="↓"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Navigate Left
-                        <div class="hotkey-info">Move cursor left</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNavigateLeft"
-                        class="gamepad-binding-input"
-                        value="DPad Left"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNavigateLeft"
-                        class="keyboard-binding-input"
-                        value="←"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Navigate Right
-                        <div class="hotkey-info">Move cursor right</div>
-                      </span>
-                      <input
-                        type="text"
-                        id="gamepadNavigateRight"
-                        class="gamepad-binding-input"
-                        value="DPad Right"
-                        placeholder="Click and press a controller combo"
-                        readonly=""
-                      />
-                      <input
-                        type="text"
-                        id="keyboardNavigateRight"
-                        class="keyboard-binding-input"
-                        value="→"
-                        placeholder="Click and press a key"
-                        readonly=""
-                      />
-                    </label>
-                  </section>
-
-                  <section class="settings-page" data-page="gamepad-navigation">
-                    <label>
-                      <span class="label-text">
-                        Token Navigation Mode
-                        <div class="hotkey-info">
-                          Navigate by tokenizer word units instead of individual characters. Use the Token Mode Toggle
-                          binding during navigation to switch modes.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadTokenMode" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Token/Furigana Backend
-                        <div class="hotkey-info">
-                          Choose whether tokenization/furigana uses overlay MeCab, overlay Sudachi (auto-downloads core
-                          dict), Yomitan bridge, Yomitan API, JitenAPI, or JPDB API
-                        </div>
-                      </span>
-                      <select id="gamepadTokenizerBackend">
-                        <option value="mecab">MeCab</option>
-                        <option value="sudachi">Sudachi (Auto-download)</option>
-                        <option value="yomitan-bridge">Yomitan Bridge (Overlay)</option>
-                        <option value="yomitan-api">Yomitan API (Setup Required)</option>
-                        <option value="jiten-api">JitenAPI</option>
-                        <option value="jpdb-api">JPDB API</option>
-                      </select>
-                    </label>
-                    <label id="gamepadSudachiDictionaryLabel" data-tokenizer-setting="sudachi">
-                      <span class="label-text">
-                        Sudachi Dictionary
-                        <div class="hotkey-info">
-                          Choose the Sudachi dictionary edition to auto-download. Core is the default balance; Small is
-                          the mini option; Full includes more proper nouns.
-                        </div>
-                      </span>
-                      <select id="gamepadSudachiDictionary">
-                        <option value="core">Core (Default)</option>
-                        <option value="small">Small (Mini)</option>
-                        <option value="full">Full</option>
-                      </select>
-                    </label>
-                    <label id="gamepadYomitanApiUrlLabel" data-tokenizer-setting="yomitan-url">
-                      <span class="label-text">
-                        Yomitan API URL
-                        <div class="hotkey-info">Base URL for Yomitan API (default: http://127.0.0.1:19633)</div>
-                      </span>
-                      <input type="text" id="gamepadYomitanApiUrl" value="http://127.0.0.1:19633" />
-                    </label>
-                    <label id="gamepadYomitanScanLengthLabel" data-tokenizer-setting="yomitan-scan">
-                      <span class="label-text">
-                        Yomitan Scan Length
-                        <div class="hotkey-info">
-                          scanLength sent to Yomitan /tokenize (higher can capture longer compounds)
-                        </div>
-                      </span>
-                      <input type="number" id="gamepadYomitanScanLength" value="10" min="1" max="100" step="1" />
-                    </label>
-                    <label id="gamepadJitenApiKeyLabel" data-tokenizer-setting="jiten-key">
-                      <span class="label-text">
-                        JitenAPI Key
-                        <div class="hotkey-info">Required for Jiten requests. Stored locally in overlay settings.</div>
-                      </span>
-                      <input type="password" id="gamepadJitenApiKey" value="" placeholder="Paste your X-Api-Key" />
-                    </label>
-                    <label id="gamepadJpdbApiKeyLabel" data-tokenizer-setting="jpdb-key">
-                      <span class="label-text">
-                        JPDB API Key
-                        <div class="hotkey-info">Required for JPDB parse API. Stored locally in overlay settings.</div>
-                      </span>
-                      <input type="password" id="gamepadJpdbApiKey" value="" placeholder="Paste your bearer token" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Auto-Confirm Selection
-                        <div class="hotkey-info">
-                          Automatically trigger Yomitan lookup when moving cursor via gamepad
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadAutoConfirmSelection" checked="" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Focus Overlay On Entry
-                        <div class="hotkey-info">
-                          Bring the overlay window to the foreground when gamepad navigation starts
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadFocusOverlayOnEntry" checked="" />
-                    </label>
-                    <h5 class="subsection-heading">Overlay Visibility</h5>
-                    <label>
-                      <span class="label-text">
-                        Show Token/Character Mode
-                        <div class="hotkey-info">
-                          Show the navigation mode indicator while gamepad navigation is active
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadShowModeIndicator" checked="" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Show Navigation Status
-                        <div class="hotkey-info">Show the bottom gamepad status line while navigation is active</div>
-                      </span>
-                      <input type="checkbox" id="gamepadShowNavigationStatus" checked="" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Navigation Repeat Delay (ms)
-                        <div class="hotkey-info">Initial delay before navigation repeats when holding direction</div>
-                      </span>
-                      <input type="number" id="gamepadRepeatDelay" value="400" min="100" max="1000" step="50" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Navigation Repeat Rate (ms)
-                        <div class="hotkey-info">Speed of repeated navigation when holding direction</div>
-                      </span>
-                      <input type="number" id="gamepadRepeatRate" value="150" min="50" max="500" step="25" />
-                    </label>
-                  </section>
-
-                  <section class="settings-page" data-page="gamepad-advanced">
-                    <h5 class="subsection-heading">Navigation Experiments</h5>
-                    <div class="hotkey-info">
-                      Mix these options using your existing buttons. Defaults preserve the original navigation. Try
-                      sentence jumps for dialogue, or spatial block hopping with nearest-point entry for menus.
-                    </div>
-                    <label>
-                      <span class="label-text">
-                        Hold Direction
-                        <div class="hotkey-info">
-                          Taps keep the current character/word step. After the repeat delay, left/right uses the
-                          selected jump. Acceleration applies to all directions and reaches a 50 ms interval after 1.2
-                          seconds of repeating.
-                        </div>
-                      </span>
-                      <select id="gamepadHoldNavigation">
-                        <option value="repeat">Normal repeat (default)</option>
-                        <option value="accelerate">Accelerating repeat</option>
-                        <option value="sentence">Jump to sentence starts</option>
-                        <option value="new">Jump to new Jiten words</option>
-                        <option value="highlighted">Jump to highlighted Jiten words</option>
-                        <option value="status-change">Jump to a different Jiten status</option>
-                      </select>
-                    </label>
-                    <div class="hotkey-info">
-                      Jiten jumps need Jiten Reader highlighting and reuse its current results. Without a matching
-                      target, normal movement is used. Sentence jumps use punctuation; abbreviations may count as
-                      sentence breaks.
-                    </div>
-                    <label>
-                      <span class="label-text">
-                        Left/Right at an Edge
-                        <div class="hotkey-info">
-                          Choose where horizontal movement wraps. Also limits held sentence/Jiten jumps; up/down can
-                          still leave the line or block.
-                        </div>
-                      </span>
-                      <select id="gamepadHorizontalWrap">
-                        <option value="adjacent">Continue to other blocks (default)</option>
-                        <option value="line">Wrap within the current line</option>
-                        <option value="block">Wrap within the current block</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Up/Down Movement
-                        <div class="hotkey-info">
-                          Direct hopping skips lines. Spatial hopping chooses a nearby block above/below, preferring the
-                          same column, and stops at screen edges.
-                        </div>
-                      </span>
-                      <select id="gamepadVerticalNavigation">
-                        <option value="lines">Lines, then blocks (default)</option>
-                        <option value="blocks">Whole blocks in reading order</option>
-                        <option value="spatial">Nearest block above/below</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Starting Position
-                        <div class="hotkey-info">
-                          On activation and entry into another block. First new starts at the first unknown Jiten word
-                          and resumes your cursor when reopening unchanged text. If Jiten is still parsing, it starts at
-                          the beginning and jumps when results arrive, unless you have navigated. Nearest point applies
-                          on block entry and uses the position you just left.
-                        </div>
-                      </span>
-                      <select id="gamepadInitialPosition">
-                        <option value="remember">Resume on activation; block start on entry (default)</option>
-                        <option value="start">Start of block</option>
-                        <option value="middle">Middle of block</option>
-                        <option value="first-new">First new Jiten word</option>
-                        <option value="nearest">Nearest point to previous position</option>
-                      </select>
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Left-Stick Speed Curve
-                        <div class="hotkey-info">
-                          Gentle tilt gives finer cursor control; full tilt moves twice as fast. The left stick still
-                          moves the cursor freely.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadAnalogAcceleration" />
-                    </label>
-                    <label>
-                      <span class="label-text">
-                        Block-Jump Trail
-                        <div class="hotkey-info">
-                          A short light streak connects the old and new cursor positions when changing blocks. Respects
-                          reduced-motion preferences.
-                        </div>
-                      </span>
-                      <input type="checkbox" id="gamepadBlockJumpAnimation" />
-                    </label>
-                  </section>
+                  <p id="gamepadDisabledNotice" class="hotkey-info gamepad-disabled-notice" hidden>
+                    Controller navigation is off. Enable it to edit navigation settings.
+                  </p>
                 </div>
-                <section class="settings-page" data-page="gamepad-devices">
-                  <h5 class="subsection-heading">Input Server Settings</h5>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Activation Methods</h4>
+                  <label>
+                    <span class="label-text">
+                      Activation Mode
+                      <div class="hotkey-info">How to activate gamepad text navigation</div>
+                    </span>
+                    <select id="gamepadActivationMode">
+                      <option value="modifier">Modifier (hold button + DPAD)</option>
+                      <option value="toggle">Toggle (press to enter/exit mode)</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Enable Controller Activation
+                      <div class="hotkey-info">
+                        Enable modifier/toggle controller buttons for navigation activation (D-pad and other controls
+                        still work while navigation is active)
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadControllerEnabled" checked="" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Enable Keyboard Hotkey
+                      <div class="hotkey-info">Allow keyboard hotkey to toggle navigation mode</div>
+                    </span>
+                    <input type="checkbox" id="gamepadKeyboardEnabled" checked="" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Keyboard Toggle Hotkey
+                      <div class="hotkey-info">Keyboard shortcut to toggle gamepad navigation mode</div>
+                      <div
+                        id="gamepadkeyboard-ctrl-warning"
+                        class="hotkey-info ctrl-warning"
+                        style="display: none"
+                      >
+                        Warning: Ctrl key may interfere with game controls (text skipping)
+                      </div>
+                    </span>
+                    <div class="input-container">
+                      <input
+                        type="text"
+                        id="gamepadKeyboardHotkey"
+                        value="Alt+G"
+                        title="Click and press your desired shortcut (e.g., Alt+G). Avoid Ctrl in visual novels."
+                      />
+                    </div>
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-page" data-page="gamepad-bindings">
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Activation and Selection</h4>
+                  <div class="gamepad-binding-hint">
+                    Click any binding slot to capture a controller combo or keyboard key. Press Backspace/Delete to
+                    disable a binding, or Esc to cancel.
+                  </div>
+                  <div class="binding-table-header" aria-hidden="true">
+                    <span>Action</span>
+                    <span>Controller</span>
+                    <span>Keyboard</span>
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Modifier Button
+                      <div class="hotkey-info">
+                        Hold this button while using DPAD to navigate (modifier mode only)
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadModifierButton"
+                      class="gamepad-binding-input"
+                      value="LB"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardModifierKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Toggle Button
+                      <div class="hotkey-info">Press to enter/exit navigation mode (toggle mode only)</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadToggleButton"
+                      class="gamepad-binding-input"
+                      value="Back"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardToggleKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Confirm Button
+                      <div class="hotkey-info">
+                        Press to confirm selection for yomitan lookup (optional - auto-confirm is enabled). This is
+                        the same button to mine in Yomitan.
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadConfirmButton"
+                      class="gamepad-binding-input"
+                      value="A"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardConfirmKey"
+                      class="keyboard-binding-input"
+                      value="Enter"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Cancel Button
+                      <div class="hotkey-info">Press to hide Yomitan Lookup Window.</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadCancelButton"
+                      class="gamepad-binding-input"
+                      value="B"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardCancelKey"
+                      class="keyboard-binding-input"
+                      value="Escape"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Game Input</h4>
+                  <div class="binding-table-header" aria-hidden="true">
+                    <span>Action</span>
+                    <span>Controller</span>
+                    <span>Keyboard</span>
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Forward Enter Button
+                      <div class="hotkey-info">Send Enter to the current GSM target window</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadForwardEnterButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardForwardEnterKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Forward Space Button
+                      <div class="hotkey-info">Send Space to the current GSM target window (advance text)</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadForwardSpaceButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardForwardSpaceKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Forward Ctrl Button
+                      <div class="hotkey-info">Send Ctrl to the current GSM target window (skip in many VNs)</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadForwardCtrlButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardForwardCtrlKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Forward Escape Button
+                      <div class="hotkey-info">Send Escape to the current GSM target window (menu/back)</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadForwardEscapeButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardForwardEscapeKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Forward Click Button
+                      <div class="hotkey-info">Left-click the top left corner of the current GSM target window</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadForwardClickButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardForwardClickKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Overlay Actions</h4>
+                  <div class="binding-table-header" aria-hidden="true">
+                    <span>Action</span>
+                    <span>Controller</span>
+                    <span>Keyboard</span>
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Manual Overlay Scan Button
+                      <div class="hotkey-info">Trigger the same scan as GSM's Manual Overlay Scan hotkey</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadManualOverlayScanButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardManualOverlayScanKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Translation Button
+                      <div class="hotkey-info">
+                        Request an LLM translation or toggle its visibility, just like the hotkey in Widgets &amp;
+                        tools → Translation. Works without entering navigation mode.
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadTranslateButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Pause Button
+                      <div class="hotkey-info">
+                        While navigating, pause the text source so you can take your time with lookups. Press again to
+                        resume. Activating navigation is unaffected.
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadPauseToggleButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardPauseToggleKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Dictionary and Mining</h4>
+                  <div class="binding-table-header" aria-hidden="true">
+                    <span>Action</span>
+                    <span>Controller</span>
+                    <span>Keyboard</span>
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Next Yomitan Entry Button
+                      <div class="hotkey-info">
+                        While the Yomitan popup is open, move to the next entry in the list
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNextEntryButton"
+                      class="gamepad-binding-input"
+                      value="RT"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNextEntryKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Previous Yomitan Entry Button
+                      <div class="hotkey-info">
+                        While the Yomitan popup is open, move to the previous entry in the list
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadPrevEntryButton"
+                      class="gamepad-binding-input"
+                      value="LT"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardPrevEntryKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Previous New / i+1 Jiten Word
+                      <div class="hotkey-info">
+                        While navigating, jump to the previous new or i+1 Jiten word (for example, bind to LB)
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadPrevJitenWordButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardPrevJitenWordKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Next New / i+1 Jiten Word
+                      <div class="hotkey-info">
+                        While navigating, jump to the next new or i+1 Jiten word (for example, bind to RB)
+                      </div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNextJitenWordButton"
+                      class="gamepad-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNextJitenWordKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <div class="hotkey-info">
+                    These word jumps need Jiten Reader highlighting and follow the Left/Right at an Edge setting. With
+                    no matching word, the selection stays put.
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Token Mode Toggle
+                      <div class="hotkey-info">Press to switch between character and token navigation</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadTokenModeToggleButton"
+                      class="gamepad-binding-input"
+                      value="Y"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardTokenModeToggleKey"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Mine Button
+                      <div class="hotkey-info">Press to mine the current Yomitan entry</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadMineButton"
+                      class="gamepad-binding-input"
+                      value="A"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardMineButton"
+                      class="keyboard-binding-input"
+                      value="Disabled"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Navigation Bindings</h4>
+                  <div class="hotkey-info">
+                    Click a controller field, press an input or combo, then release to save. Generic controllers may
+                    show numbered buttons. Unmapped axis directions can also be assigned.
+                  </div>
+                  <div class="binding-table-header" aria-hidden="true">
+                    <span>Direction</span>
+                    <span>Controller</span>
+                    <span>Keyboard</span>
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Navigate Up
+                      <div class="hotkey-info">Move to the previous text block</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNavigateUp"
+                      class="gamepad-binding-input"
+                      value="DPad Up"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNavigateUp"
+                      class="keyboard-binding-input"
+                      value="↑"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Navigate Down
+                      <div class="hotkey-info">Move to the next text block</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNavigateDown"
+                      class="gamepad-binding-input"
+                      value="DPad Down"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNavigateDown"
+                      class="keyboard-binding-input"
+                      value="↓"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Navigate Left
+                      <div class="hotkey-info">Move cursor left</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNavigateLeft"
+                      class="gamepad-binding-input"
+                      value="DPad Left"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNavigateLeft"
+                      class="keyboard-binding-input"
+                      value="←"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Navigate Right
+                      <div class="hotkey-info">Move cursor right</div>
+                    </span>
+                    <input
+                      type="text"
+                      id="gamepadNavigateRight"
+                      class="gamepad-binding-input"
+                      value="DPad Right"
+                      placeholder="Click and press a controller combo"
+                      readonly=""
+                    />
+                    <input
+                      type="text"
+                      id="keyboardNavigateRight"
+                      class="keyboard-binding-input"
+                      value="→"
+                      placeholder="Click and press a key"
+                      readonly=""
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-page" data-page="gamepad-navigation">
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Text Selection</h4>
+                  <label>
+                    <span class="label-text">
+                      Token Navigation Mode
+                      <div class="hotkey-info">
+                        Navigate by tokenizer word units instead of individual characters. Use the Token Mode Toggle
+                        binding during navigation to switch modes.
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadTokenMode" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Token/Furigana Backend
+                      <div class="hotkey-info">
+                        Choose whether tokenization/furigana uses the shared Sudachi dictionary, Yomitan bridge, Yomitan API, JitenAPI, or JPDB API
+                      </div>
+                    </span>
+                    <select id="gamepadTokenizerBackend">
+                      <option value="sudachi">Sudachi (Shared dictionary)</option>
+                      <option value="yomitan-bridge">Yomitan Bridge (Overlay)</option>
+                      <option value="yomitan-api">Yomitan API (Setup Required)</option>
+                      <option value="jiten-api">JitenAPI</option>
+                      <option value="jpdb-api">JPDB API</option>
+                    </select>
+                  </label>
+                  <label id="gamepadSudachiDictionaryLabel" data-tokenizer-setting="sudachi">
+                    <span class="label-text">
+                      Sudachi Dictionary
+                      <div class="hotkey-info">
+                        Choose the shared Sudachi dictionary edition, then use Download / Retry below. Small is
+                        the mini option; Full includes more proper nouns.
+                      </div>
+                    </span>
+                    <select id="gamepadSudachiDictionary">
+                      <option value="small">Small (Default)</option>
+                      <option value="core">Core</option>
+                      <option value="full">Full</option>
+                    </select>
+                  </label>
+                  <label id="gamepadYomitanApiUrlLabel" data-tokenizer-setting="yomitan-url">
+                    <span class="label-text">
+                      Yomitan API URL
+                      <div class="hotkey-info">Base URL for Yomitan API (default: http://127.0.0.1:19633)</div>
+                    </span>
+                    <input type="text" id="gamepadYomitanApiUrl" value="http://127.0.0.1:19633" />
+                  </label>
+                  <label id="gamepadYomitanScanLengthLabel" data-tokenizer-setting="yomitan-scan">
+                    <span class="label-text">
+                      Yomitan Scan Length
+                      <div class="hotkey-info">
+                        scanLength sent to Yomitan /tokenize (higher can capture longer compounds)
+                      </div>
+                    </span>
+                    <input type="number" id="gamepadYomitanScanLength" value="10" min="1" max="100" step="1" />
+                  </label>
+                  <label id="gamepadJitenApiKeyLabel" data-tokenizer-setting="jiten-key">
+                    <span class="label-text">
+                      JitenAPI Key
+                      <div class="hotkey-info">Required for Jiten requests. Stored locally in overlay settings.</div>
+                    </span>
+                    <input type="password" id="gamepadJitenApiKey" value="" placeholder="Paste your X-Api-Key" />
+                  </label>
+                  <label id="gamepadJpdbApiKeyLabel" data-tokenizer-setting="jpdb-key">
+                    <span class="label-text">
+                      JPDB API Key
+                      <div class="hotkey-info">Required for JPDB parse API. Stored locally in overlay settings.</div>
+                    </span>
+                    <input type="password" id="gamepadJpdbApiKey" value="" placeholder="Paste your bearer token" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Auto-Confirm Selection
+                      <div class="hotkey-info">
+                        Automatically trigger Yomitan lookup when moving cursor via gamepad
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadAutoConfirmSelection" checked="" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Focus Overlay On Entry
+                      <div class="hotkey-info">
+                        Bring the overlay window to the foreground when gamepad navigation starts
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadFocusOverlayOnEntry" checked="" />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Overlay Visibility</h4>
+                  <label>
+                    <span class="label-text">
+                      Show Token/Character Mode
+                      <div class="hotkey-info">
+                        Show the navigation mode indicator while gamepad navigation is active
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadShowModeIndicator" checked="" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Show Navigation Status
+                      <div class="hotkey-info">Show the bottom gamepad status line while navigation is active</div>
+                    </span>
+                    <input type="checkbox" id="gamepadShowNavigationStatus" checked="" />
+                  </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Navigation Repeat</h4>
+                  <label>
+                    <span class="label-text">
+                      Navigation Repeat Delay (ms)
+                      <div class="hotkey-info">Initial delay before navigation repeats when holding direction</div>
+                    </span>
+                    <input type="number" id="gamepadRepeatDelay" value="400" min="100" max="1000" step="50" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Navigation Repeat Rate (ms)
+                      <div class="hotkey-info">Speed of repeated navigation when holding direction</div>
+                    </span>
+                    <input type="number" id="gamepadRepeatRate" value="150" min="50" max="500" step="25" />
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-page" data-page="gamepad-advanced">
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Navigation Experiments</h4>
+                  <div class="hotkey-info">
+                    Mix these options using your existing buttons. Defaults preserve the original navigation. Try
+                    sentence jumps for dialogue, or spatial block hopping with nearest-point entry for menus.
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Hold Direction
+                      <div class="hotkey-info">
+                        Taps keep the current character/word step. After the repeat delay, left/right uses the
+                        selected jump. Acceleration applies to all directions and reaches a 50 ms interval after 1.2
+                        seconds of repeating.
+                      </div>
+                    </span>
+                    <select id="gamepadHoldNavigation">
+                      <option value="repeat">Normal repeat (default)</option>
+                      <option value="accelerate">Accelerating repeat</option>
+                      <option value="sentence">Jump to sentence starts</option>
+                      <option value="new">Jump to new Jiten words</option>
+                      <option value="highlighted">Jump to highlighted Jiten words</option>
+                      <option value="status-change">Jump to a different Jiten status</option>
+                    </select>
+                  </label>
+                  <div class="hotkey-info">
+                    Jiten jumps need Jiten Reader highlighting and reuse its current results. Without a matching
+                    target, normal movement is used. Sentence jumps use punctuation; abbreviations may count as
+                    sentence breaks.
+                  </div>
+                  <label>
+                    <span class="label-text">
+                      Left/Right at an Edge
+                      <div class="hotkey-info">
+                        Choose where horizontal movement wraps. Also limits held sentence/Jiten jumps; up/down can
+                        still leave the line or block.
+                      </div>
+                    </span>
+                    <select id="gamepadHorizontalWrap">
+                      <option value="adjacent">Continue to other blocks (default)</option>
+                      <option value="line">Wrap within the current line</option>
+                      <option value="block">Wrap within the current block</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Up/Down Movement
+                      <div class="hotkey-info">
+                        Direct hopping skips lines. Spatial hopping chooses a nearby block above/below, preferring the
+                        same column, and stops at screen edges.
+                      </div>
+                    </span>
+                    <select id="gamepadVerticalNavigation">
+                      <option value="lines">Lines, then blocks (default)</option>
+                      <option value="blocks">Whole blocks in reading order</option>
+                      <option value="spatial">Nearest block above/below</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Starting Position
+                      <div class="hotkey-info">
+                        On activation and entry into another block. First new starts at the first unknown Jiten word
+                        and resumes your cursor when reopening unchanged text. If Jiten is still parsing, it starts at
+                        the beginning and jumps when results arrive, unless you have navigated. Nearest point applies
+                        on block entry and uses the position you just left.
+                      </div>
+                    </span>
+                    <select id="gamepadInitialPosition">
+                      <option value="remember">Resume on activation; block start on entry (default)</option>
+                      <option value="start">Start of block</option>
+                      <option value="middle">Middle of block</option>
+                      <option value="first-new">First new Jiten word</option>
+                      <option value="nearest">Nearest point to previous position</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Left-Stick Speed Curve
+                      <div class="hotkey-info">
+                        Gentle tilt gives finer cursor control; full tilt moves twice as fast. The left stick still
+                        moves the cursor freely.
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadAnalogAcceleration" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Block-Jump Trail
+                      <div class="hotkey-info">
+                        A short light streak connects the old and new cursor positions when changing blocks. Respects
+                        reduced-motion preferences.
+                      </div>
+                    </span>
+                    <input type="checkbox" id="gamepadBlockJumpAnimation" />
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-page" data-page="gamepad-devices">
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Input Server Settings</h4>
                   <div id="windows-gamepad-listeners">
                     <label>
                       <span class="label-text">
@@ -1700,6 +1696,9 @@
                     </span>
                     <span id="gamepadServerStatus" class="status-pill">Checking...</span>
                   </label>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Controllers</h4>
                   <label>
                     <span class="label-text">
                       Gamepad Status
@@ -1717,6 +1716,9 @@
                       <div id="gamepadIgnoredDeviceList" class="gamepad-device-list"></div>
                     </div>
                   </div>
+                </div>
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Input Test</h4>
                   <label>
                     <span class="label-text">
                       Input Test
@@ -1736,8 +1738,31 @@
                       No input events yet.
                     </div>
                   </div>
-                </section>
-              </div>
+                </div>
+              </section>
+
+              <section class="settings-page" data-page="gamepad-quick-actions">
+                <div class="setting-group" data-tab="gamepad">
+                  <h4>Quick actions</h4>
+                  <p class="hotkey-info">While controller navigation is active, press Start to open your shortcuts.
+                    Use the D-pad or either stick to move, your Confirm button to select, and Cancel to go back.
+                    The same menu works with keyboard navigation using Tab.</p>
+                  <label>
+                    <span class="label-text">Open / close quick actions</span>
+                    <input type="text" id="gamepadQuickActionsButton" class="gamepad-binding-input" value="Start" readonly="" placeholder="Click and press a controller combo" />
+                    <input type="text" id="keyboardQuickActionsKey" class="keyboard-binding-input" value="Tab" readonly="" placeholder="Click and press a key" />
+                  </label>
+                  <p class="hotkey-info">Select the buttons to include. Move enabled shortcuts up or down to arrange your menu.
+                    Translate &amp; explain includes all the Text Feed explanation options; you can also add them directly.</p>
+                  <div id="quick-actions-choices"></div>
+                  <label>
+                    <span class="label-text">Custom AI question
+                      <span class="hotkey-info">Saved here so you can ask it from the controller without typing.</span>
+                    </span>
+                    <input type="text" id="gamepadQuickActionsQuestion" maxlength="4000" value="Explain this sentence in simpler terms." />
+                  </label>
+                </div>
+              </section>
 
               <!-- Widgets & tools -->
 
@@ -2097,6 +2122,16 @@
                     </span>
                     <input type="checkbox" id="vnGuideAutoAdvance" checked="" />
                   </label>
+                  <label>
+                    <span class="label-text">
+                      Click through overlay text during choices
+                      <div class="hotkey-info">
+                        Send clicks to the game while VN Guide detects a choice. Your usual mouse setting resumes
+                        when the choice clears.
+                      </div>
+                    </span>
+                    <input type="checkbox" id="vnGuideClickThroughOnChoice" checked="" />
+                  </label>
                   <p class="hotkey-info">
                     The guide stays available when manual mode hides the lookup overlay. Detection needs overlay OCR
                     coordinates with multiple separated options on screen. Short dialogue matches, text hooks alone, and
@@ -2229,6 +2264,7 @@
                     </span>
                     <select id="dictionaryReaderSelection">
                       <option value="yomitan">Yomitan</option>
+                      <option value="owotan">OwOtan</option>
                       <option value="hachidori">Hachidori</option>
                     </select>
                   </label>
@@ -2258,13 +2294,11 @@
                     <span class="label-text">
                       Token/Furigana Backend
                       <div class="hotkey-info">
-                        Choose whether tokenization/furigana uses overlay MeCab, overlay Sudachi (auto-downloads core
-                        dict), Yomitan bridge, Yomitan API, JitenAPI, or JPDB API
+                        Choose whether tokenization/furigana uses the shared Sudachi dictionary, Yomitan bridge, Yomitan API, JitenAPI, or JPDB API
                       </div>
                     </span>
                     <select id="furiganaTokenizerBackend">
-                      <option value="mecab">MeCab</option>
-                      <option value="sudachi">Sudachi (Auto-download)</option>
+                      <option value="sudachi">Sudachi (Shared dictionary)</option>
                       <option value="yomitan-bridge">Yomitan Bridge (Overlay)</option>
                       <option value="yomitan-api">Yomitan API (Setup Required)</option>
                       <option value="jiten-api">JitenAPI</option>
@@ -2277,7 +2311,6 @@
                       <div class="hotkey-info">If the selected backend fails, retry with this local provider.</div>
                     </span>
                     <select id="furiganaLocalTokenizerFallbackBackend">
-                      <option value="mecab">MeCab</option>
                       <option value="sudachi">Sudachi</option>
                     </select>
                   </label>
@@ -2285,16 +2318,20 @@
                     <span class="label-text">
                       Sudachi Dictionary
                       <div class="hotkey-info">
-                        Choose the Sudachi dictionary edition to auto-download. Core is the default balance; Small is
+                        Choose the shared Sudachi dictionary edition, then use Download / Retry below. Small is
                         the mini option; Full includes more proper nouns.
                       </div>
                     </span>
                     <select id="furiganaSudachiDictionary">
-                      <option value="core">Core (Default)</option>
-                      <option value="small">Small (Mini)</option>
+                      <option value="small">Small (Default)</option>
+                      <option value="core">Core</option>
                       <option value="full">Full</option>
                     </select>
                   </label>
+                  <div data-tokenizer-setting="sudachi">
+                    <button id="sudachiSetupRetry" type="button">Download / Retry Japanese dictionary</button>
+                    <p id="sudachiSetupStatus" role="status">Checking Japanese dictionary setup...</p>
+                  </div>
                   <div
                     id="sudachiProgressContainer"
                     class="sudachi-progress-container"

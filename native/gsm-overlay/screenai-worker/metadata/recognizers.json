@@ -1,0 +1,364 @@
+{
+  "arab": {
+    "symbol_right_offset": {
+      "scale": 0.12509194016456604,
+      "zero_point": 94
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.12509194016456604,
+      "zero_point": 94
+    },
+    "symbol_height": {
+      "scale": 0.12509194016456604,
+      "zero_point": 94
+    },
+    "symbol_top": {
+      "scale": 0.12509194016456604,
+      "zero_point": 94
+    }
+  },
+  "bede": {
+    "symbol_right_offset": {
+      "scale": 0.11944036185741425,
+      "zero_point": 93
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.11944036185741425,
+      "zero_point": 93
+    },
+    "symbol_height": {
+      "scale": 0.11944036185741425,
+      "zero_point": 93
+    },
+    "symbol_top": {
+      "scale": 0.11944036185741425,
+      "zero_point": 93
+    }
+  },
+  "beng_deva_gujr_guru": {
+    "symbol_right_offset": {
+      "scale": 0.11131364107131958,
+      "zero_point": 87
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.11131364107131958,
+      "zero_point": 87
+    },
+    "symbol_height": {
+      "scale": 0.11131364107131958,
+      "zero_point": 87
+    },
+    "symbol_top": {
+      "scale": 0.11131364107131958,
+      "zero_point": 87
+    }
+  },
+  "cyrl": {
+    "symbol_right_offset": {
+      "scale": 0.11047814786434174,
+      "zero_point": 101
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.11047814786434174,
+      "zero_point": 101
+    },
+    "symbol_height": {
+      "scale": 0.11047814786434174,
+      "zero_point": 101
+    },
+    "symbol_top": {
+      "scale": 0.11047814786434174,
+      "zero_point": 101
+    }
+  },
+  "geor": {
+    "symbol_right_offset": {
+      "scale": 0.12953004240989685,
+      "zero_point": 80
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.12953004240989685,
+      "zero_point": 80
+    },
+    "symbol_height": {
+      "scale": 0.12953004240989685,
+      "zero_point": 80
+    },
+    "symbol_top": {
+      "scale": 0.12953004240989685,
+      "zero_point": 80
+    }
+  },
+  "gocr_mobile_und": {
+    "symbol_right_offset": {
+      "scale": 0.092661052942276,
+      "zero_point": 83
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "direction_gates": {
+      "scale": 0.00390625,
+      "zero_point": 0
+    },
+    "direction_activations": {
+      "scale": 0.04349136725068092,
+      "zero_point": 72
+    },
+    "content_type_activations": {
+      "scale": 0.11287660151720047,
+      "zero_point": 128
+    },
+    "script_gates": {
+      "scale": 0.00390625,
+      "zero_point": 0
+    },
+    "symbol_left_offset": {
+      "scale": 0.092661052942276,
+      "zero_point": 83
+    },
+    "script_activations": {
+      "scale": 0.04590161517262459,
+      "zero_point": 109
+    },
+    "symbol_height": {
+      "scale": 0.092661052942276,
+      "zero_point": 83
+    },
+    "content_type_gates": {
+      "scale": 0.00390625,
+      "zero_point": 0
+    },
+    "symbol_top": {
+      "scale": 0.092661052942276,
+      "zero_point": 83
+    }
+  },
+  "grek": {
+    "symbol_right_offset": {
+      "scale": 0.1239224299788475,
+      "zero_point": 85
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.1239224299788475,
+      "zero_point": 85
+    },
+    "symbol_height": {
+      "scale": 0.1239224299788475,
+      "zero_point": 85
+    },
+    "symbol_top": {
+      "scale": 0.1239224299788475,
+      "zero_point": 85
+    }
+  },
+  "gujr": {
+    "symbol_right_offset": {
+      "scale": 0.12539982795715332,
+      "zero_point": 75
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.12539982795715332,
+      "zero_point": 75
+    },
+    "symbol_height": {
+      "scale": 0.12539982795715332,
+      "zero_point": 75
+    },
+    "symbol_top": {
+      "scale": 0.12539982795715332,
+      "zero_point": 75
+    }
+  },
+  "hanijpan": {
+    "symbol_right_offset": {
+      "scale": 0.1334519386291504,
+      "zero_point": 78
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.1334519386291504,
+      "zero_point": 78
+    },
+    "symbol_height": {
+      "scale": 0.1334519386291504,
+      "zero_point": 78
+    },
+    "symbol_top": {
+      "scale": 0.1334519386291504,
+      "zero_point": 78
+    }
+  },
+  "hebr": {
+    "symbol_right_offset": {
+      "scale": 0.10863061994314194,
+      "zero_point": 82
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.10863061994314194,
+      "zero_point": 82
+    },
+    "symbol_height": {
+      "scale": 0.10863061994314194,
+      "zero_point": 82
+    },
+    "symbol_top": {
+      "scale": 0.10863061994314194,
+      "zero_point": 82
+    }
+  },
+  "khmr_laoo_thai": {
+    "symbol_right_offset": {
+      "scale": 0.09567712247371674,
+      "zero_point": 91
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "direction_gates": {
+      "scale": 0.00390625,
+      "zero_point": 0
+    },
+    "direction_activations": {
+      "scale": 0.054805971682071686,
+      "zero_point": 60
+    },
+    "symbol_left_offset": {
+      "scale": 0.09567712247371674,
+      "zero_point": 91
+    },
+    "symbol_height": {
+      "scale": 0.09567712247371674,
+      "zero_point": 91
+    },
+    "symbol_top": {
+      "scale": 0.09567712247371674,
+      "zero_point": 91
+    }
+  },
+  "knda_sinh_telu": {
+    "symbol_right_offset": {
+      "scale": 0.10287635028362274,
+      "zero_point": 88
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.10287635028362274,
+      "zero_point": 88
+    },
+    "symbol_height": {
+      "scale": 0.10287635028362274,
+      "zero_point": 88
+    },
+    "symbol_top": {
+      "scale": 0.10287635028362274,
+      "zero_point": 88
+    }
+  },
+  "kore": {
+    "symbol_right_offset": {
+      "scale": 0.13141639530658722,
+      "zero_point": 84
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.13141639530658722,
+      "zero_point": 84
+    },
+    "symbol_height": {
+      "scale": 0.13141639530658722,
+      "zero_point": 84
+    },
+    "symbol_top": {
+      "scale": 0.13141639530658722,
+      "zero_point": 84
+    }
+  },
+  "mlym": {
+    "symbol_right_offset": {
+      "scale": 0.13084498047828674,
+      "zero_point": 87
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.13084498047828674,
+      "zero_point": 87
+    },
+    "symbol_height": {
+      "scale": 0.13084498047828674,
+      "zero_point": 87
+    },
+    "symbol_top": {
+      "scale": 0.13084498047828674,
+      "zero_point": 87
+    }
+  },
+  "taml": {
+    "symbol_right_offset": {
+      "scale": 0.11516798287630081,
+      "zero_point": 88
+    },
+    "decode_logits": {
+      "scale": 0.0784313753247261,
+      "zero_point": 128
+    },
+    "symbol_left_offset": {
+      "scale": 0.11516798287630081,
+      "zero_point": 88
+    },
+    "symbol_height": {
+      "scale": 0.11516798287630081,
+      "zero_point": 88
+    },
+    "symbol_top": {
+      "scale": 0.11516798287630081,
+      "zero_point": 88
+    }
+  }
+}

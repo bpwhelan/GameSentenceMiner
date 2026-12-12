@@ -33,17 +33,26 @@ document.querySelectorAll("[data-doc-key]").forEach((button) => {
 });
 
 let mainBoxStartupWarningAcknowledged = false;
+const dictionarySettingsInDesktop = window.gsmEnv?.shell === "tauri";
+if (dictionarySettingsInDesktop) {
+  document.querySelector('[data-page="system-dictionary"]')?.remove();
+  document.getElementById("openYomitanSettings")?.remove();
+  document.getElementById("openJitenReaderSettings")?.closest("label")?.remove();
+}
+
 function syncDictionaryReaderUi() {
-  const reader = document.getElementById("dictionaryReaderSelection").value === "hachidori" ? "Hachidori" : "Yomitan";
+  const reader = document.getElementById("dictionaryReaderSelection")?.selectedOptions[0]?.textContent || "Yomitan";
   document.querySelectorAll("[data-dictionary-settings-label]").forEach((label) => {
     label.textContent = `${reader} Settings${label.dataset.dictionarySettingsLabel}`;
   });
 }
 
 ipcRenderer.on("select-settings-tab", (_event, tab) => {
-  if (tab === "system") updateSettingsTabVisibility("system-dictionary");
+  const aliases = { system: dictionarySettingsInDesktop ? "system-tokenizer" : "system-dictionary", lookup: "reading-jiten", hotkeys: "interaction-hotkeys", general: "overview-start" };
+  if (typeof tab === "string" && tab) updateSettingsTabVisibility(aliases[tab] || tab);
 });
 ipcRenderer.on("dictionary-reader-switching", (_event, switching) => {
+  if (dictionarySettingsInDesktop) return;
   document.getElementById("dictionaryReaderSelection").disabled = switching;
   document.getElementById("openDictionarySettings").disabled = switching;
   document.getElementById("openYomitanSettings").disabled = switching;
@@ -51,7 +60,11 @@ ipcRenderer.on("dictionary-reader-switching", (_event, switching) => {
     ? "Switching dictionary reader…"
     : "Manage dictionaries, appearance, and lookup behavior for the selected reader.";
 });
-document.getElementById("openDictionarySettings").addEventListener("click", () => {
+ipcRenderer.on("dictionary-reader-error", (_event, message) => {
+  if (dictionarySettingsInDesktop) return;
+  document.getElementById("dictionaryReaderStatus").textContent = String(message || "Could not switch dictionary reader.");
+});
+document.getElementById("openDictionarySettings")?.addEventListener("click", () => {
   ipcRenderer.send("open-yomitan-settings");
 });
 let overlayProfileState = {
@@ -176,65 +189,27 @@ function acknowledgeMainBoxStartupWarning() {
 
 async function applyPlatformSpecifics() {
   const platform = await ipcRenderer.invoke("get-effective-platform");
-  document.getElementById("windows-gamepad-listeners").hidden = process.platform !== "win32";
+  document.getElementById("windows-gamepad-listeners").hidden = (window.gsmEnv?.platform || globalThis.process?.platform) !== "win32";
 
-  // Settings that are not supported on Linux
-  const disabledOnLinuxSettings = [];
-
-  // Immediately disable listed settings when running on Linux so UI is non-interactive
-  if (platform === "linux") {
-    disabledOnLinuxSettings.forEach((settingId) => {
-      const el = document.getElementById(settingId);
-      if (el) {
-        el.disabled = true;
-        el.title = "This setting is disabled on Linux.";
-      }
-    });
-  }
-
-  // Hide Text Offset group on Windows
   GSMSettingsNavigation.setPageAvailable("capture-alignment", platform !== "win32");
-  if (platform === "win32") {
-    const textOffsetGroup = document.getElementById("text-offset-group");
-    if (textOffsetGroup) {
-      textOffsetGroup.style.display = "none";
+  const textOffsetGroup = document.getElementById("text-offset-group");
+  if (textOffsetGroup) textOffsetGroup.style.display = platform === "win32" ? "none" : "";
+  const magpieLabel = document.getElementById("magpie-compatibility-label");
+  if (magpieLabel) magpieLabel.style.display = platform === "win32" ? "" : "none";
+  const manualModeCheckbox = document.getElementById("manualMode");
+  if (manualModeCheckbox) {
+    const locked = platform !== "win32" && !(platform === "linux" && window.gsmEnv?.shell === "tauri");
+    if (locked) {
+      if (settingBindingMap.has("manualMode")) setSettingValueWithoutPersist("manualMode", true);
+      else manualModeCheckbox.checked = true;
     }
-  }
-
-  // Hide Magpie compatibility settings on non-Windows
-  if (platform !== "win32") {
-    const magpieLabel = document.getElementById("magpie-compatibility-label");
-    if (magpieLabel) {
-      magpieLabel.style.display = "none";
-    }
-
-    // Enforce manual mode on non-windows
-    const manualModeCheckbox = document.getElementById("manualMode");
-    if (manualModeCheckbox) {
-      if (settingBindingMap.has("manualMode")) {
-        setSettingValueWithoutPersist("manualMode", true);
-      } else {
-        manualModeCheckbox.checked = true;
-      }
-      manualModeCheckbox.disabled = true;
-      const manualModeLabel = manualModeCheckbox.closest("label");
-      if (manualModeLabel) {
-        manualModeLabel.title = "Push to Show is required on Linux and macOS.";
-      }
-    }
-  } else {
-    const manualModeCheckbox = document.getElementById("manualMode");
-    if (manualModeCheckbox) {
-      manualModeCheckbox.disabled = false;
-      const manualModeLabel = manualModeCheckbox.closest("label");
-      if (manualModeLabel) {
-        manualModeLabel.title = "";
-      }
-    }
+    manualModeCheckbox.disabled = locked;
+    const label = manualModeCheckbox.closest("label");
+    if (label) label.title = locked ? "Push to Show is required on this platform." : "";
   }
 
   const platformOverrideInput = document.getElementById("platform-override");
-  const derivedPlatformOverride = platform !== process.platform ? platform : null;
+  const derivedPlatformOverride = platform !== (window.gsmEnv?.platform || globalThis.process?.platform) ? platform : null;
   if (platformOverrideInput) {
     platformOverrideInput.value = derivedPlatformOverride || "null";
   }

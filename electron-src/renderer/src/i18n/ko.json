@@ -1,5 +1,117 @@
 {
+  "remoteCapture": {
+    "title": "원격 캡처",
+    "help": "신뢰할 수 있는 네트워크에서 Android 또는 Steam Deck의 GSM Remote로 연결한 다음, 여기에서 각 기기를 한 번 승인하세요.",
+    "pair": "데스크톱 주소: {address} · 포트: {port}",
+    "lanAddress": "데스크톱의 Wi-Fi 주소",
+    "forget": "페어링된 기기 모두 삭제",
+    "forgotten": "다음 연결 시 기기를 다시 승인해야 합니다."
+  },
+  "nativeReplay": {
+    "settingsTitle": "캡처/OBS",
+    "settingsDescription": "녹화 방식을 선택하고 화질, 해상도, 리플레이 길이를 설정하세요.",
+    "nextCapture": "영상 및 오디오 변경 사항은 다음 캡처를 시작할 때 적용됩니다.",
+    "videoPreset": "영상 프리셋",
+    "lowPower": "저전력",
+    "balanced": "균형",
+    "animated": "움직임이 많은 게임",
+    "custom": "사용자 지정",
+    "fps": "프레임 속도(FPS)",
+    "resolution": "최대 영상 높이",
+    "sourceSize": "원본 해상도",
+    "heightPixels": "{height}p",
+    "quality": "화질",
+    "highQuality": "고화질",
+    "standardQuality": "표준",
+    "compactQuality": "작은 파일",
+    "customCrf": "사용자 지정(CRF {crf})",
+    "captureAudio": "오디오 녹음",
+    "replayHeading": "리플레이 버퍼",
+    "sharedReplay": "두 녹화 방식이 이 설정을 공유합니다. 네이티브 캡처는 최대 한 시간까지 보관합니다. 저장한 길이는 다음 버퍼부터 적용됩니다.",
+    "enableBuffer": "리플레이 버퍼 사용",
+    "manageBuffer": "버퍼 자동 시작 및 중지",
+    "bufferLength": "리플레이 길이(초)",
+    "matchPriority": "창 일치 우선순위",
+    "matchTitle": "창 제목이 일치해야 함",
+    "matchExecutable": "제목 우선, 없으면 같은 실행 파일",
+    "matchClass": "제목 우선, 없으면 같은 유형의 창",
+    "preview": "캡처 미리보기",
+    "editCrop": "출력 자르기",
+    "cropBlackBars": "검은 여백 자르기",
+    "sideBars": "{game} 화면 좌우에 검은 여백이 있습니다",
+    "topBottomBars": "{game} 화면 위아래에 검은 여백이 있습니다",
+    "bordersAround": "{game} 화면 가장자리에 검은 여백이 있습니다",
+    "cropToAspect": "{aspect}(으)로 자르기",
+    "keepFullFrame": "전체 화면 유지",
+    "pictureFillsFrame": "{game} 화면이 이제 캡처 창 전체를 채웁니다",
+    "restoreFullAspect": "전체 {aspect} 화면으로 복원",
+    "keepCurrentCrop": "현재 자르기 유지",
+    "cropSuggestionFailed": "자르기를 적용할 수 없습니다. 캡처 미리보기를 확인한 후 다시 시도하세요.",
+    "noBlackBars": "양쪽의 검은 여백을 명확하게 감지하지 못했습니다. 자를 영역을 직접 조정할 수 있습니다.",
+    "fullSource": "전체 캡처 원본",
+    "resizeCrop": "네 모서리 중 하나를 드래그해 자르기 영역을 조정하거나 각 가장자리에서 자를 픽셀 수를 입력하세요.",
+    "left": "왼쪽",
+    "right": "오른쪽",
+    "top": "위",
+    "bottom": "아래",
+    "dimensions": "{width} × {height} px",
+    "invalidCrop": "최소 2 × 2픽셀을 남겨 주세요.",
+    "resetCrop": "전체 화면 사용",
+    "applyCrop": "자르기 적용",
+    "cropRestart": "적용하면 리플레이 버퍼가 새로 시작됩니다. 전체 플레이를 녹화 중이면 새 파일에 이어서 녹화합니다.",
+    "unavailable": "게임 창을 기다리는 중입니다. 미리보기를 보려면 게임 창을 열거나 복원하세요.",
+    "loading": "미리보기 불러오는 중…",
+    "optIn": "네이티브 리플레이 캡처 사용 (실험적)",
+    "help": "녹화 방식을 전환하면 리플레이 버퍼가 새로 시작됩니다. 홈에서 게임 창을 선택하세요. Windows에서는 선택한 프로세스와 하위 프로세스의 오디오를, Linux와 macOS에서는 시스템 오디오를 녹음합니다.",
+    "switching": "캡처 방식을 전환하는 중…",
+    "title": "네이티브 리플레이 캡처",
+    "permission": "화면 캡처 허용",
+    "buffered": "버퍼에 저장된 시간: {seconds}초",
+    "stopped": "리플레이 버퍼가 중지되었습니다",
+    "start": "캡처 시작",
+    "stop": "캡처 중지",
+    "save": "리플레이 저장",
+    "saved": "리플레이를 {path}에 저장했습니다"
+  },
+  "sceneSwitcher": {
+    "buildFromText": "창 제목의 텍스트로 패턴 만들기",
+    "literalPlaceholder": "예: youtube",
+    "matchAnywhere": "부분 일치",
+    "matchExactly": "정확히 일치",
+    "startsWith": "시작 문자열",
+    "endsWith": "끝 문자열"
+  },
+  "nativeDialogs": {
+    "area": {
+      "overlayTitle": "오버레이 OCR 영역 · {scene}",
+      "overlayInclude": "포함",
+      "overlayHelp": "드래그하여 오버레이에 텍스트를 표시할 영역을 지정하세요. Shift를 누른 채 드래그하면 제외할 수 있습니다. 제외 영역만 지정하면 나머지 화면을 읽습니다. 상자를 오른쪽 클릭하면 삭제할 수 있습니다. 편집 후 변경 사항을 저장하세요.",
+      "tips": {
+        "normal": "자동 OCR로 대사를 읽을 영역입니다. 대화창을 둘러싸도록 그리세요.",
+        "exclusion": "중심이 이 영역 안에 있는 줄을 무시합니다. 화자 이름이나 화면 표시를 제외할 때 유용합니다.",
+        "secondary": "메뉴 OCR 단축키로 이 영역을 읽습니다. 메뉴나 선택지에 사용하세요.",
+        "exclusive": "한 줄이 이 영역에 완전히 들어오면 자동 OCR은 전용 영역 안의 줄만 남깁니다. 대화창 위에 뜨는 선택지를 읽을 때 유용합니다.",
+        "blackHole": "인식된 텍스트가 이 영역과 겹치면 해당 인식 결과 전체를 버립니다. 일시 정지 화면이나 메뉴 제목에 사용하세요."
+      }
+    }
+  },
+  "mining": {
+    "newProfile": "새 프로필",
+    "renameProfile": "프로필 이름 변경",
+    "deleteProfile": "프로필 삭제",
+    "newSceneProfile": "새 장면 프로필",
+    "fields": { "anki_tag_tts_cards": "GSM이 합성 음성을 저장할 때 tts 태그 추가", "anki_field_grouping_tags": "다음 태그 중 하나라도 있는 노트 포함", "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용", "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
+  },
   "gameLauncher": {
+    "mode": "실행 방식",
+    "modeExecutable": "게임 실행 파일",
+    "modeYuzu": "Yuzu",
+    "yuzuPath": "Yuzu 실행 파일",
+    "romPath": "게임 ROM",
+    "yuzuArguments": "Yuzu 인수",
+    "yuzuHelp": "Yuzu와 실행할 ROM을 선택하세요. GSM은 -g로 ROM을 전달합니다. 기존 Yuzu 장면 설정이 있으면 다시 사용합니다.",
+    "chooseRom": "아래에서 게임 ROM을 선택한 후 저장하거나 실행하세요.",
+    "userLaunchHelp": "GSM을 관리자 권한으로 실행해도 게임과 사용자 지정 런처는 데스크톱 사용자 권한으로 실행됩니다.",
     "title": "게임 실행",
     "launch": "게임 실행",
     "working": "처리 중…",
@@ -11,7 +123,7 @@
     "gameFolder": "게임 폴더 (기본값)",
     "launcherPath": "사용자 지정 런처 (선택 사항)",
     "launcherArguments": "런처 인수",
-    "launcherHelp": "Special K의 SKIF 또는 Locale Emulator와 같이 설치된 런처를 통해 실행할 수 있습니다. 비워 두면 게임을 직접 실행합니다.",
+    "launcherHelp": "비워 두면 GSM이 Steam 게임을 감지해 Steam으로 실행하고, 다른 게임은 직접 실행합니다. SKIF나 Locale Emulator 같은 런처를 사용하려면 여기에서 선택하세요.",
     "templateHelp": "{game}은 게임 경로, {args}는 게임 인수로 바뀝니다. 기본값: \"{game}\" {args}. LEProc 예시: -run \"{game}\" {args}. {args}는 별도의 인수로 입력하세요. 셸 명령 및 환경 변수는 확장되지 않습니다.",
     "browse": "찾아보기",
     "browseField": "찾아보기: {field}",
@@ -23,6 +135,7 @@
     "saved": "실행 옵션을 저장했습니다.",
     "launched": "실행 요청을 보냈습니다.",
     "errors": {
+      "missingRom": "존재하는 게임 ROM을 선택하세요.",
       "unsupported": "게임 실행은 Windows에서만 사용할 수 있습니다.",
       "invalidScene": "먼저 게임을 선택하세요.",
       "missingExecutable": "존재하는 게임 실행 파일을 선택하세요.",
@@ -45,7 +158,21 @@
     "title": "게임 후크 (실험적)"
   },
   "home": {
+    "capturePicker": {
+      "search": "창 및 장치 검색…",
+      "recentOrder": "최근 활성 창 우선",
+      "recent": "최근 활성 창",
+      "loadingPreview": "미리보기 로딩 중…",
+      "previewUnavailable": "미리보기 사용 불가",
+      "noMatches": "일치하는 창이나 장치가 없습니다.",
+      "selected": "선택됨: {title}",
+      "snapshotHint": "이 대화상자를 열거나 목록을 새로고침하면 미리보기가 갱신됩니다."
+    },
     "workspace": {
+      "changeWindow": "창 변경",
+      "changeWindowHint": "{name}에서 캡처할 창을 선택하세요.",
+      "changeWindowError": "캡처 창을 변경할 수 없습니다. 창 목록을 새로 고친 후 다시 시도하세요.",
+      "sharedWindowError": "다른 OBS 장면이나 그룹에서 이 캡처 소스를 사용하고 있습니다. 이 게임의 창만 변경하려면 OBS에서 소스를 복제하세요.",
       "library": "내 게임",
       "savedGames": "저장된 게임",
       "searchGames": "게임 검색",
@@ -67,7 +194,9 @@
       "addGame": "게임 추가",
       "addGameHint": "다른 창, 화면 또는 캡처 카드를 캡처하세요.",
       "overlayHint": "플레이하면서 단어를 찾고 문장을 수집하세요.",
-      "connections": "연결 상태"
+      "connections": "연결 상태",
+      "session": "세션",
+      "profileHelp": "프로필 정보"
     },
     "status": {
       "title": "상태",
@@ -108,7 +237,7 @@
       "required": "필수",
       "gameLabel": "게임:",
       "profileLabel": "프로필:",
-      "profileTooltip": "프로필을 사용하면 게임마다 다른 설정을 사용할 수 있습니다.\n\n프로필별 설정: 오디오 (형식, 오프셋, VAD), 스크린샷 (형식, 타이밍, 품질), Anki 노트 유형 및 태그, AI 및 번역, 텍스트 처리, 기능, 오버레이 OCR.\n\n전체 프로필 공유: OBS 연결, 출력 폴더 경로, Anki 필드 이름 및 URL, 웹소켓 포트.\n\n참고: OCR 영역과 게임 자동화는 OBS 장면별 설정으로 프로필과 무관합니다.",
+      "profileTooltip": "프로필을 사용하면 게임마다 다른 설정을 사용할 수 있습니다.\n\n프로필별 설정: 오디오 (형식, 오프셋, VAD), 스크린샷 (형식, 타이밍, 품질), Anki 노트 유형 및 태그, AI 및 번역, 텍스트 처리, 기능, 오버레이 OCR.\n\n전체 프로필 공유: OBS 설정, 출력 폴더 경로, Anki 필드 이름 및 URL, 웹소켓 포트.\n\n참고: OCR 영역과 게임 자동화는 OBS 장면별 설정으로 프로필과 무관합니다.",
       "profileNewOption": "➕ 새 프로필…",
       "profileNewPlaceholder": "새 프로필 이름",
       "profileCreate": "생성",
@@ -151,16 +280,26 @@
       "confirm": "이름 변경"
     },
     "overlay": {
+      "enabled": "오버레이 활성화",
+      "changing": "변경 중…",
+      "toggleTooltip": "GSM 오버레이를 켜거나 끕니다. 끄면 다시 켜거나 GSM을 재시작할 때까지 자동 시작도 일시 중지됩니다.",
+      "toggleError": "오버레이를 변경하지 못했습니다. 다시 시도하세요.",
       "title": "오버레이",
       "statusRunning": "실행 중",
       "statusStopped": "실행 안 됨",
       "guide": "설정 가이드",
+      "runWithActiveGame": "활성 게임에 맞춰 열고 닫기",
+      "runWithActiveGameTooltip": "게임이 감지되면 오버레이를 열고 세션이 끝나면 닫습니다. 이 옵션을 켜면 GSM 시작 시 실행이 꺼집니다.",
+      "settingsError": "오버레이 설정을 불러오거나 저장하지 못했습니다. 이 탭을 다시 열고 시도하세요.",
+      "startupSettings": "오버레이 시작 설정",
       "runOnStartup": "시작 시 실행",
       "runOnStartupTooltip": "GSM 시작 시 GSM 오버레이를 자동으로 실행합니다."
     },
     "actions": {
       "title": "유틸리티",
       "gsmSettings": "GSM 설정",
+      "overlayCalibration": "오버레이 보정",
+      "overlayCalibrationError": "오버레이 보정을 열 수 없습니다.",
       "gsmSettingsTooltip": "GSM 설정 패널 열기",
       "texthooker": "텍스트 피드 열기",
       "texthookerTooltip": "게임 텍스트 캡처용 텍스트 피드 열기",
@@ -235,8 +374,6 @@
     "console": {
       "openLogsFolder": "로그 폴더 열기",
       "openLogsFolderTooltip": "로그 폴더 열기",
-      "exportLogs": "익명화된 로그 내보내기",
-      "exportLogsTooltip": "감지된 사용자 이름, 홈 경로, 컴퓨터 이름, 이메일/IP 주소 및 일반적인 인증 정보를 가린 ZIP 파일을 내보냅니다. 원본 로그는 변경되지 않습니다. 공유하기 전에 내용을 확인하세요.",
       "modeSimple": "모드: 간단",
       "modeAdvanced": "모드: 고급",
       "modeSimpleTooltip": "고급 로그로 전환 (기본 + 백그라운드 로그 표시)",
@@ -557,7 +694,64 @@
     "quit": "종료"
   },
   "settings": {
+    "notifications": {
+      "title": "알림 및 소리",
+      "description": "네 가지 알림 그룹의 알림 방식을 선택하세요. GSM이 트레이에 있어도 조용한 확인음이 재생됩니다.",
+      "volume": "소리 볼륨",
+      "volumeValue": "{volume}%",
+      "quietDefaults": "조용한 기본값 사용",
+      "delivery": "알림 방식",
+      "sound": "소리",
+      "preview": "미리 듣기",
+      "deliveryFor": "{event} 알림 방식",
+      "soundFor": "{event} 소리",
+      "previewFor": "{event} 미리 듣기",
+      "loading": "알림 설정을 불러오는 중…",
+      "saving": "저장 중…",
+      "autoSave": "변경 사항은 자동 저장됩니다. 볼륨은 GSM 확인음에만 적용됩니다.",
+      "retry": "다시 시도",
+      "loadError": "알림 설정을 불러오지 못했습니다.",
+      "saveError": "알림 설정을 저장하지 못했습니다.",
+      "previewError": "소리를 재생하지 못했습니다.",
+      "modes": {
+        "off": "끄기",
+        "sound": "소리만",
+        "banner": "무음 배너",
+        "both": "배너 및 소리"
+      },
+      "sounds": {
+        "soft-ping": "부드러운 핑",
+        "bell": "부드러운 종",
+        "bubble": "물방울",
+        "wood": "나무 두드림",
+        "glass": "유리",
+        "success": "성공",
+        "ascending": "올라가는 음",
+        "descending": "내려가는 음",
+        "double-tap": "두 번 두드림",
+        "chime": "차임",
+        "pause-resume": "내려가는 음 / 올라가는 음",
+        "marimba": "마림바",
+        "sparkle": "반짝임",
+        "low-knock": "낮은 노크음"
+      },
+      "categories": {
+        "confirmation": "완료 확인",
+        "cardError": "카드 오류",
+        "pauseResume": "일시 중지 / 재개",
+        "appAlert": "앱 경고"
+      },
+      "categoryDescriptions": {
+        "confirmation": "카드 업데이트, 오디오나 스크린샷 저장, GSM 준비 완료. 음성이 없는 카드도 정상입니다.",
+        "cardError": "카드 처리, 미디어 생성 또는 Anki 업로드 실패. 음성이 감지되지 않는 것은 오류가 아닙니다.",
+        "pauseResume": "OCR과 통계 수집을 일시 중지하거나 재개합니다.",
+        "appAlert": "기타 앱 오류, OBS 경고 및 검토 대기 카드 알림."
+      },
+      "globalHint": "모든 게임과 프로필에 적용됩니다. 알림 소리와 배너를 여기서 설정하세요."
+    },
     "workspace": {
+      "desktopCategory": "데스크톱",
+      "miningCategory": "마이닝",
       "brandHint": "환경 설정 및 도구",
       "general": "일반",
       "generalHelp": "외관, 언어 및 시작 동작을 설정하세요.",
@@ -604,14 +798,15 @@
       "iconAnimeGirl": "애니메이션 소녀",
       "iconJacked": "근육질",
       "iconCursed": "저주",
+      "iconMetalSlime": "메탈 슬라임",
       "iconAnimeGirlTray": "애니메이션 소녀 (트레이 아이콘 포함)",
       "iconJackedTray": "근육질 (트레이 아이콘 포함)",
       "iconCursedTray": "저주 (트레이 아이콘 포함)",
+      "iconMetalSlimeTray": "메탈 슬라임 (트레이 아이콘 포함)",
       "iconRandom": "랜덤",
       "iconRandomTray": "랜덤 (트레이 아이콘 포함)",
       "language": "표시 언어 (AI):",
       "startMinimized": "콘솔 최소화 시작:",
-      "runTransparencyOnStartup": "시작 시 창 투명도 도구 실행:",
       "runOverlayOnStartup": "시작 시 오버레이 실행:"
     },
     "visibility": {
@@ -623,13 +818,6 @@
       "tabConsole": "콘솔",
       "statsTarget": "통계 대상:"
     },
-    "transparency": {
-      "title": "투명도 도구 (지원 중단)",
-      "toolHotkey": "도구 단축키:",
-      "windowTarget": "창 대상:",
-      "windowTargetPlaceholder": "포커스된 창을 대상으로 하려면 비워두세요",
-      "runTool": "창 투명도 도구 실행"
-    },
     "updates": {
       "title": "업데이트",
       "autoUpdate": "자동 업데이트:",
@@ -638,6 +826,7 @@
       "description": "여기에서 백엔드 패키지와 데스크톱 앱을 모두 확인합니다.",
       "backend": "GameSentenceMiner 백엔드",
       "electronApp": "Electron 앱",
+      "desktopApp": "데스크톱 앱",
       "current": "현재: {version}",
       "latest": "최신: {version}",
       "channel": "채널: {channel}",
@@ -651,6 +840,8 @@
       "unknown": "알 수 없음"
     },
     "catalog": {
+      "openTextProcessing": "텍스트 처리 열기",
+      "desktopNotifications": { "label": "알림 및 소리", "description": "이벤트마다 조용한 소리, 무음 배너 또는 알림 끄기를 선택하세요." },
       "alreadyOnScreen": "이미 이 화면에 있음",
       "openGSMSettings": "GSM 기본 설정 열기",
       "openOverlaySettings": "오버레이 설정 열기",
@@ -856,6 +1047,13 @@
       "navigation": "OCR 보기",
       "scanSettings": "스캔 설정",
       "imageSettings": "이미지 설정",
+      "configuration": "설정",
+      "quickActions": {
+        "manual": "수동",
+        "area": "영역",
+        "window": "창"
+      },
+      "popOutQuickCapture": "빠른 캡처를 별도 창에서 열기",
       "quickCapture": "빠른 캡처",
       "quickCaptureHint": "단축키를 사용하거나 작업을 선택하세요.",
       "startToCapture": "빠른 캡처를 사용하려면 OCR을 시작하세요.",
@@ -933,6 +1131,8 @@
       "singlePassFlow": "1패스 흐름:",
       "stabilityOcr": "안정성 OCR:",
       "mainOcr": "메인 OCR:",
+      "stabilityOcrHelp": "안정성 OCR 도움말",
+      "googleVisionHelp": "Google Vision 설정 도움말",
       "twoPassOcr": "2패스 OCR:",
       "optimizeSecondScan": "두 번째 스캔 최적화:",
       "ocrClipboardImages": "클립보드 이미지 OCR:"
@@ -1030,7 +1230,7 @@
       "ignoreRun1Logs": "\"OCR 실행 1\" 로그 무시:",
       "processPriority": "프로세스 우선순위:",
       "defaultFuriganaSensitivity": "기본 후리가나 감도:",
-      "obsCapturePreprocess": "OBS 캡처 전처리:",
+      "preprocessImages": "이미지 전처리",
       "installDependency": "의존성 설치:",
       "installBtn": "설치",
       "removeDependency": "의존성 제거:",
@@ -1060,6 +1260,7 @@
       "needAreasFirst": "{mode} OCR을 시작하기 전에 이 게임의 OCR 영역을 그리세요."
     },
     "tooltips": {
+      "preprocessImages": "각 OCR 엔진의 권장 설정에 따라 회색조 변환이나 선명도 향상을 자동으로 적용합니다. 저장된 스크린샷과 녹화 영상은 원래 색상을 유지합니다.",
       "scene": "OCR로 캡처할 OBS 장면을 선택합니다. 홈 탭에서 새 장면을 만들 수 있습니다. 각 장면은 자체 OCR 사각형과 후리가나 민감도를 가질 수 있습니다.",
       "refreshScenes": "OBS 장면 목록을 다시 불러오고 활성 장면의 OCR 영역 파일을 다시 읽습니다.",
       "selectAreas": "현재 장면의 OCR 영역 선택기를 엽니다. GSM이 스캔할 사각형을 그리세요.",
@@ -1067,9 +1268,7 @@
       "exportAreas": "현재 장면의 OCR 사각형을 JSON으로 클립보드에 복사합니다.",
       "docs": "설정 도움말, 엔진 참고 사항, 워크플로를 위한 OCR 가이드 문서를 엽니다.",
       "advancedMode": "엔진 선택과 비교 튜닝을 표시합니다. 기본 모드는 일반 설정만 보이고 전문가 조정 항목은 숨깁니다.",
-      "basicScanRate": "기본 모드에서 OCR이 스캔하는 빈도입니다.\n• 가능한 한 빠르게 (0): 스캔 지연 없음. UTF-8/인코딩 문제가 드러날 수 있고 CPU를 가장 많이 사용합니다\n• 빠름: 반응 빠른 텍스트용 빠른 폴링\n• 보통: 대부분의 대사에 균형 잡힌 설정\n• 느림/매우 느림: 점진적으로 나타나는 텍스트에 적합",
       "advancedScanRate": "OCR 폴링 간격(초)입니다. 낮은 값은 더 자주 스캔하고 빠르게 반응하지만 리소스를 더 사용합니다. 높은 값은 스캔 빈도가 낮아지고 느린 텍스트에서 더 안정적으로 느껴질 수 있습니다.",
-      "language": "OCR 처리 언어를 선택합니다. 올바른 문자가 포함된 블록만 캡처되도록 합니다. 영어, 스페인어, 프랑스어, 독일어 등 모든 라틴 문자 언어는 영어 항목으로 지원됩니다.",
       "baseScale": "스캔 전 스크린샷을 얼마나 확대/축소할지 제어합니다.\n• 낮음 = 더 빠른 스캔, 낮은 CPU, 하지만 작은 텍스트를 놓칠 수 있음\n• 높음 = 작은 글꼴에 더 정확하지만 CPU를 더 사용\n\n50% -> 빠름 | 75% -> 균형 | 100% -> 가장 느림\n\n팁: OCR이 작은 한자를 놓치거나 문자를 건너뛰면 이 값을 올려 보세요.",
       "furiganaFilter": "선택한 텍스트 크기보다 작은 문자를 필터링합니다. 실제 대사가 사라지면 이 값을 낮추거나 0으로 설정하세요.\n\n팁: 미리보기를 클릭하면 현재 게임에 가장 적합한 민감도를 고르는 데 도움이 되는 창이 열립니다.",
       "furiganaPreview": "현재 게임의 샘플 문자를 기준으로 후리가나 민감도를 조정하는 미리보기 창을 엽니다.",
@@ -1083,8 +1282,8 @@
       "keepNewlineAreaSelect": "수동 영역 선택 OCR 캡처 결과에서 줄바꿈을 유지합니다.",
       "textAppearsInstantly": "안정성 OCR이 새 텍스트나 새 텍스트 상자를 처음 감지하는 즉시 메인 OCR을 실행합니다. 전체 대사가 즉시 표시되는 게임에서만 사용하세요. 타자기식, 애니메이션, 또는 점진적으로 나타나는 텍스트에서는 꺼 두세요. 그렇지 않으면 OCR 결과가 매우 지저분해질 수 있습니다.",
       "twoPassOCR": "OCR 옵션 1은 설정된 스캔 간격으로 실행됩니다. 2패스가 활성화되어 있고 다음 스캔까지 텍스트가 변하지 않으면 주 OCR 엔진으로 두 번째 스캔을 수행합니다.",
-      "stabilityOcr": "텍스트 변화와 안정성을 감시하기 위해 먼저 실행됩니다. 여기에는 빠른 엔진이 가장 좋습니다. Windows에서는 OneOCR을 권장합니다.",
-      "mainOcr": "이 엔진은 최종 OCR 결과를 websocket 또는 클립보드로 보냅니다. 게임에 잘 맞는 가장 정확한 옵션을 선택하세요.",
+      "stabilityOcr": "안정성 OCR은 텍스트의 변화를 확인하고, 텍스트가 안정되면 메인 OCR을 실행합니다. 처리 속도와 CPU 사용량은 엔진마다 다릅니다. 기본 엔진은 ScreenAI입니다.",
+      "googleVisionKey": "Vision API가 사용 설정된 Google Cloud 프로젝트에서 서비스 계정 JSON 키를 다운로드하세요. {homePath}에 저장하거나 GSM 데이터 폴더 또는 휴대용 프로필 폴더에 {filename}(으)로 저장하세요.",
       "optimizeSecondScan": "두 번째 스캔용 이미지를 잘라 성능을 개선합니다(첫 번째가 OneOCR일 때만). 게임 텍스트가 특이해서 일부가 캡처되지 않으면 꺼 보세요.",
       "ocrScreenshots": "활성화하면 OCR이 클립보드에서 가져온 스크린샷도 처리합니다.",
       "manualHotkey": "설정된 녹색 영역에서 주 OCR(OCR 2)을 한 번 실행합니다. 자동 OCR 중에는 안정성 및 블랙홀 검사를 건너뜁니다. Escape로 지웁니다.",
@@ -1092,13 +1291,9 @@
       "areaSelectHotkey": "누르면 임시 영역을 선택해 한 번만 OCR할 수 있습니다. 메뉴에 유용합니다. Escape로 지웁니다.",
       "wholeWindowHotkey": "활성 OCR 소스 전체(일반적으로 OBS 게임 소스)를 영역 사각형 없이 한 번 OCR 스캔합니다. Escape로 지웁니다.",
       "pauseHotkey": "모든 OCR 스캔을 일시 중지하거나 재개합니다. 컷신 중이거나 OCR을 잠시 치우고 싶을 때 유용합니다. Escape로 지웁니다.",
-      "processPriority": "Windows에서 OCR Python 프로세스의 우선순위를 설정합니다. 높은 값은 OCR 응답성을 개선할 수 있지만 시스템 응답성을 낮출 수 있습니다.",
       "defaultSceneFurigana": "장면에 저장된 설정 파일이 아직 없을 때 사용됩니다. 기존 장면은 각자의 저장 값을 유지합니다.",
-      "obsCapturePreprocess": "OCR 자르기 전에 OBS 스크린샷에 전처리를 적용합니다. 그레이스케일 + 자동 대비 + 언샤프는 노이즈가 많은 장면의 자막 OCR을 개선할 수 있습니다.",
       "ignoreRun1Logs": "\"OCR Run 1: Text recognized...\" 를 포함하는 OCR 터미널 줄을 숨겨 2패스 OCR 사용 시 중복 출력 노이즈를 줄입니다. Run 2 줄은 계속 녹색으로 강조됩니다.",
       "advancedDebugLogging": "OCR 캡처, 안정성, OCR2 플러시 결정, 대기열, 필터링, 중복 제거 및 전송을 OCR 실행별 전용 파일에 구조화된 JSON Lines로 기록합니다. 시작 시 콘솔에 파일 경로가 표시됩니다.",
-      "installDependency": "선택적 OCR 의존성을 GSM Python 환경에 설치합니다. 확실하지 않으면 권장 옵션을 선택하세요.",
-      "uninstallDependency": "GSM Python 환경에서 선택적 OCR 의존성을 제거합니다.",
       "replacements": "인식 후 반복되는 OCR 오류를 고치기 위한 OCR 치환 규칙 페이지를 엽니다.",
       "openConfigFile": "활성 Electron OCR 설정 JSON 파일을 엽니다.",
       "openConfigFolder": "장면별 영역 파일을 저장하는 OCR 설정 폴더를 엽니다.",
@@ -1134,6 +1329,12 @@
       "events": {
         "captured": "텍스트를 캡처했습니다",
         "noText": "텍스트가 감지되지 않았습니다",
+        "scanning": "텍스트 스캔 중",
+        "waitingForContext": "백엔드 응답 대기 중",
+        "waitingForTarget": "게임 창 또는 OBS 소스 대기 중",
+        "noCaptureArea": "사용할 수 있는 캡처 영역이 없습니다",
+        "stabilizing": "텍스트가 안정되기를 기다리는 중",
+        "furiganaFiltered": "후리가나 필터가 모든 텍스트를 제외했습니다. 인식 설정에서 필터 값을 낮추세요.",
         "unchanged": "화면 변경 대기 중",
         "menu": "메뉴 텍스트를 건너뛰었습니다",
         "ignored": "무시 영역의 텍스트를 건너뛰었습니다",
@@ -1174,13 +1375,8 @@
       "oneocr": "OneOCR",
       "screenai": "ScreenAI OCR",
       "meikiocr": "Meiki OCR",
-      "gemini": "Gemini",
-      "gvision": "Google Vision",
-      "azure": "Azure 이미지 분석",
-      "ocrspace": "OCRSpace",
-      "local_llm_ocr": "로컬 LLM OCR",
+      "gvision": "Google Vision (서비스 계정 키 필요)",
       "alivetext": "Apple Live Text",
-      "mlkitocr": "MLKit OCR",
       "meiki_text_detector": "Meiki 텍스트 감지기"
     },
     "languages": {
@@ -1210,17 +1406,10 @@
       "above_normal": "보통 이상",
       "high": "높음"
     },
-    "preprocess": {
-      "none": "끄기",
-      "grayscale": "회색조",
-      "grayscale_unsharp": "회색조 + 자동 대비 + 선명화"
-    },
     "dependencies": {
       "install": {
         "fasterPng": "더 빠른 PNG (Windows 11 권장)",
-        "googleVision": "Google Vision",
-        "azure": "Azure",
-        "ocrspace": "OCRSpace"
+        "googleVision": "Google Vision (서비스 계정 키 필요)"
       },
       "remove": {
         "owocr": "OWOCR 기본",
@@ -1228,13 +1417,12 @@
         "oneocr": "OneOCR",
         "fasterPng": "더 빠른 PNG",
         "transformers": "정밀 필터링",
-        "googleVision": "Google Vision",
-        "azure": "Azure",
-        "ocrspace": "OCRSpace"
+        "googleVision": "Google Vision"
       }
     },
     "notices": {
       "areaConfigImported": "OCR 영역 설정이 가져와졌습니다.",
+      "quickCaptureOpenFailed": "빠른 캡처 창을 열 수 없습니다.",
       "importFailed": "가져오기 실패.",
       "areaConfigExported": "OCR 영역 설정이 클립보드에 복사되었습니다.",
       "exportFailed": "내보내기 실패."
@@ -1258,6 +1446,7 @@
       "capture": "캡처",
       "textMatching": "텍스트 비교",
       "captureAreas": "캡처 영역",
+      "captureAreaScope": "이 영역에서 읽은 내용이 OCR 텍스트 피드에 표시됩니다. 읽기 오버레이에 텍스트를 표시할 영역은 오버레이 설정의 ‘Edit overlay OCR areas’에서 지정하세요.",
       "editAreas": "영역 편집",
       "thisSession": "현재 세션",
       "engine": "텍스트 인식",
@@ -1307,9 +1496,10 @@
         "canvas": "게임 미리보기에 OCR 영역 그리기",
         "hint": "드래그하여 그리고 영역을 클릭하여 선택하세요. 미리보기가 일시 정지되었습니다. 저장하면 변경 사항이 적용됩니다.",
         "legacyHint": "이전 형식 또는 지원되지 않는 배치는 영역 선택기 열기를 사용하여 편집하세요.",
+        "overwrite": "저장된 영역 덮어쓰기",
         "errors": {
           "sceneChanged": "장면이 변경되었습니다. 취소한 후 현재 장면의 편집기를 다시 여세요.",
-          "conflict": "저장된 영역이 다른 곳에서 변경되었습니다. 취소한 후 장면을 다시 불러오세요.",
+          "conflict": "다른 곳에서 저장된 영역이 변경되었습니다. 취소하면 저장된 영역을 유지하고, 덮어쓰면 현재 편집한 내용으로 바꿉니다.",
           "invalid": "이 배치는 여기서 저장할 수 없습니다. 영역 선택기를 사용하세요.",
           "failed": "영역을 저장하지 못했습니다. 변경 사항은 유지됩니다. 다시 시도하세요."
         },
@@ -1376,6 +1566,7 @@
     },
     "agent": {
       "search": "스크립트 검색",
+      "searching": "스크립트 준비 중…",
       "browse": "파일 선택…"
     },
     "profile": {
@@ -1385,6 +1576,9 @@
       "saveHint": "정상적으로 작동하는 훅을 저장하면 다음에도 사용할 수 있습니다.",
       "autoHook": "다음 시작 시 훅 자동 연결",
       "flushDelay": "텍스트 수정 시간 (ms):",
+      "adaptiveFlushDelay": "텍스트 수정 대기 시간 자동 단축",
+      "maxWindow": "최대 텍스트 수정 대기 시간 (ms)",
+      "currentWindow": "현재 대기 시간 {ms}밀리초",
       "manualHook": "수동 훅 코드 (H/R-code, 선택 사항):",
       "manualHookHint": "특정 H-code 또는 R-code가 있을 때만 입력하세요. 대부분은 엔진을 시작한 뒤 감지된 훅을 선택하면 됩니다.",
       "attachManual": "수동 훅 연결",
@@ -1415,7 +1609,9 @@
     "output": {
       "title": "선택된 훅 출력",
       "copyLine": "줄 복사",
-      "checkHint": "이 텍스트가 게임의 텍스트와 일치하는지 확인하세요.",
+      "original": "원본 텍스트",
+      "filteredOut": "필터로 제거됨",
+      "checkHint": "필터 적용 후의 텍스트를 표시합니다. 눈 아이콘에 마우스를 올리면 원본을 볼 수 있습니다.",
       "waiting": "선택된 훅의 텍스트를 기다린니다…",
       "selectHook": "목록에서 훅을 선택해 텍스트를 미리보세요."
     },
@@ -1456,13 +1652,11 @@
   },
   "speechRecognition": {
     "workspace": {
-      "title": "Windows 음성",
-      "brandHint": "음성 인식",
       "capture": "실시간 대사",
       "captureHelp": "선택한 OBS 장면의 게임에서 음성 대사를 인식합니다.",
       "advanced": "고급 설정",
       "activity": "활동 로그",
-      "navigation": "Windows 음성 보기",
+      "navigation": "음성 인식 보기",
       "session": "음성 인식 세션",
       "unsaved": "저장하지 않은 변경 사항",
       "transcript": "인식된 대사",
@@ -1472,7 +1666,7 @@
       "empty": "음성 인식을 시작하면 여기에 대사가 표시됩니다.",
       "forwarding": "인식된 대사에는 GSM의 텍스트 처리 규칙이 적용됩니다."
     },
-    "title": "Windows Speech Recognition",
+    "title": "음성 인식",
     "subtitle": "Run speech recognition for the current OBS scene and send recognized dialogue through GSM's text pipeline.",
     "experimental": "Experimental · Windows only",
     "loading": "Loading speech recognition workspace...",

@@ -12,7 +12,7 @@ function loadSwitcher({ save = true, restart = async () => true, inProcess = tru
   const settings = { dictionaryReaderSelection: 'yomitan' };
   const hostSymbol = Symbol.for('gsm.overlay.host');
   const context = vm.createContext({
-    DICTIONARY_READER_YOMITAN: 'yomitan', DICTIONARY_READER_HACHIDORI: 'hachidori',
+    ...require('../dictionary_reader'),
     activeDictionaryReader: 'yomitan', userSettings: settings,
     IN_PROCESS_OVERLAY: inProcess, OVERLAY_HOST_SYMBOL: hostSymbol,
     saveSettings() { calls.push(['save', settings.dictionaryReaderSelection]); return save; },

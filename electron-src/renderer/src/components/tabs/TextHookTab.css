@@ -1,6 +1,6 @@
 .texthook-desk {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  grid-template-columns: 184px minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -8,7 +8,7 @@
   background: var(--gsm-surface-0);
   color: var(--gsm-text-primary);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 .texthook-desk [hidden] {
   display: none !important;
@@ -17,9 +17,9 @@
   margin: 0;
 }
 .texthook-desk h1 {
-  font-size: 28px;
+  font-size: 21px;
   font-weight: 650;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
   line-height: 1.25;
 }
 .texthook-desk h2 {
@@ -44,9 +44,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 7px 12px;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 1px solid var(--gsm-border-default);
   border-radius: 6px;
   background: transparent;
@@ -91,8 +91,8 @@
 .texthook-desk select {
   width: 100%;
   min-width: 0;
-  height: 38px;
-  padding: 7px 10px;
+  height: 32px;
+  padding: 5px 9px;
   border: 1px solid var(--gsm-border-default);
   border-radius: 5px;
   background: var(--gsm-surface-1);
@@ -115,7 +115,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
   margin: 0;
 }
@@ -131,7 +131,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 24px 14px 16px;
+  padding: 14px 10px 12px;
   border-right: 1px solid var(--gsm-border-subtle);
   background: var(--gsm-surface-1);
   overflow-y: auto;
@@ -139,32 +139,32 @@
 .texthook-desk .th-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 0 9px 25px;
+  gap: 9px;
+  padding: 0 6px 14px;
 }
 .texthook-desk .th-brand-mark {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
   border: 1px solid var(--gsm-accent-border);
-  border-radius: 9px;
+  border-radius: 7px;
   color: var(--gsm-accent);
   background: var(--gsm-accent-soft);
 }
 .texthook-desk .th-brand strong {
   display: block;
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 650;
 }
 .texthook-desk .th-brand div > span {
   display: block;
   color: var(--gsm-text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 .texthook-desk .th-target {
-  padding: 0 9px 24px;
+  padding: 0 6px 12px;
   min-width: 0;
 }
 .texthook-desk .th-target-label {
@@ -210,14 +210,14 @@
 .texthook-desk .th-navigation {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-bottom: 22px;
+  gap: 2px;
+  padding-bottom: 10px;
 }
 .texthook-desk .th-navigation button {
   position: relative;
   justify-content: flex-start;
-  min-height: 42px;
-  padding: 10px 12px;
+  min-height: 34px;
+  padding: 6px 10px;
   border-color: transparent;
   color: var(--gsm-text-muted);
   font-size: 12px;
@@ -230,9 +230,9 @@
 .texthook-desk .th-navigation button[aria-selected="true"]::before {
   content: "";
   position: absolute;
-  left: -14px;
+  left: -10px;
   width: 3px;
-  height: 20px;
+  height: 18px;
   border-radius: 0 3px 3px 0;
   background: var(--gsm-accent);
 }
@@ -240,7 +240,7 @@
   display: flex;
   flex-direction: column;
   margin-top: auto;
-  padding: 20px 9px 0;
+  padding: 12px 6px 0;
   border-top: 1px solid var(--gsm-border-subtle);
 }
 .texthook-desk .th-session-state {
@@ -273,12 +273,12 @@
 .texthook-desk .th-session-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 15px;
+  gap: 5px;
+  margin-top: 10px;
 }
 .texthook-desk .th-session-actions button {
   width: 100%;
-  min-height: 39px;
+  min-height: 32px;
   font-size: 12px;
 }
 .texthook-desk .th-session-actions svg {
@@ -307,8 +307,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 24px;
-  padding: 30px 36px 24px;
+  gap: 14px;
+  padding: 14px 20px 10px;
 }
 .texthook-desk button.th-log-toggle {
   flex: 0 0 auto;
@@ -325,24 +325,30 @@
   height: 100%;
   min-width: 0;
   overflow-y: auto;
-  padding: 8px 36px 28px;
+  padding: 4px 20px 16px;
   outline-offset: -3px;
 }
 .texthook-desk .th-live-view {
   display: grid;
-  grid-template-rows: auto minmax(240px, 1fr) auto;
-  gap: 22px;
+  grid-template-rows: auto minmax(180px, 1fr) auto;
+  gap: 12px;
 }
 .texthook-desk .th-live-setup {
   display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr);
   align-items: start;
-  gap: 24px;
-  padding-bottom: 22px;
+  gap: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--gsm-border-subtle);
 }
 .texthook-desk .texthook-engine-extras:empty {
   display: none;
+}
+.texthook-desk .th-hook-warning {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--gsm-warning-text);
+  font-size: 13px;
 }
 .texthook-desk .th-live-setup .texthook-subsection {
   margin: 0;
@@ -369,8 +375,8 @@
 }
 .texthook-desk .texthook-live-grid {
   display: grid;
-  grid-template-columns: minmax(270px, 0.85fr) minmax(0, 1.35fr);
-  gap: 28px;
+  grid-template-columns: minmax(220px, 0.85fr) minmax(0, 1.35fr);
+  gap: 16px;
   min-height: 0;
 }
 .texthook-desk :is(.texthook-hook-list, .texthook-output-card) {
@@ -384,8 +390,8 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 18px;
+  gap: 6px 12px;
+  margin-bottom: 10px;
 }
 .texthook-desk .texthook-card-hint {
   margin-top: 5px;
@@ -427,9 +433,9 @@
   display: grid;
   grid-template-areas: "id fn radio" "preview preview preview";
   grid-template-columns: auto minmax(0, 1fr) 18px;
-  gap: 12px 10px;
+  gap: 6px 8px;
   width: 100%;
-  padding: 16px;
+  padding: 10px 12px;
   border-color: var(--gsm-border-subtle);
   text-align: left;
   font-weight: 400;
@@ -458,15 +464,6 @@
   white-space: nowrap;
   color: var(--gsm-text-secondary);
   font-size: 12px;
-}
-.texthook-desk .texthook-hook-quality {
-  display: block;
-  margin-top: 3px;
-  color: var(--gsm-text-muted);
-  font-size: 10px;
-}
-.texthook-desk .texthook-hook-quality--match {
-  color: var(--gsm-accent-text);
 }
 .texthook-desk .texthook-hook-preview {
   grid-area: preview;
@@ -502,7 +499,6 @@
 .texthook-desk .texthook-hook-filters {
   padding: 15px 3px 0;
 }
-.texthook-desk .texthook-noise-toggle,
 .texthook-desk .th-clipboard-toggle {
   display: flex;
   align-items: center;
@@ -518,7 +514,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 22px 24px;
+  padding: 14px 16px;
   border: 1px solid var(--gsm-border-subtle);
   border-radius: 8px;
   background: var(--gsm-surface-1);
@@ -531,12 +527,12 @@
 .texthook-desk .texthook-output-line {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 18px 0;
+  gap: 10px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--gsm-border-subtle);
   color: var(--gsm-text-secondary);
-  font-size: 15px;
-  line-height: 1.9;
+  font-size: 14.5px;
+  line-height: 1.65;
 }
 .texthook-desk .texthook-output-line:first-child {
   padding-top: 0;
@@ -555,7 +551,8 @@
   overflow-wrap: anywhere;
   font: inherit;
 }
-.texthook-desk .texthook-output-copy {
+.texthook-desk .texthook-output-copy,
+.texthook-desk .texthook-output-original {
   flex: 0 0 auto;
   width: 24px;
   min-height: 24px;
@@ -563,7 +560,8 @@
   border: 0;
   color: var(--gsm-text-muted);
 }
-.texthook-desk .texthook-output-copy svg {
+.texthook-desk .texthook-output-copy svg,
+.texthook-desk .texthook-output-original svg {
   width: 14px;
   height: 14px;
 }
@@ -581,7 +579,7 @@
 
 /* Save the working hook where its output can still be checked. */
 .texthook-desk .texthook-profile-card {
-  padding-top: 20px;
+  padding-top: 12px;
   border-top: 1px solid var(--gsm-border-subtle);
 }
 .texthook-desk .texthook-profile-row {
@@ -589,7 +587,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px 24px;
+  gap: 10px 16px;
 }
 .texthook-desk .texthook-profile-summary {
   min-width: 0;
@@ -602,10 +600,6 @@
 }
 .texthook-desk .texthook-profile-heading h2 {
   font-size: 13px;
-}
-.texthook-desk .texthook-save-recommendation {
-  color: var(--gsm-accent-text);
-  font-size: 10px;
 }
 .texthook-desk .texthook-profile-auto {
   display: flex;
@@ -623,11 +617,6 @@
 }
 .texthook-desk .texthook-profile-actions button {
   font-size: 12px;
-}
-.texthook-desk button.texthook-save-hook--recommended {
-  background: var(--gsm-accent-soft);
-  border-color: var(--gsm-accent-border);
-  color: var(--gsm-accent-text);
 }
 .texthook-desk .texthook-profile-actions .danger {
   background: transparent;
@@ -647,12 +636,12 @@
   max-width: 400px;
 }
 .texthook-desk .texthook-subsection {
-  margin-top: 28px;
-  padding-top: 24px;
+  margin-top: 18px;
+  padding-top: 16px;
   border-top: 1px solid var(--gsm-border-subtle);
 }
 .texthook-desk .texthook-subsection-label {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   font-size: 14px;
   font-weight: 600;
 }
@@ -731,10 +720,10 @@
 .texthook-desk .texthook-options-body .form-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 26px 24px;
+  gap: 14px 18px;
 }
 .texthook-desk .texthook-section {
-  padding-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid var(--gsm-border-subtle);
   color: var(--gsm-text-secondary);
   font-size: 12px;
@@ -744,13 +733,13 @@
   border-top: 0;
 }
 .texthook-desk .texthook-section > h2 {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   font-size: 14px;
   font-weight: 600;
   color: var(--gsm-text-primary);
 }
 .texthook-desk .texthook-section-body {
-  padding-bottom: 24px;
+  padding-bottom: 16px;
 }
 .texthook-desk .texthook-section-body p {
   margin: 0 0 14px;
@@ -864,32 +853,32 @@
   color: var(--gsm-danger-text);
 }
 
-@container texthook-main (max-width: 840px) {
+@container texthook-main (max-width: 760px) {
   .texthook-desk .th-page-header {
-    padding: 28px 28px 24px;
+    padding: 12px 16px 8px;
   }
   .texthook-desk .th-view {
-    padding: 8px 28px 24px;
+    padding: 4px 16px 14px;
   }
   .texthook-desk .texthook-live-grid {
-    gap: 22px;
+    gap: 14px;
   }
   .texthook-desk .texthook-agent-script-picker {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@container texthook-main (max-width: 700px) {
+@container texthook-main (max-width: 620px) {
   .texthook-desk .th-live-setup {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    margin-bottom: 26px;
+    gap: 10px;
+    margin-bottom: 16px;
   }
   .texthook-desk .th-page-header {
-    padding: 24px;
-    gap: 12px;
+    padding: 12px 14px 8px;
+    gap: 10px;
   }
   .texthook-desk h1 {
-    font-size: 24px;
+    font-size: 19px;
   }
   .texthook-desk button.th-log-toggle {
     width: 32px;
@@ -904,25 +893,25 @@
     white-space: nowrap;
   }
   .texthook-desk .th-view {
-    padding: 8px 24px 24px;
+    padding: 4px 14px 14px;
   }
   .texthook-desk .th-live-view {
     display: block;
   }
   .texthook-desk .texthook-live-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
+    gap: 16px;
   }
   .texthook-desk .texthook-hooks {
-    min-height: 200px;
-    max-height: 330px;
+    min-height: 160px;
+    max-height: 280px;
   }
   .texthook-desk .texthook-output {
-    min-height: 250px;
-    max-height: 380px;
+    min-height: 200px;
+    max-height: 320px;
   }
   .texthook-desk .texthook-profile-card {
-    margin-top: 26px;
+    margin-top: 16px;
   }
   .texthook-desk .texthook-options-body .form-group {
     grid-template-columns: minmax(0, 1fr);
@@ -930,49 +919,49 @@
 }
 @media (max-width: 780px) {
   .texthook-desk {
-    grid-template-columns: 184px minmax(0, 1fr);
+    grid-template-columns: 164px minmax(0, 1fr);
   }
   .texthook-desk .th-sidebar {
-    padding: 22px 10px 16px;
+    padding: 12px 8px 10px;
   }
   .texthook-desk .th-brand {
-    gap: 8px;
-    padding-left: 5px;
+    gap: 7px;
+    padding-left: 4px;
     padding-right: 0;
   }
   .texthook-desk .th-brand strong {
-    font-size: 14px;
+    font-size: 13.5px;
   }
   .texthook-desk .th-brand div > span {
     font-size: 10px;
   }
   .texthook-desk .th-brand-mark {
-    width: 30px;
-    height: 30px;
+    width: 26px;
+    height: 26px;
   }
   .texthook-desk .th-navigation button {
     padding-left: 8px;
     padding-right: 8px;
   }
   .texthook-desk .th-navigation button[aria-selected="true"]::before {
-    left: -10px;
+    left: -8px;
   }
 }
-@media (max-height: 700px) {
+@media (max-height: 660px) {
   .texthook-desk .th-sidebar {
-    padding-top: 18px;
+    padding-top: 10px;
   }
   .texthook-desk .th-brand {
-    padding-bottom: 16px;
+    padding-bottom: 10px;
   }
   .texthook-desk .th-target {
-    padding-bottom: 16px;
+    padding-bottom: 8px;
   }
   .texthook-desk .th-navigation {
-    gap: 2px;
-    padding-bottom: 16px;
+    gap: 1px;
+    padding-bottom: 8px;
   }
   .texthook-desk .th-navigation button {
-    min-height: 38px;
+    min-height: 31px;
   }
 }

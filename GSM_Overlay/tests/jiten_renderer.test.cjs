@@ -5,6 +5,35 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { textContainsJapanese } = require('../furigana_utils');
 
+test('the assembled Reader keeps its extension identity and parser page scope', () => {
+  const directory = path.join(__dirname, '../jiten.reader');
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json')));
+  assert.equal(manifest.key, 'RDnU8X9qESWlTcGD55Vsdlfna93HJo1g');
+  assert.equal(manifest.name, 'Jiten Reader for GSM Overlay');
+  const scripts = manifest.content_scripts.find(entry => entry.js.includes('js/ajb.js')).js;
+  assert.ok(scripts.includes('js/gsm-settings-bridge.js'));
+  assert.ok(scripts.every(file => fs.existsSync(path.join(directory, file))));
+
+  const source = fs.readFileSync(path.join(directory, 'js/ajb.js'), 'utf8');
+  const start = source.indexOf('const isBuiltInReader =');
+  const end = source.indexOf('\n})();', start);
+  assert.ok(start >= 0 && end > start);
+  for (const [scope, url, builtIn, expected] of [
+    [undefined, 'file:///overlay.html', false, 1],
+    ['feed', 'file:///home.html', false, 0],
+    ['disabled', 'file:///settings.html', false, 0],
+    [undefined, 'about:blank', false, 0],
+    [undefined, 'file:///reader.html', true, 0],
+  ]) {
+    let starts = 0;
+    vm.runInNewContext(source.slice(start, end), {
+      document: { documentElement: { dataset: { gsmReaderScope: scope } }, querySelector: () => builtIn },
+      location: { href: url }, AJB: class { constructor() { starts++; } },
+    });
+    assert.equal(starts, expected, url);
+  }
+});
+
 test('shipped Reader bundles reuse one request ID across retries', async () => {
   for (const name of ['background-worker.js', 'settings.js']) {
     const source = fs.readFileSync(path.join(__dirname, '../jiten.reader/js', name), 'utf8');
@@ -13,12 +42,13 @@ test('shipped Reader bundles reuse one request ID across retries', async () => {
     const calls = [];
     let sequence = 0;
     const context = vm.createContext({
-      URL, AbortSignal, MAX_RETRIES: 3, REQUEST_TIMEOUT_MS: 30000, INITIAL_BACKOFF_MS: 500,
+      URL, AbortController, setTimeout, clearTimeout, MAX_RETRIES: 3, CONNECT_TIMEOUT_MS: 10000,
       rejectedApiToken: undefined, crypto: { randomUUID: () => `operation-${++sequence}` },
-      wait: async () => {}, isRetryable: () => true,
+      waitBeforeRetry: async () => {}, isRetryable: () => true,
+      readBody: response => response.text(), DOWNLOAD_STALLED: Symbol('download stalled'),
       fetch: async (_url, init) => {
         calls.push(init.headers['X-GSM-Request-Id']);
-        return { status: calls.length % 2 ? 503 : 200, ok: calls.length % 2 === 0, json: async () => ({ ok: true }) };
+        return { status: calls.length % 2 ? 503 : 200, ok: calls.length % 2 === 0, text: async () => '{"ok":true}' };
       },
     });
     vm.runInContext(source.slice(start, end) + '\nglobalThis.request = requestByUrl;', context);
@@ -38,6 +68,8 @@ function loadHighlighter() {
   const createElement = (tag) => {
     const element = {
       tag, style: {}, dataset: {}, children: [], isConnected: true, words: false, unparsedWords: false,
+      get childNodes() { return this.children; },
+      replaceChildren(...children) { this.children = children; },
       appendChild(child) { this.children.push(child); },
       set innerHTML(_value) { this.children = []; this.words = false; this.unparsedWords = false; },
       querySelectorAll(selector) {
@@ -316,7 +348,7 @@ test('paused Jiten furigana is not requested and an in-flight response is discar
   let resolveRequest;
   let calls = 0;
   const context = vm.createContext({
-    intakePauseGeneration: 0, textIntakePaused: true,
+    intakePauseGeneration: 0, textIntakePaused: true, furiganaDictionaryGeneration: 0,
     lastJitenHighlightLines: null, lastJitenHighlightMeta: null, lastJitenHighlightLineBlocks: null,
     jitenHighlightingEnabled: false, showFurigana: true, overlayRenderGeneration: 1,
     ReadingOverlay: null, readingLanguage: 'ja',
@@ -349,7 +381,7 @@ test('all overlay inline scripts remain syntactically valid', () => {
   new vm.Script(settings.scripts);
   for (const file of ['index.html', 'settings.html']) {
     const html = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
       if (/\bsrc\s*=|type\s*=\s*["'](?:module|application\/json)/i.test(match[1])) continue;
       new vm.Script(match[2]);
     }

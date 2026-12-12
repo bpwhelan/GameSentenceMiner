@@ -4,6 +4,8 @@ import path from "node:path";
 
 const DEFAULT_REPO = "bpwhelan/GameSentenceMiner";
 
+export const windowsMigrationNotice = "Upgrading from Electron on Windows? GSM now uses Tauri. This is a major rewrite maintained by one developer, and some workflows may still have rough edges. After the download, choose Yes to back up your database and settings and install the new GSM alongside Electron. Choose No to keep using Electron. Your games and mining history use the same data folder.";
+
 function parseArgs(argv) {
   const args = {
     mode: "stable",
@@ -46,6 +48,7 @@ function renderDownloadTable({ repo, version }) {
   const windowsUnpackedFile = `GameSentenceMiner-${version}-win-unpacked.zip`;
   const linuxFile = `GameSentenceMiner-${version}.AppImage`;
   const macFile = `GameSentenceMiner-${version}-arm64.dmg`;
+  const macIntelFile = `GameSentenceMiner-${version}-x64.dmg`;
 
   return [
     "| OS | Download |",
@@ -54,6 +57,7 @@ function renderDownloadTable({ repo, version }) {
     `| Windows (unpacked) | [${windowsUnpackedFile}](${buildDownloadUrl(repo, version, windowsUnpackedFile)}) |`,
     `| Linux | [${linuxFile}](${buildDownloadUrl(repo, version, linuxFile)}) |`,
     `| macOS (Apple Silicon) | [${macFile}](${buildDownloadUrl(repo, version, macFile)}) |`,
+    `| macOS (Intel) | [${macIntelFile}](${buildDownloadUrl(repo, version, macIntelFile)}) |`,
   ];
 }
 
@@ -121,11 +125,13 @@ export function renderStableReleaseBody({ repo = DEFAULT_REPO, version }) {
   ensureVersion(version);
 
   return [
+    windowsMigrationNotice,
+    "",
     "## Downloads",
     "",
     ...renderDownloadTable({ repo, version }),
     "",
-    "Intel Mac builds are no longer provided. If you need GSM on Intel Mac, run it from source.",
+    "macOS builds require macOS 14 or newer.",
     ...renderBundledChangelogSection(repo, version),
   ].join("\n");
 }
@@ -141,10 +147,28 @@ export function renderPrereleaseBody({ repo = DEFAULT_REPO, version }) {
 
   ensureVersion(version);
 
+  if (version.includes("-preview.")) {
+    return [
+      "## Tauri desktop preview",
+      "",
+      "Install this preview once to receive future previews through GSM’s beta update setting. Existing portable preview ZIPs require this manual step.",
+      windowsMigrationNotice,
+      "",
+      "On Linux, use the AppImage or DEB. macOS requires version 14 or newer.",
+      "",
+      `[Latest stable release](https://github.com/${repo}/releases/latest)`,
+      "",
+      ...renderDownloadTable({ repo, version }),
+      ...renderBundledChangelogSection(repo, version),
+    ].join("\n");
+  }
+
   return [
     "> **Development prerelease**",
     "> This is not the latest stable release and should only be downloaded if you know what you are doing.",
     `> Most users should use the latest stable release: https://github.com/${repo}/releases/latest`,
+    "",
+    windowsMigrationNotice,
     "",
     "## Downloads",
     "",

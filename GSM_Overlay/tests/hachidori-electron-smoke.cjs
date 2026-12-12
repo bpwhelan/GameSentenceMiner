@@ -20,6 +20,7 @@ let focusScenario = null;
 let pendingLookups = null;
 const ready = chrome.storage.local.set({
   options: { ...globalThis.HDReaderOptions.DEFAULT_OPTIONS, revision: 1, popupWidth: 600,
+    hidePopupOnCursorExit: true, hidePopupOnCursorExitDelayMs: 20,
     audioAutoplay: true, anki: { ...globalThis.HDReaderOptions.DEFAULT_OPTIONS.anki, model: 'Fixture' } },
   dictionaryState: { revision: 1, dictionaries: [{ id: 'fixture', title: 'Fixture', path: 'fixture', enabled: true, termCount: 3 }] }
 });
@@ -81,7 +82,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });`;
 
 app.whenReady().then(async () => {
-  const startup = loadOverlayStartup({ experimental: { enable_experimental_features: true, enable_hachidori: true } });
+  const startup = loadOverlayStartup({}, { dictionaryReaderSelection: 'hachidori' });
   const handlerConfig = rendererGamepadConfigSource(startup.settingsPayload(), {
     enabled: true, controllerEnabled: false, keyboardEnabled: false,
     focusOverlayOnEntry: false, initialPosition: 'start',
@@ -157,6 +158,39 @@ app.whenReady().then(async () => {
     assert((await calls()).some(call => call.type === 'hd_lookup' && call.text.startsWith('猫犬')), 'Lookup must skip ruby readings');
     await wait(() => root().querySelector('[data-action="add"]:not(:disabled)'), 'Anki preflight');
     await wait(() => root().querySelector('.gsm-controller-selected[data-action="add"]'), 'mine selection');
+    // Repositioning an auto-lookup can move a popup out from under a stationary
+    // mouse. Its native mouseleave must not dismiss the controller's selection.
+    const mouseLeavePopup = () => {
+      const pane = root().querySelector('.gsm-hoshidicts-popup');
+      assert(pane, 'Missing popup for cursor-exit regression');
+      pane.dispatchEvent(new MouseEvent('mouseenter'));
+      pane.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
+    };
+    mouseLeavePopup();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert(handler.dictionaryPopupVisible, 'Cursor exit must not close an auto-lookup during controller navigation');
+    window.GsmJitenHighlight = { getNavigationTokens: () => [
+      { lineIndex: 0, text: '猫ねこ犬遅', start: 0, end: 3, states: ['new'] },
+      { lineIndex: 0, text: '猫ねこ犬遅', start: 3, end: 4, states: ['new'] },
+    ] };
+    for (const direction of [1, -1, 1, -1]) {
+      assert(handler.navigateJitenWord(direction), 'Jiten jump must select a different word');
+      await wait(async () => (await gsmHachidoriBridge.invoke('selection'))?.matchOffset === (direction > 0 ? 1 : 0), 'Jiten lookup');
+      mouseLeavePopup();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert(handler.dictionaryPopupVisible, 'Popup movement during a Jiten jump must not trigger cursor-exit dismissal');
+    }
+    delete window.GsmJitenHighlight;
+    // A hide queued before the controller takes ownership must also be canceled,
+    // even when the next lookup reuses the same rendered word.
+    await gsmHachidoriBridge.control('navigation-active', { active: false });
+    mouseLeavePopup();
+    await gsmHachidoriBridge.control('navigation-active', { active: true });
+    handler.autoConfirmSelection();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert(handler.dictionaryPopupVisible, 'Controller activation must cancel a previously queued cursor-exit hide');
+    handler.resetDictionaryPopupActionSelection();
+    await wait(() => root().querySelector('.gsm-controller-selected[data-action="add"]:not(:disabled)'), 'mine selection after Jiten jumps');
     handler.confirmSelection();
     handler.confirmSelection();
     await wait(() => mined === 1, 'native mining completion');
@@ -283,38 +317,49 @@ app.whenReady().then(async () => {
     };
     await gsmHachidoriBridge.closePopups();
     const listeners = new Map();
-    const ipcRenderer = { on: (channel, callback) => listeners.set(channel, callback), send() {} };
+    const { createManualHotkeyController } = (() => {
+      const module = { exports: {} };
+      ${fs.readFileSync(path.join(__dirname, '../manual_hotkey_controller.js'), 'utf8')}
+      return module.exports;
+    })();
+    let hotkey;
+    const ipcRenderer = { on: (channel, callback) => listeners.set(channel, callback), send(channel, value) {
+      if (channel === 'yomitan-event' && value === false) hotkey?.handlePopupClosed();
+    } };
     const dictionaryReader = 'hachidori', pinned = false, isMagpieActive = false;
-    let manualModeType = 'toggle', manualHotkeyPressed = true, manualModeActivatedOnce = true;
-    let yomitanShowing = false, yomitanPopupCount = 0, hideOnYomitanClose = false;
+    let manualHotkeyPressed = true, manualModeActivatedOnce = true;
+    let yomitanShowing = false, yomitanPopupCount = 0;
     const yomitanPopupIds = new Set();
     let lastPopupCount = 0, lastPopupChangeTime = 0, releaseFinished = false;
     const textHover = { reset() {} };
+    const syncOcrPresencePresentation = () => {};
     const cancelDeferredManualReveal = () => {}, clearManualDesktopBackground = () => {};
     const setManualInteractionSuppressed = () => {}, shouldHideOverlayWhenManualInactive = () => true;
     const applyManualInactivePresentation = () => { releaseFinished = true; };
     const requestJitenReaderGradingSettings = () => {}, pushJitenGradingConfig = () => {};
-    ${between(renderer, '  async function closeDictionaryLookups', '  function getGsmDictionaryUrls')}
+    ${between(renderer, '  async function closeDictionaryLookups', '  function isYomitanPopupElement')}
     ${between(renderer, '  function handleDictionaryPopupShown', '  const HACHIDORI_EXTERNAL_LINK_RESULT_EVENT')}
     ${between(renderer, "  ipcRenderer.on('show-overlay-hotkey'", '  // Dedicated AFK hide channel')}
-    for (const mode of ['toggle', 'hold']) {
-      manualModeType = mode;
+    for (const mode of ['toggle', 'hold', 'hybrid']) {
+      hotkey = createManualHotkeyController({mode, isPopupShowing: () => yomitanShowing,
+        onStateChange: state => { if (!state.isActive) listeners.get('show-overlay-hotkey')({}, false); }});
+      hotkey.handlePress();
       manualHotkeyPressed = true;
       releaseFinished = false;
       window.fixtureHandler.triggerDictionaryLookup({ targetChar: document.querySelector('.text-box'), centerX: 95, centerY: 100 });
       await wait(() => yomitanPopupCount === 1, mode + ' tracked root popup');
       document.querySelector('hachidori-host').shadowRoot.querySelector('[data-hoshidicts-query="犬"]').click();
       await wait(() => yomitanPopupCount === 2, mode + ' tracked nested popup');
-      listeners.get('show-overlay-hotkey')({}, false);
-      if (mode === 'hold') {
-        assert(yomitanShowing && hideOnYomitanClose, 'Hold release must preserve the popup');
-        assert((await gsmHachidoriBridge.state()).popups.length === 2, 'Hold release preserves real nested popups');
+      hotkey.handleRelease();
+      if (mode === 'toggle') hotkey.handlePress();
+      if (mode === 'hybrid') {
+        assert(yomitanShowing && manualHotkeyPressed, 'Hybrid stays active after release');
+        assert((await gsmHachidoriBridge.state()).popups.length === 2, 'Hybrid preserves real nested popups');
         await gsmHachidoriBridge.closePopups();
       }
       await wait(() => !yomitanShowing && releaseFinished, mode + ' release completed');
       assert((await gsmHachidoriBridge.state()).popups.length === 0, mode + ' real popups closed');
     }
-    manualModeType = 'toggle';
     manualHotkeyPressed = true;
     releaseFinished = false;
     const lateTarget = document.querySelectorAll('.text-box')[2];
@@ -363,7 +408,9 @@ app.whenReady().then(async () => {
     const results = [];
     for (const fixture of fixtures) {
       blocks[1].replaceChildren(...Array.from(fixture.sentence, (glyph, index) => {
-        const box = createTextBox(glyph, 2 + index * 2, 20, 4 + index * 2, 25, 24);
+        const box = document.createElement('span');
+        box.className = 'text-box';
+        applyTextBoxLayout(box, glyph, 2 + index * 2, 20, 4 + index * 2, 25);
         box.style.fontSize = '24px';
         return box;
       }));

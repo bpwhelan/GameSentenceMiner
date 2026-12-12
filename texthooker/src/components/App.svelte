@@ -15,6 +15,7 @@
 		mdiDatabaseOff,
 		mdiFolderMultipleImage,
 		mdiInformationOutline,
+		mdiMagnify,
 		mdiNoteEdit,
 		mdiPause,
 		mdiPlay,
@@ -22,11 +23,16 @@
 		mdiWindowMaximize,
 		mdiWindowRestore,
 	} from '@mdi/js';
-	import { debounceTime, filter, fromEvent, map, NEVER, switchMap, tap, throttleTime, type Subscription } from 'rxjs';
+	import {
+		concatMap, debounceTime, filter, from, fromEvent, ignoreElements, map, merge, NEVER, of,
+		switchMap, tap, throttleTime, type Subscription,
+	} from 'rxjs';
 	import { onMount, tick } from 'svelte';
 	import { quintInOut } from 'svelte/easing';
 	import { fade, fly } from 'svelte/transition';
+	import { matchesJapaneseSearch, parseJapaneseQuery } from '../japanese-search';
 	import {
+		autoTranslateLines$,
 		actionHistory$,
 		alwaysScrollToNewest$,
 		allowNewLineDuringPause$,
@@ -79,6 +85,8 @@
 		LineType,
 		OnlineFont,
 		type SavedClip,
+		type TextFeedHistoryCursor,
+		type TextFeedHistoryPage,
 		type TextFeedSessionSync,
 		Theme,
 	} from '../types';
@@ -93,6 +101,7 @@
 		applyAfkBlur,
 		applyCustomCSS,
 		applyReplacements,
+		feedScrollDistances,
 		generateRandomUUID,
 		getErrorMessage,
 		isScrolledToEnd,
@@ -111,7 +120,7 @@
 	import SocketConnector from './SocketConnector.svelte';
 	import Spinner from './Spinner.svelte';
 	import Stats from './Stats.svelte';
-	import { describeSavedClips, fetchSavedClips, getGSMEndpoint, trashSavedClips } from '../gsm';
+	import { describeSavedClips, fetchSavedClips, fetchTextFeedHistory, getGSMEndpoint, trashSavedClips } from '../gsm';
 	import {
 		selectMiningRange, miningSelectionChanges, type MiningUpdate, type MiningStartDetail, type MiningClickDetail,
 	} from '../mining-selection';
@@ -126,13 +135,12 @@
 	let miningClickSuppression: { view: Window; until: number } | undefined;
 	const pendingMiningUpdates = new Map<string, boolean>();
 	let miningDrag: {
-		anchor: string; end: string; initial: Set<string>; checked: boolean;
+		anchor: string; previousAnchor: string; end: string; initial: Set<string>; checked: boolean;
 		view: Window; document: Document; pointerId: number; x: number; y: number; frame: number;
-		startX: number; startY: number; moved: boolean; mining: boolean;
 	} | undefined;
 
 	function miningOrder() {
-		const lines: LineItem[] = clipsViewOpen ? clipLines : $lineData$;
+		const lines: LineItem[] = clipsViewOpen ? clipLines : feedLines;
 		return lines
 			.filter((line) => line.gsmStatus === 'active' || (!line.gsmStatus && $lineIDs$.includes(line.id)))
 			.map((line) => line.id);
@@ -148,17 +156,24 @@
 		if (!order.includes(id)) return;
 		if (miningDrag) finishMiningSelection(false);
 		const view = (event.currentTarget as HTMLElement)?.ownerDocument.defaultView || window;
-		const mining = event.shiftKey;
 		const anchor = event.shiftKey && order.includes(miningAnchor) ? miningAnchor : id;
-		miningDrag = { anchor, end: id, initial: new Set(miningSelectedIds), checked, view,
-			document: view.document, pointerId: event.pointerId, x: event.clientX, y: event.clientY, frame: 0,
-			startX: event.clientX, startY: event.clientY, moved: false, mining };
-		if (mining) {
-			view.getSelection()?.removeAllRanges();
-			if (!event.shiftKey) miningAnchor = id;
-			miningVersion += 1;
-			miningSelectedIds = selectMiningRange(miningDrag.initial, order, anchor, id, checked);
-		}
+		miningDrag = {
+			anchor,
+			previousAnchor: miningAnchor,
+			end: id,
+			initial: new Set(miningSelectedIds),
+			checked,
+			view,
+			document: view.document,
+			pointerId: event.pointerId,
+			x: event.clientX,
+			y: event.clientY,
+			frame: 0,
+		};
+		view.getSelection()?.removeAllRanges();
+		if (!event.shiftKey) miningAnchor = id;
+		miningVersion += 1;
+		miningSelectedIds = selectMiningRange(miningDrag.initial, order, anchor, id, checked);
 		view.addEventListener('pointermove', moveMiningSelection);
 		view.addEventListener('pointerup', endMiningSelection);
 		view.addEventListener('pointercancel', cancelMiningSelection);
@@ -172,7 +187,7 @@
 	}
 
 	function updateMiningTarget() {
-		if (!miningDrag?.mining) return;
+		if (!miningDrag) return;
 		const id = miningTargetId();
 		if (id && id !== miningDrag.end && miningOrder().includes(id)) {
 			miningDrag.end = id;
@@ -182,7 +197,7 @@
 
 	function scrollMiningSelection() {
 		const drag = miningDrag;
-		if (!drag?.mining) return;
+		if (!drag) return;
 		drag.frame = 0;
 		const vertical = $displayVertical$ && drag.view === window;
 		const position = vertical ? drag.x : drag.y;
@@ -208,15 +223,6 @@
 		if (!drag || event.pointerId !== drag.pointerId) return;
 		drag.x = event.clientX;
 		drag.y = event.clientY;
-		if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) >= 6) drag.moved = true;
-		if (!drag.mining) {
-			const id = miningTargetId();
-			// Leave the browser's native text selection alone until another row is crossed.
-			if (!drag.moved || !id || id === drag.anchor || !miningOrder().includes(id)) return;
-			miningDrag!.mining = true;
-			miningAnchor = drag.anchor;
-			miningVersion += 1;
-		}
 		event.preventDefault();
 		drag.view.getSelection()?.removeAllRanges();
 		updateMiningTarget();
@@ -232,16 +238,16 @@
 		drag.view.removeEventListener('blur', cancelMiningSelection);
 		drag.view.cancelAnimationFrame(drag.frame);
 		miningDrag = undefined;
-		if (drag.mining) {
-			if (commit) queueMiningSelection(miningSelectionChanges(drag.initial, miningSelectedIds));
-			else miningSelectedIds = drag.initial;
+		if (commit) {
+			queueMiningSelection(miningSelectionChanges(drag.initial, miningSelectedIds));
+		} else {
+			miningSelectedIds = drag.initial;
+			miningAnchor = drag.previousAnchor;
 		}
 	}
 	function endMiningSelection(event: PointerEvent) {
 		if (event.pointerId !== miningDrag?.pointerId) return;
-		if (miningDrag.mining || miningDrag.moved) {
-			miningClickSuppression = { view: miningDrag.view, until: event.timeStamp + 100 };
-		}
+		miningClickSuppression = { view: miningDrag.view, until: event.timeStamp + 100 };
 		finishMiningSelection();
 	}
 	function cancelMiningSelection() { finishMiningSelection(false); }
@@ -249,9 +255,11 @@
 	function clickMiningRow({ detail }: CustomEvent<MiningClickDetail>) {
 		const { id, event } = detail;
 		const view = (event.currentTarget as HTMLElement)?.ownerDocument.defaultView || window;
-		if (event.detail > 2 || (miningClickSuppression?.view === view && event.timeStamp <= miningClickSuppression.until)) return;
-		if (event.detail < 2 && !view.getSelection()?.isCollapsed) return;
-		// Two native clicks restore the original checked state before double-click editing starts.
+		if (miningClickSuppression?.view === view && event.timeStamp <= miningClickSuppression.until) {
+			miningClickSuppression = undefined;
+			return;
+		}
+		miningClickSuppression = undefined;
 		toggleMiningSelection(new CustomEvent('miningToggle', {
 			detail: { id, checked: !miningSelectedIds.has(id), shiftKey: event.shiftKey },
 		}));
@@ -291,8 +299,9 @@
 			const data = await response.json();
 			if (version === miningVersion && !miningDrag && !pendingMiningUpdates.size && Array.isArray(data.selected_ids)) miningSelectedIds = new Set(data.selected_ids);
 		} catch (error) {
+			const fallback = miningDrag?.initial ?? miningSelectedIds;
 			for (const update of updates) {
-				if (!pendingMiningUpdates.has(update.id)) pendingMiningUpdates.set(update.id, miningSelectedIds.has(update.id));
+				if (!pendingMiningUpdates.has(update.id)) pendingMiningUpdates.set(update.id, fallback.has(update.id));
 			}
 			if (resetVersion === miningResetVersion) miningError = 'Could not save mining selection.';
 		} finally {
@@ -318,6 +327,26 @@
 	let settingsElement: SVGElement;
 	let lineContainer: HTMLElement;
 	let lineElements: Line[] = [];
+	const feedPageSize = 40;
+	const loadOlderThreshold = 120;
+	const followNewestThreshold = 70;
+	let historyAnchor = '';
+	let loadingHistory = false;
+	let historyScene = '';
+	let historyCursor: TextFeedHistoryCursor | null | undefined;
+	let savedHistory: LineItem[] = [];
+	let expandedSavedCount = 0;
+	let savedHistoryRequest: AbortController | undefined;
+	let searchOpen = false;
+	let searchInput: HTMLInputElement;
+	let searchText = '';
+	let searchHistory: LineItem[] = [];
+	let searchPending = false;
+	let searchFailed = false;
+	let searchRequest: AbortController | undefined;
+	let searchTimer: number | undefined;
+	let nativeFeedVisible = true;
+	let feedScroll = { x: 0, y: 0, newest: true };
 	let lineInEdit = false;
 	let blockNextExternalLine = false;
 	let pipContainer: HTMLElement;
@@ -362,14 +391,18 @@
 		),
 	);
 
-	const handleLine$ = newLine$.pipe(
+	const handleLine$ = merge(newLine$, textfeedSessionSync$).pipe(
+		// Apply live messages in order after the reconnect snapshot has finished rendering.
+		concatMap((message) => Array.isArray(message)
+			? of(message)
+			: from(applyTextFeedSessionSync(message)).pipe(ignoreElements()),
+		),
 		filter(([value, lineType, id, lineMeta]) => {
 			const isResetCheckboxes = lineType === LineType.RESETCHECKBOXES;
 			const isAuthoritativeV2 = Number.isFinite(Number(lineMeta?.streamSequence));
 			const isReplayBufferExpiry = lineMeta?.gsmStatus === 'timed_out' || lineMeta?.recordState === 'expired';
 			const isPaste = lineType === LineType.PASTE;
-			const shouldAutoStartTimer =
-				!isReplayBufferExpiry && (isPaste ? $autoStartTimerDuringPausePaste$ : $autoStartTimerDuringPause$);
+			const shouldAutoStartTimer = isPaste ? $autoStartTimerDuringPausePaste$ : $autoStartTimerDuringPause$;
 			const hasNoUserInteraction = !isPaste || (!$notesOpen$ && !$dialogOpen$ && !$settingsOpen$ && !lineInEdit);
 			const skipExternalLine = blockNextExternalLine && lineType === LineType.EXTERNAL;
 
@@ -381,7 +414,12 @@
 				resetCheckBoxes()
 				return false;
 			}
-			// Keep corrections and status updates for displayed stream records flowing
+			if (isReplayBufferExpiry) {
+				if ($lineIDs$.includes(id)) $lineIDs$ = $lineIDs$.filter((lineId) => lineId !== id);
+				rememberTimedOutId(id);
+				return $lineData$.some((line) => line.id === id);
+			}
+			// Keep corrections for displayed stream records flowing
 			// while paused. New records must still respect the pause settings below.
 			if (isAuthoritativeV2 && $lineData$.some((line) => line.id === id)) {
 				if ($isPaused$ && shouldAutoStartTimer && hasNoUserInteraction && !skipExternalLine) {
@@ -419,37 +457,41 @@
 				return;
 			}
 			const isAuthoritativeV2 = Number.isFinite(Number(lineMeta.streamSequence));
+			const lastLineIndex = $lineData$.length - 1;
+			const existingLineIndex = $lineData$[lastLineIndex]?.id === id
+				? lastLineIndex
+				: $lineData$.findIndex((line) => line.id === id);
 			const text = transformLine(lineContent, type !== LineType.TL, !isAuthoritativeV2);
 			if (!text) {
 				return;
 			}
 
-			const existingLineIndex = $lineData$?.findIndex((line) => line.id === id) ?? -1;
 			if (existingLineIndex >= 0) {
 				const existing = $lineData$[existingLineIndex];
 				const incomingRevision = Number(lineMeta.revision ?? 1);
 				if (incomingRevision > Number(existing.revision ?? 0)) {
-					$lineData$ = $lineData$.map((item, index) =>
-						index === existingLineIndex ? { ...item, ...lineMeta, text } : item,
-					);
-				}
-				if (lineMeta.gsmStatus === 'timed_out') {
-					$lineIDs$ = $lineIDs$.filter((lineId) => lineId !== id);
-					if (!$timedOutIDs$.includes(id)) $timedOutIDs$ = [...$timedOutIDs$, id];
+					$lineData$[existingLineIndex] = { ...existing, ...lineMeta, text };
 				}
 				return;
 			}
 
 			if (lineMeta.gsmStatus === 'active') {
 				$lineIDs$ = [...$lineIDs$, id];
-			} else if (lineMeta.gsmStatus === 'timed_out' && !$timedOutIDs$.includes(id)) {
-				$timedOutIDs$ = [...$timedOutIDs$, id];
 			}
 
 			if (text) {
 				// Capture before render: content grows, so a later check is too late.
-				const mainAtEnd = isScrolledToEnd(window, lineContainer, $reverseLineOrder$, $displayVertical$);
+				const mainAtEnd = !historyAnchor && !expandedSavedCount && (nativeFeedVisible
+					? isScrolledToEnd(window, lineContainer, $reverseLineOrder$, $displayVertical$)
+					: feedScroll.newest);
 				const mainShouldScroll = shouldAutoScroll($alwaysScrollToNewest$, mainAtEnd);
+				if (mainShouldScroll && (historyAnchor || expandedSavedCount)) {
+					historyAnchor = '';
+					expandedSavedCount = 0;
+					isAtNewest = true;
+				} else if (!mainShouldScroll && !historyAnchor) {
+					historyAnchor = pageLines[0]?.id ?? '';
+				}
 				setAutoScrollStick(false, mainShouldScroll);
 				if (pipWindow) {
 					setAutoScrollStick(
@@ -471,18 +513,21 @@
 					{ id, text, ...lineMeta },
 				];
 				$lineData$ = isAuthoritativeV2 ? nextLineData : applyEqualLineStartMerge(nextLineData);
+				if (lineMeta.scene && setHistoryScene(lineMeta.scene)) void preloadSavedHistory();
 			}
 		}),
 		reduceToEmptyString(),
 	);
 
-	const handleTextFeedSessionSync$ = textfeedSessionSync$.pipe(
-		tap((sync: TextFeedSessionSync) => void applyTextFeedSessionSync(sync)),
-		reduceToEmptyString(),
-	);
+	function rememberTimedOutId(id: string) {
+		if (!$timedOutIDs$.includes(id)) {
+			$timedOutIDs$ = [...$timedOutIDs$.slice(1 - DEFAULT_TEXTFEED_SESSION_SYNC_LINE_LIMIT), id];
+		}
+	}
 
 	const pasteHandler$ = enablePaste$.pipe(
 		switchMap((enablePaste) => (enablePaste ? fromEvent<ClipboardEvent>(document, 'paste') : NEVER)),
+		filter((event) => event.target !== searchInput),
 		tap((event) => newLine$.next([event.clipboardData?.getData('text/plain') ?? '', LineType.PASTE, ''])),
 		reduceToEmptyString(),
 	);
@@ -505,16 +550,37 @@
 
 	// Capture-phase so element scroll (vertical mode) is caught too, not just window.
 	const scrollHandler$ = fromEvent(window, 'scroll', { capture: true, passive: true }).pipe(
+		filter((event) => event.target === window || event.target === document || event.target === lineContainer),
 		throttleTime(100, undefined, { leading: true, trailing: true }),
-		tap(() => (isAtNewest = isScrolledToEnd(window, lineContainer, $reverseLineOrder$, $displayVertical$))),
+		tap(handleFeedScroll),
 		reduceToEmptyString(),
 	);
 
 	let isAtNewest = true;
 	let newLinesBelow = 0;
 
+	// Automatic translations currently belong to mounted rows. Keep that mode's
+	// background processing live even while the window is hidden.
+	$: needle = searchText.trim();
+	$: searchScene = historyScene || (needle && $lineData$.findLast(line => line.scene)?.scene) || '';
+	$: scheduleSearch(needle, searchScene);
+	$: feedLines = needle ? mergeSearchLines(searchHistory, $lineData$, needle, searchScene, removedGSMLineIds) : $lineData$;
+	$: sourceIndices = needle || $autoTranslateLines$ ? new Map($lineData$.map((line, index) => [line.id, index])) : undefined;
+	$: pageStart = historyAnchor
+		? Math.max(0, feedLines.findIndex((line) => line.id === historyAnchor))
+		: Math.max(0, feedLines.length - feedPageSize);
+	$: pageLines = feedLines.slice(pageStart);
+	// Translation runs on mounted live rows, including rows outside the current view.
+	$: visibleIds = new Set(pageLines.map(line => line.id));
+	$: mountedLines = $autoTranslateLines$ ? [...$lineData$.filter(line => !visibleIds.has(line.id)), ...pageLines] : pageLines;
+	$: liveIds = new Set($lineData$.map((line) => line.id));
+	$: availableSavedHistory = needle ? [] : savedHistory.filter((line) => !liveIds.has(line.id));
+	$: shownSavedCount = Math.max(0, feedPageSize - pageLines.length, expandedSavedCount);
+	$: shownSavedHistory = availableSavedHistory.slice(Math.max(0, availableSavedHistory.length - shownSavedCount));
+	$: if (!feedLines.length) historyAnchor = '';
 	$: if (isAtNewest) newLinesBelow = 0;
-	$: showScrollToNewest = !isAtNewest && !!$lineData$.length;
+	$: showScrollToNewest = (!isAtNewest || !!historyAnchor || !!expandedSavedCount) &&
+		!!(pageLines.length || shownSavedHistory.length);
 	$: newestIconPath = $displayVertical$
 		? $reverseLineOrder$
 			? mdiChevronRight
@@ -539,6 +605,8 @@
 	}
 
 	onMount(() => {
+		syncNativeFeedVisibility();
+		window.addEventListener('gsm-native-visibilitychange', syncNativeFeedVisibility);
 		mountFunction();
 		initializeAudioElement();
 		void fetchGSMTextIntakePausedState();
@@ -547,7 +615,11 @@
 		window.addEventListener('focus', loadSavedClips);
 
 		return () => {
+			window.removeEventListener('gsm-native-visibilitychange', syncNativeFeedVisibility);
 			textFeedSessionSyncVersion += 1;
+			savedHistoryRequest?.abort();
+			searchRequest?.abort();
+			window.clearTimeout(searchTimer);
 			audioEventsSub?.unsubscribe();
 			finishMiningSelection(false);
 			window.removeEventListener('focus', loadSavedClips);
@@ -561,10 +633,236 @@
 
 	function mountFunction() {
 		isSmFactor = window.matchMedia('(min-width: 640px)').matches;
-		executeUpdateScroll();
+		if (!historyAnchor && !expandedSavedCount && isAtNewest) executeUpdateScroll();
+	}
+
+	async function syncNativeFeedVisibility() {
+		const visible = (window as Window & { __GSM_NATIVE_WINDOW_VISIBLE__?: boolean }).__GSM_NATIVE_WINDOW_VISIBLE__ !== false;
+		if (visible === nativeFeedVisible) return;
+		if (!visible) {
+			feedScroll = {
+				x: lineContainer.scrollLeft,
+				y: window.scrollY,
+				newest: !historyAnchor && !expandedSavedCount &&
+					isScrolledToEnd(window, lineContainer, $reverseLineOrder$, $displayVertical$),
+			};
+			finishMiningSelection(false);
+		}
+		nativeFeedVisible = visible;
+		if (!visible) return;
+		await tick();
+		if (!nativeFeedVisible) return;
+		if (feedScroll.newest) executeUpdateScroll();
+		else if ($displayVertical$) lineContainer.scrollLeft = feedScroll.x;
+		else window.scrollTo(0, feedScroll.y);
+	}
+
+	function handleFeedScroll() {
+		if (!nativeFeedVisible || clipsViewOpen || !lineContainer) return;
+		const { oldest, newest } = feedScrollDistances(window, lineContainer, $reverseLineOrder$, $displayVertical$);
+		isAtNewest = newest <= followNewestThreshold;
+		if (isAtNewest) {
+			if ((historyAnchor || expandedSavedCount) && !miningSelectedIds.size && !selectedLineIds.length && !lineInEdit) {
+				void scrollToNewest('auto');
+			}
+			return;
+		}
+		historyAnchor ||= pageLines[0]?.id ?? '';
+		if (oldest <= loadOlderThreshold) void loadOlderLines();
+	}
+
+	function setHistoryScene(scene: string) {
+		if (historyScene === scene) return false;
+		savedHistoryRequest?.abort();
+		historyScene = scene;
+		historyCursor = undefined;
+		savedHistory = [];
+		expandedSavedCount = 0;
+		return true;
+	}
+
+	async function toggleSearch(open: boolean) {
+		searchOpen = open;
+		if (!open) searchText = '';
+		else {
+			await tick();
+			searchInput?.focus();
+		}
+	}
+
+	function mergeSearchLines(saved: LineItem[], live: LineItem[], query: string, scene: string, removed: Set<string>) {
+		// Keep saved rows in capture order, but let live revisions supply the text and actions.
+		const parsed = parseJapaneseQuery(query);
+		const byId = new Map(live.map(line => [line.id, line]));
+		const matches: LineItem[] = [];
+		for (const line of saved) {
+			const current = byId.get(line.id);
+			byId.delete(line.id);
+			if (removed.has(line.id)) continue;
+			if (!current) matches.push(line);
+			else {
+				const reading = current.reading ?? (current.text === line.text ? line.reading : undefined);
+				if (current.text === line.text || matchesLive(current, reading)) {
+					matches.push(reading && !current.reading ? { ...current, reading } : current);
+				}
+			}
+		}
+		for (const line of byId.values()) {
+			if (matchesLive(line, line.reading)) matches.push(line);
+		}
+		return matches;
+
+		function matchesLive(line: LineItem, reading?: string) {
+			return (!scene || !line.scene || line.scene === scene) && matchesJapaneseSearch(line.text, parsed, reading);
+		}
+	}
+
+	function scheduleSearch(query: string, scene: string) {
+		const wasSearching = !!searchRequest;
+		searchRequest?.abort();
+		window.clearTimeout(searchTimer);
+		searchRequest = undefined;
+		searchHistory = [];
+		searchFailed = false;
+		searchPending = !!query;
+		if (!query && !wasSearching) return;
+		historyAnchor = '';
+		expandedSavedCount = 0;
+		isAtNewest = true;
+		void scrollToNewest('auto');
+		if (!query) {
+			void preloadSavedHistory();
+			return;
+		}
+		savedHistoryRequest?.abort();
+		const request = new AbortController();
+		searchRequest = request;
+		searchTimer = window.setTimeout(async () => {
+			try {
+				const page = await fetchTextFeedHistory(scene, undefined, undefined, request.signal, query);
+				if (request.signal.aborted) return;
+				if (page.scene && page.scene !== scene) {
+					setHistoryScene(page.scene);
+					return;
+				}
+				searchHistory = page.lines.map(line => ({ ...line, gsmStatus: 'previous_session', sessionBackfill: true }));
+				await tick();
+				if (!request.signal.aborted && isAtNewest) updateScroll(window, lineContainer, $reverseLineOrder$, $displayVertical$);
+			} catch {
+				if (!request.signal.aborted) searchFailed = true;
+			} finally {
+				if (!request.signal.aborted) searchPending = false;
+			}
+		}, 150);
+	}
+
+	async function preloadSavedHistory() {
+		await tick();
+		if (!needle && historyScene && !savedHistory.length && $lineData$.length < feedPageSize) {
+			await loadOlderLines(true);
+		}
+	}
+
+	async function requestSavedHistory(): Promise<TextFeedHistoryPage | undefined> {
+		if (historyCursor === null) return;
+		const request = new AbortController();
+		const timeout = window.setTimeout(() => request.abort(), 8000);
+		savedHistoryRequest = request;
+		try {
+			let cursor = historyCursor;
+			let scene = historyScene || $lineData$.findLast((line) => line.scene)?.scene || '';
+			const oldest = $lineData$.find((line) => line.scene && line.scene === scene) ??
+				$lineData$.find((line) => !line.scene && line.gsmStatus !== 'external');
+			let page;
+			do {
+				page = await fetchTextFeedHistory(scene, cursor, cursor ? undefined : oldest, request.signal);
+				if (request.signal.aborted || !Array.isArray(page.lines)) return;
+				scene = page.scene;
+				cursor = page.nextCursor ?? undefined;
+			} while (page.hasMore && cursor && page.lines.every((line) => liveIds.has(line.id)));
+			return page;
+		} catch (error) {
+			if (!request.signal.aborted) console.debug('Could not load saved Text Feed history', error);
+		} finally {
+			window.clearTimeout(timeout);
+			if (savedHistoryRequest === request) savedHistoryRequest = undefined;
+		}
+	}
+
+	// A short transcript may have no scroll range yet, so an upward wheel gesture
+	// can still request history even when the browser emits no scroll event.
+	function handleHistoryWheel(event: WheelEvent) {
+		if (event.ctrlKey || clipsViewOpen || !nativeFeedVisible || !lineContainer) return;
+		const towardOlder = $displayVertical$ && event.deltaX
+			? ($reverseLineOrder$ ? event.deltaX < 0 : event.deltaX > 0)
+			: (!$displayVertical$ && $reverseLineOrder$ ? event.deltaY > 0 : event.deltaY < 0);
+		const { oldest, newest } = feedScrollDistances(window, lineContainer, $reverseLineOrder$, $displayVertical$);
+		if (towardOlder && oldest <= loadOlderThreshold && newest <= followNewestThreshold) void loadOlderLines();
+	}
+
+	async function loadOlderLines(preload = false) {
+		if (loadingHistory || clipsViewOpen || !nativeFeedVisible || !lineContainer) return;
+		const cachedOlder = availableSavedHistory.length > shownSavedHistory.length;
+		if (!pageStart && !cachedOlder && (needle || historyCursor === null)) return;
+		const requestedScene = historyScene;
+		loadingHistory = true;
+		try {
+			const page = pageStart || cachedOlder ? undefined : await requestSavedHistory();
+			if (!pageStart && !cachedOlder && !page) return;
+			if (!lineContainer || !nativeFeedVisible || clipsViewOpen) return;
+			await prependHistory(page, preload);
+		} finally {
+			loadingHistory = false;
+			if (historyScene !== requestedScene && !savedHistory.length) void preloadSavedHistory();
+		}
+	}
+
+	async function prependHistory(page: TextFeedHistoryPage | undefined, preload: boolean) {
+		const anchor = lineContainer.querySelector<HTMLElement>('[data-line-id]:not([hidden])');
+		const vertical = $displayVertical$;
+		const reverse = $reverseLineOrder$;
+		const before = anchor?.getBoundingClientRect();
+		const atOlderEdge = feedScrollDistances(window, lineContainer, reverse, vertical).oldest <= loadOlderThreshold;
+		if (page) {
+			setHistoryScene(page.scene);
+			historyCursor = page.hasMore ? page.nextCursor : page.scene ? null : undefined;
+			const known = new Set(savedHistory.map((line) => line.id));
+			savedHistory = [
+				...page.lines.filter((line) => !known.has(line.id) && !liveIds.has(line.id)).map((line): LineItem => ({
+					...line, gsmStatus: 'previous_session', sessionBackfill: true,
+				})),
+				...savedHistory,
+			];
+		}
+		if (!preload && atOlderEdge) {
+			isAtNewest = false;
+			if (pageLines.length) {
+				historyAnchor = feedLines[Math.max(0, pageStart - feedPageSize)]?.id ?? '';
+			}
+			if (!pageStart) expandedSavedCount = shownSavedHistory.length + feedPageSize;
+		}
+		// Rows reveal their text on the next tick after mounting.
+		await tick();
+		await tick();
+		if (preload && isAtNewest) {
+			updateScroll(window, lineContainer, reverse, vertical);
+		} else if (before && anchor?.isConnected && nativeFeedVisible && !clipsViewOpen &&
+			vertical === $displayVertical$ && reverse === $reverseLineOrder$) {
+			const after = anchor.getBoundingClientRect();
+			if (vertical && after.left !== before.left) {
+				lineContainer.scrollTo({ left: lineContainer.scrollLeft + after.left - before.left, behavior: 'instant' });
+			} else if (!vertical && after.top !== before.top) {
+				window.scrollTo({ top: window.scrollY + after.top - before.top, behavior: 'instant' });
+			}
+		}
 	}
 
 	function handleKeyPress(event: KeyboardEvent) {
+		if (searchOpen && event.key === 'Escape') {
+			void toggleSearch(false);
+			return;
+		}
+		if (event.target === searchInput) return;
 		if ($notesOpen$ || $dialogOpen$ || $settingsOpen$ || lineInEdit) {
 			return;
 		}
@@ -942,6 +1240,7 @@
 	function toggleClipsView() {
 		clipsViewOpen = !clipsViewOpen;
 		if (clipsViewOpen) {
+			void toggleSearch(false);
 			void loadSavedClips();
 		}
 	}
@@ -1010,6 +1309,7 @@
 		}
 
 		const syncVersion = ++textFeedSessionSyncVersion;
+		if (sync.scene) setHistoryScene(sync.scene);
 		currentGSMSessionId = sync.sessionId;
 		activateRemovedGSMSession(sync.sessionId);
 		await yieldToBrowser();
@@ -1030,6 +1330,7 @@
 			$lineData$ = retainedLines;
 			$lineData$ = applyMaxLinesAndGetRemainingLineData();
 			updateGSMLineStatuses(sync.activeIds, sync.timedOutIds, sync.sessionId);
+			if (sync.scene) void preloadSavedHistory();
 			return;
 		}
 
@@ -1077,6 +1378,7 @@
 		}
 		$lineData$ = applyMaxLinesAndGetRemainingLineData();
 		updateGSMLineStatuses(sync.activeIds, sync.timedOutIds, sync.sessionId);
+		if (sync.scene) void preloadSavedHistory();
 	}
 
 	function yieldToBrowser() {
@@ -1423,8 +1725,18 @@
 		}
 	}
 
-	function scrollToNewest() {
-		updateScroll(window, lineContainer, $reverseLineOrder$, $displayVertical$, 'smooth');
+	async function scrollToNewest(behavior: ScrollBehavior = 'smooth') {
+		const compacting = !!historyAnchor || !!expandedSavedCount;
+		historyAnchor = '';
+		expandedSavedCount = 0;
+		if (compacting && $lineData$.length >= feedPageSize) {
+			savedHistoryRequest?.abort();
+			savedHistory = [];
+			historyCursor = undefined;
+		}
+		isAtNewest = true;
+		await tick();
+		updateScroll(window, lineContainer, $reverseLineOrder$, $displayVertical$, compacting ? 'auto' : behavior);
 	}
 
 	function handleMissedLine() {
@@ -1636,10 +1948,15 @@
 	}
 </script>
 
-<svelte:window on:keyup={handleKeyPress} />
+<svelte:window on:keyup={handleKeyPress} on:keydown={event => {
+	if (!clipsViewOpen && !$settingsOpen$ && !$dialogOpen$ && !$notesOpen$ &&
+		(event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+		event.preventDefault();
+		void toggleSearch(true);
+	}
+}} />
 
 {$handleLine$ ?? ''}
-{$handleTextFeedSessionSync$ ?? ''}
 {$pasteHandler$ ?? ''}
 {$copyBlocker$ ?? ''}
 {$resizeHandler$ ?? ''}
@@ -1652,6 +1969,19 @@
 <DialogManager />
 
 <header class="fixed top-0 right-0 flex justify-end items-center p-2 bg-base-100" bind:this={settingsContainer}>
+	{#if !clipsViewOpen}
+		<button type="button" class="mr-2 hover:text-primary" aria-label="Search transcript"
+			title="Search transcript (Ctrl+F)" aria-expanded={searchOpen} on:click={() => toggleSearch(!searchOpen)}>
+			<Icon path={mdiMagnify} width={iconSize} height={iconSize} />
+		</button>
+		{#if searchOpen}
+			<div class="absolute right-2 top-full flex items-center gap-2 rounded bg-base-100 p-2 shadow">
+				<input class="input input-sm w-48" type="search" aria-label="Transcript search" placeholder="Search transcript"
+					bind:this={searchInput} bind:value={searchText} />
+				<button type="button" aria-label="Close search" on:click={() => toggleSearch(false)}>✕</button>
+			</div>
+		{/if}
+	{/if}
 	<Stats on:afkBlur={onAfkBlur} />
 	{#if $websocketUrl$}
 		<SocketConnector />
@@ -1790,15 +2120,18 @@
 	class:py-16={!$displayVertical$}
 	class:py-8={$displayVertical$}
 	class:opacity-50={$notesOpen$}
-	class:selection-dragging={!!miningDrag?.mining}
+	class:selection-dragging={!!miningDrag}
 	class:flex-col-reverse={$reverseLineOrder$}
 	style:font-size={`${$fontSize$}px`}
 	style:font-family={$onlineFont$ !== OnlineFont.OFF ? $onlineFont$ : undefined}
 	style:writing-mode={$displayVertical$ ? 'vertical-rl' : 'horizontal-tb'}
 	bind:this={lineContainer}
+	on:wheel|passive={handleHistoryWheel}
 >
 	{@html newLineCharacter}
-	{#if clipsViewOpen}
+	{#if !nativeFeedVisible && !$autoTranslateLines$ && !lineInEdit}
+		<!-- The socket and transcript stay live while the overlay is hidden. -->
+	{:else if clipsViewOpen}
 		<h2 class="my-4 text-2xl font-semibold select-none">{describeSavedClips(savedClips, 'Saved Clip')}</h2>
 		{#each clipLines as line, index (line.id)}
 			<Line
@@ -1821,35 +2154,48 @@
 			/>
 		{/each}
 	{:else}
-		{#each $lineData$ as line, index (line.id)}
-			<Line
-				{line}
-				{index}
-				isLast={$lineData$.length - 1 === index}
-				miningSelected={miningSelectedIds.has(line.id)}
-				on:miningStart={beginMiningSelection}
-				on:miningToggle={toggleMiningSelection}
-				on:miningClick={clickMiningRow}
-				audioLineId={activeAudioLineId}
-				audioIsPlaying={browserAudioPlaying}
-				audioPendingLineId={pendingAudioLineId}
-				bind:this={lineElements[index]}
-				on:selected={({ detail }) => {
-					selectedLineIds = [...selectedLineIds, detail];
-				}}
-				on:deselected={({ detail }) => {
-					selectedLineIds = selectedLineIds.filter((selectedLineId) => selectedLineId !== detail);
-				}}
-				on:edit={handleLineEdit}
-				on:audioToggle={handleAudioToggle}
-				on:videoTrim={handleVideoTrim}
-				on:saveClip={handleSaveClip}
-				on:deleteClip={handleDeleteClip}
-				on:openClipFolder={handleOpenClipFolder}
-				isSavingClip={savingClipIds.includes(line.id)}
-				isClipSaved={clipByLine.has(line.id)}
-				clipSizeBytes={clipByLine.get(line.id)?.size_bytes}
-			/>
+		{#if needle && (searchPending || searchFailed || (!shownSavedHistory.length && !pageLines.length))}
+			<p class="text-sm opacity-75" role="status">{searchPending ? 'Searching…' : searchFailed ? 'Could not search saved history.' : 'No matching lines.'}</p>
+		{/if}
+		{#each shownSavedHistory as line (line.id)}
+			<Line {line} index={-1} isLast={false} readOnly />
+		{/each}
+		{#each mountedLines as line, offset (line.id)}
+			{@const index = sourceIndices ? sourceIndices.get(line.id) ?? -1 : pageStart + offset}
+			{#if index < 0}
+				<Line {line} {index} isLast={false} readOnly />
+			{:else}
+				<Line
+					{line}
+					{index}
+					hidden={!visibleIds.has(line.id)}
+					isLast={$lineData$.length - 1 === index}
+					miningSelected={miningSelectedIds.has(line.id)}
+					on:miningStart={beginMiningSelection}
+					on:miningToggle={toggleMiningSelection}
+					on:miningClick={clickMiningRow}
+					audioLineId={activeAudioLineId}
+					audioIsPlaying={browserAudioPlaying}
+					audioPendingLineId={pendingAudioLineId}
+					bind:this={lineElements[offset]}
+					isSelected={selectedLineIds.includes(line.id)}
+					on:selected={({ detail }) => {
+						selectedLineIds = [...selectedLineIds, detail];
+					}}
+					on:deselected={({ detail }) => {
+						selectedLineIds = selectedLineIds.filter((selectedLineId) => selectedLineId !== detail);
+					}}
+					on:edit={handleLineEdit}
+					on:audioToggle={handleAudioToggle}
+					on:videoTrim={handleVideoTrim}
+					on:saveClip={handleSaveClip}
+					on:deleteClip={handleDeleteClip}
+					on:openClipFolder={handleOpenClipFolder}
+					isSavingClip={savingClipIds.includes(line.id)}
+					isClipSaved={clipByLine.has(line.id)}
+					clipSizeBytes={clipByLine.get(line.id)?.size_bytes}
+				/>
+			{/if}
 		{/each}
 	{/if}
 	
@@ -1875,7 +2221,7 @@
 	<div transition:fade={{ duration: 150 }}>
 		<button
 			class="flex items-center gap-1 rounded-full border border-base-content/20 bg-base-100/95 py-1.5 pl-2 pr-3 text-xs shadow-lg backdrop-blur transition-colors hover:text-primary"
-			on:click={scrollToNewest}
+		on:click={() => void scrollToNewest()}
 			title="Jump to newest line"
 		>
 			<Icon path={newestIconPath} width="1rem" height="1rem" />
@@ -1930,7 +2276,7 @@
 	class="flex flex-col flex-1 flex flex-col break-all px-4 w-full h-full overflow-auto"
 	class:flex-col-reverse={$reverseLineOrder$}
 	class:hidden={!pipWindow}
-	class:selection-dragging={!!miningDrag?.mining}
+	class:selection-dragging={!!miningDrag}
 	style:font-size={`${$fontSize$}px`}
 	style:font-family={$onlineFont$ !== OnlineFont.OFF ? $onlineFont$ : undefined}
 	bind:this={pipContainer}

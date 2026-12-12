@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TextHookTab } from "./TextHookTab";
 import { I18nProvider } from "../../i18n";
+import { TooltipLayer } from "../Tooltip";
 
 const invokeMock = vi.fn();
 const writeTextMock = vi.fn();
@@ -111,6 +112,40 @@ describe("TextHookTab", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("warns about hooks loaded before Luna starts and excludes Luna's own active DLL", async () => {
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "texthook.getStatus") return { running: false };
+      if (channel === "texthook.listHooks") return { hooks: [], selectedHookId: null };
+      if (channel === "texthook.getActiveCapture") {
+        return { sceneId: "eve", exeName: "EVE_R.exe", pid: 1234, loadedHookModules: ["texthook.DLL"] };
+      }
+      return null;
+    });
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    const warning = () => container.querySelector(".th-hook-warning")?.textContent;
+    expect(warning()).toContain("EVE_R.exe");
+    expect(warning()).toContain("texthook.DLL");
+    expect(warning()).toContain("restart the game");
+
+    const running = { running: true, engine: "luna", pid: 1234, exeName: "EVE_R.exe" };
+    await act(async () => ipcListeners.get("texthook.status")?.({}, running));
+    expect(warning()).toBeUndefined();
+    await act(async () => ipcListeners.get("texthook.status")?.({}, {
+      ...running, preloadedHookModules: ["LunaHook32.dll"],
+    }));
+    expect(warning()).toContain("LunaHook32.dll");
+    await act(async () => ipcListeners.get("texthook.status")?.({}, {
+      ...running, lunaAlreadyInjected: true, preloadedHookModules: ["texthook.DLL"],
+    }));
+    expect(warning()).toContain("already injected into EVE_R.exe");
+    expect(warning()).not.toContain("texthook.DLL");
+    await act(async () => ipcListeners.get("texthook.status")?.({}, { ...running, engine: "textractor" }));
+    expect(warning()).toBeUndefined();
+  });
+
   it("hides detected hooks until they have emitted text", async () => {
     await act(async () => {
       root.render(<TextHookTab active />);
@@ -123,6 +158,70 @@ describe("TextHookTab", () => {
     expect(container.textContent).toContain("Visible hook text");
     expect(container.textContent).not.toContain("Hook #5");
     expect(container.textContent).not.toContain("(no text yet)");
+  });
+
+  it("shows the learned window and saves the configured delay when tuning is disabled", async () => {
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    const output = container.querySelector("#texthook-view-output")!;
+    const toggle = output.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(toggle.checked).toBe(true);
+    await act(async () => {
+      ipcListeners.get("texthook.status")?.({}, {
+        running: true, engine: "luna", pid: 1234, exeName: "game.exe", selectedHookId: "9",
+        flushDelayMs: 500, effectiveFlushDelayMs: 80, adaptiveFlushDelay: true,
+      });
+    });
+    expect(output.textContent).toContain("80 ms");
+    expect(output.querySelector<HTMLInputElement>("#texthook-flush-delay-input")!.value).toBe("500");
+    await act(async () => toggle.click());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.setAdaptiveFlushDelay", false);
+    await act(async () => container.querySelector<HTMLButtonElement>(".texthook-save-hook")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
+      flushDelayMs: 500, adaptiveFlushDelay: false,
+    }));
+  });
+
+  it("shows and copies filtered output, with the original on hover and keyboard focus", async () => {
+    await act(async () => {
+      root.render(<><TextHookTab active /><TooltipLayer /></>);
+      await flushAsyncWork();
+    });
+    await act(async () => {
+      ipcListeners.get("texthook.text")?.({}, { hookId: "9", text: "raw event must not flash" });
+    });
+    expect(container.querySelectorAll(".texthook-output-line")).toHaveLength(0);
+    const originalText = "<name>太郎</name>\n「こんにちは」";
+    await act(async () => {
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text: "こんにちは", originalText });
+    });
+    expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("こんにちは");
+    expect(container.textContent).not.toContain(originalText);
+    const original = container.querySelector<HTMLButtonElement>(".texthook-output-original")!;
+    expect(original).not.toBeNull();
+    await act(async () => original.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(originalText);
+    await act(async () => original.dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => original.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(originalText);
+    await act(async () => container.querySelector<HTMLButtonElement>(".texthook-output-copy")!.click());
+    expect(writeTextMock).toHaveBeenCalledExactlyOnceWith("こんにちは");
+  });
+
+  it("keeps fully filtered lines inspectable without falling back to raw text", async () => {
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    await act(async () => {
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text: "", originalText: "<tag>" });
+    });
+    expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("Filtered out");
+    expect(container.querySelector(".texthook-output-original")?.getAttribute("data-tip")).toContain("<tag>");
+    expect(container.querySelector<HTMLButtonElement>(".texthook-output-copy")?.disabled).toBe(true);
   });
 
   it.each(["inactive tab", "hidden window"])("buffers hook output without rendering in an %s", async (hiddenMode) => {
@@ -144,7 +243,7 @@ describe("TextHookTab", () => {
           hooks: [{ id: "9", function: "Hook #9", preview: "Buffered preview", samples: [] }],
         });
         for (let i = 0; i < 305; i++) {
-          ipcListeners.get("texthook.text")?.({}, { text: `Buffered dialogue ${i}`, hookId: "9", ts: i });
+          ipcListeners.get("texthook.processed")?.({}, { text: `Buffered dialogue ${i}`, hookId: "9", ts: i });
           ipcListeners.get("texthook.log")?.({}, { message: `Buffered log ${i}`, ts: i });
         }
       });
@@ -171,18 +270,140 @@ describe("TextHookTab", () => {
     });
     await act(async () => {
       for (let i = 0; i < 300; i++) {
-        ipcListeners.get("texthook.text")?.({}, { text: `Dialogue ${i}`, hookId: "9", ts: i });
+        ipcListeners.get("texthook.processed")?.({}, { text: `Dialogue ${i}`, hookId: "9", ts: i });
         ipcListeners.get("texthook.log")?.({}, { message: `Log ${i}`, ts: i });
       }
     });
     const retainedTextRow = container.querySelectorAll(".texthook-output-line")[1];
     const retainedLogRow = container.querySelectorAll(".texthook-log-line")[1];
     await act(async () => {
-      ipcListeners.get("texthook.text")?.({}, { text: "Next dialogue", hookId: "9", ts: 300 });
+      ipcListeners.get("texthook.processed")?.({}, { text: "Next dialogue", hookId: "9", ts: 300 });
       ipcListeners.get("texthook.log")?.({}, { message: "Next log", ts: 300 });
     });
     expect(container.querySelector(".texthook-output-line")).toBe(retainedTextRow);
     expect(container.querySelector(".texthook-log-line")).toBe(retainedLogRow);
+  });
+
+  it("updates the hook ranking automatically and applies filter changes when the user chooses the hook", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    const processorOverrides = { remove_control_chars: true, language_filter: true, language_filter_mode: "trim" };
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === "texthook.getStatus") return { ...(await original(channel)), sessionId: "12" };
+      if (channel === "texthook.getRecommendations") return null;
+      if (channel === "texthook.selectHook") return { success: true, processorOverrides };
+      return original(channel, ...args);
+    });
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    expect(container.textContent).toContain("ScreenAI compares hooks automatically");
+    expect(container.textContent).not.toContain("Find hook with OCR");
+    await act(async () => {
+      ipcListeners.get("texthook.hooks")?.({}, {
+        selectedHookId: null,
+        hooks: [
+          { id: "5", function: "Menu", preview: "Start a new game", samples: ["Start a new game"] },
+          { id: "9", function: "Dialogue", preview: "Visible hook text", samples: ["Visible hook text"] },
+        ],
+      });
+      ipcListeners.get("texthook.recommendations")?.({}, {
+        status: "ok", sessionId: "12", sceneId: "scene-1",
+        matches: [{ hookId: "5", tier: "exact", ocrText: "Start a new game", processorOverrides: {} }],
+      });
+    });
+    expect(Array.from(container.querySelectorAll(".texthook-hook-id"), (el) => el.textContent)).toEqual(["#5", "#9"]);
+    await act(async () => {
+      ipcListeners.get("texthook.recommendations")?.({}, {
+        status: "ok", sessionId: "12", sceneId: "scene-1",
+        matches: [{ hookId: "9", tier: "filtered", ocrText: "Save 1234567890", output: "Save 1234567890", changes: processorOverrides, processorOverrides }],
+      });
+    });
+
+    expect(Array.from(container.querySelectorAll(".texthook-hook-id"), (el) => el.textContent)).toEqual(["#9", "#5"]);
+    expect(container.textContent).toContain("Turn on Remove Control Characters");
+    expect(container.textContent).toContain("Turn on Target Language Filter");
+    expect(container.textContent).toContain("Trim other languages from block edges");
+    expect(container.textContent).toContain("On screen · Save 1234567890");
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.selectHook", expect.anything(), expect.anything());
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".texthook-hook-button")?.click();
+      await flushAsyncWork();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("texthook.selectHook", "9", {
+      sessionId: "12", sceneId: "scene-1", processorOverrides,
+    });
+    expect(container.textContent).toContain("Hook selected. ScreenAI checks stopped.");
+    expect(container.textContent).toContain("GSM saves the selected hook and its filters after three different lines.");
+    expect(invokeMock.mock.calls.some(([channel]) => channel === "texthook.saveProfile")).toBe(false);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".texthook-save-hook")?.click();
+      await flushAsyncWork();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
+      hookId: "9", sceneId: "scene-1", processorOverrides,
+    }));
+
+    await act(async () => {
+      ipcListeners.get("texthook.status")?.({}, { running: true, engine: "luna", pid: 1234, sessionId: "13" });
+    });
+    await act(async () => {
+      ipcListeners.get("texthook.recommendations")?.({}, {
+        status: "ok", sessionId: "12", sceneId: "scene-1",
+        matches: [{ hookId: "9", tier: "exact", ocrText: "Save 1234567890", processorOverrides: {} }],
+      });
+    });
+    expect(container.textContent).not.toContain("On screen · Save 1234567890");
+  });
+
+  it("puts likely language matches first and keeps likely noise filtered during OCR ranking", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === "texthook.getStatus") return { ...(await original(channel)), sessionId: "12" };
+      return original(channel, ...args);
+    });
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    const hook = (id: string, preview: string) => ({ id, function: `Hook ${id}`, preview, samples: [preview] });
+    const path = "E:\\Japanese Stuff Visual Novels\\Muv-Luv";
+    const cleaned = "……うそ〜ん";
+    const garbled = "\u0003\u0003\u0003\u0003" + cleaned;
+    await act(async () => {
+      ipcListeners.get("texthook.hooks")?.({}, {
+        selectedHookId: null,
+        hooks: [
+          hook("0", "CObjectOceanCMoveAcsOngenCFrameBufferCBoxOceanCParseBgBoxCImgAreaBoxCDbBrowseBox..."),
+          hook("1", "q0000031.uux"),
+          hook("2", "q0000031.uux"),
+          hook("3", path),
+          hook("4", "今日は一緒に帰ろう。"),
+          hook("5", "Start a new game"),
+          hook("6", "この村ではあまり雨が降らない。"),
+          hook("7", ""),
+          hook("8", garbled),
+        ],
+      });
+      ipcListeners.get("texthook.recommendations")?.({}, {
+        status: "ok", sessionId: "12", sceneId: "scene-1",
+        matches: [
+          { hookId: "3", tier: "exact", output: path, sample: path, processorOverrides: {} },
+          { hookId: "5", tier: "exact", processorOverrides: {} },
+          { hookId: "6", tier: "fuzzy", processorOverrides: {} },
+          { hookId: "8", tier: "filtered", output: cleaned, sample: garbled, processorOverrides: { remove_control_chars: true } },
+          { hookId: "7", tier: "unmatched", processorOverrides: {} },
+          { hookId: "4", tier: "unmatched", processorOverrides: {} },
+        ],
+      });
+    });
+    const rowIds = () => Array.from(container.querySelectorAll(".texthook-hook-id"), (el) => el.textContent);
+    expect(rowIds()).toEqual(["#6", "#8", "#4", "#5"]);
+    expect(container.querySelector('.texthook-hook-row [aria-label="Select hook #4: Hook 4"]')?.textContent)
+      .toContain("Likely language match");
+    expect(container.textContent).toContain("Show likely noise (4)");
+    await act(async () => { container.querySelector<HTMLInputElement>("#texthook-show-noise")?.click(); });
+    expect(rowIds()).toEqual(["#6", "#8", "#4", "#5", "#3", "#0", "#1", "#2"]);
   });
 
   it.each(["luna", "textractor"])("ranks %s hooks and lets users reveal and select likely noise", async (engine) => {
@@ -275,7 +496,7 @@ describe("TextHookTab", () => {
     expect(container.querySelector(".texthook-hook-id")?.textContent).toBe("#en");
   });
 
-  it.each(["agent", "mages"])("keeps %s hook listings unfiltered", async (engine) => {
+  it.each(["agent"])("keeps %s hook listings unfiltered", async (engine) => {
     const original = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
       if (channel === "texthook.getStatus") return { ...(await original(channel)), engine };
@@ -320,7 +541,7 @@ describe("TextHookTab", () => {
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>("#texthook-nav-output")!.click();
-      ipcListeners.get("texthook.text")?.({}, { hookId: "9", text: "Dialogue while configuring" });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text: "Dialogue while configuring" });
     });
     expect(output.hidden).toBe(false);
     expect(live.hidden).toBe(true);
@@ -386,6 +607,26 @@ describe("TextHookTab", () => {
     expect(document.activeElement).toBe(toggle);
     expect(container.querySelector(".texthook-log")).toBe(log);
     expect(log.textContent).toContain("Still receiving messages");
+  });
+
+  it("renders styled origin badges for origin-tagged texthook logs", async () => {
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("#texthook-log-toggle")!.click();
+      ipcListeners.get("texthook.log")?.({}, { level: "info", message: "[rust:gsm-texthook] Hook attached" });
+      ipcListeners.get("texthook.log")?.({}, { level: "info", message: "[frida:agent] Attach: present hook" });
+    });
+    const badges = Array.from(container.querySelectorAll(".log-origin-badge")).map((el) => ({
+      text: el.textContent,
+      className: el.className,
+    }));
+    expect(badges).toEqual([
+      { text: "[rust:gsm-texthook]", className: "log-origin-badge log-origin-badge--rust" },
+      { text: "[frida:agent]", className: "log-origin-badge log-origin-badge--frida" },
+    ]);
   });
 
   it("explains which hook engine to use and links to Text Processing when help is expanded", async () => {
@@ -754,52 +995,20 @@ describe("TextHookTab", () => {
     ).toBe(true);
   });
 
-  it("labels the built-in game hook experimental and lists every supported target", async () => {
+  it("hides the retired built-in runtime and keeps saved profiles intact", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "texthook.getStatus") return { running: false };
       if (channel === "texthook.listHooks") return { selectedHookId: null, hooks: [] };
-      if (channel === "texthook.getActiveCapture") {
-        return { sceneName: "Scene", sceneId: "scene-1", exeName: "Game.exe" };
-      }
-      if (channel === "texthook.getProfile") return null;
-      if (channel === "texthook.builtInHookTargets") {
-        return [
-          {
-            id: "fixture-one",
-            name: "Fixture Game One",
-            details: { en: "Fixture details one", ja: "テスト説明" },
-          },
-          { id: "fixture-two", name: "Fixture Engine Two", details: { en: "Fixture details two" } },
-        ];
-      }
+      if (channel === "texthook.getActiveCapture") return { sceneName: "Scene", sceneId: "scene-1", exeName: "Game.exe" };
+      if (channel === "texthook.getProfile") return { engine: "mages", exeName: "Game.exe", autoHook: true, flushDelayMs: 200 };
       return null;
     });
-
-    await act(async () => {
-      root.render(<TextHookTab active />);
-      await flushAsyncWork();
-    });
-
-    const engineSelect = container.querySelector("#texthook-engine-select") as HTMLSelectElement;
-    await act(async () => {
-      engineSelect.value = "mages";
-      engineSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      await flushAsyncWork();
-    });
-
-    expect(engineSelect.selectedOptions[0]?.textContent).toBe(
-      "Built-in Game Hook (Experimental)"
-    );
-    expect(container.textContent).toContain(
-      "works only with the games and engines listed below"
-    );
-    const supportedTargets = Array.from(
-      container.querySelectorAll(".texthook-supported-games li")
-    ).map((entry) => entry.textContent ?? "");
-    expect(supportedTargets).toEqual([
-      "Fixture Game OneFixture details one",
-      "Fixture Engine TwoFixture details two",
-    ]);
+    await act(async () => { root.render(<TextHookTab active />); await flushAsyncWork(); });
+    const select = container.querySelector("#texthook-engine-select") as HTMLSelectElement;
+    expect([...select.options].map(option => option.value)).toEqual(["luna", "textractor", "agent"]);
+    expect(select.value).toBe("luna");
+    expect(container.querySelector(".texthook-mages-notice")).toBeNull();
+    expect(invokeMock.mock.calls.some(([channel]) => channel === "texthook.builtInHookTargets" || channel === "texthook.saveProfile")).toBe(false);
   });
 
   it.each([
@@ -819,7 +1028,7 @@ describe("TextHookTab", () => {
     const texts = ["  最初の行\n次の行  ", "<b>Second capture & text</b>"];
     await act(async () => {
       for (const text of texts) {
-        ipcListeners.get("texthook.text")?.({}, { hookId: "9", text });
+        ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text });
       }
     });
 
@@ -846,13 +1055,13 @@ describe("TextHookTab", () => {
     });
 
     await act(async () => {
-      ipcListeners.get("texthook.text")?.({}, { hookId: "9", text: "x".repeat(5000) });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text: "x".repeat(5000) });
     });
 
     expect(container.querySelector(".texthook-output-pre")?.textContent).toHaveLength(3000);
 
     await act(async () => {
-      ipcListeners.get("texthook.text")?.({}, { hookId: "9", text: "「text」".repeat(11) });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "9", text: "「text」".repeat(11) });
     });
 
     expect(container.querySelectorAll(".texthook-output-pre")).toHaveLength(1);
@@ -893,36 +1102,55 @@ describe("TextHookTab", () => {
       await flushAsyncWork();
     });
     await act(async () => {
-      ipcListeners.get("texthook.text")?.({}, { hookId: "agent", sessionId, text: "previous run" });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "agent", sessionId, text: "previous run" });
     });
     expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("previous run");
     sessionId = "session-2";
     await act(async () => {
       ipcListeners.get("texthook.status")?.({}, status());
-      ipcListeners.get("texthook.text")?.({}, { hookId: "agent", sessionId, text: "current run" });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "agent", sessionId, text: "current run" });
       await flushAsyncWork();
     });
     expect(container.querySelectorAll(".texthook-output-pre")).toHaveLength(1);
     expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("current run");
     await act(async () => {
       ipcListeners.get("texthook.status")?.({}, { ...status(), agentPhase: "receiving" });
-      ipcListeners.get("texthook.text")?.({}, { hookId: "agent", sessionId: "session-1", text: "late old text" });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "agent", sessionId: "session-1", text: "late old text" });
       await flushAsyncWork();
     });
     expect(container.querySelectorAll(".texthook-output-pre")).toHaveLength(1);
     expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("current run");
   });
 
-  it("surfaces automatic Agent initialization failures", async () => {
+  it("shows Agent failures without taking the user away from hook selection", async () => {
     await act(async () => {
       root.render(<TextHookTab active />);
       await flushAsyncWork();
     });
+    const engine = container.querySelector<HTMLSelectElement>("#texthook-engine-select")!;
+    const log = container.querySelector<HTMLElement>("#texthook-view-console")!;
+    const toggle = container.querySelector<HTMLButtonElement>("#texthook-log-toggle")!;
+    const error = "Agent failed to attach.";
+    const reportFailure = () => ipcListeners.get("texthook.agentError")?.({}, { error });
+    await act(async () => { ipcListeners.get("texthook.status")?.({}, { running: false }); });
     await act(async () => {
-      ipcListeners.get("texthook.agentError")?.({}, { error: "Unity was not ready. Load the game and attach again." });
+      engine.focus();
+      reportFailure();
     });
-    expect(container.textContent).toContain("Unity was not ready. Load the game and attach again.");
-    expect(container.querySelector("#texthook-view-console")?.hasAttribute("hidden")).toBe(false);
+    expect(container.querySelector(".ocr-toast--error")?.textContent).toBe(error);
+    expect(log.hidden).toBe(true);
+    expect(document.activeElement).toBe(engine);
+    await act(async () => { toggle.click(); });
+    expect(log.hidden).toBe(false);
+    await act(async () => { toggle.click(); });
+    await act(async () => {
+      engine.value = "textractor";
+      engine.dispatchEvent(new Event("change", { bubbles: true }));
+      reportFailure();
+    });
+    expect(log.hidden).toBe(true);
+    expect(engine.closest("[hidden]")).toBeNull();
+    expect(engine.value).toBe("textractor");
   });
 
   it("allows Stop during manual Agent startup without reporting cancellation as a failure", async () => {
@@ -979,7 +1207,7 @@ describe("TextHookTab", () => {
     };
     await act(async () => {
       ipcListeners.get("texthook.status")?.({}, newStatus);
-      ipcListeners.get("texthook.text")?.({}, { hookId: "agent", sessionId: "new-session", text: "new dialogue" });
+      ipcListeners.get("texthook.processed")?.({}, { hookId: "agent", sessionId: "new-session", text: "new dialogue" });
       finishStatus({ ...newStatus, sessionId: "old-session", agentPhase: "waiting" });
       await flushAsyncWork();
     });
@@ -1002,5 +1230,65 @@ describe("TextHookTab", () => {
       "texthook.devSendLargePayload",
       expect.anything()
     );
+  });
+
+  it("shows preparing feedback and disables script search while downloading scripts on demand", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let resolveScripts: (value: unknown) => void = () => {};
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === "texthook.getStatus") {
+        return {
+          running: false,
+          engine: "luna",
+          arch: null,
+          pid: null,
+          exeName: null,
+          selectedHookId: null,
+          hookCount: 0,
+          flushDelayMs: 100,
+        };
+      }
+      if (channel === "settings.listAgentScripts") {
+        return new Promise((resolve) => {
+          resolveScripts = resolve;
+        });
+      }
+      if (channel === "settings.resolveAgentScriptForScene") {
+        return { status: "not_found", candidates: [] };
+      }
+      return original(channel, ...args);
+    });
+
+    await act(async () => {
+      root.render(<TextHookTab active />);
+      await flushAsyncWork();
+    });
+
+    const engineSelect = container.querySelector("#texthook-engine-select") as HTMLSelectElement;
+    await act(async () => {
+      engineSelect.value = "agent";
+      engineSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    const searchButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Search scripts"
+    )!;
+    expect(searchButton.disabled).toBe(false);
+    await act(async () => {
+      searchButton.click();
+      await Promise.resolve();
+    });
+
+    expect(searchButton.disabled).toBe(true);
+    expect(searchButton.textContent?.trim()).toBe("Preparing scripts…");
+
+    await act(async () => {
+      resolveScripts({ status: "success", scripts: ["C:\\scripts\\PC_Test.js"] });
+      await flushAsyncWork();
+    });
+
+    expect(searchButton.disabled).toBe(false);
+    expect(searchButton.textContent?.trim()).toBe("Search scripts");
+    expect(container.querySelector(".agent-script-search-dialog")).not.toBeNull();
   });
 });

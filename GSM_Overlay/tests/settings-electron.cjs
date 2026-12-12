@@ -67,13 +67,22 @@ app
     await view.loadFile(path.join(__dirname, "../settings.html"));
     view.webContents.send("preload-settings", {
       userSettings: { gamepadEnabled: true, showFurigana: true, showTextIndicators: true },
-      defaultSettings: { showTextIndicators: true, textHoverClickThrough: true },
+      defaultSettings: { showTextIndicators: true, textHoverClickThrough: false },
       websocketStates: { ws1: false, ws2: false },
       runtimeSettings: {},
     });
     await run("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     assert.equal(await run("document.getElementById('vnGuideCatalogueSource').value"), 'https://github.com/kanjieater/VN-Guide');
     assert.equal(await run("document.getElementById('vn-guide-catalogue').options.length"), 3);
+    assert.equal(await run("document.querySelector('[data-page=\"tools-guide\"] #vnGuideClickThroughOnChoice').checked"), true);
+    await run("document.getElementById('vnGuideClickThroughOnChoice').click(); new Promise(resolve => setTimeout(resolve, 0))");
+    assert.ok(saved.some(({ key, value }) => key === 'vnGuideClickThroughOnChoice' && value === false));
+    assert.equal(await run("GSMSettingsNavigation.pages.filter(page => page.category === 'gamepad').at(-1).id"), 'gamepad-quick-actions');
+    assert.deepEqual(
+      await run(`Array.from(document.querySelectorAll('#settingsContent > .settings-page:has(> .setting-group[data-tab="gamepad"])'), section => section.dataset.page)`),
+      await run("GSMSettingsNavigation.pages.filter(page => page.category === 'gamepad').map(page => page.id)"),
+      "Each Controller section should have its own settings cards in sidebar order",
+    );
     await run("document.getElementById('vn-guide-search').value = '薄桜鬼'; document.getElementById('vn-guide-search').dispatchEvent(new Event('input'))");
     assert.equal(await run("document.getElementById('vn-guide-catalogue').options.length"), 2);
     assert.match(await run("document.getElementById('vn-guide-catalogue').options[1].text"), /Hakuouki/);
@@ -127,8 +136,8 @@ app
     await run("new Promise(resolve => setTimeout(resolve, 0))");
     assert.equal(await run("document.getElementById('meiki-ocr-model-row').hidden"), true);
     await run("GSMSettingsNavigation.navigate('overview-start')");
-    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), true);
-    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), true);
+    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), false);
+    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), false);
     assert.equal(await run("document.getElementById('home-textHoverClickThrough').getClientRects().length > 0"), true,
       'click-through must be available directly on Home without expanding anything');
     assert.equal(await run("document.getElementById('textHoverClickThrough').closest('[data-page]').dataset.page"),
@@ -143,17 +152,28 @@ app
     assert.equal(await run("document.getElementById('hideYomitanAfterMine').checked"), false);
     await run("document.getElementById('home-textHoverClickThrough').click()");
     await run("new Promise(resolve => setTimeout(resolve, 0))");
-    assert.ok(saved.some(({ key, value }) => key === 'textHoverClickThrough' && value === false),
-      'Home must save an explicit opt-out through the real settings binding');
-    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), false);
+    assert.ok(saved.some(({ key, value }) => key === 'textHoverClickThrough' && value === true),
+      'Home must save an explicit opt-in through the real settings binding');
+    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), true);
     await run("GSMSettingsNavigation.navigate('interaction-mouse'); document.getElementById('textHoverClickThrough').click()");
     await run("new Promise(resolve => setTimeout(resolve, 0))");
-    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), true);
-    view.webContents.send('settings-updated', { textHoverClickThrough: false });
+    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), false);
+    view.webContents.send('settings-updated', { textHoverClickThrough: true });
     await run("new Promise(resolve => setTimeout(resolve, 0))");
-    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), false);
-    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), false,
-      'a disabled profile choice must remain disabled in both views');
+    assert.equal(await run("document.getElementById('textHoverClickThrough').checked"), true);
+    assert.equal(await run("document.getElementById('home-textHoverClickThrough').checked"), true,
+      'an enabled profile choice must be reflected in both views');
+    await run("GSMSettingsNavigation.navigate('interaction-reveal')");
+    for (const key of ['showManualModeRecommendations', 'showExclusiveFullscreenRecommendations']) {
+      assert.equal(await run(`document.getElementById('${key}').checked`), true);
+      saved.length = 0;
+      await run(`document.getElementById('${key}').click()`);
+      await run("new Promise(resolve => setTimeout(resolve, 0))");
+      assert.deepEqual(saved, [{ key, value: false }]);
+      view.webContents.send('settings-updated', { [key]: true });
+      await run("new Promise(resolve => setTimeout(resolve, 0))");
+      assert.equal(await run(`document.getElementById('${key}').checked`), true);
+    }
     saved.length = 0;
     // Exercise the conditional Home rows and the same settings in full pages.
     view.webContents.send("settings-updated", {
@@ -251,7 +271,7 @@ app
         assert.deepEqual(layout.clipped, [], `${page} clips controls at ${width}px`);
         assert.ok(layout.controls > 0, `${page} has no visible controls`);
       }
-      for (const page of ["overview-start", "reading-readings", "capture-source", "gamepad-bindings", "tools-guide", "tools-translation", "system-tokenizer"]) {
+      for (const page of ["overview-start", "reading-readings", "capture-source", "interaction-reveal", "gamepad-bindings", "tools-guide", "tools-translation", "system-tokenizer"]) {
         await run(`GSMSettingsNavigation.navigate(${JSON.stringify(page)})`);
         if (page === "overview-start") {
           await run(`document.querySelectorAll('#settingsHome details').forEach(details => { details.open = false; })`);
@@ -350,6 +370,27 @@ app
     );
     await run(`GSMSettingsNavigation.navigate('reading-readings')`);
     assert.equal(await run(`document.getElementById('pinyinToneColorsGroup').getClientRects().length > 0`), true);
+    // Verify both popup buttons use the same persistent setting as the switches.
+    for (const [page, key] of [
+      ['manual-mode-recommendation', 'showManualModeRecommendations'],
+      ['fullscreen-mode-recommendation', 'showExclusiveFullscreenRecommendations'],
+    ]) {
+      view.setContentSize(800, 800);
+      await view.loadFile(path.join(__dirname, `../${page}.html`));
+      view.webContents.send(`preload-${page}`, { game: 'Test game', initial: {} });
+      await run("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      assert.equal(await run(`(() => {
+        const button = document.getElementById('btn-disable');
+        button.scrollIntoView();
+        const rect = button.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+      })()`), true);
+      fs.writeFileSync(path.join(directory, `${page}.png`), (await view.webContents.capturePage()).toPNG());
+      saved.length = 0;
+      await run("document.getElementById('btn-disable').click()");
+      await run("new Promise(resolve => setTimeout(resolve, 0))");
+      assert.deepEqual(saved, [{ key, value: false }]);
+    }
     assert.deepEqual(errors, []);
     console.log(
       `Settings: 6 live themes and ${pages.length} pages checked at ${sizes.length} sizes; scrolling, search, help, save and profile updates passed. Screenshots: ${directory}`,

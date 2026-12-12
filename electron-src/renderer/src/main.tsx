@@ -1,7 +1,5 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
-import { SceneSwitchConflictWindow } from "./components/SceneSwitchConflictWindow";
 import { I18nProvider } from "./i18n";
 import { TooltipLayer } from "./components/Tooltip";
 import { installDevPreviewBridge } from "./lib/devPreview";
@@ -29,7 +27,7 @@ const suppressReactDevtoolsBanner = (original: (...args: unknown[]) => void) => 
 console.info = suppressReactDevtoolsBanner(originalConsoleInfo);
 console.log = suppressReactDevtoolsBanner(originalConsoleLog);
 
-installDevPreviewBridge();
+const desktopReady = Promise.resolve().then(() => installDevPreviewBridge());
 
 async function getInitialSettings(): Promise<{ locale: string; theme?: string; seasonalEffectsDisabled?: boolean }> {
   try {
@@ -46,16 +44,37 @@ async function getInitialSettings(): Promise<{ locale: string; theme?: string; s
 }
 
 const root = createRoot(document.getElementById("root")!);
-const isSceneSwitcherPicker = new URLSearchParams(window.location.search).get("window") === "scene-switcher-picker";
+const windowKind = new URLSearchParams(window.location.search).get("window");
+function loadWindow() {
+  switch (windowKind) {
+    case "anki-confirmation":
+    case "session-review":
+      return import("./components/CardReviewWindow").then(module => module.CardReviewWindow);
+    case "anki-grouping":
+      return import("./components/AnkiGroupingDialog").then(module => module.AnkiGroupingDialog);
+    case "screenshot-selector":
+      return import("./components/ScreenshotSelector").then(module => module.ScreenshotSelector);
+    case "recommended-anki":
+      return import("./components/RecommendedAnkiSetup").then(module => module.RecommendedAnkiSetup);
+    case "ocr-area-selector":
+      return import("./components/OcrAreaSelector").then(module => module.OcrAreaSelector);
+    case "ocr-quick-capture":
+      return import("./components/tabs/OCRQuickCapture").then(module => module.OCRQuickCaptureWindow);
+    case "scene-switcher-picker":
+      return import("./components/SceneSwitchConflictWindow").then(module => module.SceneSwitchConflictWindow);
+    default:
+      return import("./App").then(module => module.default);
+  }
+}
 
-void getInitialSettings().then(({ locale, theme, seasonalEffectsDisabled }) => {
+void Promise.all([desktopReady.then(getInitialSettings), loadWindow()]).then(([{ locale, theme, seasonalEffectsDisabled }, WindowContent]) => {
   // Apply the persisted theme before first paint to avoid a flash.
   applyTheme(theme);
   startSeasonalEffects(seasonalEffectsDisabled === true);
   root.render(
     <I18nProvider initialLocale={locale}>
       <TooltipLayer />
-      {isSceneSwitcherPicker ? <SceneSwitchConflictWindow /> : <App />}
+      <WindowContent />
     </I18nProvider>
   );
 });

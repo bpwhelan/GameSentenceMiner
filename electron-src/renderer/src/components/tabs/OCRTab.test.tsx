@@ -6,7 +6,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../i18n";
+import { TooltipLayer } from "../Tooltip";
 import { OCRTab } from "./OCRTab";
+import { OCRQuickCaptureWindow } from "./OCRQuickCapture";
 import type { IpcEventLike } from "../../types/global";
 
 const invokeMock = vi.fn();
@@ -118,6 +120,35 @@ describe("OCRTab", () => {
     ).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it.each([
+    { advancedMode: false, saved: {}, checked: true },
+    { advancedMode: true, saved: { obs_capture_preprocess: "none" }, checked: true },
+    { advancedMode: true, saved: { preprocessImages: false, obs_capture_preprocess: "grayscale" }, checked: false }
+  ])("loads and saves Preprocess Images with $saved (advanced: $advancedMode)", async ({ advancedMode, saved, checked }) => {
+    invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
+      advancedMode, useOnlineOcr: true, twoPassOCR: true, ocr1: "screenai", ocr2: "glens",
+      ocr1_advanced: "screenai", ocr2_advanced: "glens", ...saved
+    } : null);
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    const toggle = container.querySelector<HTMLInputElement>("#preprocess-images")!;
+    expect(toggle.type).toBe("checkbox");
+    expect(toggle.checked).toBe(checked);
+    expect(container.querySelector("#obs-preprocess")).toBeNull();
+    await act(async () => {
+      toggle.click();
+      await flushAsyncWork();
+      vi.advanceTimersByTime(200);
+      await flushAsyncWork();
+    });
+    expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
+      preprocessImages: !checked, ocr1: "screenai", ocr2: "glens"
+    }));
+    expect(sendMock.mock.calls.at(-1)?.[1]).not.toHaveProperty("obs_capture_preprocess");
+  });
+
   it.each([false, true])("offers only main OCR, Lens, and Bing for menu/area-select (advanced: %s)", async (advancedMode) => {
     invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
       advancedMode, ocr1: "screenai", ocr2: "screenai",
@@ -158,6 +189,57 @@ describe("OCRTab", () => {
     );
   });
 
+  it("replaces retired selections and documents Google Vision credentials", async () => {
+    invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
+      advancedMode: true, twoPassOCR: true,
+      ocr1_advanced: "mlkitocr", ocr2_advanced: "gemini"
+    } : null);
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active /><TooltipLayer /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector("#ocr-view-capture #ocr-main-engine")).not.toBeNull();
+    const main = container.querySelector<HTMLSelectElement>("#ocr-main-engine")!;
+    const stability = container.querySelector<HTMLSelectElement>("#ocr-stability-engine")!;
+    const hover = (element: Element) => act(async () => {
+      element.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    });
+    const stabilityHelp = container.querySelector('button[aria-label="Stability OCR help"]')!;
+    expect(stabilityHelp.textContent).toBe("?");
+    await hover(stabilityHelp);
+    const stabilityTip = document.querySelector('[role="tooltip"]')?.textContent;
+    expect(stabilityTip).toContain("Engines vary in speed and CPU usage.");
+    expect(stabilityTip).toContain("ScreenAI is the default.");
+    await hover(stability);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Google Vision setup help"]')).toBeNull();
+    expect(main.value).toBe("screenai");
+    expect(stability.value).toBe("screenai");
+    for (const engine of ["mlkitocr", "local_llm_ocr", "gemini", "azure", "ocrspace", "easyocr", "rapidocr"]) {
+      expect(main.querySelector(`option[value="${engine}"]`)).toBeNull();
+      expect(stability.querySelector(`option[value="${engine}"]`)).toBeNull();
+    }
+    expect(main.querySelector('option[value="gvision"]')?.textContent).toContain("key required");
+    await act(async () => {
+      main.value = "gvision";
+      main.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsyncWork();
+      vi.advanceTimersByTime(200);
+      await flushAsyncWork();
+    });
+    const visionHelp = container.querySelector<HTMLButtonElement>('button[aria-label="Google Vision setup help"]')!;
+    expect(visionHelp.textContent).toBe("?");
+    await hover(visionHelp);
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("~/.config/google_vision.json");
+    await hover(main);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => visionHelp.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("~/.config/google_vision.json");
+    expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
+      ocr1: "screenai", ocr1_advanced: "screenai", ocr2: "gvision", ocr2_advanced: "gvision"
+    }));
+  });
+
   it("offers VOCR and persists it as the main engine", async () => {
     invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
       advancedMode: true, twoPassOCR: true,
@@ -183,6 +265,24 @@ describe("OCRTab", () => {
     expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
       ocr2: "vitaocr", ocr2_advanced: "vitaocr"
     }));
+  });
+
+  it("omits reading presets and keeps advanced engine defaults when toggling Advanced", async () => {
+    invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
+      advancedMode: false, ocr1: "screenai", ocr2: "screenai", useOnlineOcr: false,
+    } : null);
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector("#ocr-preset")).toBeNull();
+    await act(async () => {
+      container.querySelector<HTMLInputElement>("#ocr-advanced-toggle")!.click();
+      await flushAsyncWork();
+    });
+    expect(container.querySelector("#ocr-preset")).toBeNull();
+    expect(container.querySelector<HTMLSelectElement>("#ocr-stability-engine")?.value).toBe("screenai");
+    expect(container.querySelector<HTMLSelectElement>("#ocr-main-engine")?.value).toBe("glens");
   });
 
   it.each(["meikiocr", "meiki_text_detector"])("shows the Meiki model selector for %s stability OCR", async (engine) => {
@@ -239,28 +339,33 @@ describe("OCRTab", () => {
       await flushAsyncWork();
     });
 
-    const recognition = container.querySelector<HTMLElement>("#ocr-view-recognition")!;
-    const filtering = container.querySelector<HTMLElement>("#ocr-view-filtering")!;
+    const configuration = container.querySelector<HTMLElement>("#ocr-view-configuration")!;
     const comparison = container.querySelector<HTMLElement>("#ocr-view-comparison")!;
     const shortcuts = container.querySelector<HTMLElement>("#ocr-view-shortcuts")!;
     const binding = container.querySelector<HTMLInputElement>("#manual-hotkey")!;
     const initialBinding = binding.value;
     expect(container.querySelector<HTMLElement>("#ocr-view-capture")!.hidden).toBe(false);
-    expect(recognition.hidden).toBe(true);
-    expect(filtering.hidden).toBe(true);
+    const capture = container.querySelector<HTMLElement>("#ocr-view-capture")!;
+    expect(capture.querySelector("#ocr-basic-engine")).not.toBeNull();
+    expect(capture.querySelector("#ocr-basic-speed")).not.toBeNull();
+    expect(capture.querySelector("#ocr-language")).not.toBeNull();
+    expect(capture.querySelector("#send-to-clipboard-auto")).not.toBeNull();
+    expect(capture.querySelector("#ocr-menu-area-engine")).toBeNull();
+    expect(configuration.querySelector("#ocr-menu-area-engine")).not.toBeNull();
+    expect(configuration.querySelector("#ocr-base-scale")).not.toBeNull();
+    expect(configuration.hidden).toBe(true);
     expect(comparison.hidden).toBe(true);
     expect(shortcuts.hidden).toBe(true);
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>("#ocr-nav-filtering")!.click();
+      container.querySelector<HTMLButtonElement>("#ocr-nav-configuration")!.click();
     });
-    expect(recognition.hidden).toBe(true);
-    expect(filtering.hidden).toBe(false);
+    expect(configuration.hidden).toBe(false);
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>("#ocr-nav-comparison")!.click();
     });
-    expect(filtering.hidden).toBe(true);
+    expect(configuration.hidden).toBe(true);
     expect(comparison.hidden).toBe(false);
     expect(container.querySelector<HTMLElement>("#ocr-comp-panel-primary")!.hidden).toBe(false);
     expect(container.querySelector<HTMLElement>("#ocr-comp-panel-truncation")!.hidden).toBe(true);
@@ -283,14 +388,14 @@ describe("OCRTab", () => {
     );
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>("#ocr-nav-recognition")!.click();
+      container.querySelector<HTMLButtonElement>("#ocr-nav-configuration")!.click();
     });
-    expect(recognition.hidden).toBe(false);
+    expect(configuration.hidden).toBe(false);
     expect(shortcuts.hidden).toBe(true);
 
     await act(async () => {
       container
-        .querySelector<HTMLButtonElement>("#ocr-nav-recognition")!
+        .querySelector<HTMLButtonElement>("#ocr-nav-configuration")!
         .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     });
     expect(container.querySelector<HTMLElement>("#ocr-view-capture")!.hidden).toBe(false);
@@ -350,7 +455,7 @@ describe("OCRTab", () => {
     expect(terminal).not.toBeNull();
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>("#ocr-nav-filtering")!.click();
+      container.querySelector<HTMLButtonElement>("#ocr-nav-configuration")!.click();
     });
     for (const open of [true, false, true, false]) {
       await act(async () => {
@@ -358,7 +463,7 @@ describe("OCRTab", () => {
       });
       expect(consolePanel.hidden).toBe(!open);
       expect(toggle.getAttribute("aria-expanded")).toBe(String(open));
-      expect(container.querySelector<HTMLElement>("#ocr-view-filtering")!.hidden).toBe(open);
+      expect(container.querySelector<HTMLElement>("#ocr-view-configuration")!.hidden).toBe(open);
       expect(container.querySelector("#ocr-console-output")).toBe(terminal);
     }
     await act(async () => { toggle.click(); });
@@ -366,7 +471,7 @@ describe("OCRTab", () => {
       consolePanel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(consolePanel.hidden).toBe(true);
-    expect(document.activeElement?.id).toBe("ocr-nav-filtering");
+    expect(document.activeElement?.id).toBe("ocr-nav-configuration");
   });
 
   it("buffers only recent OCR console output while hidden and clears its pending history", async () => {
@@ -392,6 +497,32 @@ describe("OCRTab", () => {
     expect(terminalMocks.write).not.toHaveBeenCalled();
   });
 
+  it("handles origin-tagged OCR logs while still filtering native noise", async () => {
+    await act(async () => {
+      root.render(<OCRTab active />);
+      await flushAsyncWork();
+    });
+    const toggle = container.querySelector<HTMLButtonElement>("#ocr-console-toggle")!;
+    await act(async () => { toggle.click(); });
+    terminalMocks.write.mockClear();
+
+    const emitOcrLog = (line: string) => {
+      for (const listener of ipcListeners.get("ocr-log") ?? []) listener({}, line);
+    };
+    await act(async () => {
+      emitOcrLog("[py:ocr] I0000 12:30:01 group_rpn_detector_utils noise");
+      emitOcrLog("[rust:ocr] Started native Rust OCR session (scene: Game).");
+      emitOcrLog("[py:ocr] OCR Run 2: Text recognized in 0.120s using Google Lens: こんにちは");
+    });
+
+    const written = terminalMocks.write.mock.calls.map(([data]) => data).join("");
+    expect(written).not.toContain("group_rpn_detector_utils");
+    expect(written).toContain("\x1b[38;5;208m[rust:ocr]\x1b[0m");
+    expect(written).toContain("Started native Rust OCR session");
+    expect(written).toContain("\x1b[93m[py:ocr]\x1b[0m");
+    expect(written).toContain("\x1b[92mOCR Run 2: Text recognized");
+  });
+
   it("runs quick-capture actions through the existing OCR commands", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "ocr.get-running-state") return { isRunning: true, mode: "manual" };
@@ -401,7 +532,11 @@ describe("OCRTab", () => {
       root.render(<OCRTab active />);
       await flushAsyncWork();
     });
-    const buttons = container.querySelectorAll<HTMLButtonElement>(".desk-quick-actions button");
+    const sidebar = container.querySelector(".desk-sidebar")!;
+    expect(sidebar.querySelector(".desk-quick-capture + .desk-transport")).not.toBeNull();
+    await act(async () => sidebar.querySelector<HTMLButtonElement>(".desk-popout")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("ocr.open-quick-capture", "Quick capture");
+    const buttons = sidebar.querySelectorAll<HTMLButtonElement>(".desk-quick-actions button");
     const channels = [
       "ocr.manual-ocr",
       "ocr.menu-ocr",
@@ -416,6 +551,34 @@ describe("OCRTab", () => {
       });
       expect(sendMock).toHaveBeenLastCalledWith(channels[index]);
     }
+  });
+
+  it("keeps the pop-out controls in sync with OCR and shortcut changes", async () => {
+    let isRunning = false;
+    let bindings = { manualOcrHotkey: "M", menuOcrHotkey: "" };
+    invokeMock.mockImplementation(async (channel: string) =>
+      channel === "ocr.get-running-state" ? { isRunning } : bindings
+    );
+    await act(async () => { root.render(<OCRQuickCaptureWindow />); });
+    const buttons = [...container.querySelectorAll("button")];
+    expect(buttons).toHaveLength(4);
+    expect(buttons.every(button => button.disabled)).toBe(true);
+    expect(buttons[1].textContent).toContain("No shortcut");
+
+    const changed = () => act(async () => {
+      for (const listener of ipcListeners.get("ocr.quick-capture-changed") ?? []) listener();
+    });
+    isRunning = true;
+    bindings = { manualOcrHotkey: "F13", menuOcrHotkey: "F14" };
+    await changed();
+    expect(buttons.every(button => !button.disabled)).toBe(true);
+    expect(buttons[0].textContent).toContain("F13");
+    expect(buttons[1].textContent).toContain("F14");
+    buttons[1].click();
+    expect(sendMock).toHaveBeenCalledWith("ocr.menu-ocr");
+    isRunning = false;
+    await changed();
+    expect(buttons.every(button => button.disabled)).toBe(true);
   });
 
   it("keeps captured text across workspace navigation and receives results while the tab is inactive", async () => {
@@ -437,7 +600,7 @@ describe("OCRTab", () => {
     });
     await act(async () => {
       capture("First capture");
-      container.querySelector<HTMLButtonElement>("#ocr-nav-recognition")!.click();
+      container.querySelector<HTMLButtonElement>("#ocr-nav-configuration")!.click();
     });
     await act(async () => {
       root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
@@ -470,19 +633,20 @@ describe("OCRTab", () => {
     expect(container.querySelector<HTMLElement>("#ocr-view-console")!.hidden).toBe(true);
   });
 
-  it("keeps Open Area Selector connected to the Python editor", async () => {
+  it("uses the preview as the capture area editing entry point", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "obs.getScenes") return [{ id: "scene-1", name: "Example Game" }];
       if (channel === "obs.getActiveScene") return { id: "scene-1", name: "Example Game" };
       if (channel === "ocr.getActiveOCRConfig") return { coordinate_system: "percentage", rectangles: [{ coordinates: [0.1, 0.7, 0.8, 0.2] }] };
       return null;
     });
     await act(async () => { root.render(<I18nProvider><OCRTab active /></I18nProvider>); await flushAsyncWork(); });
     expect(container.querySelectorAll(".desk-map-area")).toHaveLength(1);
-    const selector = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Open Area Selector"))!;
-    expect(selector.disabled).toBe(false);
-    await act(async () => { selector.click(); });
-    expect(sendMock).toHaveBeenLastCalledWith("ocr.run-screen-selector");
+    expect(container.textContent).not.toContain("Open Area Selector");
+    const map = container.querySelector(".desk-map-canvas");
+    expect(map?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><OCRTab active /></I18nProvider>));
+    expect(container.querySelector(".desk-map-canvas")).toBe(map);
   });
 
   it("saves each output-table checkbox to its own capture mode", async () => {
@@ -527,7 +691,6 @@ describe("OCRTab", () => {
       launchDelaySeconds: 3
     };
     invokeMock.mockImplementation(async (channel: string, payload: any) => {
-      if (channel === "obs.getScenes") return [scene];
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "settings.getSceneLaunchProfile") return profile;
       if (channel === "settings.saveSceneLaunchProfile") {
@@ -575,11 +738,7 @@ describe("OCRTab", () => {
     let activeScene = scenes[0];
     let secondMode = "none";
     invokeMock.mockImplementation(async (channel: string, payload: any) => {
-      if (channel === "obs.getScenes") return scenes;
       if (channel === "obs.getActiveScene") return activeScene;
-      if (channel === "obs.switchScene.id") {
-        activeScene = scenes.find((scene) => scene.id === payload)!;
-      }
       if (channel === "settings.getSceneLaunchProfile") {
         if (payload.id === scenes[0].id) return { ocrMode: "auto" };
         return secondMode === "none" ? null : { ocrMode: secondMode };
@@ -598,10 +757,10 @@ describe("OCRTab", () => {
     const autostart = container.querySelector<HTMLSelectElement>("#ocr-autostart-mode");
     expect(autostart?.value).toBe("auto");
 
+    expect(container.querySelector("#ocr-scene-select")).toBeNull();
     await act(async () => {
-      const sceneSelect = container.querySelector<HTMLSelectElement>("#ocr-scene-select")!;
-      sceneSelect.value = scenes[1].id;
-      sceneSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      activeScene = scenes[1];
+      ipcListeners.get("obs.sceneChanged")?.forEach(listener => listener({}, activeScene));
       await flushAsyncWork();
     });
     expect(autostart!.value).toBe("none");
@@ -642,7 +801,6 @@ describe("OCRTab", () => {
 
     const scene = { id: "scene-1", name: "Example Game" };
     invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "obs.getScenes") return [scene];
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "settings.getSceneLaunchProfile") return { ocrMode: "manual" };
       if (channel === "settings.saveSceneLaunchProfile") return { success: false };
@@ -809,6 +967,33 @@ describe("OCRTab", () => {
     expect(container.querySelector<HTMLSelectElement>("#add-area-gamepad-hotkey")!.value).toBe("4");
   });
 
+  it("records Space and Command shortcuts with explicit key names", async () => {
+    await act(async () => { root.render(<OCRTab active />); await flushAsyncWork(); });
+    const binding = container.querySelector<HTMLInputElement>("#manual-hotkey")!;
+    for (const [key, metaKey, expected] of [[" ", false, "Space"], ["g", true, "Cmd+G"]] as const) {
+      await act(async () => {
+        binding.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey, bubbles: true }));
+        await flushAsyncWork();
+      });
+      expect(binding.value).toBe(expected);
+    }
+  });
+
+  it("records every F13–F24 binding with and without modifiers", async () => {
+    await act(async () => { root.render(<OCRTab active />); await flushAsyncWork(); });
+    const binding = container.querySelector<HTMLInputElement>("#manual-hotkey")!;
+    for (let number = 13; number <= 24; number++) {
+      for (const modifiers of [{}, { shiftKey: true }, { ctrlKey: true }]) {
+        await act(async () => {
+          binding.dispatchEvent(new KeyboardEvent("keydown", { key: `F${number}`, code: `F${number}`, ...modifiers, bubbles: true }));
+          await flushAsyncWork();
+        });
+        const prefix = "shiftKey" in modifiers ? "Shift+" : "ctrlKey" in modifiers ? "Ctrl+" : "";
+        expect(binding.value).toBe(`${prefix}F${number}`);
+      }
+    }
+  });
+
   it("loads and saves the manual green-area delay options", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "ocr.get-ocr-config") {
@@ -940,7 +1125,7 @@ describe("OCRTab", () => {
     expect(saveCall?.[1]).not.toHaveProperty("wgcCaptureFps");
   });
 
-  it("opts into online scans in basic mode and preserves advanced choices", async () => {
+  it("lets Basic Mode switch between all 5 engines, pairs stability OCR, and preserves advanced choices", async () => {
     invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
       advancedMode: false, ocr1: "meiki_text_detector", ocr2: "glens",
       ocr1_advanced: "oneocr", ocr2_advanced: "bing"
@@ -949,32 +1134,73 @@ describe("OCRTab", () => {
       root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
       await flushAsyncWork();
     });
-    const toggle = container.querySelector<HTMLInputElement>("#ocr-online-scans");
-    expect(toggle).toBeInstanceOf(HTMLInputElement);
-    expect(toggle!.checked).toBe(false);
-    expect(container.textContent).toContain("ScreenAI reads text locally");
-    for (const enabled of [true, false]) {
+    const select = container.querySelector<HTMLSelectElement>("#ocr-basic-engine");
+    expect(select).toBeInstanceOf(HTMLSelectElement);
+    expect(select!.value).toBe("screenai");
+    expect(Array.from(select!.options, (option) => option.value)).toEqual([
+      "screenai",
+      "glens",
+      "oneocr",
+      "meikiocr",
+      "mida_vocr"
+    ]);
+    expect(Array.from(select!.options, (option) => option.textContent)).toEqual([
+      "Screen AI (Default)",
+      "Google Lens (Online, Accurate)",
+      "OneOCR",
+      "MeikiOCR",
+      "Mida+VOCR"
+    ]);
+
+    for (const [engine, expectedStability] of [
+      ["glens", "screenai"],
+      ["oneocr", "oneocr"],
+      ["meikiocr", "meikiocr"],
+      ["mida_vocr", "mida_vocr"],
+      ["screenai", "screenai"]
+    ] as const) {
       await act(async () => {
-        toggle!.click();
+        select!.value = engine;
+        select!.dispatchEvent(new Event("change", { bubbles: true }));
         await flushAsyncWork();
         vi.advanceTimersByTime(200);
         await flushAsyncWork();
       });
       expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
-        useOnlineOcr: enabled, ocr1: "screenai", ocr2: enabled ? "glens" : "screenai",
-        ocr1_advanced: "oneocr", ocr2_advanced: "bing",
+        basicOcrEngine: engine,
+        useOnlineOcr: engine === "glens",
+        ocr1: expectedStability,
+        ocr2: engine,
+        ocr1_advanced: "oneocr",
+        ocr2_advanced: "bing",
       }));
     }
+
     await act(async () => {
       container.querySelector<HTMLInputElement>("#ocr-advanced-toggle")!.click();
       await flushAsyncWork();
       vi.advanceTimersByTime(200);
       await flushAsyncWork();
     });
-    expect(container.querySelector("#ocr-online-scans")).toBeNull();
+    expect(container.querySelector("#ocr-basic-engine")).toBeNull();
     expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
-      advancedMode: true, ocr1: "oneocr", ocr2: "bing", useOnlineOcr: false,
+      advancedMode: true,
+      basicOcrEngine: "screenai",
+      ocr1: "oneocr",
+      ocr2: "bing",
+      useOnlineOcr: false,
     }));
+  });
+
+  it("migrates legacy useOnlineOcr to Google Lens in Basic Mode", async () => {
+    invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
+      advancedMode: false, useOnlineOcr: true
+    } : null);
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector<HTMLSelectElement>("#ocr-basic-engine")?.value).toBe("glens");
   });
 
   it("loads and persists advanced OCR debug logging", async () => {
@@ -1009,6 +1235,85 @@ describe("OCRTab", () => {
       "ocr.save-ocr-config",
       expect.objectContaining({
         advanced_debug_logging: false
+      })
+    );
+  });
+
+  it("loads, validates, and persists shared CPU core parking and ONNX thread limits", async () => {
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "ocr.get-ocr-config") {
+        return {
+          processPriority: "below_normal",
+          cpuParkingMode: "background_cores",
+          cpuParkingCores: "",
+          onnxMaxThreads: 2
+        };
+      }
+      if (channel === "ocr.get-cpu-info") {
+        return {
+          logicalCores: 16,
+          efficiencyCoreCount: 8,
+          hasEfficiencyCores: true,
+          llcGroupCount: 1,
+          hasMultipleCcds: false,
+          backgroundCores: [8, 9, 10, 11, 12, 13, 14, 15],
+          backgroundStrategy: "efficiency_cores"
+        };
+      }
+      return null;
+    });
+
+    await act(async () => {
+      root.render(<OCRTab active={false} />);
+      await flushAsyncWork();
+    });
+
+    const parkingSelect = container.querySelector(
+      "#cpu-parking-mode"
+    ) as HTMLSelectElement;
+    const threadsSelect = container.querySelector(
+      "#onnx-max-threads"
+    ) as HTMLSelectElement;
+    expect(parkingSelect).toBeInstanceOf(HTMLSelectElement);
+    expect(parkingSelect.value).toBe("background_cores");
+    expect(threadsSelect.value).toBe("2");
+    expect(container.querySelector("#cpu-parking-cores")).toBeNull();
+    expect(container.textContent).toContain("16 logical CPUs detected (8 E-cores)");
+    expect(container.textContent).toContain("8-15");
+
+    await act(async () => {
+      parkingSelect.value = "custom";
+      parkingSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsyncWork();
+    });
+
+    const coresInput = container.querySelector(
+      "#cpu-parking-cores"
+    ) as HTMLInputElement;
+    expect(coresInput).toBeInstanceOf(HTMLInputElement);
+
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      valueSetter?.call(coresInput, "8-11, 14");
+      coresInput.dispatchEvent(new Event("input", { bubbles: true }));
+      threadsSelect.value = "4";
+      threadsSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      await flushAsyncWork();
+      vi.advanceTimersByTime(200);
+      await flushAsyncWork();
+    });
+
+    expect(container.textContent).toContain("Targeting 5 logical CPU(s): 8-11, 14");
+    expect(sendMock).toHaveBeenLastCalledWith(
+      "ocr.save-ocr-config",
+      expect.objectContaining({
+        processPriority: "below_normal",
+        cpuParkingMode: "custom",
+        cpuParkingCores: "8-11, 14",
+        onnxMaxThreads: 4
       })
     );
   });

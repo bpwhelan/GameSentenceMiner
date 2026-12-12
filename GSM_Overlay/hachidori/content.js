@@ -24,6 +24,7 @@
 
   const TARGET = "hoshidicts-offscreen";
   const PAGE_ZOOM_TARGET = "hachidori-page-zoom";
+  const PAGE_USER_SCRIPTS_TARGET = "hachidori-page-user-scripts";
   const WORKER_TARGET = "hoshidicts-worker";
   const READER_TARGET = "hachidori-reader";
   // The worker's word-status change signal for reading tabs (#520).
@@ -32,7 +33,7 @@
   const HOST_TAG = "hachidori-host";
   const POPUP_SHOWN_EVENT = "hachidori-popup-shown";
   const POPUP_HIDDEN_EVENT = "hachidori-popup-hidden";
-  // Asks Custom JavaScript's bridge (custom-javascript-bridge.js) to attach the
+  // Asks the user scripts' bridge (custom-javascript-bridge.js) to attach the
   // popup's closed root from the user-script world.
   const POPUP_ROOT_EVENT = "hachidori-popup-root";
   const EXTENSION_PROTOCOL = (() => {
@@ -109,14 +110,14 @@
   // before the module loads or on reload; query variants and every other
   // internal page stay excluded.
   if (
-    location.protocol === EXTENSION_PROTOCOL &&
+    location.protocol === EXTENSION_PROTOCOL && location.host === new URL(chrome.runtime.getURL("")).host &&
     !["startup.html", "startup.html#setup-heading", "search-frame.html"]
       .some((page) => location.href === chrome.runtime.getURL(page))
   ) {
     return;
   }
-  // The search page's own document, where search.js runs Custom JavaScript (#644).
-  const SEARCH_FRAME = location.protocol === EXTENSION_PROTOCOL
+  // The search page's own document, where search.js runs user scripts (#644).
+  const SEARCH_FRAME = location.protocol === EXTENSION_PROTOCOL && location.host === new URL(chrome.runtime.getURL("")).host
     && location.href === chrome.runtime.getURL("search-frame.html");
 
   let gsmBridge = null; // GSM hook
@@ -204,7 +205,7 @@
   // Profile id → { id, language, options, dictionaries, groups, text }.
   let readingProfiles = null;
   // The startup and search pages read in the active profile (8.1 rule 4).
-  const READER_PAGE = location.protocol === EXTENSION_PROTOCOL;
+  const READER_PAGE = location.protocol === EXTENSION_PROTOCOL && location.host === new URL(chrome.runtime.getURL("")).host;
 
   // The language layer (docs/languages.md 5): the registry's copy for content
   // scripts and the display transforms, which a Japanese-only frame never
@@ -591,6 +592,7 @@
   // Child popups that wait for it are in a popup, which holds the claim already.
   function syncHostAttention() {
     gsmBridge?.scheduleRefresh(); // GSM hook
+    const options = gsmScanOptions(); // GSM hook
     const wanted = Boolean(rootLevel.popup && !rootLevel.popup.hidden) || selectionDragActive
       || hostAttentionHold > 0 || pendingCandidateLookup?.candidate?.exactSelection === true
       || (activationPressed && options.lookupMode !== "hover" && activationButton() !== null);
@@ -616,6 +618,11 @@
       hostCapabilities = { ...hostCapabilities, ...advertised };
       if (!Object.hasOwn(advertised, "linkButtons") && Object.hasOwn(advertised, "customLinks")) {
         hostCapabilities.linkButtons = advertised.customLinks;
+      }
+      // Without a user-script world, the worker runs this page's user scripts in it.
+      if (hostCapabilities.pageWorldUserScripts) {
+        sendRequest("hd_user_scripts_run", {}, PAGE_USER_SCRIPTS_TARGET)
+          .catch(error => console.warn("hachidori: could not run user scripts on this page:", error));
       }
       const next = applyHostCapabilities(options);
       const customButtonsChanged = JSON.stringify(next.customButtons) !== JSON.stringify(options.customButtons);
@@ -693,7 +700,7 @@
       if (isEditingElement(focused)) {
         // Startup is the only extension page allowed above. Its scene arrow
         // keeps keyboard focus without pausing the practice lookup.
-        if (location.protocol === EXTENSION_PROTOCOL && focused.matches(".vn-next")) continue;
+        if (location.protocol === EXTENSION_PROTOCOL && location.host === new URL(chrome.runtime.getURL("")).host && focused.matches(".vn-next")) continue;
         return true;
       }
     }
@@ -729,9 +736,9 @@
     return profile ? { profile, sentenceRules: profile.text.sentenceRules, lineJoiner: profile.text.lineJoiner } : {};
   }
 
-  // Google Docs paints text to <canvas>. While Settings → Advanced →
-  // Experimental features → Google Docs is on, background.js has Docs draw its
-  // SVG annotation layer as well (google-docs-flag.js): one <rect aria-label>
+  // Google Docs paints text to <canvas>. While Settings → Reading → Scanning →
+  // Look up words in Google Docs is on, background.js has Docs draw its SVG
+  // annotation layer as well (google-docs-flag.js): one <rect aria-label>
   // per run of text, with the run's position, transform and font, but still no
   // text node. The reader lays an invisible SVG <text> imposter over the hovered
   // rect and scans that, as Yomitan's google-docs-util does.
@@ -743,29 +750,38 @@
   let docsImposter = null;
 
   function docsEnabled() {
-    return GOOGLE_DOCS_HOST && options.experimental.googleDocs === true;
+    return GOOGLE_DOCS_HOST && options.googleDocs === true;
   }
 
-  // Experimental Features → Netflix mining and YouTube mining: background.js
-  // registers each site's reader (netflix-content.js, youtube-content.js) on
-  // the site while its flag is on; the switch also gates a page that loaded it
-  // before the switch went off. `api` is the site's reader, `recorder` the Anki
+  // Advanced → Experimental features → Netflix mining and Anki → Video mining →
+  // YouTube mining: background.js registers each site's reader
+  // (netflix-content.js, youtube-content.js) on the site while its switch
+  // (`enabled`) is on; the switch also gates a page that loaded it before the
+  // switch went off. `api` is the site's reader, `recorder` the Anki
   // controller's option that records its lines (anki-content.js), `lines` its
   // subtitle boxes (as its reader's description names them), and on Netflix
   // the subtitle tracks are the reading language's (8.5).
   const VIDEO_SITES = {
-    "www.netflix.com": { flag: "netflixMining", api: () => globalThis.HDNetflix, target: "hachidori-netflix",
+    "www.netflix.com": { enabled: options => options.experimental.netflixMining === true,
+      api: () => globalThis.HDNetflix, target: "hachidori-netflix",
       load: "hd_netflix_load", recorder: "recordNetflixLine", subtitleLanguage: true,
       lines: ".player-timedtext .player-timedtext-text-container", controlBar: null },
-    "www.youtube.com": { flag: "youtubeMining", api: () => globalThis.HDYouTube, target: "hachidori-youtube",
+    "www.youtube.com": { enabled: options => options.youtubeMining === true,
+      api: () => globalThis.HDYouTube, target: "hachidori-youtube",
       load: "hd_youtube_load", recorder: "recordYouTubeLine", subtitleLanguage: false,
       lines: "#movie_player .ytp-caption-window-container .caption-window",
       controlBar: "#movie_player .ytp-chrome-bottom" },
+    // Advanced → Experimental features → Crunchyroll mining, for the subtitles a
+    // user script shows and posts (crunchyroll-content.js).
+    "www.crunchyroll.com": { enabled: options => options.experimental.crunchyrollMining === true,
+      api: () => globalThis.HDCrunchyroll, target: "hachidori-crunchyroll",
+      load: "hd_crunchyroll_load", recorder: "recordCrunchyrollLine", subtitleLanguage: false,
+      lines: "[data-hachidori-subtitles] [data-hachidori-subtitle-line]", controlBar: null },
   };
   const VIDEO_SITE = Object.hasOwn(VIDEO_SITES, location.hostname) ? VIDEO_SITES[location.hostname] : null;
   const NETFLIX_HOST = location.hostname === "www.netflix.com";
   function videoMiningEnabled() {
-    return VIDEO_SITE !== null && options.experimental[VIDEO_SITE.flag] === true
+    return VIDEO_SITE !== null && VIDEO_SITE.enabled(options)
       && typeof VIDEO_SITE.api()?.miningFields === "function";
   }
 
@@ -803,7 +819,7 @@
   let videoSiteLoad = null;
   function loadVideoSite() {
     if (videoSiteLoad !== null || disposed || VIDEO_SITE === null || window !== window.top
-        || options.experimental[VIDEO_SITE.flag] !== true) return;
+        || !VIDEO_SITE.enabled(options)) return;
     videoSiteLoad = sendRequest(VIDEO_SITE.load, {}, VIDEO_SITE.target)
       .then(syncVideoSite, () => { videoSiteLoad = null; });
   }
@@ -1258,6 +1274,7 @@
       if (docs) return docs;
     }
     const hit = document.elementFromPoint(clientX, clientY);
+    if (!gsmPageScanAllowed(hit)) return null; // GSM hook
     const field = scannableField(hit);
     if (field) return resolveFieldCandidate(field, clientX, clientY);
     // The page's own glyph comes first, a Netflix menu over a line included,
@@ -1496,6 +1513,7 @@
   // (keybinds read in the active profile, 8.1 rule 4). It is never moved to a
   // word start (8.3).
   function resolveSelectedLookupCandidate(selection = window.getSelection(), profile = undefined) {
+    if (selection?.rangeCount && !gsmPageScanAllowed(selectionBoundaryElement(selection.getRangeAt(0).commonAncestorContainer))) return null; // GSM hook
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
     const range = selection.getRangeAt(0);
     const styleCache = new Map();
@@ -1529,6 +1547,7 @@
   // Yomitan's Scan text at selection: an ordinary scan from the selection's
   // first text. The live selection, not the scanned word, keeps it retained.
   function resolveSelectionScanCandidate(selection = window.getSelection()) {
+    if (selection?.rangeCount && !gsmPageScanAllowed(selectionBoundaryElement(selection.getRangeAt(0).commonAncestorContainer))) return null; // GSM hook
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
     const query = selection.toString();
     // A keybind scan reads in the active profile (8.1 rule 4).
@@ -1571,6 +1590,7 @@
     document.removeEventListener("mousedown", onMouseDown, true);
     document.removeEventListener("mouseup", onMouseUp, true);
     document.removeEventListener("auxclick", onAuxClick, true);
+    document.removeEventListener("contextmenu", onAuxClick, true);
     document.removeEventListener("selectionchange", onSelectionChange);
     document.removeEventListener("fullscreenchange", onFullscreenChange);
     document.removeEventListener("focusin", onPageFocusIn, true);
@@ -1580,6 +1600,7 @@
     window.removeEventListener("scroll", onScroll, true);
     window.removeEventListener("blur", onWindowBlur);
     window.removeEventListener("pagehide", onPageHide);
+    if (document.documentElement.dataset.gsmReaderScope === "feed") window.removeEventListener("gsm-reader-feed-closed", dismissPopups); // GSM hook
     window.removeEventListener("pageshow", onPageShow);
     window.removeEventListener("resize", refreshPageZoom);
     dockObserver?.disconnect();
@@ -2336,17 +2357,18 @@
   }
 
   // Dark Reader traverses open roots and rewrites their styles, so the popup's
-  // root is always closed. While Custom JavaScript is saved, its bridge
-  // attaches that root from the user-script world and returns it through
-  // host.shadowRoot to the saved scripts alone; it sees the request only once
-  // the host is in the page. Where user scripts do not run (Chrome's switch is
-  // off, a frame, an extension page) the reader attaches the root itself. The
-  // search page's frame runs the saved script in the reader's own world
-  // instead (#644), and nothing but the extension reaches its pages, so there
-  // the root is open.
+  // root is always closed. While a switched-on user script has JavaScript, the
+  // bridge attaches that root from the user-script world and returns it
+  // through host.shadowRoot to the user scripts alone; it sees the request
+  // only once the host is in the page. Where user scripts do not run (Chrome's
+  // switch is off, a frame, an extension page) the reader attaches the root
+  // itself. The search page's frame runs the user scripts in the reader's own
+  // world instead (#644), and nothing but the extension reaches its pages, so
+  // there the root is open. So it is in an overlay host, which runs them in
+  // the page's own world and has no chrome.dom to take a root back from it.
   function attachPopupRoot() {
-    if (options.customPopupJavascript) {
-      if (SEARCH_FRAME) return host.attachShadow({ mode: "open" });
+    if (globalThis.HDReaderOptions.javaScriptUserScripts(options.userScripts).length > 0) {
+      if (SEARCH_FRAME || hostCapabilities.pageWorldUserScripts) return host.attachShadow({ mode: "open" });
       host.dispatchEvent(new CustomEvent(POPUP_ROOT_EVENT));
       const root = globalThis.chrome.dom?.openOrClosedShadowRoot(host) ?? host.openOrClosedShadowRoot;
       if (root) return root;
@@ -2379,7 +2401,7 @@
     appearance = globalThis.HDPopup.createPopupAppearance(host);
     appearance.update(options);
     customStyle = globalThis.HDPopup.createCustomPopupStyle(shadow);
-    customStyle.update(options.customPopupCss);
+    customStyle.update(globalThis.HDReaderOptions.userPopupStyles(options));
     themeHost.attach(shadow);
 
     highlighter = globalThis.HDPopup.createSourceHighlighter(
@@ -2405,9 +2427,13 @@
       },
       onChange: owner => positionPopup(owner),
       conceal: concealReader,
-      // The site's reader records a line through its page (netflix-content.js).
-      ...(VIDEO_SITE === null ? {} : { [VIDEO_SITE.recorder]: (cue, templateId, options) => VIDEO_SITE.api().record(cue, {
-        send: (type, fields) => sendRequest(type, fields, VIDEO_SITE.target), templateId, ...options }) }),
+      // The site's reader records a line through its page, and frames the
+      // screenshot of a note from its subtitles (netflix-content.js).
+      ...(VIDEO_SITE === null ? {} : { [VIDEO_SITE.recorder]: (cue, templateId, media) => VIDEO_SITE.api().record(cue, {
+        send: (type, fields) => sendRequest(type, fields, VIDEO_SITE.target), templateId, ...media,
+        encoding: { videoAudioFormat: options.videoAudioFormat, videoAudioBitrate: options.videoAudioBitrate,
+          videoImageFormat: options.videoImageFormat, videoImageQuality: options.videoImageQuality } }),
+      videoScreenshot: capture => VIDEO_SITE.api()?.screenshot?.(capture) ?? capture(null) }),
       // A Template that names no deck opens Settings → Anki on the profile in
       // effect (docs/languages.md 6.3); an overlay's host opens Settings itself.
       openSettings: overlayMode ? null : () => {
@@ -2498,7 +2524,7 @@
       if (child) positionPopup(child);
     }, { capture: true, passive: true });
     popup.addEventListener("wheel", (event) => onPopupWheelKeybind(event, level), { capture: true, passive: false });
-    popup.addEventListener("wheel", onPopupWheel, { passive: false });
+    popup.addEventListener("wheel", (event) => onPopupWheel(event, level), { passive: false });
     popup.addEventListener("mouseenter", () => onPopupEnter(level));
     popup.addEventListener("mouseleave", (event) => onPopupLeave(event, level));
     // Yomitan dismisses a nested popup when its parent is pressed. A primary
@@ -2648,7 +2674,7 @@
         popupSelectionText: selection?.anchorNode && level.popup.contains(selection.anchorNode) ? selection.toString() : "",
         documentTitle: document.title, audioSelection: audio.selectionFor(result) ?? undefined,
         // Like Yomitan, a note mined on Hachidori's own page (the setup practice) has no source address.
-        pageUrl: location.protocol === EXTENSION_PROTOCOL ? "" : location.href,
+        pageUrl: location.protocol === EXTENSION_PROTOCOL && location.host === new URL(chrome.runtime.getURL("")).host ? "" : location.href,
         dictionaryAliases: Object.fromEntries(dictionaries.filter(item => item.displayName).map(item => [item.title, item.displayName])),
         dictionaryIds: Object.fromEntries(dictionaries.map(item => [item.title, item.id])),
         frequencyDictionaries: dictionaries.filter(item => item.enabled && item.frequencyCount > 0).map(item => item.title),
@@ -2979,6 +3005,7 @@
   }
 
   function show(candidate, level = rootLevel) {
+    gsmBridge?.captureRootAnchor(level, candidate); // GSM hook
     level.activeCandidate = candidate;
     level.activeSignature = candidateSignature(candidate);
     // A Netflix or YouTube subtitle line is pinned as the popup opens, so
@@ -3179,6 +3206,7 @@
   // stay, as retainSelectedLookup() keeps them on every pointer path, and so
   // does a docked result with nothing open from it.
   function scheduleCursorExitHide() {
+    if (gsmBridge?.navigationActive) return; // GSM hook
     if (!options.hidePopupOnCursorExit || cursorExitTimer !== null || activeSelectionCandidate
         || !rootLevel.popup || rootLevel.popup.hidden || (dock && levels.length === 1)) return;
     cursorExitTimer = window.setTimeout(() => {
@@ -3205,6 +3233,8 @@
   // option on, every mode prunes after its delay, as Yomitan's popup.js
   // _onFrameMouseOver does.
   function scheduleDescendantPrune(level) {
+    if (gsmBridge?.navigationActive) return; // GSM hook
+    const options = gsmScanOptions(); // GSM hook
     clearDescendantTimer();
     const depth = level.depth + 1;
     const cursorExit = options.hidePopupOnCursorExit;
@@ -3278,7 +3308,7 @@
   // The popup's wheel belongs to the popup. Readers such as ttu turn pages from
   // wheel events on their body, and a pane that cannot scroll further (or has
   // nothing to scroll) would otherwise chain the gesture into the page.
-  function onPopupWheel(event) {
+  function onPopupWheel(event, level) {
     event.stopPropagation();
     if (event.defaultPrevented || event.ctrlKey) return;
     const popup = event.currentTarget;
@@ -3286,6 +3316,12 @@
       if (canScrollBy(node, event.deltaX, event.deltaY)) return;
     }
     event.preventDefault();
+    // The pinned header is outside the definition pane's scroll ancestors.
+    const scroll = level.view.scrollElement;
+    let unit = 1;
+    if (event.deltaMode === 1) unit = 16;
+    else if (event.deltaMode === 2) unit = scroll.clientHeight;
+    scroll.scrollTop += event.deltaY * unit;
   }
 
   function canScrollBy(element, deltaX, deltaY) {
@@ -4034,13 +4070,18 @@
     });
   }
 
+  function gsmScanOptions() { return globalThis.GsmHachidoriIntegration.homeScanOptions(options, lastPointer?.target); } // GSM hook
+  function gsmPageScanAllowed(target) { return globalThis.GsmHachidoriIntegration.pageScanAllowed(document.documentElement.dataset.gsmReaderScope, target); } // GSM hook
   function activationAllowed() {
+    const options = gsmScanOptions(); // GSM hook
+    if (!gsmPageScanAllowed(lastPointer?.target)) return false; // GSM hook
     return options.lookupMode === "hover" || activationPressed;
   }
 
   // Words in a popup's definitions follow lookupMode unless Reading →
   // Activation → Child popups asks for the key or a click instead.
   function definitionKeyGated() {
+    const options = gsmScanOptions(); // GSM hook
     return options.definitionLookupMode === "activation"
       || (options.definitionLookupMode === "inherit" && options.lookupMode !== "hover");
   }
@@ -4060,6 +4101,7 @@
   // lookup that needs no key waits: a held key or button, a click, a link or
   // a selection is deliberate. Definitions follow the page unless set.
   function hoverScanDelay(level) {
+    const options = gsmScanOptions(); // GSM hook
     if (level === null) return options.lookupMode === "hover" ? options.scanDelayMs : 0;
     return definitionKeyGated() ? 0 : options.definitionScanDelayMs ?? options.scanDelayMs;
   }
@@ -4097,6 +4139,7 @@
   // waits for: page lookups outside Hover mode, or child popups set to hold it.
   // Otherwise a press keeps its ordinary meaning.
   function activationButton() {
+    const options = gsmScanOptions(); // GSM hook
     if (options.lookupMode === "hover" && !definitionKeyGated()) return null;
     return ACTIVATION_BUTTONS.get(options.activationKey) ?? null;
   }
@@ -4104,10 +4147,12 @@
   // Yomitan's default: once shown, the popup outlives the activation key and
   // the pointer's wanderings; only an explicit dismissal or a new lookup ends it.
   function schedulePointerHide() {
+    const options = gsmScanOptions(); // GSM hook
     if (options.lookupMode !== "activationSticky") scheduleHide();
   }
 
   function updateModifierState(event) {
+    const options = gsmScanOptions(); // GSM hook
     const property = MODIFIER_PROPERTIES.get(options.activationKey);
     if (property) activationPressed = event[property] === true;
     // Every mouse event reports the held buttons, so a release the page never
@@ -4125,6 +4170,7 @@
   // Pressing the activation input while the pointer is stationary reveals the
   // word under it without asking the reader to jiggle the mouse.
   function scanActivatedPointer() {
+    const options = gsmScanOptions(); // GSM hook
     const popupLevel = activePointerLevel(lastPointer);
     const keyGated = popupLevel ? definitionKeyGated() : options.lookupMode !== "hover";
     if (keyGated && lastPointer && !hasProtectedNote() && !focusBlocksScan(popupLevel)
@@ -4138,6 +4184,7 @@
   // Releasing it closes an `activation` popup after the hide delay;
   // `activationSticky` keeps the popup.
   function releaseActivation() {
+    const options = gsmScanOptions(); // GSM hook
     if (options.lookupMode !== "activation" || activationPressed || selectionIsUnchanged()) return;
     cancelCandidateScan();
     scheduleHide();
@@ -4467,6 +4514,7 @@
   // listener can turn click-through back on. A popup link's press is the
   // link's, so its middle click keeps opening it.
   function startButtonScan(event) {
+    const options = gsmScanOptions(); // GSM hook
     const { clientX, clientY } = event;
     const inPopup = isOurNode(event.target) || pointInsidePopup(clientX, clientY);
     // Hover mode's page lookups wait for nothing; only child popups can.
@@ -4477,6 +4525,7 @@
     const level = inPopup ? activePointerLevel(lastPointer) : null;
     // Child popups set to Click wait for no button.
     if (level && (popupLinkAt(lastPointer.target, level) || !definitionKeyGated())) return false;
+    if (!inPopup && !gsmPageScanAllowed(event.target)) return false; // GSM hook
     const { claimed, cancelRelease, candidate } = scanPressClaim(event, inPopup, level);
     if (claimed) event.preventDefault();
     scanPress = { button: event.button, cancelRelease, cancelClick: Boolean(candidate) };
@@ -4586,11 +4635,11 @@
     finishSelectionDrag({ dismissClick: true });
   }
 
-  // A middle click on a word the scan press looked up opens no new tab.
+  // A scan click on a word opens no new tab or context menu.
   function onAuxClick(event) {
     if (scanPress?.button !== event.button) return;
     if (scanPress.cancelClick) event.preventDefault();
-    scanPress = null;
+    if (event.type !== "contextmenu") scanPress = null;
   }
 
   function onPageFocusIn() {
@@ -4861,6 +4910,7 @@
 
   function onKeyDown(event) {
     if (gsmBridge?.navigationActive) return; // GSM hook
+    const options = gsmScanOptions(); // GSM hook
     if (disposed || runKeybinds(event) || event.repeat) {
       return;
     }
@@ -4888,6 +4938,7 @@
 
   function onKeyUp(event) {
     if (gsmBridge?.navigationActive) return; // GSM hook
+    const options = gsmScanOptions(); // GSM hook
     if (disposed) return;
     updateModifierState(event);
     if (!MODIFIER_PROPERTIES.has(options.activationKey)
@@ -4917,6 +4968,7 @@
 
   function onWindowBlur() {
     if (gsmBridge?.navigationActive) return; // GSM hook
+    const options = gsmScanOptions(); // GSM hook
     stopPopupResize();
     if (!disposed && overlayMode) {
       // An overlay host moves focus between itself and the game while the
@@ -5230,7 +5282,7 @@
     // After the appearance, so a changed theme's palette is on the host.
     syncWordHighlights();
     if (sizeChanged) for (const level of levels) level.view?.hideImagePreview();
-    const cssChanged = customStyle?.update(options.customPopupCss);
+    const cssChanged = customStyle?.update(globalThis.HDReaderOptions.userPopupStyles(options));
     if (highlightChanged) {
       for (const level of levels) level.view?.setSourceHighlightEnabled(options.sourceHighlightEnabled);
     }
@@ -5346,6 +5398,7 @@
     document.addEventListener("mousedown", onMouseDown, { capture: true });
     document.addEventListener("mouseup", onMouseUp, { capture: true });
     document.addEventListener("auxclick", onAuxClick, { capture: true });
+    document.addEventListener("contextmenu", onAuxClick, { capture: true });
     document.addEventListener("selectionchange", onSelectionChange);
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("focusin", onPageFocusIn, observe);
@@ -5355,6 +5408,7 @@
     window.addEventListener("scroll", onScroll, observe);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("pagehide", onPageHide);
+    if (document.documentElement.dataset.gsmReaderScope === "feed") window.addEventListener("gsm-reader-feed-closed", dismissPopups); // GSM hook
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("resize", refreshPageZoom);
     refreshPageZoom();
@@ -5366,9 +5420,10 @@
     ready: () => globalThis.HDReaderReady,
     readOptions: async () => (await chrome.storage.local.get("options")).options ?? null,
     resolveCandidate, resolveCandidateAt, candidateSignature, sameAnchorNode, lookupCandidate, hide, sendRequest,
+    anchorConnected, anchorRectFor,
     cancelHover({ preserveLookup = false } = {}) {
       if (preserveLookup) clearScanTimer(); else cancelCandidateScan();
-      clearHideTimer(); clearTransferTimer(); clearDescendantTimer();
+      cancelScanDwell(); clearHideTimer(); clearTransferTimer(); clearDescendantTimer(); clearCursorExitTimer();
     },
     command: (action, argument) => runKeybindAction({ action, argument }, { preventDefault() {}, stopPropagation() {} }),
   });

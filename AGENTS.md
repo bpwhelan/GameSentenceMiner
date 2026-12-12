@@ -1,5 +1,7 @@
 # Repository Instructions
 
+The desktop entry point is in `src-tauri/`. Edit backend features in the Rust workspace under `native/` and the React UI in `electron-src/renderer/`. Web templates, models and mining field translations live under `resources/`. Run `npm run test:desktop` and `npm run test:ts` for the respective suites.
+
 ## Agent Restart Workflow
 
 - After completing and checking changes the user wants to try, use `npm run agent:restart -- --handoff --reason "Brief description of the changes"` to request a clean restart with a desktop warning, then hand off without waiting for GSM to relaunch. The user can choose **Restart Now** or **Cancel Restart**; otherwise GSM restarts when the countdown ends.
@@ -9,17 +11,11 @@
 - With `--handoff`, the command returns once the running app accepts the request and displays the warning. Without it, the command waits for the new app and backend to be ready. Treat a nonzero exit as a failure; do not report success or use broad process-name kills as a fallback.
 - See `docs/AGENT_RESTART.md` for timing options, startup behavior, and troubleshooting.
 
-## Yomitan Edit Workflow
+## Yomitan and Jiten Reader Edit Workflow
 
-- Do not edit built/compiled files under `GSM_Overlay/yomitan/` directly.
-- For Yomitan logic changes, edit source files in `C:\Users\Beangate\GSM\yomitan-gsm\ext\` (for example: `ext/js/language/text-scanner.js`).
-- After source edits, rebuild and sync the overlay copy by running:
-  - `C:\Users\Beangate\GSM\yomitan-gsm\local-build-chrome-overlay.ps1`
-
-## pytest
-- Always use .venv for running pytest to ensure dependencies are correctly managed.
-- If possible, make tests first, making sure they fail before implementing functionality, and then iterate on your solution until tests pass.
-- Increment coverage where possible.
+- Keep the released Yomitan extension in `vendor/yomitan/` byte-for-byte identical to its published Chrome ZIP. Keep GSM behavior in `GSM_Overlay/integrations/yomitan/`.
+- Run `npm run build:yomitan` to assemble the extension at `GSM_Overlay/yomitan/`. To update the pinned release, run `node scripts/sync-yomitan.mjs <upstream-version>`. See [the integration and verification guide](GSM_Overlay/yomitan_update_instructions.md).
+- Keep `vendor/jiten-reader/` byte-for-byte identical to the released Jiten Reader Chromium ZIP. Edit GSM behavior in `GSM_Overlay/integrations/jiten-reader/` and run `npm run build:jiten-reader` to assemble `GSM_Overlay/jiten.reader/`. Use `node scripts/sync-jiten-reader.mjs <upstream-version>` for updates. See [the Jiten Reader guide](GSM_Overlay/JITEN_REQUESTS.md#updating-the-bundled-reader).
 
 ## Hachidori Integration Workflow
 
@@ -28,10 +24,6 @@
 - Import upstream updates with `node scripts/sync-hachidori.mjs <clean-upstream-checkout>`. The sync applies and validates GSM hooks automatically.
 - Keep upstream touch points in `scripts/hachidori-integration.mjs`; fail if an anchor changes instead of silently skipping a hook.
 - See `GSM_Overlay/HACHIDORI_BRIDGE.md` for the API, ownership, and validation commands.
-
-## Ruff
-- Always run Ruff after Python changes.
-- Use `uv run ruff format GameSentenceMiner tests scripts` from the repo root.
 
 ## Localization (i18n)
 - All user-facing strings in Electron renderer components must use `t("key")` from `useTranslation()`. Never hardcode English text in JSX.

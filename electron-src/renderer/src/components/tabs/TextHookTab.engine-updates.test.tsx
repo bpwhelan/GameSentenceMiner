@@ -38,7 +38,7 @@ describe("TextHookTab background engine updates", () => {
     listeners = new Map();
     runtime = { running: false };
     engineStatus = {
-      installed: true, version: "1.0.0", remoteVersion: "1.0.0", updateAvailable: false,
+      installed: true, version: "1.0.0", pinnedVersion: "1.0.0", remoteVersion: "1.0.0", updateAvailable: false,
       automatic: true, phase: "idle", pendingVersion: null, error: null, progress: null,
     };
     invoke = vi.fn(async (channel: string, ...args: unknown[]) => {
@@ -148,37 +148,17 @@ describe("TextHookTab background engine updates", () => {
     expect(container.querySelector(".ocr-toast")).toBeNull();
   });
 
-  it("checks and installs updates directly from Support", async () => {
+  it("installs only the build package and offers no version or automatic update switch", async () => {
+    engineStatus = { ...engineStatus, installed: false, version: null };
     await render();
     await openSupport();
-    expect(container.textContent).toContain("Installed package: 1.0.0");
-    expect(maintenance().contains(button("Check now"))).toBe(true);
-    engineStatus = { ...engineStatus, remoteVersion: "2.0.0", updateAvailable: true };
+    expect(maintenance().textContent).toContain("Package for this GSM build: 1.0.0");
+    expect(maintenance().querySelector("select,input[type=checkbox]")).toBeNull();
     await act(async () => { button("Check now").click(); });
     expect(invoke).toHaveBeenCalledWith("texthook.checkEngineUpdates");
-    await act(async () => { button("Update now").click(); });
+    await act(async () => { button("Install engines").click(); });
     expect(invoke).toHaveBeenCalledWith("texthook.downloadEngines");
     expect(maintenance().textContent).toContain("Hook engines are ready.");
-    expect(container.querySelector(".ocr-toast")).toBeNull();
-  });
-
-  it("lets users choose an older package or install the latest without enabling automatic updates", async () => {
-    engineStatus = { ...engineStatus, version: "1.0.4", remoteVersion: "1.0.3", availableVersions: [
-      { version: "1.0.4" }, { version: "1.0.3" },
-    ] };
-    await render();
-    await openSupport();
-    const select = maintenance().querySelector<HTMLSelectElement>("select")!;
-    expect(select.value).toBe("1.0.4");
-    await act(async () => { select.value = "1.0.3"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-    await act(async () => { button("Install selected version").click(); });
-    expect(invoke).toHaveBeenCalledWith("texthook.installEngineVersion", "1.0.3");
-    expect(maintenance().textContent).toContain("Automatic updates turn off when you install a selected version");
-    expect(invoke).not.toHaveBeenCalledWith("texthook.setAutomaticEngineUpdates", true);
-    engineStatus = { ...engineStatus, version: "1.0.3", automatic: false };
-    await act(async () => { listeners.get("texthook.engineUpdateState")?.({}, engineStatus); });
-    await act(async () => { button("Update to latest").click(); });
-    expect(invoke).toHaveBeenCalledWith("texthook.installEngineVersion", "1.0.4");
   });
 
   it.each([false, true])("keeps a manual repair failure inside Support (rejection: %s)", async (reject) => {
@@ -198,16 +178,6 @@ describe("TextHookTab background engine updates", () => {
     expect(container.querySelector(".ocr-toast")).toBeNull();
   });
 
-  it("allows the automatic update preference to be changed directly from Support", async () => {
-    await render();
-    await openSupport();
-    const toggle = maintenance().querySelector<HTMLInputElement>("input[type=checkbox]")!;
-    expect(toggle.checked).toBe(true);
-    await act(async () => { toggle.click(); });
-    expect(invoke).toHaveBeenCalledWith("texthook.setAutomaticEngineUpdates", false);
-    expect(toggle.checked).toBe(false);
-  });
-
   it("keeps status request failures silent during capture and lets Support retry them", async () => {
     const original = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (channel: string, ...args: unknown[]) => {
@@ -218,7 +188,7 @@ describe("TextHookTab background engine updates", () => {
     expect(support().hidden).toBe(true);
     expect(container.querySelector(".ocr-toast")).toBeNull();
     await openSupport();
-    expect(maintenance().textContent).toContain("Could not check for engine updates. Try again.");
+    expect(maintenance().textContent).toContain("Could not check the engine files. Try again.");
     await act(async () => { button("Check now").click(); });
     expect(maintenance().textContent).toContain("Up to date");
   });

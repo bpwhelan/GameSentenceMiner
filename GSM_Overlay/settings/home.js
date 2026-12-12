@@ -15,13 +15,15 @@
         field(
           "textHoverClickThrough",
           "Click through overlay text",
-          "In automatic mode, clicks reach your game while hover lookups work. Turn off to select text or use click lookups.",
+          window.gsmEnv?.platform === "linux"
+            ? "Send clicks over game text directly to the game. Turn this off for hover lookups on Linux."
+            : "Overlay text accepts clicks by default. Turn this on to send clicks to the game while keeping hover lookups.",
           { inlineHelp: true },
         ),
         field("manualMode", "Push to show", "Keep the overlay out of the way until you activate it."),
         field("manualModeType", "Activation", "", {
           when: () => checked("manualMode"),
-          optionLabels: { hold: "Hold to show", toggle: "Toggle to show" },
+          optionLabels: { hold: "Hold to show", hybrid: "Hybrid · keep open during lookups", toggle: "Toggle to show" },
         }),
         field(
           "showHotkey",
@@ -44,11 +46,14 @@
       title: "Capture source",
       page: "capture-source",
       fields: [
-        field("engine_v2", "OCR engine"),
+        field("reuse_ocr_positions", "Use GSM OCR text and positions",
+          "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text.", { inlineHelp: true }),
+        field("engine_v2", "Overlay scan engine"),
+        field("use_overlay_area_config", "Use saved overlay areas",
+          "Limit overlay text to the areas saved for this game. The OCR tab has separate areas for sentence capture.", { inlineHelp: true }),
         field("monitor_to_capture", "Capture monitor"),
-        field("use_overlay_area_config", "Use my capture areas", "Limit capture to the areas you have selected."),
       ],
-      actions: [["selectOcrAreaButton", "Choose capture areas"]],
+      actions: [["selectOcrAreaButton", "Edit overlay OCR areas…"]],
     },
     {
       id: "readings",
@@ -76,7 +81,7 @@
       actions: [["openDictionarySettings", "Yomitan Settings"]],
       links: [["reading-jiten", "Jiten settings →"]],
     },
-  ];
+  ].filter((section) => window.gsmEnv?.shell !== "tauri" || section.id !== "dictionary");
   const shortcuts = [];
   const searchTerms = new Map(
     sections.flatMap((section) => section.fields.map((config) => [config.id, `${config.label} ${config.help}`])),
@@ -240,7 +245,7 @@
     });
     document.getElementById("homeProfileName").textContent = overlayProfileState.currentGSMProfileName;
     const activation = checked("manualMode")
-      ? `${value("manualModeType") === "toggle" ? "Toggle" : "Hold"} to show · ${value("showHotkey") || "Set a shortcut"}`
+      ? `${document.getElementById("home-manualModeType").selectedOptions[0]?.textContent || "Hold to show"} · ${value("showHotkey") || "Set a shortcut"}`
       : "Overlay always available";
     document.getElementById("homeCurrentSetup").textContent = activation;
     const warning = document.getElementById("homeManualWarning");

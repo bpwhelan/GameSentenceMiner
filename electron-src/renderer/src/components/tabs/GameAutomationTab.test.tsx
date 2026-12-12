@@ -12,6 +12,7 @@ const scene = { id: "scene-1", name: "Game" };
 describe("GameAutomationTab overlay automation", () => {
   let container: HTMLDivElement;
   let root: Root;
+  let listeners: Map<string, (...args: unknown[]) => void>;
   let runOverlayOnStartup: boolean;
   let runOverlayWithActiveGame: boolean;
 
@@ -19,6 +20,7 @@ describe("GameAutomationTab overlay automation", () => {
     window.localStorage.clear();
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     vi.useFakeTimers();
+    listeners = new Map();
     runOverlayOnStartup = false;
     runOverlayWithActiveGame = false;
     invokeMock.mockReset();
@@ -32,7 +34,13 @@ describe("GameAutomationTab overlay automation", () => {
     });
     Object.defineProperty(window, "ipcRenderer", {
       configurable: true,
-      value: { invoke: invokeMock, on: () => () => {} }
+      value: {
+        invoke: invokeMock,
+        on: (channel: string, listener: (...args: unknown[]) => void) => {
+          listeners.set(channel, listener);
+          return () => listeners.delete(channel);
+        }
+      }
     });
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -52,6 +60,39 @@ describe("GameAutomationTab overlay automation", () => {
     });
     return container.querySelector<HTMLInputElement>("#scene-launch-overlay-scene-1")!;
   }
+
+  it("saves shared overlay startup and preserves the scene's own overlay choice", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, patch) => {
+      if (channel === "settings.saveSettings") return { success: true, settings: patch };
+      return original(channel, patch);
+    });
+    const sceneToggle = await render();
+    const shortcut = container.querySelector<HTMLButtonElement>(".automation-overlay button")!;
+    await act(async () => shortcut.click());
+    const startup = container.querySelector<HTMLInputElement>("#automation-overlay-startup-toggle")!;
+    expect(startup.closest("[hidden]")).toBeNull();
+    await act(async () => startup.click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayOnStartup: true, runOverlayWithActiveGame: false });
+    expect(sceneToggle.disabled).toBe(true);
+    expect(sceneToggle.checked).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+  });
+
+  it("keeps a pending scene profile load when polling returns the same scene", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let finish!: (profile: unknown) => void;
+    invokeMock.mockImplementation((channel: string) => {
+      if (channel === 'settings.getSceneLaunchProfile') return new Promise(resolve => { finish = resolve; });
+      return original(channel);
+    });
+    await render();
+    const resolveOriginal = finish;
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { resolveOriginal({launchOverlay:true}); });
+    expect(container.querySelector<HTMLInputElement>('#scene-launch-overlay-scene-1')?.checked).toBe(true);
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === 'settings.getSceneLaunchProfile')).toHaveLength(1);
+  });
 
   it("disables scene overlay automation when the Home startup option is enabled without clearing the saved choice", async () => {
     runOverlayOnStartup = true;
@@ -113,6 +154,59 @@ describe("GameAutomationTab overlay automation", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
+  it("uses a scene change received during startup and clears the editor when capture disconnects", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let finish!: (value: unknown) => void;
+    invokeMock.mockImplementation((channel: string) => {
+      if (channel === "obs.getActiveScene") return new Promise(resolve => { finish = resolve; });
+      return original(channel);
+    });
+    await render();
+    expect(container.querySelector("#scene-launch-overlay-scene-1")).toBeNull();
+    const next = { id: "scene-2", name: "Other game" };
+    await act(async () => {
+      listeners.get("obs.sceneChanged")?.({}, next);
+      finish(scene);
+    });
+    expect(container.querySelector("#scene-launch-overlay-scene-2")).not.toBeNull();
+    await act(async () => listeners.get("obs.sceneChanged")?.({}, { id: "", name: "" }));
+    expect(container.querySelector(".automation-overlay")).toBeNull();
+  });
+
+  it("edits the active game's native window match when it changes outside the tab", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let match = { kind: "window", title: "Trails", app: "sora_1st.exe", window_class: "FDKAppClass", priority: "executable" };
+    invokeMock.mockImplementation(async (channel: string, payload) => {
+      if (channel === "obs.getScenes") return [scene, { id: "trails", name: "Trails", windowMatch: match }];
+      if (channel === "obs.native.setMatchPriority") {
+        match = { ...match, priority: payload.priority };
+        return {};
+      }
+      return fallback(channel, payload);
+    });
+    await render();
+    expect(container.querySelector("#native-window-match")).toBeNull();
+    expect(invokeMock).toHaveBeenCalledWith("obs.getScenes", { includeWindowMatch: true });
+    expect(container.querySelector("#launcher-scene-selector")).toBeNull();
+    await act(async () => {
+      listeners.get("obs.sceneChanged")?.({}, { id: "trails", name: "Trails" });
+    });
+    const select = container.querySelector<HTMLSelectElement>("#native-window-match")!;
+    expect(select.closest("[hidden]")).toBeNull();
+    expect([...select.options].map(o => o.value)).toEqual(["title", "executable", "class"]);
+    expect(select.value).toBe("executable");
+    for (const priority of ["class", "title"]) {
+      const previousMatch = match;
+      await act(async () => {
+        select.value = priority;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(invokeMock).toHaveBeenCalledWith("obs.native.setMatchPriority", { game: "trails", priority, previousMatch });
+      expect(select.value).toBe(priority);
+    }
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", "trails");
+  });
+
   it("keeps launcher options visible when changing scenes without copying the previous profile", async () => {
     const otherScene = { id: "scene-2", name: "Other game" };
     const original = invokeMock.getMockImplementation()!;
@@ -128,9 +222,7 @@ describe("GameAutomationTab overlay automation", () => {
     expect(container.querySelector("#scene-agent-script-scene-1")?.closest("details, [hidden]")).toBeNull();
     expect(container.querySelector<HTMLInputElement>("#scene-agent-script-scene-1")?.value).toBe("C:/scripts/game.js");
     await act(async () => {
-      const selector = container.querySelector<HTMLSelectElement>("#launcher-scene-selector")!;
-      selector.value = otherScene.id;
-      selector.dispatchEvent(new Event("change", { bubbles: true }));
+      listeners.get("obs.sceneChanged")?.({}, otherScene);
     });
     expect(container.querySelector('input[name="text-hook-scene-2"]')?.closest("details, [hidden]")).toBeNull();
     expect(container.querySelector("#scene-agent-script-scene-1")).toBeNull();

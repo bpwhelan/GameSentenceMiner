@@ -1,19 +1,21 @@
 import Store from "electron-store";
+import { DEFAULT_VISIBLE_TABS } from "../shared/desktopTabs.js";
+import { initialOnboardingProgress, type OnboardingProgress } from '../shared/onboarding.js';
+import { migrateLegacyNotificationPreferences, normalizeNotificationPreferences, type NotificationPreferences } from '../shared/notifications.js';
+import { getLegacyNotificationFeatures } from './gsm_config.js';
 import type { GameLaunchOptions } from '../shared/game_launcher.js';
 import type { GameBackgroundOptions } from '../shared/game_background.js';
 import { SteamGame } from "./ui/steam.js";
-import {ObsScene} from "./ui/obs.js";
+import type { ObsScene } from "./ui/obs.js";
 import { BrowserWindow } from "electron";
 import path from "path";
 import { findAgentScriptById } from "./agent_script_resolver.js";
 import { getBaseDir } from "./data_dir.js";
 import type { DesktopUpdateChangelogPendingRecord } from "../shared/changelog.js";
 import {
-    emptyWindowSceneSwitcherConfig,
-    type WindowSceneSwitcherConfig,
-} from "../shared/window_scene_switcher.js";
-import {
+    DEFAULT_ADVANCED_MAIN_OCR,
     getDefaultStabilityOcr,
+    replaceRetiredOcrEngine,
     withBasicOcrPlatformDefaults,
 } from "../shared/ocr_defaults.js";
 
@@ -61,6 +63,7 @@ interface OCRConfig {
     text_appears_instantly?: boolean;
     advanced_debug_logging?: boolean;
     useOnlineOcr?: boolean;
+    basicOcrEngine?: string;
     ocr1: string;
     ocr2: string;
     menuAreaOcrEngine?: "main" | "glens" | "bing";
@@ -93,10 +96,13 @@ interface OCRConfig {
     keep_newline_auto?: boolean | null;
     keep_newline_menu?: boolean | null;
     keep_newline_area_select?: boolean | null;
-    obs_capture_preprocess?: "none" | "grayscale" | "grayscale_unsharp";
+    preprocessImages?: boolean;
     compactBoxes?: boolean;
     compactBoxesGap?: number;
     processPriority: 'low' | 'below_normal' | 'normal' | 'above_normal' | 'high';
+    cpuParkingMode?: 'auto' | 'efficiency' | 'background_cores' | 'custom';
+    cpuParkingCores?: string;
+    onnxMaxThreads?: number;
     base_scale?: number;
     duplicate_similarity_threshold?: number;
     change_detection_threshold?: number;
@@ -167,6 +173,8 @@ interface FrontPageState {
 }
 
 interface StoreConfig {
+    notificationPreferencesMigrationVersion: number;
+    notificationPreferences: NotificationPreferences;
     gameLaunchProfiles: Record<string, GameLaunchOptions>;
     gameBackgroundProfiles: Record<string, GameBackgroundOptions>;
     frontPageState: FrontPageState;
@@ -182,13 +190,9 @@ interface StoreConfig {
     startConsoleMinimized: boolean;
     autoUpdateElectron: boolean;
     autoUpdateGSMApp: boolean;
-    autoUpdateOBS: boolean;
     autoUpdateTexthook: boolean;
     customPythonPackage: string;
     pythonExtras: string[];
-    windowTransparencyToolHotkey: string;
-    windowTransparencyTarget: string; // Target window for transparency tool
-    runWindowTransparencyToolOnStartup: boolean; // Whether to run the transparency tool on startup
     runOverlayOnStartup: boolean; // Whether to run the overlay on startup
     runOverlayWithActiveGame: boolean;
     quitOnWindowClose: boolean; // Whether the main window X button quits instead of hiding to tray
@@ -200,6 +204,7 @@ interface StoreConfig {
     forceManualOcrAllProfiles: boolean; // Turn on manual OCR for every scene/profile not already set to auto OCR
     ignoreActiveSceneForOcr: boolean; // Keep auto-launched OCR running regardless of the active OBS scene
     visibleTabs: string[]; // Array of visible tab IDs
+    visibleTabsVersion: number;
     statsEndpoint: string; // Stats tab endpoint
     databaseBackupEnabled: boolean;
     databaseBackupDirectory: string;
@@ -221,12 +226,14 @@ interface StoreConfig {
     hasCompletedSetup: boolean;
     consoleMode: 'simple' | 'advanced';
     setupWizardVersion: number;
+    onboarding: OnboardingProgress | null;
     uiMode: 'basic' | 'advanced';
-    windowSceneSwitcher: WindowSceneSwitcherConfig;
 }
 
 export const store = new Store<StoreConfig>({
     defaults: {
+        notificationPreferencesMigrationVersion: 0,
+        notificationPreferences: normalizeNotificationPreferences(null),
         gameLaunchProfiles: {},
         gameBackgroundProfiles: {},
         frontPageState: {
@@ -251,7 +258,6 @@ export const store = new Store<StoreConfig>({
         startConsoleMinimized: false,
         autoUpdateElectron: false,
         autoUpdateGSMApp: false,
-        autoUpdateOBS: false,
         autoUpdateTexthook: true,
         VN: {
             vns: [],
@@ -280,7 +286,7 @@ export const store = new Store<StoreConfig>({
             advanced_debug_logging: false,
             useOnlineOcr: false,
             ocr1: DEFAULT_STABILITY_OCR,
-            ocr2: DEFAULT_STABILITY_OCR,
+            ocr2: DEFAULT_ADVANCED_MAIN_OCR,
             menuAreaOcrEngine: "main",
             language: "ja",
             ocr_screenshots: false,
@@ -308,10 +314,13 @@ export const store = new Store<StoreConfig>({
             keep_newline_auto: null,
             keep_newline_menu: null,
             keep_newline_area_select: null,
-            obs_capture_preprocess: "none",
+            preprocessImages: true,
             compactBoxes: false,
             compactBoxesGap: 12,
             processPriority: "normal",
+            cpuParkingMode: "auto",
+            cpuParkingCores: "",
+            onnxMaxThreads: 0,
             base_scale: 0.75,
             duplicate_similarity_threshold: 80,
             change_detection_threshold: 20,
@@ -333,14 +342,11 @@ export const store = new Store<StoreConfig>({
             advancedMode: false,
             scanRate_basic: 0.5,
             ocr1_advanced: DEFAULT_STABILITY_OCR,
-            ocr2_advanced: "glens",
+            ocr2_advanced: DEFAULT_ADVANCED_MAIN_OCR,
             scanRate_advanced: 0.5
         },
         customPythonPackage: "GameSentenceMiner",
         pythonExtras: [],
-        windowTransparencyToolHotkey: 'Ctrl+Alt+Y',
-        windowTransparencyTarget: '', // Default to empty string if not set
-        runWindowTransparencyToolOnStartup: false, // Whether to run the transparency tool on startup
         runOverlayOnStartup: false, // Whether to run the overlay on startup
         runOverlayWithActiveGame: false,
         quitOnWindowClose: false,
@@ -351,7 +357,8 @@ export const store = new Store<StoreConfig>({
         runManualOCROnStartup: false,
         forceManualOcrAllProfiles: false,
         ignoreActiveSceneForOcr: false,
-        visibleTabs: ['launcher', 'stats', 'console'], // Default all tabs visible
+        visibleTabs: DEFAULT_VISIBLE_TABS,
+        visibleTabsVersion: 1,
         statsEndpoint: 'overview', // Default stats endpoint
         databaseBackupEnabled: true,
         databaseBackupDirectory: '',
@@ -362,11 +369,25 @@ export const store = new Store<StoreConfig>({
         hasCompletedSetup: false,
         consoleMode: 'simple', // 'simple' = need-to-know only, 'advanced' = full log
         setupWizardVersion: 0,
+        onboarding: null,
         uiMode: 'basic',
-        windowSceneSwitcher: emptyWindowSceneSwitcherConfig(),
     },
     cwd: path.join(APP_BASE_DIR, 'electron')
 });
+
+if (store.get('visibleTabsVersion') < 2) {
+    const saved = store.get('visibleTabs');
+    const tabs = Array.isArray(saved) ? saved : DEFAULT_VISIBLE_TABS;
+    store.set({ visibleTabs: tabs.includes('speech') ? tabs : [...tabs, 'speech'], visibleTabsVersion: 2 });
+}
+
+// Decide before the dependency installer marks its separate setup flag complete.
+// Existing installations can opt in from Settings without an unexpected wizard.
+if (!store.get('onboarding')) {
+    store.set('onboarding', initialOnboardingProgress(
+        store.get('hasCompletedSetup') || store.get('setupWizardVersion') > 0,
+    ));
+}
 
 const DEFAULT_SCENE_TEXT_HOOK_MODE: SceneTextHookMode = "none";
 const DEFAULT_SCENE_OCR_MODE: SceneOcrMode = "none";
@@ -861,30 +882,6 @@ export function setPythonExtraEnabled(extra: string, enabled: boolean): void {
     }
 }
 
-export function getWindowTransparencyToolHotkey(): string {
-    return store.get("windowTransparencyToolHotkey");
-}
-
-export function setWindowTransparencyToolHotkey(hotkey: string): void {
-    store.set("windowTransparencyToolHotkey", hotkey);
-}
-
-export function setWindowTransparencyTarget(target: string): void {
-    store.set("windowTransparencyTarget", target);
-}
-
-export function getWindowTransparencyTarget(): string {
-    return store.get("windowTransparencyTarget") || '';
-}
-
-export function getRunWindowTransparencyToolOnStartup(): boolean {
-    return store.get("runWindowTransparencyToolOnStartup");
-}
-
-export function setRunWindowTransparencyToolOnStartup(run: boolean): void {
-    store.set("runWindowTransparencyToolOnStartup", run);
-}
-
 export function getRunOverlayOnStartup(): boolean {
     return store.get("runOverlayOnStartup") && !getRunOverlayWithActiveGame();
 }
@@ -966,13 +963,9 @@ export function setIgnoreActiveSceneForOcr(ignore: boolean): void {
     store.set("ignoreActiveSceneForOcr", ignore);
 }
 
-export function getWindowSceneSwitcherConfig(): WindowSceneSwitcherConfig {
-    return store.get("windowSceneSwitcher", emptyWindowSceneSwitcherConfig());
-}
 
-export function setWindowSceneSwitcherConfig(config: WindowSceneSwitcherConfig): void {
-    store.set("windowSceneSwitcher", config);
-}
+
+
 
 export function getSceneLaunchProfiles(): SceneLaunchProfile[] {
     ensureSceneLaunchProfilesMigrated();
@@ -1058,11 +1051,16 @@ export function setGameExePathForScene(sceneName: string, exePath: string): void
 }
 
 export function getVisibleTabs(): string[] {
-    return store.get("visibleTabs", ['launcher', 'stats', 'console']);
+    return store.get("visibleTabs", DEFAULT_VISIBLE_TABS);
 }
 
 export function setVisibleTabs(tabs: string[]): void {
     store.set("visibleTabs", tabs);
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+            window.webContents.send('settings.visibleTabsChanged', tabs);
+        }
+    }
 }
 
 export function getStatsEndpoint(): string {
@@ -1117,6 +1115,29 @@ export function setLocale(locale: string): void {
 
 export function getTheme(): string {
     return store.get("theme") || "gsm-dark";
+}
+
+export function getNotificationPreferences(): NotificationPreferences {
+    const migrationVersion = store.get('notificationPreferencesMigrationVersion', 0);
+    if (migrationVersion < 2) {
+        const preferences = migrationVersion < 1
+            ? migrateLegacyNotificationPreferences(store.get('notificationPreferences'), getLegacyNotificationFeatures())
+            : normalizeNotificationPreferences(store.get('notificationPreferences'));
+        if (['soft-ping', 'descending', 'ascending'].includes(preferences.categories.pauseResume.sound)) {
+            preferences.categories.pauseResume.sound = 'pause-resume';
+        }
+        store.set('notificationPreferences', preferences);
+        store.set('notificationPreferencesMigrationVersion', 2);
+        return preferences;
+    }
+    return normalizeNotificationPreferences(store.get('notificationPreferences'));
+}
+
+export function setNotificationPreferences(preferences: unknown): NotificationPreferences {
+    getNotificationPreferences();
+    const normalized = normalizeNotificationPreferences(preferences);
+    store.set('notificationPreferences', normalized);
+    return normalized;
 }
 
 export function getSeasonalEffectsDisabled(): boolean {
@@ -1189,6 +1210,8 @@ export function getOCRConfig(): OCRConfig {
     let config = store.get("OCR");
     config = {
         ...config,
+        ocr1_advanced: config.ocr1_advanced && replaceRetiredOcrEngine(config.ocr1_advanced),
+        ocr2_advanced: config.ocr2_advanced && replaceRetiredOcrEngine(config.ocr2_advanced),
         addAreaOcrHotkey: config.addAreaOcrHotkey ?? "Alt+Shift+N",
         addAreaOcrGamepad: config.addAreaOcrGamepad ?? "",
     };

@@ -27,9 +27,10 @@ export const SETTINGS_LOCATION_LABELS: Record<SettingsCatalogOwner, string> = {
 };
 
 export const SETTINGS_CATALOG_I18N_KEYS: Record<string, string> = {
+  "desktop-dictionary": "desktopDictionary",
+  "desktop-notifications": "desktopNotifications",
   "desktop-appearance-startup": "desktopAppearance",
   "desktop-tabs-and-stats": "desktopTabs",
-  "desktop-transparency": "desktopTransparency",
   "desktop-updates": "desktopUpdates",
   "desktop-gpu": "desktopGpu",
   "desktop-python": "desktopPython",
@@ -66,6 +67,22 @@ export const SETTINGS_CATALOG_I18N_KEYS: Record<string, string> = {
 };
 
 export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
+  {
+    id: "desktop-dictionary",
+    label: "Dictionary",
+    owner: "electron",
+    keywords: ["dictionary", "yomitan", "owotan", "hachidori", "jiten", "browser import", "extension", "lookup reader"],
+    shortDescription: "Select a dictionary reader or import dictionaries and settings from a browser profile.",
+    openAction: OPEN_CURRENT_TAB,
+  },
+  {
+    id: "desktop-notifications",
+    label: "Notifications & sounds",
+    owner: "electron",
+    keywords: ["notification", "notifications", "sound", "sounds", "quiet", "ping", "pause", "resume", "card edited", "note edited", "audio added", "banner", "toast", "volume"],
+    shortDescription: "Choose quiet sounds, silent banners, or no notification for each event.",
+    openAction: OPEN_CURRENT_TAB,
+  },
   {
     id: "desktop-python",
     label: "Python & debug",
@@ -114,6 +131,9 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "run overlay on startup",
       "open overlay on startup",
       "launch overlay automatically",
+      "open and close with active game",
+      "overlay with active game",
+      "active game overlay",
       "text capture wizard",
       "capture wizard",
       "setup wizard",
@@ -155,25 +175,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     ],
     shortDescription: "Show or hide desktop tabs and choose the default stats page.",
     openAction: OPEN_CURRENT_TAB
-  },
-  {
-    id: "desktop-transparency",
-    label: "Window transparency tool",
-    owner: "electron",
-    keywords: [
-      "transparency",
-      "transparent window",
-      "window opacity",
-      "opacity",
-      "transparency hotkey",
-      "window target",
-      "run transparency on startup",
-      "ctrl alt y",
-      "click through"
-    ],
-    shortDescription: "Configure and run the Windows window-transparency helper.",
-    openAction: OPEN_CURRENT_TAB,
-    notes: "Available on Windows."
   },
   {
     id: "desktop-updates",
@@ -364,7 +365,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   {
     id: "gsm-text-processing",
     label: "Text filtering and replacement",
-    owner: "python",
+    owner: "electron",
     keywords: [
       "text filtering",
       "text processing",
@@ -373,7 +374,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "string replacement",
       "replacement rules",
       "replacement regex",
-      "texthook replacement regex",
       "regular expression",
       "regex",
       "ignore text",
@@ -385,9 +385,8 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     ],
     shortDescription: "Clean incoming text with filters, regular expressions, and replacement rules.",
     openAction: {
-      ...OPEN_GSM_SETTINGS,
-      rootTabKey: "general",
-      subtabKey: "text_processing"
+      type: "open-text-processing",
+      label: "Open Text Processing"
     },
     notes: "Applied before text is logged or sent to the overlay."
   },
@@ -440,15 +439,12 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "focus on show",
       "autoplay audio",
       "replay audio",
-      "confirmation gamepad",
-      "gamepad controls",
-      "d pad",
       "vad recommended result",
       "voice no voice",
       "manual audio trim",
       "audio confirmation"
     ],
-    shortDescription: "Control the card-confirmation window, auto-accept timer, audio choices, and gamepad input.",
+    shortDescription: "Configure the card-confirmation window, auto-accept timer, and audio choices.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "anki",
@@ -466,6 +462,8 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "duplicate word",
       "merge duplicate notes",
       "merge context",
+      "automatic context expansion",
+      "repeat encounter tags",
       "grouped fields",
       "additional grouped fields",
       "overwrite instead of merge",
@@ -498,6 +496,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "game tag",
       "add game as tag",
       "unvoiced tag",
+      "tts tag",
       "tag unvoiced cards"
     ],
     shortDescription: "Add custom, game, parent, and unvoiced tags to mined cards.",
@@ -536,10 +535,8 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "wgc",
       "wgc capture fps",
       "screenshot selector",
-      "take screenshot hotkey",
-      "screenshot hotkey updates anki"
     ],
-    shortDescription: "Adjust screenshot size, format, timing, and animated capture options.",
+    shortDescription: "Adjust screenshot format, timing, and animated capture options.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "screenshot"
@@ -587,8 +584,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "voice detection",
       "voice activity detection",
       "vad",
-      "whisper vad",
-      "whisper",
+      "firered",
       "silero",
       "vad model",
       "backup vad model",
@@ -604,7 +600,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "condense audio",
       "cut and splice",
       "splice padding",
-      "force cpu",
       "preload vad model",
       "tts fallback",
       "text to speech fallback",
@@ -628,13 +623,15 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "keybinds",
       "pause text intake",
       "pause gsm text intake hotkey",
+      "confirmation gamepad",
+      "gamepad controls",
+      "d pad",
       "mute target window",
       "mute unmute target window hotkey",
       "manual overlay scan hotkey",
       "play latest clip hotkey",
       "play latest video audio hotkey",
       "reset line hotkey",
-      "take screenshot hotkey"
     ],
     shortDescription: "Assign global shortcuts for text intake, captured-window audio, playback, scans, and screenshots.",
     openAction: {
@@ -654,6 +651,13 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "open obs",
       "close obs",
       "disable recording",
+      "native capture",
+      "capture preset",
+      "low power",
+      "highly animated",
+      "video quality",
+      "resolution",
+      "replay buffer",
       "recording fps"
     ],
     shortDescription: "OBS scenes, recording, and related capture behavior.",
@@ -732,18 +736,15 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     owner: "python",
     keywords: [
       "gsm cloud",
-      "cloud sync",
       "authenticate",
       "authentication",
       "cloud login",
-      "sync local database",
-      "sync local db",
       "client id",
       "cloud api",
       "cloud models",
       "shared models"
     ],
-    shortDescription: "Authenticate with GSM Cloud and choose cloud synchronization options.",
+    shortDescription: "Configure GSM Cloud authentication and translation models.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "gsm_cloud"
@@ -752,8 +753,8 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   },
   {
     id: "gsm-overlay-capture",
-    label: "Main GSM overlay capture",
-    owner: "python",
+    label: "Overlay capture",
+    owner: "overlay",
     keywords: [
       "overlay capture",
       "overlay websocket port",
@@ -767,23 +768,13 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "add scanned lines to log",
       "periodic match ratio",
       "local scans per text event",
-      "overlay area selector",
-      "ocr area config",
-      "primary text areas",
-      "secondary menu text areas",
-      "exclusion zones",
-      "use ocr result only",
-      "supplement ocr result",
       "freeze game frame",
       "exclusive fullscreen",
       "recycled line indicator"
     ],
-    shortDescription: "Configure the Python-side overlay scan pipeline, capture regions, and OCR result merging.",
-    openAction: {
-      ...OPEN_GSM_SETTINGS,
-      rootTabKey: "overlay"
-    },
-    notes: "Related live controls also appear in Overlay Settings."
+    shortDescription: "Choose the overlay OCR engine, capture monitor, and periodic scan settings.",
+    openAction: OPEN_OVERLAY_SETTINGS,
+    notes: "Available in the Capture tab of Overlay Settings."
   },
   {
     id: "gsm-advanced-network",
@@ -792,8 +783,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     keywords: [
       "advanced",
       "network",
-      "audio player",
-      "video player",
       "ocr websocket port",
       "texthooker websocket port",
       "plaintext websocket port",
@@ -804,7 +793,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "sleep time",
       "reset line hotkey"
     ],
-    shortDescription: "Advanced networking, player paths, capture, and polling settings.",
+    shortDescription: "Advanced networking, capture, and polling settings.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "advanced"
@@ -819,14 +808,14 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "features",
       "optional features",
       "quality of life",
-      "notify on anki update",
-      "anki update notification",
       "longplay",
       "longplay recording",
       "generate longplay",
       "srt subtitles",
       "mute game on minimize",
       "mute minimized game",
+      "automatic browser mute",
+      "mute browser tabs",
       "experimental",
       "tokenization",
       "tokenizer",
@@ -953,7 +942,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "token furigana backend",
       "dictionary backend"
     ],
-    shortDescription: "Style readings and choose the MeCab, Sudachi, Yomitan, Jiten, or JPDB tokenizer backend.",
+    shortDescription: "Style readings and choose the Sudachi, Yomitan, Jiten, or JPDB tokenizer backend.",
     openAction: OPEN_OVERLAY_SETTINGS,
     notes: "Found under Reading, Stats & Jiten in Overlay Settings."
   },
@@ -1065,32 +1054,20 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "meikiocr",
       "screenai",
       "text appears instantly",
-      "image scaling",
-      "base scale",
+      "aggressive ocr retries",
       "monitor",
       "monitor to capture",
       "capture monitor",
-      "ocr area",
-      "capture area",
-      "select ocr area",
-      "minimum character size",
       "periodic scan",
       "periodic scanning",
       "periodic interval",
       "scan on mouse move",
-      "use overlay area config",
-      "use ocr result",
-      "supplement ocr result with overlay",
       "inject scanned lines",
       "add scanned lines to log",
-      "text filtering",
-      "ocr text filtering",
-      "full screen ocr",
-      "ocr full screen instead of obs",
       "wgc capture fps",
       "capture fps"
     ],
-    shortDescription: "Choose an OCR engine, monitor, region, scaling, scan schedule, and result pipeline.",
+    shortDescription: "Choose an OCR engine, monitor, scan schedule, and retry behavior.",
     openAction: OPEN_OVERLAY_SETTINGS,
     notes: "Found under Capture / OCR in Overlay Settings."
   },
@@ -1314,6 +1291,8 @@ export async function performSettingsCatalogAction(
       });
     case "open-overlay-settings":
       return await invoke("settings.openOverlaySettings");
+    case "open-text-processing":
+      return await invoke("settings.openTextProcessing");
     default: {
       const neverAction: never = action.type;
       throw new Error(`Unsupported settings action: ${neverAction}`);

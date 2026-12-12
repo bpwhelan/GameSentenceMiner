@@ -20,9 +20,9 @@ describe("OCR captured text", () => {
   const result = (text: string, extra: Record<string, unknown> = {}) => {
     emit("ocr-ipc-message", { event: "ocr_result", data: { text, ...extra } });
   };
-  const render = async (running = true, paused = false, manual = false) => {
+  const render = async (running = true, paused = false, manual = false, viewerTarget?: HTMLElement) => {
     await act(async () => {
-      root.render(<I18nProvider><OCRTextFeed running={running} paused={paused} manual={manual} /></I18nProvider>);
+      root.render(<I18nProvider><OCRTextFeed viewerTarget={viewerTarget} running={running} paused={paused} manual={manual} /></I18nProvider>);
     });
   };
 
@@ -58,6 +58,21 @@ describe("OCR captured text", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("keeps past and incoming captures when the same feed moves into the viewer and back", async () => {
+    await render();
+    await act(async () => result("First line"));
+    const viewer = document.createElement("div");
+    await render(true, false, false, viewer);
+    expect(container.querySelector(".desk-text-feed")).toBeNull();
+    expect(viewer.querySelector(".desk-text-content")?.textContent).toBe("First line");
+    await act(async () => result("Second line"));
+    expect(viewer.querySelector(".desk-text-content")?.textContent).toBe("Second line");
+    expect(listeners.get("ocr-ipc-message")?.size).toBe(1);
+    await render();
+    expect(viewer.childElementCount).toBe(0);
+    expect([...container.querySelectorAll(".desk-text-content")].map(line => line.textContent)).toEqual(["Second line", "First line"]);
+  });
+
   it("shows only delivered text, preserving multiline output and keeping the newest capture first", async () => {
     await render();
     await act(async () => {
@@ -76,6 +91,15 @@ describe("OCR captured text", () => {
     expect(container.textContent).not.toContain("console-only");
     expect(container.textContent).not.toContain("get_status");
     expect(entries[0].textContent).toContain("Menu capture");
+  });
+
+  it("uses the native OCR capture time for history", async () => {
+    const capturedAt = Date.UTC(2026, 9, 22, 15, 40, 7);
+    await render();
+    await act(async () => {
+      result("認識した文章", { capturedAt, emittedAt: capturedAt + 800, source: "ocr" });
+    });
+    expect(container.querySelector("time")?.dateTime).toBe(new Date(capturedAt).toISOString());
   });
 
   it("ignores malformed and empty events, deduplicates deliveries, and bounds the history", async () => {
@@ -115,6 +139,8 @@ describe("OCR captured text", () => {
     expect(status()).toContain("Text in an ignored area skipped");
     await act(async () => emit("ocr-log", "Seems like Text we already sent"));
     expect(status()).toContain("Repeated text skipped");
+    await act(async () => emit("ocr-log", "[py:ocr] 2026-10-22 13:20:09 | OCR | BACKGROUND | No text detected, sleeping."));
+    expect(status()).toContain("No text detected");
     expect(container.querySelectorAll(".desk-text-entry")).toHaveLength(0);
   });
 
@@ -188,6 +214,25 @@ describe("OCR captured text", () => {
     await act(async () => result("Recovered"));
     expect(container.querySelector('[role="status"]')?.textContent).toContain("Text captured");
     expect(container.querySelector('[role="status"]')?.textContent).not.toContain("OCR needs attention");
+  });
+
+  it("shows why Rust Auto OCR is waiting or discarding text before a capture is delivered", async () => {
+    await render();
+    const status = () => container.querySelector('[role="status"]')?.textContent;
+    await act(async () => emit("ocr-ipc-status", { auto_activity: "waiting_for_context" }));
+    expect(status()).toContain("Waiting for the backend");
+    await act(async () => emit("ocr-ipc-status", { auto_activity: "scanning" }));
+    expect(status()).toContain("Scanning for text");
+    expect(status()).not.toContain("Waiting for the backend");
+    await act(async () => emit("ocr-ipc-status", { auto_activity: "no_text" }));
+    expect(status()).toContain("No text detected");
+    expect(container.querySelectorAll(".desk-text-entry")).toHaveLength(0);
+    await act(async () => {
+      emit("ocr-ipc-status", { auto_activity: "watching" });
+      result("Recognized dialogue", { source: "ocr" });
+    });
+    expect(status()).toContain("Text captured");
+    expect(status()).not.toContain("No text detected");
   });
 
   it("copies a capture and clears only this view", async () => {

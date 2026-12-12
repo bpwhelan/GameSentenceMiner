@@ -19,7 +19,7 @@ function normalizePort(value: unknown, fallback = DEFAULT_GSM_SINGLE_PORT): numb
                 ? Number(value.trim())
                 : Number.NaN;
 
-    if (!Number.isFinite(port) || port <= 0) {
+    if (!Number.isFinite(port) || port <= 0 || Math.trunc(port) === 55000 || port > 65535) {
         return fallback;
     }
 
@@ -70,18 +70,6 @@ export function resolveSinglePortFromConfigData(configData: unknown): number {
     }
 
     return normalizePort(profileData.general.texthooker_port);
-}
-
-/** Legacy opt-in used when migrating to the overlay's dictionary selection. */
-export function resolveHachidoriEnabledFromConfigData(configData: unknown): boolean {
-    if (!isJsonObject(configData) || !isJsonObject(configData.experimental)) {
-        return false;
-    }
-
-    return (
-        configData.experimental.enable_experimental_features === true &&
-        configData.experimental.enable_hachidori === true
-    );
 }
 
 export interface GsmProfileList {
@@ -158,6 +146,19 @@ export function getConfiguredTargetLanguage(
         // Match GeneralConfig's default for a missing or older configuration.
     }
     return 'ja';
+}
+
+/** Read obsolete profile switches for the one-time desktop settings migration. */
+export function getLegacyNotificationFeatures(
+    configPath = path.join(DEFAULT_GSM_BASE_DIR, 'config.json')
+): Record<string, unknown> {
+    try {
+        const config: unknown = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+        const profile = isJsonObject(config) ? getProfileData(config) : null;
+        return profile && isJsonObject(profile.features) ? profile.features : {};
+    } catch {
+        return {};
+    }
 }
 
 /** Build a URL to the local Python backend (single-port mode). */

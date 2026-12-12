@@ -12,11 +12,13 @@ const net = require('net');
 const http = require('http');
 const https = require('https');
 const WebSocket = require('ws');
+const { closeWebSocket } = require('./socket_lifecycle');
 const bg = require('./background');
 const BackendConnector = require('./backend_connector');
 const { createVitaModelRequest } = require('./vita_ocr_models');
 const { createMeikiModelRequest } = require('./meiki_ocr_models');
 const { configureYomitan, createSetupHandler } = require('./anki_setup');
+const { createDictionarySetup } = require('./dictionary_setup');
 const { createMagpieState } = require('./magpie');
 const { createMagpieNative } = require('./magpie_native');
 const { createMagpieSession } = require('./magpie_session');
@@ -36,6 +38,7 @@ const {
   MANUAL_HOTKEY_BACKEND_INPUT_SERVER,
   createManualHotkeyController,
   isManualHotkeyBlockedByGameWindowState,
+  isModifierOnlyHotkey,
   normalizeManualHotkeyMode,
   resolveManualHotkeyBackend,
 } = require('./manual_hotkey_controller');
@@ -53,8 +56,9 @@ const {
 const { shouldRevealAutomaticOverlay, shouldShowOverlayOnReady } = require('./automatic_visibility');
 const {
   DICTIONARY_READER_HACHIDORI,
+  DICTIONARY_READER_OWOTAN,
   DICTIONARY_READER_YOMITAN,
-  resolveDictionaryReaderFromConfigData,
+  resolveDictionaryReader,
 } = require('./dictionary_reader');
 const {
   HACHIDORI_EXTERNAL_LINK_CHANNEL,
@@ -124,8 +128,8 @@ const ipcMain = {
     return ipcMain;
   },
   handle(channel, listener) {
-    overlayIpcHandlers.add(channel);
     nativeIpcMain.handle(channel, listener);
+    overlayIpcHandlers.add(channel);
   },
   removeListener(channel, listener) {
     nativeIpcMain.removeListener(channel, listener);
@@ -208,6 +212,7 @@ const globalShortcut = {
     return registered;
   },
   unregister(accelerator) {
+    if (IN_PROCESS_OVERLAY && !overlayGlobalShortcuts.has(accelerator)) return;
     nativeGlobalShortcut.unregister(accelerator);
     overlayGlobalShortcuts.delete(accelerator);
   },
@@ -240,9 +245,12 @@ if (!IN_PROCESS_OVERLAY) {
   ]);
 }
 
-let dataPath = process.env.GSM_OVERLAY_DATA_PATH || (process.env.APPDATA
-  ? path.join(process.env.APPDATA, "gsm_overlay") // Windows
-  : path.join(os.homedir(), '.config', "gsm_overlay")); // macOS/Linux
+const overlayConfigRoot = process.env.APPDATA || path.join(os.homedir(), '.config');
+const legacyOverlayRoot = path.join(overlayConfigRoot, 'gsm_overlay');
+const desktopOverlayRoot = path.join(overlayConfigRoot, 'GameSentenceMiner', 'Overlay');
+const dataPath = process.env.GSM_OVERLAY_DATA_PATH
+  || (process.platform === 'win32' && (fs.existsSync(desktopOverlayRoot) || !fs.existsSync(legacyOverlayRoot))
+    ? desktopOverlayRoot : legacyOverlayRoot);
 
 fs.mkdirSync(dataPath, { recursive: true });
 const recordOverlayDiagnostic = require('./diagnostics').createOverlayDiagnostics(dataPath);
@@ -275,8 +283,8 @@ const DEFAULT_ENFORCED_PLAINTEXT_WS_URL = `ws://127.0.0.1:${DEFAULT_GSM_SINGLE_P
 const DEFAULT_ENFORCED_OVERLAY_WS_URL = `ws://127.0.0.1:${DEFAULT_GSM_SINGLE_PORT}/ws/overlay`;
 const DEFAULT_TEXTHOOKER_URL = `http://127.0.0.1:${DEFAULT_GSM_SINGLE_PORT}/texthooker`;
 const DEFAULT_YOMITAN_API_URL = "http://127.0.0.1:19633";
-const VALID_GAMEPAD_TOKENIZER_BACKENDS = new Set(["mecab", "sudachi", "yomitan-bridge", "yomitan-api", "jiten-api", "jpdb-api"]);
-const VALID_LOCAL_TOKENIZER_FALLBACK_BACKENDS = new Set(["mecab", "sudachi"]);
+const VALID_GAMEPAD_TOKENIZER_BACKENDS = new Set(["sudachi", "yomitan-bridge", "yomitan-api", "jiten-api", "jpdb-api"]);
+const VALID_LOCAL_TOKENIZER_FALLBACK_BACKENDS = new Set(["sudachi"]);
 const VALID_SUDACHI_DICTIONARIES = new Set(["small", "core", "full"]);
 const VALID_TRACKED_GAME_WINDOW_STATES = new Set(["active", "background", "obscured", "minimized", "closed", "unknown"]);
 const VALID_LIVE_STATS_SCOPES = new Set(["session", "today"]);
@@ -346,8 +354,7 @@ const GSM_OWNED_OVERLAY_FIELD_MAP = {
   adaptive_ocr_retries: "adaptive_ocr_retries",
   base_scale: "base_scale",
   inject_scanned_lines: "inject_scanned_lines",
-  minimum_character_size: "minimum_character_size",
-  use_ocr_result_v2: "use_ocr_result_v2",
+  reuse_ocr_positions: "reuse_ocr_positions",
   supplement_ocr_result_with_overlay: "supplement_ocr_result_with_overlay",
   last_sent_ocr_presence_check: "last_sent_ocr_presence_check",
   last_sent_ocr_presence_remove_notation: "last_sent_ocr_presence_remove_notation",
@@ -365,6 +372,7 @@ const GSM_OWNED_OVERLAY_SETTING_KEYS = Object.keys(GSM_OWNED_OVERLAY_FIELD_MAP);
 const OVERLAY_NON_PROFILE_SETTING_KEYS = new Set([
   ...OVERLAY_PROFILE_CONTROL_KEYS,
   ...GSM_OWNED_OVERLAY_SETTING_KEYS,
+  "windowCoverageExclusions",
   "weburl1",
   "weburl2",
   "texthookerUrl",
@@ -372,6 +380,8 @@ const OVERLAY_NON_PROFILE_SETTING_KEYS = new Set([
   "vnGuideCatalogueSource",
   "mainBoxStartupWarningAcknowledged",
   "pushToShowEnforcedDialogDismissed",
+  "showManualModeRecommendations",
+  "showExclusiveFullscreenRecommendations",
   "dismissedFullscreenRecommendations",
   "dismissedExclusiveFullscreenRecommendations",
   "gamepadServerPort",
@@ -881,6 +891,7 @@ let uninstallJitenSessionBroker = null;
 const vocabularyConnection = new VocabularyConnection({ WebSocket,
   ensureServer: () => startGamepadServer('local-vocabulary'),
   getPort: () => MANAGED_INPUT_SERVER_PORT || userSettings.gamepadServerPort,
+  onDictionaryChanged: () => notifyLocalVocabularyChanged(),
 });
 const localVocabulary = new LocalVocabulary({
   request: request => vocabularyConnection.request(request), fetch: fetchJitenUpstream,
@@ -952,6 +963,16 @@ ipcMain.handle('gsm-local-vocabulary-sync', async () => {
   lastVocabularySyncAt = Date.now();
   try { return await localVocabulary.sync(localVocabularyConfig()); }
   finally { notifyLocalVocabularyChanged(); }
+});
+
+let coverageHistory = [];
+ipcMain.on('overlay-text-covered', (event, windows, history) => {
+  if (event.sender !== mainWindow?.webContents) return;
+  if (Array.isArray(history)) {
+    coverageHistory = history.slice(0, 12);
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('coverage-history', coverageHistory);
+  }
+  if (windows?.length) recordOverlayDiagnostic('overlay-text-covered', { level: 'debug', windows });
 });
 
 // Renderer-process bridge to the cache. The overlay's gamepad/furigana
@@ -1036,6 +1057,16 @@ ipcMain.handle('gsm-jiten-lookup-vocabulary', async (_event, args = {}) => {
 // Fetch the list of active goals (with progress) from the GSM web server for the
 // overlay settings picker. Done in the main process to bypass the renderer's CORS
 // restrictions against the file:// settings window origin.
+ipcMain.handle('sudachi-setup', async (_event, payload = {}) => {
+  const response = await fetch(`http://127.0.0.1:${getGSMTransportBasePort()}/api/onboarding/sudachi`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: payload.action, dictionary: payload.dictionary }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`Dictionary setup failed (HTTP ${response.status}). Retry setup.`);
+  return response.json();
+});
+
 ipcMain.handle('overlay-get-active-goals', async () => {
   const port = getGSMTransportBasePort();
   try {
@@ -1076,9 +1107,11 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "hideOnStartup": true,
   "openSettingsOnStartup": true,
   "focusOverlayOnYomitanLookup": false,
-  "textHoverClickThrough": true,
+  "textHoverClickThrough": false,
+  "toggleClickThroughHotkey": "Alt+Shift+C",
   "manualMode": false,
   "manualModeType": "hold",
+  "requireGameFocusForPushToShow": true,
   "manualModeInactiveBehavior": MANUAL_MODE_INACTIVE_BEHAVIOR_HIDE_OVERLAY,
   "manualModeDisableInteractionFocusOverlay": false,
   "showHotkey": DEFAULT_MANUAL_HOTKEY,
@@ -1099,6 +1132,8 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "showTextIndicators": true,
   "fadeTextIndicators": false,
   "showTextHitboxes": false,
+  "hideCoveredText": true,
+  "windowCoverageExclusions": "",
   "showLiveStats": true,
   "showLiveGoals": true,
   "hideCompletedGoals": true,
@@ -1148,6 +1183,8 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "offsetY": 0,
   "mainBoxStartupWarningAcknowledged": false,
   "pushToShowEnforcedDialogDismissed": false, // Never show the "Push to Show Enforced" startup dialog again
+  "showManualModeRecommendations": true,
+  "showExclusiveFullscreenRecommendations": true,
   "dismissedFullscreenRecommendations": [], // Games for which Push to Show recommendation was dismissed
   "dismissedExclusiveFullscreenRecommendations": [], // Games for which display-mode recommendation was dismissed
   "texthookerHotkey": DEFAULT_TEXTHOOKER_HOTKEY,
@@ -1163,6 +1200,7 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "vnGuideMode": "auto",
   "vnGuideDisplayStyle": "card",
   "vnGuideAutoAdvance": true,
+  "vnGuideClickThroughOnChoice": true,
   "vnGuideToggleHotkey": "Alt+Shift+G",
   "vnGuideNextHotkey": "Alt+Shift+Right",
   "vnGuideBackHotkey": "Alt+Shift+Left",
@@ -1227,7 +1265,7 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
   "gamepadKeyboardEnabled": true, // Enable keyboard hotkey activation
   "gamepadControllerEnabled": true, // Enable controller button activation
   "gamepadTokenMode": true, // Default to character mode (false) or token mode (true)
-  "gamepadTokenizerBackend": "sudachi", // "mecab", "sudachi", "yomitan-bridge", "yomitan-api", "jiten-api", or "jpdb-api" for tokenization/furigana
+  "gamepadTokenizerBackend": "sudachi", // "sudachi", "yomitan-bridge", "yomitan-api", "jiten-api", or "jpdb-api" for tokenization/furigana
   "gamepadLocalTokenizerFallbackBackend": "sudachi", // Local retry backend used when the selected tokenizer fails
   "gamepadSudachiDictionary": "small", // "small", "core", or "full" for Sudachi auto-download
   "gamepadYomitanApiUrl": DEFAULT_YOMITAN_API_URL, // Base URL for Yomitan API
@@ -1239,6 +1277,7 @@ const DEFAULT_USER_SETTINGS = Object.freeze({
 });
 const CONFIGURED_HOTKEY_SETTING_KEYS = Object.freeze([
   "showHotkey",
+  "toggleClickThroughHotkey",
   "toggleFuriganaHotkey",
   "toggleWindowHotkey",
   "minimizeHotkey",
@@ -1257,7 +1296,7 @@ const CONFIGURED_HOTKEY_SETTING_KEY_SET = new Set(CONFIGURED_HOTKEY_SETTING_KEYS
 
 let userSettings = {
   ...DEFAULT_USER_SETTINGS,
-  dictionaryReaderSelection: resolveDictionaryReaderFromConfigData(getGSMSettings()),
+  dictionaryReaderSelection: DICTIONARY_READER_YOMITAN,
   [OVERLAY_PROFILE_SETTINGS_KEY]: {},
 };
 let shouldMigrateLegacyOverlayActivationScan = false;
@@ -1291,9 +1330,14 @@ function isOverlayProfileScopedSetting(key) {
   );
 }
 
+const FORBIDDEN_OVERLAY_PROFILE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+
 function normalizeOverlayProfileName(profileName) {
   const normalized = String(profileName || "").trim();
-  return normalized || DEFAULT_GSM_PROFILE_NAME;
+  if (!normalized || FORBIDDEN_OVERLAY_PROFILE_NAMES.has(normalized)) {
+    return DEFAULT_GSM_PROFILE_NAME;
+  }
+  return normalized;
 }
 
 function getOverlayProfileSettingsContainer() {
@@ -1369,6 +1413,10 @@ function normalizeOverlaySettingsProfiles(reason = "unknown") {
       cleanedSettings.hideLiveStatsOnTextOverlap = DEFAULT_USER_SETTINGS.hideLiveStatsOnTextOverlap;
       changed = true;
     }
+    if (typeof cleanedSettings.requireGameFocusForPushToShow !== "boolean") {
+      cleanedSettings.requireGameFocusForPushToShow = DEFAULT_USER_SETTINGS.requireGameFocusForPushToShow;
+      changed = true;
+    }
     for (const key of ['customPageEnabled', 'customPageUrl', 'customPageHotkey', ...Object.keys(DEFAULT_USER_SETTINGS).filter(key => key.startsWith('vnGuide') && isOverlayProfileScopedSetting(key))]) {
       if (!Object.prototype.hasOwnProperty.call(cleanedSettings, key)) {
         cleanedSettings[key] = DEFAULT_USER_SETTINGS[key];
@@ -1407,8 +1455,16 @@ function persistOverlaySettingForActiveProfile(key, value) {
   }
 
   const activeProfileName = normalizeOverlayProfileName(userSettings[OVERLAY_ACTIVE_PROFILE_KEY]);
+  if (FORBIDDEN_OVERLAY_PROFILE_NAMES.has(activeProfileName) || FORBIDDEN_OVERLAY_PROFILE_NAMES.has(key)) {
+    return false;
+  }
   const profiles = getOverlayProfileSettingsContainer();
-  if (!profiles[activeProfileName] || typeof profiles[activeProfileName] !== "object" || Array.isArray(profiles[activeProfileName])) {
+  if (
+    !Object.prototype.hasOwnProperty.call(profiles, activeProfileName) ||
+    !profiles[activeProfileName] ||
+    typeof profiles[activeProfileName] !== "object" ||
+    Array.isArray(profiles[activeProfileName])
+  ) {
     profiles[activeProfileName] = {};
   }
   profiles[activeProfileName][key] = cloneOverlaySettingValue(value);
@@ -1475,7 +1531,7 @@ function applyOverlayProfileSettings(profileName, reason = "unknown", options = 
   ensureManualAndTexthookerHotkeysDistinct(`overlay-profile:${reason}`);
 
   for (const key of Object.keys(profiles[normalizedName])) {
-    if (isOverlayProfileScopedSetting(key)) {
+    if (isOverlayProfileScopedSetting(key) && !FORBIDDEN_OVERLAY_PROFILE_NAMES.has(key)) {
       profiles[normalizedName][key] = cloneOverlaySettingValue(userSettings[key]);
     }
   }
@@ -1935,7 +1991,14 @@ function setTrackedGameWindowState(state, source = "unknown") {
 }
 
 function isTrackedGameWindowVisibleForManualHotkey() {
-  return canUseOverlayCapture() && !isManualHotkeyBlockedByGameWindowState(trackedGameWindowState);
+  return canUseOverlayCapture() && (
+    !isManualHotkeyBlockedByGameWindowState(trackedGameWindowState) || hasFocusedManualActivation()
+  );
+}
+
+function hasFocusedManualActivation() {
+  return (manualHotkeyPressed || manualModeToggleState)
+    && mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused();
 }
 
 function hasValidOverlayCapture() {
@@ -1943,9 +2006,10 @@ function hasValidOverlayCapture() {
   if (["active", "background"].includes(trackedGameWindowState)) return true;
   // Reading windows can cover the game itself; keep their visibility exception
   // consistent with window-state-changed while the backend still confirms capture.
-  // Also preserve an already-open lookup through the Magpie focus handoff.
+  // Keep the capture while the active overlay itself covers the game.
   return trackedGameWindowState === "obscured" &&
-    (isTexthookerMode || customPageController?.isVisible() || yomitanShown || shouldDeferObscuredStateForMagpieFocus());
+    (isTexthookerMode || customPageController?.isVisible() || yomitanShown || hasFocusedManualActivation()
+      || shouldDeferObscuredStateForMagpieFocus());
 }
 
 function canUseOverlayCapture() {
@@ -2036,6 +2100,12 @@ function getManualHotkeyTriggerBlockReason() {
 
   if (!isTrackedGameWindowVisibleForManualHotkey()) {
     return `game-window-${trackedGameWindowState}`;
+  }
+
+  const focusRequired = userSettings.requireGameFocusForPushToShow !== false
+    || isModifierOnlyHotkey(userSettings.showHotkey);
+  if (focusRequired && trackedGameWindowState !== "active" && !hasFocusedManualActivation()) {
+    return "game-window-unfocused";
   }
 
   return null;
@@ -2172,7 +2242,7 @@ function normalizeLocalTokenizerFallbackBackend(value) {
 
 function isServerBackedGamepadTokenizerBackend(value) {
   const normalized = normalizeGamepadTokenizerBackend(value);
-  return normalized === "mecab" || normalized === "sudachi";
+  return normalized === "sudachi";
 }
 
 function normalizeGamepadYomitanApiUrl(value) {
@@ -2187,7 +2257,7 @@ function normalizeGamepadSudachiDictionary(value) {
   if (VALID_SUDACHI_DICTIONARIES.has(normalized)) {
     return normalized;
   }
-  return "core";
+  return DEFAULT_USER_SETTINGS.gamepadSudachiDictionary;
 }
 
 function normalizeGamepadYomitanScanLength(value) {
@@ -2347,6 +2417,11 @@ let resizeMode = false;
 let yomitanShown = false;
 let gamepadNavigationActive = false; // True while renderer gamepad navigation keeps overlay focused
 let mainWindow = null;
+const nativeOverlay = require('./native_overlay.cjs').createNativeOverlay({
+  enabled: process.env.GSM_NATIVE_OVERLAY === '1',
+  getWindow: () => mainWindow,
+  call: (method, params) => require('../desktop-runtime/transport.cjs').call(method, params),
+});
 let startupNotificationWindow = null;
 let startupNotificationCloseTimer = null;
 let afkHidden = false; // true when AFK timer hid the overlay
@@ -2396,6 +2471,8 @@ let appHotkeyInputServerConnection = {
 const manualHotkeyController = createManualHotkeyController({
   holdReleaseTimeoutMs: MANUAL_HOTKEY_ELECTRON_RELEASE_TIMEOUT_MS,
   getMode: () => normalizeManualModeType(userSettings.manualModeType),
+  isPopupShowing: () => yomitanShown,
+  checkPopupShowing: () => mainWindow?.webContents.executeJavaScript('window.isManualLookupVisible?.() === true'),
   onStateChange(snapshot, meta) {
     const previousActive = !!(manualHotkeyPressed || manualModeToggleState);
     manualModeToggleState = snapshot.toggleLatched;
@@ -2444,6 +2521,7 @@ let texthookerWindow = null;
 let texthookerLoadToken = 0;
 let customPageController = null;
 let vnGuideController = null;
+let vnGuideChoiceClickThroughActive = false;
 let vnGuideHud = null;
 let vnGuideCatalogue = null;
 let tray = null;
@@ -2618,10 +2696,28 @@ const handleAnkiSetup = createSetupHandler(
   (response) => { if (backend?.connected) backend.send(response); },
 );
 
+const handleDictionarySetup = createDictionarySetup({
+  BrowserWindow,
+  getResourceRoot: () => isDev ? __dirname : getPackagedResourcesPath(),
+  getReader: () => activeDictionaryReader,
+  getExtension: () => hachidoriExt || yomitanExt,
+  openSettings: () => openYomitanSettings(),
+  selectReader: value => {
+    const previous = userSettings.dictionaryReaderSelection;
+    userSettings.dictionaryReaderSelection = value;
+    if (!saveSettings()) {
+      userSettings.dictionaryReaderSelection = previous;
+      throw new Error('The dictionary choice could not be saved. Retry.');
+    }
+  },
+  send: response => { if (backend?.connected) backend.send(response); },
+});
+
 function handleOverlayWebSocketControlMessage(type, data) {
-  if ((type !== "ws2" && type !== "backend-connector") || data === "True" || data === "False") {
+  if (type !== "ws2" && type !== "backend-connector") {
     return false;
   }
+  if (data === "True" || data === "False") return true;
 
   let message;
   if (data && typeof data === "object") {
@@ -2636,6 +2732,13 @@ function handleOverlayWebSocketControlMessage(type, data) {
 
   if (!message || typeof message !== "object") {
     return false;
+  }
+
+  if (nativeOverlay.receive(type, message)) return true;
+
+  if (message.type === 'dictionary-setup') {
+    void handleDictionarySetup(message);
+    return true;
   }
 
   if (message.type === 'restore-focus-result') {
@@ -2774,8 +2877,7 @@ function closeOverlayWebSocket(type, options = {}) {
     const socket = state.socket;
     state.socket = null;
     try {
-      socket.removeAllListeners();
-      socket.close();
+      closeWebSocket(socket);
     } catch (e) {
       console.warn(`[OverlayWS] Failed to close ${type} socket:`, e);
     }
@@ -2836,6 +2938,7 @@ function connectOverlayWebSocket(type, url) {
 
   socket.on("close", (code, reason) => {
     if (state.socket !== socket) return;
+    if (type === 'ws2') void nativeOverlay.stop();
     state.socket = null;
     publishOverlaySocketState(type, false);
     const reasonText = Buffer.isBuffer(reason) ? reason.toString("utf8") : String(reason || "");
@@ -3237,8 +3340,7 @@ function closeManualHotkeyInputServerConnection({ clearUrl = true, clearReconnec
 
   if (state.socket) {
     try {
-      state.socket.removeAllListeners();
-      state.socket.close();
+      closeWebSocket(state.socket);
     } catch (err) {
       console.warn("[ManualHotkey] Failed to close input server socket:", err.message);
     }
@@ -3449,8 +3551,7 @@ function closeAppHotkeyInputServerConnection({ clearUrl = true, clearReconnect =
   }
   if (state.socket) {
     try {
-      state.socket.removeAllListeners();
-      state.socket.close();
+      closeWebSocket(state.socket);
     } catch (err) {
       console.warn("[AppHotkey] Failed to close input server socket:", err.message);
     }
@@ -3487,7 +3588,7 @@ function handleAppHotkeyInputServerMessage(rawMessage) {
       try {
         entry.handler();
       } catch (err) {
-        console.warn(`[AppHotkey] Handler for ${message.id} threw:`, err.message);
+        console.warn("[AppHotkey] Handler for %s threw: %s", message.id, err.message);
       }
     }
   }
@@ -3620,14 +3721,16 @@ function setAppHotkey(id, accelerator, handler, options = {}) {
     register: (candidate) => globalShortcut.register(candidate, effectiveHandler),
   });
   if (result.error) {
-    console.warn(`[Hotkeys] Failed to register ${accel} for ${id}:`, result.error.message);
+    console.warn("[Hotkeys] Failed to register %s for %s: %s", accel, id, result.error.message);
   }
   if (result.reset && options.settingKey) {
     resetInvalidHotkeySetting(options.settingKey, result.error);
   }
   if (result.fallbackError) {
     console.warn(
-      `[Hotkeys] Default accelerator ${result.accelerator} also failed for ${id}:`,
+      "[Hotkeys] Default accelerator %s also failed for %s: %s",
+      result.accelerator,
+      id,
       result.fallbackError.message
     );
   }
@@ -3643,7 +3746,7 @@ function clearAppHotkey(id) {
     try {
       globalShortcut.unregister(prevAccel);
     } catch (err) {
-      console.warn(`[Hotkeys] Failed to unregister ${prevAccel} for ${id}:`, err.message);
+      console.warn("[Hotkeys] Failed to unregister %s for %s: %s", prevAccel, id, err.message);
     }
     appHotkeyGlobalShortcutAccelerators.delete(id);
   }
@@ -3706,6 +3809,11 @@ function getExtensionSessionApi() {
 }
 
 async function loadExtension(name) {
+  const readerLease = globalThis[Symbol.for('gsm.reader.dictionary')];
+  if (readerLease?.reader === name) {
+    const existing = getOverlaySession().extensions.getAllExtensions().find(ext => ext.id === readerLease.extensionId);
+    if (existing) return existing;
+  }
   const extDir = isDev ? path.join(__dirname, name) : path.join(getPackagedResourcesPath(), name);
   const extTargetDir = ensureExtensionCopy(name, extDir);
   const extensionApi = getExtensionSessionApi();
@@ -3726,10 +3834,6 @@ async function loadExtension(name) {
   };
   const readyPromise = new Promise((resolve) => {
     resolveReady = resolve;
-    readyTimeout = setTimeout(() => {
-      console.warn(`[Extensions] Timed out waiting for ${name} extension-ready event after ${EXTENSION_READY_TIMEOUT_MS}ms`);
-      resolve();
-    }, EXTENSION_READY_TIMEOUT_MS);
   });
 
   try {
@@ -3738,6 +3842,13 @@ async function loadExtension(name) {
     if (observedReadyIds.has(loadedExt.id)) {
       clearTimeout(readyTimeout);
       resolveReady();
+    } else {
+      // Loading may include a large first-use dictionary transfer. Start the
+      // readiness timeout only after the extension itself has loaded.
+      readyTimeout = setTimeout(() => {
+        console.warn(`[Extensions] Timed out waiting for ${name} extension-ready event after ${EXTENSION_READY_TIMEOUT_MS}ms`);
+        resolveReady();
+      }, EXTENSION_READY_TIMEOUT_MS);
     }
     await readyPromise;
     console.log(`${name} extension loaded.`);
@@ -3756,50 +3867,13 @@ async function loadExtension(name) {
 // beside the extension's own offscreen document can erase committed dictionary
 // files when either mirror syncs. Resolve ownership before starting an engine.
 async function createHachidoriEngineWindow() {
-  if (!hachidoriExt) {
-    return false;
-  }
-  if (hachidoriEngineWindow && !hachidoriEngineWindow.isDestroyed()) {
-    return true;
-  }
-
-  const engineWindow = new BrowserWindow({
-    show: false,
-    width: 1,
-    height: 1,
-    skipTaskbar: true,
-    webPreferences: {
-      session: getOverlaySession(),
-      nodeIntegration: false,
-      contextIsolation: true,
-      backgroundThrottling: false,
-    },
-  });
-  hachidoriEngineWindow = engineWindow;
-  engineWindow.on('closed', () => {
-    if (hachidoriEngineWindow === engineWindow) {
-      hachidoriEngineWindow = null;
-    }
-  });
-
-  // Closing the probe must not end standalone startup before its main window exists.
+  if (!hachidoriExt) return false;
   registerOverlayEmitterListener(app, 'window-all-closed', () => {}, true);
   try {
-    await engineWindow.loadURL(`chrome-extension://${hachidoriExt.id}/gsm/engine-host.html`);
-    const extensionOwnsEngine = await engineWindow.webContents.executeJavaScript('GsmHachidoriEngineHost');
-    if (extensionOwnsEngine) {
-      engineWindow.destroy();
-      console.log(`[Hachidori] Extension owns its dictionary engine (${hachidoriExt.id}).`);
-      return true;
-    }
-    await engineWindow.loadURL(`chrome-extension://${hachidoriExt.id}/offscreen.html`);
-    console.log(`[Hachidori] Hosted dictionary engine ready (${hachidoriExt.id}).`);
+    hachidoriEngineWindow = await require('./shared_dictionary_engine.cjs').ensureHachidoriEngine(BrowserWindow, getOverlaySession(), hachidoriExt.id);
     return true;
   } catch (error) {
-    console.error('[Hachidori] Failed to host offscreen.html:', error);
-    if (!engineWindow.isDestroyed()) {
-      engineWindow.destroy();
-    }
+    console.error('[Hachidori] Failed to host dictionary engine:', error);
     return false;
   }
 }
@@ -3852,7 +3926,7 @@ function ensureExtensionCopy(name, sourceDir) {
   fs.mkdirSync(extensionsRoot, { recursive: true });
   const targetDir = path.join(extensionsRoot, name);
   const versions = readExtensionVersions();
-  const sourceVersion = name === 'yomitan'
+  const sourceVersion = ['yomitan', 'owotan'].includes(name)
     ? getExtensionContentRevision(sourceDir)
     : readExtensionPackageVersion(sourceDir);
   const storedVersion = versions[name] || null;
@@ -3950,7 +4024,7 @@ function isManualMode() {
 // When a game may be hiding the OS cursor the automatic overlay is awkward to use,
 // so we surface a small custom window reusing the shared Manual Mode settings card
 // (manual-mode-recommendation.html). Shown at most once per game per session, and
-// permanently silenced per game once the user opts out.
+// permanently silenced per game or globally once the user opts out.
 const manualModeRecommendationPromptedGames = new Set();
 let manualModeRecommendationWindow = null;
 
@@ -3975,6 +4049,7 @@ function buildManualModeRecommendationPayload(game) {
     initial: {
       manualMode: userSettings.manualMode,
       manualModeType: userSettings.manualModeType,
+      requireGameFocusForPushToShow: userSettings.requireGameFocusForPushToShow,
       manualModeInactiveBehavior: userSettings.manualModeInactiveBehavior,
       showHotkey: userSettings.showHotkey,
     },
@@ -4019,6 +4094,7 @@ function playSystemWarningSound() {
 
 function maybeShowManualModeRecommendation(game) {
   if (!isWindows()) return;
+  if (userSettings.showManualModeRecommendations === false) return;
   if (isManualMode()) return;
 
   const gameKey = game || "";
@@ -4110,6 +4186,7 @@ function rememberDismissedFullscreenModeRecommendation(game) {
 
 function maybeShowFullscreenModeRecommendation(game) {
   if (!isWindows()) return;
+  if (userSettings.showExclusiveFullscreenRecommendations === false) return;
 
   const gameKey = game || "";
   if (getDismissedFullscreenModeRecommendations().includes(gameKey)) return;
@@ -4779,7 +4856,7 @@ if (hasPersistedOverlaySettings) {
       throw new TypeError("settings.json must contain a JSON object");
     }
     userSettings = { ...DEFAULT_USER_SETTINGS, ...userSettings, ...oldUserSettings };
-    userSettings.dictionaryReaderSelection = resolveDictionaryReaderFromConfigData(getGSMSettings(), oldUserSettings);
+    userSettings.dictionaryReaderSelection = resolveDictionaryReader(oldUserSettings);
     if (oldUserSettings.dictionaryReaderSelection !== userSettings.dictionaryReaderSelection) {
       shouldPersistOverlaySettings = true;
     }
@@ -5690,18 +5767,12 @@ function hideOverlayUsingManualFlow(triggerSource, pauseSource = OVERLAY_PAUSE_S
 
   isOverlayVisible = false;
 
-  const preserveYomitanDuringManualHold =
-    pauseSource === OVERLAY_PAUSE_SOURCE_MANUAL_HOTKEY &&
-    normalizeManualModeType(userSettings.manualModeType) === "hold" &&
-    yomitanShown;
-
   // With a desktop-background snapshot up, hiding the overlay the instant focus is handed
   // back flashes the raw desktop because the game hasn't re-taken the display yet. Keep the
   // snapshot covering the screen, restore focus, then hide after the game has had a moment
   // to redraw. (Mirror of the activation fix — there's no "game painted" signal to wait on.)
   const deferReleaseForBackground =
     getManualModeBackgroundMode() !== "off" &&
-    !preserveYomitanDuringManualHold &&
     !resizeMode &&
     !shouldKeepOverlayVisibleWhenManualInactive();
 
@@ -5716,7 +5787,7 @@ function hideOverlayUsingManualFlow(triggerSource, pauseSource = OVERLAY_PAUSE_S
 
   mainWindow.webContents.send('show-overlay-hotkey', false);
 
-  if (!preserveYomitanDuringManualHold && !resizeMode) {
+  if (!resizeMode) {
     if (!isLinux()) {
       mainWindow.setIgnoreMouseEvents(true, { forward: true });
     }
@@ -5725,11 +5796,6 @@ function hideOverlayUsingManualFlow(triggerSource, pauseSource = OVERLAY_PAUSE_S
     } else {
       hideAndRestoreFocus({ focusFirst: false });
     }
-  } else {
-    console.log(
-      `[OverlayActivation] Skipping Focus Restore. ` +
-      `YomitanPreserved: ${preserveYomitanDuringManualHold}, Resize: ${resizeMode}`
-    );
   }
 
   return true;
@@ -5802,7 +5868,7 @@ let dictionaryReaderSwitchPromise = null;
 
 function changeDictionaryReader(value) {
   if (dictionaryReaderSwitchPromise) return dictionaryReaderSwitchPromise;
-  if (![DICTIONARY_READER_YOMITAN, DICTIONARY_READER_HACHIDORI].includes(value)) return Promise.resolve();
+  if (![DICTIONARY_READER_YOMITAN, DICTIONARY_READER_HACHIDORI, DICTIONARY_READER_OWOTAN].includes(value)) return Promise.resolve();
   if (value === userSettings.dictionaryReaderSelection && value === activeDictionaryReader) return Promise.resolve();
 
   dictionaryReaderSwitchPromise = Promise.resolve().then(async () => {
@@ -6281,6 +6347,13 @@ function registerVnGuideHotkeys() {
     vnGuideController = createVnGuideController({
       library: new GuideLibrary(dataPath), hud: vnGuideHud,
       onChange: state => {
+        if (vnGuideChoiceClickThroughActive !== state.choiceClickThrough) {
+          vnGuideChoiceClickThroughActive = state.choiceClickThrough;
+          magpieSession?.invalidatePointer({ keepProjection: canTrackMagpiePointer() });
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('vn-guide-choice-click-through', state.choiceClickThrough);
+          }
+        }
         if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('vn-guide-state', state);
       },
       onRouteChange: routeId => {
@@ -6408,7 +6481,7 @@ function registerManualShowHotkey(oldHotkey) {
   const manualModeType = normalizeManualModeType(userSettings.manualModeType);
 
   if (requestedBackend === MANUAL_HOTKEY_BACKEND_ELECTRON) {
-    console.log(`[ManualHotkey] Registering Electron hotkey: ${userSettings.showHotkey} | Mode: ${manualModeType}`);
+    console.log(`[ManualHotkey] Registering desktop hotkey: ${userSettings.showHotkey} | Mode: ${manualModeType}`);
     const result = registerHotkeyWithFallback({
       accelerator: userSettings.showHotkey,
       fallbackAccelerator: DEFAULT_MANUAL_HOTKEY,
@@ -6422,7 +6495,8 @@ function registerManualShowHotkey(oldHotkey) {
     });
     if (result.error) {
       console.warn(
-        `[ManualHotkey] Electron rejected ${userSettings.showHotkey}:`,
+        "[ManualHotkey] Electron rejected %s: %s",
+        userSettings.showHotkey,
         result.error.message
       );
     }
@@ -6431,7 +6505,8 @@ function registerManualShowHotkey(oldHotkey) {
     }
     if (result.fallbackError) {
       console.warn(
-        `[ManualHotkey] Default accelerator ${result.accelerator} also failed:`,
+        "[ManualHotkey] Default accelerator %s also failed: %s",
+        result.accelerator,
         result.fallbackError.message
       );
     }
@@ -6501,12 +6576,23 @@ function resetActivityTimer() {
 }
 
 let requestedSettingsTab = null;
+let settingsWindowReady = false;
 
 function sendRequestedSettingsTab(window) {
   if (requestedSettingsTab && !window.isDestroyed() && !window.webContents.isLoadingMainFrame()) {
     window.webContents.send('select-settings-tab', requestedSettingsTab);
     requestedSettingsTab = null;
   }
+}
+
+function showSettingsWindow(window) {
+  if (!settingsWindowReady || window.isDestroyed()) return;
+  window.setAlwaysOnTop(false);
+  window.show();
+  window.focus();
+  // Backend requests can arrive without foreground permission on Windows.
+  forceForegroundWindow(window);
+  sendRequestedSettingsTab(window);
 }
 
 function openSettings(tab) {
@@ -6517,16 +6603,13 @@ function openSettings(tab) {
     mainWindow.webContents.send("force-visible", true);
   }
   if (settingsWindow && !settingsWindow.isDestroyed()) {
-    settingsWindow.setAlwaysOnTop(false);
-    settingsWindow.show();
-    settingsWindow.focus();
-    // Backend requests can arrive without foreground permission on Windows.
-    forceForegroundWindow(settingsWindow);
-    sendRequestedSettingsTab(settingsWindow);
+    showSettingsWindow(settingsWindow);
     return;
   }
 
+  settingsWindowReady = false;
   const openedSettingsWindow = new BrowserWindow({
+    show: false,
     width: 1200,
     height: 980,
     minWidth: 800,
@@ -6536,7 +6619,9 @@ function openSettings(tab) {
     title: "Overlay Settings",
     webPreferences: {
       preload: FIND_IN_PAGE_PRELOAD_PATH,
-      nodeIntegration: true,
+      // Tauri already supplies the IPC bridge. Loading the overlay's text
+      // modules here adds several seconds to WebView2 creation on Windows.
+      nodeIntegration: process.env.GSM_NATIVE_SERVICE !== '1',
       contextIsolation: false,
       // Own session so Yomitan/Jiten content scripts (loaded into the default
       // session) aren't injected here — keeps dictionary lookups off settings text.
@@ -6575,14 +6660,20 @@ function openSettings(tab) {
   });
 
   openedSettingsWindow.removeMenu();
-  loadOverlayPage(openedSettingsWindow, "settings.html");
+  const onSettingsPainted = (event) => {
+    if (event.sender !== openedSettingsWindow.webContents || openedSettingsWindow.isDestroyed()) return;
+    ipcMain.removeListener('overlay-settings-painted', onSettingsPainted);
+    settingsWindowReady = true;
+    showSettingsWindow(openedSettingsWindow);
+  };
+  ipcMain.on('overlay-settings-painted', onSettingsPainted);
   openedSettingsWindow.webContents.once("did-finish-load", () => {
     if (openedSettingsWindow.isDestroyed()) return;
     openedSettingsWindow.webContents.send("preload-settings", {
       userSettings: buildOverlaySettingsPayload(),
       websocketStates,
       defaultSettings: DEFAULT_USER_SETTINGS,
-      runtimeSettings: getManualHotkeyRuntimeStatus(),
+      runtimeSettings: { ...getManualHotkeyRuntimeStatus(), coverageHistory },
       profileState: getOverlayProfileState(),
     });
     sendRequestedSettingsTab(openedSettingsWindow);
@@ -6594,23 +6685,19 @@ function openSettings(tab) {
     }
   });
   openedSettingsWindow.on("closed", () => {
+    ipcMain.removeListener('overlay-settings-painted', onSettingsPainted);
     if (settingsWindow === openedSettingsWindow) {
       settingsWindow = null;
+      settingsWindowReady = false;
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send("force-visible", false);
     }
   });
-  console.log(websocketStates);
-  setTimeout(() => {
-    if (openedSettingsWindow.isDestroyed()) return;
-    const [width, height] = openedSettingsWindow.getSize();
-    openedSettingsWindow.setSize(width, height);
-    openedSettingsWindow.webContents.invalidate();
-    openedSettingsWindow.show();
-    openedSettingsWindow.focus();
-    forceForegroundWindow(openedSettingsWindow);
-  }, 500);
+  void loadOverlayPage(openedSettingsWindow, "settings.html").catch((error) => {
+    console.error('Failed to open Overlay Settings:', error);
+    if (!openedSettingsWindow.isDestroyed()) openedSettingsWindow.destroy();
+  });
 }
 
 function openYomitanSettings() {
@@ -6995,8 +7082,8 @@ function createTray() {
   });
 }
 
-function updateTrayMenu() {
-  const contextMenu = Menu.buildFromTemplate([
+function getTrayMenuTemplate() {
+  return [
     {
       label: 'Toggle Window (Alt+Shift+H)',
       click: () => {
@@ -7013,7 +7100,7 @@ function updateTrayMenu() {
       click: () => openSettings()
     },
     {
-      label: 'Yomitan Settings',
+      label: 'Dictionary Settings',
       click: () => openYomitanSettings()
     },
     {
@@ -7137,14 +7224,18 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: 'Quit',
+      label: IN_PROCESS_OVERLAY ? 'Turn off overlay' : 'Quit',
       click: () => {
         requestOverlayShutdown();
       }
     }
-  ]);
+  ];
+}
 
-  tray.setContextMenu(contextMenu);
+function updateTrayMenu() {
+  if (tray) {
+    tray.setContextMenu(Menu.buildFromTemplate(getTrayMenuTemplate()));
+  }
 }
 
 
@@ -7153,7 +7244,7 @@ async function startOverlayAppImpl() {
   const startupStartedAt = Date.now();
   isDev = !app.isPackaged;
   // Renderer routing changes only after the selected extension is loaded on restart.
-  activeDictionaryReader = resolveDictionaryReaderFromConfigData(getGSMSettings(), userSettings);
+  activeDictionaryReader = resolveDictionaryReader(userSettings);
   const dictionaryReader = activeDictionaryReader;
   let yomitanLowDiskWarningShown = false;
   const canLoadYomitan = async () => {
@@ -7206,9 +7297,11 @@ async function startOverlayAppImpl() {
   if (!isWindows()) {
     setOverlaySettingValue("manualMode", true); // enforce manual mode on non-Windows platforms
     if (!userSettings.pushToShowEnforcedDialogDismissed) {
-      const manualModeDescription = normalizeManualModeType(userSettings.manualModeType) === "toggle"
-        ? "press the hotkey once to show the overlay and press it again to hide it"
-        : "hold the hotkey to keep the overlay visible";
+      const manualModeDescription = {
+        hold: "hold the hotkey to keep the overlay visible",
+        hybrid: "hold the hotkey to show the overlay. An open lookup keeps it visible after release",
+        toggle: "press the hotkey once to show the overlay and press it again to hide it",
+      }[normalizeManualModeType(userSettings.manualModeType)];
       const { checkboxChecked } = await dialog.showMessageBox({
         type: 'warning',
         buttons: ['OK'],
@@ -7388,7 +7481,7 @@ async function startOverlayAppImpl() {
     } catch {}
 
     let cacheReady = true;
-    if (!currentRevision || currentRevision !== storedRevision) {
+    if ((!currentRevision || currentRevision !== storedRevision) && !globalThis[Symbol.for('gsm.reader.dictionary')]) {
       console.log('[YomitanStartup] Extension contents changed. Clearing service worker cache...');
       try {
         await getOverlaySession().clearStorageData({ storages: ['serviceworkers'] });
@@ -7418,7 +7511,7 @@ async function startOverlayAppImpl() {
     let storedCommit = null;
     try { storedCommit = JSON.parse(fs.readFileSync(hachidoriCommitPath, 'utf-8')).commit; } catch {}
 
-    if (currentCommit !== storedCommit) {
+    if (currentCommit !== storedCommit && !globalThis[Symbol.for('gsm.reader.dictionary')]) {
       console.log(`[HachidoriStartup] Extension changed (stored=${storedCommit}, current=${currentCommit}). Clearing service worker cache...`);
       try {
         await getOverlaySession().clearStorageData({ storages: ['serviceworkers'] });
@@ -7432,6 +7525,9 @@ async function startOverlayAppImpl() {
     if (hachidoriExt) {
       await createHachidoriEngineWindow();
     }
+  } else if (dictionaryReader === DICTIONARY_READER_OWOTAN) {
+    yomitanExt = await loadExtension('owotan');
+    if (yomitanExt) await require('./shared_dictionary_engine.cjs').ensureOwotanBackground(BrowserWindow, getOverlaySession(), yomitanExt.id);
   }
 
   if (userSettings.enableJitenReader) {
@@ -7597,6 +7693,28 @@ async function startOverlayAppImpl() {
   }
   registerTranslateHotkey();
 
+  function toggleTextHoverClickThrough() {
+    const nextValue = !(userSettings.textHoverClickThrough === true);
+    setOverlaySettingValue("textHoverClickThrough", nextValue);
+    magpieSession?.invalidatePointer({ keepProjection: canTrackMagpiePointer() });
+    const settingUpdate = { textHoverClickThrough: nextValue };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("settings-updated", settingUpdate);
+    }
+    if (settingsWindow && !settingsWindow.isDestroyed()) {
+      settingsWindow.webContents.send("settings-updated", settingUpdate);
+    }
+    saveSettings();
+    updateTrayMenu();
+  }
+
+  function registerToggleClickThroughHotkey(_oldHotkey) {
+    setAppHotkey("toggleClickThrough", userSettings.toggleClickThroughHotkey || "Alt+Shift+C", () => {
+      toggleTextHoverClickThrough();
+    }, { settingKey: "toggleClickThroughHotkey", debounceMs: TOGGLE_HOTKEY_COOLDOWN_MS });
+  }
+  registerToggleClickThroughHotkey();
+
   // Register toggle furigana hotkey
   function registerToggleFuriganaHotkey(_oldHotkey) {
     setAppHotkey("toggleFurigana", userSettings.toggleFuriganaHotkey || "Alt+F", () => {
@@ -7626,7 +7744,7 @@ async function startOverlayAppImpl() {
       try {
         globalShortcut.unregister(key);
       } catch (e) {
-        console.warn(`[Gamepad] Failed to unregister keyboard hotkey ${key}:`, e);
+        console.warn("[Gamepad] Failed to unregister keyboard hotkey %s:", key, e);
       }
     }
 
@@ -7664,7 +7782,7 @@ async function startOverlayAppImpl() {
           requestGamepadNavigationToggleFromMain(`keyboard:${hotkey}`);
         });
       } catch (e) {
-        console.warn(`[Gamepad] Invalid keyboard hotkey ${hotkey}:`, e);
+        console.warn("[Gamepad] Invalid keyboard hotkey %s:", hotkey, e);
         return false;
       }
       if (ret) {
@@ -7702,6 +7820,7 @@ async function startOverlayAppImpl() {
       registerManualShowHotkey(previous.showHotkey);
       syncGamepadServerState(`${reason}:manual-hotkey`);
     }
+    if (changed("toggleClickThroughHotkey")) registerToggleClickThroughHotkey(previous.toggleClickThroughHotkey);
     if (changed("toggleFuriganaHotkey")) registerToggleFuriganaHotkey(previous.toggleFuriganaHotkey);
     if (changed("toggleWindowHotkey")) registerToggleWindowHotkey(previous.toggleWindowHotkey);
     if (changed("minimizeHotkey")) registerMinimizeHotkey(previous.minimizeHotkey);
@@ -7725,6 +7844,7 @@ async function startOverlayAppImpl() {
       registerYomitanSettingsHotkey();
       registerOverlaySettingsHotkey();
       registerTranslateHotkey();
+      registerToggleClickThroughHotkey();
       registerToggleFuriganaHotkey();
       registerLiveStatsToggleHotkey();
       registerTexthookerHotkey();
@@ -7933,9 +8053,19 @@ async function startOverlayAppImpl() {
     recordOverlayDiagnostic('renderer-gone', { reason: details.reason, exitCode: details.exitCode });
   });
   mainWindow.on('close', () => recordOverlayDiagnostic('window-close'));
-  mainWindow.on('closed', () => recordOverlayDiagnostic('window-closed'));
+  mainWindow.on('closed', () => {
+    coverageHistory = [];
+    if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('coverage-history', []);
+    recordOverlayDiagnostic('window-closed');
+  });
   mainWindow.on('hide', () => recordOverlayDiagnostic('window-hidden'));
   mainWindow.on('unresponsive', () => recordOverlayDiagnostic('window-unresponsive'));
+  mainWindow.on('native-pointer', point => {
+    // The native sampler already stops while hidden; avoid a synchronous
+    // window query for every pointer movement.
+    if (!mainWindow || mainWindow.isDestroyed() || !canRouteTextHover() || magpieSession?.ownsPointer()) return;
+    mainWindow.webContents.send('text-hover-pointer', point);
+  });
   attachMagpieSession();
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -8041,11 +8171,12 @@ async function startOverlayAppImpl() {
     if (event.sender === mainWindow?.webContents) magpieSession?.handleHit(reply);
   });
 
+  // Older renderers sent untagged replies based on click-through being enabled.
   ipcMain.on('text-hover-ignore', (event, ignore, clickThroughText = true) => {
     if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
     if (event.sender !== mainWindow?.webContents || typeof ignore !== 'boolean') return;
     if (!canRouteTextHover() || magpieSession?.ownsPointer()) return;
-    if (clickThroughText !== (userSettings.textHoverClickThrough === true)) return;
+    if (clickThroughText !== (vnGuideChoiceClickThroughActive || userSettings.textHoverClickThrough === true)) return;
     mainWindow.setIgnoreMouseEvents(ignore, { forward: true });
   });
 
@@ -8061,6 +8192,8 @@ async function startOverlayAppImpl() {
       mainWindow.webContents.send('text-hover-refresh');
       return;
     }
+
+    if (ignore && isManualMode() && (manualHotkeyPressed || manualModeToggleState)) return;
 
     if (
       !ignore &&
@@ -8152,6 +8285,10 @@ async function startOverlayAppImpl() {
         requestYomitanOverlayTopmostReassert("yomitan-open");
       }
     } else {
+      if (manualHotkeyController.handlePopupClosed()) {
+        yomitanForegroundActive = false;
+        return;
+      }
       if (yomitanForegroundActive || userSettings.focusOverlayOnYomitanLookup) {
         restoreOverlayAfterYomitanLookup();
         return;
@@ -8248,7 +8385,7 @@ async function startOverlayAppImpl() {
     if (isDev) {
       // mainWindow.openDevTools({ mode: 'detach' });
     }
-    mainWindow.webContents.send("load-settings", buildOverlaySettingsPayload());
+    mainWindow.webContents.send("load-settings", { ...buildOverlaySettingsPayload(), vnGuideChoiceClickThroughActive });
     publishOverlayCaptureAvailability();
     broadcastPomodoroState();
     mainWindow.webContents.send("display-info", buildOverlayDisplayInfo(display));
@@ -8481,6 +8618,7 @@ async function startOverlayAppImpl() {
 
       case "obscured":
         console.log("[WindowState] Obscured - Game completely covered by other windows");
+        if (hasFocusedManualActivation()) break;
         if (shouldDeferObscuredStateForMagpieFocus()) {
           console.log("[WindowState] Deferring Magpie obscured state until focus restoration completes");
           break;
@@ -8674,6 +8812,8 @@ async function startOverlayAppImpl() {
       value = normalizeFuriganaOutlineWidth(value);
     } else if (key === "manualModeType") {
       value = normalizeManualModeType(value);
+    } else if (key === "requireGameFocusForPushToShow") {
+      value = value !== false;
     } else if (key === "manualModeInactiveBehavior") {
       value = normalizeManualModeInactiveBehavior(value);
     } else if (key === "liveStatsScope") {
@@ -8692,6 +8832,8 @@ async function startOverlayAppImpl() {
       value = normalizeOverlayGoals(value);
     } else if (
       key === "hideCompletedGoals"
+      || key === "showManualModeRecommendations"
+      || key === "showExclusiveFullscreenRecommendations"
       || key === "textHoverClickThrough"
       || key === "hideLiveStatsOnTextOverlap"
       || key === "pomodoroEnabled"
@@ -8710,6 +8852,16 @@ async function startOverlayAppImpl() {
       value = userSettings[key];
     }
     switch (key) {
+      case "showManualModeRecommendations":
+        if (!value && manualModeRecommendationWindow && !manualModeRecommendationWindow.isDestroyed()) {
+          manualModeRecommendationWindow.close();
+        }
+        break;
+      case "showExclusiveFullscreenRecommendations":
+        if (!value && fullscreenModeRecommendationWindow && !fullscreenModeRecommendationWindow.isDestroyed()) {
+          fullscreenModeRecommendationWindow.close();
+        }
+        break;
       case "showHotkey":
         {
           const resolved = ensureManualAndTexthookerHotkeysDistinct("setting-changed:showHotkey");
@@ -8760,6 +8912,9 @@ async function startOverlayAppImpl() {
       case "pomodoroBreakMinutes":
         handlePomodoroSettingsChanged();
         break;
+      case "toggleClickThroughHotkey":
+        registerToggleClickThroughHotkey(oldValue);
+        break;
       case "toggleFuriganaHotkey":
         registerToggleFuriganaHotkey(oldValue);
         break;
@@ -8802,6 +8957,7 @@ async function startOverlayAppImpl() {
         registerYomitanSettingsHotkey();
         registerOverlaySettingsHotkey();
         registerTranslateHotkey();
+        registerToggleClickThroughHotkey();
         registerToggleFuriganaHotkey();
         registerLiveStatsToggleHotkey();
         registerTexthookerHotkey();
@@ -8822,6 +8978,7 @@ async function startOverlayAppImpl() {
       case "vnGuideMode":
       case "vnGuideDisplayStyle":
       case "vnGuideAutoAdvance":
+      case "vnGuideClickThroughOnChoice":
       case "vnGuideToggleHotkey":
       case "vnGuideNextHotkey":
       case "vnGuideBackHotkey":
@@ -8957,7 +9114,7 @@ async function startOverlayAppImpl() {
       mainWindow.webContents.send("settings-updated", settingUpdate);
     }
     if (
-      key === "fontSize"
+      (key === "fontSize" || key === "showManualModeRecommendations" || key === "showExclusiveFullscreenRecommendations")
       && settingsWindow
       && !settingsWindow.isDestroyed()
       && event.sender !== settingsWindow.webContents
@@ -9070,6 +9227,12 @@ async function startOverlayAppImpl() {
 
   // let alwaysOnTopInterval;
 
+  let lastNativeOverlayError = null;
+  ipcMain.on('native-overlay-error', (_event, error) => {
+    if (lastNativeOverlayError === error) return;
+    lastNativeOverlayError = error;
+    dialog.showErrorBox('Overlay OCR', error);
+  });
   ipcMain.on("text-received", (event, text) => {
     if (isTexthookerMode || customPageController?.isVisible()) return;
     // Reset the activity timer on text received
@@ -9246,6 +9409,7 @@ async function startOverlayAppImpl() {
 
   registerOverlayEmitterListener(app, "before-quit", () => {
     vnGuideController?.dispose();
+    vnGuideChoiceClickThroughActive = false;
     vnGuideController = null;
     vnGuideHud = null;
     customPageController?.dispose();
@@ -9327,6 +9491,7 @@ async function stopOverlayApp() {
   overlayLifecycleDisposed = true;
   overlayLifecycleStopPromise = (async () => {
     try {
+      await nativeOverlay.destroy();
       if (gsmProfileStateRefreshInterval) {
         runOverlayCleanupStep('profile refresh timer', () => clearInterval(gsmProfileStateRefreshInterval));
         gsmProfileStateRefreshInterval = null;
@@ -9343,6 +9508,7 @@ async function stopOverlayApp() {
       runOverlayCleanupStep('custom page', () => customPageController?.dispose());
       customPageController = null;
       runOverlayCleanupStep('VN guide', () => vnGuideController?.dispose());
+      vnGuideChoiceClickThroughActive = false;
       vnGuideController = null;
       vnGuideHud = null;
       runOverlayCleanupStep('Jiten requests', () => {
@@ -9381,6 +9547,7 @@ async function stopOverlayApp() {
       }
 
       for (const window of Array.from(overlayWindows)) {
+        if (window === globalThis[Symbol.for("gsm.reader.dictionary")]?.engineWindow) continue;
         if (!window.isDestroyed()) {
           runOverlayCleanupStep('window', () => window.destroy());
         }
@@ -9400,8 +9567,10 @@ async function stopOverlayApp() {
       runOverlayCleanupStep('extensions', () => {
         const extensionApi = getExtensionSessionApi();
         for (const extension of [yomitanExt, hachidoriExt, jitenReaderExt]) {
+          if (extension?.id === globalThis[Symbol.for('gsm.reader.dictionary')]?.extensionId) continue;
           if (extension && extension.id) {
             try {
+              require('./shared_dictionary_engine.cjs').forgetHachidoriEngine(getOverlaySession(), extension.id);
               extensionApi.removeExtension(extension.id);
             } catch (error) {
               console.warn(`[Extensions] Failed to unload ${extension.id}:`, error);
@@ -9415,7 +9584,7 @@ async function stopOverlayApp() {
       jitenReaderExt = null;
 
       runOverlayCleanupStep('IPC registrations', () => removeOverlayIpcRegistrations());
-      runOverlayCleanupStep('Electron event listeners', () => removeOverlayEmitterListeners());
+      runOverlayCleanupStep('desktop event listeners', () => removeOverlayEmitterListeners());
       runOverlayCleanupStep('Magpie session', () => {
         magpieSession?.dispose();
         magpieSession = null;

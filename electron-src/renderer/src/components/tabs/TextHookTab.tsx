@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import "./TextHookTab.css";
+import { startVisiblePolling } from '../../lib/visiblePolling';
 import { invokeIpc, onIpc } from "../../lib/ipc";
+import { originCategory, splitLogOrigin } from "../../lib/logFormat";
 import { useBufferedState } from "../../lib/useBufferedState";
 import {
   DEBUG_LOG_HISTORY_LIMIT as MAX_LOG_LINES,
@@ -8,8 +10,11 @@ import {
 } from "../../lib/debugHistory";
 import { useLocale, useTranslation } from "../../i18n";
 import { AgentScriptSearchDialog } from "../AgentScriptSearchDialog";
+import {
+  HookFinderStatus, HookMatchDetails, HookNoiseToggle, HookQualityLabel, selectTextHook, useHookFinder, useRankedHookList,
+  type HookFinderSelection, type ProcessorOverrides,
+} from "../HookFinder";
 import type { EngineUpdateState } from "../../../../shared/texthook_updates";
-import { createHookRanker, type HookQualityReason } from "../../../../shared/texthook_quality";
 import {
   buildAgentScriptCandidateList,
   type AgentScriptCandidate,
@@ -57,12 +62,17 @@ interface RuntimeStatusRunning {
   exeName: string;
   selectedHookId: string | null;
   hookCount: number;
+  preloadedHookModules?: string[] | null;
+  lunaAlreadyInjected?: boolean;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
+  effectiveFlushDelayMs?: number;
   copyToClipboard?: boolean;
   agentScriptPath?: string;
   agentHasUi?: boolean;
   agentDetached?: boolean;
   sessionId?: string;
+  processorOverrides?: ProcessorOverrides | null;
   agentPhase?: "starting" | "waiting" | "receiving";
 }
 
@@ -78,6 +88,7 @@ interface ActiveCapture {
   exeName: string | null;
   windowTitle?: string | null;
   pid?: number | null;
+  loadedHookModules?: string[];
   arch?: "x86" | "x64" | null;
   error?: string;
 }
@@ -88,8 +99,10 @@ interface SavedProfile {
   engine: TextHookEngine;
   autoHook: boolean;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
   hookId?: string | null;
   hookFunction?: string | null;
+  processorOverrides?: ProcessorOverrides | null;
   manualHookCode?: string | null;
   agentScriptPath?: string | null;
   agentDetached?: boolean;
@@ -101,6 +114,7 @@ interface TextLine {
   id: number;
   ts: number;
   text: string;
+  originalText: string;
   hookId: string;
 }
 
@@ -139,18 +153,6 @@ const DEV_JAPANESE_PAYLOAD_FRAGMENTS = [
 const AGENT_RELEASES_URL = "https://github.com/0xDC00/agent/releases/latest";
 const LUNA_TRANSLATOR_RELEASES_URL = "https://github.com/HIllya51/LunaTranslator/releases";
 const TEXTRACTOR_RELEASES_URL = "https://github.com/Chenx221/Textractor/releases";
-
-const HOOK_QUALITY_LABEL_KEYS: Record<HookQualityReason, string> = {
-  targetLanguage: "texthook.hooks.quality.targetLanguage",
-  possibleLanguage: "texthook.hooks.quality.possibleLanguage",
-  readable: "texthook.hooks.quality.readable",
-  mixed: "texthook.hooks.quality.mixed",
-  paths: "texthook.hooks.quality.paths",
-  garbled: "texthook.hooks.quality.garbled",
-  repetitive: "texthook.hooks.quality.repetitive",
-  symbols: "texthook.hooks.quality.symbols",
-  noText: "texthook.hooks.noTextYet",
-};
 
 function normalizeFlushDelayMs(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number(value);
@@ -233,12 +235,12 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [hooks, setHooks] = useBufferedState<HookEntry[]>([], active);
   const [targetLanguage, setTargetLanguage] = useState("");
   const [showLikelyNoise, setShowLikelyNoise] = useState(false);
-  const rankHookCandidates = useMemo(() => createHookRanker(), []);
   const [selectedHookId, setSelectedHookId] = useState<string | null>(null);
   const [engine, setEngine] = useState<TextHookEngine>("luna");
   const [builtInHookTargets, setBuiltInHookTargets] = useState<BuiltInHookTarget[]>([]);
   const [autoHook, setAutoHook] = useState(true);
   const [flushDelayMs, setFlushDelayMs] = useState(DEFAULT_FLUSH_DELAY_MS);
+  const [adaptiveFlushDelay, setAdaptiveFlushDelay] = useState(true);
   const [flushDelayInput, setFlushDelayInput] = useState(String(DEFAULT_FLUSH_DELAY_MS));
   const [maxBufferSize, setMaxBufferSize] = useState(DEFAULT_TEXT_HOOK_MAX_BUFFER_SIZE);
   const [maxBufferSizeInput, setMaxBufferSizeInput] = useState(
@@ -247,6 +249,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [manualHookCode, setManualHookCode] = useState("");
   const [agentScriptPath, setAgentScriptPath] = useState("");
   const [agentDetached, setAgentDetached] = useState(true);
+  const [searchingAgentScripts, setSearchingAgentScripts] = useState(false);
   const [agentScriptDialog, setAgentScriptDialog] = useState<{
     candidates: AgentScriptCandidate[];
     query: string;
@@ -261,12 +264,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [engineActionNotice, setEngineActionNotice] = useState<NoticeState | null>(null);
   const [engineStatus, setEngineStatus] = useState<EngineUpdateState | null>(null);
-  const [selectedEngineVersion, setSelectedEngineVersion] = useState("");
-  const engineVersions = engineStatus?.availableVersions ?? [];
-  const engineVersionChoice = selectedEngineVersion ||
-    (engineVersions.some(({ version }) => version === engineStatus?.version)
-      ? engineStatus?.version : engineStatus?.remoteVersion) || "";
-  const selectedEnginePackage = engineVersions.find(({ version }) => version === engineVersionChoice);
   const [checkingEngines, setCheckingEngines] = useState(false);
   const [engineCheckFailed, setEngineCheckFailed] = useState(false);
   const [updatingEngines, setUpdatingEngines] = useState(false);
@@ -339,15 +336,13 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     }
   }, []);
 
-  const downloadEngines = useCallback(async (version?: string) => {
+  const downloadEngines = useCallback(async () => {
     if (busy || preparingCapture || updatingEnginesRef.current) return;
     updatingEnginesRef.current = true;
     setUpdatingEngines(true);
     setEngineActionNotice(null);
     try {
-      const result = version
-        ? await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.installEngineVersion", version)
-        : await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.downloadEngines");
+      const result = await invokeIpc<{ success: boolean; deferred?: boolean; error?: string }>("texthook.downloadEngines");
       if (!result?.success) {
         setEngineActionNotice({
           message: result?.error ?? t("texthook.updates.downloadFailed"),
@@ -368,21 +363,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     }
   }, [busy, preparingCapture, refreshEngineStatus, t]);
 
-  const setAutomaticEngineUpdates = useCallback(
-    async (enabled: boolean) => {
-      try {
-        const next = await invokeIpc<EngineUpdateState>(
-          "texthook.setAutomaticEngineUpdates",
-          enabled,
-        );
-        if (next) setEngineStatus(next);
-      } catch {
-        setEngineActionNotice({ message: t("texthook.updates.preferenceFailed"), type: "error" });
-      }
-    },
-    [t],
-  );
-
   const applyRuntimeStatus = useCallback((next: RuntimeStatus) => {
     statusRunningRef.current = next.running;
     setStatus(next);
@@ -394,8 +374,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       activeSessionKeyRef.current = sessionKey;
       activeAgentSessionIdRef.current = next.sessionId ?? null;
       setSelectedHookId(next.selectedHookId);
-      setEngine(next.engine);
+      setEngine(next.engine === "mages" ? "luna" : next.engine);
       syncFlushDelayState(next.flushDelayMs);
+      setAdaptiveFlushDelay(next.adaptiveFlushDelay ?? true);
       setCopyToClipboard(next.copyToClipboard ?? false);
       if (next.engine === "agent" && next.agentScriptPath) {
         setAgentScriptPath(next.agentScriptPath);
@@ -424,7 +405,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   }, []);
 
   const refreshActiveCapture = useCallback(async () => {
-    const info = await invokeIpc<ActiveCapture>("texthook.getActiveCapture");
+    const info = await invokeIpc<ActiveCapture>("texthook.getActiveCapture", {
+      inspectLoadedHooks: engine === "luna" && !statusRunningRef.current,
+    });
     setCapture(info);
     if (info?.exeName) {
       const profile = await invokeIpc<SavedProfile | null>("texthook.getProfile", {
@@ -434,8 +417,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       setSavedProfile(profile ?? null);
       if (!statusRunningRef.current && info.sceneId !== lastAppliedProfileKeyRef.current) {
         lastAppliedProfileKeyRef.current = info.sceneId;
+        setAdaptiveFlushDelay(profile?.adaptiveFlushDelay ?? true);
         if (profile) {
-          setEngine(profile.engine);
+          setEngine(profile.engine === "mages" ? "luna" : profile.engine);
           setAutoHook(profile.autoHook);
           syncFlushDelayState(profile.flushDelayMs);
           setCopyToClipboard(profile.copyToClipboard ?? false);
@@ -450,13 +434,16 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       }
     } else {
       setSavedProfile(null);
+      if (!statusRunningRef.current && lastAppliedProfileKeyRef.current !== null) {
+        setAdaptiveFlushDelay(true);
+      }
       lastAppliedProfileKeyRef.current = null;
       if (!statusRunningRef.current) {
         syncFlushDelayState(DEFAULT_FLUSH_DELAY_MS);
         setAgentDetached(true);
       }
     }
-  }, [syncFlushDelayState]);
+  }, [engine, syncFlushDelayState]);
 
   // Auto-scroll text and log windows when content changes.
   useEffect(() => {
@@ -475,9 +462,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     if (!active) return;
     void refreshStatus();
     void refreshHooks();
-    void refreshActiveCapture();
-    void refreshTextHookSettings();
-  }, [active, refreshStatus, refreshHooks, refreshActiveCapture, refreshTextHookSettings]);
+  }, [active, refreshStatus, refreshHooks]);
 
   useEffect(() => {
     if (active) void refreshEngineStatus();
@@ -520,7 +505,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         setSelectedHookId(payload.selectedHookId ?? null);
       }
     });
-    const offText = onIpc("texthook.text", (_e, payload: any) => {
+    const offText = onIpc("texthook.processed", (_e, payload: any) => {
       if (!payload || typeof payload.text !== "string") return;
       if (typeof payload.sessionId === "string" && payload.sessionId !== activeAgentSessionIdRef.current) return;
       const text = sanitizeTextHookText(payload.text, maxBufferSize);
@@ -533,6 +518,8 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
             id,
             ts: typeof payload.ts === "number" ? payload.ts : Date.now(),
             text,
+            originalText: typeof payload.originalText === "string"
+              ? payload.originalText.slice(0, maxBufferSize) : text,
             hookId: String(payload.hookId ?? ""),
           },
         ];
@@ -565,7 +552,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       if (!payload || typeof payload.error !== "string") return;
       if (payload.sessionId && activeAgentSessionIdRef.current && payload.sessionId !== activeAgentSessionIdRef.current) return;
       showNotice(payload.error, "error");
-      setConsoleOpen(true);
     });
     const offDownloadStarted = onIpc("texthook.engineDownloadStarted", () => {
       setPreparingCapture(true);
@@ -596,11 +582,9 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   // Periodic capture refresh while tab is active.
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => {
-      void refreshActiveCapture();
-      void refreshTextHookSettings();
+    return startVisiblePolling(async () => {
+      await Promise.all([refreshActiveCapture(), refreshTextHookSettings()]);
     }, 4000);
-    return () => clearInterval(id);
   }, [active, refreshActiveCapture, refreshTextHookSettings]);
 
   const startSession = useCallback(async () => {
@@ -617,6 +601,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         exeName: capture?.exeName ?? undefined,
         sceneId: capture?.sceneId ?? undefined,
         flushDelayMs,
+        adaptiveFlushDelay,
         copyToClipboard,
         agentScriptPath: engine === "agent" ? agentScriptPath.trim() : undefined,
         agentDetached: engine === "agent" ? agentDetached : undefined,
@@ -647,6 +632,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     copyToClipboard,
     engine,
     flushDelayMs,
+    adaptiveFlushDelay,
     refreshHooks,
     refreshStatus,
     showNotice,
@@ -683,12 +669,23 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   }, [showNotice, t]);
 
   const selectHook = useCallback(
-    async (hookId: string) => {
-      const ok = await invokeIpc<{ success: boolean }>("texthook.selectHook", hookId);
-      if (ok?.success) {
+    async (hookId: string, selection?: HookFinderSelection) => {
+      const session = activeSessionKeyRef.current;
+      try {
+        const result = await selectTextHook(hookId, selection);
+        if (session !== activeSessionKeyRef.current) return;
+        if (!result?.success) {
+          showNotice(t("texthook.finder.selectFailed"), "error");
+          return;
+        }
         setSelectedHookId(hookId);
+        setStatus((current) => current.running
+          ? { ...current, selectedHookId: hookId, processorOverrides: result.processorOverrides }
+          : current);
         setTextLines([]);
         showNotice(t("texthook.notices.selected", { id: hookId }), "success");
+      } catch {
+        showNotice(t("texthook.finder.selectFailed"), "error");
       }
     },
     [showNotice, t],
@@ -774,9 +771,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
         engine,
         autoHook,
         flushDelayMs,
+        adaptiveFlushDelay,
         copyToClipboard,
         hookId: selectedHookId,
         hookFunction: targetHook?.function ?? null,
+        processorOverrides: status.running ? status.processorOverrides ?? null : null,
         manualHookCode:
           engine === "luna" || engine === "textractor" ? manualHookCode.trim() || null : null,
         agentScriptPath: engine === "agent" ? agentScriptPath.trim() || null : null,
@@ -795,6 +794,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     copyToClipboard,
     engine,
     flushDelayMs,
+    adaptiveFlushDelay,
     agentScriptPath,
     agentDetached,
     hooks,
@@ -809,12 +809,12 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     if (!savedProfile) return;
     await invokeIpc("texthook.deleteProfile", {
       exeName: savedProfile.exeName,
-      sceneId: savedProfile.sceneId ?? capture?.sceneId,
+      sceneId: savedProfile.sceneId,
     });
     setSavedProfile(null);
     setAgentDetached(true);
     showNotice(t("texthook.notices.profileDeleted"), "info");
-  }, [capture?.sceneId, savedProfile, showNotice, t]);
+  }, [savedProfile, showNotice, t]);
 
   const browseAgentScript = useCallback(async () => {
     const response = await invokeIpc<{ status?: string; path?: string }>(
@@ -827,41 +827,48 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   }, [agentScriptPath]);
 
   const openAgentScriptSearch = useCallback(async () => {
-    const [listed, resolved] = await Promise.allSettled([
-      invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", { path: agentScriptPath }),
-      capture?.sceneId
-        ? invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
-            scene: { id: capture.sceneId, name: capture.sceneName },
-          })
-        : Promise.resolve(null),
-    ]);
-    const response = listed.status === "fulfilled" ? listed.value : null;
-    const resolution = resolved.status === "fulfilled" ? resolved.value : null;
-    const scripts = Array.isArray(response?.scripts) ? response.scripts : [];
-    if (scripts.length === 0) {
-      showNotice(response?.message ?? t("texthook.agent.noScripts"), "error");
-      return;
+    if (searchingAgentScripts) return;
+    setSearchingAgentScripts(true);
+    try {
+      const [listed, resolved] = await Promise.allSettled([
+        invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", { path: agentScriptPath }),
+        capture?.sceneId
+          ? invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
+              scene: { id: capture.sceneId, name: capture.sceneName },
+            })
+          : Promise.resolve(null),
+      ]);
+      const response = listed.status === "fulfilled" ? listed.value : null;
+      const resolution = resolved.status === "fulfilled" ? resolved.value : null;
+      const scripts = Array.isArray(response?.scripts) ? response.scripts : [];
+      if (scripts.length === 0) {
+        showNotice(response?.message ?? t("texthook.agent.noScripts"), "error");
+        return;
+      }
+      const fallbackExeName = capture?.exeName || (status.running ? status.exeName : "");
+      const candidates = buildAgentScriptCandidateList({
+        searchContext: {
+          sceneName: capture?.sceneName,
+          windowTitle: capture?.windowTitle,
+          processName: fallbackExeName,
+        },
+        scripts,
+        resolvedCandidates: resolution?.candidates,
+        resolvedPath: agentScriptPath || (resolution?.status === "success" ? resolution.path : null),
+        resolvedReason: agentScriptPath ? "matched_explicit_path" : resolution?.reason,
+        resolvedScore: agentScriptPath ? 0 : undefined,
+      });
+      setAgentScriptDialog({ candidates, query: "" });
+    } finally {
+      setSearchingAgentScripts(false);
     }
-    const fallbackExeName = capture?.exeName || (status.running ? status.exeName : "");
-    const candidates = buildAgentScriptCandidateList({
-      searchContext: {
-        sceneName: capture?.sceneName,
-        windowTitle: capture?.windowTitle,
-        processName: fallbackExeName,
-      },
-      scripts,
-      resolvedCandidates: resolution?.candidates,
-      resolvedPath: agentScriptPath || (resolution?.status === "success" ? resolution.path : null),
-      resolvedReason: agentScriptPath ? "matched_explicit_path" : resolution?.reason,
-      resolvedScore: agentScriptPath ? 0 : undefined,
-    });
-    setAgentScriptDialog({ candidates, query: "" });
   }, [
     agentScriptPath,
     capture?.exeName,
     capture?.sceneId,
     capture?.sceneName,
     capture?.windowTitle,
+    searchingAgentScripts,
     showNotice,
     status,
     t,
@@ -917,30 +924,29 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     ? status.exeName
     : (capture?.exeName ?? t("texthook.capture.unknown"));
   const sceneDisplay = capture?.sceneName || t("texthook.capture.noScene");
+  const loadedHookModules = status.running ? status.preloadedHookModules : capture?.loadedHookModules;
 
   const rankHooks = engine === "luna" || engine === "textractor";
+  const finder = useHookFinder(
+    active && status.running && (status.engine === "luna" || status.engine === "textractor"),
+    status.running ? status.sessionId : undefined,
+    capture?.sceneId,
+  );
+  const discovery = finder.result;
   const selectedHook = hooks.find((hook) => hook.id === selectedHookId);
-  const saveRecommended = Boolean(
-    selectedHookId &&
-      (savedProfile?.engine !== engine ||
-        savedProfile?.hookId !== selectedHookId ||
-        (savedProfile?.hookFunction ?? null) !== (selectedHook?.function ?? null)),
+  const currentOverrides = status.running ? status.processorOverrides : null;
+  const showSavedProfile = savedProfile && (
+    !selectedHookId || (
+      savedProfile.engine === engine &&
+      savedProfile.hookId === selectedHookId &&
+      JSON.stringify(savedProfile.processorOverrides ?? {}) === JSON.stringify(currentOverrides ?? {}) &&
+      (savedProfile.hookFunction ?? null) === (selectedHook?.function ?? null)
+    )
   );
-  const rankedHooks = useMemo(
-    () =>
-      rankHooks
-        ? rankHookCandidates(hooks, targetLanguage, selectedHookId).filter(
-            ({ hook, quality }) => hook.id === selectedHookId || quality.hasText,
-          )
-        : hooks.map((hook) => ({ hook, quality: null })),
-    [rankHooks, hooks, targetLanguage, selectedHookId, rankHookCandidates],
-  );
-  const likelyNoiseCount = rankedHooks.filter(
-    ({ hook, quality }) => quality?.likelyNoise && hook.id !== selectedHookId,
-  ).length;
-  const visibleHooks = rankedHooks.filter(
-    ({ hook, quality }) => showLikelyNoise || !quality?.likelyNoise || hook.id === selectedHookId,
-  );
+  const { visibleHooks: rankedHooks, likelyNoiseCount } = useRankedHookList(hooks, {
+    targetLanguage, selectedHookId, showLikelyNoise, discovery,
+  });
+  const visibleHooks = rankHooks ? rankedHooks : hooks.map((hook) => ({ hook, quality: null, match: null }));
   const startDisabled =
     busy ||
     stopping ||
@@ -963,8 +969,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const engineUpdateInProgress =
     updatingEngines ||
     ["downloading", "verifying", "waiting", "installing"].includes(engineStatus?.phase ?? "");
-  const engineVersionChangeBlocked =
-    updatingEngines || ["downloading", "verifying", "installing"].includes(engineStatus?.phase ?? "");
   const engineUpdateLabel =
     checkingEngines || engineStatus?.phase === "checking"
       ? t("texthook.updates.checking")
@@ -982,14 +986,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   ? t("texthook.updates.downloading")
                   : engineStatus?.installed === false
                     ? t("texthook.updates.notInstalled")
-                    : engineStatus?.updateAvailable
-                      ? t("texthook.updates.updateAvailable")
-                      : engineStatus?.remoteVersion &&
-                          engineStatus.version === engineStatus.remoteVersion
-                        ? t("texthook.updates.upToDate")
-                        : engineStatus?.version
-                          ? t("texthook.updates.installed", { version: engineStatus.version })
-                          : "";
+                    : engineStatus?.installed ? t("texthook.updates.upToDate") : "";
 
   const currentView = HOOK_WORKSPACE_VIEWS.find((view) => view.id === workspaceView)!;
   const engineLabel = t("texthook.engine." + engine);
@@ -1215,7 +1212,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       <option value="luna">{t("texthook.engine.luna")}</option>
                       <option value="textractor">{t("texthook.engine.textractor")}</option>
                       <option value="agent">{t("texthook.engine.agent")}</option>
-                      <option value="mages">{t("texthook.engine.mages")}</option>
                     </select>
                   </div>
                 </div>
@@ -1240,10 +1236,10 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                             <button
                               type="button"
                               className="secondary"
-                              disabled={status.running}
+                              disabled={status.running || searchingAgentScripts}
                               onClick={() => void openAgentScriptSearch()}
                             >
-                              {t("texthook.agent.search")}
+                              {t(searchingAgentScripts ? "texthook.agent.searching" : "texthook.agent.search")}
                             </button>
                             <button
                               type="button"
@@ -1352,6 +1348,18 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                     </div>
                   </section>
                 ) : null}
+                {status.running && status.lunaAlreadyInjected ? (
+                  <p className="th-hook-warning" role="status">
+                    {t("texthook.notice.lunaAlreadyInjected", { game: exeNameDisplay })}
+                  </p>
+                ) : engine === "luna" && !!loadedHookModules?.length && (
+                  <p className="th-hook-warning" role="status">
+                    {t("texthook.notice.preloadedHooks", {
+                      game: exeNameDisplay,
+                      modules: loadedHookModules.join(", "),
+                    })}
+                  </p>
+                )}
               </div>
 
               <div className="texthook-live-grid">
@@ -1359,7 +1367,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   <div className="th-section-heading">
                     <div>
                       <h2 className="texthook-section-title">{t("texthook.hooks.title")}</h2>
-                      <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p>
+                      {!discovery ? <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p> : null}
                     </div>
                     <div className="texthook-hook-summary">
                       <span className="texthook-hook-count">
@@ -1367,10 +1375,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       </span>
                     </div>
                   </div>
+                  <HookFinderStatus finder={finder} hooks={visibleHooks} selectedHookId={selectedHookId} />
                   <div className="texthook-hooks">
                     {visibleHooks.length === 0 ? (
                       <div className="texthook-empty">
-                        {likelyNoiseCount > 0
+                        {rankHooks && likelyNoiseCount > 0
                           ? t("texthook.hooks.onlyNoise")
                           : status.running
                             ? t("texthook.hooks.waiting")
@@ -1378,7 +1387,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       </div>
                     ) : (
                       <ul className="texthook-hook-rows">
-                        {visibleHooks.map(({ hook, quality }) => {
+                        {visibleHooks.map(({ hook, quality, match }) => {
                           const isSelected = hook.id === selectedHookId;
                           return (
                             <li
@@ -1388,7 +1397,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                               <button
                                 type="button"
                                 className="texthook-hook-button"
-                                onClick={() => void selectHook(hook.id)}
+                                onClick={() => void selectHook(hook.id, discovery && match ? {
+                                  sessionId: discovery.sessionId,
+                                  sceneId: discovery.sceneId,
+                                  processorOverrides: match.processorOverrides,
+                                } : undefined)}
                                 aria-pressed={isSelected}
                                 aria-label={t("texthook.hooks.rowLabel", {
                                   id: hook.id,
@@ -1398,17 +1411,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                                 <span className="texthook-hook-id">#{hook.id}</span>
                                 <span className="texthook-hook-fn">
                                   <span className="texthook-hook-name">{hook.function}</span>
-                                  {quality?.hasText ? (
-                                    <span
-                                      className={`texthook-hook-quality ${quality.score >= 3 ? "texthook-hook-quality--match" : ""}`}
-                                      title={t(HOOK_QUALITY_LABEL_KEYS[quality.reason])}
-                                    >
-                                      {t(HOOK_QUALITY_LABEL_KEYS[quality.reason])}
-                                    </span>
-                                  ) : null}
+                                  <HookQualityLabel quality={quality} />
+                                  <HookMatchDetails match={match} />
                                 </span>
-                                <span className="texthook-hook-preview">
-                                  {hook.preview || t("texthook.hooks.noTextYet")}
+                                <span className="texthook-hook-preview" title={match?.sample}>
+                                  {match?.output || hook.preview || t("texthook.hooks.noTextYet")}
                                 </span>
                                 <span
                                   className="texthook-hook-radio"
@@ -1425,25 +1432,13 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   </div>
                   {rankHooks ? (
                     <div className="texthook-hook-filters">
-                      <label
-                        className="texthook-noise-toggle"
-                        htmlFor="texthook-show-noise"
-                        data-tip={
-                          targetLanguage
-                            ? t("texthook.hooks.rankingHint", {
-                                language: targetLanguage.toUpperCase(),
-                              })
-                            : t("texthook.hooks.readabilityHint")
-                        }
-                      >
-                        <input
-                          id="texthook-show-noise"
-                          type="checkbox"
-                          checked={showLikelyNoise}
-                          onChange={(event) => setShowLikelyNoise(event.target.checked)}
-                        />
-                        {t("texthook.hooks.showNoise", { count: likelyNoiseCount })}
-                      </label>
+                      <HookNoiseToggle
+                        id="texthook-show-noise"
+                        count={likelyNoiseCount}
+                        targetLanguage={targetLanguage}
+                        checked={showLikelyNoise}
+                        onChange={setShowLikelyNoise}
+                      />
                     </div>
                   ) : null}
                 </section>
@@ -1474,17 +1469,29 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                             key={line.id}
                             className="texthook-output-line"
                           >
-                            <pre className="texthook-output-pre">{line.text}</pre>
+                            <pre className="texthook-output-pre">{line.text || t("texthook.output.filteredOut")}</pre>
                             <button
                               type="button"
                               className="texthook-output-copy"
                               aria-label={t("texthook.output.copyLine")}
                               title={t("texthook.output.copyLine")}
+                              disabled={!line.text}
                               onClick={() => window.clipboard.writeText(line.text)}
                             >
                               <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <rect x="8" y="8" width="12" height="13" rx="2" />
                                 <path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className="texthook-output-original"
+                              aria-label={t("texthook.output.original")}
+                              data-tip={`${t("texthook.output.original")}\n${line.originalText}`}
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
+                                <circle cx="12" cy="12" r="3" />
                               </svg>
                             </button>
                           </li>
@@ -1513,9 +1520,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                 </section>
               </div>
 
-              <section
-                className={`texthook-profile-card ${saveRecommended ? "texthook-profile-card--recommended" : ""}`}
-              >
+              <section className="texthook-profile-card">
                 <div className="texthook-profile-row">
                   <div className="texthook-profile-summary">
                     <div className="texthook-profile-heading">
@@ -1526,11 +1531,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         aria-live="polite"
                         aria-label={t("texthook.profile.save")}
                       >
-                        {saveRecommended ? (
-                          <span className="texthook-save-recommendation">
-                            {t("texthook.profile.recommended")}
-                          </span>
-                        ) : savedProfile ? (
+                        {showSavedProfile ? (
                           <span className="th-badge">{t("texthook.profile.saved")}</span>
                         ) : null}
                       </span>
@@ -1539,7 +1540,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       id="texthook-save-hint"
                       className="texthook-card-hint"
                     >
-                      {t("texthook.profile.saveHint")}
+                      {t(rankHooks ? "texthook.profile.autoSaveHint" : "texthook.profile.saveHint")}
                     </p>
                     <label className="texthook-profile-auto">
                       <input
@@ -1553,7 +1554,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   <div className="link-row texthook-profile-actions">
                     <button
                       type="button"
-                      className={`secondary texthook-save-hook ${saveRecommended ? "texthook-save-hook--recommended" : ""}`}
+                      className="secondary texthook-save-hook"
                       aria-describedby="texthook-save-hint"
                       onClick={() => void saveProfile()}
                     >
@@ -1584,7 +1585,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                 <div className="form-group ocr-form-group">
                   <div className="input-group">
                     <label htmlFor="texthook-flush-delay-input">
-                      {t("texthook.profile.flushDelay")}
+                      {t(adaptiveFlushDelay ? "texthook.profile.maxWindow" : "texthook.profile.flushDelay")}
                     </label>
                     <input
                       id="texthook-flush-delay-input"
@@ -1599,6 +1600,21 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       }}
                       onBlur={commitFlushDelayInput}
                     />
+                    <label className="texthook-profile-auto">
+                      <input
+                        type="checkbox"
+                        checked={adaptiveFlushDelay}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setAdaptiveFlushDelay(enabled);
+                          if (status.running) void invokeIpc("texthook.setAdaptiveFlushDelay", enabled);
+                        }}
+                      />
+                      {t("texthook.profile.adaptiveFlushDelay")}
+                    </label>
+                    {adaptiveFlushDelay && status.running && status.effectiveFlushDelayMs !== undefined && (
+                      <small>{t("texthook.profile.currentWindow", { ms: String(status.effectiveFlushDelayMs) })}</small>
+                    )}
                   </div>
                   <div className="input-group">
                     <label
@@ -1656,14 +1672,26 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   <div className="texthook-empty">{t("texthook.log.empty")}</div>
                 ) : (
                   <ul className="texthook-log-list">
-                    {logLines.map((line) => (
-                      <li
-                        key={line.id}
-                        className={`texthook-log-line texthook-log-line--${line.level}`}
-                      >
-                        {line.message}
-                      </li>
-                    ))}
+                    {logLines.map((line) => {
+                      const { origin, rest } = splitLogOrigin(line.message);
+                      return (
+                        <li
+                          key={line.id}
+                          className={`texthook-log-line texthook-log-line--${line.level}`}
+                        >
+                          {origin ? (
+                            <>
+                              <span className={`log-origin-badge log-origin-badge--${originCategory(origin)}`}>
+                                [{origin}]
+                              </span>{" "}
+                              {rest}
+                            </>
+                          ) : (
+                            line.message
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
@@ -1692,17 +1720,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         {engineUpdateLabel}
                       </span>
                     </div>
-                    <p>{t("texthook.updates.description")}</p>
-                    <label className="texthook-maintenance-toggle">
-                      <input
-                        type="checkbox"
-                        checked={engineStatus?.automatic ?? true}
-                        disabled={!engineStatus || engineStatus.phase === "installing"}
-                        onChange={(event) => void setAutomaticEngineUpdates(event.target.checked)}
-                      />
-                      {t("texthook.updates.automatic")}
-                    </label>
-                    <p>{t("texthook.updates.verificationHint")}</p>
+                    <p>{t("texthook.updates.buildPinDescription")}</p>
                     {engineStatus?.installed ? (
                       <p>
                         {t("texthook.updates.installed", {
@@ -1710,35 +1728,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         })}
                       </p>
                     ) : null}
-                    {engineStatus?.remoteVersion ? (
-                      <p>
-                        {t("texthook.updates.available", { version: engineStatus.remoteVersion })}
-                      </p>
+                    {engineStatus?.pinnedVersion ? (
+                      <p>{t("texthook.updates.buildPin", { version: engineStatus.pinnedVersion })}</p>
                     ) : null}
-                    {engineVersions.length ? (
-                      <>
-                        <label className="texthook-maintenance-version">
-                          <span>{t("texthook.updates.versionChoice")}</span>
-                          <select
-                            value={engineVersionChoice}
-                            disabled={engineVersionChangeBlocked || preparingCapture}
-                            onChange={(event) => setSelectedEngineVersion(event.target.value)}
-                          >
-                            {engineVersions.map(({ version }, index) => (
-                              <option key={version} value={version}>
-                                {version}
-                                {version === engineStatus?.remoteVersion ? ` · ${t("texthook.updates.recommended")}` : ""}
-                                {index === 0 ? ` · ${t("texthook.updates.latest")}` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        {selectedEnginePackage?.engineVersions ? (
-                          <p>{t("texthook.updates.buildVersions", selectedEnginePackage.engineVersions)}</p>
-                        ) : null}
-                        {selectedEnginePackage?.notes ? <p>{selectedEnginePackage.notes}</p> : null}
-                        <p>{t("texthook.updates.pinHint")}</p>
-                      </>
+                    {engineStatus?.engineVersions ? (
+                      <p>{t("texthook.updates.buildVersions", engineStatus.engineVersions)}</p>
                     ) : null}
                     {engineStatus?.progress ? (
                       <p>
@@ -1781,32 +1775,12 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                         type="button"
                         className="secondary"
                         disabled={
-                          busy || (engineVersions.length ? engineVersionChangeBlocked : engineUpdateInProgress) || preparingCapture || !engineStatus
+                          busy || engineUpdateInProgress || preparingCapture || !engineStatus
                         }
-                        onClick={() => void downloadEngines(engineVersions.length ? engineVersionChoice : undefined)}
+                        onClick={() => void downloadEngines()}
                       >
-                        {t(
-                          engineVersions.length
-                            ? engineVersionChoice === engineStatus?.version
-                              ? "texthook.updates.repair"
-                              : "texthook.updates.installSelected"
-                            : !engineStatus?.installed
-                            ? "texthook.updates.install"
-                            : engineStatus.updateAvailable
-                              ? "texthook.updates.updateNow"
-                              : "texthook.updates.repair",
-                        )}
+                        {t(engineStatus?.installed ? "texthook.updates.repair" : "texthook.updates.install")}
                       </button>
-                      {engineVersions.length ? (
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy || engineVersionChangeBlocked || preparingCapture || engineVersions[0].version === engineStatus?.version}
-                          onClick={() => void downloadEngines(engineVersions[0].version)}
-                        >
-                          {t("texthook.updates.updateLatest")}
-                        </button>
-                      ) : null}
                     </div>
                   </div>
                 </section>
