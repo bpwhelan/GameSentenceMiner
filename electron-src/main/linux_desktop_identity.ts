@@ -60,7 +60,7 @@ function ensureStableAppImageDesktopEntry(
         `Exec=${quoteDesktopExecArgument(appImagePath)} --no-sandbox %U`,
         'Icon=com.beangate.gamesentenceminer',
         'StartupWMClass=GameSentenceMiner',
-        'NoDisplay=true',
+        'NoDisplay=false',
         'X-GSM-Portal-Identity=true',
         '',
     ].join('\n');
