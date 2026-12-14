@@ -54,6 +54,10 @@ pub(crate) fn desktop_overlay_available(session: &Value) -> bool {
         && (session["available"] == true || session["obs_fallback_available"] == true)
 }
 
+pub(crate) fn is_browser_executable(path: &str) -> bool {
+    session_target::is_browser_executable(path)
+}
+
 pub(crate) fn window_frame_source(session: &Value) -> &str {
     let capture = text(session, "capture_source");
     if magpie_capture::original_item(text(session, "scene_id"), capture).is_some() {
@@ -244,6 +248,12 @@ impl Obs {
         let state = self.0.state.lock().unwrap();
         json!({"connected":self.0.client.has_primary(),"updating":self.0.updating.load(Ordering::SeqCst),"launchStatus":state.launch_status})
     }
+    pub fn is_target_moving(&self) -> bool {
+        self.0.session.is_target_moving()
+    }
+    pub fn set_presentation_hwnd(&self, hwnd: usize) {
+        self.0.session.set_presentation_hwnd(hwnd);
+    }
     pub fn initialize(&self, app: &tauri::AppHandle, params: Value) -> Result<Value, String> {
         let paths = config::Paths {
             base: text(&params, "baseDir").into(),
@@ -286,12 +296,17 @@ impl Obs {
         if event == "obs.sceneChanged" {
             let scene_id = data["id"].as_str().unwrap_or("").to_owned();
             let scene_name = data["name"].as_str().unwrap_or("").to_owned();
+            crate::activity_feed::scene_changed(app, &scene_name);
             crate::auto_launcher::notify_scene_changed(app, &scene_id, &scene_name);
             let app_handle = app.clone();
             tauri::async_runtime::spawn(async move {
                 crate::game_privileges::refresh_capture(&app_handle).await;
                 crate::game_background::refresh_async(&app_handle);
             });
+        } else if event == "obs.connection" {
+            if let Some(connected) = data.as_bool() {
+                crate::activity_feed::obs_connection_changed(app, connected);
+            }
         }
         crate::desktop_state::emit_to_desktop_windows(app, event, &[data]);
     }

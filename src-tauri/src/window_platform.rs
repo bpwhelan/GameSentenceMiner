@@ -46,6 +46,31 @@ pub fn is_foreground_window(window: &WebviewWindow) -> bool {
 
 // GTK, AppKit and window subclasses must be touched on their owning UI thread.
 pub fn apply(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::{
+            System::Threading::GetCurrentThreadId,
+            UI::WindowsAndMessaging::GetWindowThreadProcessId,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            if unsafe { GetWindowThreadProcessId(hwnd, None) == GetCurrentThreadId() } {
+                return on_main(window, action, value);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if gtk::is_initialized_main_thread() {
+        return on_main(window, action, value);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn pthread_main_np() -> std::ffi::c_int;
+        }
+        if unsafe { pthread_main_np() != 0 } {
+            return on_main(window, action, value);
+        }
+    }
     let action = action.to_owned();
     let value = value.clone();
     let target = window.clone();
@@ -291,11 +316,15 @@ mod windows_hooks {
     use tauri::Manager;
     use windows::Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        System::Threading::GetCurrentThreadId,
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::{
-                ChangeWindowMessageFilterEx, GetDesktopWindow, MSGFLT_ALLOW, WM_NCDESTROY,
+                ChangeWindowMessageFilterEx, DispatchMessageW, GetDesktopWindow, GetMessageW,
+                PeekMessageW, PostThreadMessageW, TranslateMessage, EVENT_OBJECT_REORDER,
+                MSG, MSGFLT_ALLOW, PM_NOREMOVE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+                WM_NCDESTROY, WM_QUIT, WM_USER,
             },
         },
     };
@@ -303,13 +332,96 @@ mod windows_hooks {
         app: tauri::AppHandle,
         label: String,
         messages: HashSet<u32>,
-        reorder: usize,
     }
-    static HOOKS: OnceLock<Mutex<HashMap<usize, Hook>>> = OnceLock::new();
+    #[derive(Default)]
+    struct HookRegistry {
+        entries: HashMap<usize, Hook>,
+        reorder_thread: u32,
+        reorder_started: bool,
+    }
+    static HOOKS: OnceLock<Mutex<HookRegistry>> = OnceLock::new();
     const SUBCLASS_ID: usize = 0x47534d;
+
+    fn ensure_reorder_thread(registry: &mut HookRegistry) {
+        if registry.reorder_started || registry.entries.is_empty() {
+            return;
+        }
+        registry.reorder_started = true;
+        if std::thread::Builder::new()
+            .name("gsm-reorder-hook".into())
+            .spawn(run_reorder_thread)
+            .is_err()
+        {
+            registry.reorder_started = false;
+        }
+    }
+
+    fn stop_reorder_thread_if_idle(registry: &mut HookRegistry) {
+        if registry.entries.is_empty() && registry.reorder_thread != 0 {
+            let tid = registry.reorder_thread;
+            registry.reorder_thread = 0;
+            unsafe {
+                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    fn run_reorder_thread() {
+        unsafe {
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        }
+        let tid = unsafe { GetCurrentThreadId() };
+        {
+            let Some(all) = HOOKS.get() else { return };
+            let mut registry = all.lock().unwrap();
+            if registry.entries.is_empty() {
+                registry.reorder_started = false;
+                registry.reorder_thread = 0;
+                return;
+            }
+            registry.reorder_thread = tid;
+        }
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_REORDER,
+                EVENT_OBJECT_REORDER,
+                None,
+                Some(reordered),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            )
+        };
+        if !hook.0.is_null() {
+            loop {
+                let mut msg = MSG::default();
+                let status = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+                if status.0 <= 0 {
+                    break;
+                }
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            unsafe {
+                let _ = UnhookWinEvent(hook);
+            }
+        }
+        if let Some(all) = HOOKS.get() {
+            let mut registry = all.lock().unwrap();
+            if registry.reorder_thread == tid {
+                registry.reorder_thread = 0;
+            }
+            registry.reorder_started = false;
+            ensure_reorder_thread(&mut registry);
+        }
+    }
+
     pub fn change(window: &WebviewWindow, message: u32, enable: bool) -> Result<(), String> {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
-        let mut hooks = HOOKS.get_or_init(Default::default).lock().unwrap();
+        let mut registry = HOOKS.get_or_init(Default::default).lock().unwrap();
         if enable {
             unsafe {
                 SetWindowSubclass(hwnd, Some(callback), SUBCLASS_ID, 0)
@@ -318,29 +430,25 @@ mod windows_hooks {
                 ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None)
                     .map_err(|e| e.to_string())?;
             }
-            hooks
+            registry
+                .entries
                 .entry(hwnd.0 as usize)
                 .or_insert_with(|| Hook {
                     app: window.app_handle().clone(),
                     label: window.label().into(),
                     messages: HashSet::new(),
-                    reorder: unsafe {
-                        SetWinEventHook(0x8004, 0x8004, None, Some(reordered), 0, 0, 0).0 as usize
-                    },
                 })
                 .messages
                 .insert(message);
-        } else if let Some(hook) = hooks.get_mut(&(hwnd.0 as usize)) {
+            ensure_reorder_thread(&mut registry);
+        } else if let Some(hook) = registry.entries.get_mut(&(hwnd.0 as usize)) {
             hook.messages.remove(&message);
             if hook.messages.is_empty() {
-                if let Some(hook) = hooks.remove(&(hwnd.0 as usize)) {
-                    unsafe {
-                        let _ = UnhookWinEvent(HWINEVENTHOOK(hook.reorder as *mut _));
-                    }
-                }
+                registry.entries.remove(&(hwnd.0 as usize));
                 unsafe {
                     let _ = RemoveWindowSubclass(hwnd, Some(callback), SUBCLASS_ID);
                 }
+                stop_reorder_thread_if_idle(&mut registry);
             }
         }
         Ok(())
@@ -354,16 +462,16 @@ mod windows_hooks {
         _: usize,
     ) -> LRESULT {
         let matched = if let Some(all) = HOOKS.get() {
-            let mut hooks = all.lock().unwrap();
-            let hit = hooks
+            let mut registry = all.lock().unwrap();
+            let hit = registry
+                .entries
                 .get(&(hwnd.0 as usize))
                 .filter(|hook| hook.messages.contains(&message))
                 .map(|hook| (hook.app.clone(), hook.label.clone()));
             if message == WM_NCDESTROY {
-                if let Some(hook) = hooks.remove(&(hwnd.0 as usize)) {
-                    let _ = UnhookWinEvent(HWINEVENTHOOK(hook.reorder as *mut _));
-                }
+                registry.entries.remove(&(hwnd.0 as usize));
                 let _ = RemoveWindowSubclass(hwnd, Some(callback), SUBCLASS_ID);
+                stop_reorder_thread_if_idle(&mut registry);
             }
             hit
         } else {
@@ -386,7 +494,7 @@ mod windows_hooks {
         DefSubclassProc(hwnd, message, wparam, lparam)
     }
     unsafe extern "system" fn reordered(
-        handle: HWINEVENTHOOK,
+        _: HWINEVENTHOOK,
         _: u32,
         hwnd: HWND,
         object: i32,
@@ -401,8 +509,8 @@ mod windows_hooks {
             hooks
                 .lock()
                 .unwrap()
+                .entries
                 .values()
-                .filter(|hook| hook.reorder == handle.0 as usize)
                 .map(|hook| (hook.app.clone(), hook.label.clone()))
                 .collect()
         } else {

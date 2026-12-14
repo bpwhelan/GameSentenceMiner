@@ -4,7 +4,9 @@
   const hiddenClass = 'gsm-window-occluded';
   const selectors = '.text-box, .nav-char-box, .big-interactive-area, .line-box, '
     + '.recycled-indicator, .furigana-box, .gsm-jiten-hl, .block-translation, '
-    + '#translation-display:not(:has(.block-translation))';
+    + '#translation-display:not(:has(.block-translation)), '
+    + '#gsm-live-stats, #loading-indicator, #gamepad-status, #gamepad-mode-indicator, '
+    + '#manual-mode-recommendation, #sudachi-setup-notice';
   const style = document.createElement('style');
   style.textContent = `.${hiddenClass} { visibility: hidden !important; pointer-events: none !important; user-select: none !important; }`;
   document.head.appendChild(style);
@@ -89,7 +91,11 @@
     const changes = [];
     const counts = new Map();
     const sources = new Set();
-    for (const node of root.querySelectorAll(hideCoveredText ? selectors : '.text-box')) {
+    const query = hideCoveredText ? selectors : '.text-box';
+    const nodes = [];
+    if (root !== document && root?.isConnected && root.matches?.(query)) nodes.push(root);
+    if (root?.querySelectorAll) nodes.push(...root.querySelectorAll(query));
+    for (const node of nodes) {
       const rect = node.getBoundingClientRect();
       const lookup = node.classList.contains('text-box');
       const textElement = lookup || node.matches('.furigana-box, .block-translation, #translation-display, .nav-char-box, .gsm-jiten-hl');
@@ -105,7 +111,7 @@
         }
       }
       const hide = hideCoveredText && covered;
-      if (hide !== node.classList.contains(hiddenClass)) changes.push({ node, covered: hide });
+      if (hide !== node.classList.contains(hiddenClass)) changes.push({ node, covered: hide, textElement });
     }
     if (root === document) reportCoverage(counts, sources);
     let coveredHover = false;
@@ -117,7 +123,7 @@
     }
     if (coveredHover) window.dispatchEvent(new CustomEvent('gsm-occluded-hover'));
     // A deferred reading or translation layer can introduce the only overlap.
-    if (root !== document && changes.length) refresh();
+    if (root !== document && changes.some(change => change.textElement)) refresh();
   }
 
   function remap() {

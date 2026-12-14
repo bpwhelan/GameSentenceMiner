@@ -9,6 +9,7 @@ import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
 import { HomeGameMenu } from "./HomeGameMenu";
+import { ActivityHistoryDialog, HomeActivityCard, useHomeActivity } from "./HomeActivity";
 import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
@@ -434,10 +435,11 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene?: strin
     }
   };
   const assigned = profiles?.profiles.find(name => scene && profiles.profileScenes[name]?.includes(scene));
+  const profileLabel = t("home.obs.profileLabel").replace(/[:：]\s*$/, "");
   return (
     <div className="home-profile-picker">
       <div className="home-profile-picker__header">
-        <label htmlFor="home-scene-profile-select">{t("home.obs.profileLabel")}</label>
+        <label id="home-profile-heading" htmlFor="home-scene-profile-select">{profileLabel}</label>
         <button
           type="button"
           className="home-profile-help-btn"
@@ -492,6 +494,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const overlayChange = useRef({ pending: false, revision: 0 });
   const [ankiBeaconModalOpen, setAnkiBeaconModalOpen] = useState(false);
   const [ankiBeaconNudgeReady, setAnkiBeaconNudgeReady] = useState(false);
+  const [activityHistoryOpen, setActivityHistoryOpen] = useState(false);
+  const activityTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const openActivityHistory = useCallback((trigger: HTMLButtonElement) => {
+    activityTriggerRef.current = trigger;
+    setActivityHistoryOpen(true);
+  }, []);
+  const closeActivityHistory = useCallback(() => setActivityHistoryOpen(false), []);
+  const activity = useHomeActivity(active, status);
   const ankiApiConnected = status?.anki_connected === true;
 
   useEffect(() => {
@@ -584,7 +594,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       setLibraryOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !gameMenu && !newCaptureOpen && !renameTarget) {
+      if (event.key === "Escape" && !gameMenu && !newCaptureOpen && !renameTarget && !activityHistoryOpen) {
         event.preventDefault();
         setLibraryOpen(false);
         libraryToggleRef.current?.focus();
@@ -596,7 +606,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [libraryOpen, gameMenu, newCaptureOpen, renameTarget]);
+  }, [libraryOpen, gameMenu, newCaptureOpen, renameTarget, activityHistoryOpen]);
 
   /* ---- Windows --------------------------------------------------- */
   const [windows, setWindows] = useState<ObsWindow[]>([]);
@@ -1293,31 +1303,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                           <span aria-hidden="true">⋯</span>
                         </button>
                       )}
+                      {selectedScene && !isHelperScene && !gameMetadataLinked && (
+                        <button type="button" className="home-text-btn home-link-meta-btn" onClick={async () => {
+                          setLinkError(null);
+                          try { await invokeIpc("dictionary.linkGame", selectedScene.name); }
+                          catch { setLinkError(selectedScene.id); }
+                        }}>{t("home.workspace.linkGame")}</button>
+                      )}
                     </div>
-                    {!isHelperScene && (selectedSceneCaptureMode || (isWindows && windowsDetectedExe) || (selectedScene && !gameMetadataLinked)) && (
-                      <div className="home-game-meta">
-                        {selectedSceneCaptureMode && (
-                          <span className="home-meta-chip">
-                            {t(selectedSceneCaptureMode === "window_capture" ? "home.obs.captureModeWindow" : "home.obs.captureModeGame")}
-                          </span>
-                        )}
-                        {isWindows && windowsDetectedExe && (
-                          <span
-                            className="home-meta-chip home-game-executable"
-                            data-tip={!nativeCapture ? t("home.obs.gameExeWindowsTooltip") : undefined}
-                          >
-                            {windowsDetectedExe}
-                          </span>
-                        )}
-                        {selectedScene && !gameMetadataLinked && (
-                          <button type="button" className="home-text-btn home-link-meta-btn" onClick={async () => {
-                            setLinkError(null);
-                            try { await invokeIpc("dictionary.linkGame", selectedScene.name); }
-                            catch { setLinkError(selectedScene.id); }
-                          }}>{t("home.workspace.linkGame")}</button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 </div>
               </header>
@@ -1452,13 +1445,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           </div>
 
           <aside className="home-session-scroll" inert={newCaptureOpen}>
-            <section className="home-card home-session-card" aria-labelledby="home-session-heading">
-              <div className="home-card__header">
-                <h2 id="home-session-heading">
-                  <WorkspaceIcon name="capture" />
-                  {t("home.workspace.session")}
-                </h2>
-              </div>
+            <section className="home-card home-session-card" aria-labelledby="home-profile-heading">
               <HomeProfileSelector active={active} scene={isHelperScene ? undefined : selectedScene?.name} />
               {selectedScene && !isHelperScene && (
                 <button
@@ -1532,11 +1519,35 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                   </div>
                 )}
 
+                {isWindows && selectedScene && !isHelperScene && (selectedSceneCaptureMode || windowsDetectedExe) && (
+                  <div className="home-game-details__meta">
+                    {selectedSceneCaptureMode && (
+                      <span className="home-meta-chip">
+                        {t(selectedSceneCaptureMode === "window_capture" ? "home.obs.captureModeWindow" : "home.obs.captureModeGame")}
+                      </span>
+                    )}
+                    {windowsDetectedExe && (
+                      <span
+                        className="home-meta-chip home-game-executable"
+                        data-tip={!nativeCapture ? t("home.obs.gameExeWindowsTooltip") : undefined}
+                      >
+                        {windowsDetectedExe}
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {isWindows && selectedScene && !isHelperScene && (
                   <GameBackgroundSettings sceneId={selectedScene.id} active={active && gameOptionsOpen} />
                 )}
               </div>
             </details>
+
+            <HomeActivityCard
+              snapshot={activity.snapshot}
+              historyOpen={activityHistoryOpen}
+              onOpenHistory={openActivityHistory}
+            />
 
             <div className="home-tools">
               {overlaySection}
@@ -1605,31 +1616,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                 ))}
               </div>
             </section>
-            <footer className="home-support">
-              <span className="home-support__heart" aria-hidden="true">♥</span>
-              <span className="home-support__text">{t("home.support.text")}</span>
-              <a
-                href="#"
-                className="home-support__link"
-                onClick={(e) => { e.preventDefault(); openExternal("https://github.com/sponsors/bpwhelan"); }}
-              >
-                {t("home.support.githubSponsors")}
-              </a>
-              <a
-                href="#"
-                className="home-support__link"
-                onClick={(e) => { e.preventDefault(); openExternal("https://ko-fi.com/beangate"); }}
-              >
-                {t("home.support.kofi")}
-              </a>
-              <a
-                href="#"
-                className="home-support__link"
-                onClick={(e) => { e.preventDefault(); openExternal("https://github.com/bpwhelan/GameSentenceMiner"); }}
-              >
-                {t("home.support.githubStar")}
-              </a>
-            </footer>
           </div>
         </div>
         <div className="home-reading-surface" inert={newCaptureOpen}>
@@ -1660,6 +1646,15 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         <AnkiBeaconModal
           beaconConnected={ankiBeaconOk}
           onClose={closeAnkiBeaconModal}
+        />
+      )}
+      {activityHistoryOpen && (
+        <ActivityHistoryDialog
+          snapshot={activity.snapshot}
+          returnFocus={activityTriggerRef.current}
+          onClose={closeActivityHistory}
+          onClear={() => void activity.clearHistory()}
+          onNavigateTab={onNavigateTab}
         />
       )}
       {captureWizardOpen ? (

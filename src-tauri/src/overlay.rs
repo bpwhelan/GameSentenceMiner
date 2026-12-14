@@ -38,8 +38,26 @@ struct Inner {
     requested_at: Option<Instant>,
     background: Option<Value>,
     reproject: bool,
+    moving: bool,
     paused: bool,
     closed: bool,
+}
+fn apply_monitor_settings(config: &mut Value, monitor_settings: Option<&Value>) {
+    let Some(patch) = monitor_settings.and_then(Value::as_object) else {
+        return;
+    };
+    let Some(settings) = config.get_mut("settings").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for key in [
+        "monitor_to_capture",
+        "monitor_to_capture_id",
+        "monitor_to_capture_bounds",
+    ] {
+        if let Some(value) = patch.get(key) {
+            settings.insert(key.to_owned(), value.clone());
+        }
+    }
 }
 #[derive(Clone)]
 pub struct Overlay(Arc<(Mutex<Inner>, Condvar)>);
@@ -108,11 +126,23 @@ impl Overlay {
         let action = message["action"].as_str().unwrap_or("configure");
         if !matches!(
             action,
-            "configure" | "scan" | "background" | "reproject" | "pause" | "stop"
+            "configure" | "scan" | "background" | "reproject" | "moving" | "pause" | "stop"
         ) {
             return Err("Unknown overlay action".into());
         }
-        if action == "stop" && state.label != label {
+        if action == "moving" {
+            let next_moving = message["moving"].as_bool().unwrap_or(false);
+            if !next_moving {
+                apply_monitor_settings(&mut state.config, message.get("monitor_settings"));
+            }
+            if state.moving && !next_moving && !state.label.is_empty() {
+                state.reproject = true;
+            }
+            state.moving = next_moving;
+            wake.notify_one();
+            return Ok(json!({"generation":state.generation,"clear":false}));
+        }
+        if matches!(action, "stop" | "reproject") && state.label != label {
             return Ok(Value::Null);
         }
         if state.label != label {
@@ -138,7 +168,10 @@ impl Overlay {
             "background" => {
                 state.background = Some(message);
             }
-            "reproject" => state.reproject = true,
+            "reproject" => {
+                apply_monitor_settings(&mut state.config, message.get("monitor_settings"));
+                state.reproject = true;
+            }
             "pause" => {
                 state.generation += 1;
                 state.paused = message["paused"].as_bool().unwrap_or(false);
@@ -151,6 +184,7 @@ impl Overlay {
                 state.pending = None;
                 state.background = None;
                 state.reproject = false;
+                state.moving = false;
                 state.paused = false;
                 state.config = Value::Null;
             }
@@ -301,7 +335,11 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             capture_state.clear();
             OBS_CAPTURE.with(|capture| capture.borrow_mut().clear());
         }
-        if std::mem::take(&mut state.reproject) && !state.paused && available(&state.config) {
+        if !state.moving
+            && std::mem::take(&mut state.reproject)
+            && !state.paused
+            && available(&state.config)
+        {
             if let Some(result) = cached.as_mut() {
                 // Moving a window changes its desktop projection, not its OCR.
                 // Read geometry only; do not capture a frame or load an engine.
@@ -316,7 +354,10 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                         state.pending.get_or_insert_with(|| json!({"action":"scan","retries":0}));
                     } else if result.reproject(&projection) {
                         if let Some(watch) = watch.as_mut() {
-                            watch.reproject(&projection);
+                            if !watch.reproject(&projection) {
+                                // Capture dimensions changed (resize): confirm once right away.
+                                watch.deadline = Instant::now();
+                            }
                         }
                         emit(&app, &state.label, result.payload.clone());
                     }
@@ -326,6 +367,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
         let automatic = state.pending.is_none() && state.background.is_none();
         if automatic
             && !state.paused
+            && !state.moving
             && available(&state.config)
             && watch.as_ref().is_some_and(|w| Instant::now() >= w.deadline)
         {
@@ -387,12 +429,18 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             }
             continue;
         }
-        if automatic
-            && (state.label.is_empty()
-                || state.paused
-                || !available(&state.config)
-                || !flag(&state.config, "periodic", false)
-                || Instant::now() < deadline)
+        let manual_pending = state
+            .pending
+            .as_ref()
+            .and_then(|req| req["manual"].as_bool())
+            .unwrap_or(false);
+        if (state.moving && !manual_pending)
+            || (automatic
+                && (state.label.is_empty()
+                    || state.paused
+                    || !available(&state.config)
+                    || !flag(&state.config, "periodic", false)
+                    || Instant::now() < deadline))
         {
             drop(
                 wake.wait_timeout(state, Duration::from_millis(100))
@@ -2171,5 +2219,59 @@ mod tests {
         assert_eq!(state.generation, before);
         assert_eq!(state.thread_policy, policy);
         assert!(state.preprocess_images);
+    }
+    #[test]
+    fn moving_freezes_reproject_until_settle_and_applies_monitor_settings() {
+        let actor = actor();
+        let config = json!({
+            "available": true,
+            "target_id": 123,
+            "settings": {
+                "monitor_to_capture": 0,
+                "monitor_to_capture_id": "bounds:0:0:1920:1080",
+                "monitor_to_capture_bounds": {"left": 0, "top": 0, "width": 1920, "height": 1080}
+            }
+        });
+        let configured = actor
+            .command("overlay", json!({"action": "configure", "config": config}))
+            .unwrap();
+        actor.0 .0.lock().unwrap().pending = None;
+
+        // Entering moving freezes reprojection without bumping generation.
+        let moving = actor
+            .command("overlay", json!({"action": "moving", "moving": true}))
+            .unwrap();
+        assert_eq!(moving["generation"], configured["generation"]);
+        {
+            let state = actor.0 .0.lock().unwrap();
+            assert!(state.moving);
+            assert!(!state.reproject);
+        }
+
+        // Settling on a second monitor updates monitor_to_capture* in place and triggers reproject.
+        let next_bounds = json!({"left": 1920, "top": 0, "width": 2560, "height": 1440});
+        let settled = actor
+            .command(
+                "overlay",
+                json!({
+                    "action": "moving",
+                    "moving": false,
+                    "monitor_settings": {
+                        "monitor_to_capture": 1,
+                        "monitor_to_capture_id": "bounds:1920:0:2560:1440",
+                        "monitor_to_capture_bounds": next_bounds
+                    }
+                }),
+            )
+            .unwrap();
+        assert_eq!(settled["generation"], configured["generation"]);
+        let state = actor.0 .0.lock().unwrap();
+        assert!(!state.moving);
+        assert!(state.reproject);
+        assert_eq!(state.config["settings"]["monitor_to_capture"], 1);
+        assert_eq!(
+            state.config["settings"]["monitor_to_capture_bounds"],
+            next_bounds
+        );
     }
 }

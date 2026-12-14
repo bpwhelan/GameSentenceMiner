@@ -1,9 +1,16 @@
 window.vnGuide.onState(state => {
+  const rawScale = Number(state.hudScale);
+  const hudScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.min(1, Math.max(0.5, rawScale)) : 1;
+  document.documentElement.style.setProperty('--hud-scale', String(hudScale));
   const el = id => document.getElementById(id);
   const card = document.querySelector('.card');
   const choiceLogged = typeof state.loggedChoice === 'string';
   card.dataset.choiceLogged = String(choiceLogged);
   card.dataset.displayStyle = state.displayStyle === 'text' ? 'text' : 'card';
+  const headerEl = document.querySelector('header');
+  if (headerEl) {
+    headerEl.title = card.dataset.displayStyle === 'card' ? 'Drag header to reposition VN Guide' : '';
+  }
   card.dataset.kind = choiceLogged ? '' : state.kind;
   card.dataset.saveNotice = String(!choiceLogged && state.saveNotice === true);
   card.dataset.complete = String(!choiceLogged && state.complete === true);
@@ -53,3 +60,74 @@ window.vnGuide.onState(state => {
   el('next').title = el('next').textContent;
 });
 for (const action of ['back', 'next', 'hide']) document.getElementById(action).addEventListener('click', () => window.vnGuide.command(action));
+
+(() => {
+  const header = document.querySelector('header');
+  const card = document.querySelector('.card');
+  if (!header || !card) return;
+  let dragging = null;
+
+  function finishDrag(sendEnd) {
+    if (!dragging) return;
+    const current = dragging;
+    dragging = null;
+    if (current.rafId !== null) {
+      cancelAnimationFrame(current.rafId);
+    }
+    header.classList.remove('dragging');
+    try {
+      header.releasePointerCapture(current.pointerId);
+    } catch {}
+    if (sendEnd && current.moved) {
+      window.vnGuide.command('drag-end', { dx: current.dx, dy: current.dy });
+    }
+  }
+
+  header.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || card.dataset.displayStyle === 'text') return;
+    if (event.target instanceof Element && event.target.closest('button')) return;
+    dragging = {
+      pointerId: event.pointerId,
+      startX: event.screenX,
+      startY: event.screenY,
+      dx: 0,
+      dy: 0,
+      moved: false,
+      rafId: null,
+    };
+    try {
+      header.setPointerCapture(event.pointerId);
+    } catch {}
+    event.preventDefault();
+  });
+
+  header.addEventListener('pointermove', (event) => {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    const dx = Math.round(event.screenX - dragging.startX);
+    const dy = Math.round(event.screenY - dragging.startY);
+    if (!dragging.moved && Math.hypot(dx, dy) < 3) return;
+    dragging.moved = true;
+    dragging.dx = dx;
+    dragging.dy = dy;
+    header.classList.add('dragging');
+    if (dragging.rafId === null) {
+      dragging.rafId = requestAnimationFrame(() => {
+        if (!dragging) return;
+        dragging.rafId = null;
+        window.vnGuide.command('drag-move', { dx: dragging.dx, dy: dragging.dy });
+      });
+    }
+  });
+
+  header.addEventListener('pointerup', (event) => {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    dragging.dx = Math.round(event.screenX - dragging.startX);
+    dragging.dy = Math.round(event.screenY - dragging.startY);
+    finishDrag(true);
+  });
+
+  header.addEventListener('pointercancel', (event) => {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    finishDrag(true);
+  });
+})();

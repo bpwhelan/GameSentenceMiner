@@ -5,7 +5,7 @@ The desktop entry point is in `src-tauri/`. Edit backend features in the Rust wo
 ## Agent Restart Workflow
 
 - After completing and checking changes the user wants to try, use `npm run agent:restart -- --handoff --reason "Brief description of the changes"` to request a clean restart with a desktop warning, then hand off without waiting for GSM to relaunch. The user can choose **Restart Now** or **Cancel Restart**; otherwise GSM restarts when the countdown ends.
-- Add `--build` for Electron changes unless the main process and renderer have already been built. Complete any separate overlay/vendor/native build workflow first.
+- Add `--build` for Tauri or renderer changes unless the desktop app and renderer have already been built. Complete any separate overlay/vendor/native build workflow first.
 - When changing the restart warning or its control code, the already-running app still uses the old implementation. Build the changes and hand off for a normal app relaunch; use the agent restart warning after the new implementation is running.
 - Use `npm run agent:status` to check availability. GSM must have been launched once with restart support using `npm start`; `npm run dev` manages its own restart loop.
 - With `--handoff`, the command returns once the running app accepts the request and displays the warning. Without it, the command waits for the new app and backend to be ready. Treat a nonzero exit as a failure; do not report success or use broad process-name kills as a fallback.
@@ -32,3 +32,7 @@ The desktop entry point is in `src-tauri/`. Edit backend features in the Rust wo
 - Use `{variable}` interpolation for dynamic values: `t("key", { name: value })`.
 - For module-scope constants (outside React components), store i18n key strings in a `labelKey` field or key-map object, then translate at render time with `t(item.labelKey)`.
 - See `docs/LOCALIZATION.md` for the full guide, key naming conventions, and code patterns.
+
+## Tooltips & UI Guidelines
+- Do NOT add `data-tip` or `title` tooltips to obvious/self-explanatory buttons or controls (including titlebar/window controls, icon links like GitHub/Discord/Support, navigation buttons, or standard labeled actions). Use `aria-label` alone when an icon-only button only needs an accessible name.
+- Reserve tooltips strictly for genuinely ambiguous, non-obvious, or complex settings and behaviors where extra explanation actually helps the user.

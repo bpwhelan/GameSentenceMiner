@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
@@ -37,7 +38,6 @@ pub const APP_MENU_PREFIX: &str = "app-menu::";
 
 const TRAY_READY_INDICATOR_MS: u64 = 10_000;
 const FIRST_EPHEMERAL_NOTIFICATION_ID: i64 = 1_000_000;
-const STILL_RUNNING_NOTIFICATION_ID: i64 = 941_894;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StartupCliArgs {
@@ -110,7 +110,6 @@ struct LifecycleInner {
 pub struct AppLifecycle {
     inner: Mutex<LifecycleInner>,
     ocr_hook_redundant_shown: AtomicBool,
-    shown_close_to_tray_notice: AtomicBool,
     agent_restart_ready_notified: AtomicBool,
     next_notification_id: AtomicI64,
     quit_lock: tokio::sync::Mutex<()>,
@@ -121,7 +120,6 @@ impl Default for AppLifecycle {
         Self {
             inner: Mutex::new(LifecycleInner::default()),
             ocr_hook_redundant_shown: AtomicBool::new(false),
-            shown_close_to_tray_notice: AtomicBool::new(false),
             agent_restart_ready_notified: AtomicBool::new(false),
             next_notification_id: AtomicI64::new(FIRST_EPHEMERAL_NOTIFICATION_ID),
             quit_lock: tokio::sync::Mutex::new(()),
@@ -209,6 +207,59 @@ fn read_string_pref(app: &AppHandle, key: &str) -> String {
         .flatten()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+pub fn read_window_close_action(app: &AppHandle) -> &'static str {
+    let active = &app.state::<crate::settings::Settings>().paths.active;
+    let doc = Preferences::new(active)
+        .snapshot()
+        .unwrap_or_else(|_| json!({}));
+    gsm_settings::gsm_config::resolve_window_close_action(&doc)
+}
+
+pub fn hide_hub_to_tray(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(HUB_WINDOW_LABEL) {
+        let _ = win.hide();
+        crate::memory::sync_visibility(&win);
+    }
+}
+
+pub async fn resolve_window_close_choice(
+    app: &AppHandle,
+    action: &str,
+    remember: bool,
+) -> Result<(), String> {
+    let normalized = match action {
+        "tray" => "tray",
+        "quit" => "quit",
+        _ => return Err(format!("Unsupported close action: {action}")),
+    };
+
+    if remember {
+        let active = app.state::<crate::settings::Settings>().paths.active.clone();
+        let patch = json!({
+            "windowCloseAction": normalized,
+            "quitOnWindowClose": normalized == "quit",
+        });
+        tokio::task::spawn_blocking(move || Preferences::new(&active).patch(&patch).map(|_| ()))
+            .await
+            .map_err(|e| e.to_string())??;
+        emit_to_desktop_windows(
+            app,
+            "settings.windowCloseActionChanged",
+            &[json!(normalized)],
+        );
+    }
+
+    if normalized == "quit" {
+        let quit_handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            quit_app(&quit_handle, None).await;
+        });
+    } else {
+        hide_hub_to_tray(app);
+    }
+    Ok(())
 }
 
 /// Initialize core desktop infrastructure during Tauri `.setup()` with zero Node dependency.
@@ -574,6 +625,7 @@ pub(crate) fn desktop_renderer_url(app: &AppHandle) -> Result<url::Url, String> 
     desktop.assets.url(&raw)
 }
 
+#[cfg(target_os = "macos")]
 fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
     let mut file_builder = SubmenuBuilder::new(app, "File")
         .item(
@@ -696,6 +748,23 @@ fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
     menu_builder.build().map_err(|e| e.to_string())
 }
 
+const DEFAULT_HUB_WIDTH: f64 = 1080.0;
+const DEFAULT_HUB_HEIGHT: f64 = 840.0;
+const MIN_HUB_WIDTH: f64 = 800.0;
+const MIN_HUB_HEIGHT: f64 = 500.0;
+const HUB_DEFAULT_WORK_AREA_FRACTION: f64 = 0.85;
+
+fn default_hub_window_size(work_w: f64, work_h: f64) -> (f64, f64) {
+    let max_w = (work_w * HUB_DEFAULT_WORK_AREA_FRACTION).floor();
+    let max_h = (work_h * HUB_DEFAULT_WORK_AREA_FRACTION).floor();
+    let min_w = MIN_HUB_WIDTH.min(work_w.max(0.0));
+    let min_h = MIN_HUB_HEIGHT.min(work_h.max(0.0));
+    (
+        DEFAULT_HUB_WIDTH.min(max_w).max(min_w),
+        DEFAULT_HUB_HEIGHT.min(max_h).max(min_h),
+    )
+}
+
 pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(existing) = app.get_webview_window(HUB_WINDOW_LABEL) {
         return Ok(existing);
@@ -709,25 +778,22 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let profile_dir = overlay_data_path(app);
     let _ = std::fs::create_dir_all(&profile_dir);
 
-    let (work_w, work_h) = app
+    let (width, height) = app
         .primary_monitor()
         .ok()
         .flatten()
         .map(|m| {
             let area = m.work_area();
             let scale = m.scale_factor().max(1.0);
-            (
+            default_hub_window_size(
                 (area.size.width as f64 / scale).floor(),
                 (area.size.height as f64 / scale).floor(),
             )
         })
-        .unwrap_or((1080.0, 700.0));
-    let width = work_w.clamp(800.0, 1080.0);
-    let height = work_h.clamp(500.0, 700.0);
+        .unwrap_or((DEFAULT_HUB_WIDTH, DEFAULT_HUB_HEIGHT));
 
     let version = &app.package_info().version;
     let title = format!("GameSentenceMiner v{version}");
-    let menu = build_hub_menu(app)?;
     let reveal_on_load = !read_bool_pref(app, "startConsoleMinimized", false)
         && std::env::var_os("GSM_SMOKE_TEST").is_none();
     let revealed = Arc::new(AtomicBool::new(false));
@@ -736,9 +802,8 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let builder = WebviewWindowBuilder::new(app, HUB_WINDOW_LABEL, WebviewUrl::External(url))
         .title(&title)
         .inner_size(width, height)
-        .min_inner_size(800.0, 500.0)
+        .min_inner_size(MIN_HUB_WIDTH, MIN_HUB_HEIGHT)
         .visible(false)
-        .menu(menu)
         .initialization_script_for_all_frames(preload)
         .on_navigation(|url| {
             crate::assets::trusted(url)
@@ -766,6 +831,18 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                 }
             }
         });
+
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false).shadow(true);
+
+    #[cfg(target_os = "macos")]
+    let builder = {
+        let menu = build_hub_menu(app)?;
+        builder
+            .menu(menu)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+    };
 
     let builder = apply_shared_webview_options(builder);
     let builder = apply_profile_data_directory(builder, &profile_dir)?;
@@ -796,9 +873,24 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
 
     let event_app = app.clone();
+    let last_maximized = Arc::new(AtomicBool::new(window.is_maximized().unwrap_or(false)));
     window.on_window_event(move |event| match event {
         WindowEvent::Focused(true) | WindowEvent::ScaleFactorChanged { .. } => {
             refresh_icon_presentation(&event_app);
+        }
+        WindowEvent::Resized(_) => {
+            if let Some(win) = event_app.get_webview_window(HUB_WINDOW_LABEL) {
+                if let Ok(maximized) = win.is_maximized() {
+                    if last_maximized.swap(maximized, Ordering::SeqCst) != maximized {
+                        emit_to_window(
+                            &event_app,
+                            HUB_WINDOW_LABEL,
+                            "window.maximizedChanged",
+                            &[json!(maximized)],
+                        );
+                    }
+                }
+            }
         }
         WindowEvent::CloseRequested { api, .. } => {
             let desktop = event_app.state::<DesktopState>();
@@ -806,30 +898,27 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
                 return;
             }
             api.prevent_close();
-            if read_bool_pref(&event_app, "quitOnWindowClose", false) {
-                let quit_handle = event_app.clone();
-                tauri::async_runtime::spawn(async move {
-                    quit_app(&quit_handle, None).await;
-                });
-                return;
-            }
-            if let Some(win) = event_app.get_webview_window(HUB_WINDOW_LABEL) {
-                let _ = win.hide();
-                crate::memory::sync_visibility(&win);
-            }
-            let lifecycle = event_app.state::<AppLifecycle>();
-            if !lifecycle
-                .shown_close_to_tray_notice
-                .swap(true, Ordering::SeqCst)
-            {
-                show_basic_toast(
-                    &event_app,
-                    STILL_RUNNING_NOTIFICATION_ID,
-                    "GSM Still Running",
-                    "GSM is still running in the system tray. Use the tray icon to open or exit GSM.",
-                    false,
-                    None,
-                );
+            match read_window_close_action(&event_app) {
+                "quit" => {
+                    let quit_handle = event_app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        quit_app(&quit_handle, None).await;
+                    });
+                }
+                "tray" => {
+                    hide_hub_to_tray(&event_app);
+                }
+                _ => {
+                    if let Some(win) = event_app.get_webview_window(HUB_WINDOW_LABEL) {
+                        let _ = focus_window(&win);
+                    }
+                    emit_to_window(
+                        &event_app,
+                        HUB_WINDOW_LABEL,
+                        "window.closePromptRequested",
+                        &[],
+                    );
+                }
             }
         }
         WindowEvent::Destroyed => {
@@ -844,6 +933,51 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
+pub fn is_supported_menu_action(id: &str) -> bool {
+    matches!(
+        id,
+        "app-menu::update-gsm"
+            | "app-menu::open-folder"
+            | "app-menu::restart-as-admin"
+            | "app-menu::quit"
+            | "app-menu::docs"
+            | "app-menu::whats-changed"
+            | "app-menu::discord"
+            | "app-menu::export-debug-package"
+            | "app-menu::devtools"
+            | "app-menu::dev-preview-update"
+            | "app-menu::dev-clear-preview"
+            | "app-menu::dev-reload"
+    )
+}
+
+pub fn hub_titlebar_state(app: &AppHandle, label: &str) -> Value {
+    let maximized = app
+        .get_webview_window(label)
+        .and_then(|win| win.is_maximized().ok())
+        .unwrap_or(false);
+    let version = app.package_info().version.to_string();
+    let icon_url = crate::app_identity::titlebar_icon_data_url(app);
+    json!({
+        "title": "GameSentenceMiner",
+        "version": version,
+        "maximized": maximized,
+        "isAdmin": is_running_as_admin(),
+        "isDev": cfg!(debug_assertions),
+        "customTitlebar": true,
+        "iconUrl": icon_url,
+        "windowCloseAction": read_window_close_action(app),
+    })
+}
+
+pub fn run_app_menu_action(app: &AppHandle, id: &str) -> Result<(), String> {
+    if !is_supported_menu_action(id) {
+        return Err(format!("Unsupported app menu action: {id}"));
+    }
+    handle_app_menu_event(app, id);
+    Ok(())
+}
+
 pub fn handle_app_menu_event(app: &AppHandle, id: &str) {
     let handle = app.clone();
     match id {
@@ -853,7 +987,7 @@ pub fn handle_app_menu_event(app: &AppHandle, id: &str) {
                     .state::<crate::update_manager::UpdateManager>()
                     .inner()
                     .clone();
-                mgr.run_interactive_update_check(&handle, true).await;
+                mgr.run_interactive_update_check(&handle, false).await;
             });
         }
         "app-menu::open-folder" => {
@@ -906,7 +1040,11 @@ pub fn handle_app_menu_event(app: &AppHandle, id: &str) {
         {
             #[cfg(debug_assertions)]
             if let Some(hub) = find_hub_window(app) {
-                hub.open_devtools();
+                if hub.is_devtools_open() {
+                    hub.close_devtools();
+                } else {
+                    hub.open_devtools();
+                }
             }
         }
         #[cfg(debug_assertions)]
@@ -2178,5 +2316,35 @@ mod tests {
         assert!(parsed.ocr);
         assert!(!parsed.force_all_updates);
         assert_eq!(parsed.agent_restart_id.as_deref(), Some("req-123"));
+    }
+
+    #[test]
+    fn validates_custom_titlebar_menu_actions() {
+        assert!(is_supported_menu_action("app-menu::update-gsm"));
+        assert!(is_supported_menu_action("app-menu::open-folder"));
+        assert!(is_supported_menu_action("app-menu::export-debug-package"));
+        assert!(is_supported_menu_action("app-menu::quit"));
+        assert!(!is_supported_menu_action("app-menu::unknown"));
+        assert!(!is_supported_menu_action("tray::quit"));
+    }
+
+    #[test]
+    fn sizes_hub_window_for_standard_and_smaller_work_areas() {
+        // 1440p and 1080p at 100% scale keep the full 1080x840 default.
+        assert_eq!(default_hub_window_size(2560.0, 1392.0), (1080.0, 840.0));
+        assert_eq!(default_hub_window_size(1920.0, 1032.0), (1080.0, 840.0));
+
+        // 900p and 1080p@125% cap height to 85% of the logical work area instead of filling top-to-bottom.
+        assert_eq!(default_hub_window_size(1600.0, 852.0), (1080.0, 724.0));
+        assert_eq!(default_hub_window_size(1536.0, 816.0), (1080.0, 693.0));
+
+        // 768p / 720p (or 1080p@150%) stay comfortably below full screen height while honoring minimums.
+        assert_eq!(default_hub_window_size(1366.0, 720.0), (1080.0, 612.0));
+        assert_eq!(default_hub_window_size(1280.0, 672.0), (1080.0, 571.0));
+        assert_eq!(default_hub_window_size(1024.0, 720.0), (870.0, 612.0));
+
+        // Very small displays clamp to the minimum usable size (without exceeding the work area).
+        assert_eq!(default_hub_window_size(800.0, 552.0), (800.0, 500.0));
+        assert_eq!(default_hub_window_size(640.0, 480.0), (640.0, 480.0));
     }
 }

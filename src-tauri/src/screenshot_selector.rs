@@ -274,6 +274,9 @@ pub(crate) async fn open_with_config(
         .and_then(|b| b.build().map_err(|e| e.to_string()));
     let result = match window {
         Ok(window) => {
+            if std::env::var_os("GSM_SMOKE_TEST").is_none() {
+                let _ = crate::desktop_state::focus_window(&window);
+            }
             let on_close = window.clone();
             window.on_window_event(move |event| {
                 if matches!(event, WindowEvent::CloseRequested { .. }) {

@@ -162,6 +162,22 @@
                     <span class="label-text">Enable Furigana</span>
                     <input type="checkbox" id="showFurigana" />
                   </label>
+                  <label class="sub-option" id="furiganaWordFilterLabel">
+                    <span class="label-text">
+                      Show Furigana For
+                      <div class="hotkey-info">
+                        Hide furigana on known words using Jiten Reader, JitenAPI, JPDB API, or Local Vocabulary.
+                        Shows all furigana when no word-status source is active.
+                      </div>
+                    </span>
+                    <select id="furiganaWordFilter">
+                      <option value="all">All words (default)</option>
+                      <option value="not-known">Unknown &amp; learning words (hide known)</option>
+                      <option value="new-and-due">New &amp; due words</option>
+                      <option value="new">New words only</option>
+                      <option value="highlighted">Highlighted words only (match Jiten highlights)</option>
+                    </select>
+                  </label>
                   <label class="sub-option">
                     <span class="label-text">Hide Furigana on Startup (Toggle with hotkey to show)</span>
                     <input type="checkbox" id="hideFuriganaOnStartup" />
@@ -585,7 +601,7 @@
                   <label>
                     <span class="label-text">
                       Hide text covered by other windows
-                      <div class="hotkey-info">On Windows, hide lookup boxes and reading indicators where another window overlaps the game.</div>
+                      <div class="hotkey-info">On Windows, hide lookup boxes, reading indicators, and overlay HUD elements where another window overlaps the game.</div>
                     </span>
                     <input type="checkbox" id="hideCoveredText" />
                   </label>
@@ -1895,9 +1911,32 @@
                       </div>
                     </span>
                     <select id="liveStatsPositionMode">
-                      <option value="active-window">Top right of active game window</option>
-                      <option value="overlay">Top right of overlay monitor</option>
+                      <option value="active-window">Active game window</option>
+                      <option value="overlay">Overlay monitor</option>
                     </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Corner
+                      <div class="hotkey-info">
+                        Choose which corner of the game window (or overlay monitor) to anchor Live Stats to.
+                      </div>
+                    </span>
+                    <select id="liveStatsAnchor">
+                      <option value="top-right">Top right</option>
+                      <option value="top-left">Top left</option>
+                      <option value="bottom-right">Bottom right</option>
+                      <option value="bottom-left">Bottom left</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Scale size with window
+                      <div class="hotkey-info">
+                        Shrink Live Stats proportionally on smaller windows (full size at 2560×1440 and above).
+                      </div>
+                    </span>
+                    <input type="checkbox" id="liveStatsScaleWithWindow" checked="" />
                   </label>
                   <h4>Fields</h4>
                   <label>
@@ -2095,6 +2134,42 @@
                       <option value="card">Card with controls</option>
                       <option value="text">Plain text (click-through)</option>
                     </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Follow game window
+                      <div class="hotkey-info">
+                        Anchor the guide inside the detected game window when its bounds are available.
+                        Turn off to pin it to the overlay monitor.
+                      </div>
+                    </span>
+                    <input type="checkbox" id="vnGuideFollowWindow" checked="" />
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Guide position
+                      <div class="hotkey-info">
+                        Choose a corner or drag the VN Guide card header directly to save a custom window-relative
+                        position.
+                      </div>
+                    </span>
+                    <select id="vnGuideAnchor">
+                      <option value="top-left">Top left</option>
+                      <option value="top-right">Top right</option>
+                      <option value="bottom-left">Bottom left</option>
+                      <option value="bottom-right">Bottom right</option>
+                      <option value="custom">Custom (drag card header)</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-text">
+                      Scale guide size with window
+                      <div class="hotkey-info">
+                        Shrink the guide card and text proportionally on smaller windows (full size at 2560×1440 and
+                        above).
+                      </div>
+                    </span>
+                    <input type="checkbox" id="vnGuideScaleWithWindow" checked="" />
                   </label>
                   <label>
                     <span class="label-text">Show the guide</span>

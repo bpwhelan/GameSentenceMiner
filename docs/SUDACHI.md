@@ -33,7 +33,13 @@ states that releases from 202610 use V1 and require engine 0.7 or newer. Do not
 switch the download to “latest.” Update the engine, release and all three checksums
 together. User dictionary compilation caches include the system dictionary identity,
 so editions/formats never share a compiled user binary. Original CSVs are retained;
-compilation errors are reported instead of silently omitting a user's entries.
+compilation errors on manual user CSVs are reported instead of silently omitting
+entries. When the active game has linked VNDB/AniList character metadata, GSM
+automatically maintains a single managed `gsm-characters.csv` for that game
+(clearing it when switching to a game without character data) and calibrates its
+entries against the active system dictionary so common words, non-nouns, and
+already-accurate readings are preserved. Set `GSM_ENABLE_SUDACHI_USER_DICT=0`
+to disable automatic character dictionary syncing.
 
 No migration resets `game_lines.tokenized`, word IDs, saved readings, occurrences,
 Anki links, or vocabulary snapshots. Completed lines bypass analysis entirely.

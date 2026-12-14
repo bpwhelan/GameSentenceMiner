@@ -75,6 +75,9 @@ const VALID_LIVE_STATS_SCOPES = new Set(["session", "today"]);
 const VALID_LIVE_STATS_DISPLAY_MODES = new Set(["always", "new-line"]);
 const VALID_LIVE_STATS_LAYOUTS = new Set(["stacked", "one-line"]);
 const VALID_LIVE_STATS_POSITION_MODES = new Set(["active-window", "overlay"]);
+const VALID_LIVE_STATS_ANCHORS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
+const VALID_VN_GUIDE_ANCHORS = new Set(["top-left", "top-right", "bottom-left", "bottom-right", "custom"]);
+const VALID_FURIGANA_WORD_FILTERS = new Set(["all", "not-known", "new-and-due", "new", "highlighted"]);
 const LIVE_STATS_FIELD_DEFINITIONS = [
   { key: "chars_per_hour", controlId: "liveStatsFieldCharsPerHour" },
   { key: "total_characters", controlId: "liveStatsFieldTotalCharacters" },
@@ -203,6 +206,27 @@ function normalizeLiveStatsPositionModeValue(value) {
     .trim()
     .toLowerCase();
   return VALID_LIVE_STATS_POSITION_MODES.has(normalized) ? normalized : "active-window";
+}
+
+function normalizeLiveStatsAnchorValue(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return VALID_LIVE_STATS_ANCHORS.has(normalized) ? normalized : "top-right";
+}
+
+function normalizeVnGuideAnchorValue(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return VALID_VN_GUIDE_ANCHORS.has(normalized) ? normalized : "top-left";
+}
+
+function normalizeFuriganaWordFilterValue(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return VALID_FURIGANA_WORD_FILTERS.has(normalized) ? normalized : "all";
 }
 
 function normalizeLiveStatsFieldsValue(value = {}) {
@@ -476,9 +500,15 @@ function syncDisableInteractionSubOptionsUi() {
 
 function syncReadingLanguageUi() {
   const select = document.getElementById("readingLanguage");
+  const isChinese = select && select.value === "chinese";
   const group = document.getElementById("pinyinToneColorsGroup");
-  if (!select || !group) return;
-  group.style.display = select.value === "chinese" ? "" : "none";
+  if (group) {
+    group.style.display = isChinese ? "" : "none";
+  }
+  const wordFilterLabel = document.getElementById("furiganaWordFilterLabel");
+  if (wordFilterLabel) {
+    wordFilterLabel.style.display = isChinese ? "none" : "";
+  }
 }
 
 function syncLastSentOcrPresenceUi() {
@@ -789,6 +819,10 @@ const SETTING_BINDING_DEFINITIONS = [
   createSelectBinding("liveStatsPositionMode", "#liveStatsPositionMode", {
     normalize: normalizeLiveStatsPositionModeValue,
   }),
+  createSelectBinding("liveStatsAnchor", "#liveStatsAnchor", {
+    normalize: normalizeLiveStatsAnchorValue,
+  }),
+  createCheckboxBinding("liveStatsScaleWithWindow", "#liveStatsScaleWithWindow"),
   createLiveStatsFieldsBinding(),
   createCheckboxBinding("pomodoroEnabled", "#pomodoroEnabled"),
   createNumberBinding("pomodoroWorkMinutes", "#pomodoroWorkMinutes", {
@@ -876,6 +910,10 @@ const SETTING_BINDING_DEFINITIONS = [
     afterApply: () => syncReadingLanguageUi(),
   }),
   createCheckboxBinding("showFurigana", "#showFurigana"),
+  createSelectBinding("furiganaWordFilter", "#furiganaWordFilter", {
+    normalize: normalizeFuriganaWordFilterValue,
+    getDefault: () => "all",
+  }),
   createCheckboxBinding("hideFuriganaOnStartup", "#hideFuriganaOnStartup"),
   createNumberBinding("hideFuriganaAfterSeconds", "#hideFuriganaAfterSeconds", {
     fallback: 0,
@@ -980,6 +1018,11 @@ const SETTING_BINDING_DEFINITIONS = [
   }),
   createSelectBinding("vnGuideMode", "#vnGuideMode"),
   createSelectBinding("vnGuideDisplayStyle", "#vnGuideDisplayStyle"),
+  createCheckboxBinding("vnGuideFollowWindow", "#vnGuideFollowWindow"),
+  createSelectBinding("vnGuideAnchor", "#vnGuideAnchor", {
+    normalize: normalizeVnGuideAnchorValue,
+  }),
+  createCheckboxBinding("vnGuideScaleWithWindow", "#vnGuideScaleWithWindow"),
   createCheckboxBinding("vnGuideAutoAdvance", "#vnGuideAutoAdvance"),
   createCheckboxBinding("vnGuideClickThroughOnChoice", "#vnGuideClickThroughOnChoice"),
   createHotkeyBinding("vnGuideToggleHotkey", "#vnGuideToggleHotkey"),

@@ -4,7 +4,6 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/"
-      - "/GSM_Overlay"
       - "/texthooker"
     schedule:
       interval: "monthly"

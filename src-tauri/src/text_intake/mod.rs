@@ -118,6 +118,7 @@ impl Session {
         for event in events {
             if let Event::Append(r) | Event::Update(r) = &event {
                 app.state::<crate::reader_service::characters::Updates>().scene(&r.scene, true);
+                crate::game_metadata::dictionary::observe_scene(app, &r.scene);
                 self.last_received_at = Some(r.first_seen_at_utc);
                 let append = matches!(event, Event::Append(_));
                 let previous = self.latest.as_deref().filter(|prev| prev.scene == r.scene);
@@ -138,6 +139,11 @@ impl Session {
                         matches!(event, Event::Append(_)),
                     ));
                 }
+                crate::activity_feed::intake_line_received(
+                    app,
+                    &r.source_display_name,
+                    &r.source_kind,
+                );
                 crate::mining_workspace::publish_latest(
                     app,
                     json!({
@@ -339,6 +345,7 @@ impl Intake {
         };
         if changed {
             self.wake.notify_one();
+            crate::activity_feed::intake_pause_changed(app, paused);
             crate::app_lifecycle::intake_pause_changed(app, paused);
         }
         Ok(paused)
@@ -430,7 +437,9 @@ pub fn producer_activity(app: &tauri::AppHandle, source: Producer, active: bool)
         let blocked = s.activity.any();
         s.sources.set_inhouse(blocked);
         let clipboard = s.sources.clipboard_state();
+        let activity_sources = s.sources.activity_state();
         drop(s);
+        crate::activity_feed::intake_sources_changed(app, activity_sources.0, &activity_sources.1);
         intake.wake.notify_one();
         let status = if active { "started" } else { "stopped" };
         crate::desktop_log::info(

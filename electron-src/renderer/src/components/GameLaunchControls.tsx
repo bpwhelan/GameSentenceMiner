@@ -1,9 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { normalizeGameLaunchOptions, type GameLaunchOptions, type GameLaunchResult } from '../../../shared/game_launcher';
+import {
+    normalizeGameLaunchOptions,
+    type GameLaunchOptions,
+    type GameLaunchResult,
+    type GameLaunchStatus,
+} from '../../../shared/game_launcher';
 import { useTranslation } from '../i18n';
 import { invokeIpc } from '../lib/ipc';
 import { WorkspaceIcon } from './Workspace';
 import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
+
+const OPTIONS_POLL_MS = 5000;
+const STATUS_POLL_MS = 1500;
 
 export function GameLaunchControls({ sceneId, active }: { sceneId: string; active: boolean }) {
     const t = useTranslation();
@@ -11,29 +19,55 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
     const [draft, setDraft] = useState(options);
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [running, setRunning] = useState<boolean | null>(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const [error, setError] = useState<GameLaunchResult | null>(null);
     const dirty = useRef(false);
     const working = useRef(false);
     const generation = useRef(0);
+    const previousSceneId = useRef(sceneId);
+    const refreshStatusRef = useRef<() => Promise<void>>(async () => {});
     const executableInput = useRef<HTMLInputElement>(null);
     const romInput = useRef<HTMLInputElement>(null);
     const focusExecutable = useRef(false);
 
     useEffect(() => {
         const current = ++generation.current;
+        if (previousSceneId.current !== sceneId) {
+            previousSceneId.current = sceneId;
+            setRunning(null);
+        }
         if (!active) return;
         working.current = false;
         setBusy(false);
+        const refreshStatus = async () => {
+            try {
+                const status = await invokeIpc<GameLaunchStatus | null>('game-launcher.getStatus', sceneId);
+                if (current === generation.current) {
+                    const nextRunning = status?.running === true;
+                    setRunning(nextRunning);
+                    if (nextRunning) setMessage(prev => prev === 'gameLauncher.launched' ? '' : prev);
+                }
+            } catch {
+                if (current === generation.current) {
+                    setRunning(prev => prev ?? false);
+                }
+            }
+        };
+        refreshStatusRef.current = refreshStatus;
+        let lastExecutablePath: string | null = null;
         const refresh = async () => {
             if (!dirty.current && !working.current) {
                 try {
                     const next = normalizeGameLaunchOptions(await invokeIpc('game-launcher.getOptions', sceneId));
                     if (current === generation.current && !dirty.current && !working.current) {
+                        const executableChanged = lastExecutablePath !== null && next.executablePath !== lastExecutablePath;
+                        lastExecutablePath = next.executablePath;
                         setOptions(before => retainEqual(before, next));
                         setDraft(before => retainEqual(before, next));
                         setLoading(false);
+                        if (executableChanged) void refreshStatus();
                     }
                 } catch {
                     if (current === generation.current) {
@@ -43,8 +77,14 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
                 }
             }
         };
-        const stop = startVisiblePolling(refresh, 5000);
-        return () => { ++generation.current; stop(); };
+        const stopOptions = startVisiblePolling(refresh, OPTIONS_POLL_MS);
+        const stopStatus = startVisiblePolling(refreshStatus, STATUS_POLL_MS);
+        return () => {
+            ++generation.current;
+            refreshStatusRef.current = async () => {};
+            stopOptions();
+            stopStatus();
+        };
     }, [sceneId, active]);
 
     useEffect(() => {
@@ -86,6 +126,7 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
         setDraft(saved);
         setLoading(false);
         setMessage('gameLauncher.saved');
+        void refreshStatusRef.current();
         return true;
     };
 
@@ -104,6 +145,7 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
             if (current !== generation.current) return;
             setError(result?.success ? null : result ?? { success: false, code: 'failed' });
             setMessage(result?.success ? 'gameLauncher.launched' : '');
+            if (result?.success) void refreshStatusRef.current();
         });
     };
 
@@ -127,9 +169,9 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
 
     return <section className="home-game-launch" aria-label={t('gameLauncher.title')}>
         <div className="home-game-launch__actions">
-            <button type="button" className="ws-primary" disabled={loading || busy || !active} onClick={launch}>
+            {running === false && <button type="button" className="ws-primary" disabled={loading || busy || !active} onClick={launch}>
                 <WorkspaceIcon name="play" />{t(busy ? 'gameLauncher.working' : 'gameLauncher.launch')}
-            </button>
+            </button>}
             <button type="button" className="home-text-btn" aria-expanded={open} aria-controls="home-game-launch-options"
                 disabled={busy || !active} onClick={() => setOpen(value => !value)}>{t('gameLauncher.options')}</button>
         </div>

@@ -9,6 +9,175 @@
 }(typeof window !== 'undefined' ? window : globalThis, function () {
   const KANA_REGEX = /[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/u;
   const JAPANESE_TEXT_REGEX = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  const FURIGANA_WORD_FILTERS = Object.freeze({
+    ALL: 'all',
+    NOT_KNOWN: 'not-known',
+    NEW_AND_DUE: 'new-and-due',
+    NEW: 'new',
+    HIGHLIGHTED: 'highlighted',
+  });
+  const VALID_FURIGANA_WORD_FILTERS = new Set(Object.values(FURIGANA_WORD_FILTERS));
+
+  function normalizeFuriganaWordFilter(value) {
+    const normalized = String(value || '').trim().toLowerCase();
+    return VALID_FURIGANA_WORD_FILTERS.has(normalized) ? normalized : FURIGANA_WORD_FILTERS.ALL;
+  }
+
+  function normalizeKnownStates(states) {
+    if (!Array.isArray(states)) {
+      return null;
+    }
+    const normalized = [];
+    for (const state of states) {
+      const clean = String(state || '').trim().toLowerCase();
+      if (clean && !normalized.includes(clean)) {
+        normalized.push(clean);
+      }
+    }
+    return normalized;
+  }
+
+  function shouldShowFuriganaForWordToken(token, filterMode) {
+    const mode = normalizeFuriganaWordFilter(filterMode);
+    if (mode === FURIGANA_WORD_FILTERS.ALL) {
+      return true;
+    }
+    if (!token || typeof token !== 'object') {
+      return false;
+    }
+
+    if (mode === FURIGANA_WORD_FILTERS.HIGHLIGHTED) {
+      if (typeof token.highlighted === 'boolean') {
+        return token.highlighted;
+      }
+      const states = normalizeKnownStates(token.states) || [];
+      if (
+        states.includes('blacklisted')
+        || states.includes('mastered')
+        || states.includes('suspended')
+      ) {
+        return false;
+      }
+      return states.includes('new') || states.includes('young') || states.includes('due');
+    }
+
+    const states = normalizeKnownStates(token.states) || [];
+    if (states.length === 0) {
+      return false;
+    }
+
+    const isKnownOrIgnored = states.includes('blacklisted')
+      || states.includes('mastered')
+      || states.includes('suspended');
+    if (isKnownOrIgnored) {
+      return false;
+    }
+
+    if (mode === FURIGANA_WORD_FILTERS.NEW) {
+      return states.includes('new');
+    }
+    if (mode === FURIGANA_WORD_FILTERS.NEW_AND_DUE) {
+      return states.includes('new') || states.includes('due');
+    }
+    if (mode === FURIGANA_WORD_FILTERS.NOT_KNOWN) {
+      return states.includes('new') || states.includes('young') || states.includes('due');
+    }
+    return true;
+  }
+
+  function buildCodePointToUtf16Map(lineText) {
+    if (typeof lineText !== 'string' || !lineText) {
+      return null;
+    }
+    const map = [0];
+    let utf16 = 0;
+    for (const ch of lineText) {
+      utf16 += ch.length;
+      map.push(utf16);
+    }
+    return map.length - 1 === lineText.length ? null : map;
+  }
+
+  function resolveAnnotationUtf16Range(annotation, lineText, codePointMap) {
+    const start = Number(annotation && annotation.start);
+    const end = Number(annotation && annotation.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+      return null;
+    }
+    if (
+      codePointMap
+      && typeof lineText === 'string'
+      && typeof annotation.text === 'string'
+      && annotation.text.length > 0
+      && lineText.slice(start, end) !== annotation.text
+    ) {
+      const mappedStart = codePointMap[start];
+      const mappedEnd = codePointMap[end];
+      if (
+        Number.isInteger(mappedStart)
+        && Number.isInteger(mappedEnd)
+        && mappedEnd > mappedStart
+        && lineText.slice(mappedStart, mappedEnd) === annotation.text
+      ) {
+        return { start: mappedStart, end: mappedEnd };
+      }
+    }
+    return { start, end };
+  }
+
+  function filterAnnotationsByWordStates(annotations, wordTokens, filterMode, options = {}) {
+    const list = Array.isArray(annotations) ? annotations : [];
+    const mode = normalizeFuriganaWordFilter(filterMode);
+    if (mode === FURIGANA_WORD_FILTERS.ALL || list.length === 0) {
+      return list;
+    }
+
+    const tokens = Array.isArray(wordTokens) ? wordTokens : [];
+    const hasLineWordStates = options.hasLineWordStates !== undefined
+      ? Boolean(options.hasLineWordStates)
+      : tokens.length > 0;
+    if (!hasLineWordStates) {
+      return list;
+    }
+
+    const lineText = typeof options.lineText === 'string' ? options.lineText : '';
+    const codePointMap = buildCodePointToUtf16Map(lineText);
+
+    return list.filter((annotation) => {
+      const range = resolveAnnotationUtf16Range(annotation, lineText, codePointMap);
+      if (!range) {
+        return false;
+      }
+
+      const overlapping = [];
+      for (const token of tokens) {
+        if (!token || typeof token !== 'object') {
+          continue;
+        }
+        const tokenStart = Number(token.start);
+        const tokenEnd = Number(token.end);
+        if (!Number.isFinite(tokenStart) || !Number.isFinite(tokenEnd) || tokenEnd <= tokenStart) {
+          continue;
+        }
+        if (tokenStart < range.end && tokenEnd > range.start) {
+          overlapping.push(token);
+        }
+      }
+
+      if (overlapping.length > 0) {
+        return overlapping.some((token) => shouldShowFuriganaForWordToken(token, mode));
+      }
+
+      const annotationStates = normalizeKnownStates(annotation && annotation.knownStates);
+      if (annotationStates && annotationStates.length > 0) {
+        return shouldShowFuriganaForWordToken({ states: annotationStates }, mode);
+      }
+
+      // Unparsed words have no SRS state: keep them when only hiding known words,
+      // but hide them in strict allowlist modes (new, new-and-due, highlighted).
+      return mode === FURIGANA_WORD_FILTERS.NOT_KNOWN;
+    });
+  }
 
   function textContainsJapanese(text) {
     return typeof text === 'string' && JAPANESE_TEXT_REGEX.test(text);
@@ -390,8 +559,15 @@
     }
 
     const normalizedReading = applyStrictReadingReplacement(text, segment && segment.reading);
+    const knownStates = normalizeKnownStates(segment && segment.knownStates);
+    const wordId = Number.isSafeInteger(segment && segment.wordId) && segment.wordId > 0
+      ? segment.wordId
+      : null;
+    const readingIndex = Number.isInteger(segment && segment.readingIndex) && segment.readingIndex >= 0
+      ? segment.readingIndex
+      : null;
 
-    return {
+    const result = {
       text,
       start,
       end,
@@ -401,6 +577,14 @@
       source: segmentSource || null,
       lineText: typeof lineText === 'string' ? lineText : '',
     };
+    if (knownStates && knownStates.length > 0) {
+      result.knownStates = knownStates;
+    }
+    if (wordId !== null) {
+      result.wordId = wordId;
+      result.readingIndex = readingIndex !== null ? readingIndex : 0;
+    }
+    return result;
   }
 
   function normalizeBackendSegments(lineText, rawSegments, options = {}) {
@@ -448,6 +632,11 @@
   }
 
   return {
+    FURIGANA_WORD_FILTERS,
+    normalizeFuriganaWordFilter,
+    normalizeKnownStates,
+    shouldShowFuriganaForWordToken,
+    filterAnnotationsByWordStates,
     textContainsJapanese,
     isKanjiLikeCharacter,
     isKanaCharacter,

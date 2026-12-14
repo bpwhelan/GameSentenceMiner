@@ -194,6 +194,58 @@ pub async fn invoke(
         } else {
             "linux"
         }))),
+        "window.getTitlebarState" => Some(Ok(crate::app_lifecycle::hub_titlebar_state(app, label))),
+        "window.minimize" => Some(
+            app.get_webview_window(label)
+                .ok_or_else(|| "Window not found".to_owned())
+                .and_then(|win| win.minimize().map_err(|e| e.to_string()))
+                .map(|()| Value::Null),
+        ),
+        "window.toggleMaximize" => Some(
+            app.get_webview_window(label)
+                .ok_or_else(|| "Window not found".to_owned())
+                .and_then(|win| {
+                    let was_maximized = win.is_maximized().map_err(|e| e.to_string())?;
+                    if was_maximized {
+                        win.unmaximize().map_err(|e| e.to_string())?;
+                    } else {
+                        win.maximize().map_err(|e| e.to_string())?;
+                    }
+                    Ok(json!({ "maximized": !was_maximized }))
+                }),
+        ),
+        "window.close" => Some(
+            app.get_webview_window(label)
+                .ok_or_else(|| "Window not found".to_owned())
+                .and_then(|win| win.close().map_err(|e| e.to_string()))
+                .map(|()| Value::Null),
+        ),
+        "window.resolveClosePrompt" => {
+            let payload = args.first().and_then(Value::as_object);
+            let action = payload
+                .and_then(|obj| obj.get("action"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let remember = payload
+                .and_then(|obj| obj.get("remember"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Some(
+                crate::app_lifecycle::resolve_window_close_choice(app, action, remember)
+                    .await
+                    .map(|()| json!({ "success": true })),
+            )
+        }
+        "window.startDragging" => Some(
+            app.get_webview_window(label)
+                .ok_or_else(|| "Window not found".to_owned())
+                .and_then(|win| win.start_dragging().map_err(|e| e.to_string()))
+                .map(|()| Value::Null),
+        ),
+        "window.runMenuAction" => {
+            let id = args.first().and_then(Value::as_str).unwrap_or_default();
+            Some(crate::app_lifecycle::run_app_menu_action(app, id).map(|()| Value::Null))
+        }
         "open-external" => {
             let url = args.first().and_then(Value::as_str).unwrap_or_default();
             Some(Ok(match crate::native::shell_open_external(url) {
@@ -251,24 +303,37 @@ pub async fn invoke(
             let changelog = mgr.get_app_update_changelog(app).await;
             Some(Ok(serde_json::to_value(changelog).unwrap_or(Value::Null)))
         }
+        "settings.downloadAppUpdate" => {
+            let ver = args
+                .first()
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let mgr = app
+                .state::<crate::update_manager::UpdateManager>()
+                .inner()
+                .clone();
+            Some(
+                mgr.download_app_update(app, ver)
+                    .await
+                    .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string())),
+            )
+        }
         "settings.installAppUpdate" => {
             let ver = args
                 .first()
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            Some(match ver {
-                None => Err("Invalid target version.".into()),
-                Some(version) => {
-                    let mgr = app
-                        .state::<crate::update_manager::UpdateManager>()
-                        .inner()
-                        .clone();
-                    mgr.install_app_update(app, version)
-                        .await
-                        .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string()))
-                }
-            })
+            let mgr = app
+                .state::<crate::update_manager::UpdateManager>()
+                .inner()
+                .clone();
+            Some(
+                mgr.install_app_update(app, ver)
+                    .await
+                    .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string())),
+            )
         }
         "settings.checkForUpdates" => {
             let mgr = app
@@ -426,6 +491,9 @@ pub async fn invoke(
                 .map(|()| json!({ "success": true })),
         ),
         _ => {
+            if let Some(res) = crate::activity_feed::try_invoke(app, channel, args).await {
+                return Some(res);
+            }
             if let Some(res) = crate::reader_service::try_invoke(app, label, channel, args).await {
                 return Some(res);
             }
@@ -822,7 +890,6 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             "startConsoleMinimized",
             "runOverlayOnStartup",
             "runOverlayWithActiveGame",
-            "quitOnWindowClose",
             "textCaptureWizardEnabled",
             "databaseBackupEnabled",
             "seasonalEffectsDisabled",
@@ -832,6 +899,22 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
                 patch.insert(bool_key.into(), json!(val));
             }
         }
+        let next_window_close_action = if let Some(action) = payload
+            .get("windowCloseAction")
+            .and_then(Value::as_str)
+            .and_then(gsm_settings::gsm_config::normalize_window_close_action)
+        {
+            patch.insert("windowCloseAction".into(), json!(action));
+            patch.insert("quitOnWindowClose".into(), json!(action == "quit"));
+            Some(action.to_owned())
+        } else if let Some(quit) = payload.get("quitOnWindowClose").and_then(Value::as_bool) {
+            let action = if quit { "quit" } else { "tray" };
+            patch.insert("windowCloseAction".into(), json!(action));
+            patch.insert("quitOnWindowClose".into(), json!(quit));
+            Some(action.to_owned())
+        } else {
+            None
+        };
         if let Some(v) = payload.get("customPythonPackage").and_then(Value::as_str) {
             patch.insert("customPythonPackage".into(), json!(v));
         }
@@ -839,6 +922,12 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             patch.insert(
                 "statsEndpoint".into(),
                 json!(if v.is_empty() { "overview" } else { v }),
+            );
+        }
+        if let Some(v) = payload.get("statsView").and_then(Value::as_str) {
+            patch.insert(
+                "statsView".into(),
+                json!(if v == "webapp" { "webapp" } else { "native" }),
             );
         }
         if let Some(v) = payload
@@ -937,6 +1026,7 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             snapshot,
             next_theme,
             next_visible_tabs,
+            next_window_close_action,
             seasonal_updated,
             update_channel_changed,
             icon_style_changed,
@@ -958,6 +1048,13 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             app,
             "settings.visibleTabsChanged",
             &[Value::Array(tabs)],
+        );
+    }
+    if let Some(action) = outcome.next_window_close_action {
+        crate::desktop_state::emit_to_desktop_windows(
+            app,
+            "settings.windowCloseActionChanged",
+            &[Value::String(action)],
         );
     }
     if let Some(theme) = outcome.next_theme {
@@ -993,6 +1090,7 @@ struct SaveOutcome {
     update_channel_changed: bool,
     next_theme: Option<String>,
     next_visible_tabs: Option<Vec<Value>>,
+    next_window_close_action: Option<String>,
     seasonal_updated: bool,
     icon_style_changed: Option<String>,
     did_sync_locale: bool,

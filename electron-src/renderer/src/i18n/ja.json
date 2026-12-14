@@ -947,6 +947,14 @@
     "dismiss": "今回のゲーム起動中は非表示",
     "restartError": "GSM を再起動できませんでした。GSM を終了し、ショートカットから「管理者として実行」を選ぶこともできます。"
   },
+  "lunaAlreadyAttached": {
+    "title": "LunaHook はすでに {game} にアタッチされています",
+    "titlePreloaded": "{game} にはすでにテキストフックが読み込まれています",
+    "description": "LunaHook は {game} にすでに注入されていると報告しました。台詞を取得できない場合は、他に起動している Luna のセッションを終了してください。それでも取得できない場合は、セーブしてゲームを再起動してから、もう一度お試しください。",
+    "descriptionPreloaded": "{game} にはすでにテキストフック（{modules}）が読み込まれています。LunaHook が切断されたり、台詞を取得できなかったりする場合は、セーブしてゲームを再起動し、最初に LunaHook を起動してください。",
+    "openTextHook": "テキストフックを開く",
+    "dismiss": "閉じる"
+  },
   "gameBackground": {
     "title": "ゲームフック（実験的）",
     "help": "このシーンでキャプチャするゲーム用の小さな Windows フックです。設定は実行ファイルごとに保存されます。",
@@ -1053,6 +1061,115 @@
       "timeHours": "{n} 時間前",
       "timeDays": "{n} 日前"
     },
+    "activity": {
+      "title": "アクティビティ",
+      "historyButton": "履歴",
+      "emptyHint": "クリックして最近のアクティビティを表示",
+      "dialogTitle": "アクティビティ履歴",
+      "dialogSubtitle": "OCR・テキストフック・マイニングの現在の状態と最近のイベントを表示します。",
+      "clear": "クリア",
+      "close": "閉じる",
+      "empty": "アクティビティイベントはまだ記録されていません。",
+      "emptyFiltered": "このカテゴリのイベントはまだありません。",
+      "filterAll": "すべて",
+      "openOcr": "OCR を開く",
+      "openTextHook": "テキストフックを開く",
+      "tracks": {
+        "ocr": "OCR",
+        "texthook": "テキストフック",
+        "intake": "テキストフッカー",
+        "mining": "マイニング"
+      },
+      "categories": {
+        "ocr": "OCR",
+        "texthook": "テキストフック",
+        "intake": "テキストフッカー",
+        "mining": "マイニング",
+        "obs": "OBS",
+        "overlay": "オーバーレイ",
+        "anki": "Anki",
+        "system": "システム"
+      },
+      "status": {
+        "ocrOff": "オフ",
+        "ocrScanning": "スキャン中",
+        "ocrScanningEngine": "スキャン中 ({engine})",
+        "ocrWatching": "テキスト待機中",
+        "ocrStabilizing": "テキスト安定化中…",
+        "ocrNoText": "テキスト待機中",
+        "ocrWaitingForTarget": "ゲームウィンドウ待機中",
+        "ocrWaitingForContext": "キャプチャ待機中",
+        "ocrNoCaptureArea": "キャプチャ領域未設定",
+        "ocrManualReady": "手動待機中",
+        "ocrScreenshotReady": "スクリーンショットモード",
+        "ocrPaused": "一時停止中",
+        "ocrError": "エラー",
+        "texthookOff": "オフ",
+        "texthookWaiting": "{engine} テキスト待機中",
+        "texthookSelectHook": "{engine}: フックを選択 ({count})",
+        "texthookActive": "{engine} 稼働中",
+        "texthookAttaching": "{engine} アタッチ中…",
+        "texthookLunaAlreadyAttached": "LunaHook はすでにアタッチ済み",
+        "intakeWaiting": "テキスト待機中",
+        "intakeWaitingSource": "テキスト待機中 ({source})",
+        "intakeListeningClipboard": "クリップボード監視中",
+        "intakeReceiving": "テキスト受信中",
+        "intakeReceivingSource": "テキスト受信中 ({source})",
+        "intakePaused": "一時停止中",
+        "miningReady": "準備完了",
+        "miningWaitingAnki": "Anki 接続待機中",
+        "miningStarting": "「{word}」をマイニング中…",
+        "miningStartingUnnamed": "カードをマイニング中…",
+        "miningReplay": "リプレイ保存中 ({word})…",
+        "miningMedia": "メディア抽出中 ({word})…",
+        "miningAi": "AI 翻訳中 ({word})…",
+        "miningConfirm": "確認待ち ({word})",
+        "miningAnki": "Anki 更新中 ({word})…",
+        "miningQueued": "{status} (+{more})"
+      },
+      "events": {
+        "ocrStartedAuto": "OCR を開始しました（自動）",
+        "ocrStartedManual": "OCR を開始しました（手動）",
+        "ocrStartedSsOnly": "OCR を開始しました（スクリーンショット専用）",
+        "ocrStopped": "OCR を停止しました",
+        "ocrPaused": "OCR を一時停止しました",
+        "ocrResumed": "OCR を再開しました",
+        "ocrReceivingText": "OCR でテキストを受信中",
+        "ocrManualCapture": "手動 OCR でテキストを取得しました",
+        "ocrWaitingForTarget": "OCR がゲームウィンドウを待機しています",
+        "ocrNoCaptureArea": "OCR のキャプチャ領域が設定されていません",
+        "ocrError": "OCR エラー",
+        "texthookAttached": "{engine} を {game} にアタッチしました",
+        "texthookStopped": "{engine} を切り離しました",
+        "texthookHookSelected": "フックを選択しました: {hook}",
+        "texthookReceivingText": "{engine} でテキストを受信中",
+        "texthookLunaAlreadyInjected": "LunaHook はすでに {game} にアタッチされています",
+        "texthookPreloadedHooks": "{game} にはすでにテキストフックが読み込まれています",
+        "texthookError": "テキストフックエラー",
+        "intakePaused": "テキスト受信を一時停止しました",
+        "intakeResumed": "テキスト受信を再開しました",
+        "intakeReceiving": "{source} からテキストを受信中",
+        "wsConnected": "{source} に接続しました",
+        "wsDisconnected": "{source} から切断されました",
+        "miningStarted": "「{word}」のマイニングを開始しました",
+        "miningStartedUnnamed": "マイニングを開始しました",
+        "miningCompleted": "「{word}」をマイニングしました",
+        "miningCompletedUnnamed": "カードを更新しました",
+        "miningCancelled": "「{word}」のカード確認をキャンセルしました",
+        "miningDeleted": "「{word}」の Anki ノートを削除しました",
+        "miningFailed": "マイニングに失敗しました",
+        "miningFieldMismatch": "{model} で Anki フィールドの不一致を検出しました",
+        "ankiConnected": "Anki に接続しました",
+        "ankiDisconnected": "Anki から切断されました",
+        "ankiBeaconConnected": "AnkiBeacon に接続しました",
+        "obsConnected": "OBS に接続しました",
+        "obsDisconnected": "OBS から切断されました",
+        "sceneChanged": "ゲームを {game} に切り替えました",
+        "overlayStarted": "オーバーレイを開始しました",
+        "overlayStopped": "オーバーレイを停止しました",
+        "gameElevated": "{game} は管理者として実行されています"
+      }
+    },
     "obs": {
       "title": "アクティブなゲームキャプチャ",
       "required": "必須",
@@ -1136,12 +1253,6 @@
       "overlayPlatformWarning": "このプラットフォームでのオーバーレイサポートは実験的です。",
       "overlayWiki": "オーバーレイ設定ガイド"
     },
-    "support": {
-      "text": "GSMを支援する",
-      "githubSponsors": "GitHub Sponsors（推奨）",
-      "kofi": "Ko-fi",
-      "githubStar": "GitHubでスターを付ける（無料）"
-    },
     "ankiBeacon": {
       "statusMissing": "AnkiBeacon ⚠️",
       "tooltipConnected": "AnkiBeaconが実行中です。GSMはバックグラウンドでポーリングせず、新しいカード通知を受け取ります。",
@@ -1178,7 +1289,42 @@
     },
     "header": {
       "github": "GitHub",
-      "discord": "Discord"
+      "discord": "Discord",
+      "support": "GSMを支援する"
+    },
+    "support": {
+      "githubSponsors": "GitHub Sponsors（推奨）",
+      "kofi": "Ko-fi",
+      "githubStar": "GitHubでスターを付ける（無料）"
+    },
+    "titlebar": {
+      "menu": "アプリメニュー",
+      "minimize": "最小化",
+      "maximize": "最大化",
+      "restore": "元のサイズに戻す",
+      "close": "閉じる",
+      "minimizeToTray": "システムトレイに最小化",
+      "exitGsm": "GSM を終了",
+      "updateGsm": "GSM を更新",
+      "openFolder": "GSM フォルダを開く",
+      "restartAsAdmin": "管理者として再起動",
+      "docs": "ドキュメントを開く",
+      "whatsChanged": "更新内容",
+      "exportDebug": "デバッグパッケージを出力",
+      "devPreviewUpdate": "更新履歴をプレビュー",
+      "devClearPreview": "更新プレビューをクリア",
+      "devReload": "UI を再読み込み",
+      "devtools": "開発者ツールを切り替え",
+      "quit": "終了"
+    },
+    "closePrompt": {
+      "title": "GSM をシステムトレイで実行し続けますか？",
+      "description": "GSM はテキストキャプチャ、オーバーレイ、マイニングのためにバックグラウンドで動作し続けます。システムトレイアイコンからいつでも再表示または終了できます。",
+      "remember": "選択を記憶する",
+      "changeLater": "この設定は設定画面からいつでも変更できます。",
+      "minimizeToTray": "トレイに最小化",
+      "exitGsm": "GSM を終了",
+      "cancel": "キャンセル"
     },
     "update": {
       "available": "更新があります",
@@ -1191,8 +1337,25 @@
       "installing": "更新中…",
       "installingDescription": "更新をダウンロードしています。準備ができると GSM が再起動します。",
       "installFailed": "更新をインストールできませんでした。再試行するか、「今はしない」を選択してください。",
-      "notesUnavailable": "リリースノートを読み込めませんでした。再試行するか、このまま更新をインストールできます。",
-      "changed": "利用可能な更新が変わりました。この画面を閉じて開き直し、最新のリリースを確認してください。"
+      "notesUnavailable": "リリースノートを読み込めませんでした。再試行するか、このままアップデートをダウンロードできます。",
+      "changed": "利用可能な更新が変わりました。この画面を閉じて開き直し、最新のリリースを確認してください。",
+      "downloadDescription": "GSMを使い続けながらバックグラウンドでアップデートをダウンロードし、準備ができたら再起動して適用できます。",
+      "download": "アップデートをダウンロード",
+      "downloading": "ダウンロード中…",
+      "downloadingShort": "ダウンロード中 {percent}%",
+      "downloadingProgress": "ダウンロード中… {percent}%",
+      "downloadingTitle": "アップデートをダウンロード中…",
+      "downloadingDescription": "ダウンロード中もこのウィンドウを閉じてGSMを使い続けられます。",
+      "downloadingTooltip": "アップデート {version} をダウンロード中… クリックして進行状況を表示。",
+      "hideInBackground": "バックグラウンドで続行",
+      "readyTitle": "インストールの準備完了",
+      "readyDescription": "バージョン {version} のダウンロードと検証が完了しました。今すぐGSMを再起動して適用できます。",
+      "readyTooltip": "アップデート {version} の準備が完了しました。クリックして再起動し、インストールします。",
+      "restartToUpdate": "再起動してアップデート",
+      "restarting": "再起動中…",
+      "restartingTitle": "再起動してアップデート中…",
+      "restartingDescription": "GSMサービスを終了してインストーラーを起動しています…",
+      "downloadFailed": "アップデートをダウンロードできませんでした。接続を確認して再試行してください。"
     },
     "stats": {
       "loading": "GSM統計の読み込みを待機中..."
@@ -1841,6 +2004,10 @@
       "startMinimized": "コンソール最小化で起動:",
       "runOverlayOnStartup": "起動時にオーバーレイを実行:",
       "quitOnWindowClose": "ウィンドウを閉じたときにGSMを終了:",
+      "windowCloseAction": "ウィンドウを閉じるときの動作:",
+      "windowCloseActionAsk": "毎回確認する",
+      "windowCloseActionTray": "システムトレイに最小化",
+      "windowCloseActionQuit": "GSM を終了",
       "textCaptureWizard": "キャプチャ設定後にテキストキャプチャウィザードを表示:"
     },
     "visibility": {
@@ -1850,7 +2017,8 @@
       "tabStats": "統計",
       "tabPython": "Python",
       "tabConsole": "コンソール",
-      "statsTarget": "統計ターゲット:"
+      "statsTarget": "統計ターゲット:",
+      "statsView": "統計のデフォルト表示:"
     },
     "updates": {
       "title": "アップデート",
@@ -1874,7 +2042,8 @@
       "releaseNotesUnavailable": "選択したアップデートのリリースノートは利用できません。",
       "updateNow": "今すぐアップデート",
       "updating": "アップデート中...",
-      "unknown": "不明"
+      "unknown": "不明",
+      "readyToInstall": "インストール準備完了"
     },
     "backup": {
       "title": "バックアップと復元",
@@ -3344,9 +3513,11 @@
     },
     "noDefinition": "見つかりませんでした。語を選択するか、辞書を開いて検索してください。",
     "openDictionary": "辞書を開いてカードを作成",
-    "selected": "{count}件をマイニング用に選択",
+    "selectedOne": "Yomitanでカードを作成して{count}行をマイニング",
+    "selected": "Yomitanでカードを作成して{count}行をマイニング",
     "clearSelection": "解除",
     "createMedia": "メディアを作成",
+    "createMediaTooltip": "Ankiカードを作成せずにメディアフォルダを保存",
     "sessionStats": {
       "label": "セッション",
       "ariaLabel": "現在のセッション統計",
@@ -3360,14 +3531,148 @@
       "tooltipCardOne": "{count}枚マイニング済み",
       "tooltipCards": "{count}枚マイニング済み"
     },
-    "following": "最新を追従",
-    "follow": "最新を表示",
-    "newLines": "新着{count}行",
     "requested": "GSMにリクエストを送信しました。",
     "clipSaved": "クリップを保存しました。",
     "audioError": "音声を再生できませんでした。リプレイの有効期間内に再試行してください。",
     "audioTimeout": "音声の準備がタイムアウトしました。OBSのリプレイ録画を確認してください。",
     "actionFailed": "操作を完了できませんでした。",
     "historyUnavailable": "この端末に読書履歴を保存できませんでした。"
+  },
+  "stats": {
+    "loading": "統計を読み込み中…",
+    "waiting": "GSMの統計の読み込みを待っています…",
+    "stale": "統計を更新できませんでした。GSMが再試行する間、最後に読み込んだデータを表示しています。",
+    "toolbar": {
+      "view": "統計の表示",
+      "desktop": "デスクトップ",
+      "web": "Webアプリ",
+      "temporary": "このタブを離れるまで表示します。",
+      "makeDefault": "デフォルトにする",
+      "refresh": "統計を更新",
+      "openBrowser": "ブラウザで開く"
+    },
+    "settings": {
+      "title": "統計の設定",
+      "defaultView": "統計タブを開いたときの表示",
+      "desktopOption": "デスクトップ統計",
+      "desktopHint": "概要、ヒートマップ、読書統計を内蔵表示",
+      "webOption": "Webアプリ",
+      "webHint": "統計Webアプリをこのタブ内で表示",
+      "webPage": "Webアプリのページ"
+    },
+    "duration": {
+      "minutes": "{m}分",
+      "hours": "{h}時間",
+      "hoursMinutes": "{h}時間{m}分"
+    },
+    "units": {
+      "perHour": "{value}/時",
+      "characters": "{value}文字"
+    },
+    "game": {
+      "current": "読書中",
+      "lastPlayed": "最後にプレイ",
+      "none": "まだゲームがありません。読み始めると現在のゲームがここに表示されます。",
+      "unknown": "不明なゲーム",
+      "completed": "完了",
+      "completion": "進捗",
+      "completionValue": "{percent}% · {read} / {total}",
+      "characters": "文字数",
+      "time": "読書時間",
+      "speed": "速度",
+      "cards": "作成したカード",
+      "started": "開始日",
+      "lastRead": "最終読書日",
+      "showMore": "もっと見る",
+      "showLess": "閉じる",
+      "recent": "過去30日間"
+    },
+    "today": {
+      "title": "今日",
+      "characters": "文字数",
+      "time": "時間",
+      "speed": "速度",
+      "sessions": "セッション"
+    },
+    "heatmap": {
+      "label": "読書アクティビティ",
+      "dayStreak": "日連続",
+      "longest": "最長",
+      "days": "{count}日",
+      "daysRead": "読書日数",
+      "metric": "指標",
+      "pastYear": "過去1年",
+      "older": "前へ",
+      "newer": "次へ",
+      "summaryPast": "過去{weeks}週間で{count}日読書",
+      "summaryYear": "{year}年に{count}日読書",
+      "less": "少",
+      "more": "多",
+      "cellTitle": "{date}: {chars}文字 · {time}",
+      "cellEmpty": "{date}: 読書なし"
+    },
+    "metric": {
+      "characters": "文字数",
+      "time": "時間"
+    },
+    "range": {
+      "label": "期間",
+      "groupCalendar": "カレンダー",
+      "groupRolling": "過去期間",
+      "today": "今日",
+      "thisWeek": "今週",
+      "thisMonth": "今月",
+      "thisYear": "今年",
+      "week": "過去7日間",
+      "month": "過去30日間",
+      "year": "過去365日間",
+      "all": "全期間",
+      "custom": "日付を選択",
+      "customOption": "カスタム期間",
+      "from": "開始",
+      "to": "終了",
+      "titleToday": "今日",
+      "titleThisWeek": "今週",
+      "titleThisMonth": "今月",
+      "titleThisYear": "今年",
+      "titleWeek": "過去7日間",
+      "titleMonth": "過去30日間",
+      "titleYear": "過去365日間",
+      "titleAll": "全期間",
+      "titleCustom": "{start} – {end}",
+      "empty": "この期間の読書記録はありません。",
+      "breakdownError": "この内訳を読み込めませんでした。"
+    },
+    "cards": {
+      "characters": "文字数",
+      "time": "読書時間",
+      "speed": "速度",
+      "speedSub": "1時間あたりの文字数",
+      "daysRead": "読書日数",
+      "daysReadSub": "{total}日中",
+      "perReadDay": "読書日1日あたり{value}"
+    },
+    "charts": {
+      "perDay": "日ごと",
+      "perWeek": "週ごと",
+      "perMonth": "月ごと",
+      "speed": "速度",
+      "speedOverall": "全体 {value}/時",
+      "timeOfDay": "時間帯",
+      "mostlyAround": "主に{hour}頃",
+      "noHourly": "この期間の時間帯データはまだありません。",
+      "today": "今日",
+      "barTitle": "{label}: {value}"
+    },
+    "games": {
+      "title": "ゲーム",
+      "count": "{count}本",
+      "empty": "この期間に読んだゲームはありません。",
+      "game": "ゲーム",
+      "characters": "文字数",
+      "time": "時間",
+      "speed": "速度",
+      "lastRead": "最終読書日"
+    }
   }
 }

@@ -333,8 +333,7 @@ async fn launch_yuzu_game_by_id(
 
 fn open_game_config_window(app: &AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("game-config") {
-        let _ = existing.show();
-        let _ = existing.set_focus();
+        let _ = crate::desktop_state::focus_window(&existing);
         return Ok(());
     }
     let desktop = app.state::<crate::desktop_state::DesktopState>();
@@ -365,7 +364,7 @@ fn open_game_config_window(app: &AppHandle) -> Result<(), String> {
     let win = crate::dictionary_host::apply_profile_data_directory(builder, &overlay_data)?
         .build()
         .map_err(|e| format!("Failed opening game config window: {e}"))?;
-    let _ = win.show();
+    let _ = crate::desktop_state::focus_window(&win);
     Ok(())
 }
 

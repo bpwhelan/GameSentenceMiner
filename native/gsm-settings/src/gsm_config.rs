@@ -297,6 +297,30 @@ pub fn desktop_preferences_snapshot(preferences: &Preferences) -> Result<Value> 
     })
 }
 
+pub fn normalize_window_close_action(value: &str) -> Option<&'static str> {
+    match value {
+        "ask" => Some("ask"),
+        "tray" => Some("tray"),
+        "quit" => Some("quit"),
+        _ => None,
+    }
+}
+
+pub fn resolve_window_close_action(doc: &Value) -> &'static str {
+    if let Some(action) = doc
+        .get("windowCloseAction")
+        .and_then(Value::as_str)
+        .and_then(normalize_window_close_action)
+    {
+        return action;
+    }
+    if read_bool(doc, "quitOnWindowClose", false) {
+        "quit"
+    } else {
+        "ask"
+    }
+}
+
 /// Builds the full `settings.getSettings` payload matching Electron `ui/settings.ts`.
 pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Path) -> Result<Value> {
     let doc = desktop_preferences_snapshot(preferences)?;
@@ -328,6 +352,7 @@ pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Pa
         Some("advanced") => "advanced",
         _ => "basic",
     };
+    let window_close_action = resolve_window_close_action(&doc);
 
     Ok(json!({
         "autoUpdateGSMApp": read_bool(&doc, "autoUpdateGSMApp", false),
@@ -337,10 +362,15 @@ pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Pa
         "customPythonPackage": doc.get("customPythonPackage").and_then(Value::as_str).unwrap_or("GameSentenceMiner"),
         "runOverlayOnStartup": read_bool(&doc, "runOverlayOnStartup", false),
         "runOverlayWithActiveGame": read_bool(&doc, "runOverlayWithActiveGame", false),
-        "quitOnWindowClose": read_bool(&doc, "quitOnWindowClose", false),
+        "windowCloseAction": window_close_action,
+        "quitOnWindowClose": window_close_action == "quit",
         "textCaptureWizardEnabled": read_bool(&doc, "textCaptureWizardEnabled", true),
         "visibleTabs": visible_tabs,
         "statsEndpoint": read_string(&doc, "statsEndpoint", "overview"),
+        "statsView": match doc.get("statsView").and_then(Value::as_str) {
+            Some("webapp") => "webapp",
+            _ => "native",
+        },
         "databaseBackupEnabled": doc.get("databaseBackupEnabled").and_then(Value::as_bool).unwrap_or(true),
         "databaseBackupDirectory": doc.get("databaseBackupDirectory").and_then(Value::as_str).unwrap_or("").trim(),
         "databaseBackupRetentionCount": retention,
@@ -489,5 +519,36 @@ mod tests {
         assert_eq!(snap["textCaptureWizardEnabled"], json!(true));
         assert_eq!(snap["consoleMode"], json!("simple"));
         assert_eq!(snap["uiMode"], json!("basic"));
+        assert_eq!(snap["windowCloseAction"], json!("ask"));
+        assert_eq!(snap["quitOnWindowClose"], json!(false));
+    }
+
+    #[test]
+    fn resolves_window_close_action_from_legacy_and_explicit_preferences() {
+        assert_eq!(resolve_window_close_action(&json!({})), "ask");
+        assert_eq!(
+            resolve_window_close_action(&json!({"quitOnWindowClose": false})),
+            "ask"
+        );
+        assert_eq!(
+            resolve_window_close_action(&json!({"quitOnWindowClose": true})),
+            "quit"
+        );
+        assert_eq!(
+            resolve_window_close_action(&json!({"windowCloseAction": "tray", "quitOnWindowClose": true})),
+            "tray"
+        );
+        assert_eq!(
+            resolve_window_close_action(&json!({"windowCloseAction": "ask", "quitOnWindowClose": true})),
+            "ask"
+        );
+        assert_eq!(
+            resolve_window_close_action(&json!({"windowCloseAction": "quit", "quitOnWindowClose": false})),
+            "quit"
+        );
+        assert_eq!(
+            resolve_window_close_action(&json!({"windowCloseAction": "invalid", "quitOnWindowClose": true})),
+            "quit"
+        );
     }
 }

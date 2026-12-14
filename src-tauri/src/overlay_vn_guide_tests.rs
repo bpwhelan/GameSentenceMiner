@@ -515,3 +515,81 @@ async fn unavailable_update_source_preserves_the_playable_cached_guide() {
     assert_eq!(state["index"], 2);
     assert_eq!(state["text"], "進む");
 }
+
+#[tokio::test]
+async fn follow_window_and_scale_with_window_default_on_and_scale_hud_layout() {
+    let (_dir, mut ctrl, mut settings) = setup("always").await;
+    let snap = ctrl.snapshot();
+    assert_eq!(snap["followWindow"], true);
+    assert_eq!(snap["scaleWithWindow"], true);
+    assert_eq!(snap["anchor"], "top-left");
+
+    // 2560x1440 (and larger) keeps max 1.0 scale and full original dimensions.
+    let qhd = compute_vn_guide_hud_layout(0, 0, 2560, 1440, &snap);
+    assert_eq!(qhd.scale, 1.0);
+    assert_eq!((qhd.x, qhd.y, qhd.width, qhd.height), (18, 18, 400, 246));
+
+    // 1920x1080 scales cleanly to 0.75x.
+    let fhd = compute_vn_guide_hud_layout(0, 0, 1920, 1080, &snap);
+    assert_eq!(fhd.scale, 0.75);
+    assert_eq!((fhd.x, fhd.y, fhd.width, fhd.height), (14, 14, 300, 185));
+
+    // 1280x720 and 800x600 clamp at the readable 0.55x floor.
+    let hd = compute_vn_guide_hud_layout(100, 50, 1280, 720, &snap);
+    assert_eq!(hd.scale, 0.55);
+    assert_eq!((hd.x, hd.y, hd.width, hd.height), (110, 60, 220, 146));
+
+    let small = compute_vn_guide_hud_layout(200, 100, 800, 600, &snap);
+    assert_eq!(small.scale, 0.55);
+    assert_eq!((small.x, small.y, small.width, small.height), (210, 110, 220, 146));
+
+    // Corner presets and normalized custom anchors position cleanly inside the target area.
+    let mut tr = snap.clone();
+    tr["anchor"] = json!("top-right");
+    let tr_layout = compute_vn_guide_hud_layout(100, 50, 1920, 1080, &tr);
+    assert_eq!((tr_layout.x, tr_layout.y), (1706, 64));
+
+    let mut bl = snap.clone();
+    bl["anchor"] = json!("bottom-left");
+    let bl_layout = compute_vn_guide_hud_layout(100, 50, 1920, 1080, &bl);
+    assert_eq!((bl_layout.x, bl_layout.y), (114, 931));
+
+    let mut br = snap.clone();
+    br["anchor"] = json!("bottom-right");
+    let br_layout = compute_vn_guide_hud_layout(100, 50, 1920, 1080, &br);
+    assert_eq!((br_layout.x, br_layout.y), (1706, 931));
+
+    let mut custom = snap.clone();
+    custom["anchor"] = json!("custom");
+    custom["customX"] = json!(0.5);
+    custom["customY"] = json!(0.5);
+    let custom_layout = compute_vn_guide_hud_layout(100, 50, 1920, 1080, &custom);
+    assert_eq!((custom_layout.x, custom_layout.y), (910, 498));
+
+    // Converting dragged coordinates back to normalized ratios round-trips cleanly.
+    let (rx, ry) = normalize_vn_guide_custom_anchor(
+        100.0,
+        50.0,
+        1920.0,
+        1080.0,
+        custom_layout.width as f64,
+        custom_layout.height as f64,
+        14.0,
+        custom_layout.x as f64,
+        custom_layout.y as f64,
+    );
+    assert!((rx - 0.5).abs() < 0.002, "expected rx near 0.5, got {rx}");
+    assert!((ry - 0.5).abs() < 0.002, "expected ry near 0.5, got {ry}");
+
+    // Turning off scaling restores full 1.0x dimensions even on a small window.
+    settings.insert("vnGuideFollowWindow".into(), json!(false));
+    settings.insert("vnGuideScaleWithWindow".into(), json!(false));
+    settings.insert("vnGuideAnchor".into(), json!("bottom-right"));
+    let updated = ctrl.configure(&settings, false).await;
+    assert_eq!(updated["followWindow"], false);
+    assert_eq!(updated["scaleWithWindow"], false);
+    assert_eq!(updated["anchor"], "bottom-right");
+    let unscaled = compute_vn_guide_hud_layout(200, 100, 800, 600, &updated);
+    assert_eq!(unscaled.scale, 1.0);
+    assert_eq!((unscaled.x, unscaled.y, unscaled.width, unscaled.height), (582, 436, 400, 246));
+}

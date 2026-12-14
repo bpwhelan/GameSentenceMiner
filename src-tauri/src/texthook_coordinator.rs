@@ -463,11 +463,25 @@ pub fn on_texthook_event(app: &AppHandle, event: &str, mut data: Value) {
 
     if event == "texthook.status" {
         let running = data["running"] == true;
+        crate::activity_feed::texthook_status(app, &data);
         sync_intake_activity(app);
         if !running {
             crate::game_privileges::set_target(app, "texthook", None);
             crate::auto_launcher::notify_signal(app);
         }
+    } else if event == "texthook.hookSelected" {
+        let hook_name = data["profile"]["hookFunction"]
+            .as_str()
+            .or_else(|| data["profile"]["hookId"].as_str())
+            .unwrap_or("");
+        crate::activity_feed::texthook_hook_selected(app, hook_name);
+    } else if event == "texthook.agentError" {
+        let err = data["message"]
+            .as_str()
+            .or_else(|| data["error"].as_str())
+            .or_else(|| data.as_str())
+            .unwrap_or("");
+        crate::activity_feed::texthook_error(app, err);
     }
 
     match event {
@@ -530,11 +544,19 @@ pub fn on_agent_event(app: &AppHandle, event: &str, mut data: Value, detached: b
 
     if event == "texthook.status" {
         let running = data["running"] == true;
+        crate::activity_feed::texthook_status(app, &data);
         sync_intake_activity(app);
         if !running {
             crate::game_privileges::set_target(app, "texthook", None);
             crate::auto_launcher::notify_signal(app);
         }
+    } else if event == "texthook.agentError" {
+        let err = data["message"]
+            .as_str()
+            .or_else(|| data["error"].as_str())
+            .or_else(|| data.as_str())
+            .unwrap_or("");
+        crate::activity_feed::texthook_error(app, err);
     }
 
     match event {
@@ -550,6 +572,7 @@ pub fn on_agent_event(app: &AppHandle, event: &str, mut data: Value, detached: b
 }
 
 pub fn on_texthook_processed(app: &AppHandle, data: Value) {
+    crate::activity_feed::texthook_text_received(app);
     emit_to_desktop_windows(app, "texthook.processed", &[data]);
 }
 
@@ -598,6 +621,7 @@ pub fn on_texthook_log_error(app: &AppHandle, message: &str) {
         .as_millis() as u64;
     let tagged = crate::desktop_log::ensure_origin("rust:texthook-coordinator", message);
     crate::desktop_log::error(app, "texthook-coordinator", message);
+    crate::activity_feed::texthook_error(app, message);
     emit_to_desktop_windows(
         app,
         "texthook.log",
@@ -1234,7 +1258,9 @@ pub async fn stop_session(app: &AppHandle, internal: bool) -> Result<Value, Stri
     if !internal {
         crate::auto_launcher::notify_texthook_user_stop(app);
     }
-    emit_to_desktop_windows(app, "texthook.status", &[get_status_snapshot(app)]);
+    let snapshot = get_status_snapshot(app);
+    crate::activity_feed::texthook_status(app, &snapshot);
+    emit_to_desktop_windows(app, "texthook.status", &[snapshot]);
     Ok(json!({ "success": true }))
 }
 

@@ -308,6 +308,7 @@ pub fn focus_window(window: &WebviewWindow) -> Result<(), String> {
     #[cfg(windows)]
     {
         crate::window_platform::apply(window, "focus", &Value::Null)?;
+        let _ = window.set_focus();
     }
     #[cfg(not(windows))]
     {
@@ -376,6 +377,9 @@ pub fn open_docs_window(
         }
     });
     let _ = built.hide_menu();
+    if std::env::var_os("GSM_SMOKE_TEST").is_none() {
+        let _ = focus_window(&built);
+    }
     Ok(())
 }
 

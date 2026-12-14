@@ -278,9 +278,16 @@ pub(crate) fn open_overlay(app: &AppHandle) {
 }
 
 pub(crate) async fn open(app: &AppHandle, options: Options) -> Result<Value, String> {
-    let _open = OPEN
-        .try_lock()
-        .map_err(|_| "An OCR area selector is already open.")?;
+    let Ok(_open) = OPEN.try_lock() else {
+        if let Some(window) = app
+            .webview_windows()
+            .into_iter()
+            .find_map(|(label, window)| label.starts_with("ocr-area-selector-").then_some(window))
+        {
+            let _ = crate::desktop_state::focus_window(&window);
+        }
+        return Ok(Value::Null);
+    };
     let title = if options.overlay {
         "Overlay OCR areas"
     } else if options.single {
@@ -359,8 +366,7 @@ pub(crate) async fn invoke(
             .await;
         if std::env::var_os("GSM_SMOKE_TEST").is_none() {
             if let Some(window) = app.get_webview_window(label) {
-                let _ = window.show();
-                let _ = window.set_focus();
+                let _ = crate::desktop_state::focus_window(&window);
             }
         }
         let initial = captured?;

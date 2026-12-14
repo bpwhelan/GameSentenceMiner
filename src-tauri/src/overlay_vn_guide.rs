@@ -3123,6 +3123,11 @@ pub struct VnGuideController {
     route_pref: String,
     mode: String,
     display_style: String,
+    follow_window: bool,
+    scale_with_window: bool,
+    anchor: String,
+    custom_x: f64,
+    custom_y: f64,
     auto_advance: bool,
     click_through_on_choice: bool,
     next_hotkey: String,
@@ -3161,6 +3166,11 @@ impl VnGuideController {
             route_pref: String::new(),
             mode: "auto".into(),
             display_style: "card".into(),
+            follow_window: true,
+            scale_with_window: true,
+            anchor: "top-left".into(),
+            custom_x: 0.0,
+            custom_y: 0.0,
             auto_advance: true,
             click_through_on_choice: true,
             next_hotkey: String::new(),
@@ -3319,6 +3329,11 @@ impl VnGuideController {
             "error": self.error,
             "mode": self.mode,
             "displayStyle": self.display_style,
+            "followWindow": self.follow_window,
+            "scaleWithWindow": self.scale_with_window,
+            "anchor": self.anchor,
+            "customX": self.custom_x,
+            "customY": self.custom_y,
             "sourceUrl": self.source_url,
             "checkingUpdates": self.checking_updates,
             "updateAvailable": self.update_available,
@@ -3380,6 +3395,33 @@ impl VnGuideController {
             .filter(|style| matches!(*style, "card" | "text"))
             .unwrap_or("card")
             .to_string();
+        self.follow_window =
+            settings.get("vnGuideFollowWindow").and_then(Value::as_bool) != Some(false);
+        self.scale_with_window =
+            settings.get("vnGuideScaleWithWindow").and_then(Value::as_bool) != Some(false);
+        self.anchor = settings
+            .get("vnGuideAnchor")
+            .and_then(Value::as_str)
+            .filter(|anchor| {
+                matches!(
+                    *anchor,
+                    "top-left" | "top-right" | "bottom-left" | "bottom-right" | "custom"
+                )
+            })
+            .unwrap_or("top-left")
+            .to_string();
+        self.custom_x = settings
+            .get("vnGuideCustomX")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        self.custom_y = settings
+            .get("vnGuideCustomY")
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
         self.auto_advance =
             settings.get("vnGuideAutoAdvance").and_then(Value::as_bool) != Some(false);
         self.click_through_on_choice =
@@ -3884,14 +3926,46 @@ impl VnGuideController {
     }
 }
 
-/// Compute exact HUD bounds from a target display work area (physical px or logical px matching display coords).
-pub fn compute_vn_guide_hud_bounds(
+pub const VN_GUIDE_SCALE_REF_WIDTH: f64 = 2560.0;
+pub const VN_GUIDE_SCALE_REF_HEIGHT: f64 = 1440.0;
+pub const VN_GUIDE_MIN_SCALE: f64 = 0.55;
+pub const VN_GUIDE_MAX_SCALE: f64 = 1.00;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VnGuideHudLayout {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub scale: f64,
+}
+
+/// Compute a proportional UI scale factor for the VN Guide HUD based on target area dimensions
+/// in logical pixels. Keeps the guide at its full (max) size at 2560x1440+ and shrinks cleanly
+/// on smaller windows down to `VN_GUIDE_MIN_SCALE`.
+pub fn compute_vn_guide_hud_scale(area_w: i32, area_h: i32, state: &Value) -> f64 {
+    if state.get("scaleWithWindow").and_then(Value::as_bool) == Some(false) {
+        return 1.0;
+    }
+    if area_w <= 0 || area_h <= 0 {
+        return 1.0;
+    }
+    let raw = (area_w as f64 / VN_GUIDE_SCALE_REF_WIDTH)
+        .min(area_h as f64 / VN_GUIDE_SCALE_REF_HEIGHT)
+        .clamp(VN_GUIDE_MIN_SCALE, VN_GUIDE_MAX_SCALE);
+    (raw * 100.0).round() / 100.0
+}
+
+/// Compute exact HUD bounds and scale factor from a target area in logical pixels.
+pub fn compute_vn_guide_hud_layout(
     area_x: i32,
     area_y: i32,
     area_w: i32,
     area_h: i32,
     state: &Value,
-) -> (i32, i32, i32, i32) {
+) -> VnGuideHudLayout {
+    let scale = compute_vn_guide_hud_scale(area_w, area_h, state);
+    let margin = (18.0 * scale).round() as i32;
     let logged = state.get("loggedChoice").is_some_and(Value::is_string);
     let plain = state.get("displayStyle").and_then(Value::as_str) == Some("text") && !logged;
     let save_notice = state.get("saveNotice").and_then(Value::as_bool) == Some(true);
@@ -3900,35 +3974,137 @@ pub fn compute_vn_guide_hud_bounds(
         .and_then(Value::as_array)
         .is_some_and(|a| !a.is_empty());
 
-    let width = (if plain { 600 } else { 400 }).min((area_w - 36).max(200));
-    let height = if logged {
-        96
+    let avail_w = (area_w - margin * 2).max(1);
+    let avail_h = (area_h - margin * 2).max(1);
+    let min_w = (200.0 * scale).round() as i32;
+    let base_w = ((if plain { 600.0 } else { 400.0 }) * scale).round() as i32;
+    let width = base_w.min(avail_w.max(min_w).min(area_w.max(1)));
+
+    let raw_height = if logged {
+        ((96.0 * scale).round() as i32).max(62)
     } else if !save_notice && state["chainEndIndex"].is_number() {
-        let chars_per_line = ((width - 36) / 22) as usize;
+        let pad_x = (36.0 * scale).round() as i32;
+        let char_w = (22.0 * scale).max(12.0);
+        let chars_per_line = (((width - pad_x).max(40) as f64) / char_w)
+            .floor()
+            .max(1.0) as usize;
         let lines: usize = state["text"]
             .as_str()
             .unwrap_or("")
             .lines()
             .map(|line| line.chars().count().div_ceil(chars_per_line).max(1))
             .sum();
-        let chrome = if plain {
-            6
+        let chrome_base = if plain {
+            6.0
         } else if has_saves {
-            208
+            208.0
         } else {
-            164
+            164.0
         };
-        (chrome + 32 * lines as i32).clamp(if plain { 40 } else { 216 }, (area_h - 36).max(216))
+        let chrome = (chrome_base * scale).round() as i32;
+        let line_h = (32.0 * scale).round().max(18.0) as i32;
+        let min_chain_h = if plain {
+            (40.0 * scale).round() as i32
+        } else {
+            ((216.0 * scale).round() as i32).max(134)
+        };
+        let max_chain_h = avail_h.max(min_chain_h);
+        (chrome + line_h * lines as i32).clamp(min_chain_h, max_chain_h)
     } else if plain {
-        300.min((area_h - 36).max(96))
+        ((300.0 * scale).round() as i32).min(avail_h.max(((96.0 * scale).round() as i32).max(64)))
     } else if save_notice {
-        176
+        ((176.0 * scale).round() as i32).max(112)
     } else if has_saves {
-        278
+        ((278.0 * scale).round() as i32).max(168)
     } else {
-        246
+        ((246.0 * scale).round() as i32).max(146)
     };
-    (area_x + 18, area_y + 18, width, height)
+
+    let height = raw_height.min(avail_h.max(64)).min(area_h.max(1));
+    let min_x = area_x + margin;
+    let max_x = (area_x + area_w - width - margin).max(min_x);
+    let min_y = area_y + margin;
+    let max_y = (area_y + area_h - height - margin).max(min_y);
+    let (x, y) = match state
+        .get("anchor")
+        .and_then(Value::as_str)
+        .unwrap_or("top-left")
+    {
+        "top-right" => (max_x, min_y),
+        "bottom-left" => (min_x, max_y),
+        "bottom-right" => (max_x, max_y),
+        "custom" => {
+            let rx = state
+                .get("customX")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            let ry = state
+                .get("customY")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            (
+                min_x + ((max_x - min_x) as f64 * rx).round() as i32,
+                min_y + ((max_y - min_y) as f64 * ry).round() as i32,
+            )
+        }
+        _ => (min_x, min_y),
+    };
+    VnGuideHudLayout {
+        x,
+        y,
+        width,
+        height,
+        scale,
+    }
+}
+
+/// Convert a placed VN Guide HUD top-left coordinate inside `(area_x, area_y, area_w, area_h)`
+/// into normalized `(0.0..=1.0, 0.0..=1.0)` ratios across the movable range inside the target area.
+pub fn normalize_vn_guide_custom_anchor(
+    area_x: f64,
+    area_y: f64,
+    area_w: f64,
+    area_h: f64,
+    width: f64,
+    height: f64,
+    margin: f64,
+    x: f64,
+    y: f64,
+) -> (f64, f64) {
+    let min_x = area_x + margin;
+    let max_x = (area_x + area_w - width - margin).max(min_x);
+    let min_y = area_y + margin;
+    let max_y = (area_y + area_h - height - margin).max(min_y);
+    let span_x = max_x - min_x;
+    let span_y = max_y - min_y;
+    let rx = if span_x > 0.5 {
+        ((x - min_x) / span_x).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let ry = if span_y > 0.5 {
+        ((y - min_y) / span_y).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((rx * 10_000.0).round() / 10_000.0, (ry * 10_000.0).round() / 10_000.0)
+}
+
+/// Compute exact HUD bounds from a target display work area (logical px).
+#[allow(dead_code)]
+pub fn compute_vn_guide_hud_bounds(
+    area_x: i32,
+    area_y: i32,
+    area_w: i32,
+    area_h: i32,
+    state: &Value,
+) -> (i32, i32, i32, i32) {
+    let layout = compute_vn_guide_hud_layout(area_x, area_y, area_w, area_h, state);
+    (layout.x, layout.y, layout.width, layout.height)
 }
 
 /// Validate a URL for the isolated `gsm-custom-page` overlay window.

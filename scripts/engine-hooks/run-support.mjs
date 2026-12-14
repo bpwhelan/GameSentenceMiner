@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 import frida, { ScriptRuntime } from 'frida';
 
-import { getEngineHookDecoder } from '../../dist/main/engine_hooks/decoders/index.js';
-import { deriveEngineLogicalCoordinateSpace } from '../../dist/main/engine_hooks/protocol.js';
-import { parseEngineHookManifest } from '../../dist/main/engine_hooks/support.js';
+import { getEngineHookDecoder } from './lib/decoders/index.ts';
+import { deriveEngineLogicalCoordinateSpace } from './lib/protocol.ts';
+import { parseEngineHookManifest } from './lib/support.ts';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..', '..');

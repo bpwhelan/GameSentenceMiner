@@ -1,0 +1,36 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { verifyVocrBundle } from '../../scripts/verify-vocr-package.mjs';
+import { includeSource } from '../../scripts/native-package-policy.mjs';
+
+const source = path.resolve('resources/assets/vocr');
+const temporary: string[] = [];
+async function makeTemp() {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-vocr-package-'));
+    temporary.push(directory);
+    return directory;
+}
+afterEach(async () => {
+    await Promise.all(temporary.splice(0).map(directory => fs.rm(directory, { recursive: true, force: true })));
+});
+
+describe('bundled faithful VOCR packaging', () => {
+    it('verifies source graphs and stages the manifest and notices for downloadable models', async () => {
+        expect(await verifyVocrBundle(source)).toEqual({ graphs: 5, bytes: 26307112 });
+        const directory = await makeTemp();
+        await fs.cp(source, directory, { recursive: true, filter: filename => includeSource(path.relative('.', filename)) });
+        expect(await verifyVocrBundle(directory, { downloadable: true })).toEqual({ graphs: 5, bytes: 0 });
+    });
+
+    it.each(['missing', 'damaged', 'extra', 'attribution'])('rejects %s packaged assets', async failure => {
+        const directory = await makeTemp();
+        await fs.cp(source, directory, { recursive: true });
+        if (failure === 'missing') await fs.unlink(path.join(directory, 'normal-faithful.onnx'));
+        if (failure === 'damaged') await fs.writeFile(path.join(directory, 'normal-faithful.onnx'), 'broken');
+        if (failure === 'extra') await fs.writeFile(path.join(directory, 'normal-fast.onnx'), 'unapproved');
+        if (failure === 'attribution') await fs.unlink(path.join(directory, 'COPYING'));
+        await expect(verifyVocrBundle(directory)).rejects.toThrow();
+    });
+});

@@ -3,7 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadingPane } from './ReadingPane';
-import { READER_PAGE_SIZE } from '../../lib/readerState';
+import { READER_FOLLOW_IDLE_RESUME_MS, READER_PAGE_SIZE } from '../../lib/readerState';
 
 class Socket {
   static instances: Socket[] = [];
@@ -425,13 +425,15 @@ describe('ReadingPane', () => {
     // Session dividers show cleanly without redundantly repeating the active game name.
     const dividers = Array.from(container.querySelectorAll('.reading-session')).map(el => el.textContent);
     expect(dividers).toEqual(['Previous session · Text only', 'Current session']);
-    // Reading toolbar controls should not show hover tooltips.
-    for (const btn of Array.from(container.querySelectorAll<HTMLButtonElement>('.reading-tools button'))) {
+    // Reading toolbar and line action buttons should not show hover tooltips.
+    for (const btn of Array.from(
+      container.querySelectorAll<HTMLButtonElement>('.reading-tools button, .reading-line-actions button'),
+    )) {
       expect(btn.hasAttribute('data-tip')).toBe(false);
     }
   });
 
-  it('keeps romaji and hiragana search matches on kanji lines using their stored readings', async () => {
+  it('keeps romaji and hiragana search matches on kanji lines and highlights matched words', async () => {
     invoke.mockImplementation(async (channel: string, arg?: any) => {
       if (channel === 'reader.connection') {
         return { websocketUrl: 'ws://localhost:9000', baseUrl: 'http://localhost:9000', storageKey: 'reader-test' };
@@ -448,6 +450,14 @@ describe('ReadingPane', () => {
                 capturedAt: '2026-01-01T10:00:00.000Z',
                 timestamp: 1000,
                 rowid: 1,
+              },
+              {
+                id: 'k3',
+                text: 'てきとうにやる',
+                scene: 'Steins;Gate',
+                capturedAt: '2026-01-01T10:02:00.000Z',
+                timestamp: 1120,
+                rowid: 3,
               },
             ],
             hasMore: false,
@@ -474,6 +484,14 @@ describe('ReadingPane', () => {
               timestamp: 1060,
               rowid: 2,
             },
+            {
+              id: 'k3',
+              text: 'てきとうにやる',
+              scene: 'Steins;Gate',
+              capturedAt: '2026-01-01T10:02:00.000Z',
+              timestamp: 1120,
+              rowid: 3,
+            },
           ],
           hasMore: false,
           nextCursor: null,
@@ -491,6 +509,9 @@ describe('ReadingPane', () => {
       );
       await flush();
     });
+
+    // No highlights before searching
+    expect(container.querySelectorAll('.reading-search-highlight')).toHaveLength(0);
 
     const searchBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Find in textfeed"]');
     expect(searchBtn).toBeInstanceOf(HTMLButtonElement);
@@ -510,10 +531,23 @@ describe('ReadingPane', () => {
     });
 
     const matched = Array.from(container.querySelectorAll('.reading-text')).map(el => el.textContent);
-    expect(matched).toEqual(['それは適当に選んだ']);
+    expect(matched).toEqual(['それは適当に選んだ', 'てきとうにやる']);
+    const marks = Array.from(container.querySelectorAll('.reading-text mark.reading-search-highlight')).map(
+      el => el.textContent,
+    );
+    expect(marks).toEqual(['適当', 'てきとう']);
+
+    // Clearing the query removes all highlights
+    await act(async () => {
+      nativeSetter.call(input!, '');
+      input!.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 200));
+      await flush();
+    });
+    expect(container.querySelectorAll('.reading-search-highlight')).toHaveLength(0);
   });
 
-  it('keeps the hover toolbar in flow beside or below text and supports full-height draggable checkbox selection', async () => {
+  it('keeps line controls condensed without source metadata and supports full-height draggable checkbox selection', async () => {
     let serverSelected = new Set<string>();
     const selectCalls: Array<{ updates: Array<{ id: string; checked: boolean }> }> = [];
     invoke.mockImplementation(async (channel: string, arg?: any, payload?: any) => {
@@ -552,6 +586,7 @@ describe('ReadingPane', () => {
             session_id: 'live',
             text: `台詞 ${i}`,
             scene: 'Steins;Gate',
+            source_display_name: 'Agent · Steins;Gate',
             stream_sequence: i,
             revision: 1,
             state: 'provisional',
@@ -564,10 +599,16 @@ describe('ReadingPane', () => {
     const rows = Array.from(container.querySelectorAll<HTMLElement>('.reading-line'));
     expect(rows).toHaveLength(4);
 
-    // Toolbar lives in flow inside .reading-line-body > .reading-line-controls (sibling of .reading-text-block).
+    // Controls live in a compact right-side gutter with a subtle trigger cue and action-only floating toolbar.
     const firstBody = rows[0].querySelector('.reading-line-body')!;
     expect(firstBody.querySelector(':scope > .reading-text-block')).not.toBeNull();
-    expect(firstBody.querySelector(':scope > .reading-line-controls > .reading-line-toolbar')).not.toBeNull();
+    const firstControls = firstBody.querySelector(':scope > .reading-line-controls')!;
+    expect(firstControls).not.toBeNull();
+    expect(firstControls.querySelector(':scope > .reading-line-trigger')).not.toBeNull();
+    const firstToolbar = firstControls.querySelector(':scope > .reading-line-toolbar')!;
+    expect(firstToolbar).not.toBeNull();
+    expect(firstToolbar.querySelector('.reading-line-toolbar__meta')).toBeNull();
+    expect(firstToolbar.textContent).toBe('');
 
     // Checkbox is wrapped in a full-height .reading-line-select label cell.
     const selectCells = rows.map(row => row.querySelector<HTMLLabelElement>(':scope > label.reading-line-select')!);
@@ -581,13 +622,18 @@ describe('ReadingPane', () => {
     });
     expect(list.classList.contains('is-drag-selecting')).toBe(true);
     expect(checkboxes.map(cb => cb.checked)).toEqual([true, false, false, false]);
+    expect(container.querySelector('.reading-selection-copy')?.textContent).toBe(
+      'Create a card with Yomitan to mine 1 line',
+    );
     expect(selectCalls).toHaveLength(0);
 
     await act(async () => {
       rows[2].dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientY: 110 }));
     });
     expect(checkboxes.map(cb => cb.checked)).toEqual([true, true, true, false]);
-    expect(container.querySelector('.reading-selection')?.textContent).toContain('3');
+    expect(container.querySelector('.reading-selection-copy')?.textContent).toBe(
+      'Create a card with Yomitan to mine 3 lines',
+    );
 
     // Dragging back up to row 2 reverts row 3 before committing.
     await act(async () => {
@@ -667,5 +713,296 @@ describe('ReadingPane', () => {
     expect(selectCalls).toHaveLength(3);
     expect(selectCalls[2].updates).toEqual([{ id: 'l4', checked: true }]);
     expect(checkboxes[3].checked).toBe(true);
+  });
+
+  it('keeps bottom pinned on resize, omits Follow latest, and yanks to bottom on next line after scroll inactivity', async () => {
+    vi.useFakeTimers();
+    try {
+      const callbacks: Array<() => void> = [];
+      class MockResizeObserver {
+        private cb: () => void;
+        constructor(cb: () => void) {
+          this.cb = cb;
+          callbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+      await act(async () => {
+        root.render(
+          <ReadingPane active focus={false} gameName="Steins;Gate" onToggleFocus={() => {}} onOpenBrowser={() => {}} />,
+        );
+        await flush();
+      });
+
+      // No redundant Textfeed heading and no Follow latest button.
+      expect(container.querySelector('.reading-title h2')).toBeNull();
+      expect(container.querySelector('.reading-follow-btn')).toBeNull();
+
+      await act(async () => {
+        Socket.instances[0].onopen?.();
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'r1', session_id: 'live', text: '最初の行', scene: 'Steins;Gate', stream_sequence: 1, revision: 1, state: 'provisional' },
+        });
+        await flush();
+      });
+
+      const transcript = container.querySelector<HTMLDivElement>('.reading-transcript')!;
+      let scrollHeight = 1000;
+      let clientHeight = 500;
+      Object.defineProperty(transcript, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+      Object.defineProperty(transcript, 'clientHeight', { configurable: true, get: () => clientHeight });
+      transcript.scrollTop = 500;
+
+      // Resizing shorter/narrower while following adjusts scrollTop to keep the bottom line visible.
+      scrollHeight = 1200;
+      clientHeight = 360;
+      await act(async () => {
+        for (const cb of callbacks) cb();
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(840);
+      expect(container.querySelector('.reading-follow-btn')).toBeNull();
+
+      // Resizing taller/wider shrinks max scroll and adjusts bottom cleanly without overshooting.
+      scrollHeight = 900;
+      clientHeight = 520;
+      await act(async () => {
+        for (const cb of callbacks) cb();
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(380);
+      expect(container.querySelector('.reading-follow-btn')).toBeNull();
+
+      // User scrolls up away from the bottom -> still no Follow latest button.
+      transcript.scrollTop = 100;
+      await act(async () => {
+        transcript.dispatchEvent(new Event('scroll'));
+        await flush();
+      });
+      expect(container.querySelector('.reading-follow-btn')).toBeNull();
+
+      // New line before the inactivity timer expires stays at the user's reading position.
+      await act(async () => {
+        vi.advanceTimersByTime(READER_FOLLOW_IDLE_RESUME_MS - 1000);
+        scrollHeight = 960;
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'r2', session_id: 'live', text: '新しい行', scene: 'Steins;Gate', stream_sequence: 2, revision: 1, state: 'provisional' },
+        });
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(100);
+      expect(container.querySelector('.reading-follow-btn')).toBeNull();
+
+      // Scrolling again resets the inactivity timer.
+      transcript.scrollTop = 140;
+      await act(async () => {
+        transcript.dispatchEvent(new Event('scroll'));
+        await flush();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(READER_FOLLOW_IDLE_RESUME_MS - 1000);
+        scrollHeight = 1020;
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'r3', session_id: 'live', text: 'さらに新しい行', scene: 'Steins;Gate', stream_sequence: 3, revision: 1, state: 'provisional' },
+        });
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(140);
+
+      // Letting the full idle duration elapse without a new line does not jump unexpectedly.
+      await act(async () => {
+        vi.advanceTimersByTime(READER_FOLLOW_IDLE_RESUME_MS);
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(140);
+
+      // The next incoming line yanks cleanly to the bottom and resumes following.
+      await act(async () => {
+        scrollHeight = 1080;
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'r4', session_id: 'live', text: '最新に戻る行', scene: 'Steins;Gate', stream_sequence: 4, revision: 1, state: 'provisional' },
+        });
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(560);
+
+      // Subsequent lines keep following at the bottom automatically.
+      await act(async () => {
+        scrollHeight = 1140;
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'r5', session_id: 'live', text: '追従中の行', scene: 'Steins;Gate', stream_sequence: 5, revision: 1, state: 'provisional' },
+        });
+        await flush();
+      });
+      expect(transcript.scrollTop).toBe(620);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shifts transcript text up when the mining selection bar shrinks the viewport at the bottom and resumes following when cleared', async () => {
+    await act(async () => {
+      root.render(
+        <ReadingPane active focus={false} gameName="Steins;Gate" onToggleFocus={() => {}} onOpenBrowser={() => {}} />,
+      );
+      await flush();
+    });
+
+    const transcript = container.querySelector<HTMLDivElement>('.reading-transcript')!;
+    let scrollHeight = 1000;
+    const baseClientHeight = 500;
+    const selectionBarHeight = 44;
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(transcript, 'clientHeight', {
+      configurable: true,
+      get: () => (container.querySelector('.reading-selection') ? baseClientHeight - selectionBarHeight : baseClientHeight),
+    });
+
+    await act(async () => {
+      Socket.instances[0].onopen?.();
+      Socket.instances[0].emit({
+        event: 'text_v2_append',
+        data: { id: 'l1', session_id: 'live', text: '最後の行', scene: 'Steins;Gate', stream_sequence: 1, revision: 1, state: 'provisional' },
+      });
+      await flush();
+    });
+    expect(transcript.scrollTop).toBe(500);
+
+    // Selecting a line mounts the selection bar (shrinking clientHeight by 44px) and shifts text up by 44px.
+    const selectCell = container.querySelector<HTMLLabelElement>('label.reading-line-select')!;
+    await act(async () => {
+      selectCell.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 460 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0, clientY: 460 }));
+      await flush();
+    });
+
+    expect(container.querySelector('.reading-follow-btn')).toBeNull();
+    expect(container.querySelector('.reading-selection-copy')?.textContent).toBe(
+      'Create a card with Yomitan to mine 1 line',
+    );
+    expect(transcript.scrollTop).toBe(544);
+
+    // Clearing selection unmounts the bar and immediately resumes following at the bottom.
+    invoke.mockImplementationOnce(async () => ({ selected_ids: [] }));
+    const clearBtn = container.querySelector<HTMLButtonElement>('.reading-selection-actions button')!;
+    await act(async () => {
+      clearBtn.click();
+      await flush();
+    });
+    expect(container.querySelector('.reading-selection')).toBeNull();
+    expect(transcript.scrollTop).toBe(500);
+
+    await act(async () => {
+      scrollHeight = 1060;
+      Socket.instances[0].emit({
+        event: 'text_v2_append',
+        data: { id: 'l2', session_id: 'live', text: '次の行', scene: 'Steins;Gate', stream_sequence: 2, revision: 1, state: 'provisional' },
+      });
+      await flush();
+    });
+    expect(transcript.scrollTop).toBe(560);
+  });
+
+  it('tracks scroll-aware top/bottom edge fades and scrollbar width without obstructing non-overflowing or edge-aligned content', async () => {
+    const callbacks: Array<() => void> = [];
+    class MockResizeObserver {
+      constructor(cb: () => void) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    await act(async () => {
+      root.render(
+        <ReadingPane active focus={false} gameName="Steins;Gate" onToggleFocus={() => {}} onOpenBrowser={() => {}} />,
+      );
+      await flush();
+    });
+
+    const wrap = container.querySelector<HTMLDivElement>('.reading-transcript-wrap')!;
+    const transcript = container.querySelector<HTMLDivElement>('.reading-transcript')!;
+    let scrollHeight = 300;
+    let clientHeight = 500;
+    let offsetWidth = 608;
+    let clientWidth = 600;
+    Object.defineProperty(transcript, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(transcript, 'clientHeight', { configurable: true, get: () => clientHeight });
+    Object.defineProperty(transcript, 'offsetWidth', { configurable: true, get: () => offsetWidth });
+    Object.defineProperty(transcript, 'clientWidth', { configurable: true, get: () => clientWidth });
+
+    // Non-overflowing transcript shows no top or bottom fade.
+    await act(async () => {
+      for (const cb of callbacks) cb();
+      await flush();
+    });
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('0');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('0');
+    expect(wrap.style.getPropertyValue('--reading-scrollbar-width')).toBe('8px');
+
+    // Overflowing live transcript pinned to bottom fades only the top edge.
+    scrollHeight = 1200;
+    await act(async () => {
+      Socket.instances[0].onopen?.();
+      Socket.instances[0].emit({
+        event: 'text_v2_append',
+        data: { id: 'f1', session_id: 'live', text: '新しい台詞', scene: 'Steins;Gate', stream_sequence: 1, revision: 1, state: 'provisional' },
+      });
+      await flush();
+    });
+    expect(transcript.scrollTop).toBe(700);
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('1');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('0');
+
+    // Scrolled into history shows both top and bottom fades.
+    transcript.scrollTop = 300;
+    await act(async () => {
+      transcript.dispatchEvent(new Event('scroll'));
+      await flush();
+    });
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('1');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('1');
+
+    // Partial scroll near the top ramps the top fade proportionally.
+    transcript.scrollTop = 10;
+    await act(async () => {
+      transcript.dispatchEvent(new Event('scroll'));
+      await flush();
+    });
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('0.500');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('1');
+
+    // At the very top, the top fade disappears so the first line / load-older banner stays crisp.
+    transcript.scrollTop = 0;
+    await act(async () => {
+      transcript.dispatchEvent(new Event('scroll'));
+      await flush();
+    });
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('0');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('1');
+
+    // Overlay scrollbar (0px gutter) updates the right inset cleanly on resize.
+    offsetWidth = 600;
+    clientWidth = 600;
+    scrollHeight = 400;
+    clientHeight = 500;
+    await act(async () => {
+      for (const cb of callbacks) cb();
+      await flush();
+    });
+    expect(wrap.style.getPropertyValue('--reading-scrollbar-width')).toBe('0px');
+    expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('0');
+    expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('0');
   });
 });

@@ -209,7 +209,7 @@
   margin-bottom: 6px;
 }
 .text-processing-desk .preview-col textarea {
-  height: clamp(110px, 18vh, 175px);
+  height: clamp(110px, 22vh, 280px);
   padding: 10px 12px;
   font-size: 13.5px;
   line-height: 1.6;

@@ -1,6 +1,7 @@
 //! Physical desktop coordinates for the OBS capture window and the overlay.
 use crate::overlay_magpie::{magpie_info_to_renderer_json, read_native_magpie_info};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -232,6 +233,9 @@ fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<Coveri
     if settings && exclusions.overlay_settings {
         return None;
     }
+    if pid == std::process::id() && title == "vn guide" {
+        return None;
+    }
     if !settings
         && ([
             "gsm overlay",
@@ -395,12 +399,270 @@ fn sustained(start: &mut Option<Instant>, active: bool, seconds: u64) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct MoveSizeHint {
+    pub in_modal: bool,
+    pub moved: bool,
+    pub settling: bool,
+    pub force_settle: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EventAction {
+    Ignore,
+    Immediate,
+    SettleTarget,
+    Dirty,
+}
+
+#[derive(Default)]
+pub(super) struct MoveSizeTracker {
+    tracked_hwnd: AtomicUsize,
+    presentation_hwnd: AtomicUsize,
+    movesize_hwnd: AtomicUsize,
+    movesize_moved: AtomicBool,
+    movesize_settled: AtomicBool,
+    target_settling: AtomicBool,
+}
+
+impl MoveSizeTracker {
+    pub(super) fn set_tracked(&self, hwnd: usize) -> bool {
+        let prev = self.tracked_hwnd.swap(hwnd, Ordering::AcqRel);
+        if prev != hwnd {
+            self.presentation_hwnd.store(0, Ordering::Release);
+            self.movesize_hwnd.store(0, Ordering::Release);
+            self.movesize_moved.store(false, Ordering::Release);
+            self.movesize_settled.store(false, Ordering::Release);
+            self.target_settling.store(false, Ordering::Release);
+        }
+        (prev == 0) != (hwnd == 0)
+    }
+
+    pub(super) fn has_tracked(&self) -> bool {
+        self.tracked_hwnd.load(Ordering::Acquire) != 0
+            || self.presentation_hwnd.load(Ordering::Acquire) != 0
+    }
+
+    pub(super) fn set_presentation(&self, hwnd: usize) {
+        let prev = self.presentation_hwnd.swap(hwnd, Ordering::AcqRel);
+        if prev != hwnd && prev != 0 {
+            let _ = self.movesize_hwnd.compare_exchange(
+                prev,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            self.movesize_moved.store(false, Ordering::Release);
+            self.movesize_settled.store(false, Ordering::Release);
+            self.target_settling.store(false, Ordering::Release);
+        }
+    }
+
+    pub(super) fn is_tracked(&self, hwnd: usize) -> bool {
+        hwnd != 0
+            && (hwnd == self.tracked_hwnd.load(Ordering::Acquire)
+                || hwnd == self.presentation_hwnd.load(Ordering::Acquire))
+    }
+
+    pub(super) fn is_moving_or_settling(&self) -> bool {
+        let ms = self.movesize_hwnd.load(Ordering::Acquire);
+        (self.is_tracked(ms) && self.movesize_moved.load(Ordering::Acquire))
+            || self.target_settling.load(Ordering::Acquire)
+    }
+
+    pub(super) fn set_settling(&self, settling: bool) {
+        self.target_settling.store(settling, Ordering::Release);
+    }
+
+    pub(super) fn on_event(
+        &self,
+        event: u32,
+        hwnd: usize,
+        is_target_child: impl FnOnce(usize) -> bool,
+    ) -> EventAction {
+        match event {
+            EVENT_SYSTEM_MOVESIZESTART => {
+                self.movesize_hwnd.store(hwnd, Ordering::Release);
+                self.movesize_moved.store(false, Ordering::Release);
+                self.movesize_settled.store(false, Ordering::Release);
+                // Do not wake on bare titlebar clicks; wait for actual motion or MOVESIZEEND.
+                EventAction::Ignore
+            }
+            EVENT_SYSTEM_MOVESIZEEND => {
+                let prev = self.movesize_hwnd.swap(0, Ordering::AcqRel);
+                self.movesize_moved.store(false, Ordering::Release);
+                if self.is_tracked(hwnd) || self.is_tracked(prev) {
+                    self.movesize_settled.store(true, Ordering::Release);
+                    self.target_settling.store(false, Ordering::Release);
+                    EventAction::Immediate
+                } else {
+                    EventAction::Dirty
+                }
+            }
+            EVENT_OBJECT_LOCATIONCHANGE => {
+                if self.is_tracked(hwnd) {
+                    if self.movesize_hwnd.load(Ordering::Acquire) == hwnd {
+                        if !self.movesize_moved.swap(true, Ordering::AcqRel) {
+                            EventAction::Immediate
+                        } else {
+                            EventAction::Ignore
+                        }
+                    } else {
+                        self.target_settling.store(true, Ordering::Release);
+                        EventAction::SettleTarget
+                    }
+                } else {
+                    let ms = self.movesize_hwnd.load(Ordering::Acquire);
+                    if self.is_tracked(ms) && is_target_child(ms) {
+                        EventAction::Ignore
+                    } else {
+                        EventAction::Dirty
+                    }
+                }
+            }
+            EVENT_SYSTEM_FOREGROUND => {
+                let prev = self.movesize_hwnd.load(Ordering::Acquire);
+                if prev != 0 && prev != hwnd {
+                    self.clear_if_stale(prev, 0);
+                }
+                EventAction::Immediate
+            }
+            EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => {
+                if event == EVENT_SYSTEM_MINIMIZESTART {
+                    self.clear_if_stale(hwnd, 0);
+                }
+                EventAction::Immediate
+            }
+            EVENT_OBJECT_DESTROY => {
+                let was_moving = self
+                    .movesize_hwnd
+                    .compare_exchange(hwnd, 0, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok();
+                if was_moving {
+                    self.movesize_moved.store(false, Ordering::Release);
+                    if self.is_tracked(hwnd) {
+                        self.target_settling.store(false, Ordering::Release);
+                        return EventAction::Immediate;
+                    }
+                }
+                EventAction::Dirty
+            }
+            _ => EventAction::Dirty,
+        }
+    }
+
+    pub(super) fn take_hint(&self, hwnd: usize, presentation_hwnd: usize) -> MoveSizeHint {
+        let matches_pair = |h: usize| h != 0 && (h == hwnd || h == presentation_hwnd);
+        let tracked = self.is_tracked(hwnd)
+            || (presentation_hwnd != 0 && self.is_tracked(presentation_hwnd));
+        let force_settle = tracked && self.movesize_settled.swap(false, Ordering::AcqRel);
+        let ms = self.movesize_hwnd.load(Ordering::Acquire);
+        let in_modal = matches_pair(ms);
+        let moved = in_modal && self.movesize_moved.load(Ordering::Acquire);
+        let settling = tracked && self.target_settling.load(Ordering::Acquire);
+        MoveSizeHint {
+            in_modal,
+            moved,
+            settling,
+            force_settle,
+        }
+    }
+
+    pub(super) fn clear_if_stale(&self, hwnd: usize, presentation_hwnd: usize) {
+        for candidate in [hwnd, presentation_hwnd] {
+            if candidate != 0
+                && self
+                    .movesize_hwnd
+                    .compare_exchange(candidate, 0, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                self.movesize_moved.store(false, Ordering::Release);
+            }
+        }
+    }
+}
+
+fn thread_in_movesize(thread_id: u32) -> Option<bool> {
+    if thread_id == 0 {
+        return None;
+    }
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetGUIThreadInfo(thread_id, &mut info).ok()? };
+    Some(info.flags.contains(GUI_INMOVESIZE))
+}
+
+fn thread_in_movesize_any(primary: HWND, secondary: Option<HWND>) -> Option<bool> {
+    let mut saw_false = false;
+    for hwnd in std::iter::once(primary).chain(secondary) {
+        let mut pid = 0;
+        let tid = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        match thread_in_movesize(tid) {
+            Some(true) => return Some(true),
+            Some(false) => saw_false = true,
+            None => {}
+        }
+    }
+    saw_false.then_some(false)
+}
+
+fn edge_to_rect(r: crate::overlay_magpie::EdgeRect) -> RECT {
+    RECT {
+        left: r.left.round() as i32,
+        top: r.top.round() as i32,
+        right: r.right.round() as i32,
+        bottom: r.bottom.round() as i32,
+    }
+}
+
+fn resolve_movesize_state(
+    hint: MoveSizeHint,
+    gui_in_movesize: Option<bool>,
+    settled_rect: Option<RECT>,
+    live_rect: Option<RECT>,
+) -> (bool, bool, bool) {
+    // Returns (hold_geometry, window_moving, stale_hook).
+    if hint.force_settle {
+        return (false, false, false);
+    }
+    let stale_hook = hint.in_modal && gui_in_movesize == Some(false);
+    let in_modal = if hint.in_modal {
+        !stale_hook
+    } else {
+        gui_in_movesize == Some(true)
+    };
+    let rect_changed = settled_rect
+        .zip(live_rect)
+        .is_some_and(|(prev, curr)| prev != curr);
+    if in_modal {
+        let moving = hint.moved || rect_changed;
+        return (settled_rect.is_some(), moving, false);
+    }
+    if hint.settling && settled_rect.is_some() {
+        return (true, rect_changed, stale_hook);
+    }
+    (false, false, stale_hook)
+}
+
+#[derive(Clone)]
+struct SettledGeometry {
+    window_rect: RECT,
+    client_rect: Option<RECT>,
+    monitor: Option<RECT>,
+    screen: Option<RECT>,
+    magpie: Option<crate::overlay_magpie::MagpieInfo>,
+    presentation_rect: Option<RECT>,
+}
+
 #[derive(Default)]
 pub(super) struct Sampler {
     identity: Option<(u64, u32)>,
     hidden: Option<Instant>,
     exclusive: Option<Instant>,
     last_repair: Vec<usize>,
+    settled: Option<SettledGeometry>,
 }
 
 #[derive(Default)]
@@ -415,6 +677,7 @@ impl WindowTracker {
         state: &mut Value,
         native: bool,
         exclusions: &CoverageExclusions,
+        movesize: &MoveSizeTracker,
     ) {
         let target = state["target_id"].as_u64().zip(
             state["target_pid"].as_u64().and_then(|p| u32::try_from(p).ok()),
@@ -425,9 +688,22 @@ impl WindowTracker {
         let bounds = self.displays.bounds();
         state["displays"] = json!(bounds);
         let Some((hwnd, pid)) = target else { return };
-        let frame = self.sampler.sample(
-            hwnd, pid, super::text(&state["window_info"], "title"), bounds, exclusions,
+        let live_magpie = read_native_magpie_info().filter(|m| m.source_hwnd == hwnd);
+        let pres_hwnd = live_magpie.as_ref().map_or(0, |m| m.hwnd as usize);
+        movesize.set_presentation(pres_hwnd);
+        let hint = movesize.take_hint(hwnd as usize, pres_hwnd);
+        let (frame, stale_hook) = self.sampler.sample_with_hint(
+            hwnd,
+            pid,
+            super::text(&state["window_info"], "title"),
+            bounds,
+            exclusions,
+            hint,
+            live_magpie,
         );
+        if stale_hook {
+            movesize.clear_if_stale(hwnd as usize, pres_hwnd);
+        }
         let status = super::text(&frame, "data");
         state["window_inactive"] = json!(matches!(status, "minimized" | "obscured" | "background"));
         if native && status == "closed" {
@@ -439,6 +715,7 @@ impl WindowTracker {
 }
 
 impl Sampler {
+    #[cfg(test)]
     fn sample(
         &mut self,
         id: u64,
@@ -447,6 +724,28 @@ impl Sampler {
         displays: &[[i32; 4]],
         exclusions: &CoverageExclusions,
     ) -> Value {
+        self.sample_with_hint(
+            id,
+            expected_pid,
+            title,
+            displays,
+            exclusions,
+            MoveSizeHint::default(),
+            None,
+        )
+        .0
+    }
+
+    fn sample_with_hint(
+        &mut self,
+        id: u64,
+        expected_pid: u32,
+        title: &str,
+        displays: &[[i32; 4]],
+        exclusions: &CoverageExclusions,
+        hint: MoveSizeHint,
+        live_magpie: Option<crate::overlay_magpie::MagpieInfo>,
+    ) -> (Value, bool) {
         let identity = Some((id, expected_pid));
         if self.identity != identity {
             *self = Self {
@@ -456,9 +755,7 @@ impl Sampler {
         }
         let hwnd = HWND(id as usize as *mut _);
         let mut pid = 0;
-        unsafe {
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        }
+        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
         let mut state = if pid != expected_pid {
             "closed"
         } else if unsafe { IsIconic(hwnd).as_bool() } {
@@ -471,29 +768,78 @@ impl Sampler {
             "background"
         };
         let visible = matches!(state, "active" | "background");
-        let rect = visible.then(|| window_rect(hwnd)).flatten();
-        let magpie = rect
-            .and_then(|_| read_native_magpie_info())
-            .filter(|m| m.source_hwnd == id);
+        let live_rect = visible.then(|| window_rect(hwnd)).flatten();
+        let live_magpie = live_rect.and(live_magpie).filter(|m| m.source_hwnd == id);
+        let live_magpie_hwnd = live_magpie.as_ref().map(|m| HWND(m.hwnd as usize as *mut _));
+        let live_pres_rect = live_magpie.as_ref().map(|m| {
+            window_rect(HWND(m.hwnd as usize as *mut _))
+                .unwrap_or_else(|| edge_to_rect(m.window_bounds))
+        });
+        let magpie_same_window = self
+            .settled
+            .as_ref()
+            .and_then(|s| s.magpie.as_ref().map(|m| m.hwnd))
+            == live_magpie.as_ref().map(|m| m.hwnd);
+        let settled_dest = self
+            .settled
+            .as_ref()
+            .and_then(|s| s.magpie.as_ref().map(|m| edge_to_rect(m.window_bounds)));
+        let live_dest = live_magpie.as_ref().map(|m| edge_to_rect(m.window_bounds));
+        let (settled_compare, live_compare) = if live_magpie.is_some() {
+            let dest_changed = settled_dest.zip(live_dest).is_some_and(|(a, b)| a != b);
+            let source_changed = self
+                .settled
+                .as_ref()
+                .map(|s| s.window_rect)
+                .zip(live_rect)
+                .is_some_and(|(a, b)| a != b);
+            if dest_changed {
+                (settled_dest, live_dest)
+            } else if source_changed {
+                (self.settled.as_ref().map(|s| s.window_rect), live_rect)
+            } else {
+                (
+                    self.settled
+                        .as_ref()
+                        .and_then(|s| s.presentation_rect)
+                        .or_else(|| self.settled.as_ref().map(|s| s.window_rect)),
+                    live_pres_rect.or(live_rect),
+                )
+            }
+        } else {
+            (self.settled.as_ref().map(|s| s.window_rect), live_rect)
+        };
+        let (hold_geometry, window_moving, stale_hook) = if visible && magpie_same_window {
+            let gui = if hint.force_settle {
+                None
+            } else {
+                thread_in_movesize_any(hwnd, live_magpie_hwnd)
+            };
+            resolve_movesize_state(hint, gui, settled_compare, live_compare)
+        } else if !visible {
+            self.settled = None;
+            (false, false, hint.in_modal)
+        } else {
+            // Magpie started, stopped, or switched presentation window: commit immediately.
+            (false, false, false)
+        };
+        let (rect, magpie) = if hold_geometry {
+            let settled = self.settled.as_ref().unwrap();
+            (Some(settled.window_rect), settled.magpie.clone())
+        } else {
+            (live_rect, live_magpie)
+        };
         let presentation = magpie
             .as_ref()
             .map_or(hwnd, |m| HWND(m.hwnd as usize as *mut _));
-        if let (Some(r), true) = (rect, state == "active" && magpie.is_some()) {
+        if let (Some(r), true) = (rect, state == "active" && magpie.is_some() && !window_moving) {
             repair_magpie(hwnd, presentation, r, &mut self.last_repair);
-        } else {
+        } else if !window_moving {
             self.last_repair.clear();
         }
         let bounds = magpie
             .as_ref()
-            .map(|m| {
-                let r = &m.window_bounds;
-                RECT {
-                    left: r.left as i32,
-                    right: r.right as i32,
-                    top: r.top as i32,
-                    bottom: r.bottom as i32,
-                }
-            })
+            .map(|m| edge_to_rect(m.window_bounds))
             .or(rect);
         let (occluders, covered) = bounds
             .map(|r| coverage(presentation, hwnd, r, exclusions))
@@ -501,17 +847,36 @@ impl Sampler {
         if covered && state == "background" {
             state = "obscured";
         }
-        let monitor = rect.and_then(|_| monitor_rect(hwnd));
+        let (client, monitor, screen) = if hold_geometry {
+            let settled = self.settled.as_ref().unwrap();
+            (settled.client_rect, settled.monitor, settled.screen)
+        } else {
+            let client = rect.and_then(|_| client_rect(hwnd));
+            let monitor = rect.and_then(|_| monitor_rect(hwnd));
+            let screen = if presentation == hwnd {
+                monitor
+            } else {
+                monitor_rect(presentation)
+            };
+            if let Some(window_rect) = rect {
+                self.settled = Some(SettledGeometry {
+                    window_rect,
+                    client_rect: client,
+                    monitor,
+                    screen,
+                    magpie: magpie.clone(),
+                    presentation_rect: live_pres_rect,
+                });
+            } else {
+                self.settled = None;
+            }
+            (client, monitor, screen)
+        };
         let capture_monitor = monitor.and_then(|m| {
             displays
                 .iter()
                 .position(|d| *d == [m.left, m.top, m.right - m.left, m.bottom - m.top])
         });
-        let screen = if presentation == hwnd {
-            monitor
-        } else {
-            monitor_rect(presentation)
-        };
         let full = bounds.zip(screen).is_some_and(|(r, m)| fullscreen(r, m));
         let exclusive = state == "active"
             && full
@@ -526,11 +891,15 @@ impl Sampler {
             && unsafe { GetCursorInfo(&mut cursor) }.is_ok()
             && cursor.flags.0 & CURSOR_SHOWING.0 == 0;
         let hidden = sustained(&mut self.hidden, hidden, 3);
-        json!({"type":"window_state","data":state,"target_hwnd":id,"game":title,"is_fullscreen":full,
-            "is_exclusive_fullscreen":sustained(&mut self.exclusive,exclusive,2),"cursor_hidden":hidden,"recommend_manual_mode":hidden,
-            "overlay_monitor_bounds":screen.map(|r| json!({"left":r.left,"top":r.top,"width":r.right-r.left,"height":r.bottom-r.top})),
-            "capture_monitor":capture_monitor,"target_window_rect":rect.map(rect_json),"target_client_rect":rect.and_then(|_|client_rect(hwnd)).map(rect_json),
-            "magpie_info":magpie_info_to_renderer_json(magpie.as_ref()),"occlusion_rects":occluders})
+        (
+            json!({"type":"window_state","data":state,"target_hwnd":id,"game":title,"is_fullscreen":full,
+                "is_exclusive_fullscreen":sustained(&mut self.exclusive,exclusive,2),"cursor_hidden":hidden,"recommend_manual_mode":hidden,
+                "window_moving":window_moving,
+                "overlay_monitor_bounds":screen.map(|r| json!({"left":r.left,"top":r.top,"width":r.right-r.left,"height":r.bottom-r.top})),
+                "capture_monitor":capture_monitor,"target_window_rect":rect.map(rect_json),"target_client_rect":client.map(rect_json),
+                "magpie_info":magpie_info_to_renderer_json(magpie.as_ref()),"occlusion_rects":occluders}),
+            stale_hook,
+        )
     }
 }
 
@@ -593,6 +962,8 @@ mod tests {
             let exclusions = super::CoverageExclusions::parse(super::OVERLAY_SETTINGS_RULE);
             assert!(super::covering_window(hwnd, &exclusions).is_none());
             SetWindowTextW(hwnd, w!("GSM Overlay")).unwrap();
+            assert!(super::covering_window(hwnd, &defaults).is_none());
+            SetWindowTextW(hwnd, w!("VN Guide")).unwrap();
             assert!(super::covering_window(hwnd, &defaults).is_none());
             DestroyWindow(hwnd).unwrap();
         }
@@ -659,5 +1030,445 @@ mod tests {
             "Chrome_WidgetWin_1",
             Path::new("obs64.exe")
         ));
+    }
+
+    #[test]
+    fn movesize_tracker_suppresses_intermediate_drag_events_and_settles_on_end() {
+        use super::{EventAction, MoveSizeHint, MoveSizeTracker};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART,
+        };
+
+        let tracker = MoveSizeTracker::default();
+        let target = 0x100usize;
+        let other = 0x200usize;
+        let child = 0x101usize;
+        assert!(!tracker.has_tracked());
+        assert!(tracker.set_tracked(target));
+        assert!(tracker.has_tracked());
+        assert!(!tracker.set_tracked(target));
+        assert!(!tracker.set_tracked(other));
+        assert!(tracker.set_tracked(0));
+        assert!(!tracker.has_tracked());
+        assert!(!tracker.set_tracked(0));
+        assert!(tracker.set_tracked(target));
+
+        // Bare titlebar click starts a modal loop without waking or hiding.
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZESTART, target, |_| false),
+            EventAction::Ignore
+        );
+        assert_eq!(
+            tracker.take_hint(target, 0),
+            MoveSizeHint {
+                in_modal: true,
+                moved: false,
+                settling: false,
+                force_settle: false,
+            }
+        );
+
+        // First real drag delta wakes once so UI hides; subsequent deltas and child moves are ignored.
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, target, |_| false),
+            EventAction::Immediate
+        );
+        assert_eq!(
+            tracker.take_hint(target, 0),
+            MoveSizeHint {
+                in_modal: true,
+                moved: true,
+                settling: false,
+                force_settle: false,
+            }
+        );
+        for _ in 0..5 {
+            assert_eq!(
+                tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, target, |_| false),
+                EventAction::Ignore
+            );
+        }
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, child, |t| t == target),
+            EventAction::Ignore
+        );
+
+        // Releasing the window immediately triggers a single settled redraw.
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZEEND, target, |_| false),
+            EventAction::Immediate
+        );
+        assert_eq!(
+            tracker.take_hint(target, 0),
+            MoveSizeHint {
+                in_modal: false,
+                moved: false,
+                settling: false,
+                force_settle: true,
+            }
+        );
+        // force_settle is consumed once.
+        assert_eq!(tracker.take_hint(target, 0), MoveSizeHint::default());
+
+        // Non-modal geometry changes (Maximize, Win+Left, Alt+Enter) coalesce on SettleTarget.
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, target, |_| false),
+            EventAction::SettleTarget
+        );
+        assert!(tracker.take_hint(target, 0).settling);
+        tracker.set_settling(false);
+        assert!(!tracker.take_hint(target, 0).settling);
+
+        // Magpie presentation window moves are tracked just like the target window.
+        let magpie = 0x300usize;
+        tracker.set_presentation(magpie);
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZESTART, magpie, |_| false),
+            EventAction::Ignore
+        );
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, magpie, |_| false),
+            EventAction::Immediate
+        );
+        assert!(tracker.is_moving_or_settling());
+        assert_eq!(
+            tracker.take_hint(target, magpie),
+            MoveSizeHint {
+                in_modal: true,
+                moved: true,
+                settling: false,
+                force_settle: false,
+            }
+        );
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZEEND, magpie, |_| false),
+            EventAction::Immediate
+        );
+        assert!(tracker.take_hint(target, magpie).force_settle);
+        // Non-modal Magpie drag also triggers SettleTarget.
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, magpie, |_| false),
+            EventAction::SettleTarget
+        );
+        assert!(tracker.take_hint(target, magpie).settling);
+        tracker.set_settling(false);
+        tracker.set_presentation(0);
+
+        // Unrelated window movement still triggers occlusion refresh.
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_LOCATIONCHANGE, other, |_| false),
+            EventAction::Dirty
+        );
+
+        // Foreground switch, minimize, or destroy clears stale movesize state.
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZESTART, target, |_| false),
+            EventAction::Ignore
+        );
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_FOREGROUND, other, |_| false),
+            EventAction::Immediate
+        );
+        assert!(!tracker.take_hint(target, 0).in_modal);
+
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZESTART, target, |_| false),
+            EventAction::Ignore
+        );
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MINIMIZESTART, target, |_| false),
+            EventAction::Immediate
+        );
+        assert!(!tracker.take_hint(target, 0).in_modal);
+
+        assert_eq!(
+            tracker.on_event(EVENT_SYSTEM_MOVESIZESTART, target, |_| false),
+            EventAction::Ignore
+        );
+        assert_eq!(
+            tracker.on_event(EVENT_OBJECT_DESTROY, target, |_| false),
+            EventAction::Immediate
+        );
+        assert!(!tracker.take_hint(target, 0).in_modal);
+    }
+
+    #[test]
+    fn resolve_movesize_state_handles_hooks_uipi_fallback_and_stale_recovery() {
+        use super::{resolve_movesize_state, MoveSizeHint};
+        use windows::Win32::Foundation::RECT;
+
+        let initial = RECT {
+            left: 100,
+            top: 100,
+            right: 900,
+            bottom: 700,
+        };
+        let dragged = RECT {
+            left: 350,
+            top: 220,
+            right: 1150,
+            bottom: 820,
+        };
+
+        // Bare titlebar click (modal started, rect unchanged): hold geometry, do not hide.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    in_modal: true,
+                    moved: false,
+                    ..Default::default()
+                },
+                Some(true),
+                Some(initial),
+                Some(initial),
+            ),
+            (true, false, false)
+        );
+
+        // Active drag confirmed by hook and kernel: hold geometry and hide UI.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    in_modal: true,
+                    moved: true,
+                    ..Default::default()
+                },
+                Some(true),
+                Some(initial),
+                Some(dragged),
+            ),
+            (true, true, false)
+        );
+
+        // Elevated game where GetGUIThreadInfo fails (None): still trust the WinEvent hook.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    in_modal: true,
+                    moved: true,
+                    ..Default::default()
+                },
+                None,
+                Some(initial),
+                Some(dragged),
+            ),
+            (true, true, false)
+        );
+
+        // Missed MOVESIZEEND self-heals when kernel reports GUI_INMOVESIZE == false.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    in_modal: true,
+                    moved: true,
+                    ..Default::default()
+                },
+                Some(false),
+                Some(initial),
+                Some(dragged),
+            ),
+            (false, false, true)
+        );
+
+        // MOVESIZEEND force_settle commits immediately even if GUI_INMOVESIZE lags.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    force_settle: true,
+                    ..Default::default()
+                },
+                Some(true),
+                Some(initial),
+                Some(dragged),
+            ),
+            (false, false, false)
+        );
+
+        // Non-modal settling burst hides while rect actually moved, and avoids flicker if unchanged.
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    settling: true,
+                    ..Default::default()
+                },
+                Some(false),
+                Some(initial),
+                Some(dragged),
+            ),
+            (true, true, false)
+        );
+        assert_eq!(
+            resolve_movesize_state(
+                MoveSizeHint {
+                    settling: true,
+                    ..Default::default()
+                },
+                Some(false),
+                Some(initial),
+                Some(initial),
+            ),
+            (true, false, false)
+        );
+    }
+
+    #[test]
+    fn sampler_holds_settled_geometry_during_movesize_and_commits_on_end() {
+        use super::{CoverageExclusions, Displays, MoveSizeHint, Sampler};
+        use crate::overlay_magpie::{EdgeRect, MagpieInfo};
+        use windows::{core::w, Win32::UI::WindowsAndMessaging::*};
+
+        let mut displays = Displays::default();
+        let layout = displays.bounds();
+        assert!(!layout.is_empty());
+        let [dx, dy, _, _] = layout[0];
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("MoveSize fixture"),
+                WS_POPUP,
+                dx + 60,
+                dy + 80,
+                320,
+                240,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let mut sampler = Sampler::default();
+            let id = hwnd.0 as usize as u64;
+            let pid = std::process::id();
+            let exclusions = CoverageExclusions::default();
+
+            let (initial, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint::default(),
+                None,
+            );
+            assert_eq!(initial["window_moving"], false);
+            assert_eq!(initial["target_window_rect"]["left"], dx + 60);
+            assert_eq!(initial["target_window_rect"]["top"], dy + 80);
+
+            // Simulate moving the window mid-drag while a non-modal settling burst is active:
+            // Sampler must hold the initial settled rect AND report window_moving = true so HUD hides.
+            SetWindowPos(
+                hwnd,
+                None,
+                dx + 220,
+                dy + 190,
+                400,
+                300,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+            .unwrap();
+            let (settling, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint {
+                    settling: true,
+                    ..Default::default()
+                },
+                None,
+            );
+            assert_eq!(settling["window_moving"], true);
+            assert_eq!(settling["target_window_rect"], initial["target_window_rect"]);
+            assert_eq!(settling["target_client_rect"], initial["target_client_rect"]);
+
+            // Once settled (e.g. MOVESIZEEND or settle timer), Sampler commits the new final rect.
+            let (settled, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint {
+                    force_settle: true,
+                    ..Default::default()
+                },
+                None,
+            );
+            assert_eq!(settled["window_moving"], false);
+            assert_eq!(settled["target_window_rect"]["left"], dx + 220);
+            assert_eq!(settled["target_window_rect"]["top"], dy + 190);
+            assert_eq!(settled["target_window_rect"]["width"], 400);
+            assert_eq!(settled["target_window_rect"]["height"], 300);
+
+            // Magpie-scaled window moves must also hide while moving and hold settled magpie_info until settle.
+            let make_magpie = |left: f64, top: f64, right: f64, bottom: f64| MagpieInfo {
+                hwnd: 0xDEAD_BEEF,
+                source_hwnd: id,
+                window_bounds: EdgeRect { left, top, right, bottom },
+                source_window_bounds: EdgeRect {
+                    left: (dx + 220) as f64,
+                    top: (dy + 190) as f64,
+                    right: (dx + 620) as f64,
+                    bottom: (dy + 490) as f64,
+                },
+                magpie_window_left_edge_position: left,
+                magpie_window_top_edge_position: top,
+                magpie_window_right_edge_position: right,
+                magpie_window_bottom_edge_position: bottom,
+                source_window_left_edge_position: (dx + 220) as f64,
+                source_window_top_edge_position: (dy + 190) as f64,
+                source_window_right_edge_position: (dx + 620) as f64,
+                source_window_bottom_edge_position: (dy + 490) as f64,
+            };
+            let magpie_initial = make_magpie(100.0, 100.0, 1380.0, 820.0);
+            let (m_init, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint::default(),
+                Some(magpie_initial.clone()),
+            );
+            assert_eq!(m_init["window_moving"], false);
+            assert_eq!(m_init["magpie_info"]["magpieWindowLeftEdgePosition"], 100.0);
+
+            let magpie_moved = make_magpie(320.0, 210.0, 1600.0, 930.0);
+            let (m_moving, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint {
+                    settling: true,
+                    ..Default::default()
+                },
+                Some(magpie_moved.clone()),
+            );
+            assert_eq!(m_moving["window_moving"], true);
+            assert_eq!(m_moving["magpie_info"]["magpieWindowLeftEdgePosition"], 100.0);
+
+            let (m_settled, _) = sampler.sample_with_hint(
+                id,
+                pid,
+                "",
+                layout,
+                &exclusions,
+                MoveSizeHint {
+                    force_settle: true,
+                    ..Default::default()
+                },
+                Some(magpie_moved),
+            );
+            assert_eq!(m_settled["window_moving"], false);
+            assert_eq!(m_settled["magpie_info"]["magpieWindowLeftEdgePosition"], 320.0);
+
+            DestroyWindow(hwnd).unwrap();
+        }
     }
 }

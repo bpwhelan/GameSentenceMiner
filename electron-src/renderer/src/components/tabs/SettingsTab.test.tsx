@@ -589,4 +589,118 @@ describe("SettingsTab data folder controls", () => {
     );
     expect(container.textContent).toContain("D:\\GSM Backups");
   });
+
+  it("drives the two-step Download Update then Restart to Update flow in Settings", async () => {
+    const baseAppStatus = {
+      currentVersion: "2026.11.0",
+      latestVersion: "2026.12.0",
+      updateAvailable: true,
+      checkedAt: "2026-12-13T12:00:00Z",
+      error: null,
+      checking: false,
+      downloading: false,
+      downloaded: false,
+      downloadedVersion: null,
+      downloadProgress: null,
+      downloadedBytes: null,
+      totalBytes: null,
+      installing: false,
+      channel: "latest" as const,
+    };
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === "settings.getUpdateStatus") {
+        return {
+          backend: {
+            currentVersion: "2026.11.0",
+            latestVersion: "2026.11.0",
+            updateAvailable: false,
+            checkedAt: null,
+            error: null,
+            checking: false,
+          },
+          app: baseAppStatus,
+          anyUpdateInProgress: false,
+        };
+      }
+      if (channel === "settings.downloadAppUpdate") {
+        return { ...baseAppStatus, downloading: true, downloadProgress: 0 };
+      }
+      if (channel === "settings.installAppUpdate") {
+        return {
+          ...baseAppStatus,
+          downloaded: true,
+          downloadedVersion: "2026.12.0",
+          downloadProgress: 100,
+          installing: true,
+        };
+      }
+      return fallback(channel, ...args);
+    });
+
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <SettingsTab active />
+        </I18nProvider>
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const downloadBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Download Update"
+    ) as HTMLButtonElement | undefined;
+    expect(downloadBtn).toBeDefined();
+    expect(downloadBtn!.disabled).toBe(false);
+
+    await act(async () => {
+      downloadBtn!.click();
+      await Promise.resolve();
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("settings.downloadAppUpdate", "2026.12.0");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.installAppUpdate", expect.anything());
+
+    await act(async () => {
+      for (const cb of listeners.get("settings-app-update-status") ?? []) {
+        cb({}, {
+          ...baseAppStatus,
+          downloading: true,
+          downloadProgress: 65,
+          downloadedBytes: 65 * 1024 * 1024,
+          totalBytes: 100 * 1024 * 1024,
+        });
+      }
+    });
+    expect(container.textContent).toContain("Downloading… 65%");
+    expect(container.textContent).toContain("65.0 MB / 100.0 MB");
+
+    await act(async () => {
+      for (const cb of listeners.get("settings-app-update-status") ?? []) {
+        cb({}, {
+          ...baseAppStatus,
+          downloading: false,
+          downloaded: true,
+          downloadedVersion: "2026.12.0",
+          downloadProgress: 100,
+          downloadedBytes: 100 * 1024 * 1024,
+          totalBytes: 100 * 1024 * 1024,
+        });
+      }
+    });
+
+    const restartBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Restart to Update"
+    ) as HTMLButtonElement | undefined;
+    expect(restartBtn).toBeDefined();
+    expect(restartBtn!.disabled).toBe(false);
+    expect(container.textContent).toContain("Ready to install");
+
+    await act(async () => {
+      restartBtn!.click();
+      await Promise.resolve();
+    });
+    expect(invokeMock).toHaveBeenCalledWith("settings.installAppUpdate", "2026.12.0");
+  });
 });

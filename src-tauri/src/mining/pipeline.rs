@@ -453,6 +453,7 @@ pub fn spawn_card_processing(
                 "ERROR",
                 format_args!("Mining failed after {:.2?}: {err}", started.elapsed()),
             );
+            crate::activity_feed::mining_failed(&app, note_id, &err);
             crate::app_lifecycle::notify_mining_event(
                 &app,
                 "AnkiEnhancementFailed",
@@ -510,7 +511,11 @@ pub(crate) async fn process_phone_card(
             capture.audio_window.is_some(), capture.has_image
         ),
     );
-    process_card(app, service, note_id, None, Some(capture), None, &log).await
+    let result = process_card(app, service, note_id, None, Some(capture), None, &log).await;
+    if let Err(ref err) = result {
+        crate::activity_feed::mining_failed(app, note_id, err);
+    }
+    result
 }
 
 async fn process_card(
@@ -638,6 +643,7 @@ async fn process_card(
                     card.model_name
                 ),
             );
+            crate::activity_feed::mining_field_mismatch(app, &card.model_name, &missing);
             let prompt_app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let _ = gui_dialog::open(&prompt_app, Dialog::RecommendedAnkiSetup).await;
@@ -651,6 +657,15 @@ async fn process_card(
         .to_string();
     let word_plain = remove_html_and_cloze_tags(&word);
     let _word_guard = service.track_word_in_progress(&word_plain);
+    let mining_source = if phone.is_some() {
+        "GSM-Lite"
+    } else if event.is_some() {
+        "AnkiBeacon"
+    } else {
+        "AnkiConnect"
+    };
+    let activity_guard =
+        crate::activity_feed::mining_started(app, note_id, &word_plain, mining_source);
 
     let card_created_epoch = phone.as_ref().map_or_else(now_epoch, |p| p.end_epoch);
     let (snapshot, obs_scene) = match &phone {
@@ -1026,6 +1041,7 @@ async fn process_card(
     if let Some(p) = &phone {
         video_path = p.replay.clone();
     } else if need_replay {
+        activity_guard.set_stage(&word_plain, "replay");
         let replay_started = Instant::now();
         if let Some(ref clip) = matched_clip {
             log.emit("INFO", format_args!("Preparing replay from a saved clip"));
@@ -1085,6 +1101,7 @@ async fn process_card(
         log.finished("Card preparation queue wait", waiting_since);
 
         if let Some(ref vp) = video_path {
+            activity_guard.set_stage(&word_plain, "media");
             let extraction_started = Instant::now();
             // Parallel extraction of audio+VAD and raw PNG screenshots!
             let audio_handle = if want_audio {
@@ -1273,6 +1290,7 @@ async fn process_card(
         if let Some(task) = ai_task.take() {
             let waiting_since = Instant::now();
             if !task.inner().is_finished() {
+                activity_guard.set_stage(&word_plain, "ai");
                 log.emit("INFO", format_args!("Waiting for AI translation"));
             }
             let result = task.await.map_err(|e| e.to_string()).and_then(|result| {
@@ -1449,6 +1467,7 @@ async fn process_card(
                 .filter(|l| l.scene == mined_line.scene && l.session_id == mined_line.session_id)
                 .cloned()
                 .collect();
+            activity_guard.set_stage(&word_plain, "confirm");
             let reply = crate::card_dialog::open_confirmation(
                 app,
                 request,
@@ -1471,6 +1490,7 @@ async fn process_card(
                         "INFO",
                         format_args!("Card confirmation closed without an update"),
                     );
+                    activity_guard.finish_cancelled(&word_plain);
                     // User closed/cancelled without updating.
                     if remove_video_after {
                         if let Some(ref vp) = video_path {
@@ -1486,6 +1506,7 @@ async fn process_card(
                     {
                         anki_delete_note(&http, &anki_url, note_id).await?;
                         log.emit("INFO", format_args!("Deleted note at the user's request"));
+                        activity_guard.finish_deleted(&word_plain);
                         service.forget_note(note_id);
                         if remove_video_after {
                             if let Some(ref vp) = video_path {
@@ -1496,6 +1517,7 @@ async fn process_card(
                     }
                     if meta["action"].as_str() == Some("cancel") {
                         log.emit("INFO", format_args!("Card confirmation cancelled"));
+                        activity_guard.finish_cancelled(&word_plain);
                         if remove_video_after {
                             if let Some(ref vp) = video_path {
                                 let _ = std::fs::remove_file(vp);
@@ -1607,6 +1629,7 @@ async fn process_card(
                     if other["action"] == "delete_card" {
                         anki_delete_note(&http, &anki_url, note_id).await?;
                         log.emit("INFO", format_args!("Deleted note at the user's request"));
+                        activity_guard.finish_deleted(&word_plain);
                         service.forget_note(note_id);
                         if remove_video_after {
                             if let Some(ref vp) = video_path {
@@ -2149,6 +2172,7 @@ async fn process_card(
     let remove_overlay = config.anki.remove_overlay_tag && overlay_tag;
 
     // --- Commit to AnkiConnect (either field-group merge or direct updateNoteFields) ---
+    activity_guard.set_stage(&word_plain, "anki");
     let mut final_note_id = note_id;
     let commit_started = Instant::now();
     if let Some((target_id, back, overwrite, delete_duplicate)) = grouping_target {
@@ -2413,6 +2437,7 @@ async fn process_card(
         }
     }
 
+    activity_guard.finish_success(&word_plain, log.started.elapsed().as_millis() as u64);
     log.emit("SUCCESS", format_args!(
         "Mining completed (final_note={final_note_id}, audio={}, screenshot={}, previous_screenshot={}, video={}, pending_review={deferred_review}, elapsed={:.2?})",
         !assets.audio_in_anki.is_empty(), !assets.screenshot_in_anki.is_empty(),

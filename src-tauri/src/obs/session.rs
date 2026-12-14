@@ -74,7 +74,13 @@ pub(super) struct Session {
     #[cfg(windows)]
     pub(super) window_hooks: std::sync::atomic::AtomicBool,
     #[cfg(windows)]
+    pub(super) window_events_thread: std::sync::atomic::AtomicU32,
+    #[cfg(windows)]
+    pub(super) movesize: super::window_state::MoveSizeTracker,
+    #[cfg(windows)]
     pub(super) window_dirty: Notify,
+    #[cfg(windows)]
+    pub(super) window_target_moved: Notify,
     #[cfg(windows)]
     pub(super) window_focus: Notify,
 }
@@ -98,16 +104,38 @@ impl Default for Session {
             #[cfg(windows)]
             window_hooks: Default::default(),
             #[cfg(windows)]
+            window_events_thread: Default::default(),
+            #[cfg(windows)]
+            movesize: Default::default(),
+            #[cfg(windows)]
             window_dirty: Notify::new(),
+            #[cfg(windows)]
+            window_target_moved: Notify::new(),
             #[cfg(windows)]
             window_focus: Notify::new(),
         }
     }
 }
 
+pub(super) fn session_refresh_interval(
+    hooks_active: bool,
+    steady_target: bool,
+    pending_fit: Option<Duration>,
+) -> Duration {
+    let base = if hooks_active && steady_target {
+        Duration::from_secs(5)
+    } else {
+        Duration::from_secs(1)
+    };
+    match pending_fit {
+        Some(remaining) => base.min(remaining.max(Duration::from_millis(50))),
+        None => base,
+    }
+}
+
 impl Session {
-    pub(super) async fn wait_for_refresh(&self) {
-        let _ = tokio::time::timeout(Duration::from_secs(1), self.wake.notified()).await;
+    pub(super) async fn wait_for_refresh_timeout(&self, timeout: Duration) {
+        let _ = tokio::time::timeout(timeout, self.wake.notified()).await;
     }
 
     pub(super) fn publish_native(
@@ -215,7 +243,7 @@ impl Session {
     ) -> std::sync::MutexGuard<'_, super::window_state::WindowTracker> {
         let mut tracker = self.window_tracker.lock().unwrap();
         let exclusions = self.coverage_exclusions.read().unwrap().clone();
-        tracker.update(state, native, &exclusions);
+        tracker.update(state, native, &exclusions, &self.movesize);
         tracker
     }
 
@@ -241,7 +269,7 @@ impl Session {
             (state, native)
         };
         let exclusions = self.coverage_exclusions.read().unwrap().clone();
-        tracker.update(&mut state, native, &exclusions);
+        tracker.update(&mut state, native, &exclusions, &self.movesize);
         let control = self.control.lock().unwrap();
         // A scene invalidation or disconnect may have arrived during sampling.
         if self.state.borrow()["revision"] != state["revision"] {
@@ -266,6 +294,23 @@ impl Session {
     pub(super) fn with_state<T>(&self, read: impl FnOnce(&Value) -> T) -> T {
         read(&self.state.borrow())
     }
+    pub(super) fn is_window_moving(&self) -> bool {
+        self.state.borrow()["window_state"]["window_moving"] == true
+    }
+    #[cfg(windows)]
+    pub(super) fn is_target_moving(&self) -> bool {
+        self.is_window_moving() || self.movesize.is_moving_or_settling()
+    }
+    #[cfg(windows)]
+    pub(super) fn set_presentation_hwnd(&self, hwnd: usize) {
+        self.movesize.set_presentation(hwnd);
+    }
+    #[cfg(not(windows))]
+    pub(super) fn is_target_moving(&self) -> bool {
+        self.is_window_moving()
+    }
+    #[cfg(not(windows))]
+    pub(super) fn set_presentation_hwnd(&self, _hwnd: usize) {}
     pub(super) fn is_connection(&self, id: &str) -> bool {
         self.control.lock().unwrap().connection.as_deref() == Some(id)
     }
@@ -309,6 +354,13 @@ impl Session {
         self.publish(state, &control);
     }
     fn publish(&self, mut next: Value, control: &Control) -> bool {
+        #[cfg(windows)]
+        if self
+            .movesize
+            .set_tracked(next["target_id"].as_u64().unwrap_or(0) as usize)
+        {
+            super::window_events::sync_location_hook(self);
+        }
         self.recycled.send_if_modified(|context| {
             context.update(
                 text(&next, "scene"),
@@ -781,6 +833,8 @@ impl Obs {
                 previous_profile != control.profiles.name
             };
             #[cfg(windows)]
+            let mut magpie_retry_pending = false;
+            #[cfg(windows)]
             {
                 if connected
                     && !self
@@ -788,12 +842,11 @@ impl Obs {
                         .shutting_down
                         .load(std::sync::atomic::Ordering::Acquire)
                 {
-                    self.0
-                        .magpie
-                        .lock()
-                        .await
+                    let mut magpie = self.0.magpie.lock().await;
+                    magpie
                         .update(&self, &app, source.as_ref(), magpie_output, refresh_source)
                         .await;
+                    magpie_retry_pending = magpie.has_pending_retry();
                 }
             }
             let scene_name = source.as_ref().map_or("", |source| source.scene.as_str());
@@ -821,7 +874,14 @@ impl Obs {
                     }
                 }
             }
-            session.wait_for_refresh().await;
+            #[cfg(windows)]
+            let steady_target = connected && target.is_some() && !magpie_retry_pending;
+            #[cfg(not(windows))]
+            let steady_target = false;
+            let pending_fit = fit_at.map(|at| at.saturating_duration_since(Instant::now()));
+            let interval =
+                session_refresh_interval(session.has_window_hooks(), steady_target, pending_fit);
+            session.wait_for_refresh_timeout(interval).await;
         }
     }
 }
@@ -935,5 +995,25 @@ mod tests {
         assert!(next["target_id"].is_null() && next["active"].is_null());
         assert_eq!(next["scene_epoch"], 2);
         assert!(next["choices"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn session_refresh_interval_slows_when_hooks_and_target_are_steady() {
+        assert_eq!(
+            session_refresh_interval(true, true, None),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            session_refresh_interval(false, true, None),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            session_refresh_interval(true, false, None),
+            Duration::from_secs(1)
+        );
+        assert_eq!(
+            session_refresh_interval(true, true, Some(Duration::from_millis(750))),
+            Duration::from_millis(750)
+        );
     }
 }

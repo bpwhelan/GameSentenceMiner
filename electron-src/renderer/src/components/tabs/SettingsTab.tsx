@@ -5,6 +5,7 @@ import type {
   AppSettings,
   UpdateStatusSnapshot,
   UpdateTargetStatus,
+  WindowCloseAction,
 } from "../../types/models";
 import type { MiningDestination, SettingsCatalogAction } from "../../types/settings";
 import {
@@ -28,6 +29,11 @@ import { NativeReplaySetting } from "./NativeReplay";
 import { RemoteCaptureSetting } from "./RemoteCaptureSetting";
 import { ObsUpdates } from "./ObsUpdates";
 import { DictionarySettings } from "./DictionarySettings";
+import {
+  APP_UPDATE_STATUS_CHANNEL,
+  formatUpdateBytes,
+  type AppUpdateStatus,
+} from "../../../../shared/app_update";
 import {
   SETTINGS_BACKUP_CATEGORY_IDS,
   type SettingsBackupCategoryId,
@@ -54,10 +60,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   customPythonPackage: "GameSentenceMiner",
   runOverlayOnStartup: false,
   runOverlayWithActiveGame: false,
+  windowCloseAction: "ask",
   quitOnWindowClose: false,
   textCaptureWizardEnabled: true,
   visibleTabs: DEFAULT_VISIBLE_TABS,
   statsEndpoint: "overview",
+  statsView: "native",
   databaseBackupEnabled: false,
   databaseBackupDirectory: "",
   databaseBackupRetentionCount: 2,
@@ -392,13 +400,24 @@ function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppS
   const visibleTabs = Array.isArray(value.visibleTabs)
     ? value.visibleTabs.filter(isControlledTab)
     : DEFAULT_SETTINGS.visibleTabs;
+  const windowCloseAction: WindowCloseAction =
+    value.windowCloseAction === "ask" ||
+    value.windowCloseAction === "tray" ||
+    value.windowCloseAction === "quit"
+      ? value.windowCloseAction
+      : value.quitOnWindowClose
+        ? "quit"
+        : "ask";
 
   return {
     ...DEFAULT_SETTINGS,
     ...value,
     visibleTabs,
+    windowCloseAction,
+    quitOnWindowClose: windowCloseAction === "quit",
     customPythonPackage: value.customPythonPackage || DEFAULT_SETTINGS.customPythonPackage,
     statsEndpoint: value.statsEndpoint || DEFAULT_SETTINGS.statsEndpoint,
+    statsView: value.statsView === "webapp" ? "webapp" : "native",
     databaseBackupDirectory:
       typeof value.databaseBackupDirectory === "string"
         ? value.databaseBackupDirectory
@@ -577,6 +596,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusSnapshot>(DEFAULT_UPDATE_STATUS);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+  const [isStartingDownload, setIsStartingDownload] = useState(false);
   const [isApplyingUpdates, setIsApplyingUpdates] = useState(false);
   const [isLoadingReleaseNotes, setIsLoadingReleaseNotes] = useState(false);
   const [hubMessage, setHubMessage] = useState<string | null>(null);
@@ -681,6 +701,23 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
   }, [active]);
 
   useEffect(() => {
+    const offCloseAction = onIpc("settings.windowCloseActionChanged", (_event, nextAction) => {
+      if (nextAction === "ask" || nextAction === "tray" || nextAction === "quit") {
+        setSettings((current) =>
+          current.windowCloseAction === nextAction
+            ? current
+            : {
+                ...current,
+                windowCloseAction: nextAction,
+                quitOnWindowClose: nextAction === "quit",
+              },
+        );
+      }
+    });
+    return () => offCloseAction();
+  }, []);
+
+  useEffect(() => {
     if (!active) {
       return;
     }
@@ -734,6 +771,30 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
     void loadUpdateStatus(false);
   }, [active, loadUpdateStatus]);
 
+  useEffect(
+    () =>
+      onIpc(APP_UPDATE_STATUS_CHANNEL, (_event, payload) => {
+        const appStatus = payload as AppUpdateStatus | null;
+        if (!appStatus || typeof appStatus !== "object") {
+          return;
+        }
+        setUpdateStatus((previous) => ({
+          ...previous,
+          app: appStatus,
+          anyUpdateInProgress: Boolean(
+            appStatus.checking ||
+              appStatus.downloading ||
+              appStatus.installing ||
+              previous.backend.checking,
+          ),
+        }));
+        if (appStatus.downloading || appStatus.downloaded) {
+          setUpdateMessage(null);
+        }
+      }),
+    [],
+  );
+
   const openGsmSettings = async () => {
     await invokeIpc("settings.openGSMSettings");
   };
@@ -776,26 +837,70 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
     }
   }, []);
 
-  const updateNow = useCallback(async () => {
+  const downloadAppUpdate = useCallback(async () => {
+    setIsStartingDownload(true);
+    setUpdateMessage(null);
+    try {
+      const targetVersion = updateStatus.app.latestVersion?.trim();
+      const nextAppStatus = targetVersion
+        ? await invokeIpc<AppUpdateStatus | null>("settings.downloadAppUpdate", targetVersion)
+        : await invokeIpc<AppUpdateStatus | null>("settings.downloadAppUpdate");
+      if (nextAppStatus) {
+        setUpdateStatus((previous) => ({
+          ...previous,
+          app: nextAppStatus,
+          anyUpdateInProgress: Boolean(
+            nextAppStatus.checking ||
+              nextAppStatus.downloading ||
+              nextAppStatus.installing ||
+              previous.backend.checking,
+          ),
+        }));
+      }
+    } catch (error) {
+      console.error("Failed to download update:", error);
+      setUpdateMessage(error instanceof Error ? error.message : t("app.update.downloadFailed"));
+    } finally {
+      setIsStartingDownload(false);
+    }
+  }, [t, updateStatus.app.latestVersion]);
+
+  const restartToUpdate = useCallback(async () => {
     setIsApplyingUpdates(true);
     setUpdateMessage(null);
     try {
-      const nextStatus = await invokeIpc<UpdateStatusSnapshot | null>("settings.updateNow");
-      if (nextStatus) {
-        setUpdateStatus(nextStatus);
+      const targetVersion = (
+        updateStatus.app.downloadedVersion ?? updateStatus.app.latestVersion
+      )?.trim();
+      const nextAppStatus = targetVersion
+        ? await invokeIpc<AppUpdateStatus | null>("settings.installAppUpdate", targetVersion)
+        : await invokeIpc<AppUpdateStatus | null>("settings.installAppUpdate");
+      if (nextAppStatus) {
+        setUpdateStatus((previous) => ({
+          ...previous,
+          app: nextAppStatus,
+          anyUpdateInProgress: Boolean(
+            nextAppStatus.checking ||
+              nextAppStatus.downloading ||
+              nextAppStatus.installing ||
+              previous.backend.checking,
+          ),
+        }));
       }
     } catch (error) {
-      console.error("Failed to apply updates:", error);
-      setUpdateMessage(error instanceof Error ? error.message : "Failed to apply updates.");
+      console.error("Failed to restart and apply update:", error);
+      setUpdateMessage(error instanceof Error ? error.message : t("app.update.installFailed"));
     } finally {
       setIsApplyingUpdates(false);
       void loadUpdateStatus(false);
     }
-  }, [loadUpdateStatus]);
+  }, [loadUpdateStatus, t, updateStatus.app.downloadedVersion, updateStatus.app.latestVersion]);
 
   const showUpdateChangelogPreview = useCallback(async () => {
     const fromVersion = updateStatus.app.currentVersion?.trim() ?? "";
-    const toVersion = updateStatus.app.latestVersion?.trim() ?? "";
+    const toVersion = (
+      updateStatus.app.downloadedVersion ?? updateStatus.app.latestVersion
+    )?.trim() ?? "";
     if (!fromVersion || !toVersion) {
       setUpdateMessage(t("settings.updates.releaseNotesUnavailable"));
       return;
@@ -824,6 +929,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
     t,
     updateStatus.app.channel,
     updateStatus.app.currentVersion,
+    updateStatus.app.downloadedVersion,
     updateStatus.app.latestVersion,
   ]);
 
@@ -992,17 +1098,29 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
     }
   }, [selectedBackupCategories, t]);
 
+  const appUpdateDownloading = Boolean(isStartingDownload || updateStatus.app.downloading);
+  const appUpdateDownloaded = Boolean(updateStatus.app.downloaded);
+  const appUpdateInstalling = Boolean(isApplyingUpdates || updateStatus.app.installing);
+  const appUpdateProgress =
+    typeof updateStatus.app.downloadProgress === "number" &&
+    Number.isFinite(updateStatus.app.downloadProgress)
+      ? Math.max(0, Math.min(100, Math.round(updateStatus.app.downloadProgress)))
+      : null;
+  const appReadyVersion = updateStatus.app.downloadedVersion ?? updateStatus.app.latestVersion;
   const hasPendingUpdates =
-    updateStatus.backend.updateAvailable || updateStatus.app.updateAvailable;
+    updateStatus.backend.updateAvailable || updateStatus.app.updateAvailable || appUpdateDownloaded;
   const canPreviewUpdateChangelog = Boolean(
-    updateStatus.app.updateAvailable &&
+    (updateStatus.app.updateAvailable || appUpdateDownloaded) &&
       updateStatus.app.currentVersion?.trim() &&
-      updateStatus.app.latestVersion?.trim(),
+      appReadyVersion?.trim(),
   );
   const updateBusy =
     isCheckingUpdates ||
+    isStartingDownload ||
     isApplyingUpdates ||
     isLoadingReleaseNotes ||
+    appUpdateDownloading ||
+    appUpdateInstalling ||
     updateStatus.anyUpdateInProgress;
   const checkedAt =
     updateStatus.app.checkedAt && updateStatus.backend.checkedAt
@@ -1444,20 +1562,6 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                     </div>
 
                     <div className="input-group">
-                      <label htmlFor="quit-on-window-close">
-                        {t("settings.desktop.quitOnWindowClose")}
-                      </label>
-                      <input
-                        id="quit-on-window-close"
-                        type="checkbox"
-                        checked={settings.quitOnWindowClose}
-                        onChange={(event) =>
-                          patchSettings({ quitOnWindowClose: event.target.checked })
-                        }
-                      />
-                    </div>
-
-                    <div className="input-group">
                       <label htmlFor="text-capture-wizard-enabled">
                         {t("settings.desktop.textCaptureWizard")}
                       </label>
@@ -1470,6 +1574,32 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         }
                       />
                     </div>
+                  </div>
+                  <div className="input-group settings-close-action">
+                    <label htmlFor="window-close-action">
+                      {t("settings.desktop.windowCloseAction")}
+                    </label>
+                    <select
+                      id="window-close-action"
+                      value={settings.windowCloseAction}
+                      onChange={(event) => {
+                        const next = event.target.value as WindowCloseAction;
+                        patchSettings({
+                          windowCloseAction: next,
+                          quitOnWindowClose: next === "quit",
+                        });
+                      }}
+                    >
+                      <option value="ask">
+                        {t("settings.desktop.windowCloseActionAsk")}
+                      </option>
+                      <option value="tray">
+                        {t("settings.desktop.windowCloseActionTray")}
+                      </option>
+                      <option value="quit">
+                        {t("settings.desktop.windowCloseActionQuit")}
+                      </option>
+                    </select>
                   </div>
                 </section>
                 <section className="ws-section">
@@ -1532,6 +1662,22 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         ),
                       )}
                     </fieldset>
+                  </div>
+
+                  <div className="form-group">
+                    <div className="input-group">
+                      <label htmlFor="stats-view">{t("settings.visibility.statsView")}</label>
+                      <select
+                        id="stats-view"
+                        value={settings.statsView ?? "native"}
+                        onChange={(event) =>
+                          patchSettings({ statsView: event.target.value === "webapp" ? "webapp" : "native" })
+                        }
+                      >
+                        <option value="native">{t("stats.settings.desktopOption")}</option>
+                        <option value="webapp">{t("stats.settings.webOption")}</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="form-group">
@@ -1651,7 +1797,23 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                           </div>
                         </div>
                         <div className="update-version-state">
-                          {updateStatus.app.updateAvailable && updateStatus.app.latestVersion ? (
+                          {appUpdateInstalling ? (
+                            <span className="update-version-ready">
+                              {t("app.update.restarting")}
+                            </span>
+                          ) : appUpdateDownloaded ? (
+                            <span className="update-version-ready">
+                              {t("settings.updates.readyToInstall")}
+                            </span>
+                          ) : appUpdateDownloading ? (
+                            <span className="update-version-downloading">
+                              {appUpdateProgress !== null
+                                ? t("app.update.downloadingShort", {
+                                    percent: String(appUpdateProgress),
+                                  })
+                                : t("app.update.downloading")}
+                            </span>
+                          ) : updateStatus.app.updateAvailable && updateStatus.app.latestVersion ? (
                             <div className="update-version-delta">
                               <span className="update-version-current">
                                 {getDisplayCurrentVersion(updateStatus.app)}
@@ -1669,6 +1831,42 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         </div>
                       </div>
                     </div>
+
+                    {appUpdateDownloading ? (
+                      <div className="settings-update-progress" role="status" aria-live="polite">
+                        <div className="settings-update-progress-top">
+                          <span>{t("app.update.downloadingTitle")}</span>
+                          <span>
+                            {appUpdateProgress !== null
+                              ? `${appUpdateProgress}%`
+                              : t("app.update.downloading")}
+                            {updateStatus.app.downloadedBytes != null &&
+                            updateStatus.app.totalBytes != null
+                              ? ` · ${formatUpdateBytes(updateStatus.app.downloadedBytes)} / ${formatUpdateBytes(updateStatus.app.totalBytes)}`
+                              : updateStatus.app.downloadedBytes != null &&
+                                  updateStatus.app.downloadedBytes > 0
+                                ? ` · ${formatUpdateBytes(updateStatus.app.downloadedBytes)}`
+                                : ""}
+                          </span>
+                        </div>
+                        <div className="whats-changed-progress-bar is-running">
+                          <div
+                            className="whats-changed-progress-fill"
+                            style={{ width: `${Math.max(appUpdateProgress ?? 12, 4)}%` }}
+                          />
+                        </div>
+                        <p className="update-version-meta">
+                          {t("app.update.downloadingDescription")}
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {appUpdateDownloaded && !appUpdateInstalling && appReadyVersion ? (
+                      <div className="settings-update-ready" role="status" aria-live="polite">
+                        <strong>{t("app.update.readyTitle")}</strong>
+                        <p>{t("app.update.readyDescription", { version: appReadyVersion })}</p>
+                      </div>
+                    ) : null}
 
                     {displayCheckedAt ? (
                       <p className="update-version-meta">
@@ -1699,28 +1897,61 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                         onClick={() => {
                           void showUpdateChangelogPreview();
                         }}
-                        disabled={!canPreviewUpdateChangelog || updateBusy}
+                        disabled={!canPreviewUpdateChangelog || isLoadingReleaseNotes || appUpdateInstalling}
                       >
                         {isLoadingReleaseNotes
                           ? t("settings.updates.loadingReleaseNotes")
                           : t("settings.updates.viewReleaseNotes")}
                       </button>
-                      <button
-                        type="button"
-                        className={
-                          hasPendingUpdates
-                            ? "update-action-button update-action-button--available"
-                            : "update-action-button secondary"
-                        }
-                        onClick={() => {
-                          void updateNow();
-                        }}
-                        disabled={!hasPendingUpdates || updateBusy}
-                      >
-                        {isApplyingUpdates || updateStatus.anyUpdateInProgress
-                          ? t("settings.updates.updating")
-                          : t("settings.updates.updateNow")}
-                      </button>
+                      {appUpdateInstalling ? (
+                        <button
+                          type="button"
+                          className="update-action-button update-action-button--ready"
+                          disabled
+                        >
+                          {t("app.update.restarting")}
+                        </button>
+                      ) : appUpdateDownloaded ? (
+                        <button
+                          type="button"
+                          className="update-action-button update-action-button--ready"
+                          onClick={() => {
+                            void restartToUpdate();
+                          }}
+                          disabled={updateBusy || updateStatus.app.preview === true}
+                        >
+                          {t("app.update.restartToUpdate")}
+                        </button>
+                      ) : appUpdateDownloading ? (
+                        <button
+                          type="button"
+                          className="update-action-button update-action-button--available"
+                          disabled
+                        >
+                          {appUpdateProgress !== null
+                            ? t("app.update.downloadingProgress", {
+                                percent: String(appUpdateProgress),
+                              })
+                            : t("app.update.downloading")}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={
+                            hasPendingUpdates && !updateStatus.app.preview
+                              ? "update-action-button update-action-button--available"
+                              : "update-action-button secondary"
+                          }
+                          onClick={() => {
+                            void downloadAppUpdate();
+                          }}
+                          disabled={
+                            !hasPendingUpdates || updateBusy || updateStatus.app.preview === true
+                          }
+                        >
+                          {t("app.update.download")}
+                        </button>
+                      )}
                     </div>
                   </div>
                   {!nativeEditor && <ObsUpdates active={active && workspaceView === "updates"} />}

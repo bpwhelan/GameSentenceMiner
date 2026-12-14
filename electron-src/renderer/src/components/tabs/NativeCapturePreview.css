@@ -3,7 +3,7 @@
   inset: 0;
   margin: auto;
   box-sizing: border-box;
-  width: min(900px, 94vw);
+  width: min(1280px, 94vw);
   max-height: 94vh;
   overflow: auto;
   padding: 18px;
@@ -41,7 +41,7 @@
 .native-preview-stage img {
   display: block;
   max-width: 100%;
-  max-height: 52vh;
+  max-height: max(180px, min(72vh, 94vh - 180px));
   width: auto;
   height: auto;
   user-select: none;

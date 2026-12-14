@@ -634,12 +634,18 @@ impl Reports {
                 let prefs = self.preferences()?;
                 let Some(configured) = &prefs.cleaner else { return Ok(None); };
                 cleaner = configured.clone();
+                let include_tokenization = !q.get("include_tokenization").is_some_and(|s| {
+                    matches!(
+                        s.trim().to_ascii_lowercase().as_str(),
+                        "false" | "off" | "no" | "0"
+                    )
+                });
                 if let GameStats(id) = &route {
                     Request::GameStats(GameStatsQuery {
                         game_id: id.clone(),
                         today,
                         session_gap: prefs.gap,
-                        tokenization_enabled: prefs.tokenization,
+                        tokenization_enabled: prefs.tokenization && include_tokenization,
                     })
                 } else {
                     let (start, end) = (q.float("start")?, q.float("end")?);
@@ -651,12 +657,7 @@ impl Reports {
                             include_current_game: q.get("include_current_game") != Some("false"),
                             start_timestamp: start,
                             end_timestamp: end,
-                            include_tokenization: !q.get("include_tokenization").is_some_and(|s| {
-                                matches!(
-                                    s.trim().to_ascii_lowercase().as_str(),
-                                    "false" | "off" | "no" | "0"
-                                )
-                            }),
+                            include_tokenization,
                             tokenization_enabled: prefs.tokenization,
                         })
                     } else {

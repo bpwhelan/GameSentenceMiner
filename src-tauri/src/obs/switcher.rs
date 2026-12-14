@@ -340,8 +340,13 @@ impl Obs {
         loop {
             // One worker serializes OBS requests. A focus change during a request
             // leaves a permit for the latest window. Idle checks reconcile rule edits and retries.
+            let idle_timeout = if self.0.session.has_window_hooks() {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_secs(1)
+            };
             let _ = tokio::time::timeout(
-                Duration::from_secs(1),
+                idle_timeout,
                 self.0.scene_switch_requested.notified(),
             )
             .await;

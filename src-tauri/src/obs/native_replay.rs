@@ -1295,8 +1295,16 @@ impl Obs {
                 }
                 Ok(false) => {}
             }
+            let refresh_timeout = if self.0.session.has_window_hooks()
+                && rt.running()
+                && rt.error.is_none()
+            {
+                std::time::Duration::from_secs(3)
+            } else {
+                std::time::Duration::from_secs(1)
+            };
             drop(rt);
-            self.0.session.wait_for_refresh().await;
+            self.0.session.wait_for_refresh_timeout(refresh_timeout).await;
         }
     }
 }

@@ -9,9 +9,11 @@ import { SetupWizard } from "./components/SetupWizard";
 import type { OnboardingSnapshot } from '../../shared/onboarding';
 import { InstallSessionModal, StartupDownloads } from "./components/InstallSessionModal";
 import { WhatsChangedDialog } from "./components/WhatsChangedDialog";
-import { AppUpdateNotice } from "./components/AppUpdateNotice";
+import { CloseBehaviorDialog, type ClosePromptChoice } from "./components/CloseBehaviorDialog";
+import { TitleBar } from "./components/TitleBar";
 import { DictionaryTransferNotice } from "./components/DictionaryTransferNotice";
 import { GamePrivilegeNotice } from "./components/GamePrivilegeNotice";
+import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotice";
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import { DEFAULT_VISIBLE_TABS, isControlledTab } from "../../shared/desktopTabs";
@@ -20,9 +22,10 @@ import { getDevPreviewTab } from "./lib/devPreview";
 import { TextHookTab } from "./components/tabs/TextHookTab";
 import { TextProcessingTab } from "./components/tabs/TextProcessingTab";
 import { HomeTab } from "./components/tabs/HomeTab";
-import { isDocumentVisible, NATIVE_VISIBILITY_EVENT, startVisiblePolling } from './lib/visiblePolling';
+import { isDocumentVisible, NATIVE_VISIBILITY_EVENT } from './lib/visiblePolling';
 import { DeferredPanel } from './components/DeferredPanel';
 import { SpeechRecognitionTab } from "./components/tabs/SpeechRecognitionTab";
+import { StatsTab } from "./components/stats/StatsTab";
 import { useTranslation } from "./i18n";
 import { getTerminalColors, THEME_CHANGED_EVENT } from "./lib/theme";
 import { createBufferedTerminalWriter } from "./lib/bufferedTerminal";
@@ -94,64 +97,6 @@ function LegacyFrame({
         title={src}
         allow="clipboard-read; clipboard-write"
       />
-    </div>
-  );
-}
-
-function StatsPanel({ active }: { active: boolean }) {
-  const t = useTranslation();
-  const [iframeSrc, setIframeSrc] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const off = window.ipcRenderer.on('gsm-initialized', () => {
-      setIframeSrc(null);
-      setReloadKey(value => value + 1);
-    });
-    return () => { off(); };
-  }, []);
-
-  useEffect(() => {
-    setIframeSrc(null);
-    if (!active) return;
-    let disposed = false;
-    let settled = false;
-    let controller: AbortController | undefined;
-    let url: string | undefined;
-    let stop = () => {};
-    setIsLoading(true);
-    const refresh = async () => {
-      if (!url) {
-        const settings = await window.ipcRenderer.invoke<{ statsEndpoint?: string; singlePort?: number }>('settings.getSettings');
-        const port = typeof settings?.singlePort === 'number' && Number.isFinite(settings.singlePort) && settings.singlePort > 0
-          ? Math.trunc(settings.singlePort) : 7275;
-        const endpoint = (settings?.statsEndpoint ?? 'overview').trim().replace(/^\/+/, '') || 'overview';
-        url = `http://localhost:${port}/${endpoint}`;
-      }
-      if (disposed || settled) return;
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), 5000);
-      try {
-        const response = await fetch(url, { signal: controller.signal });
-        if (!disposed && !settled && response.ok) {
-          settled = true;
-          setIframeSrc(url);
-          stop();
-        }
-      } finally { clearTimeout(timeout); }
-    };
-    stop = startVisiblePolling(refresh, 2000);
-    return () => { disposed = true; stop(); controller?.abort(); };
-  }, [active, reloadKey]);
-
-  return (
-    <div className={`tab-panel ${active ? 'active' : ''}`}>
-      <div className="stats-panel">
-        {active && isLoading && <div className="stats-loading"><div className="spinner" /><div>{t('app.stats.loading')}</div></div>}
-        {active && iframeSrc && <iframe key={reloadKey} className="legacy-frame" src={iframeSrc} title="stats"
-          allow="clipboard-read; clipboard-write" onLoad={() => setIsLoading(false)} />}
-      </div>
     </div>
   );
 }
@@ -638,6 +583,7 @@ export default function App() {
   >("pending");
   const [hasCompletedSetup, setHasCompletedSetup] = useState<boolean | null>(null);
   const [visibleControlledTabs, setVisibleControlledTabs] = useState(DEFAULT_VISIBLE_TABS);
+  const [closePromptOpen, setClosePromptOpen] = useState(false);
 
   const isTabVisible = useCallback(
     (tab: TabId) => {
@@ -664,6 +610,7 @@ export default function App() {
     [isTabVisible]
   );
   const isTabVisibleRef = useRef(isTabVisible);
+  const statsPrefetchRef = useRef<(() => void) | null>(null);
   const desktopChangelogRef = useRef<DesktopUpdateChangelogSnapshot | null>(null);
   const desktopChangelogModeRef = useRef<ChangelogDisplayMode>("update");
   const lastBackendUpdateStatusRef = useRef<
@@ -870,6 +817,29 @@ export default function App() {
     await window.ipcRenderer.invoke("logs.openFolder");
   }, []);
 
+  useEffect(() => {
+    const offClosePrompt = window.ipcRenderer.on(
+      "window.closePromptRequested",
+      () => {
+        setClosePromptOpen(true);
+      }
+    );
+    return () => offClosePrompt();
+  }, []);
+
+  const resolveClosePrompt = useCallback(
+    async (action: ClosePromptChoice, remember: boolean) => {
+      const result = await window.ipcRenderer.invoke<{ success?: boolean }>(
+        "window.resolveClosePrompt",
+        { action, remember }
+      );
+      if (result?.success !== false) {
+        setClosePromptOpen(false);
+      }
+    },
+    []
+  );
+
   const quitInstallFlow = useCallback(() => {
     window.ipcRenderer.send("app-close");
   }, []);
@@ -923,6 +893,7 @@ export default function App() {
   return (
     <CropBannerLocationContext.Provider value={setCropBannerLocation}>
     <div className="app-root">
+      <TitleBar />
       <header className="tab-bar">
         <div className="tab-buttons">
           {visibleTabs.map((tab) => (
@@ -933,47 +904,23 @@ export default function App() {
                 (guideStep === 'game' && activeTab !== 'obs' && tab.id === 'obs')) || undefined}
               aria-describedby={guideStep === 'capture' && (tab.id === 'texthook' || tab.id === 'ocr') ? 'setup-guide-hint' : undefined}
               onClick={() => selectTab(tab.id)}
+              onPointerEnter={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
+              onPointerDown={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
+              onFocus={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
             >
               {t(tab.labelKey)}
             </button>
           ))}
-        </div>
-        <div className="header-links">
-          <AppUpdateNotice />
-          <button
-            className="icon-link"
-            aria-label={t("app.header.github")}
-            onClick={() =>
-              void window.ipcRenderer.invoke(
-                "open-external",
-                "https://github.com/bpwhelan/GameSentenceMiner"
-              )
-            }
-          >
-            <svg height="22" width="22" viewBox="0 0 24 24" fill="#888">
-              <path d="M12 2C6.477 2 2 6.484 2 12.021c0 4.428 2.865 8.184 6.839 9.504.5.092.682-.217.682-.483 0-.237-.009-.868-.014-1.703-2.782.605-3.369-1.342-3.369-1.342-.454-1.157-1.11-1.465-1.11-1.465-.908-.62.069-.608.069-.608 1.004.07 1.532 1.032 1.532 1.032.892 1.53 2.341 1.088 2.91.832.091-.647.35-1.088.636-1.339-2.221-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.025A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.295 2.748-1.025 2.748-1.025.546 1.378.202 2.397.1 2.65.64.7 1.028 1.595 1.028 2.688 0 3.847-2.337 4.695-4.566 4.944.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.749 0 .268.18.579.688.481C19.138 20.2 22 16.448 22 12.021 22 6.484 17.523 2 12 2z" />
-            </svg>
-          </button>
-          <button
-            className="icon-link"
-            aria-label={t("app.header.discord")}
-            onClick={() =>
-              void window.ipcRenderer.invoke(
-                "open-external",
-                "https://discord.gg/yP8Qse6bb8"
-              )
-            }
-          >
-            <svg height="22" width="22" viewBox="0 0 24 24" fill="#888">
-              <path d="M20.317 4.369A19.791 19.791 0 0 0 16.885 3.2a.074.074 0 0 0-.079.037c-.34.607-.719 1.396-.984 2.013a18.524 18.524 0 0 0-5.614 0 12.51 12.51 0 0 0-.997-2.013.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.684 4.369a.069.069 0 0 0-.032.027C.533 9.09-.32 13.579.099 18.021a.082.082 0 0 0 .031.056c2.128 1.566 4.195 2.518 6.29 3.155a.077.077 0 0 0 .084-.027c.484-.662.917-1.362 1.291-2.104a.076.076 0 0 0-.041-.104c-.693-.263-1.353-.577-1.984-.942a.077.077 0 0 1-.008-.127c.133-.1.266-.203.392-.308a.074.074 0 0 1 .077-.01c4.172 1.905 8.683 1.905 12.813 0a.073.073 0 0 1 .078.009c.127.105.26.208.393.308a.077.077 0 0 1-.006.127 12.298 12.298 0 0 1-1.985.942.076.076 0 0 0-.04.105c.375.74.808 1.44 1.29 2.104a.076.076 0 0 0 .084.028c2.096-.637 4.163-1.589 6.291-3.155a.077.077 0 0 0 .03-.055c.5-5.177-.838-9.637-3.548-13.625a.061.061 0 0 0-.03-.028zM8.02 15.331c-1.183 0-2.156-1.085-2.156-2.419 0-1.333.955-2.418 2.156-2.418 1.21 0 2.175 1.095 2.156 2.418 0 1.334-.955 2.419-2.156 2.419zm7.974 0c-1.183 0-2.156-1.085-2.156-2.419 0-1.333.955-2.418 2.156-2.418 1.21 0 2.175 1.095 2.156 2.418 0 1.334-.946 2.419-2.156 2.419z" />
-            </svg>
-          </button>
         </div>
       </header>
 
       <div className="app-banners">
         <DictionaryTransferNotice />
         <GamePrivilegeNotice />
+        <LunaAlreadyAttachedNotice
+          showOpenTextHook={canTextHook && activeTab !== "texthook"}
+          onOpenTextHook={() => selectTab("texthook")}
+        />
         <DesktopCropBanner location={cropBannerLocation} />
       </div>
       {wizardVisible ? (
@@ -993,7 +940,7 @@ export default function App() {
         ) : null}
         <DeferredPanel active={activeTab === 'textprocessing'}><TextProcessingTab active={activeTab === "textprocessing"} /></DeferredPanel>
         {isWindows ? <DeferredPanel active={activeTab === 'speech'}><SpeechRecognitionTab active={activeTab === "speech"} /></DeferredPanel> : null}
-        <StatsPanel active={activeTab === "stats"} />
+        <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />
         <DeferredPanel active={activeTab === 'launcher'}><GameAutomationTab active={activeTab === "launcher"} /></DeferredPanel>
           <SettingsTab active={activeTab === "settings"} destination={settingsDestination} onRequestConsole={switchToConsole} onOpenSetup={() => {
           setWizardSession(value => value + 1);
@@ -1023,6 +970,12 @@ export default function App() {
           onRetry={() => void retryInstallSession()}
           onOpenLogs={() => void openInstallLogs()}
           onQuit={quitInstallFlow}
+        />
+      ) : null}
+      {closePromptOpen ? (
+        <CloseBehaviorDialog
+          onSelect={resolveClosePrompt}
+          onCancel={() => setClosePromptOpen(false)}
         />
       ) : null}
     </div>

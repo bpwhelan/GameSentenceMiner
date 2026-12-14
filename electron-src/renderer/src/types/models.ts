@@ -1,6 +1,9 @@
 import type { CaptureWindow } from '../../../shared/capture';
 import type { ControlledTab } from '../../../shared/desktopTabs';
 
+/** Which stats experience the Stats tab opens with. */
+export type StatsView = "native" | "webapp";
+
 export interface ObsScene {
   name: string;
   id: string;
@@ -86,6 +89,8 @@ export interface GameSettings {
   sceneProfiles: SceneLaunchProfile[];
 }
 
+export type WindowCloseAction = "ask" | "tray" | "quit";
+
 export interface AppSettings {
   autoUpdateGSMApp: boolean;
   pullPreReleases: boolean;
@@ -94,10 +99,12 @@ export interface AppSettings {
   customPythonPackage: string;
   runOverlayOnStartup: boolean;
   runOverlayWithActiveGame: boolean;
+  windowCloseAction: WindowCloseAction;
   quitOnWindowClose: boolean;
   textCaptureWizardEnabled: boolean;
   visibleTabs: ControlledTab[];
   statsEndpoint: string;
+  statsView?: StatsView;
   databaseBackupEnabled: boolean;
   databaseBackupDirectory: string;
   databaseBackupRetentionCount: number;
@@ -132,7 +139,15 @@ export interface UpdateTargetStatus {
   checkedAt: string | null;
   error: string | null;
   checking: boolean;
+  downloading?: boolean;
+  downloaded?: boolean;
+  downloadedVersion?: string | null;
+  downloadProgress?: number | null;
+  downloadedBytes?: number | null;
+  totalBytes?: number | null;
+  installing?: boolean;
   channel?: "latest" | "beta";
+  preview?: boolean;
 }
 
 export interface UpdateStatusSnapshot {

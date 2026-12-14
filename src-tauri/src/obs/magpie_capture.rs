@@ -465,6 +465,10 @@ impl Switch {
         }
     }
 
+    pub(super) fn has_pending_retry(&self) -> bool {
+        self.retry.is_some()
+    }
+
     async fn activate(
         obs: &super::Obs,
         app: &tauri::AppHandle,

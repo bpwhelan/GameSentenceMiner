@@ -100,7 +100,15 @@
     "renameProfile": "프로필 이름 변경",
     "deleteProfile": "프로필 삭제",
     "newSceneProfile": "새 장면 프로필",
-    "fields": { "anki_tag_tts_cards": "GSM이 합성 음성을 저장할 때 tts 태그 추가", "anki_field_grouping_tags": "다음 태그 중 하나라도 있는 노트 포함", "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용", "overlay_base_scale": "오버레이 OCR 캡처 배율", "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처", "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용", "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성" }
+    "fields": {
+      "anki_tag_tts_cards": "GSM이 합성 음성을 저장할 때 tts 태그 추가",
+      "anki_field_grouping_tags": "다음 태그 중 하나라도 있는 노트 포함",
+      "overlay_use_overlay_area_config": "저장한 오버레이 OCR 영역 사용",
+      "overlay_base_scale": "오버레이 OCR 캡처 배율",
+      "obs_capture_magpie_output": "Magpie가 선택한 게임을 확대할 때 확대된 화면 캡처",
+      "advanced_allow_automatic_browser_mute": "브라우저 자동 음소거 허용",
+      "ai_auto_generate_character_summary": "캐릭터 요약 자동 생성"
+    }
   },
   "gameLauncher": {
     "mode": "실행 방식",
@@ -153,6 +161,14 @@
     "restarting": "다시 시작 중…",
     "dismiss": "이번 게임 실행 중에는 숨기기",
     "restartError": "GSM을 다시 시작할 수 없습니다. GSM을 종료한 후 바로 가기에서 ‘관리자 권한으로 실행’을 선택할 수도 있습니다."
+  },
+  "lunaAlreadyAttached": {
+    "title": "LunaHook이 이미 {game}에 연결되어 있습니다",
+    "titlePreloaded": "{game}에 이미 텍스트 훅이 로드되어 있습니다",
+    "description": "LunaHook이 {game}에 이미 주입되었다고 보고했습니다. 대사가 표시되지 않으면 다른 Luna 세션을 닫아 주세요. 그래도 캡처에 실패하면 진행 상황을 저장하고 게임을 다시 시작한 뒤 다시 시도하세요.",
+    "descriptionPreloaded": "{game}에 이미 텍스트 훅({modules})이 로드되어 있었습니다. LunaHook 연결이 끊기거나 대사가 누락되면 진행 상황을 저장하고 게임을 다시 시작한 다음 LunaHook을 먼저 시작하세요.",
+    "openTextHook": "텍스트 훅 열기",
+    "dismiss": "닫기"
   },
   "gameBackground": {
     "title": "게임 후크 (실험적)"
@@ -232,6 +248,115 @@
       "timeHours": "{n}시간 전",
       "timeDays": "{n}일 전"
     },
+    "activity": {
+      "title": "활동 상태",
+      "historyButton": "기록",
+      "emptyHint": "클릭하여 최근 활동 보기",
+      "dialogTitle": "활동 기록",
+      "dialogSubtitle": "OCR, 텍스트 후킹, 마이닝의 실시간 상태와 최근 이벤트입니다.",
+      "clear": "지우기",
+      "close": "닫기",
+      "empty": "아직 기록된 활동 이벤트가 없습니다.",
+      "emptyFiltered": "이 카테고리에 아직 이벤트가 없습니다.",
+      "filterAll": "전체",
+      "openOcr": "OCR 열기",
+      "openTextHook": "텍스트 훅 열기",
+      "tracks": {
+        "ocr": "OCR",
+        "texthook": "텍스트 훅",
+        "intake": "텍스트 후커",
+        "mining": "마이닝"
+      },
+      "categories": {
+        "ocr": "OCR",
+        "texthook": "텍스트 훅",
+        "intake": "텍스트 후커",
+        "mining": "마이닝",
+        "obs": "OBS",
+        "overlay": "오버레이",
+        "anki": "Anki",
+        "system": "시스템"
+      },
+      "status": {
+        "ocrOff": "꺼짐",
+        "ocrScanning": "스캔 중",
+        "ocrScanningEngine": "스캔 중 ({engine})",
+        "ocrWatching": "텍스트 감시 중",
+        "ocrStabilizing": "텍스트 안정화 중…",
+        "ocrNoText": "텍스트 대기 중",
+        "ocrWaitingForTarget": "게임 창 대기 중",
+        "ocrWaitingForContext": "캡처 대기 중",
+        "ocrNoCaptureArea": "캡처 영역 미설정",
+        "ocrManualReady": "수동 대기 중",
+        "ocrScreenshotReady": "스크린샷 모드",
+        "ocrPaused": "일시 중지됨",
+        "ocrError": "오류",
+        "texthookOff": "꺼짐",
+        "texthookWaiting": "{engine} 텍스트 대기 중",
+        "texthookSelectHook": "{engine}: 훅 선택 ({count})",
+        "texthookActive": "{engine} 활성",
+        "texthookAttaching": "{engine} 연결 중…",
+        "texthookLunaAlreadyAttached": "LunaHook 이미 연결됨",
+        "intakeWaiting": "텍스트 대기 중",
+        "intakeWaitingSource": "텍스트 대기 중 ({source})",
+        "intakeListeningClipboard": "클립보드 감지 중",
+        "intakeReceiving": "텍스트 수신 중",
+        "intakeReceivingSource": "텍스트 수신 중 ({source})",
+        "intakePaused": "일시 중지됨",
+        "miningReady": "준비됨",
+        "miningWaitingAnki": "Anki 대기 중",
+        "miningStarting": "{word} 마이닝 중…",
+        "miningStartingUnnamed": "카드 마이닝 중…",
+        "miningReplay": "리플레이 저장 중 ({word})…",
+        "miningMedia": "미디어 추출 중 ({word})…",
+        "miningAi": "AI 번역 중 ({word})…",
+        "miningConfirm": "확인 대기 중 ({word})",
+        "miningAnki": "Anki 업데이트 중 ({word})…",
+        "miningQueued": "{status} (+{more})"
+      },
+      "events": {
+        "ocrStartedAuto": "OCR 시작됨 (자동)",
+        "ocrStartedManual": "OCR 시작됨 (수동)",
+        "ocrStartedSsOnly": "OCR 시작됨 (스크린샷 전용)",
+        "ocrStopped": "OCR 중지됨",
+        "ocrPaused": "OCR 일시 중지됨",
+        "ocrResumed": "OCR 재개됨",
+        "ocrReceivingText": "OCR 텍스트 수신 중",
+        "ocrManualCapture": "수동 OCR 텍스트 캡처됨",
+        "ocrWaitingForTarget": "OCR이 게임 창을 기다리는 중",
+        "ocrNoCaptureArea": "OCR 캡처 영역이 설정되지 않음",
+        "ocrError": "OCR 오류",
+        "texthookAttached": "{engine}이(가) {game}에 연결됨",
+        "texthookStopped": "{engine} 연결 해제됨",
+        "texthookHookSelected": "훅 선택됨: {hook}",
+        "texthookReceivingText": "{engine} 텍스트 수신 중",
+        "texthookLunaAlreadyInjected": "LunaHook이 이미 {game}에 연결되어 있습니다",
+        "texthookPreloadedHooks": "{game}에 이미 텍스트 훅이 로드되어 있습니다",
+        "texthookError": "텍스트 훅 오류",
+        "intakePaused": "텍스트 수신 일시 중지됨",
+        "intakeResumed": "텍스트 수신 재개됨",
+        "intakeReceiving": "{source}에서 텍스트 수신 중",
+        "wsConnected": "{source} 연결됨",
+        "wsDisconnected": "{source} 연결 끊김",
+        "miningStarted": "{word} 마이닝 시작됨",
+        "miningStartedUnnamed": "마이닝 시작됨",
+        "miningCompleted": "{word} 마이닝 완료",
+        "miningCompletedUnnamed": "카드 업데이트됨",
+        "miningCancelled": "{word} 카드 확인 취소됨",
+        "miningDeleted": "{word} Anki 노트 삭제됨",
+        "miningFailed": "마이닝 실패",
+        "miningFieldMismatch": "{model}의 Anki 필드 불일치",
+        "ankiConnected": "Anki 연결됨",
+        "ankiDisconnected": "Anki 연결 끊김",
+        "ankiBeaconConnected": "AnkiBeacon 연결됨",
+        "obsConnected": "OBS 연결됨",
+        "obsDisconnected": "OBS 연결 끊김",
+        "sceneChanged": "게임을 {game}(으)로 전환함",
+        "overlayStarted": "오버레이 시작됨",
+        "overlayStopped": "오버레이 중지됨",
+        "gameElevated": "{game}이(가) 관리자 권한으로 실행 중입니다"
+      }
+    },
     "obs": {
       "title": "활성 게임 캡처",
       "required": "필수",
@@ -310,12 +435,6 @@
       "overlayPlatformWarning": "이 플랫폼에서의 오버레이 지원은 실험적입니다.",
       "overlayWiki": "오버레이 설정 가이드"
     },
-    "support": {
-      "text": "GSM 후원",
-      "githubSponsors": "GitHub Sponsors (권장)",
-      "kofi": "Ko-fi",
-      "githubStar": "GitHub에서 별 누르기 (무료)"
-    },
     "ankiBeacon": {
       "statusMissing": "AnkiBeacon ⚠️",
       "tooltipConnected": "AnkiBeacon이 실행 중입니다. GSM은 백그라운드 폴링 대신 새 카드를 직접 수신합니다.",
@@ -352,7 +471,42 @@
     },
     "header": {
       "github": "GitHub",
-      "discord": "Discord"
+      "discord": "Discord",
+      "support": "GSM 후원"
+    },
+    "support": {
+      "githubSponsors": "GitHub Sponsors (권장)",
+      "kofi": "Ko-fi",
+      "githubStar": "GitHub에서 별 누르기 (무료)"
+    },
+    "titlebar": {
+      "menu": "앱 메뉴",
+      "minimize": "최소화",
+      "maximize": "최대화",
+      "restore": "이전 크기로 복원",
+      "close": "닫기",
+      "minimizeToTray": "시스템 트레이로 최소화",
+      "exitGsm": "GSM 종료",
+      "updateGsm": "GSM 업데이트",
+      "openFolder": "GSM 폴더 열기",
+      "restartAsAdmin": "관리자 권한으로 다시 시작",
+      "docs": "문서 열기",
+      "whatsChanged": "변경 사항",
+      "exportDebug": "디버그 패키지 내보내기",
+      "devPreviewUpdate": "업데이트 변경 로그 미리보기",
+      "devClearPreview": "업데이트 미리보기 지우기",
+      "devReload": "UI 새로고침",
+      "devtools": "개발자 도구 전환",
+      "quit": "종료"
+    },
+    "closePrompt": {
+      "title": "GSM을 시스템 트레이에서 계속 실행할까요?",
+      "description": "GSM은 텍스트 캡처, 오버레이, 마이닝을 위해 백그라운드에서 계속 실행됩니다. 시스템 트레이 아이콘에서 언제든지 다시 열거나 종료할 수 있습니다.",
+      "remember": "내 선택 기억하기",
+      "changeLater": "설정에서 언제든지 변경할 수 있습니다.",
+      "minimizeToTray": "트레이로 최소화",
+      "exitGsm": "GSM 종료",
+      "cancel": "취소"
     },
     "update": {
       "available": "업데이트 있음",
@@ -365,8 +519,25 @@
       "installing": "업데이트 중…",
       "installingDescription": "업데이트를 다운로드하고 있습니다. 준비가 완료되면 GSM이 재시작됩니다.",
       "installFailed": "업데이트를 설치하지 못했습니다. 다시 시도하거나 ‘나중에’를 선택하세요.",
-      "notesUnavailable": "릴리스 노트를 불러오지 못했습니다. 다시 시도하거나 지금 업데이트를 설치할 수 있습니다.",
-      "changed": "사용 가능한 업데이트가 변경되었습니다. 이 창을 닫고 다시 열어 최신 릴리스를 확인하세요."
+      "notesUnavailable": "릴리스 노트를 불러오지 못했습니다. 다시 시도하거나 지금 업데이트를 다운로드할 수 있습니다.",
+      "changed": "사용 가능한 업데이트가 변경되었습니다. 이 창을 닫고 다시 열어 최신 릴리스를 확인하세요.",
+      "downloadDescription": "GSM을 계속 사용하면서 백그라운드에서 업데이트를 다운로드한 뒤, 원할 때 재시작하여 적용할 수 있습니다.",
+      "download": "업데이트 다운로드",
+      "downloading": "다운로드 중…",
+      "downloadingShort": "다운로드 중 {percent}%",
+      "downloadingProgress": "다운로드 중… {percent}%",
+      "downloadingTitle": "업데이트 다운로드 중…",
+      "downloadingDescription": "다운로드가 진행되는 동안 이 창을 닫고 GSM을 계속 사용할 수 있습니다.",
+      "downloadingTooltip": "업데이트 {version} 다운로드 중… 클릭하여 진행률을 확인하세요.",
+      "hideInBackground": "백그라운드에서 계속",
+      "readyTitle": "업데이트 설치 준비 완료",
+      "readyDescription": "버전 {version}의 다운로드 및 검증이 완료되었습니다. 지금 GSM을 재시작하면 즉시 적용됩니다.",
+      "readyTooltip": "업데이트 {version} 준비 완료. 클릭하여 재시작하고 설치하세요.",
+      "restartToUpdate": "재시작하여 업데이트",
+      "restarting": "재시작 중…",
+      "restartingTitle": "업데이트를 위해 재시작 중…",
+      "restartingDescription": "GSM 서비스를 종료하고 설치 프로그램을 실행하는 중…",
+      "downloadFailed": "업데이트를 다운로드하지 못했습니다. 연결을 확인하고 다시 시도하세요."
     },
     "stats": {
       "loading": "GSM 통계 로딩 대기 중..."
@@ -807,7 +978,11 @@
       "iconRandomTray": "랜덤 (트레이 아이콘 포함)",
       "language": "표시 언어 (AI):",
       "startMinimized": "콘솔 최소화 시작:",
-      "runOverlayOnStartup": "시작 시 오버레이 실행:"
+      "runOverlayOnStartup": "시작 시 오버레이 실행:",
+      "windowCloseAction": "창을 닫을 때:",
+      "windowCloseActionAsk": "매번 묻기",
+      "windowCloseActionTray": "시스템 트레이로 최소화",
+      "windowCloseActionQuit": "GSM 종료"
     },
     "visibility": {
       "title": "표시 설정",
@@ -837,11 +1012,15 @@
       "checking": "확인 중...",
       "updateNow": "지금 업데이트",
       "updating": "업데이트 중...",
-      "unknown": "알 수 없음"
+      "unknown": "알 수 없음",
+      "readyToInstall": "설치 준비 완료"
     },
     "catalog": {
       "openTextProcessing": "텍스트 처리 열기",
-      "desktopNotifications": { "label": "알림 및 소리", "description": "이벤트마다 조용한 소리, 무음 배너 또는 알림 끄기를 선택하세요." },
+      "desktopNotifications": {
+        "label": "알림 및 소리",
+        "description": "이벤트마다 조용한 소리, 무음 배너 또는 알림 끄기를 선택하세요."
+      },
       "alreadyOnScreen": "이미 이 화면에 있음",
       "openGSMSettings": "GSM 기본 설정 열기",
       "openOverlaySettings": "오버레이 설정 열기",

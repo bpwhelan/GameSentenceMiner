@@ -635,6 +635,9 @@ fn publish_warning(app: &tauri::AppHandle, warning: Option<GamePrivilegeWarning>
     };
 
     if emit_ipc {
+        if let Some(w) = warning.as_ref() {
+            crate::activity_feed::game_privilege_warning(app, &w.id, &w.exe_name);
+        }
         let payload = warning
             .as_ref()
             .and_then(|w| serde_json::to_value(w).ok())

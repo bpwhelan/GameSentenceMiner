@@ -100,7 +100,15 @@
     "renameProfile": "Renombrar perfil",
     "deleteProfile": "Eliminar perfil",
     "newSceneProfile": "Nuevo perfil de escena",
-    "fields": { "anki_tag_tts_cards": "Añadir la etiqueta tts cuando GSM guarda voz sintetizada", "anki_field_grouping_tags": "Incluir notas con cualquiera de estas etiquetas", "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición", "overlay_base_scale": "Escala de captura del OCR de la superposición", "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado", "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente", "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente" }
+    "fields": {
+      "anki_tag_tts_cards": "Añadir la etiqueta tts cuando GSM guarda voz sintetizada",
+      "anki_field_grouping_tags": "Incluir notas con cualquiera de estas etiquetas",
+      "overlay_use_overlay_area_config": "Usar las áreas de OCR guardadas de la superposición",
+      "overlay_base_scale": "Escala de captura del OCR de la superposición",
+      "obs_capture_magpie_output": "Capturar la imagen ampliada cuando Magpie escala el juego seleccionado",
+      "advanced_allow_automatic_browser_mute": "Permitir silenciar el navegador automáticamente",
+      "ai_auto_generate_character_summary": "Generar resúmenes de personajes automáticamente"
+    }
   },
   "gameLauncher": {
     "mode": "Iniciar con",
@@ -153,6 +161,14 @@
     "restarting": "Reiniciando…",
     "dismiss": "Ocultar durante esta sesión del juego",
     "restartError": "No se pudo reiniciar GSM. También puedes cerrar GSM y elegir «Ejecutar como administrador» en su acceso directo."
+  },
+  "lunaAlreadyAttached": {
+    "title": "LunaHook ya está conectado a {game}",
+    "titlePreloaded": "{game} ya tiene un gancho de texto cargado",
+    "description": "LunaHook informa que ya estaba inyectado en {game}. Si faltan diálogos, cierra cualquier otra sesión de Luna. Si la captura sigue fallando, guarda tu progreso y reinicia el juego antes de intentarlo de nuevo.",
+    "descriptionPreloaded": "{game} ya tenía un gancho de texto cargado ({modules}). Si LunaHook se desconecta o pierde diálogos, guarda tu progreso, reinicia el juego y luego inicia LunaHook primero.",
+    "openTextHook": "Abrir Texthook",
+    "dismiss": "Ocultar"
   },
   "gameBackground": {
     "title": "Hook del juego (experimental)"
@@ -232,6 +248,115 @@
       "timeHours": "hace {n} horas",
       "timeDays": "hace {n} días"
     },
+    "activity": {
+      "title": "Actividad",
+      "historyButton": "Historial",
+      "emptyHint": "Haz clic para ver la actividad reciente",
+      "dialogTitle": "Historial de actividad",
+      "dialogSubtitle": "Estado en tiempo real y eventos recientes de OCR, extracción de texto y minado.",
+      "clear": "Limpiar",
+      "close": "Cerrar",
+      "empty": "Aún no se han registrado eventos de actividad.",
+      "emptyFiltered": "Aún no hay eventos en esta categoría.",
+      "filterAll": "Todo",
+      "openOcr": "Abrir OCR",
+      "openTextHook": "Abrir Texthook",
+      "tracks": {
+        "ocr": "OCR",
+        "texthook": "Texthook",
+        "intake": "Texthooker",
+        "mining": "Minado"
+      },
+      "categories": {
+        "ocr": "OCR",
+        "texthook": "Texthook",
+        "intake": "Texthooker",
+        "mining": "Minado",
+        "obs": "OBS",
+        "overlay": "Superposición",
+        "anki": "Anki",
+        "system": "Sistema"
+      },
+      "status": {
+        "ocrOff": "Desactivado",
+        "ocrScanning": "Escaneando",
+        "ocrScanningEngine": "Escaneando ({engine})",
+        "ocrWatching": "Observando texto",
+        "ocrStabilizing": "Estabilizando texto…",
+        "ocrNoText": "Esperando texto",
+        "ocrWaitingForTarget": "Esperando ventana del juego",
+        "ocrWaitingForContext": "Esperando captura",
+        "ocrNoCaptureArea": "Sin área de captura",
+        "ocrManualReady": "Modo manual listo",
+        "ocrScreenshotReady": "Modo captura",
+        "ocrPaused": "En pausa",
+        "ocrError": "Error",
+        "texthookOff": "Desactivado",
+        "texthookWaiting": "{engine} esperando texto",
+        "texthookSelectHook": "{engine}: selecciona un gancho ({count})",
+        "texthookActive": "{engine} activo",
+        "texthookAttaching": "{engine} conectando…",
+        "texthookLunaAlreadyAttached": "LunaHook ya conectado",
+        "intakeWaiting": "Esperando texto",
+        "intakeWaitingSource": "Esperando texto ({source})",
+        "intakeListeningClipboard": "Escuchando portapapeles",
+        "intakeReceiving": "Recibiendo texto",
+        "intakeReceivingSource": "Recibiendo texto ({source})",
+        "intakePaused": "En pausa",
+        "miningReady": "Listo",
+        "miningWaitingAnki": "Esperando a Anki",
+        "miningStarting": "Minando {word}…",
+        "miningStartingUnnamed": "Minando tarjeta…",
+        "miningReplay": "Guardando repetición ({word})…",
+        "miningMedia": "Extrayendo multimedia ({word})…",
+        "miningAi": "Traducción IA ({word})…",
+        "miningConfirm": "Confirmando ({word})",
+        "miningAnki": "Actualizando Anki ({word})…",
+        "miningQueued": "{status} (+{more})"
+      },
+      "events": {
+        "ocrStartedAuto": "OCR iniciado (Automático)",
+        "ocrStartedManual": "OCR iniciado (Manual)",
+        "ocrStartedSsOnly": "OCR iniciado (Solo captura)",
+        "ocrStopped": "OCR detenido",
+        "ocrPaused": "OCR en pausa",
+        "ocrResumed": "OCR reanudado",
+        "ocrReceivingText": "OCR recibiendo texto",
+        "ocrManualCapture": "OCR manual capturó texto",
+        "ocrWaitingForTarget": "OCR esperando ventana del juego",
+        "ocrNoCaptureArea": "OCR no tiene un área de captura configurada",
+        "ocrError": "Error de OCR",
+        "texthookAttached": "{engine} conectado a {game}",
+        "texthookStopped": "{engine} desconectado",
+        "texthookHookSelected": "Gancho seleccionado: {hook}",
+        "texthookReceivingText": "{engine} recibiendo texto",
+        "texthookLunaAlreadyInjected": "LunaHook ya está conectado a {game}",
+        "texthookPreloadedHooks": "{game} ya tenía un gancho de texto cargado",
+        "texthookError": "Error de extracción de texto",
+        "intakePaused": "Recepción de texto en pausa",
+        "intakeResumed": "Recepción de texto reanudada",
+        "intakeReceiving": "Texthooker recibiendo texto de {source}",
+        "wsConnected": "{source} conectado",
+        "wsDisconnected": "{source} desconectado",
+        "miningStarted": "Minado iniciado para {word}",
+        "miningStartedUnnamed": "Minado iniciado",
+        "miningCompleted": "Minado: {word}",
+        "miningCompletedUnnamed": "Tarjeta actualizada",
+        "miningCancelled": "Confirmación cancelada para {word}",
+        "miningDeleted": "Nota de Anki eliminada para {word}",
+        "miningFailed": "Error al minar",
+        "miningFieldMismatch": "Campos de Anki no coinciden en {model}",
+        "ankiConnected": "Anki conectado",
+        "ankiDisconnected": "Anki desconectado",
+        "ankiBeaconConnected": "AnkiBeacon conectado",
+        "obsConnected": "OBS conectado",
+        "obsDisconnected": "OBS desconectado",
+        "sceneChanged": "Juego cambiado a {game}",
+        "overlayStarted": "Superposición iniciada",
+        "overlayStopped": "Superposición detenida",
+        "gameElevated": "{game} se está ejecutando como administrador"
+      }
+    },
     "obs": {
       "title": "Captura de juego activa",
       "required": "Requerido",
@@ -310,12 +435,6 @@
       "overlayPlatformWarning": "El soporte de superposición en esta plataforma es experimental.",
       "overlayWiki": "Guía de configuración de superposición"
     },
-    "support": {
-      "text": "Apoyar GSM",
-      "githubSponsors": "GitHub Sponsors (Preferido)",
-      "kofi": "Ko-fi",
-      "githubStar": "Estrella en GitHub (Gratis)"
-    },
     "ankiBeacon": {
       "statusMissing": "AnkiBeacon ⚠️",
       "tooltipConnected": "AnkiBeacon está en ejecución. GSM escuchará nuevas tarjetas en vez de sondear en segundo plano.",
@@ -352,7 +471,42 @@
     },
     "header": {
       "github": "GitHub",
-      "discord": "Discord"
+      "discord": "Discord",
+      "support": "Apoyar GSM"
+    },
+    "support": {
+      "githubSponsors": "GitHub Sponsors (Preferido)",
+      "kofi": "Ko-fi",
+      "githubStar": "Estrella en GitHub (Gratis)"
+    },
+    "titlebar": {
+      "menu": "Menú de la aplicación",
+      "minimize": "Minimizar",
+      "maximize": "Maximizar",
+      "restore": "Restaurar",
+      "close": "Cerrar",
+      "minimizeToTray": "Minimizar a la bandeja",
+      "exitGsm": "Salir de GSM",
+      "updateGsm": "Actualizar GSM",
+      "openFolder": "Abrir carpeta de GSM",
+      "restartAsAdmin": "Reiniciar como administrador",
+      "docs": "Abrir documentación",
+      "whatsChanged": "Novedades",
+      "exportDebug": "Exportar paquete de depuración",
+      "devPreviewUpdate": "Vista previa de cambios",
+      "devClearPreview": "Limpiar vista previa",
+      "devReload": "Recargar interfaz",
+      "devtools": "Alternar herramientas de desarrollo",
+      "quit": "Salir"
+    },
+    "closePrompt": {
+      "title": "¿Mantener GSM ejecutándose en la bandeja del sistema?",
+      "description": "GSM permanece en segundo plano para la captura de texto, la superposición y el minado. Puedes volver a abrirlo o salir en cualquier momento desde el icono de la bandeja del sistema.",
+      "remember": "Recordar mi elección",
+      "changeLater": "Puedes cambiar esto en cualquier momento en Configuración.",
+      "minimizeToTray": "Minimizar a la bandeja",
+      "exitGsm": "Salir de GSM",
+      "cancel": "Cancelar"
     },
     "update": {
       "available": "Actualización disponible",
@@ -365,8 +519,25 @@
       "installing": "Actualizando…",
       "installingDescription": "Descargando la actualización. GSM se reiniciará cuando esté lista.",
       "installFailed": "No se pudo instalar la actualización. Inténtalo de nuevo o elige «Ahora no».",
-      "notesUnavailable": "No se pudieron cargar las notas de la versión. Puedes reintentarlo o instalar la actualización ahora.",
-      "changed": "La actualización disponible ha cambiado. Cierra esta ventana y vuelve a abrirla para consultar la última versión."
+      "notesUnavailable": "No se pudieron cargar las notas de la versión. Puedes reintentar o descargar la actualización ahora.",
+      "changed": "La actualización disponible ha cambiado. Cierra esta ventana y vuelve a abrirla para consultar la última versión.",
+      "downloadDescription": "Descarga la actualización en segundo plano mientras sigues usando GSM y reinicia cuando quieras aplicarla.",
+      "download": "Descargar actualización",
+      "downloading": "Descargando…",
+      "downloadingShort": "Descargando {percent}%",
+      "downloadingProgress": "Descargando… {percent}%",
+      "downloadingTitle": "Descargando actualización…",
+      "downloadingDescription": "Puedes cerrar esta ventana y seguir usando GSM mientras se descarga la actualización.",
+      "downloadingTooltip": "Descargando actualización {version}… Haz clic para ver el progreso.",
+      "hideInBackground": "Continuar en segundo plano",
+      "readyTitle": "Actualización lista para instalar",
+      "readyDescription": "La versión {version} está descargada y verificada. Reinicia GSM ahora para aplicarla de inmediato.",
+      "readyTooltip": "Actualización {version} lista. Haz clic para reiniciar e instalar.",
+      "restartToUpdate": "Reiniciar para actualizar",
+      "restarting": "Reiniciando…",
+      "restartingTitle": "Reiniciando para actualizar…",
+      "restartingDescription": "Cerrando los servicios de GSM e iniciando el instalador…",
+      "downloadFailed": "No se pudo descargar la actualización. Comprueba tu conexión e inténtalo de nuevo."
     },
     "stats": {
       "loading": "Esperando a que se carguen las estadísticas de GSM..."
@@ -807,7 +978,11 @@
       "iconRandomTray": "Aleatorio (icono de bandeja también)",
       "language": "Idioma de visualización (IA):",
       "startMinimized": "Iniciar consola minimizada:",
-      "runOverlayOnStartup": "Ejecutar superposición al inicio:"
+      "runOverlayOnStartup": "Ejecutar superposición al inicio:",
+      "windowCloseAction": "Al cerrar la ventana:",
+      "windowCloseActionAsk": "Preguntar siempre",
+      "windowCloseActionTray": "Minimizar a la bandeja del sistema",
+      "windowCloseActionQuit": "Salir de GSM"
     },
     "visibility": {
       "title": "Ajustes de visibilidad",
@@ -837,11 +1012,15 @@
       "checking": "Comprobando...",
       "updateNow": "Actualizar ahora",
       "updating": "Actualizando...",
-      "unknown": "Desconocido"
+      "unknown": "Desconocido",
+      "readyToInstall": "Lista para instalar"
     },
     "catalog": {
       "openTextProcessing": "Abrir procesamiento de texto",
-      "desktopNotifications": { "label": "Notificaciones y sonidos", "description": "Elige sonidos discretos, avisos silenciosos o ninguna notificación para cada evento." },
+      "desktopNotifications": {
+        "label": "Notificaciones y sonidos",
+        "description": "Elige sonidos discretos, avisos silenciosos o ninguna notificación para cada evento."
+      },
       "alreadyOnScreen": "Ya en esta pantalla",
       "openGSMSettings": "Abrir ajustes principales de GSM",
       "openOverlaySettings": "Abrir ajustes de superposición",

@@ -330,7 +330,7 @@ mod win {
             );
             SetTimer(Some(hwnd), 1, 100, None);
             let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
+            crate::windows_input::focus(hwnd);
             let _ = InvalidateRect(Some(hwnd), None, false);
             let _ = UpdateWindow(hwnd);
             let _buffered_paint = BufferedPaintThread::init();

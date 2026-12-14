@@ -672,3 +672,36 @@ fn dashboard_pages_and_reports_run_without_a_python_upstream() {
     assert!(asset("/static/../templates/stats.html").is_none());
     assert!(Route::parse("/api/game/a%2fb/kanji-grid").is_none());
 }
+
+#[test]
+fn game_stats_skips_tokenization_when_disabled_in_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = gsm_db::open_profile(&dir.path().join("gsm.db"), "ja").unwrap();
+    gsm_db::vocabulary::configure(&mut db, true).unwrap();
+    db.execute_batch(
+        "INSERT INTO games(id,title_original) VALUES('g1','Test Game');
+         INSERT INTO game_lines(id,game_id,game_name,line_text,timestamp,tokenized)
+         VALUES('l1','g1','Test Game','猫',1700000000,1);",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"experimental":{"enable_experimental_features":true,"enable_tokenization":true}}"#,
+    )
+    .unwrap();
+    let reports = Reports::new(dir.path(), Arc::new(History::default()));
+    let route = || Route::parse("/api/game/g1/stats").unwrap();
+
+    let full = reports.read(route(), "").unwrap().unwrap().body;
+    assert_eq!(full["tokenizationStatus"]["enabled"], true);
+    assert_eq!(full["game"]["id"], "g1");
+
+    let slim = reports
+        .read(route(), "include_tokenization=false")
+        .unwrap()
+        .unwrap()
+        .body;
+    assert_eq!(slim["tokenizationStatus"]["enabled"], false);
+    assert_eq!(slim["game"]["id"], "g1");
+    assert_eq!(slim["stats"]["total_characters"], full["stats"]["total_characters"]);
+}

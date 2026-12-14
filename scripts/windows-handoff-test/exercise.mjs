@@ -56,7 +56,8 @@ const failedSetup = exited(failureProcess);
 await consent('Yes', failureProcess.pid);
 await consent('OK', failureProcess.pid);
 assert.notEqual((await failedSetup).code, 0, 'Corrupt data must stop installation');
-assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GSM/gsm-desktop.exe')).catch(() => null), null);
+assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/gsm-desktop.exe')).catch(() => null), null);
+await fs.access(electron);
 assert.deepEqual(await fs.readdir(backup), []);
 assert.equal(await fs.readFile(databasePath, 'utf8'), 'damaged fixture');
 // Replace only the known synthetic file in this disposable profile.
@@ -155,7 +156,7 @@ async function exerciseInstalledClient() {
       return Number(pid) > 0 && Number(pid) !== originalProcess.pid;
     });
     assert.deepEqual(await fs.readdir(backup), []);
-    assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GSM/gsm-desktop.exe')).catch(() => null), null);
+    assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/gsm-desktop.exe')).catch(() => null), null);
     assert.equal(db.prepare('SELECT line_text FROM game_lines WHERE id=?').get(lineId).line_text, text);
     console.log('Verified declining the downloaded update reopened the installed Electron client on its default profile.');
     return;
@@ -173,12 +174,28 @@ async function exerciseInstalledClient() {
   const nativeProcess = JSON.parse(execFileSync('pwsh', ['-NoProfile', '-Command', `
     $socket = Get-NetTCPConnection -State Listen -LocalPort 7275 | Select-Object -First 1
     $exe = (Get-Process -Id $socket.OwningProcess).Path
-    $registration = Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/GSM'
-    @{ executable = $exe; version = $registration.DisplayVersion
-       registered = Join-Path ($registration.InstallLocation.Trim('"')) $registration.MainBinaryName } | ConvertTo-Json
+    $registration = Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/GameSentenceMiner'
+    $electronReg = Test-Path 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/3de24769-8950-58da-81a5-294931fe92a6'
+    $shell = New-Object -ComObject WScript.Shell
+    $startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'GameSentenceMiner.lnk'
+    $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'GameSentenceMiner.lnk'
+    $electronStartMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'GameSentenceMiner'
+    @{
+      executable = $exe
+      version = $registration.DisplayVersion
+      registered = Join-Path ($registration.InstallLocation.Trim('"')) $registration.MainBinaryName
+      electronRegistered = $electronReg
+      electronStartMenuExists = Test-Path $electronStartMenuDir
+      startMenuTarget = if (Test-Path $startMenuLink) { $shell.CreateShortcut($startMenuLink).TargetPath } else { '' }
+      desktopTarget = if (Test-Path $desktopLink) { $shell.CreateShortcut($desktopLink).TargetPath } else { '' }
+    } | ConvertTo-Json
   `], {encoding: 'utf8', windowsHide: true}));
   assert.equal(nativeProcess.version, version);
   assert.equal(nativeProcess.executable.toLowerCase(), nativeProcess.registered.toLowerCase());
+  assert.equal(nativeProcess.electronRegistered, false, 'Electron uninstall registration should be removed');
+  assert.equal(nativeProcess.electronStartMenuExists, false, 'Electron Start Menu folder should be removed');
+  assert.equal(nativeProcess.startMenuTarget.toLowerCase(), nativeProcess.registered.toLowerCase());
+  assert.equal(nativeProcess.desktopTarget.toLowerCase(), nativeProcess.registered.toLowerCase());
   const snapshots = await fs.readdir(backup);
   assert.equal(snapshots.length, 1);
   const saved = path.join(backup, snapshots[0]);
@@ -197,16 +214,16 @@ async function exerciseInstalledClient() {
   }
   assert.equal(JSON.parse(await fs.readFile(pointer)).dataDir, active);
   assert.equal(await fs.readFile(dictionary, 'utf8'), 'original profile');
-  await fs.access(electron);
-  console.log('Verified installed Electron', installedVersion, '→ Tauri', version, 'with desktop-owned intake and gateway.');
-  console.log('Verified consent, cancellation, original installation, committed WAL, relocated settings and profile sentinel.');
+  assert.equal(await fs.stat(electron).catch(() => null), null, 'Electron executable should be uninstalled');
+  console.log('Verified installed Electron', installedVersion, '→ Tauri', version, 'with Electron removed and desktop-owned intake/gateway.');
+  console.log('Verified consent, cancellation, replacement cleanup, shortcuts, committed WAL, relocated settings and profile sentinel.');
 }
 try {
   await exerciseInstalledClient();
 } catch (error) {
   await consent('Inspect');
   console.error('Snapshots:', await fs.readdir(backup).catch(() => []));
-  console.error('Native installation:', await fs.readdir(path.join(process.env.LOCALAPPDATA, 'GSM')).catch(() => []));
+  console.error('Native installation:', await fs.readdir(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner')).catch(() => []));
   const logDirectory = path.join(active, 'logs');
   const logs = await fs.readdir(logDirectory).catch(() => []);
   for (const filename of logs.filter(name => /desktop.*\.log$/i.test(name)).slice(-2)) {

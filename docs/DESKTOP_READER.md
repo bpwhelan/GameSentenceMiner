@@ -14,7 +14,7 @@ definitions, audio and mining controls. There is no separate Home dictionary pan
 
 History is limited to 1,000 lines per profile. Restored or expired lines remain
 readable; replay and media actions require a line in the active backend session.
-Reading older text pauses following; **Follow latest** resumes it.
+Scrolling to older text pauses following; after a short pause without scrolling, the next new line resumes following at the bottom.
 
 ## Native desktop
 

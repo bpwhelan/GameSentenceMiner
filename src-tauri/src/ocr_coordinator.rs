@@ -700,6 +700,7 @@ pub fn stop_ocr_sync(
     }
     emit_to_desktop_windows(app, "ocr-ipc-stopped", &[]);
     emit_to_desktop_windows(app, "ocr-stopped", &[]);
+    crate::activity_feed::ocr_stopped(app, reason);
     quick_capture::notify(app);
     crate::text_intake::producer_activity(app, crate::text_intake::Producer::Ocr, false);
     true
@@ -779,6 +780,12 @@ async fn start_native_ocr(
             quick_capture::notify(app);
             emit_to_desktop_windows(app, "ocr-ipc-started", &[]);
             let scene = config["scene"].as_str().unwrap_or("");
+            let engine = config["settings"]["ocr2"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| config["settings"]["ocr1"].as_str())
+                .unwrap_or("");
+            crate::activity_feed::ocr_started(app, mode.as_str(), engine, scene);
             let msg = if scene.is_empty() {
                 "Started native Rust OCR session.".to_owned()
             } else {
@@ -799,6 +806,8 @@ async fn start_native_ocr(
             drop(s);
             emit_to_desktop_windows(app, "ocr-ipc-error", &[json!(err)]);
             emit_to_desktop_windows(app, "ocr-stopped", &[]);
+            crate::activity_feed::ocr_error(app, &err);
+            crate::activity_feed::ocr_stopped(app, "start-error");
             quick_capture::notify(app);
             crate::text_intake::producer_activity(app, crate::text_intake::Producer::Ocr, false);
             Err(err)
@@ -885,6 +894,7 @@ fn publish_native_status(app: &tauri::AppHandle, status: &Value, force: bool) {
     };
     if changed || force {
         emit_to_desktop_windows(app, "ocr-ipc-status", std::slice::from_ref(status));
+        crate::activity_feed::ocr_status(app, status);
     }
 }
 
@@ -950,19 +960,28 @@ pub fn on_native_ocr_event(app: &tauri::AppHandle, session: &str, event: &str, d
     match event {
         "started" => emit_to_desktop_windows(app, "ocr-ipc-started", &[]),
         "stopped" => emit_to_desktop_windows(app, "ocr-ipc-stopped", &[]),
-        "paused" => emit_to_desktop_windows(app, "ocr-ipc-paused", &[data]),
-        "unpaused" => emit_to_desktop_windows(app, "ocr-ipc-unpaused", &[data]),
-        "status" => emit_to_desktop_windows(app, "ocr-ipc-status", &[data]),
+        "paused" => {
+            emit_to_desktop_windows(app, "ocr-ipc-paused", &[data]);
+            crate::activity_feed::ocr_pause_changed(app, true);
+        }
+        "unpaused" => {
+            emit_to_desktop_windows(app, "ocr-ipc-unpaused", &[data]);
+            crate::activity_feed::ocr_pause_changed(app, false);
+        }
+        "status" => {
+            emit_to_desktop_windows(app, "ocr-ipc-status", std::slice::from_ref(&data));
+            crate::activity_feed::ocr_status(app, &data);
+        }
         "log" => {
             if let Some(msg) = data["message"].as_str() {
                 emit_ocr_log(app, "rust:ocr", msg);
             }
         }
-        "error" => emit_to_desktop_windows(
-            app,
-            "ocr-ipc-error",
-            &[json!(data["error"].as_str().unwrap_or("Unknown error"))],
-        ),
+        "error" => {
+            let err = data["error"].as_str().unwrap_or("Unknown error");
+            emit_to_desktop_windows(app, "ocr-ipc-error", &[json!(err)]);
+            crate::activity_feed::ocr_error(app, err);
+        }
         "config_reloaded" => emit_to_desktop_windows(app, "ocr-ipc-config-reloaded", &[]),
         "force_stable_changed" => {
             emit_to_desktop_windows(app, "ocr-ipc-force-stable-changed", &[data])
@@ -1019,7 +1038,16 @@ fn spawn_ocr_result_worker(app: tauri::AppHandle, shared: Arc<Mutex<OcrState>>) 
             if !matches!(ack["status"].as_str(), Some("accepted" | "duplicate")) && !excluded {
                 let msg = ack["reason"].as_str().unwrap_or("OCR text delivery failed");
                 emit_to_desktop_windows(&app, "ocr-ipc-error", &[json!(msg)]);
+                crate::activity_feed::ocr_error(&app, msg);
                 continue;
+            }
+            if !excluded {
+                crate::activity_feed::ocr_result(
+                    &app,
+                    payload["source"].as_str().unwrap_or("ocr"),
+                    payload["ocr_engine"].as_str().unwrap_or(""),
+                    payload["text"].as_str().unwrap_or(""),
+                );
             }
             let mut forwarded = payload;
             if excluded {
@@ -1132,6 +1160,7 @@ fn send_runtime_ocr_command(app: &tauri::AppHandle, action: &str, data: Value) {
                         },
                         &[res],
                     );
+                    crate::activity_feed::ocr_pause_changed(app, paused);
                 }
             }
             Err(e) => emit_to_desktop_windows(app, "ocr-ipc-error", &[json!(e)]),

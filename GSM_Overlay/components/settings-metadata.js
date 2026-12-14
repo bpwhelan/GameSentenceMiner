@@ -36,9 +36,9 @@
   // Every label inside a matching group inherits these terms in the search index.
   const GSM_GROUP_KEYWORDS = {
     visibility: "indicator border boxes box rectangle red remove hide ready recycled status outline",
-    "live stats": "speed cph characters per hour reading time goals widget",
+    "live stats": "speed cph characters per hour reading time goals widget corner anchor position scale size resize",
     pomodoro: "timer focus break work countdown",
-    furigana: "reading ruby kana pronunciation rubytext",
+    furigana: "reading ruby kana pronunciation rubytext known unknown new due hide filter srs jiten",
     pinyin: "chinese tone pronunciation mandarin",
     ocr: "capture screen recognize text screenshot scan",
     "periodic scanning": "auto timer interval rescan",
@@ -48,7 +48,7 @@
     hotkeys: "shortcut keybind keyboard hotkey",
     textfeed: "texthooker feed history lines re-read clipboard window",
     "custom page": "vn-guide vnguide kanjieater walkthrough route guide website url browser shortcut",
-    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler",
+    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler follow window position corner anchor drag custom scale size resize compact small",
     translation: "translate ai deepl machine translation",
     "text offset": "position align nudge calibrate",
     profiles: "per-game scene per profile",

@@ -80,6 +80,14 @@ impl Sources {
             self.resume.notify_one();
         }
     }
+    pub(super) fn activity_state(&self) -> (&'static str, std::collections::BTreeMap<String, String>) {
+        let connected = self
+            .sockets
+            .values()
+            .filter_map(|s| s.connected.as_ref().map(|u| (u.clone(), s.label.clone())))
+            .collect();
+        (self.clipboard_state(), connected)
+    }
     pub(super) fn status(&self) -> Value {
         let connected: HashMap<_, _> = self
             .sockets
@@ -154,19 +162,29 @@ impl Sources {
         if blocked && self.clipboard_enabled() {
             self.resume.notify_one();
         }
+        let (clipboard_state, connected) = self.activity_state();
+        crate::activity_feed::intake_sources_changed(app, clipboard_state, &connected);
     }
 }
 
 fn connection(app: &AppHandle, key: &str, id: u64, url: Option<&str>) {
     let intake = app.state::<Intake>();
-    let mut state = intake.state.lock().unwrap();
-    let blocked = !state.sources.clipboard_enabled();
-    if let Some(s) = state.sources.sockets.get_mut(key).filter(|s| s.id == id) {
-        s.connected = url.map(str::to_owned);
-        if blocked && state.sources.clipboard_enabled() {
-            state.sources.resume.notify_one();
+    let activity_sources = {
+        let mut state = intake.state.lock().unwrap();
+        let blocked = !state.sources.clipboard_enabled();
+        if let Some(s) = state.sources.sockets.get_mut(key).filter(|s| s.id == id) {
+            s.connected = url.map(str::to_owned);
+            if blocked && state.sources.clipboard_enabled() {
+                state.sources.resume.notify_one();
+            }
+            intake.wake.notify_one();
+            Some(state.sources.activity_state())
+        } else {
+            None
         }
-        intake.wake.notify_one();
+    };
+    if let Some((clipboard_state, connected)) = activity_sources {
+        crate::activity_feed::intake_sources_changed(app, clipboard_state, &connected);
     }
 }
 

@@ -32,7 +32,6 @@ jobs:
                   cache: npm
                   cache-dependency-path: |
                       package-lock.json
-                      GSM_Overlay/package-lock.json
 
             - name: Resolve latest stable Hachidori release
               id: release
@@ -77,7 +76,7 @@ jobs:
                   } >> "$GITHUB_OUTPUT"
 
             - name: Test release-aware sync logic
-              run: node --test scripts/sync-hachidori.test.mjs scripts/hachidori-integration.test.mjs GSM_Overlay/tests/hachidori_bridge.test.cjs GSM_Overlay/tests/reader_bridge.test.cjs GSM_Overlay/tests/dictionary_navigation.test.cjs GSM_Overlay/tests/popup_navigation.test.cjs GSM_Overlay/tests/overlay_startup.test.cjs GSM_Overlay/tests/extension_version.test.cjs
+              run: node --test scripts/sync-hachidori.test.mjs scripts/hachidori-integration.test.mjs GSM_Overlay/tests/hachidori_bridge.test.cjs GSM_Overlay/tests/reader_bridge.test.cjs GSM_Overlay/tests/dictionary_navigation.test.cjs GSM_Overlay/tests/popup_navigation.test.cjs
 
             - name: Sync Hachidori release
               id: sync
@@ -122,26 +121,13 @@ jobs:
 
             - name: Install JavaScript dependencies
               if: steps.sync.outputs.changed == 'true'
-              run: |
-                  npm ci --prefer-offline --no-audit --fund=false
-                  npm --prefix GSM_Overlay ci --prefer-offline --no-audit --fund=false
+              run: npm ci --prefer-offline --no-audit --fund=false
 
             - name: Run focused GameSentenceMiner tests
               if: steps.sync.outputs.changed == 'true'
               run: |
-                  npm run test:ts -- \
-                    electron-src/main/gsm_config.test.ts \
-                    electron-src/main/electron_build_contract.test.ts
+                  npm run test:ts -- tests/build/native_build_contract.test.ts
                   npm --prefix GSM_Overlay test
-
-            - name: Run Hachidori Electron smoke test
-              if: steps.sync.outputs.changed == 'true'
-              run: |
-                  node GSM_Overlay/node_modules/electron/install.js
-                  electron_sandbox="$(node -p 'require("node:path").join(require("node:path").dirname(require("./GSM_Overlay/node_modules/electron")), "chrome-sandbox")')"
-                  sudo chown root:root "$electron_sandbox"
-                  sudo chmod 4755 "$electron_sandbox"
-                  xvfb-run --auto-servernum node GSM_Overlay/tests/run-hachidori-electron-smoke.cjs
 
             - name: Create or update Hachidori release PR
               if: steps.sync.outputs.changed == 'true'
@@ -168,7 +154,6 @@ jobs:
                       - Deterministic repeat sync
                       - Focused GameSentenceMiner TypeScript tests
                       - GameSentenceMiner overlay tests
-                      - Hachidori Electron smoke test
 
                       This PR is intentionally left for human review and will not auto-merge.
                   labels: dependencies

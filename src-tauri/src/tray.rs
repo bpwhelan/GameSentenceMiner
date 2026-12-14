@@ -203,8 +203,9 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
 
     menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
+    let update_label = crate::update_manager::tray_update_menu_label(app);
     menu.append(
-        &MenuItem::with_id(app, "tray::update-gsm", "Update GSM", true, None::<&str>)
+        &MenuItem::with_id(app, "tray::update-gsm", &update_label, true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
@@ -406,7 +407,7 @@ pub fn handle_menu_event(app: &tauri::AppHandle, id: &str) {
                     .state::<crate::update_manager::UpdateManager>()
                     .inner()
                     .clone();
-                mgr.run_interactive_update_check(&handle, true).await;
+                mgr.run_interactive_update_check(&handle, false).await;
             });
         }
         "tray::restart-as-admin" => {

@@ -406,21 +406,20 @@ pub(crate) async fn invoke(
             if std::env::var_os("GSM_SMOKE_TEST").is_none() && !window.is_visible().unwrap_or(false)
             {
                 let live_review = review && payload["live"] == true;
-                if live_review {
-                    crate::window_platform::apply(&window, "showWithoutActivating", &Value::Null)?;
-                } else {
-                    window.show().map_err(|e| e.to_string())?;
-                }
-                if !live_review
+                let should_focus = !live_review
                     && (review
                         || windows
                             .confirmation
                             .lock()
                             .unwrap()
                             .as_ref()
-                            .is_some_and(|c| c.focus))
-                {
-                    let _ = window.set_focus();
+                            .is_some_and(|c| c.focus));
+                if live_review {
+                    crate::window_platform::apply(&window, "showWithoutActivating", &Value::Null)?;
+                } else if should_focus {
+                    crate::desktop_state::focus_window(&window)?;
+                } else {
+                    window.show().map_err(|e| e.to_string())?;
                 }
             }
             if !review {

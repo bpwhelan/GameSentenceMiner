@@ -487,6 +487,7 @@ describe('App install-session integration', () => {
                 return {
                     hasCompletedSetup: true,
                     statsEndpoint: 'overview',
+                    statsView: 'webapp',
                     singlePort: 6123,
                 };
             }
@@ -547,6 +548,7 @@ describe('App install-session integration', () => {
                     return {
                         hasCompletedSetup: true,
                         statsEndpoint: '/stats',
+                        statsView: 'webapp',
                         singlePort: 7275,
                     };
                 }
@@ -604,6 +606,7 @@ describe('App install-session integration', () => {
                 return {
                     hasCompletedSetup: true,
                     statsEndpoint: 'overview',
+                    statsView: 'webapp',
                     singlePort: 7275,
                 };
             }
@@ -1324,5 +1327,100 @@ describe('App install-session integration', () => {
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
         expect(sendMock).toHaveBeenCalledWith('app-close');
         expect(invokeMock).not.toHaveBeenCalledWith('changelog.markDesktopUpdateSeen', '1.0.1');
+    });
+
+    it('opens the close behavior dialog on window.closePromptRequested and resolves the choice', async () => {
+        const fallback = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+            if (channel === 'window.resolveClosePrompt') {
+                return { success: true };
+            }
+            return fallback(channel, ...args);
+        });
+
+        const { default: App } = await import('./App.js');
+
+        await act(async () => {
+            root.render(<App />);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(container.querySelector('.close-behavior-overlay')).toBeNull();
+
+        await act(async () => {
+            for (const callback of listeners.get('window.closePromptRequested') ?? []) {
+                callback({});
+            }
+            await Promise.resolve();
+        });
+
+        expect(container.querySelector('.close-behavior-overlay')).not.toBeNull();
+        expect(container.textContent).toContain('Keep GSM running in the system tray?');
+
+        const trayButton = Array.from(container.querySelectorAll('button')).find(
+            (button) => button.textContent === 'Minimize to Tray'
+        );
+        expect(trayButton).toBeDefined();
+
+        await act(async () => {
+            trayButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(invokeMock).toHaveBeenCalledWith('window.resolveClosePrompt', {
+            action: 'tray',
+            remember: true,
+        });
+        expect(container.querySelector('.close-behavior-overlay')).toBeNull();
+    });
+
+    it('shows the Luna already attached warning banner in app banners and opens Text Hook when clicked', async () => {
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'install-session.getActive') return null;
+            if (channel === 'changelog.getPendingDesktopUpdate') return null;
+            if (channel === 'settings.getSettings') return { hasCompletedSetup: true };
+            if (channel === 'game-privileges.getWarning') return null;
+            if (channel === 'texthook.getStatus') return { running: false };
+            if (channel === 'texthook.listHooks') return { hooks: [], selectedHookId: null };
+            return null;
+        });
+
+        const { default: App } = await import('./App.js');
+        await act(async () => {
+            root.render(<App />);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        expect(container.querySelector('.app-banners [role="alert"]')).toBeNull();
+
+        await act(async () => {
+            for (const callback of listeners.get('texthook.status') ?? []) {
+                callback({}, {
+                    running: true,
+                    engine: 'luna',
+                    pid: 555,
+                    exeName: 'VN.exe',
+                    sessionId: '10',
+                    lunaAlreadyInjected: true,
+                });
+            }
+            await Promise.resolve();
+        });
+
+        const banner = container.querySelector('.app-banners [role="alert"]');
+        expect(banner?.textContent).toContain('LunaHook is already attached to VN.exe');
+
+        const openBtn = Array.from(banner?.querySelectorAll('button') ?? []).find(
+            (btn) => btn.textContent === 'Open Text Hook'
+        );
+        expect(openBtn).toBeDefined();
+        await act(async () => {
+            openBtn?.click();
+            await Promise.resolve();
+        });
+        expect(sendMock).toHaveBeenCalledWith('tab-changed', 'texthook');
     });
 });

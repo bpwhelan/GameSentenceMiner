@@ -24,6 +24,11 @@ use zip::ZipArchive;
 const SUDACHI_DICT_RELEASE: &str = "20260116";
 const SUDACHI_IDLE_UNLOAD_AFTER: Duration = Duration::from_secs(5 * 60);
 const SUDACHI_IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+const MANAGED_CHARACTER_DICT_STEM: &str = "gsm-characters";
+const USER_DICT_CACHE_VERSION: &str = "v1";
+// sudachi.rs reserves dic_id 0 for the system dict and 15 for OOV (MAX_DICTIONARIES = 15),
+// leaving at most 14 user dictionaries.
+const MAX_SUDACHI_USER_DICTS: usize = 14;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SudachiDictionaryKind {
     Small,
@@ -862,7 +867,7 @@ fn extract_sudachi_dictionary_from_file(zip_path: &Path, dict_path: &Path) -> Re
     Err("Sudachi archive did not contain a system_*.dic entry".to_string())
 }
 
-fn file_timestamp_secs(path: &Path) -> Result<u64, String> {
+fn file_timestamp_nanos(path: &Path) -> Result<u128, String> {
     let modified = fs::metadata(path)
         .map_err(|e| format!("failed to read metadata for {}: {e}", path.display()))?
         .modified()
@@ -870,15 +875,163 @@ fn file_timestamp_secs(path: &Path) -> Result<u64, String> {
     let duration = modified
         .duration_since(UNIX_EPOCH)
         .map_err(|e| format!("invalid modified time for {}: {e}", path.display()))?;
-    Ok(duration.as_secs())
+    Ok(duration.as_nanos())
 }
 
-fn should_rebuild_user_dictionary(csv_path: &Path, dic_path: &Path) -> Result<bool, String> {
-    if !dic_path.is_file() {
-        return Ok(true);
+fn user_dict_stamp_path(dic_path: &Path) -> PathBuf {
+    dic_path.with_extension("src.sha256")
+}
+
+fn parse_csv_record(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut chars = line.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    current.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' && current.is_empty() {
+            in_quotes = true;
+        } else if ch == ',' {
+            fields.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    fields.push(current);
+    fields
+}
+
+fn write_csv_record(out: &mut String, fields: &[String]) {
+    for (idx, field) in fields.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        if field.contains([',', '"', '\n', '\r']) {
+            out.push('"');
+            for ch in field.chars() {
+                if ch == '"' {
+                    out.push('"');
+                }
+                out.push(ch);
+            }
+            out.push('"');
+        } else {
+            out.push_str(field);
+        }
+    }
+    out.push('\n');
+}
+
+/// Filter and calibrate GSM's managed character CSV against the active system
+/// dictionary so character names improve furigana & tokenization without
+/// overriding already-accurate system words, common kana words, or non-nouns.
+fn calibrate_managed_character_csv(
+    csv_bytes: &[u8],
+    system_dictionary: &Arc<JapaneseDictionary>,
+) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(csv_bytes).ok()?;
+    let tokenizer = StatelessTokenizer::new(system_dictionary.clone());
+    let lexicon = system_dictionary.lexicon();
+    let grammar = system_dictionary.grammar();
+    let max_left = grammar.conn_matrix().num_left() as i16;
+    let max_right = grammar.conn_matrix().num_right() as i16;
+
+    let mut out = String::new();
+    let mut kept = 0usize;
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = parse_csv_record(line);
+        if fields.len() < 19 {
+            continue;
+        }
+        let surface = fields[0].trim().to_owned();
+        let reading = fields[11].trim().to_owned();
+        if surface.chars().count() < 2 || reading.is_empty() {
+            continue;
+        }
+        let Ok(left_id) = fields[1].trim().parse::<i16>() else {
+            continue;
+        };
+        let Ok(right_id) = fields[2].trim().parse::<i16>() else {
+            continue;
+        };
+        if left_id < 0 || left_id >= max_left || right_id < 0 || right_id >= max_right {
+            continue;
+        }
+
+        // Skip entries that the system dictionary already tokenizes as a single
+        // token with the exact same reading (preserves natural POS and costs).
+        if let Ok(morphemes) = tokenizer.tokenize(&surface, SudachiMode::B, false) {
+            if morphemes.len() == 1 && morphemes.get(0).reading_form() == reading {
+                continue;
+            }
+        }
+
+        let mut has_exact_match = false;
+        let mut has_non_noun = false;
+        let mut min_noun_cost: Option<i16> = None;
+
+        for entry in lexicon.lookup(surface.as_bytes(), 0) {
+            if entry.end != surface.len() {
+                continue;
+            }
+            let Ok(info) = lexicon.get_word_info(entry.word_id) else {
+                continue;
+            };
+            let pos_primary = grammar
+                .pos_list
+                .get(info.pos_id() as usize)
+                .and_then(|pos| pos.first())
+                .map(String::as_str);
+            let (_, _, word_cost) = lexicon.get_word_param(entry.word_id);
+            has_exact_match = true;
+            if pos_primary != Some("名詞") {
+                has_non_noun = true;
+            } else {
+                min_noun_cost = Some(min_noun_cost.map_or(word_cost, |c| c.min(word_cost)));
+            }
+        }
+
+        // Never override verbs, adjectives, adverbs, particles, etc.
+        if has_non_noun {
+            continue;
+        }
+        let kanji = has_kanji(&surface);
+        // Kana-only words that already tokenize as a single system entry never need overrides.
+        if !kanji
+            && has_exact_match
+            && tokenizer
+                .tokenize(&surface, SudachiMode::B, false)
+                .is_ok_and(|m| m.len() == 1)
+        {
+            continue;
+        }
+
+        let calibrated_cost: i16 = match min_noun_cost {
+            Some(sys_cost) => sys_cost.saturating_sub(500).clamp(1500, 6000),
+            None if kanji => 4000,
+            None => 4500,
+        };
+        fields[3] = calibrated_cost.to_string();
+        write_csv_record(&mut out, &fields);
+        kept += 1;
     }
 
-    Ok(file_timestamp_secs(csv_path)? > file_timestamp_secs(dic_path)?)
+    (kept > 0).then(|| out.into_bytes())
 }
 
 fn collect_sorted_paths(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, String> {
@@ -905,8 +1058,9 @@ fn collect_sorted_paths(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, Str
     Ok(paths)
 }
 
-fn compile_user_dictionary(
-    csv_path: &Path,
+fn compile_user_dictionary_bytes(
+    csv_bytes: &[u8],
+    source_label: &str,
     dic_path: &Path,
     system_dictionary: &Arc<JapaneseDictionary>,
 ) -> Result<(), String> {
@@ -932,29 +1086,15 @@ fn compile_user_dictionary(
     })?;
     let mut writer = BufWriter::with_capacity(16 * 1024, file);
     let mut builder = DictBuilder::new_user(system_dictionary.as_ref());
-    let description = csv_path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .map(|value| format!("GSM user dictionary ({value})"))
-        .unwrap_or_else(|| "GSM user dictionary".to_string());
-    builder.set_description(description);
-    builder.read_lexicon(csv_path).map_err(|e| {
-        format!(
-            "failed to read Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
+    builder.set_description(format!("GSM user dictionary ({source_label})"));
+    builder.read_lexicon(csv_bytes).map_err(|e| {
+        format!("failed to read Sudachi user dictionary CSV {source_label}: {e}")
     })?;
     builder.resolve().map_err(|e| {
-        format!(
-            "failed to resolve Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
+        format!("failed to resolve Sudachi user dictionary CSV {source_label}: {e}")
     })?;
     builder.compile(&mut writer).map_err(|e| {
-        format!(
-            "failed to compile Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
+        format!("failed to compile Sudachi user dictionary CSV {source_label}: {e}")
     })?;
     writer.flush().map_err(|e| {
         format!(
@@ -962,6 +1102,7 @@ fn compile_user_dictionary(
             dic_path.display()
         )
     })?;
+    drop(writer);
     fs::rename(&partial_path, dic_path).map_err(|e| {
         format!(
             "failed to finalize Sudachi user dictionary {}: {e}",
@@ -977,7 +1118,7 @@ fn build_dictionary_signature(
 ) -> Result<String, String> {
     let system_meta = fs::metadata(dict_path)
         .map_err(|e| format!("failed to read metadata for {}: {e}", dict_path.display()))?;
-    let system_stamp = file_timestamp_secs(dict_path)?;
+    let system_stamp = file_timestamp_nanos(dict_path)?;
     let mut parts = vec![format!(
         "{}:{}:{}",
         dict_path.display(),
@@ -988,7 +1129,7 @@ fn build_dictionary_signature(
     for path in user_dict_paths {
         let meta = fs::metadata(path)
             .map_err(|e| format!("failed to read metadata for {}: {e}", path.display()))?;
-        let stamp = file_timestamp_secs(path)?;
+        let stamp = file_timestamp_nanos(path)?;
         parts.push(format!("{}:{}:{}", path.display(), meta.len(), stamp));
     }
 
@@ -1004,10 +1145,41 @@ fn prepare_sudachi_user_dictionaries(
     let dic_dir = user_dict_dir
         .join("dic")
         .join(sha256_hex(system_signature.as_bytes()));
-    let csv_paths = collect_sorted_paths(&csv_dir, "csv")?;
+    let mut csv_paths = collect_sorted_paths(&csv_dir, "csv")?;
+
+    let managed_present = csv_paths.iter().any(|p| {
+        p.file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s == MANAGED_CHARACTER_DICT_STEM)
+    });
+    if !managed_present && dic_dir.is_dir() {
+        let stale_dic = dic_dir.join(format!("{MANAGED_CHARACTER_DICT_STEM}.dic"));
+        let stale_stamp = user_dict_stamp_path(&stale_dic);
+        if stale_dic.is_file() {
+            let _ = fs::remove_file(&stale_dic);
+        }
+        if stale_stamp.is_file() {
+            let _ = fs::remove_file(&stale_stamp);
+        }
+    }
 
     if csv_paths.is_empty() {
-        return Ok((Vec::new(), build_dictionary_signature(dict_path, &[])?));
+        return Ok((Vec::new(), system_signature));
+    }
+
+    if csv_paths.len() > MAX_SUDACHI_USER_DICTS {
+        // Keep GSM's managed character dictionary first, then deterministic sorted manual CSVs.
+        csv_paths.sort_by(|a, b| {
+            let a_managed = a.file_stem().and_then(|s| s.to_str()) == Some(MANAGED_CHARACTER_DICT_STEM);
+            let b_managed = b.file_stem().and_then(|s| s.to_str()) == Some(MANAGED_CHARACTER_DICT_STEM);
+            b_managed.cmp(&a_managed).then_with(|| a.cmp(b))
+        });
+        warn!(
+            "found {} Sudachi user dictionary CSVs; loading at most {} due to Sudachi engine limit",
+            csv_paths.len(),
+            MAX_SUDACHI_USER_DICTS
+        );
+        csv_paths.truncate(MAX_SUDACHI_USER_DICTS);
     }
 
     fs::create_dir_all(&dic_dir)
@@ -1023,8 +1195,28 @@ fn prepare_sudachi_user_dictionaries(
             );
             continue;
         };
+        let is_managed = stem == MANAGED_CHARACTER_DICT_STEM;
         let dic_path = dic_dir.join(format!("{stem}.dic"));
-        let rebuild = should_rebuild_user_dictionary(&csv_path, &dic_path)?;
+        let stamp_path = user_dict_stamp_path(&dic_path);
+        let csv_bytes = fs::read(&csv_path).map_err(|e| {
+            format!(
+                "failed to read Sudachi user dictionary CSV {}: {e}",
+                csv_path.display()
+            )
+        })?;
+        let source_stamp = format!(
+            "{}:{}:{}",
+            sha256_hex(&csv_bytes),
+            USER_DICT_CACHE_VERSION,
+            if is_managed { "managed" } else { "manual" }
+        );
+        let empty_stamp = format!("{source_stamp}:empty");
+        let existing_stamp = fs::read_to_string(&stamp_path).ok();
+
+        if is_managed && existing_stamp.as_deref() == Some(empty_stamp.as_str()) && !dic_path.is_file() {
+            continue;
+        }
+        let rebuild = !dic_path.is_file() || existing_stamp.as_deref() != Some(source_stamp.as_str());
         if rebuild {
             if system_dictionary.is_none() {
                 system_dictionary = Some(load_sudachi_dictionary(dict_path, &[])?);
@@ -1032,16 +1224,58 @@ fn prepare_sudachi_user_dictionaries(
             if dic_path.exists() {
                 let _ = fs::remove_file(&dic_path);
             }
-            match compile_user_dictionary(&csv_path, &dic_path, system_dictionary.as_ref().unwrap())
-            {
-                Ok(()) => info!(
+            let source_label = csv_path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or(stem);
+            if is_managed {
+                match calibrate_managed_character_csv(
+                    &csv_bytes,
+                    system_dictionary.as_ref().unwrap(),
+                ) {
+                    Some(calibrated) => {
+                        match compile_user_dictionary_bytes(
+                            &calibrated,
+                            source_label,
+                            &dic_path,
+                            system_dictionary.as_ref().unwrap(),
+                        ) {
+                            Ok(()) => {
+                                let _ = fs::write(&stamp_path, &source_stamp);
+                                info!(
+                                    "compiled managed Sudachi character dictionary {} -> {}",
+                                    csv_path.display(),
+                                    dic_path.display()
+                                );
+                            }
+                            Err(error) => {
+                                // Never let a managed character dictionary break Sudachi globally.
+                                warn!(
+                                    "skipping managed Sudachi character dictionary due to compile error: {error}"
+                                );
+                                let _ = fs::remove_file(&dic_path);
+                                continue;
+                            }
+                        }
+                    }
+                    None => {
+                        let _ = fs::write(&stamp_path, &empty_stamp);
+                        continue;
+                    }
+                }
+            } else {
+                compile_user_dictionary_bytes(
+                    &csv_bytes,
+                    source_label,
+                    &dic_path,
+                    system_dictionary.as_ref().unwrap(),
+                )?;
+                let _ = fs::write(&stamp_path, &source_stamp);
+                info!(
                     "compiled Sudachi user dictionary {} -> {}",
                     csv_path.display(),
                     dic_path.display()
-                ),
-                Err(error) => {
-                    return Err(error);
-                }
+                );
             }
         }
 
@@ -1263,6 +1497,149 @@ mod tests {
         );
         drop(dictionary);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires GSM_TEST_SUDACHI_DICTIONARY pointing to an installed system dictionary"]
+    fn managed_character_dictionary_improves_names_without_breaking_common_words() {
+        let system = PathBuf::from(std::env::var("GSM_TEST_SUDACHI_DICTIONARY").unwrap());
+        let root = std::env::temp_dir().join(format!(
+            "gsm-sudachi-managed-chars-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("csv")).unwrap();
+
+        let make_row = |surface: &str, reading: &str| {
+            format!(
+                "{surface},4787,4787,4000,{surface},名詞,固有名詞,人名,一般,*,*,{reading},{surface},*,A,*,*,*,*\n"
+            )
+        };
+        let mut csv = String::new();
+        for (surface, reading) in [
+            ("白銀武", "シロガネタケル"),
+            ("白銀", "シロガネ"),
+            ("鑑純夏", "カガミスミカ"),
+            ("純夏", "スミカ"),
+            ("珠瀬壬姫", "タマセミキ"),
+            ("珠瀬", "タマセ"),
+            ("壬姫", "ミキ"),
+            ("鎧衣尊人", "ヨロイミコト"),
+            ("鎧衣", "ヨロイ"),
+            ("尊人", "ミコト"),
+            ("香坂春風", "コウサカハルカ"),
+            ("香坂", "コウサカ"),
+            ("春風", "ハルカ"),
+            ("新海翔", "ニイミカケル"),
+            ("新海", "ニイミ"),
+            ("九條都", "クジョウミヤコ"),
+            ("九條", "クジョウ"),
+            ("結城希亜", "ユウキノア"),
+            ("希亜", "ノア"),
+            ("ソフィーティア", "ソフィーティア"),
+            ("アル・アジフ", "アルアジフ"),
+            ("プリン", "プリン"),
+            ("食べる", "タベル"),
+        ] {
+            csv.push_str(&make_row(surface, reading));
+        }
+
+        let csv_path = root.join("csv/gsm-characters.csv");
+        fs::write(&csv_path, &csv).unwrap();
+
+        let (paths, sig1) = prepare_sudachi_user_dictionaries(&system, &root).unwrap();
+        assert_eq!(paths.len(), 1);
+        let dict = load_sudachi_dictionary(&system, &paths).unwrap();
+
+        let check_furigana = |dict: &Arc<JapaneseDictionary>, sentence: &str, surface: &str, expected: &str| {
+            let segs = furigana_with_sudachi(dict, sentence).unwrap();
+            let found = segs.iter().find(|s| s["text"] == surface);
+            assert_eq!(
+                found.and_then(|s| s["reading"].as_str()),
+                Some(expected),
+                "sentence={sentence}, segs={segs:?}"
+            );
+        };
+
+        // Game character full names and individual parts get accurate readings & single-token grouping
+        check_furigana(&dict, "白銀武が来た", "白銀武", "しろがねたける");
+        check_furigana(&dict, "白銀くん、おはよう", "白銀", "しろがね");
+        check_furigana(&dict, "鑑純夏は幼馴染だ", "鑑純夏", "かがみすみか");
+        check_furigana(&dict, "純夏、おはよう！", "純夏", "すみか");
+        check_furigana(&dict, "珠瀬壬姫と話す", "珠瀬壬姫", "たませみき");
+        check_furigana(&dict, "壬姫ちゃんが言ってた", "壬姫", "みき");
+        check_furigana(&dict, "鎧衣尊人と帰ろう", "鎧衣尊人", "よろいみこと");
+        check_furigana(&dict, "尊人が笑った", "尊人", "みこと");
+        check_furigana(&dict, "香坂春風にお願いしよう", "香坂春風", "こうさかはるか");
+        check_furigana(&dict, "春風先輩に聞く", "春風", "はるか");
+        check_furigana(&dict, "新海翔と九條都", "新海翔", "にいみかける");
+        check_furigana(&dict, "新海翔と九條都", "九條都", "くじょうみやこ");
+        check_furigana(&dict, "新海は驚いた", "新海", "にいみ");
+        check_furigana(&dict, "希亜ちゃん", "希亜", "のあ");
+
+        // Foreign katakana names become single tokens
+        let kata_tokens = tokenize_with_sudachi(&dict, "ソフィーティアが笑った").unwrap();
+        assert_eq!(kata_tokens[0]["word"], "ソフィーティア");
+        let azif_tokens = tokenize_with_sudachi(&dict, "アル・アジフを呼ぶ").unwrap();
+        assert_eq!(azif_tokens[0]["word"], "アル・アジフ");
+
+        // Common words, non-nouns, and kana nouns remain intact
+        check_furigana(&dict, "天気がいい", "天気", "てんき");
+        check_furigana(&dict, "天を見上げる", "天", "てん");
+        check_furigana(&dict, "純粋な夏の夜", "純粋", "じゅんすい");
+        check_furigana(&dict, "純粋な夏の夜", "夏", "なつ");
+        let pudding = tokenize_with_sudachi(&dict, "プリンを食べる").unwrap();
+        assert!(
+            pudding[0]["pos"].as_str().unwrap().starts_with("名詞,普通名詞"),
+            "プリン should keep common noun POS: {pudding:?}"
+        );
+        assert!(
+            pudding[2]["pos"].as_str().unwrap().starts_with("動詞"),
+            "食べる must never be overridden by a noun: {pudding:?}"
+        );
+
+        // Immediate same-second update switches readings cleanly
+        let next_csv = make_row("牧瀬紅莉栖", "マキセクリス");
+        fs::write(&csv_path, next_csv).unwrap();
+        let (paths2, sig2) = prepare_sudachi_user_dictionaries(&system, &root).unwrap();
+        assert_ne!(sig1, sig2);
+        let dict2 = load_sudachi_dictionary(&system, &paths2).unwrap();
+        check_furigana(&dict2, "牧瀬紅莉栖が言った", "牧瀬紅莉栖", "まきせくりす");
+        // Previous game's override (春風 -> はるか) is gone and reverts to system reading
+        let baseline = load_sudachi_dictionary(&system, &[]).unwrap();
+        let expected_harukaze = furigana_with_sudachi(&baseline, "春風が吹く").unwrap()[0]["reading"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_ne!(expected_harukaze, "はるか");
+        check_furigana(&dict2, "春風が吹く", "春風", &expected_harukaze);
+
+        // Removing the managed CSV cleans up and restores clean system dict
+        fs::remove_file(&csv_path).unwrap();
+        let (paths3, sig3) = prepare_sudachi_user_dictionaries(&system, &root).unwrap();
+        assert!(paths3.is_empty());
+        assert_ne!(sig2, sig3);
+
+        // >14 CSVs never crash Sudachi with TooManyDictionaries
+        fs::write(&csv_path, make_row("牧瀬紅莉栖", "マキセクリス")).unwrap();
+        for idx in 0..16 {
+            let term = format!("試験語{}", idx + 1);
+            fs::write(
+                root.join(format!("csv/extra-{idx:02}.csv")),
+                format!("{term},4787,4787,4000,{term},名詞,固有名詞,一般,*,*,*,シケンゴ,{term},*,A,*,*,*,*\n"),
+            )
+            .unwrap();
+        }
+        let (capped_paths, _) = prepare_sudachi_user_dictionaries(&system, &root).unwrap();
+        assert_eq!(capped_paths.len(), MAX_SUDACHI_USER_DICTS);
+        let capped_dict = load_sudachi_dictionary(&system, &capped_paths).unwrap();
+        check_furigana(&capped_dict, "牧瀬紅莉栖が言った", "牧瀬紅莉栖", "まきせくりす");
+
+        drop(capped_dict);
+        drop(baseline);
+        drop(dict);
+        drop(dict2);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -42,9 +42,9 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   await copy(path.join(root,'electron-src/assets'),path.join(destination,'assets'),filename=>sourceFilter(filename)&&!['texthook','changelog','old icon'].includes(path.basename(filename)));
   const packageInfo=JSON.parse(await fs.readFile(path.join(root,'package.json')));
   await stageChangelog(path.join(root,'electron-src/assets/changelog'),path.join(destination,'assets/changelog'),packageInfo.version);
-  await copy(path.join(root,'GSM_Overlay'),path.join(destination,'GSM_Overlay'),filename=>sourceFilter(filename)&&!['input_server','scripts','forge.config.js','package-lock.json'].includes(path.basename(filename)));
+  await copy(path.join(root,'GSM_Overlay'),path.join(destination,'GSM_Overlay'),filename=>sourceFilter(filename)&&!['input_server','package-lock.json'].includes(path.basename(filename)));
   const overlayPackage=JSON.parse(await fs.readFile(path.join(root,'GSM_Overlay/package.json')));
-  await fs.writeFile(path.join(destination,'GSM_Overlay/package.json'),JSON.stringify({name:overlayPackage.name,version:overlayPackage.version,main:'main.js',type:'commonjs'}));
+  await fs.writeFile(path.join(destination,'GSM_Overlay/package.json'),JSON.stringify({name:overlayPackage.name,version:overlayPackage.version}));
   await copy(path.join(root,'LICENSE'),path.join(destination,'LICENSE'));
   await buildScreenAI({destination: path.join(destination,'native/screenai')});
   const agentTarget=await nativeTargetDirectory({manifest:'native/gsm-agent/Cargo.toml'});

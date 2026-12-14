@@ -478,6 +478,9 @@ impl MiningService {
                 }
             }
 
+            let anki_ok = self.anki_connected.load(Ordering::SeqCst);
+            crate::activity_feed::anki_connection_changed(&app, anki_ok, beacon_active);
+
             let sleep_dur = if beacon_active {
                 Duration::from_secs(5)
             } else {
@@ -500,6 +503,7 @@ impl MiningService {
     fn handle_beacon_event(self: &Arc<Self>, app: &AppHandle, evt: BeaconNoteEvent) {
         self.anki_connected.store(true, Ordering::SeqCst);
         self.anki_beacon_connected.store(true, Ordering::SeqCst);
+        crate::activity_feed::anki_connection_changed(app, true, true);
         pipeline::spawn_card_processing(app.clone(), Arc::clone(self), evt.note_id, Some(evt));
     }
 

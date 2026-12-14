@@ -31,7 +31,11 @@
       try {
         PinyinPro = (typeof require === 'function') ? require('pinyin-pro') : null;
       } catch (e) {
-        PinyinPro = null;
+        try {
+          PinyinPro = (typeof require === 'function') ? require('./vendor/pinyin-pro.js') : null;
+        } catch (_err) {
+          PinyinPro = null;
+        }
       }
     }
     if (!PinyinPro && root && root.pinyinPro) {
@@ -142,12 +146,22 @@
         }
         seen.add(key);
 
-        annotations.push({
+        const entry = {
           start,
           end,
           text: annotation.text || text.slice(start, end),
           reading: annotation.reading,
-        });
+        };
+        if (Array.isArray(segment.knownStates) && segment.knownStates.length > 0) {
+          entry.knownStates = segment.knownStates;
+        }
+        if (Number.isSafeInteger(segment.wordId) && segment.wordId > 0) {
+          entry.wordId = segment.wordId;
+          entry.readingIndex = Number.isInteger(segment.readingIndex) && segment.readingIndex >= 0
+            ? segment.readingIndex
+            : 0;
+        }
+        annotations.push(entry);
       });
     });
 

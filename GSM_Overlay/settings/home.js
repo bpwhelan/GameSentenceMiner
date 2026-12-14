@@ -61,6 +61,9 @@
       page: "reading-readings",
       fields: [
         field("showFurigana", "Show furigana / pinyin"),
+        field("furiganaWordFilter", "Show furigana for", "", {
+          when: () => checked("showFurigana") && value("readingLanguage") !== "chinese",
+        }),
         field("readingLanguage", "Reading language"),
         field("showTextIndicators", "Subtle borders around captured text"),
       ],

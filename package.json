@@ -22,7 +22,6 @@
     "agent:restart": "node scripts/restart-gsm.mjs",
     "agent:status": "node scripts/restart-gsm.mjs --status",
     "build": "npm run sync:version && npm run sync:theme && npm run sync:legacy && npm run build:renderer",
-    "build:main": "tsc -p tsconfig.electron.json",
     "build:renderer": "vite build --config electron-src/renderer/vite.config.ts",
     "build:windows-audio": "node scripts/build-windows-audio-helper.mjs",
     "build:windows-speech": "node scripts/build-windows-speech-helper.mjs",
@@ -64,25 +63,17 @@
   "author": "Beangate",
   "license": "LGPL-3.0-only",
   "devDependencies": {
-    "@electron/asar": "^3.4.1",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/cli": "^2.12.4",
-    "@types/archiver": "^7.0.0",
     "@types/node": "^26.1.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
-    "@types/semver": "^7.7.1",
-    "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.0.4",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "daisyui": "^5.7.4",
-    "electron": "^43.8.1",
-    "electron-builder": "^26.18.0",
-    "electron-log": "^5.4.3",
-    "electron-store": "^11.0.2",
-    "electron-updater": "^6.8.9",
     "frida": "^17.16.4",
+    "js-yaml": "^4.3.2",
     "jsdom": "^30.0.0",
     "png-to-ico": "^3.0.2",
     "react": "^19.2.8",
@@ -98,19 +89,9 @@
   },
   "dependencies": {
     "archiver": "^7.0.1",
-    "axios": "^1.18.1",
-    "fuse.js": "^7.5.0",
-    "koffi": "^3.1.2",
-    "pinyin-pro": "^3.28.2",
     "proper-lockfile": "^4.1.2",
     "semver": "^7.8.5",
-    "tar": "^7.5.22",
     "ws": "^8.21.1",
     "yauzl": "^3.4.0"
-  },
-  "overrides": {
-    "app-builder-lib": {
-      "@electron/get": "^5.1.0"
-    }
   }
 }

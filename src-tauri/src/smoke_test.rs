@@ -225,7 +225,7 @@ async fn smoke_close_to_tray(app: &AppHandle, hub: &WebviewWindow) -> Result<(),
     service_call(
         app,
         "settings.saveSettings",
-        &[json!({"quitOnWindowClose":false})],
+        &[json!({"windowCloseAction": "tray"})],
     )
     .await?;
     crate::tray::ensure_created(app)?;
@@ -250,7 +250,7 @@ async fn smoke_close_to_tray(app: &AppHandle, hub: &WebviewWindow) -> Result<(),
 
     crate::tray::show_main_window(app);
     wait_hub_visibility(app, true).await?;
-    // First close exercises the still-running notification; the second skips it.
+    // Verify repeated tray hides keep the hub document intact across visibility cycles.
     for cycle in 1..=2 {
         eprintln!("[smoke] Closing hub to tray (cycle {cycle})");
         hub.close().map_err(|e| e.to_string())?;

@@ -484,6 +484,21 @@ background: rgba(202, 12, 12, 0.692);
     background: rgba(0, 0, 0, 0);
   }
 
+  body.window-moving-hidden .text-box,
+  body.window-moving-hidden .nav-char-box,
+  body.window-moving-hidden .big-interactive-area,
+  body.window-moving-hidden .spacer,
+  body.window-moving-hidden .line-box,
+  body.window-moving-hidden .recycled-indicator,
+  body.window-moving-hidden .text-block-container,
+  body.window-moving-hidden .block-separator,
+  body.window-moving-hidden #furigana-layer,
+  body.window-moving-hidden #jiten-highlight-layer,
+  body.window-moving-hidden #translation-display {
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+
   body.force-visible #text,
   body:hover #text {
     background: rgba(15, 15, 15, 0.856);
@@ -1719,10 +1734,13 @@ background: rgba(202, 12, 12, 0.692);
   let furiganaVisible = true;
   let hideFuriganaOnStartup = false;
   let hideFuriganaAfterSeconds = 0;
+  let furiganaWordFilter = 'all';
   let furiganaAutoHidden = false;
   let furiganaAutoHideTimer = null;
   let furiganaVisibilityInitialized = false;
   let furiganaVisibilityProfile = null;
+  let lastResolvedFuriganaFrame = null;
+  let overlayTextBoxesVisible = true;
   // Which reading system the overlay renders above the text: 'japanese'
   // (furigana via the tokenizer backend) or 'chinese' (pinyin via pinyin-pro).
   let readingLanguage = 'japanese';
@@ -1789,7 +1807,10 @@ background: rgba(202, 12, 12, 0.692);
     if (typeof paused !== 'boolean' || paused === textIntakePaused) return;
     textIntakePaused = paused;
     intakePauseGeneration++;
-    window.GsmJitenHighlight?.setEnabled(jitenHighlightingEnabled && !paused);
+    const shouldParse = typeof shouldParseJitenWordStates === 'function'
+      ? shouldParseJitenWordStates()
+      : jitenHighlightingEnabled;
+    window.GsmJitenHighlight?.setEnabled(shouldParse && !paused);
     if (paused) {
       cancelPendingJitenFuriganaFrame();
       if (gamepadHandler?.isUsingJitenApi()) resetFuriganaRenderState();
@@ -1801,14 +1822,76 @@ background: rgba(202, 12, 12, 0.692);
   // Jiten SRS Highlighting state (mirror approach)
   let jitenHighlightingEnabled = true;
   let localVocabularyEnabled = false;
+  function normalizeFuriganaWordFilterValue(value) {
+    if (FuriganaUtils && typeof FuriganaUtils.normalizeFuriganaWordFilter === 'function') {
+      return FuriganaUtils.normalizeFuriganaWordFilter(value);
+    }
+    const normalized = String(value || '').trim().toLowerCase();
+    return ['all', 'not-known', 'new-and-due', 'new', 'highlighted'].includes(normalized) ? normalized : 'all';
+  }
+  function getActiveFuriganaWordFilter() {
+    if (readingLanguage !== 'japanese') return 'all';
+    return normalizeFuriganaWordFilterValue(furiganaWordFilter);
+  }
+  function doesFuriganaTokenizerProvideWordStates() {
+    if (typeof gamepadSettings === 'undefined' || !gamepadSettings) return false;
+    const backend = String(gamepadSettings.tokenizerBackend || 'sudachi').toLowerCase();
+    if (backend === 'jiten-api') {
+      return String(gamepadSettings.jitenApiKey || '').trim().length > 0;
+    }
+    if (backend === 'jpdb-api') {
+      return String(gamepadSettings.jpdbApiKey || '').trim().length > 0;
+    }
+    return false;
+  }
+  function shouldUseJitenReaderForFuriganaFilter() {
+    if (!showFurigana) return false;
+    const activeFilter = getActiveFuriganaWordFilter();
+    if (activeFilter === 'all') return false;
+    if (activeFilter === 'highlighted') return true;
+    return !doesFuriganaTokenizerProvideWordStates();
+  }
+  function shouldParseJitenWordStates() {
+    return jitenHighlightingEnabled || shouldUseJitenReaderForFuriganaFilter();
+  }
+  function isJitenWordStateSourceActive() {
+    return !textIntakePaused && shouldParseJitenWordStates()
+      && (localVocabularyEnabled || (jitenReaderEnabled && jitenHighlightAvailable));
+  }
+  function syncJitenHighlightVisibility() {
+    window.GsmJitenHighlight?.setVisible(jitenHighlightingEnabled && overlayTextBoxesVisible);
+  }
+  function syncJitenWordStateParsing(reason = 'settings-change') {
+    const shouldParse = shouldParseJitenWordStates();
+    window.GsmJitenHighlight?.setEnabled(shouldParse && !textIntakePaused);
+    syncJitenHighlightVisibility();
+    if (localVocabularyEnabled) {
+      window.GsmJitenHighlight?.setAvailable(shouldParse);
+      if (shouldParse) {
+        applyJitenHighlightingForLines(lastJitenHighlightLines, lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+      } else {
+        window.GsmJitenHighlight?.clearJitenHighlighting?.();
+      }
+      return;
+    }
+    if (shouldParse) {
+      if (jitenReaderEnabled) {
+        if (jitenHighlightAvailable) {
+          applyJitenHighlightingForLines(lastJitenHighlightLines, lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+        } else {
+          syncJitenSettings(reason, true);
+        }
+      }
+    } else {
+      markJitenUnavailable();
+    }
+  }
   function setLocalVocabularyEnabled(value) {
     localVocabularyEnabled = value === true;
     window.GsmJitenHighlight?.setLocalParser(localVocabularyEnabled
       ? texts => ipcRenderer.invoke('gsm-local-vocabulary-parse', { texts }) : null);
     if (localVocabularyEnabled) {
-      window.GsmJitenHighlight?.setEnabled(jitenHighlightingEnabled && !textIntakePaused);
-      window.GsmJitenHighlight?.setAvailable(jitenHighlightingEnabled);
-      applyJitenHighlightingForLines(lastJitenHighlightLines, lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+      syncJitenWordStateParsing('local-vocabulary-enabled');
     } else syncJitenSettings('local-vocabulary-disabled', true);
   }
   ipcRenderer.on('local-vocabulary-changed', () => {
@@ -2051,7 +2134,10 @@ background: rgba(202, 12, 12, 0.692);
   // Ask the Jiten Reader extension to parse the current lines and mirror SRS
   // highlights (the extension's content script does the parsing).
   function applyJitenHighlightingForLines(lines, meta, lineBlocks) {
-    if (textIntakePaused || !jitenHighlightingEnabled || (!jitenReaderEnabled && !localVocabularyEnabled)) return;
+    const shouldParseForOverlay = typeof shouldParseJitenWordStates === 'function'
+      ? shouldParseJitenWordStates()
+      : jitenHighlightingEnabled;
+    if (textIntakePaused || !shouldParseForOverlay || (!jitenReaderEnabled && !localVocabularyEnabled)) return;
     // Not verified parseable yet → kick a throttled re-check so a freshly-added
     // key / unpause resumes on its own, then bail.
     if (!jitenHighlightAvailable && !localVocabularyEnabled) {
@@ -2082,18 +2168,23 @@ background: rgba(202, 12, 12, 0.692);
   }
 
   // Initialize highlight module on page load
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      if (window.GsmJitenHighlight) {
-        window.GsmJitenHighlight.init();
-        pushJitenWordStyleConfigToHighlighter();
-      }
-    }, { once: true });
-  } else {
-    if (window.GsmJitenHighlight) {
-      window.GsmJitenHighlight.init();
-      pushJitenWordStyleConfigToHighlighter();
+  function initJitenHighlightBridge() {
+    if (!window.GsmJitenHighlight) return;
+    window.GsmJitenHighlight.init();
+    pushJitenWordStyleConfigToHighlighter();
+    syncJitenHighlightVisibility();
+    if (typeof window.GsmJitenHighlight.subscribeNavigationTokens === 'function') {
+      window.GsmJitenHighlight.subscribeNavigationTokens(() => {
+        if (typeof rerenderCachedFuriganaFrame === 'function') {
+          rerenderCachedFuriganaFrame();
+        }
+      });
     }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initJitenHighlightBridge, { once: true });
+  } else {
+    initJitenHighlightBridge();
   }
 
   // Mark Jiten highlighting unavailable when a toggle is turned off. Resetting the
@@ -2101,7 +2192,7 @@ background: rgba(202, 12, 12, 0.692);
   // only refreshes when availability actually flips, so a stale `true` would
   // suppress the refresh until an overlay restart.
   function markJitenUnavailable() {
-    if (localVocabularyEnabled && jitenHighlightingEnabled) return;
+    if (localVocabularyEnabled && shouldParseJitenWordStates()) return;
     jitenHighlightAvailable = false;
     const api = window.GsmJitenHighlight;
     if (!api) return;
@@ -2110,18 +2201,23 @@ background: rgba(202, 12, 12, 0.692);
   }
 
   // "Show Jiten Style Text Highlighting" toggle. On enable, re-verify and
-  // re-highlight current text; on disable, clear and mark unavailable.
+  // re-highlight current text; on disable, hide underlines and stop parsing
+  // unless furigana word filtering still needs Jiten word states.
   function setJitenHighlightingEnabled(value) {
     const was = jitenHighlightingEnabled;
+    const wasParsing = shouldParseJitenWordStates();
     jitenHighlightingEnabled = value !== false;
-    if (window.GsmJitenHighlight) window.GsmJitenHighlight.setEnabled(jitenHighlightingEnabled && !textIntakePaused);
+    const nowParsing = shouldParseJitenWordStates();
+    window.GsmJitenHighlight?.setEnabled(nowParsing && !textIntakePaused);
+    syncJitenHighlightVisibility();
     if (localVocabularyEnabled) {
-      window.GsmJitenHighlight?.setAvailable(jitenHighlightingEnabled);
-      if (jitenHighlightingEnabled) applyJitenHighlightingForLines(lastJitenHighlightLines, lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+      window.GsmJitenHighlight?.setAvailable(nowParsing);
+      if (nowParsing) applyJitenHighlightingForLines(lastJitenHighlightLines, lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+      else window.GsmJitenHighlight?.clearJitenHighlighting?.();
       return;
     }
-    if (jitenHighlightingEnabled && !was) syncJitenSettings('enable-highlighting');
-    else if (!jitenHighlightingEnabled && was) markJitenUnavailable();
+    if (nowParsing && (!was || !wasParsing)) syncJitenSettings('enable-highlighting');
+    else if (!nowParsing && (was || wasParsing)) markJitenUnavailable();
   }
 
   // Enabling the reader re-loads the extension in the main process (async, can
@@ -2146,12 +2242,15 @@ background: rgba(202, 12, 12, 0.692);
   }
 
   // Apply a freshly-verified availability state (from the settings bridge):
-  // available means highlighting + the reader are on, an API key is present, and
-  // parsing isn't paused. When it flips on, re-highlight what's already on screen.
+  // available means parsing + the reader are on, an API key is present, and
+  // parsing isn't paused. When it flips on, re-parse what's already on screen.
   function applyVerifiedJitenAvailability(hasApiKey, parsingPaused) {
     if (localVocabularyEnabled) return;
     const wasAvailable = jitenHighlightAvailable;
-    const nowAvailable = jitenReaderEnabled && jitenHighlightingEnabled && !!hasApiKey && !parsingPaused;
+    const shouldParse = typeof shouldParseJitenWordStates === 'function'
+      ? shouldParseJitenWordStates()
+      : jitenHighlightingEnabled;
+    const nowAvailable = jitenReaderEnabled && shouldParse && !!hasApiKey && !parsingPaused;
     jitenHighlightAvailable = nowAvailable;
     if (window.GsmJitenHighlight && typeof window.GsmJitenHighlight.setAvailable === 'function') {
       window.GsmJitenHighlight.setAvailable(nowAvailable);
@@ -2164,11 +2263,14 @@ background: rgba(202, 12, 12, 0.692);
     }
     if (!nowAvailable) {
       const reason = !jitenReaderEnabled ? 'Jiten Reader disabled'
-        : !jitenHighlightingEnabled ? 'highlighting disabled'
+        : !shouldParse ? 'highlighting disabled'
         : parsingPaused ? 'parsing paused in Jiten Reader'
         : !hasApiKey ? 'no Jiten API key set'
         : 'unknown';
       console.log(`[JitenHighlight] Highlighting unavailable (${reason}); will re-check automatically.`);
+      if (typeof rerenderCachedFuriganaFrame === 'function') {
+        rerenderCachedFuriganaFrame();
+      }
     }
   }
 
@@ -2384,8 +2486,6 @@ background: rgba(202, 12, 12, 0.692);
   // rating 1 (Again) → due, rating 2-4 → young/mature (we pick 'young' as safe),
   // blacklist → blacklisted, neverForget → mastered.
   function applyOptimisticHighlightState(wordId, readingIndex, gradeKind, rating, deck) {
-    const api = window.GsmJitenHighlight;
-    if (!api || typeof api.applyCardState !== 'function') return;
     let classes;
     if (gradeKind === 'state') {
       if (deck === 'blacklist') {
@@ -2403,7 +2503,30 @@ background: rgba(202, 12, 12, 0.692);
         classes = ['young'];
       }
     }
-    try { api.applyCardState(wordId, readingIndex, classes); } catch (_) { /* ignore */ }
+    const api = window.GsmJitenHighlight;
+    if (api && typeof api.applyCardState === 'function') {
+      try { api.applyCardState(wordId, readingIndex, classes); } catch (_) { /* ignore */ }
+    }
+    // Also update any cached JitenAPI furigana segments so furigana filtering
+    // reflects the new state immediately even when Jiten Reader highlighting is off.
+    if (typeof gamepadHandler !== 'undefined' && gamepadHandler) {
+      gamepadHandler._jitenFuriganaFrame = null;
+    }
+    let updatedSegments = false;
+    if (lastResolvedFuriganaFrame && Array.isArray(lastResolvedFuriganaFrame.resolved)) {
+      for (const item of lastResolvedFuriganaFrame.resolved) {
+        if (!item || !Array.isArray(item.segments)) continue;
+        for (const seg of item.segments) {
+          if (seg && seg.wordId === wordId && (seg.readingIndex || 0) === (readingIndex || 0)) {
+            seg.knownStates = classes.slice();
+            updatedSegments = true;
+          }
+        }
+      }
+    }
+    if (updatedSegments && typeof rerenderCachedFuriganaFrame === 'function') {
+      rerenderCachedFuriganaFrame();
+    }
   }
 
   async function handleJitenGradeRequest(data, source) {
@@ -3126,6 +3249,7 @@ background: rgba(202, 12, 12, 0.692);
 
         if (data.type === 'magpie-info') {
           applyMagpieInfo(data.info, 'native-magpie');
+          window.GSMQuickActionsSync?.update();
           return;
         }
 
@@ -3138,6 +3262,7 @@ background: rgba(202, 12, 12, 0.692);
             return;
           }
           lastOverlayWindowStateSignature = stateSignature;
+          window.GSMOverlayWindowMove?.update(data);
           console.log("Window state event received:", data.data, "for game:", data.game);
           dispatchOverlayPayloadEvent("gsm-window-state-update", data);
           
@@ -3154,6 +3279,7 @@ background: rgba(202, 12, 12, 0.692);
 
 
           }
+          window.GSMQuickActionsSync?.update(data);
           
           ipcRenderer.send("window-state-changed", {
             state: data.data,
@@ -3193,6 +3319,7 @@ background: rgba(202, 12, 12, 0.692);
           currentOcrPresenceFrame = null;
           ocrPresenceActionApplied = false;
           clearTextBoxes();
+          window.GSMOverlayWindowMove?.clearReveal();
           return;
         }
 
@@ -3206,6 +3333,7 @@ background: rgba(202, 12, 12, 0.692);
           if (!staleAction.removeNotation && !staleAction.invalidateLookups) return;
           rememberInvalidatedOcrPresenceId(presenceId, staleAction);
           if (presenceId === currentOcrPresenceFrame?.presence_id) syncOcrPresencePresentation();
+          window.GSMOverlayWindowMove?.clearReveal();
           return;
         }
 
@@ -3308,6 +3436,10 @@ background: rgba(202, 12, 12, 0.692);
           if (!isSupplemental) {
             if (isRecalibration) {
               clearOverlayRecalibrationDecorations();
+              if (window.GSMOverlayWindowMove?.awaitingReproject()) {
+                resetFuriganaRenderState();
+                if (window.GsmJitenHighlight) window.GsmJitenHighlight.clearJitenHighlighting();
+              }
             } else {
               clearTextBoxes({ preserveFurigana: true });
             }
@@ -3559,6 +3691,7 @@ background: rgba(202, 12, 12, 0.692);
           if (stalePresenceAction) {
             syncOcrPresencePresentation();
           }
+          window.GSMOverlayWindowMove?.clearReveal();
 
         } else {
           const line = data?.sentence ?? data;
@@ -4246,7 +4379,7 @@ background: rgba(202, 12, 12, 0.692);
     return annotations;
   }
 
-  function createFuriganaBoxesForLine(line, segments) {
+  function createFuriganaBoxesForLine(line, segments, wordStateContext = null) {
     const boxes = [];
     const vertical = isOverlayLineVertical(line);
     const characters = buildLineCharacterBoxes(line);
@@ -4254,7 +4387,24 @@ background: rgba(202, 12, 12, 0.692);
       return boxes;
     }
 
-    const annotations = getFuriganaAnnotationsForLine(line, segments);
+    let annotations = getFuriganaAnnotationsForLine(line, segments);
+    if (
+      wordStateContext
+      && wordStateContext.filterMode
+      && wordStateContext.filterMode !== 'all'
+      && FuriganaUtils
+      && typeof FuriganaUtils.filterAnnotationsByWordStates === 'function'
+    ) {
+      annotations = FuriganaUtils.filterAnnotationsByWordStates(
+        annotations,
+        wordStateContext.tokens,
+        wordStateContext.filterMode,
+        {
+          lineText: line && typeof line.text === 'string' ? line.text : '',
+          hasLineWordStates: wordStateContext.hasLineWordStates,
+        }
+      );
+    }
     for (const annotation of annotations) {
       const start = Number(annotation.start);
       const end = Number(annotation.end);
@@ -4336,9 +4486,12 @@ background: rgba(202, 12, 12, 0.692);
     lastJitenHighlightLines = lines;
     lastJitenHighlightMeta = jitenMeta;
     lastJitenHighlightLineBlocks = lineBlocks;
-    // Jiten highlighting works independently via the extension's content script.
-    // Trigger it regardless of furigana readiness.
-    if (jitenHighlightingEnabled) {
+    // Jiten parsing works independently via the extension's content script (or local vocabulary).
+    // Trigger it whenever highlighting OR furigana known-word filtering needs word states.
+    const shouldParseWordStates = typeof shouldParseJitenWordStates === 'function'
+      ? shouldParseJitenWordStates()
+      : jitenHighlightingEnabled;
+    if (shouldParseWordStates) {
       Promise.resolve().then(() => {
         if (renderGeneration !== overlayRenderGeneration) return;
         applyJitenHighlightingForLines(lines, jitenMeta, lineBlocks);
@@ -4346,6 +4499,7 @@ background: rgba(202, 12, 12, 0.692);
     }
 
     if (!showFurigana) {
+      if (typeof lastResolvedFuriganaFrame !== 'undefined') lastResolvedFuriganaFrame = null;
       cancelPendingJitenFuriganaFrame();
       resetFuriganaRenderState();
       return;
@@ -4444,20 +4598,110 @@ background: rgba(202, 12, 12, 0.692);
       return;
     }
 
+    const frame = { renderGeneration, lines, resolved, usesLocalReadings, jitenMeta };
+    if (typeof lastResolvedFuriganaFrame !== 'undefined') {
+      lastResolvedFuriganaFrame = frame;
+    }
+    renderResolvedFuriganaFrame(frame);
+  }
+
+  function renderResolvedFuriganaFrame(frame) {
+    if (!frame || frame.renderGeneration !== overlayRenderGeneration || !showFurigana) {
+      return;
+    }
+
+    const activeFilter = !frame.usesLocalReadings && typeof getActiveFuriganaWordFilter === 'function'
+      ? getActiveFuriganaWordFilter()
+      : 'all';
+
+    let jitenParsedForFrame = false;
+    const jitenTokensByLine = new Map();
+    let hasSegmentKnownStates = false;
+
+    if (activeFilter !== 'all') {
+      const jitenApi = window.GsmJitenHighlight;
+      jitenParsedForFrame = !!(
+        jitenApi
+        && typeof jitenApi.hasParsedFrame === 'function'
+        && jitenApi.hasParsedFrame(frame.lines)
+      );
+      if (jitenParsedForFrame && typeof jitenApi.getNavigationTokens === 'function') {
+        for (const token of jitenApi.getNavigationTokens()) {
+          if (!jitenTokensByLine.has(token.lineIndex)) {
+            jitenTokensByLine.set(token.lineIndex, []);
+          }
+          jitenTokensByLine.get(token.lineIndex).push(token);
+        }
+      }
+      hasSegmentKnownStates = frame.resolved.some(
+        (item) => item && Array.isArray(item.segments) && item.segments.some(
+          (seg) => Array.isArray(seg?.knownStates) && seg.knownStates.length > 0
+        )
+      );
+
+      const reliesOnJitenReader = activeFilter === 'highlighted' || !hasSegmentKnownStates;
+      const jitenSourceActive = typeof isJitenWordStateSourceActive === 'function'
+        && isJitenWordStateSourceActive();
+      const jitenPending = !!(
+        jitenApi
+        && typeof jitenApi.isParsePending === 'function'
+        && jitenApi.isParsePending()
+      );
+      const isProvisionalFrame = Boolean(
+        frame.jitenMeta && frame.jitenMeta.lineId != null && !frame.jitenMeta.isFinal
+      );
+      if (reliesOnJitenReader && !jitenParsedForFrame && jitenSourceActive && (jitenPending || isProvisionalFrame)) {
+        // Avoid flashing unfiltered furigana over known words while Jiten word states
+        // are still being resolved; subscribeNavigationTokens re-renders on completion.
+        resetFuriganaRenderState();
+        return;
+      }
+    }
+
     const fragment = document.createDocumentFragment();
     let renderedCount = 0;
     const renderSignatureParts = [];
-    for (const item of resolved) {
+    for (const item of frame.resolved) {
       if (!item) {
         continue;
       }
       // For backend (Japanese) readings, an empty segment list means no reading
       // was produced. Local readings (Chinese pinyin) derive annotations from the
       // line text directly, so don't skip them on empty segments.
-      if (!usesLocalReadings && (!item.segments || item.segments.length === 0)) {
+      if (!frame.usesLocalReadings && (!item.segments || item.segments.length === 0)) {
         continue;
       }
-      const boxes = createFuriganaBoxesForLine(item.line, item.segments);
+
+      let wordStateContext = null;
+      if (activeFilter !== 'all') {
+        if (jitenParsedForFrame) {
+          const lineTokens = (jitenTokensByLine.get(item.lineIdx) || []).filter(
+            (token) => token.text === (item.line?.text || '')
+          );
+          wordStateContext = {
+            filterMode: activeFilter,
+            tokens: lineTokens,
+            hasLineWordStates: true,
+          };
+        } else if (hasSegmentKnownStates) {
+          const segmentTokens = item.segments
+            .filter((seg) => Array.isArray(seg?.knownStates) && seg.knownStates.length > 0)
+            .map((seg) => ({
+              start: seg.start,
+              end: seg.end,
+              states: seg.knownStates,
+            }));
+          if (segmentTokens.length > 0) {
+            wordStateContext = {
+              filterMode: activeFilter,
+              tokens: segmentTokens,
+              hasLineWordStates: true,
+            };
+          }
+        }
+      }
+
+      const boxes = createFuriganaBoxesForLine(item.line, item.segments, wordStateContext);
       for (const box of boxes) {
         fragment.appendChild(box);
         renderedCount++;
@@ -4483,6 +4727,13 @@ background: rgba(202, 12, 12, 0.692);
     }
     updateFuriganaVisibilityState();
     scheduleFuriganaAutoHide();
+  }
+
+  function rerenderCachedFuriganaFrame() {
+    if (!lastResolvedFuriganaFrame || lastResolvedFuriganaFrame.renderGeneration !== overlayRenderGeneration) {
+      return;
+    }
+    renderResolvedFuriganaFrame(lastResolvedFuriganaFrame);
   }
 
   function isTextInMainBox(rect, mainBoxBounds) {
@@ -4577,6 +4828,7 @@ background: rgba(202, 12, 12, 0.692);
         }
     });
     if (!preserveFurigana) {
+      if (typeof lastResolvedFuriganaFrame !== 'undefined') lastResolvedFuriganaFrame = null;
       cancelPendingJitenFuriganaFrame();
       resetFuriganaRenderState();
     }
@@ -4613,6 +4865,7 @@ background: rgba(202, 12, 12, 0.692);
       ['.line-box', '.recycled-indicator'].forEach((selector) => {
         document.querySelectorAll(selector).forEach((element) => element.remove());
       });
+      if (typeof lastResolvedFuriganaFrame !== 'undefined') lastResolvedFuriganaFrame = null;
       resetFuriganaRenderState();
       if (window.GsmJitenHighlight) window.GsmJitenHighlight.clearJitenHighlighting();
     }
@@ -4633,6 +4886,7 @@ background: rgba(202, 12, 12, 0.692);
       furiganaLayer.style.display = 'none';
     }
 
+    if (typeof overlayTextBoxesVisible !== 'undefined') overlayTextBoxesVisible = false;
     // Preserve vocabulary states and in-flight parsing for the next activation.
     if (window.GsmJitenHighlight) window.GsmJitenHighlight.setVisible(false);
 
@@ -4641,6 +4895,92 @@ background: rgba(202, 12, 12, 0.692);
     const trans = document.getElementById('translation-display');
     if (trans) trans.style.display = 'none';
   }
+
+  // Hide OCR text boxes, furigana, Jiten highlights, and block translations while
+  // the game window is being dragged or resized; hold reveal on settle until the
+  // reprojected coordinates arrive (with a short fallback) so nothing flashes at
+  // the old coordinates.
+  let windowMovingHidden = false;
+  let windowMovingAwaitingReproject = false;
+  let windowMovingRevealTimer = null;
+  let lastSettledWindowGeometryKey = null;
+  let windowMovingStartGeometryKey = null;
+
+  function windowStateGeometryKey(payload) {
+    return JSON.stringify([
+      payload?.target_client_rect || null,
+      payload?.target_window_rect || null,
+      payload?.overlay_monitor_bounds || null,
+      payload?.magpie_info || null,
+    ]);
+  }
+
+  function hasRenderedOcrOverlayContent() {
+    return !!(
+      document.querySelector('.text-box, .line-box, .recycled-indicator, #translation-display')
+      || document.querySelector('#furigana-layer > *, #jiten-highlight-layer > *')
+    );
+  }
+
+  function clearOverlayWindowMovingReveal() {
+    if (windowMovingRevealTimer !== null) {
+      clearTimeout(windowMovingRevealTimer);
+      windowMovingRevealTimer = null;
+    }
+    windowMovingAwaitingReproject = false;
+    if (!windowMovingHidden) {
+      document.body.classList.remove('window-moving-hidden');
+    }
+  }
+
+  function updateOverlayWindowMovingPresentation(payload) {
+    const isMoving = payload?.window_moving === true;
+    if (isMoving) {
+      if (!windowMovingHidden) {
+        windowMovingStartGeometryKey = lastSettledWindowGeometryKey;
+      }
+      windowMovingHidden = true;
+      windowMovingAwaitingReproject = false;
+      if (windowMovingRevealTimer !== null) {
+        clearTimeout(windowMovingRevealTimer);
+        windowMovingRevealTimer = null;
+      }
+      document.body.classList.add('window-moving-hidden');
+      return;
+    }
+
+    const nextGeometryKey = windowStateGeometryKey(payload);
+    const geometryChanged = windowMovingStartGeometryKey !== null
+      && nextGeometryKey !== windowMovingStartGeometryKey;
+    lastSettledWindowGeometryKey = nextGeometryKey;
+
+    if (!windowMovingHidden) {
+      return;
+    }
+    windowMovingHidden = false;
+    windowMovingStartGeometryKey = null;
+
+    if (geometryChanged && hasRenderedOcrOverlayContent()) {
+      windowMovingAwaitingReproject = true;
+      if (windowMovingRevealTimer !== null) {
+        clearTimeout(windowMovingRevealTimer);
+      }
+      windowMovingRevealTimer = setTimeout(() => {
+        windowMovingRevealTimer = null;
+        windowMovingAwaitingReproject = false;
+        if (!windowMovingHidden) {
+          document.body.classList.remove('window-moving-hidden');
+        }
+      }, 140);
+    } else {
+      clearOverlayWindowMovingReveal();
+    }
+  }
+  window.GSMOverlayWindowMove = {
+    update: updateOverlayWindowMovingPresentation,
+    clearReveal: clearOverlayWindowMovingReveal,
+    awaitingReproject: () => windowMovingAwaitingReproject,
+  };
 
   // Freeze-frame activation gating: when the on-demand snapshot is enabled, hold the
   // visible overlay reveal (text boxes + force-visible) until the frozen frame has painted,
@@ -4740,8 +5080,10 @@ background: rgba(202, 12, 12, 0.692);
     });
     updateFuriganaVisibilityState();
 
-    // Re-draw token highlights over the now-visible boxes.
-    if (window.GsmJitenHighlight) window.GsmJitenHighlight.setVisible(true);
+    if (typeof overlayTextBoxesVisible !== 'undefined') overlayTextBoxesVisible = true;
+    // Re-draw token highlights over the now-visible boxes when highlighting is enabled.
+    if (typeof syncJitenHighlightVisibility === 'function') syncJitenHighlightVisibility();
+    else if (window.GsmJitenHighlight) window.GsmJitenHighlight.setVisible(true);
 
     // Don't remove translation-display here if you want it to persist,
     // but DO remove it if you're getting new text.
@@ -4806,11 +5148,13 @@ background: rgba(202, 12, 12, 0.692);
     notice.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:420px;z-index:2147483647;padding:12px;background:#292524;color:#fff;border:1px solid #fbbf24;border-radius:8px;pointer-events:auto;';
     notice.addEventListener('click', () => ipcRenderer.send('open-settings'));
     document.body.appendChild(notice);
+    window.GSMWindowOcclusion?.refresh(notice);
   });
   window.addEventListener('gsm-sudachi-ready', () => {
     document.getElementById('sudachi-setup-notice')?.remove();
     furiganaDictionaryGeneration++;
     furiganaLineCache.clear();
+    lastResolvedFuriganaFrame = null;
     if (readingLanguage === 'japanese' && gamepadHandler?.isUsingSudachi()) {
       resetFuriganaRenderState();
       if (lastJitenHighlightLines?.length) {
@@ -4911,6 +5255,9 @@ background: rgba(202, 12, 12, 0.692);
       pinyinTone5Color: newsettings.pinyinTone5Color,
     });
     hideFuriganaOnStartup = newsettings.hideFuriganaOnStartup === true;
+    if (Object.prototype.hasOwnProperty.call(newsettings, "furiganaWordFilter")) {
+      furiganaWordFilter = normalizeFuriganaWordFilterValue(newsettings.furiganaWordFilter);
+    }
     if (Object.prototype.hasOwnProperty.call(newsettings, "localVocabularyEnabled")) {
       setLocalVocabularyEnabled(newsettings.localVocabularyEnabled);
     }
@@ -5069,6 +5416,7 @@ background: rgba(202, 12, 12, 0.692);
     // Apply hide furigana on startup, without resetting a later hotkey choice.
     applyFuriganaStartupVisibility(newsettings);
     updateFuriganaVisibilityState();
+    syncJitenWordStateParsing('load-settings');
     
     showRecycledIndicator = newsettings.showRecycledIndicator !== false;
     updateOverlayTextOffsets(newsettings);
@@ -5099,6 +5447,7 @@ background: rgba(202, 12, 12, 0.692);
     if (isMagpieActive && ['x', 'y', 'width', 'height'].some(key => previousBounds?.[key] !== display.physicalBounds?.[key])) {
       reprojectOverlayText();
     }
+    syncQuickActionsViewportScale();
     console.log("Display info updated:", display);
     console.log(`Work area adjustment factor: ${workAreaAdjustment}`);
   });
@@ -5243,18 +5592,39 @@ background: rgba(202, 12, 12, 0.692);
         case "showFurigana":
           showFurigana = value;
           if (!showFurigana) {
+            lastResolvedFuriganaFrame = null;
             cancelPendingJitenFuriganaFrame();
             clearFuriganaAutoHideTimer();
             furiganaAutoHidden = false;
           }
+          syncJitenWordStateParsing('show-furigana-changed');
           updateFuriganaVisibilityState();
+          if (showFurigana && Array.isArray(lastJitenHighlightLines) && lastJitenHighlightLines.length > 0
+              && (!furiganaLayer || furiganaLayer.childElementCount === 0)) {
+            void renderFuriganaForFrame(lastJitenHighlightLines, overlayRenderGeneration,
+              lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+          }
+          break;
+        case "furiganaWordFilter":
+          furiganaWordFilter = normalizeFuriganaWordFilterValue(value);
+          syncJitenWordStateParsing('furigana-word-filter-changed');
+          if (showFurigana) {
+            if (lastResolvedFuriganaFrame && lastResolvedFuriganaFrame.renderGeneration === overlayRenderGeneration) {
+              rerenderCachedFuriganaFrame();
+            } else if (Array.isArray(lastJitenHighlightLines) && lastJitenHighlightLines.length > 0) {
+              void renderFuriganaForFrame(lastJitenHighlightLines, overlayRenderGeneration,
+                lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+            }
+          }
           break;
         case "readingLanguage": {
           readingLanguage = (ReadingOverlay && typeof ReadingOverlay.normalizeLanguage === 'function')
             ? ReadingOverlay.normalizeLanguage(value)
             : (String(value || 'japanese').toLowerCase() === 'chinese' ? 'chinese' : 'japanese');
           // Re-render readings for the text already on screen so the switch is instant.
+          lastResolvedFuriganaFrame = null;
           resetFuriganaRenderState();
+          syncJitenWordStateParsing('reading-language-changed');
           if (Array.isArray(lastJitenHighlightLines) && lastJitenHighlightLines.length > 0) {
             renderFuriganaForFrame(lastJitenHighlightLines, overlayRenderGeneration, null, lastJitenHighlightLineBlocks);
           }
@@ -5548,6 +5918,48 @@ background: rgba(202, 12, 12, 0.692);
     },
     onDismissAnalysis: () => blockTranslation.dismissAnalysis(),
   });
+  let lastWindowStateForQuickActions = null;
+  function syncQuickActionsViewportScale() {
+    if (!window.gsmQuickActions?.setViewportBounds) return;
+    let targetW = window.innerWidth;
+    let targetH = window.innerHeight;
+    const rawRect = lastWindowStateForQuickActions?.target_client_rect
+      || lastWindowStateForQuickActions?.target_window_rect;
+    const physicalBounds = display?.physicalBounds;
+    if (
+      rawRect &&
+      physicalBounds &&
+      Number(physicalBounds.width) > 0 &&
+      Number(physicalBounds.height) > 0
+    ) {
+      const left = Number(rawRect.left);
+      const top = Number(rawRect.top);
+      const right = Number(rawRect.right ?? (left + Number(rawRect.width)));
+      const bottom = Number(rawRect.bottom ?? (top + Number(rawRect.height)));
+      if ([left, top, right, bottom].every(Number.isFinite) && right > left && bottom > top) {
+        let rect = { left, top, right, bottom, width: right - left, height: bottom - top };
+        if (currentMagpieInfo?.sourceRect && currentMagpieInfo?.destinationRect) {
+          const src = currentMagpieInfo.sourceRect;
+          if (rect.right > src.left && rect.left < src.right && rect.bottom > src.top && rect.top < src.bottom) {
+            rect = window.GSMMagpie.mapRectToMagpie(rect, currentMagpieInfo);
+          }
+        }
+        targetW = (rect.width / Number(physicalBounds.width)) * window.innerWidth;
+        targetH = (rect.height / Number(physicalBounds.height)) * window.innerHeight;
+      }
+    }
+    window.gsmQuickActions.setViewportBounds({ width: targetW, height: targetH });
+  }
+  window.GSMQuickActionsSync = {
+    update(windowStatePayload) {
+      if (windowStatePayload !== undefined) {
+        lastWindowStateForQuickActions = windowStatePayload;
+      }
+      syncQuickActionsViewportScale();
+    },
+  };
+  window.addEventListener('resize', syncQuickActionsViewportScale);
+  syncQuickActionsViewportScale();
   ipcRenderer.on('request-block-translation', (event, options) => blockTranslation.request(options));
   document.getElementById('ai-help-toolbar').addEventListener('change', event => {
     const mode = event.target.value;
@@ -5621,6 +6033,7 @@ background: rgba(202, 12, 12, 0.692);
         }
       }
       banner.classList.add('visible');
+      window.GSMWindowOcclusion?.refresh(banner);
     }
   });
 
@@ -6095,6 +6508,7 @@ background: rgba(202, 12, 12, 0.692);
       statusEl.dataset.text = `🎮 Navigation: Block ${state.currentBlockIndex + 1}/${state.totalBlocks} | ${modeLabel} ${state.currentCursorIndex + 1}/${totalUnits}`;
       statusEl.style.display = 'block';
       statusEl.style.color = '#00ff88';
+      window.GSMWindowOcclusion?.refresh(statusEl);
     } else {
       const readyMessage = navigationAvailability.controller
         ? '🎮 Controller ready (hold LB + D-Pad to navigate)'
@@ -6103,6 +6517,7 @@ background: rgba(202, 12, 12, 0.692);
       statusEl.style.display = justConnected ? 'block' : 'none';
       statusEl.style.color = '#00ff88';
       if (justConnected) {
+        window.GSMWindowOcclusion?.refresh(statusEl);
         gamepadStatusHideTimeout = setTimeout(() => {
           if (gamepadHandler && !gamepadHandler.getCurrentState().isActive) {
             const el = document.getElementById('gamepad-status');
@@ -6438,6 +6853,20 @@ background: rgba(202, 12, 12, 0.692);
     
     if (needsLifecycleSync) {
       void syncGamepadHandlerLifecycle();
+    }
+    if (
+      updatedSettings.gamepadTokenizerBackend !== undefined
+      || updatedSettings.gamepadJitenApiKey !== undefined
+      || updatedSettings.gamepadJpdbApiKey !== undefined
+    ) {
+      if (typeof syncJitenWordStateParsing === 'function') {
+        syncJitenWordStateParsing('tokenizer-updated');
+      }
+      if (showFurigana && Array.isArray(lastJitenHighlightLines) && lastJitenHighlightLines.length > 0) {
+        lastResolvedFuriganaFrame = null;
+        void renderFuriganaForFrame(lastJitenHighlightLines, overlayRenderGeneration,
+          lastJitenHighlightMeta, lastJitenHighlightLineBlocks);
+      }
     }
   });
   

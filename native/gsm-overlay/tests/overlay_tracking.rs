@@ -208,6 +208,85 @@ fn stable_short_prefix_cannot_finish_a_known_sentence() {
 }
 
 #[test]
+fn retries_stop_early_after_repeated_extremely_low_match_scans() {
+    let reference = "ここから、食堂やプール施設に行くことができるわ。";
+    // Non-adaptive: stops on the 3rd unrelated read instead of running all 6+ tries.
+    let mut normal = Retry::new(reference, 6, false);
+    assert!(!normal.observe("移動 見る 話す 調べる", 0., 0.12).finished);
+    assert!(!normal.observe("今はまだ誰にも知られたくないんだ", 1.12, 1.24).finished);
+    assert!(normal.observe("それにしても今日はいい天気だからどこかへ出かけようかなと思っているんだ", 2.24, 2.36).finished);
+
+    // Adaptive: tolerates brief transitions, then stops after >= 3 low-match reads spanning >= 0.65s.
+    let mut adaptive = Retry::new(reference, 6, true);
+    let mut t = 0.;
+    let mut tries = 0;
+    let reads = [
+        "",
+        "それ",
+        "それについ",
+        "それについては後で詳しく話しましょうか",
+        "それについては後で詳しく話しましょうか",
+    ];
+    for text in reads {
+        tries += 1;
+        let step = adaptive.observe(text, t, t + 0.12);
+        if step.finished {
+            break;
+        }
+        // Growing unrelated text must not reset adaptive backoff to 10ms.
+        assert!(step.delay >= 0.1, "unexpected fast retry on unrelated text: {}", step.delay);
+        t += 0.12 + step.delay;
+    }
+    assert_eq!(tries, 4);
+    assert!(t < 1.5, "should stop quickly instead of running 5-10s, took {t:.2}s");
+
+    // English unrelated screens share many scattered letters by LCS, but very few contiguous blocks.
+    let mut english = Retry::new("Hello world, how are you doing today?", 6, false);
+    assert!(!english.observe("Click here to open the settings menu", 0., 0.1).finished);
+    assert!(!english.observe("Click here to open the settings menu", 1.1, 1.2).finished);
+    assert!(english.observe("Click here to open the settings menu", 2.2, 2.3).finished);
+}
+
+#[test]
+fn advancing_past_a_partial_line_stops_after_consecutive_low_match_scans() {
+    let mut retry = Retry::new("ここから、食堂やプール施設に行くことができるわ。", 6, true);
+    assert!(!retry.observe("ここから食堂", 0., 0.12).finished);
+    assert!(!retry.observe("", 0.22, 0.34).finished);
+    assert!(!retry.observe("移動 見る 話す", 0.54, 0.66).finished);
+    assert!(retry.observe("移動 見る 話す", 1.06, 1.18).finished);
+}
+
+#[test]
+fn late_reveals_and_slow_typewriter_with_hud_still_finish_the_sentence() {
+    let reference = "ここから、食堂やプール施設に行くことができるわ。";
+    // Late reveal after ~500ms of blank/previous text resets the low-match streak.
+    let mut late = Retry::new(reference, 6, true);
+    assert!(!late.observe("", 0., 0.03).finished);
+    assert!(!late.observe("前の会話のセリフ", 0.13, 0.16).finished);
+    assert!(!late.observe("", 0.36, 0.39).finished);
+    assert!(!late.observe("ここから", 0.79, 0.82).finished);
+    assert!(late.observe(reference, 1.1, 1.13).finished);
+
+    // Long sentence typing slowly alongside static HUD text keeps retrying.
+    let long_ref = "これは非常に長い日本語の文章で少しずつ画面に表示されていく様子を確認するテストです";
+    let mut hud = Retry::new(long_ref, 6, true);
+    assert!(!hud.observe("SAVE LOAD AUTO こ", 0., 0.05).finished);
+    let step = hud.observe("SAVE LOAD AUTO これ", 0.15, 0.20);
+    assert!(!step.finished && step.delay <= 0.01);
+    assert!(!hud.observe("SAVE LOAD AUTO これ", 0.26, 0.31).finished);
+    let step = hud.observe("SAVE LOAD AUTO これは", 0.41, 0.46);
+    assert!(!step.finished && step.delay <= 0.01);
+    assert!(!hud.observe("SAVE LOAD AUTO これは非", 0.80, 0.85).finished);
+    assert!(hud.observe(&format!("SAVE LOAD AUTO {long_ref}"), 2.5, 2.55).finished);
+
+    // Scans without a reference sentence are not abandoned by low-match checks.
+    let mut no_ref = Retry::new("", 6, true);
+    assert!(!no_ref.observe("", 0., 0.05).finished);
+    assert!(!no_ref.observe("", 0.5, 0.55).finished);
+    assert!(!no_ref.observe("", 1.2, 1.25).finished);
+}
+
+#[test]
 fn timing_does_not_learn_from_unconfirmed_or_partial_text_and_is_bounded() {
     let mut learned = LearnedDelay::default();
     let mut unconfirmed = HookTiming::new("日本語の文章");

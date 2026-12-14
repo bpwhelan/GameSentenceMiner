@@ -104,7 +104,8 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
     {frame.suggestedCrop === null && <p role="status">{t("nativeReplay.noBlackBars")}</p>}
     <div className="native-preview-stage native-crop-stage">
       <div className="native-crop-image" style={{
-        width: `min(100%, ${width}px, ${52 * width / height}vh)`, aspectRatio: `${width} / ${height}`,
+        width: `min(100%, ${width}px, calc(max(180px, min(66vh, 94vh - 280px)) * ${width / height}))`,
+        aspectRatio: `${width} / ${height}`,
       }} onPointerMove={resize} onPointerUp={event => { resize(event); endResize(event); }}
         onPointerCancel={endResize} onLostPointerCapture={endResize}>
         <img src={frame.image} draggable={false} alt={t("nativeReplay.fullSource")} />

@@ -209,14 +209,14 @@ jobs:
         shell: bash
         env:
           EXPECT_NOTARIZATION: ${{ inputs.macos_developer_id || (inputs.publish && secrets.APPLE_ID != '') }}
-          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GameSentenceMiner' }}
         run: node scripts/verify-macos-bundle.mjs "$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app"
       - name: Read the dialogue fixture with the signed macOS ScreenAI worker
         if: runner.os == 'macOS'
         shell: bash
         env:
           GSM_SCREENAI_BACKEND: worker
-          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GSM' }}
+          APP_NAME: ${{ inputs.portable_preview && 'GSM Preview' || 'GameSentenceMiner' }}
         run: |
           export GSM_SCREENAI_TEST_DIR="$CARGO_TARGET_DIR/release/bundle/macos/$APP_NAME.app/Contents/Resources/app/native/screenai"
           cargo test --locked --release -p gsm-overlay real_worker_reads -- --ignored

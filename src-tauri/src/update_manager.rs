@@ -7,17 +7,19 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const APP_UPDATE_STATUS_CHANNEL: &str = "settings-app-update-status";
+pub const APP_UPDATE_DIALOG_OPEN_CHANNEL: &str = "settings-open-app-update-dialog";
 const GITHUB_OWNER: &str = "bpwhelan";
 const GITHUB_REPO: &str = "GameSentenceMiner";
 const STABLE_MANIFEST_URL: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/latest/download/tauri-latest.json";
 const ALLOWED_RELEASE_DOWNLOAD_PREFIX: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/download/";
+const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(150);
 
 static CACHED_PRERELEASE_BRANCH: OnceLock<Option<String>> = OnceLock::new();
 
@@ -31,6 +33,12 @@ pub struct AppUpdateStatus {
     pub error: Option<String>,
     pub checking: bool,
     pub downloading: bool,
+    pub downloaded: bool,
+    pub downloaded_version: Option<String>,
+    pub download_progress: Option<u8>,
+    pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+    pub installing: bool,
     pub channel: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview: Option<bool>,
@@ -69,9 +77,43 @@ struct GitHubReleaseAsset {
     browser_download_url: Option<String>,
 }
 
+struct StagedUpdate {
+    update: Update,
+    version: String,
+    channel: String,
+    file: tempfile::TempPath,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrayUpdatePhase {
+    Idle,
+    Available,
+    Downloading,
+    Downloaded,
+    Installing,
+}
+
+impl TrayUpdatePhase {
+    fn from_status(status: &AppUpdateStatus) -> Self {
+        if status.installing {
+            Self::Installing
+        } else if status.downloaded {
+            Self::Downloaded
+        } else if status.downloading {
+            Self::Downloading
+        } else if status.update_available {
+            Self::Available
+        } else {
+            Self::Idle
+        }
+    }
+}
+
 struct UpdateManagerState {
     app_status: AppUpdateStatus,
     pending_update: Option<Update>,
+    staged_update: Option<StagedUpdate>,
+    last_tray_phase: TrayUpdatePhase,
     dev_preview_changelog: Option<ChangelogSnapshot>,
     dev_preview_request_id: u64,
 }
@@ -80,6 +122,7 @@ struct UpdateManagerInner {
     app_version: String,
     is_checking_app: AtomicBool,
     is_downloading_app: AtomicBool,
+    is_installing_app: AtomicBool,
     app_check_lock: tokio::sync::Mutex<()>,
     state: Mutex<UpdateManagerState>,
 }
@@ -96,6 +139,7 @@ impl UpdateManager {
             app_version: current.clone(),
             is_checking_app: AtomicBool::new(false),
             is_downloading_app: AtomicBool::new(false),
+            is_installing_app: AtomicBool::new(false),
             app_check_lock: tokio::sync::Mutex::new(()),
             state: Mutex::new(UpdateManagerState {
                 app_status: AppUpdateStatus {
@@ -106,10 +150,18 @@ impl UpdateManager {
                     error: None,
                     checking: false,
                     downloading: false,
+                    downloaded: false,
+                    downloaded_version: None,
+                    download_progress: None,
+                    downloaded_bytes: None,
+                    total_bytes: None,
+                    installing: false,
                     channel,
                     preview: None,
                 },
                 pending_update: None,
+                staged_update: None,
+                last_tray_phase: TrayUpdatePhase::Idle,
                 dev_preview_changelog: None,
                 dev_preview_request_id: 0,
             }),
@@ -119,27 +171,28 @@ impl UpdateManager {
     pub fn any_update_in_progress(&self) -> bool {
         self.0.is_checking_app.load(Ordering::Acquire)
             || self.0.is_downloading_app.load(Ordering::Acquire)
+            || self.0.is_installing_app.load(Ordering::Acquire)
     }
 
     /// Return current app update status with channel drift and dev preview applied.
     pub fn get_app_update_status(&self, app: &tauri::AppHandle) -> AppUpdateStatus {
         let checking = self.0.is_checking_app.load(Ordering::Acquire);
         let downloading = self.0.is_downloading_app.load(Ordering::Acquire);
+        let installing = self.0.is_installing_app.load(Ordering::Acquire);
         let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
 
         let guard = self.0.state.lock().unwrap();
         let mut status = guard.app_status.clone();
-        let channel_changed = status.channel != configured_channel && !downloading;
+        let busy = downloading || installing;
+        let channel_changed = status.channel != configured_channel && !busy;
         if channel_changed {
-            status.latest_version = None;
-            status.update_available = false;
-            status.checked_at = None;
-            status.error = None;
+            clear_channel_bound_status(&mut status);
         }
         status.current_version = self.0.app_version.clone();
         status.checking = checking;
         status.downloading = downloading;
-        if !downloading {
+        status.installing = installing;
+        if !busy {
             status.channel = configured_channel;
         }
         apply_dev_preview(&status, guard.dev_preview_changelog.as_ref())
@@ -148,27 +201,41 @@ impl UpdateManager {
     fn raw_app_update_status(&self, app: &tauri::AppHandle) -> AppUpdateStatus {
         let checking = self.0.is_checking_app.load(Ordering::Acquire);
         let downloading = self.0.is_downloading_app.load(Ordering::Acquire);
+        let installing = self.0.is_installing_app.load(Ordering::Acquire);
         let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
 
         let guard = self.0.state.lock().unwrap();
         let mut status = guard.app_status.clone();
-        if status.channel != configured_channel && !downloading {
-            status.latest_version = None;
-            status.update_available = false;
-            status.checked_at = None;
-            status.error = None;
+        let busy = downloading || installing;
+        if status.channel != configured_channel && !busy {
+            clear_channel_bound_status(&mut status);
             status.channel = configured_channel;
         }
         status.current_version = self.0.app_version.clone();
         status.checking = checking;
         status.downloading = downloading;
+        status.installing = installing;
         status.preview = None;
         status
     }
 
     fn emit_app_status(&self, app: &tauri::AppHandle) {
-        let payload = serde_json::to_value(self.get_app_update_status(app)).unwrap_or(Value::Null);
+        let status = self.get_app_update_status(app);
+        let next_tray_phase = TrayUpdatePhase::from_status(&status);
+        let tray_changed = {
+            let mut guard = self.0.state.lock().unwrap();
+            if guard.last_tray_phase != next_tray_phase {
+                guard.last_tray_phase = next_tray_phase;
+                true
+            } else {
+                false
+            }
+        };
+        let payload = serde_json::to_value(&status).unwrap_or(Value::Null);
         crate::desktop_state::emit_to_desktop_windows(app, APP_UPDATE_STATUS_CHANNEL, &[payload]);
+        if tray_changed {
+            let _ = crate::tray::refresh_menu(app);
+        }
     }
 
     /// Check GitHub / Tauri signed release manifest for an app update.
@@ -177,12 +244,17 @@ impl UpdateManager {
         app: &tauri::AppHandle,
         force: bool,
     ) -> AppUpdateStatus {
-        if crate::PORTABLE_PREVIEW || self.0.is_downloading_app.load(Ordering::Acquire) {
+        if crate::PORTABLE_PREVIEW
+            || self.0.is_downloading_app.load(Ordering::Acquire)
+            || self.0.is_installing_app.load(Ordering::Acquire)
+        {
             return self.get_app_update_status(app);
         }
 
         let _check_guard = self.0.app_check_lock.lock().await;
-        if self.0.is_downloading_app.load(Ordering::Acquire) {
+        if self.0.is_downloading_app.load(Ordering::Acquire)
+            || self.0.is_installing_app.load(Ordering::Acquire)
+        {
             return self.get_app_update_status(app);
         }
 
@@ -194,12 +266,27 @@ impl UpdateManager {
             guard.app_status.current_version = self.0.app_version.clone();
             guard.app_status.checking = true;
             guard.app_status.error = None;
+            if guard.app_status.channel != checked_channel {
+                clear_channel_bound_status(&mut guard.app_status);
+                guard.pending_update = None;
+                guard.staged_update = None;
+            }
             guard.app_status.channel = checked_channel.clone();
         }
         self.emit_app_status(app);
 
         let result: Result<(String, bool, Option<Update>), String> = async {
-            let endpoint = if prerelease_enabled {
+            #[cfg(debug_assertions)]
+            let dev_endpoint = std::env::var("GSM_DEV_UPDATE_ENDPOINT")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty());
+            #[cfg(not(debug_assertions))]
+            let dev_endpoint: Option<String> = None;
+
+            let endpoint = if let Some(override_url) = dev_endpoint {
+                override_url
+            } else if prerelease_enabled {
                 resolve_beta_manifest_url(
                     &app.state::<crate::desktop_state::DesktopState>().http,
                     &format!("{GITHUB_OWNER}/{GITHUB_REPO}"),
@@ -210,15 +297,24 @@ impl UpdateManager {
             };
 
             let url = tauri::Url::parse(&endpoint).map_err(|e| e.to_string())?;
-            let updater = app
+            let mut builder = app
                 .updater_builder()
                 .endpoints(vec![url])
                 .map_err(|e| e.to_string())?
                 // Always inspect the signed remote version ourselves so we can apply
                 // stable/beta downgrade policy cleanly in `evaluate_app_update_offer`.
-                .version_comparator(|_, _| true)
-                .build()
-                .map_err(|e| e.to_string())?;
+                .version_comparator(|_, _| true);
+
+            #[cfg(debug_assertions)]
+            if let Some(pubkey) = std::env::var("GSM_DEV_UPDATE_PUBKEY")
+                .ok()
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+            {
+                builder = builder.pubkey(pubkey);
+            }
+
+            let updater = builder.build().map_err(|e| e.to_string())?;
 
             let remote = updater
                 .check()
@@ -248,12 +344,19 @@ impl UpdateManager {
             match result {
                 Ok((latest_version, offer, pending_update)) => {
                     if checked_channel != current_channel {
-                        guard.app_status.latest_version = None;
-                        guard.app_status.update_available = false;
+                        clear_channel_bound_status(&mut guard.app_status);
                         guard.app_status.checked_at = Some(iso_now_utc());
-                        guard.app_status.error = None;
                         guard.pending_update = None;
+                        guard.staged_update = None;
                     } else {
+                        let keep_staged = offer
+                            && guard.staged_update.as_ref().is_some_and(|staged| {
+                                staged.version == latest_version && staged.channel == current_channel
+                            });
+                        if !keep_staged {
+                            guard.staged_update = None;
+                            clear_download_status(&mut guard.app_status);
+                        }
                         guard.app_status.latest_version = Some(latest_version);
                         guard.app_status.update_available = offer;
                         guard.app_status.checked_at = Some(iso_now_utc());
@@ -268,9 +371,16 @@ impl UpdateManager {
                         format!("Failed to check for application updates: {error}"),
                     );
                     guard.app_status.checked_at = Some(iso_now_utc());
-                    guard.app_status.latest_version = None;
-                    guard.app_status.update_available = false;
-                    guard.pending_update = None;
+                    let keep_staged = guard.staged_update.as_ref().is_some_and(|staged| {
+                        staged.channel == current_channel
+                    });
+                    if !keep_staged {
+                        guard.app_status.latest_version = None;
+                        guard.app_status.update_available = false;
+                        guard.pending_update = None;
+                        guard.staged_update = None;
+                        clear_download_status(&mut guard.app_status);
+                    }
                     guard.app_status.error = Some(error);
                 }
             }
@@ -279,7 +389,7 @@ impl UpdateManager {
         self.get_app_update_status(app)
     }
 
-    /// Return changelog release notes for the pending app update or active dev preview.
+    /// Return changelog release notes for the pending/staged app update or active dev preview.
     pub async fn get_app_update_changelog(
         &self,
         app: &tauri::AppHandle,
@@ -288,7 +398,10 @@ impl UpdateManager {
             return Some(preview);
         }
         let status = self.raw_app_update_status(app);
-        let latest = status.latest_version.filter(|_| status.update_available)?;
+        let latest = status
+            .downloaded_version
+            .filter(|_| status.downloaded)
+            .or_else(|| status.latest_version.filter(|_| status.update_available))?;
         let include_pre = status.channel == "beta";
         let changelog = app.state::<crate::desktop_changelog::DesktopChangelog>();
         Some(
@@ -305,45 +418,85 @@ impl UpdateManager {
         )
     }
 
-    /// Download, verify signature, stop backend/OBS cleanly, mark backend update flag, and install.
-    pub async fn install_app_update(
+    /// Start downloading and verifying the pending app update in the background.
+    /// Does not restart or install; transitions to `downloaded = true` when ready.
+    pub async fn download_app_update(
         &self,
         app: &tauri::AppHandle,
-        expected_version: &str,
+        expected_version: Option<&str>,
     ) -> Result<AppUpdateStatus, String> {
-        if self.0.state.lock().unwrap().dev_preview_changelog.is_some() {
-            return Err("Installation is disabled for the development update preview.".into());
-        }
-        if self.0.is_downloading_app.load(Ordering::Acquire) {
-            return Ok(self.get_app_update_status(app));
-        }
-
-        let status = self.check_app_update_status(app, false).await;
-        if let Some(err) = status.error.filter(|_| status.latest_version.is_none()) {
-            return Err(err);
-        }
-        if !status.update_available || status.latest_version.as_deref() != Some(expected_version) {
-            return Err(
-                "The available update has changed. Reopen the release notes and try again.".into(),
-            );
-        }
-
-        self.download_and_install_update(app).await?;
-        Ok(self.get_app_update_status(app))
-    }
-
-    async fn download_and_install_update(&self, app: &tauri::AppHandle) -> Result<(), String> {
         if crate::PORTABLE_PREVIEW {
             return Err("Desktop updates are disabled in GSM Preview.".into());
         }
-        let mut update = self
-            .0
-            .state
-            .lock()
-            .unwrap()
-            .pending_update
-            .take()
-            .ok_or_else(|| "No verified update package is pending installation.".to_string())?;
+        if self.0.state.lock().unwrap().dev_preview_changelog.is_some() {
+            return Err("Installation is disabled for the development update preview.".into());
+        }
+        if self.0.is_installing_app.load(Ordering::Acquire)
+            || self.0.is_downloading_app.load(Ordering::Acquire)
+        {
+            return Ok(self.get_app_update_status(app));
+        }
+
+        let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
+
+        // Idempotent if the requested version is already downloaded and staged.
+        {
+            let guard = self.0.state.lock().unwrap();
+            if let Some(staged) = guard.staged_update.as_ref() {
+                let version_matches = expected_version.is_none_or(|v| staged.version == v);
+                if staged.channel == configured_channel && version_matches {
+                    return Ok(self.get_app_update_status(app));
+                }
+            }
+        }
+
+        // Refresh metadata if we don't have a matching pending update handle yet.
+        let needs_check = {
+            let guard = self.0.state.lock().unwrap();
+            guard.pending_update.is_none()
+                || guard.app_status.channel != configured_channel
+                || !guard.app_status.update_available
+                || expected_version
+                    .is_some_and(|v| guard.app_status.latest_version.as_deref() != Some(v))
+        };
+        if needs_check {
+            let status = self.check_app_update_status(app, false).await;
+            if let Some(err) = status.error.as_ref().filter(|_| status.latest_version.is_none()) {
+                return Err(err.clone());
+            }
+            if let Some(expected) = expected_version {
+                if !status.update_available || status.latest_version.as_deref() != Some(expected) {
+                    return Err(
+                        "The available update has changed. Reopen the release notes and try again."
+                            .into(),
+                    );
+                }
+            } else if !status.update_available {
+                return Ok(status);
+            }
+        }
+
+        let (update, target_version, target_channel) = {
+            let guard = self.0.state.lock().unwrap();
+            let pending = guard
+                .pending_update
+                .clone()
+                .ok_or_else(|| "No verified update package is available to download.".to_string())?;
+            let version = guard
+                .app_status
+                .latest_version
+                .clone()
+                .unwrap_or_else(|| normalize_version_str(&pending.version));
+            if let Some(expected) = expected_version {
+                if version != expected {
+                    return Err(
+                        "The available update has changed. Reopen the release notes and try again."
+                            .into(),
+                    );
+                }
+            }
+            (pending, version, guard.app_status.channel.clone())
+        };
 
         if self
             .0
@@ -351,45 +504,92 @@ impl UpdateManager {
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return Ok(());
+            return Ok(self.get_app_update_status(app));
         }
+
         {
             let mut guard = self.0.state.lock().unwrap();
+            guard.staged_update = None;
             guard.app_status.downloading = true;
+            guard.app_status.downloaded = false;
+            guard.app_status.downloaded_version = None;
+            guard.app_status.download_progress = Some(0);
+            guard.app_status.downloaded_bytes = Some(0);
+            guard.app_status.total_bytes = None;
             guard.app_status.error = None;
         }
         self.emit_app_status(app);
 
-        let install_res: Result<(), String> = async {
+        let manager = self.clone();
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            manager
+                .run_background_download(&handle, update, target_version, target_channel)
+                .await;
+        });
+
+        Ok(self.get_app_update_status(app))
+    }
+
+    async fn run_background_download(
+        &self,
+        app: &tauri::AppHandle,
+        mut update: Update,
+        target_version: String,
+        target_channel: String,
+    ) {
+        let download_res: Result<(tempfile::TempPath, u64), String> = async {
             let origin = update.download_url.clone();
             let mut result = None;
             let mirror_revision = gsm_packages::downloads::revision(&update.signature);
-            for source in gsm_packages::downloads::sources(origin.as_str(), Some(&mirror_revision)) {
+            for source in gsm_packages::downloads::sources(origin.as_str(), Some(&mirror_revision))
+            {
                 update.download_url = source.parse::<url::Url>().map_err(|err| err.to_string())?;
                 let mut downloaded: u64 = 0;
                 let mut last_bucket = -1;
+                let mut last_pct: Option<u8> = None;
+                let mut last_emitted = Instant::now() - PROGRESS_EMIT_INTERVAL;
+
                 // The plugin verifies the original update signature for every mirror.
                 let attempt = update
-                .download(
-                    |chunk_len, content_len| {
-                        downloaded = downloaded.saturating_add(chunk_len as u64);
-                        if let Some(total) = content_len.filter(|&t| t > 0) {
-                            let pct = ((downloaded as f64 / total as f64) * 100.0) as i32;
-                            let bucket = pct / 10;
-                            if bucket > last_bucket {
-                                last_bucket = bucket;
-                                println!(
-                                    "[Updater] Download {}%: {}/{} bytes",
-                                    pct.min(100),
-                                    downloaded,
-                                    total
-                                );
+                    .download(
+                        |chunk_len, content_len| {
+                            downloaded = downloaded.saturating_add(chunk_len as u64);
+                            let pct = content_len
+                                .filter(|&t| t > 0)
+                                .map(|total| {
+                                    (((downloaded as f64 / total as f64) * 100.0).round() as u64)
+                                        .min(100) as u8
+                                });
+                            if let Some(p) = pct {
+                                let bucket = (p as i32) / 10;
+                                if bucket > last_bucket {
+                                    last_bucket = bucket;
+                                    println!(
+                                        "[Updater] Download {}%: {}/{} bytes",
+                                        p,
+                                        downloaded,
+                                        content_len.unwrap_or(0)
+                                    );
+                                }
                             }
-                        }
-                    },
-                    || {},
-                )
-                .await;
+                            let should_emit = pct != last_pct
+                                || last_emitted.elapsed() >= PROGRESS_EMIT_INTERVAL;
+                            if should_emit {
+                                last_pct = pct;
+                                last_emitted = Instant::now();
+                                {
+                                    let mut guard = self.0.state.lock().unwrap();
+                                    guard.app_status.download_progress = pct;
+                                    guard.app_status.downloaded_bytes = Some(downloaded);
+                                    guard.app_status.total_bytes = content_len.filter(|&t| t > 0);
+                                }
+                                self.emit_app_status(app);
+                            }
+                        },
+                        || {},
+                    )
+                    .await;
                 let done = attempt.is_ok();
                 result = Some(attempt);
                 if done {
@@ -399,10 +599,174 @@ impl UpdateManager {
             let bytes = result
                 .ok_or("No download source for the signed update")?
                 .map_err(|e| e.to_string())?;
+            let byte_len = bytes.len() as u64;
 
+            let temp_path = tokio::task::spawn_blocking(move || -> Result<tempfile::TempPath, String> {
+                use std::io::Write;
+                let mut temp = tempfile::Builder::new()
+                    .prefix("gsm-update-")
+                    .suffix(".pkg")
+                    .tempfile()
+                    .map_err(|e| format!("Failed to stage downloaded update: {e}"))?;
+                temp.write_all(&bytes)
+                    .map_err(|e| format!("Failed to write staged update: {e}"))?;
+                temp.flush()
+                    .map_err(|e| format!("Failed to flush staged update: {e}"))?;
+                Ok(temp.into_temp_path())
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+
+            Ok((temp_path, byte_len))
+        }
+        .await;
+
+        self.0.is_downloading_app.store(false, Ordering::Release);
+        {
+            let current_channel = channel_name(read_pull_prereleases(app)).to_owned();
+            let mut guard = self.0.state.lock().unwrap();
+            guard.app_status.downloading = false;
+
+            match download_res {
+                Ok((temp_path, byte_len)) => {
+                    if current_channel != target_channel {
+                        drop(temp_path);
+                        clear_channel_bound_status(&mut guard.app_status);
+                        guard.app_status.channel = current_channel;
+                        guard.pending_update = None;
+                        guard.staged_update = None;
+                    } else {
+                        guard.staged_update = Some(StagedUpdate {
+                            update,
+                            version: target_version.clone(),
+                            channel: target_channel,
+                            file: temp_path,
+                        });
+                        guard.app_status.downloaded = true;
+                        guard.app_status.downloaded_version = Some(target_version);
+                        guard.app_status.download_progress = Some(100);
+                        guard.app_status.downloaded_bytes = Some(byte_len);
+                        guard.app_status.total_bytes = Some(byte_len);
+                        guard.app_status.error = None;
+                    }
+                }
+                Err(err) => {
+                    crate::desktop_log::warn(
+                        app,
+                        "updater",
+                        format!("Failed to download application update: {err}"),
+                    );
+                    guard.staged_update = None;
+                    clear_download_status(&mut guard.app_status);
+                    guard.app_status.error = Some(err);
+                }
+            }
+        }
+        self.emit_app_status(app);
+    }
+
+    /// Immediately verify the staged update package, stop services, and launch the installer/restart.
+    pub async fn install_app_update(
+        &self,
+        app: &tauri::AppHandle,
+        expected_version: Option<&str>,
+    ) -> Result<AppUpdateStatus, String> {
+        if crate::PORTABLE_PREVIEW {
+            return Err("Desktop updates are disabled in GSM Preview.".into());
+        }
+        if self.0.state.lock().unwrap().dev_preview_changelog.is_some() {
+            return Err("Installation is disabled for the development update preview.".into());
+        }
+        if self.0.is_installing_app.load(Ordering::Acquire) {
+            return Ok(self.get_app_update_status(app));
+        }
+        if self.0.is_downloading_app.load(Ordering::Acquire) {
+            return Err(
+                "The update is still downloading. Wait for it to finish before restarting.".into(),
+            );
+        }
+
+        let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
+        let (update, staged_path) = {
+            let mut guard = self.0.state.lock().unwrap();
+            let Some(staged) = guard.staged_update.as_ref() else {
+                return Err(
+                    "No downloaded update is ready to install. Download the update first.".into(),
+                );
+            };
+            if staged.channel != configured_channel {
+                guard.staged_update = None;
+                clear_channel_bound_status(&mut guard.app_status);
+                guard.app_status.channel = configured_channel;
+                drop(guard);
+                self.emit_app_status(app);
+                return Err(
+                    "The update channel has changed. Download the update for the active channel."
+                        .into(),
+                );
+            }
+            if let Some(expected) = expected_version {
+                if staged.version != expected {
+                    return Err(
+                        "The downloaded update version has changed. Reopen the update dialog and try again."
+                            .into(),
+                    );
+                }
+            }
+            (staged.update.clone(), staged.file.to_path_buf())
+        };
+
+        if self
+            .0
+            .is_installing_app
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Ok(self.get_app_update_status(app));
+        }
+
+        {
+            let mut guard = self.0.state.lock().unwrap();
+            guard.app_status.installing = true;
+            guard.app_status.error = None;
+        }
+        self.emit_app_status(app);
+
+        // Read & verify the staged package BEFORE closing OBS/overlay/OCR.
+        let update_for_verify = update.clone();
+        let verified_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+            let bytes = std::fs::read(&staged_path)
+                .map_err(|e| format!("Downloaded update file is missing or unreadable: {e}"))?;
+            update_for_verify
+                .verify(&bytes)
+                .map_err(|e| format!("Downloaded update failed signature verification: {e}"))?;
+            Ok(bytes)
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+
+        let bytes = match verified_bytes {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                self.0.is_installing_app.store(false, Ordering::Release);
+                {
+                    let mut guard = self.0.state.lock().unwrap();
+                    guard.staged_update = None;
+                    clear_download_status(&mut guard.app_status);
+                    guard.app_status.installing = false;
+                    guard.app_status.error = Some(err.clone());
+                }
+                self.emit_app_status(app);
+                return Err(err);
+            }
+        };
+
+        let install_res: Result<(), String> = async {
             crate::service_maintenance::close_all_for_app_update(app).await?;
-
-            update.install(bytes).map_err(|e| e.to_string())?;
+            tokio::task::spawn_blocking(move || update.install(bytes).map_err(|e| e.to_string()))
+                .await
+                .map_err(|e| e.to_string())??;
             // NSIS relaunches GSM itself. Unix installers replace the app on disk.
             #[cfg(not(windows))]
             app.request_restart();
@@ -411,17 +775,17 @@ impl UpdateManager {
         .await;
 
         if let Err(err) = install_res {
-            self.0.is_downloading_app.store(false, Ordering::Release);
+            self.0.is_installing_app.store(false, Ordering::Release);
             {
                 let mut guard = self.0.state.lock().unwrap();
-                guard.app_status.downloading = false;
+                guard.app_status.installing = false;
                 guard.app_status.error = Some(err.clone());
             }
             self.emit_app_status(app);
             return Err(err);
         }
 
-        Ok(())
+        Ok(self.get_app_update_status(app))
     }
 
     /// Keep the backend version field in sync with the desktop for older renderers.
@@ -451,46 +815,63 @@ impl UpdateManager {
         self.get_update_status(app).await
     }
 
-    /// Check all targets and download/install any available desktop app update (`settings.updateNow`).
+    /// Advance the two-step desktop update flow (`settings.updateNow` compatibility).
+    /// If already downloaded, restarts to install; otherwise downloads in background without restarting.
     pub async fn update_available_targets(
         &self,
         app: &tauri::AppHandle,
         force_dev: bool,
     ) -> Result<UpdateStatusSnapshot, String> {
+        let current = self.get_app_update_status(app);
+        if current.downloaded && current.preview != Some(true) {
+            self.install_app_update(app, current.downloaded_version.as_deref())
+                .await?;
+            return self.get_update_status(app).await;
+        }
         let status = self.check_for_available_updates(app, force_dev).await?;
         if status.app.update_available && status.app.preview != Some(true) {
-            self.download_and_install_update(app).await?;
+            self.download_app_update(app, status.app.latest_version.as_deref())
+                .await?;
         }
         self.get_update_status(app).await
     }
 
-    /// Trigger the interactive tray "Update GSM" prompt + background download/install.
+    /// Trigger the interactive tray / app menu "Update GSM" check and open the in-app update dialog.
     pub async fn run_interactive_update_check(&self, app: &tauri::AppHandle, force_update: bool) {
-        let status = self.check_app_update_status(app, force_update).await;
-        if status.error.is_some() || status.downloading || !status.update_available {
+        let current = self.get_app_update_status(app);
+        if current.installing {
+            crate::tray::show_main_window(app);
             return;
         }
-        let Ok(0) = crate::native::dialog_message(&json!({
-            "type": "question",
-            "title": "Update Available",
-            "message": "A new version of the GSM Application is available. Would you like to download and install it now?",
-            "buttons": ["Yes", "No"],
-        }))
-        .await
-        else {
+        if current.downloading || current.downloaded {
+            open_in_app_update_dialog(app);
             return;
-        };
+        }
 
-        if let Err(err) = self.download_and_install_update(app).await {
+        let status = self.check_app_update_status(app, force_update).await;
+        if let Some(err) = status.error.filter(|_| !status.update_available) {
             let _ = crate::native::dialog_message(&json!({
                 "type": "error",
-                "title": "Update Error",
-                "message": "Downloaded app update could not be finalized. Restart and try again.",
+                "title": "Update Check Failed",
+                "message": "Could not check for GSM updates.",
                 "detail": err,
                 "buttons": ["OK"],
             }))
             .await;
+            return;
         }
+        if !status.update_available {
+            let _ = crate::native::dialog_message(&json!({
+                "type": "info",
+                "title": "No Updates Available",
+                "message": format!("GSM is up to date (v{}).", status.current_version),
+                "buttons": ["OK"],
+            }))
+            .await;
+            return;
+        }
+
+        open_in_app_update_dialog(app);
     }
 
     /// Populate dev-only update preview banner without modifying real updater state.
@@ -660,11 +1041,66 @@ pub fn evaluate_app_update_offer(
     !disallow_prerelease_downgrade && (force || is_newer || should_offer_downgrade_to_stable)
 }
 
+fn clear_download_status(status: &mut AppUpdateStatus) {
+    status.downloaded = false;
+    status.downloaded_version = None;
+    status.download_progress = None;
+    status.downloaded_bytes = None;
+    status.total_bytes = None;
+}
+
+fn clear_channel_bound_status(status: &mut AppUpdateStatus) {
+    status.latest_version = None;
+    status.update_available = false;
+    status.checked_at = None;
+    status.error = None;
+    clear_download_status(status);
+}
+
+fn open_in_app_update_dialog(app: &tauri::AppHandle) {
+    crate::tray::show_main_window(app);
+    crate::desktop_state::emit_to_desktop_windows(app, APP_UPDATE_DIALOG_OPEN_CHANNEL, &[]);
+}
+
+pub fn tray_update_menu_label(app: &tauri::AppHandle) -> String {
+    let Some(mgr) = app.try_state::<UpdateManager>() else {
+        return "Update GSM".to_owned();
+    };
+    let status = mgr.get_app_update_status(app);
+    tray_update_menu_label_for_status(&status)
+}
+
+pub fn tray_update_menu_label_for_status(status: &AppUpdateStatus) -> String {
+    if status.installing {
+        "Restarting to Update...".to_owned()
+    } else if status.downloaded {
+        match status
+            .downloaded_version
+            .as_deref()
+            .or(status.latest_version.as_deref())
+        {
+            Some(ver) => format!("Restart to Update (v{ver})"),
+            None => "Restart to Update".to_owned(),
+        }
+    } else if status.downloading {
+        "Downloading Update...".to_owned()
+    } else if status.update_available {
+        match status.latest_version.as_deref() {
+            Some(ver) => format!("Update Available (v{ver})"),
+            None => "Update Available".to_owned(),
+        }
+    } else {
+        "Update GSM".to_owned()
+    }
+}
+
 pub fn apply_dev_preview(
     status: &AppUpdateStatus,
     preview: Option<&ChangelogSnapshot>,
 ) -> AppUpdateStatus {
-    let Some(changelog) = preview.filter(|_| !status.downloading) else {
+    let Some(changelog) =
+        preview.filter(|_| !status.downloading && !status.downloaded && !status.installing)
+    else {
         return status.clone();
     };
     AppUpdateStatus {
@@ -675,6 +1111,12 @@ pub fn apply_dev_preview(
         error: None,
         checking: false,
         downloading: status.downloading,
+        downloaded: false,
+        downloaded_version: None,
+        download_progress: None,
+        downloaded_bytes: None,
+        total_bytes: None,
+        installing: false,
         channel: status.channel.clone(),
         preview: Some(true),
     }
@@ -848,7 +1290,7 @@ mod tests {
     }
 
     #[test]
-    fn applies_dev_preview_except_while_downloading() {
+    fn applies_dev_preview_except_while_downloading_downloaded_or_installing() {
         let base = AppUpdateStatus {
             current_version: "2026.11.0".into(),
             latest_version: None,
@@ -857,6 +1299,12 @@ mod tests {
             error: Some("old err".into()),
             checking: false,
             downloading: false,
+            downloaded: false,
+            downloaded_version: None,
+            download_progress: None,
+            downloaded_bytes: None,
+            total_bytes: None,
+            installing: false,
             channel: "latest".into(),
             preview: None,
         };
@@ -876,14 +1324,94 @@ mod tests {
         assert_eq!(previewed.latest_version.as_deref(), Some("2026.11.1"));
         assert_eq!(previewed.preview, Some(true));
         assert_eq!(previewed.error, None);
+        assert!(!previewed.downloaded);
+        assert!(!previewed.installing);
 
         let downloading = AppUpdateStatus {
             downloading: true,
-            ..base
+            ..base.clone()
         };
         let unchanged = apply_dev_preview(&downloading, Some(&snap));
         assert!(!unchanged.update_available);
         assert_eq!(unchanged.preview, None);
+
+        let downloaded = AppUpdateStatus {
+            downloaded: true,
+            downloaded_version: Some("2026.11.2".into()),
+            download_progress: Some(100),
+            ..base.clone()
+        };
+        let unchanged_downloaded = apply_dev_preview(&downloaded, Some(&snap));
+        assert!(unchanged_downloaded.downloaded);
+        assert_eq!(unchanged_downloaded.preview, None);
+
+        let installing = AppUpdateStatus {
+            installing: true,
+            ..base
+        };
+        let unchanged_installing = apply_dev_preview(&installing, Some(&snap));
+        assert!(unchanged_installing.installing);
+        assert_eq!(unchanged_installing.preview, None);
+    }
+
+    #[test]
+    fn formats_tray_update_menu_label_for_all_stages() {
+        let base = AppUpdateStatus {
+            current_version: "2026.11.0".into(),
+            latest_version: None,
+            update_available: false,
+            checked_at: None,
+            error: None,
+            checking: false,
+            downloading: false,
+            downloaded: false,
+            downloaded_version: None,
+            download_progress: None,
+            downloaded_bytes: None,
+            total_bytes: None,
+            installing: false,
+            channel: "latest".into(),
+            preview: None,
+        };
+        assert_eq!(tray_update_menu_label_for_status(&base), "Update GSM");
+
+        let available = AppUpdateStatus {
+            update_available: true,
+            latest_version: Some("2026.12.0".into()),
+            ..base.clone()
+        };
+        assert_eq!(
+            tray_update_menu_label_for_status(&available),
+            "Update Available (v2026.12.0)"
+        );
+
+        let downloading = AppUpdateStatus {
+            downloading: true,
+            ..available.clone()
+        };
+        assert_eq!(
+            tray_update_menu_label_for_status(&downloading),
+            "Downloading Update..."
+        );
+
+        let downloaded = AppUpdateStatus {
+            downloaded: true,
+            downloaded_version: Some("2026.12.0".into()),
+            ..available.clone()
+        };
+        assert_eq!(
+            tray_update_menu_label_for_status(&downloaded),
+            "Restart to Update (v2026.12.0)"
+        );
+
+        let installing = AppUpdateStatus {
+            installing: true,
+            ..downloaded
+        };
+        assert_eq!(
+            tray_update_menu_label_for_status(&installing),
+            "Restarting to Update..."
+        );
     }
 
     #[test]

@@ -12,6 +12,10 @@ export interface GameLaunchOptions {
 export type GameLaunchErrorCode = 'unsupported' | 'invalidScene' | 'missingExecutable' | 'missingRom' | 'missingLauncher' |
     'invalidWorkingDirectory' | 'invalidArguments' | 'busy' | 'failed';
 
+export interface GameLaunchStatus {
+    running: boolean;
+}
+
 export interface GameLaunchResult {
     success: boolean;
     code?: GameLaunchErrorCode;

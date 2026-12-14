@@ -14,7 +14,31 @@ const availableUpdate = {
   error: null,
   checking: false,
   downloading: false,
-  channel: "latest"
+  downloaded: false,
+  downloadedVersion: null,
+  downloadProgress: null,
+  downloadedBytes: null,
+  totalBytes: null,
+  installing: false,
+  channel: "latest" as const
+};
+
+const downloadingUpdate = {
+  ...availableUpdate,
+  downloading: true,
+  downloadProgress: 42,
+  downloadedBytes: 48 * 1024 * 1024,
+  totalBytes: 114 * 1024 * 1024
+};
+
+const downloadedUpdate = {
+  ...availableUpdate,
+  downloading: false,
+  downloaded: true,
+  downloadedVersion: "2026.10.0",
+  downloadProgress: 100,
+  downloadedBytes: 114 * 1024 * 1024,
+  totalBytes: 114 * 1024 * 1024
 };
 
 const releaseNotes = {
@@ -56,7 +80,8 @@ describe("AppUpdateNotice", () => {
     invoke = vi.fn(async (channel: string) => {
       if (channel === "settings.getAppUpdateStatus") return availableUpdate;
       if (channel === "settings.getAppUpdateChangelog") return releaseNotes;
-      if (channel === "settings.installAppUpdate") return { ...availableUpdate, downloading: true };
+      if (channel === "settings.downloadAppUpdate") return { ...availableUpdate, downloading: true, downloadProgress: 0 };
+      if (channel === "settings.installAppUpdate") return { ...downloadedUpdate, installing: true };
       return null;
     });
     Object.defineProperty(window, "ipcRenderer", {
@@ -90,31 +115,74 @@ describe("AppUpdateNotice", () => {
     expect(invoke).not.toHaveBeenCalledWith("settings.getAppUpdateChangelog");
   });
 
-  it("opens release notes, refuses without installing, and can reopen later", async () => {
+  it("opens release notes, refuses without downloading, and can reopen later", async () => {
     await render();
     button("Update Available").focus();
     await click("Update Available");
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.querySelector("strong")?.textContent).toBe("new feature");
     expect(button("Enable feature").disabled).toBe(true);
-    expect(document.body.textContent).toContain("GSM will download the update and restart to install it.");
+    expect(document.body.textContent).toContain("Download the update in the background");
     await click("Not Now");
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(button("Update Available"));
+    expect(invoke.mock.calls.some(([channel]) => channel === "settings.downloadAppUpdate")).toBe(false);
     expect(invoke.mock.calls.some(([channel]) => channel === "settings.installAppUpdate")).toBe(false);
     await click("Update Available");
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it("installs only the reviewed version and blocks repeated clicks while downloading", async () => {
+  it("downloads in the background, allows hiding the dialog, and restarts on second press", async () => {
     await render();
     await click("Update Available");
-    await click("Update and Restart");
+    await click("Download Update");
+    expect(invoke).toHaveBeenCalledWith("settings.downloadAppUpdate", "2026.10.0");
+    expect(invoke.mock.calls.some(([channel]) => channel === "settings.installAppUpdate")).toBe(false);
+
+    await act(async () => listeners.get("settings-app-update-status")?.({}, downloadingUpdate));
+    expect(button("Downloading… 42%").disabled).toBe(true);
+    expect(button("Continue in Background").disabled).toBe(false);
+    expect(document.body.textContent).toContain("48.0 MB / 114.0 MB");
+
+    await click("Continue in Background");
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(button("Downloading 42%")).toBeDefined();
+
+    await act(async () => listeners.get("settings-app-update-status")?.({}, downloadedUpdate));
+    const restartPill = button("Restart to Update");
+    expect(restartPill.className).toContain("app-update-notice--ready");
+
+    await click("Restart to Update");
     expect(invoke).toHaveBeenCalledWith("settings.installAppUpdate", "2026.10.0");
-    expect(button("Updating…").disabled).toBe(true);
+    expect(button("Restarting…").disabled).toBe(true);
+  });
+
+  it("switches to Restart to Update inside the open dialog once downloaded and blocks dismissal while restarting", async () => {
+    await render();
+    await click("Update Available");
+    await click("Download Update");
+    await act(async () => listeners.get("settings-app-update-status")?.({}, downloadedUpdate));
+
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const dialogRestartButton = Array.from(dialog.querySelectorAll("button")).find(
+      (element) => element.textContent === "Restart to Update"
+    )!;
+    expect(dialogRestartButton).toBeDefined();
+    expect(dialogRestartButton.disabled).toBe(false);
+
+    await act(async () => dialogRestartButton.click());
+    expect(invoke).toHaveBeenCalledWith("settings.installAppUpdate", "2026.10.0");
     expect(button("Not Now").disabled).toBe(true);
-    await click("Updating…");
-    expect(invoke.mock.calls.filter(([channel]) => channel === "settings.installAppUpdate")).toHaveLength(1);
+    await act(async () => dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it("opens the update dialog when triggered from the tray or app menu", async () => {
+    await render();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => listeners.get("settings-open-app-update-dialog")?.({}));
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(button("Download Update")).toBeDefined();
   });
 
   it("keeps the dialog usable when release notes fail and retries them", async () => {
@@ -126,21 +194,28 @@ describe("AppUpdateNotice", () => {
     await render();
     await click("Update Available");
     expect(document.body.textContent).toContain("Release notes could not be loaded.");
-    expect(button("Update and Restart").disabled).toBe(false);
+    expect(button("Download Update").disabled).toBe(false);
     invoke.mockResolvedValueOnce(releaseNotes);
     await click("Retry");
     expect(document.body.querySelector("strong")?.textContent).toBe("new feature");
   });
 
-  it("offers another attempt after an installation failure", async () => {
+  it("offers another attempt after a download failure and opens dialog on direct install failure", async () => {
     await render();
     await click("Update Available");
     invoke.mockRejectedValueOnce(new Error("Network failure"));
-    await click("Update and Restart");
+    await click("Download Update");
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("The update could not be downloaded.");
+    expect(button("Download Update").disabled).toBe(false);
+    await click("Download Update");
+    expect(button("Downloading… 0%").disabled).toBe(true);
+
+    await click("Continue in Background");
+    await act(async () => listeners.get("settings-app-update-status")?.({}, downloadedUpdate));
+    invoke.mockRejectedValueOnce(new Error("Installer failed"));
+    await click("Restart to Update");
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("The update could not be installed.");
-    expect(button("Update and Restart").disabled).toBe(false);
-    await click("Update and Restart");
-    expect(button("Updating…").disabled).toBe(true);
   });
 
   it("does not offer a different version from the release notes being reviewed", async () => {
@@ -150,7 +225,7 @@ describe("AppUpdateNotice", () => {
       ...availableUpdate,
       latestVersion: "2026.10.1"
     }));
-    expect(button("Update and Restart").disabled).toBe(true);
+    expect(button("Download Update").disabled).toBe(true);
     expect(document.body.textContent).toContain("The available update has changed.");
   });
 
@@ -184,15 +259,15 @@ describe("AppUpdateNotice", () => {
     expect(document.activeElement).toBe(button("Update Available"));
   });
 
-  it("shows a development preview with real notes and disables installation", async () => {
+  it("shows a development preview with real notes and disables downloading", async () => {
     invoke.mockResolvedValueOnce({ ...availableUpdate, preview: true });
     await render();
     await click("Update Available");
     expect(document.body.querySelector("strong")?.textContent).toBe("new feature");
     expect(document.body.textContent).toContain("Development preview using the latest online release notes. Installation is disabled.");
-    expect(button("Update and Restart").disabled).toBe(true);
-    await click("Update and Restart");
-    expect(invoke.mock.calls.some(([channel]) => channel === "settings.installAppUpdate")).toBe(false);
+    expect(button("Download Update").disabled).toBe(true);
+    await click("Download Update");
+    expect(invoke.mock.calls.some(([channel]) => channel === "settings.downloadAppUpdate")).toBe(false);
     await click("Not Now");
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });

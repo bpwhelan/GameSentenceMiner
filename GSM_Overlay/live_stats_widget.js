@@ -18,6 +18,8 @@
     liveStatsLayoutV2: "one-line",
     liveStatsAutoHideSeconds: 5,
     liveStatsPositionMode: "active-window",
+    liveStatsAnchor: "top-right",
+    liveStatsScaleWithWindow: true,
     liveStatsFields: {
       chars_per_hour: true,
       total_characters: true,
@@ -34,7 +36,12 @@
   const VALID_SCOPES = new Set(["session", "today"]);
   const VALID_LAYOUTS = new Set(["stacked", "one-line"]);
   const VALID_POSITION_MODES = new Set(["active-window", "overlay"]);
+  const VALID_ANCHORS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
   const VALID_VISIBILITY_MODES = new Set(["all", "stats", "goals", "hidden"]);
+  const LIVE_STATS_SCALE_REF_WIDTH = 2560;
+  const LIVE_STATS_SCALE_REF_HEIGHT = 1440;
+  const LIVE_STATS_MIN_SCALE = 0.72;
+  const LIVE_STATS_MAX_SCALE = 1.0;
   const FIELD_KEYS = DEFAULT_FIELD_DEFINITIONS.map((field) => field.key);
 
   let ipcRenderer = null;
@@ -73,6 +80,7 @@
     pointerPosition: null,
     visible: false,
     windowAvailable: true,
+    windowMoving: false,
   };
 
   function normalizeBoolean(value, fallback = false) {
@@ -103,6 +111,11 @@
   function normalizePositionMode(value) {
     const normalized = String(value || "").trim().toLowerCase();
     return VALID_POSITION_MODES.has(normalized) ? normalized : DEFAULT_SETTINGS.liveStatsPositionMode;
+  }
+
+  function normalizeAnchor(value) {
+    const normalized = String(value || "").trim().toLowerCase();
+    return VALID_ANCHORS.has(normalized) ? normalized : DEFAULT_SETTINGS.liveStatsAnchor;
   }
 
   function normalizeLayout(value) {
@@ -161,6 +174,11 @@
         60
       ),
       liveStatsPositionMode: normalizePositionMode(settings.liveStatsPositionMode ?? state.settings.liveStatsPositionMode),
+      liveStatsAnchor: normalizeAnchor(settings.liveStatsAnchor ?? state.settings.liveStatsAnchor),
+      liveStatsScaleWithWindow: normalizeBoolean(
+        settings.liveStatsScaleWithWindow ?? state.settings.liveStatsScaleWithWindow,
+        true
+      ),
       liveStatsFields: normalizeLiveStatsFields(settings.liveStatsFields ?? state.settings.liveStatsFields),
     };
   }
@@ -505,6 +523,7 @@
     state.goals = payload.goals;
     renderGoals();
     updateVisibility();
+    if (state.root) window.GSMWindowOcclusion?.refresh(state.root);
   }
 
   function handlePomodoroUpdate(payload) {
@@ -520,6 +539,7 @@
     };
     renderPomodoro();
     updateVisibility();
+    if (state.root) window.GSMWindowOcclusion?.refresh(state.root);
   }
 
   // Render text as CSS generated content (data-text -> ::after) instead of a
@@ -606,6 +626,7 @@
       setText(empty, "Waiting for stats");
       state.grid.appendChild(empty);
       updateVisibility();
+      window.GSMWindowOcclusion?.refresh(state.root);
       return;
     }
 
@@ -618,6 +639,7 @@
       setText(empty, "No fields selected");
       state.grid.appendChild(empty);
       updateVisibility();
+      window.GSMWindowOcclusion?.refresh(state.root);
       return;
     }
 
@@ -685,38 +707,69 @@
     return window.GSMMagpie.mapRectToMagpie(rect, state.magpieInfo);
   }
 
+  function computeLiveStatsScale(areaWidth, areaHeight) {
+    if (state.settings.liveStatsScaleWithWindow === false) {
+      return LIVE_STATS_MAX_SCALE;
+    }
+    const w = Number(areaWidth);
+    const h = Number(areaHeight);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      return LIVE_STATS_MAX_SCALE;
+    }
+    const raw = Math.min(w / LIVE_STATS_SCALE_REF_WIDTH, h / LIVE_STATS_SCALE_REF_HEIGHT);
+    const clamped = Math.min(LIVE_STATS_MAX_SCALE, Math.max(LIVE_STATS_MIN_SCALE, raw));
+    return Math.round(clamped * 100) / 100;
+  }
+
   function updatePosition() {
     const root = ensureRoot();
-    const margin = 16;
     const rect = mapRectThroughMagpie(getContentRect());
     const physicalBounds = state.displayInfo?.physicalBounds;
-
-    if (
+    const anchor = normalizeAnchor(state.settings.liveStatsAnchor);
+    const hasActiveWindowArea = (
       state.settings.liveStatsPositionMode === "active-window" &&
       rect &&
       physicalBounds &&
       Number(physicalBounds.width) > 0 &&
       Number(physicalBounds.height) > 0
-    ) {
+    );
+
+    const scaleX = hasActiveWindowArea ? window.innerWidth / Number(physicalBounds.width) : 1;
+    const scaleY = hasActiveWindowArea ? window.innerHeight / Number(physicalBounds.height) : 1;
+    const scaleAreaW = hasActiveWindowArea ? rect.width * scaleX : window.innerWidth;
+    const scaleAreaH = hasActiveWindowArea ? rect.height * scaleY : window.innerHeight;
+    const hudScale = computeLiveStatsScale(scaleAreaW, scaleAreaH);
+    const margin = Math.round(16 * hudScale);
+    root.style.setProperty("--gsm-live-stats-scale", String(hudScale));
+
+    const isLeft = anchor.endsWith("left");
+    const isBottom = anchor.startsWith("bottom");
+
+    if (hasActiveWindowArea) {
       const widgetRect = root.getBoundingClientRect();
-      const widgetWidth = widgetRect.width || 220;
-      const widgetHeight = widgetRect.height || 100;
-      const scaleX = window.innerWidth / Number(physicalBounds.width);
-      const scaleY = window.innerHeight / Number(physicalBounds.height);
-      const left = ((rect.right - Number(physicalBounds.x || 0)) * scaleX) - widgetWidth - margin;
-      const top = ((rect.top - Number(physicalBounds.y || 0)) * scaleY) + margin;
+      const widgetWidth = widgetRect.width || Math.round(220 * hudScale);
+      const widgetHeight = widgetRect.height || Math.round(100 * hudScale);
+      const areaLeft = (rect.left - Number(physicalBounds.x || 0)) * scaleX;
+      const areaRight = (rect.right - Number(physicalBounds.x || 0)) * scaleX;
+      const areaTop = (rect.top - Number(physicalBounds.y || 0)) * scaleY;
+      const areaBottom = (rect.bottom - Number(physicalBounds.y || 0)) * scaleY;
+      const left = isLeft ? areaLeft + margin : areaRight - widgetWidth - margin;
+      const top = isBottom ? areaBottom - widgetHeight - margin : areaTop + margin;
 
       root.style.setProperty("--gsm-live-stats-x", `${Math.round(clampPosition(left, margin, window.innerWidth - widgetWidth - margin))}px`);
       root.style.setProperty("--gsm-live-stats-y", `${Math.round(clampPosition(top, margin, window.innerHeight - widgetHeight - margin))}px`);
-      root.style.right = "auto";
+      root.style.setProperty("--gsm-live-stats-right", "auto");
+      root.style.setProperty("--gsm-live-stats-bottom", "auto");
     } else {
-      root.style.setProperty("--gsm-live-stats-x", "auto");
-      root.style.setProperty("--gsm-live-stats-y", `${margin}px`);
-      root.style.right = `${margin}px`;
+      root.style.setProperty("--gsm-live-stats-x", isLeft ? `${margin}px` : "auto");
+      root.style.setProperty("--gsm-live-stats-right", isLeft ? "auto" : `${margin}px`);
+      root.style.setProperty("--gsm-live-stats-y", isBottom ? "auto" : `${margin}px`);
+      root.style.setProperty("--gsm-live-stats-bottom", isBottom ? `${margin}px` : "auto");
     }
 
     // The game window or widget layout can move beneath a stationary pointer.
     updateVisibility();
+    window.GSMWindowOcclusion?.refresh(root);
   }
 
   function clearHideTimer() {
@@ -738,8 +791,14 @@
     const pomodoroActive = statsVisible && !!(state.pomodoro && state.pomodoro.enabled);
     const goalsActive = getVisibleGoals().length > 0;
     const enabled = statsActive || pomodoroActive || goalsActive;
-    const hiddenForTextOverlap = state.settings.hideLiveStatsOnTextOverlap && state.hiddenForTextOverlap;
     const root = ensureRoot();
+    const hiddenForWindowMove = state.settings.liveStatsPositionMode === "active-window" && state.windowMoving;
+    root.classList.toggle("gsm-live-stats-window-moving-hidden", hiddenForWindowMove);
+    if (hiddenForWindowMove) {
+      setVisible(false);
+      return;
+    }
+    const hiddenForTextOverlap = state.settings.hideLiveStatsOnTextOverlap && state.hiddenForTextOverlap;
     root.classList.toggle("gsm-live-stats-text-overlap-hidden", hiddenForTextOverlap);
     // The widget stays click-through, so use the shared viewport pointer feed
     // instead of DOM hover targets (including Magpie's projected cursor).
@@ -899,8 +958,10 @@
     state.targetClientRect = normalizeTargetWindowRect(payload.target_client_rect);
     state.magpieInfo = normalizeMagpieInfo(payload.magpie_info);
     const wasAvailable = state.windowAvailable;
+    const wasMoving = state.windowMoving;
     state.windowAvailable = !["minimized", "obscured", "closed"].includes(payload.data);
-    if (state.windowAvailable && !wasAvailable) updateLiveTimes();
+    state.windowMoving = payload.window_moving === true;
+    if ((state.windowAvailable && !wasAvailable) || (wasMoving && !state.windowMoving)) updateLiveTimes();
     syncTickTimer();
     updatePosition();
   }

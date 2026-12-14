@@ -4,8 +4,11 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 
 import { useTranslation } from "../i18n";
+import { formatUpdateBytes } from "../../../shared/app_update";
 import type { DesktopUpdateChangelogSnapshot } from "../../../shared/changelog";
 import type { InstallSessionSnapshot } from "../../../shared/install_session";
+
+export type UpdateOfferStage = "available" | "downloading" | "downloaded" | "installing";
 
 function formatPercent(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
@@ -107,12 +110,17 @@ export function WhatsChangedDialog({
   backendStatus: "pending" | "running" | "completed" | "failed";
   requiresBackendSync?: boolean;
   updateOffer?: {
-    busy: boolean;
+    stage: UpdateOfferStage;
+    downloadProgress: number | null;
+    downloadedBytes: number | null;
+    totalBytes: number | null;
     disabled: boolean;
     changed: boolean;
     preview?: boolean;
     error: boolean;
-    onAccept: () => void;
+    errorMessage?: string | null;
+    onDownload: () => void;
+    onInstall: () => void;
   };
   onContinue: () => void;
   onRetry: () => void;
@@ -292,7 +300,7 @@ export function WhatsChangedDialog({
         ref={dialogRef}
         tabIndex={-1}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && canContinue && !updateOffer?.busy) {
+          if (event.key === "Escape" && canContinue && updateOffer?.stage !== "installing") {
             event.preventDefault();
             onContinue();
           }
@@ -336,15 +344,72 @@ export function WhatsChangedDialog({
         </header>
 
         {updateOffer ? (
-          <section className="whats-changed-progress" aria-live="polite">
-            <p>{updateOffer.busy
-              ? t("app.update.installingDescription")
-              : updateOffer.changed
-                ? t("app.update.changed")
-                : updateOffer.preview
-                  ? t("app.update.previewDescription")
-                  : t("app.update.restartDescription")}</p>
-            {updateOffer.error ? <p role="alert">{t("app.update.installFailed")}</p> : null}
+          <section
+            className={`whats-changed-progress${updateOffer.stage === "downloaded" ? " whats-changed-progress--ready" : ""}`}
+            aria-live="polite"
+          >
+            {updateOffer.stage === "downloading" ? (
+              <>
+                <div className="whats-changed-progress-top">
+                  <span>{t("app.update.downloadingTitle")}</span>
+                  <span>
+                    {updateOffer.downloadProgress !== null
+                      ? `${updateOffer.downloadProgress}%`
+                      : t("app.update.downloading")}
+                    {updateOffer.downloadedBytes !== null && updateOffer.totalBytes !== null
+                      ? ` · ${formatUpdateBytes(updateOffer.downloadedBytes)} / ${formatUpdateBytes(updateOffer.totalBytes)}`
+                      : updateOffer.downloadedBytes !== null && updateOffer.downloadedBytes > 0
+                        ? ` · ${formatUpdateBytes(updateOffer.downloadedBytes)}`
+                        : ""}
+                  </span>
+                </div>
+                <div className="whats-changed-progress-bar is-running">
+                  <div
+                    className="whats-changed-progress-fill"
+                    style={{
+                      width: `${Math.max(updateOffer.downloadProgress ?? 12, 4)}%`
+                    }}
+                  />
+                </div>
+                <p>{t("app.update.downloadingDescription")}</p>
+              </>
+            ) : updateOffer.stage === "downloaded" ? (
+              <>
+                <div className="whats-changed-progress-top">
+                  <span>{t("app.update.readyTitle")}</span>
+                  <span>100%</span>
+                </div>
+                <div className="whats-changed-progress-bar">
+                  <div className="whats-changed-progress-fill whats-changed-progress-fill--ready" style={{ width: "100%" }} />
+                </div>
+                <p>{t("app.update.readyDescription", { version: changelog.toVersion })}</p>
+              </>
+            ) : updateOffer.stage === "installing" ? (
+              <>
+                <div className="whats-changed-progress-top">
+                  <span>{t("app.update.restartingTitle")}</span>
+                </div>
+                <div className="whats-changed-progress-bar is-running">
+                  <div className="whats-changed-progress-fill whats-changed-progress-fill--ready" style={{ width: "100%" }} />
+                </div>
+                <p>{t("app.update.restartingDescription")}</p>
+              </>
+            ) : (
+              <p>
+                {updateOffer.changed
+                  ? t("app.update.changed")
+                  : updateOffer.preview
+                    ? t("app.update.previewDescription")
+                    : t("app.update.downloadDescription")}
+              </p>
+            )}
+            {updateOffer.error ? (
+              <p role="alert" className="whats-changed-error">
+                {updateOffer.stage === "downloaded"
+                  ? t("app.update.installFailed")
+                  : t("app.update.downloadFailed")}
+              </p>
+            ) : null}
           </section>
         ) : requiresBackendSync ? (
           <section className="whats-changed-progress" aria-live="polite">
@@ -370,7 +435,7 @@ export function WhatsChangedDialog({
           ) : changelog.status === "failed" && updateOffer ? (
             <div className="whats-changed-loading">
               <p>{t("app.update.notesUnavailable")}</p>
-              <button type="button" className="secondary" onClick={onRetry} disabled={updateOffer.busy}>
+              <button type="button" className="secondary" onClick={onRetry} disabled={updateOffer.stage === "installing"}>
                 {t("install.retry")}
               </button>
             </div>
@@ -396,12 +461,48 @@ export function WhatsChangedDialog({
         <footer className="whats-changed-footer">
           {updateOffer ? (
             <>
-              <button type="button" className="secondary" onClick={onContinue} disabled={updateOffer.busy}>
-                {t("app.update.notNow")}
+              <button
+                type="button"
+                className="secondary"
+                onClick={onContinue}
+                disabled={updateOffer.stage === "installing"}
+              >
+                {updateOffer.stage === "downloading"
+                  ? t("app.update.hideInBackground")
+                  : t("app.update.notNow")}
               </button>
-              <button type="button" onClick={updateOffer.onAccept} disabled={updateOffer.busy || updateOffer.disabled}>
-                {updateOffer.busy ? t("app.update.installing") : t("app.update.install")}
-              </button>
+              {updateOffer.stage === "downloaded" ? (
+                <button
+                  type="button"
+                  className="whats-changed-restart-btn"
+                  onClick={updateOffer.onInstall}
+                  disabled={updateOffer.disabled}
+                >
+                  {t("app.update.restartToUpdate")}
+                </button>
+              ) : updateOffer.stage === "installing" ? (
+                <button
+                  type="button"
+                  className="whats-changed-restart-btn"
+                  disabled
+                >
+                  {t("app.update.restarting")}
+                </button>
+              ) : updateOffer.stage === "downloading" ? (
+                <button type="button" disabled>
+                  {updateOffer.downloadProgress !== null
+                    ? t("app.update.downloadingProgress", { percent: String(updateOffer.downloadProgress) })
+                    : t("app.update.downloading")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={updateOffer.onDownload}
+                  disabled={updateOffer.disabled}
+                >
+                  {t("app.update.download")}
+                </button>
+              )}
             </>
           ) : isFailed ? (
             <>

@@ -1594,9 +1594,12 @@ describe("HomeTab", () => {
       root.render(<I18nProvider><HomeTab active /></I18nProvider>);
       await flushAsyncWork();
     });
-    const exeChip = container.querySelector<HTMLElement>(".home-game-executable");
+    const exeChip = container.querySelector<HTMLElement>(".home-game-details .home-game-executable");
     expect(exeChip?.textContent).toBe("EVE_A.exe");
     expect(exeChip?.getAttribute("data-tip")).toContain("OBS");
+    expect(container.querySelector(".home-topbar .home-meta-chip")).toBeNull();
+    expect(container.querySelector(".home-session-card h2")).toBeNull();
+    expect(container.querySelector(".home-bottom-bar .home-support")).toBeNull();
 
     const details = container.querySelector<HTMLDetailsElement>(".home-game-details");
     expect(details?.open).toBe(false);
@@ -1612,5 +1615,98 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
     expect(container.querySelector(".home-game-details__subtitle")?.textContent).toBe("Game executable");
+  });
+
+  it("shows live activity status on the Home tab and opens the event history dialog on click", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "activity.getSnapshot") {
+        return {
+          tracks: {
+            ocr: {
+              id: "ocr",
+              category: "ocr",
+              tone: "active",
+              status: {
+                key: "home.activity.status.ocrScanningEngine",
+                params: { engine: "ScreenAI" },
+                fallback: "Scanning (ScreenAI)",
+              },
+              detail: "Sample Game",
+              active: true,
+              updatedAt: 1_700_000_000_000,
+            },
+            texthook: {
+              id: "texthook",
+              category: "texthook",
+              tone: "neutral",
+              status: { key: "home.activity.status.texthookOff", fallback: "Off" },
+              detail: null,
+              active: false,
+              updatedAt: 1_700_000_000_000,
+            },
+            intake: {
+              id: "intake",
+              category: "intake",
+              tone: "active",
+              status: { key: "home.activity.status.intakeWaiting", fallback: "Waiting for text" },
+              detail: null,
+              active: true,
+              updatedAt: 1_700_000_000_000,
+            },
+            mining: {
+              id: "mining",
+              category: "mining",
+              tone: "active",
+              status: {
+                key: "home.activity.status.miningStarting",
+                params: { word: "走る" },
+                fallback: "Mining 走る…",
+              },
+              detail: null,
+              active: true,
+              updatedAt: 1_700_000_000_000,
+            },
+          },
+          events: [
+            {
+              id: 1,
+              ts: 1_700_000_000_000,
+              category: "ocr",
+              tone: "active",
+              title: { key: "home.activity.events.ocrStartedAuto", fallback: "OCR started (Auto)" },
+              detail: "Sample Game · ScreenAI",
+            },
+          ],
+          totalRecorded: 1,
+        };
+      }
+      return fallback(channel);
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+
+    const trigger = container.querySelector<HTMLButtonElement>(".home-activity-trigger")!;
+    expect(trigger).not.toBeNull();
+    expect(trigger.textContent).toContain("Scanning (ScreenAI)");
+    expect(trigger.textContent).toContain("Waiting for text");
+    expect(trigger.textContent).toContain("Mining 走る…");
+
+    await act(async () => {
+      trigger.click();
+      await flushAsyncWork();
+    });
+    const dialog = container.querySelector<HTMLElement>("#home-activity-history-dialog")!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain("OCR started (Auto)");
+
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await flushAsyncWork();
+    });
+    expect(container.querySelector("#home-activity-history-dialog")).toBeNull();
   });
 });

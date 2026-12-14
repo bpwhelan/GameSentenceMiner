@@ -70,7 +70,7 @@ pub(crate) async fn open(app: &AppHandle) -> Result<Value, String> {
             .into_iter()
             .find_map(|(label, window)| label.starts_with("recommended-anki-").then_some(window))
         {
-            let _ = window.set_focus();
+            let _ = crate::desktop_state::focus_window(&window);
         }
         return Ok(Value::Null);
     };
@@ -257,7 +257,7 @@ pub(crate) async fn invoke(
         let response = crate::reader_service::handle_ws2_anki_setup(app, &json!({
             "request_id":uuid::Uuid::new_v4().to_string(),"deadline":deadline,"data":{
                 "preset":preset.id,"model":model,"deck":deck,"server":context.server,"tags":tags,
-                "fields":mappings.into_iter().collect::<std::collections::BTreeMap<_, _>>()
+                "fields":yomitan_fields_object(mappings)
             }
         })).await;
         if response["success"] == true && response["profileName"].is_string() {
@@ -325,6 +325,13 @@ fn yomitan_fields(preset: &Preset, fields: &[String]) -> Fields {
                 .unwrap_or_default();
             (name.clone(), value)
         })
+        .collect()
+}
+
+fn yomitan_fields_object(mappings: Fields) -> serde_json::Map<String, Value> {
+    mappings
+        .into_iter()
+        .map(|(k, v)| (k, Value::String(v)))
         .collect()
 }
 
@@ -546,5 +553,16 @@ mod tests {
         assert!(
             yomitan_fields(preset, &fields).contains(&("reading".into(), "{pitch-accents}".into()))
         );
+    }
+
+    #[test]
+    fn yomitan_fields_object_preserves_note_type_field_order() {
+        let preset = preset("senren").unwrap();
+        let fields = ["word", "reading", "audioCard", "notes"]
+            .map(str::to_owned)
+            .to_vec();
+        let obj = yomitan_fields_object(yomitan_fields(preset, &fields));
+        let keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["word", "reading", "audioCard", "notes"]);
     }
 }

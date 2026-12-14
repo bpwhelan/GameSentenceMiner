@@ -100,7 +100,15 @@
     "renameProfile": "重命名配置文件",
     "deleteProfile": "删除配置文件",
     "newSceneProfile": "新建场景专用配置文件",
-    "fields": { "anki_tag_tts_cards": "GSM 保存合成语音时添加 tts 标签", "anki_field_grouping_tags": "包含带有以下任一标签的笔记", "overlay_use_overlay_area_config": "使用已保存的叠加层 OCR 区域", "overlay_base_scale": "叠加层 OCR 采集缩放比例", "obs_capture_magpie_output": "Magpie 缩放所选游戏时捕获缩放后的画面", "advanced_allow_automatic_browser_mute": "允许自动静音浏览器", "ai_auto_generate_character_summary": "自动生成角色简介" }
+    "fields": {
+      "anki_tag_tts_cards": "GSM 保存合成语音时添加 tts 标签",
+      "anki_field_grouping_tags": "包含带有以下任一标签的笔记",
+      "overlay_use_overlay_area_config": "使用已保存的叠加层 OCR 区域",
+      "overlay_base_scale": "叠加层 OCR 采集缩放比例",
+      "obs_capture_magpie_output": "Magpie 缩放所选游戏时捕获缩放后的画面",
+      "advanced_allow_automatic_browser_mute": "允许自动静音浏览器",
+      "ai_auto_generate_character_summary": "自动生成角色简介"
+    }
   },
   "gameLauncher": {
     "mode": "启动方式",
@@ -153,6 +161,14 @@
     "restarting": "正在重启…",
     "dismiss": "本次游戏运行期间不再提示",
     "restartError": "无法重启 GSM。你也可以关闭 GSM，然后右键点击其快捷方式并选择“以管理员身份运行”。"
+  },
+  "lunaAlreadyAttached": {
+    "title": "LunaHook 已附加到 {game}",
+    "titlePreloaded": "{game} 已加载文本钩子",
+    "description": "LunaHook 报告它已注入到 {game}。如果缺少对话文本，请关闭其他 Luna 会话。如果仍然无法捕获，请先保存进度并重启游戏后再重试。",
+    "descriptionPreloaded": "{game} 此前已加载文本钩子（{modules}）。如果 LunaHook 断开连接或漏掉对话，请保存进度、重启游戏，然后先启动 LunaHook。",
+    "openTextHook": "打开文本钩子",
+    "dismiss": "关闭"
   },
   "gameBackground": {
     "title": "游戏钩子（实验性）"
@@ -232,6 +248,115 @@
       "timeHours": "{n} 小时前",
       "timeDays": "{n} 天前"
     },
+    "activity": {
+      "title": "实时状态",
+      "historyButton": "历史",
+      "emptyHint": "点击查看最近活动记录",
+      "dialogTitle": "活动历史",
+      "dialogSubtitle": "查看 OCR、文本钩子与制卡挖词的实时状态和近期事件。",
+      "clear": "清空",
+      "close": "关闭",
+      "empty": "尚未记录任何活动事件。",
+      "emptyFiltered": "该分类下暂无事件。",
+      "filterAll": "全部",
+      "openOcr": "打开 OCR",
+      "openTextHook": "打开文本钩子",
+      "tracks": {
+        "ocr": "OCR",
+        "texthook": "文本钩子",
+        "intake": "文本接收",
+        "mining": "制卡挖词"
+      },
+      "categories": {
+        "ocr": "OCR",
+        "texthook": "文本钩子",
+        "intake": "文本接收",
+        "mining": "制卡挖词",
+        "obs": "OBS",
+        "overlay": "悬浮层",
+        "anki": "Anki",
+        "system": "系统"
+      },
+      "status": {
+        "ocrOff": "已关闭",
+        "ocrScanning": "扫描中",
+        "ocrScanningEngine": "扫描中 ({engine})",
+        "ocrWatching": "监听文本变化",
+        "ocrStabilizing": "文本稳定中…",
+        "ocrNoText": "等待文本",
+        "ocrWaitingForTarget": "等待游戏窗口",
+        "ocrWaitingForContext": "等待捕获源",
+        "ocrNoCaptureArea": "未设置捕获区域",
+        "ocrManualReady": "手动模式就绪",
+        "ocrScreenshotReady": "截图模式",
+        "ocrPaused": "已暂停",
+        "ocrError": "错误",
+        "texthookOff": "已关闭",
+        "texthookWaiting": "{engine} 等待文本",
+        "texthookSelectHook": "{engine}：请选择钩子 ({count})",
+        "texthookActive": "{engine} 运行中",
+        "texthookAttaching": "{engine} 正在附加…",
+        "texthookLunaAlreadyAttached": "LunaHook 已附加",
+        "intakeWaiting": "等待文本",
+        "intakeWaitingSource": "等待文本 ({source})",
+        "intakeListeningClipboard": "监听剪贴板",
+        "intakeReceiving": "接收文本中",
+        "intakeReceivingSource": "接收文本中 ({source})",
+        "intakePaused": "已暂停",
+        "miningReady": "就绪",
+        "miningWaitingAnki": "等待 Anki",
+        "miningStarting": "正在处理 {word}…",
+        "miningStartingUnnamed": "正在制卡…",
+        "miningReplay": "保存回放 ({word})…",
+        "miningMedia": "提取音频/截图 ({word})…",
+        "miningAi": "等待 AI 翻译 ({word})…",
+        "miningConfirm": "等待确认 ({word})",
+        "miningAnki": "更新 Anki ({word})…",
+        "miningQueued": "{status} (+{more})"
+      },
+      "events": {
+        "ocrStartedAuto": "OCR 已启动（自动）",
+        "ocrStartedManual": "OCR 已启动（手动）",
+        "ocrStartedSsOnly": "OCR 已启动（仅截图）",
+        "ocrStopped": "OCR 已停止",
+        "ocrPaused": "OCR 已暂停",
+        "ocrResumed": "OCR 已恢复",
+        "ocrReceivingText": "OCR 正在接收文本",
+        "ocrManualCapture": "手动 OCR 已捕获文本",
+        "ocrWaitingForTarget": "OCR 正在等待游戏窗口",
+        "ocrNoCaptureArea": "OCR 尚未配置捕获区域",
+        "ocrError": "OCR 错误",
+        "texthookAttached": "{engine} 已附加到 {game}",
+        "texthookStopped": "{engine} 已断开",
+        "texthookHookSelected": "已选择钩子：{hook}",
+        "texthookReceivingText": "{engine} 正在接收文本",
+        "texthookLunaAlreadyInjected": "LunaHook 已附加到 {game}",
+        "texthookPreloadedHooks": "{game} 已加载文本钩子",
+        "texthookError": "文本钩子错误",
+        "intakePaused": "文本接收已暂停",
+        "intakeResumed": "文本接收已恢复",
+        "intakeReceiving": "正在从 {source} 接收文本",
+        "wsConnected": "{source} 已连接",
+        "wsDisconnected": "{source} 已断开",
+        "miningStarted": "开始处理卡片：{word}",
+        "miningStartedUnnamed": "开始制卡处理",
+        "miningCompleted": "已完成制卡：{word}",
+        "miningCompletedUnnamed": "卡片已更新",
+        "miningCancelled": "已取消 {word} 的卡片确认",
+        "miningDeleted": "已删除 {word} 的 Anki 笔记",
+        "miningFailed": "制卡失败",
+        "miningFieldMismatch": "{model} 的 Anki 字段不匹配",
+        "ankiConnected": "Anki 已连接",
+        "ankiDisconnected": "Anki 已断开",
+        "ankiBeaconConnected": "AnkiBeacon 已连接",
+        "obsConnected": "OBS 已连接",
+        "obsDisconnected": "OBS 已断开",
+        "sceneChanged": "已切换游戏至 {game}",
+        "overlayStarted": "悬浮层已启动",
+        "overlayStopped": "悬浮层已停止",
+        "gameElevated": "{game} 正在以管理员身份运行"
+      }
+    },
     "obs": {
       "title": "当前游戏捕获",
       "required": "必需",
@@ -310,12 +435,6 @@
       "overlayPlatformWarning": "此平台上的覆盖层支持为实验性功能。",
       "overlayWiki": "覆盖层设置指南"
     },
-    "support": {
-      "text": "支持 GSM",
-      "githubSponsors": "GitHub Sponsors（首选）",
-      "kofi": "Ko-fi",
-      "githubStar": "在 GitHub 上加星（免费）"
-    },
     "ankiBeacon": {
       "statusMissing": "AnkiBeacon ⚠️",
       "tooltipConnected": "AnkiBeacon 正在运行。GSM 会监听新卡片，而不是在后台轮询。",
@@ -352,7 +471,42 @@
     },
     "header": {
       "github": "GitHub",
-      "discord": "Discord"
+      "discord": "Discord",
+      "support": "支持 GSM"
+    },
+    "support": {
+      "githubSponsors": "GitHub Sponsors（首选）",
+      "kofi": "Ko-fi",
+      "githubStar": "在 GitHub 上加星（免费）"
+    },
+    "titlebar": {
+      "menu": "应用菜单",
+      "minimize": "最小化",
+      "maximize": "最大化",
+      "restore": "还原",
+      "close": "关闭",
+      "minimizeToTray": "最小化到系统托盘",
+      "exitGsm": "退出 GSM",
+      "updateGsm": "更新 GSM",
+      "openFolder": "打开 GSM 文件夹",
+      "restartAsAdmin": "以管理员身份重启",
+      "docs": "打开文档",
+      "whatsChanged": "更新日志",
+      "exportDebug": "导出调试包",
+      "devPreviewUpdate": "预览更新日志",
+      "devClearPreview": "清除更新预览",
+      "devReload": "重新加载界面",
+      "devtools": "切换开发者工具",
+      "quit": "退出"
+    },
+    "closePrompt": {
+      "title": "让 GSM 在系统托盘中继续运行？",
+      "description": "GSM 会在后台继续运行以支持文本捕获、覆盖层和挖句。您可以随时通过系统托盘图标重新打开或退出。",
+      "remember": "记住我的选择",
+      "changeLater": "您可以随时在设置中更改此项。",
+      "minimizeToTray": "最小化到托盘",
+      "exitGsm": "退出 GSM",
+      "cancel": "取消"
     },
     "update": {
       "available": "有可用更新",
@@ -365,8 +519,25 @@
       "installing": "正在更新…",
       "installingDescription": "正在下载更新。准备就绪后 GSM 将重启。",
       "installFailed": "无法安装更新。请重试或选择“暂不更新”。",
-      "notesUnavailable": "无法加载更新日志。您可以重试或立即安装更新。",
-      "changed": "可用更新已更改。请关闭并重新打开此窗口以查看最新版本。"
+      "notesUnavailable": "无法加载更新说明。你可以重试或直接下载更新。",
+      "changed": "可用更新已更改。请关闭并重新打开此窗口以查看最新版本。",
+      "downloadDescription": "可在继续使用 GSM 的同时在后台下载更新，准备好后随时重启即可应用。",
+      "download": "下载更新",
+      "downloading": "正在下载…",
+      "downloadingShort": "正在下载 {percent}%",
+      "downloadingProgress": "正在下载… {percent}%",
+      "downloadingTitle": "正在下载更新…",
+      "downloadingDescription": "下载期间你可以关闭此窗口并继续使用 GSM。",
+      "downloadingTooltip": "正在下载更新 {version}… 点击查看进度。",
+      "hideInBackground": "后台继续",
+      "readyTitle": "更新已准备好安装",
+      "readyDescription": "版本 {version} 已下载并验证完成。立即重启 GSM 即可马上应用更新。",
+      "readyTooltip": "更新 {version} 已就绪，点击重启并安装。",
+      "restartToUpdate": "重启以更新",
+      "restarting": "正在重启…",
+      "restartingTitle": "正在重启以更新…",
+      "restartingDescription": "正在关闭 GSM 服务并启动安装程序…",
+      "downloadFailed": "无法下载更新。请检查网络连接后重试。"
     },
     "stats": {
       "loading": "等待 GSM 统计数据加载..."
@@ -807,7 +978,11 @@
       "iconRandomTray": "随机（含托盘图标）",
       "language": "显示语言（AI）：",
       "startMinimized": "启动时最小化控制台：",
-      "runOverlayOnStartup": "启动时运行覆盖层："
+      "runOverlayOnStartup": "启动时运行覆盖层：",
+      "windowCloseAction": "关闭窗口时：",
+      "windowCloseActionAsk": "每次询问",
+      "windowCloseActionTray": "最小化到系统托盘",
+      "windowCloseActionQuit": "退出 GSM"
     },
     "visibility": {
       "title": "可见性设置",
@@ -837,11 +1012,15 @@
       "checking": "检查中...",
       "updateNow": "立即更新",
       "updating": "更新中...",
-      "unknown": "未知"
+      "unknown": "未知",
+      "readyToInstall": "已准备好安装"
     },
     "catalog": {
       "openTextProcessing": "打开文本处理",
-      "desktopNotifications": { "label": "通知与声音", "description": "为每个事件选择轻柔的声音、静音横幅或关闭通知。" },
+      "desktopNotifications": {
+        "label": "通知与声音",
+        "description": "为每个事件选择轻柔的声音、静音横幅或关闭通知。"
+      },
       "alreadyOnScreen": "已在此页面",
       "openGSMSettings": "打开 GSM 主设置",
       "openOverlaySettings": "打开覆盖层设置",

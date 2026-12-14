@@ -39,17 +39,6 @@ export async function verifyVocrBundle(directory, {downloadable = false} = {}) {
   return { graphs: graphNames.length, bytes };
 }
 
-// Runs after extraFiles has been copied and before signing/installer creation.
-// Follow extraFiles' destination relative to Contents on macOS, appOutDir elsewhere.
-export default async function afterPack(context) {
-  const root = context.electronPlatformName === 'darwin'
-    ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents')
-    : context.appOutDir;
-  const directory = path.join(root, 'resources', 'resources', 'assets', 'vocr');
-  const result = await verifyVocrBundle(directory);
-  console.log(`Verified packaged VOCR: ${result.graphs} graphs (${result.bytes} bytes)`);
-}
-
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const directory = process.argv[2] || path.resolve('resources/assets/vocr');
   const result = await verifyVocrBundle(directory);

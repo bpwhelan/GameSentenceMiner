@@ -109,6 +109,11 @@ impl<T: Send + Sync + 'static> Sessions<T> {
             Ok(window) => {
                 let dialog_hwnd_key = crate::app_identity::window_hwnd_key(&window);
                 crate::app_identity::apply_current_window_icon(app, &window);
+                if window.is_visible().unwrap_or(false)
+                    && std::env::var_os("GSM_SMOKE_TEST").is_none()
+                {
+                    let _ = crate::desktop_state::focus_window(&window);
+                }
                 let owner = app.clone();
                 let closed = label.clone();
                 window.on_window_event(move |event| match event {

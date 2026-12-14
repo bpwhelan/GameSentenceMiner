@@ -84,7 +84,7 @@ pub fn image_path(pid: u32) -> Option<PathBuf> {
     use windows::{
         core::PWSTR,
         Win32::{
-            Foundation::CloseHandle,
+            Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER},
             System::Threading::{
                 OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
                 PROCESS_QUERY_LIMITED_INFORMATION,
@@ -93,18 +93,33 @@ pub fn image_path(pid: u32) -> Option<PathBuf> {
     };
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut text = vec![0u16; 32768];
-        let mut len = text.len() as u32;
-        let result = QueryFullProcessImageNameW(
+        let mut stack = [0u16; 1024];
+        let mut len = stack.len() as u32;
+        let path = match QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_WIN32,
-            PWSTR(text.as_mut_ptr()),
+            PWSTR(stack.as_mut_ptr()),
             &mut len,
-        );
+        ) {
+            Ok(()) => Some(PathBuf::from(String::from_utf16_lossy(
+                &stack[..len as usize],
+            ))),
+            Err(err) if err.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() => {
+                let mut text = vec![0u16; 32768];
+                let mut heap_len = text.len() as u32;
+                QueryFullProcessImageNameW(
+                    handle,
+                    PROCESS_NAME_WIN32,
+                    PWSTR(text.as_mut_ptr()),
+                    &mut heap_len,
+                )
+                .ok()
+                .map(|()| PathBuf::from(String::from_utf16_lossy(&text[..heap_len as usize])))
+            }
+            Err(_) => None,
+        };
         let _ = CloseHandle(handle);
-        result
-            .ok()
-            .map(|_| PathBuf::from(String::from_utf16_lossy(&text[..len as usize])))
+        path
     }
 }
 #[cfg(target_os = "linux")]

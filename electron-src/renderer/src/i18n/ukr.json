@@ -947,6 +947,14 @@
     "dismiss": "Приховати на час цього сеансу гри",
     "restartError": "Не вдалося перезапустити GSM. Також можна закрити GSM і вибрати «Запустити від імені адміністратора» для його ярлика."
   },
+  "lunaAlreadyAttached": {
+    "title": "LunaHook уже підключено до {game}",
+    "titlePreloaded": "У {game} уже завантажено текстовий хук",
+    "description": "LunaHook повідомляє, що його вже завантажено у {game}. Якщо репліки не з’являються, закрийте інші сеанси Luna. Якщо це не допоможе, збережіть прогрес, перезапустіть гру й спробуйте ще раз.",
+    "descriptionPreloaded": "У грі {game} уже було завантажено текстовий хук ({modules}). Якщо LunaHook від’єднується або пропускає репліки, збережіть прогрес, перезапустіть гру й запустіть LunaHook першим.",
+    "openTextHook": "Відкрити Texthook",
+    "dismiss": "Приховати"
+  },
   "gameBackground": {
     "title": "Хук гри (експериментальний)",
     "help": "Невеликий Windows-хук для гри, яку захоплює ця сцена. Налаштування зберігаються для виконуваного файлу.",
@@ -1053,6 +1061,115 @@
       "timeHours": "{n} годин тому",
       "timeDays": "{n} днів тому"
     },
+    "activity": {
+      "title": "Активність",
+      "historyButton": "Історія",
+      "emptyHint": "Натисніть, щоб переглянути останні події",
+      "dialogTitle": "Історія активності",
+      "dialogSubtitle": "Поточний стан і останні події OCR, перехоплення тексту та майнінгу.",
+      "clear": "Очистити",
+      "close": "Закрити",
+      "empty": "Поки що немає записаних подій активності.",
+      "emptyFiltered": "У цій категорії ще немає подій.",
+      "filterAll": "Усі",
+      "openOcr": "Відкрити OCR",
+      "openTextHook": "Відкрити Texthook",
+      "tracks": {
+        "ocr": "OCR",
+        "texthook": "Текстовий хук",
+        "intake": "Текстовий потік",
+        "mining": "Майнінг"
+      },
+      "categories": {
+        "ocr": "OCR",
+        "texthook": "Текстовий хук",
+        "intake": "Текстовий потік",
+        "mining": "Майнінг",
+        "obs": "OBS",
+        "overlay": "Оверлей",
+        "anki": "Anki",
+        "system": "Система"
+      },
+      "status": {
+        "ocrOff": "Вимкнено",
+        "ocrScanning": "Сканування",
+        "ocrScanningEngine": "Сканування ({engine})",
+        "ocrWatching": "Відстеження тексту",
+        "ocrStabilizing": "Стабілізація тексту…",
+        "ocrNoText": "Очікування тексту",
+        "ocrWaitingForTarget": "Очікування вікна гри",
+        "ocrWaitingForContext": "Очікування захоплення",
+        "ocrNoCaptureArea": "Область захоплення не задана",
+        "ocrManualReady": "Ручний режим готовий",
+        "ocrScreenshotReady": "Режим знімків екрана",
+        "ocrPaused": "На паузі",
+        "ocrError": "Помилка",
+        "texthookOff": "Вимкнено",
+        "texthookWaiting": "{engine} очікує текст",
+        "texthookSelectHook": "{engine}: виберіть хук ({count})",
+        "texthookActive": "{engine} активний",
+        "texthookAttaching": "{engine} підключається…",
+        "texthookLunaAlreadyAttached": "LunaHook уже підключено",
+        "intakeWaiting": "Очікування тексту",
+        "intakeWaitingSource": "Очікування тексту ({source})",
+        "intakeListeningClipboard": "Прослуховування буфера обміну",
+        "intakeReceiving": "Отримання тексту",
+        "intakeReceivingSource": "Отримання тексту ({source})",
+        "intakePaused": "На паузі",
+        "miningReady": "Готово",
+        "miningWaitingAnki": "Очікування Anki",
+        "miningStarting": "Майнінг {word}…",
+        "miningStartingUnnamed": "Обробка картки…",
+        "miningReplay": "Збереження повтору ({word})…",
+        "miningMedia": "Вилучення медіа ({word})…",
+        "miningAi": "ШІ-переклад ({word})…",
+        "miningConfirm": "Очікування підтвердження ({word})",
+        "miningAnki": "Оновлення Anki ({word})…",
+        "miningQueued": "{status} (+{more})"
+      },
+      "events": {
+        "ocrStartedAuto": "OCR запущено (Авто)",
+        "ocrStartedManual": "OCR запущено (Вручну)",
+        "ocrStartedSsOnly": "OCR запущено (Лише знімки)",
+        "ocrStopped": "OCR зупинено",
+        "ocrPaused": "OCR призупинено",
+        "ocrResumed": "OCR відновлено",
+        "ocrReceivingText": "OCR отримує текст",
+        "ocrManualCapture": "Ручний OCR захопив текст",
+        "ocrWaitingForTarget": "OCR очікує вікно гри",
+        "ocrNoCaptureArea": "Для OCR не налаштовано область захоплення",
+        "ocrError": "Помилка OCR",
+        "texthookAttached": "{engine} підключено до {game}",
+        "texthookStopped": "{engine} відключено",
+        "texthookHookSelected": "Вибрано хук: {hook}",
+        "texthookReceivingText": "{engine} отримує текст",
+        "texthookLunaAlreadyInjected": "LunaHook уже підключено до {game}",
+        "texthookPreloadedHooks": "У {game} уже завантажено текстовий хук",
+        "texthookError": "Помилка текстового хука",
+        "intakePaused": "Приймання тексту призупинено",
+        "intakeResumed": "Приймання тексту відновлено",
+        "intakeReceiving": "Отримання тексту з {source}",
+        "wsConnected": "{source} підключено",
+        "wsDisconnected": "{source} відключено",
+        "miningStarted": "Почато майнінг для {word}",
+        "miningStartedUnnamed": "Почато майнінг",
+        "miningCompleted": "Оброблено {word}",
+        "miningCompletedUnnamed": "Картку оновлено",
+        "miningCancelled": "Скасовано підтвердження картки для {word}",
+        "miningDeleted": "Видалено нотатку Anki для {word}",
+        "miningFailed": "Помилка майнінгу",
+        "miningFieldMismatch": "Невідповідність полів Anki у {model}",
+        "ankiConnected": "Anki підключено",
+        "ankiDisconnected": "Anki відключено",
+        "ankiBeaconConnected": "AnkiBeacon підключено",
+        "obsConnected": "OBS підключено",
+        "obsDisconnected": "OBS відключено",
+        "sceneChanged": "Перемкнено гру на {game}",
+        "overlayStarted": "Оверлей запущено",
+        "overlayStopped": "Оверлей зупинено",
+        "gameElevated": "{game} запущено від імені адміністратора"
+      }
+    },
     "obs": {
       "title": "Активне захоплення гри",
       "required": "Обов'язково",
@@ -1136,12 +1253,6 @@
       "overlayPlatformWarning": "Підтримка оверлею на цій платформі є експериментальною.",
       "overlayWiki": "Посібник з налаштування оверлею"
     },
-    "support": {
-      "text": "Підтримати GSM",
-      "githubSponsors": "GitHub Sponsors (рекомендовано)",
-      "kofi": "Ko-fi",
-      "githubStar": "Зірка на GitHub (безкоштовно)"
-    },
     "ankiBeacon": {
       "statusMissing": "AnkiBeacon ⚠️",
       "tooltipConnected": "AnkiBeacon працює. GSM слухатиме нові картки замість фонового опитування.",
@@ -1178,7 +1289,42 @@
     },
     "header": {
       "github": "GitHub",
-      "discord": "Discord"
+      "discord": "Discord",
+      "support": "Підтримати GSM"
+    },
+    "support": {
+      "githubSponsors": "GitHub Sponsors (рекомендовано)",
+      "kofi": "Ko-fi",
+      "githubStar": "Зірка на GitHub (безкоштовно)"
+    },
+    "titlebar": {
+      "menu": "Меню програми",
+      "minimize": "Згорнути",
+      "maximize": "Розгорнути",
+      "restore": "Відновити",
+      "close": "Закрити",
+      "minimizeToTray": "Згорнути в трей",
+      "exitGsm": "Вийти з GSM",
+      "updateGsm": "Оновити GSM",
+      "openFolder": "Відкрити папку GSM",
+      "restartAsAdmin": "Перезапустити від імені адміністратора",
+      "docs": "Відкрити документацію",
+      "whatsChanged": "Що нового",
+      "exportDebug": "Експортувати пакет налагодження",
+      "devPreviewUpdate": "Перегляд журналу змін",
+      "devClearPreview": "Очистити перегляд оновлення",
+      "devReload": "Перезавантажити інтерфейс",
+      "devtools": "Інструменти розробника",
+      "quit": "Вийти"
+    },
+    "closePrompt": {
+      "title": "Залишити GSM працювати в системному треї?",
+      "description": "GSM продовжує працювати у фоновому режимі для захоплення тексту, оверлею та майнінгу. Ви можете будь-коли відкрити вікно або вийти через іконку в системному треї.",
+      "remember": "Запам'ятати мій вибір",
+      "changeLater": "Ви можете будь-коли змінити це в Налаштуваннях.",
+      "minimizeToTray": "Згорнути в трей",
+      "exitGsm": "Вийти з GSM",
+      "cancel": "Скасувати"
     },
     "update": {
       "available": "Доступне оновлення",
@@ -1191,8 +1337,25 @@
       "installing": "Оновлення…",
       "installingDescription": "Завантаження оновлення. GSM перезапуститься, коли все буде готово.",
       "installFailed": "Не вдалося встановити оновлення. Спробуйте ще раз або виберіть «Не зараз».",
-      "notesUnavailable": "Не вдалося завантажити список змін. Можна спробувати ще раз або встановити оновлення зараз.",
-      "changed": "Доступне оновлення змінилося. Закрийте це вікно й відкрийте його знову, щоб переглянути останній випуск."
+      "notesUnavailable": "Не вдалося завантажити примітки до випуску. Ви можете повторити спробу або завантажити оновлення зараз.",
+      "changed": "Доступне оновлення змінилося. Закрийте це вікно й відкрийте його знову, щоб переглянути останній випуск.",
+      "downloadDescription": "Завантажте оновлення у фоні, продовжуючи користуватися GSM, а потім перезапустіть програму, коли будете готові.",
+      "download": "Завантажити оновлення",
+      "downloading": "Завантаження…",
+      "downloadingShort": "Завантаження {percent}%",
+      "downloadingProgress": "Завантаження… {percent}%",
+      "downloadingTitle": "Завантаження оновлення…",
+      "downloadingDescription": "Ви можете закрити це вікно та продовжувати користуватися GSM під час завантаження.",
+      "downloadingTooltip": "Завантаження оновлення {version}… Натисніть, щоб переглянути прогрес.",
+      "hideInBackground": "Продовжити у фоні",
+      "readyTitle": "Оновлення готове до встановлення",
+      "readyDescription": "Версію {version} завантажено та перевірено. Перезапустіть GSM зараз, щоб одразу застосувати її.",
+      "readyTooltip": "Оновлення {version} завантажено та готове. Натисніть, щоб перезапустити та встановити.",
+      "restartToUpdate": "Перезапустити для оновлення",
+      "restarting": "Перезапуск…",
+      "restartingTitle": "Перезапуск для оновлення…",
+      "restartingDescription": "Закриття служб GSM та запуск інсталятора…",
+      "downloadFailed": "Не вдалося завантажити оновлення. Перевірте з’єднання та спробуйте ще раз."
     },
     "stats": {
       "loading": "Очікування завантаження статистики GSM..."
@@ -1841,6 +2004,10 @@
       "startMinimized": "Запускати консоль згорнутою:",
       "runOverlayOnStartup": "Запускати оверлей при старті:",
       "quitOnWindowClose": "Виходити з GSM під час закриття вікна:",
+      "windowCloseAction": "Дія при закритті вікна:",
+      "windowCloseActionAsk": "Запитувати щоразу",
+      "windowCloseActionTray": "Згорнути в системний трей",
+      "windowCloseActionQuit": "Вийти з GSM",
       "textCaptureWizard": "Показувати майстер захоплення тексту після налаштування захоплення:"
     },
     "visibility": {
@@ -1850,7 +2017,8 @@
       "tabStats": "Статистика",
       "tabPython": "Python",
       "tabConsole": "Консоль",
-      "statsTarget": "Ціль статистики:"
+      "statsTarget": "Ціль статистики:",
+      "statsView": "Типовий вигляд статистики:"
     },
     "updates": {
       "title": "Оновлення",
@@ -1874,7 +2042,8 @@
       "releaseNotesUnavailable": "Нотатки релізу для вибраного оновлення недоступні.",
       "updateNow": "Оновити зараз",
       "updating": "Оновлення...",
-      "unknown": "Невідомо"
+      "unknown": "Невідомо",
+      "readyToInstall": "Готово до встановлення"
     },
     "backup": {
       "title": "Резервна копія та відновлення",
@@ -3344,9 +3513,11 @@
     },
     "noDefinition": "Визначень не знайдено. Виділіть слово або відкрийте словник.",
     "openDictionary": "Відкрити словник і створити картку",
-    "selected": "Вибрано для карток: {count}",
+    "selectedOne": "Створіть картку через Yomitan, щоб додати {count} рядок",
+    "selected": "Створіть картку через Yomitan, щоб додати рядків: {count}",
     "clearSelection": "Очистити",
     "createMedia": "Створити медіа",
+    "createMediaTooltip": "Створити папку з медіа без картки Anki",
     "sessionStats": {
       "label": "Сесія",
       "ariaLabel": "Статистика поточної сесії",
@@ -3360,14 +3531,148 @@
       "tooltipCardOne": "Створено {count} картку",
       "tooltipCards": "Створено карток: {count}"
     },
-    "following": "Стеження за новими",
-    "follow": "До найновішого",
-    "newLines": "Нових рядків: {count}",
     "requested": "Запит надіслано до GSM.",
     "clipSaved": "Кліп збережено на потім.",
     "audioError": "Не вдалося відтворити аудіо. Спробуйте, поки речення доступне в буфері повтору.",
     "audioTimeout": "Підготовка аудіо тривала надто довго. Перевірте запис повторів OBS.",
     "actionFailed": "Не вдалося виконати дію.",
     "historyUnavailable": "Не вдалося зберегти історію читання на цьому пристрої."
+  },
+  "stats": {
+    "loading": "Завантаження статистики…",
+    "waiting": "Очікування завантаження статистики GSM…",
+    "stale": "Не вдалося оновити статистику. Показано останні завантажені дані, поки GSM повторює спробу.",
+    "toolbar": {
+      "view": "Вигляд статистики",
+      "desktop": "Десктоп",
+      "web": "Веб-застосунок",
+      "temporary": "Показується, доки ви не залишите цю вкладку.",
+      "makeDefault": "Зробити типовим",
+      "refresh": "Оновити статистику",
+      "openBrowser": "Відкрити в браузері"
+    },
+    "settings": {
+      "title": "Налаштування статистики",
+      "defaultView": "Відкривати вкладку статистики з",
+      "desktopOption": "Десктопна статистика",
+      "desktopHint": "Вбудований огляд, теплова карта та статистика читання",
+      "webOption": "Веб-застосунок",
+      "webHint": "Повний веб-застосунок статистики в цій вкладці",
+      "webPage": "Сторінка веб-застосунку"
+    },
+    "duration": {
+      "minutes": "{m} хв",
+      "hours": "{h} год",
+      "hoursMinutes": "{h} год {m} хв"
+    },
+    "units": {
+      "perHour": "{value}/год",
+      "characters": "{value} символів"
+    },
+    "game": {
+      "current": "Зараз читаєте",
+      "lastPlayed": "Остання гра",
+      "none": "Ігор ще немає. Почніть читати, і поточна гра з’явиться тут.",
+      "unknown": "Невідома гра",
+      "completed": "Завершено",
+      "completion": "Прогрес",
+      "completionValue": "{percent}% · {read} / {total}",
+      "characters": "Символи",
+      "time": "Час читання",
+      "speed": "Швидкість",
+      "cards": "Створено карток",
+      "started": "Початок",
+      "lastRead": "Останнє читання",
+      "showMore": "Показати більше",
+      "showLess": "Згорнути",
+      "recent": "Останні 30 днів"
+    },
+    "today": {
+      "title": "Сьогодні",
+      "characters": "Символи",
+      "time": "Час",
+      "speed": "Швидкість",
+      "sessions": "Сесії"
+    },
+    "heatmap": {
+      "label": "Активність читання",
+      "dayStreak": "днів поспіль",
+      "longest": "Найдовша",
+      "days": "{count} дн.",
+      "daysRead": "Днів читання",
+      "metric": "Показник",
+      "pastYear": "Останній рік",
+      "older": "Раніше",
+      "newer": "Пізніше",
+      "summaryPast": "{count} днів читання за останні {weeks} тижнів",
+      "summaryYear": "{count} днів читання у {year}",
+      "less": "Менше",
+      "more": "Більше",
+      "cellTitle": "{date}: {chars} символів · {time}",
+      "cellEmpty": "{date}: без читання"
+    },
+    "metric": {
+      "characters": "Символи",
+      "time": "Час"
+    },
+    "range": {
+      "label": "Період",
+      "groupCalendar": "Календарний",
+      "groupRolling": "Ковзний",
+      "today": "Сьогодні",
+      "thisWeek": "Цей тиждень",
+      "thisMonth": "Цей місяць",
+      "thisYear": "Цей рік",
+      "week": "Останні 7 днів",
+      "month": "Останні 30 днів",
+      "year": "Останні 365 днів",
+      "all": "Увесь час",
+      "custom": "Вибрати дати",
+      "customOption": "Довільний період",
+      "from": "З",
+      "to": "По",
+      "titleToday": "Сьогодні",
+      "titleThisWeek": "Цей тиждень",
+      "titleThisMonth": "Цей місяць",
+      "titleThisYear": "Цей рік",
+      "titleWeek": "Останні 7 днів",
+      "titleMonth": "Останні 30 днів",
+      "titleYear": "Останні 365 днів",
+      "titleAll": "Увесь час",
+      "titleCustom": "{start} – {end}",
+      "empty": "За цей період читання не зафіксовано.",
+      "breakdownError": "Не вдалося завантажити цю розбивку."
+    },
+    "cards": {
+      "characters": "Символи",
+      "time": "Час читання",
+      "speed": "Швидкість",
+      "speedSub": "символів за годину",
+      "daysRead": "Днів читання",
+      "daysReadSub": "з {total} днів",
+      "perReadDay": "{value} на день читання"
+    },
+    "charts": {
+      "perDay": "за день",
+      "perWeek": "за тиждень",
+      "perMonth": "за місяць",
+      "speed": "Швидкість",
+      "speedOverall": "{value}/год загалом",
+      "timeOfDay": "Час доби",
+      "mostlyAround": "Переважно близько {hour}",
+      "noHourly": "Даних про час доби за цей період ще немає.",
+      "today": "Сьогодні",
+      "barTitle": "{label}: {value}"
+    },
+    "games": {
+      "title": "Ігри",
+      "count": "Ігор: {count}",
+      "empty": "За цей період ігор не читали.",
+      "game": "Гра",
+      "characters": "Символи",
+      "time": "Час",
+      "speed": "Швидкість",
+      "lastRead": "Останнє читання"
+    }
   }
 }

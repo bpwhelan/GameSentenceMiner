@@ -290,6 +290,11 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "vnGuideRoute": "",
         "vnGuideMode": "auto",
         "vnGuideDisplayStyle": "card",
+        "vnGuideFollowWindow": true,
+        "vnGuideScaleWithWindow": true,
+        "vnGuideAnchor": "top-left",
+        "vnGuideCustomX": 0.0,
+        "vnGuideCustomY": 0.0,
         "vnGuideAutoAdvance": true,
         "vnGuideClickThroughOnChoice": true,
         "vnGuideToggleHotkey": "Alt+Shift+G",
@@ -301,6 +306,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "showFurigana": false,
         "hideFuriganaOnStartup": false,
         "hideFuriganaAfterSeconds": 0,
+        "furiganaWordFilter": "all",
         "furiganaScale": 0.55,
         "furiganaYOffset": -2,
         "jitenHighlightOffsetY": 3,
@@ -330,6 +336,8 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "liveStatsLayoutV2": "one-line",
         "liveStatsAutoHideSeconds": 5,
         "liveStatsPositionMode": "active-window",
+        "liveStatsAnchor": "top-right",
+        "liveStatsScaleWithWindow": true,
         "liveStatsVisibilityMode": "all",
         "overlayGoals": Value::Object(Map::new()),
         "pomodoroEnabled": false,
@@ -762,6 +770,18 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
         )),
     );
     settings.insert(
+        "liveStatsAnchor".into(),
+        json!(norm_enum(
+            settings.get("liveStatsAnchor"),
+            &["top-left", "top-right", "bottom-left", "bottom-right"],
+            "top-right"
+        )),
+    );
+    settings.insert(
+        "liveStatsScaleWithWindow".into(),
+        json!(norm_bool(settings.get("liveStatsScaleWithWindow"), true)),
+    );
+    settings.insert(
         "liveStatsVisibilityMode".into(),
         json!(norm_enum(
             settings.get("liveStatsVisibilityMode"),
@@ -834,6 +854,14 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
             0,
             0,
             60
+        )),
+    );
+    settings.insert(
+        "furiganaWordFilter".into(),
+        json!(norm_enum(
+            settings.get("furiganaWordFilter"),
+            &["all", "not-known", "new-and-due", "new", "highlighted"],
+            "all"
         )),
     );
     settings.insert(
@@ -951,6 +979,30 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
     {
         settings.insert("vnGuideDisplayStyle".into(), json!("card"));
     }
+    settings.insert(
+        "vnGuideFollowWindow".into(),
+        json!(norm_bool(settings.get("vnGuideFollowWindow"), true)),
+    );
+    settings.insert(
+        "vnGuideScaleWithWindow".into(),
+        json!(norm_bool(settings.get("vnGuideScaleWithWindow"), true)),
+    );
+    settings.insert(
+        "vnGuideAnchor".into(),
+        json!(norm_enum(
+            settings.get("vnGuideAnchor"),
+            &["top-left", "top-right", "bottom-left", "bottom-right", "custom"],
+            "top-left"
+        )),
+    );
+    settings.insert(
+        "vnGuideCustomX".into(),
+        json!(clamp_f64(settings.get("vnGuideCustomX"), 0.0, 0.0, 1.0)),
+    );
+    settings.insert(
+        "vnGuideCustomY".into(),
+        json!(clamp_f64(settings.get("vnGuideCustomY"), 0.0, 0.0, 1.0)),
+    );
     initialize_guide_scenes(settings);
     normalize_profiles_container(settings, &defaults);
     *settings != before
@@ -1406,6 +1458,35 @@ mod tests {
             normalize_user_settings(&mut settings, 7275);
             assert_eq!(settings[key], expected);
         }
+    }
+
+    #[test]
+    fn furigana_word_filter_defaults_normalizes_and_scopes_per_profile() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings = load_settings_from_disk(directory.path(), 7275);
+        assert_eq!(settings["furiganaWordFilter"], json!("all"));
+
+        for (raw, expected) in [
+            ("NEW", "new"),
+            ("not-known", "not-known"),
+            ("new-and-due", "new-and-due"),
+            ("highlighted", "highlighted"),
+            ("bogus", "all"),
+        ] {
+            settings.insert("furiganaWordFilter".into(), json!(raw));
+            normalize_user_settings(&mut settings, 7275);
+            assert_eq!(settings["furiganaWordFilter"], json!(expected));
+        }
+
+        settings.insert("furiganaWordFilter".into(), json!("new"));
+        save_settings_atomic(directory.path(), &settings).unwrap();
+        assert_eq!(
+            load_settings_from_disk(directory.path(), 7275)["furiganaWordFilter"],
+            json!("new")
+        );
+
+        let profile = build_profile_snapshot(&settings);
+        assert_eq!(profile["furiganaWordFilter"], json!("new"));
     }
 
     #[test]

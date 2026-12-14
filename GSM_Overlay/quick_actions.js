@@ -21,8 +21,22 @@
     ...STUDY_ACTIONS,
   ];
   const known = new Set(ACTIONS.map(action => action.id));
+  const QUICK_ACTIONS_SCALE_REF_WIDTH = 2560;
+  const QUICK_ACTIONS_SCALE_REF_HEIGHT = 1440;
+  const QUICK_ACTIONS_MIN_SCALE = 0.60;
+  const QUICK_ACTIONS_MAX_SCALE = 1.00;
   function normalizeActions(actions) {
     return Array.isArray(actions) ? [...new Set(actions.filter(id => known.has(id)))] : [...DEFAULT_ACTIONS];
+  }
+  function computeQuickActionsScale(width, height) {
+    const w = Number(width);
+    const h = Number(height);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      return QUICK_ACTIONS_MAX_SCALE;
+    }
+    const raw = Math.min(w / QUICK_ACTIONS_SCALE_REF_WIDTH, h / QUICK_ACTIONS_SCALE_REF_HEIGHT);
+    const clamped = Math.min(QUICK_ACTIONS_MAX_SCALE, Math.max(QUICK_ACTIONS_MIN_SCALE, raw));
+    return Math.round(clamped * 100) / 100;
   }
 
   class QuickActions {
@@ -40,7 +54,27 @@
       this.busy = false;
       this.generation = 0;
       this.status = '';
+      this.viewportBounds = null;
+      this.scale = QUICK_ACTIONS_MAX_SCALE;
       this.preventNativeKeyAction = event => { if (this.isOpen) event.preventDefault(); };
+    }
+
+    setViewportBounds(bounds) {
+      const w = Number(bounds?.width);
+      const h = Number(bounds?.height);
+      this.viewportBounds = (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0)
+        ? { width: w, height: h }
+        : null;
+      this.applyScale();
+    }
+
+    applyScale() {
+      const view = this.document?.defaultView;
+      const width = this.viewportBounds?.width || view?.innerWidth;
+      const height = this.viewportBounds?.height || view?.innerHeight;
+      this.scale = computeQuickActionsScale(width, height);
+      this.root?.style?.setProperty('--gsm-quick-actions-scale', String(this.scale));
+      return this.scale;
     }
 
     configure({ actions, question, hints } = {}) {
@@ -175,6 +209,7 @@
         this.root.setAttribute('role', 'dialog'); this.root.setAttribute('aria-label', 'Quick actions');
         this.document.body.appendChild(this.root);
       }
+      this.applyScale();
       this.root.replaceChildren();
       const make = (tag, className, text) => {
         const element = this.document.createElement(tag); element.className = className;
@@ -212,5 +247,16 @@
       this.root.append(make('footer', '', this.hints || 'D-pad / stick: move · Confirm: select · Back: return'));
     }
   }
-  return { QuickActions, ACTIONS, STUDY_ACTIONS, DEFAULT_ACTIONS, normalizeActions };
+  return {
+    QuickActions,
+    ACTIONS,
+    STUDY_ACTIONS,
+    DEFAULT_ACTIONS,
+    normalizeActions,
+    computeQuickActionsScale,
+    QUICK_ACTIONS_SCALE_REF_WIDTH,
+    QUICK_ACTIONS_SCALE_REF_HEIGHT,
+    QUICK_ACTIONS_MIN_SCALE,
+    QUICK_ACTIONS_MAX_SCALE,
+  };
 }));

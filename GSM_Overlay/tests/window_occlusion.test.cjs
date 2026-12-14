@@ -250,3 +250,47 @@ test('revealing deferred furigana applies coverage after its layer becomes visib
   c.window.updateFuriganaVisibilityState();
   assert.equal(c.hidden(reading), true);
 });
+
+test('overlay HUD elements hide only when covered, without reporting text coverage', t => {
+  const c = setup(t);
+  const messages = [];
+  c.window.ipcRenderer = { send: (...args) => messages.push(args) };
+  const makeHud = (id, left, top) => {
+    const node = c.window.document.createElement('section');
+    node.id = id;
+    node.getBoundingClientRect = () => ({ left, top, right: left + 120, bottom: top + 30, width: 120, height: 30 });
+    c.window.document.body.appendChild(node);
+    return node;
+  };
+  const liveStats = makeHud('gsm-live-stats', 100, 100);
+  const gamepadStatus = makeHud('gamepad-status', 400, 500);
+  const loading = makeHud('loading-indicator', 100, 100);
+  const modeIndicator = makeHud('gamepad-mode-indicator', 100, 100);
+  const manualBanner = makeHud('manual-mode-recommendation', 400, 500);
+  const sudachiNotice = makeHud('sudachi-setup-notice', 100, 100);
+  const floatingBox = makeHud('main-box', 100, 100);
+
+  c.update([{ ...c.cover, hwnd: 99, pid: 7, executable: 'GameSentenceMiner.exe' }]);
+  for (const node of [liveStats, loading, modeIndicator, sudachiNotice]) {
+    assert.equal(c.hidden(node), true);
+  }
+  for (const node of [gamepadStatus, manualBanner, floatingBox]) {
+    assert.equal(c.hidden(node), false);
+  }
+  assert.equal(messages.length, 0);
+
+  // Moving the live stats widget out from under the covering window reveals it on single-node refresh.
+  const otherBox = c.box(500, 500);
+  const readsBefore = c.reads;
+  liveStats.getBoundingClientRect = () => ({ left: 500, top: 100, right: 620, bottom: 130, width: 120, height: 30 });
+  c.controller.refresh(liveStats);
+  assert.equal(c.hidden(liveStats), false);
+  assert.equal(c.reads, readsBefore);
+  assert.equal(c.hidden(otherBox), false);
+
+  // Disabling hideCoveredText restores covered HUD elements immediately.
+  c.controller.setHideCoveredText(false);
+  for (const node of [loading, modeIndicator, sudachiNotice]) {
+    assert.equal(c.hidden(node), false);
+  }
+});

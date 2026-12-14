@@ -4,7 +4,7 @@ import path from "node:path";
 
 const DEFAULT_REPO = "bpwhelan/GameSentenceMiner";
 
-export const windowsMigrationNotice = "Upgrading from Electron on Windows? GSM now uses Tauri. This is a major rewrite maintained by one developer, and some workflows may still have rough edges. After the download, choose Yes to back up your database and settings and install the new GSM alongside Electron. Choose No to keep using Electron. Your games and mining history use the same data folder.";
+export const windowsMigrationNotice = "Upgrading from Electron? GSM now uses Tauri. This is a major rewrite maintained by one developer, and some workflows may still have rough edges. If you are not ready to switch yet, skip this update for now. On Windows, choosing Yes after the download backs up your database and settings and replaces the Electron app with the new Tauri desktop while keeping your existing data folder; choosing No cancels and keeps you on Electron.";
 
 function parseArgs(argv) {
   const args = {

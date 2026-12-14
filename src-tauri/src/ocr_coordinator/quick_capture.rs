@@ -32,13 +32,16 @@ pub(super) async fn open(app: &AppHandle, title: &str) -> Result<Value, String> 
     let token = desktop.register_window(LABEL, "ocr-quick-capture");
     let preload =
         crate::overlay_preload::render_desktop_window_preload(&token, Some(&theme_for_app(app)));
-    builder
+    let window = builder
         .initialization_script(preload)
         .build()
         .map_err(|err| {
             desktop.unregister_window(LABEL);
             err.to_string()
         })?;
+    if std::env::var_os("GSM_SMOKE_TEST").is_none() {
+        let _ = focus_window(&window);
+    }
     Ok(Value::Null)
 }
 

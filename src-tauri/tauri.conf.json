@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "GSM",
+  "productName": "GameSentenceMiner",
   "version": "2026.11.0",
   "identifier": "com.beangate.gamesentenceminer",
   "build": {

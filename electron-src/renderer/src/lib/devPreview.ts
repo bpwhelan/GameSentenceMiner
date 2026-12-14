@@ -380,6 +380,7 @@ export function installDevPreviewBridge(): void {
         return undefined as T;
       }
       if (channel === 'game-launcher.getOptions') return gameLaunchOptions as T;
+      if (channel === 'game-launcher.getStatus') return { running: previewParameters.get('gameRunning') === '1' } as T;
       if (channel === 'game-launcher.detect') return 'C:\\Games\\Agent Preview\\game.exe' as T;
       if (channel === 'game-launcher.save') {
         gameLaunchOptions = normalizeGameLaunchOptions(args[1]);

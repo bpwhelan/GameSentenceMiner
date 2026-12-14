@@ -124,15 +124,13 @@
   },
   "icons/gsm_jacked.ico": {
     "source": "electron-src/assets/gsm_jacked.ico",
-    "bytes": 218870,
-    "sha256": "c0330b46d573db50641e2ff0a6200d7129e6a405d177d68a6a91a7c663d7b7a5",
-    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/cc3e429e39c4cce0bf3341910ed53f495571961e/electron-src/assets/gsm_jacked.ico"
+    "bytes": 198833,
+    "sha256": "754d45de2da1c2a4ae97dc58059e266cb9e41ab5cab91071c7cd22981f6f50ea"
   },
   "icons/gsm_jacked.png": {
     "source": "electron-src/assets/gsm_jacked.png",
-    "bytes": 1925924,
-    "sha256": "00665600ebcac21bfb85426b556d4b7dfbd8baf44e47cc891ae3e92d299c9da5",
-    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/cc3e429e39c4cce0bf3341910ed53f495571961e/electron-src/assets/gsm_jacked.png"
+    "bytes": 1439834,
+    "sha256": "bf18ffbbb75146a1ab9ff48a536732aa8e1dbb64a5a5e3c7f52a9c66a3f72a43"
   },
   "icons/gsm_rare.ico": {
     "source": "electron-src/assets/gsm_rare.ico",

@@ -67,6 +67,10 @@ impl Selector {
     }
 }
 
+pub(super) fn is_browser_executable(path: &str) -> bool {
+    browser(&executable_name(path))
+}
+
 #[cfg(windows)]
 pub(super) fn is_browser_window(path: &str, browser_source: bool) -> bool {
     // Chromium-based games can share the browser window class.

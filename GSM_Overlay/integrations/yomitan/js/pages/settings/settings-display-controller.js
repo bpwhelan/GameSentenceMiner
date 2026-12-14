@@ -17,12 +17,17 @@
  */
 
 import {SettingsDisplayController as UpstreamSettingsDisplayController} from './settings-display-controller.upstream.js';
+import {GsmOverlayInsidePopupProfileController} from './gsm-overlay-inside-popup-profile-controller.js';
 import {GsmOverlayRecommendedSettingsController} from './gsm-overlay-recommended-settings-controller.js';
 
 export class SettingsDisplayController extends UpstreamSettingsDisplayController {
     async prepare() {
         await super.prepare();
-        if (!document.getElementById('gsm-overlay-recommended-settings-open-button')) return;
-        await new GsmOverlayRecommendedSettingsController(this._settingsController, this._modalController).prepare();
+        if (document.getElementById('gsm-overlay-inside-popup-profile-open-button')) {
+            new GsmOverlayInsidePopupProfileController(this._settingsController, this._modalController).prepare();
+        }
+        if (document.getElementById('gsm-overlay-recommended-settings-open-button')) {
+            await new GsmOverlayRecommendedSettingsController(this._settingsController, this._modalController).prepare();
+        }
     }
 }

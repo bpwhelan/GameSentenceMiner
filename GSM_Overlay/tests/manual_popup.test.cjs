@@ -5,7 +5,20 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { between } = require('./helpers/overlay-startup.cjs');
-const { createManualHotkeyController } = require('../manual_hotkey_controller');
+
+function createTestHotkeyHost({ mode, isPopupShowing, onStateChange }) {
+  let active = false;
+  let waitingForPopupClose = false;
+  const setActive = next => { if (active !== next) { active = next; onStateChange({ isActive: active }); } };
+  return {
+    handlePress() { waitingForPopupClose = false; setActive(mode === 'toggle' ? !active : true); },
+    handleRelease() {
+      if (mode === 'hold') { setActive(false); }
+      else if (mode === 'hybrid') { if (isPopupShowing()) waitingForPopupClose = true; else setActive(false); }
+    },
+    handlePopupClosed() { if (waitingForPopupClose && !isPopupShowing()) { waitingForPopupClose = false; setActive(false); } },
+  };
+}
 
 const renderer = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 
@@ -102,7 +115,7 @@ function setup(reader, inactiveBehavior = 'hide-overlay', mode = 'toggle') {
     between(renderer, "  ipcRenderer.on('show-overlay-hotkey'", '  // Dedicated AFK hide channel'),
     between(renderer, "  ipcRenderer.on('overlay-capture-state'", "  ipcRenderer.on('gamepad-input-test-active'"),
   ].join('\n'), context);
-  const hotkey = createManualHotkeyController({
+  const hotkey = createTestHotkeyHost({
     mode,
     isPopupShowing: () => context.yomitanShowing,
     onStateChange: state => listeners.get('show-overlay-hotkey')({}, state.isActive),

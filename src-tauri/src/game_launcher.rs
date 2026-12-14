@@ -41,6 +41,12 @@ pub struct GameLaunchCommand {
     pub cwd: String,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameLaunchStatus {
+    pub running: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameLaunchResult {
@@ -309,12 +315,292 @@ pub fn build_game_launch_command(
 #[derive(Default)]
 struct LauncherState {
     generations: HashMap<String, u64>,
+    executable_paths: HashMap<String, String>,
     launching: HashSet<String>,
     stopped: bool,
 }
 
 #[derive(Clone, Default)]
 pub struct GameLauncher(Arc<Mutex<LauncherState>>);
+
+fn cache_executable_path(app: &tauri::AppHandle, scene_id: &str, expected_gen: u64, path: &str) {
+    if let Some(gl) = app.try_state::<GameLauncher>() {
+        let mut guard = gl.0.lock().unwrap();
+        let current_gen = guard.generations.get(scene_id).copied().unwrap_or(0);
+        if current_gen == expected_gen {
+            guard
+                .executable_paths
+                .insert(scene_id.to_owned(), path.to_owned());
+        }
+    }
+}
+
+fn legacy_yuzu_emu_path(app: &tauri::AppHandle, scene_id: &str) -> Option<String> {
+    let prefs = gsm_settings::preferences::Preferences::new(
+        &crate::desktop_services::paths_for(app).active,
+    );
+    let config = prefs.get("yuzu").ok().flatten()?;
+    let emu_path = config
+        .get("emuPath")
+        .and_then(Value::as_str)?
+        .trim()
+        .to_owned();
+    if emu_path.is_empty() {
+        return None;
+    }
+    let has_scene = config
+        .get("games")
+        .and_then(Value::as_array)?
+        .iter()
+        .any(|game| game["scene"]["id"].as_str() == Some(scene_id));
+    has_scene.then_some(emu_path)
+}
+
+fn cached_executable_path(app: &tauri::AppHandle, scene_id: &str) -> String {
+    let expected_gen = if let Some(gl) = app.try_state::<GameLauncher>() {
+        let guard = gl.0.lock().unwrap();
+        if let Some(path) = guard.executable_paths.get(scene_id) {
+            return path.clone();
+        }
+        guard.generations.get(scene_id).copied().unwrap_or(0)
+    } else {
+        0
+    };
+    let path = load_profile(app, scene_id)
+        .map(|opts| opts.executable_path)
+        .filter(|path| !path.is_empty())
+        .or_else(|| legacy_yuzu_emu_path(app, scene_id))
+        .unwrap_or_default();
+    cache_executable_path(app, scene_id, expected_gen, &path);
+    path
+}
+
+fn normalize_win_path(path: &Path) -> String {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let raw = resolved.to_string_lossy();
+    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(local) = raw.strip_prefix(r"\\?\") {
+        local.to_owned()
+    } else {
+        raw.into_owned()
+    };
+    stripped.replace('\\', "/").to_lowercase()
+}
+
+fn session_path_conflicts(configured_exe: &str, session_process_path: &str) -> bool {
+    let configured = configured_exe.trim();
+    let observed = session_process_path.trim();
+    if !is_win_absolute(configured) || !is_win_absolute(observed) {
+        return false;
+    }
+    let configured_name = win_basename_lower(configured);
+    let observed_name = win_basename_lower(observed);
+    if configured_name.is_empty() || configured_name != observed_name {
+        return false;
+    }
+    normalize_win_path(Path::new(configured)) != normalize_win_path(Path::new(observed))
+}
+
+fn session_shows_game_running(
+    session: &Value,
+    scene_id: &str,
+    configured_exe: &str,
+    window_alive: impl FnOnce(u64, u32) -> bool,
+) -> bool {
+    if session["scene_id"].as_str() != Some(scene_id)
+        || session["connected"] != true
+        || session["remote_capture"] == true
+        || session["capture_kind"].as_str() != Some("window")
+        || session["active"] != true
+        || session["window_state"]["data"].as_str() == Some("closed")
+    {
+        return false;
+    }
+    if session_path_conflicts(
+        configured_exe,
+        session["process_path"].as_str().unwrap_or(""),
+    ) {
+        return false;
+    }
+    if let (Some(hwnd), Some(pid)) = (
+        session["target_id"].as_u64(),
+        session["target_pid"]
+            .as_u64()
+            .and_then(|p| u32::try_from(p).ok())
+            .filter(|&p| p > 0),
+    ) {
+        return window_alive(hwnd, pid);
+    }
+    session["obs_fallback_available"] == true
+}
+
+#[cfg(windows)]
+fn window_belongs_to_pid(hwnd: u64, expected_pid: u32) -> bool {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow},
+    };
+    let Ok(raw) = usize::try_from(hwnd) else {
+        return false;
+    };
+    let handle = HWND(raw as *mut _);
+    let mut pid = 0u32;
+    unsafe {
+        if !IsWindow(Some(handle)).as_bool() {
+            return false;
+        }
+        GetWindowThreadProcessId(handle, Some(&mut pid));
+        pid == expected_pid
+    }
+}
+
+#[cfg(not(windows))]
+fn window_belongs_to_pid(_hwnd: u64, _expected_pid: u32) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn process_matches_target(pid: u32, normalized_target: &str) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::{
+        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, STILL_ACTIVE},
+        System::Threading::{
+            GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    };
+
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(handle, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
+        let matched = if alive {
+            let mut stack = [0u16; 1024];
+            let mut len = stack.len() as u32;
+            let image = match QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(stack.as_mut_ptr()),
+                &mut len,
+            ) {
+                Ok(()) => Some(PathBuf::from(String::from_utf16_lossy(
+                    &stack[..len as usize],
+                ))),
+                Err(err) if err.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult() => {
+                    let mut heap = vec![0u16; 32768];
+                    let mut heap_len = heap.len() as u32;
+                    QueryFullProcessImageNameW(
+                        handle,
+                        PROCESS_NAME_WIN32,
+                        PWSTR(heap.as_mut_ptr()),
+                        &mut heap_len,
+                    )
+                    .ok()
+                    .map(|()| PathBuf::from(String::from_utf16_lossy(&heap[..heap_len as usize])))
+                }
+                Err(_) => None,
+            };
+            image.is_some_and(|path| normalize_win_path(&path) == normalized_target)
+        } else {
+            false
+        };
+        let _ = CloseHandle(handle);
+        matched
+    }
+}
+
+#[cfg(windows)]
+fn is_executable_running(executable_path: &str) -> bool {
+    use windows::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+
+    let target_path = Path::new(executable_path);
+    let Some(expected_name) = target_path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if expected_name.is_empty() {
+        return false;
+    }
+    let normalized_target = normalize_win_path(target_path);
+
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = false;
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                let len = entry
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                if name.eq_ignore_ascii_case(expected_name) {
+                    let pid = entry.th32ProcessID;
+                    if pid != 0 && process_matches_target(pid, &normalized_target) {
+                        found = true;
+                        break;
+                    }
+                }
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+        found
+    }
+}
+
+#[cfg(not(windows))]
+fn is_executable_running(_executable_path: &str) -> bool {
+    false
+}
+
+pub async fn get_status(app: &tauri::AppHandle, scene_id_raw: &str) -> GameLaunchStatus {
+    if !cfg!(windows) {
+        return GameLaunchStatus { running: false };
+    }
+    let Ok(scene_id) = validate_scene_id(scene_id_raw) else {
+        return GameLaunchStatus { running: false };
+    };
+    let executable_path = cached_executable_path(app, &scene_id);
+    if let Some(obs) = app.try_state::<crate::obs::Obs>() {
+        let session = obs.game_session();
+        if session_shows_game_running(
+            &session,
+            &scene_id,
+            &executable_path,
+            window_belongs_to_pid,
+        ) {
+            return GameLaunchStatus { running: true };
+        }
+    }
+    if is_win_absolute(&executable_path) && !crate::obs::is_browser_executable(&executable_path) {
+        let matched =
+            tauri::async_runtime::spawn_blocking(move || is_executable_running(&executable_path))
+                .await
+                .unwrap_or(false);
+        return GameLaunchStatus { running: matched };
+    }
+    GameLaunchStatus { running: false }
+}
 
 pub fn start(app: &tauri::AppHandle) {
     if !cfg!(windows) || std::env::var_os("GSM_SMOKE_TEST").is_some() {
@@ -449,15 +735,6 @@ pub async fn get_options(app: &tauri::AppHandle, scene_id_raw: &str) -> GameLaun
     let Ok(scene_id) = validate_scene_id(scene_id_raw) else {
         return GameLaunchOptions::default();
     };
-    let saved = load_profile(app, &scene_id);
-    if let Some(opts) = &saved {
-        if !opts.executable_path.is_empty() {
-            return opts.clone();
-        }
-    }
-    if let Some(yuzu) = legacy_yuzu_defaults(app, &scene_id) {
-        return yuzu;
-    }
     let gen = app
         .state::<GameLauncher>()
         .0
@@ -467,13 +744,26 @@ pub async fn get_options(app: &tauri::AppHandle, scene_id_raw: &str) -> GameLaun
         .get(&scene_id)
         .copied()
         .unwrap_or(0);
+    let saved = load_profile(app, &scene_id);
+    if let Some(opts) = &saved {
+        if !opts.executable_path.is_empty() {
+            cache_executable_path(app, &scene_id, gen, &opts.executable_path);
+            return opts.clone();
+        }
+    }
+    if let Some(yuzu) = legacy_yuzu_defaults(app, &scene_id) {
+        cache_executable_path(app, &scene_id, gen, &yuzu.executable_path);
+        return yuzu;
+    }
     let detected = if cfg!(windows) {
         detect_executable(app, &scene_id).await
     } else {
         None
     };
     let Some(path) = detected else {
-        return saved.unwrap_or_default();
+        let opts = saved.unwrap_or_default();
+        cache_executable_path(app, &scene_id, gen, &opts.executable_path);
+        return opts;
     };
     // Guard against concurrent manual save while detection was in flight.
     let current_gen = app
@@ -491,6 +781,7 @@ pub async fn get_options(app: &tauri::AppHandle, scene_id_raw: &str) -> GameLaun
     let mut merged = saved.unwrap_or_default();
     merged.executable_path = path;
     let _ = save_profile(app, &scene_id, &merged);
+    cache_executable_path(app, &scene_id, gen, &merged.executable_path);
     merged
 }
 
@@ -505,13 +796,15 @@ pub fn save_options(
     let scene_id = validate_scene_id(scene_id_raw)?;
     let options = normalize_options(raw);
     let _ = build_game_launch_command(&options)?;
-    {
+    let next_gen = {
         let gl = app.state::<GameLauncher>();
         let mut guard = gl.0.lock().unwrap();
         let next = guard.generations.get(&scene_id).copied().unwrap_or(0) + 1;
         guard.generations.insert(scene_id.clone(), next);
-    }
+        next
+    };
     save_profile(app, &scene_id, &options).map_err(LaunchError::failed)?;
+    cache_executable_path(app, &scene_id, next_gen, &options.executable_path);
     Ok(options)
 }
 
@@ -821,6 +1114,10 @@ pub async fn handle_ipc(
             let options = get_options(app, scene_id).await;
             serde_json::to_value(options).map_err(|e| e.to_string())
         }
+        "game-launcher.getStatus" => {
+            let status = get_status(app, scene_id).await;
+            serde_json::to_value(status).map_err(|e| e.to_string())
+        }
         "game-launcher.detect" => {
             if !cfg!(windows) {
                 return Ok(Value::Null);
@@ -944,6 +1241,138 @@ mod tests {
             ),
             Some(game)
         );
+    }
+
+    #[test]
+    fn session_running_check_respects_scene_capture_kind_liveness_and_paths() {
+        let base = json!({
+            "scene_id": "scene-a",
+            "connected": true,
+            "capture_kind": "window",
+            "active": true,
+            "target_id": 42,
+            "target_pid": 1234,
+            "process_path": r"C:\Games\GameA\Game.exe",
+            "window_state": { "data": "active" },
+            "obs_fallback_available": false,
+        });
+
+        assert!(session_shows_game_running(
+            &base,
+            "scene-a",
+            r"C:\Games\GameA\Game.exe",
+            |hwnd, pid| hwnd == 42 && pid == 1234
+        ));
+        assert!(session_shows_game_running(
+            &base,
+            "scene-a",
+            r"c:/games/gamea/game.exe",
+            |_, _| true
+        ));
+        assert!(session_shows_game_running(&base, "scene-a", "", |_, _| true));
+
+        let mut minimized = base.clone();
+        minimized["window_state"]["data"] = json!("minimized");
+        assert!(session_shows_game_running(
+            &minimized,
+            "scene-a",
+            r"C:\Games\GameA\Game.exe",
+            |_, _| true
+        ));
+
+        // Dead HWND or closed window state immediately reports not running.
+        assert!(!session_shows_game_running(
+            &base,
+            "scene-a",
+            r"C:\Games\GameA\Game.exe",
+            |_, _| false
+        ));
+        let mut closed = base.clone();
+        closed["window_state"]["data"] = json!("closed");
+        assert!(!session_shows_game_running(
+            &closed,
+            "scene-a",
+            r"C:\Games\GameA\Game.exe",
+            |_, _| true
+        ));
+
+        // Wrong scene, disconnected session, remote capture, or non-window capture.
+        assert!(!session_shows_game_running(&base, "scene-b", "", |_, _| true));
+        let mut disconnected = base.clone();
+        disconnected["connected"] = json!(false);
+        assert!(!session_shows_game_running(
+            &disconnected,
+            "scene-a",
+            "",
+            |_, _| true
+        ));
+        let mut remote = base.clone();
+        remote["remote_capture"] = json!(true);
+        assert!(!session_shows_game_running(
+            &remote,
+            "scene-a",
+            "",
+            |_, _| true
+        ));
+        for kind in ["obs", "display", "remote"] {
+            let mut non_window = base.clone();
+            non_window["capture_kind"] = json!(kind);
+            assert!(!session_shows_game_running(
+                &non_window,
+                "scene-a",
+                "",
+                |_, _| true
+            ));
+        }
+
+        // Same exe filename in another game folder must not falsely match.
+        assert!(!session_shows_game_running(
+            &base,
+            "scene-a",
+            r"C:\Games\GameB\Game.exe",
+            |_, _| true
+        ));
+        // A launcher stub configured with a different exe name still trusts the active scene window.
+        assert!(session_shows_game_running(
+            &base,
+            "scene-a",
+            r"C:\Games\GameA\Launcher.exe",
+            |_, _| true
+        ));
+
+        // OBS fallback (non-blank window capture without resolved HWND).
+        let mut fallback = base.clone();
+        fallback["target_id"] = Value::Null;
+        fallback["target_pid"] = Value::Null;
+        assert!(!session_shows_game_running(
+            &fallback,
+            "scene-a",
+            "",
+            |_, _| unreachable!()
+        ));
+        fallback["obs_fallback_available"] = json!(true);
+        assert!(session_shows_game_running(
+            &fallback,
+            "scene-a",
+            "",
+            |_, _| unreachable!()
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detects_running_windows_executable_by_exact_path() {
+        let current = std::env::current_exe().unwrap();
+        assert!(is_executable_running(&current.to_string_lossy()));
+
+        let same_name_elsewhere = Path::new(r"C:\DefinitelyMissingFolder")
+            .join(current.file_name().unwrap());
+        assert!(!is_executable_running(
+            &same_name_elsewhere.to_string_lossy()
+        ));
+        assert!(!is_executable_running(
+            r"C:\DefinitelyMissingFolder\no_such_game.exe"
+        ));
     }
 
     #[test]

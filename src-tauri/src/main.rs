@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod active_game;
+mod activity_feed;
 mod agent;
 mod agent_control;
 mod agent_scripts;
@@ -467,7 +468,11 @@ fn main() {
     let owotan_assets = assets.clone();
     let hachidori_assets = assets.clone();
     let jiten_assets = assets.clone();
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default()
+        // GSM does not consume Tao's raw DeviceEvent stream. Filtering them out avoids
+        // registering Windows WM_INPUT raw mouse/keyboard delivery on Tauri's main UI
+        // thread, which otherwise fires at 1000Hz+ whenever a GSM window is focused.
+        .device_event_filter(tauri::DeviceEventFilter::Always);
     if std::env::var_os("GSM_SMOKE_TEST").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             app_lifecycle::handle_single_instance(app, args);
@@ -475,6 +480,16 @@ fn main() {
     }
     if !window_platform::uses_wayland_shortcut_portal() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    }
+    #[cfg(windows)]
+    {
+        builder = builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("gsm-window-drag")
+                .on_webview_ready(|webview| {
+                    windows_input::optimize_drag(&webview.window());
+                })
+                .build(),
+        );
     }
     let application = builder
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -539,6 +554,7 @@ fn main() {
                         .map_err(std::io::Error::other)?;
                 }
             }
+            app.manage(activity_feed::ActivityFeed::default());
             app.manage(overlay::Overlay::new(app.handle().clone()));
             app.manage(ocr::Ocr::new(app.handle().clone()));
             app.manage(notification_audio::NotificationAudio::default());

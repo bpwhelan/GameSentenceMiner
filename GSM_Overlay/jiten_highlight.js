@@ -554,6 +554,7 @@
     configuredVisibleClasses = getVisibleClassesFromStyleConfig(config);
     if (enabled && parseContainer && currentLines) {
       mirrorHighlights();
+      notifyNavigationTokens();
     }
   }
 
@@ -714,6 +715,20 @@
     return enabled && available && (!currentLines || currentSignature !== lastParsedSignature);
   }
 
+  function hasParsedFrame(lines) {
+    if (!enabled || !available || !parseContainer || !currentLines ||
+        containerSignature !== currentSignature || lastParsedSignature !== currentSignature) {
+      return false;
+    }
+    if (Array.isArray(lines)) {
+      if (lines.length !== currentLines.length) return false;
+      for (let i = 0; i < lines.length; i++) {
+        if ((lines[i]?.text || '') !== (currentLines[i]?.text || '')) return false;
+      }
+    }
+    return parseContainer.querySelectorAll('.jiten-word').length > 0;
+  }
+
   function clearAllHighlights() {
     if (localParser) {
       localParseGeneration++;
@@ -786,6 +801,7 @@
 
     // Force a redraw even though the underlying text is unchanged.
     mirrorHighlights();
+    notifyNavigationTokens();
   }
 
   // Read the Reader's existing parse without issuing requests. Include hidden
@@ -816,6 +832,7 @@
     setVisible,
     subscribeNavigationTokens,
     isParsePending,
+    hasParsedFrame,
     getNavigationTokens,
     init,
     requestParse,

@@ -2255,6 +2255,9 @@ impl DictionaryManager {
             show,
         } = window;
         if let Some(existing) = app.get_webview_window(label) {
+            if show && std::env::var_os("GSM_SMOKE_TEST").is_none() {
+                let _ = crate::desktop_state::focus_window(&existing);
+            }
             return Ok(existing);
         }
         let desktop = app.state::<crate::desktop_state::DesktopState>();
@@ -2334,6 +2337,9 @@ impl DictionaryManager {
         #[cfg(windows)]
         if use_windows_native_extensions() {
             crate::jiten_webview::install(app, &window, label == EXTENSION_CONTROLLER_LABEL)?;
+        }
+        if focused {
+            let _ = crate::desktop_state::focus_window(&window);
         }
         let cleanup_app = app.clone();
         let cleanup_label = label.to_string();
@@ -3786,8 +3792,7 @@ impl DictionaryManager {
             extension_kind(&ext.name) != "jiten" || std::env::var_os("GSM_SMOKE_TEST").is_none();
         if let Some(win) = app.get_webview_window(&label) {
             if show {
-                let _ = win.show();
-                let _ = win.set_focus();
+                let _ = crate::desktop_state::focus_window(&win);
             }
             return Ok(());
         }
@@ -5261,5 +5266,49 @@ mod tests {
         let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
         assert_eq!(summary.entry_count, 501);
         eprintln!("[bench] dictionary_zip_inspect_501_entries ms={elapsed_ms:.3}");
+    }
+
+    #[test]
+    fn portable_dictionary_json_preserves_anki_field_order() {
+        let raw_message = r#"{"action":"modifySettings","params":{"targets":[{"action":"set","path":"anki.cardFormats[0].fields","value":{"Word":{"value":"{expression}","overwriteMode":"coalesce"},"Word Reading":{"value":"{reading}","overwriteMode":"coalesce"},"Sentence":{"value":"{sentence}","overwriteMode":"coalesce"},"Notes":{"value":"","overwriteMode":"coalesce"}}}]}}"#;
+        let parsed: Value = serde_json::from_str(raw_message).unwrap();
+        let fields = parsed["params"]["targets"][0]["value"].as_object().unwrap();
+        let keys: Vec<&str> = fields.keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["Word", "Word Reading", "Sentence", "Notes"]);
+
+        let reparsed: Value = serde_json::from_str(&parsed.to_string()).unwrap();
+        let roundtrip_keys: Vec<&str> = reparsed["params"]["targets"][0]["value"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            roundtrip_keys,
+            vec!["Word", "Word Reading", "Sentence", "Notes"]
+        );
+
+        let dir = TempDir::new().unwrap();
+        let mut storage = Map::new();
+        storage.insert("ankiFields".into(), Value::Object(fields.clone()));
+        let writer = DictionaryManager::default();
+        writer
+            .write_portable_storage(dir.path(), "yomitan", "local", &storage)
+            .unwrap();
+
+        let reader = DictionaryManager::default();
+        let loaded = reader
+            .read_portable_storage(dir.path(), "yomitan", "local")
+            .unwrap();
+        let loaded_keys: Vec<&str> = loaded["ankiFields"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            loaded_keys,
+            vec!["Word", "Word Reading", "Sentence", "Notes"]
+        );
     }
 }

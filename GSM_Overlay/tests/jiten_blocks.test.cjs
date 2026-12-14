@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const { detectTextBlocks } = require('../block_detection');
-const { JitenParseCache } = require('../jiten_cache');
 const { between } = require('./helpers/overlay-startup.cjs');
 
 const highlighterSource = fs.readFileSync(path.join(__dirname, '../jiten_highlight.js'), 'utf8');
@@ -127,30 +126,15 @@ test('changing a local source discards an in-flight parse from the old account',
   assert.equal(paragraphs()[0].querySelector('.mastered'), null);
 });
 
-test('detected multiline blocks reuse exact cached TextFeed paragraphs', async t => {
+test('detected multiline blocks group split OCR lines into joined reader paragraphs', async t => {
   const lines = [line('猫は図書', 0.6), line('設定', 0.02, 0.8, 0.1), line('館にいる。', 0.66)];
   const { lineBlocks } = detectTextBlocks(lines);
   assert.equal(lineBlocks.get(0), lineBlocks.get(2));
   assert.notEqual(lineBlocks.get(0), lineBlocks.get(1));
   const { api, tick, readerTexts } = setup(t, lines);
-  const calls = [];
-  const cache = new JitenParseCache({
-    batchDelayMs: 0, minIntervalMs: 0, parseIntervalMs: 0,
-    fetch: async (_url, init) => {
-      const { text } = JSON.parse(init.body);
-      calls.push(text);
-      return Response.json({ tokens: text.map(() => []), vocabulary: [] });
-    },
-  });
-  t.after(() => cache.dispose());
-  const texts = ['猫は図書館にいる。', '設定'];
-  await cache.parseMany({ apiKey: 'offline-test', texts });
   api.requestParse(lines, lineBlocks);
   tick(0);
-  await cache.parseMany({ apiKey: 'offline-test', texts: readerTexts() });
-  assert.deepEqual(calls, [texts], 'the overlay must not request individual OCR lines');
-  assert.deepEqual(readerTexts(), texts);
-  assert.equal(cache.getStats().cacheHits, 2);
+  assert.deepEqual(readerTexts(), ['猫は図書館にいる。', '設定']);
 });
 
 test('blocks retain punctuation, Latin text, whitespace and original line order', t => {

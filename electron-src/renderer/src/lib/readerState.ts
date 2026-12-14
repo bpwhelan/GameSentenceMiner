@@ -6,10 +6,11 @@ import type {
   ReaderSessionStats,
   ReaderState,
 } from '../../../shared/reader';
-import { matchesJapaneseSearch } from './japaneseSearch';
+import { matchesJapaneseSearch, type ParsedJapaneseQuery } from './japaneseSearch';
 
 export const READER_PAGE_SIZE = 40;
 export const READER_FOLLOW_TRIM_THRESHOLD = 50;
+export const READER_FOLLOW_IDLE_RESUME_MS = 4000;
 export const READER_LIVE_SNAPSHOT_LIMIT = 50;
 export const READER_OVERFLOW_LIMIT = 200;
 export const READER_HISTORY_LIMIT = 1000;
@@ -143,7 +144,11 @@ export function matchesReaderScene(lineScene: string, activeGame: string | undef
   return lineScene.trim() === target;
 }
 
-export function matchesReaderQuery(lineText: string, query: string, lineReading?: string): boolean {
+export function matchesReaderQuery(
+  lineText: string,
+  query: string | ParsedJapaneseQuery,
+  lineReading?: string,
+): boolean {
   return matchesJapaneseSearch(lineText, query, lineReading);
 }
 

@@ -129,6 +129,7 @@ function buildResolvedUserSettings(userSettings = {}) {
     pomodoroBreakMinutes: clampNumericValue(userSettings.pomodoroBreakMinutes, 5, 1, 180, true),
     pomodoroAutoStart: userSettings.pomodoroAutoStart === true,
     manualModeInactiveBehavior: normalizeManualModeInactiveBehaviorValue(userSettings.manualModeInactiveBehavior),
+    furiganaWordFilter: normalizeFuriganaWordFilterValue(userSettings.furiganaWordFilter),
     enableJitenReader: userSettings.enableJitenReader !== false,
     jitenHighlightingEnabled: userSettings.jitenHighlightingEnabled === true,
     showJitenGradingButtons: userSettings.showJitenGradingButtons !== false,

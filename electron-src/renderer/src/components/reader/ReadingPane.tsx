@@ -9,11 +9,18 @@ import {
   type CSSProperties,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
 import type { ReaderLine, ReaderScanModifier } from '../../../../shared/reader';
 import { useLocale, useTranslation } from '../../i18n';
 import { invokeIpc, onIpc } from '../../lib/ipc';
 import {
+  findJapaneseSearchHighlights,
+  parseJapaneseQuery,
+  type ParsedJapaneseQuery,
+} from '../../lib/japaneseSearch';
+import {
+  READER_FOLLOW_IDLE_RESUME_MS,
   READER_FOLLOW_TRIM_THRESHOLD,
   READER_PAGE_SIZE,
   formatSessionDuration,
@@ -29,8 +36,10 @@ import './ReadingPane.css';
 const NOOP = () => {};
 const TOP_LOAD_THRESHOLD_PX = 120;
 const BOTTOM_FOLLOW_THRESHOLD_PX = 70;
+const SCROLL_FADE_DISTANCE_PX = 20;
 const DRAG_AUTOSCROLL_EDGE_PX = 36;
 const DRAG_AUTOSCROLL_MAX_STEP_PX = 14;
+const DRAG_MOVE_THRESHOLD_PX = 4;
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_FONT_SIZE = 16;
 const MAX_FONT_SIZE = 40;
@@ -42,13 +51,13 @@ const ICON_PATHS: Record<string, string> = {
   stop: 'M6 6h12v12H6Z',
   copy: 'M8 8h12v13H8ZM4 16H2V2h12v2',
   camera: 'M3 6h4l2-3h6l2 3h4v15H3V6Zm9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
-  down: 'M12 3v13m-5-5 5 5 5-5M4 20h16',
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 6 6',
   close: 'm6 6 12 12M6 18 18 6',
   focus: 'M3 3h18v18H3ZM8 3v18',
   external: 'M14 3h7v7m0-7L10 14M10 3H3v18h18v-7',
   translate: 'M3 5h12M9 2v3M6 5c0 6 4 9 8 11M12 5c0 6-4 9-9 11m12 5 4-12 4 12m-6-4h4',
   clip: 'm13 7-7 7a3 3 0 0 0 4 4l9-9a5 5 0 0 0-7-7L3 11a7 7 0 0 0 10 10l8-8',
+  more: 'M6 12h.01M12 12h.01M18 12h.01',
 };
 
 const Icon = memo(function Icon({ name }: { name: string }) {
@@ -81,8 +90,6 @@ function loadScanModifier(): ReaderScanModifier {
 
 interface RowLabels {
   selectPrefix: string;
-  historyOnly: string;
-  historyOnlyShort: string;
   stop: string;
   preparingAudio: string;
   replay: string;
@@ -108,7 +115,32 @@ interface ReadingLineRowProps {
   sessionDividerLabel: string;
   isHistorySession: boolean;
   scanModifier: ReaderScanModifier;
+  highlightQuery: ParsedJapaneseQuery | null;
   labels: RowLabels;
+}
+
+function renderHighlightedText(
+  text: string,
+  query: ParsedJapaneseQuery | null,
+  reading?: string,
+): ReactNode {
+  if (!query) return text;
+  const ranges = findJapaneseSearchHighlights(text, query, reading);
+  if (!ranges.length) return text;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < ranges.length; i++) {
+    const { start, end } = ranges[i];
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(
+      <mark key={`${start}-${end}`} className="reading-search-highlight">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
 }
 
 /**
@@ -131,12 +163,15 @@ const ReadingLineRow = memo(function ReadingLineRow({
   sessionDividerLabel,
   isHistorySession,
   scanModifier,
+  highlightQuery,
   labels,
 }: ReadingLineRowProps) {
   const replayLabel = isPlaying ? labels.stop : isPreparing ? labels.preparingAudio : labels.replay;
-  const replayTip = isPlaying ? labels.stop : labels.replay;
   const isAudioActive = isPlaying || isPreparing;
-  const metaParts = [timeText, line.source || '', !usable ? labels.historyOnlyShort : ''].filter(Boolean);
+  const renderedText = useMemo(
+    () => renderHighlightedText(line.text, highlightQuery, line.reading),
+    [line.text, highlightQuery, line.reading],
+  );
   return (
     <li data-line-key={lineKey}>
       {showSession && (
@@ -163,7 +198,7 @@ const ReadingLineRow = memo(function ReadingLineRow({
         <div className="reading-line-body">
           <div className="reading-text-block">
             <p className="reading-text" data-gsm-reader-scan={scanModifier}>
-              {line.text}
+              {renderedText}
             </p>
             {translationText && (
               <p className="reading-translation" data-gsm-reader-scan={scanModifier}>
@@ -177,12 +212,10 @@ const ReadingLineRow = memo(function ReadingLineRow({
                 {timeText}
               </time>
             )}
+            <span className="reading-line-trigger" aria-hidden="true">
+              <Icon name="more" />
+            </span>
             <div className="reading-line-toolbar">
-              {metaParts.length > 0 && (
-                <span className="reading-line-toolbar__meta" title={!usable ? labels.historyOnly : undefined}>
-                  {metaParts.join(' · ')}
-                </span>
-              )}
               <div className="reading-line-actions">
                 {usable && (
                   <button
@@ -190,7 +223,6 @@ const ReadingLineRow = memo(function ReadingLineRow({
                     className={isAudioActive ? 'is-active' : undefined}
                     data-action="play"
                     aria-label={replayLabel}
-                    data-tip={replayTip}
                   >
                     <Icon name={isPlaying ? 'stop' : 'play'} />
                     {isPreparing && <span className="reading-spinner" />}
@@ -202,7 +234,6 @@ const ReadingLineRow = memo(function ReadingLineRow({
                   data-action="translate"
                   disabled={pendingAction === 'translate'}
                   aria-label={labels.translate}
-                  data-tip={labels.translate}
                 >
                   <Icon name="translate" />
                 </button>
@@ -212,7 +243,6 @@ const ReadingLineRow = memo(function ReadingLineRow({
                     data-action="screenshot"
                     disabled={pendingAction === 'screenshot'}
                     aria-label={labels.screenshot}
-                    data-tip={labels.screenshot}
                   >
                     <Icon name="camera" />
                   </button>
@@ -223,7 +253,6 @@ const ReadingLineRow = memo(function ReadingLineRow({
                     data-action="saveClip"
                     disabled={pendingAction === 'saveClip'}
                     aria-label={labels.saveClip}
-                    data-tip={labels.saveClip}
                   >
                     <Icon name="clip" />
                   </button>
@@ -232,7 +261,6 @@ const ReadingLineRow = memo(function ReadingLineRow({
                   type="button"
                   data-action="copy"
                   aria-label={labels.copy}
-                  data-tip={labels.copy}
                 >
                   <Icon name="copy" />
                 </button>
@@ -278,7 +306,6 @@ export const ReadingPane = memo(function ReadingPane({
   }, []);
   const [scanModifier, setScanModifier] = useState<ReaderScanModifier>(loadScanModifier);
   const [following, setFollowing] = useState(true);
-  const [unseen, setUnseen] = useState(0);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -310,16 +337,25 @@ export const ReadingPane = memo(function ReadingPane({
   });
 
   const pane = useRef<HTMLElement>(null);
+  const transcriptWrap = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const savedScrollTop = useRef(0);
+  const scrollEdgeState = useRef({ top: '', bottom: '', scrollbar: '' });
+  const followingRef = useRef(following);
+  followingRef.current = following;
+  const effectiveSelectedSizeRef = useRef(0);
+  const lastViewport = useRef({ height: 0, scrollHeight: 0 });
   const prependAnchor = useRef<{ scrollHeight: number; scrollTop: number; firstKey: string } | null>(
     null,
   );
   const search = useRef<HTMLInputElement>(null);
   const anchor = useRef<string | null>(null);
-  const previousKeys = useRef(new Set<string>());
-  const previousLastKey = useRef<string | null>(null);
+  const previousIds = useRef(new Set<string>());
+  const previousLastId = useRef<string | null>(null);
+  const prevHasSelectionRef = useRef(false);
+  const followIdleTimer = useRef<number | null>(null);
+  const resumeOnNextLineRef = useRef(false);
   const selectionFocus = useRef<HTMLInputElement | null>(null);
   const dragRef = useRef<{
     base: Set<string>;
@@ -327,6 +363,9 @@ export const ReadingPane = memo(function ReadingPane({
     currentId: string;
     targetChecked: boolean;
     next: Set<string>;
+    startX: number;
+    startY: number;
+    hasMoved: boolean;
   } | null>(null);
   const dragCommitVersion = useRef(0);
   const suppressSelectClick = useRef(false);
@@ -338,22 +377,92 @@ export const ReadingPane = memo(function ReadingPane({
   const trimmedGameName = (gameName ?? '').trim();
   const hasLinkedGame = gameName === undefined || Boolean(trimmedGameName);
 
+  const parsedQuery = useMemo(() => parseJapaneseQuery(query), [query]);
+  const highlightQuery = parsedQuery.raw ? parsedQuery : null;
+
   const filtered = useMemo(
     () =>
-      query.trim()
-        ? reader.lines.filter(line => matchesReaderQuery(line.text, query, line.reading))
+      highlightQuery
+        ? reader.lines.filter(line => matchesReaderQuery(line.text, highlightQuery, line.reading))
         : reader.lines,
-    [reader.lines, query],
+    [reader.lines, highlightQuery],
   );
   const searching = Boolean(query.trim() || debouncedQuery);
   const firstVisible = searching ? searchStart ?? Math.max(0, filtered.length - READER_PAGE_SIZE) : 0;
   const visibleLines = useMemo(() => firstVisible ? filtered.slice(firstVisible) : filtered, [filtered, firstVisible]);
 
+  const syncScrollEdges = useCallback((el: HTMLDivElement | null) => {
+    const wrap = transcriptWrap.current;
+    if (!wrap || !el) return;
+    const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    const canScroll = maxScrollTop > 1;
+    const topRatio = canScroll ? Math.min(1, Math.max(0, el.scrollTop / SCROLL_FADE_DISTANCE_PX)) : 0;
+    const bottomRatio = canScroll
+      ? Math.min(1, Math.max(0, (maxScrollTop - el.scrollTop) / SCROLL_FADE_DISTANCE_PX))
+      : 0;
+    const scrollbarWidth = Math.max(0, el.offsetWidth - el.clientWidth);
+
+    const top = topRatio < 0.01 ? '0' : topRatio >= 0.99 ? '1' : topRatio.toFixed(3);
+    const bottom = bottomRatio < 0.01 ? '0' : bottomRatio >= 0.99 ? '1' : bottomRatio.toFixed(3);
+    const scrollbar = `${scrollbarWidth}px`;
+
+    const prev = scrollEdgeState.current;
+    if (prev.top !== top) {
+      prev.top = top;
+      wrap.style.setProperty('--reading-fade-top', top);
+    }
+    if (prev.bottom !== bottom) {
+      prev.bottom = bottom;
+      wrap.style.setProperty('--reading-fade-bottom', bottom);
+    }
+    if (prev.scrollbar !== scrollbar) {
+      prev.scrollbar = scrollbar;
+      wrap.style.setProperty('--reading-scrollbar-width', scrollbar);
+    }
+  }, []);
+
+  const clearFollowIdleTimer = useCallback(() => {
+    if (followIdleTimer.current !== null) {
+      window.clearTimeout(followIdleTimer.current);
+      followIdleTimer.current = null;
+    }
+    resumeOnNextLineRef.current = false;
+  }, []);
+
+  const markUserNavigation = useCallback(() => {
+    followingRef.current = false;
+    setFollowing(false);
+    resumeOnNextLineRef.current = false;
+    if (followIdleTimer.current !== null) {
+      window.clearTimeout(followIdleTimer.current);
+    }
+    followIdleTimer.current = window.setTimeout(() => {
+      followIdleTimer.current = null;
+      resumeOnNextLineRef.current = true;
+    }, READER_FOLLOW_IDLE_RESUME_MS);
+  }, []);
+
+  const trimToLatest = reader.trimToLatest;
+  const resumeFollowing = useCallback(
+    (trim: boolean) => {
+      clearFollowIdleTimer();
+      followingRef.current = true;
+      setFollowing(true);
+      if (trim) {
+        trimToLatest();
+      }
+    },
+    [clearFollowIdleTimer, trimToLatest],
+  );
+  const resumeFollowingRef = useRef(resumeFollowing);
+  resumeFollowingRef.current = resumeFollowing;
+
   function changeQuery(value: string) {
     prependAnchor.current = null;
     setSearchStart(null);
+    clearFollowIdleTimer();
+    followingRef.current = true;
     setFollowing(true);
-    setUnseen(0);
     setQuery(value);
   }
 
@@ -373,6 +482,10 @@ export const ReadingPane = memo(function ReadingPane({
   );
 
   const effectiveSelected = dragSelection ?? reader.selected;
+  const hasSelection = effectiveSelected.size > 0;
+  effectiveSelectedSizeRef.current = effectiveSelected.size;
+  const hasNotice = Boolean(reader.notice);
+  const hasError = Boolean(reader.error);
 
   const selectedLines = useMemo(
     () =>
@@ -436,8 +549,6 @@ export const ReadingPane = memo(function ReadingPane({
   const rowLabels = useMemo<RowLabels>(
     () => ({
       selectPrefix: t('reader.selectLine', { text: '{text}' }),
-      historyOnly: t('reader.historyOnly'),
-      historyOnlyShort: t('reader.historyOnlyShort'),
       stop: t('reader.stop'),
       preparingAudio: t('reader.preparingAudio'),
       replay: t('reader.replay'),
@@ -511,21 +622,29 @@ export const ReadingPane = memo(function ReadingPane({
   useEffect(() => {
     dragCommitVersion.current++;
     cancelDragSelection();
+    clearFollowIdleTimer();
+    followingRef.current = true;
     setFollowing(true);
-    setUnseen(0);
     setQuery('');
     setSearchStart(null);
     setDebouncedQuery('');
     setTranslations({});
     setPending(null);
     anchor.current = null;
-    previousKeys.current.clear();
-    previousLastKey.current = null;
+    previousIds.current.clear();
+    previousLastId.current = null;
+    prevHasSelectionRef.current = false;
     savedScrollTop.current = 0;
     prependAnchor.current = null;
-  }, [gameName, cancelDragSelection]);
+  }, [gameName, cancelDragSelection, clearFollowIdleTimer]);
 
-  useEffect(() => () => cancelDragSelection(), [cancelDragSelection]);
+  useEffect(
+    () => () => {
+      cancelDragSelection();
+      clearFollowIdleTimer();
+    },
+    [cancelDragSelection, clearFollowIdleTimer],
+  );
 
   // Drop translations for lines no longer in memory so the map never leaks.
   useEffect(() => {
@@ -540,52 +659,175 @@ export const ReadingPane = memo(function ReadingPane({
     });
   }, [reader.lines]);
 
-  // Track unseen lines (only newly appended lines at the bottom, never older prepended pages).
-  useEffect(() => {
-    const nextKeys = new Set(reader.lines.map(readerLineKey));
-    const prevLast = previousLastKey.current;
-    if (!following && previousKeys.current.size && prevLast) {
+  // Preserve scroll position when prepending older pages, shift text up when
+  // bottom bars shrink the viewport near the bottom, and resume following when
+  // a new line arrives after scroll/navigation inactivity.
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!presenting || !el) return;
+
+    const nextIds = new Set(reader.lines.map(line => line.id));
+    const prevLastId = previousLastId.current;
+    let appendedAtEnd = false;
+    if (previousIds.current.size && prevLastId && reader.lines.length) {
       let lastIndex = -1;
       for (let i = reader.lines.length - 1; i >= 0; i--) {
-        if (readerLineKey(reader.lines[i]) === prevLast) {
+        if (reader.lines[i].id === prevLastId) {
           lastIndex = i;
           break;
         }
       }
       if (lastIndex >= 0) {
-        let addedAtEnd = 0;
         for (let i = lastIndex + 1; i < reader.lines.length; i++) {
-          if (!previousKeys.current.has(readerLineKey(reader.lines[i]))) addedAtEnd++;
+          if (!previousIds.current.has(reader.lines[i].id)) {
+            appendedAtEnd = true;
+            break;
+          }
         }
-        if (addedAtEnd > 0) setUnseen(value => value + addedAtEnd);
+      } else if (!previousIds.current.has(reader.lines[reader.lines.length - 1].id)) {
+        appendedAtEnd = true;
       }
     }
-    previousKeys.current = nextKeys;
-    previousLastKey.current = reader.lines.length
-      ? readerLineKey(reader.lines[reader.lines.length - 1])
+    previousIds.current = nextIds;
+    previousLastId.current = reader.lines.length
+      ? reader.lines[reader.lines.length - 1].id
       : null;
-  }, [reader.lines, following]);
 
-  // Preserve scroll position when prepending older pages; stick to bottom when following.
-  useLayoutEffect(() => {
-    const el = scroll.current;
-    if (!presenting || !el) return;
+    let effectiveFollowing = following;
+    if (
+      !effectiveFollowing &&
+      appendedAtEnd &&
+      resumeOnNextLineRef.current &&
+      !searching &&
+      !dragRef.current
+    ) {
+      effectiveFollowing = true;
+      followingRef.current = true;
+      clearFollowIdleTimer();
+      prependAnchor.current = null;
+      setSearchStart(null);
+      setFollowing(true);
+      if (reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD) {
+        reader.trimToLatest();
+      }
+    }
+
     const savedAnchor = prependAnchor.current;
     const currentFirstKey = visibleLines.length ? readerLineKey(visibleLines[0]) : '';
     if (savedAnchor && currentFirstKey && currentFirstKey !== savedAnchor.firstKey) {
       const delta = el.scrollHeight - savedAnchor.scrollHeight;
       el.scrollTop = savedAnchor.scrollTop + Math.max(0, delta);
       savedScrollTop.current = el.scrollTop;
+      prevHasSelectionRef.current = hasSelection;
+      lastViewport.current = { height: el.clientHeight, scrollHeight: el.scrollHeight };
       prependAnchor.current = null;
+      syncScrollEdges(el);
       return;
     }
-    if (following) {
-      el.scrollTop = el.scrollHeight;
+
+    const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    if (effectiveFollowing) {
+      el.scrollTop = maxScrollTop;
       savedScrollTop.current = el.scrollTop;
     } else {
-      el.scrollTop = savedScrollTop.current;
+      const prev = lastViewport.current;
+      const heightShrank = prev.height > 0 && el.clientHeight < prev.height;
+      const prevDistanceFromBottom =
+        prev.height > 0 ? prev.scrollHeight - savedScrollTop.current - prev.height : Infinity;
+      const wasNearBottom = prevDistanceFromBottom < BOTTOM_FOLLOW_THRESHOLD_PX;
+
+      if (heightShrank && wasNearBottom) {
+        el.scrollTop = Math.max(0, maxScrollTop - Math.max(0, prevDistanceFromBottom));
+      } else {
+        el.scrollTop = Math.min(savedScrollTop.current, maxScrollTop);
+        if (heightShrank && hasSelection && !prevHasSelectionRef.current) {
+          const focusedRow = selectionFocus.current?.closest<HTMLElement>('[data-line-key]');
+          if (focusedRow) {
+            const rowRect = focusedRow.getBoundingClientRect();
+            const containerRect = el.getBoundingClientRect();
+            if (rowRect.height > 0 && containerRect.height > 0 && rowRect.bottom > containerRect.bottom) {
+              el.scrollTop = Math.min(
+                maxScrollTop,
+                el.scrollTop + (rowRect.bottom - containerRect.bottom) + 6,
+              );
+            }
+          }
+        }
+      }
+      savedScrollTop.current = el.scrollTop;
+
+      if (!hasSelection && prevHasSelectionRef.current && !dragRef.current) {
+        const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_FOLLOW_THRESHOLD_PX;
+        if (atEnd) {
+          resumeFollowing(reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD);
+        }
+      }
     }
-  }, [visibleLines, following, presenting, fontSize]);
+    prevHasSelectionRef.current = hasSelection;
+    lastViewport.current = { height: el.clientHeight, scrollHeight: el.scrollHeight };
+    syncScrollEdges(el);
+  }, [
+    reader.lines,
+    reader.trimToLatest,
+    visibleLines,
+    following,
+    presenting,
+    searching,
+    fontSize,
+    focus,
+    searchOpen,
+    hasSelection,
+    hasNotice,
+    hasError,
+    reader.paused,
+    clearFollowIdleTimer,
+    resumeFollowing,
+    syncScrollEdges,
+  ]);
+
+  // Keep the bottom pinned (or within bounds) when the pane or its wrapped lines resize.
+  useEffect(() => {
+    const el = scroll.current;
+    if (!presenting || !el) return;
+    const syncAfterResize = () => {
+      if (prependAnchor.current) return;
+      const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (followingRef.current) {
+        if (Math.abs(el.scrollTop - maxScrollTop) > 1) {
+          el.scrollTop = maxScrollTop;
+        }
+        savedScrollTop.current = el.scrollTop;
+      } else {
+        const prev = lastViewport.current;
+        const heightShrank = prev.height > 0 && el.clientHeight < prev.height;
+        const prevDistanceFromBottom =
+          prev.height > 0 ? prev.scrollHeight - savedScrollTop.current - prev.height : Infinity;
+        if (heightShrank && prevDistanceFromBottom < BOTTOM_FOLLOW_THRESHOLD_PX) {
+          el.scrollTop = Math.max(0, maxScrollTop - Math.max(0, prevDistanceFromBottom));
+        } else if (el.scrollTop > maxScrollTop) {
+          el.scrollTop = maxScrollTop;
+        }
+        savedScrollTop.current = el.scrollTop;
+        const atEnd =
+          el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_FOLLOW_THRESHOLD_PX;
+        if (atEnd && !effectiveSelectedSizeRef.current && !dragRef.current) {
+          resumeFollowingRef.current(false);
+        }
+      }
+      lastViewport.current = { height: el.clientHeight, scrollHeight: el.scrollHeight };
+      syncScrollEdges(el);
+    };
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncAfterResize) : null;
+    observer?.observe(el);
+    if (listRef.current) observer?.observe(listRef.current);
+    window.addEventListener('resize', syncAfterResize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncAfterResize);
+    };
+  }, [presenting, syncScrollEdges]);
 
   useEffect(() => {
     if (!active) return;
@@ -612,7 +854,7 @@ export const ReadingPane = memo(function ReadingPane({
         firstKey: readerLineKey(visibleLines[0]),
       };
     }
-    setFollowing(false);
+    markUserNavigation();
     if (firstVisible) {
       setSearchStart(Math.max(0, firstVisible - READER_PAGE_SIZE));
       return;
@@ -620,19 +862,7 @@ export const ReadingPane = memo(function ReadingPane({
     void reader.loadOlder().then(added => {
       if (!added) prependAnchor.current = null;
     });
-  }, [reader, visibleLines, firstVisible]);
-
-  const follow = useCallback(() => {
-    prependAnchor.current = null;
-    setSearchStart(null);
-    setFollowing(true);
-    setUnseen(0);
-    reader.trimToLatest();
-    if (scroll.current) {
-      scroll.current.scrollTop = scroll.current.scrollHeight;
-      savedScrollTop.current = scroll.current.scrollTop;
-    }
-  }, [reader]);
+  }, [reader, visibleLines, firstVisible, markUserNavigation]);
 
   const selectLine = useCallback(
     async (line: ReaderLine, checked: boolean, shift: boolean) => {
@@ -643,14 +873,21 @@ export const ReadingPane = memo(function ReadingPane({
           : new Set(reader.selected);
       if (!shift || !anchor.current) checked ? next.add(line.id) : next.delete(line.id);
       anchor.current = line.id;
-      setFollowing(false);
+      const el = scroll.current;
+      const atEnd =
+        !el || el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_FOLLOW_THRESHOLD_PX;
+      if (next.size > 0 || !atEnd) {
+        markUserNavigation();
+      } else {
+        resumeFollowing(reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD);
+      }
       try {
         await reader.select(next);
       } catch {
         /* The hook shows action errors. */
       }
     },
-    [filtered, canUseMedia, reader],
+    [filtered, canUseMedia, reader, markUserNavigation, resumeFollowing],
   );
 
   const action = useCallback(
@@ -782,13 +1019,14 @@ export const ReadingPane = memo(function ReadingPane({
         container.scrollTop += delta;
         if (container.scrollTop !== before) {
           savedScrollTop.current = container.scrollTop;
+          syncScrollEdges(container);
           updateDragTarget(null, y);
           autoScrollFrame.current = window.requestAnimationFrame(tick);
         }
       }
     };
     autoScrollFrame.current = window.requestAnimationFrame(tick);
-  }, [updateDragTarget]);
+  }, [updateDragTarget, syncScrollEdges]);
 
   const finishDragSelection = useCallback(
     (commit: boolean) => {
@@ -811,6 +1049,14 @@ export const ReadingPane = memo(function ReadingPane({
         return;
       }
       anchor.current = drag.currentId;
+      const el = scroll.current;
+      const atEnd =
+        !el || el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_FOLLOW_THRESHOLD_PX;
+      if (drag.next.size > 0 || !atEnd) {
+        markUserNavigation();
+      } else {
+        resumeFollowingRef.current(false);
+      }
       const commitId = ++dragCommitVersion.current;
       void readerSelectRef
         .current(drag.next)
@@ -823,7 +1069,7 @@ export const ReadingPane = memo(function ReadingPane({
           }
         });
     },
-    [stopAutoScroll],
+    [stopAutoScroll, markUserNavigation],
   );
 
   const handleListPointerDown = useCallback(
@@ -856,11 +1102,14 @@ export const ReadingPane = memo(function ReadingPane({
         currentId: line.id,
         targetChecked,
         next,
+        startX: event.clientX,
+        startY: event.clientY,
+        hasMoved: false,
       };
       dragPointerY.current = event.clientY;
       setDragSelection(next);
       setIsDraggingSelection(true);
-      setFollowing(false);
+      markUserNavigation();
 
       const checkbox = cell.querySelector<HTMLInputElement>('input[data-action="select"]');
       if (checkbox) {
@@ -869,6 +1118,17 @@ export const ReadingPane = memo(function ReadingPane({
       }
 
       const handlePointerMove = (moveEvent: PointerEvent) => {
+        const activeDrag = dragRef.current;
+        if (!activeDrag) return;
+        if (!activeDrag.hasMoved) {
+          if (
+            Math.hypot(moveEvent.clientX - activeDrag.startX, moveEvent.clientY - activeDrag.startY) <
+            DRAG_MOVE_THRESHOLD_PX
+          ) {
+            return;
+          }
+          activeDrag.hasMoved = true;
+        }
         dragPointerY.current = moveEvent.clientY;
         updateDragTarget(moveEvent.target, moveEvent.clientY);
         scheduleAutoScroll();
@@ -888,7 +1148,16 @@ export const ReadingPane = memo(function ReadingPane({
         window.removeEventListener('blur', handlePointerUp);
       };
     },
-    [reader.selecting, reader.selected, lineByKey, canUseMedia, updateDragTarget, scheduleAutoScroll, finishDragSelection],
+    [
+      reader.selecting,
+      reader.selected,
+      lineByKey,
+      canUseMedia,
+      markUserNavigation,
+      updateDragTarget,
+      scheduleAutoScroll,
+      finishDragSelection,
+    ],
   );
 
   const handleListMouseDown = useCallback((event: MouseEvent<HTMLOListElement>) => {
@@ -935,12 +1204,15 @@ export const ReadingPane = memo(function ReadingPane({
   );
 
   // Single delegated mouseup handler for text selection pausing auto-follow.
-  const handleListMouseUp = useCallback((event: MouseEvent<HTMLOListElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('.reading-text') && window.getSelection()?.toString()) {
-      setFollowing(false);
-    }
-  }, []);
+  const handleListMouseUp = useCallback(
+    (event: MouseEvent<HTMLOListElement>) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.reading-text') && window.getSelection()?.toString()) {
+        markUserNavigation();
+      }
+    },
+    [markUserNavigation],
+  );
 
   const labelError = reader.error.startsWith('reader.') ? t(reader.error) : reader.error;
 
@@ -964,8 +1236,6 @@ export const ReadingPane = memo(function ReadingPane({
     >
       <header className="reading-toolbar">
         <div className="reading-title">
-          <Icon name="book" />
-          <h2>{t('reader.title')}</h2>
           {hasLinkedGame && (
             <div
               className={`reading-toolbar-stats ${sessionStats && !reader.paused ? 'is-active' : ''}`}
@@ -1059,17 +1329,6 @@ export const ReadingPane = memo(function ReadingPane({
               {t('reader.largerSymbol')}
             </button>
           </div>
-          <button
-            type="button"
-            className={`reading-follow-btn ${!following && unseen > 0 ? 'has-unseen' : ''}`}
-            aria-pressed={following}
-            onClick={following ? () => setFollowing(false) : follow}
-          >
-            <Icon name="down" />
-            {t(following ? 'reader.following' : unseen ? 'reader.newLines' : 'reader.follow', {
-              count: unseen,
-            })}
-          </button>
           <span className="reading-tools-divider" aria-hidden="true" />
           <button
             type="button"
@@ -1123,18 +1382,40 @@ export const ReadingPane = memo(function ReadingPane({
           </button>
         </div>
       )}
+      <div className="reading-transcript-wrap" ref={transcriptWrap}>
       <div
         className="reading-transcript"
         ref={scroll}
         onWheel={event => {
-          if (!event.ctrlKey && event.deltaY < 0 && event.currentTarget.scrollTop === 0) {
+          if (event.ctrlKey) return;
+          if (event.deltaY < 0 && event.currentTarget.scrollTop === 0) {
             triggerLoadOlder();
+          }
+          if (!followingRef.current && event.deltaY !== 0) {
+            markUserNavigation();
           }
         }}
         onScroll={event => {
           if (!presenting) return;
           const element = event.currentTarget;
+          const prev = lastViewport.current;
+          const resizedWhileFollowing =
+            followingRef.current &&
+            prev.height > 0 &&
+            (element.clientHeight !== prev.height || element.scrollHeight !== prev.scrollHeight);
+          lastViewport.current = {
+            height: element.clientHeight,
+            scrollHeight: element.scrollHeight,
+          };
+          if (resizedWhileFollowing) {
+            element.scrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+            savedScrollTop.current = element.scrollTop;
+            syncScrollEdges(element);
+            return;
+          }
+          const scrollMoved = Math.abs(element.scrollTop - savedScrollTop.current) > 1;
           savedScrollTop.current = element.scrollTop;
+          syncScrollEdges(element);
           const atEnd =
             element.scrollHeight - element.scrollTop - element.clientHeight <
             BOTTOM_FOLLOW_THRESHOLD_PX;
@@ -1144,13 +1425,13 @@ export const ReadingPane = memo(function ReadingPane({
           }
           if (!atEnd) {
             if (query.trim() && searchStart === null) setSearchStart(firstVisible);
-            setFollowing(false);
-          } else if (!effectiveSelected.size && !dragRef.current) {
-            setFollowing(true);
-            setUnseen(0);
-            if (reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD) {
-              reader.trimToLatest();
+            if (followingRef.current || scrollMoved) {
+              markUserNavigation();
             }
+          } else if (!effectiveSelected.size && !dragRef.current) {
+            resumeFollowing(reader.lines.length > READER_FOLLOW_TRIM_THRESHOLD);
+          } else if (scrollMoved) {
+            markUserNavigation();
           }
         }}
       >
@@ -1221,7 +1502,7 @@ export const ReadingPane = memo(function ReadingPane({
               const dividerParts = [
                 sceneDiffers ? line.scene : '',
                 sessionStateLabel,
-                !isCurrentSession ? rowLabels.historyOnlyShort : '',
+                !isCurrentSession ? t('reader.historyOnlyShort') : '',
               ].filter(Boolean);
               const date = line.capturedAt ? new Date(line.capturedAt) : null;
               const timeText =
@@ -1246,46 +1527,55 @@ export const ReadingPane = memo(function ReadingPane({
                   sessionDividerLabel={dividerParts.join(' · ')}
                   isHistorySession={!isCurrentSession}
                   scanModifier={scanModifier}
+                  highlightQuery={highlightQuery}
                   labels={rowLabels}
                 />
               );
             })}
         </ol>
       </div>
-      {effectiveSelected.size > 0 && (
+      </div>
+      {hasSelection && (
         <div className="reading-selection">
-          <span aria-live="polite">{t('reader.selected', { count: effectiveSelected.size })}</span>
-          <button
-            type="button"
-            disabled={reader.selecting || isDraggingSelection}
-            onClick={() =>
-              void reader
-                .select(new Set())
-                .then(() => selectionFocus.current?.focus())
-                .catch(() => {})
-            }
-          >
-            {t('reader.clearSelection')}
-          </button>
-          <button
-            type="button"
-            disabled={
-              reader.connection !== 'live' ||
-              reader.selecting ||
-              isDraggingSelection ||
-              !selectedLines.length ||
-              selectedLines.some(line => !canUseMedia(line))
-            }
-            onClick={() =>
-              void reader
-                .request('createMedia', { ids: selectedLines.map(line => line.id) })
-                .then(() => reader.setNotice('reader.requested'))
-                .catch(() => {})
-            }
-          >
-            <Icon name="clip" />
-            {t('reader.createMedia')}
-          </button>
+          <span className="reading-selection-copy" aria-live="polite">
+            {t(effectiveSelected.size === 1 ? 'reader.selectedOne' : 'reader.selected', {
+              count: effectiveSelected.size,
+            })}
+          </span>
+          <div className="reading-selection-actions">
+            <button
+              type="button"
+              disabled={reader.selecting || isDraggingSelection}
+              onClick={() =>
+                void reader
+                  .select(new Set())
+                  .then(() => selectionFocus.current?.focus({ preventScroll: true }))
+                  .catch(() => {})
+              }
+            >
+              {t('reader.clearSelection')}
+            </button>
+            <button
+              type="button"
+              title={t('reader.createMediaTooltip')}
+              disabled={
+                reader.connection !== 'live' ||
+                reader.selecting ||
+                isDraggingSelection ||
+                !selectedLines.length ||
+                selectedLines.some(line => !canUseMedia(line))
+              }
+              onClick={() =>
+                void reader
+                  .request('createMedia', { ids: selectedLines.map(line => line.id) })
+                  .then(() => reader.setNotice('reader.requested'))
+                  .catch(() => {})
+              }
+            >
+              <Icon name="clip" />
+              {t('reader.createMedia')}
+            </button>
+          </div>
         </div>
       )}
       {reader.notice && (

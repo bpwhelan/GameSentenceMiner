@@ -2096,7 +2096,7 @@ class GamepadHandler {
         body: JSON.stringify({
           text,
           token_fields: ['vocabulary_index', 'position', 'length', 'furigana'],
-          vocabulary_fields: ['vid', 'sid', 'rid', 'spelling', 'reading', 'frequency_rank', 'meanings'],
+          vocabulary_fields: ['vid', 'sid', 'rid', 'spelling', 'reading', 'frequency_rank', 'meanings', 'card_state'],
           position_length_encoding: 'utf16',
         }),
         signal: controller ? controller.signal : undefined,
@@ -2242,6 +2242,62 @@ class GamepadHandler {
     return { start, end, text: tokenText };
   }
 
+  normalizeJitenKnownStates(rawStates) {
+    const stateMap = ['new', 'young', 'mature', 'blacklisted', 'due', 'mastered', 'redundant', 'suspended'];
+    if (!Array.isArray(rawStates) || rawStates.length === 0) {
+      return null;
+    }
+    const states = [];
+    for (const raw of rawStates) {
+      let mapped = null;
+      if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < stateMap.length) {
+        mapped = stateMap[raw];
+      } else if (typeof raw === 'string') {
+        const clean = raw.trim().toLowerCase();
+        if (stateMap.includes(clean)) {
+          mapped = clean;
+        }
+      }
+      if (mapped && !states.includes(mapped)) {
+        states.push(mapped);
+      }
+    }
+    return states.length > 0 ? states : null;
+  }
+
+  normalizeJpdbCardStates(rawStates) {
+    // JPDB returns null or [] when a word is not in any deck (treat as new).
+    if (rawStates === null || (Array.isArray(rawStates) && rawStates.length === 0)) {
+      return ['new'];
+    }
+    if (!Array.isArray(rawStates)) {
+      return null;
+    }
+    const map = {
+      'new': 'new',
+      'not-in-deck': 'new',
+      'locked': 'new',
+      'learning': 'young',
+      'due': 'due',
+      'overdue': 'due',
+      'failed': 'due',
+      'known': 'mature',
+      'never-forget': 'mastered',
+      'blacklisted': 'blacklisted',
+      'redundant': 'redundant',
+      'suspended': 'suspended',
+    };
+    const states = [];
+    for (const raw of rawStates) {
+      const clean = String(raw || '').trim().toLowerCase();
+      const mapped = map[clean];
+      if (mapped && !states.includes(mapped)) {
+        states.push(mapped);
+      }
+    }
+    return states.length > 0 ? states : null;
+  }
+
   extractJitenEntries(payload, text) {
     const tokenGroups = Array.isArray(payload && payload.tokens) ? payload.tokens : [];
     const tokenRows = Array.isArray(tokenGroups[0]) ? tokenGroups[0] : [];
@@ -2255,6 +2311,10 @@ class GamepadHandler {
       const tokenTextInfo = this.getJitenTokenText(token, text, vocabularyEntry);
       if (!tokenTextInfo) return;
 
+      const wordId = Number(token.wordId);
+      const readingIndex = Number.isInteger(Number(token.readingIndex)) ? Number(token.readingIndex) : 0;
+      const knownStates = this.normalizeJitenKnownStates(vocabularyEntry && vocabularyEntry.knownState);
+
       entries.push({
         word: tokenTextInfo.text,
         start: tokenTextInfo.start,
@@ -2266,6 +2326,9 @@ class GamepadHandler {
         headword: vocabularyEntry && typeof vocabularyEntry.spelling === 'string'
           ? vocabularyEntry.spelling
           : null,
+        wordId: Number.isSafeInteger(wordId) && wordId > 0 ? wordId : null,
+        readingIndex: readingIndex >= 0 ? readingIndex : 0,
+        knownStates,
       });
     });
 
@@ -2304,14 +2367,22 @@ class GamepadHandler {
       if (!entry.word) return;
       const reading = entry.reading || '';
       const hasReading = !!reading && reading !== entry.word && this.textContainsKanji(entry.word);
-      segments.push({
+      const segment = {
         text: entry.word,
         start: entry.start,
         end: entry.end,
         hasReading,
         reading: hasReading ? reading : null,
         jitenReadingMarkup: entry.readingMarkup || null,
-      });
+      };
+      if (Array.isArray(entry.knownStates) && entry.knownStates.length > 0) {
+        segment.knownStates = entry.knownStates;
+      }
+      if (entry.wordId !== null && entry.wordId !== undefined) {
+        segment.wordId = entry.wordId;
+        segment.readingIndex = entry.readingIndex || 0;
+      }
+      segments.push(segment);
     });
 
     if (segments.length === 0) {
@@ -2394,6 +2465,8 @@ class GamepadHandler {
 
       const readingFromFurigana = this.readingFromJpdbFurigana(furigana);
       const reading = readingFromFurigana || readingFromVocabulary;
+      const hasCardStateField = vocabularyEntry && vocabularyEntry.length > 7 && vocabularyEntry[7] !== undefined;
+      const knownStates = hasCardStateField ? this.normalizeJpdbCardStates(vocabularyEntry[7]) : null;
 
       entries.push({
         word: tokenTextInfo.text,
@@ -2402,6 +2475,7 @@ class GamepadHandler {
         reading,
         furigana,
         headword: spelling,
+        knownStates,
       });
     });
 
@@ -2440,14 +2514,18 @@ class GamepadHandler {
       if (!entry.word) return;
       const reading = entry.reading || '';
       const hasReading = !!reading && reading !== entry.word && this.textContainsKanji(entry.word);
-      segments.push({
+      const segment = {
         text: entry.word,
         start: entry.start,
         end: entry.end,
         hasReading,
         reading: hasReading ? reading : null,
         jpdbFurigana: Array.isArray(entry.furigana) ? entry.furigana : null,
-      });
+      };
+      if (Array.isArray(entry.knownStates) && entry.knownStates.length > 0) {
+        segment.knownStates = entry.knownStates;
+      }
+      segments.push(segment);
     });
 
     if (segments.length === 0) {
@@ -6741,6 +6819,7 @@ class GamepadHandler {
       this.modeIndicator.style.display = visible ? 'block' : 'none';
       if (visible) {
         this.updateModeIndicatorText();
+        window.GSMWindowOcclusion?.refresh(this.modeIndicator);
       }
     }
   }

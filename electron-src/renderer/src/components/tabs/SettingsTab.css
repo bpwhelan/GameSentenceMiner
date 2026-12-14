@@ -98,6 +98,10 @@
   display: grid;
   gap: 12px;
 }
+.settings-desk .settings-close-action {
+  margin-top: 16px;
+  max-width: 300px;
+}
 .settings-desk .settings-seasonal-effects {
   margin-top: 14px;
 }
@@ -210,6 +214,57 @@
   font-size: 12px;
   font-weight: 500;
 }
+.settings-desk .update-version-downloading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gsm-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.settings-desk .update-version-ready {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gsm-success-text);
+}
+.settings-desk .settings-update-progress {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--gsm-border-subtle);
+  border-radius: 8px;
+  background: var(--gsm-surface-1);
+}
+.settings-desk .settings-update-progress-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gsm-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.settings-desk .settings-update-progress .update-version-meta {
+  margin: 8px 0 0;
+}
+.settings-desk .settings-update-ready {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--gsm-success-border);
+  border-radius: 8px;
+  background: var(--gsm-success-soft);
+}
+.settings-desk .settings-update-ready strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--gsm-success-text);
+}
+.settings-desk .settings-update-ready p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gsm-text-secondary);
+}
 .settings-desk .settings-update-actions {
   display: flex;
   flex-direction: row;
@@ -221,6 +276,16 @@
 }
 .settings-desk .settings-update-actions button {
   font-size: 12px;
+}
+.settings-desk .settings-update-actions .update-action-button--ready {
+  border-color: var(--gsm-success-border);
+  background: var(--gsm-success-soft);
+  color: var(--gsm-success-text);
+}
+.settings-desk .settings-update-actions .update-action-button--ready:hover:not(:disabled) {
+  border-color: var(--gsm-success);
+  background: var(--gsm-success);
+  color: var(--gsm-text-on-accent, #ffffff);
 }
 .settings-desk .update-error-text {
   color: var(--gsm-danger-text);

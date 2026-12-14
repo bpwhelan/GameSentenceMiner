@@ -50,6 +50,7 @@ pub struct IconPresentation {
     use_rare_icon: AtomicBool,
     random_style: Mutex<String>,
     icon_downloads: Mutex<HashMap<String, Option<Instant>>>,
+    titlebar_icon_cache: Mutex<Option<(PathBuf, String)>>,
     #[cfg(windows)]
     window_icons: Mutex<HashMap<isize, AppliedWindowIcons>>,
 }
@@ -73,6 +74,7 @@ impl IconPresentation {
             use_rare_icon: AtomicBool::new(use_rare_icon),
             random_style: Mutex::new(String::new()),
             icon_downloads: Mutex::new(HashMap::new()),
+            titlebar_icon_cache: Mutex::new(None),
             #[cfg(windows)]
             window_icons: Mutex::new(HashMap::new()),
         }
@@ -324,6 +326,62 @@ pub fn apply_current_window_icon(app: &tauri::AppHandle, window: &WebviewWindow)
     }
 }
 
+fn resolve_titlebar_icon_file(app: &tauri::AppHandle, window_icon_path: &Path) -> Option<PathBuf> {
+    let png_sibling = window_icon_path.with_extension("png");
+    if png_sibling.is_file() {
+        return Some(png_sibling);
+    }
+    if window_icon_path.is_file() {
+        return Some(window_icon_path.to_path_buf());
+    }
+    let fallback = app
+        .state::<crate::desktop_state::DesktopState>()
+        .assets_dir()
+        .join("gsm.png");
+    fallback.is_file().then_some(fallback)
+}
+
+pub fn encode_titlebar_icon_data_url(path: &Path) -> Option<String> {
+    use base64::Engine;
+    let img = image::open(path).ok()?;
+    let resized = img.resize_exact(32, 32, image::imageops::FilterType::Triangle);
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    resized.write_to(&mut buffer, image::ImageFormat::Png).ok()?;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(buffer.into_inner())
+    ))
+}
+
+fn cached_titlebar_icon_for_path(
+    app: &tauri::AppHandle,
+    window_icon_path: &Path,
+) -> (Option<String>, bool) {
+    let Some(file) = resolve_titlebar_icon_file(app, window_icon_path) else {
+        return (None, false);
+    };
+    let presentation = app.state::<IconPresentation>();
+    {
+        let cache = presentation.titlebar_icon_cache.lock().unwrap();
+        if let Some((cached_path, cached_url)) = cache.as_ref() {
+            if cached_path == &file {
+                return (Some(cached_url.clone()), false);
+            }
+        }
+    }
+    let encoded = encode_titlebar_icon_data_url(&file);
+    if let Some(ref url) = encoded {
+        *presentation.titlebar_icon_cache.lock().unwrap() = Some((file, url.clone()));
+        return (encoded, true);
+    }
+    (None, false)
+}
+
+pub fn titlebar_icon_data_url(app: &tauri::AppHandle) -> Option<String> {
+    let icon_path = current_window_icon_path(app);
+    cached_titlebar_icon_for_path(app, &icon_path).0
+}
+
 pub fn refresh_icon_presentation(app: &tauri::AppHandle) {
     let icon_path = current_window_icon_path(app);
     if icon_path.is_file() {
@@ -331,6 +389,17 @@ pub fn refresh_icon_presentation(app: &tauri::AppHandle) {
         let hub_label = hub.as_ref().map(|w| w.label().to_owned());
         if let Some(ref hub_window) = hub {
             apply_window_icon(app, hub_window, &icon_path, true);
+            let (icon_url, changed) = cached_titlebar_icon_for_path(app, &icon_path);
+            if changed {
+                if let Some(url) = icon_url {
+                    crate::desktop_state::emit_to_window(
+                        app,
+                        hub_window.label(),
+                        "window.titlebarIconChanged",
+                        &[serde_json::json!(url)],
+                    );
+                }
+            }
         }
         for label in crate::desktop_state::desktop_window_labels(app) {
             if hub_label.as_deref() == Some(label.as_str()) {

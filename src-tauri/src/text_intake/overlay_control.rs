@@ -141,6 +141,28 @@ fn sync_game_monitor(
     })
 }
 
+#[cfg(windows)]
+fn should_sync_session_monitor(session: &Value) -> bool {
+    session["window_state"]["window_moving"] != true
+}
+
+#[cfg(windows)]
+pub(crate) fn persist_settled_game_monitor(
+    app: &AppHandle,
+    index: usize,
+    bounds: &Value,
+) -> Result<bool, String> {
+    let base = &app.state::<Settings>().paths.active;
+    let mining = app.state::<Arc<MiningService>>();
+    let snapshot = mining.load_snapshot()?;
+    sync_game_monitor(
+        &base.join("config.json"),
+        settings(&snapshot.document),
+        Some(index),
+        bounds,
+    )
+}
+
 fn update_settings(app: &AppHandle, request: &Value, screens: &[Value]) -> Result<Value, String> {
     let path = app.state::<Settings>().paths.active.join("config.json");
     let mut fields = request["settings"].as_object().cloned().unwrap_or_default();
@@ -266,7 +288,7 @@ impl CaptureConfig {
         let snapshot = mining.load_snapshot()?;
         let session = app.state::<Obs>().game_session();
         #[cfg(windows)]
-        let snapshot = {
+        let snapshot = if should_sync_session_monitor(&session) {
             // The sampler omits the monitor for a minimized or closed game.
             // A hotplug can reach it before the host refreshes its display list.
             let bounds = &session["window_state"]["overlay_monitor_bounds"];
@@ -276,6 +298,8 @@ impl CaptureConfig {
             } else {
                 snapshot
             }
+        } else {
+            snapshot
         };
         let scene = session["scene"].as_str().unwrap_or("");
         let source = session["source_name"]
@@ -498,5 +522,18 @@ mod tests {
             assert!(!sync_game_monitor(&missing, overlay, Some(index), &bounds).unwrap());
             assert!(!sync_game_monitor(&missing, overlay, None, &Value::Null).unwrap());
         }
+    }
+
+    #[test]
+    fn monitor_sync_waits_for_window_move_to_settle() {
+        assert!(!should_sync_session_monitor(&json!({
+            "window_state": { "window_moving": true }
+        })));
+        assert!(should_sync_session_monitor(&json!({
+            "window_state": { "window_moving": false }
+        })));
+        assert!(should_sync_session_monitor(&json!({
+            "window_state": {}
+        })));
     }
 }

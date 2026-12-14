@@ -18,6 +18,15 @@
 .gsm-overlay-recommended-settings-pack-list li {
     margin-top: 0.375em;
 }
+.gsm-overlay-action-status {
+    color: var(--accent-color);
+    margin-top: 0.25em;
+}
+.gsm-overlay-inside-popup-delay-option {
+    margin-left: 0;
+    margin-right: 0;
+    border-radius: var(--border-radius);
+}
 
 /* These frame options are fixed by the overlay's popup hit testing. */
 .settings-item:has([data-setting="general.usePopupShadowDom"]),

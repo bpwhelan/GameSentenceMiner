@@ -1083,9 +1083,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                 tabIndex={workspaceView === view.id ? 0 : -1}
                 onClick={() => navigateWorkspace(view.id)}
                 onKeyDown={(event) => navigateWorkspaceTabs(event, index)}
+                data-tip={t(view.labelKey)}
+                data-tip-if-truncated=".th-nav-label"
               >
                 <HookWorkspaceIcon name={view.id} />
-                <span>{t(view.labelKey)}</span>
+                <span className="th-nav-label">{t(view.labelKey)}</span>
               </button>
             ))}
           </nav>
@@ -1132,9 +1134,11 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                     className="danger"
                     disabled={stopping || (busy && !(status.engine === "agent" && status.agentPhase === "starting"))}
                     onClick={() => void stopSession()}
+                    data-tip={t("texthook.actions.stop")}
+                    data-tip-if-truncated=".th-action-label"
                   >
                     <HookWorkspaceIcon name="stop" />
-                    {t("texthook.actions.stop")}
+                    <span className="th-action-label">{t("texthook.actions.stop")}</span>
                   </button>
                 </>
               ) : (
@@ -1143,9 +1147,13 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   className="th-primary"
                   disabled={startDisabled}
                   onClick={() => void startSession()}
+                  data-tip={t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start")}
+                  data-tip-if-truncated=".th-action-label"
                 >
                   <HookWorkspaceIcon name="play" />
-                  {t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start")}
+                  <span className="th-action-label">
+                    {t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start")}
+                  </span>
                 </button>
               )}
               {!status.running && engine === "agent" && !agentScriptPath.trim() ? (
@@ -1171,8 +1179,15 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
 
         <main className="th-main">
           <header className="th-page-header">
-            <div>
+            <div className="th-page-title">
               <h1>{t(consoleOpen ? "texthook.log.title" : currentView.labelKey)}</h1>
+              <p className="th-page-context">
+                <i
+                  className={status.running ? "is-attached" : ""}
+                  aria-hidden="true"
+                />
+                <span>{sceneDisplay}</span>
+              </p>
             </div>
             <button
               id="texthook-log-toggle"
@@ -1318,25 +1333,35 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                 </div>
 
                 {rankHooks ? (
-                  <section className="texthook-section texthook-manual-hook" aria-labelledby="texthook-manual-title">
-                    <h2 id="texthook-manual-title">{t("texthook.steps.manualHookLabel")}</h2>
-                    <div className="texthook-manual-body">
-                      <div className="input-group">
-                        <label
-                          htmlFor="texthook-manual-input"
-                          data-tip={t("texthook.profile.manualHookHint")}
-                        >
-                          {t("texthook.profile.manualHook")}
-                        </label>
+                  <section className="texthook-manual-hook" aria-labelledby="texthook-manual-title">
+                    <h2
+                      id="texthook-manual-title"
+                      className="th-visually-hidden"
+                    >
+                      {t("texthook.steps.manualHookLabel")}
+                    </h2>
+                    <div className="input-group">
+                      <label
+                        htmlFor="texthook-manual-input"
+                        data-tip={t("texthook.profile.manualHookHint")}
+                      >
+                        {t("texthook.profile.manualHook")}
+                      </label>
+                      <div className="th-inline-field">
                         <input
                           id="texthook-manual-input"
                           type="text"
                           value={manualHookCode}
                           placeholder="HB4@0"
+                          spellCheck={false}
                           onChange={(e) => setManualHookCode(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && status.running && manualHookCode.trim()) {
+                              e.preventDefault();
+                              void attachManual();
+                            }
+                          }}
                         />
-                      </div>
-                      <div className="link-row">
                         <button
                           type="button"
                           disabled={!status.running || !manualHookCode.trim()}
@@ -1363,20 +1388,18 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
               </div>
 
               <div className="texthook-live-grid">
-                <section className="texthook-hook-list">
-                  <div className="th-section-heading">
-                    <div>
+                <section className="th-pane texthook-hook-list">
+                  <header className="th-pane-header">
+                    <div className="th-pane-title">
                       <h2 className="texthook-section-title">{t("texthook.hooks.title")}</h2>
-                      {!discovery ? <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p> : null}
-                    </div>
-                    <div className="texthook-hook-summary">
-                      <span className="texthook-hook-count">
+                      <span className="th-chip texthook-hook-count">
                         {t("texthook.hooks.count", { count: String(visibleHooks.length) })}
                       </span>
                     </div>
-                  </div>
-                  <HookFinderStatus finder={finder} hooks={visibleHooks} selectedHookId={selectedHookId} />
-                  <div className="texthook-hooks">
+                    {!discovery ? <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p> : null}
+                    <HookFinderStatus finder={finder} hooks={visibleHooks} selectedHookId={selectedHookId} />
+                  </header>
+                  <div className="th-pane-body texthook-hooks">
                     {visibleHooks.length === 0 ? (
                       <div className="texthook-empty">
                         {rankHooks && likelyNoiseCount > 0
@@ -1431,7 +1454,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                     )}
                   </div>
                   {rankHooks ? (
-                    <div className="texthook-hook-filters">
+                    <div className="th-pane-footer texthook-hook-filters">
                       <HookNoiseToggle
                         id="texthook-show-noise"
                         count={likelyNoiseCount}
@@ -1443,20 +1466,20 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                   ) : null}
                 </section>
 
-                <section className="texthook-output-card">
-                  <div className="th-section-heading">
-                    <div>
+                <section className="th-pane texthook-output-card">
+                  <header className="th-pane-header">
+                    <div className="th-pane-title">
                       <h2 className="texthook-section-title">{t("texthook.output.title")}</h2>
-                      <p className="texthook-card-hint">{t("texthook.output.checkHint")}</p>
+                      {selectedHookId ? (
+                        <span className="th-chip th-chip--accent">
+                          {t("texthook.hooks.selected", { id: selectedHookId })}
+                        </span>
+                      ) : null}
                     </div>
-                    {selectedHookId ? (
-                      <span className="th-badge">
-                        {t("texthook.hooks.selected", { id: selectedHookId })}
-                      </span>
-                    ) : null}
-                  </div>
+                    <p className="texthook-card-hint">{t("texthook.output.checkHint")}</p>
+                  </header>
                   <div
-                    className="texthook-output"
+                    className="th-pane-body texthook-output"
                     ref={textScrollRef}
                     tabIndex={0}
                     role="region"
@@ -1505,18 +1528,20 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       </div>
                     )}
                   </div>
-                  <label
-                    className="th-clipboard-toggle"
-                    htmlFor="texthook-copy-to-clipboard"
-                  >
-                    <input
-                      id="texthook-copy-to-clipboard"
-                      type="checkbox"
-                      checked={copyToClipboard}
-                      onChange={(e) => toggleCopyToClipboard(e.target.checked)}
-                    />
-                    {t("texthook.profile.copyToClipboard")}
-                  </label>
+                  <div className="th-pane-footer">
+                    <label
+                      className="th-clipboard-toggle"
+                      htmlFor="texthook-copy-to-clipboard"
+                    >
+                      <input
+                        id="texthook-copy-to-clipboard"
+                        type="checkbox"
+                        checked={copyToClipboard}
+                        onChange={(e) => toggleCopyToClipboard(e.target.checked)}
+                      />
+                      {t("texthook.profile.copyToClipboard")}
+                    </label>
+                  </div>
                 </section>
               </div>
 
@@ -1542,6 +1567,8 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                     >
                       {t(rankHooks ? "texthook.profile.autoSaveHint" : "texthook.profile.saveHint")}
                     </p>
+                  </div>
+                  <div className="link-row texthook-profile-actions">
                     <label className="texthook-profile-auto">
                       <input
                         type="checkbox"
@@ -1550,8 +1577,6 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
                       />
                       {t("texthook.profile.autoHook")}
                     </label>
-                  </div>
-                  <div className="link-row texthook-profile-actions">
                     <button
                       type="button"
                       className="secondary texthook-save-hook"

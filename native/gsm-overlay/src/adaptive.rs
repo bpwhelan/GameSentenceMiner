@@ -231,6 +231,31 @@ impl Focus {
     }
 }
 
+const LOW_MATCH_ATTEMPTS: u32 = 3;
+const LOW_MATCH_MIN_SPAN: f64 = 0.65;
+
+/// Contiguous match coverage against a known normalized reference, and whether
+/// the read has too little overlap to look like that sentence on screen.
+fn match_evidence(reference: &str, text: &str) -> (usize, bool) {
+    let ref_len = reference.chars().count();
+    let text_len = text.chars().count();
+    if ref_len == 0 || text_len == 0 {
+        return (0, true);
+    }
+    if ref_len > 4096 || text_len > 32768 {
+        return (0, false);
+    }
+    if ref_len < 2 {
+        let hit = usize::from(text.contains(reference));
+        return (hit, hit == 0);
+    }
+    let metrics = crate::text_matching::match_metrics(reference, text, 2);
+    let meaningful = metrics.covered * 4 >= ref_len
+        || metrics.longest >= 4
+        || (metrics.covered >= 2 && metrics.covered * 2 >= text_len);
+    (metrics.covered, !meaningful)
+}
+
 pub struct RetryStep {
     pub finished: bool,
     pub delay: f64,
@@ -241,6 +266,9 @@ pub struct Retry {
     unchanged: f64,
     uncertain: u32,
     best: Option<usize>,
+    best_covered: usize,
+    low_match_streak: u32,
+    low_match_since: Option<f64>,
     progress: Option<f64>,
     base: Option<f64>,
     hard: Option<f64>,
@@ -256,6 +284,9 @@ impl Retry {
             unchanged: 0.,
             uncertain: 0,
             best: None,
+            best_covered: 0,
+            low_match_streak: 0,
+            low_match_since: None,
             progress: None,
             base: None,
             hard: None,
@@ -270,24 +301,39 @@ impl Retry {
         let base = *self.base.get_or_insert(finished + window);
         let hard = *self.hard.get_or_insert(finished + 30.);
         self.count += 1;
-        if !self.reference.is_empty() {
-            let n = matched(&self.reference, &text);
-            if self.best.is_some_and(|old| n > old) {
-                self.progress = Some(captured);
-            }
-            self.best = Some(self.best.unwrap_or(0).max(n));
-        }
-        let growing = !self.previous.is_empty()
+        let base_growing = !self.previous.is_empty()
             && text.chars().count() > self.previous.chars().count()
             && matched(&self.previous, &text) == self.previous.chars().count();
+        let mut lcs = 0;
+        let mut low_match = false;
+        let mut growing_match = false;
+        if !self.reference.is_empty() {
+            lcs = matched(&self.reference, &text);
+            let (covered, is_low) = match_evidence(&self.reference, &text);
+            low_match = is_low;
+            growing_match = base_growing && covered > self.best_covered;
+            let score = if low_match { 0 } else { lcs };
+            if self.best.is_some_and(|old| score > old) {
+                self.progress = Some(captured);
+            }
+            self.best = Some(self.best.unwrap_or(0).max(score));
+            if !low_match || growing_match {
+                self.best_covered = self.best_covered.max(covered);
+                self.low_match_streak = 0;
+                self.low_match_since = None;
+            } else {
+                self.low_match_streak += 1;
+                self.low_match_since.get_or_insert(captured);
+            }
+        }
+        let growing = base_growing && (!low_match || growing_match);
         if text.is_empty() || text != self.previous {
             self.unchanged = captured;
         }
         let sufficiently_complete = self.reference.is_empty() || {
             let length = self.reference.chars().count();
             let tolerance = if length >= 6 { (length / 12).max(1) } else { 0 };
-            self.best
-                .is_some_and(|_| matched(&self.reference, &text) >= length - tolerance)
+            self.best.is_some_and(|_| lcs >= length - tolerance)
         };
         let quiet = sufficiently_complete
             && !text.is_empty()
@@ -295,6 +341,10 @@ impl Retry {
             && captured - self.unchanged >= 1.
             && self.progress.is_none_or(|p| captured >= p + window);
         let exact = !self.reference.is_empty() && text.contains(&self.reference);
+        let abandoned = self.low_match_streak >= LOW_MATCH_ATTEMPTS
+            && self
+                .low_match_since
+                .is_some_and(|since| captured - since >= LOW_MATCH_MIN_SPAN);
         let mut delay = if growing {
             self.uncertain = 0;
             0.01
@@ -316,7 +366,12 @@ impl Retry {
         };
         self.previous = text;
         RetryStep {
-            finished: self.limit == 1 || exact || quiet || exhausted || finished >= hard,
+            finished: self.limit == 1
+                || exact
+                || quiet
+                || abandoned
+                || exhausted
+                || finished >= hard,
             delay: if !self.adaptive && self.count < self.limit {
                 delay
             } else {
