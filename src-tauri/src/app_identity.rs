@@ -443,8 +443,10 @@ pub fn get_windows_app_id(is_packaged: bool) -> &'static str {
 pub fn get_windows_window_app_id(is_packaged: bool, icon_path: &Path) -> String {
     let base = get_windows_app_id(is_packaged);
     let stem = icon_path
-        .file_stem()
-        .and_then(|s| s.to_str())
+        .to_str()
+        .and_then(|raw| raw.rsplit(['/', '\\']).find(|part| !part.is_empty()))
+        .and_then(|name| Path::new(name).file_stem().and_then(|s| s.to_str()))
+        .or_else(|| icon_path.file_stem().and_then(|s| s.to_str()))
         .unwrap_or("gsm");
     let sanitized: String = stem
         .chars()

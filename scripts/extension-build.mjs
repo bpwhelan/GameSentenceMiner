@@ -48,8 +48,14 @@ export async function writeTree(files, directory) {
 export async function withExtensionLock(name, action) {
     const build = path.join(root, 'build');
     await fs.mkdir(build, {recursive: true});
-    const releaseLock = await lockfile.lock(build, {lockfilePath: path.join(build, `${name}-integration.lock`),
-        retries: {retries: 60, minTimeout: 100, maxTimeout: 500}, stale: 60000});
+    const canonicalBuild = await fs.realpath(build);
+    const lockTarget = path.join(canonicalBuild, `${name}-integration`);
+    const releaseLock = await lockfile.lock(lockTarget, {
+        realpath: false,
+        lockfilePath: `${lockTarget}.lock`,
+        retries: {retries: 60, minTimeout: 100, maxTimeout: 500},
+        stale: 60000,
+    });
     try { return await action(); } finally { await releaseLock(); }
 }
 
