@@ -8,16 +8,25 @@ them only receive admitted text. Clean shutdown commits undecided normal text.
 
 ## Evidence
 
-- A rolling 1.5-second window measures new alphanumeric characters after
-  duplicate and overlapping-prefix handling. It requires at least 300 characters
-  in total and 180 beyond the largest single contribution, spanning at least
-  150 ms. A single huge page therefore does not prove skipping.
-- Four substantial replacements in 750 ms, totaling at least 100 characters,
-  also establish a burst. Typewriter prefix growth is not a replacement, and
-  same-frame fragments alone cannot establish elapsed activity.
+- Rolling 1.5-second, 750 ms, and 3.5-second windows measure new alphanumeric
+  characters after duplicate and overlapping-prefix handling:
+  - Volume: at least 200 characters in 1.5 s with 80 beyond the largest single
+    contribution, or at least 300 characters in 750 ms with 55 beyond the
+    largest contribution, catching uneven Agent batches followed by smaller
+    updates without flagging a single huge page.
+  - Rapid replacements: four substantial (`>= 12` char) replacements in 750 ms
+    totaling at least 100 characters, or three substantial replacements totaling
+    at least 120 characters with 45 beyond the largest contribution.
+  - Sustained volume: at least 240 characters in 3.5 s with 130 beyond the
+    largest contribution and at least three substantial replacements.
+  Typewriter prefix growth is not a replacement. Confirming a burst requires at
+  least 150 ms of elapsed time across substantial samples/replacements (unless
+  small fragments alone exceed the non-largest character bar), so same-frame
+  fragments paired with a brief prompt or speaker name do not establish elapsed
+  activity.
 - On Windows, plain Ctrl held while the captured game has foreground focus is
   supporting evidence: two substantial replacements totaling 48 characters
-  over at least 150 ms suffice. Ctrl alone, stationary text, AltGr, and modifier
+  spanning at least 150 ms suffice. Ctrl alone, stationary text, AltGr, and modifier
   shortcuts do not establish skipping. Other platforms retain text detection.
 - Evidence is tracked separately by source instance, within the current game.
   Transport retries and correlated duplicate observations do not add evidence.

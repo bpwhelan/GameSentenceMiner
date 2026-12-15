@@ -4,6 +4,9 @@ use std::collections::VecDeque;
 const WINDOW: i128 = 1_500_000_000;
 const SUSTAINED_WINDOW: i128 = 3_500_000_000;
 const FAST_WINDOW: i128 = 750_000_000;
+const MIN_CONFIRM_SPAN: i128 = 150_000_000;
+const MIN_SUSPECT_SPAN: i128 = 100_000_000;
+const SUBSTANTIAL_CHARS: usize = 12;
 const CONFIRMED_QUIET_MIN: i128 = 2_000_000_000;
 const MAX_QUIET: i128 = 2_500_000_000;
 const OVERLAP: usize = 512;
@@ -80,6 +83,30 @@ struct Sample {
     control: bool,
 }
 
+#[derive(Default, Clone, Copy)]
+struct Span {
+    first: Option<i128>,
+    last: Option<i128>,
+}
+
+impl Span {
+    fn record(&mut self, at: i128) {
+        self.first.get_or_insert(at);
+        self.last = Some(at);
+    }
+
+    fn elapsed(self) -> i128 {
+        match (self.first, self.last) {
+            (Some(first), Some(last)) => last.saturating_sub(first),
+            _ => 0,
+        }
+    }
+
+    fn age_from_first(self, now: i128) -> Option<i128> {
+        self.first.map(|first| now.saturating_sub(first))
+    }
+}
+
 fn quiet_interval(
     samples: &VecDeque<Sample>,
     now: i128,
@@ -90,7 +117,7 @@ fn quiet_interval(
     let mut last = None;
     for sample in samples
         .iter()
-        .filter(|s| now.saturating_sub(s.at) <= WINDOW && s.novel >= 12)
+        .filter(|s| now.saturating_sub(s.at) <= WINDOW && s.novel >= SUBSTANTIAL_CHARS)
     {
         if let Some(previous) = last {
             if sample.at > previous {
@@ -206,55 +233,86 @@ impl Detector {
             samples.pop_front();
         }
         self.last_activity = now;
-        let sustained_span = now.saturating_sub(samples.front().unwrap().at);
-        let mut first_short = None;
-        let mut first_fast = None;
-        let (mut total, mut max) = (0usize, 0usize);
-        let (mut fast_total, mut fast_max) = (0usize, 0usize);
+        let mut short_span = Span::default();
+        let mut short_sub_span = Span::default();
+        let mut fast_span = Span::default();
+        let mut fast_sub_span = Span::default();
+        let mut recent_span = Span::default();
+        let mut controlled_span = Span::default();
+        let mut sustained_repl_span = Span::default();
+        let (mut total, mut max, mut small_total) = (0usize, 0usize, 0usize);
+        let (mut fast_total, mut fast_max, mut fast_small_total) = (0usize, 0usize, 0usize);
         let (mut recent, mut recent_len, mut recent_max) = (0usize, 0usize, 0usize);
         let (mut controlled, mut controlled_len) = (0usize, 0usize);
         let (mut sustained_total, mut sustained_max, mut sustained_repl) = (0usize, 0usize, 0usize);
         for sample in samples.iter() {
+            let substantial = sample.novel >= SUBSTANTIAL_CHARS;
+            let advance = substantial && sample.replacement;
             sustained_total += sample.novel;
             sustained_max = sustained_max.max(sample.novel);
-            if sample.novel >= 12 && sample.replacement {
+            if advance {
                 sustained_repl += 1;
+                sustained_repl_span.record(sample.at);
             }
             let age = now.saturating_sub(sample.at);
             if age <= WINDOW {
-                first_short.get_or_insert(sample.at);
+                short_span.record(sample.at);
                 total += sample.novel;
                 max = max.max(sample.novel);
-                if sample.novel >= 12 && sample.replacement && sample.control {
+                if substantial {
+                    short_sub_span.record(sample.at);
+                } else {
+                    small_total += sample.novel;
+                }
+                if advance && sample.control {
                     controlled += 1;
                     controlled_len += sample.novel;
+                    controlled_span.record(sample.at);
                 }
             }
             if age <= FAST_WINDOW {
-                first_fast.get_or_insert(sample.at);
+                fast_span.record(sample.at);
                 fast_total += sample.novel;
                 fast_max = fast_max.max(sample.novel);
-                if sample.novel >= 12 && sample.replacement {
+                if substantial {
+                    fast_sub_span.record(sample.at);
+                } else {
+                    fast_small_total += sample.novel;
+                }
+                if advance {
                     recent += 1;
                     recent_len += sample.novel;
                     recent_max = recent_max.max(sample.novel);
+                    recent_span.record(sample.at);
                 }
             }
         }
-        let span = now.saturating_sub(first_short.unwrap_or(now));
-        let fast_span = now.saturating_sub(first_fast.unwrap_or(now));
+        let span = short_span.elapsed();
+        let fast_window_span = fast_span.elapsed();
+        let sub_span = short_sub_span.elapsed();
+        let fast_sub = fast_sub_span.elapsed();
         let other = total - max;
         let fast_other = fast_total - fast_max;
         let recent_other = recent_len - recent_max;
         let sustained_other = sustained_total - sustained_max;
 
-        let volume = (total >= 200 && other >= 80 && span >= 150_000_000)
-            || (fast_total >= 300 && fast_other >= 55 && fast_span >= 150_000_000);
-        let control_burst = controlled >= 2 && controlled_len >= 48 && span >= 150_000_000;
-        let rapid = fast_span >= 150_000_000
+        // A brief prompt or speaker name cannot turn same-frame fragments into
+        // elapsed activity; require real time across substantial samples unless
+        // small fragments themselves supply enough text beyond the largest one.
+        let volume_elapsed =
+            sub_span >= MIN_CONFIRM_SPAN || (span >= MIN_CONFIRM_SPAN && small_total >= 80);
+        let fast_volume_elapsed = fast_sub >= MIN_CONFIRM_SPAN
+            || (fast_window_span >= MIN_CONFIRM_SPAN && fast_small_total >= 55);
+
+        let volume = (total >= 200 && other >= 80 && volume_elapsed)
+            || (fast_total >= 300 && fast_other >= 55 && fast_volume_elapsed);
+        let control_burst = controlled >= 2
+            && controlled_len >= 48
+            && controlled_span.elapsed() >= MIN_CONFIRM_SPAN;
+        let rapid = recent_span.elapsed() >= MIN_CONFIRM_SPAN
             && ((recent >= 4 && recent_len >= 100)
                 || (recent >= 3 && recent_len >= 120 && recent_other >= 45));
-        let sustained = sustained_span >= 150_000_000
+        let sustained = sustained_repl_span.elapsed() >= MIN_CONFIRM_SPAN
             && sustained_total >= 240
             && sustained_other >= 130
             && sustained_repl >= 3;
@@ -270,21 +328,30 @@ impl Detector {
         } else {
             None
         };
+        let continue_elapsed =
+            sub_span >= MIN_CONFIRM_SPAN || (span >= MIN_CONFIRM_SPAN && small_total >= 50);
         if let Some(reason) = reason {
             self.confirmed = true;
             self.reason = reason;
             self.last_confirmation = now;
         } else if self.confirmed
-            && ((total >= 120 && other >= 50 && span >= 150_000_000)
-                || (recent >= 2 && recent_len >= 75 && fast_span >= 150_000_000))
+            && ((total >= 120 && other >= 50 && continue_elapsed)
+                || (recent >= 2 && recent_len >= 75 && recent_span.elapsed() >= MIN_CONFIRM_SPAN))
         {
             self.last_confirmation = now;
         }
-        let suspect = (other >= 48 && total >= 100 && (100_000_000..=FAST_WINDOW).contains(&span))
-            || (novel >= 30
-                && other >= 80
-                && total >= 150
-                && (100_000_000..=WINDOW).contains(&span));
+        let suspect_fast_elapsed = (sub_span >= MIN_SUSPECT_SPAN
+            && short_sub_span
+                .age_from_first(now)
+                .is_some_and(|age| age <= FAST_WINDOW))
+            || (small_total >= 48 && (MIN_SUSPECT_SPAN..=FAST_WINDOW).contains(&span));
+        let suspect_short_elapsed = (sub_span >= MIN_SUSPECT_SPAN
+            && short_sub_span
+                .age_from_first(now)
+                .is_some_and(|age| age <= WINDOW))
+            || (small_total >= 80 && (MIN_SUSPECT_SPAN..=WINDOW).contains(&span));
+        let suspect = (other >= 48 && total >= 100 && suspect_fast_elapsed)
+            || (novel >= 30 && other >= 80 && total >= 150 && suspect_short_elapsed);
         if suspect {
             self.last_suspicion = now;
         }
