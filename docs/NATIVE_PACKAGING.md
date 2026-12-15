@@ -27,8 +27,9 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
   platform or all four. Published releases also run workspace unit tests on
   the three operating systems. Cargo tests the standalone Agent separately so its Frida build cannot
   supply SQLite to the desktop test binary. Publication waits for the tests and
-  all four packages. Releases offered to existing Electron users also check the signed
-  installer in the Windows migration workflow after the build uploads it.
+  all four packages. Published releases also verify the Windows installer
+  against the shipping Electron client in the Windows migration workflow after
+  the build uploads it.
 - **Rust caching** uses a pinned toolchain and `sccache` with GitHub Actions
   storage. Each OS, architecture and Cargo profile restores a disk cache capped
   at 1 GiB. Build and test jobs save the archive after compilation.

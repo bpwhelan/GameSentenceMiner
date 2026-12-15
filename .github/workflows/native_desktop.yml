@@ -23,9 +23,6 @@ on:
         description: Platform for an unsigned build
         type: string
         default: all
-      electron_beta:
-        type: boolean
-        default: false
       publish:
         type: boolean
         default: false
@@ -83,7 +80,6 @@ jobs:
       - id: version
         env:
           PRERELEASE: ${{ inputs.prerelease }}
-          ELECTRON_BETA: ${{ inputs.electron_beta }}
           PORTABLE_PREVIEW: ${{ inputs.portable_preview }}
           PUBLISH: ${{ inputs.publish }}
         run: |
@@ -91,16 +87,8 @@ jobs:
             echo "Portable preview ZIPs are distributed through CI artifacts."
             exit 1
           fi
-          if [ "$ELECTRON_BETA" = true ]; then
-            if [ "$PRERELEASE" != true ] || [ "$PUBLISH" != true ] || [ "$PORTABLE_PREVIEW" = true ]; then
-              echo "::error::An Electron beta requires a published desktop prerelease."
-              exit 1
-            fi
+          if [ "$PRERELEASE" = true ]; then
             version=$(node scripts/compute-version.cjs --pre-release --preid beta --after-published)
-          elif [ "$PRERELEASE" = true ] && [ "$PORTABLE_PREVIEW" != true ]; then
-            version=$(node scripts/compute-version.cjs --pre-release --preid preview --after-published)
-          elif [ "$PRERELEASE" = true ]; then
-            version=$(node scripts/compute-version.cjs --pre-release --preid beta)
           else
             version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
           fi
@@ -293,7 +281,7 @@ jobs:
 
   migration:
     needs: [version, build]
-    if: inputs.publish && (!inputs.prerelease || inputs.electron_beta)
+    if: inputs.publish
     permissions:
       contents: read
     uses: ./.github/workflows/windows_release_migration.yml
@@ -305,7 +293,7 @@ jobs:
     # build workflows at validation time, even when this job is skipped.
     if: >-
       !cancelled() && inputs.publish && needs.build.result == 'success' && needs.units.result == 'success' &&
-      (needs.migration.result == 'success' || (inputs.prerelease && !inputs.electron_beta && needs.migration.result == 'skipped'))
+      needs.migration.result == 'success'
     needs: [version, units, build, migration]
     runs-on: ubuntu-24.04
     steps:

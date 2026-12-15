@@ -1,19 +1,18 @@
-name: Publish Tauri desktop preview
+name: Publish desktop dev release
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      electron_beta:
-        description: Offer the Tauri release to existing Electron beta users
-        type: boolean
-        default: false
       portable_only:
         description: Build portable test ZIPs as workflow artifacts only
         type: boolean
         default: false
 
 concurrency:
-  # Preview version numbers come from repository-wide tags, across branches.
+  # Prerelease version numbers come from repository-wide tags, across branches.
   group: native-preview
   cancel-in-progress: false
 
@@ -24,10 +23,10 @@ permissions:
 
 jobs:
   preview:
+    if: github.repository == 'bpwhelan/GameSentenceMiner' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/native_desktop.yml
     with:
-      electron_beta: ${{ inputs.electron_beta }}
-      portable_preview: ${{ inputs.portable_only }}
+      portable_preview: ${{ inputs.portable_only == true }}
       prerelease: true
-      publish: ${{ !inputs.portable_only }}
+      publish: ${{ inputs.portable_only != true }}
     secrets: inherit

@@ -20,7 +20,9 @@ on:
       - '.github/actions/desktop-frontend/**'
       - '.github/workflows/desktop_ci.yml'
       - '.github/workflows/desktop_verify.yml'
+      - '.github/workflows/dev_release_exe.yml'
       - '.github/workflows/native_desktop.yml'
+      - '.github/workflows/release_exe.yml'
       - '.github/workflows/windows_release_migration.yml'
   push:
     branches: [main]

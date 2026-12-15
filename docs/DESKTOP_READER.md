@@ -90,17 +90,18 @@ profiles can take time on the first lookup; progress is recorded in GSM's logs.
 `native_desktop.yml` builds and tests all four targets before publication.
 Stable and prerelease workflows call that same pipeline. Windows produces NSIS
 and portable ZIPs, Linux AppImage and DEB, and macOS DMG and app archives.
-Run **Publish Tauri desktop preview** from GitHub Actions on the branch to test.
-It publishes a GitHub prerelease tagged `vX.Y.Z-preview.N` after validating the
-signed installers. Choose **portable_only** for standalone test ZIPs instead.
-Existing portable previews have their updater disabled and need a one-time
-manual install from the release page to join the update channel.
+Pushes to `main` (or a manual run of **Publish desktop dev release**) publish
+a GitHub prerelease tagged `vX.Y.Z-beta.N` after validating the signed
+installers and Windows upgrade handoff. Choose **portable_only** on manual
+dispatch for standalone test ZIPs instead. Existing portable previews have
+their updater disabled and need a one-time manual install from the release
+page to join the update channel.
 
-Installed Tauri previews enable beta updates on first use. In GSM Settings,
+Installed Tauri prereleases enable beta updates on first use. In GSM Settings,
 enabling beta updates checks for the newest published version with a Tauri
 manifest. Startup checks also follow the automatic-update preference.
-The custom `preview` tag and Tauri-only manifest keep the current Electron beta
-feed available to Electron clients.
+Published beta and stable releases also include legacy Electron update
+manifests so existing Electron users can migrate to Tauri.
 
 Release builds require `TAURI_SIGNING_PRIVATE_KEY` in CI, matching
 `plugins.updater.pubkey` in the Tauri configuration. Set

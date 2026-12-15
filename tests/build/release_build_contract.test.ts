@@ -6,25 +6,30 @@ const workflow=(name:string)=>load(fs.readFileSync('.github/workflows/'+name,'ut
 const native=workflow('native_desktop.yml');
 
 describe('coordinated native release',()=>{
-    it('publishes the manual preview by default and keeps portable ZIPs available on demand',()=>{
+    it('publishes dev beta prereleases on main push and keeps portable ZIPs available on demand',()=>{
         const stable = workflow('release_exe.yml').jobs.release;
         const preview = workflow('dev_release_exe.yml');
         expect(stable.uses).toBe('./.github/workflows/native_desktop.yml');
         expect(stable.with.publish).toBe(true);
-        expect(Object.keys(preview.on)).toEqual(['workflow_dispatch']);
+        expect(Object.keys(preview.on).sort()).toEqual(['push', 'workflow_dispatch']);
+        expect(preview.on.push.branches).toEqual(['main']);
         expect(preview.jobs.preview.uses).toBe(stable.uses);
+        expect(preview.on.workflow_dispatch.inputs.electron_beta).toBeUndefined();
+        expect(native.on.workflow_call.inputs.electron_beta).toBeUndefined();
         expect(preview.on.workflow_dispatch.inputs.portable_only.default).toBe(false);
         expect(preview.jobs.preview.with).toEqual({
-            electron_beta: '${{ inputs.electron_beta }}',
-            portable_preview: '${{ inputs.portable_only }}',
+            portable_preview: '${{ inputs.portable_only == true }}',
             prerelease: true,
-            publish: '${{ !inputs.portable_only }}',
+            publish: '${{ inputs.portable_only != true }}',
         });
         expect(preview.jobs.preview.secrets).toBe('inherit');
         expect(preview.concurrency.group).not.toContain('github.ref');
         expect(preview.permissions.contents).toBe('write');
         expect(workflow('release_exe.yml').permissions.contents).toBe('write');
         expect(workflow('dev_windows_unpacked.yml').permissions.contents).toBe('read');
+        expect(fs.existsSync('.github/workflows/build_overlay_server.yml')).toBe(false);
+        expect(fs.existsSync('.github/workflows/release_linux.yml')).toBe(false);
+        expect(fs.existsSync('.github/workflows/release_windows.yml')).toBe(false);
         expect(native.permissions).toBeUndefined();
         expect(native.jobs.publish.permissions).toBeUndefined();
         expect(native.jobs.version.permissions.contents).toBe('read');
@@ -61,8 +66,8 @@ describe('coordinated native release',()=>{
         expect(cargoTests).toContainEqual(expect.stringContaining('--workspace --exclude gsm-agent'));
         expect(cargoTests).toContainEqual(expect.stringContaining('-p gsm-agent'));
     });
-    it('exercises the final Windows installer before publishing an Electron beta',()=>{
-        expect(native.jobs.migration.if).toBe('inputs.publish && (!inputs.prerelease || inputs.electron_beta)');
+    it('exercises the final Windows installer before publishing any release',()=>{
+        expect(native.jobs.migration.if).toBe('inputs.publish');
         expect(native.jobs.migration.needs).toContain('build');
         const steps = workflow('windows_release_migration.yml').jobs.upgrade.steps;
         expect(steps).toContainEqual(expect.objectContaining({
@@ -70,8 +75,10 @@ describe('coordinated native release',()=>{
         }));
         expect(steps).toContainEqual(expect.objectContaining({run: 'node scripts/windows-handoff-test/exercise.mjs'}));
     });
-    it('uses a dedicated preview tag and exports notes under the name the app reads',()=>{
-        expect(native.jobs.version.steps.find((step:{id?:string})=>step.id === 'version').run).toContain('--preid preview');
+    it('publishes beta prereleases after existing tags and exports notes under the name the app reads',()=>{
+        const versionRun = native.jobs.version.steps.find((step:{id?:string})=>step.id === 'version').run;
+        expect(versionRun).toContain('--preid beta --after-published');
+        expect(versionRun).not.toContain('--preid preview');
         const notes = native.jobs.publish.steps.find((step:{run?:string})=>step.run?.includes('export-changelog-release-asset'));
         expect(notes.run).toContain('changelog-v${RELEASE_VERSION}.json');
     });
@@ -91,7 +98,7 @@ describe('coordinated native release',()=>{
     it('publishes only after all platform builds and verification succeed',()=>{
         expect(native.jobs.publish.needs).toEqual(['version','units','build','migration']);
         expect(native.jobs.publish.if).toContain("needs.migration.result == 'success'");
-        expect(native.jobs.publish.if).toContain("inputs.prerelease && !inputs.electron_beta && needs.migration.result == 'skipped'");
+        expect(native.jobs.publish.if).not.toContain('electron_beta');
         const commands=native.jobs.publish.steps.map((step:{run?:string})=>step.run||'').join('\n');
         expect(commands.indexOf('merge-native-updates.mjs')).toBeLessThan(commands.indexOf('publish-native-assets.mjs'));
         expect(commands).toContain('export-changelog-release-asset.mjs');
