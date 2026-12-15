@@ -1,16 +1,31 @@
+import type { CaptureWindow } from '../../../shared/capture';
+import type { ControlledTab } from '../../../shared/desktopTabs';
+
+/** Which stats experience the Stats tab opens with. */
+export type StatsView = "native" | "webapp";
+
 export interface ObsScene {
   name: string;
   id: string;
+  windowMatch?: {
+    kind: "window";
+    title?: string;
+    app?: string;
+    window_class?: string;
+    priority: "title" | "executable" | "class";
+  };
 }
 
 export type ObsCaptureMode = "window_capture" | "game_capture";
 export type ObsSetupTargetKind = "window" | "capture_card" | "monitor" | "wayland_pipewire";
 
 export interface ObsWindow {
+  captureSource?: CaptureWindow;
   title: string;
   value: string;
   /** Cleaned game name parsed from the raw window title, used as the default scene name. */
   suggestedSceneName?: string;
+  lastFocusedAt?: number;
   targetKind?: ObsSetupTargetKind;
   captureValues?: Partial<Record<ObsCaptureMode, string>>;
   captureMode?: ObsCaptureMode;
@@ -74,7 +89,7 @@ export interface GameSettings {
   sceneProfiles: SceneLaunchProfile[];
 }
 
-export type ControlledTab = "speech" | "launcher" | "stats" | "console";
+export type WindowCloseAction = "ask" | "tray" | "quit";
 
 export interface AppSettings {
   autoUpdateGSMApp: boolean;
@@ -82,15 +97,14 @@ export interface AppSettings {
   iconStyle: string;
   startConsoleMinimized: boolean;
   customPythonPackage: string;
-  windowTransparencyToolHotkey: string;
-  windowTransparencyTarget: string;
-  runWindowTransparencyToolOnStartup: boolean;
   runOverlayOnStartup: boolean;
   runOverlayWithActiveGame: boolean;
+  windowCloseAction: WindowCloseAction;
   quitOnWindowClose: boolean;
   textCaptureWizardEnabled: boolean;
   visibleTabs: ControlledTab[];
   statsEndpoint: string;
+  statsView?: StatsView;
   databaseBackupEnabled: boolean;
   databaseBackupDirectory: string;
   databaseBackupRetentionCount: number;
@@ -110,6 +124,7 @@ export interface GsmStatus {
   last_line_received?: string;
   words_being_processed?: string | string[];
   clipboard_enabled: boolean;
+  clipboard_state?: "disabled" | "listening" | "paused";
 }
 
 export interface LaunchResponse {
@@ -124,7 +139,15 @@ export interface UpdateTargetStatus {
   checkedAt: string | null;
   error: string | null;
   checking: boolean;
+  downloading?: boolean;
+  downloaded?: boolean;
+  downloadedVersion?: string | null;
+  downloadProgress?: number | null;
+  downloadedBytes?: number | null;
+  totalBytes?: number | null;
+  installing?: boolean;
   channel?: "latest" | "beta";
+  preview?: boolean;
 }
 
 export interface UpdateStatusSnapshot {

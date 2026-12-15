@@ -5,18 +5,19 @@ const CONTROLS = 'button, input, select, textarea, a[href], [contenteditable="tr
 const GAME_TEXT = '.text-box, .nav-char-box, .big-interactive-area, #text';
 const LOOKUP_TEXT = '.text-box, .nav-char-box, #text';
 
-function isClickableHoverTarget(target, clickThroughText = true) {
+function isClickableHoverTarget(target, clickThroughText = false) {
   if (!target?.closest) return false;
   if (target.closest(`${DICTIONARY_SURFACES}, ${CONTROLS}`)) return true;
   if (target.closest(GAME_TEXT)) return !clickThroughText;
   return !!target.closest('.interactive');
 }
 
-function createTextHoverController({ window: win, document: doc, onIgnore, isClickThroughEnabled = () => true }) {
+function createTextHoverController({ window: win, document: doc, onIgnore, isClickThroughEnabled = () => false, onLookupPollingChange }) {
   let projected = false, dispatching = false, lastPoint = null, lastTarget = null;
   let lastSignature = '', interactive = false, publishedIgnore = null;
   let popupMouseCaptured = false;
   let hoverState = null;
+  let lookupPolling = false;
   const popupFrames = new Set();
   const events = ['pointermove', 'pointerover', 'pointerout', 'pointerup',
     'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave'];
@@ -47,7 +48,23 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
     hoverState = next;
     emitHoverState();
   }
-  win.addEventListener('gsm-overlay-hover-request', emitHoverState);
+  function setLookupPolling(fast) {
+    if (lookupPolling === fast) return;
+    lookupPolling = fast;
+    onLookupPollingChange?.(fast);
+  }
+  function onReaderReady() {
+    emitHoverState();
+    // The first forwarded move can precede the scanner on a cold WebView.
+    // Replay it once on attachment, even if the cursor has stayed on the word.
+    queueMicrotask(() => {
+      if (hoverState?.overText && lastPoint && !lastPoint.buttons) {
+        lastSignature = '';
+        update(lastPoint, true);
+      }
+    });
+  }
+  win.addEventListener('gsm-overlay-hover-request', onReaderReady);
 
   function update(point, synthesize) {
     const { x, y } = point;
@@ -55,12 +72,15 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
       && x < win.innerWidth && y < win.innerHeight ? doc.elementFromPoint(x, y) : null;
     // Never split a press/release between the game and the overlay, including a
     // drag from a cross-origin dictionary frame back onto the game text.
-    if (!point.buttons) interactive = isClickableHoverTarget(target, isClickThroughEnabled());
+    const clickThrough = isClickThroughEnabled();
+    if (!point.buttons) interactive = isClickableHoverTarget(target, clickThrough);
     lastPoint = point;
     // Auto-hide must also see empty space and viewport exits, where there may
     // be no DOM target to scan. Use the same displayed point as mouse ownership.
-    publishHoverState({ active: true, x, y,
-      overText: !!target?.closest(LOOKUP_TEXT), overPopup: !!target?.closest(DICTIONARY_SURFACES) });
+    const overText = !!target?.closest(LOOKUP_TEXT);
+    const overPopup = !!target?.closest(DICTIONARY_SURFACES);
+    setLookupPolling(clickThrough && overText && !overPopup && !target.closest(CONTROLS));
+    publishHoverState({ active: true, x, y, overText, overPopup });
     if (synthesize) {
       const signature = [x, y, point.buttons || 0, !!point.shiftKey, !!point.ctrlKey, !!point.altKey, !!point.metaKey].join(':');
       if (target !== lastTarget || signature !== lastSignature) {
@@ -84,7 +104,8 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
         } finally { dispatching = false; }
       }
       lastSignature = signature;
-    } else if (publishedIgnore !== !interactive) {
+    }
+    if (!projected && publishedIgnore !== !interactive) {
       publishedIgnore = !interactive;
       onIgnore(publishedIgnore);
     }
@@ -97,17 +118,24 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
     if (projected) {
       // Once Magpie releases capture, native enter/leave events must still
       // reach the popup frame and toolbar controls (including their ancestors).
-      if (!lastPoint?.captured && isClickableHoverTarget(event.target)) return;
+      if (!lastPoint?.captured && isClickableHoverTarget(event.target, true)) return;
       // Magpie's hardware cursor can still be in source space. The projected
       // samples below are the sole root-page hover stream during that session.
       event.stopImmediatePropagation();
       return;
     }
     if (!event.type.startsWith('pointer')) return;
-    update({ x: event.clientX, y: event.clientY, buttons: event.buttons || 0 }, false);
+    update({ x: event.clientX, y: event.clientY, buttons: event.buttons || 0,
+      shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey }, false);
   }
   for (const name of events) win.addEventListener(name, onEvent, true);
   return {
+    forward(point) {
+      // WebView2 has no Electron-style mouse forwarding. Native passthrough
+      // samples feed the ordinary scanner without taking clicks from the game.
+      if (!projected) return update(point, true);
+      return interactive;
+    },
     project(point) {
       projected = true;
       // Popup frames have their own event path and extension origin. A state
@@ -130,16 +158,18 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
         } finally { dispatching = false; }
       }
       projected = false; lastPoint = null; lastTarget = null;
+      setLookupPolling(false);
       publishPopupState(false);
       publishHoverState({ active: false });
       lastSignature = ''; interactive = false; publishedIgnore = null;
     },
     dispose() {
+      setLookupPolling(false);
       publishPopupState(false);
       publishHoverState({ active: false });
       popupFrames.clear();
       win.removeEventListener('message', onPopupStateRequest);
-      win.removeEventListener('gsm-overlay-hover-request', emitHoverState);
+      win.removeEventListener('gsm-overlay-hover-request', onReaderReady);
       for (const name of events) win.removeEventListener(name, onEvent, true);
     },
   };

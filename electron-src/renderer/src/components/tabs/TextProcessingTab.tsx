@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
+import { PROCESSOR_META } from "../../lib/textProcessorMetadata";
 import { useTranslation } from "../../i18n";
 import { WorkspaceIcon } from "../Workspace";
 import { SentenceExclusions } from "./SentenceExclusions";
 import "./TextProcessingTab.css";
 
-interface TextReplacementRule {
+export interface TextReplacementRule {
   enabled: boolean;
   mode: string;
   find: string;
@@ -54,30 +55,6 @@ interface TextProcessingPreviewResult {
   error?: string;
 }
 
-interface ProcessorInfo {
-  id: string;
-  labelKey: string;
-  descKey: string;
-  hasConfig: boolean;
-}
-
-const PROCESSOR_META: ProcessorInfo[] = [
-  { id: "string_replacement", labelKey: "textProcessing.processors.stringReplacement", descKey: "textProcessing.processors.stringReplacementDesc", hasConfig: true },
-  { id: "remove_repeated_chars", labelKey: "textProcessing.processors.removeRepeatedChars", descKey: "textProcessing.processors.removeRepeatedCharsDesc", hasConfig: false },
-  { id: "remove_repeated_lines", labelKey: "textProcessing.processors.removeRepeatedLines", descKey: "textProcessing.processors.removeRepeatedLinesDesc", hasConfig: false },
-  { id: "remove_control_chars", labelKey: "textProcessing.processors.removeControlChars", descKey: "textProcessing.processors.removeControlCharsDesc", hasConfig: false },
-  { id: "language_filter", labelKey: "textProcessing.processors.languageFilter", descKey: "textProcessing.processors.languageFilterDesc", hasConfig: true },
-  { id: "remove_non_japanese", labelKey: "textProcessing.processors.removeNonJapanese", descKey: "textProcessing.processors.removeNonJapaneseDesc", hasConfig: false },
-  { id: "remove_newlines", labelKey: "textProcessing.processors.removeNewlines", descKey: "textProcessing.processors.removeNewlinesDesc", hasConfig: false },
-  { id: "remove_numbers", labelKey: "textProcessing.processors.removeNumbers", descKey: "textProcessing.processors.removeNumbersDesc", hasConfig: false },
-  { id: "remove_english", labelKey: "textProcessing.processors.removeEnglish", descKey: "textProcessing.processors.removeEnglishDesc", hasConfig: false },
-  { id: "remove_curly_braces", labelKey: "textProcessing.processors.removeCurlyBraces", descKey: "textProcessing.processors.removeCurlyBracesDesc", hasConfig: false },
-  { id: "remove_angle_brackets", labelKey: "textProcessing.processors.removeAngleBrackets", descKey: "textProcessing.processors.removeAngleBracketsDesc", hasConfig: false },
-  { id: "extract_bracketed_text", labelKey: "textProcessing.processors.extractBracketedText", descKey: "textProcessing.processors.extractBracketedTextDesc", hasConfig: false },
-  { id: "extract_lines", labelKey: "textProcessing.processors.extractLines", descKey: "textProcessing.processors.extractLinesDesc", hasConfig: false },
-  { id: "unicode_normalize", labelKey: "textProcessing.processors.unicodeNormalize", descKey: "textProcessing.processors.unicodeNormalizeDesc", hasConfig: false },
-];
-
 const LANGUAGE_FILTER_MODES = ["blocks", "trim", "strict"] as const;
 
 function getDefaultConfig(): TextProcessingConfig {
@@ -88,7 +65,7 @@ function getDefaultConfig(): TextProcessingConfig {
     remove_repeated_chars_config: { repeat_count: 1, keep_non_repeated: true },
     remove_repeated_lines_v2: true,
     remove_repeated_lines_config: { repeat_count: 1 },
-    remove_control_chars: false,
+    remove_control_chars: true,
     language_filter: false,
     language_filter_config: { mode: "blocks" },
     remove_non_japanese: false,
@@ -174,12 +151,17 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   const t = useTranslation();
   const [config, setConfig] = useState<TextProcessingConfig>(getDefaultConfig());
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [notice, setNotice] = useState<{ type: "success" | "error"; msg: string } | null>(null);
   const [expandedProcessor, setExpandedProcessor] = useState<string | null>("string_replacement");
   const [previewInput, setPreviewInput] = useState("");
   const [previewOutput, setPreviewOutput] = useState("");
   const [followingLatestText, setFollowingLatestText] = useState(true);
   const configRef = useRef(config);
+  const editing = useRef<{name:string; before:TextProcessingConfig} | null>(null);
+  const writes = useRef(Promise.resolve());
+  const reloadAfterSave = useRef(false);
   const pendingSave = useRef<TextProcessingConfig | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewRequest = useRef(0);
@@ -194,17 +176,32 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
 
   useEffect(() => {
     if (!active || pendingSave.current) return;
+    setLoadFailed(false);
     let cancelled = false;
     const initialConfig = configRef.current;
-    invokeIpc<Partial<TextProcessingConfig> | null>("textprocess.load").then((cfg) => {
+    const scoped = window.gsmEnv?.shell === "tauri";
+    const read = scoped ? invokeIpc<{name:string;config:Partial<TextProcessingConfig>}>("textprocess.loadProfile")
+      : invokeIpc<Partial<TextProcessingConfig> | null>("textprocess.load").then(cfg=>({name:"",config:cfg}));
+    read.then(({name,config:cfg}) => {
       if (cancelled || pendingSave.current || configRef.current !== initialConfig) return;
       const next = normalizeConfig(cfg);
+      editing.current = scoped ? {name,before:next} : null;
       configRef.current = next;
       setConfig(next);
       setLoaded(true);
+    }).catch(() => {
+      if (!cancelled) setLoadFailed(true);
     });
     return () => { cancelled = true; };
-  }, [active]);
+  }, [active, loadAttempt]);
+
+  useEffect(() => {
+    if (!active || window.gsmEnv?.shell !== "tauri") return;
+    return onIpc("settings.mining.changed", () => {
+      if (pendingSave.current) reloadAfterSave.current=true;
+      else setLoadAttempt(n=>n+1);
+    });
+  },[active]);
 
   useEffect(() => {
     if (!active) return;
@@ -233,12 +230,25 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     setConfig(next);
   }, []);
 
+  const commit = useCallback((next:TextProcessingConfig) => {
+    const scope=editing.current;
+    type Result={success:boolean; error?:string};
+    if (!scope) return invokeIpc<Result>("textprocess.save",next);
+    const write = writes.current.then(async ()=>{
+      const result=await invokeIpc<Result>("textprocess.saveProfile",{name:scope.name,before:scope.before,after:next});
+      if(result.success) scope.before=next;
+      return result;
+    });
+    writes.current=write.then(()=>{},()=>{});
+    return write;
+  },[]);
   const saveConfig = useCallback(async (next: TextProcessingConfig) => {
     try {
-      const result = await invokeIpc<{ success: boolean; error?: string }>("textprocess.save", next);
+      const result = await commit(next);
       if (pendingSave.current !== next) return;
       if (result.success) {
         pendingSave.current = null;
+          if(reloadAfterSave.current) {reloadAfterSave.current=false;setLoadAttempt(n=>n+1);}
       } else {
         showNotice(result.error || t("textProcessing.saveFailed"), "error");
       }
@@ -247,7 +257,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
         showNotice(t("textProcessing.saveFailed"), "error");
       }
     }
-  }, [showNotice, t]);
+  }, [commit, showNotice, t]);
 
   useEffect(() => {
     const next = pendingSave.current;
@@ -264,7 +274,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     const flushPendingSave = () => {
       if (pendingSave.current) {
         // Dispatch the last edit before the renderer leaves; there is no UI for an error here.
-        void invokeIpc("textprocess.save", pendingSave.current).catch(() => {});
+        void commit(pendingSave.current).catch(() => {});
       }
     };
     window.addEventListener("beforeunload", flushPendingSave);
@@ -274,7 +284,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       pendingSave.current = null;
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
-  }, []);
+  }, [commit]);
 
   const moveProcessor = useCallback((fromIndex: number, toIndex: number) => {
     updateConfig((prev) => {
@@ -342,7 +352,12 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   if (!loaded) {
     return (
       <div className="tab-panel active text-processing-panel">
-        <div className="text-processing-loading">{t("textProcessing.loading")}</div>
+        <div className="text-processing-loading">
+          {loadFailed ? <>
+            <p role="alert">{t("textProcessing.loadFailed")}</p>
+            <button className="btn-secondary" onClick={() => setLoadAttempt(value => value + 1)}>{t("textProcessing.retry")}</button>
+          </> : t("textProcessing.loading")}
+        </div>
       </div>
     );
   }
@@ -606,7 +621,7 @@ interface StringReplacementConfigProps {
   onChange: (rules: TextReplacementRule[]) => void;
 }
 
-function StringReplacementConfig({ rules, onChange }: StringReplacementConfigProps) {
+export function StringReplacementConfig({ rules, onChange }: StringReplacementConfigProps) {
   const t = useTranslation();
 
   const addRule = () => {

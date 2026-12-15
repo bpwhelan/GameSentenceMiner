@@ -1,6 +1,6 @@
 # Dictionary navigation and the Hachidori bridge
 
-Hachidori uses the same `GamepadHandler` as Yomitan. Controller/keyboard bindings, OS input, character and token navigation, virtual cursor movement, repeats, and lookup targeting are shared. The configured dictionary reader selects a small popup adapter. Tokenization remains a separate service choice (Sudachi, MeCab, Jiten, JPDB, or Yomitan); Hachidori does not provide a tokenizer.
+Hachidori uses the same `GamepadHandler` as Yomitan. Controller/keyboard bindings, OS input, character and token navigation, virtual cursor movement, repeats, and lookup targeting are shared. The configured dictionary reader selects a small popup adapter. Tokenization remains a separate service choice (Sudachi, Jiten, JPDB, or Yomitan); Hachidori does not provide a tokenizer.
 
 ## Choosing the dictionary
 
@@ -91,6 +91,19 @@ Control actions include `lookup-point` (`targetId` or finite `x,y`), `navigation
 Responses preserve native Hachidori data instead of attempting to convert it to Yomitan's schema. The public facade is intentionally small; add a named action to the registry for another native capability and test its routing. No worker/offscreen implementation is forked. Hachidori's own validation and revision checks remain in effect.
 
 ## Updating and validating
+
+Repeated term queries reuse a bounded cache of native JSON inside the serialized
+engine turn. It holds at most 128 results or 8 MiB of keys/results, and a changed
+engine generation discards it. The cache runs after `ensureLoaded`, retains no
+failed calls, and leaves personal-dictionary filtering, tags, furigana and response
+validation in the native pipeline. The generator owns these engine hooks as well
+as the content hooks; do not edit the generated engine directly.
+
+`node scripts/benchmark-dictionaries.mjs <report.json>` measures both real bundled
+engines in disposable Electron profiles with six fixture dictionaries. It records
+first and repeated lookup latency, including extension messaging, and checks cache
+invalidation. It also times real mouse hovers until the first and last expected
+definitions appear in the popup DOM, including Yomitan's split and collapsed views.
 
 Edit GSM source modules, then regenerate:
 

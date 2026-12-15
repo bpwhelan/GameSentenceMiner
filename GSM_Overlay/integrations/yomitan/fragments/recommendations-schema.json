@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "required": [
+    "appliedPackIds",
+    "dismissedPackIds",
+    "freshInstallSuppressedPackIds"
+  ],
+  "properties": {
+    "appliedPackIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "dismissedPackIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "freshInstallSuppressedPackIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    }
+  }
+}

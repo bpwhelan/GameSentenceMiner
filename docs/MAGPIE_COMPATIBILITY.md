@@ -5,6 +5,12 @@ when this rewrite began. It does not modify Magpie, inject into the game, change
 cursor clipping, or synthesize OS mouse input. Projected DOM hover events feed
 the dictionary scanner; button presses remain real input delivered by the OS.
 
+## Recording the scaled game
+
+On Windows, enable **Capture Magpie’s scaled output when it scales the selected game** in **Settings → Capture/OBS**. The setting is shared by OBS and Native Capture and defaults to off. Recordings, replay-based Anki media and clipboard screenshots can use the scaled image. GSM keeps the game window for audio, focus, text hooks and OCR.
+
+OBS temporarily adds a window capture for Magpie to the game’s scene. It restores the game item when scaling stops. The original input stays active beneath the scaled video when it supplies audio or GSM can use its frames for OCR. With WGC-only screenshots and separate audio, GSM hides the original input. Native Capture switches video inside the running replay buffer. Enable the setting before starting native recording to reserve space for the scaled image on the encoder’s fixed canvas. The configured recording resolution limit still applies.
+
 ## Evidence and contracts
 
 - [Magpie's integration API](https://github.com/Blinue/Magpie/blob/v0.12.1/docs/Interact%20with%20Magpie%20programally.md)
@@ -79,7 +85,7 @@ mouse release. At most one renderer hit test is in flight; a stalled reply can
 expire without changing input ownership. During a windowed drag, the same timer
 refreshes native geometry until Magpie broadcasts the end of movement.
 
-**Click through overlay text** defaults to on in automatic mode. Find it directly
+**Click through overlay text** defaults to off in automatic mode. Find it directly
 on Overlay Settings → Home, or under Interaction → Mouse & text. When enabled, game text
 passes clicks through even while hovered or while a dictionary popup is open.
 When disabled, text accepts selection and click-triggered lookups. Real popup

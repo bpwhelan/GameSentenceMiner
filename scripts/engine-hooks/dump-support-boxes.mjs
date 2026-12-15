@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 import frida, { ScriptRuntime } from 'frida';
 
-import { getEngineHookDecoder } from '../../dist/main/engine_hooks/decoders/index.js';
-import { parseEngineHookManifest } from '../../dist/main/engine_hooks/support.js';
+import { getEngineHookDecoder } from './lib/decoders/index.ts';
+import { parseEngineHookManifest } from './lib/support.ts';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..', '..');

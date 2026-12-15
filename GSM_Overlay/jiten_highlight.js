@@ -397,7 +397,12 @@
 
         for (const { lineIndex, start, end } of getLineRangesForSpan(p, range)) {
           const boxes = getTextBoxesForRange(lineIndex, start, end);
-          for (const rect of getTokenRunRects(boxes)) {
+          // Use the OCR line's orientation, including OneOCR's inferred layout.
+          // A single-glyph token's aspect ratio cannot determine its direction.
+          const vertical = typeof root.isOverlayLineVertical === 'function'
+            ? root.isOverlayLineVertical(currentLines[lineIndex])
+            : currentLines[lineIndex]?.isVertical;
+          for (const rect of getTokenRunRects(boxes, vertical)) {
             segments.push({ rect, classes });
           }
         }
@@ -549,6 +554,7 @@
     configuredVisibleClasses = getVisibleClassesFromStyleConfig(config);
     if (enabled && parseContainer && currentLines) {
       mirrorHighlights();
+      notifyNavigationTokens();
     }
   }
 
@@ -590,7 +596,7 @@
   // Group a token's character boxes into one union rect per visual run (row for
   // horizontal text, column for vertical). Almost always a single rect; splits only
   // when a token wraps. Mirrors gamepad.js getTokenLineRects.
-  function getTokenRunRects(boxes) {
+  function getTokenRunRects(boxes, vertical) {
     const rects = [];
     for (const box of boxes) {
       if (!box || !box.isConnected) continue;
@@ -608,7 +614,7 @@
       if (r.right > maxR) maxR = r.right;
       if (r.bottom > maxB) maxB = r.bottom;
     }
-    const horizontal = (maxR - minL) >= (maxB - minT);
+    const horizontal = typeof vertical === 'boolean' ? !vertical : (maxR - minL) >= (maxB - minT);
 
     const runs = [];
     let cur = null;
@@ -639,6 +645,7 @@
       top: run.top,
       width: run.right - run.left,
       height: run.bottom - run.top,
+      vertical: !horizontal,
     }));
   }
 
@@ -661,6 +668,7 @@
       const el = overlaySegments[i];
       const { rect, classes } = segments[i];
       el.className = classes.join(' ');
+      if (rect.vertical) el.classList.add('gsm-jiten-hl--vertical');
       el.style.left = `${rect.left}px`;
       el.style.top = `${rect.top}px`;
       el.style.width = `${rect.width}px`;
@@ -674,9 +682,16 @@
     window.GSMWindowOcclusion?.refresh(overlayLayer);
   }
 
+  const MAX_POOLED_SEGMENTS = 64;
+
   function hideAllSegments() {
     for (const el of overlaySegments) {
       el.style.display = 'none';
+    }
+    if (overlaySegments.length > MAX_POOLED_SEGMENTS) {
+      for (const extra of overlaySegments.splice(MAX_POOLED_SEGMENTS)) {
+        extra.remove();
+      }
     }
   }
 
@@ -700,12 +715,29 @@
     return enabled && available && (!currentLines || currentSignature !== lastParsedSignature);
   }
 
+  function hasParsedFrame(lines) {
+    if (!enabled || !available || !parseContainer || !currentLines ||
+        containerSignature !== currentSignature || lastParsedSignature !== currentSignature) {
+      return false;
+    }
+    if (Array.isArray(lines)) {
+      if (lines.length !== currentLines.length) return false;
+      for (let i = 0; i < lines.length; i++) {
+        if ((lines[i]?.text || '') !== (currentLines[i]?.text || '')) return false;
+      }
+    }
+    return parseContainer.querySelectorAll('.jiten-word').length > 0;
+  }
+
   function clearAllHighlights() {
     if (localParser) {
       localParseGeneration++;
       runningSignature = null;
     }
     hideAllSegments();
+    if (parseContainer && parseContainer.childNodes.length > 0) {
+      parseContainer.replaceChildren();
+    }
     clearTimeout(pendingParseTimer);
     pendingParseTimer = null;
     currentLines = null;
@@ -769,6 +801,7 @@
 
     // Force a redraw even though the underlying text is unchanged.
     mirrorHighlights();
+    notifyNavigationTokens();
   }
 
   // Read the Reader's existing parse without issuing requests. Include hidden
@@ -799,6 +832,7 @@
     setVisible,
     subscribeNavigationTokens,
     isParsePending,
+    hasParsedFrame,
     getNavigationTokens,
     init,
     requestParse,

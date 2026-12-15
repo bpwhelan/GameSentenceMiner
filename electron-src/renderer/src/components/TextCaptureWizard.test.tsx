@@ -436,7 +436,13 @@ describe("TextCaptureWizard", () => {
 
   it("runs one OCR scan after area selection and previews the captured text", async () => {
     const scene = { id: "scene-1", name: "Example Game" };
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "ocr.get-preview") return {sceneId:scene.id,sceneName:scene.name,sourceName:"Capture",
+        width:800,height:400,imageData:"data:image/jpeg;base64,YQ==",boxes:[]};
+      if (channel === "ocr.preview-layout") return {rects:[],revision:"1",help:false};
+      if (channel === "ocr.apply-preview-layout") return {revision:"2",config:{}};
+
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "texthook.getActiveCapture") {
         return {
@@ -462,12 +468,11 @@ describe("TextCaptureWizard", () => {
     await clickButton(container, "OCR");
     await clickButton(container, "Select OCR area");
 
-    expect(sendMock).toHaveBeenCalledWith("ocr.run-screen-selector");
-
-    await act(async () => {
-      emitIpc("ocr-screen-selector-finished", { success: true });
-      await flushAsyncWork();
-    });
+    expect(container.querySelector("dialog .ocr-selector")).not.toBeNull();
+    const autoRefresh = [...container.querySelectorAll("dialog button")].find(button => button.textContent?.includes("Auto-Refresh"));
+    expect(autoRefresh?.getAttribute("aria-pressed")).toBe("false");
+    await clickButton(container, "Save areas");
+    vi.unstubAllGlobals();
     expect(sendMock).toHaveBeenCalledWith("ocr.start-ocr-ss-only");
 
     await act(async () => {
@@ -760,6 +765,27 @@ describe("TextCaptureWizard", () => {
     });
   });
 
+  it("keeps OCR as the startup choice after trying a new hook", async () => {
+    const hook = { id: "new-hook", function: "Dialogue", preview: "会話です", samples: ["会話です"] };
+    mockSceneContext({
+      "texthook.getStatus": {
+        running: true, engine: "textractor", exeName: "ExampleGame.exe", pid: 123, selectedHookId: null,
+      },
+      "texthook.listHooks": { hooks: [hook], selectedHookId: null },
+      "texthook.selectHook": { success: true },
+    });
+    await renderWizard();
+    await clickButton(container, "Texthook");
+    await clickButton(container, hook.preview);
+    await clickButton(container, "Continue to OCR");
+    await clickButton(container, "Use OCR and finalize");
+    await clickButton(container, "Save and close");
+
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", {
+      exeName: "ExampleGame.exe", sceneId: exampleScene.id, engine: "textractor", autoHook: false,
+    });
+  });
+
   it("uses the running Agent script without misattributing its hook to Luna", async () => {
     const scriptPath = "C:\\Agent\\data\\scripts\\PC_Steam_Example_Game.js";
     const hook = { id: "agent-hook", function: "Dialogue", preview: "会話", samples: ["会話"] };
@@ -980,7 +1006,7 @@ describe("TextCaptureWizard", () => {
     const scriptPath = "C:\\Agent\\data\\scripts\\PC_Steam_Picked_Adventure.js";
     mockSceneContext({
       "texthook.getProfile": {
-        engine: "luna", autoHook: false, flushDelayMs: 350, copyToClipboard: true,
+        engine: "luna", autoHook: false, flushDelayMs: 350, adaptiveFlushDelay: false, copyToClipboard: true,
         hookId: "saved-hook", hookFunction: "Saved dialogue", manualHookCode: "/HSN4@1234:ExampleGame.exe",
       },
       "settings.listAgentScripts": { scripts: [scriptPath] },
@@ -999,6 +1025,7 @@ describe("TextCaptureWizard", () => {
       engine: "agent",
       autoHook: false,
       flushDelayMs: 350,
+      adaptiveFlushDelay: false,
       copyToClipboard: true,
       hookId: null,
       hookFunction: null,
@@ -1063,6 +1090,28 @@ describe("TextCaptureWizard", () => {
     }));
   });
 
+  it("filters and ranks live hooks by the target language in the wizard", async () => {
+    const menu = { id: "menu", function: "Menu text", preview: "Start a new game", samples: ["Start a new game"] };
+    const dialogue = { id: "dialogue", function: "Dialogue text", preview: "今日はいい天気ですね。", samples: ["今日はいい天気ですね。"] };
+    const asset = { id: "asset", function: "WideCharToMultiByte", preview: "q0000031.uux", samples: ["q0000031.uux"] };
+    mockSceneContext({
+      "texthook.getSettings": { targetLanguage: "ja" },
+      "texthook.getStatus": { running: true, engine: "luna", exeName: "ExampleGame.exe", pid: 123, sessionId: "11" },
+      "texthook.listHooks": { hooks: [menu, asset, dialogue], selectedHookId: null },
+      "texthook.getRecommendations": {
+        status: "ok", sessionId: "11", sceneId: exampleScene.id,
+        matches: [{ hookId: "menu", tier: "exact", processorOverrides: {} }],
+      },
+    });
+    await renderWizard();
+    await clickButton(container, "Texthook");
+    const rows = () => Array.from(container.querySelectorAll(".capture-wizard-hook strong"), (row) => row.textContent);
+    expect(rows()).toEqual([dialogue.preview, menu.preview]);
+    expect(container.textContent).toContain("Show likely noise (1)");
+    await act(async () => { container.querySelector<HTMLInputElement>("#capture-wizard-show-noise")?.click(); });
+    expect(rows()).toEqual([dialogue.preview, menu.preview, asset.preview]);
+  });
+
   it("keeps a clicked hook row selected when continuing through the footer and saving", async () => {
     const previousHook = { id: "old-hook", function: "Menu text", preview: "メニュー", samples: ["メニュー"] };
     const selectedHook = { id: "dialogue-hook", function: "Dialogue text", preview: "選んだ会話", samples: ["選んだ会話"] };
@@ -1087,5 +1136,24 @@ describe("TextCaptureWizard", () => {
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
       engine: "textractor", hookId: selectedHook.id, hookFunction: selectedHook.function, autoHook: true,
     }));
+  });
+
+  it("shows preparing feedback while texthook engines are downloading on demand in the wizard", async () => {
+    mockSceneContext();
+    await renderWizard();
+    await clickButton(container, "Texthook");
+    expect(container.textContent).not.toContain("Preparing text capture…");
+
+    await act(async () => {
+      emitIpc("texthook.engineDownloadStarted", { engine: "luna" });
+      await flushAsyncWork();
+    });
+    expect(container.textContent).toContain("Preparing text capture…");
+
+    await act(async () => {
+      emitIpc("texthook.engineDownloadComplete", { success: true });
+      await flushAsyncWork();
+    });
+    expect(container.textContent).not.toContain("Preparing text capture…");
   });
 });

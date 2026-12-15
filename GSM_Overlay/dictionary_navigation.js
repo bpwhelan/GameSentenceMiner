@@ -47,6 +47,8 @@
     };
   });
 
+  readers.set('owotan', readers.get('yomitan'));
+
   readers.set('hachidori', ({ window }) => {
     const control = (action, body = {}) => {
       const bridge = window.gsmHachidoriBridge;

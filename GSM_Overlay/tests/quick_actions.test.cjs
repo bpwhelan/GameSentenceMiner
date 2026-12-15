@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { QuickActions, normalizeActions, DEFAULT_ACTIONS } = require('../quick_actions');
+const { QuickActions, normalizeActions, DEFAULT_ACTIONS, computeQuickActionsScale } = require('../quick_actions');
 
 function setup(options = {}) {
   const calls = [];
@@ -65,4 +65,22 @@ test('failure stays visible and closing cancels a pending analysis display', asy
   await panel.open(); assert.match(panel.status, /Backend disconnected/);
   panel.view = 'translate'; panel.selected = 1; await panel.confirm();
   panel.close(); panel.showResult('Late response'); assert.equal(panel.isOpen, false);
+});
+
+test('quick actions scales proportionally from 2560x1440 max down to 0.60 floor', () => {
+  assert.equal(computeQuickActionsScale(2560, 1440), 1);
+  assert.equal(computeQuickActionsScale(3840, 2160), 1);
+  assert.equal(computeQuickActionsScale(1920, 1080), 0.75);
+  assert.equal(computeQuickActionsScale(1280, 720), 0.6);
+  assert.equal(computeQuickActionsScale(800, 600), 0.6);
+
+  const props = {};
+  const { panel } = setup();
+  panel.root = { style: { setProperty: (k, v) => { props[k] = v; } } };
+  panel.setViewportBounds({ width: 1920, height: 1080 });
+  assert.equal(panel.scale, 0.75);
+  assert.equal(props['--gsm-quick-actions-scale'], '0.75');
+  panel.setViewportBounds({ width: 2560, height: 1440 });
+  assert.equal(panel.scale, 1);
+  assert.equal(props['--gsm-quick-actions-scale'], '1');
 });

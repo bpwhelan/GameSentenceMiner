@@ -467,7 +467,7 @@ function saveOffset() {
     offsetX: Number(state.offsetXPercent.toFixed(6)),
     offsetY: Number(state.offsetYPercent.toFixed(6)),
   });
-  window.close();
+  if (window.gsmEnv?.shell !== "tauri") window.close();
 }
 
 function resetOffset() {
@@ -475,7 +475,8 @@ function resetOffset() {
 }
 
 function closeHelper() {
-  window.close();
+  if (window.gsmEnv?.shell === "tauri") ipcRenderer.send("close-offset-helper");
+  else window.close();
 }
 
 function focusStage() {
@@ -633,6 +634,7 @@ window.addEventListener("resize", () => {
 ipcRenderer.on("text-data", (_event, payload) => {
   applyPayload(payload || {});
 });
+ipcRenderer.send("overlay-settings-ready");
 
 updateOffsetDisplay();
 updateStatusCopy();

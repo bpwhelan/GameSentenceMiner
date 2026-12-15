@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -88,8 +89,8 @@ function buildApp() {
         // npm's own executable avoids shell quoting entirely when invoked by npm run.
         const npmCli = process.env.npm_execpath;
         const child = npmCli
-            ? spawn(process.execPath, [npmCli, 'run', 'build'], { cwd: repoRoot, stdio: 'inherit', windowsHide: true })
-            : spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build'], {
+            ? spawn(process.execPath, [npmCli, 'run', 'build:tauri'], { cwd: repoRoot, stdio: 'inherit', windowsHide: true })
+            : spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build:tauri'], {
                 cwd: repoRoot, stdio: 'inherit', windowsHide: true, shell: process.platform === 'win32',
             });
         child.once('error', reject);
@@ -154,6 +155,35 @@ export function parseOptions(args) {
     return { ...values, delaySeconds, timeoutSeconds, reason: values.reason.trim() };
 }
 
+function resolveInstalledDataDir() {
+    const profileDir = process.env.GSM_PROFILE_DIR?.trim();
+    if (profileDir) {
+        const expanded = /^~([/\\]|$)/.test(profileDir)
+            ? path.join(os.homedir(), profileDir.slice(2))
+            : profileDir;
+        return path.resolve(process.cwd(), expanded);
+    }
+    const defaultDir = process.env.APPDATA
+        ? path.join(process.env.APPDATA, 'GameSentenceMiner')
+        : path.join(os.homedir(), '.config', 'GameSentenceMiner');
+    const pointerPath = path.join(os.homedir(), '.config', 'GameSentenceMiner', 'data_dir.json');
+    for (const candidate of [pointerPath, path.join(defaultDir, 'data_dir.json')]) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8').replace(/^\uFEFF/, ''));
+            let target = typeof parsed?.dataDir === 'string' ? parsed.dataDir.trim() : '';
+            if (/^~([/\\]|$)/.test(target)) target = path.join(os.homedir(), target.slice(2));
+            if (target && path.isAbsolute(target) && !target.includes('\0')) {
+                return path.normalize(target);
+            }
+        } catch (error) {
+            if (error?.code !== 'ENOENT' && candidate === pointerPath) {
+                throw new Error(`Cannot read GSM data location from ${candidate}: ${error.message}`);
+            }
+        }
+    }
+    return defaultDir;
+}
+
 async function main() {
     const options = parseOptions(process.argv.slice(2));
     if (options.help) {
@@ -170,13 +200,7 @@ GSM's normal cleanup. By default it waits for the replacement to be ready; with
 --handoff it returns after the warning is shown. Failures exit nonzero.`);
         return;
     }
-    let dataDir = options['data-dir'];
-    if (!dataDir) {
-        const { getBaseDir } = await import('../dist/main/data_dir.js').catch(() => {
-            throw new Error('Build and start GSM once first (npm start), or specify --data-dir.');
-        });
-        dataDir = getBaseDir();
-    }
+    const dataDir = options['data-dir'] || resolveInstalledDataDir();
     const filename = path.join(path.resolve(dataDir), 'electron', 'agent-control.json');
     if (options.status) {
         console.log(JSON.stringify(await requestAgent(readEndpoint(filename), 'app.agent.status'), null, 2));

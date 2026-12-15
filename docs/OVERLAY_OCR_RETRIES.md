@@ -4,11 +4,14 @@ Long spooled dialogue keeps retrying while its match to the known texthook sente
 
 Enable **Adaptive OCR Retries (Experimental)** in **Overlay Settings → Capture → OCR / Capture** to opt into faster initial scans. The setting is saved with the active GSM profile as `overlay.adaptive_ocr_retries` and defaults to `false`. With it off, text-bearing local OCR passes keep their one-second retry delay, and empty initial results use the existing 100 ms fallback. The normal attempt limit still applies when the hook match does not improve, including with slow OCR or repeated blank results.
 
-**Text Appears Instantly** retains its existing early-exit behavior and takes precedence over retry tracking. Sources that already request a single pass, including ordinary periodic scans and OCR-originated text, still run once.
+**Use GSM OCR text and positions** is enabled by default in Overlay Settings → Home → Capture source. When GSM OCR supplies usable positions, lookups use the text and boxes from that capture. Turn it off to scan the rest of the game window for additional text. OCR lines without usable positions trigger a single overlay scan.
+
+**Text Appears Instantly** takes precedence over retry tracking. Ordinary periodic scans also run once.
 
 In both normal and adaptive retry modes:
 
-- Progress counts expected characters found in order, so missing endings matter and OCR substitutions can improve without increasing the text length. The first read establishes a baseline; returning to an old best after a misread or blank does not count as progress.
+- Progress counts expected characters found in order, so missing endings matter and OCR substitutions can improve without increasing the text length. The first read establishes a baseline; returning to an old best after a misread or blank does not count as progress. Incidental single-character overlap on unrelated screens does not extend the progress window.
+- When a known reference sentence is present, retries stop early after three consecutive extremely low-match scans spanning at least 0.65 seconds without contiguous match improvement (for example, when dialogue was already advanced past the line into a menu or blank screen).
 - An exact match to the full normalized known sentence can finish immediately, after safe OCR corrections. Progress-tracked retries do not use fuzzy similarity to finish early: an incomplete sentence can score highly when speaker names or HUD text pad the OCR result. Otherwise, consecutive agreement requires the normalized text to remain unchanged across captures spanning at least one second. After the hook match improves, agreement also waits for the progress window, allowing pauses in a slowly appearing sentence. Persistent OCR misreads can still settle without requiring an exact match.
 - Extra retries stay at one-second intervals plus OCR time, even when text is growing. Every retry captures a fresh image and yields to allow cancellation by newer text.
 - An OCR call already in flight can finish after the current deadline; further retries require time remaining or new match progress. The latest delivered local-only result receives the final marker even if the window ends during a send or after empty results.

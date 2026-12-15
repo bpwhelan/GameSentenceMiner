@@ -76,7 +76,7 @@ curl -s -u "$TOK" "$BASE/hotspots/search?projectKey=$PROJ&ps=50"
    fixing them causes upstream drift and is usually wasted effort. Deprioritize:
    - `GameSentenceMiner/owocr/**` (vendored OwOCR fork; `*_upstream.py` especially)
    - `GameSentenceMiner/mecab/**`
-   - `GSM_Overlay/yomitan/**` (built output — edit `yomitan-gsm` source instead)
+   - `GSM_Overlay/yomitan/**` (built output — edit `GSM_Overlay/integrations/yomitan/`)
    - `texthooker/**` (vendored Svelte), `node_modules/**`, `.venv/**`, `dist/**`
 4. **Confirm before fixing.** Open the file:line and verify the finding is real — Sonar flags real
    bugs but also false positives. The fixes below were each read and confirmed.

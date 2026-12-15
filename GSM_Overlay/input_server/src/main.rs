@@ -1,17 +1,18 @@
 mod features;
 #[cfg(any(target_os = "windows", test))]
 mod gamepad_input;
-mod jiten_rules;
+mod language;
 mod raw_gamepad;
 #[cfg(target_os = "windows")]
 mod sdl_gamepad;
-mod vocabulary;
 #[cfg(target_os = "windows")]
 mod windows_keyboard_listener;
 
 #[cfg(target_os = "linux")]
 use ashpd::desktop::{
-    global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
+    global_shortcuts::{
+        BindShortcutsOptions, ConfigureShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
+    },
     CreateSessionOptions,
 };
 #[cfg(target_os = "linux")]
@@ -26,36 +27,27 @@ use rdev::{
     Button as MouseButton, Event as KeyboardEvent, EventType as KeyboardEventType,
     Key as KeyboardKey,
 };
-use reqwest::Client as HttpClient;
+use gsm_sudachi::{LanguageService, Request as LanguageRequest, VocabularyRequest, PIPE_ENV};
+use language::{DesktopLanguage, Language};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::fs::File;
-use std::io::{BufWriter, Cursor, Write};
+use std::io::Write;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::thread;
-use std::time::{Duration, Instant, UNIX_EPOCH};
-use sudachi::analysis::stateless_tokenizer::StatelessTokenizer;
-use sudachi::analysis::{Mode as SudachiMode, Tokenize as SudachiTokenize};
-use sudachi::config::Config as SudachiConfig;
-use sudachi::dic::build::DictBuilder;
-use sudachi::dic::dictionary::JapaneseDictionary;
-use sudachi::dic::storage::{Storage as SudachiStorage, SudachiDicData};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{broadcast, mpsc, Mutex};
+use tokio::sync::{broadcast, mpsc, Mutex, Notify};
 use tokio::time;
-use tokio_tungstenite::{accept_hdr_async, tungstenite::Message};
+use tokio_tungstenite::{
+    accept_hdr_async,
+    tungstenite::{handshake::server::Request, Message},
+};
 use tracing::{debug, error, info, warn};
 #[cfg(target_os = "windows")]
 use windows_keyboard_listener::listen as listen_global_keyboard;
-use zip::ZipArchive;
 
 /// GSM shared input and high-performance services host (Rust)
 ///
@@ -78,9 +70,7 @@ struct Args {
     enable_features: Vec<String>,
 }
 
-const SUDACHI_DICT_RELEASE: &str = "20260116";
-const SUDACHI_IDLE_UNLOAD_AFTER: Duration = Duration::from_secs(5 * 60);
-const SUDACHI_IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+#[cfg(any(target_os = "linux", test))]
 const MANUAL_HOTKEY_ACTION_ID: &str = "manual-show";
 #[cfg(target_os = "linux")]
 const MANUAL_PORTAL_SHORTCUT_ID: &str = "gsm:manual-show";
@@ -88,58 +78,13 @@ const MANUAL_PORTAL_SHORTCUT_ID: &str = "gsm:manual-show";
 const APP_PORTAL_SHORTCUT_PREFIX: &str = "gsm:app:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SudachiDictionaryKind {
-    Small,
-    Core,
-    Full,
-}
-
-impl SudachiDictionaryKind {
-    fn from_value(value: Option<&str>) -> Self {
-        match value.map(|v| v.trim().to_ascii_lowercase()) {
-            Some(v) if v == "small" => Self::Small,
-            Some(v) if v == "core" => Self::Core,
-            Some(v) if v == "full" => Self::Full,
-            _ => Self::Small,
-        }
-    }
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Small => "small",
-            Self::Core => "core",
-            Self::Full => "full",
-        }
-    }
-
-    fn zip_sha256(self) -> &'static str {
-        match self {
-            Self::Small => "0ac281c48fd9273e5cdfbb7d49d1457579998b5540da711767c6f733c95a6aa9",
-            Self::Core => "e80e68c8e7b17e2082341284cffefbc11fb7838b2c318ae280c1690fc1ee1e2f",
-            Self::Full => "2a1eda5a0240a42f45daf8003d97df5565c5d252bb2d58e71807bbbd082f7eea",
-        }
-    }
-
-    fn download_url(self) -> String {
-        format!(
-            "https://github.com/WorksApplications/SudachiDict/releases/download/v{}/sudachi-dictionary-{}-{}.zip",
-            SUDACHI_DICT_RELEASE,
-            SUDACHI_DICT_RELEASE,
-            self.as_str()
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ServerTokenizerBackend {
-    Mecab,
     Sudachi,
 }
 
 impl ServerTokenizerBackend {
     fn from_value(value: Option<&str>) -> Self {
         match value.map(|v| v.trim().to_ascii_lowercase()) {
-            Some(v) if v == "mecab" => Self::Mecab,
             Some(v) if v == "sudachi" => Self::Sudachi,
             _ => Self::Sudachi,
         }
@@ -147,14 +92,12 @@ impl ServerTokenizerBackend {
 
     fn token_source(self) -> &'static str {
         match self {
-            Self::Mecab => "mecab",
             Self::Sudachi => "sudachi",
         }
     }
 
     fn service_feature(self) -> ServiceFeature {
         match self {
-            Self::Mecab => ServiceFeature::Mecab,
             Self::Sudachi => ServiceFeature::Sudachi,
         }
     }
@@ -162,7 +105,6 @@ impl ServerTokenizerBackend {
 
 // ------------------------- Your numeric button layout -------------------------
 
-#[allow(non_camel_case_types)]
 #[derive(Copy, Clone, Debug)]
 #[repr(u8)]
 enum ButtonCode {
@@ -174,43 +116,39 @@ enum ButtonCode {
     RB = 5,
     LT = 6, // from trigger axis or trigger button fallback
     RT = 7, // from trigger axis or trigger button fallback
-    BACK = 8,
-    START = 9,
+    Back = 8,
+    Start = 9,
     LS = 10,
     RS = 11,
-    DPAD_UP = 12,
-    DPAD_DOWN = 13,
-    DPAD_LEFT = 14,
-    DPAD_RIGHT = 15,
-    GUIDE = 16,
+    DpadUp = 12,
+    DpadDown = 13,
+    DpadLeft = 14,
+    DpadRight = 15,
+    Guide = 16,
 }
 
-static GAMEPAD_CAPTURE_OWNER: AtomicU64 = AtomicU64::new(0);
+static GAMEPAD_CAPTURE: GamepadCaptureRegistry = GamepadCaptureRegistry {
+    owner: AtomicU64::new(0),
+};
 
-#[derive(Debug, Clone, Copy, Default)]
-struct GamepadCaptureRegistry;
+#[derive(Debug, Default)]
+struct GamepadCaptureRegistry {
+    owner: AtomicU64,
+}
 
 impl GamepadCaptureRegistry {
     fn acquire(&self, client_id: u64) -> bool {
-        loop {
-            let owner = GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire);
-            if owner == client_id {
-                return true;
-            }
-            if owner != 0 {
-                return false;
-            }
-            if GAMEPAD_CAPTURE_OWNER
-                .compare_exchange(0, client_id, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                return true;
-            }
+        match self
+            .owner
+            .compare_exchange(0, client_id, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => true,
+            Err(owner) => owner == client_id,
         }
     }
 
     fn release(&self, client_id: u64) -> bool {
-        GAMEPAD_CAPTURE_OWNER
+        self.owner
             .compare_exchange(client_id, 0, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
@@ -224,7 +162,7 @@ impl GamepadCaptureRegistry {
     }
 
     fn owner(&self) -> Option<u64> {
-        match GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire) {
+        match self.owner.load(Ordering::Acquire) {
             0 => None,
             owner => Some(owner),
         }
@@ -242,6 +180,28 @@ impl GamepadCaptureRegistry {
             None => self.owner().is_none_or(|owner| owner == client_id),
         }
     }
+
+    fn tag_control_payload(&self, payload: String) -> String {
+        let owner = self.owner.load(Ordering::Acquire);
+        if owner == 0 {
+            return payload;
+        }
+
+        let Ok(mut value) = serde_json::from_str::<Value>(&payload) else {
+            return payload;
+        };
+        if !matches!(
+            value.get("type").and_then(Value::as_str),
+            Some("button" | "axis")
+        ) {
+            return payload;
+        }
+        let Some(object) = value.as_object_mut() else {
+            return payload;
+        };
+        object.insert("_captureOwner".to_string(), json!(owner));
+        value.to_string()
+    }
 }
 
 fn gamepad_control_capture_owner(payload: &str) -> Option<Option<u64>> {
@@ -255,27 +215,6 @@ fn gamepad_control_capture_owner(payload: &str) -> Option<Option<u64>> {
     Some(value.get("_captureOwner").and_then(Value::as_u64))
 }
 
-fn tag_gamepad_control_payload(payload: String) -> String {
-    let owner = GAMEPAD_CAPTURE_OWNER.load(Ordering::Acquire);
-    if owner == 0 {
-        return payload;
-    }
-
-    let Ok(mut value) = serde_json::from_str::<Value>(&payload) else {
-        return payload;
-    };
-    if !matches!(
-        value.get("type").and_then(Value::as_str),
-        Some("button" | "axis")
-    ) {
-        return payload;
-    }
-    let Some(object) = value.as_object_mut() else {
-        return payload;
-    };
-    object.insert("_captureOwner".to_string(), json!(owner));
-    value.to_string()
-}
 
 fn map_button(btn: GamepadButton) -> Option<ButtonCode> {
     match btn {
@@ -289,18 +228,18 @@ fn map_button(btn: GamepadButton) -> Option<ButtonCode> {
         GamepadButton::LeftTrigger2 => Some(ButtonCode::LT),
         GamepadButton::RightTrigger2 => Some(ButtonCode::RT),
 
-        GamepadButton::Select => Some(ButtonCode::BACK),
-        GamepadButton::Start => Some(ButtonCode::START),
+        GamepadButton::Select => Some(ButtonCode::Back),
+        GamepadButton::Start => Some(ButtonCode::Start),
 
         GamepadButton::LeftThumb => Some(ButtonCode::LS),
         GamepadButton::RightThumb => Some(ButtonCode::RS),
 
-        GamepadButton::DPadUp => Some(ButtonCode::DPAD_UP),
-        GamepadButton::DPadDown => Some(ButtonCode::DPAD_DOWN),
-        GamepadButton::DPadLeft => Some(ButtonCode::DPAD_LEFT),
-        GamepadButton::DPadRight => Some(ButtonCode::DPAD_RIGHT),
+        GamepadButton::DPadUp => Some(ButtonCode::DpadUp),
+        GamepadButton::DPadDown => Some(ButtonCode::DpadDown),
+        GamepadButton::DPadLeft => Some(ButtonCode::DpadLeft),
+        GamepadButton::DPadRight => Some(ButtonCode::DpadRight),
 
-        GamepadButton::Mode => Some(ButtonCode::GUIDE),
+        GamepadButton::Mode => Some(ButtonCode::Guide),
 
         _ => None,
     }
@@ -390,9 +329,6 @@ impl Default for Config {
 
 type SharedStates = Mutex<HashMap<usize, GamepadState>>;
 type SharedDeviceBlacklist = Arc<StdMutex<HashSet<String>>>;
-type SharedMecab = Mutex<MecabService>;
-type SharedSudachi = Mutex<SudachiService>;
-type SharedVocabulary = Arc<StdMutex<Option<vocabulary::Store>>>;
 type SharedManualHotkey = Arc<StdMutex<ManualHotkeyState>>;
 
 fn baseline_features_from_args(values: &[String]) -> Vec<ServiceFeature> {
@@ -486,6 +422,7 @@ struct ManualHotkeyBinding {
 #[derive(Debug, Clone)]
 struct AppHotkeyEntry {
     binding: ManualHotkeyBinding,
+    #[cfg(target_os = "linux")]
     hotkey: String,
     active: bool,
 }
@@ -495,6 +432,7 @@ struct ManualHotkeyStatus {
     available: bool,
     error: Option<String>,
     configured_hotkey: Option<String>,
+    assigned_hotkey: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -508,6 +446,9 @@ struct ManualHotkeyState {
     /// user types is seen by the hook for hotkey evaluation but never leaves the
     /// process. This is what keeps the server from behaving like a keylogger.
     capture_keys: HashSet<String>,
+    /// Independent passive subscriptions; removing OCR must not change the
+    /// overlay's allowlist, and disconnect automatically releases these keys.
+    capture_subscriptions: HashMap<u64, HashSet<String>>,
     /// When true, broadcast *every* keyboard/mouse transition regardless of the allowlist.
     /// Only used transiently while the settings UI is recording a new binding
     /// ("press a key..."), and reset to false as soon as capture ends.
@@ -522,987 +463,12 @@ struct ManualHotkeyState {
 /// `keyboard_event`/`mouse_event`. Default-deny: nothing is broadcast unless the input is on the
 /// client-supplied allowlist or an explicit capture-all recording session is active.
 fn should_broadcast_key(state: &ManualHotkeyState, key_name: &str) -> bool {
-    state.capture_all || state.capture_keys.contains(key_name)
-}
-
-struct SudachiService {
-    data_dir: PathBuf,
-    user_dict_dir: PathBuf,
-    dictionary_kind: SudachiDictionaryKind,
-    dictionary: Option<Arc<JapaneseDictionary>>,
-    loaded_signature: Option<String>,
-    last_request_at: Option<Instant>,
-}
-
-/// Emit a structured JSON progress message to stdout for Electron to parse.
-/// Format: GSMPROGRESS:{"stage":"...","percent":N,"totalBytes":N,"error":"..."}
-fn emit_sudachi_progress(stage: &str, percent: u64, total_bytes: Option<u64>, error: Option<&str>) {
-    let mut msg = json!({
-        "stage": stage,
-        "percent": percent,
-    });
-    if let Some(total) = total_bytes {
-        msg["totalBytes"] = json!(total);
-    }
-    if let Some(err) = error {
-        msg["error"] = json!(err);
-    }
-    // Print to stdout with a recognizable prefix for Electron to parse
-    println!("GSMPROGRESS:{}", msg);
-}
-
-impl SudachiService {
-    fn new(
-        data_dir: PathBuf,
-        user_dict_dir: PathBuf,
-        dictionary_kind: SudachiDictionaryKind,
-    ) -> Self {
-        Self {
-            data_dir,
-            user_dict_dir,
-            dictionary_kind,
-            dictionary: None,
-            loaded_signature: None,
-            last_request_at: None,
-        }
-    }
-
-    fn disable(&mut self) {
-        self.dictionary = None;
-        self.loaded_signature = None;
-        self.last_request_at = None;
-        info!("sudachi capability released");
-    }
-
-    fn inactivity_expired(
-        last_request_at: Option<Instant>,
-        now: Instant,
-        idle_timeout: Duration,
-    ) -> bool {
-        last_request_at
-            .is_some_and(|last_request| now.saturating_duration_since(last_request) >= idle_timeout)
-    }
-
-    fn should_unload_for_inactivity(&self, now: Instant, idle_timeout: Duration) -> bool {
-        self.dictionary.is_some()
-            && Self::inactivity_expired(self.last_request_at, now, idle_timeout)
-    }
-
-    fn unload_if_idle(&mut self, now: Instant, idle_timeout: Duration) -> bool {
-        if !self.should_unload_for_inactivity(now, idle_timeout) {
-            return false;
-        }
-        self.dictionary = None;
-        self.loaded_signature = None;
-        self.last_request_at = None;
-        info!(
-            "sudachi dictionary unloaded after {} seconds without requests",
-            idle_timeout.as_secs()
-        );
-        true
-    }
-
-    fn set_dictionary_kind(&mut self, dictionary_kind: SudachiDictionaryKind) {
-        if self.dictionary_kind == dictionary_kind {
-            return;
-        }
-        self.disable();
-        self.dictionary_kind = dictionary_kind;
-        info!(
-            "sudachi dictionary selection changed to {}",
-            self.dictionary_kind.as_str()
-        );
-    }
-
-    async fn ensure_tokenizer(&mut self) -> Result<(), String> {
-        let dict_path = self.ensure_dictionary().await?;
-        let user_dict_dir = self.user_dict_dir.clone();
-        let dict_path_for_user_dicts = dict_path.clone();
-        let (user_dict_paths, signature) = tokio::task::spawn_blocking(move || {
-            prepare_sudachi_user_dictionaries(&dict_path_for_user_dicts, &user_dict_dir)
-        })
-        .await
-        .map_err(|e| format!("sudachi dictionary task failed: {e}"))??;
-        if self.dictionary.is_some() && self.loaded_signature.as_deref() == Some(signature.as_str())
-        {
-            return Ok(());
-        }
-        let dict_path_for_load = dict_path.clone();
-        let dictionary = tokio::task::spawn_blocking(move || {
-            load_sudachi_dictionary(&dict_path_for_load, &user_dict_paths)
-        })
-        .await
-        .map_err(|e| format!("sudachi dictionary task failed: {e}"))??;
-        self.dictionary = Some(dictionary);
-        self.loaded_signature = Some(signature);
-        Ok(())
-    }
-
-    async fn ensure_dictionary(&self) -> Result<PathBuf, String> {
-        let version_dir = self.data_dir.join("sudachi").join(format!(
-            "v{}-{}",
-            SUDACHI_DICT_RELEASE,
-            self.dictionary_kind.as_str()
-        ));
-        let dict_path = version_dir.join(format!("system_{}.dic", self.dictionary_kind.as_str()));
-        if dict_path.is_file() {
-            emit_sudachi_progress("ready", 100, None, None);
-            return Ok(dict_path);
-        }
-
-        fs::create_dir_all(&version_dir)
-            .map_err(|e| format!("failed to create Sudachi data directory: {e}"))?;
-
-        info!(
-            "downloading Sudachi dictionary {} ({})",
-            SUDACHI_DICT_RELEASE,
-            self.dictionary_kind.as_str()
-        );
-        emit_sudachi_progress("downloading", 0, None, None);
-
-        let client = HttpClient::builder()
-            .user_agent("gsm-overlay-server/0.1.0")
-            .build()
-            .map_err(|e| {
-                let msg = format!("failed to build Sudachi HTTP client: {e}");
-                emit_sudachi_progress("error", 0, None, Some(&msg));
-                msg
-            })?;
-        let mut response = client
-            .get(self.dictionary_kind.download_url())
-            .send()
-            .await
-            .map_err(|e| {
-                let msg = format!("failed to download Sudachi dictionary: {e}");
-                emit_sudachi_progress("error", 0, None, Some(&msg));
-                msg
-            })?;
-        let status = response.status();
-        if !status.is_success() {
-            let msg = format!("failed to download Sudachi dictionary: HTTP {}", status);
-            emit_sudachi_progress("error", 0, None, Some(&msg));
-            return Err(msg);
-        }
-
-        let total_size = response.content_length();
-        let mut downloaded: u64 = 0;
-        let mut zip_bytes = Vec::with_capacity(total_size.unwrap_or(0) as usize);
-        let mut last_progress_pct: u64 = 0;
-
-        // Stream download with progress
-        loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    downloaded += chunk.len() as u64;
-                    zip_bytes.extend_from_slice(&chunk);
-                    if let Some(total) = total_size {
-                        if total > 0 {
-                            let pct = (downloaded * 100) / total;
-                            // Emit at most every 2% to avoid flooding
-                            if pct >= last_progress_pct + 2 || pct == 100 {
-                                emit_sudachi_progress("downloading", pct, total_size, None);
-                                last_progress_pct = pct;
-                            }
-                        }
-                    }
-                }
-                Ok(None) => break,
-                Err(e) => {
-                    let msg = format!("failed to read Sudachi dictionary archive: {e}");
-                    emit_sudachi_progress("error", 0, total_size, Some(&msg));
-                    return Err(msg);
-                }
-            }
-        }
-
-        emit_sudachi_progress("verifying", 100, total_size, None);
-        let digest = sha256_hex(&zip_bytes);
-        if digest != self.dictionary_kind.zip_sha256() {
-            let msg = format!(
-                "Sudachi dictionary checksum mismatch: expected {}, got {digest}",
-                self.dictionary_kind.zip_sha256()
-            );
-            emit_sudachi_progress("error", 0, total_size, Some(&msg));
-            return Err(msg);
-        }
-
-        emit_sudachi_progress("extracting", 100, total_size, None);
-        let dict_path_for_extract = dict_path.clone();
-        tokio::task::spawn_blocking(move || {
-            extract_sudachi_dictionary(&zip_bytes, &dict_path_for_extract)
-        })
-        .await
-        .map_err(|e| {
-            let msg = format!("Sudachi extraction task failed: {e}");
-            emit_sudachi_progress("error", 0, None, Some(&msg));
-            msg
-        })??;
-
-        emit_sudachi_progress("done", 100, total_size, None);
-        info!("Sudachi dictionary ready at {}", dict_path.display());
-        Ok(dict_path)
-    }
-
-    async fn tokenize(&mut self, text: &str) -> Result<Vec<Value>, String> {
-        self.last_request_at = Some(Instant::now());
-        self.ensure_tokenizer().await?;
-        let dictionary = self
-            .dictionary
-            .as_ref()
-            .ok_or_else(|| "Sudachi dictionary unavailable".to_string())?;
-        let text = text.to_string();
-        let result = tokio::task::spawn_blocking({
-            let dictionary = dictionary.clone();
-            move || tokenize_with_sudachi(&dictionary, &text)
-        })
-        .await
-        .map_err(|e| format!("Sudachi tokenization task failed: {e}"))?;
-        self.last_request_at = Some(Instant::now());
-        result
-    }
-
-    async fn furigana(&mut self, text: &str) -> Result<Vec<Value>, String> {
-        self.last_request_at = Some(Instant::now());
-        self.ensure_tokenizer().await?;
-        let dictionary = self
-            .dictionary
-            .as_ref()
-            .ok_or_else(|| "Sudachi dictionary unavailable".to_string())?;
-        let text = text.to_string();
-        let result = tokio::task::spawn_blocking({
-            let dictionary = dictionary.clone();
-            move || furigana_with_sudachi(&dictionary, &text)
-        })
-        .await
-        .map_err(|e| format!("Sudachi furigana task failed: {e}"))?;
-        self.last_request_at = Some(Instant::now());
-        result
-    }
-}
-
-#[derive(Debug)]
-struct MecabBridge {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl MecabBridge {
-    async fn request(&mut self, req: &Value) -> Result<Value, String> {
-        let encoded = serde_json::to_string(req).map_err(|e| e.to_string())?;
-        self.stdin
-            .write_all(encoded.as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
-        self.stdin
-            .write_all(b"\n")
-            .await
-            .map_err(|e| e.to_string())?;
-        self.stdin.flush().await.map_err(|e| e.to_string())?;
-
-        let mut line = String::new();
-        let read = self
-            .stdout
-            .read_line(&mut line)
-            .await
-            .map_err(|e| e.to_string())?;
-        if read == 0 {
-            return Err("mecab bridge closed stdout".to_string());
-        }
-
-        serde_json::from_str::<Value>(line.trim()).map_err(|e| e.to_string())
-    }
-}
-
-#[derive(Debug)]
-struct MecabService {
-    script_path: PathBuf,
-    bridge: Option<MecabBridge>,
-}
-
-impl MecabService {
-    fn new(script_path: PathBuf) -> Self {
-        Self {
-            script_path,
-            bridge: None,
-        }
-    }
-
-    fn disable(&mut self) {
-        if let Some(mut bridge) = self.bridge.take() {
-            let _ = bridge.child.start_kill();
-        }
-        info!("mecab capability released");
-    }
-
-    async fn ensure_bridge(&mut self) -> Result<(), String> {
-        if self.bridge.is_some() {
-            return Ok(());
-        }
-        self.spawn_bridge().await
-    }
-
-    async fn spawn_bridge(&mut self) -> Result<(), String> {
-        if !self.script_path.is_file() {
-            return Err(format!(
-                "mecab bridge script not found: {}",
-                self.script_path.display()
-            ));
-        }
-
-        let attempts = collect_python_attempts();
-
-        let mut last_error = "no python candidates attempted".to_string();
-        for (bin, args) in attempts {
-            let mut cmd = Command::new(&bin);
-            for arg in args {
-                cmd.arg(arg);
-            }
-            cmd.arg("-X").arg("utf8");
-            cmd.arg("-u")
-                .arg(&self.script_path)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::inherit())
-                .env("PYTHONUTF8", "1")
-                .env("PYTHONIOENCODING", "utf-8");
-            if let Some(script_dir) = self.script_path.parent() {
-                cmd.current_dir(script_dir);
-            }
-
-            match cmd.spawn() {
-                Ok(mut child) => {
-                    let stdin = match child.stdin.take() {
-                        Some(s) => s,
-                        None => {
-                            last_error = format!("{bin}: no stdin pipe");
-                            let _ = child.start_kill();
-                            continue;
-                        }
-                    };
-                    let stdout = match child.stdout.take() {
-                        Some(s) => s,
-                        None => {
-                            last_error = format!("{bin}: no stdout pipe");
-                            let _ = child.start_kill();
-                            continue;
-                        }
-                    };
-
-                    let mut bridge = MecabBridge {
-                        child,
-                        stdin,
-                        stdout: BufReader::new(stdout),
-                    };
-
-                    let health = time::timeout(
-                        Duration::from_secs(3),
-                        bridge.request(&json!({"op":"health"})),
-                    )
-                    .await;
-                    match health {
-                        Ok(Ok(resp)) => {
-                            let avail = resp
-                                .get("mecabAvailable")
-                                .and_then(Value::as_bool)
-                                .unwrap_or(false);
-                            info!("mecab bridge started with {bin} (mecabAvailable={avail})");
-                            self.bridge = Some(bridge);
-                            return Ok(());
-                        }
-                        Ok(Err(e)) => {
-                            last_error = format!("{bin}: health request failed: {e}");
-                            let _ = bridge.child.start_kill();
-                        }
-                        Err(_) => {
-                            last_error = format!("{bin}: health request timed out");
-                            let _ = bridge.child.start_kill();
-                        }
-                    }
-                }
-                Err(e) => {
-                    last_error = format!("{bin}: {e}");
-                }
-            }
-        }
-
-        Err(last_error)
-    }
-
-    async fn request(&mut self, req: Value) -> Result<Value, String> {
-        self.ensure_bridge().await?;
-
-        let result = {
-            let bridge = self
-                .bridge
-                .as_mut()
-                .ok_or_else(|| "mecab bridge unavailable".to_string())?;
-            time::timeout(Duration::from_secs(5), bridge.request(&req)).await
-        };
-
-        match result {
-            Ok(Ok(v)) => Ok(v),
-            Ok(Err(e)) => {
-                warn!("mecab bridge request failed: {e}");
-                if let Some(mut bridge) = self.bridge.take() {
-                    let _ = bridge.child.start_kill();
-                }
-                Err(e)
-            }
-            Err(_) => {
-                warn!("mecab bridge request timed out");
-                if let Some(mut bridge) = self.bridge.take() {
-                    let _ = bridge.child.start_kill();
-                }
-                Err("mecab bridge request timed out".to_string())
-            }
-        }
-    }
-}
-
-fn resolve_mecab_script_path() -> PathBuf {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let mut seen: HashSet<PathBuf> = HashSet::new();
-    let mut push_candidate = |path: PathBuf| {
-        if seen.insert(path.clone()) {
-            candidates.push(path);
-        }
-    };
-
-    if let Ok(override_path) = std::env::var("GSM_MECAB_BRIDGE") {
-        let trimmed = override_path.trim();
-        if !trimmed.is_empty() {
-            push_candidate(PathBuf::from(trimmed));
-        }
-    }
-
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            push_candidate(exe_dir.join("mecab_bridge.py"));
-            push_candidate(exe_dir.join("input_server").join("mecab_bridge.py"));
-
-            if let Some(parent) = exe_dir.parent() {
-                push_candidate(parent.join("mecab_bridge.py"));
-                push_candidate(parent.join("input_server").join("mecab_bridge.py"));
-
-                if let Some(grandparent) = parent.parent() {
-                    push_candidate(grandparent.join("mecab_bridge.py"));
-                    push_candidate(grandparent.join("input_server").join("mecab_bridge.py"));
-                    push_candidate(
-                        grandparent
-                            .join("GSM_Overlay")
-                            .join("input_server")
-                            .join("mecab_bridge.py"),
-                    );
-                }
-            }
-        }
-    }
-
-    if let Ok(cwd) = std::env::current_dir() {
-        push_candidate(cwd.join("mecab_bridge.py"));
-        push_candidate(cwd.join("input_server").join("mecab_bridge.py"));
-        push_candidate(
-            cwd.join("GSM_Overlay")
-                .join("input_server")
-                .join("mecab_bridge.py"),
-        );
-    }
-
-    let manifest_candidate = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("mecab_bridge.py");
-    push_candidate(manifest_candidate.clone());
-
-    for candidate in &candidates {
-        if candidate.is_file() {
-            info!("resolved mecab bridge script: {}", candidate.display());
-            return candidate.clone();
-        }
-    }
-
-    let checked = candidates
-        .iter()
-        .map(|p| p.display().to_string())
-        .collect::<Vec<_>>()
-        .join(" | ");
-    warn!("mecab bridge script not found; checked: {checked}");
-
-    manifest_candidate
-}
-
-fn collect_python_attempts() -> Vec<(String, Vec<String>)> {
-    let mut attempts: Vec<(String, Vec<String>)> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut push_attempt = |bin: String, args: Vec<String>| {
-        let key = format!("{bin}\x1f{}", args.join("\x1f"));
-        if seen.insert(key) {
-            attempts.push((bin, args));
-        }
-    };
-
-    if let Ok(custom) = std::env::var("GSM_PYTHON") {
-        let custom = custom.trim();
-        if !custom.is_empty() {
-            push_attempt(custom.to_string(), Vec::new());
-        }
-    }
-
-    if let Ok(custom) = std::env::var("PYTHON") {
-        let custom = custom.trim();
-        if !custom.is_empty() {
-            push_attempt(custom.to_string(), Vec::new());
-        }
-    }
-
-    if let Ok(venv) = std::env::var("VIRTUAL_ENV") {
-        let path = if cfg!(windows) {
-            PathBuf::from(&venv).join("Scripts").join("python.exe")
-        } else {
-            PathBuf::from(&venv).join("bin").join("python")
-        };
-        if path.is_file() {
-            push_attempt(path.display().to_string(), Vec::new());
-        }
-    }
-
-    if cfg!(windows) {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let appdata_python = PathBuf::from(appdata)
-                .join("GameSentenceMiner")
-                .join("python_venv")
-                .join("Scripts")
-                .join("python.exe");
-            if appdata_python.is_file() {
-                push_attempt(appdata_python.display().to_string(), Vec::new());
-            }
-        }
-        if let Ok(localappdata) = std::env::var("LOCALAPPDATA") {
-            let local_python = PathBuf::from(localappdata)
-                .join("GameSentenceMiner")
-                .join("python_venv")
-                .join("Scripts")
-                .join("python.exe");
-            if local_python.is_file() {
-                push_attempt(local_python.display().to_string(), Vec::new());
-            }
-        }
-    }
-
-    push_attempt("python".to_string(), Vec::new());
-    push_attempt("py".to_string(), vec!["-3".to_string()]);
-    push_attempt("python3".to_string(), Vec::new());
-
-    attempts
-}
-
-fn sudachi_dictionary_kind_from_env() -> SudachiDictionaryKind {
-    SudachiDictionaryKind::from_value(std::env::var("GSM_SUDACHI_DICT_KIND").ok().as_deref())
-}
-
-fn resolve_sudachi_data_dir() -> PathBuf {
-    default_gsm_app_data_dir()
-}
-
-fn default_gsm_app_data_dir() -> PathBuf {
-    if cfg!(windows) {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            let trimmed = appdata.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed).join("GameSentenceMiner");
-            }
-        }
-    } else {
-        if let Ok(config_home) = std::env::var("XDG_CONFIG_HOME") {
-            let trimmed = config_home.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed).join("GameSentenceMiner");
-            }
-        }
-        if let Ok(home) = std::env::var("HOME") {
-            let trimmed = home.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed)
-                    .join(".config")
-                    .join("GameSentenceMiner");
-            }
-        }
-    }
-
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("GameSentenceMiner")
-}
-
-fn resolve_sudachi_user_dicts_dir() -> PathBuf {
-    if let Ok(path) = std::env::var("GSM_SUDACHI_USER_DICTS_PATH") {
-        let trimmed = path.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-
-    default_gsm_app_data_dir()
-        .join("dictionaries")
-        .join("sudachi")
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
-fn extract_sudachi_dictionary(zip_bytes: &[u8], dict_path: &Path) -> Result<(), String> {
-    let parent = dict_path
-        .parent()
-        .ok_or_else(|| format!("invalid Sudachi dictionary path: {}", dict_path.display()))?;
-    fs::create_dir_all(parent)
-        .map_err(|e| format!("failed to create Sudachi parent directory: {e}"))?;
-
-    let file_name = dict_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| {
-            format!(
-                "invalid Sudachi dictionary filename: {}",
-                dict_path.display()
-            )
-        })?;
-    let partial_path = dict_path.with_file_name(format!("{file_name}.part"));
-    if partial_path.exists() {
-        let _ = fs::remove_file(&partial_path);
-    }
-
-    let reader = Cursor::new(zip_bytes);
-    let mut archive =
-        ZipArchive::new(reader).map_err(|e| format!("failed to open Sudachi zip archive: {e}"))?;
-
-    for idx in 0..archive.len() {
-        let mut entry = archive
-            .by_index(idx)
-            .map_err(|e| format!("failed to read Sudachi zip entry {idx}: {e}"))?;
-        if entry.is_dir() {
-            continue;
-        }
-
-        let entry_name = entry.name().replace('\\', "/");
-        if !entry_name.ends_with(".dic") || !entry_name.contains("system_") {
-            continue;
-        }
-
-        let mut out = fs::File::create(&partial_path)
-            .map_err(|e| format!("failed to create Sudachi dictionary file: {e}"))?;
-        std::io::copy(&mut entry, &mut out)
-            .map_err(|e| format!("failed to extract Sudachi dictionary: {e}"))?;
-        out.flush()
-            .map_err(|e| format!("failed to flush Sudachi dictionary: {e}"))?;
-        fs::rename(&partial_path, dict_path)
-            .map_err(|e| format!("failed to finalize Sudachi dictionary file: {e}"))?;
-        return Ok(());
-    }
-
-    Err("Sudachi archive did not contain a system_*.dic entry".to_string())
-}
-
-fn file_timestamp_secs(path: &Path) -> Result<u64, String> {
-    let modified = fs::metadata(path)
-        .map_err(|e| format!("failed to read metadata for {}: {e}", path.display()))?
-        .modified()
-        .map_err(|e| format!("failed to read modified time for {}: {e}", path.display()))?;
-    let duration = modified
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| format!("invalid modified time for {}: {e}", path.display()))?;
-    Ok(duration.as_secs())
-}
-
-fn should_rebuild_user_dictionary(csv_path: &Path, dic_path: &Path) -> Result<bool, String> {
-    if !dic_path.is_file() {
-        return Ok(true);
-    }
-
-    Ok(file_timestamp_secs(csv_path)? > file_timestamp_secs(dic_path)?)
-}
-
-fn collect_sorted_paths(dir: &Path, extension: &str) -> Result<Vec<PathBuf>, String> {
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    let mut paths = Vec::new();
-    for entry in
-        fs::read_dir(dir).map_err(|e| format!("failed to read directory {}: {e}", dir.display()))?
-    {
-        let entry = entry.map_err(|e| format!("failed to read directory entry: {e}"))?;
-        let path = entry.path();
-        if path
-            .extension()
-            .and_then(|value| value.to_str())
-            .map(|value| value.eq_ignore_ascii_case(extension))
-            .unwrap_or(false)
-        {
-            paths.push(path);
-        }
-    }
-    paths.sort();
-    Ok(paths)
-}
-
-fn compile_user_dictionary(
-    csv_path: &Path,
-    dic_path: &Path,
-    system_dictionary: &Arc<JapaneseDictionary>,
-) -> Result<(), String> {
-    if let Some(parent) = dic_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| {
-            format!(
-                "failed to create Sudachi user dictionary directory {}: {e}",
-                parent.display()
-            )
-        })?;
-    }
-
-    let partial_path = dic_path.with_extension("dic.part");
-    if partial_path.exists() {
-        let _ = fs::remove_file(&partial_path);
-    }
-
-    let file = File::create(&partial_path).map_err(|e| {
-        format!(
-            "failed to create temporary Sudachi user dictionary {}: {e}",
-            partial_path.display()
-        )
-    })?;
-    let mut writer = BufWriter::with_capacity(16 * 1024, file);
-    let mut builder = DictBuilder::new_user(system_dictionary.as_ref());
-    let description = csv_path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .map(|value| format!("GSM user dictionary ({value})"))
-        .unwrap_or_else(|| "GSM user dictionary".to_string());
-    builder.set_description(description);
-    builder.read_lexicon(csv_path).map_err(|e| {
-        format!(
-            "failed to read Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
-    })?;
-    builder.resolve().map_err(|e| {
-        format!(
-            "failed to resolve Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
-    })?;
-    builder.compile(&mut writer).map_err(|e| {
-        format!(
-            "failed to compile Sudachi user dictionary CSV {}: {e}",
-            csv_path.display()
-        )
-    })?;
-    writer.flush().map_err(|e| {
-        format!(
-            "failed to flush Sudachi user dictionary {}: {e}",
-            dic_path.display()
-        )
-    })?;
-    fs::rename(&partial_path, dic_path).map_err(|e| {
-        format!(
-            "failed to finalize Sudachi user dictionary {}: {e}",
-            dic_path.display()
-        )
-    })?;
-    Ok(())
-}
-
-fn build_dictionary_signature(
-    dict_path: &Path,
-    user_dict_paths: &[PathBuf],
-) -> Result<String, String> {
-    let system_meta = fs::metadata(dict_path)
-        .map_err(|e| format!("failed to read metadata for {}: {e}", dict_path.display()))?;
-    let system_stamp = file_timestamp_secs(dict_path)?;
-    let mut parts = vec![format!(
-        "{}:{}:{}",
-        dict_path.display(),
-        system_meta.len(),
-        system_stamp
-    )];
-
-    for path in user_dict_paths {
-        let meta = fs::metadata(path)
-            .map_err(|e| format!("failed to read metadata for {}: {e}", path.display()))?;
-        let stamp = file_timestamp_secs(path)?;
-        parts.push(format!("{}:{}:{}", path.display(), meta.len(), stamp));
-    }
-
-    Ok(parts.join("|"))
-}
-
-fn prepare_sudachi_user_dictionaries(
-    dict_path: &Path,
-    user_dict_dir: &Path,
-) -> Result<(Vec<PathBuf>, String), String> {
-    let csv_dir = user_dict_dir.join("csv");
-    let dic_dir = user_dict_dir.join("dic");
-    let csv_paths = collect_sorted_paths(&csv_dir, "csv")?;
-
-    if csv_paths.is_empty() {
-        return Ok((Vec::new(), build_dictionary_signature(dict_path, &[])?));
-    }
-
-    fs::create_dir_all(&dic_dir)
-        .map_err(|e| format!("failed to create Sudachi user dictionary directory: {e}"))?;
-    let system_dictionary = load_sudachi_dictionary(dict_path, &[])?;
-    let mut compiled_paths = Vec::new();
-
-    for csv_path in csv_paths {
-        let Some(stem) = csv_path.file_stem().and_then(|value| value.to_str()) else {
-            warn!(
-                "skipping Sudachi user dictionary CSV with invalid filename: {}",
-                csv_path.display()
-            );
-            continue;
-        };
-        let dic_path = dic_dir.join(format!("{stem}.dic"));
-        let rebuild = should_rebuild_user_dictionary(&csv_path, &dic_path)?;
-        if rebuild {
-            if dic_path.exists() {
-                let _ = fs::remove_file(&dic_path);
-            }
-            match compile_user_dictionary(&csv_path, &dic_path, &system_dictionary) {
-                Ok(()) => info!(
-                    "compiled Sudachi user dictionary {} -> {}",
-                    csv_path.display(),
-                    dic_path.display()
-                ),
-                Err(error) => {
-                    warn!("{error}");
-                    let _ = fs::remove_file(&dic_path);
-                    continue;
-                }
-            }
-        }
-
-        if dic_path.is_file() {
-            compiled_paths.push(dic_path);
-        }
-    }
-
-    compiled_paths.sort();
-    let signature = build_dictionary_signature(dict_path, &compiled_paths)?;
-    Ok((compiled_paths, signature))
-}
-
-fn load_sudachi_dictionary(
-    dict_path: &Path,
-    user_dict_paths: &[PathBuf],
-) -> Result<Arc<JapaneseDictionary>, String> {
-    let dictionary_bytes =
-        fs::read(dict_path).map_err(|e| format!("failed to read Sudachi dictionary: {e}"))?;
-    let config = SudachiConfig::new_embedded()
-        .map_err(|e| format!("failed to build Sudachi embedded config: {e}"))?
-        .with_system_dic(dict_path.to_path_buf());
-    let mut storage = SudachiDicData::new(SudachiStorage::Owned(dictionary_bytes));
-    for user_dict_path in user_dict_paths {
-        let user_dict_bytes = fs::read(user_dict_path).map_err(|e| {
-            format!(
-                "failed to read Sudachi user dictionary {}: {e}",
-                user_dict_path.display()
-            )
-        })?;
-        storage.add_user(SudachiStorage::Owned(user_dict_bytes));
-    }
-    let dictionary = JapaneseDictionary::from_cfg_storage_with_embedded_chardef(&config, storage)
-        .map_err(|e| format!("failed to load Sudachi dictionary: {e}"))?;
-    Ok(Arc::new(dictionary))
-}
-
-fn has_kanji(text: &str) -> bool {
-    text.chars().any(|ch| {
-        matches!(
-            ch as u32,
-            0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2A6DF
-        )
-    })
-}
-
-fn katakana_to_hiragana(text: &str) -> String {
-    text.chars()
-        .map(|ch| match ch as u32 {
-            0x30A1..=0x30F6 => char::from_u32((ch as u32) - 0x60).unwrap_or(ch),
-            _ => ch,
-        })
-        .collect()
-}
-
-fn tokenize_with_sudachi(
-    dictionary: &Arc<JapaneseDictionary>,
-    text: &str,
-) -> Result<Vec<Value>, String> {
-    let tokenizer = StatelessTokenizer::new(dictionary.clone());
-    let morphemes = tokenizer
-        .tokenize(text, SudachiMode::B, false)
-        .map_err(|e| format!("Sudachi tokenize failed: {e}"))?;
-
-    let mut tokens = Vec::with_capacity(morphemes.len());
-    for morpheme in morphemes.iter() {
-        let word = morpheme.surface().to_string();
-        if word.trim().is_empty() {
-            continue;
-        }
-
-        let reading = morpheme.reading_form();
-        let headword = morpheme.dictionary_form();
-        let pos = morpheme.part_of_speech().join(",");
-        let mut token = json!({
-            "word": word,
-            "start": morpheme.begin_c(),
-            "end": morpheme.end_c(),
-            "headword": headword,
-            "pos": pos,
-        });
-        if !reading.is_empty() {
-            token["reading"] = json!(reading);
-        }
-        tokens.push(token);
-    }
-
-    Ok(tokens)
-}
-
-fn furigana_with_sudachi(
-    dictionary: &Arc<JapaneseDictionary>,
-    text: &str,
-) -> Result<Vec<Value>, String> {
-    let tokenizer = StatelessTokenizer::new(dictionary.clone());
-    let morphemes = tokenizer
-        .tokenize(text, SudachiMode::B, false)
-        .map_err(|e| format!("Sudachi furigana tokenize failed: {e}"))?;
-
-    let mut segments = Vec::with_capacity(morphemes.len());
-    for morpheme in morphemes.iter() {
-        let segment_text = morpheme.surface().to_string();
-        let mut reading = None;
-        if has_kanji(&segment_text) {
-            let converted = katakana_to_hiragana(morpheme.reading_form());
-            if !converted.is_empty() && converted != segment_text {
-                reading = Some(converted);
-            }
-        }
-
-        segments.push(json!({
-            "text": segment_text,
-            "start": morpheme.begin_c(),
-            "end": morpheme.end_c(),
-            "hasReading": reading.is_some(),
-            "reading": reading,
-        }));
-    }
-
-    Ok(segments)
+    state.capture_all
+        || state.capture_keys.contains(key_name)
+        || state
+            .capture_subscriptions
+            .values()
+            .any(|keys| keys.contains(key_name))
 }
 
 fn manual_hotkey_status_payload(state: &ManualHotkeyState) -> Value {
@@ -1511,6 +477,7 @@ fn manual_hotkey_status_payload(state: &ManualHotkeyState) -> Value {
         "available": state.status.available,
         "error": state.status.error,
         "configuredHotkey": state.status.configured_hotkey,
+        "assignedHotkey": state.status.assigned_hotkey,
     })
 }
 
@@ -1520,10 +487,21 @@ fn set_manual_hotkey_listener_status(
     available: bool,
     error: Option<String>,
 ) {
+    update_hotkey_status(manual_hotkey, tx, available, error, None);
+}
+
+fn update_hotkey_status(
+    manual_hotkey: &SharedManualHotkey,
+    tx: &broadcast::Sender<String>,
+    available: bool,
+    error: Option<String>,
+    assigned_hotkey: Option<String>,
+) {
     let payload = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
         guard.status.available = available;
         guard.status.error = error;
+        guard.status.assigned_hotkey = assigned_hotkey;
         manual_hotkey_status_payload(&guard)
     };
     send_broadcast(tx, payload.to_string(), "keyboard_listener_status");
@@ -1695,6 +673,7 @@ fn parse_manual_hotkey_binding(hotkey: &str) -> Result<ManualHotkeyBinding, Stri
     })
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn portal_keysym(token: &str) -> Result<String, String> {
     let normalized = token.trim().to_ascii_uppercase();
     if normalized.len() == 1 && normalized.as_bytes()[0].is_ascii_alphabetic() {
@@ -1753,6 +732,7 @@ fn portal_keysym(token: &str) -> Result<String, String> {
     Ok(keysym.to_string())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn portal_symbol_requires_shift(token: &str) -> bool {
     matches!(
         token.trim(),
@@ -1782,6 +762,7 @@ fn portal_symbol_requires_shift(token: &str) -> bool {
 /// Convert GSM's Electron-style accelerator syntax to the trigger syntax from
 /// the XDG GlobalShortcuts specification. The portal intentionally requires a
 /// non-modifier key and does not support mouse buttons.
+#[cfg(any(target_os = "linux", test))]
 fn hotkey_to_portal_trigger(hotkey: &str) -> Result<String, String> {
     parse_manual_hotkey_binding(hotkey)?;
 
@@ -1859,6 +840,7 @@ fn pressed_modifiers(pressed_keys: &HashSet<KeyboardKey>) -> ManualHotkeyModifie
     }
 }
 
+#[cfg(test)]
 fn manual_hotkey_binding_active(
     binding: &ManualHotkeyBinding,
     pressed_keys: &HashSet<KeyboardKey>,
@@ -1941,6 +923,14 @@ enum ClientMsg {
         dictionary: String,
     },
 
+    #[serde(rename = "sudachi_status")]
+    SudachiStatus,
+    #[serde(rename = "prepare_sudachi")]
+    PrepareSudachi {
+        #[serde(default)]
+        dictionary: Option<String>,
+    },
+
     #[serde(rename = "configure_manual_hotkey")]
     ConfigureManualHotkey {
         #[serde(default)]
@@ -1968,6 +958,12 @@ enum ClientMsg {
         capture_all: Option<bool>,
     },
 
+    #[serde(rename = "configure_keyboard_subscription")]
+    ConfigureKeyboardSubscription {
+        #[serde(default)]
+        keys: Vec<String>,
+    },
+
     /// Replace the full set of app-level hotkeys evaluated server-side. Each entry
     /// maps a stable action id to a hotkey string (same syntax as the manual
     /// hotkey, e.g. "Alt+Shift+H", "F13", or "Mouse4"). Sent by the Electron
@@ -1988,8 +984,9 @@ enum ClientMsg {
         request_id: Option<Value>,
         #[serde(default)]
         backend: Option<String>,
-        #[serde(default)]
-        dictionary: Option<String>,
+        // Accepted for older clients; only explicit setup changes the dictionary.
+        #[serde(default, rename = "dictionary")]
+        _dictionary: Option<String>,
     },
 
     #[serde(rename = "get_furigana")]
@@ -2002,8 +999,9 @@ enum ClientMsg {
         request_id: Option<Value>,
         #[serde(default)]
         backend: Option<String>,
-        #[serde(default)]
-        dictionary: Option<String>,
+        // Accepted for older clients; only explicit setup changes the dictionary.
+        #[serde(default, rename = "dictionary")]
+        _dictionary: Option<String>,
     },
 
     #[serde(other)]
@@ -2055,7 +1053,7 @@ fn should_send_axis(
 }
 
 fn send_broadcast(tx: &broadcast::Sender<String>, payload: String, label: &str) {
-    match tx.send(tag_gamepad_control_payload(payload)) {
+    match tx.send(GAMEPAD_CAPTURE.tag_control_payload(payload)) {
         Ok(receivers) => debug!("broadcast {label} to {receivers} subscriber(s)"),
         Err(_) => warn!("broadcast {label} dropped: no websocket subscribers"),
     }
@@ -2147,9 +1145,14 @@ fn configure_manual_hotkey(
     tx: &broadcast::Sender<String>,
     enabled: bool,
     hotkey: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
+    let label = (enabled && !hotkey.trim().is_empty()).then(|| hotkey.trim().to_owned());
+    let binding = label.as_deref().map(parse_manual_hotkey_binding).transpose()?;
     let release_payload = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
+        if guard.binding_label == label {
+            return Ok(false);
+        }
         let mut release_payload = None;
         if guard.active {
             guard.active = false;
@@ -2162,17 +1165,10 @@ fn configure_manual_hotkey(
             );
         }
 
-        if !enabled || hotkey.trim().is_empty() {
-            guard.binding = None;
-            guard.binding_label = None;
-            guard.status.configured_hotkey = None;
-        } else {
-            let binding = parse_manual_hotkey_binding(hotkey)?;
-            guard.binding = Some(binding);
-            guard.binding_label = Some(hotkey.trim().to_string());
-            guard.status.configured_hotkey = Some(hotkey.trim().to_string());
-        }
-
+        guard.binding = binding;
+        guard.binding_label = label.clone();
+        guard.status.configured_hotkey = label;
+        guard.status.assigned_hotkey = None;
         let status_payload = manual_hotkey_status_payload(&guard).to_string();
         Ok::<_, String>((release_payload, status_payload))
     }?;
@@ -2181,7 +1177,7 @@ fn configure_manual_hotkey(
         send_broadcast(tx, payload, "manual_hotkey_event(released)");
     }
     send_broadcast(tx, release_payload.1, "keyboard_listener_status");
-    Ok(())
+    Ok(true)
 }
 
 fn app_hotkey_event_payload(id: &str, state: &str) -> String {
@@ -2200,7 +1196,7 @@ fn configure_app_hotkeys(
     manual_hotkey: &SharedManualHotkey,
     tx: &broadcast::Sender<String>,
     hotkeys: Vec<AppHotkeyConfig>,
-) {
+) -> bool {
     let released_ids = {
         let mut guard = manual_hotkey.lock().expect("manual hotkey mutex poisoned");
 
@@ -2215,6 +1211,7 @@ fn configure_app_hotkeys(
                         cfg.id,
                         AppHotkeyEntry {
                             binding,
+                            #[cfg(target_os = "linux")]
                             hotkey: cfg.hotkey.trim().to_string(),
                             active: false,
                         },
@@ -2224,15 +1221,25 @@ fn configure_app_hotkeys(
             }
         }
 
-        // Every entry is replaced with an inactive one, so release every active
-        // old entry before the new configuration takes effect.
-        let released_ids = guard
-            .app_hotkeys
-            .iter()
-            .filter(|(_, entry)| entry.active)
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-
+        let mut changed = guard.app_hotkeys.len() != new_map.len();
+        let mut released_ids = Vec::new();
+        for (id, old) in &guard.app_hotkeys {
+            if let Some(next) = new_map.get_mut(id) {
+                if next.binding == old.binding {
+                    #[cfg(target_os = "linux")]
+                    { changed |= old.hotkey != next.hotkey; }
+                    next.active = old.active;
+                    continue;
+                }
+            }
+            changed = true;
+            if old.active {
+                released_ids.push(id.clone());
+            }
+        }
+        if !changed {
+            return false;
+        }
         guard.app_hotkeys = new_map;
         released_ids
     };
@@ -2244,8 +1251,10 @@ fn configure_app_hotkeys(
             "app_hotkey_event(released)",
         );
     }
+    true
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn dispatch_hotkey_edge(
     state: &mut ManualHotkeyState,
     action_id: &str,
@@ -2362,6 +1371,17 @@ fn handle_portal_hotkey_edge(
 
 /// Map an rdev key to a stable string identifier for the JavaScript client.
 /// Returns `None` for unknown/unmappable keys so we can silently skip them.
+fn foreground_window_id() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        Some(unsafe { winapi::um::winuser::GetForegroundWindow() } as usize as u64)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 fn rdev_key_to_string(key: &KeyboardKey) -> Option<&'static str> {
     Some(match key {
         // Letters
@@ -2415,6 +1435,18 @@ fn rdev_key_to_string(key: &KeyboardKey) -> Option<&'static str> {
         KeyboardKey::F10 => "F10",
         KeyboardKey::F11 => "F11",
         KeyboardKey::F12 => "F12",
+        KeyboardKey::Unknown(124) => "F13",
+        KeyboardKey::Unknown(125) => "F14",
+        KeyboardKey::Unknown(126) => "F15",
+        KeyboardKey::Unknown(127) => "F16",
+        KeyboardKey::Unknown(128) => "F17",
+        KeyboardKey::Unknown(129) => "F18",
+        KeyboardKey::Unknown(130) => "F19",
+        KeyboardKey::Unknown(131) => "F20",
+        KeyboardKey::Unknown(132) => "F21",
+        KeyboardKey::Unknown(133) => "F22",
+        KeyboardKey::Unknown(134) => "F23",
+        KeyboardKey::Unknown(135) => "F24",
         // Arrow keys
         KeyboardKey::UpArrow => "ArrowUp",
         KeyboardKey::DownArrow => "ArrowDown",
@@ -2520,6 +1552,7 @@ fn handle_manual_keyboard_event(
                     "type": if is_mouse { "mouse_event" } else { "keyboard_event" },
                     "key": key_name,
                     "pressed": pressed,
+                    "foreground_window": foreground_window_id(),
                     "modifiers": {
                         "ctrl": mods.ctrl,
                         "alt": mods.alt,
@@ -2597,134 +1630,28 @@ fn handle_manual_keyboard_event(
     }
 }
 
-fn fallback_tokens(text: &str) -> Vec<Value> {
-    text.chars()
-        .enumerate()
-        .filter(|(_, ch)| !ch.is_whitespace())
-        .map(|(i, ch)| {
-            json!({
-                "word": ch.to_string(),
-                "start": i,
-                "end": i + 1,
-            })
+async fn analyze_with_sudachi(
+    language: &Language,
+    text: &str,
+    furigana: bool,
+) -> (Vec<Value>, Option<String>) {
+    match language
+        .execute(LanguageRequest::Analyze {
+            text: text.to_string(),
+            furigana,
         })
-        .collect()
-}
-
-fn fallback_furigana(text: &str) -> Vec<Value> {
-    vec![json!({
-        "text": text,
-        "start": 0,
-        "end": text.chars().count(),
-        "hasReading": false,
-        "reading": Value::Null,
-    })]
-}
-
-async fn tokenize_via_mecab(mecab: &'static SharedMecab, text: &str) -> (Vec<Value>, bool) {
-    let req = json!({
-        "op": "tokenize",
-        "text": text,
-    });
-
-    let response = {
-        let mut bridge = mecab.lock().await;
-        bridge.request(req).await
-    };
-
-    match response {
-        Ok(resp) => {
-            let mecab_available = resp
-                .get("mecabAvailable")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let tokens = resp
-                .get("tokens")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_else(|| fallback_tokens(text));
-            (tokens, mecab_available)
-        }
-        Err(e) => {
-            warn!("tokenize via mecab failed: {e}");
-            (fallback_tokens(text), false)
-        }
+        .await
+    {
+        Ok(Value::Array(values)) => (values, None),
+        Ok(_) => (Vec::new(), Some("Invalid GSM language service response".into())),
+        Err(error) => (Vec::new(), Some(error)),
     }
 }
 
-async fn furigana_via_mecab(mecab: &'static SharedMecab, text: &str) -> (Vec<Value>, bool) {
-    let req = json!({
-        "op": "get_furigana",
-        "text": text,
-    });
-
-    let response = {
-        let mut bridge = mecab.lock().await;
-        bridge.request(req).await
-    };
-
-    match response {
-        Ok(resp) => {
-            let mecab_available = resp
-                .get("mecabAvailable")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let segments = resp
-                .get("segments")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_else(|| fallback_furigana(text));
-            (segments, mecab_available)
-        }
-        Err(e) => {
-            warn!("furigana via mecab failed: {e}");
-            (fallback_furigana(text), false)
-        }
-    }
-}
-
-async fn tokenize_via_sudachi(
-    sudachi: &'static SharedSudachi,
-    text: &str,
-    dictionary: Option<&str>,
-) -> (Vec<Value>, bool) {
-    let response = {
-        let mut service = sudachi.lock().await;
-        if let Some(dictionary) = dictionary {
-            service.set_dictionary_kind(SudachiDictionaryKind::from_value(Some(dictionary)));
-        }
-        service.tokenize(text).await
-    };
-
-    match response {
-        Ok(tokens) => (tokens, true),
-        Err(e) => {
-            warn!("tokenize via sudachi failed: {e}");
-            (fallback_tokens(text), false)
-        }
-    }
-}
-
-async fn furigana_via_sudachi(
-    sudachi: &'static SharedSudachi,
-    text: &str,
-    dictionary: Option<&str>,
-) -> (Vec<Value>, bool) {
-    let response = {
-        let mut service = sudachi.lock().await;
-        if let Some(dictionary) = dictionary {
-            service.set_dictionary_kind(SudachiDictionaryKind::from_value(Some(dictionary)));
-        }
-        service.furigana(text).await
-    };
-
-    match response {
-        Ok(segments) => (segments, true),
-        Err(e) => {
-            warn!("furigana via sudachi failed: {e}");
-            (fallback_furigana(text), false)
-        }
-    }
+async fn sudachi_status(language: &Language, request: LanguageRequest, kind: &str) -> Value {
+    language.execute(request).await.unwrap_or_else(|error| {
+        json!({"type": kind, "state": "error", "error": error})
+    })
 }
 
 // ------------------------------ Websocket ------------------------------------
@@ -2748,70 +1675,55 @@ fn feature_status_payload(features: &FeatureRegistry) -> Value {
 
 async fn execute_vocabulary_request(
     request: Value,
-    sudachi: &'static SharedSudachi,
-    vocabulary: SharedVocabulary,
+    language: &Language,
     features: &FeatureRegistry,
 ) -> Result<Value, String> {
-    let request: vocabulary::Request = serde_json::from_value(request)
+    let request: VocabularyRequest = serde_json::from_value(request)
         .map_err(|_| "Invalid local vocabulary request".to_string())?;
-    request.validate()?;
-    let dictionary = if matches!(&request, vocabulary::Request::Parse { texts, .. } if !texts.is_empty())
-    {
-        if !features.is_enabled(ServiceFeature::Sudachi) {
-            return Err("Enable the sudachi service feature before parsing".into());
-        }
-        let mut service = sudachi.lock().await;
-        service.last_request_at = Some(Instant::now());
-        service.ensure_tokenizer().await?;
-        service.last_request_at = Some(Instant::now());
-        service.dictionary.clone()
-    } else {
-        None
-    };
-    tokio::task::spawn_blocking(move || {
-        let mut store = vocabulary
-            .lock()
-            .map_err(|_| "Vocabulary database lock failed")?;
-        if store.is_none() {
-            let path = std::env::var_os("GSM_VOCABULARY_DB_PATH")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| default_gsm_app_data_dir().join("local-vocabulary.sqlite3"));
-            if let Some(directory) = path.parent() {
-                fs::create_dir_all(directory).map_err(|e| e.to_string())?;
-            }
-            *store = Some(vocabulary::Store::open(path)?);
-        }
-        store.as_mut().unwrap().execute(request, dictionary)
-    })
-    .await
-    .map_err(|e| format!("Local vocabulary task failed: {e}"))?
+    if request.requires_dictionary() && !features.is_enabled(ServiceFeature::Sudachi) {
+        request.validate()?;
+        return Err("Enable the sudachi service feature before parsing".into());
+    }
+    language.execute(LanguageRequest::Vocabulary { request }).await
+}
+
+#[derive(Clone)]
+struct SocketServices {
+    tx: broadcast::Sender<String>,
+    states: &'static SharedStates,
+    device_blacklist: SharedDeviceBlacklist,
+    language: &'static Language,
+    manual_hotkey: SharedManualHotkey,
+    features: FeatureRegistry,
+    portal_rebind: Option<mpsc::UnboundedSender<()>>,
 }
 
 async fn handle_socket(
     peer: SocketAddr,
     stream: TcpStream,
-    _tx: broadcast::Sender<String>,
     mut rx: broadcast::Receiver<String>,
-    states: &'static SharedStates,
-    device_blacklist: SharedDeviceBlacklist,
-    mecab: &'static SharedMecab,
-    sudachi: &'static SharedSudachi,
-    vocabulary: SharedVocabulary,
-    manual_hotkey: SharedManualHotkey,
-    features: FeatureRegistry,
-    portal_rebind: Option<mpsc::UnboundedSender<()>>,
-    gamepad_capture: GamepadCaptureRegistry,
+    services: SocketServices,
 ) {
+    let SocketServices {
+        tx,
+        states,
+        device_blacklist,
+        language,
+        manual_hotkey,
+        features,
+        portal_rebind,
+    } = services;
     // Vocabulary is a local desktop API. Websites may connect to localhost;
     // their browser-supplied Origin must not expose the persisted account data.
     let mut browser_origin = false;
-    let ws = match accept_hdr_async(
-        stream,
-        |request: &tungstenite::handshake::server::Request, response| {
-            browser_origin = request.headers().contains_key("origin");
-            Ok(response)
-        },
-    )
+    #[allow(
+        clippy::result_large_err,
+        reason = "Tungstenite requires its HTTP response error type for handshake callbacks"
+    )]
+    let ws = match accept_hdr_async(stream, |request: &Request, response| {
+        browser_origin = request.headers().contains_key("origin");
+        Ok(response)
+    })
     .await
     {
         Ok(ws) => ws,
@@ -2895,7 +1807,7 @@ async fn handle_socket(
             b = rx.recv() => {
                 match b {
                     Ok(text) => {
-                        if gamepad_capture.should_route(feature_client_id, &text)
+                        if GAMEPAD_CAPTURE.should_route(feature_client_id, &text)
                             && ws_sink.send(Message::Text(text)).await.is_err()
                         {
                             break;
@@ -2918,7 +1830,7 @@ async fn handle_socket(
                                 let result = if browser_origin || !peer.ip().is_loopback() {
                                     Err("Vocabulary requests require a local desktop connection".into())
                                 } else {
-                                    execute_vocabulary_request(request, sudachi, vocabulary.clone(), &features).await
+                                    execute_vocabulary_request(request, language, &features).await
                                 };
                                 let response = match result {
                                     Ok(result) => json!({"type": "local_vocabulary", "requestId": request_id, "result": result}),
@@ -2962,15 +1874,15 @@ async fn handle_socket(
                             }
                             Ok(ClientMsg::ConfigureGamepadCapture { enabled }) => {
                                 let released = if enabled {
-                                    gamepad_capture.acquire(feature_client_id);
+                                    GAMEPAD_CAPTURE.acquire(feature_client_id);
                                     false
                                 } else {
-                                    gamepad_capture.release(feature_client_id)
+                                    GAMEPAD_CAPTURE.release(feature_client_id)
                                 };
                                 let payload = json!({
                                     "type": "gamepad_capture_changed",
-                                    "active": gamepad_capture.is_active(),
-                                    "owned": gamepad_capture.is_owner(feature_client_id),
+                                    "active": GAMEPAD_CAPTURE.is_active(),
+                                    "owned": GAMEPAD_CAPTURE.is_owner(feature_client_id),
                                 });
                                 if ws_sink.send(Message::Text(payload.to_string())).await.is_err() {
                                     break;
@@ -2979,7 +1891,7 @@ async fn handle_socket(
                                     broadcast_gamepad_state_snapshots(
                                         states,
                                         &device_blacklist,
-                                        &_tx,
+                                        &tx,
                                     )
                                     .await;
                                 }
@@ -2993,7 +1905,7 @@ async fn handle_socket(
                                     .collect::<Vec<_>>();
                                 features.set_client_features(feature_client_id, requested);
                                 send_broadcast(
-                                    &_tx,
+                                    &tx,
                                     feature_status_payload(&features).to_string(),
                                     "service_features_changed",
                                 );
@@ -3005,34 +1917,37 @@ async fn handle_socket(
                                     }
                                 }
                             }
-                            Ok(ClientMsg::ConfigureSudachi { dictionary }) => {
-                                let dictionary_kind =
-                                    SudachiDictionaryKind::from_value(Some(&dictionary));
-                                let mut service = sudachi.lock().await;
-                                service.set_dictionary_kind(dictionary_kind);
-                                let payload = json!({
-                                    "type": "sudachi_configuration",
-                                    "dictionary": dictionary_kind.as_str(),
-                                });
-                                if ws_sink
-                                    .send(Message::Text(payload.to_string()))
-                                    .await
-                                    .is_err()
-                                {
-                                    break;
+                            Ok(ClientMsg::SudachiStatus) => {
+                                let payload = sudachi_status(language, LanguageRequest::Status, "sudachi_status").await;
+                                if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
+                            }
+                            Ok(ClientMsg::PrepareSudachi { dictionary }) => {
+                                if browser_origin {
+                                    let payload = json!({"type": "sudachi_status", "state": "error", "error": "Use GSM Japanese dictionary setup to install dictionaries."});
+                                    if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
+                                    continue;
                                 }
+                                let payload = sudachi_status(language, LanguageRequest::Prepare { dictionary }, "sudachi_status").await;
+                                let mut changed = payload.clone();
+                                changed["type"] = json!("sudachi_dictionary_changed");
+                                let _ = tx.send(changed.to_string());
+                                if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
+                            }
+                            Ok(ClientMsg::ConfigureSudachi { dictionary }) => {
+                                let payload = sudachi_status(language, LanguageRequest::Configure { dictionary }, "sudachi_configuration").await;
+                                if ws_sink.send(Message::Text(payload.to_string())).await.is_err() { break; }
                             }
                             Ok(ClientMsg::ConfigureDeviceBlacklist { devices }) => {
-                                configure_device_blacklist(&device_blacklist, states, &_tx, devices).await;
+                                configure_device_blacklist(&device_blacklist, states, &tx, devices).await;
                             }
                             Ok(ClientMsg::ConfigureManualHotkey { enabled, hotkey }) => {
                                 let result = configure_manual_hotkey(
                                     &manual_hotkey,
-                                    &_tx,
+                                    &tx,
                                     enabled,
                                     &hotkey,
                                 );
-                                if result.is_ok() {
+                                if matches!(result, Ok(true)) {
                                     if let Some(rebind) = &portal_rebind {
                                         let _ = rebind.send(());
                                     }
@@ -3064,10 +1979,15 @@ async fn handle_socket(
                                     enabled_capture_all = capture_all;
                                 }
                             }
+                            Ok(ClientMsg::ConfigureKeyboardSubscription { keys }) => {
+                                manual_hotkey.lock().expect("manual hotkey mutex poisoned")
+                                    .capture_subscriptions.insert(feature_client_id, keys.into_iter().take(64).collect());
+                            }
                             Ok(ClientMsg::ConfigureAppHotkeys { hotkeys }) => {
-                                configure_app_hotkeys(&manual_hotkey, &_tx, hotkeys);
-                                if let Some(rebind) = &portal_rebind {
-                                    let _ = rebind.send(());
+                                if configure_app_hotkeys(&manual_hotkey, &tx, hotkeys) {
+                                    if let Some(rebind) = &portal_rebind {
+                                        let _ = rebind.send(());
+                                    }
                                 }
                             }
                             Ok(ClientMsg::Tokenize {
@@ -3075,35 +1995,18 @@ async fn handle_socket(
                                 block_index,
                                 request_id,
                                 backend,
-                                dictionary,
+                                _dictionary: _,
                             }) => {
                                 let selected_backend =
                                     ServerTokenizerBackend::from_value(backend.as_deref());
                                 let feature_disabled =
                                     !features.is_enabled(selected_backend.service_feature());
-                                let (tokens, mecab_available, sudachi_available) = if text.is_empty() {
-                                    (Vec::new(), false, false)
-                                } else if feature_disabled {
-                                    (fallback_tokens(&text), false, false)
+                                let (tokens, analysis_error) = if feature_disabled {
+                                    (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
                                 } else {
-                                    match selected_backend {
-                                        ServerTokenizerBackend::Mecab => {
-                                            let (tokens, available) =
-                                                tokenize_via_mecab(mecab, &text).await;
-                                            (tokens, available, false)
-                                        }
-                                        ServerTokenizerBackend::Sudachi => {
-                                            let (tokens, available) =
-                                                tokenize_via_sudachi(
-                                                    sudachi,
-                                                    &text,
-                                                    dictionary.as_deref(),
-                                                )
-                                                .await;
-                                            (tokens, false, available)
-                                        }
-                                    }
+                                    analyze_with_sudachi(language, &text, false).await
                                 };
+                                let sudachi_available = analysis_error.is_none();
 
                                 let mut msg = json!({
                                     "type": "tokens",
@@ -3111,7 +2014,8 @@ async fn handle_socket(
                                     "text": text,
                                     "tokens": tokens,
                                     "tokenSource": selected_backend.token_source(),
-                                    "mecabAvailable": mecab_available,
+                                    "error": analysis_error,
+                                    "setupRequired": !sudachi_available,
                                     "sudachiAvailable": sudachi_available,
                                     "featureDisabled": feature_disabled,
                                     "yomitanApiAvailable": false,
@@ -3128,42 +2032,26 @@ async fn handle_socket(
                                 line_index,
                                 request_id,
                                 backend,
-                                dictionary,
+                                _dictionary: _,
                             }) => {
                                 let selected_backend =
                                     ServerTokenizerBackend::from_value(backend.as_deref());
                                 let feature_disabled =
                                     !features.is_enabled(selected_backend.service_feature());
-                                let (segments, mecab_available, sudachi_available) = if text.is_empty() {
-                                    (Vec::new(), false, false)
-                                } else if feature_disabled {
-                                    (fallback_furigana(&text), false, false)
+                                let (segments, analysis_error) = if feature_disabled {
+                                    (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
                                 } else {
-                                    match selected_backend {
-                                        ServerTokenizerBackend::Mecab => {
-                                            let (segments, available) =
-                                                furigana_via_mecab(mecab, &text).await;
-                                            (segments, available, false)
-                                        }
-                                        ServerTokenizerBackend::Sudachi => {
-                                            let (segments, available) =
-                                                furigana_via_sudachi(
-                                                    sudachi,
-                                                    &text,
-                                                    dictionary.as_deref(),
-                                                )
-                                                .await;
-                                            (segments, false, available)
-                                        }
-                                    }
+                                    analyze_with_sudachi(language, &text, true).await
                                 };
+                                let sudachi_available = analysis_error.is_none();
 
                                 let mut msg = json!({
                                     "type": "furigana",
                                     "lineIndex": line_index,
                                     "text": text,
                                     "segments": segments,
-                                    "mecabAvailable": mecab_available,
+                                    "error": analysis_error,
+                                    "setupRequired": !sudachi_available,
                                     "sudachiAvailable": sudachi_available,
                                     "featureDisabled": feature_disabled,
                                     "yomitanApiAvailable": false,
@@ -3196,6 +2084,11 @@ async fn handle_socket(
         }
     }
 
+    manual_hotkey
+        .lock()
+        .expect("manual hotkey mutex poisoned")
+        .capture_subscriptions
+        .remove(&feature_client_id);
     // Fail safe: if this connection left capture-all on, turn it back off so a
     // crashed/closed settings window can't leave the server broadcasting all keys.
     if enabled_capture_all {
@@ -3203,8 +2096,8 @@ async fn handle_socket(
         guard.capture_all = false;
     }
 
-    if gamepad_capture.release(feature_client_id) {
-        broadcast_gamepad_state_snapshots(states, &device_blacklist, &_tx).await;
+    if GAMEPAD_CAPTURE.release(feature_client_id) {
+        broadcast_gamepad_state_snapshots(states, &device_blacklist, &tx).await;
     }
 
     let keyboard_was_enabled = features.is_enabled(ServiceFeature::Keyboard);
@@ -3215,7 +2108,7 @@ async fn handle_socket(
         }
     }
     send_broadcast(
-        &_tx,
+        &tx,
         feature_status_payload(&features).to_string(),
         "service_features_changed(disconnect)",
     );
@@ -3223,19 +2116,7 @@ async fn handle_socket(
     debug!("client disconnected: {peer}");
 }
 
-async fn websocket_server(
-    listener: TcpListener,
-    tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
-    device_blacklist: SharedDeviceBlacklist,
-    mecab: &'static SharedMecab,
-    sudachi: &'static SharedSudachi,
-    vocabulary: SharedVocabulary,
-    manual_hotkey: SharedManualHotkey,
-    features: FeatureRegistry,
-    portal_rebind: Option<mpsc::UnboundedSender<()>>,
-    gamepad_capture: GamepadCaptureRegistry,
-) {
+async fn websocket_server(listener: TcpListener, services: SocketServices) {
     let bound_addr = listener
         .local_addr()
         .expect("listener must have a local socket address");
@@ -3250,25 +2131,8 @@ async fn websocket_server(
             }
         };
 
-        let rx = tx.subscribe();
-        let tx_clone = tx.clone();
-        let device_blacklist_clone = device_blacklist.clone();
-
-        tokio::spawn(handle_socket(
-            peer,
-            stream,
-            tx_clone,
-            rx,
-            states,
-            device_blacklist_clone,
-            mecab,
-            sudachi,
-            vocabulary.clone(),
-            manual_hotkey.clone(),
-            features.clone(),
-            portal_rebind.clone(),
-            gamepad_capture.clone(),
-        ));
+        let rx = services.tx.subscribe();
+        tokio::spawn(handle_socket(peer, stream, rx, services.clone()));
     }
 }
 
@@ -3301,6 +2165,7 @@ fn gilrs_input_thread(
     states: &'static SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
+    axis_changed: Option<Arc<Notify>>,
 ) {
     let mut gilrs = match Gilrs::new() {
         Ok(g) => g,
@@ -3328,8 +2193,8 @@ fn gilrs_input_thread(
         }
 
         let mut guard = states.blocking_lock();
-        if !guard.contains_key(&id) {
-            guard.insert(id, GamepadState::new(name.clone()));
+        if let std::collections::hash_map::Entry::Vacant(entry) = guard.entry(id) {
+            entry.insert(GamepadState::new(name.clone()));
             drop(guard);
 
             let msg = json!({
@@ -3341,9 +2206,8 @@ fn gilrs_input_thread(
         }
     }
 
-    // Poll loop
     loop {
-        while let Some(Event { id, event, .. }) = gilrs.next_event() {
+        while let Some(Event { id, event, .. }) = gilrs.next_event_blocking(None) {
             let now = Instant::now();
             let device_name = gilrs.gamepad(id).name().to_string();
             let id = usize::from(id);
@@ -3515,12 +2379,12 @@ fn gilrs_input_thread(
 
                             let dpad_updates: [(ButtonCode, bool, &str); 2] = match ax {
                                 Axis::DPadX => [
-                                    (ButtonCode::DPAD_LEFT, raw < -0.5, "DPAD_LEFT"),
-                                    (ButtonCode::DPAD_RIGHT, raw > 0.5, "DPAD_RIGHT"),
+                                    (ButtonCode::DpadLeft, raw < -0.5, "DPAD_LEFT"),
+                                    (ButtonCode::DpadRight, raw > 0.5, "DPAD_RIGHT"),
                                 ],
                                 Axis::DPadY => [
-                                    (ButtonCode::DPAD_UP, raw < -0.5, "DPAD_UP"),
-                                    (ButtonCode::DPAD_DOWN, raw > 0.5, "DPAD_DOWN"),
+                                    (ButtonCode::DpadUp, raw < -0.5, "DPAD_UP"),
+                                    (ButtonCode::DpadDown, raw > 0.5, "DPAD_DOWN"),
                                 ],
                                 _ => unreachable!(),
                             };
@@ -3630,6 +2494,9 @@ fn gilrs_input_thread(
                             send_broadcast(&tx, msg, "axis(raw)");
                         }
                     }
+                    if let Some(changed) = &axis_changed {
+                        changed.notify_one();
+                    }
                 }
 
                 other => {
@@ -3638,25 +2505,27 @@ fn gilrs_input_thread(
             }
         }
 
-        // Prevent busy spin when idle
-        thread::sleep(Duration::from_millis(4));
+        // A backend error can interrupt the blocking wait.
+        thread::sleep(Duration::from_millis(100));
     }
 }
 
 async fn axis_repeat_loop(
     tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
+    states: &SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
+    axis_changed: Option<Arc<Notify>>,
 ) {
     let stick_axes = ["left_x", "left_y", "right_x", "right_y"];
 
     loop {
         let now = Instant::now();
+        let mut held = false;
 
         {
             let mut guard = states.lock().await;
-            for (_id, st) in guard.iter_mut() {
+            for st in guard.values_mut() {
                 if !st.connected || is_device_blacklisted(&device_blacklist, &st.device_name) {
                     continue;
                 }
@@ -3668,7 +2537,7 @@ async fn axis_repeat_loop(
                     if value.abs() < cfg.deadzone {
                         continue;
                     }
-
+                    held = true;
                     if should_send_axis(st, axis, value, &cfg, now) {
                         let msg = json!({
                             "type": "axis",
@@ -3682,7 +2551,11 @@ async fn axis_repeat_loop(
             }
         }
 
-        time::sleep(cfg.axis_hold_repeat_interval).await;
+        if let Some(changed) = axis_changed.as_ref().filter(|_| !held) {
+            changed.notified().await;
+        } else {
+            time::sleep(cfg.axis_hold_repeat_interval).await;
+        }
     }
 }
 
@@ -3767,6 +2640,61 @@ async fn wait_for_portal_retry(rebind_rx: &mut mpsc::UnboundedReceiver<()>) -> b
 }
 
 #[cfg(target_os = "linux")]
+fn publish_portal_shortcuts(
+    manual_hotkey: &SharedManualHotkey,
+    tx: &broadcast::Sender<String>,
+    configured: &PortalShortcutBindings,
+    shortcuts: &[Shortcut],
+) -> bool {
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop.split(':').any(|name| name.eq_ignore_ascii_case("KDE"))
+    });
+    let bound_ids = shortcuts
+        .iter()
+        // KDE returns registered actions even when a conflict or user
+        // choice leaves the action without a key. Other portal backends
+        // may omit trigger descriptions for shortcuts that do work.
+        .filter(|shortcut| !kde || !shortcut.trigger_description().trim().is_empty())
+        .map(|shortcut| shortcut.id())
+        .collect::<HashSet<_>>();
+    let missing = configured
+        .bindings
+        .iter()
+        .filter(|binding| !bound_ids.contains(binding.portal_id.as_str()))
+        .map(|binding| binding.action_id.as_str())
+        .collect::<Vec<_>>();
+    let mut binding_problems = configured.skipped.clone();
+    if !missing.is_empty() {
+        binding_problems.push(format!(
+            "No desktop shortcut is assigned for {}. Assign it in your desktop’s keyboard shortcuts settings.",
+            missing.join(", ")
+        ));
+    }
+    let manual_requested = configured
+        .bindings
+        .iter()
+        .any(|binding| binding.action_id == MANUAL_HOTKEY_ACTION_ID)
+        || configured
+            .skipped
+            .iter()
+            .any(|entry| entry.starts_with(MANUAL_HOTKEY_ACTION_ID));
+    let manual_bound = bound_ids.contains(MANUAL_PORTAL_SHORTCUT_ID);
+    let status_error = (!binding_problems.is_empty()).then(|| binding_problems.join("; "));
+
+    update_hotkey_status(
+        manual_hotkey,
+        tx,
+        !manual_requested || manual_bound,
+        status_error,
+        shortcuts.iter()
+            .find(|s| s.id() == MANUAL_PORTAL_SHORTCUT_ID)
+            .map(|s| s.trigger_description().trim().to_owned())
+            .filter(|s| !s.is_empty()),
+    );
+    !missing.is_empty()
+}
+
+#[cfg(target_os = "linux")]
 async fn wayland_portal_hotkey_loop(
     tx: broadcast::Sender<String>,
     manual_hotkey: SharedManualHotkey,
@@ -3774,6 +2702,7 @@ async fn wayland_portal_hotkey_loop(
     mut rebind_rx: mpsc::UnboundedReceiver<()>,
 ) {
     let mut pending_rebind = true;
+    let mut opened_configuration = false;
     'updates: loop {
         if !pending_rebind && rebind_rx.recv().await.is_none() {
             return;
@@ -3843,6 +2772,19 @@ async fn wayland_portal_hotkey_loop(
             }
         };
         let mut deactivated = match portal.receive_deactivated().await {
+            Ok(stream) => stream,
+            Err(err) => {
+                let message = portal_error_message(err);
+                warn!("{message}");
+                set_manual_hotkey_listener_status(&manual_hotkey, &tx, false, Some(message));
+                pending_rebind = true;
+                if !wait_for_portal_retry(&mut rebind_rx).await {
+                    return;
+                }
+                continue;
+            }
+        };
+        let mut shortcuts_changed = match portal.receive_shortcuts_changed().await {
             Ok(stream) => stream,
             Err(err) => {
                 let message = portal_error_message(err);
@@ -3925,45 +2867,34 @@ async fn wayland_portal_hotkey_loop(
                 continue;
             }
         };
-        let bound_ids = response
-            .shortcuts()
-            .iter()
-            .map(|shortcut| shortcut.id())
-            .collect::<HashSet<_>>();
-        let missing = configured
-            .bindings
-            .iter()
-            .filter(|binding| !bound_ids.contains(binding.portal_id.as_str()))
-            .map(|binding| binding.action_id.as_str())
-            .collect::<Vec<_>>();
-        let mut binding_problems = configured.skipped.clone();
-        if !missing.is_empty() {
-            binding_problems.push(format!(
-                "the compositor did not bind action(s): {}",
-                missing.join(", ")
-            ));
-        }
-        let manual_requested = configured
-            .bindings
-            .iter()
-            .any(|binding| binding.action_id == MANUAL_HOTKEY_ACTION_ID)
-            || configured
-                .skipped
-                .iter()
-                .any(|entry| entry.starts_with(MANUAL_HOTKEY_ACTION_ID));
-        let manual_bound = bound_ids.contains(MANUAL_PORTAL_SHORTCUT_ID);
-        let status_error = (!binding_problems.is_empty()).then(|| binding_problems.join("; "));
-
-        info!("Wayland GlobalShortcuts portal initialized");
-        set_manual_hotkey_listener_status(
-            &manual_hotkey,
-            &tx,
-            !manual_requested || manual_bound,
-            status_error,
+        let unassigned = publish_portal_shortcuts(
+            &manual_hotkey, &tx, &configured, response.shortcuts(),
         );
+        info!("Wayland GlobalShortcuts portal initialized");
+        // A compositor can remember unassigned actions (for example after a
+        // conflict). BindShortcuts returns those without a new approval UI.
+        // Use the portal's configuration request once, and respect cancellation.
+        if unassigned && !opened_configuration && portal.version() >= 2 {
+            opened_configuration = true;
+            let result = portal.configure_shortcuts(
+                &session, None, ConfigureShortcutsOptions::default(),
+            ).await;
+            if let Err(error) = result {
+                warn!("could not open Wayland shortcut configuration: {error}");
+            }
+        }
 
         loop {
             tokio::select! {
+                changed = shortcuts_changed.next() => match changed {
+                    Some(signal) => {
+                        publish_portal_shortcuts(&manual_hotkey, &tx, &configured, signal.shortcuts());
+                    },
+                    None => {
+                        pending_rebind = true;
+                        break;
+                    }
+                },
                 signal = activated.next() => match signal {
                     Some(signal) => handle_portal_hotkey_edge(
                         &tx,
@@ -4088,33 +3019,20 @@ fn deactivate_keyboard_capability(
     send_broadcast(tx, status, "keyboard_listener_status(feature_released)");
 }
 
-async fn sudachi_idle_unload_loop(sudachi: &'static SharedSudachi) {
-    loop {
-        time::sleep(SUDACHI_IDLE_CHECK_INTERVAL).await;
-        sudachi
-            .lock()
-            .await
-            .unload_if_idle(Instant::now(), SUDACHI_IDLE_UNLOAD_AFTER);
-    }
-}
-
 async fn optional_feature_lifecycle_loop(
     features: FeatureRegistry,
     tx: broadcast::Sender<String>,
-    mecab: &'static SharedMecab,
-    sudachi: &'static SharedSudachi,
+    language: &'static Language,
     manual_hotkey: SharedManualHotkey,
     wayland: bool,
 ) {
     let mut changes = features.subscribe();
     let mut keyboard_started = false;
     let mut keyboard_was_enabled = false;
-    let mut mecab_was_enabled = false;
     let mut sudachi_was_enabled = false;
 
     loop {
         let keyboard_enabled = features.is_enabled(ServiceFeature::Keyboard);
-        let mecab_enabled = features.is_enabled(ServiceFeature::Mecab);
         let sudachi_enabled = features.is_enabled(ServiceFeature::Sudachi);
 
         if keyboard_enabled && !keyboard_started {
@@ -4138,15 +3056,11 @@ async fn optional_feature_lifecycle_loop(
             set_manual_hotkey_listener_status(&manual_hotkey, &tx, true, None);
         }
 
-        if mecab_was_enabled && !mecab_enabled {
-            mecab.lock().await.disable();
-        }
         if sudachi_was_enabled && !sudachi_enabled {
-            sudachi.lock().await.disable();
+            language.release_standalone().await;
         }
 
         keyboard_was_enabled = keyboard_enabled;
-        mecab_was_enabled = mecab_enabled;
         sudachi_was_enabled = sudachi_enabled;
 
         if changes.changed().await.is_err() {
@@ -4182,7 +3096,6 @@ async fn main() {
     let bound_addr = listener
         .local_addr()
         .expect("listener must have a local socket address");
-    emit_input_server_ready(bound_addr);
 
     let (tx, _rx) = broadcast::channel::<String>(2048);
 
@@ -4190,26 +3103,25 @@ async fn main() {
     let states: &'static SharedStates = Box::leak(Box::new(Mutex::new(HashMap::new())));
     let device_blacklist: SharedDeviceBlacklist =
         Arc::new(StdMutex::new(gamepad_device_blacklist_from_env()));
-    let mecab_script = resolve_mecab_script_path();
-    let mecab: &'static SharedMecab =
-        Box::leak(Box::new(Mutex::new(MecabService::new(mecab_script))));
-    let sudachi_data_dir = resolve_sudachi_data_dir();
-    let sudachi_user_dict_dir = resolve_sudachi_user_dicts_dir();
-    let sudachi_dictionary_kind = sudachi_dictionary_kind_from_env();
-    let sudachi: &'static SharedSudachi = Box::leak(Box::new(Mutex::new(SudachiService::new(
-        sudachi_data_dir,
-        sudachi_user_dict_dir,
-        sudachi_dictionary_kind,
-    ))));
+    let (language, shutdown) = if std::env::var_os(PIPE_ENV).as_deref() == Some(std::ffi::OsStr::new("1")) {
+        let (desktop, shutdown) = DesktopLanguage::start();
+        (Language::Desktop(desktop), Some(shutdown))
+    } else {
+        let service = Arc::new(LanguageService::from_env());
+        tokio::spawn(LanguageService::unload_when_idle(Arc::downgrade(&service)));
+        (Language::Standalone(service), None)
+    };
+    let language = Box::leak(Box::new(language));
+    emit_input_server_ready(bound_addr);
     let manual_hotkey: SharedManualHotkey = Arc::new(StdMutex::new(ManualHotkeyState {
         status: ManualHotkeyStatus {
             available: features.is_enabled(ServiceFeature::Keyboard),
             error: None,
             configured_hotkey: None,
+            assigned_hotkey: None,
         },
         ..ManualHotkeyState::default()
     }));
-    let gamepad_capture = GamepadCaptureRegistry::default();
 
     let cfg = Config::default();
 
@@ -4238,32 +3150,35 @@ async fn main() {
     // Websocket server + axis repeat run on tokio.
     tokio::spawn(websocket_server(
         listener,
-        tx.clone(),
-        states,
-        device_blacklist.clone(),
-        mecab,
-        sudachi,
-        Arc::new(StdMutex::new(None)),
-        manual_hotkey.clone(),
-        features.clone(),
-        portal_rebind,
-        gamepad_capture,
+        SocketServices {
+            tx: tx.clone(),
+            states,
+            device_blacklist: device_blacklist.clone(),
+            language,
+            manual_hotkey: manual_hotkey.clone(),
+            features: features.clone(),
+            portal_rebind,
+        },
     ));
+    #[cfg(not(windows))]
+    let axis_changed = Arc::new(Notify::new());
     tokio::spawn(axis_repeat_loop(
         tx.clone(),
         states,
         device_blacklist.clone(),
         cfg.clone(),
+        #[cfg(not(windows))]
+        Some(axis_changed.clone()),
+        #[cfg(windows)]
+        None,
     ));
     tokio::spawn(optional_feature_lifecycle_loop(
         features.clone(),
         tx.clone(),
-        mecab,
-        sudachi,
+        language,
         manual_hotkey.clone(),
         wayland,
     ));
-    tokio::spawn(sudachi_idle_unload_loop(sudachi));
 
     // Keep each platform's native controller handles on their owning OS thread.
     {
@@ -4273,17 +3188,71 @@ async fn main() {
         #[cfg(target_os = "windows")]
         thread::spawn(move || gamepad_input::input_thread(tx2, states, device_blacklist2, cfg2));
         #[cfg(not(target_os = "windows"))]
-        thread::spawn(move || gilrs_input_thread(tx2, states, device_blacklist2, cfg2));
+        thread::spawn(move || {
+            gilrs_input_thread(tx2, states, device_blacklist2, cfg2, Some(axis_changed))
+        });
     }
     info!("startup complete: {:?}", features.snapshot());
-    loop {
-        time::sleep(Duration::from_secs(3600)).await;
+    if let Some(shutdown) = shutdown {
+        let _ = shutdown.await;
+    } else {
+        std::future::pending::<()>().await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn idle_stick_repeats_resume_on_input_and_stop_on_release() {
+        let states = Mutex::new(HashMap::from([(0, GamepadState::new("pad".into()))]));
+        let changed = Arc::new(Notify::new());
+        let (tx, mut rx) = broadcast::channel(8);
+        let repeat = axis_repeat_loop(
+            tx,
+            &states,
+            Default::default(),
+            Config::default(),
+            Some(changed.clone()),
+        );
+        let exercise = async {
+            assert!(time::timeout(Duration::from_millis(50), rx.recv())
+                .await
+                .is_err());
+            states
+                .lock()
+                .await
+                .get_mut(&0)
+                .unwrap()
+                .axes
+                .insert("left_x".into(), 1.0);
+            changed.notify_one();
+            for _ in 0..2 {
+                let message = time::timeout(Duration::from_secs(2), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let event: Value = serde_json::from_str(&message).unwrap();
+                assert_eq!(event["axis"], "left_x");
+                assert_eq!(event["value"], 1.0);
+            }
+            states
+                .lock()
+                .await
+                .get_mut(&0)
+                .unwrap()
+                .axes
+                .insert("left_x".into(), 0.0);
+            assert!(time::timeout(Duration::from_millis(60), rx.recv())
+                .await
+                .is_err());
+        };
+        tokio::select! {
+            _ = repeat => panic!("repeat task exited"),
+            _ = exercise => {}
+        }
+    }
 
     #[test]
     fn tokenization_request_ids_are_optional_and_preserved() {
@@ -4293,16 +3262,12 @@ mod tests {
                 request["requestId"] = value;
             }
             match serde_json::from_value::<ClientMsg>(request).unwrap() {
-                ClientMsg::Tokenize { request_id: actual, .. } => assert_eq!(actual, request_id),
+                ClientMsg::Tokenize {
+                    request_id: actual, ..
+                } => assert_eq!(actual, request_id),
                 _ => panic!("expected tokenization request"),
             }
         }
-    }
-
-    #[test]
-    fn katakana_readings_convert_to_hiragana() {
-        assert_eq!(katakana_to_hiragana("キンチョウ"), "きんちょう");
-        assert_eq!(katakana_to_hiragana("ゲーム"), "げーむ");
     }
 
     #[test]
@@ -4321,12 +3286,6 @@ mod tests {
     }
 
     #[test]
-    fn kanji_detection_matches_japanese_text() {
-        assert!(has_kanji("緊張気味"));
-        assert!(!has_kanji("きんちょう"));
-    }
-
-    #[test]
     fn tokenizer_backend_defaults_to_sudachi() {
         assert_eq!(
             ServerTokenizerBackend::from_value(Some("sudachi")),
@@ -4334,7 +3293,7 @@ mod tests {
         );
         assert_eq!(
             ServerTokenizerBackend::from_value(Some("mecab")),
-            ServerTokenizerBackend::Mecab
+            ServerTokenizerBackend::Sudachi
         );
         assert_eq!(
             ServerTokenizerBackend::from_value(Some("unknown")),
@@ -4347,30 +3306,6 @@ mod tests {
     }
 
     #[test]
-    fn sudachi_dictionary_selection_normalizes_protocol_values() {
-        assert_eq!(
-            SudachiDictionaryKind::from_value(Some("small")),
-            SudachiDictionaryKind::Small
-        );
-        assert_eq!(
-            SudachiDictionaryKind::from_value(Some("core")),
-            SudachiDictionaryKind::Core
-        );
-        assert_eq!(
-            SudachiDictionaryKind::from_value(Some("FULL")),
-            SudachiDictionaryKind::Full
-        );
-        assert_eq!(
-            SudachiDictionaryKind::from_value(Some("unknown")),
-            SudachiDictionaryKind::Small
-        );
-        assert_eq!(
-            SudachiDictionaryKind::from_value(None),
-            SudachiDictionaryKind::Small
-        );
-    }
-
-    #[test]
     fn tokenization_request_deserializes_request_scoped_dictionary() {
         let message = serde_json::from_str::<ClientMsg>(
             r#"{"type":"tokenize","text":"食べた。","dictionary":"small"}"#,
@@ -4378,33 +3313,11 @@ mod tests {
         .expect("tokenization request should deserialize");
 
         match message {
-            ClientMsg::Tokenize { dictionary, .. } => {
+            ClientMsg::Tokenize { _dictionary: dictionary, .. } => {
                 assert_eq!(dictionary.as_deref(), Some("small"));
             }
             _ => panic!("expected tokenization request"),
         }
-    }
-
-    #[test]
-    fn sudachi_idle_unload_requires_a_loaded_dictionary_and_expired_activity() {
-        let mut service = SudachiService::new(
-            PathBuf::from("unused"),
-            PathBuf::from("unused"),
-            SudachiDictionaryKind::Small,
-        );
-        let now = Instant::now();
-        let timeout = Duration::from_secs(300);
-
-        service.last_request_at = Some(now);
-        assert!(!service.should_unload_for_inactivity(now, timeout));
-
-        service.last_request_at = now.checked_sub(timeout + Duration::from_secs(1));
-        assert!(!service.should_unload_for_inactivity(now, timeout));
-        assert!(SudachiService::inactivity_expired(
-            service.last_request_at,
-            now,
-            timeout
-        ));
     }
 
     #[test]
@@ -4538,6 +3451,26 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_subscriptions_do_not_replace_other_consumers() {
+        let mut state = ManualHotkeyState::default();
+        state.capture_keys.insert("Enter".into());
+        state
+            .capture_subscriptions
+            .insert(1, HashSet::from(["Backquote".into()]));
+        state
+            .capture_subscriptions
+            .insert(2, HashSet::from(["Backquote".into(), "KeyA".into()]));
+        assert!(should_broadcast_key(&state, "Backquote"));
+        assert!(!should_broadcast_key(&state, "KeyB"));
+        state.capture_subscriptions.remove(&1);
+        assert!(should_broadcast_key(&state, "Backquote"));
+        state.capture_subscriptions.remove(&2);
+        assert!(!should_broadcast_key(&state, "Backquote"));
+        assert!(!should_broadcast_key(&state, "KeyA"));
+        assert!(should_broadcast_key(&state, "Enter"));
+    }
+
+    #[test]
     fn gamepad_capture_routes_controls_only_to_owner_and_releases_safely() {
         let capture = GamepadCaptureRegistry::default();
         let button = r#"{"type":"button","device":"pad","button":0,"pressed":true}"#;
@@ -4548,7 +3481,7 @@ mod tests {
         assert!(capture.should_route(1, button));
         assert!(!capture.should_route(2, button));
         assert!(capture.should_route(2, service_info));
-        let captured_button = tag_gamepad_control_payload(button.to_string());
+        let captured_button = capture.tag_control_payload(button.to_string());
         assert!(!capture.acquire(2));
         assert!(!capture.release(2));
         assert!(capture.release(1));
@@ -4687,6 +3620,29 @@ mod tests {
             ))[0],
             "GameSentenceMiner-2026.8.3-beta.1.AppImage"
         );
+    }
+
+    #[test]
+    fn resync_keeps_a_held_shortcut_and_its_desktop_assignment() {
+        let shared = SharedManualHotkey::default();
+        let (tx, mut events) = broadcast::channel(8);
+        assert!(configure_manual_hotkey(&shared, &tx, true, "Shift+Space").unwrap());
+        events.try_recv().unwrap();
+        {
+            let mut state = shared.lock().unwrap();
+            state.active = true;
+            state.status.assigned_hotkey = Some("Alt+Q".into());
+        }
+        assert!(!configure_manual_hotkey(&shared, &tx, true, "Shift+Space").unwrap());
+        assert!(events.try_recv().is_err());
+        {
+            let state = shared.lock().unwrap();
+            assert!(state.active);
+            assert_eq!(manual_hotkey_status_payload(&state)["assignedHotkey"], "Alt+Q");
+        }
+        assert!(configure_manual_hotkey(&shared, &tx, false, "").unwrap());
+        assert!(events.try_recv().unwrap().contains("released"));
+        assert!(shared.lock().unwrap().status.assigned_hotkey.is_none());
     }
 
     #[test]

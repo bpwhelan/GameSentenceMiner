@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useActiveScene } from "../../lib/useActiveScene";
+import { OverlayStartupOptions, useOverlayStartupOptions } from "./OverlayStartupOptions";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
+import { retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { DOCS_URLS } from "../../../../shared/docs";
 import type {
   GameSettings,
@@ -162,7 +165,7 @@ function toObsScene(value: unknown): ObsScene | null {
     return null;
   }
 
-  return { id: scene.id, name: scene.name };
+  return { id: scene.id, name: scene.name, windowMatch: scene.windowMatch };
 }
 
 function toObsScenes(value: unknown): ObsScene[] {
@@ -302,6 +305,41 @@ function formatDownloadSummary(
   return `${toolLabel}: Downloading...`;
 }
 
+function WindowMatchPriority({ gameId, match, refresh }: {
+  gameId: string;
+  match: NonNullable<ObsScene["windowMatch"]>;
+  refresh: () => Promise<void>;
+}) {
+  const t = useTranslation();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function changePriority(priority: string) {
+    setSaving(true);
+    setError("");
+    try {
+      await invokeIpc("obs.native.setMatchPriority", { game: gameId, priority, previousMatch: match });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      await refresh();
+      setSaving(false);
+    }
+  }
+
+  return <section className="ws-section automation-window-match">
+    <h2><label htmlFor="native-window-match">{t("nativeReplay.matchPriority")}</label></h2>
+    <select id="native-window-match" value={match.priority}
+      disabled={saving || [match.title, match.app, match.window_class].filter(Boolean).length < 2}
+      onChange={event => void changePriority(event.target.value)}>
+      {match.title && <option value="title">{t("nativeReplay.matchTitle")}</option>}
+      {match.app && <option value="executable">{t("nativeReplay.matchExecutable")}</option>}
+      {match.window_class && <option value="class">{t("nativeReplay.matchClass")}</option>}
+    </select>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+
 export function GameAutomationTab({ active }: GameAutomationTabProps) {
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<"scene" | "shared">("scene");
@@ -309,17 +347,18 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     DEFAULT_SHARED_SETTINGS
   );
   const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
-  const [activeScene, setActiveScene] = useState<ObsScene | null>(null);
-  const [configuredSceneId, setConfiguredSceneId] = useState("");
+  const sceneListRevision = useRef(0);
+  const activeScene = useActiveScene(active);
   const [sceneProfile, setSceneProfile] = useState<SceneLaunchProfile | null>(null);
-  const [runOverlayOnStartup, setRunOverlayOnStartup] = useState<boolean | null>(null);
-  const [runOverlayWithActiveGame, setRunOverlayWithActiveGame] = useState<boolean | null>(null);
+  const overlayStartup = useOverlayStartupOptions(active);
+  const overlayManaged = overlayStartup.options?.runOverlayOnStartup || overlayStartup.options?.runOverlayWithActiveGame;
   const [candidateDialog, setCandidateDialog] = useState<{
     sceneId: string;
     candidates: AgentScriptCandidate[];
     query: string;
   } | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
+  const [searchingAgentScripts, setSearchingAgentScripts] = useState(false);
   const [downloadingTool, setDownloadingTool] = useState<DownloadableTool | null>(null);
   const [downloadUiByTool, setDownloadUiByTool] = useState<
     Partial<Record<DownloadableTool, DownloadUiState>>
@@ -374,55 +413,15 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     }
   }, []);
 
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    setRunOverlayOnStartup(null);
-    setRunOverlayWithActiveGame(null);
-    void invokeIpc<{ runOverlayOnStartup?: boolean; runOverlayWithActiveGame?: boolean }>("settings.getSettings")
-      .then((settings) => {
-        if (!cancelled) {
-          setRunOverlayOnStartup(settings?.runOverlayOnStartup === true);
-          setRunOverlayWithActiveGame(settings?.runOverlayWithActiveGame === true);
-        }
-      })
-      .catch((error) => console.error("Failed to load overlay startup setting:", error));
-    return () => {
-      cancelled = true;
-    };
-  }, [active]);
-
-  const refreshActiveScene = useCallback(async () => {
-    try {
-      const fetchedScene = await invokeIpc<ObsScene | null>("obs.getActiveScene");
-      const nextScene = toObsScene(fetchedScene);
-      setActiveScene((current) => {
-        if (
-          current &&
-          nextScene &&
-          current.id === nextScene.id &&
-          current.name === nextScene.name
-        ) {
-          return current;
-        }
-        return nextScene;
-      });
-    } catch (error) {
-      console.error("Failed to fetch active OBS scene:", error);
-    }
-  }, []);
-
   const loadObsScenes = useCallback(async () => {
+    const revision = ++sceneListRevision.current;
     try {
-      const fetchedScenes = await invokeIpc<unknown>("obs.getScenes");
+      const fetchedScenes = await invokeIpc<unknown>("obs.getScenes", { includeWindowMatch: true });
+      if (revision !== sceneListRevision.current) return;
       const nextScenes = toObsScenes(fetchedScenes);
-      setObsScenes(nextScenes);
-      setConfiguredSceneId((current) => {
-        if (current && nextScenes.some((scene) => scene.id === current)) {
-          return current;
-        }
-        return nextScenes[0]?.id ?? "";
-      });
+      // Keep scene identity stable: polling must not cancel an in-flight profile
+      // request or replace unsaved controls when OBS reports the same catalog.
+      setObsScenes(current => retainEqual(current, nextScenes));
     } catch (error) {
       console.error("Failed to fetch OBS scenes:", error);
     }
@@ -434,62 +433,8 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
     }
 
     void loadSharedSettings();
-    void loadObsScenes();
-    void refreshActiveScene();
-
-    const scenesTimer = setInterval(() => {
-      void loadObsScenes();
-    }, 5000);
-
-    return () => {
-      clearInterval(scenesTimer);
-    };
-  }, [active, loadObsScenes, loadSharedSettings, refreshActiveScene]);
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-
-    const removeStateListener = onIpc("state-changed", (_event, payload) => {
-      const statePayload = payload as {
-        key?: string;
-        value?: unknown;
-      };
-
-      if (statePayload?.key !== "obs.activeScene") {
-        return;
-      }
-
-      const nextScene = toObsScene(statePayload.value);
-      if (!nextScene) {
-        return;
-      }
-
-      setActiveScene((current) => {
-        if (current && current.id === nextScene.id && current.name === nextScene.name) {
-          return current;
-        }
-        return nextScene;
-      });
-    });
-
-    const sceneTimer = setInterval(() => {
-      void refreshActiveScene();
-    }, 1000);
-
-    return () => {
-      removeStateListener();
-      clearInterval(sceneTimer);
-    };
-  }, [active, refreshActiveScene]);
-
-  useEffect(() => {
-    if (!activeScene) {
-      return;
-    }
-    setConfiguredSceneId(activeScene.id);
-  }, [activeScene]);
+    return startVisiblePolling(loadObsScenes, 5000);
+  }, [active, loadObsScenes, loadSharedSettings]);
 
   useEffect(() => {
     const removeDownloadProgressListener = onIpc(
@@ -528,13 +473,14 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
   }, [downloadingTool, getToolLabel]);
 
   const configuredScene =
-    obsScenes.find((scene) => scene.id === configuredSceneId) ?? activeScene;
+    obsScenes.find((scene) => scene.id === activeScene?.id && scene.name === activeScene.name) ?? activeScene;
 
   useEffect(() => {
     setCandidateDialog(null);
-  }, [configuredSceneId]);
+  }, [activeScene?.id]);
 
   useEffect(() => {
+    if (!active) return;
     if (!configuredScene) {
       setSceneProfile(null);
       return;
@@ -556,7 +502,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
 
     void loadSceneProfile();
     return () => { cancelled = true; };
-  }, [configuredScene]);
+  }, [active, configuredScene]);
 
   const saveSharedField = useCallback(
     async (
@@ -676,83 +622,88 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
   }, [configuredScene, patchSceneProfile, sceneProfile, sharedSettings.agentScriptsPath, t]);
 
   const openSceneAgentScriptSearchDialog = useCallback(async () => {
-    if (!configuredScene || !sceneProfile) {
+    if (!configuredScene || !sceneProfile || searchingAgentScripts) {
       return;
     }
 
-    const fallbackPath =
-      sharedSettings.agentScriptsPath.trim() || sceneProfile.agentScriptPath.trim();
-    const [resolvedResultSettled, listResultSettled] = await Promise.allSettled([
-      invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
-        scene: configuredScene
-      }),
-      invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", {
-        path: fallbackPath
-      })
-    ]);
+    setSearchingAgentScripts(true);
+    try {
+      const fallbackPath =
+        sharedSettings.agentScriptsPath.trim() || sceneProfile.agentScriptPath.trim();
+      const [resolvedResultSettled, listResultSettled] = await Promise.allSettled([
+        invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
+          scene: configuredScene
+        }),
+        invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", {
+          path: fallbackPath
+        })
+      ]);
 
-    let resolvedResult: ResolveAgentScriptResponse | null = null;
-    if (resolvedResultSettled.status === "fulfilled") {
-      resolvedResult = resolvedResultSettled.value;
-    } else {
-      console.warn("Failed to resolve ranked script suggestions:", resolvedResultSettled.reason);
+      let resolvedResult: ResolveAgentScriptResponse | null = null;
+      if (resolvedResultSettled.status === "fulfilled") {
+        resolvedResult = resolvedResultSettled.value;
+      } else {
+        console.warn("Failed to resolve ranked script suggestions:", resolvedResultSettled.reason);
+      }
+
+      if (listResultSettled.status !== "fulfilled") {
+        console.error("Failed to list agent scripts:", listResultSettled.reason);
+        setStatusMessage(t("launcher.status.failedListScripts", { scene: configuredScene.name }));
+        return;
+      }
+
+      const listedScripts = Array.isArray(listResultSettled.value?.scripts)
+        ? listResultSettled.value.scripts.filter(
+            (scriptPath): scriptPath is string =>
+              typeof scriptPath === "string" && scriptPath.trim().length > 0
+          )
+        : [];
+
+      if (listedScripts.length === 0) {
+        setStatusMessage(
+          listResultSettled.value?.message ??
+            t("launcher.status.noScriptsFound", { scene: configuredScene.name })
+        );
+        return;
+      }
+
+      const resolvedCandidates = Array.isArray(resolvedResult?.candidates)
+        ? resolvedResult.candidates.filter(
+            (candidate): candidate is AgentScriptCandidate =>
+              Boolean(candidate && typeof candidate.path === "string" && candidate.path.trim())
+          )
+        : [];
+
+      const configuredScriptPath = sceneProfile.agentScriptPath.trim();
+      const mergedCandidates = buildAgentScriptCandidateList({
+        searchContext: {
+          sceneName: configuredScene.name,
+          windowTitle: resolvedResult?.windowTitle,
+          processName: resolvedResult?.processName,
+        },
+        scripts: listedScripts,
+        resolvedCandidates,
+        resolvedPath:
+          configuredScriptPath || (
+            resolvedResult?.status === "success" &&
+            typeof resolvedResult.path === "string" &&
+            resolvedResult.path.trim()
+            ? resolvedResult.path
+            : null
+          ),
+        resolvedReason: configuredScriptPath ? "matched_explicit_path" : resolvedResult?.reason,
+        resolvedScore: configuredScriptPath ? 0 : undefined,
+      });
+
+      setCandidateDialog({
+        sceneId: configuredScene.id,
+        query: "",
+        candidates: mergedCandidates
+      });
+    } finally {
+      setSearchingAgentScripts(false);
     }
-
-    if (listResultSettled.status !== "fulfilled") {
-      console.error("Failed to list agent scripts:", listResultSettled.reason);
-      setStatusMessage(t("launcher.status.failedListScripts", { scene: configuredScene.name }));
-      return;
-    }
-
-    const listedScripts = Array.isArray(listResultSettled.value?.scripts)
-      ? listResultSettled.value.scripts.filter(
-          (scriptPath): scriptPath is string =>
-            typeof scriptPath === "string" && scriptPath.trim().length > 0
-        )
-      : [];
-
-    if (listedScripts.length === 0) {
-      setStatusMessage(
-        listResultSettled.value?.message ??
-          t("launcher.status.noScriptsFound", { scene: configuredScene.name })
-      );
-      return;
-    }
-
-    const resolvedCandidates = Array.isArray(resolvedResult?.candidates)
-      ? resolvedResult.candidates.filter(
-          (candidate): candidate is AgentScriptCandidate =>
-            Boolean(candidate && typeof candidate.path === "string" && candidate.path.trim())
-        )
-      : [];
-
-    const configuredScriptPath = sceneProfile.agentScriptPath.trim();
-    const mergedCandidates = buildAgentScriptCandidateList({
-      searchContext: {
-        sceneName: configuredScene.name,
-        windowTitle: resolvedResult?.windowTitle,
-        processName: resolvedResult?.processName,
-      },
-      scripts: listedScripts,
-      resolvedCandidates,
-      resolvedPath:
-        configuredScriptPath || (
-          resolvedResult?.status === "success" &&
-          typeof resolvedResult.path === "string" &&
-          resolvedResult.path.trim()
-          ? resolvedResult.path
-          : null
-        ),
-      resolvedReason: configuredScriptPath ? "matched_explicit_path" : resolvedResult?.reason,
-      resolvedScore: configuredScriptPath ? 0 : undefined,
-    });
-
-    setCandidateDialog({
-      sceneId: configuredScene.id,
-      query: "",
-      candidates: mergedCandidates
-    });
-  }, [configuredScene, sceneProfile, sharedSettings.agentScriptsPath, t]);
+  }, [configuredScene, sceneProfile, searchingAgentScripts, sharedSettings.agentScriptsPath, t]);
 
   const pickCandidateScript = useCallback(
     async (candidatePath: string) => {
@@ -945,24 +896,6 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
               <span>{t("launcher.workspace.tagline")}</span>
             </div>
           </div>
-          <div className="automation-scene-picker">
-            <div className="automation-scene-heading">
-              <label htmlFor="launcher-scene-selector">
-                {t("launcher.scene.configureScene")}
-              </label>
-              <button type="button" aria-label={t("launcher.scene.refresh")}
-                onClick={() => void loadObsScenes()}>
-                <WorkspaceIcon name="updates" />
-              </button>
-            </div>
-            <select id="launcher-scene-selector" value={configuredSceneId}
-              disabled={obsScenes.length === 0}
-              onChange={(event) => setConfiguredSceneId(event.target.value)}>
-              {obsScenes.length === 0 && <option value="">{t("launcher.scene.noScenesFound")}</option>}
-              {obsScenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
-            </select>
-            <p>{t("launcher.workspace.sceneHint")}</p>
-          </div>
           <WorkspaceNavigation
             prefix="automation"
             items={[
@@ -1040,7 +973,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
                     >
                       <strong>{t("launcher.scene.launchOverlay")}</strong>
                       <span>{t("launcher.workspace.overlayHint")}</span>
-                      {(runOverlayOnStartup === true || runOverlayWithActiveGame === true) &&
+                      {overlayManaged &&
                         <span className="automation-managed-note">{t("launcher.workspace.overlayManaged")}</span>}
                     </label>
                     <input
@@ -1048,14 +981,20 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
                       type="checkbox"
                       data-tip={t(TOOLTIPS.launchOverlay)}
                       checked={sceneProfile.launchOverlay}
-                      disabled={runOverlayOnStartup !== false || runOverlayWithActiveGame !== false}
+                      disabled={!overlayStartup.options || overlayStartup.saving || overlayManaged}
                       onChange={(event) =>
                         void patchSceneProfile({ launchOverlay: event.target.checked })
                       }
                     />
                   </div>
 
+                  <button type="button" className="secondary" onClick={() => {
+                    setWorkspaceView("shared");
+                    document.getElementById("automation-nav-shared")?.focus();
+                  }}>{t("home.overlay.startupSettings")}</button>
                   </section>
+                  {configuredScene.windowMatch && <WindowMatchPriority key={configuredScene.id}
+                    gameId={configuredScene.id} match={configuredScene.windowMatch} refresh={loadObsScenes} />}
                   <SceneSwitcherSettings key={`switcher-${configuredScene.id}`} scene={configuredScene} />
 
                   <section
@@ -1183,11 +1122,12 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
                             <button
                               type="button"
                               className="secondary"
+                              disabled={searchingAgentScripts}
                               onClick={() => {
                                 void openSceneAgentScriptSearchDialog();
                               }}
                             >
-                              {t("launcher.scene.search")}
+                              {searchingAgentScripts ? t("texthook.agent.searching") : t("launcher.scene.search")}
                             </button>
                             <button
                               type="button"
@@ -1216,6 +1156,10 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
 
           <section id="automation-view-shared" className="ws-view" role="tabpanel"
             aria-labelledby="automation-nav-shared" hidden={workspaceView !== "shared"} tabIndex={0}>
+          <section className="ws-section">
+            <h2>{t("home.overlay.startupSettings")}</h2>
+            <OverlayStartupOptions state={overlayStartup} prefix="automation" />
+          </section>
           <section className="ws-section automation-overrides">
             <h2 data-tip={t(TOOLTIPS.sharedAutomationSettings)}>
               {t("launcher.shared.title")}

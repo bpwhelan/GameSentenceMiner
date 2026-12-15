@@ -142,14 +142,22 @@ replays, custom endpoints, and shutdown. No live authenticated API check is part
 of this suite. The parse/lookup contract follows Jiten's Reader controller linked
 below, including UTF-16 `start`, `end`, and `length` offsets.
 
-The Reader header originates in the sibling `JitenReader-GSM` repository's
-`src/shared/jiten/request-by-url.ts`. Build there with `npm run build -- chrome`
-and sync `jiten.reader/js/background-worker.js` and `js/settings.js` into the
-overlay. These are generated bundles; preserve the source change when updating
-Reader. The Electron regression includes an aborted renderer write followed by
-a retry, asserting exactly one upstream write.
+The Electron regression includes an aborted renderer write followed by a retry
+and asserts that exactly one write reaches the upstream service.
 
 API references: [Jiten API guide](https://jiten.moe/guides/using-the-api),
 [Reader controller](https://github.com/Sirush/Jiten/blob/master/Jiten.Api/Controllers/ReaderController.cs),
 [parse throttle](https://github.com/Sirush/Jiten/blob/master/Jiten.Api/Services/ParseThrottleService.cs),
 [Electron protocol forwarding](https://www.electronjs.org/docs/latest/api/net#netfetchinput-init).
+
+## Updating the bundled Reader
+
+`vendor/jiten-reader/` contains the files from the [official Chromium release](https://github.com/Sirush/JitenReader/releases).
+`vendor/jiten-reader-release.json` records its version, URL, archive SHA-256 and unpacked tree digest.
+GSM's settings bridge and the hooks for page scope, the floating parse button and request IDs live in
+`GSM_Overlay/integrations/jiten-reader/`. The assembled extension uses the existing key and installation path.
+
+1. Run `node scripts/sync-jiten-reader.mjs VERSION --check` from the repository root, using a version such as `1.4.1`. The check verifies the published archive and tries every GSM hook. A changed hook reports the file and expected text.
+2. Run the same command without `--check` to install the snapshot, update the pin and assemble the extension. Commit the vendor files, pin and any adapter edits together.
+3. After editing a GSM hook, run `npm run build:jiten-reader`. Setup, application builds and native packaging also assemble `GSM_Overlay/jiten.reader/` offline.
+4. Verify assembled files with `node scripts/jiten-reader-integration.mjs --check`. Use `node scripts/sync-jiten-reader.mjs VERSION --archive path/to/jiten.reader-chromium.zip --check` for offline verification of a pinned download.

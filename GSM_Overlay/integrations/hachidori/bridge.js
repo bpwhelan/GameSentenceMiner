@@ -35,10 +35,38 @@
     try {
       const url = new URL(href);
       if (url.protocol === 'file:') return /\/(?:GSM_Overlay|resources\/app\.asar)\/index\.html$/i.test(decodeURIComponent(url.pathname));
+      if ((url.origin === 'http://gsm.localhost' || (url.protocol === 'gsm:' && url.hostname === 'localhost')) && url.pathname === '/overlay/index.html') return true;
       return url.origin === 'http://127.0.0.1:5174' && ['/', '/index.html'].includes(url.pathname);
     } catch { return false; }
   }
   const failure = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+  const feedTextSelector = '[data-gsm-reader-scan]';
+  const feedModifierKeys = {
+    shift: 'Shift',
+    ctrl: 'Control',
+    alt: 'Alt',
+    meta: 'Meta',
+  };
+
+  function pageScanAllowed(scope, target) {
+    return scope === undefined || (scope === 'feed' && Boolean(target?.closest?.(feedTextSelector)));
+  }
+
+  // A per-element gesture, not a write to the reader's shared options/profile.
+  // Popup definitions and the overlay have no marker and keep their own controls.
+  function homeScanOptions(options, target) {
+    const node = target?.closest?.(feedTextSelector);
+    if (!node) return options;
+    const modifier = node.getAttribute?.('data-gsm-reader-scan') || 'shift';
+    if (modifier === 'none') {
+      return { ...options, lookupMode: 'hover' };
+    }
+    return {
+      ...options,
+      activationKey: feedModifierKeys[modifier] || 'Shift',
+      lookupMode: 'activationSticky',
+    };
+  }
 
   function install(api, environment = { window, document }) {
     const { window: win, document: doc } = environment;
@@ -185,6 +213,12 @@
     if (navigationActive) api.cancelHover();
     return {
       get navigationActive() { return navigationActive; },
+      captureRootAnchor(level, candidate) {
+        // The root stays at the matched word's initial rect. Read it before
+        // changing the popup DOM would force layout of all new definitions.
+        if (level !== api.state().levels[0] || level.placedAnchor?.candidate === candidate || !api.anchorConnected(candidate)) return;
+        level.placedAnchor = { candidate, rect: api.anchorRectFor(candidate) };
+      },
       refresh,
       scheduleRefresh,
       requestCompleted(type, reply) {
@@ -201,7 +235,7 @@
       },
     };
   }
-  const api = { install, isGsmHost };
+  const api = { install, isGsmHost, homeScanOptions, pageScanAllowed };
   if (typeof window !== 'undefined') window.GsmHachidoriIntegration = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

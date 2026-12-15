@@ -228,9 +228,9 @@
         const homeTerms = Array.from(node.querySelectorAll("input[id], select[id]"))
           .map((control) => global.GSMSettingsHome?.searchTermsFor(control.id) || "")
           .join(" ");
-        const headingCtx = firstHeading + " " + section;
         const region = node.closest("[data-page]");
         const page = global.GSMSettingsNavigation.pages.find((page) => page.id === region?.dataset.page);
+        const headingCtx = [page?.category, firstHeading, section].join(" ");
         searchIndex.push({
           label: node,
           group,

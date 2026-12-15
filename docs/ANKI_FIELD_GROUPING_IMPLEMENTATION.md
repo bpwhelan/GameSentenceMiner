@@ -17,6 +17,18 @@ The feature solves this workflow:
 The match field (the word/expression) is an identity field. It is used to find
 duplicates and is **not** itself grouped.
 
+## Collecting repeat encounters
+
+In **Anki → Field Grouping → Repeat encounters**, enable **Collect more context on later encounters**. Mark a note in card confirmation or after-session review, or add the `gsm_watch` tag to existing notes in Anki's browser. Remove the tag in Anki to take a note off the manual watchlist. The other enabled eligibility rules still apply.
+
+- **Include notes with any of these tags** accepts one Anki tag per line. Any exact tag match qualifies the note for audio or screenshots within the configured limits. For example, enter `Study::Extra` to watch that specific tag.
+- To collect more context for notes with synthesized speech, enable **Anki → Tags → Add the tts tag when GSM saves generated speech** and enter `tts` in the repeat-encounter tag list. Tagging is off by default and the list starts empty.
+- **Unvoiced notes** have the `unvoiced` tag or an empty mapped sentence-audio field. This rule waits for detected game speech. After a successful voiced addition, GSM removes the unvoiced tag.
+- **Leeches** use Anki's `leech` tag. **New and learning** uses the scheduling state of the note's cards. Either rule and the manual watchlist can collect screenshot-only encounters.
+- The separate audio and screenshot limits count existing media in their respective mapped fields. Both default to three. With the screenshot limit reached, a new audio clip can still bring its matching screenshot. Zero disables that media type entirely.
+- GSM matches the configured word field and note type, caches eligible notes in memory, and refreshes during play every five minutes. It refreshes notes changed through GSM sooner. Japanese matching uses Sudachi dictionary forms and token boundaries. The original sentence and previously grouped sentences are skipped.
+- New contexts follow the configured group order. The automatic collector always appends to the original note and preserves its scheduling. It works independently of duplicate-note merging. Notes awaiting after-session review become eligible after review.
+
 ## Kiku's grouping contract
 
 Kiku's [field-grouping documentation](https://kiku.youyoumu.my.id/field-grouping.html)

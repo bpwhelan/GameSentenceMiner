@@ -43,14 +43,14 @@ describe("SETTINGS_CATALOG", () => {
       "desktop-data-folder": ["current-tab", undefined, undefined],
       "gsm-paths": ["open-gsm-settings", "general", "paths"],
       "gsm-discord": ["open-gsm-settings", "general", "discord"],
-      "gsm-text-processing": ["open-gsm-settings", "general", "text_processing"],
+      "gsm-text-processing": ["open-text-processing", undefined, undefined],
       "gsm-anki-confirmation": ["open-gsm-settings", "anki", "confirmation"],
       "gsm-anki-field-grouping": ["open-gsm-settings", "anki", "field_grouping"],
       "gsm-anki-tags": ["open-gsm-settings", "anki", "tags"],
       "gsm-voice-detection": ["open-gsm-settings", "audio", "vad"],
       "gsm-hotkeys": ["open-gsm-settings", "hotkeys", undefined],
       "gsm-ai-prompts": ["open-gsm-settings", "ai", "prompts"],
-      "gsm-overlay-capture": ["open-gsm-settings", "overlay", undefined],
+      "gsm-overlay-capture": ["open-overlay-settings", undefined, undefined],
       "gsm-advanced-network": ["open-gsm-settings", "advanced", undefined],
       "gsm-experimental": ["open-gsm-settings", "features", undefined],
       "overlay-reading-stats": ["open-overlay-settings", undefined, undefined],
@@ -127,9 +127,9 @@ describe("filterSettingsCatalogEntries", () => {
     ["move appdata folder", "desktop-data-folder"],
     ["clipboard websocket", "gsm-general"],
     ["replacement regex", "gsm-text-processing"],
-    ["confirmation gamepad", "gsm-anki-confirmation"],
+    ["confirmation gamepad", "gsm-hotkeys"],
     ["duplicate field grouping", "gsm-anki-field-grouping"],
-    ["whisper vad", "gsm-voice-detection"],
+    ["firered vad", "gsm-voice-detection"],
     ["mute target window", "gsm-hotkeys"],
     ["translation prompts", "gsm-ai-prompts"],
     ["game pausing denylist", "gsm-experimental"],
@@ -137,7 +137,7 @@ describe("filterSettingsCatalogEntries", () => {
     ["mute minimized game", "gsm-experimental"],
     ["pomodoro goals", "overlay-reading-stats"],
     ["furigana mecab sudachi", "overlay-furigana-tokenization"],
-    ["oneocr image scaling", "overlay-ocr"],
+    ["aggressive ocr retries", "overlay-ocr"],
     ["token mode jpdb", "overlay-gamepad"],
     ["profile specific overlay", "overlay-profiles-system"]
   ])("finds the audited setting for %s", (query, expectedId) => {
@@ -204,11 +204,16 @@ describe("performSettingsCatalogAction", () => {
       { type: "open-overlay-settings", label: "Open Overlay Settings" },
       invoke as never
     );
+    await performSettingsCatalogAction(
+      { type: "open-text-processing", label: "Open Text Processing" },
+      invoke as never
+    );
 
     expect(invoke).toHaveBeenNthCalledWith(1, "settings.openGSMSettings", {
       rootTabKey: "anki",
       subtabKey: "general"
     });
     expect(invoke).toHaveBeenNthCalledWith(2, "settings.openOverlaySettings");
+    expect(invoke).toHaveBeenNthCalledWith(3, "settings.openTextProcessing");
   });
 });

@@ -1,34 +1,22 @@
-# Updating GSM's LunaHook engines
+# Releasing GSM's Textractor and LunaHook engines
 
 ## Versions and compatibility
 
-GSM reads the v2 catalog at:
+Each GSM build compiles in one engine package version, its immutable ZIP path,
+and SHA-256 hashes for the ZIP and its members. The package includes Textractor
+and LunaHook for x86 and x64. First use installs the pin. Subsequent runs use
+the cached copy offline. **Texthook / Agent > Tools** shows the pin and supports
+checking file integrity and reinstalling the same package.
 
-`https://r2.gamesentenceminer.com/texthook/zip/texthook_manifest_v2.json`
+To change the engines for a desktop release, publish and verify the versioned
+archive, copy its catalog into the repository as `texthook_manifest_v2.json`,
+and set `BUILD_ENGINE_VERSION` in `native/gsm-packages/src/engines.rs` before
+building GSM. Successive GSM releases can reuse the same pin.
 
-The catalog contains `schemaVersion: 2`, `recommendedVersion`, and `releases`.
-Each release includes a semantic package `version`, its `files` and SHA-256
-hashes, and an `archive` with a SHA-256 and an immutable relative path:
-`versions/<version>/texthook.zip`. Optional `notes` and
-`engineVersions: { luna, textractor }` describe the build. Releases are displayed
-newest first. Package versions identify matched LunaHook and Textractor bundles;
-both architectures and both engines switch together.
-
-**Latest and recommended are separate.** First installation and automatic updates
-use `recommendedVersion`. Automatic updates only move to a newer semantic
-version, never downgrade an installation or trial. A newly rebuilt engine can
-be offered as an opt-in latest release while the established package remains
-recommended. Initially, 1.0.3 remains recommended and 1.0.4 is opt-in.
-
-Under **Texthook / Agent > Tools > Troubleshooting**, users can check the catalog,
-choose any listed version, reinstall that version, or select **Update to latest**.
-Installing a selected version permits downgrades and turns automatic updates off
-after download verification. This preference is persisted, keeping the choice
-across app restarts. Users can explicitly re-enable automatic updates later.
-Checking manually only refreshes the catalog. Background checks run at startup
-and every six hours and remain quiet during normal use.
-
-**Do not overwrite either legacy endpoint:**
+Older GSM binaries with catalog updates use the public v2 catalog's
+`recommendedVersion`. Keep this at their tested version when adding a pin for
+a newer desktop. The catalog currently recommends 1.0.3 for those clients.
+Clients using v1 fetch the following legacy objects.
 
 - `texthook/zip/texthook_manifest.json`
 - `texthook/zip/texthook.zip`
@@ -40,24 +28,36 @@ legacy-only candidate directories. Do not deploy 1.0.4 through a v1 manifest.
 
 ## Safe local installation
 
-GSM verifies the ZIP hash before extraction and every extracted runtime file
-against the selected release. Unexpected files, duplicate entries, symlinks,
-unsafe paths, unsupported schemas, and unavailable versions are rejected.
-An active hook session continues using its existing package; a verified update
-waits until all managed hook sessions stop. Explicit selections can replace a
-queued automatic update. Staged files are verified again before activation.
+GSM verifies the ZIP before extraction and each file before activation. A repair
+waits for active hook sessions to finish. The atomic activation pointer and
+package generations live under
+`<GSM data directory>/texthook/builds/<version>/<archive SHA-256>/`.
+Upgrading or rolling back the desktop selects the corresponding cache, including
+when two installations share a data directory. Older binaries keep using their
+original installation and profiles stay in the shared texthook directory.
 
-Packages live in `<GSM data directory>/texthook/packages/<32 lowercase hex>`.
-The local root `texthook_manifest.json` selects a package with `packageDirectory`;
-older manifests without that field still use the flat directory. The pointer
-switch is atomic and keeps the previous package and
-`texthook_manifest.previous.json` for recovery. Local pointers keep the old
-single-package manifest shape, including `archive.path: texthook.zip`, so older
-desktop versions can still resolve the engines after a desktop rollback.
-`profiles.json` stays in the root and is never downloaded or overwritten.
-Failed downloads or activation leave the active package untouched.
+## Build the Textractor CLI
 
-## Sync and build
+Use PowerShell 7, Git, CMake and Visual Studio 2022 with the x86 and x64 C++
+tools. The build script exports the pinned upstream source revision, applies
+the GSM host changes, runs the sentence-buffer tests for both architectures and
+produces both CLIs with their corresponding source archive.
+
+```powershell
+git clone https://github.com/Artikash/Textractor.git .agent_scripts/Textractor
+pwsh -File scripts/build-textractor.ps1 -UpstreamDirectory .agent_scripts/Textractor -OutputDirectory .agent_scripts/textractor-build
+```
+
+For a Textractor-only package, extract the previous tested engine ZIP and verify
+it against its catalog entry. Copy the contents of the build's
+`textractor_builds/` over the extracted directory and update `NOTICE.md`. Record
+the upstream revision and the Luna baseline in the new package metadata.
+
+```powershell
+node scripts/generate-texthook-manifest.mjs --source <staged-runtime> --version <new-version> --out-file <package>/texthook_manifest.json
+```
+
+## Sync and build LunaHook
 
 - Fork: <https://github.com/bpwhelan/LunaTranslator>
 - Upstream: <https://github.com/HIllya51/LunaTranslator>
@@ -167,13 +167,10 @@ not HEAD or cache-busting queries. A mismatch saves `public-mismatch.json`.
 ```powershell
 node --test scripts/prepare-lunahook-update.test.mjs scripts/generate-texthook-manifest.test.mjs scripts/prepare-texthook-catalog.test.mjs
 pwsh -NoProfile -File scripts/publish-lunahook-update.test.ps1
-npx vitest run --config vitest.config.ts electron-src/main/ui/texthook_downloader.test.ts electron-src/main/ui/texthook.test.ts electron-src/main/ui/texthook_engine_updates.test.ts electron-src/main/services/texthook_updates.test.ts electron-src/renderer/src/components/tabs/TextHookTab.engine-updates.test.tsx
+cargo test --locked --manifest-path native/gsm-packages/Cargo.toml
+npx vitest run --config vitest.config.ts electron-src/main/ui/texthook_downloader.test.ts electron-src/main/ui/texthook.test.ts electron-src/main/ui/texthook_engine_updates.test.ts electron-src/renderer/src/components/tabs/TextHookTab.engine-updates.test.tsx
 ```
 
-For a local trial, activate a verified new package through GSM's managed lifecycle
-and retain its previous package. Resolve the actual data directory, which may be
-relocated. Do not overwrite active DLLs or profiles. Prefer the in-app version
-picker after v2 publication. A narrow R2 publication needs no GSM release or app
-restart. For GSM code changes, finish builds and checks, then follow
-`AGENTS.md` and `docs/AGENT_RESTART.md`: request an agent restart with `--handoff`
-and hand control back once the warning is accepted, without waiting for relaunch.
+For a local trial, build GSM with the trial package pin and exercise a game
+that uses each affected engine. Finish the native and renderer builds and follow
+the restart handoff in `AGENTS.md` and `docs/AGENT_RESTART.md`.

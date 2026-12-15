@@ -101,7 +101,7 @@ pub(super) fn input_thread(
     // to actually stop listening and avoid accumulating background pollers.
     match backend {
         WindowsBackend::Disabled => {}
-        WindowsBackend::XInput => gilrs_input_thread(tx, states, blacklist, cfg),
+        WindowsBackend::XInput => gilrs_input_thread(tx, states, blacklist, cfg, None),
         WindowsBackend::Sdl { xinput } => {
             sdl_gamepad::input_thread(tx, states, blacklist, cfg, xinput)
         }

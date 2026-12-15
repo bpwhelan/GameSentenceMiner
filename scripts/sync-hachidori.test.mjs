@@ -43,8 +43,15 @@ async function writeFixtureExtension(sourceRoot, marker) {
             `export const marker = ${JSON.stringify(marker)};\n`,
         ),
         // Exercise the real upstream hook surfaces, including already-generated copies.
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/anki-mining.js', import.meta.url), path.join(extensionDir, 'anki-mining.js')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/background.js', import.meta.url), path.join(extensionDir, 'background.js')),
         fs.copyFile(new URL('../GSM_Overlay/hachidori/content.js', import.meta.url), path.join(extensionDir, 'content.js')),
         fs.copyFile(new URL('../GSM_Overlay/hachidori/chrome-offscreen.js', import.meta.url), path.join(extensionDir, 'chrome-offscreen.js')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/search-shell.js', import.meta.url), path.join(extensionDir, 'search-shell.js')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/search-clipboard.js', import.meta.url), path.join(extensionDir, 'search-clipboard.js')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/search-frame.html', import.meta.url), path.join(extensionDir, 'search-frame.html')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/offscreen.js', import.meta.url), path.join(extensionDir, 'offscreen.js')),
+        fs.copyFile(new URL('../GSM_Overlay/hachidori/engine-service.js', import.meta.url), path.join(extensionDir, 'engine-service.js')),
     ]);
 }
 

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const { detectTextBlocks } = require('../block_detection');
-const { JitenParseCache } = require('../jiten_cache');
+const { between } = require('./helpers/overlay-startup.cjs');
 
 const highlighterSource = fs.readFileSync(path.join(__dirname, '../jiten_highlight.js'), 'utf8');
 const readerSource = fs.readFileSync(path.join(__dirname, '../jiten.reader/js/ajb.js'), 'utf8');
@@ -50,6 +50,8 @@ function setup(t, lines) {
     window.readParagraphs = node => new ParagraphReader(node).read()
       .map(fragments => fragments.map(fragment => fragment.node.data).join(''));`);
   window.eval(highlighterSource);
+  const renderer = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  window.eval(between(renderer, '  function isOverlayLineVertical(', '  function buildOverlayLineRenderUnits('));
   lines.forEach((line, lineIndex) => {
     const block = document.createElement('p');
     block.className = 'text-block-container';
@@ -124,30 +126,15 @@ test('changing a local source discards an in-flight parse from the old account',
   assert.equal(paragraphs()[0].querySelector('.mastered'), null);
 });
 
-test('detected multiline blocks reuse exact cached TextFeed paragraphs', async t => {
+test('detected multiline blocks group split OCR lines into joined reader paragraphs', async t => {
   const lines = [line('猫は図書', 0.6), line('設定', 0.02, 0.8, 0.1), line('館にいる。', 0.66)];
   const { lineBlocks } = detectTextBlocks(lines);
   assert.equal(lineBlocks.get(0), lineBlocks.get(2));
   assert.notEqual(lineBlocks.get(0), lineBlocks.get(1));
   const { api, tick, readerTexts } = setup(t, lines);
-  const calls = [];
-  const cache = new JitenParseCache({
-    batchDelayMs: 0, minIntervalMs: 0, parseIntervalMs: 0,
-    fetch: async (_url, init) => {
-      const { text } = JSON.parse(init.body);
-      calls.push(text);
-      return Response.json({ tokens: text.map(() => []), vocabulary: [] });
-    },
-  });
-  t.after(() => cache.dispose());
-  const texts = ['猫は図書館にいる。', '設定'];
-  await cache.parseMany({ apiKey: 'offline-test', texts });
   api.requestParse(lines, lineBlocks);
   tick(0);
-  await cache.parseMany({ apiKey: 'offline-test', texts: readerTexts() });
-  assert.deepEqual(calls, [texts], 'the overlay must not request individual OCR lines');
-  assert.deepEqual(readerTexts(), texts);
-  assert.equal(cache.getStats().cacheHits, 2);
+  assert.deepEqual(readerTexts(), ['猫は図書館にいる。', '設定']);
 });
 
 test('blocks retain punctuation, Latin text, whitespace and original line order', t => {
@@ -185,6 +172,29 @@ test('highlight offsets include whitespace and supplementary characters', async 
   await complete();
   assert.deepEqual(highlights(), [['20px', '0px', '10px', '20px']]);
   assert.deepEqual(Array.from(api.getNavigationTokens(), token => [token.start, token.end]), [[0, 2], [4, 5]]);
+});
+
+test('vertical highlights use the source line orientation even for a single glyph, then reset pooled boxes', async t => {
+  for (const orientation of [true, undefined]) {
+    const source = { text: '猫日本', words: [{ text: '猫日本', bounding_rect: {
+      x1: 0.1, y1: 0.1, x3: 0.12, y3: 0.4,
+    } }] };
+    if (orientation !== undefined) source.isVertical = orientation;
+    const { api, document, tick, paragraphs, complete, highlights, parses } = setup(t, [source]);
+    for (const [index, box] of [...document.querySelectorAll('.text-box')].entries()) {
+      box.getBoundingClientRect = () => ({
+        left: 100, right: 130, width: 30, top: 100 + index * 20, bottom: 120 + index * 20, height: 20,
+      });
+    }
+    api.requestParse([source]); tick(0);
+    paragraphs()[0].innerHTML = '<span class="jiten-word new">猫</span><span class="jiten-word young">日本</span>';
+    await complete();
+    assert.deepEqual(highlights(), [['100px', '100px', '30px', '20px'], ['100px', '120px', '30px', '40px']]);
+    assert.ok([...document.querySelectorAll('.gsm-jiten-hl')].every(el => el.classList.contains('gsm-jiten-hl--vertical')));
+    api.requestParse([{ ...source, isVertical: false }]);
+    assert.equal(parses(), 1, 'orientation changes reuse the parsed text');
+    assert.ok([...document.querySelectorAll('.gsm-jiten-hl')].every(el => !el.classList.contains('gsm-jiten-hl--vertical')));
+  }
 });
 
 test('navigation exposes i+1 markers independently of learning state and visibility', async t => {

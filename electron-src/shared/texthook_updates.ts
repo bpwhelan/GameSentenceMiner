@@ -6,10 +6,12 @@ export interface EnginePackageVersion {
 
 export interface EngineStatus {
     installed: boolean;
+    pinnedVersion?: string;
+    engineVersions?: { luna: string; textractor: string };
     version: string | null;
     updateAvailable: boolean;
     remoteVersion: string | null;
-    /** Newest first. remoteVersion remains the recommended automatic target. */
+    /** Older desktop hosts can supply catalog choices. */
     availableVersions?: EnginePackageVersion[];
 }
 

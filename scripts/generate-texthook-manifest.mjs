@@ -17,7 +17,7 @@ export async function generateTexthookManifest({ source = defaultSource, version
         for (const entry of readdirSync(path.join(source, relative), { withFileTypes: true })) {
             const name = `${relative}/${entry.name}`;
             if (entry.isDirectory()) collect(name);
-            else if (entry.isFile() && /\.(dll|exe)$/i.test(entry.name)) paths.push(name);
+            else if (entry.isFile() && (/\.(dll|exe)$/i.test(entry.name) || name === 'textractor_builds/cli-source.zip')) paths.push(name);
         }
     }
     collect('luna_builds');

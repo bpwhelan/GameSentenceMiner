@@ -1,8 +1,14 @@
+export interface MiningDestination {
+  root: string;
+  subtab: string;
+}
+
 export type SettingsCatalogOwner = "electron" | "python" | "overlay";
 
 export type SettingsCatalogActionType =
   | "current-tab"
   | "open-gsm-settings"
+  | "open-text-processing"
   | "open-overlay-settings";
 
 export interface SettingsCatalogAction {

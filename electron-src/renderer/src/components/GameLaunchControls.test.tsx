@@ -46,6 +46,35 @@ describe('GameLaunchControls', () => {
         await act(async () => { root.render(<GameLaunchControls key={sceneId} sceneId={sceneId} active />); await flush(); });
     }
     async function click(text: string) { await act(async () => { button(text).click(); await flush(); }); }
+    async function selectMode(mode: string) {
+        await act(async () => {
+            const select = container.querySelector<HTMLSelectElement>('#game-launch-mode')!;
+            select.value = mode;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            await flush();
+        });
+    }
+
+    it('offers Yuzu ROM browsing and saves the emulator profile before launching', async () => {
+        const original = invoke.getMockImplementation()!;
+        invoke.mockImplementation(async (channel: string, ...args: unknown[]) => channel === 'game-launcher.browse'
+            ? 'D:\\ROMs\\月姫.nsp' : original(channel, ...args));
+        await render();
+        await click('Launch options');
+        await selectMode('yuzu');
+        expect(container.textContent).toContain('Yuzu executable');
+        await edit('game-launch-executable', 'C:\\Yuzu\\yuzu.exe');
+        await click('Launch game');
+        expect(document.activeElement?.id).toBe('game-launch-rom');
+        expect(invoke).not.toHaveBeenCalledWith('game-launcher.launch', 'scene-a');
+        await act(async () => { container.querySelector<HTMLButtonElement>('[data-browse="romPath"]')!.click(); await flush(); });
+        expect(invoke).toHaveBeenCalledWith('game-launcher.browse', 'rom');
+        await click('Launch game');
+        expect(invoke).toHaveBeenCalledWith('game-launcher.save', 'scene-a', expect.objectContaining({
+            mode: 'yuzu', executablePath: 'C:\\Yuzu\\yuzu.exe', romPath: 'D:\\ROMs\\月姫.nsp',
+        }));
+        expect(invoke).toHaveBeenCalledWith('game-launcher.launch', 'scene-a');
+    });
 
     it('launches the selected scene and keeps options collapsed initially', async () => {
         await render();
@@ -118,5 +147,57 @@ describe('GameLaunchControls', () => {
         expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('');
         await click('Launch game');
         expect(invoke).toHaveBeenCalledWith('game-launcher.launch', 'scene-b');
+    });
+
+    it('hides Launch game while the game is running and shows it again when stopped', async () => {
+        let running = true;
+        const original = invoke.getMockImplementation()!;
+        invoke.mockImplementation(async (channel: string, ...args: unknown[]) => channel === 'game-launcher.getStatus'
+            ? { running } : original(channel, ...args));
+
+        await render();
+        expect(button('Launch game')).toBeUndefined();
+        expect(button('Launch options')).toBeInstanceOf(HTMLButtonElement);
+
+        running = false;
+        await act(async () => { vi.advanceTimersByTime(1500); await flush(); });
+        expect(button('Launch game')).toBeInstanceOf(HTMLButtonElement);
+
+        await click('Launch game');
+        expect(invoke).toHaveBeenCalledWith('game-launcher.launch', 'scene-a');
+        expect(container.textContent).toContain('Launch request sent.');
+
+        running = true;
+        await act(async () => { vi.advanceTimersByTime(1500); await flush(); });
+        expect(button('Launch game')).toBeUndefined();
+        expect(container.textContent).not.toContain('Launch request sent.');
+    });
+
+    it('updates Launch game visibility while preserving unsaved option edits', async () => {
+        let running = false;
+        const original = invoke.getMockImplementation()!;
+        invoke.mockImplementation(async (channel: string, ...args: unknown[]) => channel === 'game-launcher.getStatus'
+            ? { running } : original(channel, ...args));
+
+        await render();
+        await click('Launch options');
+        await edit('game-launch-arguments', '--fullscreen');
+
+        running = true;
+        await act(async () => { vi.advanceTimersByTime(1500); await flush(); });
+        expect(button('Launch game')).toBeUndefined();
+        expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('--fullscreen');
+    });
+
+    it('keeps Launch game available if the running status check fails', async () => {
+        const original = invoke.getMockImplementation()!;
+        invoke.mockImplementation(async (channel: string, ...args: unknown[]) => {
+            if (channel === 'game-launcher.getStatus') throw new Error('status unavailable');
+            return original(channel, ...args);
+        });
+
+        await render();
+        expect(button('Launch game')).toBeInstanceOf(HTMLButtonElement);
+        expect(container.querySelector('[role="alert"]')).toBeNull();
     });
 });

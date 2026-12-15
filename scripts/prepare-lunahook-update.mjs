@@ -52,6 +52,9 @@ export async function prepareLunaHookUpdate({ repo = repoRoot, artifacts, output
         }
     }
     if (!sources.has('NOTICE.md')) throw new Error('Missing baseline NOTICE.md.');
+    const cliSource = 'textractor_builds/cli-source.zip';
+    const cliSourceFile = path.join(repo, 'electron-src/assets/texthook', cliSource);
+    if (existsSync(cliSourceFile)) sources.set(cliSource, cliSourceFile);
     const provenance = [];
     for (const bits of [32, 64]) {
         const directory = path.join(artifacts, `gsm-lunahook-${bits}`);

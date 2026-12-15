@@ -1,0 +1,52 @@
+param([ValidateSet('Yes','No','OK','Inspect')][string]$Choice, [int]$InstallerPid)
+$ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable runner required' }
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class MigrationDialog {
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
+$scope = [System.Windows.Automation.TreeScope]
+$type = [System.Windows.Automation.AutomationElement]
+$all = [System.Windows.Automation.Condition]::TrueCondition
+$message = if ($Choice -eq 'OK') {'GSM could not prepare the migration.'} else {'Switch to the new GSM desktop?'}
+$seen = [Collections.Generic.HashSet[string]]::new()
+$deadline = [DateTime]::UtcNow.AddMinutes(2)
+do {
+    if ($InstallerPid -and !(Get-Process -Id $InstallerPid -ErrorAction SilentlyContinue)) {
+        if ($Choice -eq 'OK') { exit 0 }
+        throw "Installer exited before offering $Choice"
+    }
+    foreach ($window in $type::RootElement.FindAll($scope::Children, $all)) {
+        if ($window.Current.ClassName -ne '#32770') { continue }
+        $controls = $window.FindAll($scope::Descendants, $all)
+        $text = ($controls | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join ' '
+        if ($seen.Add($text)) { Write-Output "Installer dialog: $text" }
+        if ($Choice -eq 'Inspect') { continue }
+        if (!$text.Contains($message)) { continue }
+        $dialog = [IntPtr]$window.Current.NativeWindowHandle
+        if ($Choice -eq 'OK') {
+            if (!$text.Contains($env:GSM_E2E_EXPECTED_DB)) { throw 'Backup failure did not identify the original database path' }
+            # A one-button Win32 message box accepts the standard window-close action.
+            if (![MigrationDialog]::PostMessage($dialog, 0x10, 0, 0)) { throw 'Could not dismiss migration error' }
+            Write-Output 'Acknowledged backup failure'
+            exit 0
+        }
+        $id = @{Yes=6; No=7}[$Choice]
+        $button = [MigrationDialog]::GetDlgItem($dialog, $id)
+        if ($button -ne [IntPtr]::Zero -and [MigrationDialog]::PostMessage($dialog, 0x111, $id, $button)) {
+            Write-Output "Selected $Choice in the migration prompt"
+            exit 0
+        }
+    }
+    if ($Choice -eq 'Inspect') { exit 0 }
+    Start-Sleep -Milliseconds 250
+} while ([DateTime]::UtcNow -lt $deadline)
+throw "Timed out waiting for the migration dialog with choice $Choice."

@@ -1,0 +1,108 @@
+diff --git a/host/CLI/main.cpp b/host/CLI/main.cpp
+index f0469c0..9c9dc12 100644
+--- a/host/CLI/main.cpp
++++ b/host/CLI/main.cpp
+@@ -3,6 +3,36 @@
+ #include <io.h>
+ #include <fcntl.h>
+ #include <iostream>
++#include <sstream>
++
++// The GSM/Sugoi CLI accepts "select <hex handles>" and "select all".
++// Text callbacks and stdin run on different threads.
++static Synchronized<std::unordered_set<int64_t>> selection;
++static bool SelectHandles(const std::wstring& line)
++{
++	std::wistringstream input(line);
++	std::wstring command, token;
++	input >> command;
++	if (command != L"select") return false;
++	std::unordered_set<int64_t> next;
++	while (input >> token)
++	{
++		if (token == L"all") { next.clear(); break; }
++		std::wistringstream hex(token);
++		int64_t handle;
++		if ((hex >> std::hex >> handle) && hex.eof() && handle >= 0)
++		{
++			next.insert(handle);
++			wprintf_s(L"Selected hook: %I64X\n", handle);
++		}
++	}
++	auto selected = selection.Acquire();
++	selected.contents.swap(next);
++	if (selected->empty()) wprintf_s(L"Showing text from all hooks.\n");
++	else wprintf_s(L"Now showing text only from %zu selected hook(s).\n", selected->size());
++	fflush(stdout);
++	return true;
++}
+ 
+ int main()
+ {
+@@ -12,6 +42,10 @@ int main()
+ 	fflush(stdout);
+ 	Host::Start([](auto) {}, [](auto) {}, [](auto&) {}, [](auto&) {}, [](TextThread& thread, std::wstring& output)
+ 	{
++		{
++			auto selected = selection.Acquire();
++			if (!selected->empty() && !selected->count(thread.handle)) return false;
++		}
+ 		wprintf_s(L"[%I64X:%I32X:%I64X:%I64X:%I64X:%s:%s] %s\n",
+ 			thread.handle,
+ 			thread.tp.processId,
+@@ -28,6 +62,7 @@ int main()
+ 	wchar_t input[500] = {};
+ 	while (fgetws(input, 500, stdin))
+ 	{
++		if (SelectHandles(input)) continue;
+ 		wchar_t command[500] = {};
+ 		DWORD processId = 0;
+ 		if (swscanf(input, L"%500s -P%d", command, &processId) != 2) ExitProcess(0);
+diff --git a/host/textthread.cpp b/host/textthread.cpp
+index 593ab0f..27450d7 100644
+--- a/host/textthread.cpp
++++ b/host/textthread.cpp
+@@ -58,10 +58,21 @@ void TextThread::Push(BYTE* data, int length)
+ 		}
+ 	}
+ 
++	const size_t start = buffer.size();
+ 	if (hp.type & HEX_DUMP) for (int i = 0; i < length; i += sizeof(short)) buffer.append(FormatString(L"%04hX ", *(short*)(data + i)));
+ 	else if (hp.type & USING_UNICODE) buffer.append((wchar_t*)data, length / sizeof(wchar_t));
+ 	else if (auto converted = StringToWideString(std::string((char*)data, length), hp.codepage ? hp.codepage : Host::defaultCodepage)) buffer.append(converted.value());
+ 	else Host::AddConsoleOutput(INVALID_CODEPAGE);
++	if (buffer.size() > start)
++	{
++		// Some string hooks deliver one character per call. Count decoded code points
++		// before the synthetic newline so a terminator or surrogate pair cannot
++		// turn a single character into a complete string.
++		unsigned characters = 0;
++		for (size_t i = start; i < buffer.size() && characters < 2; ++i)
++			if (buffer[i] && !(buffer[i] >= 0xdc00 && buffer[i] <= 0xdfff)) ++characters;
++		stringFragment = (hp.type & FULL_STRING) || ((hp.type & USING_STRING) && characters >= 2);
++	}
+ 	if (hp.type & FULL_STRING) buffer.push_back(L'\n');
+ 	lastPushTime = GetTickCount64();
+ 	
+@@ -110,7 +121,8 @@ void TextThread::Flush()
+ 
+ 	std::scoped_lock lock(bufferMutex);
+ 	if (buffer.empty()) return;
+-	if (buffer.size() > maxBufferSize || GetTickCount64() - lastPushTime > flushDelay)
++	const int delay = stringFragment ? (std::min)(flushDelay, 50) : flushDelay;
++	if (buffer.size() > maxBufferSize || GetTickCount64() - lastPushTime > delay)
+ 	{
+ 		AddSentence(std::move(buffer));
+ 		buffer.clear();
+diff --git a/host/textthread.h b/host/textthread.h
+index f1b0c37..3229024 100644
+--- a/host/textthread.h
++++ b/host/textthread.h
+@@ -37,6 +37,7 @@ private:
+ 	std::unordered_set<wchar_t> repeatingChars;
+ 	std::mutex bufferMutex;
+ 	DWORD64 lastPushTime = 0;
++	bool stringFragment = false;
+ 	Synchronized<std::vector<std::wstring>> queuedSentences;
+ 	struct TimerDeleter { void operator()(HANDLE h) { DeleteTimerQueueTimer(NULL, h, INVALID_HANDLE_VALUE); } };
+ 	AutoHandle<TimerDeleter> timer = NULL;

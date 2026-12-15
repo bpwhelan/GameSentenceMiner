@@ -1,0 +1,129 @@
+{
+    "manifest_version": 3,
+    "name": "OwOtan Popup Dictionary",
+    "version": "26.11.9.10",
+    "description": "Popup dictionary for language learning",
+    "author": {
+        "email": "themoeway@googlegroups.com"
+    },
+    "icons": {
+        "16": "images/icon16.png",
+        "19": "images/icon19.png",
+        "32": "images/icon32.png",
+        "38": "images/icon38.png",
+        "48": "images/icon48.png",
+        "64": "images/icon64.png",
+        "128": "images/icon128.png"
+    },
+    "action": {
+        "default_icon": {
+            "16": "images/icon16.png",
+            "19": "images/icon19.png",
+            "32": "images/icon32.png",
+            "38": "images/icon38.png",
+            "48": "images/icon48.png",
+            "64": "images/icon64.png",
+            "128": "images/icon128.png"
+        },
+        "default_title": "OwOtan",
+        "default_popup": "action-popup.html"
+    },
+    "background": {
+        "service_worker": "sw.js",
+        "type": "module"
+    },
+    "omnibox": {
+        "keyword": "yomi"
+    },
+    "content_scripts": [
+        {
+            "run_at": "document_idle",
+            "matches": [
+                "http://*/*",
+                "https://*/*",
+                "file://*/*"
+            ],
+            "match_about_blank": true,
+            "match_origin_as_fallback": true,
+            "all_frames": true,
+            "js": [
+                "js/app/content-script-wrapper.js"
+            ]
+        }
+    ],
+    "minimum_chrome_version": "102.0.0.0",
+    "options_ui": {
+        "page": "settings.html",
+        "open_in_tab": true
+    },
+    "sandbox": {
+        "pages": [
+            "template-renderer.html"
+        ]
+    },
+    "permissions": [
+        "storage",
+        "clipboardWrite",
+        "unlimitedStorage",
+        "declarativeNetRequest",
+        "scripting",
+        "offscreen",
+        "contextMenus"
+    ],
+    "optional_permissions": [
+        "clipboardRead",
+        "nativeMessaging"
+    ],
+    "host_permissions": [
+        "<all_urls>"
+    ],
+    "commands": {
+        "toggleTextScanning": {
+            "suggested_key": {
+                "default": "Alt+Delete"
+            },
+            "description": "Toggle text scanning on/off"
+        },
+        "openInfoPage": {
+            "description": "Open the info page"
+        },
+        "openSettingsPage": {
+            "description": "Open the settings page"
+        },
+        "openSearchPage": {
+            "suggested_key": {
+                "default": "Alt+Insert"
+            },
+            "description": "Open the search page in a new tab"
+        },
+        "openSearchPageCurrentTab": {
+            "description": "Open the search page in the current tab"
+        },
+        "openPopupWindow": {
+            "description": "Open the popup window"
+        }
+    },
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "popup.html",
+                "template-renderer.html",
+                "js/*",
+                "lib/resvg.wasm"
+            ],
+            "matches": [
+                "<all_urls>"
+            ]
+        }
+    ],
+    "cross_origin_embedder_policy": {
+        "value": "credentialless"
+    },
+    "cross_origin_opener_policy": {
+        "value": "same-origin"
+    },
+    "content_security_policy": {
+        "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src blob: 'self'; style-src 'self' 'unsafe-inline'; media-src * data:; connect-src *",
+        "sandbox": "sandbox allow-scripts; default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'"
+    }
+}

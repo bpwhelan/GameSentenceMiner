@@ -24,10 +24,8 @@
     showMainBoxOnStartup: "Show the floating debug box on startup. Not recommended — use the tray instead.",
 
     // OCR / capture
-    use_overlay_area_config: "Restrict OCR to the capture areas you defined instead of the whole screen.",
     last_sent_ocr_presence_invalidate_lookups:
       "Remove stale OCR text targets so Yomitan and controller lookups cannot select text that is no longer visible.",
-    use_text_filtering: "Filter out junk/noise characters from OCR output.",
 
     // Live stats fields
     liveStatsFieldActiveReadingTime: "Show time spent actively reading this session.",
@@ -38,9 +36,9 @@
   // Every label inside a matching group inherits these terms in the search index.
   const GSM_GROUP_KEYWORDS = {
     visibility: "indicator border boxes box rectangle red remove hide ready recycled status outline",
-    "live stats": "speed cph characters per hour reading time goals widget",
+    "live stats": "speed cph characters per hour reading time goals widget corner anchor position scale size resize",
     pomodoro: "timer focus break work countdown",
-    furigana: "reading ruby kana pronunciation rubytext",
+    furigana: "reading ruby kana pronunciation rubytext known unknown new due hide filter srs jiten",
     pinyin: "chinese tone pronunciation mandarin",
     ocr: "capture screen recognize text screenshot scan",
     "periodic scanning": "auto timer interval rescan",
@@ -50,7 +48,7 @@
     hotkeys: "shortcut keybind keyboard hotkey",
     textfeed: "texthooker feed history lines re-read clipboard window",
     "custom page": "vn-guide vnguide kanjieater walkthrough route guide website url browser shortcut",
-    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler",
+    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler follow window position corner anchor drag custom scale size resize compact small",
     translation: "translate ai deepl machine translation",
     "text offset": "position align nudge calibrate",
     profiles: "per-game scene per profile",

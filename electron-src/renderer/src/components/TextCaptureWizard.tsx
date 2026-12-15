@@ -1,9 +1,20 @@
+import { useSelectorAutoRefresh } from "./tabs/useSelectorAutoRefresh";
+import { useOCRPreview } from "./tabs/useOCRPreview";
+import { InlineAreaSelector } from "./tabs/InlineAreaSelector";
+import type { OcrPreviewFrame } from "../../../shared/ocr_preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startVisiblePolling } from '../lib/visiblePolling';
 import { invokeIpc, onIpc, sendIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
-import type { ObsCaptureMode, ObsScene, SceneLaunchProfile, SceneOcrMode } from "../types/models";
+import { CaptureWizardPreviewStep } from "./CaptureWizardPreviewStep";
+import { PreviewCropBanner } from "./CaptureCropBanner";
+import type { ObsScene, SceneLaunchProfile, SceneOcrMode } from "../types/models";
 import { AgentScriptDisplay } from "./AgentScriptDisplay";
 import { AgentScriptSearchDialog } from "./AgentScriptSearchDialog";
+import {
+  HookFinderStatus, HookMatchDetails, HookNoiseToggle, HookQualityLabel, selectTextHook, useHookFinder, useRankedHookList,
+  type HookFinderSelection, type ProcessorOverrides,
+} from "./HookFinder";
 import {
   buildAgentScriptCandidateList,
   getHighConfidenceAgentScriptCandidate,
@@ -26,6 +37,7 @@ type NavigateTab = "ocr" | "texthook" | "launcher" | "settings";
 
 interface TextCaptureWizardProps {
   initialScene?: ObsScene | null;
+  nativeCapture?: boolean | null;
   onClose: () => void;
   onNavigateTab?: (tab: NavigateTab) => void;
 }
@@ -36,14 +48,6 @@ interface ActiveCapture {
   exeName: string | null;
   windowTitle?: string | null;
   error?: string;
-}
-
-interface ObsScenePreviewSnapshot {
-  sceneName: string;
-  sceneId: string;
-  sourceName: string | null;
-  captureMode: ObsCaptureMode | null;
-  imageData: string | null;
 }
 
 interface ResolveAgentScriptResponse {
@@ -86,6 +90,8 @@ interface RuntimeStatusRunning {
   hookCount: number;
   flushDelayMs?: number;
   agentScriptPath?: string;
+  sessionId?: string;
+  processorOverrides?: ProcessorOverrides | null;
 }
 
 interface RuntimeStatusStopped {
@@ -98,9 +104,11 @@ interface SavedHookProfile {
   engine: TextHookEngine;
   autoHook: boolean;
   flushDelayMs?: number;
+  adaptiveFlushDelay?: boolean;
   copyToClipboard?: boolean;
   hookId?: string | null;
   hookFunction?: string | null;
+  processorOverrides?: ProcessorOverrides | null;
   manualHookCode?: string | null;
   agentScriptPath?: string | null;
   agentDetached?: boolean;
@@ -160,22 +168,15 @@ function hasHookText(hook: HookEntry): boolean {
   return hook.samples.some((sample) => sample.trim().length > 0);
 }
 
-function normalizeCaptureMode(value: unknown): ObsCaptureMode | null {
-  return value === "window_capture" || value === "game_capture" ? value : null;
-}
-
 export function TextCaptureWizard({
   initialScene,
+  nativeCapture = false,
   onClose,
 }: TextCaptureWizardProps) {
   const t = useTranslation();
   const [step, setStep] = useState<WizardStep>("preview");
   const [scene, setScene] = useState<ObsScene | null>(initialScene ?? null);
   const [capture, setCapture] = useState<ActiveCapture | null>(null);
-  const [preview, setPreview] = useState<ObsScenePreviewSnapshot | null>(null);
-  const [previewCaptureMode, setPreviewCaptureMode] = useState<ObsCaptureMode | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(true);
-  const [previewError, setPreviewError] = useState<string | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
   const [agentCandidates, setAgentCandidates] = useState<AgentScriptCandidate[]>([]);
   const [agentSamples, setAgentSamples] = useState<string[]>([]);
@@ -186,6 +187,8 @@ export function TextCaptureWizard({
   const [hookStatus, setHookStatus] = useState<RuntimeStatus>({ running: false });
   const [hooks, setHooks] = useState<HookEntry[]>([]);
   const [selectedHookId, setSelectedHookId] = useState<string | null>(null);
+  const [targetLanguage, setTargetLanguage] = useState("");
+  const [showLikelyNoise, setShowLikelyNoise] = useState(false);
   const [textSource, setTextSource] = useState<WizardTextSource>("none");
   const [textSourceChanged, setTextSourceChanged] = useState(false);
   const [saveAutomation, setSaveAutomation] = useState(true);
@@ -204,14 +207,19 @@ export function TextCaptureWizard({
   const [profilesLoading, setProfilesLoading] = useState(false);
   const [assigningProfile, setAssigningProfile] = useState(false);
   const [hookBusy, setHookBusy] = useState(false);
+  const [preparingHookEngine, setPreparingHookEngine] = useState(false);
   const [contextLoading, setContextLoading] = useState(true);
   const [contextFailed, setContextFailed] = useState(false);
   const [savedHookProfile, setSavedHookProfile] = useState<SavedHookProfile | null>(null);
   const [savedSceneProfile, setSavedSceneProfile] = useState<SceneLaunchProfile | null>(null);
-  const [acceptedHook, setAcceptedHook] = useState<{ id: string | null; function: string | null } | null>(null);
+  const [acceptedHook, setAcceptedHook] = useState<{
+    id: string | null;
+    function: string | null;
+    processorOverrides?: ProcessorOverrides | null;
+  } | null>(null);
   const loadedSceneRef = useRef<string | null>(null);
-  const previewInFlightRef = useRef(false);
-  const ocrSelectorRequestedRef = useRef(false);
+  const [selectorInitial, setSelectorInitial] = useState<OcrPreviewFrame | null>(null);
+  const [selectorAutoRefresh, setSelectorAutoRefresh] = useSelectorAutoRefresh();
   const pendingInitialOcrStartRef = useRef(false);
   const awaitingInitialOcrResultRef = useRef(false);
   const initialOcrTimeoutRef = useRef<number | null>(null);
@@ -238,10 +246,19 @@ export function TextCaptureWizard({
   );
   const displayedAgentScript = selectedAgentScript || recommendedAgent?.path || "";
 
-  const visibleHooks = useMemo(
-    () => runtimeMatchesCapture ? hooks.filter(hasHookText) : [],
-    [hooks, runtimeMatchesCapture]
+  const rankHooks = hookStatus.running && hookStatus.engine !== "agent";
+  const finder = useHookFinder(
+    step === "hook" && runtimeMatchesCapture && rankHooks,
+    hookStatus.running ? hookStatus.sessionId : undefined,
+    activeScene?.id,
   );
+  const discovery = finder.result;
+  const { visibleHooks: rankedHooks, likelyNoiseCount } = useRankedHookList(hooks, {
+    targetLanguage, selectedHookId, showLikelyNoise, discovery,
+  });
+  const visibleHooks = runtimeMatchesCapture
+    ? (rankHooks ? rankedHooks : hooks.filter(hasHookText).map((hook) => ({ hook, quality: null, match: null })))
+    : [];
 
   const sourceLabel = useMemo(() => {
     const source = preserveLegacyHook ? savedSceneProfile?.textHookMode : textSource;
@@ -280,7 +297,7 @@ export function TextCaptureWizard({
         setOcrMode("none");
         setOcrSamples([]);
         setOcrInitialScanState("idle");
-        ocrSelectorRequestedRef.current = false;
+        setSelectorInitial(null);
         pendingInitialOcrStartRef.current = false;
         awaitingInitialOcrResultRef.current = false;
         if (initialOcrTimeoutRef.current !== null) window.clearTimeout(initialOcrTimeoutRef.current);
@@ -290,8 +307,6 @@ export function TextCaptureWizard({
         setSavedSceneProfile(null);
         setSavedHookProfile(null);
         setStatusMessage(null);
-        setPreview(null);
-        setPreviewCaptureMode(null);
         if (!targetScene?.id) return;
         const [automationResult, hookResult] = await Promise.allSettled([
           invokeIpc<SceneLaunchProfile | null>("settings.getSceneLaunchProfile", targetScene),
@@ -316,7 +331,11 @@ export function TextCaptureWizard({
         if (profile && ["luna", "textractor", "agent"].includes(profile.engine)) {
           setTextSource(profile.engine);
           setLaunchTextHook(profile.autoHook);
-          setAcceptedHook({ id: profile.hookId ?? null, function: profile.hookFunction ?? null });
+          setAcceptedHook({
+            id: profile.hookId ?? null,
+            function: profile.hookFunction ?? null,
+            processorOverrides: profile.processorOverrides,
+          });
           if (profile.engine === "agent") setSelectedAgentScript(profile.agentScriptPath ?? "");
           else setHookEngine(profile.engine);
         }
@@ -325,74 +344,15 @@ export function TextCaptureWizard({
     } catch {
       loadedSceneRef.current = null;
       setContextFailed(true);
-      setPreviewError(t("captureWizard.errors.contextFailed"));
       setStatusMessage(t("captureWizard.errors.contextFailed"));
     } finally {
       setContextLoading(false);
-      setPreviewLoading(false);
     }
   }, [initialScene, t]);
 
   useEffect(() => {
-    void refreshContext();
-  }, [refreshContext]);
-
-  const refreshPreview = useCallback(async () => {
-    if (previewInFlightRef.current || !activeScene?.id) return;
-    previewInFlightRef.current = true;
-    try {
-      const [snapshotResult, captureModeResult] = await Promise.allSettled([
-        invokeIpc<ObsScenePreviewSnapshot | null>(
-          "obs.getScenePreviewSnapshot",
-          activeScene.id
-        ),
-        invokeIpc<ObsCaptureMode | null>("obs.getSceneCaptureMode", activeScene.id)
-      ]);
-      const snapshot = snapshotResult.status === "fulfilled" ? snapshotResult.value : null;
-      const captureMode =
-        normalizeCaptureMode(snapshot?.captureMode) ??
-        (captureModeResult.status === "fulfilled"
-          ? normalizeCaptureMode(captureModeResult.value)
-          : null);
-      setPreview(snapshot);
-      setPreviewCaptureMode(captureMode);
-      setPreviewError(snapshot ? null : t("captureWizard.preview.noPreview"));
-    } catch {
-      setPreviewError(t("captureWizard.preview.noPreview"));
-    } finally {
-      setPreviewLoading(false);
-      previewInFlightRef.current = false;
-    }
-  }, [activeScene?.id, t]);
-
-  useEffect(() => {
-    if (step !== "preview" || !activeScene?.id) return undefined;
-    setPreviewLoading(true);
-    void refreshPreview();
-    const interval = window.setInterval(() => {
-      void refreshPreview();
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [activeScene?.id, refreshPreview, step]);
-
-  const switchCaptureMode = useCallback(async () => {
-    if (!activeScene?.id || !previewCaptureMode) return;
-    const targetMode: ObsCaptureMode =
-      previewCaptureMode === "window_capture" ? "game_capture" : "window_capture";
-    setPreviewLoading(true);
-    try {
-      const result = await invokeIpc<ObsCaptureMode | null>("obs.switchSceneCaptureMode", {
-        sceneUuid: activeScene.id,
-        targetMode
-      });
-      setPreviewCaptureMode(normalizeCaptureMode(result) ?? targetMode);
-      await refreshPreview();
-    } catch {
-      setPreviewError(t("captureWizard.preview.switchFailed"));
-    } finally {
-      setPreviewLoading(false);
-    }
-  }, [activeScene?.id, previewCaptureMode, refreshPreview, t]);
+    if (nativeCapture !== null) void refreshContext();
+  }, [refreshContext, nativeCapture]);
 
   const loadAgentCandidates = useCallback(async () => {
     if (!activeScene) return;
@@ -502,12 +462,35 @@ export function TextCaptureWizard({
 
   useEffect(() => {
     if (step !== "hook") return undefined;
-    void refreshHookRuntime();
-    const interval = window.setInterval(() => {
-      void refreshHookRuntime();
-    }, 1000);
-    return () => window.clearInterval(interval);
+    return startVisiblePolling(refreshHookRuntime, 1000);
   }, [refreshHookRuntime, step]);
+
+  useEffect(() => {
+    if (step !== "hook") return;
+    let disposed = false;
+    void invokeIpc<{ targetLanguage?: string } | null>("texthook.getSettings").then((settings) => {
+      if (!disposed) setTargetLanguage(settings?.targetLanguage ?? "");
+    }).catch(() => {});
+    return () => { disposed = true; };
+  }, [step, activeScene?.id, currentGsmProfile]);
+
+  useEffect(() => {
+    if (step !== "hook") {
+      setPreparingHookEngine(false);
+      return;
+    }
+    const offStart = onIpc("texthook.engineDownloadStarted", () => {
+      setPreparingHookEngine(true);
+    });
+    const offDone = onIpc("texthook.engineDownloadComplete", () => {
+      setPreparingHookEngine(false);
+    });
+    return () => {
+      offStart();
+      offDone();
+      setPreparingHookEngine(false);
+    };
+  }, [step]);
 
   useEffect(() => {
     if (step !== "hook" || !runtimeMatchesCapture || !hookStatus.running || hookStatus.engine !== "agent") return;
@@ -529,6 +512,7 @@ export function TextCaptureWizard({
         exeName,
         sceneId: activeScene?.id,
         flushDelayMs: savedHookProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS,
+        adaptiveFlushDelay: savedHookProfile?.adaptiveFlushDelay ?? true,
         copyToClipboard: savedHookProfile?.copyToClipboard ?? false,
         agentScriptPath: engine === "agent" ? scriptPath : undefined,
         agentDetached: engine === "agent" ? savedHookProfile?.agentDetached ?? true : undefined
@@ -568,21 +552,26 @@ export function TextCaptureWizard({
   }, [t]);
 
   const selectHook = useCallback(
-    async (hookId: string) => {
+    async (hookId: string, selection?: HookFinderSelection) => {
       if (!runtimeMatchesCapture) return;
+      const context = loadedSceneRef.current;
       try {
-        const result = await invokeIpc<{ success: boolean }>("texthook.selectHook", hookId);
+        const result = await selectTextHook(hookId, selection);
+        if (loadedSceneRef.current !== context) return;
         if (!result?.success) throw new Error("Select failed");
         setSelectedHookId(hookId);
+        setHookStatus((current) => current.running
+          ? { ...current, selectedHookId: hookId, processorOverrides: result.processorOverrides }
+          : current);
         const hook = hooks.find((entry) => entry.id === hookId);
         if (hook && hookStatus.running && hookStatus.engine !== "agent") {
-          setAcceptedHook({ id: hook.id, function: hook.function });
+          setAcceptedHook({ id: hook.id, function: hook.function, processorOverrides: result.processorOverrides });
           setTextSource(hookStatus.engine);
           setTextSourceChanged(true);
           if (!hasTextHook) setLaunchTextHook(true);
         }
       } catch {
-        setStatusMessage(t("captureWizard.hook.refreshFailed"));
+        setStatusMessage(t("texthook.finder.selectFailed"));
       }
     },
     [hasTextHook, hooks, hookStatus, runtimeMatchesCapture, t]
@@ -619,7 +608,9 @@ export function TextCaptureWizard({
     if (!selectedHook || !runtimeMatchesCapture || !hookStatus.running || hookStatus.engine === "agent") return;
     setTextSource(hookStatus.engine);
     setTextSourceChanged(true);
-    setAcceptedHook({ id: selectedHook.id, function: selectedHook.function });
+    setAcceptedHook({
+      id: selectedHook.id, function: selectedHook.function, processorOverrides: hookStatus.processorOverrides,
+    });
     if (!hasTextHook) setLaunchTextHook(true);
     setStep("ocr");
   }, [hasTextHook, hookStatus, runtimeMatchesCapture, selectedHook]);
@@ -663,17 +654,6 @@ export function TextCaptureWizard({
   }, [clearInitialOcrTimeout, waitForInitialOcrResult]);
 
   useEffect(() => {
-    const offSelectorFinished = onIpc("ocr-screen-selector-finished", (_event, payload) => {
-      if (!ocrSelectorRequestedRef.current) return;
-      ocrSelectorRequestedRef.current = false;
-      const result = payload as { success?: boolean } | null;
-      if (result?.success === false) {
-        setOcrInitialScanState("error");
-        return;
-      }
-      void runInitialOcrScan();
-    });
-
     const offOcrStarted = onIpc("ocr-ipc-started", () => {
       if (!pendingInitialOcrStartRef.current) return;
       pendingInitialOcrStartRef.current = false;
@@ -704,7 +684,6 @@ export function TextCaptureWizard({
     });
 
     return () => {
-      offSelectorFinished();
       offOcrStarted();
       offOcrMessage();
       offOcrError();
@@ -712,15 +691,38 @@ export function TextCaptureWizard({
     };
   }, [clearInitialOcrTimeout, runInitialOcrScan, waitForInitialOcrResult]);
 
+  const selecting = ocrInitialScanState === "selecting";
+  const selectorPreview = useOCRPreview({
+    active: selecting,
+    sceneId: activeScene?.id ?? "",
+    sceneName: activeScene?.name ?? "",
+    includeBoxes: false,
+    // The wizard needs an opening frame even when ongoing refresh is off.
+    refreshMode: !selectorInitial || selectorAutoRefresh ? "live" : "manual"
+  });
+  useEffect(() => {
+    if (!selecting) return;
+    if (!selectorInitial && selectorPreview.frame) setSelectorInitial(selectorPreview.frame);
+    else if ((!selectorInitial && selectorPreview.unavailable) ||
+      (selectorInitial && selectorPreview.frame && selectorInitial.sourceName !== selectorPreview.frame.sourceName)) {
+      setSelectorInitial(null);
+      setOcrInitialScanState("error");
+    }
+  }, [selecting, selectorInitial, selectorPreview.frame, selectorPreview.unavailable]);
+
+  const closeSelector = useCallback((saved: boolean) => {
+    setSelectorInitial(null);
+    if (saved) void runInitialOcrScan();
+    else setOcrInitialScanState("idle");
+  }, [runInitialOcrScan]);
+
   const openAreaSelector = useCallback(() => {
     clearInitialOcrTimeout();
-    ocrSelectorRequestedRef.current = true;
     pendingInitialOcrStartRef.current = false;
     awaitingInitialOcrResultRef.current = false;
     setOcrSamples([]);
     setOcrInitialScanState("selecting");
     setStatusMessage(null);
-    sendIpc("ocr.run-screen-selector");
     if (!hasTextHook) {
       setTextSource("ocr");
       setLaunchTextHook(false);
@@ -773,9 +775,11 @@ export function TextCaptureWizard({
           engine: textSource,
           autoHook: launchTextHook,
           flushDelayMs: savedHookProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS,
+          adaptiveFlushDelay: savedHookProfile?.adaptiveFlushDelay ?? true,
           copyToClipboard: savedHookProfile?.copyToClipboard ?? false,
           hookId: textSource === "agent" ? null : acceptedHook?.id ?? null,
           hookFunction: textSource === "agent" ? null : acceptedHook?.function ?? null,
+          processorOverrides: textSource === "agent" ? null : acceptedHook?.processorOverrides ?? null,
           manualHookCode: savedHookProfile?.engine === textSource ? savedHookProfile.manualHookCode ?? null : null,
           agentScriptPath: textSource === "agent" ? selectedAgentScript.trim() : null,
           ...(savedHookProfile?.agentDetached !== undefined ? { agentDetached: savedHookProfile.agentDetached } : {})
@@ -783,9 +787,11 @@ export function TextCaptureWizard({
         if (!profileResult?.success) {
           throw new Error("Failed to save integrated text-hook profile");
         }
-      } else if (textSourceChanged && textSource === "ocr" && savedHookProfile && exeName) {
+      } else if (textSourceChanged && textSource === "ocr" && exeName && (savedHookProfile || acceptedHook?.id)) {
         const result = await invokeIpc<{ success?: boolean }>("texthook.saveProfile", {
-          ...savedHookProfile, exeName, sceneId: sceneForSave.id, autoHook: false
+          ...savedHookProfile,
+          engine: savedHookProfile?.engine ?? hookEngine,
+          exeName, sceneId: sceneForSave.id, autoHook: false,
         });
         if (!result?.success) throw new Error("Failed to disable previous text hook automation");
       }
@@ -803,6 +809,7 @@ export function TextCaptureWizard({
     closeWizard,
     contextFailed,
     hasTextHook,
+    hookEngine,
     launchOverlay,
     launchTextHook,
     ocrMode,
@@ -884,6 +891,9 @@ export function TextCaptureWizard({
 
   return (
     <div className="capture-wizard-overlay" role="dialog" aria-modal="true" aria-labelledby="capture-wizard-title">
+      {selecting && selectorInitial && <InlineAreaSelector initial={selectorInitial} preview={selectorPreview.frame ?? selectorInitial}
+        refresh={selectorPreview.refresh} onClose={closeSelector}
+        autoRefresh={selectorAutoRefresh} onAutoRefreshChange={setSelectorAutoRefresh} />}
       <div className="capture-wizard-card">
         <div className="capture-wizard-header">
           <div>
@@ -911,60 +921,18 @@ export function TextCaptureWizard({
           ))}
         </div>
 
+        {step === "preview" && nativeCapture && activeScene && <PreviewCropBanner game={activeScene.id} />}
         <div className="capture-wizard-body">
           {contextFailed || statusMessage ? <div className="capture-wizard-note" role="status">{contextFailed ? t("captureWizard.errors.contextFailed") : statusMessage}</div> : null}
           {step === "preview" ? (
-            <section className="capture-wizard-step-panel capture-wizard-step-panel--preview">
-              <div className="capture-wizard-copy">
-                <h3>{t("captureWizard.preview.title")}</h3>
-                <p>{t("captureWizard.preview.description")}</p>
-              </div>
-              <div className="capture-wizard-preview-shell">
-                {preview?.imageData ? (
-                  <img
-                    src={preview.imageData}
-                    alt={t("captureWizard.preview.imageAlt")}
-                    className="capture-wizard-preview-image"
-                  />
-                ) : (
-                  <div className="capture-wizard-preview-empty">
-                    {previewLoading ? t("captureWizard.preview.loading") : !activeScene ? t("captureWizard.guided.noScene") : previewError ?? t("captureWizard.preview.noPreview")}
-                  </div>
-                )}
-              </div>
-              <div className="capture-wizard-meta-grid">
-                <div>
-                  <span>{t("captureWizard.preview.scene")}</span>
-                  <strong>{activeScene?.name ?? t("captureWizard.preview.unknown")}</strong>
-                </div>
-                <div>
-                  <span>{t("captureWizard.preview.executable")}</span>
-                  <strong>{exeName ?? t("captureWizard.preview.unknown")}</strong>
-                </div>
-                <div>
-                  <span>{t("captureWizard.preview.captureType")}</span>
-                  <strong>
-                    {previewCaptureMode === "game_capture"
-                      ? t("captureWizard.preview.gameCapture")
-                      : previewCaptureMode === "window_capture"
-                        ? t("captureWizard.preview.windowCapture")
-                        : t("captureWizard.preview.unknown")}
-                  </strong>
-                </div>
-              </div>
-              <div className="capture-wizard-action-row">
-                <button type="button" className="secondary" disabled={previewLoading || contextLoading} onClick={() => { void refreshContext(); void refreshPreview(); }}>
-                  {t("captureWizard.preview.refresh")}
-                </button>
-                {previewCaptureMode ? (
-                  <button type="button" className="secondary" onClick={() => void switchCaptureMode()}>
-                    {previewCaptureMode === "window_capture"
-                      ? t("captureWizard.preview.switchToGame")
-                      : t("captureWizard.preview.switchToWindow")}
-                  </button>
-                ) : null}
-              </div>
-            </section>
+            <CaptureWizardPreviewStep
+              key={`${nativeCapture}-${activeScene?.id}`}
+              scene={activeScene}
+              exeName={exeName}
+              nativeCapture={nativeCapture}
+              contextLoading={contextLoading}
+              refreshContext={refreshContext}
+            />
           ) : null}
 
           {step === "hook" ? (
@@ -998,6 +966,7 @@ export function TextCaptureWizard({
                     </button>
                   )}
                 </div>
+                {preparingHookEngine ? <p className="capture-wizard-instruction" role="status">{t("texthook.actions.preparing")}</p> : null}
                 {!exeName ? <p className="capture-wizard-instruction">{t("captureWizard.guided.noScene")}</p> : null}
                 {hookStatus.running && !runtimeMatchesCapture ? (
                   <p className="capture-wizard-instruction">{t("captureWizard.guided.otherGameRunning", { exe: hookStatus.exeName })}</p>
@@ -1005,12 +974,13 @@ export function TextCaptureWizard({
                   <p className="capture-wizard-instruction">{t("captureWizard.guided.agentRunning")}</p>
                 ) : hookStatus.running && visibleHooks.length === 0 ? (
                   <p className="capture-wizard-instruction">
-                    {t(hookStatus.running ? "captureWizard.hook.waiting" : "captureWizard.hook.startFirst")}
+                    {t(likelyNoiseCount > 0 ? "texthook.hooks.onlyNoise" : "captureWizard.hook.waiting")}
                   </p>
                 ) : null}
+                <HookFinderStatus finder={finder} hooks={visibleHooks} selectedHookId={selectedHookId} />
                 {visibleHooks.length > 0 ? (
                   <div className="capture-wizard-hook-list">
-                    {visibleHooks.map((hook) => {
+                    {visibleHooks.map(({ hook, quality, match }) => {
                       const selected = hook.id === selectedHookId;
                       return (
                         <button
@@ -1018,17 +988,32 @@ export function TextCaptureWizard({
                           type="button"
                           className={`capture-wizard-hook ${selected ? "capture-wizard-hook--selected" : ""}`}
                           aria-pressed={selected}
-                          onClick={() => void selectHook(hook.id)}
+                          onClick={() => void selectHook(hook.id, discovery && match ? {
+                            sessionId: discovery.sessionId,
+                            sceneId: discovery.sceneId,
+                            processorOverrides: match.processorOverrides,
+                          } : undefined)}
                         >
                           <span className="capture-wizard-choice-body">
-                            <strong>{hook.preview || hook.samples[0] || t("captureWizard.hook.noPreview")}</strong>
+                            <strong title={match?.sample}>{match?.output || hook.preview || hook.samples[0] || t("captureWizard.hook.noPreview")}</strong>
                             <small>{hook.function}</small>
+                            <HookQualityLabel quality={quality} />
+                            <HookMatchDetails match={match} />
                           </span>
                           <span className="capture-wizard-choice-check" aria-hidden="true">{selected ? "✓" : ""}</span>
                         </button>
                       );
                     })}
                   </div>
+                ) : null}
+                {runtimeMatchesCapture && rankHooks && (likelyNoiseCount > 0 || showLikelyNoise) ? (
+                  <HookNoiseToggle
+                    id="capture-wizard-show-noise"
+                    count={likelyNoiseCount}
+                    targetLanguage={targetLanguage}
+                    checked={showLikelyNoise}
+                    onChange={setShowLikelyNoise}
+                  />
                 ) : null}
                 {hookStatus.running && runtimeMatchesCapture && hookStatus.engine !== "agent" ? (
                   <div className="capture-wizard-action-row">
@@ -1098,7 +1083,7 @@ export function TextCaptureWizard({
                 </div>
               ) : null}
               <div className="capture-wizard-action-row">
-                <button type="button" disabled={ocrInitialScanState === "selecting" || ocrInitialScanState === "starting" || ocrInitialScanState === "scanning"}
+                <button type="button" disabled={!activeScene || ocrInitialScanState === "selecting" || ocrInitialScanState === "starting" || ocrInitialScanState === "scanning"}
                   onClick={openAreaSelector}>
                   {t("captureWizard.ocr.openAreaSelector")}
                 </button>
