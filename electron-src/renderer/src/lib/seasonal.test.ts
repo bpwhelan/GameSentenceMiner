@@ -55,4 +55,39 @@ describe('seasonal appearance', () => {
     window.dispatchEvent(new Event('focus'));
     expect(document.documentElement.dataset.season).toBe('halloween');
   });
+
+  it('activates Christmas across all of December and respects opt out without touching theme', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 30, 23, 59, 30));
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    Object.defineProperty(window, 'ipcRenderer', { configurable: true, value: {
+      on: (channel: string, listener: (...args: unknown[]) => void) => {
+        listeners.set(channel, listener);
+        return () => listeners.delete(channel);
+      },
+    } });
+    document.documentElement.dataset.theme = 'catppuccin-mocha';
+    stop = startSeasonalEffects(false);
+    expect(document.documentElement.dataset.season).toBeUndefined();
+
+    // Midnight into December 1 enables Christmas automatically.
+    vi.advanceTimersByTime(60_000);
+    expect(document.documentElement.dataset.season).toBe('christmas');
+    expect(document.documentElement.dataset.theme).toBe('catppuccin-mocha');
+
+    // Blanket opt out immediately removes seasonal effects without changing the theme.
+    listeners.get('settings.seasonalEffectsChanged')?.({}, true);
+    expect(document.documentElement.dataset.season).toBeUndefined();
+    expect(document.documentElement.dataset.theme).toBe('catppuccin-mocha');
+
+    setSeasonalEffectsDisabled(false);
+    expect(document.documentElement.dataset.season).toBe('christmas');
+
+    // Midnight into January 1 ends Christmas automatically.
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30));
+    window.dispatchEvent(new Event('focus'));
+    expect(document.documentElement.dataset.season).toBe('christmas');
+    vi.advanceTimersByTime(60_000);
+    expect(document.documentElement.dataset.season).toBeUndefined();
+  });
 });

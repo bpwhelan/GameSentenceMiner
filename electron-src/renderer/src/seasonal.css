@@ -1,4 +1,6 @@
-/* Small corner details over the existing UI; preserve the selected palette. */
+/* Small seasonal details over the existing UI; preserve the selected palette. */
+
+/* ===== Halloween (October) ===== */
 .seasonal-cobwebs {
   display: none;
   position: absolute;
@@ -42,4 +44,230 @@
 @media (max-width: 900px) {
   .seasonal-cobweb--top { width: 64px; height: 48px; }
   .seasonal-cobweb--bottom { width: 48px; height: 36px; }
+}
+
+/* ===== Christmas (December) ===== */
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) {
+  --gsm-snow-color: color-mix(in srgb, #8ecbff 46%, var(--gsm-text-primary));
+}
+
+.seasonal-christmas {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: var(--gsm-snow-color, var(--gsm-text-primary));
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .seasonal-christmas {
+  display: block;
+}
+
+.seasonal-christmas-bough {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: block;
+  width: 136px;
+  height: 96px;
+  opacity: 0.56;
+  pointer-events: none;
+}
+
+.seasonal-christmas-ornament {
+  transform-box: view-box;
+}
+
+.seasonal-christmas-ornament--bauble {
+  transform-origin: 80px 9.2px;
+  animation: seasonal-ornament-sway 7.5s ease-in-out infinite;
+}
+
+.seasonal-christmas-ornament--star {
+  transform-origin: 105px 9.6px;
+  animation: seasonal-ornament-sway 6.2s ease-in-out -2.4s infinite;
+}
+
+.seasonal-christmas-snow-corner {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  display: block;
+  width: 108px;
+  height: 82px;
+  opacity: 0.24;
+  pointer-events: none;
+}
+
+.seasonal-snowfall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.seasonal-snow-flake {
+  position: absolute;
+  top: -16px;
+  display: block;
+  color: var(--gsm-snow-color, var(--gsm-text-primary));
+  opacity: 0;
+  animation: seasonal-snow-drift var(--snow-duration, 20s) linear var(--snow-delay, 0s) infinite;
+}
+
+.seasonal-snow-flake svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.seasonal-snow-dot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.seasonal-snow-flake--1 { left: 5%;  width: 10px; height: 10px; --snow-duration: 22s; --snow-delay: -3s;  --snow-drift: 16px;  --snow-peak: 0.20; }
+.seasonal-snow-flake--2 { left: 15%; width: 4px;  height: 4px;  --snow-duration: 18s; --snow-delay: -11s; --snow-drift: -14px; --snow-peak: 0.22; }
+.seasonal-snow-flake--3 { left: 28%; width: 9px;  height: 9px;  --snow-duration: 25s; --snow-delay: -7s;  --snow-drift: 18px;  --snow-peak: 0.14; }
+.seasonal-snow-flake--4 { left: 42%; width: 4.5px;height: 4.5px;--snow-duration: 20s; --snow-delay: -16s; --snow-drift: -12px; --snow-peak: 0.16; }
+.seasonal-snow-flake--5 { left: 57%; width: 8px;  height: 8px;  --snow-duration: 26s; --snow-delay: -5s;  --snow-drift: 14px;  --snow-peak: 0.13; }
+.seasonal-snow-flake--6 { left: 71%; width: 4px;  height: 4px;  --snow-duration: 19s; --snow-delay: -13s; --snow-drift: -16px; --snow-peak: 0.20; }
+.seasonal-snow-flake--7 { left: 82%; width: 11px; height: 11px; --snow-duration: 23s; --snow-delay: -9s;  --snow-drift: 15px;  --snow-peak: 0.22; }
+.seasonal-snow-flake--8 { left: 90%; width: 4.5px;height: 4.5px;--snow-duration: 17s; --snow-delay: -2s;  --snow-drift: -15px; --snow-peak: 0.24; }
+.seasonal-snow-flake--9 { left: 96%; width: 9px;  height: 9px;  --snow-duration: 24s; --snow-delay: -18s; --snow-drift: -12px; --snow-peak: 0.19; }
+
+/* Titlebar fairy-light swag draped cleanly in the open drag spacer */
+.app-titlebar__drag-spacer {
+  position: relative;
+  overflow: hidden;
+  container: seasonal-titlebar-spacer / inline-size;
+}
+
+.seasonal-titlebar-garland {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 216px;
+  height: 26px;
+  color: var(--gsm-text-primary);
+  pointer-events: none;
+  user-select: none;
+}
+
+.seasonal-titlebar-garland svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .seasonal-titlebar-garland {
+  display: block;
+}
+
+@container seasonal-titlebar-spacer (max-width: 236px) {
+  :root[data-season="christmas"]:not([data-theme="high-contrast"]) .seasonal-titlebar-garland {
+    display: none;
+  }
+}
+
+.seasonal-fairy-bulb--a {
+  animation: seasonal-bulb-twinkle 4.2s ease-in-out infinite;
+}
+
+.seasonal-fairy-bulb--b {
+  animation: seasonal-bulb-twinkle 4.8s ease-in-out -1.6s infinite;
+}
+
+.seasonal-fairy-bulb--c {
+  animation: seasonal-bulb-twinkle 5.3s ease-in-out -3.1s infinite;
+}
+
+/* Subtle festive accents that harmonize with the user's saved theme */
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .app-titlebar {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #8ecbff 7%, var(--gsm-surface-1)),
+    var(--gsm-surface-1)
+  );
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .tab-bar {
+  border-bottom-color: color-mix(in srgb, #9ed0ff 16%, var(--gsm-border-subtle));
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .tab-button.active::after {
+  background: linear-gradient(90deg, #d85757, #eab954, #4ca96f);
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .gsm-workspace .ws-navigation button[aria-selected="true"]::before {
+  background: linear-gradient(180deg, #d85757, #eab954, #4ca96f);
+}
+
+:root[data-season="christmas"]:not([data-theme="high-contrast"]) .card-review {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, #9ed0ff 18%, transparent);
+}
+
+@keyframes seasonal-snow-drift {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--snow-peak, 0.18);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 14px), 52vh, 0) rotate(75deg);
+    opacity: var(--snow-peak, 0.18);
+  }
+  88% {
+    opacity: var(--snow-peak, 0.18);
+  }
+  100% {
+    transform: translate3d(calc(var(--snow-drift, 14px) * -0.45), 104vh, 0) rotate(150deg);
+    opacity: 0;
+  }
+}
+
+@keyframes seasonal-bulb-twinkle {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes seasonal-ornament-sway {
+  0%, 100% {
+    transform: rotate(-2.2deg);
+  }
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .seasonal-christmas-bough { width: 96px; height: 68px; }
+  .seasonal-christmas-snow-corner { width: 78px; height: 60px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-snow-flake {
+    display: none;
+  }
+  .seasonal-christmas-ornament--bauble,
+  .seasonal-christmas-ornament--star,
+  .seasonal-fairy-bulb--a,
+  .seasonal-fairy-bulb--b,
+  .seasonal-fairy-bulb--c {
+    animation: none;
+  }
 }

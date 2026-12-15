@@ -43,6 +43,7 @@ struct AppliedWindowIcons {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SeasonalEvent {
     Halloween,
+    Christmas,
 }
 
 #[derive(Default)]
@@ -115,12 +116,15 @@ pub fn get_seasonal_event(disabled: bool, date: NaiveDate) -> Option<SeasonalEve
     if disabled {
         return None;
     }
-    let launch_year = date.year() == 2026;
     let month = date.month();
+    if month == 12 {
+        return Some(SeasonalEvent::Christmas);
+    }
+    let launch_year = date.year() == 2026;
     let day = date.day();
-    let in_window = (month == 10 && day >= if launch_year { 24 } else { 15 })
+    let in_halloween = (month == 10 && day >= if launch_year { 24 } else { 15 })
         || (month == 11 && day <= if launch_year { 7 } else { 1 });
-    in_window.then_some(SeasonalEvent::Halloween)
+    in_halloween.then_some(SeasonalEvent::Halloween)
 }
 
 pub fn active_seasonal_event(disabled: bool) -> Option<SeasonalEvent> {
@@ -128,10 +132,13 @@ pub fn active_seasonal_event(disabled: bool) -> Option<SeasonalEvent> {
 }
 
 pub fn resolve_seasonal_icon_style(style: &str, event: Option<SeasonalEvent>) -> String {
-    if style == "gsm" && event == Some(SeasonalEvent::Halloween) {
-        "gsm-halloween".into()
-    } else {
-        style.to_owned()
+    if style != "gsm" {
+        return style.to_owned();
+    }
+    match event {
+        Some(SeasonalEvent::Halloween) => "gsm-halloween".into(),
+        Some(SeasonalEvent::Christmas) => "gsm-christmas".into(),
+        None => style.to_owned(),
     }
 }
 
@@ -987,6 +994,42 @@ mod tests {
     }
 
     #[test]
+    fn seasonal_christmas_covers_entire_december_and_honors_opt_out() {
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
+            None
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()),
+            Some(SeasonalEvent::Christmas)
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2026, 12, 15).unwrap()),
+            Some(SeasonalEvent::Christmas)
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()),
+            Some(SeasonalEvent::Christmas)
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()),
+            Some(SeasonalEvent::Christmas)
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()),
+            None
+        );
+        assert_eq!(
+            get_seasonal_event(false, NaiveDate::from_ymd_opt(2027, 12, 1).unwrap()),
+            Some(SeasonalEvent::Christmas)
+        );
+        assert_eq!(
+            get_seasonal_event(true, NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()),
+            None
+        );
+    }
+
+    #[test]
     fn resolves_tray_and_window_icon_styles() {
         assert_eq!(resolve_tray_style_name("gsm_cute", "gsm_cute"), "gsm");
         assert_eq!(
@@ -1002,7 +1045,15 @@ mod tests {
             "gsm-halloween"
         );
         assert_eq!(
+            resolve_seasonal_icon_style("gsm", Some(SeasonalEvent::Christmas)),
+            "gsm-christmas"
+        );
+        assert_eq!(
             resolve_seasonal_icon_style("gsm_cute", Some(SeasonalEvent::Halloween)),
+            "gsm_cute"
+        );
+        assert_eq!(
+            resolve_seasonal_icon_style("gsm_cute", Some(SeasonalEvent::Christmas)),
             "gsm_cute"
         );
         assert_eq!(strip_style_bracket_suffix("gsm_cute[tray]"), "gsm_cute");
@@ -1018,8 +1069,20 @@ mod tests {
             resolve_seasonal_icon_style("gsm_rare_metal_slime", Some(SeasonalEvent::Halloween)),
             "gsm_rare_metal_slime"
         );
+        assert_eq!(
+            resolve_seasonal_icon_style("gsm_rare_metal_slime", Some(SeasonalEvent::Christmas)),
+            "gsm_rare_metal_slime"
+        );
         let assets = Path::new("assets");
         let ext = icon_extension();
+        assert_eq!(
+            get_window_icon_path(assets, "gsm", "", Some(SeasonalEvent::Christmas), false),
+            assets.join(format!("gsm-christmas.{ext}"))
+        );
+        assert_eq!(
+            get_status_tray_icon_path(assets, "ready", Some(SeasonalEvent::Christmas)),
+            assets.join(format!("gsm-christmas-ready.{ext}"))
+        );
         assert_eq!(
             get_window_icon_path(assets, "gsm", "", None, true),
             assets.join(format!("gsm_rare_metal_slime.{ext}"))
@@ -1201,6 +1264,11 @@ mod tests {
             "../electron-src/assets/gsm_rare_metal_slime.ico",
             "../electron-src/assets/gsm_rare.ico",
             "../electron-src/assets/gsm.ico",
+            "../electron-src/assets/gsm-christmas.ico",
+            "../electron-src/assets/gsm-christmas-loading.ico",
+            "../electron-src/assets/gsm-christmas-paused.ico",
+            "../electron-src/assets/gsm-christmas-ready.ico",
+            "../electron-src/assets/gsm-christmas-recording.ico",
         ] {
             let path = manifest_dir.join(rel);
             assert!(path.is_file(), "missing icon fixture: {}", path.display());

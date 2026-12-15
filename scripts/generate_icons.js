@@ -8,7 +8,21 @@ import sharp from "sharp";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = path.join(__dirname, "..", "electron-src", "assets");
 // Seasonal generation reuses the same status badges and leaves the normal set alone.
-const ICON_NAME = process.argv.includes("--seasonal") ? "gsm-halloween" : "gsm";
+function resolveIconName(argv) {
+  const iconFlagIndex = argv.indexOf("--icon");
+  if (iconFlagIndex !== -1 && argv[iconFlagIndex + 1]) {
+    return argv[iconFlagIndex + 1];
+  }
+  const iconEquals = argv.find((arg) => arg.startsWith("--icon="));
+  if (iconEquals) {
+    return iconEquals.slice("--icon=".length);
+  }
+  if (argv.includes("--christmas")) return "gsm-christmas";
+  if (argv.includes("--seasonal") || argv.includes("--halloween")) return "gsm-halloween";
+  return "gsm";
+}
+
+const ICON_NAME = resolveIconName(process.argv.slice(2));
 const BASE_ICON_PATH = path.join(ASSETS_DIR, `${ICON_NAME}.png`);
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 

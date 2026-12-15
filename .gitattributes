@@ -14,9 +14,21 @@
 *.wasm binary
 *.onnx binary
 
-# Preserve the released extension exactly, including its original line endings.
+# Preserve released upstream extensions byte-for-byte, including original line endings.
 vendor/yomitan/** -text linguist-vendored
 vendor/owotan/** -text linguist-vendored
 vendor/jiten-reader/** -text linguist-vendored
+
+# Other vendored third-party code.
 GSM_Overlay/hachidori/** linguist-vendored
+GSM_Overlay/vendor/** linguist-vendored
+GSM_Overlay/third_party/** linguist-vendored
 native/gsm-replay/vendor/** linguist-vendored
+native/gsm-overlay/screenai-worker/MacPopup/** linguist-vendored
+native/game-background-hooks/third_party/** linguist-vendored
+resources/web/static/vendor/** linguist-vendored
+
+# Generated build artifacts checked into the repo.
+texthooker/docs/** linguist-generated
+resources/web/templates/index.html linguist-generated
+GSM_Overlay/settings/app-theme.css linguist-generated

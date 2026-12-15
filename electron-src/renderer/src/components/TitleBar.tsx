@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "../i18n";
 import type { WindowCloseAction } from "../types/models";
 import { AppUpdateNotice } from "./AppUpdateNotice";
+import { SeasonalTitlebarDecorations } from "./SeasonalDecorations";
 import "./TitleBar.css";
 
 interface TitlebarState {
@@ -311,7 +312,9 @@ export function TitleBar({
         {versionLabel ? <span className="app-titlebar__version">{versionLabel}</span> : null}
       </div>
 
-      <div className="app-titlebar__drag-spacer" aria-hidden="true" />
+      <div className="app-titlebar__drag-spacer" aria-hidden="true">
+        <SeasonalTitlebarDecorations />
+      </div>
 
       <div className="app-titlebar__actions" data-no-drag>
         <AppUpdateNotice />

@@ -998,7 +998,9 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             patch.insert("setupWizardVersion".into(), json!(v));
         }
 
-        let seasonal_updated = patch.contains_key("seasonalEffectsDisabled");
+        let next_seasonal_disabled = patch
+            .get("seasonalEffectsDisabled")
+            .and_then(Value::as_bool);
         let update_channel_changed = patch.get("pullPreReleases").and_then(Value::as_bool)
             .is_some_and(|requested| requested != current_doc["pullPreReleases"].as_bool().unwrap_or(false));
         if !patch.is_empty() {
@@ -1027,7 +1029,7 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             next_theme,
             next_visible_tabs,
             next_window_close_action,
-            seasonal_updated,
+            next_seasonal_disabled,
             update_channel_changed,
             icon_style_changed,
             did_sync_locale,
@@ -1075,7 +1077,14 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             &[Value::String(theme)],
         );
     }
-    if outcome.icon_style_changed.is_some() || outcome.seasonal_updated {
+    if let Some(disabled) = outcome.next_seasonal_disabled {
+        crate::desktop_state::emit_to_desktop_windows(
+            app,
+            "settings.seasonalEffectsChanged",
+            &[Value::Bool(disabled)],
+        );
+    }
+    if outcome.icon_style_changed.is_some() || outcome.next_seasonal_disabled.is_some() {
         let _ = crate::app_identity::apply_icon_style(app, None);
     }
     if outcome.did_sync_locale {
@@ -1091,7 +1100,7 @@ struct SaveOutcome {
     next_theme: Option<String>,
     next_visible_tabs: Option<Vec<Value>>,
     next_window_close_action: Option<String>,
-    seasonal_updated: bool,
+    next_seasonal_disabled: Option<bool>,
     icon_style_changed: Option<String>,
     did_sync_locale: bool,
 }
