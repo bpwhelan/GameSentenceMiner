@@ -39,6 +39,7 @@ fn sections(raw: Option<&str>) -> std::result::Result<Vec<&'static str>, String>
 
 pub struct KanjiLookup {
     pub url: String,
+    pub api_key: Option<String>,
     pub query: String,
     parent_prefix: String,
     word_field: String,
@@ -103,6 +104,7 @@ impl Reports {
             gsm_history::anki_sync::collection_query(&p.word_field, &p.note_type).map(|query| {
                 KanjiLookup {
                     url: p.anki_url.clone(),
+                    api_key: p.anki_api_key.clone(),
                     query,
                     parent_prefix: format!("{}::", p.anki_parent),
                     word_field: p.word_field.clone(),

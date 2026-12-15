@@ -1740,15 +1740,25 @@ pub fn on_notification_action(app: &AppHandle, id: i64, action: &str) {
     tauri::async_runtime::spawn(async move {
         match click_action {
             NotificationClickAction::AnkiCard(note_id) => {
+                let (url, api_key) = handle
+                    .try_state::<std::sync::Arc<crate::mining::MiningService>>()
+                    .and_then(|mining| mining.load_config().ok())
+                    .map(|cfg| {
+                        (
+                            cfg.anki.url.clone(),
+                            cfg.anki.api_key().map(str::to_owned),
+                        )
+                    })
+                    .unwrap_or_else(|| ("http://127.0.0.1:8765/".into(), None));
                 let _ = handle
                     .state::<DesktopState>()
                     .http
-                    .post("http://127.0.0.1:8765/")
-                    .json(&json!({
-                        "action": "guiEditNote",
-                        "version": 6,
-                        "params": { "note": note_id }
-                    }))
+                    .post(&url)
+                    .json(&crate::anki_connect::request_body(
+                        "guiEditNote",
+                        json!({ "note": note_id }),
+                        api_key.as_deref(),
+                    ))
                     .send()
                     .await;
             }

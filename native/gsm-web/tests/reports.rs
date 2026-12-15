@@ -187,10 +187,12 @@ fn anki_sync_status_preserves_old_schedule_dates_and_probes_only_an_empty_cache(
     db.execute_batch("CREATE TABLE anki_notes(synced_at TEXT); CREATE TABLE anki_cards(card_id TEXT);
         CREATE TABLE cron_table(id INTEGER PRIMARY KEY, name, enabled TEXT, schedule, next_run);
         INSERT INTO cron_table VALUES (1,'anki_card_sync','0','custom','1970-01-01T01:00:00.123456+01:00');").unwrap();
-    std::fs::write(dir.path().join("config.json"), r#"{"current_profile":"test","configs":{"test":{"anki":{"url":"http://localhost:1234/fixture"}}}}"#).unwrap();
+    std::fs::write(dir.path().join("config.json"), r#"{"current_profile":"test","configs":{"test":{"anki":{"url":"http://localhost:1234/fixture","api_key":"secret-key"}}}}"#).unwrap();
     let (empty, probe) = reports.anki_sync_status();
     assert!(!empty.cache_populated);
-    assert_eq!(probe.as_deref(), Some("http://localhost:1234/fixture"));
+    let probe = probe.expect("expected Anki probe endpoint");
+    assert_eq!(probe.url, "http://localhost:1234/fixture");
+    assert_eq!(probe.api_key.as_deref(), Some("secret-key"));
     db.execute_batch("INSERT INTO anki_notes VALUES ('1600000000.25'), (NULL); INSERT INTO anki_cards VALUES ('1');").unwrap();
     let reply = reports.read(Route::AnkiSyncStatus, "").unwrap().unwrap();
     assert_eq!(

@@ -7,14 +7,19 @@ use tokio::sync::Semaphore;
 async fn anki_read(
     http: &reqwest::Client,
     url: &str,
+    api_key: Option<&str>,
     action: &str,
     params: serde_json::Value,
     timeout: u64,
 ) -> Option<serde_json::Value> {
+    let mut body = json!({"action":action,"version":6,"params":params});
+    if let Some(key) = api_key.map(str::trim).filter(|s| !s.is_empty()) {
+        body["key"] = json!(key);
+    }
     let reply = http
         .post(url)
         .timeout(std::time::Duration::from_secs(timeout))
-        .json(&json!({"action":action,"version":6,"params":params}))
+        .json(&body)
         .send()
         .await
         .ok()?
@@ -34,6 +39,7 @@ async fn live_anki_kanji(http: &reqwest::Client, scope: gsm_web::KanjiLookup) ->
     let Some(serde_json::Value::Array(notes)) = anki_read(
         http,
         &scope.url,
+        scope.api_key.as_deref(),
         "findNotes",
         json!({"query":scope.query}),
         5,
@@ -49,8 +55,15 @@ async fn live_anki_kanji(http: &reqwest::Client, scope: gsm_web::KanjiLookup) ->
         .collect();
     let mut known = std::collections::BTreeSet::new();
     for page in ids.chunks(500) {
-        if let Some(serde_json::Value::Array(rows)) =
-            anki_read(http, &scope.url, "notesInfo", json!({"notes":page}), 10).await
+        if let Some(serde_json::Value::Array(rows)) = anki_read(
+            http,
+            &scope.url,
+            scope.api_key.as_deref(),
+            "notesInfo",
+            json!({"notes":page}),
+            10,
+        )
+        .await
         {
             for row in &rows {
                 if let Some(chars) = scope.characters(row) {
@@ -85,7 +98,7 @@ pub(super) async fn anki_status(
     let Ok(permit) = slots.clone().acquire_owned().await else {
         return empty_response(StatusCode::SERVICE_UNAVAILABLE);
     };
-    let Ok((mut status, url)) = tokio::task::spawn_blocking(move || {
+    let Ok((mut status, endpoint)) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         reports.anki_sync_status()
     })
@@ -93,10 +106,17 @@ pub(super) async fn anki_status(
     else {
         return empty_response(StatusCode::INTERNAL_SERVER_ERROR);
     };
-    if let Some(url) = url {
-        status.anki_connect_available = anki_read(http, &url, "version", json!({}), 2)
-            .await
-            .is_some();
+    if let Some(endpoint) = endpoint {
+        status.anki_connect_available = anki_read(
+            http,
+            &endpoint.url,
+            endpoint.api_key.as_deref(),
+            "version",
+            json!({}),
+            2,
+        )
+        .await
+        .is_some();
     }
     let bytes = serde_json::to_vec(&status).expect("Anki status contains only JSON primitives");
     builder

@@ -115,6 +115,7 @@
         "confirmation_gamepad_expand_audio_start": "4",
         "confirmation_gamepad_expand_audio_end": "5",
         "url": "http://127.0.0.1:8765",
+        "api_key": "",
         "note_type": "",
         "available_fields": [],
         "sentence": {

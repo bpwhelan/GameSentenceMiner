@@ -78,6 +78,7 @@ impl Watch {
         let anki = Collection {
             client: &http,
             url: &self.url,
+            api_key: self.config.anki.api_key(),
         };
         let service = self.app.state::<Arc<MiningService>>().inner().clone();
         let slots = Arc::new(Semaphore::new(3));
@@ -101,7 +102,7 @@ impl Watch {
             let dirty: Vec<_> = service.encounter_updates.lock().unwrap().drain().collect();
             if full || !dirty.is_empty() {
                 let loaded = async {
-                    let current = pipeline::anki_active_profile(&http, &self.url).await?;
+                    let current = pipeline::anki_active_profile(&anki).await?;
                     if current.is_empty() {
                         return Err("Anki has no active profile".into());
                     }
@@ -189,7 +190,7 @@ impl Watch {
         if self.active.upgrade().is_none() {
             return Ok(false);
         }
-        if pipeline::anki_active_profile(anki.client, anki.url).await? != profile {
+        if pipeline::anki_active_profile(anki).await? != profile {
             self.reload.store(true, Ordering::Release);
             return Ok(false);
         }
@@ -211,6 +212,7 @@ impl Watch {
         let anki = Collection {
             client: &desktop.http,
             url: &self.url,
+            api_key: self.config.anki.api_key(),
         };
         let files = media::capture(
             &self.app,
@@ -258,7 +260,7 @@ impl Watch {
                 service,
                 id: target.id,
             };
-            let Some(note) = pipeline::fetch_card_by_id(anki.client, anki.url, target.id).await?
+            let Some(note) = pipeline::fetch_card_by_id(&anki, target.id).await?
             else {
                 continue;
             };
@@ -287,7 +289,7 @@ impl Watch {
             if !self.same_collection(&anki, profile).await? {
                 return Ok(());
             }
-            let Some(note) = pipeline::fetch_card_by_id(anki.client, anki.url, target.id).await?
+            let Some(note) = pipeline::fetch_card_by_id(&anki, target.id).await?
             else {
                 continue;
             };
@@ -310,7 +312,7 @@ impl Watch {
             )?;
             anki.call("updateNoteFields", json!({"note":patch}), |_| Ok(()))
                 .await?;
-            let saved = pipeline::fetch_card_by_id(anki.client, anki.url, target.id)
+            let saved = pipeline::fetch_card_by_id(&anki, target.id)
                 .await?
                 .ok_or("Encounter target disappeared during save")?;
             if !patch["fields"]
@@ -443,5 +445,5 @@ async fn upload(anki: &Collection<'_>, path: &Path, kind: &str) -> Result<String
         .and_then(|s| s.to_str())
         .ok_or("Encounter media has no extension")?;
     let name = format!("gsm_encounter_{hash:x}_{kind}.{extension}");
-    crate::anki_media::store_file(anki.client, anki.url, path, &name).await
+    crate::anki_media::store_file(anki.client, anki.url, anki.api_key, path, &name).await
 }

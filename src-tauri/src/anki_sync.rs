@@ -77,6 +77,8 @@ impl SyncLane {
 pub struct Request {
     generation: u64,
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     field: String,
     query: String,
     notes: Option<Vec<i64>>,
@@ -84,7 +86,7 @@ pub struct Request {
 
 impl Request {
     fn full(generation: u64, config: gsm_mining::config::AnkiConfig) -> Result<Self, String> {
-        let field = config.word.name;
+        let field = config.word.name.clone();
         let query = anki_sync::collection_query(&field, &config.note_type)
             .ok_or("Anki word field is empty")?;
         let url: reqwest::Url = config
@@ -94,9 +96,11 @@ impl Request {
         if !matches!(url.scheme(), "http" | "https") {
             return Err("Invalid AnkiConnect URL".into());
         }
+        let api_key = config.api_key().map(str::to_owned);
         Ok(Self {
             generation,
             url,
+            api_key,
             field,
             query,
             notes: None,
@@ -207,7 +211,11 @@ impl Sync<'_> {
     where
         F: FnOnce(&RawValue) -> Result<T, String> + Clone + Send + 'static,
     {
-        let body = json!({"version":6,"action":action,"params":params});
+        let body = crate::anki_connect::request_body(
+            action,
+            params,
+            self.request.api_key.as_deref(),
+        );
         let mut delay = 1;
         loop {
             let result =
@@ -373,6 +381,7 @@ fn page_result<T>(
 pub(crate) fn trigger_incremental(
     app: AppHandle,
     url: reqwest::Url,
+    api_key: Option<String>,
     word_field: String,
     parent_tag: String,
     note_ids: Vec<i64>,
@@ -415,6 +424,7 @@ pub(crate) fn trigger_incremental(
             request: Request {
                 generation,
                 url,
+                api_key,
                 field: word_field,
                 query,
                 notes: Some(note_ids),
@@ -504,6 +514,7 @@ mod tests {
             client: &client,
             request: Request {
                 url,
+                api_key: None,
                 generation: 0,
                 field: "Word".into(),
                 query: "Word:_*".into(),

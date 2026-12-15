@@ -443,6 +443,7 @@
       "profiles_scenes": "Сцени OBS цього профілю",
       "general_single_port": "Єдиний порт GSM",
       "text_processing_processor_order": "Порядок обробки",
+      "anki_api_key": "Ключ API (необов'язково)",
       "anki_autoplay_audio": "Автоматично відтворювати аудіо",
       "anki_replay_audio_on_tts_generation": "Відтворювати синтезоване мовлення",
       "anki_remove_overlay_tag": "Вилучати тег оверлею",

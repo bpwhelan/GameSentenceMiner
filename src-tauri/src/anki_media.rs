@@ -20,6 +20,8 @@ pub struct Upload {
     path: PathBuf,
     filename: String,
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     size: u64,
     modified_ns: u64,
 }
@@ -27,6 +29,7 @@ pub struct Upload {
 pub async fn store_file(
     client: &reqwest::Client,
     url: &reqwest::Url,
+    api_key: Option<&str>,
     path: &std::path::Path,
     filename: &str,
 ) -> Result<String, String> {
@@ -47,6 +50,7 @@ pub async fn store_file(
         path: path.to_path_buf(),
         filename: filename.to_string(),
         url: url.clone(),
+        api_key: api_key.map(str::to_owned),
         size: metadata.len(),
         modified_ns,
     };
@@ -110,9 +114,17 @@ async fn post(
         return Err("The media file changed before it could be uploaded".into());
     }
     let name = serde_json::to_string(&upload.filename).map_err(|e| e.to_string())?;
-    let prefix =
-        format!(r#"{{"action":"storeMediaFile","version":6,"params":{{"filename":{name},"data":""#)
-            .into_bytes();
+    let key_field = match crate::anki_connect::normalize_api_key(upload.api_key.as_deref()) {
+        Some(key) => format!(
+            r#","key":{}"#,
+            serde_json::to_string(key).map_err(|e| e.to_string())?
+        ),
+        None => String::new(),
+    };
+    let prefix = format!(
+        r#"{{"action":"storeMediaFile","version":6{key_field},"params":{{"filename":{name},"data":""#
+    )
+    .into_bytes();
     let length = upload
         .size
         .div_ceil(3)
@@ -143,4 +155,79 @@ async fn post(
         .send()
         .await
         .map_err(|e| e.without_url().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    #[tokio::test]
+    async fn store_file_includes_api_key_only_when_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("clip.bin");
+        std::fs::write(&file, b"hello anki").unwrap();
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url: reqwest::Url = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+
+        let server = tokio::spawn(async move {
+            let mut captured = Vec::new();
+            for _ in 0..2 {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(socket);
+                let mut len = None;
+                loop {
+                    let mut line = String::new();
+                    assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = Some(v.trim().parse::<usize>().unwrap());
+                    }
+                }
+                let mut body = vec![0u8; len.unwrap()];
+                reader.read_exact(&mut body).await.unwrap();
+                captured.push(serde_json::from_slice::<Value>(&body).unwrap());
+                let reply = r#"{"result":"clip.bin","error":null}"#;
+                reader
+                    .get_mut()
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reply}",
+                            reply.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            captured
+        });
+
+        let client = reqwest::Client::new();
+        assert_eq!(
+            store_file(&client, &url, None, &file, "clip.bin")
+                .await
+                .unwrap(),
+            "clip.bin"
+        );
+        assert_eq!(
+            store_file(&client, &url, Some(r#"  k"ey\1  "#), &file, "clip.bin")
+                .await
+                .unwrap(),
+            "clip.bin"
+        );
+
+        let bodies = server.await.unwrap();
+        assert!(bodies[0].get("key").is_none());
+        assert_eq!(bodies[0]["params"]["data"], STANDARD.encode(b"hello anki"));
+        assert_eq!(bodies[1]["key"], r#"k"ey\1"#);
+        assert_eq!(bodies[1]["params"]["data"], STANDARD.encode(b"hello anki"));
+    }
 }

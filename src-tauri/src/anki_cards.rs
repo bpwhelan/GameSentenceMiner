@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager};
 #[derive(Deserialize)]
 struct Request {
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     #[serde(flatten)]
     action: Action,
 }
@@ -116,6 +118,7 @@ pub async fn request(app: &AppHandle, epoch: u64, data: Value) -> Result<Value, 
     let anki = Collection {
         client: &desktop.http,
         url: &req.url,
+        api_key: req.api_key.as_deref(),
     };
     tokio::select! {
         biased;
@@ -140,7 +143,11 @@ pub async fn request(app: &AppHandle, epoch: u64, data: Value) -> Result<Value, 
                 Action::Notes { notes } => {
                     // The existing invoke loop records and can cancel each busy
                     // attempt when the monitor stops, including in timing logs.
-                    let body = json!({"action":"notesInfo","version":6,"params":{"notes":notes}});
+                    let body = anki_connect::request_body(
+                        "notesInfo",
+                        json!({"notes":notes}),
+                        anki.api_key,
+                    );
                     match anki_connect::attempt(anki.client, anki.url, &body, project).await? {
                         Some(rows) => rows,
                         None => return Ok(json!({"result":null,"error":anki_connect::BUSY})),

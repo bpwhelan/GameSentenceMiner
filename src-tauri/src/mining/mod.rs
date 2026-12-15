@@ -407,12 +407,13 @@ impl MiningService {
                     self.handle_beacon_event(&app, evt);
                 }
                 if let Ok(url) = reqwest::Url::parse(&config.anki.url) {
+                    let api_key = config.anki.api_key();
                     let http = app.state::<crate::desktop_state::DesktopState>().http.clone();
                     if beacon_active {
                         self.anki_connected.store(true, Ordering::SeqCst);
                         // Seed the polling baseline without claiming notes from Beacon.
                         if !self.seeded.load(Ordering::SeqCst) {
-                            if let Ok(ids) = fetch_recent_note_ids(&http, &url).await {
+                            if let Ok(ids) = fetch_recent_note_ids(&http, &url, api_key).await {
                                 self.note_claims.lock().unwrap().seen_by_poller.extend(ids);
                                 self.seeded.store(true, Ordering::SeqCst);
                             }
@@ -424,7 +425,7 @@ impl MiningService {
                             || config.obs.disable_recording
                             || !self.seeded.load(Ordering::SeqCst);
                         if should_poll_notes {
-                            match fetch_recent_note_ids(&http, &url).await {
+                            match fetch_recent_note_ids(&http, &url, api_key).await {
                                 Ok(ids) => {
                                     self.anki_connected.store(true, Ordering::SeqCst);
                                     let new_ids = {
@@ -471,7 +472,7 @@ impl MiningService {
                             }
                         } else if last_availability_probe.elapsed() >= Duration::from_secs(5) {
                             last_availability_probe = Instant::now();
-                            let ok = probe_anki_version(&http, &url).await;
+                            let ok = probe_anki_version(&http, &url, api_key).await;
                             self.anki_connected.store(ok, Ordering::SeqCst);
                         }
                     }
@@ -712,8 +713,13 @@ impl MiningService {
 async fn fetch_recent_note_ids(
     client: &reqwest::Client,
     url: &reqwest::Url,
+    api_key: Option<&str>,
 ) -> Result<Vec<u64>, String> {
-    let collection = Collection { client, url };
+    let collection = Collection {
+        client,
+        url,
+        api_key,
+    };
     collection
         .call("findNotes", json!({ "query": "added:1" }), |raw| {
             serde_json::from_str::<Vec<u64>>(raw.get()).map_err(|e| e.to_string())
@@ -721,15 +727,28 @@ async fn fetch_recent_note_ids(
         .await
 }
 
-async fn probe_anki_version(client: &reqwest::Client, url: &reqwest::Url) -> bool {
-    client
+async fn probe_anki_version(
+    client: &reqwest::Client,
+    url: &reqwest::Url,
+    api_key: Option<&str>,
+) -> bool {
+    let Ok(resp) = client
         .post(url.clone())
-        .json(&json!({ "action": "version", "version": 6 }))
+        .json(&crate::anki_connect::request_body(
+            "version",
+            json!({}),
+            api_key,
+        ))
         .timeout(Duration::from_secs(2))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
-        .is_ok()
+    else {
+        return false;
+    };
+    resp.json::<Value>()
+        .await
+        .is_ok_and(|v| v.is_object() && v["error"].is_null() && !v["result"].is_null())
 }
 
 #[cfg(windows)]

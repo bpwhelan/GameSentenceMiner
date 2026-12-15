@@ -163,6 +163,8 @@ pub struct AnkiConfig {
     #[serde(default)]
     pub confirmation_preferences: Value,
     pub url: String,
+    #[serde(default)]
+    pub api_key: String,
     pub note_type: String,
     pub sentence: AnkiFieldConfig,
     pub sentence_audio: AnkiFieldConfig,
@@ -203,6 +205,7 @@ impl Default for AnkiConfig {
             auto_accept_timer: 10,
             confirmation_preferences: Value::Null,
             url: "http://127.0.0.1:8765".into(),
+            api_key: String::new(),
             note_type: String::new(),
             sentence: AnkiFieldConfig {
                 name: "Sentence".into(),
@@ -329,6 +332,11 @@ impl AnkiConfig {
 
     pub fn base_polling_rate_seconds(&self) -> f64 {
         ((self.polling_rate_v2 as f64) / 1000.0).max(0.1)
+    }
+
+    pub fn api_key(&self) -> Option<&str> {
+        let trimmed = self.api_key.trim();
+        (!trimmed.is_empty()).then_some(trimmed)
     }
 }
 
@@ -894,6 +902,9 @@ impl ProfileConfig {
         if let Some(ai) = saved["ai"].as_object_mut() {
             ai.retain(|key, _| !key.ends_with("_api_key") && !key.ends_with("_access_token"));
         }
+        if let Some(anki) = saved["anki"].as_object_mut() {
+            anki.remove("api_key");
+        }
         Ok(saved)
     }
 
@@ -905,6 +916,9 @@ impl ProfileConfig {
                     ai.insert(key.clone(),value.clone());
                 }
             }
+        }
+        if let Some(anki) = saved["anki"].as_object_mut() {
+            anki.insert("api_key".into(), Value::String(self.anki.api_key.clone()));
         }
         serde_json::from_value(saved).map_err(|e| e.to_string())
     }
@@ -996,6 +1010,9 @@ impl ProfileConfig {
             }
             if let Some(v) = get_str(a, "url") {
                 cfg.anki.url = v;
+            }
+            if let Some(v) = get_str(a, "api_key") {
+                cfg.anki.api_key = v;
             }
             if let Some(v) = get_str(a, "note_type") {
                 cfg.anki.note_type = v;
@@ -2020,5 +2037,34 @@ mod tests {
         assert_eq!(card.note_id, 10);
         assert!(card.is_overlay_mine());
         assert_eq!(card.get_field("Expression"), Some("本"));
+    }
+
+    #[test]
+    fn anki_api_key_parses_trims_and_stays_out_of_saved_mining_options() {
+        let doc = json!({
+            "current_profile": "Default",
+            "configs": {
+                "Default": {
+                    "anki": {
+                        "url": "http://127.0.0.1:8765",
+                        "api_key": "  secret-anki-key  "
+                    }
+                }
+            }
+        });
+        let cfg = ProfileConfig::from_config_json(&doc).unwrap();
+        assert_eq!(cfg.anki.api_key(), Some("secret-anki-key"));
+
+        let saved = cfg.saved_mining_options().unwrap();
+        assert!(saved["anki"].get("api_key").is_none());
+
+        let restored = cfg.restore_mining_options(saved).unwrap();
+        assert_eq!(restored.anki.api_key(), Some("secret-anki-key"));
+
+        let blank = AnkiConfig {
+            api_key: "   ".into(),
+            ..AnkiConfig::default()
+        };
+        assert_eq!(blank.api_key(), None);
     }
 }

@@ -134,6 +134,7 @@ const leadingFields: Record<string, string[]> = {
     'anki.general': [
         'anki.enabled',
         'anki.url',
+        'anki.api_key',
         'anki.note_type',
         ...[
             'word',

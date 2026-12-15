@@ -39,6 +39,7 @@ function buildRichFields() {
         makeField('discord.icon', 'GSM', { global: true, options: ['GSM', 'Cute', 'Jacked', 'Cursed'] }),
         makeField('anki.enabled', true),
         makeField('anki.url', 'http://127.0.0.1:8765', { global: true }),
+        makeField('anki.api_key', '', { global: true }),
         makeField('anki.note_type', 'Custom'),
         makeField('anki.word.name', 'Word'),
         makeField('anki.word.overwrite', true),
@@ -425,5 +426,15 @@ describe('MiningSettings Qt rules parity', () => {
         expect(fpsInput.validity.valid).toBe(true);
         await setInputValue(fpsInput, '60');
         expect(node.textContent).toContain('High FPS warning');
+    });
+
+    it('renders optional Anki API key as a secret input in Anki settings', async () => {
+        await render();
+        await clickButton('Anki');
+
+        const apiKeyInput = document.getElementById('mining-field-anki.api_key') as HTMLInputElement;
+        expect(apiKeyInput).toBeTruthy();
+        expect(apiKeyInput.type).toBe('password');
+        expect(apiKeyInput.getAttribute('aria-label')).toContain('optional');
     });
 });

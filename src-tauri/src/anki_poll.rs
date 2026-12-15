@@ -29,6 +29,8 @@ enum Mode {
 pub struct Poll {
     session: Uuid,
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     mode: Mode,
     remember: Vec<u64>,
     forget: Vec<u64>,
@@ -57,13 +59,21 @@ impl Notes {
         ))
     }
 
-    async fn recent(client: &reqwest::Client, url: &reqwest::Url) -> Result<Vec<u64>, String> {
+    async fn recent(
+        client: &reqwest::Client,
+        url: &reqwest::Url,
+        api_key: Option<&str>,
+    ) -> Result<Vec<u64>, String> {
         if !matches!(url.scheme(), "http" | "https") {
             return Err("Invalid AnkiConnect URL".into());
         }
         let body = client
             .post(url.clone())
-            .json(&json!({"action":"findNotes","version":6,"params":{"query":"added:1"}}))
+            .json(&crate::anki_connect::request_body(
+                "findNotes",
+                json!({"query":"added:1"}),
+                api_key,
+            ))
             .timeout(Duration::from_secs(10))
             .send()
             .await
@@ -121,7 +131,7 @@ impl Notes {
 
     pub async fn poll(&self, client: &reqwest::Client, poll: Poll) -> Result<Value, String> {
         let known = self.known(poll.session)?;
-        let ids = Self::recent(client, &poll.url).await?;
+        let ids = Self::recent(client, &poll.url, poll.api_key.as_deref()).await?;
         Ok(json!(
             Self::apply(known, ids, poll.mode, poll.remember, poll.forget).await?
         ))

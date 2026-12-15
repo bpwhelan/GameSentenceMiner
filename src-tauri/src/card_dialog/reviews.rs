@@ -44,10 +44,14 @@ impl Entry {
         }
         // Python and Rust saved the same manifest with different representations of Anki field settings.
         let snapshot = json!({"anki":self.data["anki_config"],"audio":self.data["audio_config"],"screenshot":self.data["screenshot_config"]});
+        let live_api_key = profile.anki.api_key.clone();
         let compatible =
             ProfileConfig::from_profile_object(&profile.name, snapshot.as_object().unwrap());
         profile.anki = serde_json::from_value(snapshot["anki"].clone()).unwrap_or(compatible.anki);
         profile.anki.url = string(&self.data["anki_url"]).into();
+        if profile.anki.api_key.trim().is_empty() {
+            profile.anki.api_key = live_api_key;
+        }
         profile.audio =
             serde_json::from_value(snapshot["audio"].clone()).unwrap_or(compatible.audio);
         profile.screenshot =
@@ -288,15 +292,13 @@ async fn current(
     entry: &Entry,
     config: &ProfileConfig,
 ) -> Result<Option<AnkiCard>, String> {
-    if pipeline::anki_active_profile(anki.client, anki.url).await?
-        != string(&entry.data["anki_profile"])
-    {
+    if pipeline::anki_active_profile(anki).await? != string(&entry.data["anki_profile"]) {
         return Err(format!(
             "Open Anki profile {} to review this card.",
             string(&entry.data["anki_profile"])
         ));
     }
-    let card = pipeline::fetch_card_by_id(anki.client, anki.url, entry.note_id()?).await?;
+    let card = pipeline::fetch_card_by_id(anki, entry.note_id()?).await?;
     if let Some(card) = &card {
         if card.model_name != entry.data["model_name"]
             || card.get_field(&config.anki.word.name) != entry.data["expression"].as_str()
@@ -315,6 +317,7 @@ pub(super) async fn open_in_anki(app: &AppHandle, id: &str) -> Result<Value, Str
     let anki = Collection {
         client: &desktop.http,
         url: &url,
+        api_key: config.anki.api_key(),
     };
     if current(&anki, &entry, &config).await?.is_none() {
         entry.finish()?;
@@ -336,6 +339,7 @@ pub(super) async fn discard(app: &AppHandle, id: &str, delete: bool) -> Result<V
         let anki = Collection {
             client: &desktop.http,
             url: &url,
+            api_key: config.anki.api_key(),
         };
         if current(&anki, &entry, &config).await?.is_some() {
             delete_note(&anki, entry.note_id()?).await?;
@@ -355,10 +359,7 @@ pub(super) async fn discard(app: &AppHandle, id: &str, delete: bool) -> Result<V
 
 async fn delete_note(anki: &Collection<'_>, id: u64) -> Result<(), String> {
     call(anki, "deleteNotes", json!({"notes":[id]})).await?;
-    if pipeline::fetch_card_by_id(anki.client, anki.url, id)
-        .await?
-        .is_some()
-    {
+    if pipeline::fetch_card_by_id(anki, id).await?.is_some() {
         return Err("Anki did not delete the note".into());
     }
     Ok(())
@@ -377,7 +378,8 @@ async fn store(
         entry.data["owned_media"] = json!(owned);
         entry.persist()?;
     }
-    let stored = crate::anki_media::store_file(anki.client, anki.url, path, &name).await?;
+    let stored =
+        crate::anki_media::store_file(anki.client, anki.url, anki.api_key, path, &name).await?;
     if stored != name && !owned.contains(&stored) {
         owned.push(stored.clone());
         entry.data["owned_media"] = json!(owned);
@@ -438,6 +440,7 @@ pub(super) async fn save(
     let anki = Collection {
         client: &desktop.http,
         url: &url,
+        api_key: config.anki.api_key(),
     };
     let Some(note) = current(&anki, &entry, config).await? else {
         entry.finish()?;
@@ -627,7 +630,7 @@ pub(super) async fn save(
     }
     let note_id = entry.note_id()?;
     if !fields.is_empty() {
-        pipeline::anki_gui_deselect_if_open(anki.client, anki.url, note_id).await;
+        pipeline::anki_gui_deselect_if_open(&anki, note_id).await;
         call(
             &anki,
             "updateNoteFields",
@@ -731,6 +734,7 @@ pub(super) async fn save(
     crate::anki_sync::trigger_incremental(
         app.clone(),
         url,
+        config.anki.api_key().map(str::to_owned),
         settings.word.name.clone(),
         settings.parent_tag.clone(),
         vec![final_id as i64],
@@ -793,6 +797,7 @@ async fn group(
     let candidates = crate::anki_group::find_candidates(
         app,
         anki.url,
+        anki.api_key,
         crate::anki_group::Search {
             source: note.note_id,
             word: word.clone(),
@@ -859,6 +864,7 @@ async fn group(
     let merged = crate::anki_group::merge_into(
         app,
         anki.url,
+        anki.api_key,
         note.note_id,
         target,
         fields,
@@ -945,8 +951,9 @@ pub(super) async fn retry_cleanup(app: &AppHandle) -> Result<Value, String> {
         let anki = Collection {
             client: &desktop.http,
             url: &url,
+            api_key: config.anki.api_key(),
         };
-        let profile = pipeline::anki_active_profile(anki.client, anki.url).await;
+        let profile = pipeline::anki_active_profile(&anki).await;
         if profile.as_deref().ok() != entry.data["anki_profile"].as_str() || profile.is_err() {
             remaining += files.len();
             continue;

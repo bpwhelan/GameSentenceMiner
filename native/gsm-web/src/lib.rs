@@ -208,9 +208,15 @@ fn goal_date(timezone: Option<&str>) -> Result<NaiveDate> {
     )
 }
 
+pub struct AnkiEndpoint {
+    pub url: String,
+    pub api_key: Option<String>,
+}
+
 struct Preferences {
     stats_settings: Value,
     anki_url: String,
+    anki_api_key: Option<String>,
     port: u16,
     anki_parent: String,
     note_type: String,
@@ -243,6 +249,11 @@ impl Preferences {
             stats_settings: stats_settings::public_view(stats),
             port: gsm_settings::gsm_config::resolve_single_port_from_config_data(root),
             anki_url: anki["url"].as_str().unwrap_or("http://127.0.0.1:8765").into(),
+            anki_api_key: anki["api_key"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
             word_field: anki["word"]["name"]
                 .as_str()
                 .or_else(|| anki["word"].as_str())
@@ -507,11 +518,14 @@ impl Reports {
         })
     }
 
-    pub fn anki_sync_status(&self) -> (gsm_history::anki_sync::SyncStatus, Option<String>) {
+    pub fn anki_sync_status(&self) -> (gsm_history::anki_sync::SyncStatus, Option<AnkiEndpoint>) {
         match self.history.anki_sync_status(&self.database) {
             Ok(status) => {
                 let probe = if status.cache_populated { None } else {
-                    self.preferences().ok().map(|p| p.anki_url.clone())
+                    self.preferences().ok().map(|p| AnkiEndpoint {
+                        url: p.anki_url.clone(),
+                        api_key: p.anki_api_key.clone(),
+                    })
                 };
                 (status, probe)
             }

@@ -443,6 +443,7 @@
       "profiles_scenes": "このプロファイルを使う OBS シーン",
       "general_single_port": "GSM 共通ポート",
       "text_processing_processor_order": "テキスト処理の順序",
+      "anki_api_key": "API キー（任意）",
       "anki_autoplay_audio": "音声を自動再生",
       "anki_replay_audio_on_tts_generation": "生成した音声を再生",
       "anki_remove_overlay_tag": "オーバーレイのタグを削除",

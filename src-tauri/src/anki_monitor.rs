@@ -28,6 +28,8 @@ enum Activity {
 pub enum Command {
     Probe {
         url: reqwest::Url,
+        #[serde(default)]
+        api_key: Option<String>,
         timeout: f64,
     },
     Wake {
@@ -44,6 +46,8 @@ pub enum Command {
 pub struct Settings {
     session: Uuid,
     url: String,
+    #[serde(default)]
+    api_key: Option<String>,
     activity: Activity,
     rate: f64,
     resume_after: Option<f64>,
@@ -57,6 +61,7 @@ pub struct Settings {
 struct Driver {
     session: Option<Uuid>,
     url: String,
+    api_key: Option<String>,
     activity: Option<Activity>,
     rate: Duration,
     seeded: bool,
@@ -69,10 +74,14 @@ struct Driver {
 
 impl Driver {
     fn configure(&mut self, settings: &Settings, rate: Duration) {
-        if self.session != Some(settings.session) || self.url != settings.url {
+        if self.session != Some(settings.session)
+            || self.url != settings.url
+            || self.api_key != settings.api_key
+        {
             *self = Self {
                 session: Some(settings.session),
                 url: settings.url.clone(),
+                api_key: settings.api_key.clone(),
                 ..Self::default()
             };
         }
@@ -135,11 +144,12 @@ fn deadline(delay: Duration) -> Result<Instant, String> {
 async fn probe(
     client: &reqwest::Client,
     url: &reqwest::Url,
+    api_key: Option<&str>,
     timeout: Duration,
 ) -> Result<(), String> {
     let response: Value = client
         .post(url.clone())
-        .json(&json!({"action":"version","version":6,"params":{}}))
+        .json(&crate::anki_connect::request_body("version", json!({}), api_key))
         .timeout(timeout)
         .send()
         .await
@@ -167,12 +177,18 @@ impl Monitor {
         client: &reqwest::Client,
     ) -> Result<Value, String> {
         let revision = match &cmd {
-            Command::Probe { url, timeout } => {
+            Command::Probe {
+                url,
+                api_key,
+                timeout,
+            } => {
                 if self.control.borrow().map(|(id, _)| id) != Some(epoch) {
                     return Err("Anki monitor connection expired".into());
                 }
                 let timeout = Duration::try_from_secs_f64(*timeout).map_err(|e| e.to_string())?;
-                return Ok(json!(probe(client, url, timeout).await.is_ok()));
+                return Ok(json!(
+                    probe(client, url, api_key.as_deref(), timeout).await.is_ok()
+                ));
             }
             Command::Wake { revision } | Command::Next { revision, .. } => *revision,
         };
@@ -236,8 +252,13 @@ impl Monitor {
                 _ = wake.changed() => return Ok(Value::Null),
                 result = async {
                     let url = url.as_ref().map_err(Clone::clone)?;
-                    if settings.activity == Activity::Probe { probe(client, url, Duration::from_secs(1)).await.map(|()| Vec::new()) }
-                    else { Notes::recent(client, url).await }
+                    if settings.activity == Activity::Probe {
+                        probe(client, url, settings.api_key.as_deref(), Duration::from_secs(1))
+                            .await
+                            .map(|()| Vec::new())
+                    } else {
+                        Notes::recent(client, url, settings.api_key.as_deref()).await
+                    }
                 } => result,
             };
             let connected = fetched.is_ok();

@@ -19,6 +19,8 @@ pub struct MergeLane(Mutex<()>);
 #[derive(Deserialize)]
 struct Request {
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     #[serde(flatten)]
     command: Command,
 }
@@ -260,6 +262,7 @@ impl Collection<'_> {
         crate::anki_edit::commit_group(
             self.client,
             self.url.clone(),
+            self.api_key.map(str::to_owned),
             note,
             tags,
             merge.remove_overlay,
@@ -406,6 +409,7 @@ fn build_fields(
 pub(crate) async fn find_candidates(
     app: &AppHandle,
     url: &reqwest::Url,
+    api_key: Option<&str>,
     search: Search,
 ) -> Result<Value, String> {
     if !matches!(url.scheme(), "http" | "https") {
@@ -415,6 +419,7 @@ pub(crate) async fn find_candidates(
     let anki = Collection {
         client: &desktop.http,
         url,
+        api_key,
     };
     anki.search(search).await
 }
@@ -423,6 +428,7 @@ pub(crate) async fn find_candidates(
 pub(crate) async fn merge_into(
     app: &AppHandle,
     url: &reqwest::Url,
+    api_key: Option<&str>,
     source: u64,
     target: u64,
     fields: Vec<(String, String, bool, bool)>,
@@ -439,6 +445,7 @@ pub(crate) async fn merge_into(
     let anki = Collection {
         client: &desktop.http,
         url,
+        api_key,
     };
     let lane = app.state::<MergeLane>();
     let _guard = lane.0.lock().await;
@@ -473,6 +480,7 @@ pub async fn request(app: &AppHandle, epoch: u64, data: Value) -> Result<Value, 
     let anki = Collection {
         client: &desktop.http,
         url: &request.url,
+        api_key: request.api_key.as_deref(),
     };
     tokio::select! {
         biased;

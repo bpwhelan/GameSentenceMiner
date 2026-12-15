@@ -118,15 +118,21 @@ pub async fn invoke(
         return gsm_mining::ai::list_models(&state.http, &ai, provider).await.map(|models| json!(models));
     }
     if channel == "settings.mining.ankiChoices" {
-        let url = tokio::task::spawn_blocking(move || {
+        let (url, api_key) = tokio::task::spawn_blocking(move || {
             let doc = gsm_settings::read_object(&file)?;
             let active = doc["current_profile"]
                 .as_str()
                 .ok_or("Missing active profile")?;
-            let url = doc["configs"][active]["anki"]["url"]
+            let anki = &doc["configs"][active]["anki"];
+            let url = anki["url"]
                 .as_str()
                 .ok_or("Missing AnkiConnect URL")?;
-            reqwest::Url::parse(url).map_err(|e| e.to_string())
+            let api_key = anki["api_key"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            Ok::<_, String>((reqwest::Url::parse(url).map_err(|e| e.to_string())?, api_key))
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -134,7 +140,7 @@ pub async fn invoke(
             Some(model) => ("modelFieldNames", json!({"modelName":model})),
             None => ("modelNames", json!({})),
         };
-        let body = json!({"version":6,"action":action,"params":params});
+        let body = crate::anki_connect::request_body(action, params, api_key.as_deref());
         let state = app.state::<crate::desktop_state::DesktopState>();
         let choices = crate::anki_connect::attempt(&state.http, &url, &body, |raw| {
             serde_json::from_str::<Vec<String>>(raw.get()).map_err(|e| e.to_string())

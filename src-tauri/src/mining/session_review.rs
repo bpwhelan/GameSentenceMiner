@@ -356,6 +356,10 @@ fn publish_review(
         .map(|(k, v)| (k.clone(), Value::String(v.value.clone())))
         .collect();
     let profile = config.saved_mining_options()?;
+    let mut anki_config = serde_json::to_value(&config.anki).unwrap_or_default();
+    if let Some(obj) = anki_config.as_object_mut() {
+        obj.remove("api_key");
+    }
     let note = json!({
         "profile": profile,
         "version": 1,
@@ -364,7 +368,7 @@ fn publish_review(
         "profile_name": config.name,
         "anki_url": config.anki.url,
         "anki_profile": anki_profile,
-        "anki_config": serde_json::to_value(&config.anki).unwrap_or_default(),
+        "anki_config": anki_config,
         "note_id": card.note_id,
         "model_name": card.model_name,
         "audio_config": serde_json::to_value(&config.audio).unwrap_or_default(),

@@ -292,8 +292,9 @@ pub(super) async fn finish(
     let collection = Collection {
         client: &http.http,
         url: &url,
+        api_key: config.anki.api_key(),
     };
-    let anki_profile = anki_active_profile(collection.client, &url).await?;
+    let anki_profile = anki_active_profile(&collection).await?;
     let previous = if let Some((original, _, note)) = draft {
         if original != anki_profile {
             return Err(format!(

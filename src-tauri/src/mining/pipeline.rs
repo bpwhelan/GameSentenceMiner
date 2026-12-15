@@ -115,8 +115,14 @@ impl MiningLog<'_> {
         filename: &str,
     ) -> Option<String> {
         let started = Instant::now();
-        let result =
-            crate::anki_media::store_file(collection.client, collection.url, path, filename).await;
+        let result = crate::anki_media::store_file(
+            collection.client,
+            collection.url,
+            collection.api_key,
+            path,
+            filename,
+        )
+        .await;
         self.timed_result(&format!("Anki {kind} upload"), started, result)
     }
 }
@@ -326,11 +332,9 @@ pub(crate) fn parse_screenshot_return(v: &Value) -> (String, Option<ScreenshotSe
 }
 
 pub(crate) async fn fetch_card_by_id(
-    client: &reqwest::Client,
-    url: &reqwest::Url,
+    collection: &Collection<'_>,
     note_id: u64,
 ) -> Result<Option<AnkiCard>, String> {
-    let collection = Collection { client, url };
     collection
         .call("notesInfo", json!({ "notes": [note_id] }), move |raw| {
             let arr: Vec<Value> = serde_json::from_str(raw.get()).map_err(|e| e.to_string())?;
@@ -345,11 +349,7 @@ pub(crate) async fn fetch_card_by_id(
         .await
 }
 
-pub(crate) async fn anki_active_profile(
-    client: &reqwest::Client,
-    url: &reqwest::Url,
-) -> Result<String, String> {
-    let collection = Collection { client, url };
+pub(crate) async fn anki_active_profile(collection: &Collection<'_>) -> Result<String, String> {
     collection
         .call("getActiveProfile", json!({}), |raw| {
             serde_json::from_str::<String>(raw.get()).map_err(|e| e.to_string())
@@ -357,23 +357,13 @@ pub(crate) async fn anki_active_profile(
         .await
 }
 
-async fn anki_delete_note(
-    client: &reqwest::Client,
-    url: &reqwest::Url,
-    note_id: u64,
-) -> Result<(), String> {
-    let collection = Collection { client, url };
+async fn anki_delete_note(collection: &Collection<'_>, note_id: u64) -> Result<(), String> {
     collection
         .call("deleteNotes", json!({ "notes": [note_id] }), |_| Ok(()))
         .await
 }
 
-pub(crate) async fn anki_gui_deselect_if_open(
-    client: &reqwest::Client,
-    url: &reqwest::Url,
-    note_id: u64,
-) {
-    let collection = Collection { client, url };
+pub(crate) async fn anki_gui_deselect_if_open(collection: &Collection<'_>, note_id: u64) {
     let selected: Vec<u64> = collection
         .call("guiSelectedNotes", json!({}), |raw| {
             Ok(serde_json::from_str::<Vec<u64>>(raw.get()).unwrap_or_default())
@@ -388,12 +378,10 @@ pub(crate) async fn anki_gui_deselect_if_open(
 }
 
 async fn run_post_update_gui_actions(
-    client: &reqwest::Client,
-    url: &reqwest::Url,
+    collection: &Collection<'_>,
     note_id: u64,
     config: &ProfileConfig,
 ) {
-    let collection = Collection { client, url };
     if config.features.open_anki_in_browser {
         let _ = collection
             .call(
@@ -553,9 +541,11 @@ async fn process_card(
         .state::<crate::desktop_state::DesktopState>()
         .http
         .clone();
+    let anki_api_key = config.anki.api_key().map(str::to_owned);
     let collection = Collection {
         client: &http,
         url: &anki_url,
+        api_key: anki_api_key.as_deref(),
     };
 
     let _note_guard = service.lock_encounter_note(note_id).await;
@@ -569,7 +559,7 @@ async fn process_card(
                 "DEBUG",
                 format_args!("Fetching note fields from AnkiConnect"),
             );
-            match fetch_card_by_id(&http, &anki_url, note_id)
+            match fetch_card_by_id(&collection, note_id)
                 .await
                 .inspect_err(|_| {
                     // A failed lookup precedes all Anki writes, so a redelivery can safely resolve it again.
@@ -946,7 +936,7 @@ async fn process_card(
         None => log
             .optional(
                 "Finding the Anki media collection",
-                anki_active_profile(&http, &anki_url).await,
+                anki_active_profile(&collection).await,
             )
             .filter(|profile| !profile.trim().is_empty()),
     };
@@ -1477,7 +1467,7 @@ async fn process_card(
             )
             .await;
             if let Some(p) = &phone {
-                if anki_active_profile(&http, &anki_url).await? != p.anki_profile {
+                if anki_active_profile(&collection).await? != p.anki_profile {
                     return Err(format!(
                         "Open Anki profile {} to finish this mine",
                         p.anki_profile
@@ -1504,7 +1494,7 @@ async fn process_card(
                     if meta["action"].as_str() == Some("delete_card")
                         || meta["delete_card"].as_bool() == Some(true)
                     {
-                        anki_delete_note(&http, &anki_url, note_id).await?;
+                        anki_delete_note(&collection, note_id).await?;
                         log.emit("INFO", format_args!("Deleted note at the user's request"));
                         activity_guard.finish_deleted(&word_plain);
                         service.forget_note(note_id);
@@ -1627,7 +1617,7 @@ async fn process_card(
                 }
                 Ok(other) => {
                     if other["action"] == "delete_card" {
-                        anki_delete_note(&http, &anki_url, note_id).await?;
+                        anki_delete_note(&collection, note_id).await?;
                         log.emit("INFO", format_args!("Deleted note at the user's request"));
                         activity_guard.finish_deleted(&word_plain);
                         service.forget_note(note_id);
@@ -1667,6 +1657,7 @@ async fn process_card(
             let candidates_result = crate::anki_group::find_candidates(
                 app,
                 &anki_url,
+                anki_api_key.as_deref(),
                 crate::anki_group::Search {
                     source: note_id,
                     word: word_plain.clone(),
@@ -1739,7 +1730,7 @@ async fn process_card(
 
     // --- Stage 2: Encode media, upload to AnkiConnect, commit note, update SQLite ---
     if let Some(p) = &phone {
-        if anki_active_profile(&http, &anki_url).await? != p.anki_profile {
+        if anki_active_profile(&collection).await? != p.anki_profile {
             return Err(format!(
                 "Open Anki profile {} to finish this mine",
                 p.anki_profile
@@ -2197,6 +2188,7 @@ async fn process_card(
         crate::anki_group::merge_into(
             app,
             &anki_url,
+            anki_api_key.as_deref(),
             note_id,
             target_id,
             merge_fields,
@@ -2218,7 +2210,7 @@ async fn process_card(
                 tags.len()
             ),
         );
-        anki_gui_deselect_if_open(&http, &anki_url, note_id).await;
+        anki_gui_deselect_if_open(&collection, note_id).await;
         let note_payload = json!({
             "id": note_id,
             "fields": note_fields,
@@ -2226,6 +2218,7 @@ async fn process_card(
         crate::anki_edit::commit_group(
             &http,
             anki_url.clone(),
+            anki_api_key.clone(),
             note_payload,
             tags.clone(),
             remove_overlay,
@@ -2412,7 +2405,7 @@ async fn process_card(
 
     // Post-update Anki GUI & Desktop notifications + incremental Anki sync
     if !deferred_review {
-        run_post_update_gui_actions(&http, &anki_url, final_note_id, &config).await;
+        run_post_update_gui_actions(&collection, final_note_id, &config).await;
     }
     crate::app_lifecycle::notify_mining_event(
         app,
@@ -2425,6 +2418,7 @@ async fn process_card(
     crate::anki_sync::trigger_incremental(
         app.clone(),
         anki_url,
+        anki_api_key,
         config.anki.word.name.clone(),
         config.anki.parent_tag.clone(),
         vec![final_note_id as i64],

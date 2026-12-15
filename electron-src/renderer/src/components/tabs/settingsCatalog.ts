@@ -413,6 +413,8 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "game name field",
       "ankiconnect",
       "anki url",
+      "anki api key",
+      "api key",
       "update anki",
       "overwrite audio",
       "overwrite picture",

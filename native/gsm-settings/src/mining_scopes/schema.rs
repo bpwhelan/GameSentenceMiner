@@ -16,6 +16,7 @@ fn shared(key: &str) -> bool {
     matches!(
         key,
         "anki.url"
+            | "anki.api_key"
             | "audio.anki_media_collection"
             | "vad.tts_url"
             | "general.single_port"

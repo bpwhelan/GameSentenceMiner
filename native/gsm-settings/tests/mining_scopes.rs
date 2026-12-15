@@ -141,6 +141,25 @@ fn scene_overrides_and_shared_connections_survive_reopen_and_other_settings_writ
     assert_eq!(read()["configs"]["Game"]["audio"]["end_offset"], 0.5);
     assert_eq!(read()["configs"]["Game"]["audio"]["beginning_offset"], -1.0);
     assert_eq!(read()["configs"]["Default"]["ai"]["api_key"], "new");
+    act(edit(
+        json!(null),
+        "anki.api_key",
+        json!(""),
+        json!("anki-secret"),
+        false,
+    ))
+    .unwrap();
+    assert_eq!(read()["configs"]["Default"]["anki"]["api_key"], "anki-secret");
+    assert_eq!(read()["configs"]["VN"]["anki"]["api_key"], "anki-secret");
+    assert_eq!(read()["configs"]["Game"]["anki"]["api_key"], "anki-secret");
+    assert!(act(edit(
+        json!("Game"),
+        "anki.api_key",
+        json!("anki-secret"),
+        json!("per-profile-not-allowed"),
+        false
+    ))
+    .is_err());
     act(json!({"op":"edit","target":"Game","changes":[{"path":"audio.end_offset","before":0.5,"pinned":true,"inherit":true}]})).unwrap();
     assert_eq!(read()["configs"]["Game"]["audio"]["end_offset"], 1.5);
     scopes::update(&file, |doc| {

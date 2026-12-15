@@ -79,6 +79,7 @@ async fn cached_matches_update_existing_groups_and_respect_review_and_caps() {
     let anki = Collection {
         client: &client,
         url: &url,
+        api_key: None,
     };
     let mut index = Index::default();
     index

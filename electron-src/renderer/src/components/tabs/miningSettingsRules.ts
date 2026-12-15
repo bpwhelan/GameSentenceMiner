@@ -250,6 +250,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
 
     // Anki General
     'anki.enabled': { importance: 'recommended', bold: true },
+    'anki.api_key': { secret: true },
     'anki.word.name': { importance: 'important' },
     'anki.sentence_audio.name': { importance: 'important' },
     'anki.picture.name': { importance: 'important' },
@@ -937,7 +938,7 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
         {
             id: 'anki-connection',
             titleKey: 'mining.cards.ankiConnection',
-            fields: ['anki.enabled', 'anki.url', 'anki.note_type'],
+            fields: ['anki.enabled', 'anki.url', 'anki.api_key', 'anki.note_type'],
         },
         {
             id: 'anki-mappings',

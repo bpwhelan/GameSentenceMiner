@@ -275,6 +275,10 @@
             "label": "Anki URL:",
             "tooltip": "AnkiConnectの接続URL。"
           },
+          "api_key": {
+            "label": "API キー（任意）:",
+            "tooltip": "AnkiConnectのアドオン設定で apiKey を設定している場合に必要なAPIキー（任意）。未設定の場合は空欄のままにしてください。"
+          },
           "sentence_field": {
             "label": "文章フィールド:",
             "tooltip": "Ankiの文章用フィールド名。"

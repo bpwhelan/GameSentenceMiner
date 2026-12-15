@@ -12,10 +12,22 @@ enum Step {
     RemoveTags,
 }
 
+impl Step {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::UpdateNoteFields => "updateNoteFields",
+            Self::AddTags => "addTags",
+            Self::RemoveTags => "removeTags",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     url: reqwest::Url,
+    #[serde(default)]
+    api_key: Option<String>,
     note: Value,
     tags: Vec<String>,
     remove_overlay: bool,
@@ -46,12 +58,14 @@ pub async fn commit(client: &reqwest::Client, edit: Edit) -> Result<Value, Strin
 pub async fn commit_group(
     client: &reqwest::Client,
     url: reqwest::Url,
+    api_key: Option<String>,
     note: Value,
     tags: Vec<String>,
     remove_overlay: bool,
 ) -> Result<(), String> {
     let edit = Edit {
         url,
+        api_key,
         note,
         tags,
         remove_overlay,
@@ -94,10 +108,15 @@ async fn advance(
             Step::RemoveTags => json!({"notes":[target], "tags":"overlay"}),
         };
         let started = Instant::now();
+        let body = crate::anki_connect::request_body(
+            step.as_str(),
+            params,
+            edit.api_key.as_deref(),
+        );
         let result = async {
             let reply: Reply = client
                 .post(edit.url.clone())
-                .json(&json!({"action":step,"params":params,"version":6}))
+                .json(&body)
                 .timeout(Duration::from_secs(10))
                 .send()
                 .await?

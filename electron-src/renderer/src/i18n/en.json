@@ -443,6 +443,7 @@
       "profiles_scenes": "OBS scenes assigned to this profile",
       "general_single_port": "GSM unified port",
       "text_processing_processor_order": "Processing order",
+      "anki_api_key": "API key (optional)",
       "anki_autoplay_audio": "Automatically play audio",
       "anki_replay_audio_on_tts_generation": "Play generated speech",
       "anki_remove_overlay_tag": "Remove the overlay tag",

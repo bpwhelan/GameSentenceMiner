@@ -45,6 +45,7 @@ pub(crate) struct SetupWindow {
 struct Context {
     profile: String,
     server: String,
+    api_key: String,
 }
 
 impl Context {
@@ -52,13 +53,13 @@ impl Context {
         let profile = doc["current_profile"]
             .as_str()
             .ok_or("Missing active profile")?;
-        let server = doc["configs"][profile]["anki"]["url"]
-            .as_str()
-            .unwrap_or("")
-            .trim();
+        let anki = &doc["configs"][profile]["anki"];
+        let server = anki["url"].as_str().unwrap_or("").trim();
+        let api_key = anki["api_key"].as_str().unwrap_or("").trim();
         Ok(Self {
             profile: profile.into(),
             server: server.into(),
+            api_key: api_key.into(),
         })
     }
 }
@@ -157,6 +158,7 @@ pub(crate) async fn invoke(
     let anki = anki_connect::Collection {
         client: &desktop.http,
         url: &url,
+        api_key: (!context.api_key.is_empty()).then_some(context.api_key.as_str()),
     };
     if command == "recommendedAnki.check" {
         let decks = check(&anki).await?;
@@ -256,7 +258,7 @@ pub(crate) async fn invoke(
             + 24_000;
         let response = crate::reader_service::handle_ws2_anki_setup(app, &json!({
             "request_id":uuid::Uuid::new_v4().to_string(),"deadline":deadline,"data":{
-                "preset":preset.id,"model":model,"deck":deck,"server":context.server,"tags":tags,
+                "preset":preset.id,"model":model,"deck":deck,"server":context.server,"apiKey":context.api_key,"tags":tags,
                 "fields":yomitan_fields_object(mappings)
             }
         })).await;
@@ -284,7 +286,7 @@ async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
     action: &str,
     params: Value,
 ) -> Result<T, String> {
-    let body = json!({"action":action,"version":6,"params":params});
+    let body = anki_connect::request_body(action, params, anki.api_key);
     anki_connect::attempt(anki.client, anki.url, &body, |raw| {
         serde_json::from_str(raw.get()).map_err(|e| e.to_string())
     })

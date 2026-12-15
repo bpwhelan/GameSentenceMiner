@@ -74,6 +74,7 @@ async fn dictionary_note_recovers_after_anki_commits_without_reply() {
     let collection = Collection {
         client: &client,
         url: &url,
+        api_key: None,
     };
     let mut cfg = ProfileConfig::default();
     cfg.anki.sentence.name = "Sentence".into();

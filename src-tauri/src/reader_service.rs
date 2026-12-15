@@ -813,7 +813,8 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                 const deadline = {deadline_num};
                 function profileHasSetup(profile, input) {{
                     const anki = profile?.options?.anki;
-                    if (!anki?.enable || anki.server !== input.server || anki.fieldTemplates !== null
+                    const expectedApiKey = typeof input.apiKey === 'string' ? input.apiKey : '';
+                    if (!anki?.enable || anki.server !== input.server || (anki.apiKey || '') !== expectedApiKey || anki.fieldTemplates !== null
                         || profile.options.general?.resultOutputMode !== 'group' || profile.conditionGroups?.length !== 0
                         || !Array.isArray(anki.tags) || !(input.tags || []).every((tag) => anki.tags.includes(tag))
                         || !Array.isArray(anki.cardFormats) || 'terms' in anki) return false;
@@ -830,6 +831,7 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                     if (!name || typeof input.model !== 'string' || input.model.toLowerCase() !== name.toLowerCase()
                         || typeof input.deck !== 'string' || !input.deck.trim()
                         || typeof input.server !== 'string' || !/^https?:\/\//.test(input.server)
+                        || (input.apiKey !== undefined && typeof input.apiKey !== 'string')
                         || !input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields)
                         || (input.tags !== undefined && (!Array.isArray(input.tags) || input.tags.some((tag) => typeof tag !== 'string')))
                         || Object.keys(input.fields).length === 0 || Object.keys(input.fields).length > 128
@@ -860,6 +862,7 @@ pub async fn handle_ws2_anki_setup(app: &AppHandle, msg: &Value) -> Value {
                     profile.conditionGroups = [];
                     profile.options.anki.enable = true;
                     profile.options.anki.server = input.server;
+                    profile.options.anki.apiKey = typeof input.apiKey === 'string' ? input.apiKey : '';
                     profile.options.anki.fieldTemplates = null;
                     profile.options.anki.tags = [...new Set([...(profile.options.anki.tags || []), ...(input.tags || [])])];
                     const formats = profile.options.anki.cardFormats;

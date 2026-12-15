@@ -714,6 +714,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         : (draft['anki.note_type']?.value ??
           data?.fields.find((f) => f.path === 'anki.note_type')?.value);
     const ankiUrl = data?.fields.find((f) => f.path === 'anki.url')?.value;
+    const ankiApiKey = data?.fields.find((f) => f.path === 'anki.api_key')?.value;
     const [ankiUnavailable, setAnkiUnavailable] = useState(false);
     const [noteTypes, setNoteTypes] = useState<string[]>([]);
     const [ankiFields, setAnkiFields] = useState<string[]>([]);
@@ -731,7 +732,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         return () => {
             live = false;
         };
-    }, [showModels, ankiUrl, ankiRefreshNonce]);
+    }, [showModels, ankiUrl, ankiApiKey, ankiRefreshNonce]);
 
     useEffect(() => {
         let live = true;
@@ -748,7 +749,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
             live = false;
             window.clearTimeout(timer);
         };
-    }, [showModels, ankiUrl, model, ankiRefreshNonce]);
+    }, [showModels, ankiUrl, ankiApiKey, model, ankiRefreshNonce]);
 
     // Build effective values map (saved + draft) for all Qt rule evaluations
     const effectiveValues = useMemo(() => {
