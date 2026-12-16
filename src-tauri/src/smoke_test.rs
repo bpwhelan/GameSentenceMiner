@@ -693,21 +693,25 @@ async fn run_capture_fixture(app: &AppHandle) -> Result<Value, String> {
     std::fs::write(directory.join("index.html"),"<!doctype html><meta charset='utf-8'><body style='margin:0;background:white;color:black;font:48px Meiryo,sans-serif'><div style='position:absolute;left:70px;top:100px'>日本語の文章を読みます。<br>今日はとても良い天気です。</div>").map_err(|e|e.to_string())?;
     desktop.assets.mount("capture-fixture", &directory)?;
     let token = desktop.register_window("capture-fixture", "smoke");
-    let window = WebviewWindowBuilder::new(
-        app,
-        "capture-fixture",
-        WebviewUrl::External(desktop.assets.url(&format!(
-            "{}/capture-fixture/index.html",
-            crate::assets::origin()
-        ))?),
-    )
-    .title("GSM capture verification")
-    .decorations(false)
-    .inner_size(1000., 500.)
-    .visible(true)
-    .initialization_script(crate::overlay_preload::render_desktop_preload(&token))
-    .build()
-    .map_err(|e| e.to_string())?;
+    let overlay_data = overlay_data_path(app);
+    let builder = apply_shared_webview_options(
+        WebviewWindowBuilder::new(
+            app,
+            "capture-fixture",
+            WebviewUrl::External(desktop.assets.url(&format!(
+                "{}/capture-fixture/index.html",
+                crate::assets::origin()
+            ))?),
+        )
+        .title("GSM capture verification")
+        .decorations(false)
+        .inner_size(1000., 500.)
+        .visible(true)
+        .initialization_script(crate::overlay_preload::render_desktop_preload(&token)),
+    );
+    let window = apply_profile_data_directory(builder, &overlay_data)?
+        .build()
+        .map_err(|e| e.to_string())?;
     window
         .set_size(tauri::PhysicalSize::new(1000u32, 500u32))
         .map_err(|e| e.to_string())?;
@@ -812,6 +816,61 @@ fn dictionary_smoke_key(app: &AppHandle, os_key: bool, pressed: bool) -> Result<
     Ok(())
 }
 
+async fn serve_no_cors_redirect_zip(
+    zip_bytes: Vec<u8>,
+) -> Result<(String, tokio::task::JoinHandle<()>), String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("bind dictionary fixture server: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("dictionary fixture server addr: {e}"))?
+        .port();
+    let url = format!("http://127.0.0.1:{port}/latest/dictionary.zip");
+    let handle = tokio::spawn(async move {
+        for _ in 0..8 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let bytes = zip_bytes.clone();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let Ok(read) = stream.read(&mut buf).await else {
+                    return;
+                };
+                let req = String::from_utf8_lossy(&buf[..read]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                // Deliberately omit Access-Control-Allow-Origin to mirror GitHub Releases
+                // and verify that portable WebKit hosts proxy XHR dictionary downloads.
+                if path == "/latest/dictionary.zip" {
+                    let response = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/download/dictionary.zip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                } else if path == "/download/dictionary.zip" {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        bytes.len()
+                    );
+                    if stream.write_all(header.as_bytes()).await.is_ok() {
+                        let _ = stream.write_all(&bytes).await;
+                    }
+                } else {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            });
+        }
+    });
+    Ok((url, handle))
+}
+
 async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, String> {
     let phase = std::env::var("GSM_SMOKE_PHASE").unwrap_or_else(|_| "import".into());
     eprintln!("[smoke] {reader}/{phase}: opening Home before dictionary warmup");
@@ -891,43 +950,81 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
                     }
                 }
             }
-            let script = format!(
+            let (download_url, server_handle) = serve_no_cors_redirect_zip(zip_bytes.clone()).await?;
+            let manager = app.state::<DictionaryManager>();
+            let (_, ext) = manager.load_selected_extension(app).await?;
+            let options_label = format!("gsm-dict-options-{}", ext.id);
+            manager.open_selected_extension_options(app).await?;
+            let options_win = wait_window_ready(app, &options_label, Duration::from_secs(30))
+                .await
+                .map_err(|e| format!("wait {reader} settings page: {e}"))?;
+            let ui_import_script = format!(
                 r#"(async()=>{{
-                    const {{DictionaryWorker}}=await import('./js/dictionary/dictionary-worker.js');
-                    const {{API}}=await import('./js/comm/api.js');
-                    const {{WebExtension}}=await import('./js/extension/web-extension.js');
-                    const bytes=Uint8Array.from(atob({archive}),c=>c.charCodeAt(0));
-                    const imported=await new DictionaryWorker().importDictionary(
-                        bytes.buffer,
-                        {{prefixWildcardsSupported:false,yomitanVersion:chrome.runtime.getManifest().version}},
-                        ()=>{{}}
-                    );
+                    for (let i = 0; i < 200; i++) {{
+                        if (!document.body.hidden && document.querySelector('#dictionary-import-url-button') && document.querySelector('[data-modal-action="show,recommended-dictionaries"]')) break;
+                        await new Promise(r => setTimeout(r, 50));
+                    }}
+                    if (document.body.hidden) throw new Error('{reader} settings page did not finish preparing');
+                    const recBtn = document.querySelector('[data-modal-action="show,recommended-dictionaries"]');
+                    recBtn.click();
+                    let recommendedCount = 0;
+                    for (let i = 0; i < 100; i++) {{
+                        recommendedCount = document.querySelectorAll('.action-button[data-action=import-recommended-dictionary]').length;
+                        if (recommendedCount > 0) break;
+                        await new Promise(r => setTimeout(r, 50));
+                    }}
+                    if (recommendedCount === 0) throw new Error('{reader} recommended dictionaries list did not populate');
+                    const urlInput = document.querySelector('#dictionary-import-url-text');
+                    const urlBtn = document.querySelector('#dictionary-import-url-button');
+                    urlInput.value = {download_url};
+                    urlBtn.click();
+                    const {{API}} = await import('./js/comm/api.js');
+                    const {{WebExtension}} = await import('./js/extension/web-extension.js');
+                    const api = new API(new WebExtension());
+                    for (let i = 0; i < 400; i++) {{
+                        const errNode = document.querySelector('#dictionary-error');
+                        if (errNode && !errNode.hidden && errNode.textContent.trim()) {{
+                            throw new Error('{reader} URL import failed: ' + errNode.textContent.trim());
+                        }}
+                        const info = await api.getDictionaryInfo();
+                        const match = info.find(d => d.title === 'hachidori-fixture');
+                        if (match) {{
+                            const options = await api.optionsGetFull();
+                            const enabled = options.profiles[options.profileCurrent].options.dictionaries.some(d => d.name === 'hachidori-fixture' && d.enabled);
+                            if (enabled) return {{title: match.title, recommendedCount}};
+                        }}
+                        await new Promise(r => setTimeout(r, 100));
+                    }}
+                    throw new Error('{reader} URL dictionary import timed out');
+                }})()"#,
+                download_url = json!(download_url),
+            );
+            let ui_imported = evaluate_raw(app, &options_win, &ui_import_script).await;
+            server_handle.abort();
+            let _ = crate::reader_service::destroy_reader_window(app, &options_win).await;
+            let imported = ui_imported?;
+            if imported["title"].as_str() != Some("hachidori-fixture") {
+                return Err(format!("Unexpected {reader} URL import result: {imported}"));
+            }
+            eprintln!(
+                "[smoke] {reader}/{phase}: verified Settings recommended list ({}) and cross-origin XHR URL import",
+                imported["recommendedCount"]
+            );
+            let script = r#"(async()=>{
+                    const {API}=await import('./js/comm/api.js');
+                    const {WebExtension}=await import('./js/extension/web-extension.js');
                     const api=new API(new WebExtension());
                     const options=await api.optionsGetFull();
-                    options.profiles[options.profileCurrent].options.dictionaries.push({{
-                        name:'hachidori-fixture',
-                        alias:'',
-                        enabled:true,
-                        allowSecondarySearches:false,
-                        definitionsCollapsible:'not-collapsible',
-                        partsOfSpeechFilter:true,
-                        useDeinflections:true
-                    }});
                     const anki=options.profiles[options.profileCurrent].options.anki;
                     anki.enable=true;
                     anki.server='http://127.0.0.1:1';
-                    Object.assign(anki.cardFormats[0],{{deck:'Fixture',model:'Fixture',
-                        fields:{{Definition:{{value:'{{single-glossary-hachidori-fixture}}',overwriteMode:'overwrite'}}}}}});
+                    Object.assign(anki.cardFormats[0],{deck:'Fixture',model:'Fixture',
+                        fields:{Definition:{value:'{single-glossary-hachidori-fixture}',overwriteMode:'overwrite'}}});
                     await api.setAllSettings(options,'native-smoke');
                     await api.triggerDatabaseUpdated('dictionary','import');
-                    return {{title:imported.result?.title,errors:(imported.errors||[]).map(e=>e.message||String(e))}};
-                }})()"#,
-                archive = json!(archive_b64)
-            );
-            let imported = evaluate_raw(app, &host_win, &script).await?;
-            if imported["title"].as_str() != Some("hachidori-fixture") {
-                return Err(format!("Unexpected {reader} import result: {imported}"));
-            }
+                    return {ok:true};
+                })()"#;
+            let _ = evaluate_raw(app, &host_win, script).await?;
             if reader == "owotan" {
                 evaluate_raw(app, &host_win, include_str!("../smoke/owotan-collection.js")).await
                     .map_err(|error| format!("Yomitan collection migration: {error}"))?;
@@ -1716,13 +1813,17 @@ async fn run_ocr_flow_smoke(app: &AppHandle, bus_info: &Value) -> Result<Value, 
     let url = desktop
         .assets
         .url(&format!("{}/ocr-smoke/index.html", crate::assets::origin()))?;
-    let window = WebviewWindowBuilder::new(app, "gsm-ocr-smoke-target", WebviewUrl::External(url))
-        .title("GSM OCR verification")
-        .inner_size(850.0, 360.0)
-        .visible(true)
-        .initialization_script_for_all_frames(crate::overlay_preload::render_desktop_preload(
-            &token,
-        ))
+    let overlay_data = overlay_data_path(app);
+    let builder = apply_shared_webview_options(
+        WebviewWindowBuilder::new(app, "gsm-ocr-smoke-target", WebviewUrl::External(url))
+            .title("GSM OCR verification")
+            .inner_size(850.0, 360.0)
+            .visible(true)
+            .initialization_script_for_all_frames(crate::overlay_preload::render_desktop_preload(
+                &token,
+            )),
+    );
+    let window = apply_profile_data_directory(builder, &overlay_data)?
         .build()
         .map_err(|e| e.to_string())?;
     wait_window_ready(app, "gsm-ocr-smoke-target", Duration::from_secs(15)).await?;

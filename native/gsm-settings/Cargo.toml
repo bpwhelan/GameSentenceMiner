@@ -10,7 +10,7 @@ profile-upgrade = ["dep:pep440_rs", "dep:toml"]
 [dependencies]
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
-dirs = "6"
+dirs = "7"
 pep440_rs = { version = "0.7", optional = true }
 toml = { version = "1.2", default-features = false, features = ["parse", "serde"], optional = true }
 

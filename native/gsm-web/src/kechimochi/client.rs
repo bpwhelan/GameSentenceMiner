@@ -73,6 +73,7 @@ impl Remote {
         let http = if let Some(http) = HTTP.get() {
             http
         } else {
+            let _ = rustls::crypto::ring::default_provider().install_default();
             let http = Client::builder()
                 .no_proxy()
                 .connect_timeout(Duration::from_secs(5))

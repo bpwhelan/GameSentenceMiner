@@ -1,0 +1,8 @@
+{
+  "title": "Captura remota",
+  "help": "Conéctate desde GSM Remote en Android o Steam Deck a través de una red de confianza. Autoriza cada dispositivo aquí la primera vez.",
+  "pair": "Dirección del escritorio: {address} · Puerto: {port}",
+  "lanAddress": "la dirección Wi-Fi del ordenador",
+  "forget": "Olvidar todos los dispositivos vinculados",
+  "forgotten": "Los dispositivos volverán a pedir autorización en la próxima conexión."
+}

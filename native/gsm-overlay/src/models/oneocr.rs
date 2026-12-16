@@ -119,9 +119,10 @@ fn extract_bundle(archive: &Path, root: &Path) -> Result<()> {
     };
     let package = bundle
         .file_names()
+        .filter_map(std::result::Result::ok)
         .find(|n| n.starts_with("SnippingTool") && n.ends_with(suffix))
         .context("OneOCR bundle lacks the desktop architecture")?
-        .to_owned();
+        .into_owned();
     let inner = root.join("snippingtool.msix");
     extract_member(&mut bundle, &package, &inner)?;
     extract_files(&inner, "SnippingTool/", root)

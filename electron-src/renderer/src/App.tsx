@@ -15,7 +15,7 @@ import { DictionaryTransferNotice } from "./components/DictionaryTransferNotice"
 import { GamePrivilegeNotice } from "./components/GamePrivilegeNotice";
 import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotice";
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
-import { SeasonalDecorations } from "./components/SeasonalDecorations";
+import { SeasonalDecorations, SeasonalTabBarDecorations } from "./components/SeasonalDecorations";
 import { DEFAULT_VISIBLE_TABS, isControlledTab } from "../../shared/desktopTabs";
 import { OCRTab } from "./components/tabs/OCRTab";
 import { getDevPreviewTab } from "./lib/devPreview";
@@ -912,6 +912,7 @@ export default function App() {
             </button>
           ))}
         </div>
+        <SeasonalTabBarDecorations />
       </header>
 
       <div className="app-banners">

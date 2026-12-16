@@ -28,9 +28,10 @@ pub struct ReportCleaner {
 
 pub(super) enum PunctuationRegex {
     Regular(Regex),
-    Backtracking(fancy_regex::Regex),
-    Perl(pcre2::bytes::Regex),
-    Fuzzy(fuzzy::Rule),
+    Backtracking {
+        regex: fancy_regex::Regex,
+        branches: Vec<fancy_regex::Regex>,
+    },
 }
 
 impl PunctuationRegex {
@@ -39,53 +40,253 @@ impl PunctuationRegex {
             return None;
         }
         let v1 = pattern.strip_prefix("(?V1)");
-        let pattern = v1.unwrap_or_else(||pattern.strip_prefix("(?V0)").unwrap_or(pattern));
-        if let Some(adapted) = fuzzy::adapt(pattern) {
-            if let Some(literal) = fuzzy::one_edit_literal(pattern) {
-                let combined = format!("(?:{literal})|{PUNCTUATION_PATTERN}");
-                if let Ok(regex) = Self::perl(&combined) {
-                    return Some(Self::Perl(regex));
-                }
-            }
-            return fuzzy::Rule::compile(adapted).map(Self::Fuzzy);
+        let pattern = v1.unwrap_or_else(|| pattern.strip_prefix("(?V0)").unwrap_or(pattern));
+        if fuzzy::adapt(pattern).is_some() {
+            let literal = fuzzy::one_edit_literal(pattern)?;
+            let combined = format!("(?:{literal})|{PUNCTUATION_PATTERN}");
+            return Self::compile_fancy(&combined, true);
         }
         let combined = format!("(?:{pattern})|{PUNCTUATION_PATTERN}");
         if v1.is_some() || PORTABLE.is_match(pattern) {
-            return Regex::new(&combined).map(Self::Regular)
-                .or_else(|_| fancy_regex::Regex::new(&combined).map(Self::Backtracking)).ok();
+            return Regex::new(&combined)
+                .map(Self::Regular)
+                .or_else(|_| Self::compile_fancy_result(&combined, true))
+                .ok();
         }
-        // Python's version-0 character classes treat && and -- literally.
-        // Empty substitutions remove no bytes. NOTEMPTY still tries the next
-        // alternative at the same offset, as regex.sub does after an empty match.
-        Self::perl(&combined).map(Self::Perl)
-            .or_else(|_|fancy_regex::Regex::new(&combined).map(Self::Backtracking)).ok()
+        // Python's version-0 character classes treat &&, --, ~~, and || literally.
+        // Empty substitutions remove no bytes and retry subsequent alternatives at
+        // the same offset, matching Python's regex.sub behavior.
+        let sanitized = sanitize_v0_char_classes(pattern);
+        let combined = format!("(?:{sanitized})|{PUNCTUATION_PATTERN}");
+        Self::compile_fancy(&combined, true)
     }
 
-    fn perl(pattern: &str) -> std::result::Result<pcre2::bytes::Regex, pcre2::Error> {
-        pcre2::bytes::RegexBuilder::new().utf(true).ucp(true).jit_if_available(true)
-            .build(&format!("(*NOTEMPTY){pattern}"))
+    pub(super) fn compile_raw(pattern: &str, case_sensitive: bool) -> Option<Self> {
+        let v1 = pattern.strip_prefix("(?V1)");
+        let inner = v1.unwrap_or_else(|| pattern.strip_prefix("(?V0)").unwrap_or(pattern));
+        let sanitized = if v1.is_some() {
+            Cow::Borrowed(inner)
+        } else {
+            Cow::Owned(sanitize_v0_char_classes(inner))
+        };
+        Self::compile_fancy(&sanitized, case_sensitive)
+    }
+
+    fn compile_fancy(pattern: &str, case_sensitive: bool) -> Option<Self> {
+        Self::compile_fancy_result(pattern, case_sensitive).ok()
+    }
+
+    fn compile_fancy_result(
+        pattern: &str,
+        case_sensitive: bool,
+    ) -> std::result::Result<Self, fancy_regex::Error> {
+        let build = |src: &str| {
+            fancy_regex::RegexBuilder::new(src)
+                .case_insensitive(!case_sensitive)
+                .build()
+        };
+        let regex = build(pattern)?;
+        let raw_branches = split_top_level_alts(pattern);
+        let branches = if raw_branches.len() > 1 {
+            raw_branches
+                .into_iter()
+                .filter_map(|branch| build(&branch).ok())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(Self::Backtracking { regex, branches })
     }
 
     pub(super) fn strip<'a>(&self, text: &'a str) -> Result<Cow<'a, str>> {
         Ok(match self {
             Self::Regular(regex) => regex.replace_all(text, ""),
-            Self::Backtracking(regex) => regex.try_replacen(text, 0, "")?,
-            Self::Fuzzy(rule) => rule.strip(text)?,
-            Self::Perl(regex) => {
-                let mut matches = regex.find_iter(text.as_bytes());
-                let Some(first) = matches.next().transpose()? else { return Ok(Cow::Borrowed(text)) };
-                let mut result = String::with_capacity(text.len());
-                let mut offset = 0;
-                for found in std::iter::once(Ok(first)).chain(matches) {
-                    let found = found?;
-                    result.push_str(text.get(offset..found.start()).ok_or("Punctuation split a Unicode character")?);
-                    offset = found.end();
-                }
-                result.push_str(text.get(offset..).ok_or("Punctuation split a Unicode character")?);
-                Cow::Owned(result)
-            }
+            Self::Backtracking { regex, branches } => strip_nonempty(regex, branches, text)?,
         })
     }
+}
+
+/// Escape Python regex v0 character-class operators (`&&`, `--`, `~~`, `||`) so
+/// Rust's regex syntax treats them as literal characters rather than set ops.
+fn sanitize_v0_char_classes(pattern: &str) -> String {
+    let bytes = pattern.as_bytes();
+    let mut out = String::with_capacity(pattern.len());
+    let mut i = 0;
+    let mut in_class = false;
+    let mut class_start = 0;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let ch = pattern[i..].chars().next().unwrap();
+        let len = ch.len_utf8();
+        if escaped {
+            out.push(ch);
+            escaped = false;
+            i += len;
+            continue;
+        }
+        if ch == '\\' {
+            out.push('\\');
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if !in_class {
+            if ch == '[' {
+                in_class = true;
+                class_start = i + 1;
+            }
+            out.push(ch);
+            i += len;
+            continue;
+        }
+        if ch == ']' && i > class_start && !(i == class_start + 1 && bytes.get(class_start) == Some(&b'^')) {
+            in_class = false;
+            out.push(']');
+            i += 1;
+            continue;
+        }
+        if i + 1 < bytes.len()
+            && bytes[i] == bytes[i + 1]
+            && matches!(bytes[i], b'&' | b'-' | b'~' | b'|')
+        {
+            let b = bytes[i] as char;
+            out.push('\\');
+            out.push(b);
+            out.push('\\');
+            out.push(b);
+            i += 2;
+            continue;
+        }
+        out.push(ch);
+        i += len;
+    }
+    out
+}
+
+fn unwrap_non_capturing_group(mut s: &str) -> &str {
+    loop {
+        if !s.starts_with("(?:") || !s.ends_with(')') {
+            return s;
+        }
+        let mut depth = 0usize;
+        let mut in_class = false;
+        let mut escaped = false;
+        let mut wraps_all = true;
+        for (idx, ch) in s.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '[' if !in_class => in_class = true,
+                ']' if in_class => in_class = false,
+                '(' if !in_class => depth += 1,
+                ')' if !in_class => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 && idx + 1 < s.len() {
+                        wraps_all = false;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if wraps_all && depth == 0 {
+            s = &s[3..s.len() - 1];
+        } else {
+            return s;
+        }
+    }
+}
+
+fn split_top_level_alts(pattern: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut queue = vec![pattern.to_owned()];
+    while let Some(item) = queue.pop() {
+        let s = unwrap_non_capturing_group(&item);
+        let mut depth = 0usize;
+        let mut in_class = false;
+        let mut escaped = false;
+        let mut last = 0usize;
+        let mut split = Vec::new();
+        for (idx, ch) in s.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '[' if !in_class => in_class = true,
+                ']' if in_class => in_class = false,
+                '(' if !in_class => depth += 1,
+                ')' if !in_class => depth = depth.saturating_sub(1),
+                '|' if !in_class && depth == 0 => {
+                    split.push(s[last..idx].to_owned());
+                    last = idx + 1;
+                }
+                _ => {}
+            }
+        }
+        if split.is_empty() {
+            parts.push(s.to_owned());
+        } else {
+            split.push(s[last..].to_owned());
+            for branch in split.into_iter().rev() {
+                queue.push(branch);
+            }
+        }
+    }
+    parts
+}
+
+fn strip_nonempty<'a>(
+    regex: &fancy_regex::Regex,
+    branches: &[fancy_regex::Regex],
+    text: &'a str,
+) -> Result<Cow<'a, str>> {
+    let mut result: Option<String> = None;
+    let mut offset = 0usize;
+    let mut pos = 0usize;
+    while pos <= text.len() {
+        let Some(found) = regex.find_from_pos(text, pos)? else {
+            break;
+        };
+        let (start, end) = if found.start() < found.end() {
+            (found.start(), found.end())
+        } else {
+            let mut alt = None;
+            for branch in branches {
+                if let Some(bm) = branch.find_from_pos(text, found.start())? {
+                    if bm.start() == found.start() && bm.end() > found.start() {
+                        alt = Some((bm.start(), bm.end()));
+                        break;
+                    }
+                }
+            }
+            if let Some(span) = alt {
+                span
+            } else {
+                if found.start() >= text.len() {
+                    break;
+                }
+                let ch = text[found.start()..].chars().next().unwrap();
+                pos = found.start() + ch.len_utf8();
+                continue;
+            }
+        };
+        let buf = result.get_or_insert_with(|| String::with_capacity(text.len()));
+        buf.push_str(&text[offset..start]);
+        offset = end;
+        pos = end;
+    }
+    Ok(match result {
+        Some(mut buf) => {
+            buf.push_str(&text[offset..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(text),
+    })
 }
 
 impl ReportCleaner {

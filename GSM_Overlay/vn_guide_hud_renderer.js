@@ -1,4 +1,13 @@
-window.vnGuide.onState(state => {
+function _t(key, vars, fallback) {
+  const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+  if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+  if (!vars) return fallback;
+  return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+}
+
+let lastState = null;
+
+function renderState(state) {
   const rawScale = Number(state.hudScale);
   const hudScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.min(1, Math.max(0.5, rawScale)) : 1;
   document.documentElement.style.setProperty('--hud-scale', String(hudScale));
@@ -9,22 +18,25 @@ window.vnGuide.onState(state => {
   card.dataset.displayStyle = state.displayStyle === 'text' ? 'text' : 'card';
   const headerEl = document.querySelector('header');
   if (headerEl) {
-    headerEl.title = card.dataset.displayStyle === 'card' ? 'Drag header to reposition VN Guide' : '';
+    headerEl.title = card.dataset.displayStyle === 'card'
+      ? _t('vnGuideHud.dragHeaderTitle', null, 'Drag header to reposition VN Guide')
+      : '';
   }
   card.dataset.kind = choiceLogged ? '' : state.kind;
   card.dataset.saveNotice = String(!choiceLogged && state.saveNotice === true);
   card.dataset.complete = String(!choiceLogged && state.complete === true);
   for (const id of ['progress', 'route', 'note']) el(id).hidden = choiceLogged;
   if (choiceLogged) {
-    el('status').textContent = 'VN Guide';
+    el('status').textContent = _t('vnGuideHud.title', null, 'VN Guide');
     // Clear all previous content, including hidden controls, so no future
     // instruction or route information is exposed by the confirmation.
     for (const id of ['progress', 'route', 'save-reminder', 'note', 'shortcut', 'next']) el(id).textContent = '';
     el('save-reminder').hidden = true;
-    el('instruction').textContent = `Choice ${state.loggedChoice} logged`;
-    el('instruction').lang = 'en';
+    el('instruction').textContent = _t('vnGuideHud.choiceLogged', { choice: state.loggedChoice }, 'Choice {choice} logged');
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    el('instruction').lang = i18n && typeof i18n.intlLocale === 'function' ? i18n.intlLocale() : 'en';
     document.querySelector('footer').hidden = true;
-    el('hide').title = 'Hide confirmation';
+    el('hide').title = _t('vnGuideHud.hideConfirmationTitle', null, 'Hide confirmation');
     el('next').disabled = true;
     el('next').title = '';
     return;
@@ -33,32 +45,76 @@ window.vnGuide.onState(state => {
   const saves = state.saveInstructions || [];
   const startIndex = state.startIndex ?? state.index;
   const endIndex = state.chainEndIndex ?? state.index;
-  el('status').textContent = state.saveNotice ? 'Next step: save' : state.complete ? 'Route complete' : state.kind === 'save' ? 'Save your game' : state.kind === 'load' ? 'Load your save' : state.detected ? 'Choice detected' : state.rememberedChoice ? 'Last detected choice' : 'Next guide step';
+  el('status').textContent = state.saveNotice
+    ? _t('vnGuideHud.statusSaveNotice', null, 'Next step: save')
+    : state.complete
+      ? _t('vnGuideHud.statusComplete', null, 'Route complete')
+      : state.kind === 'save'
+        ? _t('vnGuideHud.statusSave', null, 'Save your game')
+        : state.kind === 'load'
+          ? _t('vnGuideHud.statusLoad', null, 'Load your save')
+          : state.detected
+            ? _t('vnGuideHud.statusDetected', null, 'Choice detected')
+            : state.rememberedChoice
+              ? _t('vnGuideHud.statusRemembered', null, 'Last detected choice')
+              : _t('vnGuideHud.statusNextStep', null, 'Next guide step');
   el('progress').textContent = `${startIndex < endIndex ? `${startIndex + 1}–` : ''}${Math.min(endIndex + 1, state.total)} / ${state.total}`;
   el('route').textContent = state.routeTitle;
   el('instruction').textContent = state.saveNotice ? saves.join('\n') : state.complete ? 'おつかれさま！' : state.text;
   el('save-reminder').hidden = state.saveNotice || !saves.length;
-  el('save-reminder').textContent = saves.length && !state.saveNotice ? `Save before choosing: ${saves.join(' · ')}` : '';
+  el('save-reminder').textContent = saves.length && !state.saveNotice
+    ? _t('vnGuideHud.saveBeforeChoosing', { saves: saves.join(' · ') }, 'Save before choosing: {saves}')
+    : '';
   let note;
-  if (state.saveNotice) note = 'Save at your earliest convenience, ideally at the next choice.';
+  if (state.saveNotice) note = _t('vnGuideHud.noteSaveNotice', null, 'Save at your earliest convenience, ideally at the next choice.');
   else if (state.complete) note = state.nextRoute
-    ? `Continue to ${state.nextRoute.title}${state.nextHotkey ? ` · ${state.nextHotkey}` : ''}`
-    : 'You have reached the last route in this guide.';
-  else if (state.kind === 'save' || state.kind === 'load') note = 'Do this in the game, then press Done.';
-  else if (state.recoveredFrom != null) note = `Caught up from step ${state.recoveredFrom + 1}; ${saves.length ? 'save here before choosing. ' : ''}Back undoes this.`;
-  else if (state.chainEndIndex != null) note = 'Follow the instructions in order. Next advances past the whole group.';
-  else if (state.rememberedChoice) note = 'Waiting for a fresh scan. You can also advance manually.';
-  else if (saves.length) note = state.detected ? 'Save here, then choose this option in the game.' : state.tentative ? 'Save at the next choice. Back undoes the last advance if needed.' : 'At the next choice screen, save first, then choose this option.';
-  else note = state.tentative ? 'Advanced after the menu cleared. Back undoes this if needed.' : state.detected ? 'Choose this option in the game.' : 'Waiting for a choice screen. You can advance manually.';
-  el('note').textContent = state.error || (state.updateAvailable ? 'Guide update available. Reload in Overlay Settings → VN Guide.' : note);
+    ? (state.nextHotkey
+      ? _t('vnGuideHud.continueToWithHotkey', { route: state.nextRoute.title, hotkey: state.nextHotkey }, 'Continue to {route} · {hotkey}')
+      : _t('vnGuideHud.continueTo', { route: state.nextRoute.title }, 'Continue to {route}'))
+    : _t('vnGuideHud.noteLastRoute', null, 'You have reached the last route in this guide.');
+  else if (state.kind === 'save' || state.kind === 'load') note = _t('vnGuideHud.noteDoInGame', null, 'Do this in the game, then press Done.');
+  else if (state.recoveredFrom != null) note = saves.length
+    ? _t('vnGuideHud.noteCaughtUpSave', { step: state.recoveredFrom + 1 }, 'Caught up from step {step}; save here before choosing. Back undoes this.')
+    : _t('vnGuideHud.noteCaughtUp', { step: state.recoveredFrom + 1 }, 'Caught up from step {step}; Back undoes this.');
+  else if (state.chainEndIndex != null) note = _t('vnGuideHud.noteChain', null, 'Follow the instructions in order. Next advances past the whole group.');
+  else if (state.rememberedChoice) note = _t('vnGuideHud.noteRemembered', null, 'Waiting for a fresh scan. You can also advance manually.');
+  else if (saves.length) note = state.detected
+    ? _t('vnGuideHud.noteSaveDetected', null, 'Save here, then choose this option in the game.')
+    : state.tentative
+      ? _t('vnGuideHud.noteSaveTentative', null, 'Save at the next choice. Back undoes the last advance if needed.')
+      : _t('vnGuideHud.noteSaveNext', null, 'At the next choice screen, save first, then choose this option.');
+  else note = state.tentative
+    ? _t('vnGuideHud.noteTentative', null, 'Advanced after the menu cleared. Back undoes this if needed.')
+    : state.detected
+      ? _t('vnGuideHud.noteDetected', null, 'Choose this option in the game.')
+      : _t('vnGuideHud.noteWaiting', null, 'Waiting for a choice screen. You can advance manually.');
+  el('note').textContent = state.error || (state.updateAvailable
+    ? _t('vnGuideHud.updateAvailable', null, 'Guide update available. Reload in Overlay Settings → VN Guide.')
+    : note);
   document.querySelector('footer').hidden = state.saveNotice === true;
-  el('hide').title = state.saveNotice ? 'Dismiss this notice; the save reminder returns at the choice' : 'Hide this card; automatic mode shows it again at the next choice';
+  el('hide').title = state.saveNotice
+    ? _t('vnGuideHud.hideSaveNoticeTitle', null, 'Dismiss this notice; the save reminder returns at the choice')
+    : _t('vnGuideHud.hideCardTitle', null, 'Hide this card; automatic mode shows it again at the next choice');
   el('shortcut').textContent = state.nextHotkey;
   el('back').disabled = state.loading || (startIndex === 0 && state.recoveredFrom == null);
   el('next').disabled = state.loading || (state.complete && !state.nextRoute) || state.saveNotice;
-  el('next').textContent = state.complete && state.nextRoute ? `Continue to ${state.nextRoute.title}` : state.kind === 'save' || state.kind === 'load' ? 'Done' : 'Next';
+  el('next').textContent = state.complete && state.nextRoute
+    ? _t('vnGuideHud.continueTo', { route: state.nextRoute.title }, 'Continue to {route}')
+    : state.kind === 'save' || state.kind === 'load'
+      ? _t('vnGuideHud.done', null, 'Done')
+      : _t('vnGuideHud.next', null, 'Next');
   el('next').title = el('next').textContent;
+}
+
+window.vnGuide.onState(state => {
+  lastState = state;
+  renderState(state);
 });
+if (window.GSMOverlayI18n && typeof window.GSMOverlayI18n.onChange === 'function') {
+  window.GSMOverlayI18n.onChange(() => {
+    if (lastState) renderState(lastState);
+  });
+}
 for (const action of ['back', 'next', 'hide']) document.getElementById(action).addEventListener('click', () => window.vnGuide.command(action));
 
 (() => {

@@ -1724,6 +1724,7 @@ mod tests {
         );
         assert_eq!(prompt.text.matches(&current.text).count(), 1);
 
+        crate::ensure_tls_provider();
         let request = AiService::new(Client::new()).make_request(
             &AiConfig {
                 open_ai_model: "gpt-6-luna".into(),
@@ -1878,6 +1879,7 @@ mod tests {
             }
         });
 
+        crate::ensure_tls_provider();
         let svc = AiService::new(Client::new()).with_test_endpoints(
             Some(format!("http://{addr}")),
             None,

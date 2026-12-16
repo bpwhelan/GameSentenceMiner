@@ -588,7 +588,7 @@ mod tests {
             }
         };
         let replies = ready.as_ref().map(|(port, url, _)| -> Result<_, String> {
-            use tungstenite::{client, Message};
+            use tokio_tungstenite::tungstenite::{client, Message};
 
             let stream = std::net::TcpStream::connect((INPUT_SERVER_HOST, *port))
                 .map_err(|error| error.to_string())?;

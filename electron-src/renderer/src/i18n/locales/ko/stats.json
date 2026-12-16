@@ -1,0 +1,137 @@
+{
+  "loading": "통계 불러오는 중…",
+  "waiting": "GSM 통계를 불러오기를 기다리는 중…",
+  "stale": "통계를 새로고침하지 못했습니다. GSM이 재시도하는 동안 마지막으로 불러온 데이터를 표시합니다.",
+  "toolbar": {
+    "view": "통계 보기",
+    "desktop": "데스크톱",
+    "web": "웹 앱",
+    "temporary": "이 탭을 나갈 때까지 표시됩니다.",
+    "makeDefault": "기본값으로 설정",
+    "refresh": "통계 새로고침",
+    "openBrowser": "브라우저에서 열기"
+  },
+  "settings": {
+    "title": "통계 설정",
+    "defaultView": "통계 탭 기본 보기",
+    "desktopOption": "데스크톱 통계",
+    "desktopHint": "내장 개요, 히트맵 및 읽기 통계",
+    "webOption": "웹 앱",
+    "webHint": "이 탭 안에서 전체 통계 웹 앱 표시",
+    "webPage": "웹 앱 페이지"
+  },
+  "duration": {
+    "minutes": "{m}분",
+    "hours": "{h}시간",
+    "hoursMinutes": "{h}시간 {m}분"
+  },
+  "units": {
+    "perHour": "{value}/시간",
+    "characters": "{value}자"
+  },
+  "game": {
+    "current": "지금 읽는 중",
+    "lastPlayed": "마지막 플레이",
+    "none": "아직 게임이 없습니다. 읽기를 시작하면 현재 게임이 여기에 표시됩니다.",
+    "unknown": "알 수 없는 게임",
+    "completed": "완료됨",
+    "completion": "진행률",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "글자 수",
+    "time": "읽기 시간",
+    "speed": "속도",
+    "cards": "마이닝한 카드",
+    "started": "시작일",
+    "lastRead": "마지막으로 읽은 날",
+    "showMore": "더 보기",
+    "showLess": "접기",
+    "recent": "최근 30일"
+  },
+  "today": {
+    "title": "오늘",
+    "characters": "글자 수",
+    "time": "시간",
+    "speed": "속도",
+    "sessions": "세션"
+  },
+  "heatmap": {
+    "label": "읽기 활동",
+    "dayStreak": "일 연속",
+    "longest": "최장 기록",
+    "days": "{count}일",
+    "daysRead": "읽은 날",
+    "metric": "기준",
+    "pastYear": "최근 1년",
+    "older": "이전",
+    "newer": "최근",
+    "summaryPast": "최근 {weeks}주 동안 {count}일 읽음",
+    "summaryYear": "{year}년 동안 {count}일 읽음",
+    "less": "적음",
+    "more": "많음",
+    "cellTitle": "{date}: {chars}자 · {time}",
+    "cellEmpty": "{date}: 기록 없음"
+  },
+  "metric": {
+    "characters": "글자 수",
+    "time": "시간"
+  },
+  "range": {
+    "label": "기간",
+    "groupCalendar": "달력 기준",
+    "groupRolling": "최근 기간",
+    "today": "오늘",
+    "thisWeek": "이번 주",
+    "thisMonth": "이번 달",
+    "thisYear": "올해",
+    "week": "최근 7일",
+    "month": "최근 30일",
+    "year": "최근 365일",
+    "all": "전체 기간",
+    "custom": "날짜 선택",
+    "customOption": "사용자 지정 기간",
+    "from": "시작",
+    "to": "종료",
+    "titleToday": "오늘",
+    "titleThisWeek": "이번 주",
+    "titleThisMonth": "이번 달",
+    "titleThisYear": "올해",
+    "titleWeek": "최근 7일",
+    "titleMonth": "최근 30일",
+    "titleYear": "최근 365일",
+    "titleAll": "전체 기간",
+    "titleCustom": "{start} – {end}",
+    "empty": "이 기간에는 기록된 읽기 활동이 없습니다.",
+    "breakdownError": "세부 내역을 불러오지 못했습니다."
+  },
+  "cards": {
+    "characters": "글자 수",
+    "time": "읽기 시간",
+    "speed": "속도",
+    "speedSub": "시간당 글자 수",
+    "daysRead": "읽은 날",
+    "daysReadSub": "전체 {total}일 중",
+    "perReadDay": "읽은 날 하루 평균 {value}"
+  },
+  "charts": {
+    "perDay": "일별",
+    "perWeek": "주별",
+    "perMonth": "월별",
+    "speed": "속도",
+    "speedOverall": "전체 {value}/시간",
+    "timeOfDay": "시간대별",
+    "mostlyAround": "주로 {hour} 무렵",
+    "noHourly": "이 기간의 시간대별 데이터가 아직 없습니다.",
+    "today": "오늘",
+    "barTitle": "{label}: {value}"
+  },
+  "games": {
+    "title": "게임",
+    "count": "게임 {count}개",
+    "empty": "이 기간에 읽은 게임이 없습니다.",
+    "game": "게임",
+    "characters": "글자 수",
+    "time": "시간",
+    "speed": "속도",
+    "lastRead": "마지막으로 읽은 날"
+  }
+}

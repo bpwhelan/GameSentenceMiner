@@ -1,0 +1,20 @@
+{
+  "range": "{first} ～ {last}",
+  "title": "スクリーンショットを選択",
+  "hint": "フレームをクリックして使用します。Ctrl または Shift を押しながらクリックすると、複数のフレームを順番に選べます。",
+  "earlier": "← 前のフレーム",
+  "reset": "既定の位置に戻る",
+  "later": "次のフレーム →",
+  "error": "{message}",
+  "saving": "スクリーンショットを書き出しています…",
+  "loading": "フレームを読み込んでいます…",
+  "seconds": "{value}秒",
+  "order": "{number}. ",
+  "defaultFrame": "既定 · {time}",
+  "moveEarlier": "前に移動",
+  "moveLater": "後ろに移動",
+  "remove": "フレームを削除",
+  "clear": "選択を解除",
+  "cancel": "キャンセル",
+  "use": "選択したフレームを使用（{count}枚）"
+}

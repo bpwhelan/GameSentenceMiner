@@ -1,0 +1,37 @@
+{
+  "buildFromText": "Build a pattern from window title text",
+  "literalPlaceholder": "e.g. youtube",
+  "matchAnywhere": "Match anywhere",
+  "matchExactly": "Match exactly",
+  "startsWith": "Starts with",
+  "endsWith": "Ends with",
+  "title": "Automatic Scene Switching",
+  "description": "Switch OBS scenes from the foreground game window.",
+  "hook": {
+    "running": "Foreground hook running",
+    "starting": "Foreground hook starting",
+    "failed": "Foreground hook unavailable"
+  },
+  "collectionEnabled": "Enable automatic switching for this scene collection",
+  "migrationPending": "GSM is waiting to disable OBS's legacy auto scene switcher. Automatic switching is paused to avoid a conflict.",
+  "ruleEnabled": "Switch to this scene when its window is active",
+  "titlePattern": "Window title regular expression",
+  "titlePatternPlaceholder": ".*Game Title.*",
+  "executableName": "Executable name (optional)",
+  "executablePlaceholder": "game.exe",
+  "useCaptureSource": "Use Capture Source",
+  "testCurrent": "Test Current Window",
+  "save": "Save Rule",
+  "remove": "Remove Rule",
+  "status": {
+    "loadFailed": "Failed to load scene switching settings.",
+    "saveFailed": "Failed to save the scene switching rule.",
+    "saved": "Scene switching rule saved.",
+    "removed": "Scene switching rule removed.",
+    "noCaptureSource": "No compatible capture source was found for this scene.",
+    "sourceLoaded": "Loaded the current OBS capture source.",
+    "noForeground": "No foreground window is available yet.",
+    "matchesForeground": "The rule matches the current foreground window.",
+    "noForegroundMatch": "The rule does not match the current foreground window."
+  }
+}

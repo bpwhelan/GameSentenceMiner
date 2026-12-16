@@ -221,7 +221,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
             tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws/texthooker"))
                 .await
                 .map_err(|e| e.to_string())?;
-        feed.send(tungstenite::Message::text(
+        feed.send(tokio_tungstenite::tungstenite::Message::text(
             r#"{"event":"text_v2_snapshot_request"}"#,
         ))
         .await
@@ -250,7 +250,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
             .await
             .map_err(|e| e.to_string())?;
     socket
-        .send(tungstenite::Message::text(
+        .send(tokio_tungstenite::tungstenite::Message::text(
             json!({"type":"quick-action-request","action":"state","request_id":"smoke"})
                 .to_string(),
         ))
@@ -280,7 +280,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
         return Err(format!("Overlay and reader state disagree: {state}"));
     }
     socket
-        .send(tungstenite::Message::text(
+        .send(tokio_tungstenite::tungstenite::Message::text(
             r#"{"type":"get-live-stats-today","reason":"refresh"}"#,
         ))
         .await

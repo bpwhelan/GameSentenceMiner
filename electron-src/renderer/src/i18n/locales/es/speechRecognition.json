@@ -1,0 +1,77 @@
+{
+  "workspace": {
+    "capture": "Transcripción en vivo",
+    "captureHelp": "Captura los diálogos hablados del juego en la escena de OBS seleccionada.",
+    "advanced": "Avanzado",
+    "activity": "Registro de actividad",
+    "navigation": "Vistas de reconocimiento de voz",
+    "session": "Sesión de reconocimiento de voz",
+    "unsaved": "Cambios sin guardar",
+    "transcript": "Diálogo reconocido",
+    "clearText": "Borrar texto",
+    "interim": "Escuchando…",
+    "waiting": "Esperando diálogo del juego…",
+    "empty": "Inicia el reconocimiento de voz para ver los diálogos aquí.",
+    "forwarding": "Se aplican las reglas de procesamiento de texto de GSM a los diálogos reconocidos."
+  },
+  "title": "Reconocimiento de voz",
+  "subtitle": "Ejecuta el reconocimiento de voz para la escena actual de OBS y envía el diálogo reconocido a través del flujo de texto de GSM.",
+  "experimental": "Experimental · Solo Windows",
+  "loading": "Cargando espacio de reconocimiento de voz...",
+  "loadFailed": "No se pudieron cargar los ajustes de reconocimiento de voz.",
+  "scenesLoadFailed": "No se pudieron cargar las escenas de OBS.",
+  "sceneSwitchFailed": "No se pudo cambiar la escena activa de OBS.",
+  "scene": {
+    "title": "Escena",
+    "hint": "Elige la escena de OBS cuyo audio del juego debe reconocerse.",
+    "label": "Escena de OBS",
+    "refresh": "Actualizar",
+    "none": "No se encontraron escenas de OBS",
+    "savedPerScene": "Los ajustes siguientes se guardan solo para {scene}.",
+    "connectObs": "Conecta OBS para seleccionar una escena."
+  },
+  "engine": {
+    "title": "Reconocimiento",
+    "hint": "Configura el motor de reconocimiento usado cuando se inicia esta escena.",
+    "downloadHint": "El motor integrado puede descargar unos 358 MB y descomprimir unos 492 MB en el primer uso."
+  },
+  "backend": "Motor de reconocimiento",
+  "backendEmbedded": "Voz integrada (recomendado)",
+  "backendSapi": "Windows SAPI",
+  "language": "Idioma de reconocimiento",
+  "languageJapanese": "Japonés",
+  "languageEnglish": "Inglés",
+  "advanced": "Anulaciones avanzadas del entorno de ejecución",
+  "advancedHint": "Déjalos en blanco para usar el paquete de voz descargado por GSM y la detección automática.",
+  "modelPath": "Ruta del modelo",
+  "runtimePath": "Ruta del entorno de ejecución",
+  "licenseFile": "Archivo de licencia de voz integrada",
+  "automatic": "Automático",
+  "optional": "Opcional",
+  "save": "Guardar",
+  "saving": "Guardando...",
+  "savedForScene": "Ajustes de reconocimiento de voz guardados para {scene}.",
+  "saveFailed": "No se pudieron guardar los ajustes de reconocimiento de voz.",
+  "start": "Iniciar reconocimiento de voz",
+  "stop": "Detener reconocimiento de voz",
+  "startFailed": "No se pudo iniciar el reconocimiento de voz.",
+  "stopFailed": "No se pudo detener el reconocimiento de voz.",
+  "status": {
+    "idle": "Inactivo",
+    "starting": "Iniciando",
+    "running": "En ejecución",
+    "stopping": "Deteniendo",
+    "error": "Fallo"
+  },
+  "console": {
+    "title": "Registro de reconocimiento",
+    "hint": "Los mensajes de ejecución y el texto reconocido permanecen locales en esta sesión de la aplicación.",
+    "clear": "Limpiar",
+    "empty": "Inicia el reconocimiento de voz para ver aquí los registros de ejecución y el texto reconocido."
+  },
+  "footer": {
+    "noScene": "Ninguna escena seleccionada",
+    "runningHint": "El reconocimiento se detiene automáticamente al cambiar la escena de OBS.",
+    "idleHint": "Los ajustes son específicos de cada escena. Inicia el reconocimiento cuando estés listo."
+  }
+}

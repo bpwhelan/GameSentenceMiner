@@ -1159,7 +1159,7 @@ mod tests {
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",reply.len()).as_bytes()).await.unwrap();
             }
         });
-        let cache = JitenParseCache::new(reqwest::Client::new());
+        let cache = JitenParseCache::new(crate::test_http_client());
         let texts = vec![" 猫".into(), "犬𠮷".into()];
         let result = cache
             .parse_frame("overlay", &texts, "test-key", &endpoint)

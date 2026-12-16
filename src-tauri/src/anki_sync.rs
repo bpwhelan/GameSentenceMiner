@@ -509,7 +509,7 @@ mod tests {
             .unwrap();
         let lane = SyncLane::default();
         lane.connection(Some(8));
-        let client = reqwest::Client::new();
+        let client = crate::test_http_client();
         let sync = Sync {
             client: &client,
             request: Request {

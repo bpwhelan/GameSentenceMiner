@@ -670,6 +670,11 @@ fn dashboard_pages_and_reports_run_without_a_python_upstream() {
     )
     .unwrap();
     assert!(reports.read(Route::Dashboard, "").unwrap().is_some());
+    assert!(asset("/textfeed").is_some());
+    assert_eq!(
+        asset("/texthooker").unwrap().bytes,
+        asset("/textfeed").unwrap().bytes
+    );
     assert!(asset("/static/js/shared.js").unwrap().gzip.is_some());
     assert!(asset("/static/../templates/stats.html").is_none());
     assert!(Route::parse("/api/game/a%2fb/kanji-grid").is_none());

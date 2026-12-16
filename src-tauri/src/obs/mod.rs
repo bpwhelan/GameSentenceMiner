@@ -163,6 +163,7 @@ struct State {
     coordinate_clients: bool,
     launch_status: String,
     pid: Option<u32>,
+    child: Option<process::StartedProcess>,
     switcher: switcher::Switcher,
     runtime: runtime::Runtime,
     probe_enabled: bool,
@@ -680,18 +681,34 @@ impl Obs {
             }
         }
     }
-    fn running_pid(&self, paths: &config::Paths) -> Result<Option<u32>, String> {
-        let (executable, _) = match paths.launch_command(false) {
-            Ok(command) => command,
-            Err(_) => return Ok(None),
-        };
-        let remembered = self.0.state.lock().unwrap().pid.or_else(|| {
+    fn live_child_pid(&self) -> Option<u32> {
+        let mut state = self.0.state.lock().unwrap();
+        if let Some(child) = &state.child {
+            if child.is_alive() {
+                return Some(child.pid);
+            }
+            state.child = None;
+        }
+        None
+    }
+    fn remembered_pid(&self, paths: &config::Paths) -> Option<u32> {
+        self.0.state.lock().unwrap().pid.or_else(|| {
             std::fs::read_to_string(paths.base.join("obs_pid.txt"))
                 .ok()?
                 .trim()
                 .parse()
                 .ok()
-        });
+        })
+    }
+    fn running_pid(&self, paths: &config::Paths) -> Result<Option<u32>, String> {
+        if let Some(pid) = self.live_child_pid() {
+            return Ok(Some(pid));
+        }
+        let (executable, _) = match paths.launch_command(false) {
+            Ok(command) => command,
+            Err(_) => return Ok(None),
+        };
+        let remembered = self.remembered_pid(paths);
         process::find(&executable, remembered, config::local_server(&paths.settings()?))
     }
     pub(crate) async fn launch_on_startup(&self, app: &tauri::AppHandle) -> Result<(), String> {
@@ -732,8 +749,14 @@ impl Obs {
                 return Ok(json!({"status":"missing","error":error}));
             }
         };
-        let remembered = self.0.state.lock().unwrap().pid;
-        if let Some(pid) = process::find(&executable, remembered, config::local_server(&settings))? {
+        let existing_pid = match self.live_child_pid() {
+            Some(pid) => Some(pid),
+            None => {
+                let remembered = self.remembered_pid(&paths);
+                process::find(&executable, remembered, config::local_server(&settings))?
+            }
+        };
+        if let Some(pid) = existing_pid {
             let migration = self.migration_pending(&paths)?;
             if options["forceRestart"] != true
                 && (!migration || self.assert_idle(app).await.is_err())
@@ -754,9 +777,18 @@ impl Obs {
         if let Some(name) = executable.file_name().and_then(|name| name.to_str()) {
             // A separately opened OBS owns its own lifetime. Reuse its WebSocket
             // server without recording this PID as a process GSM should close.
-            let running = crate::process_probe::find_processes_by_exe(name).into_iter().find(|p| {
-                process::image_path(p.pid).is_some_and(|path| process::same_path(&path, &executable))
-            });
+            let is_obs_name = name.eq_ignore_ascii_case("obs");
+            let running = crate::process_probe::find_processes_by_exe(name)
+                .into_iter()
+                .find(|p| {
+                    process::image_path(p.pid).is_some_and(|path| {
+                        process::same_path(&path, &executable)
+                            || (is_obs_name
+                                && path
+                                    .to_string_lossy()
+                                    .ends_with(".app/Contents/MacOS/OBS"))
+                    })
+                });
             if let Some(process) = running {
                 self.0.state.lock().unwrap().launch_status = "already-running".into();
                 return Ok(json!({"status":"already-running","pid":process.pid}));
@@ -787,13 +819,15 @@ impl Obs {
                 args.push("--disable-updater".into());
             }
         }
-        let pid = process::start(&executable, &args)?;
-        config::atomic_write(&paths.base.join("obs_pid.txt"), pid.to_string().as_bytes())?;
+        let started = process::start(&executable, &args)?;
+        let pid = started.pid;
         {
             let mut state = self.0.state.lock().unwrap();
             state.pid = Some(pid);
+            state.child = Some(started);
             state.launch_status = "launched".into();
         }
+        config::atomic_write(&paths.base.join("obs_pid.txt"), pid.to_string().as_bytes())?;
         self.0.suspended.store(false, Ordering::SeqCst);
         Ok(json!({"status":"launched","pid":pid}))
     }
@@ -883,6 +917,7 @@ impl Obs {
         {
             let mut state = self.0.state.lock().unwrap();
             state.pid = None;
+            state.child = None;
             state.launch_status = "closed".into();
         }
         let _ = std::fs::remove_file(paths.base.join("obs_pid.txt"));

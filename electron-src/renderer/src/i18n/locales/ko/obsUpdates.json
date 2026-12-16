@@ -1,0 +1,26 @@
+{
+  "title": "OBS Studio",
+  "description": "GSM이 설치한 포터블 OBS를 관리합니다. 업데이트 시 OBS가 재시작되며 녹화 및 스트리밍이 끝날 때까지 대기합니다.",
+  "unknown": "확인 안 됨",
+  "custom": "GSM은 자체 포터블 OBS만 업데이트합니다. 현재 사용자 지정 OBS 설치 또는 연결을 사용 중입니다.",
+  "unsupported": "macOS 및 Linux에서는 시스템 설치 관리자를 통해 OBS를 관리하세요.",
+  "pinned": "GSM 검증 버전: {version}",
+  "target": "최신 안정 버전: {version}",
+  "automatic": "시작 시 OBS 자동 업데이트",
+  "automaticHelp": "기본값은 꺼짐입니다. 시작 시 한 번 확인하며 GSM의 버전 정책을 따르고, 녹화나 스트리밍 중에는 보류합니다. 업데이트 알림은 표시하지 않습니다.",
+  "update": "OBS 업데이트",
+  "updateTo": "{version}(으)로 업데이트",
+  "rollback": "OBS {version} 복원",
+  "backupHelp": "롤백을 위해 이전 OBS와 설정이 보관됩니다. 복원하면 이전 설정도 함께 복원되며 OBS 자동 업데이트가 꺼집니다.",
+  "progress": "OBS 다운로드 진행률",
+  "phase": {
+    "idle": "준비됨",
+    "checking": "OBS 확인 중…",
+    "downloading": "OBS 다운로드 및 검증 중…",
+    "extracting": "OBS 준비 중…",
+    "stopping": "OBS를 안전하게 종료하는 중…",
+    "installing": "OBS 설치 중…",
+    "validating": "업데이트된 OBS 연결 확인 중…",
+    "error": "OBS 업데이트 실패"
+  }
+}

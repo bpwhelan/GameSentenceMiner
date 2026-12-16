@@ -1,0 +1,37 @@
+{
+  "buildFromText": "ウィンドウタイトルの文字列からパターンを作成",
+  "literalPlaceholder": "例：youtube",
+  "matchAnywhere": "部分一致",
+  "matchExactly": "完全一致",
+  "startsWith": "前方一致",
+  "endsWith": "後方一致",
+  "title": "自動シーン切り替え",
+  "description": "前面のゲームウィンドウに応じてOBSシーンを切り替えます。",
+  "hook": {
+    "running": "前面ウィンドウフック実行中",
+    "starting": "前面ウィンドウフックを開始中",
+    "failed": "前面ウィンドウフックを利用できません"
+  },
+  "collectionEnabled": "このシーンコレクションの自動切り替えを有効にする",
+  "migrationPending": "OBSの旧自動シーン切り替えを無効化するのを待っています。競合を防ぐため自動切り替えは一時停止中です。",
+  "ruleEnabled": "対象のウィンドウがアクティブなとき、このシーンに切り替える",
+  "titlePattern": "ウィンドウタイトル正規表現",
+  "titlePatternPlaceholder": ".*ゲームタイトル.*",
+  "executableName": "実行ファイル名（任意）",
+  "executablePlaceholder": "game.exe",
+  "useCaptureSource": "キャプチャソースを使用",
+  "testCurrent": "現在のウィンドウをテスト",
+  "save": "ルールを保存",
+  "remove": "ルールを削除",
+  "status": {
+    "loadFailed": "シーン切り替え設定の読み込みに失敗しました。",
+    "saveFailed": "シーン切り替えルールの保存に失敗しました。",
+    "saved": "シーン切り替えルールを保存しました。",
+    "removed": "シーン切り替えルールを削除しました。",
+    "noCaptureSource": "このシーンに互換性のあるキャプチャソースが見つかりません。",
+    "sourceLoaded": "現在のOBSキャプチャソースを読み込みました。",
+    "noForeground": "前面ウィンドウはまだ利用できません。",
+    "matchesForeground": "ルールは現在の前面ウィンドウに一致します。",
+    "noForegroundMatch": "ルールは現在の前面ウィンドウに一致しません。"
+  }
+}

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use tauri::{AppHandle, Manager};
 use tokio::sync::broadcast;
-use tungstenite::{Message, Utf8Bytes};
+use tokio_tungstenite::tungstenite::{self, Message, Utf8Bytes};
 
 pub struct Endpoint(pub AppHandle);
 pub(super) struct Feed {

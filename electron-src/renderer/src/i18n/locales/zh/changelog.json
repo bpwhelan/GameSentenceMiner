@@ -1,0 +1,28 @@
+{
+  "title": "更新日志",
+  "versionRange": "{from} → {to}",
+  "loading": "正在加载发行说明...",
+  "empty": "此更新没有可用的发行说明。",
+  "imageAlt": "发行说明图片",
+  "youtubeVideo": "YouTube 视频",
+  "fallbackNote": "无法加载最新在线说明，当前显示内置的发行说明。",
+  "continue": "继续",
+  "close": "关闭",
+  "syncing": "正在同步后端...",
+  "settingChoice": {
+    "enabled": "已为此配置文件启用。",
+    "disabled": "已为此配置文件保持禁用。",
+    "error": "无法保存此设置选择。请在后端就绪后重试。"
+  },
+  "source": {
+    "loading": "加载中",
+    "bundled": "内置说明",
+    "remote": "最新说明"
+  },
+  "backend": {
+    "title": "正在更新 Python 后端",
+    "preparing": "正在准备后端同步...",
+    "completed": "后端同步完成。",
+    "failed": "后端同步失败。"
+  }
+}

@@ -9,7 +9,6 @@ use crate::pipeline::{Recognition, TextBox};
 use anyhow::{Context, Result, bail};
 use super::Pixels;
 use prost::Message;
-use rand::RngExt;
 
 const ENDPOINT: &str = "https://lensfrontend-pa.googleapis.com/v1/crupload";
 const PUBLIC_API_KEY: &str = "AIzaSyDr2UxVnv_U85AbhhY8XSHSIavUW0DC-sY";
@@ -203,6 +202,7 @@ pub struct Lens {
 
 impl Lens {
     pub fn new() -> Result<Self> {
+        gsm_downloads::ensure_tls_provider();
         Ok(Self {
             client: reqwest::blocking::Client::builder()
                 .timeout(std::time::Duration::from_secs(20))
@@ -251,14 +251,18 @@ impl Lens {
 }
 
 fn build_request(image_bytes: Vec<u8>, width: i32, height: i32, language: &str) -> ServerRequest {
-    let mut rng = rand::rng();
-    let analytics_id: [u8; 16] = rng.random();
+    let analytics_id = uuid::Uuid::new_v4().into_bytes();
+    let request_uuid = u64::from_ne_bytes(
+        uuid::Uuid::new_v4().as_bytes()[..8]
+            .try_into()
+            .expect("uuid slice has 8 bytes"),
+    );
 
     ServerRequest {
         objects_request: Some(ObjectsRequest {
             request_context: Some(RequestContext {
                 request_id: Some(RequestId {
-                    uuid: rng.random(),
+                    uuid: request_uuid,
                     sequence_id: 0,
                     image_sequence_id: 0,
                     analytics_id: analytics_id.to_vec(),

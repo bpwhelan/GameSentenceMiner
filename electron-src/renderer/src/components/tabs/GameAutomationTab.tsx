@@ -728,7 +728,7 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
       setDownloadUiByTool((current) => ({
         ...current,
         [tool]: {
-          message: `Preparing ${toolLabel} download...`,
+          message: t("launcher.status.downloadPreparingShort", { tool: toolLabel }),
           progress: null,
           stage: "preparing"
         }
@@ -778,12 +778,22 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
           setDownloadUiByTool((current) => ({
             ...current,
             [tool]: {
-              message: `Installed ${toolLabel}${versionLabel}.`,
+              message: t("launcher.status.downloadInstalled", {
+                tool: toolLabel,
+                version: versionLabel,
+                message: ""
+              }).trim(),
               progress: 1,
               stage: "finalize"
             }
           }));
-          setStatusMessage(`Installed ${toolLabel}${versionLabel}.${installMessage}`.trim());
+          setStatusMessage(
+            t("launcher.status.downloadInstalled", {
+              tool: toolLabel,
+              version: versionLabel,
+              message: installMessage
+            }).trim()
+          );
           return;
         }
 
@@ -793,51 +803,54 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
             [tool]: {
               message:
                 result.message ??
-                `No matching ${toolLabel} download was found in the latest release.`,
+                t("launcher.status.downloadNotFound", { tool: toolLabel }),
               progress: null,
               stage: "finalize"
             }
           }));
           setStatusMessage(
             result.message ??
-              `No matching ${toolLabel} download was found in the latest release. Opened releases page.`
+              t("launcher.status.downloadNotFoundOpened", { tool: toolLabel })
           );
           return;
         }
 
         if (result?.status === "canceled") {
+          const canceledMsg = t("launcher.status.downloadCanceled", { tool: toolLabel });
           setDownloadUiByTool((current) => ({
             ...current,
             [tool]: {
-              message: `Download canceled for ${toolLabel}.`,
+              message: canceledMsg,
               progress: null,
               stage: "finalize"
             }
           }));
-          setStatusMessage(`Download canceled for ${toolLabel}.`);
+          setStatusMessage(canceledMsg);
           return;
         }
 
+        const failedMsg = result?.message ?? t("launcher.status.downloadFailed", { tool: toolLabel });
         setDownloadUiByTool((current) => ({
           ...current,
           [tool]: {
-            message: result?.message ?? `Failed to install ${toolLabel}.`,
+            message: failedMsg,
             progress: null,
             stage: "finalize"
           }
         }));
-        setStatusMessage(result?.message ?? `Failed to install ${toolLabel}.`);
+        setStatusMessage(failedMsg);
       } catch (error) {
         console.error(`Failed to download/install ${toolLabel}:`, error);
+        const failedMsg = t("launcher.status.downloadFailed", { tool: toolLabel });
         setDownloadUiByTool((current) => ({
           ...current,
           [tool]: {
-            message: `Failed to install ${toolLabel}.`,
+            message: failedMsg,
             progress: null,
             stage: "finalize"
           }
         }));
-        setStatusMessage(`Failed to install ${toolLabel}.`);
+        setStatusMessage(failedMsg);
       } finally {
         setDownloadingTool(null);
       }

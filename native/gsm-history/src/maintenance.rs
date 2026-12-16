@@ -43,9 +43,9 @@ impl LineRemoval {
 
 fn strip_regex(tx: &Transaction<'_>, pattern: &str, case_sensitive: bool) -> Result<Option<Deleted>> {
     use crate::sessions::PunctuationRegex;
-    let Ok(regex) = pcre2::bytes::RegexBuilder::new().caseless(!case_sensitive)
-        .utf(true).ucp(true).jit_if_available(true).build(&format!("(*NOTEMPTY)(?:{pattern})")) else {return Ok(None)};
-    let matcher = PunctuationRegex::Perl(regex);
+    let Some(matcher) = PunctuationRegex::compile_raw(pattern, case_sensitive) else {
+        return Ok(None);
+    };
     let mut result = Deleted::default();
     tx.execute_batch("CREATE TEMP TABLE gsm_rewritten_lines(id TEXT PRIMARY KEY, text TEXT NOT NULL) WITHOUT ROWID")?;
     {

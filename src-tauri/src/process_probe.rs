@@ -226,7 +226,10 @@ pub fn find_processes_by_exe(exe_name: &str) -> Vec<MatchedProcess> {
         let Some(path) = process_executable_path(pid as u32) else {
             continue;
         };
-        if path.file_name() != Some(target) {
+        if !path.file_name().is_some_and(|name| {
+            name.to_string_lossy()
+                .eq_ignore_ascii_case(&target.to_string_lossy())
+        }) {
             continue;
         }
         let mut info = MaybeUninit::<libc::proc_taskinfo>::uninit();

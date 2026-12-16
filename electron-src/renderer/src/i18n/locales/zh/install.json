@@ -1,0 +1,33 @@
+{
+  "title": "正在安装 GSM",
+  "preparing": "正在准备设置...",
+  "steps": "{completed}/{total} 步骤",
+  "stages": {
+    "pythonSetup": "Python 设置",
+    "gsmBackend": "GSM 后端",
+    "obs": "OBS",
+    "ffmpeg": "FFmpeg",
+    "oneocr": "OneOCR",
+    "finalize": "完成"
+  },
+  "status": {
+    "done": "完成",
+    "completed": "已完成。",
+    "skipped": "已跳过",
+    "skippedDetail": "已跳过。",
+    "failed": "失败",
+    "failedDetail": "失败。",
+    "downloading": "下载中",
+    "working": "处理中",
+    "workingDetail": "处理中...",
+    "pending": "待处理",
+    "waiting": "等待中..."
+  },
+  "estimatedProgress": "预估进度 — 安装仍在进行中。",
+  "logs": "日志",
+  "waitingForLogs": "等待日志...",
+  "emptyLog": "（空）",
+  "retry": "重试",
+  "openLogs": "打开日志",
+  "quit": "退出"
+}

@@ -1,0 +1,639 @@
+{
+  "dictionary": {
+    "title": "Dictionary",
+    "reader": "Lookup reader",
+    "openReader": "Open {name} Settings",
+    "openJiten": "Open Jiten Reader Settings",
+    "browserImport": "Import from browser",
+    "owotanImport": "Export your dictionary collection and settings from Yomitan. In OwOtan settings, open Backup and import the dictionary collection first, then the settings file.",
+    "browserHint": "Find Yomitan and Hachidori profiles on this computer.",
+    "scan": "Find browser profiles",
+    "browse": "Choose profile folder",
+    "noSources": "No supported dictionary data found in the scanned profiles.",
+    "source": "Browser profile",
+    "chooseSource": "Select a source",
+    "sourceLabel": "{browser} · {profile} · {name}",
+    "customProfile": "Custom profile",
+    "importHint": "Close the source browser before importing. GSM will copy the data into a separate library and use it for {name} lookups.",
+    "importAction": "Import dictionaries and settings",
+    "firefoxHint": "For Firefox, export settings and the dictionary collection from the extension's backup screen, then open the matching reader's settings in GSM to import them.",
+    "useOriginal": "Use original {name} library",
+    "error": "Dictionary action failed. {message}"
+  },
+  "notifications": {
+    "title": "Notifications & sounds",
+    "description": "Choose how four groups of notifications announce themselves. Quiet confirmations work while GSM is in the tray.",
+    "volume": "Sound volume",
+    "volumeValue": "{volume}%",
+    "quietDefaults": "Use quiet defaults",
+    "delivery": "Delivery",
+    "sound": "Sound",
+    "preview": "Preview",
+    "deliveryFor": "Delivery for {event}",
+    "soundFor": "Sound for {event}",
+    "previewFor": "Preview {event}",
+    "loading": "Loading notification settings…",
+    "saving": "Saving…",
+    "autoSave": "Changes save automatically. Volume only affects GSM's confirmation sounds.",
+    "retry": "Retry",
+    "loadError": "Could not load notification settings.",
+    "saveError": "Could not save notification settings.",
+    "previewError": "Could not play the sound preview.",
+    "modes": {
+      "off": "Off",
+      "sound": "Sound only",
+      "banner": "Silent banner",
+      "both": "Banner + sound"
+    },
+    "sounds": {
+      "soft-ping": "Soft ping",
+      "bell": "Soft bell",
+      "bubble": "Bubble",
+      "wood": "Wood tap",
+      "glass": "Glass",
+      "success": "Success",
+      "ascending": "Rising tones",
+      "descending": "Falling tones",
+      "double-tap": "Double tap",
+      "chime": "Chime",
+      "pause-resume": "Falling / rising",
+      "marimba": "Marimba",
+      "sparkle": "Sparkle",
+      "low-knock": "Low knock"
+    },
+    "categories": {
+      "confirmation": "Confirmations",
+      "cardError": "Card errors",
+      "pauseResume": "Pause / resume",
+      "appAlert": "App alerts"
+    },
+    "categoryDescriptions": {
+      "confirmation": "Cards updated, audio or screenshots saved, and GSM ready. Unvoiced cards are normal.",
+      "cardError": "Card processing, media generation, or Anki upload failures. No voice detected is not an error.",
+      "pauseResume": "Pause or resume OCR and stats collection.",
+      "appAlert": "Other app errors, OBS warnings, and pending-review reminders."
+    },
+    "globalHint": "Applies to every game and profile. Configure notification sounds and banners here."
+  },
+  "python": {
+    "title": "Python & debug",
+    "description": "Environment details and recovery tools for troubleshooting GSM.",
+    "environment": "Environment",
+    "openLogs": "Open logs",
+    "version": "Python version",
+    "path": "Executable",
+    "pip": "pip",
+    "recovery": "Dependency recovery",
+    "resetHelp": "Restore GSM dependencies from the bundled lockfile. This stops and restarts the backend.",
+    "customHelp": "Install a specific package for troubleshooting. This changes the GSM Python environment and restarts the backend.",
+    "actionFailed": "Could not complete the request: {error}"
+  },
+  "resources": {
+    "title": "Resource usage",
+    "scope": "Live CPU and private RAM for GSM and its helpers. OBS and games are excluded.",
+    "measuring": "Measuring resource usage…",
+    "failed": "Could not measure resource usage. Retrying…",
+    "unavailable": "Unavailable",
+    "component": "Component",
+    "cpu": "CPU",
+    "memory": "Resident RAM",
+    "cpuValue": "{value}%",
+    "memoryValue": "{value} MiB",
+    "desktop": "GSM desktop",
+    "webview": "WebView2",
+    "backend": "Python backend",
+    "overlay": "Overlay helper",
+    "textHook": "Text hook",
+    "capture": "Capture and speech",
+    "total": "GSM total",
+    "commit": "Private commit",
+    "memoryScope": "Resident RAM is private memory currently in physical RAM. Private commit includes private memory Windows has committed, including pages outside RAM. WebView2 processes are included in the WebView2 subtotal.",
+    "process": {
+      "browser": "Browser process",
+      "gpu": "GPU process",
+      "renderer": "Page renderer",
+      "extension": "Extension renderer",
+      "utility": "Utility process",
+      "other": "Other WebView2 process",
+      "pid": "PID {value}"
+    },
+    "window": {
+      "overlay": "Overlay",
+      "overlaySettings": "Overlay settings",
+      "dictionaryController": "Dictionary controller",
+      "dictionarySearch": "Dictionary search",
+      "readerLookup": "Reader lookup"
+    },
+    "model": {
+      "title": "Loaded native models and dictionaries",
+      "empty": "No loaded models or dictionaries reported.",
+      "scope": "RAM estimates come from changes in the desktop process during loading. These resources are already part of the desktop process. A memory-mapped file can use shared pages, so its file size and resident RAM can differ.",
+      "name": "Model or dictionary",
+      "files": "File size",
+      "estimate": "RAM estimate",
+      "idle": "Idle",
+      "ocr": "OCR",
+      "vad": "Voice activity detection",
+      "dictionary": "Dictionary",
+      "mapped": "Memory-mapped",
+      "instances": "{value} instances",
+      "seconds": "{value} s",
+      "unloads": "Unloads when idle",
+      "persistent": "Stays loaded"
+    },
+    "extensions": {
+      "title": "Browser extensions",
+      "name": "Extension",
+      "status": "Status",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "empty": "No browser extensions installed in this profile.",
+      "unavailable": "The dictionary profile has no extension inventory available."
+    },
+    "dictionary": {
+      "inspect": "Inspect dictionary memory",
+      "failed": "Could not inspect Hachidori memory. Try again when the dictionary engine is ready.",
+      "heap": "Hachidori engine heap · {value}",
+      "lowRam": "Use less RAM by default · {value}",
+      "empty": "No dictionaries loaded.",
+      "residentHash": "Resident hash index",
+      "paged": "Read from disk",
+      "resident": "Kept in memory"
+    }
+  },
+  "gpu": {
+    "progress": {
+      "stopping": "Stopping GSM so its runtime can be updated…",
+      "installing": "Downloading and checking the selected runtime…",
+      "starting": "Waiting for GSM to reconnect…"
+    },
+    "unavailable": "GPU status is unavailable. Check that the GSM backend is running.",
+    "title": "GPU & performance",
+    "setup": "NVIDIA CUDA setup",
+    "intro": "Use NVIDIA’s CUDA Toolkit and cuDNN installers first. GSM finds their libraries automatically; Python library bundles are an optional fallback.",
+    "checks": {
+      "driver": "NVIDIA GPU / driver",
+      "cuda": "CUDA 12 runtime",
+      "cudnn": "cuDNN 9",
+      "onnx": "ONNX GPU runtime",
+      "whisper": "Whisper runtime"
+    },
+    "checking": "Checking…",
+    "available": "Available",
+    "missing": "Missing",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "downloadCuda": "Get CUDA Toolkit 12.9",
+    "downloadCudnn": "Get cuDNN 9",
+    "refresh": "Check again",
+    "installHint": "Choose Windows x86_64 for CUDA Toolkit 12.9, and CUDA 12 support in the cuDNN 9 installer. Your driver’s CUDA version alone does not mean these libraries are installed.",
+    "engines": "GPU use by engine",
+    "shared": "Shared across GSM profiles. Changes apply on the next scan or audio operation; an operation already running finishes on its current device.",
+    "names": {
+      "meiki": "MeikiOCR",
+      "firered": "FireRedVAD",
+      "whisper": "Whisper"
+    },
+    "help": {
+      "meiki": "Controls text detection and recognition for main OCR and the overlay.",
+      "firered": "CPU is the default for short clips. Enable GPU to compare on your machine.",
+      "whisper": "Uses CTranslate2 with float16 on GPU and int8 on CPU. Larger models are more likely to benefit."
+    },
+    "notLoaded": "Model not loaded",
+    "pending": "Change pending until next use",
+    "mixed": "Models loaded on both CPU and GPU",
+    "loadedGpu": "Loaded on GPU",
+    "loadedCpu": "Loaded on CPU",
+    "reasons": {
+      "ready": "GPU is ready",
+      "driver": "NVIDIA GPU / driver unavailable; using CPU",
+      "cuda": "CUDA 12 libraries missing or cannot load; using CPU",
+      "cudnn": "cuDNN 9 missing or cannot load; using CPU",
+      "onnx": "Install the ONNX GPU runtime below; using CPU",
+      "whisper": "Whisper runtime unavailable; using CPU",
+      "platform": "This CUDA setup currently supports Windows; using CPU"
+    },
+    "fallback": "GPU fallback: {error}",
+    "otherEngines": "Silero, ScreenAI, OneOCR and VOCR have no GSM CUDA switch. Remote AI, local AI servers and OBS manage their own acceleration.",
+    "enginePackage": "ONNX Runtime for MeikiOCR and FireRed",
+    "enginePackageHelp": "NVIDIA’s installers provide CUDA libraries. MeikiOCR and FireRed also need the GPU edition of ONNX Runtime. Whisper already includes GPU support. Package changes restart GSM’s Python processes.",
+    "installEngine": "Install / repair ONNX GPU runtime",
+    "removeEngine": "Use CPU ONNX Runtime",
+    "fallbackTitle": "Optional Python library fallback",
+    "fallbackHelp": "Use this only if NVIDIA’s system installers cannot be used. Downloads CUDA/cuDNN libraries into GSM’s Python environment as well as the ONNX GPU runtime. System libraries remain the first choice.",
+    "installLibraries": "Install bundled CUDA libraries",
+    "details": "Library locations and diagnostics",
+    "sources": {
+      "system": "NVIDIA / system installation",
+      "python": "Python package fallback"
+    },
+    "working": "Applying changes…",
+    "open": "Open GPU & performance",
+    "pythonHint": "GPU setup, engine switches and device status are in Settings → Desktop → General → GPU & performance."
+  },
+  "workspace": {
+    "desktopCategory": "Desktop",
+    "miningCategory": "Mining",
+    "brandHint": "Preferences & tools",
+    "general": "General",
+    "generalHelp": "Choose your appearance, language, and startup behavior.",
+    "layout": "Tabs & windows",
+    "layoutHelp": "Choose the tabs you use and how GSM works with game windows.",
+    "updatesHelp": "Manage desktop and backend updates in one place.",
+    "backupsHelp": "Keep automatic database copies or create a backup of selected data.",
+    "storageHelp": "Manage where GSM keeps your settings, database, and downloaded tools.",
+    "appearance": "Appearance",
+    "behavior": "Startup & behavior",
+    "moreSettings": "GSM & overlay settings",
+    "autoSave": "Desktop preferences save automatically.",
+    "searchPlaceholder": "Search all settings…",
+    "searchResults": "Search results",
+    "clearSearch": "Clear search",
+    "openSection": "Open section",
+    "navigation": "Settings sections",
+    "selectiveBackup": "Selective backup & restore",
+    "statsOverview": "Overview",
+    "statsReading": "Reading statistics",
+    "statsGoals": "Goals",
+    "statsAnki": "Anki statistics",
+    "statsSearch": "Search"
+  },
+  "hub": {
+    "findSetting": "Find a Setting",
+    "findDescription": "Search for what you want to change and GSM will open the right settings screen for you.",
+    "openGSMSettings": "Open Main GSM Settings",
+    "openOverlaySettings": "Open Overlay Settings",
+    "searchLabel": "Find Setting:",
+    "searchPlaceholder": "Try: anki fields, OBS password, OCR area, furigana hotkey, JPDB",
+    "searchHint": "Try everyday words, feature names, hotkeys, ports, field names, or tool names.",
+    "resultCount": "{count} result",
+    "resultCountPlural": "{count} results",
+    "noResults": "No matching settings found. Try broader words like anki, hotkey, overlay, OBS, or audio.",
+    "overlayNotAvailable": "Overlay settings could not be opened automatically. Start/connect the overlay first, or use its tray icon."
+  },
+  "desktop": {
+    "title": "Desktop App Settings",
+    "iconStyle": "Icon Style:",
+    "iconDefault": "Default",
+    "iconAnimeGirl": "Anime Girl",
+    "iconJacked": "Jacked",
+    "iconCursed": "Cursed",
+    "iconMetalSlime": "Metal Slime",
+    "iconAnimeGirlTray": "Anime Girl (Tray Icon Also)",
+    "iconJackedTray": "Jacked (Tray Icon Also)",
+    "iconCursedTray": "Cursed (Tray Icon Also)",
+    "iconMetalSlimeTray": "Metal Slime (Tray Icon Also)",
+    "iconRandom": "Random",
+    "iconRandomTray": "Random (Tray Icon Also)",
+    "theme": "Theme:",
+    "showTitlebarThemeButton": "Show quick theme button in title bar",
+    "showTitlebarThemeButtonHelp": "Show a button in the top bar to cycle through themes. You can also pick any theme directly from the list above.",
+    "disableSeasonalEffects": "Disable seasonal effects",
+    "seasonalEffectsHelp": "Turn off seasonal icons, theme accents, and decorations for all holidays. Your chosen theme stays saved.",
+    "themeGroupDark": "Dark",
+    "themeGroupLight": "Light",
+    "themeGroupHighContrast": "High Contrast",
+    "themeGsmDark": "GSM Dark (Default)",
+    "themeLight": "Light",
+    "themeDracula": "Dracula",
+    "themeNord": "Nord",
+    "themeCatppuccin": "Catppuccin Mocha",
+    "themeSolarizedDark": "Solarized Dark",
+    "themeSolarizedLight": "Solarized Light",
+    "themeHighContrast": "High Contrast",
+    "language": "Display Language (AI):",
+    "startMinimized": "Start Console Minimized:",
+    "runOverlayOnStartup": "Run Overlay on Startup:",
+    "runOverlayWithActiveGame": "Open and close overlay with active game:",
+    "quitOnWindowClose": "Exit GSM when closing the window:",
+    "windowCloseAction": "When closing the window:",
+    "windowCloseActionAsk": "Ask every time",
+    "windowCloseActionTray": "Minimize to system tray",
+    "windowCloseActionQuit": "Exit GSM",
+    "textCaptureWizard": "Show Text Capture Wizard after capture setup:"
+  },
+  "visibility": {
+    "title": "Visibility Settings",
+    "visibleTabs": "Visible Tabs:",
+    "tabGameSettings": "Game Automation",
+    "tabStats": "Stats",
+    "tabPython": "Python",
+    "tabConsole": "Console",
+    "statsTarget": "Stats Target:",
+    "statsView": "Default Stats View:"
+  },
+  "updates": {
+    "title": "Updates",
+    "autoUpdate": "Auto Update:",
+    "betaUpdates": "Beta Updates:",
+    "betaTooltip": "Receive beta updates from the develop branch. Only newer versions will be offered.",
+    "description": "Check both the backend package and the desktop app from here.",
+    "backend": "GameSentenceMiner Backend",
+    "electronApp": "Electron App",
+    "desktopApp": "Desktop app",
+    "current": "Current: {version}",
+    "latest": "Latest: {version}",
+    "channel": "Channel: {channel}",
+    "upToDate": "Up to date",
+    "manualBranch": "Manual branch tracking",
+    "lastChecked": "Last checked: {time}",
+    "checkForUpdates": "Check for Updates",
+    "checking": "Checking...",
+    "viewReleaseNotes": "View Release Notes",
+    "loadingReleaseNotes": "Loading Notes...",
+    "releaseNotesUnavailable": "Release notes are not available for the selected update.",
+    "updateNow": "Update Now",
+    "updating": "Updating...",
+    "unknown": "Unknown",
+    "readyToInstall": "Ready to install",
+    "loadFailed": "Failed to load update status.",
+    "checkFailed": "Failed to check for updates."
+  },
+  "backup": {
+    "title": "Backup and Restore",
+    "automatic": {
+      "title": "Automatic Database Backups",
+      "description": "Create one compressed database snapshot per day. Automatic backups are opt-in and the newest 2 are kept by default.",
+      "enabled": "Enable automatic database backups",
+      "retentionCount": "Number of backups to keep",
+      "directory": "Backup folder",
+      "defaultDirectory": "Default: backup/database next to the GSM database",
+      "chooseDirectory": "Choose Folder...",
+      "useDefaultDirectory": "Use Default Folder",
+      "restartHint": "Changes apply the next time the GSM backend starts."
+    },
+    "description": "Back up GSM settings, overlay/Yomitan storage, OBS settings, the GSM database, and OCR configs without temp files or caches.",
+    "selectionHint": "Choose what to include when creating or restoring a backup.",
+    "selectAtLeastOne": "Select at least one item to back up or restore.",
+    "categories": {
+      "all": "All",
+      "database": "Database",
+      "settings": "Settings",
+      "pythonSettings": "Python Settings",
+      "desktopSettings": "Desktop App Settings",
+      "overlaySettings": "Overlay Settings",
+      "sceneConfig": "Scenes Config",
+      "ocrConfigs": "OCR Configs",
+      "obsConfig": "OBS Scenes and Config",
+      "textHookSettings": "Text Hook Settings",
+      "windowLayouts": "Window and Mining Layouts",
+      "yomitan": "Yomitan Data",
+      "customizations": "Scripts and Customizations",
+      "plugins": "Python Plugins",
+      "agentScripts": "Agent Scripts",
+      "userScripts": "User Scripts"
+    },
+    "operationCreate": "Backup",
+    "operationRestore": "Restore",
+    "progressSummary": "{operation}: {phase}",
+    "progressPercent": "{percent}%",
+    "progressFile": "File: {file}",
+    "progressCount": "{completed} / {total} files",
+    "progress": {
+      "scanning": "Scanning files...",
+      "archiving": "Writing archive...",
+      "extracting": "Extracting archive...",
+      "stoppingObs": "Stopping OBS...",
+      "stoppingPython": "Stopping Python processes...",
+      "restoring": "Restoring files...",
+      "restartingPython": "Restarting Python backend...",
+      "done": "Done",
+      "error": "Failed"
+    },
+    "create": "Create Backup...",
+    "creating": "Creating Backup...",
+    "restore": "Restore Backup...",
+    "restoring": "Restoring Backup...",
+    "created": "Backup created: {path} ({count} files)",
+    "restored": "Backup restored.",
+    "restoredRestart": "Backup restored. Restart GSM to load the restored settings.",
+    "cancelled": "Backup action cancelled.",
+    "failed": "Backup action failed: {error}",
+    "unknownError": "Unknown error"
+  },
+  "dataFolder": {
+    "title": "Data Folder",
+    "intro": "Choose where GSM keeps your settings, database, logs, and downloaded tools. Changing this folder restarts GSM.",
+    "database": "Database: {path}",
+    "locationFile": "Where this choice is saved",
+    "locationHint": "A small data_dir.json file in your home .config/GameSentenceMiner folder remembers this location, even if you delete the original AppData folder. You can still edit its dataDir path manually while GSM is closed. Keep this file when cleaning up old data.",
+    "description": "GSM configs, desktop app settings, overlay settings, and the database are copied. Chromium session/storage and Yomitan data are not copied; export your Yomitan dictionaries before changing folders and import them afterward. No source files are deleted.",
+    "current": "Current folder: {path}",
+    "original": "Original AppData folder: {path}",
+    "loading": "Loading...",
+    "change": "Change Data Folder...",
+    "changing": "Changing Data Folder...",
+    "restore": "Use Original AppData Folder",
+    "restoring": "Returning to Original AppData Folder...",
+    "restoreHint": "Returning uses the data already in the original folder. Changes from the current custom folder will not be copied, and the custom folder will remain untouched.",
+    "cancelled": "Data folder change cancelled.",
+    "restoreCancelled": "Return to the original AppData folder cancelled.",
+    "failed": "Failed to change data folder: {error}",
+    "restoreFailed": "Failed to return to the original AppData folder: {error}",
+    "loadFailed": "Failed to load the current data folder: {error}",
+    "unknownError": "Unknown error",
+    "progress": {
+      "validating": "Preparing to change the data folder...",
+      "copying": "Copying GSM configs and database...",
+      "finalizing": "Setting the new data folder...",
+      "done": "Data folder updated. Restarting..."
+    }
+  },
+  "catalog": {
+    "openTextProcessing": "Open Text Processing",
+    "desktopDictionary": {
+      "label": "Dictionary",
+      "description": "Select a dictionary reader or import dictionaries and settings from a browser profile."
+    },
+    "desktopNotifications": {
+      "label": "Notifications & sounds",
+      "description": "Choose quiet sounds, silent banners, or no notification for each event."
+    },
+    "desktopPython": {
+      "label": "Python & debug",
+      "description": "Inspect the Python environment, reset dependencies, or install a package for debugging."
+    },
+    "desktopGpu": {
+      "label": "GPU & performance",
+      "description": "Use NVIDIA’s CUDA Toolkit and cuDNN installers first. GSM finds their libraries automatically; Python library bundles are an optional fallback."
+    },
+    "alreadyOnScreen": "Already on this screen",
+    "openGSMSettings": "Open Main GSM Settings",
+    "openOverlaySettings": "Open Overlay Settings",
+    "locationElectron": "This screen",
+    "locationPython": "Main GSM settings",
+    "locationOverlay": "Overlay settings",
+    "desktopAppearance": {
+      "label": "Desktop app appearance and startup",
+      "description": "Change desktop app visuals, tray icons, and startup behavior."
+    },
+    "desktopTabs": {
+      "label": "Desktop tabs and stats",
+      "description": "Show or hide desktop tabs, including Speech Recognition, and choose the default stats page."
+    },
+    "desktopUpdates": {
+      "label": "Updates and beta releases",
+      "description": "Control update checks and whether beta builds are offered.",
+      "notes": "Some update changes take effect next launch."
+    },
+    "desktopBackups": {
+      "label": "Settings and database backups",
+      "description": "Create selective backups, restore them, and configure automatic database copies."
+    },
+    "desktopDataFolder": {
+      "label": "Data folder location",
+      "description": "Move GSM data to another drive or return it to the original AppData folder.",
+      "notes": "Changing the data folder restarts the app."
+    },
+    "keySettings": {
+      "label": "Key Settings",
+      "description": "Main setup, connection ports, and the most important first-run settings.",
+      "notes": "Connections are global. Mining preferences follow the selected profile or game."
+    },
+    "general": {
+      "label": "General",
+      "description": "Input sources, startup behavior, languages, ports, and general automation.",
+      "notes": "Saved per GSM profile."
+    },
+    "features": {
+      "label": "Features",
+      "description": "Configure optional conveniences, tokenization, Longplay recording, and game pausing.",
+      "notes": "Game muting is Windows-only; tokenization and process pausing are experimental."
+    },
+    "paths": {
+      "label": "Paths and exported media",
+      "description": "Choose replay and output folders and control exported-media cleanup.",
+      "notes": "Saved per GSM profile."
+    },
+    "discord": {
+      "label": "Discord Rich Presence",
+      "description": "Publish the current game to Discord and configure privacy and inactivity rules.",
+      "notes": "Saved in the main GSM settings."
+    },
+    "textProcessing": {
+      "label": "Text filtering and replacement",
+      "description": "Clean incoming text with filters, regular expressions, and replacement rules.",
+      "notes": "Applied before text is logged or sent to the overlay."
+    },
+    "anki": {
+      "label": "Anki",
+      "description": "Configure AnkiConnect, note fields, updates, and media overwrite behavior.",
+      "notes": "Saved per GSM profile."
+    },
+    "ankiConfirmation": {
+      "label": "Anki confirmation dialog",
+      "description": "Configure the card-confirmation window, auto-accept timer, and audio choices.",
+      "notes": "Saved per GSM profile."
+    },
+    "ankiFieldGrouping": {
+      "label": "Anki field grouping",
+      "description": "Merge new mining context into duplicate Anki notes and choose grouped fields.",
+      "notes": "Used when exact duplicate words are found in the same note type."
+    },
+    "ankiTags": {
+      "label": "Anki tags",
+      "description": "Add custom, game, parent, and unvoiced tags to mined cards.",
+      "notes": "Saved per GSM profile."
+    },
+    "screenshot": {
+      "label": "Screenshot",
+      "description": "Adjust screenshot format, timing, and animated capture options.",
+      "notes": "Saved per GSM profile."
+    },
+    "audio": {
+      "label": "Audio",
+      "description": "Configure audio extraction, format, re-encoding, paths, and external editing.",
+      "notes": "Saved per GSM profile."
+    },
+    "voiceDetection": {
+      "label": "Voice detection (VAD)",
+      "description": "Choose speech-detection models and tune trimming, pre-roll, fallback, and inference behavior.",
+      "notes": "Saved per GSM profile."
+    },
+    "hotkeys": {
+      "label": "Main GSM hotkeys",
+      "description": "Assign global shortcuts for text intake, captured-window audio, playback, scans, and screenshots.",
+      "notes": "These are desktop-wide GSM shortcuts, separate from overlay bindings."
+    },
+    "obs": {
+      "label": "OBS",
+      "description": "OBS game captures, recording, and related capture behavior.",
+      "notes": "Saved per GSM profile."
+    },
+    "ai": {
+      "label": "AI and Translation",
+      "description": "Configure cloud and local AI providers, models, API keys, and translation output.",
+      "notes": "Saved per GSM profile."
+    },
+    "aiPrompts": {
+      "label": "AI translation prompts",
+      "description": "Edit canned and custom instructions used for translation and dialogue context.",
+      "notes": "Saved per GSM profile."
+    },
+    "gsmCloud": {
+      "label": "GSM Cloud",
+      "description": "Configure GSM Cloud authentication and translation models.",
+      "notes": "This tab can be hidden when GSM Cloud preview features are unavailable."
+    },
+    "gsmOverlayCapture": {
+      "label": "Overlay capture",
+      "description": "Set the OCR engine, capture region, and how scan results are combined.",
+      "notes": "Available in the Capture tab of Overlay Settings."
+    },
+    "advanced": {
+      "label": "Advanced",
+      "description": "Configure network ports, capture, and polling.",
+      "notes": "Most users will not need this often."
+    },
+    "experimental": {
+      "label": "Experimental game pausing",
+      "description": "Pause and resume the active game during overlay, Text Feed, or gamepad interaction.",
+      "notes": "Experimental; executable safety rules apply."
+    },
+    "tokenization": {
+      "label": "Tokenization",
+      "description": "Tokenize captured lines for word and kanji frequency features.",
+      "notes": "Experimental; may use significant CPU, memory, and disk space."
+    },
+    "profiles": {
+      "label": "Profiles",
+      "description": "Create, copy, delete, and switch between GSM profiles.",
+      "notes": "Profiles save different setups for different games."
+    },
+    "overlayDisplay": {
+      "label": "Overlay display, interaction, and hotkeys",
+      "description": "Control Push to Show, visibility, startup behavior, window focus, offsets, and shortcuts.",
+      "notes": "Saved in the overlay window itself."
+    },
+    "overlayReadingStats": {
+      "label": "Overlay reading stats and Pomodoro",
+      "description": "Choose overlay session metrics, goals, indicators, layout, and Pomodoro timing.",
+      "notes": "Found under Reading, Stats & Jiten in Overlay Settings."
+    },
+    "overlayFuriganaTokenization": {
+      "label": "Furigana, pinyin, and tokenization",
+      "description": "Style readings and choose the Sudachi, Yomitan, Jiten, or JPDB tokenizer backend.",
+      "notes": "Found under Reading, Stats & Jiten in Overlay Settings."
+    },
+    "overlayTranslation": {
+      "label": "Overlay translation and reader tools",
+      "description": "Translation requests, reader tools, Yomitan, and Text Feed options.",
+      "notes": "Saved in the overlay window itself."
+    },
+    "overlayOcr": {
+      "label": "Overlay OCR and capture",
+      "description": "Choose an OCR engine, monitor, region, scaling, scan schedule, and result pipeline.",
+      "notes": "Found under Capture / OCR in Overlay Settings."
+    },
+    "overlayGamepad": {
+      "label": "Overlay gamepad navigation",
+      "description": "Controller navigation, tokenizer backends, keyboard toggle, and input testing.",
+      "notes": "Saved in the overlay window itself."
+    },
+    "overlayProfilesSystem": {
+      "label": "Overlay profiles and system",
+      "description": "Use per-profile overlay settings and inspect or override platform-specific behavior.",
+      "notes": "Found under System in Overlay Settings."
+    }
+  }
+}

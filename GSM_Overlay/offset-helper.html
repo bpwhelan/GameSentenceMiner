@@ -3,26 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Offset Helper</title>
+  <title data-i18n="offsetHelper.title">Offset Helper</title>
   <link rel="stylesheet" href="offset-helper.css">
 </head>
 <body>
-  <button id="toggleHudButton" class="hud-toggle" type="button" aria-expanded="true">
+  <button id="toggleHudButton" class="hud-toggle" type="button" aria-expanded="true" data-i18n="offsetHelper.hidePanel">
     Hide Panel
   </button>
 
-  <aside id="controlPanel" class="control-panel" aria-label="Offset calibration controls">
+  <aside id="controlPanel" class="control-panel" aria-label="Offset calibration controls" data-i18n-aria-label="offsetHelper.controlPanelAriaLabel">
     <div class="panel-header">
-      <p class="panel-eyebrow">Linux Offset Helper</p>
-      <h1>Align the bright overlay text to the game text underneath.</h1>
-      <p id="helperStatus" class="helper-status">
+      <p class="panel-eyebrow" data-i18n="offsetHelper.eyebrow">Linux Offset Helper</p>
+      <h1 data-i18n="offsetHelper.heading">Align the bright overlay text to the game text underneath.</h1>
+      <p id="helperStatus" class="helper-status" data-i18n="offsetHelper.statusWaiting">
         Waiting for live OCR text. Leave this helper open and trigger text capture in your game.
       </p>
     </div>
 
     <div class="offset-grid">
       <label class="offset-field" for="offsetXInput">
-        <span class="offset-field__label">X Offset</span>
+        <span class="offset-field__label" data-i18n="offsetHelper.xOffset">X Offset</span>
         <span class="offset-field__input-row">
           <input id="offsetXInput" type="number" inputmode="decimal" step="1">
           <span class="offset-field__unit">px</span>
@@ -31,7 +31,7 @@
       </label>
 
       <label class="offset-field" for="offsetYInput">
-        <span class="offset-field__label">Y Offset</span>
+        <span class="offset-field__label" data-i18n="offsetHelper.yOffset">Y Offset</span>
         <span class="offset-field__input-row">
           <input id="offsetYInput" type="number" inputmode="decimal" step="1">
           <span class="offset-field__unit">px</span>
@@ -40,64 +40,66 @@
       </label>
     </div>
 
-    <div class="stats-row" aria-label="Calibration status">
+    <div class="stats-row" aria-label="Calibration status" data-i18n-aria-label="offsetHelper.statsAriaLabel">
       <div class="stat-card">
-        <span class="stat-card__label">Detected Boxes</span>
+        <span class="stat-card__label" data-i18n="offsetHelper.detectedBoxes">Detected Boxes</span>
         <strong id="boxCountDisplay" class="stat-card__value">0</strong>
       </div>
       <div class="stat-card">
-        <span class="stat-card__label">Display Size</span>
+        <span class="stat-card__label" data-i18n="offsetHelper.displaySize">Display Size</span>
         <strong id="viewportDisplay" class="stat-card__value">0 x 0</strong>
       </div>
     </div>
 
-    <section class="nudge-panel" aria-label="Nudge controls">
+    <section class="nudge-panel" aria-label="Nudge controls" data-i18n-aria-label="offsetHelper.nudgeAriaLabel">
       <div class="section-title-row">
-        <h2>Nudge</h2>
-        <span class="section-subtitle">Arrow keys work anywhere outside the number fields.</span>
+        <h2 data-i18n="offsetHelper.nudgeTitle">Nudge</h2>
+        <span class="section-subtitle" data-i18n="offsetHelper.nudgeSubtitle">Arrow keys work anywhere outside the number fields.</span>
       </div>
 
       <div class="nudge-grid">
         <span></span>
-        <button type="button" class="nudge-button" data-dx="0" data-dy="-1" aria-label="Move up">↑</button>
+        <button type="button" class="nudge-button" data-dx="0" data-dy="-1" aria-label="Move up" data-i18n-aria-label="offsetHelper.moveUp">↑</button>
         <span></span>
-        <button type="button" class="nudge-button" data-dx="-1" data-dy="0" aria-label="Move left">←</button>
-        <button type="button" class="nudge-button nudge-button--center" id="resetButton" aria-label="Reset offset">Reset</button>
-        <button type="button" class="nudge-button" data-dx="1" data-dy="0" aria-label="Move right">→</button>
+        <button type="button" class="nudge-button" data-dx="-1" data-dy="0" aria-label="Move left" data-i18n-aria-label="offsetHelper.moveLeft">←</button>
+        <button type="button" class="nudge-button nudge-button--center" id="resetButton" aria-label="Reset offset" data-i18n-aria-label="offsetHelper.resetAriaLabel" data-i18n="offsetHelper.reset">Reset</button>
+        <button type="button" class="nudge-button" data-dx="1" data-dy="0" aria-label="Move right" data-i18n-aria-label="offsetHelper.moveRight">→</button>
         <span></span>
-        <button type="button" class="nudge-button" data-dx="0" data-dy="1" aria-label="Move down">↓</button>
+        <button type="button" class="nudge-button" data-dx="0" data-dy="1" aria-label="Move down" data-i18n-aria-label="offsetHelper.moveDown">↓</button>
         <span></span>
       </div>
 
-      <p class="nudge-hint">
+      <p class="nudge-hint" data-i18n="offsetHelper.nudgeHint">
         Arrow keys = 1px. Shift + Arrow = 10px. Enter or Ctrl+S saves. R resets. Esc cancels.
       </p>
     </section>
 
     <div class="panel-actions">
-      <button id="cancelButton" type="button" class="action-button action-button--secondary">Cancel</button>
-      <button id="saveButton" type="button" class="action-button action-button--primary">Save Offset</button>
+      <button id="cancelButton" type="button" class="action-button action-button--secondary" data-i18n="offsetHelper.cancel">Cancel</button>
+      <button id="saveButton" type="button" class="action-button action-button--primary" data-i18n="offsetHelper.saveOffset">Save Offset</button>
     </div>
 
-    <section class="text-preview" aria-label="Detected text preview">
+    <section class="text-preview" aria-label="Detected text preview" data-i18n-aria-label="offsetHelper.previewAriaLabel">
       <div class="section-title-row">
-        <h2>Detected Text</h2>
-        <span id="previewMeta" class="section-subtitle">Waiting for text...</span>
+        <h2 data-i18n="offsetHelper.detectedTextTitle">Detected Text</h2>
+        <span id="previewMeta" class="section-subtitle" data-i18n="offsetHelper.previewMetaWaiting">Waiting for text...</span>
       </div>
-      <pre id="previewText" class="preview-text">Waiting for live OCR text...</pre>
+      <pre id="previewText" class="preview-text" data-i18n="offsetHelper.previewTextWaiting">Waiting for live OCR text...</pre>
     </section>
   </aside>
 
-  <main id="stage" class="stage" tabindex="0" aria-label="Offset calibration canvas">
+  <main id="stage" class="stage" tabindex="0" aria-label="Offset calibration canvas" data-i18n-aria-label="offsetHelper.stageAriaLabel">
     <div id="emptyState" class="empty-state">
-      <p class="empty-state__title">No live OCR text yet</p>
-      <p class="empty-state__copy">
+      <p class="empty-state__title" data-i18n="offsetHelper.emptyTitle">No live OCR text yet</p>
+      <p class="empty-state__copy" data-i18n="offsetHelper.emptyCopy">
         Leave this helper open and trigger text capture in your game. New OCR text will appear here automatically.
       </p>
     </div>
     <div id="overlayLayer" class="overlay-layer" aria-hidden="true"></div>
   </main>
 
+  <script src="./locales/bundle.js"></script>
+  <script src="./i18n.js"></script>
   <script src="offset-helper.js"></script>
 </body>
 </html>

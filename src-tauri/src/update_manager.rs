@@ -1063,34 +1063,46 @@ fn open_in_app_update_dialog(app: &tauri::AppHandle) {
 }
 
 pub fn tray_update_menu_label(app: &tauri::AppHandle) -> String {
+    let locale = crate::i18n::current_locale();
     let Some(mgr) = app.try_state::<UpdateManager>() else {
-        return "Update GSM".to_owned();
+        return crate::i18n::t_for(locale, "tray.update.idle");
     };
     let status = mgr.get_app_update_status(app);
-    tray_update_menu_label_for_status(&status)
+    tray_update_menu_label_for_status_in_locale(&status, locale)
 }
 
 pub fn tray_update_menu_label_for_status(status: &AppUpdateStatus) -> String {
+    tray_update_menu_label_for_status_in_locale(status, "en")
+}
+
+pub fn tray_update_menu_label_for_status_in_locale(
+    status: &AppUpdateStatus,
+    locale: &str,
+) -> String {
     if status.installing {
-        "Restarting to Update...".to_owned()
+        crate::i18n::t_for(locale, "tray.update.installing")
     } else if status.downloaded {
         match status
             .downloaded_version
             .as_deref()
             .or(status.latest_version.as_deref())
         {
-            Some(ver) => format!("Restart to Update (v{ver})"),
-            None => "Restart to Update".to_owned(),
+            Some(ver) => {
+                crate::i18n::t_vars_for(locale, "tray.update.downloadedVersion", &[("version", ver)])
+            }
+            None => crate::i18n::t_for(locale, "tray.update.downloaded"),
         }
     } else if status.downloading {
-        "Downloading Update...".to_owned()
+        crate::i18n::t_for(locale, "tray.update.downloading")
     } else if status.update_available {
         match status.latest_version.as_deref() {
-            Some(ver) => format!("Update Available (v{ver})"),
-            None => "Update Available".to_owned(),
+            Some(ver) => {
+                crate::i18n::t_vars_for(locale, "tray.update.availableVersion", &[("version", ver)])
+            }
+            None => crate::i18n::t_for(locale, "tray.update.available"),
         }
     } else {
-        "Update GSM".to_owned()
+        crate::i18n::t_for(locale, "tray.update.idle")
     }
 }
 

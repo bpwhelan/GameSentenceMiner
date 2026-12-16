@@ -640,7 +640,7 @@ pub(super) async fn page(
     let path = req.uri().path();
     let head = req.method() == Method::HEAD;
     if let Some(target) = match path {
-        "/" => Some("/texthooker"),
+        "/" => Some("/textfeed"),
         "/database" => Some("/tools"),
         _ => None,
     } {
@@ -658,6 +658,7 @@ pub(super) async fn page(
         let cache = if path.ends_with(".css") || path.ends_with(".js") {
             "no-cache, no-store, must-revalidate"
         } else if path.starts_with("/api/")
+            || path == "/textfeed"
             || path == "/texthooker"
             || path.ends_with(".webmanifest")
         {

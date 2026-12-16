@@ -20,6 +20,13 @@
 (function (global) {
   "use strict";
 
+  function _t(key, vars, fallback) {
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  }
+
   // --- Pure hotkey helpers (extracted verbatim from settings.html) ---
 
   function splitHotkeyParts(hotkey) {
@@ -46,7 +53,7 @@
 
   function getMouseHotkeyHoldWarning(hotkey, manualModeType) {
     return isMouseHotkey(hotkey) && normalizeManualModeType(manualModeType) !== "toggle"
-      ? MOUSE_HOLD_WARNING
+      ? _t("manualMode.mouseHoldWarning", null, MOUSE_HOLD_WARNING)
       : "";
   }
 
@@ -138,6 +145,7 @@
       !hotkey ||
       hotkey.trim() === "" ||
       hotkey === "Press keys..." ||
+      hotkey === _t("manualMode.pressKeys", null, "Press keys...") ||
       hotkey === "Add a modifier key (Ctrl, Alt, Shift)"
     ) {
       return false;
@@ -205,20 +213,22 @@
   function computeManualHotkeyStatus({ hotkey, manualModeType, runtimeState = {}, platform } = {}) {
     const predictedBackend = predictManualHotkeyBackend(hotkey || "");
     const backend = runtimeState.backend || predictedBackend;
-    const backendLabel = backend === "input_server" ? "Input Server" : "Electron";
+    const backendLabel = backend === "input_server"
+      ? _t("manualMode.backendInputServer", null, "Input Server")
+      : _t("manualMode.backendElectron", null, "Electron");
     const type = normalizeManualModeType(manualModeType);
     const waylandPortal = runtimeState.backendReason?.startsWith("wayland-portal");
 
-    let statusText = `Backend: ${backendLabel}`;
+    let statusText = _t("manualMode.statusBackend", { backend: backendLabel }, "Backend: {backend}");
     if (backend === "electron" && predictedBackend !== "electron") {
-      statusText = "Backend: Electron (pending reconfiguration)";
+      statusText = _t("manualMode.statusElectronPending", null, "Backend: Electron (pending reconfiguration)");
     } else if (backend === "input_server" && waylandPortal) {
-      statusText = "Backend: Wayland Portal";
+      statusText = _t("manualMode.statusWaylandPortal", null, "Backend: Wayland Portal");
     } else if (backend === "input_server" && runtimeState.backendReason === "electron-registration-failed") {
-      statusText = "Backend: Input Server (Electron registration fallback)";
+      statusText = _t("manualMode.statusInputServerFallback", null, "Backend: Input Server (Electron registration fallback)");
     }
     if (backend === "electron" && type !== "toggle") {
-      statusText += " | Hold detection is best-effort";
+      statusText = _t("manualMode.statusWithHoldBestEffort", { status: statusText }, "{status} | Hold detection is best-effort");
     }
 
     let platformWarning = "";
@@ -226,24 +236,47 @@
 
     if (backend === "input_server") {
       if (platform === "darwin") {
-        platformWarning = "Input-server manual hotkeys on macOS require Accessibility permission.";
+        platformWarning = _t(
+          "manualMode.warningMacosAccessibility",
+          null,
+          "Input-server manual hotkeys on macOS require Accessibility permission."
+        );
       } else if (waylandPortal) {
         platformWarning = runtimeState.assignedHotkey
-          ? `Desktop shortcut: ${runtimeState.assignedHotkey}`
-          : "GSM requests this shortcut through the desktop portal when Push to Show is enabled.";
+          ? _t("manualMode.warningWaylandAssigned", { hotkey: runtimeState.assignedHotkey }, "Desktop shortcut: {hotkey}")
+          : _t(
+              "manualMode.warningWaylandPortal",
+              null,
+              "GSM requests this shortcut through the desktop portal when Push to Show is enabled."
+            );
         if (isModifierOnlyHotkey(hotkey)) {
-          platformWarning += " Wayland shortcuts need a regular key. Try Shift+Space or F8.";
+          platformWarning += " " + _t(
+            "manualMode.warningWaylandRegularKey",
+            null,
+            "Wayland shortcuts need a regular key. Try Shift+Space or F8."
+          );
         }
       } else if (platform === "linux") {
-        platformWarning = "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.";
+        platformWarning = _t(
+          "manualMode.warningLinuxBestEffort",
+          null,
+          "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks."
+        );
       }
     } else if (backend === "electron" && type !== "toggle") {
-      platformWarning =
-        "Electron hold mode uses repeat/watchdog release detection because global shortcuts do not expose key-up.";
+      platformWarning = _t(
+        "manualMode.warningElectronHold",
+        null,
+        "Electron hold mode uses repeat/watchdog release detection because global shortcuts do not expose key-up."
+      );
     }
 
     if (backend === "input_server" && (runtimeState.keyboardAvailable === false || runtimeState.keyboardError)) {
-      runtimeWarning = runtimeState.keyboardError || "Input-server keyboard listener unavailable.";
+      runtimeWarning = runtimeState.keyboardError || _t(
+        "manualMode.warningInputServerUnavailable",
+        null,
+        "Input-server keyboard listener unavailable."
+      );
     }
 
     return {
@@ -258,7 +291,7 @@
 
   function attachHotkeyCapture(input, options = {}) {
     const {
-      placeholder = "Press keys...",
+      placeholder: customPlaceholder = null,
       showCtrlWarning = false,
       warningElement = null,
       onValidate = null,
@@ -268,13 +301,16 @@
 
     if (!input) return;
 
+    const getPlaceholder = () => customPlaceholder || _t("manualMode.pressKeys", null, "Press keys...");
     let isCapturing = false;
     let previousValue = input.value;
+    let activePlaceholder = getPlaceholder();
 
     input.addEventListener("focus", (event) => {
       isCapturing = true;
       previousValue = event.target.value;
-      event.target.value = placeholder;
+      activePlaceholder = getPlaceholder();
+      event.target.value = activePlaceholder;
       event.target.classList.add("capturing-hotkey");
     });
 
@@ -282,7 +318,7 @@
       isCapturing = false;
       event.target.classList.remove("capturing-hotkey");
 
-      if (event.target.value === placeholder || event.target.value.trim() === "") {
+      if (event.target.value === activePlaceholder || event.target.value.trim() === "") {
         event.target.value = previousValue;
         if (onStatus) onStatus();
         return;
@@ -296,7 +332,11 @@
         previousValue = event.target.value;
         if (onValidate) onValidate(event.target.value);
       } else {
-        alert("Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.");
+        alert(_t(
+          "manualMode.invalidHotkeyAlert",
+          null,
+          "Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift."
+        ));
         event.target.value = previousValue;
       }
       if (onStatus) onStatus();
@@ -316,7 +356,7 @@
     });
 
     input.addEventListener("keyup", (event) => {
-      if (isCapturing && event.target.value !== placeholder) {
+      if (isCapturing && event.target.value !== activePlaceholder) {
         if (showCtrlWarning && warningElement) {
           updateCtrlWarning(event.target.value, warningElement);
         }
@@ -377,53 +417,53 @@
     "Use regular keyboard keys for best compatibility";
 
   const CARD_HTML = `
-    <h4>Push to Show</h4>
+    <h4 data-i18n="manualMode.heading">Push to Show</h4>
     <label>
-      <span class="label-text">
+      <span class="label-text" data-i18n-lead="manualMode.enabledLabel">
         Manual Mode (Enabled)
-        <div class="hotkey-info">Activate with the hotkey or by entering gamepad/keyboard navigation.</div>
+        <div class="hotkey-info" data-i18n="manualMode.enabledInfo">Activate with the hotkey or by entering gamepad/keyboard navigation.</div>
       </span>
       <input type="checkbox" id="manualMode" />
     </label>
     <label>
-      <span class="label-text">Push to Show Type</span>
+      <span class="label-text" data-i18n="manualMode.typeLabel">Push to Show Type</span>
       <select id="manualModeType">
-        <option value="hold">Hold (press and hold to show)</option>
-        <option value="hybrid">Hybrid (hold to show, keep open until the last lookup closes)</option>
-        <option value="toggle">Toggle (press once to show, press again to hide)</option>
+        <option value="hold" data-i18n="manualMode.typeHold">Hold (press and hold to show)</option>
+        <option value="hybrid" data-i18n="manualMode.typeHybrid">Hybrid (hold to show, keep open until the last lookup closes)</option>
+        <option value="toggle" data-i18n="manualMode.typeToggle">Toggle (press once to show, press again to hide)</option>
       </select>
     </label>
     <label>
-      <span class="label-text">
+      <span class="label-text" data-i18n-lead="manualMode.inactiveBehaviorLabel">
         Inactive Behavior
-        <div class="hotkey-info">Hide text and navigation highlights until activation, or keep text visible with interaction disabled. Leaving navigation restores this behavior unless the manual hotkey is still active.</div>
+        <div class="hotkey-info" data-i18n="manualMode.inactiveBehaviorInfo">Hide text and navigation highlights until activation, or keep text visible with interaction disabled. Leaving navigation restores this behavior unless the manual hotkey is still active.</div>
       </span>
       <select id="manualModeInactiveBehavior">
-        <option value="hide-overlay">Hide overlay until activation</option>
-        <option value="disable-interaction">Keep overlay visible, disable interaction</option>
+        <option value="hide-overlay" data-i18n="manualMode.inactiveHideOverlay">Hide overlay until activation</option>
+        <option value="disable-interaction" data-i18n="manualMode.inactiveDisableInteraction">Keep overlay visible, disable interaction</option>
       </select>
     </label>
     <label class="sub-option" id="manualModeDisableInteractionFocusOverlayLabel">
-      <span class="label-text">Focus Overlay on Activate</span>
+      <span class="label-text" data-i18n="manualMode.focusOverlayLabel">Focus Overlay on Activate</span>
       <input type="checkbox" id="manualModeDisableInteractionFocusOverlay" />
     </label>
     <div id="manual-hotkey-platform-warning" class="hotkey-info ctrl-warning" style="display: none;"></div>
     <div id="manual-hotkey-runtime-warning" class="hotkey-info ctrl-warning" style="display: none;"></div>
     <div id="manual-hotkey-mouse-hold-warning" class="hotkey-info ctrl-warning" style="display: none;"></div>
     <label>
-      <span class="label-text">
+      <span class="label-text" data-i18n-lead="manualMode.hotkeyLabel">
         Hotkey
-        <div class="hotkey-info">Click input and press a key or Mouse4/Mouse5 (modifiers optional). <span id="manualHotkeyBackendStatus">Backend: Electron</span></div>
-        <div id="ctrl-warning" class="hotkey-info ctrl-warning" style="display: none;">Warning: Ctrl key may interfere with game controls (text skipping)</div>
+        <div class="hotkey-info" data-i18n-lead="manualMode.hotkeyInfo">Click input and press a key or Mouse4/Mouse5 (modifiers optional). <span id="manualHotkeyBackendStatus">Backend: Electron</span></div>
+        <div id="ctrl-warning" class="hotkey-info ctrl-warning" style="display: none;" data-i18n="manualMode.ctrlWarning">Warning: Ctrl key may interfere with game controls (text skipping)</div>
       </span>
       <div class="input-container">
-        <input type="text" id="showHotkey" value="Shift + Space" title="${HOTKEY_INPUT_TITLE.replace(/"/g, "&quot;").replace(/\n/g, "&#10;")}" />
+        <input type="text" id="showHotkey" value="Shift + Space" title="${HOTKEY_INPUT_TITLE.replace(/"/g, "&quot;").replace(/\n/g, "&#10;")}" data-i18n-title="manualMode.hotkeyInputTitle" />
       </div>
     </label>
     <label>
-      <span class="label-text">
+      <span class="label-text" data-i18n-lead="manualMode.requireGameFocusLabel">
         Require Game Focus for All Push to Show Hotkeys
-        <span class="hotkey-info">When off, only modifier-only shortcuts like Shift or Ctrl+Alt require game focus.</span>
+        <span class="hotkey-info" data-i18n="manualMode.requireGameFocusInfo">When off, only modifier-only shortcuts like Shift or Ctrl+Alt require game focus.</span>
       </span>
       <input type="checkbox" id="requireGameFocusForPushToShow" checked />
     </label>
@@ -431,16 +471,21 @@
 
   function renderInto(container, options = {}) {
     if (!container) return;
-    const { intro = "" } = options;
-    const introHtml = intro ? `<div class="shared-setting-note">${intro}</div>` : "";
+    const { intro = "", introKey = "" } = options;
+    const introAttr = introKey ? ` data-i18n="${introKey}"` : "";
+    const introHtml = intro ? `<div class="shared-setting-note"${introAttr}>${intro}</div>` : "";
     container.innerHTML = introHtml + CARD_HTML;
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.apply === "function") {
+      i18n.apply(container);
+    }
   }
 
   // --- High-level mount: render + wire controls (used by the recommendation window) ---
 
   function mount(container, options = {}) {
-    const { initial = {}, runtimeState = {}, platform, onChange = () => {}, intro = "" } = options;
-    renderInto(container, { intro });
+    const { initial = {}, runtimeState = {}, platform, onChange = () => {}, intro = "", introKey = "" } = options;
+    renderInto(container, { intro, introKey });
 
     const get = (id) => container.querySelector(`#${id}`);
     const manualMode = get("manualMode");
@@ -538,6 +583,14 @@
       });
     }
 
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    const unsubscribeLocale = i18n && typeof i18n.onChange === "function"
+      ? i18n.onChange(() => {
+          if (typeof i18n.apply === "function") i18n.apply(container);
+          applyStatus();
+        })
+      : null;
+
     return {
       applyValues(partial = {}) {
         if (!partial) return;
@@ -564,6 +617,9 @@
       setRuntimeState(state = {}) {
         runtime = { ...runtime, ...state };
         applyStatus();
+      },
+      destroy() {
+        if (unsubscribeLocale) unsubscribeLocale();
       },
     };
   }

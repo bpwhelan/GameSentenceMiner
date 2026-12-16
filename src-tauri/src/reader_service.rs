@@ -17,12 +17,10 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::sync::Mutex as AsyncMutex;
 
 pub const LOOKUP_PAGE_LABEL: &str = "gsm-reader-lookup";
 pub const DICTIONARY_SEARCH_LABEL: &str = "gsm-dictionary-search";
-pub const LEGACY_PREFS_LABEL: &str = "gsm-legacy-prefs";
 
 #[derive(Default)]
 pub struct ReaderState {
@@ -391,13 +389,11 @@ pub async fn reader_request(
     }
 }
 
-pub fn reader_copy(app: &AppHandle, text: &str) -> Result<Value, String> {
+pub fn reader_copy(_app: &AppHandle, text: &str) -> Result<Value, String> {
     if text.encode_utf16().count() > 1_000_000 {
         return Err("Invalid clipboard text.".into());
     }
-    app.clipboard()
-        .write_text(text)
-        .map_err(|e| e.to_string())?;
+    crate::clipboard::write_text(text)?;
     Ok(Value::Null)
 }
 
@@ -544,73 +540,6 @@ pub async fn attach_home_dictionary(app: &AppHandle, label: &str) -> Result<Valu
     Ok(Value::Null)
 }
 
-#[allow(dead_code)]
-pub async fn preserve_home_preferences(
-    app: &AppHandle,
-    window: &WebviewWindow,
-) -> Result<(), String> {
-    let url_str = format!(
-        "{}/renderer/__gsm_migration__.html",
-        crate::assets::origin()
-    );
-    let parsed = url::Url::parse(&url_str).map_err(|e| e.to_string())?;
-    window.navigate(parsed.clone()).map_err(|e| e.to_string())?;
-    for _ in 0..40 {
-        if let Ok(v) = evaluate_raw(
-            app,
-            window,
-            "Boolean(localStorage.getItem('gsm-shared-reader-profile-v1'))",
-        )
-        .await
-        {
-            if v.as_bool() == Some(true) {
-                return Ok(());
-            }
-            if v.as_bool() == Some(false) {
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
-    if let Some(prev) = app.get_webview_window(LEGACY_PREFS_LABEL) {
-        destroy_reader_window(app, &prev).await?;
-    }
-    let prev = WebviewWindowBuilder::new(app, LEGACY_PREFS_LABEL, WebviewUrl::External(parsed))
-        .title("GSM Profile Transfer")
-        .inner_size(1.0, 1.0)
-        .visible(false)
-        .skip_taskbar(true)
-        .disable_drag_drop_handler()
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let token = uuid::Uuid::new_v4().to_string();
-    app.state::<crate::desktop_state::DesktopState>()
-        .register_window_with_token(LEGACY_PREFS_LABEL, "desktop", token);
-
-    let copy_res = async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        let saved = evaluate_raw(
-            app,
-            &prev,
-            "Object.fromEntries(Object.entries(localStorage))",
-        )
-        .await
-        .unwrap_or_else(|_| json!({}));
-        let script = format!(
-            "(() => {{ for (const [key, value] of Object.entries({})) {{ if (localStorage.getItem(key) === null) localStorage.setItem(key, value); }} localStorage.setItem('gsm-shared-reader-profile-v1', '1'); }})()",
-            saved
-        );
-        let _ = evaluate_raw(app, window, &script).await?;
-        Ok::<(), String>(())
-    }
-    .await;
-
-    let _ = prev.destroy();
-    copy_res
-}
-
 pub async fn lookup_reader_dictionary(app: &AppHandle, text: &str) -> Result<Value, String> {
     if text.trim().is_empty() || text.encode_utf16().count() > 200 {
         return Err("Select up to 200 characters to look up.".into());
@@ -727,6 +656,7 @@ pub async fn open_reader_dictionary(
             .title("GSM · Dictionary")
             .inner_size(700.0, 720.0)
             .min_inner_size(420.0, 320.0)
+            .accept_first_mouse(true)
             .visible(false),
         )
         .on_navigation(move |target| {
@@ -1101,7 +1031,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
                                 let summary = dictionaries.find(item => (matches(item, recommendation, language)
                                     || item.title === known[recommendation.downloadUrl]) && item.importSuccess !== false);
                                 if (!summary) {{
-                                    const response = await fetch(recommendation.downloadUrl, {{ signal: AbortSignal.timeout(120000) }});
+                                    const response = await fetch(recommendation.downloadUrl, {{ signal: AbortSignal.timeout(300000) }});
                                     if (!response.ok) throw new Error(`Dictionary download failed (${{response.status}}). Retry or import it from settings.`);
                                     const limit = 256 * 1024 * 1024;
                                     if (Number(response.headers.get('content-length')) > limit) throw new Error('Dictionary download exceeds 256 MiB. Import it from settings.');

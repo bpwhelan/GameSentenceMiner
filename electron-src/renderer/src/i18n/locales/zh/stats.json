@@ -1,0 +1,137 @@
+{
+  "loading": "正在加载统计数据…",
+  "waiting": "正在等待 GSM 统计数据加载…",
+  "stale": "无法刷新统计数据。在 GSM 继续重试期间显示上次加载的数据。",
+  "toolbar": {
+    "view": "统计视图",
+    "desktop": "桌面端",
+    "web": "网页应用",
+    "temporary": "离开此标签页前保持显示。",
+    "makeDefault": "设为默认",
+    "refresh": "刷新统计",
+    "openBrowser": "在浏览器中打开"
+  },
+  "settings": {
+    "title": "统计设置",
+    "defaultView": "打开“统计”标签页时默认显示",
+    "desktopOption": "桌面端统计",
+    "desktopHint": "内置概览、热力图和阅读统计",
+    "webOption": "网页应用",
+    "webHint": "在此标签页中显示完整的统计网页应用",
+    "webPage": "网页应用页面"
+  },
+  "duration": {
+    "minutes": "{m} 分钟",
+    "hours": "{h} 小时",
+    "hoursMinutes": "{h} 小时 {m} 分"
+  },
+  "units": {
+    "perHour": "{value}/时",
+    "characters": "{value} 字"
+  },
+  "game": {
+    "current": "正在阅读",
+    "lastPlayed": "上次游玩",
+    "none": "尚无游戏记录。开始阅读后，当前游戏会显示在这里。",
+    "unknown": "未知游戏",
+    "completed": "已完成",
+    "completion": "完成度",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "字数",
+    "time": "阅读时长",
+    "speed": "阅读速度",
+    "cards": "已制卡片",
+    "started": "开始于",
+    "lastRead": "最近阅读",
+    "showMore": "显示更多",
+    "showLess": "收起",
+    "recent": "最近 30 天"
+  },
+  "today": {
+    "title": "今天",
+    "characters": "字数",
+    "time": "时长",
+    "speed": "速度",
+    "sessions": "会话数"
+  },
+  "heatmap": {
+    "label": "阅读活跃度",
+    "dayStreak": "天连续阅读",
+    "longest": "最长记录",
+    "days": "{count} 天",
+    "daysRead": "阅读天数",
+    "metric": "统计指标",
+    "pastYear": "过去一年",
+    "older": "更早",
+    "newer": "更新",
+    "summaryPast": "过去 {weeks} 周内共阅读 {count} 天",
+    "summaryYear": "{year} 年共阅读 {count} 天",
+    "less": "少",
+    "more": "多",
+    "cellTitle": "{date}：{chars} 字 · {time}",
+    "cellEmpty": "{date}：无阅读记录"
+  },
+  "metric": {
+    "characters": "字数",
+    "time": "时长"
+  },
+  "range": {
+    "label": "日期范围",
+    "groupCalendar": "自然周期",
+    "groupRolling": "滚动周期",
+    "today": "今天",
+    "thisWeek": "本周",
+    "thisMonth": "本月",
+    "thisYear": "今年",
+    "week": "最近 7 天",
+    "month": "最近 30 天",
+    "year": "最近 365 天",
+    "all": "全部时间",
+    "custom": "选择日期",
+    "customOption": "自定义范围",
+    "from": "开始日期",
+    "to": "结束日期",
+    "titleToday": "今天",
+    "titleThisWeek": "本周",
+    "titleThisMonth": "本月",
+    "titleThisYear": "今年",
+    "titleWeek": "最近 7 天",
+    "titleMonth": "最近 30 天",
+    "titleYear": "最近 365 天",
+    "titleAll": "全部时间",
+    "titleCustom": "{start} – {end}",
+    "empty": "此时间段内无阅读记录。",
+    "breakdownError": "无法加载此明细数据。"
+  },
+  "cards": {
+    "characters": "字数",
+    "time": "阅读时长",
+    "speed": "阅读速度",
+    "speedSub": "字/小时",
+    "daysRead": "阅读天数",
+    "daysReadSub": "共 {total} 天",
+    "perReadDay": "阅读日均 {value}"
+  },
+  "charts": {
+    "perDay": "每天",
+    "perWeek": "每周",
+    "perMonth": "每月",
+    "speed": "阅读速度",
+    "speedOverall": "平均 {value}/时",
+    "timeOfDay": "阅读时段",
+    "mostlyAround": "主要集中在 {hour} 左右",
+    "noHourly": "此时间段暂无分时段数据。",
+    "today": "今天",
+    "barTitle": "{label}：{value}"
+  },
+  "games": {
+    "title": "游戏列表",
+    "count": "{count} 款游戏",
+    "empty": "此时间段内未阅读任何游戏。",
+    "game": "游戏",
+    "characters": "字数",
+    "time": "时长",
+    "speed": "速度",
+    "lastRead": "最近阅读"
+  }
+}

@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "Головна",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "Обробка тексту",
+    "stats": "Статистика",
+    "gameSettings": "Автоматизація ігор",
+    "settings": "Налаштування",
+    "python": "Python",
+    "logs": "Журнали"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "Підтримати GSM"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors (рекомендовано)",
+    "kofi": "Ko-fi",
+    "githubStar": "Зірка на GitHub (безкоштовно)"
+  },
+  "titlebar": {
+    "cycleTheme": "Перемкнути тему на {theme}",
+    "menu": "Меню програми",
+    "minimize": "Згорнути",
+    "maximize": "Розгорнути",
+    "restore": "Відновити",
+    "close": "Закрити",
+    "minimizeToTray": "Згорнути в трей",
+    "exitGsm": "Вийти з GSM",
+    "updateGsm": "Оновити GSM",
+    "openFolder": "Відкрити папку GSM",
+    "restartAsAdmin": "Перезапустити від імені адміністратора",
+    "docs": "Відкрити документацію",
+    "whatsChanged": "Що нового",
+    "exportDebug": "Експортувати пакет налагодження",
+    "devPreviewUpdate": "Перегляд журналу змін",
+    "devClearPreview": "Очистити перегляд оновлення",
+    "devReload": "Перезавантажити інтерфейс",
+    "devtools": "Інструменти розробника",
+    "quit": "Вийти"
+  },
+  "closePrompt": {
+    "title": "Залишити GSM працювати в системному треї?",
+    "description": "GSM продовжує працювати у фоновому режимі для захоплення тексту, оверлею та майнінгу. Ви можете будь-коли відкрити вікно або вийти через іконку в системному треї.",
+    "remember": "Запам'ятати мій вибір",
+    "changeLater": "Ви можете будь-коли змінити це в Налаштуваннях.",
+    "minimizeToTray": "Згорнути в трей",
+    "exitGsm": "Вийти з GSM",
+    "cancel": "Скасувати"
+  },
+  "update": {
+    "available": "Доступне оновлення",
+    "previewDescription": "Попередній перегляд для розробки з останніми примітками до випуску з інтернету. Встановлення вимкнено.",
+    "availableVersion": "Доступне оновлення: {version}",
+    "title": "Оновлення до {version}",
+    "restartDescription": "GSM завантажить оновлення та перезапуститься для його встановлення.",
+    "install": "Оновити й перезапустити",
+    "notNow": "Не зараз",
+    "installing": "Оновлення…",
+    "installingDescription": "Завантаження оновлення. GSM перезапуститься, коли все буде готово.",
+    "installFailed": "Не вдалося встановити оновлення. Спробуйте ще раз або виберіть «Не зараз».",
+    "notesUnavailable": "Не вдалося завантажити примітки до випуску. Ви можете повторити спробу або завантажити оновлення зараз.",
+    "changed": "Доступне оновлення змінилося. Закрийте це вікно й відкрийте його знову, щоб переглянути останній випуск.",
+    "downloadDescription": "Завантажте оновлення у фоні, продовжуючи користуватися GSM, а потім перезапустіть програму, коли будете готові.",
+    "download": "Завантажити оновлення",
+    "downloading": "Завантаження…",
+    "downloadingShort": "Завантаження {percent}%",
+    "downloadingProgress": "Завантаження… {percent}%",
+    "downloadingTitle": "Завантаження оновлення…",
+    "downloadingDescription": "Ви можете закрити це вікно та продовжувати користуватися GSM під час завантаження.",
+    "downloadingTooltip": "Завантаження оновлення {version}… Натисніть, щоб переглянути прогрес.",
+    "hideInBackground": "Продовжити у фоні",
+    "readyTitle": "Оновлення готове до встановлення",
+    "readyDescription": "Версію {version} завантажено та перевірено. Перезапустіть GSM зараз, щоб одразу застосувати її.",
+    "readyTooltip": "Оновлення {version} завантажено та готове. Натисніть, щоб перезапустити та встановити.",
+    "restartToUpdate": "Перезапустити для оновлення",
+    "restarting": "Перезапуск…",
+    "restartingTitle": "Перезапуск для оновлення…",
+    "restartingDescription": "Закриття служб GSM та запуск інсталятора…",
+    "downloadFailed": "Не вдалося завантажити оновлення. Перевірте з’єднання та спробуйте ще раз."
+  },
+  "stats": {
+    "loading": "Очікування завантаження статистики GSM..."
+  },
+  "console": {
+    "openLogsFolder": "Відкрити папку журналів",
+    "openLogsFolderTooltip": "Відкрити папку журналів",
+    "modeSimple": "Режим: Простий",
+    "modeAdvanced": "Режим: Розширений",
+    "modeSimpleTooltip": "Перемкнути на розширений режим (показує основні + фонові журнали)",
+    "modeAdvancedTooltip": "Перемкнути на простий режим (приховує фонові журнали)"
+  },
+  "python": {
+    "cancel": "Скасувати",
+    "cuda": {
+      "title": "Встановлення CUDA",
+      "install": "Встановити підтримку CUDA GPU",
+      "uninstall": "Видалити підтримку CUDA",
+      "installTitle": "Встановити підтримку CUDA GPU",
+      "installMessage": "Встановити підтримку CUDA GPU?",
+      "installDetail": "Встановлює onnxruntime-gpu для швидшої обробки.\n\n- Потребує додаткового місця\n- Може бути несумісним з деякими системами\n- Встановлюйте на власний ризик",
+      "installConfirm": "Встановити",
+      "installCancelled": "Встановлення CUDA скасовано.",
+      "installing": "Встановлення підтримки CUDA GPU...",
+      "uninstallTitle": "Видалити підтримку CUDA GPU",
+      "uninstallMessage": "Видалити підтримку CUDA GPU?",
+      "uninstallDetail": "Видаляє onnxruntime-gpu і може виправити проблеми з GPU.",
+      "uninstallConfirm": "Видалити",
+      "uninstallCancelled": "Видалення CUDA скасовано.",
+      "uninstalling": "Видалення підтримки CUDA GPU..."
+    },
+    "management": {
+      "title": "Керування GSM",
+      "resetDeps": "Скинути залежності Python",
+      "resetTitle": "Скинути залежності Python",
+      "resetMessage": "Скинути залежності Python?",
+      "resetDetail": "Запускає \"uv sync\" та відновлює версії залежностей з файлу блокування.",
+      "resetConfirm": "Скинути",
+      "resetCancelled": "Скидання залежностей скасовано.",
+      "resetting": "Скидання залежностей Python..."
+    },
+    "customPackage": {
+      "title": "Встановлення користувацького пакета",
+      "label": "Назва пакета",
+      "placeholder": "numpy, requests тощо.",
+      "installBtn": "Встановити пакет",
+      "enterName": "Будь ласка, введіть назву пакета.",
+      "installing": "Встановлення пакета: {package}..."
+    },
+    "envInfo": {
+      "title": "Інформація про середовище Python",
+      "version": "Версія Python: {version}",
+      "path": "Шлях Python: {path}",
+      "pipVersion": "Версія Pip: {version}",
+      "unknown": "Невідомо",
+      "error": "Помилка завантаження",
+      "loading": "Завантаження...",
+      "refresh": "Оновити інформацію"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "tray": {
+    "openSettings": "打开设置",
+    "openTextFeed": "打开文本流",
+    "switchProfile": "切换配置文件",
+    "noProfiles": "未找到配置文件",
+    "testWindows": "测试窗口",
+    "testAnkiConfirmation": "Anki 确认对话框",
+    "testScreenshotSelector": "截图选择器",
+    "testAreaSelector": "区域选择器",
+    "openGsmFolder": "打开 GSM 文件夹",
+    "restartAsAdmin": "以管理员身份重启",
+    "restartApp": "重启应用",
+    "exit": "退出",
+    "tooltip": {
+      "normal": "GameSentenceMiner",
+      "loading": "GameSentenceMiner（正在启动）",
+      "ready": "GameSentenceMiner（已就绪）",
+      "paused": "GameSentenceMiner（文本接收已暂停）",
+      "recording": "GameSentenceMiner（原生捕获录制中）",
+      "recordingPaused": "GameSentenceMiner（原生捕获录制中，文本接收已暂停）"
+    },
+    "update": {
+      "idle": "更新 GSM",
+      "available": "有可用更新",
+      "availableVersion": "有可用更新 (v{version})",
+      "downloading": "正在下载更新...",
+      "downloaded": "重启以更新",
+      "downloadedVersion": "重启以更新 (v{version})",
+      "installing": "正在重启以应用更新..."
+    }
+  },
+  "overlayTray": {
+    "tooltip": "GSM 悬浮窗",
+    "toggleWindow": "切换窗口显示",
+    "overlaySettings": "悬浮窗设置",
+    "dictionarySettings": "词典设置",
+    "jitenSettings": "Jiten Reader 设置",
+    "pushToShow": "按住显示",
+    "showFurigana": "显示假名注音",
+    "showTextIndicators": "显示文本指示框",
+    "fadeTextIndicators": "淡出文本指示框",
+    "pomodoro": "番茄钟",
+    "pomodoroEnabled": "已启用",
+    "pomodoroAutoStart": "随阅读会话自动开始",
+    "pomodoroToggle": "开始 / 暂停 / 继续",
+    "pomodoroReset": "重置",
+    "turnOff": "关闭悬浮窗"
+  },
+  "menu": {
+    "file": "文件",
+    "help": "帮助",
+    "quit": "退出",
+    "openDocs": "打开文档",
+    "whatsChanged": "更新内容",
+    "discord": "Discord",
+    "exportDebugPackage": "导出调试包",
+    "openDevConsole": "打开开发者控制台",
+    "development": "开发",
+    "devPreviewUpdate": "显示可用更新（最新在线更新日志）",
+    "devClearPreview": "清除更新预览",
+    "devReloadUi": "重新加载界面",
+    "devToggleDevtools": "切换开发者工具"
+  }
+}

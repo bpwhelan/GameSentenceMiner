@@ -1,0 +1,33 @@
+{
+  "title": "Встановлення GSM",
+  "preparing": "Підготовка до налаштування...",
+  "steps": "{completed}/{total} кроків",
+  "stages": {
+    "pythonSetup": "Налаштування Python",
+    "gsmBackend": "Бекенд GSM",
+    "obs": "OBS",
+    "ffmpeg": "FFmpeg",
+    "oneocr": "OneOCR",
+    "finalize": "Завершення"
+  },
+  "status": {
+    "done": "Готово",
+    "completed": "Завершено.",
+    "skipped": "Пропущено",
+    "skippedDetail": "Пропущено.",
+    "failed": "Помилка",
+    "failedDetail": "Помилка.",
+    "downloading": "Завантаження",
+    "working": "Виконується",
+    "workingDetail": "Виконується...",
+    "pending": "Очікує",
+    "waiting": "Очікування..."
+  },
+  "estimatedProgress": "Приблизний прогрес — встановлення ще активне.",
+  "logs": "Журнали",
+  "waitingForLogs": "Очікування журналів...",
+  "emptyLog": "(порожньо)",
+  "retry": "Повторити",
+  "openLogs": "Відкрити журнали",
+  "quit": "Вийти"
+}

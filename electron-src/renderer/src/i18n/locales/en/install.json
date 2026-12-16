@@ -1,0 +1,33 @@
+{
+  "title": "Installing GSM",
+  "preparing": "Preparing setup...",
+  "steps": "{completed}/{total} steps",
+  "stages": {
+    "pythonSetup": "Python setup",
+    "gsmBackend": "GSM backend",
+    "obs": "OBS",
+    "ffmpeg": "FFmpeg",
+    "oneocr": "OneOCR",
+    "finalize": "Finalize"
+  },
+  "status": {
+    "done": "Done",
+    "completed": "Completed.",
+    "skipped": "Skipped",
+    "skippedDetail": "Skipped.",
+    "failed": "Failed",
+    "failedDetail": "Failed.",
+    "downloading": "Downloading",
+    "working": "Working",
+    "workingDetail": "Working...",
+    "pending": "Pending",
+    "waiting": "Waiting..."
+  },
+  "estimatedProgress": "Estimated progress — install is still active.",
+  "logs": "Logs",
+  "waitingForLogs": "Waiting for logs...",
+  "emptyLog": "(empty)",
+  "retry": "Retry",
+  "openLogs": "Open Logs",
+  "quit": "Quit"
+}

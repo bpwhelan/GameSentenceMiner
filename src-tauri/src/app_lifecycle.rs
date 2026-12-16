@@ -343,25 +343,6 @@ fn start_desktop_session(app: &AppHandle) -> Result<(), String> {
     app.state::<crate::update_manager::UpdateManager>()
         .bootstrap_prerelease_settings_from_metadata(app);
 
-    let obs_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(err) = obs_app
-            .state::<crate::obs::Obs>()
-            .invoke(
-                &obs_app,
-                "obs.ensureInstalledAndLaunch",
-                &[json!({ "reason": "startup" })],
-            )
-            .await
-        {
-            crate::desktop_log::warn(
-                &obs_app,
-                "startup",
-                format!("OBS ensure/launch warning: {err}"),
-            );
-        }
-    });
-
     if let Err(err) = create_hub_window(app) {
         crate::desktop_log::error(app, "startup", format!("Failed creating hub window: {err}"));
     }
@@ -626,15 +607,27 @@ pub(crate) fn desktop_renderer_url(app: &AppHandle) -> Result<url::Url, String> 
 }
 
 #[cfg(target_os = "macos")]
+pub fn refresh_hub_menu(app: &AppHandle) {
+    if let Some(hub) = crate::desktop_state::find_hub_window(app) {
+        if let Ok(menu) = build_hub_menu(app) {
+            let _ = hub.set_menu(menu);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn refresh_hub_menu(_app: &AppHandle) {}
+
+#[cfg(target_os = "macos")]
 fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
-    let mut file_builder = SubmenuBuilder::new(app, "File")
+    let mut file_builder = SubmenuBuilder::new(app, crate::i18n::t("menu.file"))
         .item(
-            &MenuItemBuilder::with_id("app-menu::update-gsm", "Update GSM")
+            &MenuItemBuilder::with_id("app-menu::update-gsm", crate::i18n::t("tray.update.idle"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         );
     file_builder = file_builder.item(
-            &MenuItemBuilder::with_id("app-menu::open-folder", "Open GSM Folder")
+            &MenuItemBuilder::with_id("app-menu::open-folder", crate::i18n::t("tray.openGsmFolder"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
@@ -643,7 +636,7 @@ fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
     if cfg!(windows) && !is_running_as_admin() {
         file_builder = file_builder
             .item(
-                &MenuItemBuilder::with_id("app-menu::restart-as-admin", "Restart as Admin")
+                &MenuItemBuilder::with_id("app-menu::restart-as-admin", crate::i18n::t("tray.restartAsAdmin"))
                     .build(app)
                     .map_err(|e| e.to_string())?,
             )
@@ -652,35 +645,35 @@ fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
 
     if !cfg!(target_os = "macos") {
         file_builder = file_builder.item(
-            &MenuItemBuilder::with_id("app-menu::quit", "Quit")
+            &MenuItemBuilder::with_id("app-menu::quit", crate::i18n::t("menu.quit"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         );
     }
 
-    let help_menu = SubmenuBuilder::new(app, "Help")
+    let help_menu = SubmenuBuilder::new(app, crate::i18n::t("menu.help"))
         .item(
-            &MenuItemBuilder::with_id("app-menu::docs", "Open Documentation")
+            &MenuItemBuilder::with_id("app-menu::docs", crate::i18n::t("menu.openDocs"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
         .item(
-            &MenuItemBuilder::with_id("app-menu::whats-changed", "What's Changed")
+            &MenuItemBuilder::with_id("app-menu::whats-changed", crate::i18n::t("menu.whatsChanged"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
         .item(
-            &MenuItemBuilder::with_id("app-menu::discord", "Discord")
+            &MenuItemBuilder::with_id("app-menu::discord", crate::i18n::t("menu.discord"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
         .item(
-            &MenuItemBuilder::with_id("app-menu::export-debug-package", "Export Debug Package")
+            &MenuItemBuilder::with_id("app-menu::export-debug-package", crate::i18n::t("menu.exportDebugPackage"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
         .item(
-            &MenuItemBuilder::with_id("app-menu::devtools", "Open Developer Console")
+            &MenuItemBuilder::with_id("app-menu::devtools", crate::i18n::t("menu.openDevConsole"))
                 .build(app)
                 .map_err(|e| e.to_string())?,
         )
@@ -697,7 +690,7 @@ fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
             .item(&PredefinedMenuItem::show_all(app, None).map_err(|e| e.to_string())?)
             .separator()
             .item(
-                &MenuItemBuilder::with_id("app-menu::quit", "Quit")
+                &MenuItemBuilder::with_id("app-menu::quit", crate::i18n::t("menu.quit"))
                     .accelerator("CmdOrCtrl+Q")
                     .build(app)
                     .map_err(|e| e.to_string())?,
@@ -713,29 +706,29 @@ fn build_hub_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
 
     #[cfg(debug_assertions)]
     {
-        let dev_menu = SubmenuBuilder::new(app, "Development")
+        let dev_menu = SubmenuBuilder::new(app, crate::i18n::t("menu.development"))
             .item(
                 &MenuItemBuilder::with_id(
                     "app-menu::dev-preview-update",
-                    "Show Update Available (Latest Online Changelog)",
+                    crate::i18n::t("menu.devPreviewUpdate"),
                 )
                 .build(app)
                 .map_err(|e| e.to_string())?,
             )
             .item(
-                &MenuItemBuilder::with_id("app-menu::dev-clear-preview", "Clear Update Preview")
+                &MenuItemBuilder::with_id("app-menu::dev-clear-preview", crate::i18n::t("menu.devClearPreview"))
                     .build(app)
                     .map_err(|e| e.to_string())?,
             )
             .separator()
             .item(
-                &MenuItemBuilder::with_id("app-menu::dev-reload", "Reload UI")
+                &MenuItemBuilder::with_id("app-menu::dev-reload", crate::i18n::t("menu.devReloadUi"))
                     .accelerator("CmdOrCtrl+R")
                     .build(app)
                     .map_err(|e| e.to_string())?,
             )
             .item(
-                &MenuItemBuilder::with_id("app-menu::devtools", "Toggle Developer Tools")
+                &MenuItemBuilder::with_id("app-menu::devtools", crate::i18n::t("menu.devToggleDevtools"))
                     .accelerator("F12")
                     .build(app)
                     .map_err(|e| e.to_string())?,
@@ -958,15 +951,31 @@ pub fn hub_titlebar_state(app: &AppHandle, label: &str) -> Value {
         .unwrap_or(false);
     let version = app.package_info().version.to_string();
     let icon_url = crate::app_identity::titlebar_icon_data_url(app);
+    let active = &app.state::<crate::settings::Settings>().paths.active;
+    let prefs_doc = Preferences::new(active)
+        .snapshot()
+        .unwrap_or_else(|_| json!({}));
+    let window_close_action = gsm_settings::gsm_config::resolve_window_close_action(&prefs_doc);
+    let show_titlebar_theme_button = prefs_doc
+        .get("showTitlebarThemeButton")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let theme = prefs_doc
+        .get("theme")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("gsm-dark");
     json!({
         "title": "GameSentenceMiner",
         "version": version,
         "maximized": maximized,
         "isAdmin": is_running_as_admin(),
-        "isDev": cfg!(debug_assertions),
+        "isDev": crate::LOCAL_BUILD,
         "customTitlebar": true,
         "iconUrl": icon_url,
-        "windowCloseAction": read_window_close_action(app),
+        "windowCloseAction": window_close_action,
+        "showTitlebarThemeButton": show_titlebar_theme_button,
+        "theme": theme,
     })
 }
 

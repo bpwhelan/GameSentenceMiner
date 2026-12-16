@@ -8,11 +8,13 @@ gsm-settings = { path = "../gsm-settings" }
 gsm-downloads = { path = "../gsm-downloads" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
-sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
 semver = "1"
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 flate2 = "1"
 regex = "1"
 tempfile = "3"
+
+[dev-dependencies]
+sha2 = "0.10"

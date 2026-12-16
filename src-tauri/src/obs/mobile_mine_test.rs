@@ -70,7 +70,7 @@ async fn dictionary_note_recovers_after_anki_commits_without_reply() {
             }
         }
     });
-    let client = reqwest::Client::new();
+    let client = crate::test_http_client();
     let collection = Collection {
         client: &client,
         url: &url,

@@ -1,0 +1,8 @@
+{
+  "title": "{game} is running as administrator",
+  "description": "GSM is running without administrator privileges. This difference may interfere with OBS capture, text hooking, the overlay, or hotkeys. Restarting GSM as administrator is recommended.",
+  "restart": "Restart GSM as administrator",
+  "restarting": "Restarting…",
+  "dismiss": "Dismiss for this game session",
+  "restartError": "Could not restart GSM. You can also close GSM and choose Run as administrator from its shortcut."
+}

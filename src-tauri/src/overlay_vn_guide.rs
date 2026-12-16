@@ -4185,7 +4185,7 @@ mod tests {
                 .to_string(),
         )
         .unwrap();
-        let mut store = GuideStore::new(reqwest::Client::new(), dir.path());
+        let mut store = GuideStore::new(crate::test_http_client(), dir.path());
         let loaded = store
             .load(
                 &format!("{source}index.html#route=second&step=0"),
@@ -4207,7 +4207,7 @@ mod tests {
     #[ignore = "requires the live GitHub guide catalogue"]
     async fn live_fork_catalogue_and_muv_luv_routes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = GuideStore::new(reqwest::Client::new(), dir.path());
+        let mut store = GuideStore::new(crate::test_http_client(), dir.path());
         let catalogue = store
             .list_catalogue(
                 Some("https://github.com/bpwhelan/VN-Guide/tree/codex/muv-luv-extra"),

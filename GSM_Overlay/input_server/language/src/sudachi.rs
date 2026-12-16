@@ -584,6 +584,7 @@ impl SudachiService {
         );
         emit_sudachi_progress("downloading", 0, None, None);
 
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let client = HttpClient::builder()
             .user_agent("gsm-overlay-server/0.1.0")
             .connect_timeout(Duration::from_secs(15))
@@ -843,7 +844,10 @@ fn extract_sudachi_dictionary_from_file(zip_path: &Path, dict_path: &Path) -> Re
             continue;
         }
 
-        let entry_name = entry.name().replace('\\', "/");
+        let entry_name = entry
+            .name()
+            .map_err(|e| format!("failed to read Sudachi zip entry name {idx}: {e}"))?
+            .replace('\\', "/");
         if !entry_name.ends_with(".dic") || !entry_name.contains("system_") {
             continue;
         }

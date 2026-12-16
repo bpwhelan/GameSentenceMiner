@@ -1,0 +1,8 @@
+{
+  "title": "LunaHook 已附加到 {game}",
+  "titlePreloaded": "{game} 已加载文本钩子",
+  "description": "LunaHook 报告它已注入到 {game}。如果缺少对话文本，请关闭其他 Luna 会话。如果仍然无法捕获，请先保存进度并重启游戏后再重试。",
+  "descriptionPreloaded": "{game} 此前已加载文本钩子（{modules}）。如果 LunaHook 断开连接或漏掉对话，请保存进度、重启游戏，然后先启动 LunaHook。",
+  "openTextHook": "打开文本钩子",
+  "dismiss": "关闭"
+}

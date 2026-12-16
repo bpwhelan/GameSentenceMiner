@@ -21,16 +21,29 @@
         "ok": "确定",
         "run_function": "运行功能"
       },
+      "search": {
+        "placeholder": "搜索所有设置… (WIP)",
+        "matches": "{count} 个匹配项",
+        "match": "1 个匹配项",
+        "no_results": "没有与搜索匹配的设置。"
+      },
       "tabs": {
         "session_review": {
           "open_on_card_queued": "有卡片加入队列时在后台打开检查窗口",
           "title": "会话后检查",
           "description": "不中断游戏即可制卡。GSM 会在游戏过程中更新卡片，并保存回放、音频、截图和台词，供游戏关闭后编辑。待检查卡片会在重启后保留。",
           "enabled": "会话结束后检查 Anki 卡片",
+          "enabled_tooltip": "跳过即时确认及其倒计时。游玩期间卡片仍会保存到 Anki。确认时仅更改你编辑过的字段。",
           "open_on_game_close": "游戏关闭时打开检查窗口",
+          "max_future_context_lines": "后续上下文最大行数",
+          "max_future_context_lines_tooltip": "在后续出现指定数量的对话行后额外保存一份回放。仅在检查时添加后续上下文时使用，确认后会删除。设为 0 可禁用此捕获。",
+          "open_on_game_close_tooltip": "使用 GSM 的游戏/捕获检测。最小化正在跟踪的游戏不会结束会话。你也可以手动打开待检查队列。",
           "auto_advance": "保存后选择下一张卡片",
+          "auto_advance_tooltip": "当前卡片在后台保存的同时，立即切换到下一张待检查卡片。",
           "delete_local_after_review": "检查完成后删除保存的文件",
+          "delete_local_after_review_tooltip": "成功保存或从队列中移除后，删除此功能保存的回放和媒体副本。未检查的卡片绝不会被自动删除。",
           "cleanup_anki_media": "从 Anki 删除已被替换的媒体",
+          "cleanup_anki_media_tooltip": "仅在没有任何笔记或模板引用时，通过 AnkiConnect 删除 GSM 媒体。清理失败时可在检查窗口中重试。",
           "seconds_suffix": " 秒",
           "delay_seconds": "游戏关闭后的等待时间",
           "review_now": "立即检查待处理卡片",
@@ -106,6 +119,10 @@
             "label": "启动时打开 GSM 文本评送:",
             "tooltip": "是否在 GSM 启动时打开文本流页面。以管理员身份运行 GSM 时禁用此功能，以避免浏览器以管理员权限启动。此设置会保留，并在正常启动时生效。",
             "disabled_admin": "以管理员身份运行 GSM 时禁用。"
+          },
+          "single_port": {
+            "label": "GSM 统一端口:",
+            "tooltip": "同时用于 GSM 网页和 WebSocket 端点的主端口。更改此设置需要重启应用。"
           },
           "current_version": {
             "label": "当前版本:",
@@ -269,6 +286,10 @@
             "label": "Anki URL:",
             "tooltip": "连接到您的 Anki 实例的 URL。"
           },
+          "api_key": {
+            "label": "API 密钥（可选）:",
+            "tooltip": "如果在 AnkiConnect 插件设置中配置了 apiKey，则需要填写此可选 API 密钥。如果 AnkiConnect 不需要密钥，请留空。"
+          },
           "sentence_field": {
             "label": "句子字段:",
             "tooltip": "Anki 中用于主句子的字段。"
@@ -296,6 +317,10 @@
           "video_field": {
             "label": "视频字段:",
             "tooltip": "Anki 中关联视频的字段。这将是VAD修剪语音线的AV1编码视频，如果未找到语音，此字段将为空。"
+          },
+          "sentence_furigana_field": {
+            "label": "句子注音字段:",
+            "tooltip": "Anki 中用于存放句子对应注音（振假名）的字段。"
           },
           "custom_tags": {
             "label": "添加标签:",
@@ -340,6 +365,30 @@
           "reuse_screenshot_for_same_selected_lines_different_mined_line": {
             "label": "相同选中行、不同挖掘行：复用截图:",
             "tooltip": "当从相同选中行中挖掘另一个词，但挖掘行不同的时候，保存新的回放并复用上一张卡片的截图。"
+          },
+          "field_grouping_enabled": {
+            "label": "启用字段分组:",
+            "tooltip": "当同一笔记类型中发现完全重复的单词时，提示将新上下文合并到现有笔记中。"
+          },
+          "field_grouping_overwrite": {
+            "label": "覆盖而非合并（非 Kiku）:",
+            "tooltip": "用覆盖代替合并。启用后，每个分组字段都将完全替换为新制卡笔记的内容，而不是通过 data-group-id 标记与原内容合并。适用于非 Kiku 笔记类型。"
+          },
+          "field_grouping_auto_merge": {
+            "label": "自动合并:",
+            "tooltip": "使用已配置的默认选项自动合并到最早的完全匹配笔记，不打开字段分组对话框。"
+          },
+          "field_grouping_order": {
+            "label": "默认新上下文顺序:",
+            "tooltip": "预选新合并的上下文显示在分组的开头还是末尾。"
+          },
+          "field_grouping_delete_duplicate": {
+            "label": "默认删除重复项:",
+            "tooltip": "在上下文成功合并后，默认勾选删除新创建的重复笔记。"
+          },
+          "field_grouping_additional_fields": {
+            "label": "附加分组字段:",
+            "tooltip": "除已配置的句子、音频、截图、注音和 AI 翻译字段之外，需要额外分组的文本字段（以逗号分隔）。"
           },
           "multi_overwrites_sentence": {
             "label": "多行挖掘覆盖句子:",
@@ -399,6 +448,10 @@
           "use_cpu_for_inference": {
             "label": "强制使用 CPU:",
             "tooltip": "即使已安装 CUDA，也强制使用 CPU 运行 Whisper"
+          },
+          "preload_vad_model": {
+            "label": "预加载 VAD 模型:",
+            "tooltip": "在启动时加载 VAD 模型，而不是等到首次使用时再加载。所有配置文件共享此设置。"
           },
           "use_tts_as_fallback": {
             "label": "使用 TTS 作为后备:",
@@ -570,6 +623,9 @@
         "hotkeys": {
           "title": "热键",
           "description": "集中管理 GSM 的热键。留空即可禁用对应热键。",
+          "keyboard_label": "键盘",
+          "gamepad_label": "手柄",
+          "gamepad_disabled": "已禁用",
           "groups": {
             "input": "输入",
             "overlay": "Overlay",
@@ -579,6 +635,10 @@
           "pause_text_intake": {
             "label": "暂停 GSM 文本输入热键:",
             "tooltip": "临时暂停或恢复 GSM 的统计收集。暂停期间收到的文本不会更新实时统计、Discord 活动或数据库。启用文本转发时，制卡和悬浮层仍会正常工作。留空即可禁用此热键；默认不分配热键。"
+          },
+          "copy_game_screenshot": {
+            "label": "复制游戏截图热键:",
+            "tooltip": "捕获当前游戏画面并复制到剪贴板。默认为 F8；留空即可禁用。"
           },
           "mute_target_window": {
             "label": "目标窗口静音/取消静音热键:",
@@ -643,13 +703,17 @@
             "label": "关闭回放缓冲区管理:",
             "tooltip": "禁用 OBS 回放缓冲区管理。如果您想在 OBS 中手动管理回放缓冲区，这将很有用。"
           },
-          "replay_buffer_duration": {
-            "label": "回放缓冲区时长（秒）:",
-            "tooltip": "设置 OBS 的最大回放时长。GSM 会通过 OBS WebSocket 应用此设置，并在需要时重启正在运行的缓冲区。"
+          "auto_manage_replay_buffer": {
+            "label": "自动管理回放缓冲区:",
+            "tooltip": "自动启动/停止 OBS 回放缓冲区管理。"
           },
           "replay_buffer_enabled": {
             "label": "确保启用回放缓冲区:",
             "tooltip": "GSM 启动时会检查当前 OBS 配置文件，并在需要时启用回放缓冲区。关闭此选项不会在 OBS 中禁用它。"
+          },
+          "replay_buffer_duration": {
+            "label": "回放缓冲区时长（秒）:",
+            "tooltip": "设置 OBS 的最大回放时长。GSM 会通过 OBS WebSocket 应用此设置，并在需要时重启正在运行的缓冲区。"
           }
         },
         "profiles": {
@@ -736,6 +800,59 @@
             "tooltip": "游戏缺少角色简介时，使用你的 AI 服务根据角色元数据生成简介。关闭后仍会使用已保存和手写的简介。"
           },
           "title": "AI / Translation",
+          "enabled": {
+            "label": "添加到 Anki:",
+            "tooltip": "启用或禁用将 AI 结果添加到 Anki。"
+          },
+          "provider": {
+            "label": "提供商:",
+            "tooltip": "选择 AI 提供商。"
+          },
+          "gemini_model": {
+            "label": "Gemini AI 模型:",
+            "tooltip": "选择要使用的 AI 模型。"
+          },
+          "gemini_recommendations": "推荐的免费层级模型：Gemini 3.5 Flash-Lite 和 Gemma 4。",
+          "gemini_show_other_models": {
+            "label": "显示其他 API 模型",
+            "tooltip": "显示通过 API 提供的其他文本模型。不同模型定价各异。你已选择的模型会保持可见。"
+          },
+          "gemini_backup_model": {
+            "label": "Gemini 备用模型:",
+            "tooltip": "当主模型触发速率限制或请求失败时，用于重试的可选 Gemini 模型。"
+          },
+          "gemini_api_key": {
+            "label": "Gemini API 密钥:",
+            "tooltip": "所选 AI 提供商的 API 密钥（目前仅限 Gemini）。"
+          },
+          "groq_model": {
+            "label": "Groq AI 模型:",
+            "tooltip": "选择要使用的 Groq AI 模型。"
+          },
+          "groq_backup_model": {
+            "label": "Groq 备用模型:",
+            "tooltip": "当主模型触发速率限制或请求失败时，用于重试的可选 Groq 模型。"
+          },
+          "groq_api_key": {
+            "label": "Groq API 密钥:",
+            "tooltip": "Groq AI 提供商的 API 密钥。"
+          },
+          "local_model": {
+            "label": "本地 AI 模型:",
+            "tooltip": "要使用的本地 AI 模型，目前仅支持非常基本的翻译。"
+          },
+          "openai_model": {
+            "label": "OpenAI 模型:",
+            "tooltip": "选择要使用的 OpenAI 模型。"
+          },
+          "openai_backup_model": {
+            "label": "OpenAI 备用模型:",
+            "tooltip": "当主模型失败时，用于重试的可选 OpenAI 模型。"
+          },
+          "openai_apikey": {
+            "label": "OpenAI API 密钥:",
+            "tooltip": "OpenAI 提供商的 API 密钥。"
+          },
           "openai_reasoning_effort": {
             "label": "推理级别",
             "tooltip": "模型默认值由服务提供商选择。无表示禁用推理。较高的级别可能增加响应时间和令牌用量。此设置同时适用于主模型和备用模型；支持的级别因模型而异。",
@@ -750,33 +867,17 @@
               "max": "最高"
             }
           },
-          "enabled": {
-            "label": "添加到 Anki:",
-            "tooltip": "启用或禁用将 AI 结果添加到 Anki。"
+          "openai_url": {
+            "label": "OpenAI API URL:",
+            "tooltip": "OpenAI API 的自定义 URL。留空以使用默认地址。"
           },
-          "provider": {
-            "label": "提供商:",
-            "tooltip": "选择 AI 提供商。"
+          "ollama_backup_model": {
+            "label": "Ollama 备用模型:",
+            "tooltip": "当主模型失败时，用于重试的可选 Ollama 模型。"
           },
-          "gemini_model": {
-            "label": "Gemini AI 模型:",
-            "tooltip": "选择要使用的 AI 模型。"
-          },
-          "gemini_api_key": {
-            "label": "Gemini API 密钥:",
-            "tooltip": "所选 AI 提供商的 API 密钥（目前仅限 Gemini）。"
-          },
-          "groq_model": {
-            "label": "Groq AI 模型:",
-            "tooltip": "选择要使用的 Groq AI 模型。"
-          },
-          "groq_api_key": {
-            "label": "Groq API 密钥:",
-            "tooltip": "Groq AI 提供商的 API 密钥。"
-          },
-          "local_model": {
-            "label": "本地 AI 模型:",
-            "tooltip": "要使用的本地 AI 模型，目前仅支持非常基本的翻译。"
+          "lm_studio_backup_model": {
+            "label": "LM Studio 备用模型:",
+            "tooltip": "当主模型失败时，用于重试的可选 LM Studio 模型。"
           },
           "anki_field": {
             "label": "Anki 字段:",
@@ -828,18 +929,23 @@
           "periodic_interval": {
             "label": "捕获间隔（秒）:",
             "tooltip": "定期屏幕捕获的时间间隔（秒）。"
-          }
-          ,
+          },
+          "scan_on_mouse_move": {
+            "label": "仅在鼠标移动时扫描:",
+            "tooltip": "开启定期捕获时，仅在鼠标移动且悬停在可见的游戏窗口上方时执行扫描，避免在空闲或查看其他位置时持续重复 OCR。仅支持 Windows。"
+          },
+          "inject_scanned_lines": {
+            "label": "将扫描行添加到日志（不推荐）:",
+            "tooltip": "不推荐。即使不开启此项，覆盖层制卡也已经可以正常工作。开启后，每次不同的扫描结果都会写入文本日志，这会虚增统计数据并用 OCR 噪点刷屏文本流。仅在你明确希望扫描行出现在日志中时再启用。"
+          },
           "periodic_ratio": {
             "label": "定期匹配比率:",
             "tooltip": "在定期扫描期间使用的比率（0-1），用于确定区域匹配多少才算检测到。"
-          }
-          ,
+          },
           "number_of_local_scans_per_event": {
             "label": "每次事件本地扫描数:",
             "tooltip": "在停止或将结果发送到OCR引擎之前，每个事件执行的本地扫描次数。"
-          }
-          ,
+          },
           "use_overlay_area_config": {
             "label": "使用独立覆盖层区域（推荐）:",
             "tooltip": "使用覆盖层专用区域配置，而不是复用 OCR 区域配置。启用后会优先于 OCR 区域配置选项。"
@@ -871,10 +977,22 @@
           "supplement_ocr_result_with_overlay": {
             "label": "用覆盖层扫描补充 OCR 结果:",
             "tooltip": "启用时，立即显示预计算的 OCR 结果，然后执行补充扫描使屏幕其余部分也可查找。"
+          },
+          "manual_mode_desktop_background": {
+            "label": "在覆盖层后方冻结游戏画面（独占全屏）:",
+            "tooltip": "适用于独占全屏游戏（例如《生化危机 7》），这类游戏在“按住显示”抢占焦点时画面会消失：覆盖层显示的瞬间，GSM 会抓取一张新的全显示器快照并绘制在覆盖层后方，从而让查词浮现在最后一帧游戏画面而非桌面上。可能会出现轻微闪烁，这是无法避免的。"
+          },
+          "check_previous_lines_for_recycled_indicator": {
+            "label": "检查历史文本行:",
+            "tooltip": "将每条新收到的文本行与当前游戏之前见过的行进行比对，并在覆盖层中标记重复出现的行。警告：这会将历史文本行的规范化缓存加载到内存中，根据已有行数不同，可能会显著增加内存占用。"
           }
         },
         "experimental": {
-          "title": "Experimental"
+          "title": "Experimental",
+          "enable_hachidori": {
+            "label": "启用 Hachidori:",
+            "tooltip": "使用 Hachidori 替代 Yomitan 进行覆盖层词典查词。同时需要启用实验性功能总开关，并重启覆盖层。"
+          }
         },
         "tokenization": {
           "title": "分词"
@@ -888,6 +1006,18 @@
           "hotkey": {
             "label": "游戏暂停热键:",
             "tooltip": "暂停/恢复活动游戏进程的热键。"
+          },
+          "overlay_manual_hotkey_requests_pause": {
+            "label": "覆盖层手动热键请求暂停:",
+            "tooltip": "启用后，覆盖层手动热键会在进入时请求暂停游戏，并在退出时恢复。"
+          },
+          "overlay_texthooker_hotkey_requests_pause": {
+            "label": "覆盖层文本流热键请求暂停:",
+            "tooltip": "启用后，覆盖层文本流热键会在进入时请求暂停游戏，并在退出时恢复。"
+          },
+          "overlay_gamepad_navigation_requests_pause": {
+            "label": "覆盖层手柄导航请求暂停:",
+            "tooltip": "启用后，覆盖层手柄导航会在进入时请求暂停游戏，并在退出时恢复。"
           },
           "anki_confirmation_requests_pause": {
             "label": "Anki 确认窗口打开时暂停游戏:",

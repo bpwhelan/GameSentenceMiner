@@ -1,0 +1,77 @@
+{
+  "workspace": {
+    "capture": "实时转录",
+    "captureHelp": "从所选 OBS 场景中的游戏识别语音对话。",
+    "advanced": "高级设置",
+    "activity": "运行日志",
+    "navigation": "语音识别视图",
+    "session": "语音识别会话",
+    "unsaved": "有未保存的更改",
+    "transcript": "识别的对话",
+    "clearText": "清空文本",
+    "interim": "识别中…",
+    "waiting": "等待游戏中的对话…",
+    "empty": "开始语音识别后，对话将显示在此处。",
+    "forwarding": "识别的对话会应用 GSM 的文本处理规则。"
+  },
+  "title": "语音识别",
+  "subtitle": "对当前 OBS 场景运行语音识别，并将识别出的对话发送到 GSM 的文本处理流程。",
+  "experimental": "实验性 · 仅限 Windows",
+  "loading": "正在加载语音识别工作区...",
+  "loadFailed": "无法加载语音识别设置。",
+  "scenesLoadFailed": "无法加载 OBS 场景。",
+  "sceneSwitchFailed": "无法切换当前活动的 OBS 场景。",
+  "scene": {
+    "title": "场景",
+    "hint": "选择需要识别游戏音频的 OBS 场景。",
+    "label": "OBS 场景",
+    "refresh": "刷新",
+    "none": "未找到 OBS 场景",
+    "savedPerScene": "以下设置仅针对 {scene} 保存。",
+    "connectObs": "请连接 OBS 以选择场景。"
+  },
+  "engine": {
+    "title": "识别设置",
+    "hint": "配置启动此场景时使用的语音识别器。",
+    "downloadHint": "嵌入式后端在首次使用时可能会下载约 358 MB 数据，解压后约占 492 MB。"
+  },
+  "backend": "识别后端",
+  "backendEmbedded": "嵌入式语音识别（推荐）",
+  "backendSapi": "Windows SAPI",
+  "language": "识别语言",
+  "languageJapanese": "日语",
+  "languageEnglish": "英语",
+  "advanced": "高级运行时覆盖",
+  "advancedHint": "留空以使用 GSM 下载的语音包和自动发现机制。",
+  "modelPath": "模型路径",
+  "runtimePath": "运行时路径",
+  "licenseFile": "嵌入式语音许可证文件",
+  "automatic": "自动",
+  "optional": "可选",
+  "save": "保存",
+  "saving": "正在保存...",
+  "savedForScene": "已为 {scene} 保存语音识别设置。",
+  "saveFailed": "无法保存语音识别设置。",
+  "start": "开始语音识别",
+  "stop": "停止语音识别",
+  "startFailed": "无法启动语音识别。",
+  "stopFailed": "无法停止语音识别。",
+  "status": {
+    "idle": "空闲",
+    "starting": "启动中",
+    "running": "运行中",
+    "stopping": "停止中",
+    "error": "错误"
+  },
+  "console": {
+    "title": "识别日志",
+    "hint": "运行时消息和识别出的文本仅保留在当前应用会话本地。",
+    "clear": "清空",
+    "empty": "开始语音识别后，运行时日志和识别出的文本将显示在此处。"
+  },
+  "footer": {
+    "noScene": "未选择场景",
+    "runningHint": "切换 OBS 场景时语音识别会自动停止。",
+    "idleHint": "设置按场景独立保存。准备好后即可开始识别。"
+  }
+}

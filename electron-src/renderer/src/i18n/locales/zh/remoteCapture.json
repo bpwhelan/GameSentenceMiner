@@ -1,0 +1,8 @@
+{
+  "title": "远程采集",
+  "help": "在受信任的网络中，从 Android 或 Steam Deck 上的 GSM Remote 连接，并在此电脑上批准每台设备的首次连接。",
+  "pair": "桌面地址：{address} · 端口：{port}",
+  "lanAddress": "桌面电脑的 Wi-Fi 地址",
+  "forget": "忘记所有已配对的设备",
+  "forgotten": "设备下次连接时需要重新获得批准。"
+}

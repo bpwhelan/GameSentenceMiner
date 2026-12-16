@@ -1,0 +1,137 @@
+{
+  "loading": "Loading stats…",
+  "waiting": "Waiting for GSM stats to load…",
+  "stale": "Couldn't refresh stats. Showing the last loaded data while GSM keeps trying.",
+  "toolbar": {
+    "view": "Stats view",
+    "desktop": "Desktop",
+    "web": "Web app",
+    "temporary": "Showing until you leave this tab.",
+    "makeDefault": "Make default",
+    "refresh": "Refresh stats",
+    "openBrowser": "Open in browser"
+  },
+  "settings": {
+    "title": "Stats settings",
+    "defaultView": "Open the Stats tab with",
+    "desktopOption": "Desktop stats",
+    "desktopHint": "Built-in overview, heatmap, and reading stats",
+    "webOption": "Web app",
+    "webHint": "The full stats web app inside this tab",
+    "webPage": "Web app page"
+  },
+  "duration": {
+    "minutes": "{m}m",
+    "hours": "{h}h",
+    "hoursMinutes": "{h}h {m}m"
+  },
+  "units": {
+    "perHour": "{value}/h",
+    "characters": "{value} characters"
+  },
+  "game": {
+    "current": "Now reading",
+    "lastPlayed": "Last played",
+    "none": "No games yet. Start reading and your current game will appear here.",
+    "unknown": "Unknown game",
+    "completed": "Completed",
+    "completion": "Completion",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "Characters",
+    "time": "Reading time",
+    "speed": "Speed",
+    "cards": "Cards mined",
+    "started": "Started",
+    "lastRead": "Last read",
+    "showMore": "Show more",
+    "showLess": "Show less",
+    "recent": "Last 30 days"
+  },
+  "today": {
+    "title": "Today",
+    "characters": "Characters",
+    "time": "Time",
+    "speed": "Speed",
+    "sessions": "Sessions"
+  },
+  "heatmap": {
+    "label": "Reading activity",
+    "dayStreak": "day streak",
+    "longest": "Longest",
+    "days": "{count} days",
+    "daysRead": "Days read",
+    "metric": "Measure",
+    "pastYear": "Past year",
+    "older": "Older",
+    "newer": "Newer",
+    "summaryPast": "{count} days read in the last {weeks} weeks",
+    "summaryYear": "{count} days read in {year}",
+    "less": "Less",
+    "more": "More",
+    "cellTitle": "{date}: {chars} characters · {time}",
+    "cellEmpty": "{date}: no reading"
+  },
+  "metric": {
+    "characters": "Characters",
+    "time": "Time"
+  },
+  "range": {
+    "label": "Date range",
+    "groupCalendar": "Calendar",
+    "groupRolling": "Rolling",
+    "today": "Today",
+    "thisWeek": "This week",
+    "thisMonth": "This month",
+    "thisYear": "This year",
+    "week": "Last 7 days",
+    "month": "Last 30 days",
+    "year": "Last 365 days",
+    "all": "All time",
+    "custom": "Choose dates",
+    "customOption": "Custom range",
+    "from": "From",
+    "to": "To",
+    "titleToday": "Today",
+    "titleThisWeek": "This week",
+    "titleThisMonth": "This month",
+    "titleThisYear": "This year",
+    "titleWeek": "The last 7 days",
+    "titleMonth": "The last 30 days",
+    "titleYear": "The last 365 days",
+    "titleAll": "All time",
+    "titleCustom": "{start} – {end}",
+    "empty": "No reading recorded in this period.",
+    "breakdownError": "This breakdown couldn't be loaded."
+  },
+  "cards": {
+    "characters": "Characters",
+    "time": "Reading time",
+    "speed": "Speed",
+    "speedSub": "characters an hour",
+    "daysRead": "Days read",
+    "daysReadSub": "of {total} days",
+    "perReadDay": "{value} a day on days read"
+  },
+  "charts": {
+    "perDay": "per day",
+    "perWeek": "per week",
+    "perMonth": "per month",
+    "speed": "Speed",
+    "speedOverall": "{value}/h overall",
+    "timeOfDay": "Time of day",
+    "mostlyAround": "Mostly around {hour}",
+    "noHourly": "No time-of-day data for this period yet.",
+    "today": "Today",
+    "barTitle": "{label}: {value}"
+  },
+  "games": {
+    "title": "Games",
+    "count": "{count} games",
+    "empty": "No games read in this period.",
+    "game": "Game",
+    "characters": "Characters",
+    "time": "Time",
+    "speed": "Speed",
+    "lastRead": "Last read"
+  }
+}

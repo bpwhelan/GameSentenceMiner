@@ -42,6 +42,7 @@ impl Image {
     fn download(url: &str) -> Option<Self> {
         static HTTP: OnceLock<Client> = OnceLock::new();
         if HTTP.get().is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
             let _ = HTTP.set(
                 Client::builder()
                     .timeout(Duration::from_secs(10))

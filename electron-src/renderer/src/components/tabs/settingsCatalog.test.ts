@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import en from "../../i18n/en.json";
-import ja from "../../i18n/ja.json";
-import ukr from "../../i18n/ukr.json";
+import { getLocaleCatalog } from "../../i18n";
 import {
   filterSettingsCatalogEntries,
   normalizeSettingsCatalogQuery,
@@ -71,7 +69,9 @@ describe("SETTINGS_CATALOG", () => {
   });
 
   it("provides localized display copy for every catalogue entry", () => {
-    const catalogs = [en.settings.catalog, ja.settings.catalog, ukr.settings.catalog];
+    const catalogs = (["en", "ja", "ukr", "zh", "ko", "es"] as const).map(
+      (loc) => (getLocaleCatalog(loc).settings as { catalog?: Record<string, { label?: string; description?: string }> }).catalog ?? {},
+    );
 
     for (const i18nKey of Object.values(SETTINGS_CATALOG_I18N_KEYS)) {
       for (const catalog of catalogs) {

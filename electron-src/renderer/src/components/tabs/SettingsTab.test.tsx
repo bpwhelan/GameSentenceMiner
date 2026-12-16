@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../i18n";
+import { applyTheme, DEFAULT_THEME, getShowTitlebarThemeButton, setShowTitlebarThemeButton } from "../../lib/theme";
 import { SettingsTab } from "./SettingsTab";
 
 const invokeMock = vi.fn();
@@ -239,6 +240,37 @@ describe("SettingsTab data folder controls", () => {
       seasonalEffectsDisabled: false, theme: "solarized-light",
     }));
     expect(toggle.checked).toBe(false);
+  });
+
+  it("toggles titlebar quick theme button visibility and syncs theme changes from the titlebar", async () => {
+    setShowTitlebarThemeButton(true);
+    applyTheme(DEFAULT_THEME);
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, payload?: unknown) => {
+      if (channel === "settings.getSettings") {
+        return { showTitlebarThemeButton: true, theme: "gsm-dark" };
+      }
+      if (channel === "settings.saveSettings") return { success: true, settings: payload };
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+
+    const toggle = container.querySelector<HTMLInputElement>("#show-titlebar-theme-button")!;
+    expect(toggle.checked).toBe(true);
+    await act(async () => toggle.click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
+      showTitlebarThemeButton: false,
+    }));
+    expect(toggle.checked).toBe(false);
+    expect(getShowTitlebarThemeButton()).toBe(false);
+
+    const themeSelect = container.querySelector<HTMLSelectElement>("#theme-select")!;
+    expect(themeSelect.value).toBe("gsm-dark");
+    await act(async () => {
+      applyTheme("dracula");
+    });
+    expect(themeSelect.value).toBe("dracula");
+    setShowTitlebarThemeButton(true);
   });
 
   it("shows Metal Slime icon style options only in dev builds", async () => {

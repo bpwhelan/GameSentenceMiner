@@ -1,0 +1,255 @@
+{
+  "workspace": {
+    "title": "テキストフック",
+    "brandHint": "ゲームから直接取得",
+    "currentGame": "現在のゲーム",
+    "navigation": "テキストフックのビュー",
+    "live": "ライブテキスト",
+    "liveHelp": "フックを選び、出力がゲームのセリフと一致するか確認します。",
+    "engine": "エンジンとスクリプト",
+    "output": "出力とタイミング",
+    "outputHelp": "テキストの出力方法、修正の待機時間、最大文字数を調整します。",
+    "tools": "ツール",
+    "toolsHelp": "テキストフックの説明とインストール済みエンジンの管理。",
+    "noHookSelected": "フック未選択",
+    "logHelp": "このセッションのフックエンジンからのメッセージ。",
+    "closeLog": "ワークスペースに戻る",
+    "clearLog": "ログを消去"
+  },
+  "updates": {
+    "title": "LunaHook と Textractor",
+    "description": "新しいビルドをバックグラウンドでダウンロードし、テキストフックの停止中に適用します。両方のエンジンをまとめて更新します。",
+    "settings": "エンジン設定",
+    "automatic": "自動更新する",
+    "automaticOn": "自動更新オン",
+    "automaticOff": "自動更新オフ",
+    "versionChoice": "エンジンパッケージのバージョン",
+    "installSelected": "選択したバージョンをインストール",
+    "updateLatest": "最新版に更新",
+    "recommended": "推奨",
+    "latest": "最新",
+    "pinHint": "両エンジンをまとめて更新・ダウングレードできます。バージョンを選んでインストールすると自動更新はオフになり、再度変更するか自動更新を有効にするまで選択が維持されます。",
+    "buildPinDescription": "このGSMビルドに対応するTextractorとLunaHookのパッケージは初回使用時にインストールされます。",
+    "buildPin": "このGSMビルドのパッケージ：{version}",
+    "buildVersions": "LunaHook {luna} · Textractor {textractor}",
+    "verificationHint": "すべてのファイルを検証してからパッケージを切り替えます。以前のパッケージは保持されます。",
+    "repair": "修復／再インストール",
+    "updateNow": "今すぐ更新",
+    "install": "エンジンをインストール",
+    "verifying": "ダウンロードしたファイルを検証中…",
+    "installing": "検証済みの更新をインストール中…",
+    "waiting": "更新を検証済みです。実行中のフックが停止したら適用します。",
+    "failed": "エンジンの更新に失敗しました。再確認または再インストールで再試行してください。",
+    "preferenceFailed": "自動更新の設定を保存できませんでした。",
+    "installed": "インストール済みパッケージ: {version}",
+    "available": "配布中のパッケージ: {version}",
+    "unknownVersion": "バージョン不明",
+    "notInstalled": "エンジンがインストールされていないか、修復が必要です。",
+    "check": "今すぐ確認",
+    "checking": "インストール済みのエンジンファイルを確認中…",
+    "checkFailed": "エンジンファイルを確認できませんでした。もう一度お試しください。",
+    "updateAvailable": "エンジンの更新があります。",
+    "upToDate": "エンジンパッケージは最新です。",
+    "download": "エンジンをダウンロード／更新",
+    "downloading": "エンジンをダウンロード中…",
+    "downloadFailed": "フックエンジンをダウンロードできませんでした。もう一度お試しください。",
+    "ready": "フックエンジンの準備ができました。",
+    "stopFirst": "エンジンをダウンロードする前に、実行中のテキストフックを停止してください。",
+    "progress": "フックエンジンをダウンロード中 ({current}/{total}): {file}"
+  },
+  "notice": {
+    "title": "テキストフックについて",
+    "description": "テキストフックは実行中のゲームからテキストを直接取得します。対応しているゲームでは、OCR よりもクリーンで正確なテキストを取得できます。",
+    "engineGuide": "ほとんどのビジュアルノベルには Luna Hook または Textractor を使用してください。対応スクリプトがあるゲームには Agent を使用してください。",
+    "preloadedHooks": "{game} にはすでにテキストフック（{modules}）が読み込まれています。LunaHook が切断されたり、台詞を取得できなかったりする場合は、セーブしてゲームを再起動し、最初に LunaHook を起動してください。",
+    "lunaAlreadyInjected": "LunaHook は {game} にすでに注入されていると報告しました。台詞を取得できない場合は、他に起動している Luna のセッションを終了してください。それでも取得できない場合は、セーブしてゲームを再起動してから、もう一度お試しください。",
+    "processingPrefix": "出力が希望どおりでない場合は、「",
+    "processingSuffix": "」タブでマイニング前にテキストを整理、フィルタリング、変換できます。"
+  },
+  "credits": {
+    "text": "テキストフックツール",
+    "agent": "Agent",
+    "textractor": "Textractor",
+    "luna": "LunaTranslator"
+  },
+  "steps": {
+    "targetDesc": "OBSキャプチャから検出されたゲームプロセス",
+    "engineConfig": "エンジンと設定",
+    "engineDesc": "フックエンジンを選択して設定する",
+    "options": "オプションとプロファイル",
+    "optionsDesc": "出力タイミングの微調整と設定の保存",
+    "manualHookLabel": "任意 / 詳細: 手動フックコード"
+  },
+  "capture": {
+    "title": "キャプチャ対象",
+    "scene": "シーン",
+    "executable": "実行ファイル",
+    "pid": "PID",
+    "refresh": "更新",
+    "unknown": "不明",
+    "noScene": "アクティブなシーンがありません"
+  },
+  "engine": {
+    "title": "エンジン",
+    "label": "フックエンジン:",
+    "luna": "Luna Hook",
+    "textractor": "Textractor",
+    "agent": "Agent",
+    "mages": "内蔵ゲームフック（実験的）"
+  },
+  "mages": {
+    "title": "内蔵ゲームフック",
+    "experimentalBadge": "実験的",
+    "availability": "この実験的なフックは、以下に記載されたゲームとエンジンでのみ動作します。他のゲーム、エディション、ストア版、実行ファイルのビルドにはまだ対応していません。",
+    "support": {
+      "title": "現在対応しているゲーム・エンジン"
+    },
+    "description": "対応するゲームでは、GSMがゲームに直接アタッチし、外部のAgentスクリプトやOCRを使わずにテキストと文字位置を取得します。",
+    "advance": "テキストを進める",
+    "advanceFailed": "ゲームのテキストを進められませんでした。"
+  },
+  "agent": {
+    "title": "Agentスクリプト",
+    "scriptPath": "スクリプトパス:",
+    "scriptPlaceholder": ".js Agentスクリプトを選択",
+    "search": "スクリプトを検索",
+    "searching": "スクリプトを準備中…",
+    "browse": "ファイルを選択…",
+    "save": "保存",
+    "noScripts": "Agentスクリプトが見つかりません。",
+    "pickerTitle": "Agentスクリプトを選択",
+    "pickerClose": "閉じる",
+    "searchPlaceholder": "ゲーム名またはファイル名で検索",
+    "pickerNoResults": "一致するスクリプトがありません。",
+    "scriptCandidate": "Agentスクリプト",
+    "showScriptUi": "スクリプトUIを表示",
+    "runDetached": "GSMを閉じてもAgentを実行し続ける",
+    "runDetachedHint": "次回GSMを開いたとき、実行中のAgentセッションに再接続します。"
+  },
+  "profile": {
+    "title": "次回のために保存",
+    "saved": "保存済み",
+    "saveHint": "動作するフックを保存すると、次回も使えます。",
+    "autoSaveHint": "異なるテキストを3行受信すると、選択したフックとフィルターを自動保存します。すぐに保存するには「フックを保存」を押してください。",
+    "autoHook": "次回起動時にフックを自動アタッチ",
+    "copyToClipboard": "処理済みテキストをクリップボードにコピー",
+    "flushDelay": "テキスト更新ウィンドウ (ms):",
+    "adaptiveFlushDelay": "テキスト更新の待ち時間を自動で短縮する",
+    "maxWindow": "テキスト更新の最大待ち時間 (ms)",
+    "currentWindow": "現在の待ち時間 {ms} ミリ秒",
+    "manualHook": "手動フックコード (H/Rコード、任意):",
+    "manualHookHint": "特定のHコードまたはRコードがある場合だけ入力してください。通常はエンジンを開始して、検出されたフックを選択します。",
+    "attachManual": "手動フックをアタッチ",
+    "save": "フックを保存",
+    "delete": "プロファイル削除"
+  },
+  "global": {
+    "maxBufferSize": "受信テキストの最大長:",
+    "maxBufferSizeHint": "すべてのテキストフックに適用されます。長いテキストは GSM が処理・表示する前に切り詰められます。"
+  },
+  "finder": {
+    "waiting": "ゲームのテキストを受信すると、ScreenAIがフックを自動で比較します。",
+    "scanning": "画面の文字とフックを比較中…",
+    "noScene": "OBSでシーンがアクティブになるのを待っています。",
+    "noText": "画面に読み取れるセリフが表示されるのを待っています。",
+    "stale": "フックに対応するOBSシーンを待っています。",
+    "error": "ScreenAIで現在のシーンとフックを比較できませんでした。",
+    "noMatch": "まだ一致するフックは見つかっていません。ゲームのテキストを受信すると順位が更新されます。",
+    "ranked": "ScreenAIで並べ替えました。フックを選択すると、その行に表示されたフィルターの変更が適用されます。",
+    "selected": "フックを選択しました。ScreenAIでの比較を停止しました。",
+    "selectFailed": "フックを選択できませんでした。もう一度お試しください。",
+    "onScreen": "画面上の文字 · {text}",
+    "enable": "「{filter}」をオンにする",
+    "languageMode": {
+      "blocks": "対象言語でブロックを絞り込む",
+      "trim": "ブロックの前後から対象外の言語を取り除く",
+      "strict": "対象言語の文字だけを残す"
+    },
+    "tiers": {
+      "exact": "ほぼ完全一致",
+      "fuzzy": "あいまい比較でほぼ一致",
+      "filtered": "フィルター変更でほぼ一致",
+      "close": "類似",
+      "unmatched": "一致なし"
+    }
+  },
+  "hooks": {
+    "title": "検出されたフック",
+    "count": "フック {count} 件",
+    "selectHint": "検出されたフック行をクリックすると、出力に使うフックを選択できます。",
+    "selected": "選択中 #{id}",
+    "rowLabel": "フック #{id} を選択: {name}",
+    "searchTitle": "フック検索",
+    "waiting": "フック待機中。ゲームでテキストを表示してください。",
+    "notRunning": "テキスト取得を開始してフックを探してください。",
+    "noTextYet": "(まだテキストなし)",
+    "rankingHint": "学習言語（{language}）に合う読みやすいテキストを優先して表示します。言語の判定は文字種による目安です。選択中のフックは常に表示されます。",
+    "readabilityHint": "読みやすいテキストを優先して表示します。選択中のフックは常に表示されます。",
+    "showNoise": "ノイズ候補を表示（{count} 件）",
+    "onlyNoise": "現在はノイズ候補のみです。ノイズ候補を表示して確認するか、ゲームのテキストを進めてください。",
+    "quality": {
+      "targetLanguage": "学習言語に近い文字種",
+      "possibleLanguage": "学習言語の可能性あり",
+      "readable": "読みやすいテキスト",
+      "mixed": "テキストとノイズが混在",
+      "paths": "パスや技術的な文字列",
+      "garbled": "文字化けの可能性",
+      "repetitive": "繰り返しが多いテキスト",
+      "symbols": "主に数字や記号"
+    }
+  },
+  "output": {
+    "title": "選択中フックの出力",
+    "copyLine": "行をコピー",
+    "original": "元のテキスト",
+    "filteredOut": "フィルターで除外されました",
+    "checkHint": "フィルター適用後のテキストを表示しています。目のアイコンにカーソルを合わせると元のテキストを確認できます。",
+    "waiting": "選択中フックからのテキストを待機中…",
+    "selectHook": "プレビューするフックを一覧から選択してください。"
+  },
+  "log": {
+    "title": "エンジンログ",
+    "empty": "ログはありません。"
+  },
+  "status": {
+    "attached": "アタッチ中",
+    "starting": "起動中",
+    "waitingForText": "テキスト待機中",
+    "receiving": "テキスト受信中",
+    "ready": "準備完了",
+    "noTarget": "対象なし"
+  },
+  "layout": {
+    "captureOptions": "テキスト取得の詳細設定",
+    "troubleshooting": "トラブルシューティング"
+  },
+  "actions": {
+    "start": "開始",
+    "searchHooks": "フックを検索",
+    "stop": "停止",
+    "preparing": "テキスト取得を準備しています…"
+  },
+  "dev": {
+    "sendLargePayload": "ランダムな日本語ペイロードを送信 ({size} 文字)",
+    "largePayloadSent": "テキストフックバスに {size} 文字を送信しました。",
+    "largePayloadTruncated": "{originalSize} 文字のテストペイロードを切り詰め、{size} 文字を送信しました。",
+    "largePayloadFailed": "開発用ペイロードの送信に失敗しました。"
+  },
+  "notices": {
+    "started": "{exe} (PID {pid}) にアタッチしました。",
+    "selected": "フック #{id} を選択しました。出力は GSM に転送されます。",
+    "manualAttached": "手動フックコードをアタッチしました。",
+    "profileSaved": "このゲームのフックプロファイルを保存しました。",
+    "profileDeleted": "フックプロファイルを削除しました。"
+  },
+  "errors": {
+    "startFailed": "フックエンジンの起動に失敗しました。",
+    "stopFailed": "フックエンジンの停止に失敗しました。",
+    "manualFailed": "手動フックのアタッチに失敗しました。",
+    "profileSaveFailed": "プロファイルの保存に失敗しました。",
+    "maxBufferSizeSaveFailed": "最大テキスト長の保存に失敗しました。",
+    "agentUiFailed": "AgentスクリプトUIを開けませんでした。",
+    "noExe": "アクティブキャプチャの実行ファイルを検出できません。",
+    "textExceededLimit": "テキストフックが {limit} 文字を超えたため、テキストを無視しました。"
+  }
+}

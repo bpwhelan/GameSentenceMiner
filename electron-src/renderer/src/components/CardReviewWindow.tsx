@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useLocale, useTranslation } from "../i18n";
+import { intlLocale, useLocale, useTranslation } from "../i18n";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { audioFilters, keepRanges, ReviewWaveform, useReviewAudio } from "./cardReviewAudio";
 import type { AudioFilter, AudioForm, Range } from "./cardReviewAudio";
@@ -733,7 +733,7 @@ export function CardReviewWindow() {
   const canReview = !!selected && !isBlocked;
   const selectedDate = selected ? new Date(selected.created) : null;
   const dateText = selectedDate && !Number.isNaN(selectedDate.getTime())
-    ? selectedDate.toLocaleString(locale === "ukr" ? "uk" : locale, { dateStyle: "short", timeStyle: "short" })
+    ? selectedDate.toLocaleString(intlLocale(locale), { dateStyle: "short", timeStyle: "short" })
     : selected?.created;
   const editing = document && current !== null ? <Editor key={current} entry={current} review={review} quietSelection={quietSelection}
     document={document} update={update} onSave={performSave} onError={showError} cancelTimer={cancelTimer}

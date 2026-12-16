@@ -1,0 +1,8 @@
+{
+  "title": "リモートキャプチャ",
+  "help": "信頼できるネットワークで、Android または Steam Deck の GSM Remote から接続し、初回だけここで端末を許可してください。",
+  "pair": "デスクトップのアドレス：{address}　ポート：{port}",
+  "lanAddress": "デスクトップの Wi-Fi アドレス",
+  "forget": "ペアリングした端末をすべて解除",
+  "forgotten": "次回の接続時に、端末の許可が再度必要です。"
+}

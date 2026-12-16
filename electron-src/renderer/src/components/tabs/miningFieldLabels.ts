@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocale, useTranslation } from '../../i18n';
+import { hasTranslation, useLocale, useTranslation } from '../../i18n';
 import { PROCESSOR_META } from '../../lib/textProcessorMetadata';
 
 // Load the existing settings translations and help text only when the editor opens.
@@ -57,18 +57,25 @@ export function useFieldLabels(active: boolean) {
     const [locale] = useLocale();
     const t = useTranslation();
     const [copy, setCopy] = useState<Copy>({});
+    const [fallbackCopy, setFallbackCopy] = useState<Copy>({});
     useEffect(() => {
         if (!active) return;
         let live = true;
-        const load =
+        const loadLocale =
             dictionaries[
                 '../../../../../resources/locales/' +
                     (localeFiles[locale] || 'en_us') +
                     '.json'
             ];
-        void load?.().then((mod) => {
-            if (live) setCopy(mod.default.python.config.tabs);
-        });
+        const loadFallback = dictionaries['../../../../../resources/locales/en_us.json'];
+        void Promise.all([loadLocale?.(), locale === 'en' ? Promise.resolve(undefined) : loadFallback?.()]).then(
+            ([primaryMod, enMod]) => {
+                if (!live) return;
+                const primaryTabs = primaryMod?.default?.python?.config?.tabs ?? {};
+                setCopy(primaryTabs);
+                setFallbackCopy(enMod?.default?.python?.config?.tabs ?? primaryTabs);
+            },
+        );
         return () => {
             live = false;
         };
@@ -85,24 +92,22 @@ export function useFieldLabels(active: boolean) {
         if (alias) [group, lookup] = alias.split('.');
         const mapping =
             group === 'anki' && parts.length === 2 && key === 'name'
-                ? copy.anki?.[parts[1] + '_field']
+                ? (copy.anki?.[parts[1] + '_field'] ?? fallbackCopy.anki?.[parts[1] + '_field'])
                 : undefined;
-        const message = mapping || copy[group]?.[lookup];
+        const message = mapping || copy[group]?.[lookup] || fallbackCopy[group]?.[lookup];
         const processor =
             originalGroup === 'text_processing' &&
             PROCESSOR_META.find((p) => p.id === key.replace(/_v2$/, ''));
         const sectionLabel = t('mining.sections.' + originalGroup);
         const custom = 'mining.fields.' + path.replace(/\./g, '_');
-        const translated = t(custom);
         const termKey = 'mining.terms.' + key;
-        const term = t(termKey);
         const label =
-            translated !== custom
-                ? translated
+            hasTranslation(custom)
+                ? t(custom)
                 : processor
                   ? t(processor.labelKey)
-                  : term !== termKey
-                    ? term
+                  : hasTranslation(termKey)
+                    ? t(termKey)
                     : typeof message === 'string'
                       ? message
                       : (message?.label ??
@@ -117,14 +122,14 @@ export function useFieldLabels(active: boolean) {
             name = mapping.label.replace(/[:：]\s*$/, '');
         if (!mapping && parts.length > 1 && group !== 'session_review') {
             const parent = parts.slice(1).join(' ');
-            const entry = copy[group]?.[parent + '_field'];
+            const entry = copy[group]?.[parent + '_field'] ?? fallbackCopy[group]?.[parent + '_field'];
             const parentKey = 'mining.groups.' + parent;
             const parentLabel =
                 typeof entry === 'object' && entry.label
                     ? entry.label.replace(/[:：]\s*$/, '')
-                    : t(parentKey) === parentKey
-                      ? parent.replace(/_/g, ' ')
-                      : t(parentKey);
+                    : hasTranslation(parentKey)
+                      ? t(parentKey)
+                      : parent.replace(/_/g, ' ');
             name = t('mining.nested', { group: parentLabel, field: name });
         }
         return {

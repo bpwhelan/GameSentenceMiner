@@ -40,16 +40,22 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     }
     // Only capture this synthetic window, including when unrelated apps are open.
     let title = format!("GSM Replay Fixture {}", std::process::id());
+    let overlay_data = overlay_data_path(app);
     let open_fixture = |label: &str| {
-        let win = WebviewWindowBuilder::new(
-            app, label, WebviewUrl::External("about:blank".parse().unwrap()),
-        )
-        .title(&title)
-        .window_classname(format!("GsmReplayFixture{}", std::process::id()))
-        .inner_size(400., 240.)
-        .visible(true)
-        .build()
-        .map_err(|e| e.to_string())?;
+        let builder = apply_shared_webview_options(
+            WebviewWindowBuilder::new(
+                app,
+                label,
+                WebviewUrl::External("about:blank".parse().unwrap()),
+            )
+            .title(&title)
+            .window_classname(format!("GsmReplayFixture{}", std::process::id()))
+            .inner_size(400., 240.)
+            .visible(true),
+        );
+        let win = apply_profile_data_directory(builder, &overlay_data)?
+            .build()
+            .map_err(|e| e.to_string())?;
         win.eval("document.body.style.background='#4080b0';document.body.textContent='GSM replay fixture'")
             .map_err(|e| e.to_string())?;
         Ok::<_, String>(win)

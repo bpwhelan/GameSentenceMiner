@@ -159,6 +159,7 @@ pub struct DictionaryManager {
     inactive_readers: Mutex<HashMap<String, LoadedExtension>>,
     contexts: Mutex<HashMap<String, ExtensionContext>>,
     content_contexts: Mutex<HashMap<(String, String), ContentContext>>,
+    portable_host_origins: Mutex<Vec<String>>,
     ports: Mutex<HashMap<String, PortState>>,
     storage_memory: Mutex<HashMap<String, Map<String, Value>>>,
     alarms: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
@@ -184,6 +185,7 @@ impl Default for DictionaryManager {
             inactive_readers: Mutex::new(HashMap::new()),
             contexts: Mutex::new(HashMap::new()),
             content_contexts: Mutex::new(HashMap::new()),
+            portable_host_origins: Mutex::new(Vec::new()),
             ports: Mutex::new(HashMap::new()),
             storage_memory: Mutex::new(HashMap::new()),
             alarms: Mutex::new(HashMap::new()),
@@ -2149,6 +2151,82 @@ impl DictionaryManager {
             .collect()
     }
 
+    pub fn portable_host_origins(&self) -> Vec<String> {
+        let mut origins = vec![crate::assets::origin().to_owned()];
+        for origin in self.portable_host_origins.lock().unwrap().iter() {
+            if !origins.iter().any(|existing| existing == origin) {
+                origins.push(origin.clone());
+            }
+        }
+        origins
+    }
+
+    pub fn register_portable_host_origin(&self, app: &AppHandle, origin: &str) {
+        let Ok(parsed) = url::Url::parse(origin) else {
+            return;
+        };
+        let is_local_http = parsed.scheme() == "http"
+            && matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"));
+        if !is_local_http {
+            return;
+        }
+        let normalized = parsed.origin().ascii_serialization();
+        {
+            let mut origins = self.portable_host_origins.lock().unwrap();
+            if origins.iter().any(|existing| existing == &normalized) {
+                return;
+            }
+            origins.push(normalized);
+        }
+        let assets = app.state::<crate::assets::Assets>();
+        let extensions: Vec<LoadedExtension> = self
+            .portable_extensions
+            .lock()
+            .unwrap()
+            .values()
+            .cloned()
+            .collect();
+        for ext in extensions {
+            if matches!(extension_kind(&ext.name), "yomitan" | "owotan") {
+                let config =
+                    self.portable_config_for(&ext, "popup", &format!("{}/popup.html", ext.base), 0);
+                let _ = assets.document(
+                    &ext.id,
+                    "__gsm_popup_bridge__.js",
+                    &self.portable_preload_for_config(&config),
+                );
+            }
+        }
+    }
+
+    pub fn clear_window_content_contexts(&self, label: &str) {
+        self.content_contexts
+            .lock()
+            .unwrap()
+            .retain(|(wlabel, _), _| wlabel != label);
+    }
+
+    fn is_injectable_portable_url(&self, label: &str, raw_url: &str) -> bool {
+        if raw_url.starts_with("file:")
+            || raw_url.starts_with("gsm:")
+            || raw_url.starts_with("http://gsm.localhost/")
+        {
+            return true;
+        }
+        if label == crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL {
+            if let Ok(parsed) = url::Url::parse(raw_url) {
+                let origin = parsed.origin().ascii_serialization();
+                return self
+                    .portable_host_origins
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|allowed| allowed == &origin);
+            }
+        }
+        false
+    }
+
     fn portable_config_for(
         &self,
         ext: &LoadedExtension,
@@ -2171,6 +2249,8 @@ impl DictionaryManager {
             "base": ext.base,
             "kind": kind,
             "hostOrigin": crate::assets::origin(),
+            "hostOrigins": self.portable_host_origins(),
+            "platform": crate::overlay_host::effective_platform(),
             "windowId": window_id,
             "url": effective_url,
             "extensions": self.known_portable_extensions_config(),
@@ -2959,7 +3039,10 @@ impl DictionaryManager {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let key = tokio::task::spawn_blocking(|| {
                     use rsa::pkcs8::EncodePublicKey;
-                    let key = rsa::RsaPrivateKey::new(&mut rand_core::OsRng, 2048)
+                    let key = rsa::RsaPrivateKey::new(
+                        &mut p256::elliptic_curve::rand_core::OsRng,
+                        2048,
+                    )
                         .map_err(|error| error.to_string())?;
                     let public = key
                         .to_public_key()
@@ -3891,7 +3974,7 @@ impl DictionaryManager {
         if is_bg_or_offscreen {
             return Ok(());
         }
-        if !url.starts_with("file:") && !url.starts_with("gsm:") && !url.starts_with("http://gsm.localhost/") {
+        if !self.is_injectable_portable_url(&label, &url) {
             return Ok(());
         }
         let key = (label.clone(), extension.id.clone());
@@ -4698,7 +4781,7 @@ impl DictionaryManager {
                 .clone();
             let mut req = http
                 .request(method, target_url)
-                .timeout(Duration::from_secs(120));
+                .timeout(Duration::from_secs(300));
             if let Some(hdrs) = spec["headers"].as_array() {
                 for pair in hdrs {
                     if let (Some(k), Some(v)) = (
@@ -5310,5 +5393,37 @@ mod tests {
             loaded_keys,
             vec!["Word", "Word Reading", "Sentence", "Notes"]
         );
+    }
+
+    #[test]
+    fn portable_injection_allows_registered_textfeed_origin_only() {
+        let manager = DictionaryManager::default();
+        assert!(manager.is_injectable_portable_url("gsm-overlay-main", "gsm://localhost/overlay/index.html"));
+        assert!(!manager.is_injectable_portable_url(
+            crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL,
+            "http://localhost:7275/textfeed"
+        ));
+
+        manager
+            .portable_host_origins
+            .lock()
+            .unwrap()
+            .push("http://localhost:7275".into());
+
+        assert!(manager.is_injectable_portable_url(
+            crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL,
+            "http://localhost:7275/textfeed"
+        ));
+        assert!(!manager.is_injectable_portable_url(
+            crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL,
+            "https://example.com/textfeed"
+        ));
+        assert!(!manager.is_injectable_portable_url(
+            "gsm-custom-page",
+            "http://localhost:7275/textfeed"
+        ));
+        assert!(manager
+            .portable_host_origins()
+            .contains(&"http://localhost:7275".to_string()));
     }
 }

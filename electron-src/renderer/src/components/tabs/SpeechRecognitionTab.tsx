@@ -4,7 +4,7 @@ import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
 import "./SpeechRecognitionTab.css";
 
 import { useActiveScene } from "../../lib/useActiveScene";
-import { useTranslation } from "../../i18n";
+import { intlLocale, useLocale, useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { originCategory, splitLogOrigin } from "../../lib/logFormat";
 import { useBufferedState } from "../../lib/useBufferedState";
@@ -102,6 +102,8 @@ function normalizeStatus(value: unknown): WindowsSpeechStatus {
 
 export function SpeechRecognitionTab({ active }: { active: boolean }) {
   const t = useTranslation();
+  const [locale] = useLocale();
+  const timeLocale = intlLocale(locale);
   const [workspaceView, setWorkspaceView] = useState<SpeechView>("capture");
   const transcriptRef = useRef<HTMLDivElement>(null);
   const activeScene = useActiveScene(active);
@@ -465,7 +467,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                         className={"speech-transcript-line" + (line.partial ? " is-partial" : "")}
                       >
                         <div>
-                          <time>{new Date(line.timestamp).toLocaleTimeString()}</time>
+                          <time>{new Date(line.timestamp).toLocaleTimeString(timeLocale)}</time>
                           {line.partial ? (
                             <span>{t("speechRecognition.workspace.interim")}</span>
                           ) : null}
@@ -572,7 +574,7 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
                         key={line.id}
                         className={`speech-recognition-log speech-recognition-log--${line.level}`}
                       >
-                        <time>{new Date(line.timestamp).toLocaleTimeString()}</time>
+                        <time>{new Date(line.timestamp).toLocaleTimeString(timeLocale)}</time>
                         <span>
                           {origin ? (
                             <>

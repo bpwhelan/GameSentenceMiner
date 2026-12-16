@@ -1,0 +1,16 @@
+{
+  "title": "Merge duplicate Anki note",
+  "prompt": "Choose the original note that should receive the new context for “{word}”.",
+  "target": "Original note",
+  "note": "Note {id} — {sentence}",
+  "noSentence": "No sentence context",
+  "order": "New context order",
+  "front": "Newest first",
+  "back": "Newest last",
+  "delete": "Delete the new duplicate after a successful update",
+  "groups": "Existing group IDs are preserved. Ungrouped fields receive matching IDs for note types such as Kiku.",
+  "keep": "Keep separate",
+  "overwrite": "Overwrite with new context",
+  "overwriteHelp": "Replace grouped fields that have new content for this note only.",
+  "merge": "Merge contexts"
+}

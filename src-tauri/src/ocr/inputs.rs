@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
-use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
+use tokio_tungstenite::tungstenite::{self, stream::MaybeTlsStream, Message, WebSocket};
 const BINDINGS: [(&str, &str); 6] = [
     ("manualOcrGamepad", "manual_ocr"),
     ("menuOcrGamepad", "menu_ocr"),

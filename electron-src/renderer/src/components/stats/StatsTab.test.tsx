@@ -192,7 +192,7 @@ describe("StatsTab", () => {
 
     await act(async () => button("Web app").click());
     await flush();
-    expect(container.querySelector('iframe[title="stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
+    expect(container.querySelector('iframe[title="Stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
     expect(invoke).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
 
     // Leaving the tab ends the temporary switch.
@@ -209,7 +209,7 @@ describe("StatsTab", () => {
   it("opens the saved web app view and changes the default from tab settings", async () => {
     settings = { singlePort: 6123, statsEndpoint: "goals", statsView: "webapp" };
     await render();
-    expect(container.querySelector('iframe[title="stats"]')?.getAttribute("src")).toBe("http://localhost:6123/goals");
+    expect(container.querySelector('iframe[title="Stats"]')?.getAttribute("src")).toBe("http://localhost:6123/goals");
 
     await act(async () => container.querySelector<HTMLButtonElement>(".stats-settings-toggle")!.click());
     const desktop = Array.from(container.querySelectorAll<HTMLInputElement>('.stats-settings input[type="radio"]'))[0];
@@ -313,13 +313,13 @@ describe("StatsTab", () => {
       "http://localhost:6123/overview",
       expect.objectContaining({ method: "HEAD", signal: expect.any(AbortSignal) }),
     );
-    expect(container.querySelector('iframe[title="stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
+    expect(container.querySelector('iframe[title="Stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
 
     // Returning to the tab skips the duplicate probe because the server is already known up.
     fetchMock.mockClear();
     await render(false);
     await act(async () => root.render(<I18nProvider><StatsTab active /></I18nProvider>));
-    expect(container.querySelector('iframe[title="stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
+    expect(container.querySelector('iframe[title="Stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

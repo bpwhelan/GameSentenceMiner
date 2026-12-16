@@ -421,6 +421,7 @@ async fn read_json(
 mod tests {
     use super::*;
     use std::net::{TcpListener, TcpStream};
+    use tokio_tungstenite::tungstenite;
     type Server = tungstenite::WebSocket<TcpStream>;
     fn send(socket: &mut Server, value: Value) {
         socket

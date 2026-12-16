@@ -1,0 +1,16 @@
+{
+  "title": "Combinar nota duplicada de Anki",
+  "prompt": "Elige la nota original que recibirá el nuevo contexto para «{word}».",
+  "target": "Nota original",
+  "note": "Nota {id} — {sentence}",
+  "noSentence": "Sin contexto de oración",
+  "order": "Orden del nuevo contexto",
+  "front": "Más reciente primero",
+  "back": "Más reciente al final",
+  "delete": "Eliminar el nuevo duplicado tras actualizar correctamente",
+  "groups": "Se conservan los ID de grupo existentes. Los campos sin agrupar reciben ID coincidentes para tipos de nota como Kiku.",
+  "keep": "Mantener separadas",
+  "overwrite": "Sobrescribir con el nuevo contexto",
+  "overwriteHelp": "Reemplaza los campos agrupados que tengan contenido nuevo solo para esta nota.",
+  "merge": "Combinar contextos"
+}

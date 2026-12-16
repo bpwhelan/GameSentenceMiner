@@ -1,5 +1,14 @@
 // Setting definitions, normalization, defaults, and persistence bindings.
 // Keep IDs and setting keys stable when moving controls between pages.
+var _t =
+  globalThis._gsmOverlayT ||
+  (globalThis._gsmOverlayT = function (key, vars, fallback) {
+    const i18n = globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  });
 const HOTKEY_BINDING_OPTIONS = Object.freeze({
   showHotkey: { warningElementId: "ctrl-warning", showCtrlWarning: true, placeholder: "Press keys..." },
   toggleClickThroughHotkey: {
@@ -323,9 +332,10 @@ function addResetButtonToBindingControl(binding, control) {
   const resetButton = document.createElement("button");
   resetButton.type = "button";
   resetButton.className = "setting-reset-button hidden";
+  const resetLabel = _t("settingsBindings.resetToDefault", null, "Reset to default");
   resetButton.textContent = "↺";
-  resetButton.title = "Reset to default";
-  resetButton.setAttribute("aria-label", "Reset to default");
+  resetButton.title = resetLabel;
+  resetButton.setAttribute("aria-label", resetLabel);
   resetButton._gsmTargetControl = control;
   resetButton.addEventListener("click", (event) => {
     event.preventDefault();
@@ -411,6 +421,10 @@ function syncManualHotkeyStatusUi() {
   const status = GSMManualModeCard.computeManualHotkeyStatus({
     hotkey: configuredHotkey, manualModeType, runtimeState: manualHotkeyRuntimeState, platform,
   });
+  const predictedBackend = predictManualHotkeyBackend(configuredHotkey || "");
+  const effectiveBackend = manualHotkeyRuntimeState.backend || predictedBackend;
+  platformWarning.dataset.warningKind =
+    effectiveBackend === "electron" && manualModeType !== "toggle" ? "electron-hold" : "";
   backendElement.textContent = status.statusText;
   for (const [element, message] of [
     [platformWarning, status.platformWarning],
@@ -1036,7 +1050,9 @@ const SETTING_BINDING_DEFINITIONS = [
         valid = ["http:", "https:"].includes(new URL(value).protocol);
       } catch {}
       const control = document.getElementById("customPageUrl");
-      control.setCustomValidity(valid ? "" : "Enter a full http:// or https:// URL.");
+      control.setCustomValidity(
+        valid ? "" : _t("settingsBindings.invalidCustomPageUrl", null, "Enter a full http:// or https:// URL."),
+      );
       document.getElementById("custom-page-url-error").hidden = valid;
     },
   }),
@@ -1259,4 +1275,21 @@ function initializeSettingBindings() {
       typeof binding.read === "function" ? binding.read(controls[0]) : defaultReadBindingValue(controls[0]);
     applyBindingValue(binding, initialValue, { source: "initial" });
   });
+}
+
+function refreshSettingsBindingsLocale() {
+  const resetLabel = _t("settingsBindings.resetToDefault", null, "Reset to default");
+  settingBindingMap.forEach((binding) => {
+    binding.resetButtons.forEach((button) => {
+      button.title = resetLabel;
+      button.setAttribute("aria-label", resetLabel);
+    });
+  });
+  syncManualHotkeyStatusUi();
+  const customPageUrl = document.getElementById("customPageUrl");
+  if (customPageUrl && customPageUrl.validationMessage) {
+    customPageUrl.setCustomValidity(
+      _t("settingsBindings.invalidCustomPageUrl", null, "Enter a full http:// or https:// URL."),
+    );
+  }
 }

@@ -1,5 +1,15 @@
 // Small, explicit bundles: applying a setup uses the same bindings as editing
 // its controls. A recipe never resets unrelated capture, dictionary, or API settings.
+var _t =
+  globalThis._gsmOverlayT ||
+  (globalThis._gsmOverlayT = function (key, vars, fallback) {
+    const i18n = globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  });
+
 const OVERLAY_PRESETS = [
   {
     id: "automatic",
@@ -86,15 +96,36 @@ const OVERLAY_PRESETS = [
   },
 ];
 let applyingOverlayPreset = false;
+let lastAppliedPresetId = null;
+
+function localizeOverlayPreset(preset, useWaylandManualHold) {
+  const baseKey = `presets.items.${preset.id}`;
+  const isWaylandHold = useWaylandManualHold && preset.id === "manual-hold";
+  return {
+    ...preset,
+    name: _t(`${baseKey}.name`, null, preset.name),
+    kicker: preset.kicker ? _t(`${baseKey}.kicker`, null, preset.kicker) : undefined,
+    blurb: isWaylandHold
+      ? _t(
+          "presets.items.manual-hold.blurbWayland",
+          null,
+          "Hold Shift+Space to reveal the overlay. Release it to return to your game.",
+        )
+      : _t(`${baseKey}.blurb`, null, preset.blurb),
+    effect: isWaylandHold
+      ? _t(
+          "presets.items.manual-hold.effectWayland",
+          null,
+          "Push to show · Hold · Shift+Space · Hide when released.",
+        )
+      : _t(`${baseKey}.effect`, null, preset.effect),
+    values: isWaylandHold ? { ...preset.values, showHotkey: "Shift+Space" } : preset.values,
+  };
+}
 
 function overlayPresetsForSession() {
-  if (!manualHotkeyRuntimeState.waylandShortcutPortal) return OVERLAY_PRESETS;
-  return OVERLAY_PRESETS.map(preset => preset.id === "manual-hold" ? {
-    ...preset,
-    blurb: "Hold Shift+Space to reveal the overlay. Release it to return to your game.",
-    effect: "Push to show · Hold · Shift+Space · Hide when released.",
-    values: { ...preset.values, showHotkey: "Shift+Space" },
-  } : preset);
+  const useWayland = Boolean(manualHotkeyRuntimeState.waylandShortcutPortal);
+  return OVERLAY_PRESETS.map((preset) => localizeOverlayPreset(preset, useWayland));
 }
 
 function getOverlayPresetCardsContainer() {
@@ -120,6 +151,20 @@ function isOverlayPresetActive(preset) {
   return Object.entries(preset.values).every(([key, value]) => presetValueMatchesCurrent(key, value));
 }
 
+function refreshOverlayPresetStatusLocale() {
+  if (!lastAppliedPresetId) return;
+  const status = document.getElementById("homePresetStatus");
+  if (!status || !status.textContent) return;
+  const preset = overlayPresetsForSession().find((entry) => entry.id === lastAppliedPresetId);
+  if (preset) {
+    status.textContent = _t(
+      "presets.appliedStatus",
+      { name: preset.name },
+      "{name} applied. You can fine-tune the settings below.",
+    );
+  }
+}
+
 async function applyOverlayPreset(presetId) {
   const preset = overlayPresetsForSession().find((entry) => entry.id === presetId);
   if (!preset || applyingOverlayPreset || isOverlayPresetUnavailable(preset)) return;
@@ -127,8 +172,15 @@ async function applyOverlayPreset(presetId) {
   refreshActivePresetHighlight();
   try {
     for (const [key, value] of Object.entries(preset.values)) await commitSettingValue(key, value, null);
+    lastAppliedPresetId = preset.id;
     const status = document.getElementById("homePresetStatus");
-    if (status) status.textContent = `${preset.name} applied. You can fine-tune the settings below.`;
+    if (status) {
+      status.textContent = _t(
+        "presets.appliedStatus",
+        { name: preset.name },
+        "{name} applied. You can fine-tune the settings below.",
+      );
+    }
   } finally {
     applyingOverlayPreset = false;
     refreshActivePresetHighlight();
@@ -156,7 +208,7 @@ function renderOverlayPresetCards() {
         title.textContent = preset.name;
         const badge = document.createElement("span");
         badge.className = "preset-card-badge";
-        badge.textContent = "Active";
+        badge.textContent = _t("presets.activeBadge", null, "Active");
         name.append(title, badge);
         const blurb = document.createElement("span");
         blurb.className = "preset-card-blurb";
@@ -191,6 +243,8 @@ function refreshActivePresetHighlight() {
     card.disabled = unavailable || applyingOverlayPreset;
     card.classList.toggle("active", active);
     card.setAttribute("aria-pressed", String(active));
-    card.title = unavailable ? "Push to show is required on this platform." : preset.effect;
+    card.title = unavailable
+      ? _t("presets.pushToShowRequired", null, "Push to show is required on this platform.")
+      : preset.effect;
   });
 }

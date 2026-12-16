@@ -1,0 +1,20 @@
+{
+  "range": "{first} a {last}",
+  "title": "Seleccionar una captura de pantalla",
+  "hint": "Haz clic en un fotograma para usarlo. Mantén pulsado Ctrl o Shift mientras haces clic para reunir varios fotogramas en orden.",
+  "earlier": "← Fotogramas anteriores",
+  "reset": "Volver al predeterminado",
+  "later": "Fotogramas posteriores →",
+  "error": "{message}",
+  "saving": "Exportando capturas de pantalla…",
+  "loading": "Cargando fotogramas…",
+  "seconds": "{value}s",
+  "order": "{number}. ",
+  "defaultFrame": "Predeterminado · {time}",
+  "moveEarlier": "Mover antes",
+  "moveLater": "Mover después",
+  "remove": "Quitar fotograma",
+  "clear": "Limpiar selección",
+  "cancel": "Cancelar",
+  "use": "Usar fotogramas seleccionados ({count})"
+}

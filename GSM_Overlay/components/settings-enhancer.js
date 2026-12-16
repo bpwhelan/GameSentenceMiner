@@ -5,7 +5,16 @@
 (function (global) {
   "use strict";
 
+  const _t = (key, vars, fallback) => {
+    const i18n = global.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  };
+
   const descriptions = global.GSM_SETTING_DESCRIPTIONS || {};
+  const englishDescriptions = global.GSM_SETTING_DESCRIPTIONS_EN || {};
   const groupKeywords = global.GSM_GROUP_KEYWORDS || {};
 
   let ipcRenderer = null;
@@ -34,8 +43,18 @@
       if (labelText.querySelector(".hotkey-info, .setting-desc")) return;
       const desc = document.createElement("div");
       desc.className = "setting-desc";
+      desc.dataset.gsmDescId = id;
       desc.textContent = text;
       labelText.appendChild(desc);
+    });
+  }
+
+  function refreshDescriptions() {
+    document.querySelectorAll("[data-gsm-desc-id]").forEach((desc) => {
+      const id = desc.dataset.gsmDescId;
+      if (id && Object.prototype.hasOwnProperty.call(descriptions, id)) {
+        desc.textContent = descriptions[id];
+      }
     });
   }
 
@@ -57,24 +76,29 @@
     activeHelp = null;
   }
 
+  function getHelpTitle(copy) {
+    return Array.from(copy.childNodes)
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent.trim())
+      .join(" ")
+      .trim();
+  }
+
   function addHelp(copy, notes, control) {
     let trigger = copy.querySelector(".setting-help");
     if (trigger) {
       trigger.querySelector(".setting-tooltip").append(...notes);
       return;
     }
-    const title = Array.from(copy.childNodes)
-      .filter((node) => node.nodeType === Node.TEXT_NODE)
-      .map((node) => node.textContent.trim())
-      .join(" ")
-      .trim();
+    const title = getHelpTitle(copy);
     trigger = document.createElement("span");
     trigger.className = "setting-help";
     trigger.textContent = "?";
     trigger.tabIndex = 0;
     trigger.setAttribute("role", "button");
-    trigger.setAttribute("aria-label", `Help for ${title}`);
+    trigger.setAttribute("aria-label", _t("settingsEnhancer.helpFor", { title }, "Help for {title}"));
     trigger.setAttribute("aria-expanded", "false");
+    trigger._gsmHelpCopy = copy;
     const tooltip = document.createElement("span");
     tooltip.id = `setting-help-${++helpId}`;
     tooltip.className = "setting-tooltip";
@@ -208,29 +232,57 @@
     return keywords;
   }
 
+  function refreshHelpAriaLabels() {
+    document.querySelectorAll(".setting-help").forEach((trigger) => {
+      const copy = trigger._gsmHelpCopy || trigger.parentElement;
+      if (!copy) return;
+      const title = getHelpTitle(copy);
+      trigger.setAttribute("aria-label", _t("settingsEnhancer.helpFor", { title }, "Help for {title}"));
+    });
+  }
+
   function buildSearchIndex() {
     const groups = Array.from(document.querySelectorAll(".setting-group[data-tab]"));
+    const enSearchMap = global.__gsmEnSearchText;
+    const presetEnById = new Map(
+      typeof OVERLAY_PRESETS !== "undefined" && Array.isArray(OVERLAY_PRESETS)
+        ? OVERLAY_PRESETS.map((preset) => [
+            preset.id,
+            [preset.name, preset.kicker, preset.blurb, preset.effect].filter(Boolean).join(" "),
+          ])
+        : [],
+    );
     searchIndex = [];
     groups.forEach((group) => {
       const firstHeadingEl = group.querySelector("h4, summary");
       const firstHeading = firstHeadingEl ? firstHeadingEl.textContent.toLowerCase() : "";
+      const enFirstHeading = firstHeadingEl
+        ? (enSearchMap?.get(firstHeadingEl) || firstHeadingEl.textContent).toLowerCase()
+        : "";
       // Walk headings + labels in document order so each label inherits the
       // nearest sub-heading (groups like Live Stats bundle Fields + Pomodoro).
       let section = firstHeading;
+      let enSection = enFirstHeading;
       group.querySelectorAll("h4, h5, summary, label, .label-row, .preset-card").forEach((node) => {
         if (node.matches("h4, h5, summary")) {
           section = node.textContent.toLowerCase();
+          enSection = (enSearchMap?.get(node) || node.textContent).toLowerCase();
           return;
         }
         // Home edits the same settings. Index the detailed control once so
         // search results and counts do not duplicate its dashboard shortcut.
         if (node.querySelector("[data-setting-alias]")) return;
-        const homeTerms = Array.from(node.querySelectorAll("input[id], select[id]"))
+        const controls = Array.from(node.querySelectorAll("input[id], select[id]"));
+        const homeTerms = controls
           .map((control) => global.GSMSettingsHome?.searchTermsFor(control.id) || "")
           .join(" ");
+        const enDescTerms = controls.map((control) => englishDescriptions[control.id] || "").join(" ");
+        const enNodeText =
+          enSearchMap?.get(node) || (node.dataset?.presetId ? presetEnById.get(node.dataset.presetId) || "" : "");
         const region = node.closest("[data-page]");
         const page = global.GSMSettingsNavigation.pages.find((page) => page.id === region?.dataset.page);
-        const headingCtx = [page?.category, firstHeading, section].join(" ");
+        const enHeadingCtx = [page?.category, enFirstHeading, enSection].join(" ");
+        const locHeadingCtx = [firstHeading, section].join(" ");
         searchIndex.push({
           label: node,
           group,
@@ -238,13 +290,19 @@
           text: (
             node.textContent +
             " " +
+            enNodeText +
+            " " +
             homeTerms +
             " " +
-            headingCtx +
+            enDescTerms +
             " " +
-            keywordsFor(headingCtx) +
+            enHeadingCtx +
             " " +
-            (page ? `${page.categoryLabel} ${page.label}` : "")
+            locHeadingCtx +
+            " " +
+            keywordsFor(enHeadingCtx) +
+            " " +
+            (page ? `${page.enCategoryLabel || ""} ${page.enLabel || ""} ${page.categoryLabel} ${page.label}` : "")
           ).toLowerCase(),
         });
       });
@@ -252,10 +310,17 @@
     document.querySelectorAll("[data-page]").forEach((region) => {
       const page = global.GSMSettingsNavigation.pages.find((page) => page.id === region.dataset.page);
       if (!page) return;
-      const location = document.createElement("div");
-      location.className = "settings-search-location";
-      location.textContent = `${page.categoryLabel} / ${page.label}`;
-      region.prepend(location);
+      let location = Array.from(region.children).find((child) => child.classList.contains("settings-search-location"));
+      if (!location) {
+        location = document.createElement("div");
+        location.className = "settings-search-location";
+        region.prepend(location);
+      }
+      location.textContent = _t(
+        "settingsEnhancer.searchLocation",
+        { category: page.categoryLabel, page: page.label },
+        "{category} / {page}",
+      );
     });
   }
 
@@ -292,8 +357,14 @@
   function setSearchStatus(matches, queryLen, active) {
     const count = document.getElementById("settingsSearchCount");
     const noResults = document.getElementById("settingsSearchNoResults");
-    const plural = matches === 1 ? "" : "es";
-    if (count) count.textContent = active && queryLen ? `${matches} match${plural}` : "";
+    if (count) {
+      count.textContent =
+        active && queryLen
+          ? matches === 1
+            ? _t("settingsEnhancer.matchOne", { count: matches }, "{count} match")
+            : _t("settingsEnhancer.matchOther", { count: matches }, "{count} matches")
+          : "";
+    }
     if (noResults) noResults.hidden = !(active && queryLen && matches === 0);
   }
 
@@ -403,6 +474,16 @@
     }
   }
 
+  function refreshLocale() {
+    refreshDescriptions();
+    refreshHelpAriaLabels();
+    buildSearchIndex();
+    const input = document.getElementById("settingsSearchInput");
+    if (input && document.body.classList.contains("search-active")) {
+      applySearch(input.value);
+    }
+  }
+
   function init() {
     injectDescriptions();
     compactHelp();
@@ -410,6 +491,8 @@
     buildSearchIndex();
     wireSearch();
   }
+
+  global.GSMSettingsEnhancer = { refreshLocale };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);

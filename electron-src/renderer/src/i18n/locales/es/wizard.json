@@ -1,0 +1,58 @@
+{
+  "skip": "Omitir configuración",
+  "back": "← Atrás",
+  "next": "Siguiente →",
+  "getStarted": "Comenzar →",
+  "welcome": {
+    "title": "¡Bienvenido a GameSentenceMiner! 🎮",
+    "description": "GSM te ayuda a crear automáticamente tarjetas de Anki a partir de los juegos que juegas. Captura texto, audio y capturas de pantalla para crear tarjetas de alta calidad para el aprendizaje de idiomas.",
+    "whatYouNeed": "Lo que necesitarás:",
+    "ankiLabel": "Anki",
+    "ankiWith": "con el",
+    "ankiConnect": "AnkiConnect",
+    "ankiAddonRunning": "complemento instalado y en ejecución",
+    "textSourceLabel": "Una fuente de texto",
+    "textSourceDesc": "— Agent, Textractor u OCR integrado",
+    "obsLabel": "OBS Studio",
+    "obsDesc": "(opcional) — para grabación de audio/vídeo",
+    "hint": "Este asistente te guiará por lo básico. Siempre puedes cambiar los ajustes más tarde."
+  },
+  "textSources": {
+    "title": "Fuentes de entrada de texto 📝",
+    "description": "GSM necesita una forma de leer texto de tu juego. Estas son las opciones más comunes:",
+    "agentTitle": "🔌 Agent (Recomendado)",
+    "agentDesc": "Funciona con la mayoría de novelas visuales. Se conecta automáticamente por WebSocket en el puerto 9001.",
+    "agentLink": "Obtener Agent →",
+    "ocrTitle": "👁️ OCR integrado",
+    "ocrDesc": "Usa OCR de pantalla para juegos donde el enganche de texto no funciona. Configúralo en la pestaña OCR después de la configuración.",
+    "clipboardTitle": "📋 Portapapeles",
+    "clipboardDesc": "Si tu fuente de texto copia al portapapeles, GSM puede leer de ahí automáticamente.",
+    "hint": "Las fuentes WebSocket (Agent, Textractor, LunaTranslator) se pueden gestionar en Ajustes → General."
+  },
+  "connectivity": {
+    "title": "Verificación de conectividad 🔗",
+    "description": "Verifiquemos que tus herramientas externas son accesibles:",
+    "ankiLabel": "Anki (AnkiConnect)",
+    "checking": "Verificando conexión...",
+    "ankiConnected": "¡Conectado! AnkiConnect está en ejecución.",
+    "ankiFailedPre": "No accesible. Asegúrate de que Anki esté abierto con el",
+    "ankiConnectAddon": "complemento AnkiConnect",
+    "ankiFailedPost": "instalado.",
+    "obsLabel": "OBS Studio (WebSocket)",
+    "obsConnected": "¡Conectado! El servidor WebSocket de OBS está en ejecución.",
+    "obsFailed": "No accesible. OBS es opcional — puedes configurarlo más tarde en Ajustes.",
+    "hint": "Puedes continuar aunque las conexiones fallen — configúralas más tarde en Ajustes."
+  },
+  "finish": {
+    "title": "¡Todo listo! 🎉",
+    "description": "GSM está listo. Aquí tienes algunos consejos para empezar:",
+    "tipHome": "Abre la pestaña <strong>Inicio</strong> para ver el flujo de texto del juego actual",
+    "tipGameSettings": "Usa <strong>Automatización de juegos</strong> para configurar la automatización por juego",
+    "tipSettings": "Revisa la pestaña <strong>Ajustes</strong> para configuración de Anki, audio y atajos",
+    "tipConsole": "La pestaña <strong>Consola</strong> muestra lo que GSM está haciendo en segundo plano",
+    "guidePre": "Para guías detalladas y resolución de problemas, visita el",
+    "guideWikiLink": "Wiki de GSM",
+    "guideOr": "o únete a la",
+    "guideDiscordLink": "comunidad de Discord"
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "loading": "Завантаження статистики…",
+  "waiting": "Очікування завантаження статистики GSM…",
+  "stale": "Не вдалося оновити статистику. Показано останні завантажені дані, поки GSM повторює спробу.",
+  "toolbar": {
+    "view": "Вигляд статистики",
+    "desktop": "Десктоп",
+    "web": "Веб-застосунок",
+    "temporary": "Показується, доки ви не залишите цю вкладку.",
+    "makeDefault": "Зробити типовим",
+    "refresh": "Оновити статистику",
+    "openBrowser": "Відкрити в браузері"
+  },
+  "settings": {
+    "title": "Налаштування статистики",
+    "defaultView": "Відкривати вкладку статистики з",
+    "desktopOption": "Десктопна статистика",
+    "desktopHint": "Вбудований огляд, теплова карта та статистика читання",
+    "webOption": "Веб-застосунок",
+    "webHint": "Повний веб-застосунок статистики в цій вкладці",
+    "webPage": "Сторінка веб-застосунку"
+  },
+  "duration": {
+    "minutes": "{m} хв",
+    "hours": "{h} год",
+    "hoursMinutes": "{h} год {m} хв"
+  },
+  "units": {
+    "perHour": "{value}/год",
+    "characters": "{value} символів"
+  },
+  "game": {
+    "current": "Зараз читаєте",
+    "lastPlayed": "Остання гра",
+    "none": "Ігор ще немає. Почніть читати, і поточна гра з’явиться тут.",
+    "unknown": "Невідома гра",
+    "completed": "Завершено",
+    "completion": "Прогрес",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "Символи",
+    "time": "Час читання",
+    "speed": "Швидкість",
+    "cards": "Створено карток",
+    "started": "Початок",
+    "lastRead": "Останнє читання",
+    "showMore": "Показати більше",
+    "showLess": "Згорнути",
+    "recent": "Останні 30 днів"
+  },
+  "today": {
+    "title": "Сьогодні",
+    "characters": "Символи",
+    "time": "Час",
+    "speed": "Швидкість",
+    "sessions": "Сесії"
+  },
+  "heatmap": {
+    "label": "Активність читання",
+    "dayStreak": "днів поспіль",
+    "longest": "Найдовша",
+    "days": "{count} дн.",
+    "daysRead": "Днів читання",
+    "metric": "Показник",
+    "pastYear": "Останній рік",
+    "older": "Раніше",
+    "newer": "Пізніше",
+    "summaryPast": "{count} днів читання за останні {weeks} тижнів",
+    "summaryYear": "{count} днів читання у {year}",
+    "less": "Менше",
+    "more": "Більше",
+    "cellTitle": "{date}: {chars} символів · {time}",
+    "cellEmpty": "{date}: без читання"
+  },
+  "metric": {
+    "characters": "Символи",
+    "time": "Час"
+  },
+  "range": {
+    "label": "Період",
+    "groupCalendar": "Календарний",
+    "groupRolling": "Ковзний",
+    "today": "Сьогодні",
+    "thisWeek": "Цей тиждень",
+    "thisMonth": "Цей місяць",
+    "thisYear": "Цей рік",
+    "week": "Останні 7 днів",
+    "month": "Останні 30 днів",
+    "year": "Останні 365 днів",
+    "all": "Увесь час",
+    "custom": "Вибрати дати",
+    "customOption": "Довільний період",
+    "from": "З",
+    "to": "По",
+    "titleToday": "Сьогодні",
+    "titleThisWeek": "Цей тиждень",
+    "titleThisMonth": "Цей місяць",
+    "titleThisYear": "Цей рік",
+    "titleWeek": "Останні 7 днів",
+    "titleMonth": "Останні 30 днів",
+    "titleYear": "Останні 365 днів",
+    "titleAll": "Увесь час",
+    "titleCustom": "{start} – {end}",
+    "empty": "За цей період читання не зафіксовано.",
+    "breakdownError": "Не вдалося завантажити цю розбивку."
+  },
+  "cards": {
+    "characters": "Символи",
+    "time": "Час читання",
+    "speed": "Швидкість",
+    "speedSub": "символів за годину",
+    "daysRead": "Днів читання",
+    "daysReadSub": "з {total} днів",
+    "perReadDay": "{value} на день читання"
+  },
+  "charts": {
+    "perDay": "за день",
+    "perWeek": "за тиждень",
+    "perMonth": "за місяць",
+    "speed": "Швидкість",
+    "speedOverall": "{value}/год загалом",
+    "timeOfDay": "Час доби",
+    "mostlyAround": "Переважно близько {hour}",
+    "noHourly": "Даних про час доби за цей період ще немає.",
+    "today": "Сьогодні",
+    "barTitle": "{label}: {value}"
+  },
+  "games": {
+    "title": "Ігри",
+    "count": "Ігор: {count}",
+    "empty": "За цей період ігор не читали.",
+    "game": "Гра",
+    "characters": "Символи",
+    "time": "Час",
+    "speed": "Швидкість",
+    "lastRead": "Останнє читання"
+  }
+}

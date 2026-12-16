@@ -1,0 +1,26 @@
+{
+  "title": "OBS Studio",
+  "description": "管理由 GSM 安装的便携版 OBS。更新时会重启 OBS，并等待录制和推流停止。",
+  "unknown": "尚未检查",
+  "custom": "GSM 仅更新自带的便携版 OBS。当前 GSM 正在使用自定义 OBS 安装或连接。",
+  "unsupported": "在 macOS 和 Linux 上请通过系统安装程序管理 OBS。",
+  "pinned": "GSM 认证版本：{version}",
+  "target": "最新稳定版本：{version}",
+  "automatic": "启动时自动更新 OBS",
+  "automaticHelp": "默认关闭。启动时检查一次，遵循 GSM 的版本策略，并在录制或推流期间推迟更新。不弹出更新提醒。",
+  "update": "更新 OBS",
+  "updateTo": "更新至 {version}",
+  "rollback": "还原 OBS {version}",
+  "backupHelp": "先前的 OBS 及其设置会被保留以便回滚。还原时也会一并恢复旧设置，并关闭自动更新 OBS。",
+  "progress": "OBS 下载进度",
+  "phase": {
+    "idle": "就绪",
+    "checking": "正在检查 OBS…",
+    "downloading": "正在下载并校验 OBS…",
+    "extracting": "正在准备 OBS…",
+    "stopping": "正在正常关闭 OBS…",
+    "installing": "正在安装 OBS…",
+    "validating": "正在检查更新后的 OBS 连接…",
+    "error": "OBS 更新失败"
+  }
+}

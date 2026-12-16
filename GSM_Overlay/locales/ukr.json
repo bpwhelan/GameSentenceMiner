@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "Налаштування оверлею",
+      "gsmOverlay": "Оверлей GSM",
+      "settingsControls": "Налаштування й керування",
+      "manageDictionariesAppearanceAndLoo": "Керуйте словниками, виглядом і поведінкою пошуку",
+      "categories": "Категорії",
+      "settingsCategories": "Категорії налаштувань",
+      "overlayGuide": "Посібник з оверлею",
+      "controllerGuide": "Посібник із контролера",
+      "overlaySettings2": "Налаштування оверлею",
+      "autoSaved": "Автозбережено",
+      "searchSettingsOrPress": "Пошук налаштувань або натисніть / …",
+      "searchAllOverlaySettings": "Пошук усіх налаштувань оверлею",
+      "quickFilterTopics": "Теми швидкого фільтра",
+      "hotkeys": "Гарячі клавіші",
+      "furigana": "Фуріґана",
+      "ocrArea": "OCR і області",
+      "jiten": "Jiten",
+      "stats": "Статистика",
+      "overviewPages": "Сторінки огляду",
+      "noSettingsMatchYourSearchTryASetti": "Жодне налаштування не відповідає пошуку. Введіть назву параметра або натисніть одну з тем фільтра вище."
+    },
+    "common": {
+      "clearSearch": "Очистити пошук",
+      "controller": "Контролер",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl може вмикати пропуск тексту у візуальних новелах",
+      "jitenapiKey": "Ключ JitenAPI",
+      "pasteYourXApiKey": "Вставте свій X-Api-Key",
+      "experimental": "Експериментально",
+      "retry": "Повторити",
+      "notTypicallyNeededOnWindows": "Зазвичай не потрібно на Windows",
+      "warningCtrlKeyMayInterfereWithGame": "Увага: клавіша Ctrl може заважати керуванню грою (пропуск тексту)",
+      "action": "Дія",
+      "keyboard": "Клавіатура",
+      "clickAndPressAControllerCombo": "Натисніть і введіть комбінацію на контролері",
+      "clickAndPressAKey": "Натисніть і введіть клавішу",
+      "tokenFuriganaBackend": "Бекенд токенізації й фуріґани",
+      "chooseWhetherTokenizationFuriganaU": "Виберіть, чи використовувати для токенізації й фуріґани спільний словник Sudachi, міст Yomitan, Yomitan API, JitenAPI чи JPDB API",
+      "sudachiSharedDictionary": "Sudachi (спільний словник)",
+      "yomitanBridgeOverlay": "Міст Yomitan (оверлей)",
+      "yomitanApiSetupRequired": "Yomitan API (потрібне налаштування)",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Словник Sudachi",
+      "chooseTheSharedSudachiDictionaryEd": "Виберіть редакцію спільного словника Sudachi, а потім натисніть «Завантажити / Повторити» нижче. Small — мінімальний варіант; Full містить більше власних назв.",
+      "smallDefault": "Small (стандартно)",
+      "core": "Core",
+      "full": "Full",
+      "yomitanApiUrl": "URL для Yomitan API",
+      "baseUrlForYomitanApiDefaultHttp127": "Базовий URL для Yomitan API (стандартно: http://127.0.0.1:19633)",
+      "yomitanScanLength": "Довжина сканування Yomitan",
+      "scanlengthSentToYomitanTokenizeHig": "Значення scanLength, яке надсилається до Yomitan /tokenize (більше значення допомагає захоплювати довші складні слова)",
+      "requiredForJitenRequestsStoredLoca": "Потрібно для запитів Jiten. Зберігається локально в налаштуваннях оверлею.",
+      "jpdbApiKey": "Ключ JPDB API",
+      "requiredForJpdbParseApiStoredLocal": "Потрібно для JPDB parse API. Зберігається локально в налаштуваннях оверлею.",
+      "pasteYourBearerToken": "Вставте свій bearer-токен",
+      "checking": "Перевірка...",
+      "inputTest": "Тест введення",
+      "topRight": "Зверху праворуч",
+      "topLeft": "Зверху ліворуч",
+      "bottomRight": "Знизу праворуч",
+      "bottomLeft": "Знизу ліворуч"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "Читання: фуріґана й піньїнь",
+      "readingLanguage": "Мова читань",
+      "chooseJapaneseFuriganaOrChinesePin": "Виберіть японську фуріґану або китайський піньїнь. Японська використовує бекенд у «Система → Токенізатор»; китайська обчислюється локально.",
+      "japaneseFurigana": "Японська (фуріґана)",
+      "chinesePinyin": "Китайська (піньїнь)",
+      "enableFurigana": "Увімкнути фуріґану",
+      "showFuriganaFor": "Показувати фуріґану для",
+      "hideFuriganaOnKnownWordsUsingJiten": "Приховує фуріґану на відомих словах за допомогою Jiten Reader, JitenAPI, JPDB API або локального словникового запасу. Якщо жодне джерело статусу слів не активне, показується вся фуріґана.",
+      "allWordsDefault": "Усі слова (стандартно)",
+      "unknownLearningWordsHideKnown": "Невідомі слова й слова на вивченні (приховати відомі)",
+      "newDueWords": "Нові слова та слова до повторення",
+      "newWordsOnly": "Лише нові слова",
+      "highlightedWordsOnlyMatchJitenHigh": "Лише підсвічені слова (відповідно до підсвічування Jiten)",
+      "hideFuriganaOnStartupToggleWithHot": "Приховувати фуріґану при запуску (показ за гарячою клавішею)",
+      "hideFuriganaAfterSeconds0Disabled": "Приховувати фуріґану через (секунд, 0 = вимкнено)",
+      "toggleFuriganaHotkey": "Гаряча клавіша фуріґани",
+      "showOrHideReadingsOnTheOverlay": "Показати або приховати читання в оверлеї",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+F). Уникайте Ctrl у візуальних новелах.",
+      "pinyinToneColors": "Кольори тонів піньїню",
+      "colorCodePinyinByTone": "Позначати тони піньїню кольором",
+      "colorEachPinyinSyllableByItsToneCh": "Фарбує кожен склад піньїню відповідно до його тону (лише для китайської), щоб тони залишалися читабельними при малому шрифті.",
+      "tone1HighLevelColor": "Колір 1-го тону (високий рівний)",
+      "tone2RisingColor": "Колір 2-го тону (висхідний)",
+      "tone3DippingColor": "Колір 3-го тону (низхідно-висхідний)",
+      "tone4FallingColor": "Колір 4-го тону (низхідний)",
+      "tone5NeutralColor": "Колір 5-го тону (нейтральний)",
+      "furiganaStyle": "Стиль фуріґани",
+      "sizeScale": "Масштаб розміру",
+      "multiplierAppliedToTheDetectedText": "Множник, що застосовується до висоти розпізнаного тексту.",
+      "yOffsetPx": "Зміщення по Y (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "Зміщує фуріґану вгору або вниз відносно верхнього краю кандзі.",
+      "textColor": "Колір тексту",
+      "outlineColor": "Колір обведення",
+      "outlineWidthPx": "Товщина обведення (px)",
+      "fontFamily": "Сімейство шрифтів",
+      "anyCssFontFamilyStringAvailableOnY": "Будь-який рядок CSS font-family, доступний у вашій системі.",
+      "fontWeight": "Насиченість шрифту",
+      "k400Regular": "400 Звичайний",
+      "k500Medium": "500 Середній",
+      "k600Semibold": "600 Напівжирний",
+      "k700Bold": "700 Жирний",
+      "k800Extrabold": "800 Наджирний"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "Увімкнути Jiten Reader",
+      "masterSwitchForTheJitenReaderDicti": "Головний перемикач для розширення словника Jiten Reader та його інтеграцій з оверлеєм.",
+      "requiredForJitenRequestsSharedWith": "Потрібно для запитів Jiten. Використовується спільно з бекендом токенізації/фуріґани JitenAPI — достатньо вказати тут один раз. Зберігається локально в налаштуваннях оверлею.",
+      "jitenReaderSettings": "Налаштування Jiten Reader",
+      "configureJitenReaderPopupSettingsD": "Налаштуйте спливне вікно Jiten Reader (колоди, розбір, оцінювання тощо).",
+      "openSettings": "Відкрити налаштування",
+      "overlayIntegration": "Інтеграція з оверлеєм",
+      "toAvoidUnnecessaryApiCallsSomeOper": "Щоб уникнути зайвих викликів API, деякі операції навмисно обмежуються за частотою відповідно до лімітів Jiten API.",
+      "showJitenStyleTextHighlighting": "Показувати підсвічування тексту в стилі Jiten",
+      "highlightsOverlayTextBySrsStateJit": "Підсвічує текст оверлею за статусом SRS у стилі Jiten Reader. Деякі параметри налаштовуються безпосередньо в Jiten Reader.",
+      "highlightVerticalOffsetPx": "Вертикальне зміщення підсвічування (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "Зміщує підкреслення SRS-підсвічування вгору або вниз відносно слова.",
+      "showJitenGraderButtonsAboveYomitan": "Показувати кнопки оцінювання Jiten над вікном Yomitan",
+      "addsBlacklistNeverForgetReviewGrad": "Додає кнопки «Чорний список» / «Ніколи не забувати» / оцінки повторення у верхню частину спливного вікна Yomitan."
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "Індикатори захоплення та стану",
+      "showReadyIndicator": "Показувати індикатор «Готово»",
+      "showTextIndicatorsSubtleBorder": "Показувати індикатори тексту (ледь помітна рамка)",
+      "fadeTextIndicators": "Затухання індикаторів тексту",
+      "showTextHitboxesDebug": "Показувати межі тексту (налагодження)",
+      "outlineIndividualLookupAreasSomeLa": "Обводити окремі області пошуку. Для деяких мов використовуються області розміром зі слово.",
+      "showRecycledLineIndicator": "Показувати індикатор повтореного рядка"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "Області OCR оверлею",
+      "chooseWhereTheReadingOverlayCanSho": "Виберіть, де оверлей для читання може показувати текст для поточної гри. Вкладка OCR має власні області захоплення для стрічки тексту та створення карток.",
+      "useSavedOverlayAreas": "Використовувати збережені області оверлею",
+      "appliesToOverlayScansAndReusedText": "Застосовується до сканувань оверлею та повторно використаних позицій тексту. Якщо жодної області не намальовано, доступна вся область захоплення.",
+      "editOverlayOcrAreas": "Редагувати області OCR оверлею…",
+      "ocrCaptureSource": "OCR / Джерело захоплення",
+      "storedWithYourActiveGsmProfile": "Зберігається у вашому активному профілі GSM.",
+      "useGsmOcrTextAndPositions": "Використовувати текст і позиції GSM OCR",
+      "showTextFoundInTheOcrTabsCaptureAr": "Показувати текст, знайдений в областях захоплення вкладки OCR. Вимкніть це, щоб сканувати додатковий текст. Області OCR оверлею все одно обмежують місця появи тексту.",
+      "overlayScanEngine": "Рушій сканування оверлею",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR (лише японська, експериментально)",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR (горизонтальна японська)",
+      "vocrLineDetectorGoogleLens": "Детектор рядків VOCR → Google Lens",
+      "vocrModelSize": "Розмір моделі VOCR",
+      "small082Mb": "Small · 0,82 МБ",
+      "normal119MbDefault": "Normal · 1,19 МБ (стандартно)",
+      "large248Mb": "Large · 2,48 МБ",
+      "sharedByMainAndOverlayOcrAcrossAll": "Спільний для основного й оверлейного OCR у всіх профілях. Завантажується один раз за потреби; застосовується під час наступного сканування.",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR автоматично завантажує своє середовище виконання та модель під час першого використання. Інструменти збірки не потрібні. Ваги моделі призначені для некомерційного використання.",
+      "meikiocrDetectorModel": "Модель детектора MeikiOCR",
+      "small320192Faster": "Small · 320×192 (швидше)",
+      "large960544Default": "Large · 960×544 (стандартно)",
+      "smallScansFasterButMayMissSmallTex": "Small сканує швидше, але може пропускати дрібний текст. Моделі розпізнавання однакові. Спільна для основного й оверлейного OCR у всіх профілях; застосовується під час наступного сканування.",
+      "findsTextLinesLocallyWithThe52KbVo": "Локально знаходить рядки тексту за допомогою детектора VOCR розміром 52 КБ, а потім надсилає ці області до Google Lens. Порожні сцени пропускають Lens. Якщо детектор не може запуститися, використовується запасний варіант GRAD.",
+      "monitorToCapture": "Монітор для захоплення",
+      "monitor1": "Монітор 1",
+      "overlayOcrCaptureScale": "Масштаб захоплення OCR оверлею (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "Менші значення прискорюють OCR. Використовуйте 100% для дрібного тексту.",
+      "textAppearsInstantly": "Текст з'являється миттєво",
+      "runOnlyTheFirstOverlayOcrScanInste": "Виконувати лише перше сканування OCR оверлею замість повторних спроб до стабілізації тексту. Вмикайте це лише тоді, коли весь рядок з'являється одразу; якщо текст друкується поступово, пошук у Yomitan може пропустити символи, що з'явилися після сканування.",
+      "aggressiveOcrRetries": "Агресивні повтори OCR",
+      "retryAlmostImmediatelyWhileTextIsC": "Повторює сканування майже миттєво, поки текст явно доповнюється, і поступово збільшує інтервал, коли прогрес непевний. Стандартно вимкнено; діє, коли вимкнено «Текст з'являється миттєво».",
+      "scanOnOverlayActivation": "Сканувати при активації оверлею",
+      "runAFreshOverlayScanWhenEnteringPu": "Запускати нове сканування оверлею під час входу в режим «Показувати за утриманням», навігацію з контролера або при повторному відкритті головного текстового вікна."
+    },
+    "captureScanning": {
+      "periodicScanning": "Періодичне сканування",
+      "enablePeriodicScanning": "Увімкнути періодичне сканування",
+      "scanIntervalSeconds": "Інтервал сканування (секунд)",
+      "onlyScanWhenTheCursorMovesOverTheG": "Сканувати лише коли курсор рухається над грою",
+      "addScannedLinesToTheTextLogMiningS": "Додавати відскановані рядки до журналу тексту (майнінг/статистика)"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "Видимість тексту OCR",
+      "checkWhetherTheLastOcrTextIsStillV": "Перевіряти, чи останній текст OCR усе ще видимий",
+      "comparesTheTightlyCroppedLastSentT": "У фоні порівнює щільно обрізану область останнього надісланого тексту й очищає або оновлює застарілий текст, коли він зміщується чи зникає.",
+      "removeNotationJitenHighlightsFurig": "Прибирати позначення (підсвічування Jiten, фуріґану та індикатори)",
+      "invalidateTextForLookups": "Скасовувати текст для пошуку"
+    },
+    "captureAlignment": {
+      "textOffset": "Зміщення тексту",
+      "xOffset": "Зміщення по X (%)",
+      "yOffset": "Зміщення по Y (%)",
+      "calibrateResetOffset": "Калібрувати / скинути зміщення",
+      "opensAFullScreenHelperThatShowsThe": "Відкриває повноекранний помічник з останнім текстом OCR, підтримує зсув стрілками по 1 px і зберігає нове зміщення сюди. «Скинути» повертає обидва зміщення до 0.",
+      "calibrate": "Калібрувати",
+      "reset": "Скинути"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "Застарілі / розширені параметри захоплення",
+      "periodicScanRatio": "Коефіцієнт періодичного сканування",
+      "advancedPeriodicScanTuningLeaveAtT": "Розширене тонке налаштування періодичного сканування. Залиште стандартне значення (0.9), якщо немає інших вказівок."
+    },
+    "interactionMouse": {
+      "mouseText": "Миша й текст",
+      "hideTextCoveredByOtherWindows": "Приховувати текст, перекритий іншими вікнами",
+      "onWindowsHideLookupBoxesReadingInd": "У Windows приховує області пошуку, індикатори читання та елементи HUD оверлею там, де інше вікно перекриває гру.",
+      "recentWindowsCoveringText": "Нещодавні вікна, що перекривали текст",
+      "noWindowsHaveCoveredTextThisSessio": "У цьому сеансі жодне вікно не перекривало текст.",
+      "windowsToIgnoreWhenCheckingCoverag": "Вікна, які ігнорувати під час перевірки перекриття",
+      "ignoreARecentWindowAboveOrEnterOne": "Ігноруйте нещодавнє вікно зі списку вище або введіть по одному імені виконуваного файлу чи class:WindowClass на рядок. Видаліть рядок, щоб знову перевіряти вікно. Застосовується до всіх профілів.",
+      "clickThroughOverlayText": "Пропускати кліки крізь текст оверлею",
+      "inAutomaticModeSendClicksOverTextT": "В автоматичному режимі передає кліки по тексту в гру. На Linux тримайте вимкненим для пошуку при наведенні. Кліки поза текстом передаються у гру, поки словник закрито.",
+      "toggleClickThroughHotkey": "Гаряча клавіша пропуску кліків",
+      "toggleClickingThroughOverlayTextOn": "Увімкнути або вимкнути пропуск кліків крізь текст оверлею",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+C). Уникайте Ctrl у візуальних новелах."
+    },
+    "interactionReveal": {
+      "recommendationPopups": "Спливні рекомендації",
+      "thesePreferencesApplyToAllGamesAnd": "Ці налаштування застосовуються до всіх ігор і профілів оверлею.",
+      "showPushToShowRecommendation": "Показувати рекомендацію «Показувати за утриманням»",
+      "suggestPushToShowWhenAGameHidesThe": "Пропонувати режим «Показувати за утриманням», коли гра приховує курсор миші.",
+      "showExclusiveFullscreenWarning": "Показувати попередження про ексклюзивний повноекранний режим",
+      "suggestBorderlessFullscreenOrWindo": "Пропонувати безрамковий повноекранний або віконний режим для ігор в ексклюзивному повноекранному режимі.",
+      "exclusiveFullscreenCompatibility": "Сумісність з ексклюзивним повноекранним режимом",
+      "freezeGameFrameBehindOverlayExclus": "Заморожувати кадр гри за оверлеєм (ексклюзивний повноекранний режим)",
+      "forExclusiveFullscreenGamesEGResid": "Для ігор в ексклюзивному повноекранному режимі (наприклад, Resident Evil 7), кадр яких зникає, коли оверлей перехоплює фокус: робить свіжий знімок усього монітора й показує його за оверлеєм, щоб пошук відбувався поверх останнього кадру гри. Можливе мерехтіння."
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "Глобальні комбінації клавіш",
+      "routeAllHotkeysThroughInputServer": "Направляти всі гарячі клавіші через сервер введення",
+      "forGamesEGSkyrimWhereNormalGlobalH": "Для ігор (наприклад, Skyrim), де звичайні глобальні гарячі клавіші не спрацьовують. Використовує низькорівневий перехоплювач клавіатури й миші GSM для кожної комбінації. Також відкриває прив'язки F13–F24 та Mouse4/Mouse5.",
+      "toggleWindowHotkey": "Гаряча клавіша показу вікна",
+      "showHideFloatingOverlayBox": "Показати або приховати плаваюче вікно оверлею",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+H)",
+      "minimizeHotkey": "Гаряча клавіша згортання",
+      "minimizeRestoreOverlayWindow": "Згорнути або відновити вікно оверлею",
+      "clickAndPressYourDesiredShortcutEG2": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+J)",
+      "openSettingsForTheSelectedDictiona": "Відкрити налаштування вибраного словника",
+      "clickAndPressYourDesiredShortcutEG3": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+Y)",
+      "overlaySettingsHotkey": "Гаряча клавіша налаштувань оверлею",
+      "openOverlaySettingsThisWindow": "Відкрити налаштування оверлею (це вікно)",
+      "clickAndPressYourDesiredShortcutEG4": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+S)"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "Запуск і поведінка вікна",
+      "openSettingsOnStartup": "Відкривати налаштування при запуску",
+      "hideOverlayOnStartup": "Приховувати оверлей при запуску",
+      "showMainBoxOnStartup": "Показувати головне вікно при запуску",
+      "debug": "Налагодження",
+      "floatingWindowFontSize": "Розмір шрифту плаваючого вікна",
+      "textSizeForTheFloatingMainBoxInPix": "Розмір тексту в плаваючому головному вікні в пікселях.",
+      "focusOverlayOnYomitanLookup": "Фокусувати оверлей при пошуку в Yomitan",
+      "bringTheOverlayToTheForegroundWhil": "Виводити оверлей на передній план, поки відкрито спливні вікна Yomitan, а після їх закриття відновлювати попередній стан пропуску кліків.",
+      "closeDictionaryPopupAfterAddingANo": "Закривати спливне вікно словника після додавання нотатки",
+      "closeThePopupAfterASuccessfulAnkiS": "Закриває спливне вікно після успішного збереження в Anki, включно з майнінгом мишею, клавіатурою та контролером. Стандартно вимкнено. Якщо збереження не вдалося, вікно залишається відкритим для повторної спроби.",
+      "autoMinimizeAfterInactivityMinutes": "Автозгортання при бездіяльності (хвилин, 0 = вимкнено)"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "Навігація геймпадом",
+      "enableGamepadNavigation": "Увімкнути навігацію геймпадом",
+      "useControllerToNavigateTextAndTrig": "Використовувати контролер для навігації текстом і запуску пошуку в Yomitan",
+      "controllerNavigationIsOffEnableItT": "Навігацію з контролера вимкнено. Увімкніть її, щоб редагувати параметри навігації.",
+      "activationMethods": "Способи активації",
+      "activationMode": "Режим активації",
+      "howToActivateGamepadTextNavigation": "Як активувати навігацію текстом за допомогою геймпада",
+      "modifierHoldButtonDpad": "Модифікатор (утримувати кнопку + D-pad)",
+      "togglePressToEnterExitMode": "Перемикач (натиснути для входу/виходу з режиму)",
+      "enableControllerActivation": "Увімкнути активацію контролером",
+      "enableModifierToggleControllerButt": "Увімкнути кнопки модифікатора/перемикача на контролері для активації навігації (D-pad та інші елементи керування продовжують працювати під час активної навігації)",
+      "enableKeyboardHotkey": "Увімкнути гарячу клавішу клавіатури",
+      "allowKeyboardHotkeyToToggleNavigat": "Дозволити перемикати режим навігації гарячою клавішею клавіатури",
+      "keyboardToggleHotkey": "Гаряча клавіша перемикання на клавіатурі",
+      "keyboardShortcutToToggleGamepadNav": "Комбінація клавіш клавіатури для перемикання режиму навігації геймпадом",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+G). Уникайте Ctrl у візуальних новелах."
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "Активація та вибір",
+      "clickAnyBindingSlotToCaptureAContr": "Натисніть на будь-який слот прив'язки, щоб записати комбінацію контролера або клавішу клавіатури. Натисніть Backspace/Delete, щоб вимкнути прив'язку, або Esc, щоб скасувати.",
+      "modifierButton": "Кнопка модифікатора",
+      "holdThisButtonWhileUsingDpadToNavi": "Утримуйте цю кнопку під час навігації за допомогою D-pad (лише в режимі модифікатора)",
+      "toggleButton": "Кнопка перемикання",
+      "pressToEnterExitNavigationModeTogg": "Натисніть для входу або виходу з режиму навігації (лише в режимі перемикача)",
+      "confirmButton": "Кнопка підтвердження",
+      "pressToConfirmSelectionForYomitanL": "Натисніть, щоб підтвердити вибір для пошуку в Yomitan (необов'язково — увімкнено автопідтвердження). Ця сама кнопка використовується для майнінгу в Yomitan.",
+      "cancelButton": "Кнопка скасування",
+      "pressToHideYomitanLookupWindow": "Натисніть, щоб приховати вікно пошуку Yomitan.",
+      "gameInput": "Введення у гру",
+      "forwardEnterButton": "Кнопка передачі Enter",
+      "sendEnterToTheCurrentGsmTargetWind": "Надіслати Enter до поточного цільового вікна GSM",
+      "forwardSpaceButton": "Кнопка передачі Space",
+      "sendSpaceToTheCurrentGsmTargetWind": "Надіслати Space до поточного цільового вікна GSM (перейти до наступного рядка)",
+      "forwardCtrlButton": "Кнопка передачі Ctrl",
+      "sendCtrlToTheCurrentGsmTargetWindo": "Надіслати Ctrl до поточного цільового вікна GSM (пропуск у багатьох ВН)",
+      "forwardEscapeButton": "Кнопка передачі Esc",
+      "sendEscapeToTheCurrentGsmTargetWin": "Надіслати Esc до поточного цільового вікна GSM (меню/назад)",
+      "forwardClickButton": "Кнопка передачі кліку",
+      "leftClickTheTopLeftCornerOfTheCurr": "Натиснути лівою кнопкою миші у верхньому лівому куті поточного цільового вікна GSM",
+      "overlayActions": "Дії оверлею",
+      "manualOverlayScanButton": "Кнопка ручного сканування оверлею",
+      "triggerTheSameScanAsGsmsManualOver": "Запускає те саме сканування, що й гаряча клавіша ручного сканування оверлею GSM",
+      "translationButton": "Кнопка перекладу",
+      "requestAnLlmTranslationOrToggleIts": "Запитує переклад від LLM або перемикає його видимість — так само, як гаряча клавіша у «Віджети й інструменти → Переклад». Працює без входу в режим навігації.",
+      "pauseButton": "Кнопка паузи",
+      "whileNavigatingPauseTheTextSourceS": "Під час навігації призупиняє джерело тексту, щоб ви могли спокійно переглядати слова. Натисніть ще раз, щоб продовжити. Не впливає на активацію навігації.",
+      "dictionaryAndMining": "Словник і майнінг",
+      "nextYomitanEntryButton": "Наступний запис Yomitan",
+      "whileTheYomitanPopupIsOpenMoveToTh": "Коли відкрито вікно Yomitan, переходить до наступного запису у списку",
+      "previousYomitanEntryButton": "Попередній запис Yomitan",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "Коли відкрито вікно Yomitan, переходить до попереднього запису у списку",
+      "previousNewI1JitenWord": "Попереднє нове / i+1 слово Jiten",
+      "whileNavigatingJumpToThePreviousNe": "Під час навігації переходить до попереднього нового або i+1 слова Jiten (наприклад, можна призначити на LB)",
+      "nextNewI1JitenWord": "Наступне нове / i+1 слово Jiten",
+      "whileNavigatingJumpToTheNextNewOrI": "Під час навігації переходить до наступного нового або i+1 слова Jiten (наприклад, можна призначити на RB)",
+      "theseWordJumpsNeedJitenReaderHighl": "Для цих переходів потрібне підсвічування Jiten Reader; вони підпорядковуються параметру «Вліво/вправо на краю». Якщо відповідного слова немає, вибір залишається на місці.",
+      "tokenModeToggle": "Перемикання режиму токенів",
+      "pressToSwitchBetweenCharacterAndTo": "Натисніть, щоб перемикатися між посимвольною навігацією та навігацією за токенами",
+      "mineButton": "Кнопка майнінгу",
+      "pressToMineTheCurrentYomitanEntry": "Натисніть, щоб змайнити поточний запис Yomitan",
+      "navigationBindings": "Прив'язки навігації",
+      "clickAControllerFieldPressAnInputO": "Натисніть на поле контролера, натисніть кнопку або комбінацію, потім відпустіть для збереження. Універсальні контролери можуть показувати пронумеровані кнопки. Також можна призначати непризначені напрямки осей.",
+      "direction": "Напрямок",
+      "navigateUp": "Навігація вгору",
+      "moveToThePreviousTextBlock": "Перейти до попереднього текстового блоку",
+      "navigateDown": "Навігація вниз",
+      "moveToTheNextTextBlock": "Перейти до наступного текстового блоку",
+      "navigateLeft": "Навігація вліво",
+      "moveCursorLeft": "Перемістити курсор ліворуч",
+      "navigateRight": "Навігація вправо",
+      "moveCursorRight": "Перемістити курсор праворуч"
+    },
+    "gamepadNavigation": {
+      "textSelection": "Виділення тексту",
+      "tokenNavigationMode": "Режим навігації за токенами",
+      "navigateByTokenizerWordUnitsInstea": "Переміщуватися за словами-токенами замість окремих символів. Використовуйте прив'язку «Перемикання режиму токенів» під час навігації для зміни режиму.",
+      "autoConfirmSelection": "Автопідтвердження вибору",
+      "automaticallyTriggerYomitanLookupW": "Автоматично запускати пошук у Yomitan при переміщенні курсора геймпадом",
+      "focusOverlayOnEntry": "Фокусувати оверлей при вході",
+      "bringTheOverlayWindowToTheForegrou": "Виводити вікно оверлею на передній план на початку навігації геймпадом",
+      "overlayVisibility": "Видимість оверлею",
+      "showTokenCharacterMode": "Показувати режим токенів/символів",
+      "showTheNavigationModeIndicatorWhil": "Показувати індикатор режиму навігації, поки активна навігація геймпадом",
+      "showNavigationStatus": "Показувати статус навігації",
+      "showTheBottomGamepadStatusLineWhil": "Показувати нижній рядок статусу геймпада, поки активна навігація",
+      "navigationRepeat": "Повторення навігації",
+      "navigationRepeatDelayMs": "Затримка повторення навігації (мс)",
+      "initialDelayBeforeNavigationRepeat": "Початкова затримка перед повторенням навігації під час утримання напрямку",
+      "navigationRepeatRateMs": "Швидкість повторення навігації (мс)",
+      "speedOfRepeatedNavigationWhenHoldi": "Швидкість повторної навігації під час утримання напрямку"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "Експерименти з навігацією",
+      "mixTheseOptionsUsingYourExistingBu": "Поєднуйте ці параметри зі звичними кнопками. Стандартні значення зберігають початкову поведінку навігації. Спробуйте переходи між реченнями для діалогів або просторові переходи між блоками з найближчою точкою входу для меню.",
+      "holdDirection": "Утримання напрямку",
+      "tapsKeepTheCurrentCharacterWordSte": "Короткі натискання зберігають поточний крок за символами/словами. Після затримки повторення вліво/вправо використовує вибраний перехід. Прискорення діє в усіх напрямках і досягає інтервалу 50 мс через 1,2 секунди повторення.",
+      "normalRepeatDefault": "Звичайне повторення (стандартно)",
+      "acceleratingRepeat": "Повторення з прискоренням",
+      "jumpToSentenceStarts": "Переходити до початку речень",
+      "jumpToNewJitenWords": "Переходити до нових слів Jiten",
+      "jumpToHighlightedJitenWords": "Переходити до підсвічених слів Jiten",
+      "jumpToADifferentJitenStatus": "Переходити до іншого статусу Jiten",
+      "jitenJumpsNeedJitenReaderHighlight": "Для переходів Jiten потрібне підсвічування Jiten Reader — вони використовують його поточні результати. Якщо відповідної цілі немає, використовується звичайний рух. Переходи по реченнях орієнтуються на пунктуацію; скорочення можуть сприйматися як межі речень.",
+      "leftRightAtAnEdge": "Вліво/вправо на краю",
+      "chooseWhereHorizontalMovementWraps": "Виберіть, де горизонтальний рух переходить на край. Також обмежує переходи за реченнями/Jiten при утриманні; вгору/вниз усе одно може виходити за межі рядка або блоку.",
+      "continueToOtherBlocksDefault": "Переходити до інших блоків (стандартно)",
+      "wrapWithinTheCurrentLine": "Зациклювати в межах поточного рядка",
+      "wrapWithinTheCurrentBlock": "Зациклювати в межах поточного блоку",
+      "upDownMovement": "Рух вгору/вниз",
+      "directHoppingSkipsLinesSpatialHopp": "Прямий перехід пропускає рядки. Просторовий перехід вибирає найближчий блок вище або нижче, надаючи перевагу тому ж стовпцю, і зупиняється на краях екрана.",
+      "linesThenBlocksDefault": "Спочатку рядки, потім блоки (стандартно)",
+      "wholeBlocksInReadingOrder": "Цілі блоки в порядку читання",
+      "nearestBlockAboveBelow": "Найближчий блок вище/нижче",
+      "startingPosition": "Початкова позиція",
+      "onActivationAndEntryIntoAnotherBlo": "Під час активації та переходу в інший блок. «Перше нове слово Jiten» починає з першого невідомого слова Jiten і повертає курсор на попереднє місце при повторному відкритті незміненого тексту. Якщо Jiten ще обробляє текст, вибір починається з початку й перескакує після отримання результатів, якщо ви ще не почали навігацію. «Найближча точка» діє при вході в блок і бере позицію, яку ви щойно залишили.",
+      "resumeOnActivationBlockStartOnEntr": "Продовжити при активації; початок блоку при вході (стандартно)",
+      "startOfBlock": "Початок блоку",
+      "middleOfBlock": "Середина блоку",
+      "firstNewJitenWord": "Перше нове слово Jiten",
+      "nearestPointToPreviousPosition": "Найближча точка до попередньої позиції",
+      "leftStickSpeedCurve": "Крива швидкості лівого стіка",
+      "gentleTiltGivesFinerCursorControlF": "Легкий нахил забезпечує точніше керування курсором; повний нахил рухається вдвічі швидше. Лівий стік і надалі вільно переміщує курсор.",
+      "blockJumpTrail": "Слід переходу між блоками",
+      "aShortLightStreakConnectsTheOldAnd": "Короткий світловий слід з'єднує стару й нову позиції курсора під час переходу між блоками. Враховує системний параметр зменшення анімації."
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "Налаштування сервера введення",
+      "listenForXinputControllers": "Слухати контролери XInput",
+      "listenToXboxControllersAndXinputEm": "Слухає контролери Xbox та емулятори XInput. Стандартно увімкнено. Вимкніть, щоб зупинити прийом XInput у всьому GSM.",
+      "enableExtendedControllerSupportDir": "Увімкнути розширену підтримку контролерів (DirectInput / SDL)",
+      "optInToNativeSwitchPlaystationAndG": "Вмикає нативну підтримку контролерів Switch, PlayStation та універсальних DirectInput. Стандартно вимкнено для збереження початкового шляху XInput. Якщо ви користуєтеся емулятором контролера, залиште вимкненим, щоб не виявлялися одночасно фізичний і віртуальний контролери.",
+      "restartGsmAfterChangingEitherListe": "Перезапустіть GSM після зміни будь-якого з цих прослуховувачів. Ці параметри застосовуються до всього GSM і всіх профілів ігор. Вимкніть обидва, щоб припинити прослуховування контролерів; навігація з клавіатури залишиться доступною.",
+      "serverPort": "Порт сервера",
+      "portForTheRustGamepadWebsocketServ": "Порт для WebSocket-сервера геймпада на Rust (стандартно: 7276)",
+      "serverStatus": "Статус сервера",
+      "connectionStatusToTheRustGamepadSe": "Стан підключення до сервера геймпада на Rust",
+      "controllers": "Контролери",
+      "gamepadStatus": "Статус геймпада",
+      "showsConnectedControllerS": "Показує підключені контролери",
+      "detectedDevices": "Виявлені пристрої",
+      "ignoredDevices": "Ігноровані пристрої",
+      "logsHumanReadableButtonsAxesForThe": "Записує у журнал зрозумілі назви кнопок та осей для першого підключеного контролера",
+      "startTest": "Почати тест",
+      "idle": "Очікування",
+      "inputConsole": "Консоль введення",
+      "clear": "Очистити",
+      "noInputEventsYet": "Подій введення ще немає."
+    },
+    "gamepadQuickActions": {
+      "quickActions": "Швидкі дії",
+      "whileControllerNavigationIsActiveP": "Коли активна навігація контролером, натисніть Start, щоб відкрити швидкі дії. Використовуйте D-pad або будь-який стік для переміщення, кнопку підтвердження — для вибору, а кнопку скасування — щоб повернутися. Те саме меню працює в навігації з клавіатури за клавішею Tab.",
+      "openCloseQuickActions": "Відкрити / закрити швидкі дії",
+      "selectTheButtonsToIncludeMoveEnabl": "Виберіть кнопки, які потрібно додати. Переміщуйте увімкнені дії вгору або вниз, щоб упорядкувати меню. «Переклад і пояснення» містить усі варіанти пояснень зі стрічки тексту; ви також можете додати їх окремо.",
+      "customAiQuestion": "Власне запитання до ШІ",
+      "savedHereSoYouCanAskItFromTheContr": "Зберігається тут, щоб ви могли ставити його з контролера без введення тексту."
+    },
+    "toolsStats": {
+      "liveStats": "Жива статистика",
+      "enableLiveStats": "Увімкнути живу статистику",
+      "showsLiveReadingStatsForTheSelecte": "Показує поточну статистику читання за вибраний період в оверлеї.",
+      "statsPeriod": "Період статистики",
+      "statsFollowTheActiveGameSessionRes": "Статистика прив'язана до активної гри. «Сесія» скидається після зміни гри або перерви між сесіями. «Сьогодні» зберігає денні підсумки для кожної гри між сесіями й перезапусками з урахуванням часу початку нового дня в статистиці (стандартно 4:00).",
+      "session": "Сесія",
+      "today": "Сьогодні",
+      "showGoals": "Показувати цілі",
+      "showsTheGoalsYouPickBelowInTheLive": "Показує цілі, вибрані нижче, у віджеті живої статистики.",
+      "hideCompletedGoals": "Приховувати досягнуті цілі",
+      "removesEachGoalFromTheLiveStatsWid": "Прибирає кожну ціль із віджета живої статистики, щойно досягнуто її денний або загальний показник.",
+      "hideWhenTextOverlaps": "Приховувати при перекритті текстом",
+      "temporarilyHidesTheLiveStatsWidget": "Тимчасово приховує віджет живої статистики, коли новий текст оверлею перекриває його. Віджет повертається, щойно наступний текст його не перекриває.",
+      "toggleStatsGoalsHotkey": "Гаряча клавіша статистики/цілей",
+      "cyclesVisibleLiveOverlayPartsStats": "Почергово перемикає видимі частини живого оверлею: лише статистика, лише цілі, приховано, потім усе разом.",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+L). Уникайте Ctrl у візуальних новелах.",
+      "goalsToShow": "Цілі для показу",
+      "refreshGoals": "Оновити цілі",
+      "loadingGoals": "Завантаження цілей…",
+      "displayMode": "Режим показу",
+      "chooseWhetherStatsStayVisibleOrApp": "Виберіть, чи статистика залишається видимою постійно, чи з'являється ненадовго після оновлення.",
+      "showBrieflyAfterUpdates": "Показувати ненадовго після оновлень",
+      "alwaysShow": "Завжди показувати",
+      "layout": "Компонування",
+      "oneLineModeKeepsSelectedStatsInACo": "Однорядковий режим розміщує вибрані показники в компактній горизонтальній смузі.",
+      "stacked": "У стовпчик",
+      "oneLine": "В один рядок",
+      "hideAfterSeconds": "Приховувати через (секунд)",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "Використовується лише в режимі короткочасного показу. Вкажіть 0, щоб залишати видимим після першого оновлення.",
+      "position": "Розташування",
+      "activeWindowUsesTheDetectedGameWin": "«Активне вікно гри» використовує виявлене вікно гри, якщо доступні його межі.",
+      "activeGameWindow": "Активне вікно гри",
+      "overlayMonitor": "Монітор оверлею",
+      "corner": "Кут",
+      "chooseWhichCornerOfTheGameWindowOr": "Виберіть кут вікна гри (або монітора оверлею), до якого прив'язати живу статистику.",
+      "scaleSizeWithWindow": "Масштабувати розмір під вікно",
+      "shrinkLiveStatsProportionallyOnSma": "Пропорційно зменшує живу статистику на менших вікнах (повний розмір при 2560×1440 і вище).",
+      "fields": "Поля",
+      "charactersPerHour": "Символів за годину",
+      "totalCharacters": "Усього символів",
+      "activeReadingTime": "Активний час читання",
+      "rawTime": "Загальний час",
+      "cardsMined": "Змайнено карток"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "Помодоро",
+      "enablePomodoro": "Увімкнути Помодоро",
+      "showsAWorkBreakCountdownInTheLiveS": "Показує таймер роботи/перерви у віджеті живої статистики. Керуйте ним із системного трею (меню «Помодоро»).",
+      "workMinutes": "Робота (хвилин)",
+      "breakMinutes": "Перерва (хвилин)",
+      "autoStartWithReadingSession": "Автозапуск із сесією читання",
+      "startsAWorkBlockAutomaticallyWhenA": "Автоматично запускає робочий інтервал, коли починається сесія читання."
+    },
+    "toolsTextfeed": {
+      "textfeed": "Стрічка тексту",
+      "textfeedHotkey": "Гаряча клавіша стрічки тексту",
+      "toggleTheTextfeedWindowAScrollable": "Відкриває або приховує вікно стрічки тексту — прокручуваний список останніх рядків, зручний для перечитування й копіювання тексту. Одна з найкорисніших гарячих клавіш оверлею.",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+Shift+R). Уникайте Ctrl у візуальних новелах.",
+      "textfeedUrl": "URL стрічки тексту",
+      "automaticallySyncedFromGsmsSingleP": "Автоматично синхронізується з параметром єдиного порту GSM."
+    },
+    "toolsGuide": {
+      "vnGuide": "VN-гід",
+      "followARouteFromKanjieatersVnGuide": "Слідкуйте за рутом із VN-Guide від kanjieater, форку на GitHub або локальної теки з гідом у верхньому лівому куті. Показується лише поточний крок. Гіди кешуються локально та перевіряються на зміни при відкритті й щогодини. Оновлення застосовуються, коли ви перезавантажите гід. Усі джерела мають відповідати формату VN-Guide. Текст вашої гри не покидає комп'ютер. Гід, рут і стан увімкнення зберігаються окремо для кожної сцени OBS. Вигляд і гарячі клавіші відповідають налаштуванням вашого профілю оверлею.",
+      "enableVnGuide": "Увімкнути VN-гід",
+      "catalogueSource": "Джерело каталогу",
+      "defaultsToKanjieatersVnGuideUseAGi": "Стандартно використовується VN-Guide від kanjieater. Можна вказати URL репозиторію чи гілки GitHub або локальну кореневу теку з теками гідів чи файлом games.json. Це джерело спільне для всіх сцен; вибраний гід зберігається для поточної сцени OBS.",
+      "useDefaultCatalogue": "Використати стандартний каталог",
+      "chooseCatalogueFolder": "Вибрати теку каталогу",
+      "refreshCatalogue": "Оновити каталог",
+      "searchGuides": "Пошук гідів",
+      "gameTitleOrFolderName": "Назва гри або теки",
+      "availableGuides": "Доступні гіди",
+      "loadingCatalogue": "Завантаження каталогу…",
+      "gameGuideUrlOrFolder": "URL або тека гіда гри",
+      "pasteAGamePageFromVnGuideOrAForkAG": "Вставте сторінку гри з VN-Guide або його форку, URL теки гри чи файлу guide.json на GitHub або шлях до локальної теки гри. Локальні теки мають містити guide.json і файли route_{id}.json у форматі VN-Guide. Фрагменти URL для руту/кроку також підтримуються. URL GitHub Pages використовують гілку main; для іншої гілки вставте її URL на GitHub або raw-файлу.",
+      "chooseLocalFolder": "Вибрати локальну теку",
+      "useCurrentCustomPage": "Взяти з поточної користувацької сторінки",
+      "checkForUpdates": "Перевірити оновлення",
+      "reloadGuideFromSource": "Перезавантажити гід із джерела",
+      "route": "Рут",
+      "fromUrlOrFirstRoute": "З URL або перший рут",
+      "enableTheHelperAndChooseAGameGuide": "Увімкніть помічник і виберіть гід для гри.",
+      "backUndo": "Назад / Скасувати",
+      "nextDone": "Далі / Готово",
+      "showHide": "Показати / Приховати",
+      "jumpToStep": "Перейти до кроку",
+      "stepNumbersStartAt1SavesAreShownWi": "Нумерація кроків починається з 1. Збереження показуються разом із наступним вибором; перейти туди можна за будь-яким із цих номерів. Текст майбутніх виборів приховано.",
+      "go": "Перейти",
+      "guideAppearance": "Вигляд гіда",
+      "plainTextShowsOnlyTheCurrentInstru": "Простий текст показує лише поточну інструкцію без рамки й кнопок. Кліки проходять крізь нього у гру. Для навігації використовуйте гарячі клавіші гіда або ці налаштування.",
+      "cardWithControls": "Картка з кнопками",
+      "plainTextClickThrough": "Простий текст (пропускає кліки)",
+      "followGameWindow": "Слідувати за вікном гри",
+      "anchorTheGuideInsideTheDetectedGam": "Прив'язує гід усередині виявленого вікна гри, коли доступні його межі. Вимкніть, щоб закріпити гід на моніторі оверлею.",
+      "guidePosition": "Розташування гіда",
+      "chooseACornerOrDragTheVnGuideCardH": "Виберіть кут або перетягніть заголовок картки VN-гіда напряму, щоб зберегти власну позицію відносно вікна.",
+      "customDragCardHeader": "Власне (перетягніть заголовок картки)",
+      "scaleGuideSizeWithWindow": "Масштабувати розмір гіда під вікно",
+      "shrinkTheGuideCardAndTextProportio": "Пропорційно зменшує картку й текст гіда на менших вікнах (повний розмір при 2560×1440 і вище).",
+      "showTheGuide": "Показувати гід",
+      "whenAChoiceIsDetectedWithSaveLoadR": "Коли виявлено вибір, із нагадуваннями про збереження/завантаження",
+      "alwaysShowTheCurrentStep": "Завжди показувати поточний крок",
+      "onlyWhenToggledWithTheHotkey": "Лише при перемиканні гарячою клавішею",
+      "saveStepsBrieflyNotifyYouThenStayW": "Кроки збереження коротко сповіщають вас, а потім залишаються з наступним вибором як нагадування зберегтися перед рішенням. Проходження цього вибору прибирає обидві інструкції. Поза режимом «Завжди» картка, відкрита кнопкою «Показати / Приховати», ховається через два нові рядки гри. Приховування не заважає появі наступного автоматично виявленого вибору. Завантаження та збереження без наступного вибору чекають на натискання «Готово».",
+      "automaticallyFollowDetectedChoices": "Автоматично відстежувати виявлені вибори",
+      "advancesWhenADetectedMenuClearsOrC": "Переходить далі, коли виявлене меню зникає, або наздоганяє однозначно розпізнаний вибір серед наступних трьох. Зупиняється на завантаженнях і зберігає нагадування про збереження. Орієнтовно: OCR не може перевірити ваш фактичний вибір чи збереження. «Назад» скасовує перехід або наздоганяння. Вимкніть це, щоб перемикати кожен вибір вручну.",
+      "clickThroughOverlayTextDuringChoic": "Пропускати кліки крізь текст оверлею під час виборів",
+      "sendClicksToTheGameWhileVnGuideDet": "Передає кліки у гру, поки VN-гід виявляє вибір. Звичне налаштування миші повертається, щойно вибір зникає.",
+      "theGuideStaysAvailableWhenManualMo": "Гід залишається доступним, навіть коли ручний режим приховує оверлей пошуку. Для виявлення потрібні координати OCR оверлею з кількома окремими варіантами на екрані. Короткі збіги в діалогах, самі лише текстові хуки та нечітке розташування його не запускають. За потреби використовуйте гарячу клавішу або режим «Завжди»; у ручному режимі на екрані вибору може знадобитися сканування.",
+      "showHideGuideHotkey": "Гаряча клавіша показу / приховування гіда",
+      "nextDoneHotkey": "Гаряча клавіша «Далі / Готово»",
+      "backUndoHotkey": "Гаряча клавіша «Назад / Скасувати»"
+    },
+    "toolsCustom": {
+      "customPage": "Користувацька сторінка",
+      "enableCustomPage": "Увімкнути користувацьку сторінку",
+      "optionallyOpenAGuideOrOtherWebPage": "За бажанням відкривайте проходження або іншу вебсторінку поверх гри. Нічого не відкривається й не завантажується, доки ви не натиснете гарячу клавішу.",
+      "pageUrl": "URL сторінки",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "Вставте адресу http:// або https://, наприклад https://kanjieater.github.io/VN-Guide/ або проходження конкретної гри.",
+      "enterAFullHttpOrHttpsUrl": "Введіть повний URL із http:// або https://.",
+      "customPageHotkey": "Гаряча клавіша користувацької сторінки",
+      "showOrHideThePageWithoutLosingYour": "Показує або приховує сторінку, не втрачаючи місце перегляду. Esc повертає до гри. Alt+Вліво/Вправо переміщує назад/уперед."
+    },
+    "toolsTranslation": {
+      "translation": "Переклад",
+      "autoRequestTranslation": "Автозапит перекладу",
+      "workInProgressManualHotkeyRecommen": "У розробці — рекомендується ручна гаряча клавіша",
+      "automaticallyRequestsTranslationWh": "Автоматично запитує переклад при отриманні тексту OCR",
+      "aiGuide": "Посібник із ШІ",
+      "translationHotkey": "Гаряча клавіша перекладу",
+      "pressToRequestToggleTranslationVis": "Натисніть, щоб запросити переклад або перемкнути його видимість",
+      "clickAndPressYourDesiredShortcutEG": "Натисніть і введіть бажану комбінацію (наприклад, Alt+T). Уникайте Ctrl у візуальних новелах."
+    },
+    "systemDictionary": {
+      "dictionary": "Словник",
+      "dictionaryReader": "Словниковий рідер",
+      "chooseTheDictionaryUsedForLookupsC": "Виберіть словник для пошуку. Його зміна автоматично перезапустить оверлей і поверне вас сюди.",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "Керуйте словниками, виглядом і поведінкою пошуку для вибраного рідера."
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "Японський токенізатор",
+      "sharedWithControllerWordNavigation": "Спільний із навігацією за словами на контролері — зміна цих параметрів автоматично оновлює розділ «Контролер → Навігація».",
+      "localFallbackProvider": "Локальний запасний провайдер",
+      "ifTheSelectedBackendFailsRetryWith": "Якщо вибраний бекенд не спрацює, повторити спробу через цього локального провайдера.",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "Завантажити / Повторити японський словник",
+      "checkingJapaneseDictionarySetup": "Перевірка налаштування японського словника...",
+      "downloadingSudachiDictionary": "Завантаження словника Sudachi..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "Профілі оверлею",
+      "enableProfileSpecificOverlaySettin": "Увімкнути окремі налаштування оверлею для профілів",
+      "usesGsmProfileNamesAndSceneAssignm": "Використовує назви профілів GSM і прив'язки сцен з основних налаштувань профілів.",
+      "overlayProfile": "Профіль оверлею",
+      "gsmProfile": "Профіль GSM",
+      "mainProfileSettings": "Основні налаштування профілів",
+      "opensTheGsmProfilesTabToEditProfil": "Відкриває вкладку «Профілі» GSM для редагування назв профілів і прив'язок сцен.",
+      "openProfiles": "Відкрити профілі"
+    },
+    "systemDeveloper": {
+      "developer": "Розробник",
+      "mimicPlatform": "Імітація платформи",
+      "reloadsSettingsWindowToApplyUiChan": "Перезавантажує вікно налаштувань, щоб застосувати зміни інтерфейсу для вибраної ОС.",
+      "default": "Стандартно",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "Уникайте використання плаваючого головного вікна",
+      "theFloatingMainBoxIsOnlyForTempora": "Плаваюче головне вікно призначене лише для тимчасового використання або налагодження. Будь ласка, налаштовуйте й керуйте оверлеєм через піктограму в треї.",
+      "thisIsTheYomitanPngUsedInYourSyste": "Це PNG-піктограма Yomitan, яка відображається в системному треї.",
+      "useTheTrayIconToOpenOverlaySetting": "Використовуйте піктограму в треї, щоб відкривати налаштування оверлею та перемикати його режими. Це попередження показується один раз.",
+      "iUnderstand": "Зрозуміло"
+    }
+  },
+  "startup": {
+    "title": "Оверлей GSM готовий",
+    "name": "Оверлей GSM",
+    "ready": "Готово"
+  },
+  "vnGuideHud": {
+    "title": "VN-гід",
+    "hideDefaultTitle": "Приховати цей крок; натисніть гарячу клавішу гіда, щоб знову показати його",
+    "hideAriaLabel": "Приховати гід",
+    "back": "Назад",
+    "next": "Далі",
+    "done": "Готово",
+    "dragHeaderTitle": "Перетягніть заголовок, щоб змінити розташування VN-гіда",
+    "choiceLogged": "Вибір {choice} зафіксовано",
+    "hideConfirmationTitle": "Приховати підтвердження",
+    "statusSaveNotice": "Наступний крок: збереження",
+    "statusComplete": "Рут завершено",
+    "statusSave": "Збережіть гру",
+    "statusLoad": "Завантажте збереження",
+    "statusDetected": "Виявлено вибір",
+    "statusRemembered": "Останній виявлений вибір",
+    "statusNextStep": "Наступний крок гіда",
+    "saveBeforeChoosing": "Збережіться перед вибором: {saves}",
+    "noteSaveNotice": "Збережіться за першої нагоди, бажано на наступному виборі.",
+    "continueTo": "Перейти до руту {route}",
+    "continueToWithHotkey": "Перейти до руту {route} · {hotkey}",
+    "noteLastRoute": "Ви дійшли до останнього руту в цьому гіді.",
+    "noteDoInGame": "Виконайте це у грі, а потім натисніть «Готово».",
+    "noteCaughtUpSave": "Наздогнано з кроку {step}; збережіться тут перед вибором. «Назад» скасує цю дію.",
+    "noteCaughtUp": "Наздогнано з кроку {step}; «Назад» скасує цю дію.",
+    "noteChain": "Виконуйте інструкції по черзі. «Далі» пропустить усю групу.",
+    "noteRemembered": "Очікування нового сканування. Ви також можете перейти далі вручну.",
+    "noteSaveDetected": "Збережіться тут, а потім виберіть цей варіант у грі.",
+    "noteSaveTentative": "Збережіться на наступному виборі. За потреби «Назад» скасує останній перехід.",
+    "noteSaveNext": "На наступному екрані вибору спочатку збережіться, а потім виберіть цей варіант.",
+    "noteTentative": "Перехід виконано після зникнення меню. За потреби «Назад» скасує цю дію.",
+    "noteDetected": "Виберіть цей варіант у грі.",
+    "noteWaiting": "Очікування екрана вибору. Ви також можете перейти далі вручну.",
+    "updateAvailable": "Доступне оновлення гіда. Перезавантажте його в «Налаштування оверлею → VN-гід».",
+    "hideSaveNoticeTitle": "Закрити це сповіщення; нагадування про збереження повернеться на виборі",
+    "hideCardTitle": "Приховати цю картку; автоматичний режим покаже її знову на наступному виборі"
+  },
+  "offsetHelper": {
+    "title": "Помічник зміщення",
+    "hidePanel": "Приховати панель",
+    "showPanel": "Показати панель",
+    "controlPanelAriaLabel": "Елементи калібрування зміщення",
+    "eyebrow": "Помічник зміщення для Linux",
+    "heading": "Вирівняйте яскравий текст оверлею поверх тексту гри під ним.",
+    "statusWaiting": "Очікування живого тексту OCR. Залиште цей помічник відкритим і запустіть захоплення тексту в грі.",
+    "statusLoaded": "Живі області OCR завантажено. Зміщуйте яскравий оверлей, доки він не ляже точно на текст гри.",
+    "statusFallback": "Завантажено запасний простий текст. Його видно, але області OCR для цього зразка недоступні.",
+    "xOffset": "Зміщення по X",
+    "yOffset": "Зміщення по Y",
+    "statsAriaLabel": "Стан калібрування",
+    "detectedBoxes": "Виявлені області",
+    "displaySize": "Розмір дисплея",
+    "nudgeAriaLabel": "Кнопки точного зсуву",
+    "nudgeTitle": "Точний зсув",
+    "nudgeSubtitle": "Клавіші зі стрілками працюють будь-де поза числовими полями.",
+    "moveUp": "Зсунути вгору",
+    "moveLeft": "Зсунути ліворуч",
+    "reset": "Скинути",
+    "resetAriaLabel": "Скинути зміщення",
+    "moveRight": "Зсунути праворуч",
+    "moveDown": "Зсунути вниз",
+    "nudgeHint": "Стрілки = 1 px. Shift + стрілка = 10 px. Enter або Ctrl+S — зберегти. R — скинути. Esc — скасувати.",
+    "cancel": "Скасувати",
+    "saveOffset": "Зберегти зміщення",
+    "previewAriaLabel": "Попередній перегляд розпізнаного тексту",
+    "detectedTextTitle": "Розпізнаний текст",
+    "previewMetaWaiting": "Очікування тексту...",
+    "previewMetaFallback": "Запасний простий текст",
+    "boxesCount": "Областей: {count}",
+    "previewTextWaiting": "Очікування живого тексту OCR...",
+    "previewNoLines": "Області OCR виявлено, але згрупованих рядків для перегляду не сформовано.",
+    "stageAriaLabel": "Полотно калібрування зміщення",
+    "emptyTitle": "Живого тексту OCR ще немає",
+    "emptyCopy": "Залиште цей помічник відкритим і запустіть захоплення тексту у грі. Новий текст OCR з'явиться тут автоматично."
+  },
+  "manualMode": {
+    "recTitle": "Рекомендовано режим «Показувати за утриманням»",
+    "recIntro": "GSM помітив, що ця гра, ймовірно, приховує курсор миші, через що автоматичний оверлей може бути незручним. Режим «Показувати за утриманням» тримає оверлей прихованим, доки ви не натиснете гарячу клавішу — нижче ви можете увімкнути та налаштувати його.",
+    "dismissGame": "Більше не показувати для цієї гри",
+    "dismissAny": "Більше не показувати для жодної гри",
+    "done": "Готово",
+    "heading": "Показувати за утриманням",
+    "enabledLabel": "Ручний режим (увімкнено)",
+    "enabledInfo": "Активується гарячою клавішею або входом у навігацію геймпадом/клавіатурою.",
+    "typeLabel": "Тип показу за утриманням",
+    "typeHold": "Утримання (натисніть і тримайте, щоб показати)",
+    "typeHybrid": "Гібридний (утримуйте для показу, залишається відкритим до закриття останнього пошуку)",
+    "typeToggle": "Перемикач (натисніть раз, щоб показати, і ще раз, щоб приховати)",
+    "inactiveBehaviorLabel": "Поведінка в неактивному стані",
+    "inactiveBehaviorInfo": "Приховувати текст і підсвічування навігації до активації або залишати текст видимим без взаємодії. Вихід із навігації відновлює цю поведінку, якщо ручна гаряча клавіша вже не активна.",
+    "inactiveHideOverlay": "Приховувати оверлей до активації",
+    "inactiveDisableInteraction": "Залишати оверлей видимим, вимкнути взаємодію",
+    "focusOverlayLabel": "Фокусувати оверлей при активації",
+    "hotkeyLabel": "Гаряча клавіша",
+    "hotkeyInfo": "Натисніть на поле й натисніть клавішу або Mouse4/Mouse5 (модифікатори необов'язкові).",
+    "ctrlWarning": "Увага: клавіша Ctrl може заважати керуванню грою (пропуск тексту)",
+    "hotkeyInputTitle": "Введіть коректну гарячу клавішу (наприклад, Shift + Space або Mouse4)\n\n⚠️ УВАГА: уникайте клавіші Ctrl в іграх і візуальних новелах\n(Ctrl часто використовується для пропуску тексту)\n\nПримітка: деякі клавіші можуть не працювати (наприклад, + на цифровій клавіатурі, окремі спецклавіші)\nДля найкращої сумісності використовуйте звичайні клавіші",
+    "requireGameFocusLabel": "Вимагати фокус гри для всіх гарячих клавіш показу за утриманням",
+    "requireGameFocusInfo": "Коли вимкнено, фокус гри потрібен лише для комбінацій із самих модифікаторів, як-от Shift або Ctrl+Alt.",
+    "pressKeys": "Натисніть клавіші...",
+    "invalidHotkeyAlert": "Некоректний формат гарячої клавіші. Використовуйте комбінацію на кшталт Shift+Space або один модифікатор, наприклад Shift.",
+    "mouseHoldWarning": "Yomitan може пропускати пошуки, поки утримується Mouse4 або Mouse5. Для режимів «Утримання» чи «Гібридний» використовуйте комбінацію клавіш, або виберіть «Перемикач» для кнопки миші.",
+    "backendInputServer": "Сервер введення",
+    "backendElectron": "Electron",
+    "statusBackend": "Бекенд: {backend}",
+    "statusElectronPending": "Бекенд: Electron (очікує переналаштування)",
+    "statusWaylandPortal": "Бекенд: портал Wayland",
+    "statusInputServerFallback": "Бекенд: Сервер введення (запасна реєстрація Electron)",
+    "statusWithHoldBestEffort": "{status} | Визначення утримання працює в режимі best-effort",
+    "warningMacosAccessibility": "Для ручних гарячих клавіш через сервер введення на macOS потрібен дозвіл «Доступність» (Accessibility).",
+    "warningWaylandAssigned": "Системна комбінація: {hotkey}",
+    "warningWaylandPortal": "GSM запитує цю комбінацію через системний портал, коли увімкнено «Показувати за утриманням».",
+    "warningWaylandRegularKey": "Для комбінацій у Wayland потрібна звичайна клавіша. Спробуйте Shift+Space або F8.",
+    "warningLinuxBestEffort": "Ручні гарячі клавіші на Linux працюють у режимі best-effort. Wayland може блокувати глобальні перехоплювачі клавіатури.",
+    "warningElectronHold": "Режим утримання Electron визначає відпускання через повторення/таймер, оскільки глобальні комбінації не передають подію відпускання клавіші.",
+    "warningInputServerUnavailable": "Слухач клавіатури сервера введення недоступний."
+  },
+  "fullscreenRec": {
+    "title": "Рекомендовано безрамковий повноекранний режим",
+    "heading": "Виявлено ексклюзивний повноекранний режим",
+    "defaultTarget": "Ціль OBS",
+    "summary": "Ексклюзивний повноекранний режим передає грі монопольний контроль над екраном. Коли оверлей GSM або навігація геймпадом отримує фокус, Windows може згортати гру, перериваючи пошук і навігацію.",
+    "primaryAdviceHeading": "Рекомендація: перемкніть гру в безрамковий повноекранний або віконний режим.",
+    "primaryAdviceBody": "Спершу перевірте налаштування дисплея або графіки в грі. «Без рамки», «Повноекранний у вікні» та «Віконний на весь екран» означають те саме. У багатьох іграх режим вікна також перемикається комбінацією <kbd>Alt</kbd> + <kbd>Enter</kbd>.",
+    "noBorderlessHeading": "Якщо в грі немає безрамкового режиму",
+    "magpieBestFor": "Найкраще для старіших ігор, які можуть працювати у звичайному вікні.",
+    "magpieDescription": "Легкий інструмент масштабування вікон для Windows 10/11. Запустіть гру у віконному режимі, а Magpie розгорне та масштабує її на весь екран. Підтримує FSR, Anime4K, CRT-фільтри та роботу з кількома моніторами. GSM також розпізнає Magpie й автоматично застосовує режим сумісності.",
+    "magpieLink": "Відкрити Magpie на GitHub ↗",
+    "specialKBestFor": "Найкраще, коли потрібно примусово змінити режим вікна гри.",
+    "specialKDescription": "Фреймворк модів для ПК-ігор, який може примусово вмикати безрамковий повноекранний режим через Window Management. Також пропонує вирівнювання кадрів, обмежувач FPS, HDR і налаштування дисплея. Сумісність залежить від гри; не підключайте його до онлайн-ігор чи ігор з античитом, якщо це прямо не дозволено.",
+    "specialKLink": "Відкрити Special K ↗",
+    "note": "Після зміни режиму відображення поверніться у гру. GSM перестане показувати попередження, щойно Windows більше не повідомлятиме про ексклюзивну повноекранну сесію Direct3D.",
+    "dismissGame": "Більше не показувати для цієї гри",
+    "dismissAny": "Більше не показувати для жодної гри",
+    "gotIt": "Зрозуміло"
+  },
+  "hud": {
+    "title": "Оверлей GSM",
+    "gamepadNoController": "🎮 Немає контролера",
+    "gamepadModeToken": "Токен",
+    "gamepadModeChar": "Симв.",
+    "gamepadNavigating": "🎮 Навігація: блок {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 Контролер готовий (утримуйте LB + D-pad для навігації)",
+    "gamepadNavigationReady": "🎮 Навігація готова",
+    "fullscreenNotice": "<strong>Виявлено повноекранну гру:</strong> якщо ви використовуєте ексклюзивний повноекранний режим, «Показувати за утриманням» може забезпечити стабільнішу роботу оверлею.",
+    "fullscreenNoticeManual": "<strong>Виявлено повноекранну гру:</strong> якщо ви використовуєте ексклюзивний повноекранний режим, ручний режим може забезпечити стабільнішу роботу оверлею.",
+    "cursorHiddenNotice": "<strong>Курсор миші приховано:</strong> ця гра приховує курсор, через що користуватися оверлеєм може бути незручно. Режим «Показувати за утриманням» дозволяє викликати його гарячою клавішею.",
+    "enablePushToShow": "Увімкнути «Показувати за утриманням»",
+    "gotIt": "Зрозуміло",
+    "fontSizeAriaLabel": "Змінити розмір шрифту плаваючого вікна",
+    "fontSizeTitle": "Розмір шрифту",
+    "fontSizeDialogAriaLabel": "Розмір шрифту плаваючого вікна",
+    "translateToolbarTitle": "Перекласти (відкриє налаштування ШІ за потреби)",
+    "aiHelpAriaLabel": "ШІ-допомога з реченням",
+    "aiHelpTitle": "ШІ-допомога з реченням",
+    "explainMenu": "Пояснити…",
+    "explainSentence": "Розбір речення",
+    "explainGrammar": "Граматика",
+    "explainVocabulary": "Лексика",
+    "explainNuance": "Нюанси й тон",
+    "explainContext": "Контекст сцени",
+    "explainSetup": "Налаштування ШІ…",
+    "aiSetup": "Налаштування ШІ",
+    "close": "Закрити",
+    "dictionarySettingsTitle": "Налаштування словника",
+    "hideFloatingBox": "Приховати плаваюче вікно",
+    "hideBoxHint": "Приховати це вікно: Alt+Shift+H",
+    "sudachiSetupRequired": "Потрібно налаштувати японський словник. Відкрийте «Налаштування → Фуріґана і токенізація», щоб завантажити його або повторити спробу.",
+    "explaining": "Пояснення…",
+    "translationFailed": "Помилка перекладу: {error}"
+  },
+  "quickActions": {
+    "title": "Швидкі дії",
+    "translateTitle": "Переклад і пояснення",
+    "close": "Закрити",
+    "back": "Назад",
+    "actionTranslation": "Перекласти / показати переклад",
+    "actionSentence": "Розбір речення",
+    "actionGrammar": "Граматика",
+    "actionVocabulary": "Лексика",
+    "actionNuance": "Нюанси й тон",
+    "actionContext": "Контекст сцени",
+    "actionCustom": "Поставити власне запитання",
+    "actionPauseInput": "Призупинити / відновити введення тексту",
+    "actionReplayAudio": "Повторити аудіо останнього рядка",
+    "actionFurigana": "Показати / приховати фуріґану",
+    "actionTranslateMenu": "Переклад і пояснення…",
+    "resumeTextInput": "Відновити введення тексту",
+    "pauseTextInput": "Призупинити введення тексту",
+    "hideFurigana": "Приховати фуріґану",
+    "showFurigana": "Показати фуріґану",
+    "defaultQuestion": "Поясни це речення простішими словами.",
+    "statusTranslationToggled": "Переклад запрошено / видимість перемкнуто",
+    "statusSetCustomQuestion": "Спершу задайте власне запитання в «Контролер → Швидкі дії».",
+    "explaining": "Пояснення…",
+    "statusInputPaused": "Введення тексту призупинено",
+    "statusInputResumed": "Введення тексту відновлено",
+    "statusReplayingAudio": "Повторне відтворення останнього аудіо",
+    "emptyHint": "Виберіть свої дії в «Контролер → Швидкі дії».",
+    "noCustomQuestion": "Власне запитання не налаштовано.",
+    "working": "Виконання…",
+    "footerHints": "D-pad / стік: переміщення · Підтвердження: вибір · Назад: повернення"
+  },
+  "liveStats": {
+    "charsPerHour": "Симв./год",
+    "characters": "Символів",
+    "activeTime": "Активний час",
+    "rawTime": "Загальний час",
+    "cardsMined": "Змайнено карток",
+    "goalFallback": "Ціль",
+    "intakePaused": "Збір статистики на паузі",
+    "session": "Сесія",
+    "waitingForStats": "Очікування статистики",
+    "noFieldsSelected": "Поля не вибрано"
+  },
+  "nav": {
+    "categories": {
+      "overview": "Головна",
+      "reading": "Читання й відображення",
+      "capture": "Захоплення й OCR",
+      "interaction": "Взаємодія",
+      "gamepad": "Контролер",
+      "tools": "Віджети й інструменти",
+      "system": "Система"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "Ваш оверлей",
+        "description": "Виберіть схему налаштування та підкоригуйте щоденні параметри в одному місці."
+      },
+      "reading-readings": {
+        "label": "Читання",
+        "description": "Керуйте японською фуріґаною та китайським піньїнем, включно з їхнім виглядом."
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "Підключіть Jiten Reader і налаштуйте підсвічування словникового запасу."
+      },
+      "reading-indicators": {
+        "label": "Індикатори",
+        "description": "Виберіть, які індикатори захоплення й підключення показувати поверх гри."
+      },
+      "capture-source": {
+        "label": "Джерело захоплення",
+        "description": "Виберіть рушій OCR і монітор захоплення. Ці параметри прив'язані до вашого профілю GSM."
+      },
+      "capture-scanning": {
+        "label": "Сканування",
+        "description": "Керуйте тим, коли оверлей сканує новий текст."
+      },
+      "capture-results": {
+        "label": "Результати",
+        "description": "Виберіть, як оверлей обробляє текст, що зміщується або зникає."
+      },
+      "capture-alignment": {
+        "label": "Вирівнювання",
+        "description": "Відкалібруйте текст оверлею, якщо він не збігається з текстом гри."
+      },
+      "capture-advanced": {
+        "label": "Розширені",
+        "description": "Додаткові параметри захоплення. Залишайте стандартні значення, якщо не потрібно усувати неполадки."
+      },
+      "interaction-mouse": {
+        "label": "Миша й текст",
+        "description": "Пропускайте кліки крізь текст оверлею у гру або вимкніть це для виділення тексту й пошуку кліком."
+      },
+      "interaction-reveal": {
+        "label": "Показувати за утриманням",
+        "description": "Показуйте оверлей утриманням клавіші або перемикайте його за потреби."
+      },
+      "interaction-hotkeys": {
+        "label": "Гарячі клавіші",
+        "description": "Налаштуйте клавіатурні скорочення для вікон і дій оверлею."
+      },
+      "interaction-behavior": {
+        "label": "Запуск і поведінка",
+        "description": "Виберіть, як оверлей відкривається, отримує фокус і реагує на бездіяльність."
+      },
+      "gamepad-setup": {
+        "label": "Налаштування",
+        "description": "Увімкніть навігацію контролером і виберіть спосіб її активації."
+      },
+      "gamepad-bindings": {
+        "label": "Прив'язки кнопок",
+        "description": "Призначте кнопки контролера та клавіші клавіатури для навігації й дій у грі."
+      },
+      "gamepad-navigation": {
+        "label": "Навігація",
+        "description": "Налаштуйте вибір слів, видимість і швидкість повторення."
+      },
+      "gamepad-advanced": {
+        "label": "Розширені",
+        "description": "Налаштуйте утримання напрямків, переходи між блоками та поведінку курсора."
+      },
+      "gamepad-devices": {
+        "label": "Пристрої й тест",
+        "description": "Керуйте прослуховувачами контролерів, ігнорованими пристроями та тестуванням введення."
+      },
+      "gamepad-quick-actions": {
+        "label": "Швидкі дії",
+        "description": "Вибирайте й упорядковуйте швидкі дії у меню контролера."
+      },
+      "tools-stats": {
+        "label": "Статистика й цілі",
+        "description": "Тримайте статистику читання й вибрані цілі на екрані під час гри."
+      },
+      "tools-pomodoro": {
+        "label": "Помодоро",
+        "description": "Налаштуйте нагадування про зосередження та перерви для сесій читання."
+      },
+      "tools-textfeed": {
+        "label": "Стрічка тексту",
+        "description": "Переглядайте захоплені рядки в окремому вікні для читання."
+      },
+      "tools-guide": {
+        "label": "VN-гід",
+        "description": "Проходьте гру за гідом крок за кроком, не розкриваючи майбутніх виборів."
+      },
+      "tools-custom": {
+        "label": "Користувацька сторінка",
+        "description": "Відкривайте потрібний вебсайт поруч із грою."
+      },
+      "tools-translation": {
+        "label": "Переклад",
+        "description": "Налаштуйте запити на переклад і гарячу клавішу перекладу."
+      },
+      "system-dictionary": {
+        "label": "Словник",
+        "description": "Виберіть і налаштуйте словник для пошуку."
+      },
+      "system-tokenizer": {
+        "label": "Токенізатор",
+        "description": "Виберіть, як японський текст розбивається на слова й читання. Спільний із навігацією контролером."
+      },
+      "system-profiles": {
+        "label": "Профілі",
+        "description": "Керуйте тим, як налаштування оверлею слідують за профілями GSM."
+      },
+      "system-developer": {
+        "label": "Розробник",
+        "description": "Підміна платформи для тестування й усунення неполадок."
+      }
+    },
+    "experimental": "Експериментально",
+    "categorySectionsAria": "Розділи категорії «{category}»",
+    "searchResultsTitle": "Результати пошуку",
+    "searchResultsDescription": "Відповідні налаштування з усіх категорій. Очистіть пошук або виберіть вкладку, щоб повернутися."
+  },
+  "home": {
+    "activeProfile": "Активний профіль",
+    "quickSetup": "Швидке налаштування",
+    "presets": "Пресети",
+    "setShortcut": "Задати комбінацію",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "Оверлей завжди доступний",
+    "electronHoldWarning": "Якщо утримання клавіші працює нестабільно у вашій грі, виберіть замість цього «Перемикач».",
+    "sections": {
+      "activation": {
+        "title": "Взаємодія"
+      },
+      "capture": {
+        "title": "Джерело захоплення"
+      },
+      "readings": {
+        "title": "Читання й відображення"
+      },
+      "dictionary": {
+        "title": "Словник"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "Пропускати кліки крізь текст оверлею",
+        "help": "Стандартно текст оверлею приймає кліки. Увімкніть це, щоб передавати кліки у гру, зберігаючи пошук при наведенні.",
+        "helpLinux": "Передавати кліки по тексту гри напряму у гру. Вимкніть це для пошуку при наведенні на Linux."
+      },
+      "manualMode": {
+        "label": "Показувати за утриманням",
+        "help": "Тримає оверлей прихованим, поки ви його не активуєте."
+      },
+      "manualModeType": {
+        "label": "Активація",
+        "options": {
+          "hold": "Утримувати для показу",
+          "hybrid": "Гібридний · тримати відкритим під час пошуку",
+          "toggle": "Перемикати показ"
+        }
+      },
+      "showHotkey": {
+        "label": "Комбінація показу / приховування",
+        "help": "Натисніть на поле, а потім натисніть потрібні клавіші. Уникайте Ctrl, якщо гра використовує його для пропуску тексту."
+      },
+      "manualModeInactiveBehavior": {
+        "label": "Коли неактивний",
+        "options": {
+          "hide-overlay": "Приховувати оверлей",
+          "disable-interaction": "Залишати текст видимим"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "Використовувати текст і позиції GSM OCR",
+        "help": "Пропускати сканування оверлею, коли позиції тексту надходять із GSM OCR. Вимкніть, щоб сканувати додатковий текст."
+      },
+      "engine_v2": {
+        "label": "Рушій сканування оверлею"
+      },
+      "use_overlay_area_config": {
+        "label": "Використовувати збережені області оверлею",
+        "help": "Обмежити текст оверлею областями, збереженими для цієї гри. Вкладка OCR має окремі області для захоплення речень."
+      },
+      "monitor_to_capture": {
+        "label": "Монітор захоплення"
+      },
+      "showFurigana": {
+        "label": "Показувати фуріґану / піньїнь"
+      },
+      "furiganaWordFilter": {
+        "label": "Показувати фуріґану для"
+      },
+      "readingLanguage": {
+        "label": "Мова читань"
+      },
+      "showTextIndicators": {
+        "label": "Ледь помітні рамки навколо захопленого тексту"
+      },
+      "dictionaryReaderSelection": {
+        "label": "Словник для пошуку",
+        "help": "Зміна рідера перезапускає оверлей."
+      }
+    },
+    "actions": {
+      "editOcrAreas": "Редагувати області OCR оверлею…",
+      "openDictionarySettings": "Налаштування Yomitan"
+    },
+    "links": {
+      "manageProfiles": "Керування профілями →",
+      "mouseAndText": "Налаштування миші й тексту →",
+      "pushToShow": "Налаштування «Показувати за утриманням» →",
+      "allSettings": "Усі налаштування →",
+      "readingSettings": "Налаштування читань →",
+      "displaySettings": "Налаштування відображення →",
+      "jitenSettings": "Налаштування Jiten →"
+    }
+  },
+  "presets": {
+    "activeBadge": "Активний",
+    "appliedStatus": "Пресет «{name}» застосовано. Нижче ви можете детальніше налаштувати параметри.",
+    "pushToShowRequired": "На цій платформі обов'язковий режим «Показувати за утриманням».",
+    "items": {
+      "automatic": {
+        "name": "Завжди доступний",
+        "kicker": "Миша й клавіатура",
+        "blurb": "Показує оверлей разом із грою. Найкраще підходить, коли курсор миші залишається видимим.",
+        "effect": "Вимикає режим «Показувати за утриманням»."
+      },
+      "manual-hold": {
+        "name": "Утримання для пошуку",
+        "kicker": "Рекомендовано для більшості ігор",
+        "blurb": "Утримуйте Shift, щоб показати оверлей. Відпустіть, щоб повернутися до гри.",
+        "effect": "Показувати за утриманням · Утримання · Shift · Приховувати при відпусканні.",
+        "blurbWayland": "Утримуйте Shift+Space, щоб показати оверлей. Відпустіть, щоб повернутися до гри.",
+        "effectWayland": "Показувати за утриманням · Утримання · Shift+Space · Приховувати при відпусканні."
+      },
+      "manual-toggle": {
+        "name": "Перемикання за запитом",
+        "kicker": "Гаряча клавіша замість утримання",
+        "blurb": "Натисніть Shift+Space, щоб показати оверлей. Натисніть ще раз, щоб приховати його.",
+        "effect": "Показувати за утриманням · Перемикач · Shift+Space · Приховувати в неактивному стані."
+      },
+      "clean-screen": {
+        "name": "Чистий екран",
+        "blurb": "Приховує читання та індикатори захоплення.",
+        "effect": "Вимикає читання, рамки тексту, індикатори готовності й повторених рядків."
+      },
+      "japanese-readings": {
+        "name": "Японські читання",
+        "blurb": "Тримає фуріґану видимою.",
+        "effect": "Японська · Читання увімкнено · Видимі при запуску."
+      },
+      "chinese-readings": {
+        "name": "Китайські читання",
+        "blurb": "Тримає піньїнь видимим.",
+        "effect": "Китайська · Читання увімкнено · Видимі при запуску."
+      },
+      "controller-ready": {
+        "name": "Навігація контролером",
+        "blurb": "Утримуйте кнопку модифікатора + D-pad, щоб вибирати текст.",
+        "effect": "Вмикає навігацію контролером у режимі утримання та приховує оверлей до активації. Утримуйте призначену кнопку модифікатора й користуйтеся D-pad для вибору тексту. Наявні прив'язки кнопок зберігаються."
+      },
+      "reading-progress": {
+        "name": "Прогрес читання",
+        "blurb": "Показує статистику та незавершені цілі.",
+        "effect": "Статистика увімкнена · Цілі увімкнені · Досягнуті цілі приховані. Вибрані вами цілі зберігаються."
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "Показувати невелику крапку, коли оверлей підключено й готово до захоплення.",
+      "showTextIndicators": "Показувати ледь помітні синьо-сірі рамки навколо захопленого тексту, щоб бачити доступні для пошуку області. Вимкніть, щоб приховати рамки.",
+      "showTextHitboxes": "Показувати червоні контури навколо окремих областей пошуку тексту для налагодження. Для деяких мов використовуються області розміром зі слово.",
+      "showRecycledIndicator": "Позначати рядки, які оверлей уже показував раніше (повторений текст).",
+      "showMainBoxOnStartup": "Показувати плаваюче вікно налагодження при запуску. Не рекомендується — натомість користуйтеся треєм.",
+      "last_sent_ocr_presence_invalidate_lookups": "Видаляти застарілі цілі тексту OCR, щоб пошук у Yomitan і навігація контролером не вибирали текст, якого вже немає на екрані.",
+      "liveStatsFieldActiveReadingTime": "Показувати час активного читання за цю сесію.",
+      "liveStatsFieldRawReadingTime": "Показувати загальний час сесії, включно з паузами бездіяльності."
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "Довідка: {title}",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "{count} збіг",
+    "matchOther": "Збігів: {count}"
+  },
+  "settingsQuickActions": {
+    "moveUp": "Перемістити вгору",
+    "moveDown": "Перемістити вниз",
+    "moveUpAria": "Перемістити вгору: {action}",
+    "moveDownAria": "Перемістити вниз: {action}"
+  },
+  "ocrModels": {
+    "selectedReady": "Вибрана модель: {model}. Готова до наступного сканування.",
+    "meiki": {
+      "busy": "Завантаження й перевірка моделі…",
+      "unavailable": "MeikiOCR недоступний. Перевірте бекенд і локальне встановлення."
+    },
+    "vita": {
+      "busy": "Завантаження й перевірка середовища виконання та моделі VOCR…",
+      "autoSetup": "VOCR автоматично завантажить своє середовище виконання та модель. Для першого налаштування потрібне підключення до інтернету."
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "Налаштування {reader}",
+    "readerSettingsHotkey": "Гаряча клавіша налаштувань {reader}",
+    "switchingReader": "Перемикання словникового рідера…",
+    "manageReaderDescription": "Керуйте словниками, виглядом і поведінкою пошуку для вибраного рідера.",
+    "switchReaderError": "Не вдалося перемкнути словниковий рідер.",
+    "profileDisabled": "Вимкнено",
+    "noProfilesFound": "Профілів GSM не знайдено.",
+    "profileActiveBadge": "Активний",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "Сцени: {scenes}",
+    "noScenesAssigned": "Сцени не призначено",
+    "pushToShowRequired": "На цій платформі обов'язковий режим «Показувати за утриманням»."
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "Ігнорується",
+      "ignore": "Ігнорувати",
+      "hidingNow": "Зараз приховує текст",
+      "overlappingOff": "Перекриває текст · приховування вимкнено",
+      "lastHidAt": "Востаннє приховувало текст о {time}",
+      "lastOverlappedAt": "Востаннє перекривало текст о {time}",
+      "ignoreAria": "Ігнорувати {name}",
+      "empty": "У цьому сеансі жодне вікно не перекривало текст."
+    },
+    "monitorFallback": "Монітор {number}",
+    "goals": {
+      "empty": "Немає активних цілей. Створіть цілі на сторінці «Цілі», а потім оновіть список.",
+      "defaultName": "Ціль",
+      "viewToday": "Сьогодні",
+      "viewOverall": "Загалом",
+      "loading": "Завантаження цілей…",
+      "loadError": "Не вдалося завантажити цілі (чи запущено GSM?)."
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "Словник уже завантажено ✓",
+        "downloading": "Завантаження словника Sudachi...",
+        "verifying": "Перевірка контрольної суми...",
+        "extracting": "Розпакування словника...",
+        "done": "Словник Sudachi готовий!",
+        "error": "Помилка завантаження"
+      },
+      "unknownError": "Невідома помилка",
+      "downloadProgress": "{downloaded} / {total} МБ ({percent}%)",
+      "setup": {
+        "ready": "Японський словник готовий.",
+        "installing": "Завантаження й підготовка спільного японського словника...",
+        "required": "Потрібно налаштувати японський словник. Виберіть редакцію та натисніть «Завантажити / Повторити».",
+        "error": "Помилка налаштування словника. Перевірте підключення та повторіть спробу.",
+        "sharedEdition": "Спільна редакція: {dictionary}.",
+        "unreachable": "Не вдалося звернутися до налаштування японського словника. Запустіть GSM і повторіть спробу. {error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "Натисніть клавіші...",
+    "waylandShortcutNeedsRegularKey": "Для комбінацій у Wayland потрібна звичайна клавіша. Спробуйте Shift+Space або F8.",
+    "invalidHotkeyFormat": "Некоректний формат гарячої клавіші. Використовуйте комбінацію на кшталт Shift+Space або один модифікатор, наприклад Shift.",
+    "listeningForController": "Очікування введення з контролера...",
+    "waitingForController": "Очікування контролера...",
+    "pressAKey": "Натисніть клавішу...",
+    "unknownController": "Невідомий контролер",
+    "bindingAriaLabel": "{label} ({kind})",
+    "deviceKind": {
+      "controller": "Контролер",
+      "keyboard": "Клавіатура"
+    },
+    "bindings": {
+      "gamepadModifierButton": "Кнопка модифікатора",
+      "gamepadToggleButton": "Кнопка перемикання",
+      "gamepadConfirmButton": "Кнопка підтвердження",
+      "gamepadCancelButton": "Кнопка скасування",
+      "gamepadForwardEnterButton": "Кнопка передачі Enter",
+      "gamepadForwardSpaceButton": "Кнопка передачі Space",
+      "gamepadForwardCtrlButton": "Кнопка передачі Ctrl",
+      "gamepadForwardEscapeButton": "Кнопка передачі Esc",
+      "gamepadForwardClickButton": "Кнопка передачі кліку",
+      "gamepadManualOverlayScanButton": "Кнопка ручного сканування оверлею",
+      "gamepadTranslateButton": "Кнопка перекладу",
+      "gamepadPauseToggleButton": "Кнопка паузи",
+      "gamepadQuickActionsButton": "Кнопка швидких дій",
+      "gamepadTokenModeToggleButton": "Кнопка перемикання режиму токенів",
+      "gamepadMineButton": "Кнопка майнінгу",
+      "gamepadNextEntryButton": "Наступний запис Yomitan",
+      "gamepadPrevEntryButton": "Попередній запис Yomitan",
+      "gamepadPrevJitenWordButton": "Попереднє нове / i+1 слово Jiten",
+      "gamepadNextJitenWordButton": "Наступне нове / i+1 слово Jiten",
+      "gamepadNavigateUp": "Навігація вгору",
+      "gamepadNavigateDown": "Навігація вниз",
+      "gamepadNavigateLeft": "Навігація вліво",
+      "gamepadNavigateRight": "Навігація вправо",
+      "keyboardQuickActionsKey": "Клавіша швидких дій",
+      "keyboardModifierKey": "Клавіша модифікатора",
+      "keyboardToggleKey": "Клавіша перемикання",
+      "keyboardConfirmKey": "Клавіша підтвердження",
+      "keyboardCancelKey": "Клавіша скасування",
+      "keyboardForwardEnterKey": "Клавіша передачі Enter",
+      "keyboardForwardSpaceKey": "Клавіша передачі Space",
+      "keyboardForwardCtrlKey": "Клавіша передачі Ctrl",
+      "keyboardForwardEscapeKey": "Клавіша передачі Esc",
+      "keyboardForwardClickKey": "Клавіша передачі кліку",
+      "keyboardManualOverlayScanKey": "Клавіша ручного сканування оверлею",
+      "keyboardPauseToggleKey": "Клавіша паузи",
+      "keyboardTokenModeToggleKey": "Клавіша перемикання режиму токенів",
+      "keyboardNextEntryKey": "Клавіша наступного запису",
+      "keyboardPrevEntryKey": "Клавіша попереднього запису",
+      "keyboardPrevJitenWordKey": "Клавіша попереднього нового / i+1 слова Jiten",
+      "keyboardNextJitenWordKey": "Клавіша наступного нового / i+1 слова Jiten",
+      "keyboardNavigateUp": "Клавіша навігації вгору",
+      "keyboardNavigateDown": "Клавіша навігації вниз",
+      "keyboardNavigateLeft": "Клавіша навігації вліво",
+      "keyboardNavigateRight": "Клавіша навігації вправо",
+      "keyboardMineButton": "Клавіша майнінгу"
+    },
+    "console": {
+      "empty": "Подій введення ще немає.",
+      "capturing": "Запис прив'язки «{label}»...",
+      "saved": "Збережено «{label}»: {value}",
+      "cleared": "Очищено «{label}»",
+      "ignoredDevice": "Ігноровано пристрій: {device}",
+      "allowedDevice": "Дозволено пристрій: {device}",
+      "testStarted": "Тест введення розпочато (введення оверлею приглушено)",
+      "testStopped": "Тест введення зупинено (введення оверлею відновлено)",
+      "gamepadConnected": "Підключено геймпад: {device}",
+      "gamepadDisconnected": "Відключено геймпад: {device}"
+    },
+    "devices": {
+      "noDetected": "Пристроїв не виявлено.",
+      "ignoreAria": "Ігнорувати {device}",
+      "noIgnored": "Немає ігнорованих пристроїв.",
+      "allowAria": "Дозволити {device}"
+    },
+    "status": {
+      "multipleConnected": "✓ Підключено контролерів: {count}",
+      "noneConnected": "Контролер не підключено"
+    },
+    "inputTest": {
+      "start": "Почати тест",
+      "stop": "Зупинити тест",
+      "running": "Виконується",
+      "idle": "Очікування"
+    },
+    "serverStatus": {
+      "connected": "✅ Підключено",
+      "notRunning": "❌ Не запущено",
+      "error": "❌ Помилка: {message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "Скинути до стандартних",
+    "invalidCustomPageUrl": "Введіть повний URL із http:// або https://."
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "Завантаження каталогу…",
+      "chooseGuide": "Виберіть гід…",
+      "loadingStatus": "Завантаження каталогу гідів…",
+      "availableCount": "Доступно гідів: {shown} із {total}.",
+      "noneAvailable": "Немає доступних гідів.",
+      "loadError": "Не вдалося завантажити каталог гідів. Спробуйте оновити його."
+    },
+    "route": {
+      "defaultOption": "З URL або перший рут",
+      "unreviewedOption": "{title} (не перевірено в оригіналі)"
+    },
+    "status": {
+      "stepsRange": "Кроки {start}–{end}",
+      "stepSingle": "Крок {step}",
+      "loading": "Завантаження VN-Guide…",
+      "complete": "Завершено",
+      "progressOf": "{position} із {total}",
+      "unreviewedRoute": "Рут ще не перевірено в оригіналі",
+      "contentChanged": "Вміст гіда змінився; перевірте свою позицію, перш ніж продовжувати.",
+      "caughtUp": "Наздогнано з кроку {step}; «Назад» скасує цю дію.",
+      "empty": "Увімкніть помічник і виберіть гід для гри.",
+      "completeMessage": "Гарна робота!",
+      "unreachable": "Не вдалося підключитися до помічника гіда. Повторіть спробу після повторного відкриття «Налаштування оверлею»."
+    },
+    "updates": {
+      "available": "Доступне оновлення гіда. Перезавантажте його, щоб застосувати; змінені інструкції можуть скинути вашу позицію.",
+      "checking": "Перевірка оновлень гіда…",
+      "error": "Не вдалося перевірити оновлення: {error}. Кешований гід усе ще доступний.",
+      "lastChecked": "Остання перевірка: {time}.",
+      "upToDate": "Гід актуальний. Остання перевірка: {time}."
+    },
+    "saveBeforeChoosing": "Збережіться перед вибором: {saves}",
+    "buttons": {
+      "continueToRoute": "Перейти до руту {route}",
+      "nextDone": "Далі / Готово",
+      "updateFromSource": "Оновити гід із джерела",
+      "reloadFromSource": "Перезавантажити гід із джерела"
+    }
+  }
+}

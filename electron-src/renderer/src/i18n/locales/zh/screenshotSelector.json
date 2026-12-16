@@ -1,0 +1,20 @@
+{
+  "range": "{first} 至 {last}",
+  "title": "选择截图",
+  "hint": "点击画面帧即可使用。按住 Ctrl 或 Shift 点击可按顺序选取多帧。",
+  "earlier": "← 更早的帧",
+  "reset": "恢复默认",
+  "later": "更晚的帧 →",
+  "error": "{message}",
+  "saving": "正在导出截图…",
+  "loading": "正在加载画面帧…",
+  "seconds": "{value}秒",
+  "order": "{number}. ",
+  "defaultFrame": "默认 · {time}",
+  "moveEarlier": "向前移动",
+  "moveLater": "向后移动",
+  "remove": "移除此帧",
+  "clear": "清除选择",
+  "cancel": "取消",
+  "use": "使用所选帧（{count}）"
+}

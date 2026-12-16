@@ -1,0 +1,58 @@
+{
+  "skip": "설정 건너뛰기",
+  "back": "← 뒤로",
+  "next": "다음 →",
+  "getStarted": "시작하기 →",
+  "welcome": {
+    "title": "GameSentenceMiner에 오신 것을 환영합니다! 🎮",
+    "description": "GSM은 플레이하는 게임에서 자동으로 Anki 플래시카드를 만들어줍니다. 텍스트, 오디오, 스크린샷을 캡처하여 언어 학습을 위한 고품질 카드를 제작합니다.",
+    "whatYouNeed": "필요한 것:",
+    "ankiLabel": "Anki",
+    "ankiWith": "그리고",
+    "ankiConnect": "AnkiConnect",
+    "ankiAddonRunning": "애드온 설치 및 실행",
+    "textSourceLabel": "텍스트 소스",
+    "textSourceDesc": "— Agent, Textractor 또는 내장 OCR",
+    "obsLabel": "OBS Studio",
+    "obsDesc": "(선택 사항) — 오디오/비디오 녹화용",
+    "hint": "이 마법사가 기본 설정을 안내합니다. 나중에 언제든지 설정을 변경할 수 있습니다."
+  },
+  "textSources": {
+    "title": "텍스트 입력 소스 📝",
+    "description": "GSM은 게임에서 텍스트를 읽는 방법이 필요합니다. 가장 일반적인 옵션은 다음과 같습니다:",
+    "agentTitle": "🔌 Agent (권장)",
+    "agentDesc": "대부분의 비주얼 노벨에서 작동합니다. 포트 9001의 WebSocket을 통해 자동 연결됩니다.",
+    "agentLink": "Agent 다운로드 →",
+    "ocrTitle": "👁️ 내장 OCR",
+    "ocrDesc": "텍스트 후킹이 작동하지 않는 게임에서 화면 OCR을 사용합니다. 설정 후 OCR 탭에서 구성하세요.",
+    "clipboardTitle": "📋 클립보드",
+    "clipboardDesc": "텍스트 소스가 클립보드에 복사하면 GSM이 자동으로 읽을 수 있습니다.",
+    "hint": "WebSocket 소스(Agent, Textractor, LunaTranslator)는 설정 → 일반에서 관리할 수 있습니다."
+  },
+  "connectivity": {
+    "title": "연결 확인 🔗",
+    "description": "외부 도구에 접근 가능한지 확인합니다:",
+    "ankiLabel": "Anki (AnkiConnect)",
+    "checking": "연결 확인 중...",
+    "ankiConnected": "연결됨! AnkiConnect가 실행 중입니다.",
+    "ankiFailedPre": "접근할 수 없습니다. Anki가 열려 있고",
+    "ankiConnectAddon": "AnkiConnect 애드온",
+    "ankiFailedPost": "이 설치되어 있는지 확인하세요.",
+    "obsLabel": "OBS Studio (WebSocket)",
+    "obsConnected": "연결됨! OBS WebSocket 서버가 실행 중입니다.",
+    "obsFailed": "접근할 수 없습니다. OBS는 선택 사항입니다 — 나중에 설정에서 구성할 수 있습니다.",
+    "hint": "연결에 실패해도 계속할 수 있습니다 — 나중에 설정에서 구성하세요."
+  },
+  "finish": {
+    "title": "모든 준비가 완료되었습니다! 🎉",
+    "description": "GSM을 사용할 준비가 되었습니다. 시작하기 위한 팁입니다:",
+    "tipHome": "<strong>홈</strong> 탭을 열어 현재 게임 텍스트 스트림을 확인하세요",
+    "tipGameSettings": "<strong>게임 자동화</strong>에서 게임별 자동화를 구성하세요",
+    "tipSettings": "<strong>설정</strong> 탭에서 Anki, 오디오, 단축키 설정을 확인하세요",
+    "tipConsole": "<strong>콘솔</strong> 탭에서 GSM의 백그라운드 작업을 확인하세요",
+    "guidePre": "자세한 가이드와 문제 해결은",
+    "guideWikiLink": "GSM Wiki",
+    "guideOr": "또는",
+    "guideDiscordLink": "Discord 커뮤니티"
+  }
+}

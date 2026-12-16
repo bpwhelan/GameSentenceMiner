@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "Configuración de la superposición",
+      "gsmOverlay": "Superposición de GSM",
+      "settingsControls": "Configuración y controles",
+      "manageDictionariesAppearanceAndLoo": "Administra diccionarios, apariencia y comportamiento de las consultas",
+      "categories": "Categorías",
+      "settingsCategories": "Categorías de configuración",
+      "overlayGuide": "Guía de la superposición",
+      "controllerGuide": "Guía del mando",
+      "overlaySettings2": "Configuración de la superposición",
+      "autoSaved": "Guardado automático",
+      "searchSettingsOrPress": "Buscar ajustes o pulsar / …",
+      "searchAllOverlaySettings": "Buscar en toda la configuración de la superposición",
+      "quickFilterTopics": "Temas de filtro rápido",
+      "hotkeys": "Atajos",
+      "furigana": "Furigana",
+      "ocrArea": "OCR y áreas",
+      "jiten": "Jiten",
+      "stats": "Estadísticas",
+      "overviewPages": "Páginas de resumen",
+      "noSettingsMatchYourSearchTryASetti": "Ningún ajuste coincide con tu búsqueda. Prueba con el nombre de un ajuste o haz clic en uno de los temas de filtro de arriba."
+    },
+    "common": {
+      "clearSearch": "Borrar búsqueda",
+      "controller": "Mando",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl puede activar el avance rápido de texto en novelas visuales",
+      "jitenapiKey": "Clave de JitenAPI",
+      "pasteYourXApiKey": "Pega tu X-Api-Key",
+      "experimental": "Experimental",
+      "retry": "Reintentar",
+      "notTypicallyNeededOnWindows": "Normalmente no es necesario en Windows",
+      "warningCtrlKeyMayInterfereWithGame": "Advertencia: la tecla Ctrl puede interferir con los controles del juego (avance rápido de texto)",
+      "action": "Acción",
+      "keyboard": "Teclado",
+      "clickAndPressAControllerCombo": "Haz clic y pulsa una combinación del mando",
+      "clickAndPressAKey": "Haz clic y pulsa una tecla",
+      "tokenFuriganaBackend": "Motor de tokenización y furigana",
+      "chooseWhetherTokenizationFuriganaU": "Elige si la tokenización y el furigana usan el diccionario compartido de Sudachi, el puente de Yomitan, la Yomitan API, JitenAPI o la JPDB API",
+      "sudachiSharedDictionary": "Sudachi (diccionario compartido)",
+      "yomitanBridgeOverlay": "Puente de Yomitan (superposición)",
+      "yomitanApiSetupRequired": "Yomitan API (requiere configuración)",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Diccionario de Sudachi",
+      "chooseTheSharedSudachiDictionaryEd": "Elige la edición del diccionario compartido de Sudachi y luego usa «Descargar / Reintentar» abajo. Small es la opción mini; Full incluye más nombres propios.",
+      "smallDefault": "Small (predeterminado)",
+      "core": "Core",
+      "full": "Full",
+      "yomitanApiUrl": "URL de Yomitan API",
+      "baseUrlForYomitanApiDefaultHttp127": "URL base para Yomitan API (predeterminada: http://127.0.0.1:19633)",
+      "yomitanScanLength": "Longitud de escaneo de Yomitan",
+      "scanlengthSentToYomitanTokenizeHig": "Valor scanLength enviado a /tokenize de Yomitan (un valor más alto puede capturar palabras compuestas más largas)",
+      "requiredForJitenRequestsStoredLoca": "Necesaria para las solicitudes a Jiten. Se guarda localmente en la configuración de la superposición.",
+      "jpdbApiKey": "Clave de JPDB API",
+      "requiredForJpdbParseApiStoredLocal": "Necesaria para la API de análisis de JPDB. Se guarda localmente en la configuración de la superposición.",
+      "pasteYourBearerToken": "Pega tu token bearer",
+      "checking": "Comprobando...",
+      "inputTest": "Prueba de entrada",
+      "topRight": "Superior derecha",
+      "topLeft": "Superior izquierda",
+      "bottomRight": "Inferior derecha",
+      "bottomLeft": "Inferior izquierda"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "Lecturas de furigana y pinyin",
+      "readingLanguage": "Idioma de lectura",
+      "chooseJapaneseFuriganaOrChinesePin": "Elige furigana japonés o pinyin chino. El japonés usa el motor configurado en Sistema → Tokenizador; el chino se calcula localmente.",
+      "japaneseFurigana": "Japonés (furigana)",
+      "chinesePinyin": "Chino (pinyin)",
+      "enableFurigana": "Activar furigana",
+      "showFuriganaFor": "Mostrar furigana para",
+      "hideFuriganaOnKnownWordsUsingJiten": "Oculta el furigana en palabras conocidas usando Jiten Reader, JitenAPI, JPDB API o Vocabulario local. Muestra todo el furigana cuando no hay ninguna fuente de estado de palabras activa.",
+      "allWordsDefault": "Todas las palabras (predeterminado)",
+      "unknownLearningWordsHideKnown": "Palabras desconocidas y en aprendizaje (ocultar conocidas)",
+      "newDueWords": "Palabras nuevas y pendientes de repaso",
+      "newWordsOnly": "Solo palabras nuevas",
+      "highlightedWordsOnlyMatchJitenHigh": "Solo palabras resaltadas (coincidir con el resaltado de Jiten)",
+      "hideFuriganaOnStartupToggleWithHot": "Ocultar furigana al iniciar (alternar con atajo para mostrar)",
+      "hideFuriganaAfterSeconds0Disabled": "Ocultar furigana después de (segundos, 0 = desactivado)",
+      "toggleFuriganaHotkey": "Atajo para alternar furigana",
+      "showOrHideReadingsOnTheOverlay": "Mostrar u ocultar las lecturas en la superposición",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+F). Evita Ctrl en novelas visuales.",
+      "pinyinToneColors": "Colores de tonos de pinyin",
+      "colorCodePinyinByTone": "Colorear pinyin según el tono",
+      "colorEachPinyinSyllableByItsToneCh": "Colorea cada sílaba de pinyin según su tono (solo chino) para que los tonos sigan siendo legibles cuando la fuente es pequeña.",
+      "tone1HighLevelColor": "Color del tono 1 (alto y llano)",
+      "tone2RisingColor": "Color del tono 2 (ascendente)",
+      "tone3DippingColor": "Color del tono 3 (descendente-ascendente)",
+      "tone4FallingColor": "Color del tono 4 (descendente)",
+      "tone5NeutralColor": "Color del tono 5 (neutro)",
+      "furiganaStyle": "Estilo del furigana",
+      "sizeScale": "Escala de tamaño",
+      "multiplierAppliedToTheDetectedText": "Multiplicador aplicado a la altura del texto detectado.",
+      "yOffsetPx": "Desplazamiento Y (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "Mueve el furigana hacia arriba o abajo en relación con la parte superior del kanji.",
+      "textColor": "Color del texto",
+      "outlineColor": "Color del contorno",
+      "outlineWidthPx": "Grosor del contorno (px)",
+      "fontFamily": "Familia tipográfica",
+      "anyCssFontFamilyStringAvailableOnY": "Cualquier cadena CSS font-family disponible en tu sistema.",
+      "fontWeight": "Grosor de fuente",
+      "k400Regular": "400 Normal",
+      "k500Medium": "500 Medio",
+      "k600Semibold": "600 Seminegrita",
+      "k700Bold": "700 Negrita",
+      "k800Extrabold": "800 Extranegrita"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "Activar Jiten Reader",
+      "masterSwitchForTheJitenReaderDicti": "Interruptor principal para la extensión de diccionario Jiten Reader y sus integraciones en la superposición.",
+      "requiredForJitenRequestsSharedWith": "Necesaria para las solicitudes a Jiten. Se comparte con el motor de tokenización y furigana JitenAPI: configúrala aquí una sola vez. Se guarda localmente en la configuración de la superposición.",
+      "jitenReaderSettings": "Configuración de Jiten Reader",
+      "configureJitenReaderPopupSettingsD": "Configura las opciones emergentes de Jiten Reader (mazos, análisis, calificación y más).",
+      "openSettings": "Abrir configuración",
+      "overlayIntegration": "Integración con la superposición",
+      "toAvoidUnnecessaryApiCallsSomeOper": "Para evitar llamadas innecesarias a la API, algunas operaciones se limitan intencionadamente para respetar los límites de solicitudes de la API de Jiten.",
+      "showJitenStyleTextHighlighting": "Mostrar resaltado de texto al estilo Jiten",
+      "highlightsOverlayTextBySrsStateJit": "Resalta el texto de la superposición según su estado de SRS, al estilo de Jiten Reader. Algunas opciones se configuran en el propio Jiten Reader.",
+      "highlightVerticalOffsetPx": "Desplazamiento vertical del resaltado (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "Mueve el subrayado de resaltado SRS hacia arriba o abajo en relación con la palabra.",
+      "showJitenGraderButtonsAboveYomitan": "Mostrar botones de calificación de Jiten encima de la ventana emergente de Yomitan",
+      "addsBlacklistNeverForgetReviewGrad": "Añade botones de Lista negra / No olvidar nunca / calificación de repaso en la parte superior de la ventana emergente de Yomitan."
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "Indicadores de captura y estado",
+      "showReadyIndicator": "Mostrar indicador «Listo»",
+      "showTextIndicatorsSubtleBorder": "Mostrar indicadores de texto (borde sutil)",
+      "fadeTextIndicators": "Atenuar indicadores de texto",
+      "showTextHitboxesDebug": "Mostrar áreas de detección de texto (depuración)",
+      "outlineIndividualLookupAreasSomeLa": "Dibuja el contorno de cada área de consulta individual. Algunos idiomas usan áreas del tamaño de una palabra.",
+      "showRecycledLineIndicator": "Mostrar indicador de línea reciclada"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "Áreas de OCR de la superposición",
+      "chooseWhereTheReadingOverlayCanSho": "Elige dónde puede mostrar texto la superposición de lectura para el juego actual. La pestaña OCR tiene sus propias áreas de captura para la fuente de texto y el minado de frases.",
+      "useSavedOverlayAreas": "Usar áreas guardadas de la superposición",
+      "appliesToOverlayScansAndReusedText": "Se aplica a los escaneos de la superposición y a las posiciones de texto reutilizadas. Si no hay áreas dibujadas, estará disponible toda la captura.",
+      "editOverlayOcrAreas": "Editar áreas de OCR de la superposición…",
+      "ocrCaptureSource": "OCR / Fuente de captura",
+      "storedWithYourActiveGsmProfile": "Se guarda con tu perfil activo de GSM.",
+      "useGsmOcrTextAndPositions": "Usar texto y posiciones del OCR de GSM",
+      "showTextFoundInTheOcrTabsCaptureAr": "Muestra el texto encontrado en las áreas de captura de la pestaña OCR. Desactívalo para escanear texto adicional. Las áreas de OCR de la superposición siguen limitando dónde puede aparecer el texto.",
+      "overlayScanEngine": "Motor de escaneo de la superposición",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR (solo japonés, experimental)",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR (japonés horizontal)",
+      "vocrLineDetectorGoogleLens": "Detector de líneas VOCR → Google Lens",
+      "vocrModelSize": "Tamaño del modelo VOCR",
+      "small082Mb": "Pequeño · 0.82 MB",
+      "normal119MbDefault": "Normal · 1.19 MB (predeterminado)",
+      "large248Mb": "Grande · 2.48 MB",
+      "sharedByMainAndOverlayOcrAcrossAll": "Compartido entre el OCR principal y el de la superposición en todos los perfiles. Se descarga una vez si hace falta y se aplica en el siguiente escaneo.",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR descarga su entorno de ejecución y modelo automáticamente en el primer uso. No requiere herramientas de compilación. Los pesos del modelo son solo para uso no comercial.",
+      "meikiocrDetectorModel": "Modelo detector de MeikiOCR",
+      "small320192Faster": "Pequeño · 320×192 (más rápido)",
+      "large960544Default": "Grande · 960×544 (predeterminado)",
+      "smallScansFasterButMayMissSmallTex": "El modelo pequeño escanea más rápido pero puede pasar por alto texto pequeño. Los modelos de reconocimiento son los mismos. Se comparte entre el OCR principal y el de la superposición en todos los perfiles; se aplica en el siguiente escaneo.",
+      "findsTextLinesLocallyWithThe52KbVo": "Encuentra líneas de texto localmente con el detector VOCR de 52 KB y luego envía esas áreas a Google Lens. Las escenas vacías omiten Lens. GRAD actúa como respaldo si el detector no puede ejecutarse.",
+      "monitorToCapture": "Monitor a capturar",
+      "monitor1": "Monitor 1",
+      "overlayOcrCaptureScale": "Escala de captura de OCR de la superposición (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "Los valores más bajos aceleran el OCR. Usa 100 % para texto pequeño.",
+      "textAppearsInstantly": "El texto aparece al instante",
+      "runOnlyTheFirstOverlayOcrScanInste": "Ejecuta solo el primer escaneo de OCR de la superposición en lugar de reintentar hasta que el texto se estabilice. Actívalo únicamente cuando la línea completa aparece de golpe; si el texto aparece poco a poco, las consultas de Yomitan pueden perder caracteres que salieron tras el escaneo.",
+      "aggressiveOcrRetries": "Reintentos agresivos de OCR",
+      "retryAlmostImmediatelyWhileTextIsC": "Reintenta casi al instante mientras el texto se está expandiendo claramente y espera poco a poco más tiempo cuando el progreso es incierto. Desactivado por defecto; se aplica cuando «El texto aparece al instante» está desactivado.",
+      "scanOnOverlayActivation": "Escanear al activar la superposición",
+      "runAFreshOverlayScanWhenEnteringPu": "Ejecuta un nuevo escaneo de la superposición al entrar en «Mantener pulsado para mostrar» o en la navegación con mando, o al volver a abrir el cuadro principal de texto."
+    },
+    "captureScanning": {
+      "periodicScanning": "Escaneo periódico",
+      "enablePeriodicScanning": "Activar escaneo periódico",
+      "scanIntervalSeconds": "Intervalo de escaneo (segundos)",
+      "onlyScanWhenTheCursorMovesOverTheG": "Escanear solo cuando el cursor se mueve sobre el juego",
+      "addScannedLinesToTheTextLogMiningS": "Añadir líneas escaneadas al registro de texto (minado/estadísticas)"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "Visibilidad del texto OCR",
+      "checkWhetherTheLastOcrTextIsStillV": "Comprobar si el último texto OCR sigue visible",
+      "comparesTheTightlyCroppedLastSentT": "Compara en segundo plano el área recortada del último texto enviado y limpia o actualiza el texto obsoleto cuando se mueve o desaparece.",
+      "removeNotationJitenHighlightsFurig": "Quitar anotaciones (resaltados de Jiten, furigana e indicadores)",
+      "invalidateTextForLookups": "Invalidar texto para consultas"
+    },
+    "captureAlignment": {
+      "textOffset": "Desplazamiento del texto",
+      "xOffset": "Desplazamiento X (%)",
+      "yOffset": "Desplazamiento Y (%)",
+      "calibrateResetOffset": "Calibrar / Restablecer desplazamiento",
+      "opensAFullScreenHelperThatShowsThe": "Abre un asistente a pantalla completa que muestra el último texto OCR, permite ajustes de 1 px con las teclas de flecha y guarda aquí el nuevo desplazamiento. Restablecer pone ambos valores en 0.",
+      "calibrate": "Calibrar",
+      "reset": "Restablecer"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "Opciones de captura heredadas / avanzadas",
+      "periodicScanRatio": "Proporción de escaneo periódico",
+      "advancedPeriodicScanTuningLeaveAtT": "Ajuste avanzado del escaneo periódico. Déjalo en el valor predeterminado (0.9) salvo que se indique lo contrario."
+    },
+    "interactionMouse": {
+      "mouseText": "Ratón y texto",
+      "hideTextCoveredByOtherWindows": "Ocultar texto cubierto por otras ventanas",
+      "onWindowsHideLookupBoxesReadingInd": "En Windows, oculta los cuadros de consulta, los indicadores de lectura y los elementos de la interfaz superpuesta donde otra ventana cubra el juego.",
+      "recentWindowsCoveringText": "Ventanas recientes que cubrieron texto",
+      "noWindowsHaveCoveredTextThisSessio": "Ninguna ventana ha cubierto texto en esta sesión.",
+      "windowsToIgnoreWhenCheckingCoverag": "Ventanas a ignorar al comprobar cobertura",
+      "ignoreARecentWindowAboveOrEnterOne": "Ignora una ventana reciente de arriba o escribe un nombre de ejecutable o class:WindowClass por línea. Borra una línea para volver a comprobarla. Se aplica a todos los perfiles.",
+      "clickThroughOverlayText": "Hacer clic a través del texto de la superposición",
+      "inAutomaticModeSendClicksOverTextT": "En modo automático, envía los clics sobre el texto directamente al juego. En Linux, mantenlo desactivado para consultas al pasar el cursor. Los clics fuera del texto van al juego mientras el diccionario está cerrado.",
+      "toggleClickThroughHotkey": "Atajo para alternar clic a través del texto",
+      "toggleClickingThroughOverlayTextOn": "Activa o desactiva el paso de clics a través del texto de la superposición",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+C). Evita Ctrl en novelas visuales."
+    },
+    "interactionReveal": {
+      "recommendationPopups": "Ventanas emergentes de recomendación",
+      "thesePreferencesApplyToAllGamesAnd": "Estas preferencias se aplican a todos los juegos y perfiles de la superposición.",
+      "showPushToShowRecommendation": "Mostrar recomendación de Mantener pulsado para mostrar",
+      "suggestPushToShowWhenAGameHidesThe": "Sugiere «Mantener pulsado para mostrar» cuando un juego oculta el cursor del ratón.",
+      "showExclusiveFullscreenWarning": "Mostrar advertencia de pantalla completa exclusiva",
+      "suggestBorderlessFullscreenOrWindo": "Sugiere usar Pantalla completa sin bordes o Modo ventana para juegos en pantalla completa exclusiva.",
+      "exclusiveFullscreenCompatibility": "Compatibilidad con pantalla completa exclusiva",
+      "freezeGameFrameBehindOverlayExclus": "Congelar el fotograma del juego detrás de la superposición (pantalla completa exclusiva)",
+      "forExclusiveFullscreenGamesEGResid": "Para juegos en pantalla completa exclusiva (p. ej., Resident Evil 7) cuyo fotograma desaparece cuando la superposición toma el foco: captura una instantánea completa del monitor y la dibuja detrás de la superposición para consultar sobre el último fotograma del juego. Puede parpadear."
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "Atajos globales",
+      "routeAllHotkeysThroughInputServer": "Enrutar todos los atajos a través del servidor de entrada",
+      "forGamesEGSkyrimWhereNormalGlobalH": "Para juegos (p. ej., Skyrim) donde los atajos globales normales no se activan. Usa el hook de bajo nivel de teclado y ratón de GSM para todos los atajos. También habilita asignaciones con F13–F24 y Mouse4/Mouse5.",
+      "toggleWindowHotkey": "Atajo para mostrar/ocultar ventana",
+      "showHideFloatingOverlayBox": "Mostrar u ocultar el cuadro flotante de la superposición",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+H)",
+      "minimizeHotkey": "Atajo para minimizar",
+      "minimizeRestoreOverlayWindow": "Minimizar o restaurar la ventana de la superposición",
+      "clickAndPressYourDesiredShortcutEG2": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+J)",
+      "openSettingsForTheSelectedDictiona": "Abrir la configuración del lector de diccionario seleccionado",
+      "clickAndPressYourDesiredShortcutEG3": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+Y)",
+      "overlaySettingsHotkey": "Atajo de configuración de la superposición",
+      "openOverlaySettingsThisWindow": "Abrir la configuración de la superposición (esta ventana)",
+      "clickAndPressYourDesiredShortcutEG4": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+S)"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "Inicio y comportamiento de ventana",
+      "openSettingsOnStartup": "Abrir configuración al iniciar",
+      "hideOverlayOnStartup": "Ocultar superposición al iniciar",
+      "showMainBoxOnStartup": "Mostrar cuadro principal al iniciar",
+      "debug": "Depuración",
+      "floatingWindowFontSize": "Tamaño de fuente de la ventana flotante",
+      "textSizeForTheFloatingMainBoxInPix": "Tamaño del texto para el cuadro principal flotante, en píxeles.",
+      "focusOverlayOnYomitanLookup": "Enfocar la superposición al consultar con Yomitan",
+      "bringTheOverlayToTheForegroundWhil": "Trae la superposición a primer plano mientras las ventanas emergentes de Yomitan estén abiertas y restaura el estado previo de paso de clics cuando se cierran.",
+      "closeDictionaryPopupAfterAddingANo": "Cerrar ventana emergente del diccionario tras añadir una nota",
+      "closeThePopupAfterASuccessfulAnkiS": "Cierra la ventana emergente tras guardar correctamente en Anki, incluyendo el minado con ratón, teclado y mando. Desactivado por defecto. Si falla el guardado, permanece abierta para reintentar.",
+      "autoMinimizeAfterInactivityMinutes": "Minimizar automáticamente tras inactividad (minutos, 0 = desactivado)"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "Navegación con mando",
+      "enableGamepadNavigation": "Activar navegación con mando",
+      "useControllerToNavigateTextAndTrig": "Usa el mando para navegar por el texto y activar consultas de Yomitan",
+      "controllerNavigationIsOffEnableItT": "La navegación con mando está desactivada. Actívala para editar los ajustes de navegación.",
+      "activationMethods": "Métodos de activación",
+      "activationMode": "Modo de activación",
+      "howToActivateGamepadTextNavigation": "Cómo activar la navegación de texto con mando",
+      "modifierHoldButtonDpad": "Modificador (mantener botón + D-pad)",
+      "togglePressToEnterExitMode": "Alternar (pulsar para entrar/salir del modo)",
+      "enableControllerActivation": "Activar mediante mando",
+      "enableModifierToggleControllerButt": "Activa los botones modificador/alternar del mando para iniciar la navegación (el D-pad y los demás controles siguen funcionando mientras la navegación está activa)",
+      "enableKeyboardHotkey": "Activar atajo de teclado",
+      "allowKeyboardHotkeyToToggleNavigat": "Permite usar un atajo de teclado para alternar el modo de navegación",
+      "keyboardToggleHotkey": "Atajo de teclado para alternar",
+      "keyboardShortcutToToggleGamepadNav": "Atajo de teclado para alternar el modo de navegación con mando",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+G). Evita Ctrl en novelas visuales."
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "Activación y selección",
+      "clickAnyBindingSlotToCaptureAContr": "Haz clic en cualquier ranura de asignación para capturar una combinación del mando o una tecla. Pulsa Retroceso o Supr para desactivar una asignación, o Esc para cancelar.",
+      "modifierButton": "Botón modificador",
+      "holdThisButtonWhileUsingDpadToNavi": "Mantén pulsado este botón mientras usas el D-pad para navegar (solo en modo modificador)",
+      "toggleButton": "Botón de alternancia",
+      "pressToEnterExitNavigationModeTogg": "Pulsa para entrar o salir del modo de navegación (solo en modo alternar)",
+      "confirmButton": "Botón de confirmación",
+      "pressToConfirmSelectionForYomitanL": "Pulsa para confirmar la selección y consultar en Yomitan (opcional si la confirmación automática está activada). Es el mismo botón usado para minar en Yomitan.",
+      "cancelButton": "Botón de cancelación",
+      "pressToHideYomitanLookupWindow": "Pulsa para ocultar la ventana de consulta de Yomitan.",
+      "gameInput": "Entrada al juego",
+      "forwardEnterButton": "Botón para reenviar Enter",
+      "sendEnterToTheCurrentGsmTargetWind": "Envía Enter a la ventana de destino actual de GSM",
+      "forwardSpaceButton": "Botón para reenviar Space",
+      "sendSpaceToTheCurrentGsmTargetWind": "Envía Space a la ventana de destino actual de GSM (avanzar texto)",
+      "forwardCtrlButton": "Botón para reenviar Ctrl",
+      "sendCtrlToTheCurrentGsmTargetWindo": "Envía Ctrl a la ventana de destino actual de GSM (avance rápido en muchas novelas visuales)",
+      "forwardEscapeButton": "Botón para reenviar Esc",
+      "sendEscapeToTheCurrentGsmTargetWin": "Envía Esc a la ventana de destino actual de GSM (menú/atrás)",
+      "forwardClickButton": "Botón para reenviar clic",
+      "leftClickTheTopLeftCornerOfTheCurr": "Hace clic izquierdo en la esquina superior izquierda de la ventana de destino actual de GSM",
+      "overlayActions": "Acciones de la superposición",
+      "manualOverlayScanButton": "Botón de escaneo manual de la superposición",
+      "triggerTheSameScanAsGsmsManualOver": "Activa el mismo escaneo que el atajo de Escaneo manual de la superposición de GSM",
+      "translationButton": "Botón de traducción",
+      "requestAnLlmTranslationOrToggleIts": "Solicita una traducción con IA o alterna su visibilidad, igual que el atajo en Widgets y herramientas → Traducción. Funciona sin entrar en el modo de navegación.",
+      "pauseButton": "Botón de pausa",
+      "whileNavigatingPauseTheTextSourceS": "Mientras navegas, pausa la fuente de texto para tomarte tu tiempo con las consultas. Pulsa de nuevo para reanudar. No afecta a la activación de la navegación.",
+      "dictionaryAndMining": "Diccionario y minado",
+      "nextYomitanEntryButton": "Botón de siguiente entrada de Yomitan",
+      "whileTheYomitanPopupIsOpenMoveToTh": "Mientras la ventana emergente de Yomitan está abierta, avanza a la siguiente entrada de la lista",
+      "previousYomitanEntryButton": "Botón de entrada anterior de Yomitan",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "Mientras la ventana emergente de Yomitan está abierta, retrocede a la entrada anterior de la lista",
+      "previousNewI1JitenWord": "Palabra nueva / i+1 de Jiten anterior",
+      "whileNavigatingJumpToThePreviousNe": "Mientras navegas, salta a la palabra nueva o i+1 de Jiten anterior (por ejemplo, asígnalo a LB)",
+      "nextNewI1JitenWord": "Siguiente palabra nueva / i+1 de Jiten",
+      "whileNavigatingJumpToTheNextNewOrI": "Mientras navegas, salta a la siguiente palabra nueva o i+1 de Jiten (por ejemplo, asígnalo a RB)",
+      "theseWordJumpsNeedJitenReaderHighl": "Estos saltos de palabra necesitan el resaltado de Jiten Reader y siguen el ajuste «Izquierda/Derecha en un borde». Si no hay ninguna palabra coincidente, la selección no se mueve.",
+      "tokenModeToggle": "Alternar modo de tokens",
+      "pressToSwitchBetweenCharacterAndTo": "Pulsa para cambiar entre navegación por caracteres y por tokens",
+      "mineButton": "Botón de minado",
+      "pressToMineTheCurrentYomitanEntry": "Pulsa para minar la entrada actual de Yomitan",
+      "navigationBindings": "Asignaciones de navegación",
+      "clickAControllerFieldPressAnInputO": "Haz clic en un campo del mando, pulsa una entrada o combinación y suéltala para guardar. Los mandos genéricos pueden mostrar botones numerados. También se pueden asignar direcciones de ejes no mapeados.",
+      "direction": "Dirección",
+      "navigateUp": "Navegar arriba",
+      "moveToThePreviousTextBlock": "Ir al bloque de texto anterior",
+      "navigateDown": "Navegar abajo",
+      "moveToTheNextTextBlock": "Ir al siguiente bloque de texto",
+      "navigateLeft": "Navegar a la izquierda",
+      "moveCursorLeft": "Mover el cursor a la izquierda",
+      "navigateRight": "Navegar a la derecha",
+      "moveCursorRight": "Mover el cursor a la derecha"
+    },
+    "gamepadNavigation": {
+      "textSelection": "Selección de texto",
+      "tokenNavigationMode": "Modo de navegación por tokens",
+      "navigateByTokenizerWordUnitsInstea": "Navega por unidades de palabra del tokenizador en lugar de caracteres individuales. Usa la asignación «Alternar modo de tokens» durante la navegación para cambiar de modo.",
+      "autoConfirmSelection": "Confirmar selección automáticamente",
+      "automaticallyTriggerYomitanLookupW": "Activa automáticamente la consulta de Yomitan al mover el cursor con el mando",
+      "focusOverlayOnEntry": "Enfocar la superposición al entrar",
+      "bringTheOverlayWindowToTheForegrou": "Trae la ventana de la superposición a primer plano al iniciar la navegación con mando",
+      "overlayVisibility": "Visibilidad de la superposición",
+      "showTokenCharacterMode": "Mostrar modo token/carácter",
+      "showTheNavigationModeIndicatorWhil": "Muestra el indicador del modo de navegación mientras la navegación con mando está activa",
+      "showNavigationStatus": "Mostrar estado de navegación",
+      "showTheBottomGamepadStatusLineWhil": "Muestra la línea inferior de estado del mando mientras la navegación está activa",
+      "navigationRepeat": "Repetición de navegación",
+      "navigationRepeatDelayMs": "Retraso de repetición de navegación (ms)",
+      "initialDelayBeforeNavigationRepeat": "Retraso inicial antes de repetir la navegación al mantener una dirección",
+      "navigationRepeatRateMs": "Velocidad de repetición de navegación (ms)",
+      "speedOfRepeatedNavigationWhenHoldi": "Velocidad de la navegación repetida al mantener pulsada una dirección"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "Experimentos de navegación",
+      "mixTheseOptionsUsingYourExistingBu": "Combina estas opciones usando tus botones actuales. Los valores predeterminados mantienen la navegación original. Prueba los saltos de oración para diálogos, o el salto espacial de bloques con entrada al punto más cercano para menús.",
+      "holdDirection": "Mantener dirección",
+      "tapsKeepTheCurrentCharacterWordSte": "Las pulsaciones breves mantienen el paso actual por carácter o palabra. Tras el retraso de repetición, izquierda/derecha usa el salto seleccionado. La aceleración se aplica a todas las direcciones y alcanza un intervalo de 50 ms tras 1.2 segundos de repetición.",
+      "normalRepeatDefault": "Repetición normal (predeterminado)",
+      "acceleratingRepeat": "Repetición acelerada",
+      "jumpToSentenceStarts": "Saltar al inicio de las oraciones",
+      "jumpToNewJitenWords": "Saltar a palabras nuevas de Jiten",
+      "jumpToHighlightedJitenWords": "Saltar a palabras resaltadas de Jiten",
+      "jumpToADifferentJitenStatus": "Saltar a un estado distinto de Jiten",
+      "jitenJumpsNeedJitenReaderHighlight": "Los saltos de Jiten necesitan el resaltado de Jiten Reader y reutilizan sus resultados actuales. Sin un destino coincidente, se usa el movimiento normal. Los saltos de oración se basan en la puntuación; algunas abreviaturas pueden contar como final de oración.",
+      "leftRightAtAnEdge": "Izquierda/Derecha en un borde",
+      "chooseWhereHorizontalMovementWraps": "Elige cómo continúa el movimiento horizontal al llegar al borde. También limita los saltos mantenidos por oración o de Jiten; arriba/abajo puede seguir saliendo de la línea o el bloque.",
+      "continueToOtherBlocksDefault": "Continuar a otros bloques (predeterminado)",
+      "wrapWithinTheCurrentLine": "Volver al principio de la línea actual",
+      "wrapWithinTheCurrentBlock": "Volver al principio del bloque actual",
+      "upDownMovement": "Movimiento arriba/abajo",
+      "directHoppingSkipsLinesSpatialHopp": "El salto directo omite líneas. El salto espacial elige un bloque cercano arriba o abajo, dando preferencia a la misma columna, y se detiene en los bordes de la pantalla.",
+      "linesThenBlocksDefault": "Líneas y luego bloques (predeterminado)",
+      "wholeBlocksInReadingOrder": "Bloques completos en orden de lectura",
+      "nearestBlockAboveBelow": "Bloque más cercano arriba/abajo",
+      "startingPosition": "Posición inicial",
+      "onActivationAndEntryIntoAnotherBlo": "Al activar y al entrar en otro bloque. «Primera palabra nueva» empieza en la primera palabra desconocida de Jiten y retoma tu cursor al reabrir texto sin cambios. Si Jiten aún está analizando, comienza al principio y salta cuando llegan los resultados, salvo que ya hayas navegado. «Punto más cercano» se aplica al entrar en un bloque y usa la posición que acabas de dejar.",
+      "resumeOnActivationBlockStartOnEntr": "Reanudar al activar; inicio del bloque al entrar (predeterminado)",
+      "startOfBlock": "Inicio del bloque",
+      "middleOfBlock": "Mitad del bloque",
+      "firstNewJitenWord": "Primera palabra nueva de Jiten",
+      "nearestPointToPreviousPosition": "Punto más cercano a la posición anterior",
+      "leftStickSpeedCurve": "Curva de velocidad del stick izquierdo",
+      "gentleTiltGivesFinerCursorControlF": "Una inclinación suave ofrece un control más preciso del cursor; la inclinación completa se mueve el doble de rápido. El stick izquierdo sigue moviendo el cursor libremente.",
+      "blockJumpTrail": "Estela al saltar de bloque",
+      "aShortLightStreakConnectsTheOldAnd": "Un breve destello conecta la posición anterior y la nueva del cursor al cambiar de bloque. Respeta las preferencias de movimiento reducido."
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "Configuración del servidor de entrada",
+      "listenForXinputControllers": "Escuchar mandos XInput",
+      "listenToXboxControllersAndXinputEm": "Escucha mandos de Xbox y emuladores de XInput. Activado por defecto. Desactívalo para detener la entrada XInput en todo GSM.",
+      "enableExtendedControllerSupportDir": "Activar compatibilidad extendida con mandos (DirectInput / SDL)",
+      "optInToNativeSwitchPlaystationAndG": "Activa la compatibilidad nativa con mandos de Switch, PlayStation y DirectInput genéricos. Desactivado por defecto para mantener la ruta original de XInput. Si usas un emulador de mando, déjalo desactivado para evitar detectar a la vez el mando físico y el virtual.",
+      "restartGsmAfterChangingEitherListe": "Reinicia GSM después de cambiar cualquiera de los dos escuchadores. Estos ajustes se aplican a todo GSM y a todos los perfiles de juego. Desactiva ambos para detener la escucha de mandos; la navegación con teclado seguirá disponible.",
+      "serverPort": "Puerto del servidor",
+      "portForTheRustGamepadWebsocketServ": "Puerto para el servidor WebSocket de mandos en Rust (predeterminado: 7276)",
+      "serverStatus": "Estado del servidor",
+      "connectionStatusToTheRustGamepadSe": "Estado de la conexión con el servidor de mandos en Rust",
+      "controllers": "Mandos",
+      "gamepadStatus": "Estado del mando",
+      "showsConnectedControllerS": "Muestra los mandos conectados",
+      "detectedDevices": "Dispositivos detectados",
+      "ignoredDevices": "Dispositivos ignorados",
+      "logsHumanReadableButtonsAxesForThe": "Registra los botones y ejes legibles del primer mando conectado",
+      "startTest": "Iniciar prueba",
+      "idle": "Inactivo",
+      "inputConsole": "Consola de entrada",
+      "clear": "Limpiar",
+      "noInputEventsYet": "Todavía no hay eventos de entrada."
+    },
+    "gamepadQuickActions": {
+      "quickActions": "Acciones rápidas",
+      "whileControllerNavigationIsActiveP": "Mientras la navegación con mando está activa, pulsa Start para abrir tus accesos rápidos. Usa el D-pad o cualquiera de los sticks para moverte, el botón de confirmación para seleccionar y el de cancelación para volver. El mismo menú funciona en navegación con teclado usando Tab.",
+      "openCloseQuickActions": "Abrir / cerrar acciones rápidas",
+      "selectTheButtonsToIncludeMoveEnabl": "Selecciona los botones que quieres incluir. Sube o baja los accesos activados para ordenar tu menú. «Traducir y explicar» incluye todas las opciones de explicación de la fuente de texto; también puedes añadirlas directamente.",
+      "customAiQuestion": "Pregunta personalizada de IA",
+      "savedHereSoYouCanAskItFromTheContr": "Se guarda aquí para que puedas hacerla desde el mando sin escribir."
+    },
+    "toolsStats": {
+      "liveStats": "Estadísticas en vivo",
+      "enableLiveStats": "Activar estadísticas en vivo",
+      "showsLiveReadingStatsForTheSelecte": "Muestra estadísticas de lectura en vivo del periodo seleccionado en la superposición.",
+      "statsPeriod": "Periodo de estadísticas",
+      "statsFollowTheActiveGameSessionRes": "Las estadísticas siguen al juego activo. «Sesión» se reinicia tras cambiar de juego o hacer una pausa de sesión. «Hoy» conserva los totales diarios de cada juego entre sesiones y reinicios, usando el ajuste de cambio de día de Estadísticas (4:00 a. m. por defecto).",
+      "session": "Sesión",
+      "today": "Hoy",
+      "showGoals": "Mostrar objetivos",
+      "showsTheGoalsYouPickBelowInTheLive": "Muestra los objetivos que elijas abajo dentro del widget de estadísticas en vivo.",
+      "hideCompletedGoals": "Ocultar objetivos completados",
+      "removesEachGoalFromTheLiveStatsWid": "Quita cada objetivo del widget de estadísticas en vivo una vez completada su meta seleccionada de Hoy o Global.",
+      "hideWhenTextOverlaps": "Ocultar cuando el texto se superpone",
+      "temporarilyHidesTheLiveStatsWidget": "Oculta temporalmente el widget de estadísticas en vivo cuando el texto entrante de la superposición lo cubre. Reaparece cuando un evento de texto posterior no se superpone.",
+      "toggleStatsGoalsHotkey": "Atajo para alternar estadísticas/objetivos",
+      "cyclesVisibleLiveOverlayPartsStats": "Alterna las secciones visibles en vivo: solo estadísticas, solo objetivos, oculto y luego todo.",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+L). Evita Ctrl en novelas visuales.",
+      "goalsToShow": "Objetivos a mostrar",
+      "refreshGoals": "Actualizar objetivos",
+      "loadingGoals": "Cargando objetivos…",
+      "displayMode": "Modo de visualización",
+      "chooseWhetherStatsStayVisibleOrApp": "Elige si las estadísticas permanecen visibles o aparecen brevemente al llegar datos nuevos.",
+      "showBrieflyAfterUpdates": "Mostrar brevemente tras actualizarse",
+      "alwaysShow": "Mostrar siempre",
+      "layout": "Diseño",
+      "oneLineModeKeepsSelectedStatsInACo": "El modo de una línea mantiene las estadísticas seleccionadas en una franja horizontal compacta.",
+      "stacked": "Apilado",
+      "oneLine": "Una línea",
+      "hideAfterSeconds": "Ocultar después de (segundos)",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "Solo se usa en el modo de visualización breve. Pon 0 para mantenerlo visible tras la primera actualización.",
+      "position": "Posición",
+      "activeWindowUsesTheDetectedGameWin": "La ventana activa usa la ventana del juego detectada cuando sus límites están disponibles.",
+      "activeGameWindow": "Ventana activa del juego",
+      "overlayMonitor": "Monitor de la superposición",
+      "corner": "Esquina",
+      "chooseWhichCornerOfTheGameWindowOr": "Elige en qué esquina de la ventana del juego (o del monitor de la superposición) anclar Estadísticas en vivo.",
+      "scaleSizeWithWindow": "Escalar tamaño con la ventana",
+      "shrinkLiveStatsProportionallyOnSma": "Reduce Estadísticas en vivo proporcionalmente en ventanas más pequeñas (tamaño completo a 2560×1440 o superior).",
+      "fields": "Campos",
+      "charactersPerHour": "Caracteres por hora",
+      "totalCharacters": "Caracteres totales",
+      "activeReadingTime": "Tiempo de lectura activa",
+      "rawTime": "Tiempo bruto",
+      "cardsMined": "Tarjetas minadas"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "Pomodoro",
+      "enablePomodoro": "Activar Pomodoro",
+      "showsAWorkBreakCountdownInTheLiveS": "Muestra una cuenta atrás de trabajo/descanso en el widget de estadísticas en vivo. Contrólalo desde la bandeja del sistema (menú Pomodoro).",
+      "workMinutes": "Minutos de trabajo",
+      "breakMinutes": "Minutos de descanso",
+      "autoStartWithReadingSession": "Iniciar automáticamente con la sesión de lectura",
+      "startsAWorkBlockAutomaticallyWhenA": "Inicia automáticamente un bloque de trabajo cuando comienza una sesión de lectura."
+    },
+    "toolsTextfeed": {
+      "textfeed": "TextFeed",
+      "textfeedHotkey": "Atajo de TextFeed",
+      "toggleTheTextfeedWindowAScrollable": "Muestra u oculta la ventana de TextFeed: un historial desplazable de líneas recientes, ideal para releer o copiar texto. Uno de los atajos más útiles de la superposición.",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+Shift+R). Evita Ctrl en novelas visuales.",
+      "textfeedUrl": "URL de TextFeed",
+      "automaticallySyncedFromGsmsSingleP": "Sincronizada automáticamente con el ajuste de texthooker de puerto único de GSM."
+    },
+    "toolsGuide": {
+      "vnGuide": "VN Guide",
+      "followARouteFromKanjieatersVnGuide": "Sigue una ruta de VN-Guide de kanjieater, de un fork de GitHub o de una carpeta local de guía de juego en la esquina superior izquierda. Solo se muestra el paso actual. Las guías se guardan en caché localmente y comprueban si hay cambios al abrirse y cada hora. Las actualizaciones esperan a que recargues la guía. Todas las fuentes deben usar el mismo formato de VN-Guide. El texto de tu juego permanece en tu equipo. La guía, la ruta y la activación se guardan por escena de OBS. La apariencia y los atajos siguen las preferencias de tu perfil de superposición.",
+      "enableVnGuide": "Activar VN Guide",
+      "catalogueSource": "Fuente del catálogo",
+      "defaultsToKanjieatersVnGuideUseAGi": "Por defecto usa VN-Guide de kanjieater. Usa la URL de un repositorio o rama de GitHub, o una carpeta raíz local que contenga carpetas de guías o games.json. Esta fuente se comparte entre escenas; elegir una guía la guarda en la escena actual de OBS.",
+      "useDefaultCatalogue": "Usar catálogo predeterminado",
+      "chooseCatalogueFolder": "Elegir carpeta del catálogo",
+      "refreshCatalogue": "Actualizar catálogo",
+      "searchGuides": "Buscar guías",
+      "gameTitleOrFolderName": "Título del juego o nombre de carpeta",
+      "availableGuides": "Guías disponibles",
+      "loadingCatalogue": "Cargando catálogo…",
+      "gameGuideUrlOrFolder": "URL o carpeta de la guía del juego",
+      "pasteAGamePageFromVnGuideOrAForkAG": "Pega una página de juego de VN-Guide o un fork, una carpeta de juego de GitHub o la URL de guide.json, o la ruta de una carpeta local del juego. Las carpetas locales deben contener guide.json y archivos route_{id}.json en formato VN-Guide. Los fragmentos de ruta/paso en la URL también funcionan. Las URL de GitHub Pages usan la rama main; para otra rama, pega su URL de GitHub o de archivo sin procesar (raw).",
+      "chooseLocalFolder": "Elegir carpeta local",
+      "useCurrentCustomPage": "Usar página personalizada actual",
+      "checkForUpdates": "Buscar actualizaciones",
+      "reloadGuideFromSource": "Recargar guía desde la fuente",
+      "route": "Ruta",
+      "fromUrlOrFirstRoute": "Desde la URL o primera ruta",
+      "enableTheHelperAndChooseAGameGuide": "Activa el asistente y elige una guía de juego.",
+      "backUndo": "Atrás / Deshacer",
+      "nextDone": "Siguiente / Hecho",
+      "showHide": "Mostrar / Ocultar",
+      "jumpToStep": "Ir al paso",
+      "stepNumbersStartAt1SavesAreShownWi": "Los números de paso empiezan en 1. Los guardados se muestran junto a la elección siguiente; cualquiera de los dos números te lleva allí. El texto de las elecciones futuras permanece oculto.",
+      "go": "Ir",
+      "guideAppearance": "Apariencia de la guía",
+      "plainTextShowsOnlyTheCurrentInstru": "El texto sin formato muestra solo la instrucción actual, sin recuadro ni botones. Los clics pasan al juego. Usa los atajos de la guía o estos ajustes para navegar.",
+      "cardWithControls": "Tarjeta con controles",
+      "plainTextClickThrough": "Texto sin formato (clic a través)",
+      "followGameWindow": "Seguir la ventana del juego",
+      "anchorTheGuideInsideTheDetectedGam": "Ancla la guía dentro de la ventana del juego detectada cuando sus límites están disponibles. Desactívalo para fijarla en el monitor de la superposición.",
+      "guidePosition": "Posición de la guía",
+      "chooseACornerOrDragTheVnGuideCardH": "Elige una esquina o arrastra directamente la cabecera de la tarjeta de VN Guide para guardar una posición personalizada relativa a la ventana.",
+      "customDragCardHeader": "Personalizada (arrastrar cabecera de la tarjeta)",
+      "scaleGuideSizeWithWindow": "Escalar tamaño de la guía con la ventana",
+      "shrinkTheGuideCardAndTextProportio": "Reduce la tarjeta y el texto de la guía proporcionalmente en ventanas más pequeñas (tamaño completo a 2560×1440 o superior).",
+      "showTheGuide": "Mostrar la guía",
+      "whenAChoiceIsDetectedWithSaveLoadR": "Cuando se detecte una elección, con recordatorios de guardar/cargar",
+      "alwaysShowTheCurrentStep": "Mostrar siempre el paso actual",
+      "onlyWhenToggledWithTheHotkey": "Solo al alternar con el atajo",
+      "saveStepsBrieflyNotifyYouThenStayW": "Los pasos de guardado te avisan brevemente y luego permanecen con la siguiente elección como recordatorio para guardar antes de elegir. Avanzar esa elección limpia ambas instrucciones. Fuera del modo «Siempre», una tarjeta abierta con «Mostrar / Ocultar» se oculta tras dos nuevas líneas del juego. Ocultarla no impide que aparezca la siguiente elección detectada automáticamente. Las cargas y los guardados sin elección posterior esperan a que pulses «Hecho».",
+      "automaticallyFollowDetectedChoices": "Seguir automáticamente las elecciones detectadas",
+      "advancesWhenADetectedMenuClearsOrC": "Avanza cuando desaparece un menú detectado, o se pone al día con una elección detectada de forma única dentro de las tres elecciones siguientes. Se detiene en las cargas y conserva los recordatorios de guardado. Provisional: el OCR no puede verificar tu selección ni tu guardado. «Atrás» deshace el avance o la puesta al día. Desactívalo para avanzar cada elección manualmente.",
+      "clickThroughOverlayTextDuringChoic": "Hacer clic a través del texto durante elecciones",
+      "sendClicksToTheGameWhileVnGuideDet": "Envía los clics al juego mientras VN Guide detecta una elección. Tu ajuste habitual del ratón se restaura cuando la elección desaparece.",
+      "theGuideStaysAvailableWhenManualMo": "La guía sigue disponible cuando el modo manual oculta la superposición de consultas. La detección necesita coordenadas del OCR de la superposición con varias opciones separadas en pantalla. Las coincidencias de diálogo corto, los hooks de texto por sí solos y los diseños inciertos no la activan. Usa el atajo o el modo «Siempre» cuando sea necesario; el modo manual puede requerir un escaneo en la pantalla de elecciones.",
+      "showHideGuideHotkey": "Atajo para mostrar/ocultar guía",
+      "nextDoneHotkey": "Atajo de Siguiente / Hecho",
+      "backUndoHotkey": "Atajo de Atrás / Deshacer"
+    },
+    "toolsCustom": {
+      "customPage": "Página personalizada",
+      "enableCustomPage": "Activar página personalizada",
+      "optionallyOpenAGuideOrOtherWebPage": "Abre opcionalmente una guía u otra página web sobre tu juego. No se abre ni carga nada hasta que usas el atajo.",
+      "pageUrl": "URL de la página",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "Pega una dirección http:// o https://, como https://kanjieater.github.io/VN-Guide/ o la guía de un juego concreto.",
+      "enterAFullHttpOrHttpsUrl": "Introduce una URL completa con http:// o https://.",
+      "customPageHotkey": "Atajo de página personalizada",
+      "showOrHideThePageWithoutLosingYour": "Muestra u oculta la página sin perder tu posición. Esc vuelve al juego. Alt+Izquierda/Derecha navega atrás/adelante."
+    },
+    "toolsTranslation": {
+      "translation": "Traducción",
+      "autoRequestTranslation": "Solicitar traducción automáticamente",
+      "workInProgressManualHotkeyRecommen": "En desarrollo: se recomienda el atajo manual",
+      "automaticallyRequestsTranslationWh": "Solicita una traducción automáticamente al recibir texto OCR",
+      "aiGuide": "Guía de IA",
+      "translationHotkey": "Atajo de traducción",
+      "pressToRequestToggleTranslationVis": "Pulsa para solicitar o alternar la visibilidad de la traducción",
+      "clickAndPressYourDesiredShortcutEG": "Haz clic y pulsa el atajo deseado (p. ej., Alt+T). Evita Ctrl en novelas visuales."
+    },
+    "systemDictionary": {
+      "dictionary": "Diccionario",
+      "dictionaryReader": "Lector de diccionario",
+      "chooseTheDictionaryUsedForLookupsC": "Elige el diccionario usado para las consultas. Cambiarlo reinicia automáticamente la superposición y vuelve aquí.",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "Administra diccionarios, apariencia y comportamiento de las consultas para el lector seleccionado."
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "Tokenizador de japonés",
+      "sharedWithControllerWordNavigation": "Compartido con la navegación por palabras con mando: cambiar esto actualiza automáticamente Mando → Navegación.",
+      "localFallbackProvider": "Proveedor local de respaldo",
+      "ifTheSelectedBackendFailsRetryWith": "Si el motor seleccionado falla, reintenta con este proveedor local.",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "Descargar / Reintentar diccionario de japonés",
+      "checkingJapaneseDictionarySetup": "Comprobando la instalación del diccionario de japonés...",
+      "downloadingSudachiDictionary": "Descargando el diccionario de Sudachi..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "Perfiles de superposición",
+      "enableProfileSpecificOverlaySettin": "Activar configuración de superposición por perfil",
+      "usesGsmProfileNamesAndSceneAssignm": "Usa los nombres de perfil y asignaciones de escenas de GSM desde la configuración principal de Perfiles.",
+      "overlayProfile": "Perfil de superposición",
+      "gsmProfile": "Perfil de GSM",
+      "mainProfileSettings": "Configuración principal de perfiles",
+      "opensTheGsmProfilesTabToEditProfil": "Abre la pestaña Perfiles de GSM para editar nombres de perfiles y asignaciones de escenas.",
+      "openProfiles": "Abrir perfiles"
+    },
+    "systemDeveloper": {
+      "developer": "Desarrollador",
+      "mimicPlatform": "Simular plataforma",
+      "reloadsSettingsWindowToApplyUiChan": "Recarga la ventana de configuración para aplicar los cambios de interfaz del sistema operativo seleccionado.",
+      "default": "Predeterminada",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "Evita usar el cuadro principal flotante",
+      "theFloatingMainBoxIsOnlyForTempora": "El cuadro principal flotante es solo para uso temporal o de depuración. Configura y controla la superposición desde el icono de la bandeja del sistema.",
+      "thisIsTheYomitanPngUsedInYourSyste": "Este es el icono PNG de Yomitan que aparece en tu bandeja del sistema.",
+      "useTheTrayIconToOpenOverlaySetting": "Usa el icono de la bandeja para abrir la configuración de la superposición y alternar funciones. Esta advertencia se muestra una sola vez.",
+      "iUnderstand": "Entendido"
+    }
+  },
+  "startup": {
+    "title": "Superposición de GSM lista",
+    "name": "Superposición de GSM",
+    "ready": "Listo"
+  },
+  "vnGuideHud": {
+    "title": "VN Guide",
+    "hideDefaultTitle": "Oculta este paso; usa el atajo de la guía para volver a mostrarlo",
+    "hideAriaLabel": "Ocultar guía",
+    "back": "Atrás",
+    "next": "Siguiente",
+    "done": "Hecho",
+    "dragHeaderTitle": "Arrastra la cabecera para mover VN Guide",
+    "choiceLogged": "Opción {choice} registrada",
+    "hideConfirmationTitle": "Ocultar confirmación",
+    "statusSaveNotice": "Siguiente paso: guardar",
+    "statusComplete": "Ruta completada",
+    "statusSave": "Guarda tu partida",
+    "statusLoad": "Carga tu partida",
+    "statusDetected": "Elección detectada",
+    "statusRemembered": "Última elección detectada",
+    "statusNextStep": "Siguiente paso de la guía",
+    "saveBeforeChoosing": "Guarda antes de elegir: {saves}",
+    "noteSaveNotice": "Guarda cuando puedas, idealmente en la próxima elección.",
+    "continueTo": "Continuar hacia {route}",
+    "continueToWithHotkey": "Continuar hacia {route} · {hotkey}",
+    "noteLastRoute": "Has llegado a la última ruta de esta guía.",
+    "noteDoInGame": "Haz esto en el juego y luego pulsa «Hecho».",
+    "noteCaughtUpSave": "Puesto al día desde el paso {step}; guarda aquí antes de elegir. «Atrás» deshace esto.",
+    "noteCaughtUp": "Puesto al día desde el paso {step}; «Atrás» deshace esto.",
+    "noteChain": "Sigue las instrucciones en orden. «Siguiente» avanza más allá de todo el grupo.",
+    "noteRemembered": "Esperando un nuevo escaneo. También puedes avanzar manualmente.",
+    "noteSaveDetected": "Guarda aquí y luego elige esta opción en el juego.",
+    "noteSaveTentative": "Guarda en la próxima elección. «Atrás» deshace el último avance si es necesario.",
+    "noteSaveNext": "En la próxima pantalla de elección, guarda primero y luego elige esta opción.",
+    "noteTentative": "Avanzado tras cerrarse el menú. «Atrás» deshace esto si es necesario.",
+    "noteDetected": "Elige esta opción en el juego.",
+    "noteWaiting": "Esperando una pantalla de elección. Puedes avanzar manualmente.",
+    "updateAvailable": "Actualización de guía disponible. Recárgala en Configuración de la superposición → VN Guide.",
+    "hideSaveNoticeTitle": "Descartar este aviso; el recordatorio de guardado volverá en la elección",
+    "hideCardTitle": "Ocultar esta tarjeta; el modo automático la mostrará de nuevo en la próxima elección"
+  },
+  "offsetHelper": {
+    "title": "Asistente de desplazamiento",
+    "hidePanel": "Ocultar panel",
+    "showPanel": "Mostrar panel",
+    "controlPanelAriaLabel": "Controles de calibración de desplazamiento",
+    "eyebrow": "Asistente de desplazamiento para Linux",
+    "heading": "Alinea el texto brillante de la superposición con el texto del juego debajo.",
+    "statusWaiting": "Esperando texto OCR en vivo. Deja abierto este asistente y activa la captura de texto en tu juego.",
+    "statusLoaded": "Cuadros OCR en vivo cargados. Mueve la superposición brillante hasta que quede justo sobre el texto del juego.",
+    "statusFallback": "Texto sin formato de respaldo cargado. Es visible, pero no había cuadros OCR disponibles para esta muestra.",
+    "xOffset": "Desplazamiento X",
+    "yOffset": "Desplazamiento Y",
+    "statsAriaLabel": "Estado de calibración",
+    "detectedBoxes": "Cuadros detectados",
+    "displaySize": "Tamaño de pantalla",
+    "nudgeAriaLabel": "Controles de ajuste fino",
+    "nudgeTitle": "Ajuste fino",
+    "nudgeSubtitle": "Las teclas de flecha funcionan en cualquier lugar fuera de los campos numéricos.",
+    "moveUp": "Mover arriba",
+    "moveLeft": "Mover a la izquierda",
+    "reset": "Restablecer",
+    "resetAriaLabel": "Restablecer desplazamiento",
+    "moveRight": "Mover a la derecha",
+    "moveDown": "Mover abajo",
+    "nudgeHint": "Teclas de flecha = 1 px. Shift + Flecha = 10 px. Enter o Ctrl+S guarda. R restablece. Esc cancela.",
+    "cancel": "Cancelar",
+    "saveOffset": "Guardar desplazamiento",
+    "previewAriaLabel": "Vista previa del texto detectado",
+    "detectedTextTitle": "Texto detectado",
+    "previewMetaWaiting": "Esperando texto...",
+    "previewMetaFallback": "Texto sin formato de respaldo",
+    "boxesCount": "{count} cuadros",
+    "previewTextWaiting": "Esperando texto OCR en vivo...",
+    "previewNoLines": "Se detectaron cuadros OCR, pero no se generaron líneas agrupadas de vista previa.",
+    "stageAriaLabel": "Lienzo de calibración de desplazamiento",
+    "emptyTitle": "Todavía no hay texto OCR en vivo",
+    "emptyCopy": "Deja abierto este asistente y activa la captura de texto en tu juego. El nuevo texto OCR aparecerá aquí automáticamente."
+  },
+  "manualMode": {
+    "recTitle": "Se recomienda Mantener pulsado para mostrar",
+    "recIntro": "GSM detectó que este juego podría ocultar el cursor del ratón, lo que puede hacer incómodo el uso de la superposición automática. «Mantener pulsado para mostrar» mantiene la superposición oculta hasta que pulsas tu atajo; puedes activarlo y configurarlo abajo.",
+    "dismissGame": "No volver a mostrar para este juego",
+    "dismissAny": "No volver a mostrar para ningún juego",
+    "done": "Hecho",
+    "heading": "Mantener pulsado para mostrar",
+    "enabledLabel": "Modo manual (activado)",
+    "enabledInfo": "Actívalo con el atajo o entrando en la navegación con mando/teclado.",
+    "typeLabel": "Tipo de Mantener pulsado para mostrar",
+    "typeHold": "Mantener (mantener pulsado para mostrar)",
+    "typeHybrid": "Híbrido (mantener para mostrar; sigue abierto hasta cerrar la última consulta)",
+    "typeToggle": "Alternar (pulsar una vez para mostrar, otra vez para ocultar)",
+    "inactiveBehaviorLabel": "Comportamiento cuando está inactivo",
+    "inactiveBehaviorInfo": "Oculta el texto y los resaltados de navegación hasta la activación, o mantiene el texto visible con la interacción desactivada. Al salir de la navegación se restaura este comportamiento, salvo que el atajo manual siga activo.",
+    "inactiveHideOverlay": "Ocultar superposición hasta la activación",
+    "inactiveDisableInteraction": "Mantener visible la superposición, desactivar interacción",
+    "focusOverlayLabel": "Enfocar la superposición al activar",
+    "hotkeyLabel": "Atajo",
+    "hotkeyInfo": "Haz clic en el campo y pulsa una tecla o Mouse4/Mouse5 (modificadores opcionales).",
+    "ctrlWarning": "Advertencia: la tecla Ctrl puede interferir con los controles del juego (avance rápido de texto)",
+    "hotkeyInputTitle": "Introduce un atajo válido (p. ej., Shift + Space o Mouse4)\n\n⚠️ ADVERTENCIA: evita la tecla Ctrl en juegos y novelas visuales\n(Ctrl suele usarse para el avance rápido de texto)\n\nNota: algunas teclas pueden no funcionar (p. ej., + del teclado numérico o ciertas teclas especiales)\nUsa teclas estándar del teclado para mayor compatibilidad",
+    "requireGameFocusLabel": "Requerir foco del juego para todos los atajos de Mantener pulsado para mostrar",
+    "requireGameFocusInfo": "Cuando está desactivado, solo los atajos con únicamente modificadores (como Shift o Ctrl+Alt) requieren el foco del juego.",
+    "pressKeys": "Pulsa las teclas...",
+    "invalidHotkeyAlert": "Formato de atajo no válido. Usa una combinación como Shift+Space o un atajo de solo modificador como Shift.",
+    "mouseHoldWarning": "Yomitan puede perder consultas mientras mantienes pulsado Mouse4 o Mouse5. Usa un atajo de teclado para Mantener o Híbrido, o usa Alternar con un botón del ratón.",
+    "backendInputServer": "Servidor de entrada",
+    "backendElectron": "Electron",
+    "statusBackend": "Motor: {backend}",
+    "statusElectronPending": "Motor: Electron (reconfiguración pendiente)",
+    "statusWaylandPortal": "Motor: Portal de Wayland",
+    "statusInputServerFallback": "Motor: Servidor de entrada (respaldo de registro de Electron)",
+    "statusWithHoldBestEffort": "{status} | La detección de pulsación mantenida es aproximada",
+    "warningMacosAccessibility": "Los atajos manuales del servidor de entrada en macOS requieren permiso de Accesibilidad.",
+    "warningWaylandAssigned": "Atajo del escritorio: {hotkey}",
+    "warningWaylandPortal": "GSM solicita este atajo a través del portal del escritorio cuando «Mantener pulsado para mostrar» está activado.",
+    "warningWaylandRegularKey": "Los atajos en Wayland necesitan una tecla normal. Prueba Shift+Space o F8.",
+    "warningLinuxBestEffort": "Los atajos manuales en Linux funcionan de forma aproximada. Wayland puede bloquear los hooks globales de teclado.",
+    "warningElectronHold": "El modo mantener de Electron usa detección por repetición/temporizador porque los atajos globales no notifican al soltar la tecla.",
+    "warningInputServerUnavailable": "Escuchador de teclado del servidor de entrada no disponible."
+  },
+  "fullscreenRec": {
+    "title": "Se recomienda Pantalla completa sin bordes",
+    "heading": "Pantalla completa exclusiva detectada",
+    "defaultTarget": "Objetivo de OBS",
+    "summary": "La pantalla completa exclusiva otorga al juego el control total de la pantalla. Cuando la superposición de GSM o la navegación con mando toma el foco, Windows puede minimizar el juego, interrumpiendo las consultas y la navegación.",
+    "primaryAdviceHeading": "Recomendado: cambia el juego a Pantalla completa sin bordes o Modo ventana.",
+    "primaryAdviceBody": "Revisa primero los ajustes de Pantalla o Gráficos del juego. «Sin bordes», «Ventana sin bordes» y «Pantalla completa en ventana» son nombres equivalentes. <kbd>Alt</kbd> + <kbd>Enter</kbd> también cambia el modo de ventana en muchos juegos.",
+    "noBorderlessHeading": "Si el juego no tiene opción sin bordes",
+    "magpieBestFor": "Ideal para juegos antiguos que pueden ejecutarse en una ventana normal.",
+    "magpieDescription": "Un escalador de ventanas ligero para Windows 10/11. Ejecuta el juego en modo ventana y deja que Magpie lo escale a pantalla completa. Incluye FSR, Anime4K, filtros CRT y compatibilidad multimonitor. GSM también reconoce Magpie y aplica su compatibilidad automáticamente.",
+    "magpieLink": "Abrir Magpie en GitHub ↗",
+    "specialKBestFor": "Ideal cuando un juego necesita forzar su modo de ventana.",
+    "specialKDescription": "Un entorno de mods para juegos de PC que puede forzar la pantalla completa sin bordes mediante Window Management. También ofrece control de ritmo de fotogramas, limitador, HDR y ajustes de pantalla. La compatibilidad varía según el juego; no lo inyectes en juegos en línea o con antitrampas salvo que el juego lo permita explícitamente.",
+    "specialKLink": "Abrir Special K ↗",
+    "note": "Después de cambiar el modo de pantalla, vuelve al juego. GSM dejará de mostrar el aviso cuando Windows deje de informar de una sesión exclusiva de Direct3D en pantalla completa.",
+    "dismissGame": "No volver a mostrar para este juego",
+    "dismissAny": "No volver a mostrar para ningún juego",
+    "gotIt": "Entendido"
+  },
+  "hud": {
+    "title": "Superposición de GSM",
+    "gamepadNoController": "🎮 Sin mando",
+    "gamepadModeToken": "Token",
+    "gamepadModeChar": "Carácter",
+    "gamepadNavigating": "🎮 Navegación: Bloque {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 Mando listo (mantén LB + D-pad para navegar)",
+    "gamepadNavigationReady": "🎮 Navegación lista",
+    "fullscreenNotice": "<strong>Juego en pantalla completa detectado:</strong> Si usas pantalla completa exclusiva, «Mantener pulsado para mostrar» puede ofrecer mayor estabilidad en la superposición.",
+    "fullscreenNoticeManual": "<strong>Juego en pantalla completa detectado:</strong> Si usas pantalla completa exclusiva, el modo manual puede ofrecer mayor estabilidad en la superposición.",
+    "cursorHiddenNotice": "<strong>Cursor del ratón oculto:</strong> Este juego oculta el cursor del ratón, lo que puede dificultar el uso de la superposición. «Mantener pulsado para mostrar» te permite invocarla con un atajo.",
+    "enablePushToShow": "Activar Mantener pulsado para mostrar",
+    "gotIt": "Entendido",
+    "fontSizeAriaLabel": "Ajustar tamaño de fuente de la ventana flotante",
+    "fontSizeTitle": "Tamaño de fuente",
+    "fontSizeDialogAriaLabel": "Tamaño de fuente de la ventana flotante",
+    "translateToolbarTitle": "Traducir (abre la configuración de IA si es necesario)",
+    "aiHelpAriaLabel": "Ayuda de IA para la frase",
+    "aiHelpTitle": "Ayuda de IA para la frase",
+    "explainMenu": "Explicar…",
+    "explainSentence": "Desglose de la frase",
+    "explainGrammar": "Gramática",
+    "explainVocabulary": "Vocabulario",
+    "explainNuance": "Matices y tono",
+    "explainContext": "Resumen de la escena",
+    "explainSetup": "Configuración de IA…",
+    "aiSetup": "Configuración de IA",
+    "close": "Cerrar",
+    "dictionarySettingsTitle": "Configuración del diccionario",
+    "hideFloatingBox": "Ocultar cuadro flotante",
+    "hideBoxHint": "Oculta este cuadro con Alt+Shift+H",
+    "sudachiSetupRequired": "Se requiere configurar el diccionario de japonés. Abre Configuración → Furigana y tokenización para descargarlo o reintentarlo.",
+    "explaining": "Explicando…",
+    "translationFailed": "Error de traducción: {error}"
+  },
+  "quickActions": {
+    "title": "Acciones rápidas",
+    "translateTitle": "Traducir y explicar",
+    "close": "Cerrar",
+    "back": "Atrás",
+    "actionTranslation": "Traducir / mostrar traducción",
+    "actionSentence": "Desglose de la frase",
+    "actionGrammar": "Gramática",
+    "actionVocabulary": "Vocabulario",
+    "actionNuance": "Matices y tono",
+    "actionContext": "Resumen de la escena",
+    "actionCustom": "Hacer una pregunta personalizada",
+    "actionPauseInput": "Pausar / reanudar entrada de texto",
+    "actionReplayAudio": "Volver a reproducir el audio de la última línea",
+    "actionFurigana": "Mostrar / ocultar furigana",
+    "actionTranslateMenu": "Traducir y explicar…",
+    "resumeTextInput": "Reanudar entrada de texto",
+    "pauseTextInput": "Pausar entrada de texto",
+    "hideFurigana": "Ocultar furigana",
+    "showFurigana": "Mostrar furigana",
+    "defaultQuestion": "Explica esta frase con palabras más sencillas.",
+    "statusTranslationToggled": "Traducción solicitada / visibilidad alternada",
+    "statusSetCustomQuestion": "Configura primero una pregunta personalizada en Mando → Acciones rápidas.",
+    "explaining": "Explicando…",
+    "statusInputPaused": "Entrada de texto en pausa",
+    "statusInputResumed": "Entrada de texto reanudada",
+    "statusReplayingAudio": "Reproduciendo el último audio",
+    "emptyHint": "Elige tus accesos directos en Mando → Acciones rápidas.",
+    "noCustomQuestion": "No hay ninguna pregunta personalizada configurada.",
+    "working": "Procesando…",
+    "footerHints": "D-pad / stick: mover · Confirmar: seleccionar · Atrás: volver"
+  },
+  "liveStats": {
+    "charsPerHour": "Car./hora",
+    "characters": "Caracteres",
+    "activeTime": "Tiempo activo",
+    "rawTime": "Tiempo bruto",
+    "cardsMined": "Tarjetas minadas",
+    "goalFallback": "Objetivo",
+    "intakePaused": "Registro de estadísticas en pausa",
+    "session": "Sesión",
+    "waitingForStats": "Esperando estadísticas",
+    "noFieldsSelected": "Ningún campo seleccionado"
+  },
+  "nav": {
+    "categories": {
+      "overview": "Inicio",
+      "reading": "Lectura y visualización",
+      "capture": "Captura y OCR",
+      "interaction": "Interacción",
+      "gamepad": "Mando",
+      "tools": "Widgets y herramientas",
+      "system": "Sistema"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "Tu superposición",
+        "description": "Elige una configuración inicial y ajusta tus opciones diarias en un solo lugar."
+      },
+      "reading-readings": {
+        "label": "Lecturas",
+        "description": "Controla el furigana japonés y el pinyin chino, incluida su apariencia."
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "Conecta Jiten Reader y configura el resaltado de vocabulario."
+      },
+      "reading-indicators": {
+        "label": "Indicadores",
+        "description": "Elige qué indicadores de captura y conexión aparecen sobre el juego."
+      },
+      "capture-source": {
+        "label": "Fuente de captura",
+        "description": "Elige tu motor de OCR y monitor de captura. Estos ajustes siguen a tu perfil de GSM."
+      },
+      "capture-scanning": {
+        "label": "Escaneo",
+        "description": "Controla cuándo escanea la superposición en busca de texto nuevo."
+      },
+      "capture-results": {
+        "label": "Resultados",
+        "description": "Elige cómo gestiona la superposición el texto que se mueve o desaparece."
+      },
+      "capture-alignment": {
+        "label": "Alineación",
+        "description": "Calibra el texto de la superposición si no se alinea con tu juego."
+      },
+      "capture-advanced": {
+        "label": "Avanzado",
+        "description": "Opciones de captura adicionales. Mantén los valores predeterminados salvo para solucionar problemas."
+      },
+      "interaction-mouse": {
+        "label": "Ratón y texto",
+        "description": "Permite que los clics atraviesen el texto de la superposición hacia el juego, o desactívalo para seleccionar texto y consultar al hacer clic."
+      },
+      "interaction-reveal": {
+        "label": "Mantener pulsado para mostrar",
+        "description": "Muestra la superposición manteniendo pulsada una tecla o alternándola a demanda."
+      },
+      "interaction-hotkeys": {
+        "label": "Atajos",
+        "description": "Define atajos de teclado para las ventanas y acciones de la superposición."
+      },
+      "interaction-behavior": {
+        "label": "Inicio y comportamiento",
+        "description": "Elige cómo se abre, enfoca y responde a la inactividad la superposición."
+      },
+      "gamepad-setup": {
+        "label": "Configuración",
+        "description": "Activa la navegación con mando y elige cómo iniciarla."
+      },
+      "gamepad-bindings": {
+        "label": "Asignación de botones",
+        "description": "Asigna botones del mando y equivalentes de teclado a la navegación y acciones del juego."
+      },
+      "gamepad-navigation": {
+        "label": "Navegación",
+        "description": "Ajusta la selección de palabras, la visibilidad y la velocidad de repetición."
+      },
+      "gamepad-advanced": {
+        "label": "Avanzado",
+        "description": "Ajusta las direcciones mantenidas, el movimiento entre bloques y el comportamiento del cursor."
+      },
+      "gamepad-devices": {
+        "label": "Dispositivos y pruebas",
+        "description": "Administra los escuchadores de mando, ignora dispositivos y prueba la entrada entrante."
+      },
+      "gamepad-quick-actions": {
+        "label": "Acciones rápidas",
+        "description": "Elige y ordena los accesos directos del menú de tu mando."
+      },
+      "tools-stats": {
+        "label": "Estadísticas y objetivos",
+        "description": "Mantén visibles tus estadísticas de lectura y objetivos elegidos mientras juegas."
+      },
+      "tools-pomodoro": {
+        "label": "Pomodoro",
+        "description": "Configura recordatorios de enfoque y descanso para tus sesiones de lectura."
+      },
+      "tools-textfeed": {
+        "label": "TextFeed",
+        "description": "Vuelve a leer las líneas capturadas en una ventana de lectura aparte."
+      },
+      "tools-guide": {
+        "label": "VN Guide",
+        "description": "Sigue una guía paso a paso sin revelar elecciones futuras."
+      },
+      "tools-custom": {
+        "label": "Página personalizada",
+        "description": "Abre una página web útil junto a tu juego."
+      },
+      "tools-translation": {
+        "label": "Traducción",
+        "description": "Configura las solicitudes de traducción y el atajo de traducción."
+      },
+      "system-dictionary": {
+        "label": "Diccionario",
+        "description": "Selecciona y configura el diccionario usado para las consultas."
+      },
+      "system-tokenizer": {
+        "label": "Tokenizador",
+        "description": "Elige cómo se divide el texto japonés en palabras y lecturas. Compartido con la navegación con mando."
+      },
+      "system-profiles": {
+        "label": "Perfiles",
+        "description": "Administra cómo sigue la configuración de la superposición a tus perfiles de GSM."
+      },
+      "system-developer": {
+        "label": "Desarrollador",
+        "description": "Anulaciones de plataforma para pruebas y diagnóstico."
+      }
+    },
+    "experimental": "Experimental",
+    "categorySectionsAria": "Secciones de {category}",
+    "searchResultsTitle": "Resultados de búsqueda",
+    "searchResultsDescription": "Ajustes coincidentes de todas las categorías. Borra la búsqueda o elige una pestaña para volver."
+  },
+  "home": {
+    "activeProfile": "Perfil activo",
+    "quickSetup": "Configuración rápida",
+    "presets": "Preajustes",
+    "setShortcut": "Definir un atajo",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "Superposición siempre disponible",
+    "electronHoldWarning": "Si mantener pulsado el atajo no funciona bien en tu juego, elige Alternar en su lugar.",
+    "sections": {
+      "activation": {
+        "title": "Interacción"
+      },
+      "capture": {
+        "title": "Fuente de captura"
+      },
+      "readings": {
+        "title": "Lecturas y visualización"
+      },
+      "dictionary": {
+        "title": "Diccionario"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "Hacer clic a través del texto de la superposición",
+        "help": "El texto de la superposición acepta clics por defecto. Activa esto para enviar los clics al juego manteniendo las consultas al pasar el cursor.",
+        "helpLinux": "Envía los clics sobre el texto del juego directamente al juego. Desactívalo para consultas al pasar el cursor en Linux."
+      },
+      "manualMode": {
+        "label": "Mantener pulsado para mostrar",
+        "help": "Mantiene la superposición fuera de vista hasta que la actives."
+      },
+      "manualModeType": {
+        "label": "Activación",
+        "options": {
+          "hold": "Mantener para mostrar",
+          "hybrid": "Híbrido · mantener abierto durante consultas",
+          "toggle": "Alternar para mostrar"
+        }
+      },
+      "showHotkey": {
+        "label": "Atajo para mostrar / ocultar",
+        "help": "Haz clic en el campo y pulsa tus teclas. Evita Ctrl si tu juego lo usa para avanzar texto."
+      },
+      "manualModeInactiveBehavior": {
+        "label": "Cuando está inactivo",
+        "options": {
+          "hide-overlay": "Ocultar superposición",
+          "disable-interaction": "Mantener texto visible"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "Usar texto y posiciones del OCR de GSM",
+        "help": "Omite el escaneo de la superposición cuando el OCR de GSM proporciona las posiciones del texto. Desactívalo para escanear texto adicional."
+      },
+      "engine_v2": {
+        "label": "Motor de escaneo de la superposición"
+      },
+      "use_overlay_area_config": {
+        "label": "Usar áreas guardadas de la superposición",
+        "help": "Limita el texto de la superposición a las áreas guardadas para este juego. La pestaña OCR tiene áreas independientes para la captura de frases."
+      },
+      "monitor_to_capture": {
+        "label": "Monitor de captura"
+      },
+      "showFurigana": {
+        "label": "Mostrar furigana / pinyin"
+      },
+      "furiganaWordFilter": {
+        "label": "Mostrar furigana para"
+      },
+      "readingLanguage": {
+        "label": "Idioma de lectura"
+      },
+      "showTextIndicators": {
+        "label": "Bordes sutiles alrededor del texto capturado"
+      },
+      "dictionaryReaderSelection": {
+        "label": "Diccionario de consultas",
+        "help": "Cambiar de lector reinicia la superposición."
+      }
+    },
+    "actions": {
+      "editOcrAreas": "Editar áreas de OCR de la superposición…",
+      "openDictionarySettings": "Configuración de Yomitan"
+    },
+    "links": {
+      "manageProfiles": "Administrar perfiles →",
+      "mouseAndText": "Ajustes de ratón y texto →",
+      "pushToShow": "Ajustes de Mantener pulsado para mostrar →",
+      "allSettings": "Todos los ajustes →",
+      "readingSettings": "Ajustes de lectura →",
+      "displaySettings": "Ajustes de visualización →",
+      "jitenSettings": "Ajustes de Jiten →"
+    }
+  },
+  "presets": {
+    "activeBadge": "Activo",
+    "appliedStatus": "{name} aplicado. Puedes ajustar las opciones abajo.",
+    "pushToShowRequired": "«Mantener pulsado para mostrar» es obligatorio en esta plataforma.",
+    "items": {
+      "automatic": {
+        "name": "Siempre disponible",
+        "kicker": "Ratón y teclado",
+        "blurb": "Muestra la superposición junto a tu juego. Ideal cuando el cursor del ratón permanece visible.",
+        "effect": "Desactiva Mantener pulsado para mostrar."
+      },
+      "manual-hold": {
+        "name": "Mantener para consultar",
+        "kicker": "Recomendado para la mayoría de juegos",
+        "blurb": "Mantén pulsado Shift para mostrar la superposición. Suéltalo para volver al juego.",
+        "effect": "Mantener pulsado para mostrar · Mantener · Shift · Ocultar al soltar.",
+        "blurbWayland": "Mantén pulsado Shift+Space para mostrar la superposición. Suéltalo para volver al juego.",
+        "effectWayland": "Mantener pulsado para mostrar · Mantener · Shift+Space · Ocultar al soltar."
+      },
+      "manual-toggle": {
+        "name": "Alternar a demanda",
+        "kicker": "Un atajo en lugar de mantener una tecla",
+        "blurb": "Pulsa Shift+Space para mostrar la superposición. Pulsa de nuevo para ocultarla.",
+        "effect": "Mantener pulsado para mostrar · Alternar · Shift+Space · Ocultar cuando está inactivo."
+      },
+      "clean-screen": {
+        "name": "Pantalla limpia",
+        "blurb": "Oculta lecturas e indicadores de captura.",
+        "effect": "Desactiva lecturas, bordes de texto e indicadores de listo y línea reciclada."
+      },
+      "japanese-readings": {
+        "name": "Lecturas de japonés",
+        "blurb": "Mantiene visible el furigana.",
+        "effect": "Japonés · Lecturas activadas · Visible al iniciar."
+      },
+      "chinese-readings": {
+        "name": "Lecturas de chino",
+        "blurb": "Mantiene visible el pinyin.",
+        "effect": "Chino · Lecturas activadas · Visible al iniciar."
+      },
+      "controller-ready": {
+        "name": "Navegación con mando",
+        "blurb": "Mantén pulsado tu botón modificador + D-pad para seleccionar texto.",
+        "effect": "Activa la navegación con mando en modo mantener y oculta la superposición hasta que la actives. Mantén pulsado el botón modificador asignado y usa el D-pad para seleccionar texto. Se conservan las asignaciones de botones existentes."
+      },
+      "reading-progress": {
+        "name": "Progreso de lectura",
+        "blurb": "Muestra estadísticas y objetivos pendientes.",
+        "effect": "Estadísticas activadas · Objetivos activados · Objetivos completados ocultos. Se conservan los objetivos elegidos."
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "Muestra un pequeño punto cuando la superposición está conectada y lista para capturar.",
+      "showTextIndicators": "Muestra bordes gris azulado sutiles alrededor del texto capturado para ver dónde hay consultas disponibles. Desactívalo para ocultar los bordes.",
+      "showTextHitboxes": "Muestra contornos rojos alrededor de cada área individual de consulta de texto para depuración. Algunos idiomas usan áreas del tamaño de una palabra.",
+      "showRecycledIndicator": "Marca las líneas que la superposición ya había mostrado antes (texto reciclado).",
+      "showMainBoxOnStartup": "Muestra el cuadro flotante de depuración al iniciar. No recomendado: usa el icono de la bandeja en su lugar.",
+      "last_sent_ocr_presence_invalidate_lookups": "Elimina objetivos de texto OCR obsoletos para que las consultas de Yomitan y del mando no seleccionen texto que ya no está visible.",
+      "liveStatsFieldActiveReadingTime": "Muestra el tiempo dedicado a lectura activa en esta sesión.",
+      "liveStatsFieldRawReadingTime": "Muestra el tiempo bruto transcurrido de la sesión, incluidas las pausas de inactividad."
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "Ayuda para {title}",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "{count} coincidencia",
+    "matchOther": "{count} coincidencias"
+  },
+  "settingsQuickActions": {
+    "moveUp": "Subir",
+    "moveDown": "Bajar",
+    "moveUpAria": "Subir: {action}",
+    "moveDownAria": "Bajar: {action}"
+  },
+  "ocrModels": {
+    "selectedReady": "Modelo seleccionado: {model}. Listo para el siguiente escaneo.",
+    "meiki": {
+      "busy": "Descargando y verificando el modelo…",
+      "unavailable": "MeikiOCR no está disponible. Comprueba el motor y la instalación local."
+    },
+    "vita": {
+      "busy": "Descargando y verificando el entorno de ejecución y modelo de VOCR…",
+      "autoSetup": "VOCR descargará su entorno de ejecución y modelo automáticamente. Se necesita conexión a internet para la primera configuración."
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "Configuración de {reader}",
+    "readerSettingsHotkey": "Atajo de configuración de {reader}",
+    "switchingReader": "Cambiando de lector de diccionario…",
+    "manageReaderDescription": "Administra diccionarios, apariencia y comportamiento de las consultas para el lector seleccionado.",
+    "switchReaderError": "No se pudo cambiar el lector de diccionario.",
+    "profileDisabled": "Desactivado",
+    "noProfilesFound": "No se encontraron perfiles de GSM.",
+    "profileActiveBadge": "Activo",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "Escenas: {scenes}",
+    "noScenesAssigned": "Sin escenas asignadas",
+    "pushToShowRequired": "«Mantener pulsado para mostrar» es obligatorio en esta plataforma."
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "Ignorada",
+      "ignore": "Ignorar",
+      "hidingNow": "Ocultando texto ahora",
+      "overlappingOff": "Superpuesta al texto · ocultación desactivada",
+      "lastHidAt": "Ocultó texto por última vez a las {time}",
+      "lastOverlappedAt": "Se superpuso al texto por última vez a las {time}",
+      "ignoreAria": "Ignorar {name}",
+      "empty": "Ninguna ventana ha cubierto texto en esta sesión."
+    },
+    "monitorFallback": "Monitor {number}",
+    "goals": {
+      "empty": "No hay objetivos activos. Crea objetivos en la página Objetivos y luego actualiza.",
+      "defaultName": "Objetivo",
+      "viewToday": "Hoy",
+      "viewOverall": "Global",
+      "loading": "Cargando objetivos…",
+      "loadError": "No se pudieron cargar los objetivos (¿está ejecutándose GSM?)."
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "Diccionario ya descargado ✓",
+        "downloading": "Descargando el diccionario de Sudachi...",
+        "verifying": "Verificando suma de comprobación...",
+        "extracting": "Extrayendo diccionario...",
+        "done": "¡Diccionario de Sudachi listo!",
+        "error": "Error en la descarga"
+      },
+      "unknownError": "Error desconocido",
+      "downloadProgress": "{downloaded} / {total} MB ({percent}%)",
+      "setup": {
+        "ready": "Diccionario de japonés listo.",
+        "installing": "Descargando y preparando el diccionario compartido de japonés...",
+        "required": "Se requiere configurar el diccionario de japonés. Elige una edición y haz clic en Descargar / Reintentar.",
+        "error": "Error al configurar el diccionario. Comprueba tu conexión y reintenta.",
+        "sharedEdition": "Edición compartida: {dictionary}.",
+        "unreachable": "No se pudo acceder a la configuración del diccionario de japonés. Inicia GSM y reintenta. {error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "Pulsa las teclas...",
+    "waylandShortcutNeedsRegularKey": "Los atajos en Wayland necesitan una tecla normal. Prueba Shift+Space o F8.",
+    "invalidHotkeyFormat": "Formato de atajo no válido. Usa una combinación como Shift+Space o un atajo de solo modificador como Shift.",
+    "listeningForController": "Esperando entrada del mando...",
+    "waitingForController": "Esperando al mando...",
+    "pressAKey": "Pulsa una tecla...",
+    "unknownController": "Mando desconocido",
+    "bindingAriaLabel": "{label} ({kind})",
+    "deviceKind": {
+      "controller": "Mando",
+      "keyboard": "Teclado"
+    },
+    "bindings": {
+      "gamepadModifierButton": "Botón modificador",
+      "gamepadToggleButton": "Botón de alternancia",
+      "gamepadConfirmButton": "Botón de confirmación",
+      "gamepadCancelButton": "Botón de cancelación",
+      "gamepadForwardEnterButton": "Botón para reenviar Enter",
+      "gamepadForwardSpaceButton": "Botón para reenviar Space",
+      "gamepadForwardCtrlButton": "Botón para reenviar Ctrl",
+      "gamepadForwardEscapeButton": "Botón para reenviar Esc",
+      "gamepadForwardClickButton": "Botón para reenviar clic",
+      "gamepadManualOverlayScanButton": "Botón de escaneo manual de la superposición",
+      "gamepadTranslateButton": "Botón de traducción",
+      "gamepadPauseToggleButton": "Botón de pausa",
+      "gamepadQuickActionsButton": "Botón de acciones rápidas",
+      "gamepadTokenModeToggleButton": "Botón para alternar modo de tokens",
+      "gamepadMineButton": "Botón de minado",
+      "gamepadNextEntryButton": "Botón de siguiente entrada de Yomitan",
+      "gamepadPrevEntryButton": "Botón de entrada anterior de Yomitan",
+      "gamepadPrevJitenWordButton": "Palabra nueva / i+1 de Jiten anterior",
+      "gamepadNextJitenWordButton": "Siguiente palabra nueva / i+1 de Jiten",
+      "gamepadNavigateUp": "Navegar arriba",
+      "gamepadNavigateDown": "Navegar abajo",
+      "gamepadNavigateLeft": "Navegar a la izquierda",
+      "gamepadNavigateRight": "Navegar a la derecha",
+      "keyboardQuickActionsKey": "Tecla de acciones rápidas",
+      "keyboardModifierKey": "Tecla modificadora",
+      "keyboardToggleKey": "Tecla de alternancia",
+      "keyboardConfirmKey": "Tecla de confirmación",
+      "keyboardCancelKey": "Tecla de cancelación",
+      "keyboardForwardEnterKey": "Tecla para reenviar Enter",
+      "keyboardForwardSpaceKey": "Tecla para reenviar Space",
+      "keyboardForwardCtrlKey": "Tecla para reenviar Ctrl",
+      "keyboardForwardEscapeKey": "Tecla para reenviar Esc",
+      "keyboardForwardClickKey": "Tecla para reenviar clic",
+      "keyboardManualOverlayScanKey": "Tecla de escaneo manual de la superposición",
+      "keyboardPauseToggleKey": "Tecla de pausa",
+      "keyboardTokenModeToggleKey": "Tecla para alternar modo de tokens",
+      "keyboardNextEntryKey": "Tecla de siguiente entrada",
+      "keyboardPrevEntryKey": "Tecla de entrada anterior",
+      "keyboardPrevJitenWordKey": "Tecla de palabra nueva / i+1 de Jiten anterior",
+      "keyboardNextJitenWordKey": "Tecla de siguiente palabra nueva / i+1 de Jiten",
+      "keyboardNavigateUp": "Tecla para navegar arriba",
+      "keyboardNavigateDown": "Tecla para navegar abajo",
+      "keyboardNavigateLeft": "Tecla para navegar a la izquierda",
+      "keyboardNavigateRight": "Tecla para navegar a la derecha",
+      "keyboardMineButton": "Tecla de minado"
+    },
+    "console": {
+      "empty": "Todavía no hay eventos de entrada.",
+      "capturing": "Capturando {label}...",
+      "saved": "{label} guardado: {value}",
+      "cleared": "{label} borrado",
+      "ignoredDevice": "Dispositivo ignorado: {device}",
+      "allowedDevice": "Dispositivo permitido: {device}",
+      "testStarted": "Prueba de entrada iniciada (entrada de la superposición suprimida)",
+      "testStopped": "Prueba de entrada detenida (entrada de la superposición restaurada)",
+      "gamepadConnected": "Mando conectado: {device}",
+      "gamepadDisconnected": "Mando desconectado: {device}"
+    },
+    "devices": {
+      "noDetected": "No hay dispositivos detectados.",
+      "ignoreAria": "Ignorar {device}",
+      "noIgnored": "No hay dispositivos ignorados.",
+      "allowAria": "Permitir {device}"
+    },
+    "status": {
+      "multipleConnected": "✓ {count} mandos conectados",
+      "noneConnected": "Ningún mando conectado"
+    },
+    "inputTest": {
+      "start": "Iniciar prueba",
+      "stop": "Detener prueba",
+      "running": "En ejecución",
+      "idle": "Inactivo"
+    },
+    "serverStatus": {
+      "connected": "✅ Conectado",
+      "notRunning": "❌ No está en ejecución",
+      "error": "❌ Error: {message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "Restablecer al valor predeterminado",
+    "invalidCustomPageUrl": "Introduce una URL completa con http:// o https://."
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "Cargando catálogo…",
+      "chooseGuide": "Elige una guía…",
+      "loadingStatus": "Cargando catálogo de guías…",
+      "availableCount": "{shown} de {total} guías disponibles.",
+      "noneAvailable": "No hay guías disponibles.",
+      "loadError": "No se pudo cargar el catálogo de guías. Intenta actualizarlo."
+    },
+    "route": {
+      "defaultOption": "Desde la URL o primera ruta",
+      "unreviewedOption": "{title} (sin revisar en el origen)"
+    },
+    "status": {
+      "stepsRange": "Pasos {start}–{end}",
+      "stepSingle": "Paso {step}",
+      "loading": "Cargando VN-Guide…",
+      "complete": "Completada",
+      "progressOf": "{position} de {total}",
+      "unreviewedRoute": "Ruta aún no revisada en el origen",
+      "contentChanged": "El contenido de la guía cambió; comprueba tu posición antes de continuar.",
+      "caughtUp": "Puesto al día desde el paso {step}; «Atrás» deshace esto.",
+      "empty": "Activa el asistente y elige una guía de juego.",
+      "completeMessage": "おつかれさま！",
+      "unreachable": "No se pudo conectar con el asistente de guía. Vuelve a intentarlo tras reabrir la Configuración de la superposición."
+    },
+    "updates": {
+      "available": "Hay una actualización de la guía disponible. Recárgala para aplicarla; las instrucciones modificadas pueden restablecer tu posición.",
+      "checking": "Buscando actualizaciones de la guía…",
+      "error": "No se pudieron buscar actualizaciones: {error}. Tu guía en caché sigue disponible.",
+      "lastChecked": "Última comprobación: {time}.",
+      "upToDate": "La guía está actualizada. Última comprobación: {time}."
+    },
+    "saveBeforeChoosing": "Guarda antes de elegir: {saves}",
+    "buttons": {
+      "continueToRoute": "Continuar hacia {route}",
+      "nextDone": "Siguiente / Hecho",
+      "updateFromSource": "Actualizar guía desde la fuente",
+      "reloadFromSource": "Recargar guía desde la fuente"
+    }
+  }
+}

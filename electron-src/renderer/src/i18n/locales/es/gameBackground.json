@@ -1,0 +1,29 @@
+{
+  "title": "Hook del juego (experimental)",
+  "help": "Un pequeño hook de Windows para el juego capturado por esta escena. Los ajustes se recuerdan para este ejecutable.",
+  "enabled": "Activar para este juego",
+  "keepRendering": "Seguir renderizando sin foco",
+  "blockGamepad": "Bloquear entrada del mando sin foco",
+  "target": "{name} (PID {pid})",
+  "noInput": "Aún no se ha detectado ninguna API de mando compatible. Se admiten mandos XInput y DirectInput 8.",
+  "partial": "No se pudieron instalar algunos hooks; el soporte es parcial.",
+  "error": "Error del hook: {error}",
+  "retry": "Reintentar",
+  "limitations": "Para juegos sin conexión y sin antitrampas. Cierra Special K antes de intentarlo. Algunos motores pueden seguir pausándose; reinicia el juego para retirar por completo el hook.",
+  "status": {
+    "disabled": "Desactivado para este juego.",
+    "waiting": "Esperando al juego capturado.",
+    "blocked": "Hay otro inyector activo.",
+    "attaching": "Aplicando comportamiento del juego…",
+    "active": "Hooks activos.",
+    "error": "No se pudo aplicar el hook."
+  },
+  "reason": {
+    "unsupported": "Disponible solo en Windows.",
+    "missingBuild": "El asistente de segundo plano del juego no se ha compilado ni instalado.",
+    "noCapture": "Selecciona una captura de ventana de juego en OBS.",
+    "notRunning": "El juego capturado no está en ejecución.",
+    "ambiguous": "Varias ventanas del juego coinciden con esta captura. Selecciona una captura más específica.",
+    "specialK": "Special K está cargado. Reinicia el juego sin él antes de probar los hooks de GSM."
+  }
+}

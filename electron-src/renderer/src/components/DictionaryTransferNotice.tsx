@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ReaderDictionaryTransfer } from "../../../shared/reader";
-import { useLocale, useTranslation } from "../i18n";
+import { intlLocale, useLocale, useTranslation } from "../i18n";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { retainEqual } from "../lib/visiblePolling";
 import { AppBanner } from "./AppBanner";
@@ -30,7 +30,7 @@ export function DictionaryTransferNotice() {
 
   return transfers.map(({ name, phase, records }) => (
     <AppBanner key={name} tone={phase === "failed" ? "error" : "info"}>
-      <span>{t(`reader.transfer.${phase}`, { name, count: records.toLocaleString(locale === "ukr" ? "uk" : locale) })}</span>
+      <span>{t(`reader.transfer.${phase}`, { name, count: records.toLocaleString(intlLocale(locale)) })}</span>
     </AppBanner>
   ));
 }

@@ -1,0 +1,137 @@
+{
+  "loading": "統計を読み込み中…",
+  "waiting": "GSMの統計の読み込みを待っています…",
+  "stale": "統計を更新できませんでした。GSMが再試行する間、最後に読み込んだデータを表示しています。",
+  "toolbar": {
+    "view": "統計の表示",
+    "desktop": "デスクトップ",
+    "web": "Webアプリ",
+    "temporary": "このタブを離れるまで表示します。",
+    "makeDefault": "デフォルトにする",
+    "refresh": "統計を更新",
+    "openBrowser": "ブラウザで開く"
+  },
+  "settings": {
+    "title": "統計の設定",
+    "defaultView": "統計タブを開いたときの表示",
+    "desktopOption": "デスクトップ統計",
+    "desktopHint": "概要、ヒートマップ、読書統計を内蔵表示",
+    "webOption": "Webアプリ",
+    "webHint": "統計Webアプリをこのタブ内で表示",
+    "webPage": "Webアプリのページ"
+  },
+  "duration": {
+    "minutes": "{m}分",
+    "hours": "{h}時間",
+    "hoursMinutes": "{h}時間{m}分"
+  },
+  "units": {
+    "perHour": "{value}/時",
+    "characters": "{value}文字"
+  },
+  "game": {
+    "current": "読書中",
+    "lastPlayed": "最後にプレイ",
+    "none": "まだゲームがありません。読み始めると現在のゲームがここに表示されます。",
+    "unknown": "不明なゲーム",
+    "completed": "完了",
+    "completion": "進捗",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "文字数",
+    "time": "読書時間",
+    "speed": "速度",
+    "cards": "作成したカード",
+    "started": "開始日",
+    "lastRead": "最終読書日",
+    "showMore": "もっと見る",
+    "showLess": "閉じる",
+    "recent": "過去30日間"
+  },
+  "today": {
+    "title": "今日",
+    "characters": "文字数",
+    "time": "時間",
+    "speed": "速度",
+    "sessions": "セッション"
+  },
+  "heatmap": {
+    "label": "読書アクティビティ",
+    "dayStreak": "日連続",
+    "longest": "最長",
+    "days": "{count}日",
+    "daysRead": "読書日数",
+    "metric": "指標",
+    "pastYear": "過去1年",
+    "older": "前へ",
+    "newer": "次へ",
+    "summaryPast": "過去{weeks}週間で{count}日読書",
+    "summaryYear": "{year}年に{count}日読書",
+    "less": "少",
+    "more": "多",
+    "cellTitle": "{date}: {chars}文字 · {time}",
+    "cellEmpty": "{date}: 読書なし"
+  },
+  "metric": {
+    "characters": "文字数",
+    "time": "時間"
+  },
+  "range": {
+    "label": "期間",
+    "groupCalendar": "カレンダー",
+    "groupRolling": "過去期間",
+    "today": "今日",
+    "thisWeek": "今週",
+    "thisMonth": "今月",
+    "thisYear": "今年",
+    "week": "過去7日間",
+    "month": "過去30日間",
+    "year": "過去365日間",
+    "all": "全期間",
+    "custom": "日付を選択",
+    "customOption": "カスタム期間",
+    "from": "開始",
+    "to": "終了",
+    "titleToday": "今日",
+    "titleThisWeek": "今週",
+    "titleThisMonth": "今月",
+    "titleThisYear": "今年",
+    "titleWeek": "過去7日間",
+    "titleMonth": "過去30日間",
+    "titleYear": "過去365日間",
+    "titleAll": "全期間",
+    "titleCustom": "{start} – {end}",
+    "empty": "この期間の読書記録はありません。",
+    "breakdownError": "この内訳を読み込めませんでした。"
+  },
+  "cards": {
+    "characters": "文字数",
+    "time": "読書時間",
+    "speed": "速度",
+    "speedSub": "1時間あたりの文字数",
+    "daysRead": "読書日数",
+    "daysReadSub": "{total}日中",
+    "perReadDay": "読書日1日あたり{value}"
+  },
+  "charts": {
+    "perDay": "日ごと",
+    "perWeek": "週ごと",
+    "perMonth": "月ごと",
+    "speed": "速度",
+    "speedOverall": "全体 {value}/時",
+    "timeOfDay": "時間帯",
+    "mostlyAround": "主に{hour}頃",
+    "noHourly": "この期間の時間帯データはまだありません。",
+    "today": "今日",
+    "barTitle": "{label}: {value}"
+  },
+  "games": {
+    "title": "ゲーム",
+    "count": "{count}本",
+    "empty": "この期間に読んだゲームはありません。",
+    "game": "ゲーム",
+    "characters": "文字数",
+    "time": "時間",
+    "speed": "速度",
+    "lastRead": "最終読書日"
+  }
+}

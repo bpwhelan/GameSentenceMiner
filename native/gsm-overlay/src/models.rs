@@ -28,6 +28,7 @@ pub fn home() -> Result<PathBuf> {
 }
 
 pub fn http_client() -> Result<reqwest::blocking::Client> {
+    gsm_downloads::ensure_tls_provider();
     Ok(reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(120))

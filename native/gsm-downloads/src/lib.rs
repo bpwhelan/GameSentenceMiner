@@ -1,5 +1,4 @@
 //! Delivery policy for GSM assets. The public mirrors use identical object names.
-use fs2::FileExt;
 use reqwest::{blocking::Client, StatusCode, Url};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -17,6 +16,12 @@ const GITHUB: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/download/gsm-assets-v1";
 pub const MAX_BYTES: u64 = 1024 * 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
+
+pub fn ensure_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
 
 pub fn hash(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
@@ -167,7 +172,7 @@ pub fn ensure_asset(cache: &Path, id: &str, bundled: Option<&Path>) -> Result<Pa
         .truncate(false)
         .open(directory.join(format!("{name}.lock")))
         .map_err(|e| e.to_string())?;
-    lock.lock_exclusive().map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
     if !valid(&path) {
         let mut urls = mirror_urls(&format!("{}-{name}", asset.sha256)).to_vec();
         urls.extend(asset.origin.iter().cloned());
@@ -198,6 +203,7 @@ fn transfer(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    ensure_tls_provider();
     let client = Client::builder()
         .user_agent("GameSentenceMiner")
         .connect_timeout(Duration::from_secs(6))

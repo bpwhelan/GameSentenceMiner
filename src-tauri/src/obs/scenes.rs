@@ -1052,10 +1052,12 @@ mod tests {
         ] {
             let (name, pattern) = game_info(title);
             assert_eq!(name, "ANONYMOUS;CODE");
-            assert!(regress::Regex::with_flags(&pattern, "i")
+            assert!(fancy_regex::RegexBuilder::new(&pattern)
+                .case_insensitive(true)
+                .build()
                 .unwrap()
-                .find(&title.replace("v0.0.4", "v0.0.5"))
-                .is_some());
+                .is_match(&title.replace("v0.0.4", "v0.0.5"))
+                .unwrap());
         }
     }
     #[test]

@@ -21,6 +21,12 @@
         "ok": "OK",
         "run_function": "機能を実行"
       },
+      "search": {
+        "placeholder": "すべての設定を検索… (WIP)",
+        "matches": "{count} 件一致",
+        "match": "1 件一致",
+        "no_results": "検索条件に一致する設定がありません。"
+      },
       "tabs": {
         "session_review": {
           "open_on_card_queued": "カードがキューに追加されたらバックグラウンドで確認画面を開く",
@@ -45,6 +51,7 @@
         },
         "key_settings": {
           "title": "主要な設定",
+          "description": "素早くセットアップするためのシンプルな設定画面です。",
           "key_settings": {
             "label": "主要な設定項目",
             "tooltip": "これらの設定は、GSMの基本的な機能を有効化または無効化します。"
@@ -113,6 +120,10 @@
             "tooltip": "GSMの起動時にテキストフィードページを開くかどうか。ブラウザーが管理者権限で起動することを防ぐため、GSMを管理者として実行している間は無効になります。設定は通常起動時のために保持されます。",
             "disabled_admin": "GSMを管理者として実行中は無効です。"
           },
+          "single_port": {
+            "label": "GSM 統合ポート:",
+            "tooltip": "GSMのWebページとWebSocketエンドポイントの両方で使用するメインポートです。変更を反映するにはアプリの再起動が必要です。"
+          },
           "current_version": {
             "label": "現在のバージョン:",
             "tooltip": "アプリケーションの現在のバージョン。"
@@ -146,13 +157,13 @@
             "label": "アウトプットフォルダ:",
             "tooltip": "スクリーンショットと音声ファイル、その他関連ファイルの保存先パス。Ankiを使用しない場合に便利です。 (オプション)"
           },
-          "open_output_folder_on_card_creation": {
-            "label": "カード作成時にアウトプットフォルダを開く:",
-            "tooltip": "カードが作成されたときにアウトプットフォルダを開きます。ファイルへの迅速なアクセスに便利です。"
-          },
           "copy_temp_files_to_output_folder": {
             "label": "有効:",
             "tooltip": "一時的なファイルをアウトプットフォルダにコピーします。Anki以外のツールでの使用に便利です。"
+          },
+          "open_output_folder_on_card_creation": {
+            "label": "カード作成時にアウトプットフォルダを開く:",
+            "tooltip": "カードが作成されたときにアウトプットフォルダを開きます。ファイルへの迅速なアクセスに便利です。"
           },
           "copy_trimmed_replay_to_output_folder": {
             "label": "トリミングされたリプレイをアウトプットフォルダにコピー:",
@@ -307,6 +318,10 @@
             "label": "動画フィールド:",
             "tooltip": "Ankiの関連動画フィールド。VADトリミングされたボイスラインのAV1エンコード動画です。音声が見つからない場合は空になります。"
           },
+          "sentence_furigana_field": {
+            "label": "文章のふりがな:",
+            "tooltip": "文章に対応するふりがなを保存するAnkiのフィールド名。"
+          },
           "custom_tags": {
             "label": "追加タグ:",
             "tooltip": "Ankiカードに追加するカスタムタグ（カンマ区切り）。"
@@ -350,6 +365,30 @@
           "reuse_screenshot_for_same_selected_lines_different_mined_line": {
             "label": "同じ選択行・別の採掘行: スクリーンショットを再利用:",
             "tooltip": "同じ選択行から別の採掘行の単語を採掘するとき、新しいリプレイを保存し、前回のカードのスクリーンショットを再利用します。"
+          },
+          "field_grouping_enabled": {
+            "label": "フィールドグループ化を有効化:",
+            "tooltip": "同じノートタイプ内に完全一致する重複単語が見つかった場合、新しい文脈を既存のノートに統合する選択肢を表示します。"
+          },
+          "field_grouping_overwrite": {
+            "label": "統合の代わりに上書き（非Kiku）:",
+            "tooltip": "統合ではなく上書きを行います。有効にすると、data-group-idマークアップで元の内容と結合する代わりに、グループ対象の全フィールドが新しくマイニングしたノートの内容で完全に置き換えられます。非Kikuノートタイプ向けです。"
+          },
+          "field_grouping_auto_merge": {
+            "label": "自動的に統合:",
+            "tooltip": "フィールドグループ化ダイアログを開かず、設定済みの既定値を使って最も古い完全一致ノートに自動統合します。"
+          },
+          "field_grouping_order": {
+            "label": "新しい文脈の既定の配置順:",
+            "tooltip": "新しく統合した文脈をグループの先頭と末尾のどちらに配置するかをあらかじめ選択します。"
+          },
+          "field_grouping_delete_duplicate": {
+            "label": "既定で重複を削除:",
+            "tooltip": "文脈の統合が正常に完了した後、新しく作成された重複ノートを削除する設定をあらかじめ選択します。"
+          },
+          "field_grouping_additional_fields": {
+            "label": "追加のグループ化対象フィールド:",
+            "tooltip": "設定済みの文章・音声・スクリーンショット・ふりがな・AI翻訳フィールドに加えてグループ化するテキストフィールドを、カンマ区切りで指定します。"
           },
           "multi_overwrites_sentence": {
             "label": "複数行マイニングで文章を上書き:",
@@ -409,6 +448,10 @@
           "use_cpu_for_inference": {
             "label": "CPU強制使用:",
             "tooltip": "CUDAがインストールされていてもWhisperでCPUを使用します"
+          },
+          "preload_vad_model": {
+            "label": "VADモデルを事前読み込み:",
+            "tooltip": "初回使用時ではなく起動時にVADモデルを読み込みます。すべてのプロファイルで共有されます。"
           },
           "use_tts_as_fallback": {
             "label": "TTSをフォールバックとして使用:",
@@ -656,18 +699,22 @@
             "label": "最小リプレイサイズ (KB):",
             "tooltip": "このサイズ未満のリプレイは処理しません。"
           },
-            "turn_off_replay_buffer_management": {
+          "turn_off_replay_buffer_management": {
             "label": "リプレイバッファ管理を無効化:",
             "tooltip": "OBSリプレイバッファの管理を無効化します。OBSでリプレイバッファを手動で管理したい場合に便利です。"
-            },
-            "replay_buffer_duration": {
-            "label": "リプレイバッファの長さ（秒）:",
-            "tooltip": "OBSの最大リプレイ時間を設定します。GSMがOBS WebSocket経由で適用し、必要に応じて実行中のバッファを再起動します。"
-            },
-            "replay_buffer_enabled": {
+          },
+          "auto_manage_replay_buffer": {
+            "label": "リプレイバッファを自動管理:",
+            "tooltip": "OBSのリプレイバッファの開始・停止を自動で管理します。"
+          },
+          "replay_buffer_enabled": {
             "label": "リプレイバッファを有効にする:",
             "tooltip": "起動時にGSMがOBSのアクティブプロファイルを確認し、必要ならリプレイバッファを有効にします。この項目をオフにしてもOBS側では無効になりません。"
-            }
+          },
+          "replay_buffer_duration": {
+            "label": "リプレイバッファの長さ（秒）:",
+            "tooltip": "OBSの最大リプレイ時間を設定します。GSMがOBS WebSocket経由で適用し、必要に応じて実行中のバッファを再起動します。"
+          }
         },
         "profiles": {
           "title": "プロファイル",
@@ -753,10 +800,10 @@
             "tooltip": "キャラクター概要がない場合、AIプロバイダーがキャラクター情報から生成します。オフにしても、保存済みの概要や手入力した概要は使用されます。"
           },
           "title": "AI / Translation",
-            "enabled": {
+          "enabled": {
             "label": "Ankiに追加:",
             "tooltip": "AI結果をAnkiに追加するかどうかを有効化します。"
-            },
+          },
           "provider": {
             "label": "プロバイダー:",
             "tooltip": "AIプロバイダーを選択。"
@@ -770,6 +817,10 @@
             "label": "その他のAPIモデルを表示",
             "tooltip": "APIで利用できるその他のテキストモデルを表示します。料金はモデルによって異なります。選択中のモデルは引き続き表示されます。"
           },
+          "gemini_backup_model": {
+            "label": "Geminiバックアップモデル:",
+            "tooltip": "メインモデルがレート制限やエラーで失敗したときに再試行する任意のGeminiモデル。"
+          },
           "gemini_api_key": {
             "label": "Gemini APIキー:",
             "tooltip": "選択したAIプロバイダーのAPIキー（現在Geminiのみ）。"
@@ -778,13 +829,25 @@
             "label": "Groq AIモデル:",
             "tooltip": "使用するGroq AIモデルを選択。"
           },
+          "groq_backup_model": {
+            "label": "Groqバックアップモデル:",
+            "tooltip": "メインモデルがレート制限やエラーで失敗したときに再試行する任意のGroqモデル。"
+          },
           "groq_api_key": {
             "label": "Groq APIキー:",
             "tooltip": "Groq AIプロバイダーのAPIキー。"
           },
+          "local_model": {
+            "label": "ローカルAIモデル:",
+            "tooltip": "使用するローカルAIモデル。基本的な翻訳のみ対応。"
+          },
           "openai_model": {
             "label": "OpenAIモデル:",
             "tooltip": "使用するOpenAIモデルを選択。"
+          },
+          "openai_backup_model": {
+            "label": "OpenAIバックアップモデル:",
+            "tooltip": "メインモデルが失敗したときに再試行する任意のOpenAIモデル。"
           },
           "openai_apikey": {
             "label": "OpenAI APIキー:",
@@ -808,9 +871,13 @@
             "label": "OpenAI API URL:",
             "tooltip": "OpenAI APIのカスタムURL。デフォルトを使用するには空白のままにします。"
           },
-          "local_model": {
-            "label": "ローカルAIモデル:",
-            "tooltip": "使用するローカルAIモデル。基本的な翻訳のみ対応。"
+          "ollama_backup_model": {
+            "label": "Ollamaバックアップモデル:",
+            "tooltip": "メインモデルが失敗したときに再試行する任意のOllamaモデル。"
+          },
+          "lm_studio_backup_model": {
+            "label": "LM Studioバックアップモデル:",
+            "tooltip": "メインモデルが失敗したときに再試行する任意のLM Studioモデル。"
           },
           "anki_field": {
             "label": "Ankiフィールド:",
@@ -862,18 +929,23 @@
           "periodic_interval": {
             "label": "キャプチャ間隔（秒）:",
             "tooltip": "定期的な画面キャプチャの間隔（秒単位）。"
-          }
-          ,
+          },
+          "scan_on_mouse_move": {
+            "label": "マウス移動時のみスキャン:",
+            "tooltip": "定期キャプチャが有効な間、マウスが動き、かつ表示中のゲームウィンドウ上にカーソルがあるときだけスキャンします。操作していないときや別画面を見ているときの不要な再OCRを防ぎます。Windows専用です。"
+          },
+          "inject_scanned_lines": {
+            "label": "スキャンした行をログに追加（非推奨）:",
+            "tooltip": "非推奨です。これを無効のままでもオーバーレイからのマイニングは動作します。有効にすると異なるスキャン結果がすべてテキストログに書き込まれ、統計が不自然に膨らみ、テキストフィードがOCRノイズで埋まってしまいます。スキャンした行をそこへ表示させたい特別な理由がある場合のみ有効にしてください。"
+          },
           "periodic_ratio": {
             "label": "定期一致比率:",
             "tooltip": "定期スキャン中に使用される比率 (0-1)。領域がどれだけ一致すれば検出と見なすかを決定します。"
-          }
-          ,
+          },
           "number_of_local_scans_per_event": {
             "label": "イベントごとのローカルスキャン数:",
             "tooltip": "停止するかOCRエンジンに送信する前に、イベントごとに実行するローカルスキャンの回数。"
-          }
-          ,
+          },
           "use_overlay_area_config": {
             "label": "専用オーバーレイ領域を使う (推奨):",
             "tooltip": "OCR領域設定を流用せず、オーバーレイ専用の領域設定を使います。有効時はOCR領域設定より優先されます。"
@@ -905,10 +977,22 @@
           "supplement_ocr_result_with_overlay": {
             "label": "オーバーレイスキャンで補完:",
             "tooltip": "有効にすると、事前計算済みのOCR結果を即座に表示し、その後補完スキャンで画面の残りも検索可能にします。補完結果はメインテキストをクリアせずに追加されます。"
+          },
+          "manual_mode_desktop_background": {
+            "label": "オーバーレイ背面にゲーム画面を固定（排他フルスクリーン向け）:",
+            "tooltip": "表示キーでフォーカスが移ると画面が消えてしまう排他フルスクリーンゲーム（例: Resident Evil 7）向けです。オーバーレイを表示した瞬間にGSMがモニター全体の最新スナップショットを取得してオーバーレイの背面に描画するため、デスクトップではなく直前のゲーム画面上で辞書検索ができます。多少のちらつきが発生しますが仕様上避けられません。"
+          },
+          "check_previous_lines_for_recycled_indicator": {
+            "label": "過去の行をチェック:",
+            "tooltip": "受信した各行を現在のゲームで以前見た行と比較し、再登場した行にオーバーレイ上で印を付けます。警告: 過去の行の正規化キャッシュをRAMに読み込むため、行数によってはメモリ使用量が大幅に増えることがあります。"
           }
         },
         "experimental": {
-          "title": "Experimental"
+          "title": "Experimental",
+          "enable_hachidori": {
+            "label": "Hachidoriを有効化:",
+            "tooltip": "オーバーレイの辞書検索にYomitanの代わりにHachidoriを使用します。実験的機能のマスター設定も有効にし、オーバーレイを再起動する必要があります。"
+          }
         },
         "tokenization": {
           "title": "トークン化"
@@ -922,6 +1006,18 @@
           "hotkey": {
             "label": "ゲーム一時停止ホットキー:",
             "tooltip": "アクティブなゲームプロセスを一時停止/再開するホットキー。"
+          },
+          "overlay_manual_hotkey_requests_pause": {
+            "label": "オーバーレイ手動ホットキーで一時停止を要求:",
+            "tooltip": "有効にすると、オーバーレイの手動ホットキーを開始したときに一時停止を要求し、終了時に再開を要求します。"
+          },
+          "overlay_texthooker_hotkey_requests_pause": {
+            "label": "オーバーレイのテキストフィードホットキーで一時停止を要求:",
+            "tooltip": "有効にすると、オーバーレイのテキストフィードホットキーを開始したときに一時停止を要求し、終了時に再開を要求します。"
+          },
+          "overlay_gamepad_navigation_requests_pause": {
+            "label": "オーバーレイのゲームパッド操作で一時停止を要求:",
+            "tooltip": "有効にすると、オーバーレイのゲームパッド操作を開始したときに一時停止を要求し、終了時に再開を要求します。"
           },
           "anki_confirmation_requests_pause": {
             "label": "Anki確認ウィンドウの表示中に一時停止:",

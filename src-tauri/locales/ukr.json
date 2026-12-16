@@ -1,0 +1,65 @@
+{
+  "tray": {
+    "openSettings": "Відкрити налаштування",
+    "openTextFeed": "Відкрити стрічку тексту",
+    "switchProfile": "Змінити профіль",
+    "noProfiles": "Профілів не знайдено",
+    "testWindows": "Тестові вікна",
+    "testAnkiConfirmation": "Діалог підтвердження Anki",
+    "testScreenshotSelector": "Вибір знімка екрана",
+    "testAreaSelector": "Вибір області",
+    "openGsmFolder": "Відкрити папку GSM",
+    "restartAsAdmin": "Перезапустити як адміністратор",
+    "restartApp": "Перезапустити програму",
+    "exit": "Вихід",
+    "tooltip": {
+      "normal": "GameSentenceMiner",
+      "loading": "GameSentenceMiner (Запуск)",
+      "ready": "GameSentenceMiner (Готово)",
+      "paused": "GameSentenceMiner (Прийом тексту призупинено)",
+      "recording": "GameSentenceMiner (Запис нативного захоплення)",
+      "recordingPaused": "GameSentenceMiner (Запис нативного захоплення, прийом тексту призупинено)"
+    },
+    "update": {
+      "idle": "Оновити GSM",
+      "available": "Доступне оновлення",
+      "availableVersion": "Доступне оновлення (v{version})",
+      "downloading": "Завантаження оновлення...",
+      "downloaded": "Перезапустити для оновлення",
+      "downloadedVersion": "Перезапустити для оновлення (v{version})",
+      "installing": "Перезапуск для оновлення..."
+    }
+  },
+  "overlayTray": {
+    "tooltip": "Оверлей GSM",
+    "toggleWindow": "Показати / приховати вікно",
+    "overlaySettings": "Налаштування оверлею",
+    "dictionarySettings": "Налаштування словника",
+    "jitenSettings": "Налаштування Jiten Reader",
+    "pushToShow": "Показувати за утриманням",
+    "showFurigana": "Показувати фуріґану",
+    "showTextIndicators": "Показувати індикатори тексту",
+    "fadeTextIndicators": "Затухання індикаторів тексту",
+    "pomodoro": "Помодоро",
+    "pomodoroEnabled": "Увімкнено",
+    "pomodoroAutoStart": "Автозапуск із сесією читання",
+    "pomodoroToggle": "Старт / Пауза / Продовжити",
+    "pomodoroReset": "Скинути",
+    "turnOff": "Вимкнути оверлей"
+  },
+  "menu": {
+    "file": "Файл",
+    "help": "Довідка",
+    "quit": "Вийти",
+    "openDocs": "Відкрити документацію",
+    "whatsChanged": "Що нового",
+    "discord": "Discord",
+    "exportDebugPackage": "Експортувати пакет налагодження",
+    "openDevConsole": "Відкрити консоль розробника",
+    "development": "Розробка",
+    "devPreviewUpdate": "Показати доступне оновлення (останній онлайн-список змін)",
+    "devClearPreview": "Очистити попередній перегляд оновлення",
+    "devReloadUi": "Перезавантажити інтерфейс",
+    "devToggleDevtools": "Перемкнути інструменти розробника"
+  }
+}

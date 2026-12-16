@@ -3,21 +3,28 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.GSMQuickActions = api;
 }(typeof window !== 'undefined' ? window : globalThis, function () {
+  function _t(key, vars, fallback) {
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  }
+
   const DEFAULT_ACTIONS = ['pause-input', 'replay-audio', 'furigana', 'translate-menu'];
   const STUDY_ACTIONS = [
-    { id: 'translation', label: 'Translate / show translation' },
-    { id: 'sentence', label: 'Sentence breakdown' },
-    { id: 'grammar', label: 'Grammar' },
-    { id: 'vocabulary', label: 'Vocabulary' },
-    { id: 'nuance', label: 'Nuance and tone' },
-    { id: 'context', label: 'Scene summary' },
-    { id: 'custom', label: 'Ask a custom question' },
+    { id: 'translation', get label() { return _t('quickActions.actionTranslation', null, 'Translate / show translation'); } },
+    { id: 'sentence', get label() { return _t('quickActions.actionSentence', null, 'Sentence breakdown'); } },
+    { id: 'grammar', get label() { return _t('quickActions.actionGrammar', null, 'Grammar'); } },
+    { id: 'vocabulary', get label() { return _t('quickActions.actionVocabulary', null, 'Vocabulary'); } },
+    { id: 'nuance', get label() { return _t('quickActions.actionNuance', null, 'Nuance and tone'); } },
+    { id: 'context', get label() { return _t('quickActions.actionContext', null, 'Scene summary'); } },
+    { id: 'custom', get label() { return _t('quickActions.actionCustom', null, 'Ask a custom question'); } },
   ];
   const ACTIONS = [
-    { id: 'pause-input', label: 'Pause / resume text input' },
-    { id: 'replay-audio', label: 'Replay last line’s audio' },
-    { id: 'furigana', label: 'Show / hide furigana' },
-    { id: 'translate-menu', label: 'Translate & explain…' },
+    { id: 'pause-input', get label() { return _t('quickActions.actionPauseInput', null, 'Pause / resume text input'); } },
+    { id: 'replay-audio', get label() { return _t('quickActions.actionReplayAudio', null, 'Replay last line’s audio'); } },
+    { id: 'furigana', get label() { return _t('quickActions.actionFurigana', null, 'Show / hide furigana'); } },
+    { id: 'translate-menu', get label() { return _t('quickActions.actionTranslateMenu', null, 'Translate & explain…'); } },
     ...STUDY_ACTIONS,
   ];
   const known = new Set(ACTIONS.map(action => action.id));
@@ -45,7 +52,7 @@
       Object.assign(this, { document, runAction, explain, translate, toggleFurigana, getFuriganaVisible,
         onOpenChange, onDismissAnalysis });
       this.actions = [...DEFAULT_ACTIONS];
-      this.question = 'Explain this sentence in simpler terms.';
+      this.question = _t('quickActions.defaultQuestion', null, 'Explain this sentence in simpler terms.');
       this.isOpen = false;
       this.view = 'actions';
       this.selected = 0;
@@ -54,9 +61,26 @@
       this.busy = false;
       this.generation = 0;
       this.status = '';
+      this.statusKey = null;
+      this.statusFallback = '';
+      this.resultActionId = null;
+      this.resultIsLoading = false;
       this.viewportBounds = null;
       this.scale = QUICK_ACTIONS_MAX_SCALE;
+      this._unsubscribeLocale = null;
       this.preventNativeKeyAction = event => { if (this.isOpen) event.preventDefault(); };
+    }
+
+    _setStatusKey(key, fallback) {
+      this.statusKey = key;
+      this.statusFallback = fallback;
+      this.status = _t(key, null, fallback);
+    }
+
+    _setRawStatus(text) {
+      this.statusKey = null;
+      this.statusFallback = '';
+      this.status = text;
     }
 
     setViewportBounds(bounds) {
@@ -89,8 +113,16 @@
       const ids = this.view === 'translate' ? STUDY_ACTIONS.map(action => action.id) : this.actions;
       return ids.map(id => {
         const item = { ...ACTIONS.find(action => action.id === id) };
-        if (id === 'pause-input') item.label = this.paused ? 'Resume text input' : 'Pause text input';
-        if (id === 'furigana') item.label = this.getFuriganaVisible() ? 'Hide furigana' : 'Show furigana';
+        if (id === 'pause-input') {
+          item.label = this.paused
+            ? _t('quickActions.resumeTextInput', null, 'Resume text input')
+            : _t('quickActions.pauseTextInput', null, 'Pause text input');
+        }
+        if (id === 'furigana') {
+          item.label = this.getFuriganaVisible()
+            ? _t('quickActions.hideFurigana', null, 'Hide furigana')
+            : _t('quickActions.showFurigana', null, 'Show furigana');
+        }
         return item;
       });
     }
@@ -98,7 +130,14 @@
     async open() {
       if (this.isOpen) return;
       this.isOpen = true;
-      this.view = 'actions'; this.selected = 0; this.status = ''; this.result = '';
+      this.view = 'actions'; this.selected = 0; this._setRawStatus(''); this.result = '';
+      this.resultActionId = null; this.resultIsLoading = false;
+      const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+      if (i18n && typeof i18n.onChange === "function" && !this._unsubscribeLocale) {
+        this._unsubscribeLocale = i18n.onChange(() => {
+          if (this.isOpen) this.render();
+        });
+      }
       const generation = ++this.generation;
       this.busy = true;
       this.onOpenChange(true);
@@ -109,7 +148,7 @@
         if (generation !== this.generation) return;
         this.applyState(state);
       } catch (error) {
-        if (generation === this.generation) this.status = error.message;
+        if (generation === this.generation) this._setRawStatus(error.message);
       } finally {
         if (generation === this.generation) { this.busy = false; this.render(); }
       }
@@ -118,6 +157,10 @@
     close() {
       if (!this.isOpen) return;
       this.isOpen = false; this.busy = false; ++this.generation;
+      if (this._unsubscribeLocale) {
+        this._unsubscribeLocale();
+        this._unsubscribeLocale = null;
+      }
       this.onDismissAnalysis();
       this.document?.removeEventListener('keydown', this.preventNativeKeyAction, true);
       this.root?.remove(); this.root = null;
@@ -128,10 +171,11 @@
       if (this.view === 'result') {
         this.onDismissAnalysis();
         this.view = this.resultParent || 'actions'; this.busy = false;
+        this.resultActionId = null; this.resultIsLoading = false;
       } else if (this.view === 'translate') {
         this.view = 'actions'; this.selected = Math.max(0, this.actions.indexOf('translate-menu'));
       } else { this.close(); return; }
-      this.status = ''; this.render();
+      this._setRawStatus(''); this.render();
     }
 
     navigate(direction) {
@@ -163,22 +207,23 @@
       if (!this.isOpen || this.busy || this.view === 'result') return;
       const item = this.items()[this.selected];
       if (!item) return;
-      this.status = '';
+      this._setRawStatus('');
       if (item.id === 'translate-menu') { this.view = 'translate'; this.selected = 0; this.render(); return; }
       if (item.id === 'furigana') { this.toggleFurigana(); this.render(); return; }
       if (item.id === 'translation') {
         this.busy = true; this.render();
-        try { await this.translate(); this.status = 'Translation requested / visibility toggled'; }
-        catch (error) { this.status = error.message; }
+        try { await this.translate(); this._setStatusKey('quickActions.statusTranslationToggled', 'Translation requested / visibility toggled'); }
+        catch (error) { this._setRawStatus(error.message); }
         finally { this.busy = false; this.render(); }
         return;
       }
       if (STUDY_ACTIONS.some(action => action.id === item.id)) {
         if (item.id === 'custom' && !this.question) {
-          this.status = 'Set a custom question in Controller → Quick actions first.'; this.render(); return;
+          this._setStatusKey('quickActions.statusSetCustomQuestion', 'Set a custom question in Controller → Quick actions first.'); this.render(); return;
         }
         this.resultParent = this.view; this.view = 'result';
-        this.resultTitle = item.label; this.result = 'Explaining…'; this.busy = true; this.render();
+        this.resultActionId = item.id; this.resultTitle = item.label;
+        this.resultIsLoading = true; this.result = _t('quickActions.explaining', null, 'Explaining…'); this.busy = true; this.render();
         this.explain({ mode: item.id, ...(item.id === 'custom' ? { question: this.question } : {}) });
         return;
       }
@@ -187,10 +232,18 @@
       try {
         const state = await this.runAction(item.id === 'pause-input' ? 'toggle-intake' : 'replay-audio');
         this.applyState(state);
-        if (generation === this.generation) this.status = item.id === 'pause-input'
-          ? (this.paused ? 'Text input paused' : 'Text input resumed') : 'Replaying latest audio';
+        if (generation === this.generation) {
+          if (item.id === 'pause-input') {
+            this._setStatusKey(
+              this.paused ? 'quickActions.statusInputPaused' : 'quickActions.statusInputResumed',
+              this.paused ? 'Text input paused' : 'Text input resumed'
+            );
+          } else {
+            this._setStatusKey('quickActions.statusReplayingAudio', 'Replaying latest audio');
+          }
+        }
       } catch (error) {
-        if (generation === this.generation) this.status = error.message;
+        if (generation === this.generation) this._setRawStatus(error.message);
       } finally {
         if (generation === this.generation) { this.busy = false; this.render(); }
       }
@@ -198,6 +251,7 @@
 
     showResult(text) {
       if (!this.isOpen || this.view !== 'result') return false;
+      this.resultIsLoading = false;
       this.result = String(text); this.busy = false; this.render(); return true;
     }
 
@@ -206,9 +260,10 @@
       if (!this.root) {
         this.root = this.document.createElement('section');
         this.root.id = 'gsm-quick-actions'; this.root.className = 'interactive';
-        this.root.setAttribute('role', 'dialog'); this.root.setAttribute('aria-label', 'Quick actions');
+        this.root.setAttribute('role', 'dialog');
         this.document.body.appendChild(this.root);
       }
+      this.root.setAttribute('aria-label', _t('quickActions.title', null, 'Quick actions'));
       this.applyScale();
       this.root.replaceChildren();
       const make = (tag, className, text) => {
@@ -217,11 +272,21 @@
         return element;
       };
       const header = make('header', 'quick-actions-header');
-      header.append(make('strong', '', this.view === 'result' ? this.resultTitle : this.view === 'translate' ? 'Translate & explain' : 'Quick actions'));
-      const back = make('button', 'quick-actions-back', this.view === 'actions' ? 'Close' : 'Back');
+      const resultHeading = this.resultActionId
+        ? (ACTIONS.find(action => action.id === this.resultActionId)?.label || this.resultTitle)
+        : this.resultTitle;
+      header.append(make('strong', '', this.view === 'result'
+        ? resultHeading
+        : this.view === 'translate'
+          ? _t('quickActions.translateTitle', null, 'Translate & explain')
+          : _t('quickActions.title', null, 'Quick actions')));
+      const back = make('button', 'quick-actions-back', this.view === 'actions'
+        ? _t('quickActions.close', null, 'Close')
+        : _t('quickActions.back', null, 'Back'));
       back.type = 'button'; back.onclick = () => this.back(); header.append(back); this.root.append(header);
       if (this.view === 'result') {
-        this.content = make('div', 'quick-actions-result', this.result);
+        const resultText = this.resultIsLoading ? _t('quickActions.explaining', null, 'Explaining…') : this.result;
+        this.content = make('div', 'quick-actions-result', resultText);
         this.content.setAttribute('aria-live', 'polite'); this.root.append(this.content);
       } else {
         const grid = make('div', 'quick-actions-grid');
@@ -236,15 +301,18 @@
           grid.append(button);
         });
         this.root.append(grid);
-        if (!items.length) this.root.append(make('p', '', 'Choose your shortcuts in Controller → Quick actions.'));
+        if (!items.length) this.root.append(make('p', '', _t('quickActions.emptyHint', null, 'Choose your shortcuts in Controller → Quick actions.')));
         if (this.view === 'translate' && items[this.selected]?.id === 'custom') {
-          this.root.append(make('p', 'quick-actions-question', this.question || 'No custom question configured.'));
+          this.root.append(make('p', 'quick-actions-question', this.question || _t('quickActions.noCustomQuestion', null, 'No custom question configured.')));
         }
         grid.children[this.selected]?.scrollIntoView?.({ block: 'nearest' });
       }
-      const status = make('p', 'quick-actions-status', this.busy && this.view !== 'result' ? 'Working…' : this.status);
+      const statusText = this.statusKey ? _t(this.statusKey, null, this.statusFallback) : this.status;
+      const status = make('p', 'quick-actions-status', this.busy && this.view !== 'result'
+        ? _t('quickActions.working', null, 'Working…')
+        : statusText);
       status.setAttribute('role', 'status'); this.root.append(status);
-      this.root.append(make('footer', '', this.hints || 'D-pad / stick: move · Confirm: select · Back: return'));
+      this.root.append(make('footer', '', this.hints || _t('quickActions.footerHints', null, 'D-pad / stick: move · Confirm: select · Back: return')));
     }
   }
   return {

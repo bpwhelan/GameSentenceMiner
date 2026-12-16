@@ -319,7 +319,7 @@ mod tests {
     #[tokio::test]
     async fn wake_before_wait_disconnect_and_old_commands_cannot_strand_a_monitor() {
         let service = Monitor::default();
-        let client = reqwest::Client::new();
+        let client = crate::test_http_client();
         let notes = Notes::default();
         service.connection(Some(7));
         service

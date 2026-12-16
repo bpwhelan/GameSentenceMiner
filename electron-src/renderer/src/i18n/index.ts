@@ -1,61 +1,63 @@
-import { createContext, createElement, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import en from "./en.json";
-import ja from "./ja.json";
-import ukr from "./ukr.json";
-import zh from "./zh.json";
-import ko from "./ko.json";
-import es from "./es.json";
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  LOCALE_CODES,
+  SUPPORTED_LOCALES,
+  getLocaleCatalog,
+  hasMessage,
+  intlLocale,
+  normalizeLocale,
+  resolveMessage,
+  type SupportedLocale,
+} from "./catalog";
+import type {
+  NamespaceKey,
+  NamespaceTranslateFn,
+  TranslateFn,
+  TranslationCatalog,
+  TranslationKey,
+  TranslationKeyInput,
+  TranslationNamespace,
+  TranslationVars,
+} from "./en";
 
-type TranslationMap = typeof en;
-type DeepPartial<T> = {
-  [K in keyof T]?: T[K] extends Record<string, unknown> ? DeepPartial<T[K]> : T[K];
+export {
+  LOCALE_CODES,
+  SUPPORTED_LOCALES,
+  getLocaleCatalog,
+  intlLocale,
+  normalizeLocale,
+  type NamespaceKey,
+  type NamespaceTranslateFn,
+  type SupportedLocale,
+  type TranslateFn,
+  type TranslationCatalog,
+  type TranslationKey,
+  type TranslationKeyInput,
+  type TranslationNamespace,
+  type TranslationVars,
 };
-
-const locales: Record<string, DeepPartial<TranslationMap>> = { en, ja, ukr, zh, ko, es };
-
-export const SUPPORTED_LOCALES: Array<{ code: string; label: string }> = [
-  { code: "en", label: "English" },
-  { code: "ja", label: "日本語" },
-  { code: "ukr", label: "Українська" },
-  { code: "zh", label: "中文" },
-  { code: "ko", label: "한국어" },
-  { code: "es", label: "Español" },
-];
-
-/**
- * Resolve a dot-separated key like "home.status.gsm" from a locale map.
- */
-function resolve(locale: string, key: string): string {
-  const parts = key.split(".");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let node: any = locales[locale] ?? locales.en;
-  for (const part of parts) {
-    if (node == null || typeof node !== "object") return locale === "en" ? key : resolve("en", key);
-    node = node[part];
-  }
-  if (typeof node === "string") return node;
-  // Fallback to English if the key is missing in the current locale
-  if (locale !== "en") return resolve("en", key);
-  return key;
-}
 
 /**
  * Interpolate `{name}` placeholders in a translated string.
  */
-function interpolate(
-  template: string,
-  vars?: Record<string, string | number>
-): string {
+function interpolate(template: string, vars?: TranslationVars): string {
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (_, k: string) =>
-    vars[k] != null ? String(vars[k]) : `{${k}}`
+    vars[k] != null ? String(vars[k]) : `{${k}}`,
   );
 }
 
-type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
-
 interface I18nContextValue {
-  locale: string;
+  locale: SupportedLocale;
   setLocale: (locale: string) => void;
   t: TranslateFn;
 }
@@ -69,24 +71,43 @@ export function I18nProvider({
   initialLocale?: string;
   children: ReactNode;
 }) {
-  const [locale, setLocaleState] = useState(
-    locales[initialLocale] ? initialLocale : "en"
+  const [locale, setLocaleState] = useState<SupportedLocale>(() =>
+    normalizeLocale(initialLocale),
   );
 
   const setLocale = useCallback((next: string) => {
-    if (locales[next]) {
-      setLocaleState(next);
+    const normalized = normalizeLocale(next);
+    if (LOCALE_CODES.includes(normalized)) {
+      setLocaleState(normalized);
     }
   }, []);
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = intlLocale(locale);
+    }
+  }, [locale]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const off = window.ipcRenderer?.on?.("settings.localeChanged", (_event, next) => {
+      if (typeof next === "string" && next.trim()) {
+        setLocaleState(normalizeLocale(next));
+      }
+    });
+    return () => {
+      off?.();
+    };
+  }, []);
+
   const tFn: TranslateFn = useCallback(
-    (key, vars) => interpolate(resolve(locale, key), vars),
-    [locale]
+    (key, vars) => interpolate(resolveMessage(locale, key), vars),
+    [locale],
   );
 
   const value = useMemo(
     () => ({ locale, setLocale, t: tFn }),
-    [locale, setLocale, tFn]
+    [locale, setLocale, tFn],
   );
 
   return createElement(I18nContext, { value }, children);
@@ -97,7 +118,7 @@ export function I18nProvider({
  *
  * ```tsx
  * const t = useTranslation();
- * t("home.status.connected")           // "Connected"
+ * t("home.status.connected")                        // "Connected"
  * t("home.status.processing", { words: "食べる" })  // "Processing: 食べる"
  * ```
  */
@@ -105,23 +126,45 @@ export function useTranslation(): TranslateFn {
   const ctx = useContext(I18nContext);
   if (!ctx) {
     // Fallback for usage outside provider (e.g. tests without provider)
-    return (key, vars) => interpolate(resolve("en", key), vars);
+    return (key, vars) => interpolate(resolveMessage("en", key), vars);
   }
   return ctx.t;
 }
 
-export function useLocale(): [string, (locale: string) => void] {
+/**
+ * Scoped translator hook for a single namespace with strict key type-checking.
+ *
+ * ```tsx
+ * const t = useNamespace("cardReview");
+ * t("save") // resolves "cardReview.save"
+ * ```
+ */
+export function useNamespace<N extends TranslationNamespace>(
+  namespace: N,
+): NamespaceTranslateFn<N> {
+  const translate = useTranslation();
+  return useCallback(
+    (key, vars) => translate(`${namespace}.${key}`, vars),
+    [translate, namespace],
+  );
+}
+
+export function useLocale(): [SupportedLocale, (locale: string) => void] {
   const ctx = useContext(I18nContext);
   if (!ctx) return ["en", () => {}];
   return [ctx.locale, ctx.setLocale];
 }
 
 /**
+ * Check whether a translation key exists (in the specified locale, or English if omitted).
+ */
+export function hasTranslation(key: string, locale?: string): boolean {
+  return hasMessage(key, locale);
+}
+
+/**
  * Standalone translate (outside React tree). Always uses English.
  */
-export function t(
-  key: string,
-  vars?: Record<string, string | number>
-): string {
-  return interpolate(resolve("en", key), vars);
+export function t(key: TranslationKeyInput, vars?: TranslationVars): string {
+  return interpolate(resolveMessage("en", key), vars);
 }

@@ -3,27 +3,51 @@
 (function (global) {
   "use strict";
 
+  const _t = (key, vars, fallback) => {
+    const i18n = global.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  };
+
   const checked = (id) => document.getElementById(id)?.checked === true;
   const value = (id) => document.getElementById(id)?.value;
-  const field = (id, label, help = "", options = {}) => ({ id, label, help, ...options });
+  const field = (id, enLabel, enHelp = "", options = {}) => ({
+    id,
+    labelKey: `home.fields.${id}.label`,
+    enLabel,
+    helpKey: enHelp ? options.helpKey || `home.fields.${id}.help` : "",
+    enHelp,
+    ...options,
+  });
+  const isLinux = window.gsmEnv?.platform === "linux";
   const sections = [
     {
       id: "activation",
-      title: "Interaction",
+      titleKey: "home.sections.activation.title",
+      enTitle: "Interaction",
       page: "interaction-mouse",
       fields: [
         field(
           "textHoverClickThrough",
           "Click through overlay text",
-          window.gsmEnv?.platform === "linux"
+          isLinux
             ? "Send clicks over game text directly to the game. Turn this off for hover lookups on Linux."
             : "Overlay text accepts clicks by default. Turn this on to send clicks to the game while keeping hover lookups.",
-          { inlineHelp: true },
+          {
+            inlineHelp: true,
+            helpKey: isLinux ? "home.fields.textHoverClickThrough.helpLinux" : "home.fields.textHoverClickThrough.help",
+          },
         ),
         field("manualMode", "Push to show", "Keep the overlay out of the way until you activate it."),
         field("manualModeType", "Activation", "", {
           when: () => checked("manualMode"),
-          optionLabels: { hold: "Hold to show", hybrid: "Hybrid · keep open during lookups", toggle: "Toggle to show" },
+          optionLabelSpecs: {
+            hold: ["home.fields.manualModeType.options.hold", "Hold to show"],
+            hybrid: ["home.fields.manualModeType.options.hybrid", "Hybrid · keep open during lookups"],
+            toggle: ["home.fields.manualModeType.options.toggle", "Toggle to show"],
+          },
         }),
         field(
           "showHotkey",
@@ -32,32 +56,48 @@
         ),
         field("manualModeInactiveBehavior", "When inactive", "", {
           when: () => checked("manualMode"),
-          optionLabels: { "hide-overlay": "Hide overlay", "disable-interaction": "Keep text visible" },
+          optionLabelSpecs: {
+            "hide-overlay": ["home.fields.manualModeInactiveBehavior.options.hide-overlay", "Hide overlay"],
+            "disable-interaction": [
+              "home.fields.manualModeInactiveBehavior.options.disable-interaction",
+              "Keep text visible",
+            ],
+          },
         }),
       ],
       links: [
-        ["interaction-mouse", "Mouse & text settings →"],
-        ["interaction-reveal", "Push to show settings →"],
+        ["interaction-mouse", "home.links.mouseAndText", "Mouse & text settings →"],
+        ["interaction-reveal", "home.links.pushToShow", "Push to show settings →"],
       ],
       warning: "manual",
     },
     {
       id: "capture",
-      title: "Capture source",
+      titleKey: "home.sections.capture.title",
+      enTitle: "Capture source",
       page: "capture-source",
       fields: [
-        field("reuse_ocr_positions", "Use GSM OCR text and positions",
-          "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text.", { inlineHelp: true }),
+        field(
+          "reuse_ocr_positions",
+          "Use GSM OCR text and positions",
+          "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text.",
+          { inlineHelp: true },
+        ),
         field("engine_v2", "Overlay scan engine"),
-        field("use_overlay_area_config", "Use saved overlay areas",
-          "Limit overlay text to the areas saved for this game. The OCR tab has separate areas for sentence capture.", { inlineHelp: true }),
+        field(
+          "use_overlay_area_config",
+          "Use saved overlay areas",
+          "Limit overlay text to the areas saved for this game. The OCR tab has separate areas for sentence capture.",
+          { inlineHelp: true },
+        ),
         field("monitor_to_capture", "Capture monitor"),
       ],
-      actions: [["selectOcrAreaButton", "Edit overlay OCR areas…"]],
+      actions: [["selectOcrAreaButton", "home.actions.editOcrAreas", "Edit overlay OCR areas…"]],
     },
     {
       id: "readings",
-      title: "Readings & display",
+      titleKey: "home.sections.readings.title",
+      enTitle: "Readings & display",
       page: "reading-readings",
       fields: [
         field("showFurigana", "Show furigana / pinyin"),
@@ -68,27 +108,31 @@
         field("showTextIndicators", "Subtle borders around captured text"),
       ],
       links: [
-        ["reading-readings", "Reading settings →"],
-        ["reading-indicators", "Display settings →"],
+        ["reading-readings", "home.links.readingSettings", "Reading settings →"],
+        ["reading-indicators", "home.links.displaySettings", "Display settings →"],
       ],
     },
     {
       id: "dictionary",
-      title: "Dictionary",
+      titleKey: "home.sections.dictionary.title",
+      enTitle: "Dictionary",
       page: "system-dictionary",
       fields: [
         field("dictionaryReaderSelection", "Lookup dictionary", "Changing readers restarts the overlay.", {
           inlineHelp: true,
         }),
       ],
-      actions: [["openDictionarySettings", "Yomitan Settings"]],
-      links: [["reading-jiten", "Jiten settings →"]],
+      actions: [["openDictionarySettings", "home.actions.openDictionarySettings", "Yomitan Settings"]],
+      links: [["reading-jiten", "home.links.jitenSettings", "Jiten settings →"]],
     },
   ].filter((section) => window.gsmEnv?.shell !== "tauri" || section.id !== "dictionary");
+
+  const getFieldLabel = (config) => _t(config.labelKey, null, config.enLabel);
+  const getFieldHelp = (config) => (config.helpKey ? _t(config.helpKey, null, config.enHelp) : "");
+
   const shortcuts = [];
-  const searchTerms = new Map(
-    sections.flatMap((section) => section.fields.map((config) => [config.id, `${config.label} ${config.help}`])),
-  );
+  const fieldConfigById = new Map(sections.flatMap((section) => section.fields.map((config) => [config.id, config])));
+  const localizedNodes = [];
   let rendered = false;
   let refreshPending = false;
 
@@ -99,9 +143,21 @@
     return el;
   }
 
+  function trackLocalized(el, key, fallback) {
+    el.textContent = _t(key, null, fallback);
+    localizedNodes.push({ el, key, fallback });
+    return el;
+  }
+
   function labelOptions(control, config) {
-    if (!config.optionLabels) return;
-    for (const option of control.options) option.textContent = config.optionLabels[option.value] || option.textContent;
+    if (!config.optionLabelSpecs) return;
+    for (const option of control.options) {
+      const spec = config.optionLabelSpecs[option.value];
+      if (spec) {
+        option.setAttribute("data-i18n", spec[0]);
+        option.textContent = _t(spec[0], null, spec[1]);
+      }
+    }
   }
 
   function makeField(config) {
@@ -119,24 +175,36 @@
     labelOptions(control, config);
     const label = element("label", "home-field");
     label.htmlFor = control.id;
-    const copy = element("span", "label-text", config.label);
-    if (config.help) {
-      const help = element("span", "home-field-help", config.help);
-      if (config.inlineHelp) help.dataset.helpInline = "";
-      help.id = `${control.id}-help`;
-      control.setAttribute("aria-describedby", help.id);
-      copy.append(help);
+    const copy = element("span", "label-text");
+    const titleNode = document.createTextNode(getFieldLabel(config));
+    copy.append(titleNode);
+    let helpEl = null;
+    if (config.helpKey) {
+      helpEl = element("span", "home-field-help", getFieldHelp(config));
+      if (config.inlineHelp) helpEl.dataset.helpInline = "";
+      helpEl.id = `${control.id}-help`;
+      control.setAttribute("aria-describedby", helpEl.id);
+      copy.append(helpEl);
     }
     label.append(copy, control);
-    shortcuts.push({ config, source, control, label, key: definition.key, options: source.innerHTML });
+    shortcuts.push({
+      config,
+      source,
+      control,
+      label,
+      titleNode,
+      helpEl,
+      key: definition.key,
+      options: source.innerHTML,
+    });
     return label;
   }
 
-  function link(page, text) {
-    const button = element("button", "home-detail-link", text);
+  function link(page, key, fallback) {
+    const button = element("button", "home-detail-link");
     button.type = "button";
     button.dataset.openPage = page;
-    return button;
+    return trackLocalized(button, key, fallback);
   }
 
   function makeSection(section) {
@@ -144,7 +212,7 @@
     card.dataset.tab = "overview";
     card.id = `home-section-${section.id}`;
     const header = element("div", "home-card-header");
-    const heading = element("h4", "", section.title);
+    const heading = trackLocalized(element("h4"), section.titleKey, section.enTitle);
     heading.id = `home-heading-${section.id}`;
     card.setAttribute("aria-labelledby", heading.id);
     header.append(heading);
@@ -159,16 +227,21 @@
       card.append(warning);
     }
     const footer = element("div", "home-card-actions");
-    for (const [id, title] of section.actions || []) {
-      const button = element("button", "home-action", title);
+    for (const [id, key, fallback] of section.actions || []) {
+      const button = element("button", "home-action");
       button.type = "button";
       button.dataset.homeAction = id;
-      if (id === "openDictionarySettings") button.dataset.dictionarySettingsLabel = "";
+      if (id === "openDictionarySettings") {
+        button.dataset.dictionarySettingsLabel = "";
+        button.textContent = _t(key, null, fallback);
+      } else {
+        trackLocalized(button, key, fallback);
+      }
       button.addEventListener("click", () => document.getElementById(id)?.click());
       footer.append(button);
     }
-    for (const [page, title] of section.links || []) footer.append(link(page, title));
-    if (!section.links) footer.append(link(section.page, "All settings →"));
+    for (const [page, key, fallback] of section.links || []) footer.append(link(page, key, fallback));
+    if (!section.links) footer.append(link(section.page, "home.links.allSettings", "All settings →"));
     card.append(footer);
     return card;
   }
@@ -179,7 +252,7 @@
     rendered = true;
     const context = element("div", "home-context");
     const profile = element("span", "home-profile");
-    profile.append(element("span", "", "Active Profile"));
+    profile.append(trackLocalized(element("span"), "home.activeProfile", "Active Profile"));
     const name = element("strong", "", "Default");
     name.id = "homeProfileName";
     profile.append(name);
@@ -187,17 +260,17 @@
     const status = element("span", "home-current-setup");
     status.id = "homeCurrentSetup";
     const actions = element("div", "home-primary-actions");
-    actions.append(link("system-profiles", "Manage Profiles →"));
+    actions.append(link("system-profiles", "home.links.manageProfiles", "Manage Profiles →"));
     context.append(status, actions);
     const presets = element("section", "setting-group home-presets");
     presets.dataset.tab = "overview";
     presets.id = "overlayPresetsGroup";
     const header = element("div", "home-presets-heading");
-    header.append(element("h4", "", "Quick Setup"));
+    header.append(trackLocalized(element("h4"), "home.quickSetup", "Quick Setup"));
     const modes = element("div", "preset-cards home-mode-cards");
     modes.id = "overlayPresetCards";
     const recipesRow = element("div", "home-recipes-row");
-    const recipesLabel = element("span", "home-recipes-heading", "Presets");
+    const recipesLabel = trackLocalized(element("span", "home-recipes-heading"), "home.presets", "Presets");
     const recipes = element("div", "home-recipe-cards");
     recipes.id = "overlayRecipeCards";
     recipesRow.append(recipesLabel, recipes);
@@ -231,6 +304,26 @@
     });
   }
 
+  function refreshLocale() {
+    if (!rendered) return;
+    for (const { el, key, fallback } of localizedNodes) {
+      el.textContent = _t(key, null, fallback);
+    }
+    for (const entry of shortcuts) {
+      entry.titleNode.textContent = getFieldLabel(entry.config);
+      if (entry.helpEl) entry.helpEl.textContent = getFieldHelp(entry.config);
+      if (entry.source.tagName === "SELECT") {
+        if (entry.source.innerHTML !== entry.options) {
+          entry.options = entry.source.innerHTML;
+          entry.control.replaceChildren(...Array.from(entry.source.options, (option) => option.cloneNode(true)));
+          entry.control.value = String(settingBindingState.get(entry.key) ?? entry.source.value);
+        }
+        labelOptions(entry.control, entry.config);
+      }
+    }
+    if (global.document?.getElementById("settingsHome")) refreshPresentation();
+  }
+
   function refreshPresentation() {
     for (const entry of shortcuts) {
       const { source, control, label, config } = entry;
@@ -248,8 +341,17 @@
     });
     document.getElementById("homeProfileName").textContent = overlayProfileState.currentGSMProfileName;
     const activation = checked("manualMode")
-      ? `${document.getElementById("home-manualModeType").selectedOptions[0]?.textContent || "Hold to show"} · ${value("showHotkey") || "Set a shortcut"}`
-      : "Overlay always available";
+      ? _t(
+          "home.manualSetupSummary",
+          {
+            mode:
+              document.getElementById("home-manualModeType").selectedOptions[0]?.textContent ||
+              _t("home.fields.manualModeType.options.hold", null, "Hold to show"),
+            hotkey: value("showHotkey") || _t("home.setShortcut", null, "Set a shortcut"),
+          },
+          "{mode} · {hotkey}",
+        )
+      : _t("home.overlayAlwaysAvailable", null, "Overlay always available");
     document.getElementById("homeCurrentSetup").textContent = activation;
     const warning = document.getElementById("homeManualWarning");
     const messages = [
@@ -261,13 +363,25 @@
       .filter((el) => el && el.style.display !== "none" && el.textContent);
     warning.textContent = messages
       .map((el) =>
-        el.textContent.startsWith("Electron hold mode")
-          ? "If holding the shortcut is unreliable in your game, choose Toggle instead."
+        el.dataset.warningKind === "electron-hold" || el.textContent.startsWith("Electron hold mode")
+          ? _t(
+              "home.electronHoldWarning",
+              null,
+              "If holding the shortcut is unreliable in your game, choose Toggle instead.",
+            )
           : el.textContent,
       )
       .join(" ");
     warning.hidden = !checked("manualMode") || !warning.textContent;
   }
 
-  global.GSMSettingsHome = { render, refresh, searchTermsFor: (id) => searchTerms.get(id) || "" };
+  function searchTermsFor(id) {
+    const config = fieldConfigById.get(id);
+    if (!config) return "";
+    const enTerms = `${config.enLabel} ${config.enHelp}`;
+    const locTerms = `${getFieldLabel(config)} ${getFieldHelp(config)}`;
+    return enTerms === locTerms ? enTerms : `${enTerms} ${locTerms}`;
+  }
+
+  global.GSMSettingsHome = { render, refresh, refreshLocale, searchTermsFor };
 })(window);

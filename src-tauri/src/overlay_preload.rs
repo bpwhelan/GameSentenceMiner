@@ -61,6 +61,7 @@ fn desktop_preload(token: &str, restrict_to_feed: bool) -> String {
         .replace("__GSM_RESTRICT_TO_FEED__", if restrict_to_feed { "true" } else { "false" })
         .replace("__GSM_WINDOW_TOKEN__", &token_json)
         .replace("__GSM_PLATFORM__", PRELOAD_PLATFORM_JSON)
+        .replace("__GSM_LOCALE__", &json!(crate::i18n::current_locale()).to_string())
         .replace("__GSM_DEV_ORIGIN__", &json!(dev_origin).to_string())
 }
 
@@ -214,6 +215,52 @@ pub fn overlay_simple_ipc_init_script(token: &str) -> String {
     )
 }
 
+/// Minimal initialization script for the built-in overlay TextFeed window.
+/// Preserves companion keyboard shortcuts and exposes only dictionary/evaluation
+/// IPC to the configured local TextFeed origin — never `desktop_call`,
+/// `desktop_clipboard`, `ipcRenderer`, or `require`.
+pub fn overlay_textfeed_init_script(token: &str, allowed_origin: &str) -> String {
+    let token_json = json!(token).to_string();
+    let origin_json = json!(allowed_origin).to_string();
+    let locale_json = json!(crate::i18n::current_locale()).to_string();
+    format!(
+        r#"(() => {{
+  if (window.top !== window) return;
+  const hasVisiblePopup = () => {{
+    for (const frame of document.querySelectorAll('iframe.yomitan-popup')) {{
+      const style = window.getComputedStyle(frame);
+      if (style.display !== 'none' && style.visibility !== 'hidden' && frame.getBoundingClientRect().width > 0) {{
+        return true;
+      }}
+    }}
+    return false;
+  }};
+  window.addEventListener('keydown', event => {{
+    if (event.key === 'Escape') {{
+      if (hasVisiblePopup()) return;
+      event.preventDefault();
+      window.__TAURI_INTERNALS__?.invoke('overlay_aux_hide').catch(() => {{}});
+    }} else if (event.altKey && event.key === 'ArrowLeft') {{ event.preventDefault(); history.back(); }}
+    else if (event.altKey && event.key === 'ArrowRight') {{ event.preventDefault(); history.forward(); }}
+    else if (event.key === 'F5' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'r')) {{ event.preventDefault(); location.reload(); }}
+  }}, true);
+  if (location.origin !== {origin_json}) return;
+  const token = {token_json};
+  const nativeInvoke = window.__TAURI_INTERNALS__?.invoke.bind(window.__TAURI_INTERNALS__);
+  if (!nativeInvoke) return;
+  const allowedCommands = new Set(['dictionary_call', 'evaluation_result', 'renderer_log']);
+  const invoke = (command, args) => {{
+    if (!allowedCommands.has(command)) return Promise.reject(Error('TextFeed pages cannot control the desktop.'));
+    return nativeInvoke(command, {{ ...args, token }});
+  }};
+  window.__GSM_INVOKE__ = invoke;
+  window.gsmEnv = {{ platform: {PRELOAD_PLATFORM_JSON}, shell: 'tauri', pythonBackend: false, locale: {locale_json} }};
+  window.__GSM_NATIVE_REPLY__ = (id, result, error) => invoke('evaluation_result', {{ id, result, error }});
+}})();
+"#
+    )
+}
+
 /// Context-isolated initialization script for `vn_guide_hud.html` (`window.vnGuide` only).
 pub fn overlay_vn_guide_hud_init_script(token: &str, overlay_root: &Path) -> String {
     let base = desktop_base_preload(token);
@@ -288,5 +335,14 @@ mod tests {
         let hud = overlay_vn_guide_hud_init_script("test-token", &root);
         assert!(hud.contains("vn-guide-state"));
         assert!(hud.contains("delete window.ipcRenderer"));
+
+        let textfeed = overlay_textfeed_init_script("tf-token", "http://localhost:7275");
+        assert!(textfeed.contains("dictionary_call"));
+        assert!(textfeed.contains("http://localhost:7275"));
+        assert!(textfeed.contains("tf-token"));
+        assert!(!textfeed.contains("desktop_call"));
+        assert!(!textfeed.contains("desktop_clipboard"));
+        assert!(!textfeed.contains("window.ipcRenderer"));
+        assert!(!textfeed.contains("window.require"));
     }
 }

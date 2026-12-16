@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "オーバーレイ設定",
+      "gsmOverlay": "GSM オーバーレイ",
+      "settingsControls": "設定・コントロール",
+      "manageDictionariesAppearanceAndLoo": "辞書、外観、辞書検索の動作を管理します",
+      "categories": "カテゴリ",
+      "settingsCategories": "設定カテゴリ",
+      "overlayGuide": "オーバーレイガイド",
+      "controllerGuide": "コントローラーガイド",
+      "overlaySettings2": "オーバーレイ設定",
+      "autoSaved": "自動保存済み",
+      "searchSettingsOrPress": "設定を検索、または / を押す…",
+      "searchAllOverlaySettings": "すべてのオーバーレイ設定を検索",
+      "quickFilterTopics": "クイックフィルタートピック",
+      "hotkeys": "ホットキー",
+      "furigana": "ふりがな",
+      "ocrArea": "OCR・範囲",
+      "jiten": "Jiten",
+      "stats": "統計",
+      "overviewPages": "概要ページ",
+      "noSettingsMatchYourSearchTryASetti": "検索条件に一致する設定がありません。設定名を入力するか、上のフィルタートピックをクリックしてください。"
+    },
+    "common": {
+      "clearSearch": "検索をクリア",
+      "controller": "コントローラー",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl はビジュアルノベルでテキストスキップを発動する可能性があります",
+      "jitenapiKey": "JitenAPI キー",
+      "pasteYourXApiKey": "X-Api-Key を貼り付け",
+      "experimental": "実験的",
+      "retry": "再試行",
+      "notTypicallyNeededOnWindows": "Windows では通常不要です",
+      "warningCtrlKeyMayInterfereWithGame": "警告: Ctrl キーはゲーム操作（テキストスキップ）と干渉する可能性があります",
+      "action": "アクション",
+      "keyboard": "キーボード",
+      "clickAndPressAControllerCombo": "クリックしてコントローラーの入力を押す",
+      "clickAndPressAKey": "クリックしてキーを押す",
+      "tokenFuriganaBackend": "トークン / ふりがなバックエンド",
+      "chooseWhetherTokenizationFuriganaU": "形態素解析とふりがなに共有 Sudachi 辞書、Yomitan ブリッジ、Yomitan API、JitenAPI、JPDB API のいずれを使うか選択します",
+      "sudachiSharedDictionary": "Sudachi（共有辞書）",
+      "yomitanBridgeOverlay": "Yomitan ブリッジ（オーバーレイ）",
+      "yomitanApiSetupRequired": "Yomitan API（セットアップが必要）",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Sudachi 辞書",
+      "chooseTheSharedSudachiDictionaryEd": "共有 Sudachi 辞書のエディションを選択し、下の「ダウンロード / 再試行」を実行します。Small は軽量版、Full は固有名詞をより多く収録します。",
+      "smallDefault": "Small（既定）",
+      "core": "Core",
+      "full": "Full",
+      "yomitanApiUrl": "Yomitan API URL",
+      "baseUrlForYomitanApiDefaultHttp127": "Yomitan API のベース URL（既定: http://127.0.0.1:19633）",
+      "yomitanScanLength": "Yomitan スキャン長",
+      "scanlengthSentToYomitanTokenizeHig": "Yomitan の /tokenize に送信する scanLength（大きくすると長い複合語を捉えやすくなります）",
+      "requiredForJitenRequestsStoredLoca": "Jiten へのリクエストに必要です。オーバーレイ設定にローカル保存されます。",
+      "jpdbApiKey": "JPDB API キー",
+      "requiredForJpdbParseApiStoredLocal": "JPDB 解析 API に必要です。オーバーレイ設定にローカル保存されます。",
+      "pasteYourBearerToken": "Bearer トークンを貼り付け",
+      "checking": "確認中...",
+      "inputTest": "入力テスト",
+      "topRight": "右上",
+      "topLeft": "左上",
+      "bottomRight": "右下",
+      "bottomLeft": "左下"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "ふりがな・ピンイン表示",
+      "readingLanguage": "読み仮名の言語",
+      "chooseJapaneseFuriganaOrChinesePin": "日本語のふりがな、または中国語のピンインを選択します。日本語は「システム → トークナイザー」のバックエンドを使用し、中国語はローカルで計算されます。",
+      "japaneseFurigana": "日本語（ふりがな）",
+      "chinesePinyin": "中国語（ピンイン）",
+      "enableFurigana": "ふりがなを有効にする",
+      "showFuriganaFor": "ふりがなを表示する対象",
+      "hideFuriganaOnKnownWordsUsingJiten": "Jiten Reader、JitenAPI、JPDB API、またはローカル語彙を使って既知の単語のふりがなを非表示にします。単語ステータスの参照元が有効でない場合はすべて表示します。",
+      "allWordsDefault": "すべての単語（既定）",
+      "unknownLearningWordsHideKnown": "未知・学習中の単語（既知を非表示）",
+      "newDueWords": "新規・復習予定の単語",
+      "newWordsOnly": "新規の単語のみ",
+      "highlightedWordsOnlyMatchJitenHigh": "ハイライトされた単語のみ（Jiten のハイライトに合わせる）",
+      "hideFuriganaOnStartupToggleWithHot": "起動時にふりがなを非表示（ホットキーで表示を切り替え）",
+      "hideFuriganaAfterSeconds0Disabled": "ふりがなを自動で隠す秒数（0 = 無効）",
+      "toggleFuriganaHotkey": "ふりがな表示切り替えホットキー",
+      "showOrHideReadingsOnTheOverlay": "オーバーレイ上の読み仮名の表示・非表示を切り替えます",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+F）。ビジュアルノベルでは Ctrl の使用を避けてください。",
+      "pinyinToneColors": "ピンイン声調カラー",
+      "colorCodePinyinByTone": "ピンインを声調ごとに色分けする",
+      "colorEachPinyinSyllableByItsToneCh": "各ピンイン音節を声調ごとに色分けします（中国語のみ）。フォントが小さくても声調を読みやすく保てます。",
+      "tone1HighLevelColor": "第1声（高平調）の色",
+      "tone2RisingColor": "第2声（上昇調）の色",
+      "tone3DippingColor": "第3声（降昇調）の色",
+      "tone4FallingColor": "第4声（下降調）の色",
+      "tone5NeutralColor": "第5声（軽声）の色",
+      "furiganaStyle": "ふりがなスタイル",
+      "sizeScale": "サイズ倍率",
+      "multiplierAppliedToTheDetectedText": "検出されたテキストの高さに掛ける倍率です。",
+      "yOffsetPx": "Y オフセット (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "漢字の上端を基準にふりがなを上下に動かします。",
+      "textColor": "文字色",
+      "outlineColor": "縁取り色",
+      "outlineWidthPx": "縁取り幅 (px)",
+      "fontFamily": "フォントファミリー",
+      "anyCssFontFamilyStringAvailableOnY": "お使いのシステムで利用可能な任意の CSS font-family 文字列を指定できます。",
+      "fontWeight": "フォントの太さ",
+      "k400Regular": "400 標準",
+      "k500Medium": "500 ミディアム",
+      "k600Semibold": "600 セミボールド",
+      "k700Bold": "700 ボールド",
+      "k800Extrabold": "800 エクストラボールド"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "Jiten Reader を有効にする",
+      "masterSwitchForTheJitenReaderDicti": "Jiten Reader 辞書拡張機能とオーバーレイ連携のマスタースイッチです。",
+      "requiredForJitenRequestsSharedWith": "Jiten へのリクエストに必要です。JitenAPI のトークナイザー / ふりがなバックエンドと共有されるため、ここで一度設定すれば反映されます。オーバーレイ設定にローカル保存されます。",
+      "jitenReaderSettings": "Jiten Reader 設定",
+      "configureJitenReaderPopupSettingsD": "Jiten Reader のポップアップ設定（デッキ、解析、評価など）を構成します。",
+      "openSettings": "設定を開く",
+      "overlayIntegration": "オーバーレイ連携",
+      "toAvoidUnnecessaryApiCallsSomeOper": "不要な API 呼び出しを避け、Jiten の API レート制限を守るため、一部の処理は意図的にスロットリングされています。",
+      "showJitenStyleTextHighlighting": "Jiten 風テキストハイライトを表示",
+      "highlightsOverlayTextBySrsStateJit": "Jiten Reader スタイルで SRS 状態に応じてオーバーレイテキストをハイライトします。一部のオプションは Jiten Reader 側で設定します。",
+      "highlightVerticalOffsetPx": "ハイライト縦方向オフセット (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "単語を基準に SRS ハイライトの下線を上下に動かします。",
+      "showJitenGraderButtonsAboveYomitan": "Yomitan ポップアップの上に Jiten 評価ボタンを表示",
+      "addsBlacklistNeverForgetReviewGrad": "Yomitan ポップアップの上部にブラックリスト / Never Forget / 復習評価ボタンを追加します。"
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "キャプチャ・ステータスインジケーター",
+      "showReadyIndicator": "「準備完了」インジケーターを表示",
+      "showTextIndicatorsSubtleBorder": "テキスト枠を表示（薄い枠線）",
+      "fadeTextIndicators": "テキスト枠をフェード",
+      "showTextHitboxesDebug": "テキスト当たり判定を表示（デバッグ）",
+      "outlineIndividualLookupAreasSomeLa": "個々の辞書検索エリアを枠線で表示します。一部の言語では単語単位のエリアになります。",
+      "showRecycledLineIndicator": "再表示行インジケーターを表示"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "オーバーレイ OCR 範囲",
+      "chooseWhereTheReadingOverlayCanSho": "現在のゲームで読み上げ・辞書オーバーレイがテキストを表示できる範囲を選択します。テキストフィードとセンテンスマイニング用のキャプチャ範囲は OCR タブ側で個別に管理されます。",
+      "useSavedOverlayAreas": "保存済みオーバーレイ範囲を使用",
+      "appliesToOverlayScansAndReusedText": "オーバーレイスキャンと再利用されたテキスト位置に適用されます。範囲が未設定の場合は画面全体が対象になります。",
+      "editOverlayOcrAreas": "オーバーレイ OCR 範囲を編集…",
+      "ocrCaptureSource": "OCR / キャプチャ元",
+      "storedWithYourActiveGsmProfile": "アクティブな GSM プロファイルに保存されます。",
+      "useGsmOcrTextAndPositions": "GSM OCR のテキストと位置を使用",
+      "showTextFoundInTheOcrTabsCaptureAr": "OCR タブのキャプチャ範囲で見つかったテキストを表示します。追加のテキストをスキャンしたい場合はオフにしてください。表示可能な範囲は引き続きオーバーレイ OCR 範囲で制限されます。",
+      "overlayScanEngine": "オーバーレイスキャンエンジン",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR（日本語のみ・実験的）",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR（横書き日本語）",
+      "vocrLineDetectorGoogleLens": "VOCR 行検出 → Google Lens",
+      "vocrModelSize": "VOCR モデルサイズ",
+      "small082Mb": "Small · 0.82 MB",
+      "normal119MbDefault": "Normal · 1.19 MB（既定）",
+      "large248Mb": "Large · 2.48 MB",
+      "sharedByMainAndOverlayOcrAcrossAll": "すべてのプロファイルのメイン OCR とオーバーレイ OCR で共有されます。必要に応じて一度だけダウンロードされ、次のスキャンから適用されます。",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR は初回使用時にランタイムとモデルを自動ダウンロードします。ビルドツールは不要です。モデルの重みは非商用利用限定です。",
+      "meikiocrDetectorModel": "MeikiOCR 検出モデル",
+      "small320192Faster": "Small · 320×192（高速）",
+      "large960544Default": "Large · 960×544（既定）",
+      "smallScansFasterButMayMissSmallTex": "Small はスキャンが高速ですが、小さい文字を見逃す場合があります。認識モデルは共通です。プロファイル間でメイン OCR とオーバーレイ OCR に共有され、次のスキャンから適用されます。",
+      "findsTextLinesLocallyWithThe52KbVo": "52 KB の VOCR 検出器でローカルに行を検出し、その領域だけを Google Lens に送信します。テキストのない画面では Lens をスキップします。検出器を実行できない場合は GRAD にフォールバックします。",
+      "monitorToCapture": "キャプチャ対象モニター",
+      "monitor1": "モニター 1",
+      "overlayOcrCaptureScale": "オーバーレイ OCR キャプチャ倍率 (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "値を下げると OCR が高速化します。小さい文字には 100% を使用してください。",
+      "textAppearsInstantly": "テキストが即座に表示される",
+      "runOnlyTheFirstOverlayOcrScanInste": "テキストが安定するまで再試行せず、最初のオーバーレイ OCR スキャンのみを実行します。全文が一瞬で表示される場合のみ有効にしてください。文字が順次表示される場合、スキャン後に現れた文字を Yomitan で検索できなくなることがあります。",
+      "aggressiveOcrRetries": "積極的な OCR 再試行",
+      "retryAlmostImmediatelyWhileTextIsC": "テキストが明らかに伸びている間はほぼ即座に再試行し、変化が不確かな場合は待機時間を徐々に延ばします。既定ではオフで、「テキストが即座に表示される」がオフのときに適用されます。",
+      "scanOnOverlayActivation": "オーバーレイ起動時にスキャン",
+      "runAFreshOverlayScanWhenEnteringPu": "「押している間だけ表示」やコントローラーナビゲーションに入ったとき、またはメインテキストボックスを開き直したときに新しくオーバーレイスキャンを実行します。"
+    },
+    "captureScanning": {
+      "periodicScanning": "定期スキャン",
+      "enablePeriodicScanning": "定期スキャンを有効にする",
+      "scanIntervalSeconds": "スキャン間隔（秒）",
+      "onlyScanWhenTheCursorMovesOverTheG": "カーソルがゲーム上で動いたときのみスキャン",
+      "addScannedLinesToTheTextLogMiningS": "スキャンした行をテキストログに追加（マイニング / 統計）"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "OCR テキストの表示管理",
+      "checkWhetherTheLastOcrTextIsStillV": "前回の OCR テキストがまだ表示されているか確認",
+      "comparesTheTightlyCroppedLastSentT": "最後に送信されたテキストの最小切り抜き領域をバックグラウンドで比較し、テキストが移動したり消えたりしたときに古いテキストを消去または更新します。",
+      "removeNotationJitenHighlightsFurig": "注記を削除（Jiten ハイライト、ふりがな、インジケーター）",
+      "invalidateTextForLookups": "辞書検索用のテキストを無効化"
+    },
+    "captureAlignment": {
+      "textOffset": "テキストオフセット",
+      "xOffset": "X オフセット (%)",
+      "yOffset": "Y オフセット (%)",
+      "calibrateResetOffset": "オフセットの調整 / リセット",
+      "opensAFullScreenHelperThatShowsThe": "最新の OCR テキストを表示する全画面ヘルパーを開き、矢印キーで 1px 単位の微調整を行って新しいオフセットを保存します。「リセット」で両方のオフセットを 0 に戻します。",
+      "calibrate": "調整",
+      "reset": "リセット"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "レガシー / 詳細キャプチャオプション",
+      "periodicScanRatio": "定期スキャン比率",
+      "advancedPeriodicScanTuningLeaveAtT": "定期スキャンの詳細な調整値です。特に指示がない限り既定値 (0.9) のままにしてください。"
+    },
+    "interactionMouse": {
+      "mouseText": "マウス・テキスト",
+      "hideTextCoveredByOtherWindows": "他のウィンドウに隠れたテキストを非表示",
+      "onWindowsHideLookupBoxesReadingInd": "Windows では、別のウィンドウがゲームと重なっている部分の検索ボックス、読みインジケーター、オーバーレイ HUD 要素を非表示にします。",
+      "recentWindowsCoveringText": "最近テキストと重なったウィンドウ",
+      "noWindowsHaveCoveredTextThisSessio": "このセッションでテキストと重なったウィンドウはありません。",
+      "windowsToIgnoreWhenCheckingCoverag": "重なり判定から除外するウィンドウ",
+      "ignoreARecentWindowAboveOrEnterOne": "上の最近重なったウィンドウを無視するか、1行に1つずつ実行ファイル名または class:WindowClass を入力します。行を削除すると再び判定対象になります。すべてのプロファイルに適用されます。",
+      "clickThroughOverlayText": "オーバーレイテキストをクリック透過",
+      "inAutomaticModeSendClicksOverTextT": "自動モードでテキスト上のクリックをゲーム側へ透過します。Linux でホバー検索を使う場合はオフのままにしてください。辞書が閉じている間、テキスト外のクリックはゲームへ送られます。",
+      "toggleClickThroughHotkey": "クリック透過切り替えホットキー",
+      "toggleClickingThroughOverlayTextOn": "オーバーレイテキストのクリック透過をオン / オフで切り替えます",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+Shift+C）。ビジュアルノベルでは Ctrl の使用を避けてください。"
+    },
+    "interactionReveal": {
+      "recommendationPopups": "推奨ポップアップ",
+      "thesePreferencesApplyToAllGamesAnd": "これらの設定はすべてのゲームとオーバーレイプロファイルに適用されます。",
+      "showPushToShowRecommendation": "「押している間だけ表示」の推奨を表示",
+      "suggestPushToShowWhenAGameHidesThe": "ゲームがマウスカーソルを非表示にするとき、「押している間だけ表示」を提案します。",
+      "showExclusiveFullscreenWarning": "排他フルスクリーンの警告を表示",
+      "suggestBorderlessFullscreenOrWindo": "排他フルスクリーンのゲームに対して、ボーダーレスフルスクリーンまたはウィンドウモードを提案します。",
+      "exclusiveFullscreenCompatibility": "排他フルスクリーン互換性",
+      "freezeGameFrameBehindOverlayExclus": "オーバーレイ背後のゲーム画面を固定（排他フルスクリーン）",
+      "forExclusiveFullscreenGamesEGResid": "オーバーレイがフォーカスを奪うと画面が消えてしまう排他フルスクリーンゲーム（例: Resident Evil 7）向けです。モニター全体の最新スナップショットを取得してオーバーレイ背後に描画し、最後のゲーム画面上で辞書検索できるようにします。ちらつく場合があります。"
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "グローバルショートカット",
+      "routeAllHotkeysThroughInputServer": "すべてのホットキーを入力サーバー経由で処理",
+      "forGamesEGSkyrimWhereNormalGlobalH": "通常のグローバルホットキーが反応しないゲーム（例: Skyrim）向けです。すべてのホットキーに GSM の低レベルキーボード・マウスフックを使用します。F13–F24 および Mouse4/Mouse5 の割り当ても有効になります。",
+      "toggleWindowHotkey": "ウィンドウ切り替えホットキー",
+      "showHideFloatingOverlayBox": "フローティングオーバーレイボックスの表示 / 非表示",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+Shift+H）",
+      "minimizeHotkey": "最小化ホットキー",
+      "minimizeRestoreOverlayWindow": "オーバーレイウィンドウの最小化 / 復元",
+      "clickAndPressYourDesiredShortcutEG2": "クリックして希望のショートカットを押してください（例: Alt+Shift+J）",
+      "openSettingsForTheSelectedDictiona": "選択中の辞書リーダーの設定を開きます",
+      "clickAndPressYourDesiredShortcutEG3": "クリックして希望のショートカットを押してください（例: Alt+Shift+Y）",
+      "overlaySettingsHotkey": "オーバーレイ設定ホットキー",
+      "openOverlaySettingsThisWindow": "オーバーレイ設定（このウィンドウ）を開きます",
+      "clickAndPressYourDesiredShortcutEG4": "クリックして希望のショートカットを押してください（例: Alt+Shift+S）"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "起動・ウィンドウ動作",
+      "openSettingsOnStartup": "起動時に設定を開く",
+      "hideOverlayOnStartup": "起動時にオーバーレイを非表示",
+      "showMainBoxOnStartup": "起動時にメインボックスを表示",
+      "debug": "デバッグ",
+      "floatingWindowFontSize": "フローティングウィンドウのフォントサイズ",
+      "textSizeForTheFloatingMainBoxInPix": "フローティングメインボックスの文字サイズ（ピクセル単位）です。",
+      "focusOverlayOnYomitanLookup": "Yomitan 検索時にオーバーレイへフォーカス",
+      "bringTheOverlayToTheForegroundWhil": "Yomitan ポップアップが開いている間オーバーレイを最前面に表示し、閉じたら元の透過状態に戻します。",
+      "closeDictionaryPopupAfterAddingANo": "ノート追加後に辞書ポップアップを閉じる",
+      "closeThePopupAfterASuccessfulAnkiS": "マウス・キーボード・コントローラーでのマイニングを含め、Anki への保存が成功した後にポップアップを閉じます。既定ではオフです。保存に失敗した場合は再試行できるようポップアップを開いたままにします。",
+      "autoMinimizeAfterInactivityMinutes": "無操作で自動最小化（分、0 = 無効）"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "ゲームパッドナビゲーション",
+      "enableGamepadNavigation": "ゲームパッドナビゲーションを有効にする",
+      "useControllerToNavigateTextAndTrig": "コントローラーでテキストを選択し、Yomitan 辞書検索を実行します",
+      "controllerNavigationIsOffEnableItT": "コントローラーナビゲーションはオフです。設定を編集するには有効にしてください。",
+      "activationMethods": "起動方法",
+      "activationMode": "起動モード",
+      "howToActivateGamepadTextNavigation": "ゲームパッドのテキストナビゲーションを起動する方法",
+      "modifierHoldButtonDpad": "修飾（ボタン長押し + D-pad）",
+      "togglePressToEnterExitMode": "切り替え（押してモード開始 / 終了）",
+      "enableControllerActivation": "コントローラーでの起動を有効にする",
+      "enableModifierToggleControllerButt": "ナビゲーション起動用の修飾 / 切り替えコントローラーボタンを有効にします（ナビゲーション中は D-pad や他の操作も引き続き使用できます）",
+      "enableKeyboardHotkey": "キーボードホットキーを有効にする",
+      "allowKeyboardHotkeyToToggleNavigat": "キーボードホットキーでナビゲーションモードを切り替えられるようにします",
+      "keyboardToggleHotkey": "キーボード切り替えホットキー",
+      "keyboardShortcutToToggleGamepadNav": "ゲームパッドナビゲーションモードを切り替えるキーボードショートカット",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+G）。ビジュアルノベルでは Ctrl の使用を避けてください。"
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "起動と選択",
+      "clickAnyBindingSlotToCaptureAContr": "割り当て欄をクリックしてコントローラーの入力またはキーボードキーを記録します。Backspace / Delete で無効化、Esc でキャンセルできます。",
+      "modifierButton": "修飾ボタン",
+      "holdThisButtonWhileUsingDpadToNavi": "このボタンを押しながら D-pad で移動します（修飾モードのみ）",
+      "toggleButton": "切り替えボタン",
+      "pressToEnterExitNavigationModeTogg": "押してナビゲーションモードを開始 / 終了します（切り替えモードのみ）",
+      "confirmButton": "決定ボタン",
+      "pressToConfirmSelectionForYomitanL": "押して Yomitan 検索の選択を確定します（自動確定が有効な場合は任意）。Yomitan でマイニングする際のボタンも兼ねます。",
+      "cancelButton": "キャンセルボタン",
+      "pressToHideYomitanLookupWindow": "押して Yomitan 検索ウィンドウを閉じます。",
+      "gameInput": "ゲーム入力",
+      "forwardEnterButton": "Enter 転送ボタン",
+      "sendEnterToTheCurrentGsmTargetWind": "現在の GSM 対象ウィンドウに Enter を送信します",
+      "forwardSpaceButton": "Space 転送ボタン",
+      "sendSpaceToTheCurrentGsmTargetWind": "現在の GSM 対象ウィンドウに Space を送信します（テキスト送り）",
+      "forwardCtrlButton": "Ctrl 転送ボタン",
+      "sendCtrlToTheCurrentGsmTargetWindo": "現在の GSM 対象ウィンドウに Ctrl を送信します（多くの VN でスキップ）",
+      "forwardEscapeButton": "Esc 転送ボタン",
+      "sendEscapeToTheCurrentGsmTargetWin": "現在の GSM 対象ウィンドウに Esc を送信します（メニュー / 戻る）",
+      "forwardClickButton": "クリック転送ボタン",
+      "leftClickTheTopLeftCornerOfTheCurr": "現在の GSM 対象ウィンドウの左上隅を左クリックします",
+      "overlayActions": "オーバーレイアクション",
+      "manualOverlayScanButton": "手動オーバーレイスキャンボタン",
+      "triggerTheSameScanAsGsmsManualOver": "GSM の手動オーバーレイスキャンホットキーと同じスキャンを実行します",
+      "translationButton": "翻訳ボタン",
+      "requestAnLlmTranslationOrToggleIts": "「ウィジェット・ツール → 翻訳」のホットキーと同様に、LLM 翻訳をリクエストするか表示を切り替えます。ナビゲーションモードに入らずに動作します。",
+      "pauseButton": "一時停止ボタン",
+      "whileNavigatingPauseTheTextSourceS": "ナビゲーション中にテキスト取得を一時停止し、落ち着いて辞書検索できるようにします。もう一度押すと再開します。ナビゲーションの起動自体には影響しません。",
+      "dictionaryAndMining": "辞書とマイニング",
+      "nextYomitanEntryButton": "次の Yomitan 項目ボタン",
+      "whileTheYomitanPopupIsOpenMoveToTh": "Yomitan ポップアップ表示中に一覧の次の項目へ移動します",
+      "previousYomitanEntryButton": "前の Yomitan 項目ボタン",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "Yomitan ポップアップ表示中に一覧の前の項目へ移動します",
+      "previousNewI1JitenWord": "前の新規 / i+1 Jiten 単語",
+      "whileNavigatingJumpToThePreviousNe": "ナビゲーション中に前の新規または i+1 の Jiten 単語へジャンプします（例: LB に割り当て）",
+      "nextNewI1JitenWord": "次の新規 / i+1 Jiten 単語",
+      "whileNavigatingJumpToTheNextNewOrI": "ナビゲーション中に次の新規または i+1 の Jiten 単語へジャンプします（例: RB に割り当て）",
+      "theseWordJumpsNeedJitenReaderHighl": "これらの単語ジャンプには Jiten Reader のハイライトが必要で、「端での左右移動」設定に従います。一致する単語がない場合、選択位置は動きません。",
+      "tokenModeToggle": "トークンモード切り替え",
+      "pressToSwitchBetweenCharacterAndTo": "押して文字単位とトークン単位のナビゲーションを切り替えます",
+      "mineButton": "マイニングボタン",
+      "pressToMineTheCurrentYomitanEntry": "押して現在の Yomitan 項目をマイニングします",
+      "navigationBindings": "ナビゲーション割り当て",
+      "clickAControllerFieldPressAnInputO": "コントローラー欄をクリックし、入力または同時押しをして離すと保存されます。汎用コントローラーでは番号付きボタンが表示されることがあります。未割り当ての軸方向も割り当て可能です。",
+      "direction": "方向",
+      "navigateUp": "上へ移動",
+      "moveToThePreviousTextBlock": "前のテキストブロックへ移動",
+      "navigateDown": "下へ移動",
+      "moveToTheNextTextBlock": "次のテキストブロックへ移動",
+      "navigateLeft": "左へ移動",
+      "moveCursorLeft": "カーソルを左へ移動",
+      "navigateRight": "右へ移動",
+      "moveCursorRight": "カーソルを右へ移動"
+    },
+    "gamepadNavigation": {
+      "textSelection": "テキスト選択",
+      "tokenNavigationMode": "トークンナビゲーションモード",
+      "navigateByTokenizerWordUnitsInstea": "1文字単位ではなくトークナイザーの単語単位で移動します。ナビゲーション中に「トークンモード切り替え」割り当てでモードを切り替えられます。",
+      "autoConfirmSelection": "選択を自動確定",
+      "automaticallyTriggerYomitanLookupW": "ゲームパッドでカーソルを動かしたときに自動で Yomitan 検索を実行します",
+      "focusOverlayOnEntry": "開始時にオーバーレイへフォーカス",
+      "bringTheOverlayWindowToTheForegrou": "ゲームパッドナビゲーション開始時にオーバーレイウィンドウを最前面に表示します",
+      "overlayVisibility": "オーバーレイ表示",
+      "showTokenCharacterMode": "トークン / 文字モードを表示",
+      "showTheNavigationModeIndicatorWhil": "ゲームパッドナビゲーション中にナビゲーションモード表示を出します",
+      "showNavigationStatus": "ナビゲーション状態を表示",
+      "showTheBottomGamepadStatusLineWhil": "ナビゲーション中に画面下部のゲームパッドステータス行を表示します",
+      "navigationRepeat": "ナビゲーションリピート",
+      "navigationRepeatDelayMs": "ナビゲーションリピート遅延 (ms)",
+      "initialDelayBeforeNavigationRepeat": "方向入力を押し続けたときにリピートが始まるまでの初期遅延",
+      "navigationRepeatRateMs": "ナビゲーションリピート間隔 (ms)",
+      "speedOfRepeatedNavigationWhenHoldi": "方向入力を押し続けたときの連続移動の速さ"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "ナビゲーション実験機能",
+      "mixTheseOptionsUsingYourExistingBu": "既存のボタンのままこれらのオプションを組み合わせられます。既定値では従来のナビゲーション動作を保ちます。会話には文頭ジャンプ、メニューには空間的なブロック移動と最近接位置からの開始を試してみてください。",
+      "holdDirection": "方向の長押し",
+      "tapsKeepTheCurrentCharacterWordSte": "短押しでは現在の文字 / 単語ステップを維持します。リピート遅延後、左右方向は選択したジャンプを使用します。加速はすべての方向に適用され、1.2秒のリピート後に 50 ms 間隔に達します。",
+      "normalRepeatDefault": "通常リピート（既定）",
+      "acceleratingRepeat": "加速リピート",
+      "jumpToSentenceStarts": "文頭にジャンプ",
+      "jumpToNewJitenWords": "新規 Jiten 単語にジャンプ",
+      "jumpToHighlightedJitenWords": "ハイライトされた Jiten 単語にジャンプ",
+      "jumpToADifferentJitenStatus": "異なる Jiten ステータスにジャンプ",
+      "jitenJumpsNeedJitenReaderHighlight": "Jiten ジャンプには Jiten Reader のハイライトが必要で、現在の解析結果を再利用します。一致する対象がない場合は通常移動を行います。文ジャンプは句読点を使用するため、略語などが文の区切りとして扱われる場合があります。",
+      "leftRightAtAnEdge": "端での左右移動",
+      "chooseWhereHorizontalMovementWraps": "横移動の折り返し範囲を選択します。長押しの文 / Jiten ジャンプの範囲も制限されますが、上下移動では引き続き行やブロック外へ移動できます。",
+      "continueToOtherBlocksDefault": "他のブロックへ続けて移動（既定）",
+      "wrapWithinTheCurrentLine": "現在の行内で折り返す",
+      "wrapWithinTheCurrentBlock": "現在のブロック内で折り返す",
+      "upDownMovement": "上下移動",
+      "directHoppingSkipsLinesSpatialHopp": "直接移動は行を飛ばします。空間移動は同じ列を優先して上下の近いブロックを選び、画面端で停止します。",
+      "linesThenBlocksDefault": "行、次にブロック（既定）",
+      "wholeBlocksInReadingOrder": "読み順でブロック単位移動",
+      "nearestBlockAboveBelow": "上下の最も近いブロック",
+      "startingPosition": "開始位置",
+      "onActivationAndEntryIntoAnotherBlo": "起動時および別ブロックへ入った際の開始位置です。「最初の新規 Jiten 単語」は最初の未知語から開始し、テキストが変わっていなければ前回のカーソル位置を再開します。Jiten が解析中の場合は先頭から開始し、まだ移動していなければ結果到着時にジャンプします。「前の位置に最も近い地点」はブロック移動時に直前までいた位置を基準にします。",
+      "resumeOnActivationBlockStartOnEntr": "起動時は再開、ブロック移動時は先頭（既定）",
+      "startOfBlock": "ブロックの先頭",
+      "middleOfBlock": "ブロックの中央",
+      "firstNewJitenWord": "最初の新規 Jiten 単語",
+      "nearestPointToPreviousPosition": "前の位置に最も近い地点",
+      "leftStickSpeedCurve": "左スティック速度カーブ",
+      "gentleTiltGivesFinerCursorControlF": "軽く倒すと細かいカーソル操作ができ、最大まで倒すと2倍の速さで動きます。左スティックでの自由なカーソル移動はそのまま使えます。",
+      "blockJumpTrail": "ブロック移動トレイル",
+      "aShortLightStreakConnectsTheOldAnd": "ブロックを切り替える際、移動前と移動後のカーソル位置を短い光の軌跡で結びます。OS の視差効果を減らす設定を尊重します。"
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "入力サーバー設定",
+      "listenForXinputControllers": "XInput コントローラーを監視",
+      "listenToXboxControllersAndXinputEm": "Xbox コントローラーや XInput エミュレーターを監視します。既定では有効です。GSM 全体で XInput 入力を止めるにはオフにしてください。",
+      "enableExtendedControllerSupportDir": "拡張コントローラーサポートを有効にする（DirectInput / SDL）",
+      "optInToNativeSwitchPlaystationAndG": "Switch、PlayStation、汎用 DirectInput コントローラーのネイティブ対応を有効にします。従来の XInput 経路を保つため既定ではオフです。コントローラーエミュレーターを使っている場合は、物理と仮想の両方を検出しないようオフのままにしてください。",
+      "restartGsmAfterChangingEitherListe": "いずれかのリスナー設定を変更した後は GSM を再起動してください。これらの設定は GSM 全体とすべてのゲームプロファイルに適用されます。両方オフにするとコントローラー監視が停止します（キーボードナビゲーションは引き続き利用可能）。",
+      "serverPort": "サーバーポート",
+      "portForTheRustGamepadWebsocketServ": "Rust ゲームパッド WebSocket サーバーのポート（既定: 7276）",
+      "serverStatus": "サーバーステータス",
+      "connectionStatusToTheRustGamepadSe": "Rust ゲームパッドサーバーへの接続状態",
+      "controllers": "コントローラー",
+      "gamepadStatus": "ゲームパッドステータス",
+      "showsConnectedControllerS": "接続中のコントローラーを表示します",
+      "detectedDevices": "検出されたデバイス",
+      "ignoredDevices": "無視されたデバイス",
+      "logsHumanReadableButtonsAxesForThe": "最初に接続されたコントローラーのボタン / 軸を分かりやすい形式でログ出力します",
+      "startTest": "テスト開始",
+      "idle": "待機中",
+      "inputConsole": "入力コンソール",
+      "clear": "クリア",
+      "noInputEventsYet": "入力イベントはまだありません。"
+    },
+    "gamepadQuickActions": {
+      "quickActions": "クイックアクション",
+      "whileControllerNavigationIsActiveP": "コントローラーナビゲーション中に Start を押すとショートカットメニューが開きます。D-pad または左右のスティックで移動し、決定ボタンで選択、キャンセルで戻ります。キーボードナビゲーション中も Tab で同じメニューを使えます。",
+      "openCloseQuickActions": "クイックアクションを開く / 閉じる",
+      "selectTheButtonsToIncludeMoveEnabl": "含めるボタンを選択します。有効なショートカットを上下に移動してメニューを並べ替えられます。「翻訳・解説」にはテキストフィードの解説オプションがすべて含まれますが、個別に直接追加することもできます。",
+      "customAiQuestion": "カスタム AI 質問",
+      "savedHereSoYouCanAskItFromTheContr": "ここに保存しておくと、文字入力なしでコントローラーから質問できます。"
+    },
+    "toolsStats": {
+      "liveStats": "ライブ統計",
+      "enableLiveStats": "ライブ統計を有効にする",
+      "showsLiveReadingStatsForTheSelecte": "選択した期間のライブ読書統計をオーバーレイに表示します。",
+      "statsPeriod": "統計期間",
+      "statsFollowTheActiveGameSessionRes": "統計はアクティブなゲームに追従します。「セッション」はゲーム変更や休憩後にリセットされます。「今日」は統計の日付切り替え設定（既定は午前4時）に基づき、セッションや再起動をまたいで各ゲームの1日の合計を保持します。",
+      "session": "セッション",
+      "today": "今日",
+      "showGoals": "目標を表示",
+      "showsTheGoalsYouPickBelowInTheLive": "下で選んだ目標をライブ統計ウィジェットに表示します。",
+      "hideCompletedGoals": "達成済みの目標を非表示",
+      "removesEachGoalFromTheLiveStatsWid": "選択した「今日」または「全体」の目標を達成すると、ライブ統計ウィジェットからその目標を非表示にします。",
+      "hideWhenTextOverlaps": "テキストと重なるときは非表示",
+      "temporarilyHidesTheLiveStatsWidget": "受信したオーバーレイテキストが重なるとライブ統計ウィジェットを一時的に隠します。重ならない次のテキストが来ると再表示されます。",
+      "toggleStatsGoalsHotkey": "統計 / 目標の表示切り替えホットキー",
+      "cyclesVisibleLiveOverlayPartsStats": "ライブオーバーレイの表示内容を「統計のみ → 目標のみ → 非表示 → すべて表示」の順で切り替えます。",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+Shift+L）。ビジュアルノベルでは Ctrl の使用を避けてください。",
+      "goalsToShow": "表示する目標",
+      "refreshGoals": "目標を更新",
+      "loadingGoals": "目標を読み込み中…",
+      "displayMode": "表示モード",
+      "chooseWhetherStatsStayVisibleOrApp": "統計を常に表示するか、更新直後だけ一時表示するかを選択します。",
+      "showBrieflyAfterUpdates": "更新後に一時表示",
+      "alwaysShow": "常に表示",
+      "layout": "レイアウト",
+      "oneLineModeKeepsSelectedStatsInACo": "1行モードでは選択した統計をコンパクトな横1列にまとめます。",
+      "stacked": "縦並び",
+      "oneLine": "1行",
+      "hideAfterSeconds": "非表示にするまでの秒数",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "一時表示モードでのみ使用されます。0 にすると初回更新後も表示し続けます。",
+      "position": "表示位置",
+      "activeWindowUsesTheDetectedGameWin": "「アクティブなゲームウィンドウ」は検出されたゲームウィンドウの座標が利用できる場合に使用します。",
+      "activeGameWindow": "アクティブなゲームウィンドウ",
+      "overlayMonitor": "オーバーレイモニター",
+      "corner": "配置する角",
+      "chooseWhichCornerOfTheGameWindowOr": "ライブ統計をゲームウィンドウ（またはオーバーレイモニター）のどの角に固定するか選択します。",
+      "scaleSizeWithWindow": "ウィンドウに合わせてサイズを調整",
+      "shrinkLiveStatsProportionallyOnSma": "小さいウィンドウではライブ統計を比率に合わせて縮小します（2560×1440 以上で等倍表示）。",
+      "fields": "表示項目",
+      "charactersPerHour": "文字数/時間",
+      "totalCharacters": "合計文字数",
+      "activeReadingTime": "実質読書時間",
+      "rawTime": "総経過時間",
+      "cardsMined": "マイニング済みカード"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "ポモドーロ",
+      "enablePomodoro": "ポモドーロを有効にする",
+      "showsAWorkBreakCountdownInTheLiveS": "ライブ統計ウィジェットに作業 / 休憩のカウントダウンを表示します。操作はトレイ（ポモドーロメニュー）から行えます。",
+      "workMinutes": "作業時間（分）",
+      "breakMinutes": "休憩時間（分）",
+      "autoStartWithReadingSession": "読書セッションと自動開始",
+      "startsAWorkBlockAutomaticallyWhenA": "読書セッションが始まると自動的に作業タイマーを開始します。"
+    },
+    "toolsTextfeed": {
+      "textfeed": "テキストフィード",
+      "textfeedHotkey": "テキストフィードホットキー",
+      "toggleTheTextfeedWindowAScrollable": "テキストフィードウィンドウ（最近の行をスクロールして読み返したりコピーしたりできる一覧）の表示を切り替えます。オーバーレイで特に便利なショートカットの1つです。",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+Shift+R）。ビジュアルノベルでは Ctrl の使用を避けてください。",
+      "textfeedUrl": "テキストフィード URL",
+      "automaticallySyncedFromGsmsSingleP": "GSM の単一ポートテキストフッカー設定から自動同期されます。"
+    },
+    "toolsGuide": {
+      "vnGuide": "VN ガイド",
+      "followARouteFromKanjieatersVnGuide": "kanjieater 氏の VN-Guide、GitHub フォーク、またはローカルの攻略フォルダを使って画面左上でルートをたどれます。現在のステップのみが表示されます。ガイドはローカルにキャッシュされ、起動時と1時間ごとに更新を確認します。更新は手動で再読み込みするまで反映されません。すべてのソースは同じ VN-Guide 形式である必要があります。ゲームテキストは PC 外に送信されません。ガイド・ルート・有効設定は OBS シーンごとに保存され、外観とショートカットはオーバーレイプロファイル設定に従います。",
+      "enableVnGuide": "VN ガイドを有効にする",
+      "catalogueSource": "カタログソース",
+      "defaultsToKanjieatersVnGuideUseAGi": "既定は kanjieater 氏の VN-Guide です。GitHub リポジトリ / ブランチの URL、またはガイドフォルダや games.json を含むローカルのルートフォルダを指定できます。このソースはシーン間で共有され、選択したガイドは現在の OBS シーンに保存されます。",
+      "useDefaultCatalogue": "既定のカタログを使用",
+      "chooseCatalogueFolder": "カタログフォルダを選択",
+      "refreshCatalogue": "カタログを更新",
+      "searchGuides": "ガイドを検索",
+      "gameTitleOrFolderName": "ゲームタイトルまたはフォルダ名",
+      "availableGuides": "利用可能なガイド",
+      "loadingCatalogue": "カタログを読み込み中…",
+      "gameGuideUrlOrFolder": "ゲームガイドの URL またはフォルダ",
+      "pasteAGamePageFromVnGuideOrAForkAG": "VN-Guide またはフォークのゲームページ、GitHub のゲームフォルダや guide.json の URL、あるいはローカルのゲームフォルダパスを貼り付けてください。ローカルフォルダには VN-Guide 形式の guide.json と route_{id}.json ファイルが必要です。URL のルート / ステップフラグメントも使用できます。GitHub Pages URL は main ブランチを使用します。別ブランチを使う場合は GitHub または raw ファイルの URL を貼り付けてください。",
+      "chooseLocalFolder": "ローカルフォルダを選択",
+      "useCurrentCustomPage": "現在のカスタムページを使用",
+      "checkForUpdates": "更新を確認",
+      "reloadGuideFromSource": "ソースからガイドを再読み込み",
+      "route": "ルート",
+      "fromUrlOrFirstRoute": "URL または最初のルート",
+      "enableTheHelperAndChooseAGameGuide": "ヘルパーを有効にしてゲームガイドを選択してください。",
+      "backUndo": "戻る / 元に戻す",
+      "nextDone": "次へ / 完了",
+      "showHide": "表示 / 非表示",
+      "jumpToStep": "ステップへ移動",
+      "stepNumbersStartAt1SavesAreShownWi": "ステップ番号は 1 から始まります。セーブ手順は次の選択肢と一緒に表示されるため、どちらの番号を指定してもそこへ移動できます。先の選択肢のテキストは隠されたままになります。",
+      "go": "移動",
+      "guideAppearance": "ガイドの外観",
+      "plainTextShowsOnlyTheCurrentInstru": "プレーンテキストでは枠やボタンなしで現在の指示のみを表示し、クリックはゲームに透過されます。操作にはガイドホットキーまたはこの設定を使用してください。",
+      "cardWithControls": "操作ボタン付きカード",
+      "plainTextClickThrough": "プレーンテキスト（クリック透過）",
+      "followGameWindow": "ゲームウィンドウに追従",
+      "anchorTheGuideInsideTheDetectedGam": "検出されたゲームウィンドウの座標が利用できるとき、ガイドをその内側に固定します。オフにするとオーバーレイモニターに固定されます。",
+      "guidePosition": "ガイドの表示位置",
+      "chooseACornerOrDragTheVnGuideCardH": "角を選択するか、VN ガイドカードのヘッダーを直接ドラッグしてウィンドウ基準のカスタム位置を保存します。",
+      "customDragCardHeader": "カスタム（カードヘッダーをドラッグ）",
+      "scaleGuideSizeWithWindow": "ウィンドウに合わせてガイドサイズを調整",
+      "shrinkTheGuideCardAndTextProportio": "小さいウィンドウではガイドカードと文字を比率に合わせて縮小します（2560×1440 以上で等倍表示）。",
+      "showTheGuide": "ガイドの表示タイミング",
+      "whenAChoiceIsDetectedWithSaveLoadR": "選択肢を検出したとき（セーブ / ロードのリマインダー付き）",
+      "alwaysShowTheCurrentStep": "常に現在のステップを表示",
+      "onlyWhenToggledWithTheHotkey": "ホットキーで切り替えたときのみ",
+      "saveStepsBrieflyNotifyYouThenStayW": "セーブ手順は短く通知された後、選択前のリマインダーとして次の選択肢と一緒に表示され続けます。その選択肢を進めると両方の指示が消去されます。「常に表示」モード以外では、「表示 / 非表示」で開いたカードは新しいゲームテキストが2行進むと自動的に隠れます。手動で隠しても、次に自動検出される選択肢の表示は抑制されません。ロード手順や次の選択肢がないセーブ手順は「完了」を押すまで待機します。",
+      "automaticallyFollowDetectedChoices": "検出した選択肢に自動で追従",
+      "advancesWhenADetectedMenuClearsOrC": "検出された選択肢メニューが消えると次へ進み、次の3つの選択肢の中に一意に一致する選択肢があればそこまで追いつきます。ロード手順では停止し、セーブリマインダーも保持されます。暫定動作のため、OCR は実際の選択やセーブを確認できません。「戻る」で進行や追いつきを取り消せます。すべての選択肢を手動で進める場合はオフにしてください。",
+      "clickThroughOverlayTextDuringChoic": "選択肢表示中はオーバーレイテキストをクリック透過",
+      "sendClicksToTheGameWhileVnGuideDet": "VN ガイドが選択肢を検出している間、クリックをゲーム側へ透過します。選択肢が消えると通常のマウス設定に戻ります。",
+      "theGuideStaysAvailableWhenManualMo": "手動モードで辞書検索オーバーレイが隠れている間もガイドは利用できます。自動検出には画面上に分離した複数選択肢のオーバーレイ OCR 座標が必要です。短い会話の一致やテキストフック単体、不確実なレイアウトでは発動しません。必要に応じてホットキーや「常に表示」モードを使用してください。手動モードでは選択肢画面でスキャンが必要な場合があります。",
+      "showHideGuideHotkey": "ガイド表示 / 非表示ホットキー",
+      "nextDoneHotkey": "次へ / 完了ホットキー",
+      "backUndoHotkey": "戻る / 元に戻すホットキー"
+    },
+    "toolsCustom": {
+      "customPage": "カスタムページ",
+      "enableCustomPage": "カスタムページを有効にする",
+      "optionallyOpenAGuideOrOtherWebPage": "攻略サイトなどの Web ページをゲーム上に重ねて開けます。ホットキーを使うまで何も開かず読み込みも行われません。",
+      "pageUrl": "ページ URL",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "https://kanjieater.github.io/VN-Guide/ や個別の攻略ページなど、http:// または https:// のアドレスを貼り付けてください。",
+      "enterAFullHttpOrHttpsUrl": "完全な http:// または https:// の URL を入力してください。",
+      "customPageHotkey": "カスタムページホットキー",
+      "showOrHideThePageWithoutLosingYour": "閲覧位置を保ったままページを表示 / 非表示にします。Esc でゲームに戻り、Alt+左/右 で戻る / 進むができます。"
+    },
+    "toolsTranslation": {
+      "translation": "翻訳",
+      "autoRequestTranslation": "自動翻訳リクエスト",
+      "workInProgressManualHotkeyRecommen": "開発中 — 手動ホットキーの使用を推奨",
+      "automaticallyRequestsTranslationWh": "OCR テキストを受信したときに自動で翻訳をリクエストします",
+      "aiGuide": "AI ガイド",
+      "translationHotkey": "翻訳ホットキー",
+      "pressToRequestToggleTranslationVis": "押して翻訳をリクエスト / 表示を切り替え",
+      "clickAndPressYourDesiredShortcutEG": "クリックして希望のショートカットを押してください（例: Alt+T）。ビジュアルノベルでは Ctrl の使用を避けてください。"
+    },
+    "systemDictionary": {
+      "dictionary": "辞書",
+      "dictionaryReader": "辞書リーダー",
+      "chooseTheDictionaryUsedForLookupsC": "辞書検索に使用するリーダーを選択します。変更するとオーバーレイが自動再起動し、この画面に戻ります。",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "選択中のリーダーの辞書、外観、辞書検索の動作を管理します。"
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "日本語トークナイザー",
+      "sharedWithControllerWordNavigation": "コントローラーの単語ナビゲーションと共有されます — ここで変更すると「コントローラー → ナビゲーション」も自動更新されます。",
+      "localFallbackProvider": "ローカルフォールバックプロバイダー",
+      "ifTheSelectedBackendFailsRetryWith": "選択したバックエンドが失敗した場合、このローカルプロバイダーで再試行します。",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "日本語辞書をダウンロード / 再試行",
+      "checkingJapaneseDictionarySetup": "日本語辞書のセットアップを確認中...",
+      "downloadingSudachiDictionary": "Sudachi 辞書をダウンロード中..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "オーバーレイプロファイル",
+      "enableProfileSpecificOverlaySettin": "プロファイル別のオーバーレイ設定を有効にする",
+      "usesGsmProfileNamesAndSceneAssignm": "メインのプロファイル設定にある GSM プロファイル名とシーン割り当てを使用します。",
+      "overlayProfile": "オーバーレイプロファイル",
+      "gsmProfile": "GSM プロファイル",
+      "mainProfileSettings": "メインプロファイル設定",
+      "opensTheGsmProfilesTabToEditProfil": "GSM のプロファイルタブを開き、プロファイル名やシーン割り当てを編集します。",
+      "openProfiles": "プロファイルを開く"
+    },
+    "systemDeveloper": {
+      "developer": "開発者向け",
+      "mimicPlatform": "プラットフォーム擬似再現",
+      "reloadsSettingsWindowToApplyUiChan": "選択した OS 向けの UI 変更を適用するため設定ウィンドウを再読み込みします。",
+      "default": "既定",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "フローティングメインボックスの使用は控えてください",
+      "theFloatingMainBoxIsOnlyForTempora": "フローティングメインボックスは一時利用・デバッグ専用です。オーバーレイの設定や操作はトレイアイコンから行ってください。",
+      "thisIsTheYomitanPngUsedInYourSyste": "システムトレイで使用されている Yomitan のアイコンです。",
+      "useTheTrayIconToOpenOverlaySetting": "オーバーレイ設定を開いたり動作を切り替えたりするにはトレイアイコンを使用してください。この警告は1回のみ表示されます。",
+      "iUnderstand": "了解しました"
+    }
+  },
+  "startup": {
+    "title": "GSM オーバーレイ準備完了",
+    "name": "GSM オーバーレイ",
+    "ready": "準備完了"
+  },
+  "vnGuideHud": {
+    "title": "VN ガイド",
+    "hideDefaultTitle": "このステップを非表示にします（ガイドホットキーで再表示できます）",
+    "hideAriaLabel": "ガイドを非表示",
+    "back": "戻る",
+    "next": "次へ",
+    "done": "完了",
+    "dragHeaderTitle": "ヘッダーをドラッグして VN ガイドの位置を変更",
+    "choiceLogged": "選択肢 {choice} を記録しました",
+    "hideConfirmationTitle": "確認メッセージを非表示",
+    "statusSaveNotice": "次のステップ: セーブ",
+    "statusComplete": "ルート完了",
+    "statusSave": "ゲームをセーブしてください",
+    "statusLoad": "セーブをロードしてください",
+    "statusDetected": "選択肢を検出しました",
+    "statusRemembered": "前回検出した選択肢",
+    "statusNextStep": "次のガイドステップ",
+    "saveBeforeChoosing": "選択前にセーブ: {saves}",
+    "noteSaveNotice": "都合のよいタイミングでセーブしてください（次の選択肢でのセーブが最適です）。",
+    "continueTo": "{route} へ進む",
+    "continueToWithHotkey": "{route} へ進む · {hotkey}",
+    "noteLastRoute": "このガイドの最後のルートに到達しました。",
+    "noteDoInGame": "ゲーム内で実行してから「完了」を押してください。",
+    "noteCaughtUpSave": "ステップ {step} から追いつきました。選択前にここでセーブしてください。「戻る」で取り消せます。",
+    "noteCaughtUp": "ステップ {step} から追いつきました。「戻る」で取り消せます。",
+    "noteChain": "指示を順番に実行してください。「次へ」でグループ全体を進めます。",
+    "noteRemembered": "新しいスキャンを待機中です。手動で進めることもできます。",
+    "noteSaveDetected": "ここでセーブしてから、ゲーム内でこの選択肢を選んでください。",
+    "noteSaveTentative": "次の選択肢でセーブしてください。必要に応じて「戻る」で直前の進行を取り消せます。",
+    "noteSaveNext": "次の選択肢画面でまずセーブしてから、この選択肢を選んでください。",
+    "noteTentative": "メニューが消えたため進めました。必要に応じて「戻る」で取り消せます。",
+    "noteDetected": "ゲーム内でこの選択肢を選んでください。",
+    "noteWaiting": "選択肢画面を待機中です。手動で進めることもできます。",
+    "updateAvailable": "ガイドの更新があります。オーバーレイ設定 → VN ガイドから再読み込みしてください。",
+    "hideSaveNoticeTitle": "この通知を閉じます（選択肢のときにセーブリマインダーが再表示されます）",
+    "hideCardTitle": "このカードを非表示にします（自動モードでは次の選択肢で再表示されます）"
+  },
+  "offsetHelper": {
+    "title": "オフセットヘルパー",
+    "hidePanel": "パネルを隠す",
+    "showPanel": "パネルを表示",
+    "controlPanelAriaLabel": "オフセット調整コントロール",
+    "eyebrow": "Linux オフセットヘルパー",
+    "heading": "明るいオーバーレイテキストを下のゲームテキストに重ね合わせてください。",
+    "statusWaiting": "ライブ OCR テキストを待機中です。このヘルパーを開いたままゲームでテキストキャプチャを実行してください。",
+    "statusLoaded": "ライブ OCR の枠を読み込みました。明るいオーバーレイがゲームテキストとぴったり重なるまで移動してください。",
+    "statusFallback": "プレーンテキストのフォールバックを読み込みました。表示はできますが、このサンプルでは OCR の枠を利用できませんでした。",
+    "xOffset": "X オフセット",
+    "yOffset": "Y オフセット",
+    "statsAriaLabel": "調整ステータス",
+    "detectedBoxes": "検出された枠",
+    "displaySize": "表示サイズ",
+    "nudgeAriaLabel": "微調整コントロール",
+    "nudgeTitle": "微調整",
+    "nudgeSubtitle": "数値入力欄以外の場所ならどこでも矢印キーが使えます。",
+    "moveUp": "上へ移動",
+    "moveLeft": "左へ移動",
+    "reset": "リセット",
+    "resetAriaLabel": "オフセットをリセット",
+    "moveRight": "右へ移動",
+    "moveDown": "下へ移動",
+    "nudgeHint": "矢印キー = 1px。Shift + 矢印キー = 10px。Enter または Ctrl+S で保存。R でリセット。Esc でキャンセル。",
+    "cancel": "キャンセル",
+    "saveOffset": "オフセットを保存",
+    "previewAriaLabel": "検出テキストのプレビュー",
+    "detectedTextTitle": "検出されたテキスト",
+    "previewMetaWaiting": "テキスト待機中...",
+    "previewMetaFallback": "プレーンテキストフォールバック",
+    "boxesCount": "{count} 個の枠",
+    "previewTextWaiting": "ライブ OCR テキストを待機中...",
+    "previewNoLines": "OCR の枠は検出されましたが、プレビュー用の行を生成できませんでした。",
+    "stageAriaLabel": "オフセット調整キャンバス",
+    "emptyTitle": "ライブ OCR テキストはまだありません",
+    "emptyCopy": "このヘルパーを開いたままゲームでテキストキャプチャを実行してください。新しい OCR テキストが自動的にここへ表示されます。"
+  },
+  "manualMode": {
+    "recTitle": "「押している間だけ表示」をおすすめします",
+    "recIntro": "このゲームではマウスカーソルが非表示になっている可能性があるため、自動オーバーレイが使いにくくなることがあります。「押している間だけ表示」を使うとホットキーを押すまでオーバーレイを隠しておけます。以下から有効化と設定を行えます。",
+    "dismissGame": "このゲームでは今後表示しない",
+    "dismissAny": "どのゲームでも今後表示しない",
+    "done": "完了",
+    "heading": "押している間だけ表示",
+    "enabledLabel": "手動モード（有効）",
+    "enabledInfo": "ホットキーを押すか、ゲームパッド / キーボードナビゲーションに入ると有効になります。",
+    "typeLabel": "「押している間だけ表示」の方式",
+    "typeHold": "長押し（押している間だけ表示）",
+    "typeHybrid": "ハイブリッド（長押しで表示し、最後の辞書検索を閉じるまで開いたまま）",
+    "typeToggle": "切り替え（1回押して表示、もう一度押して非表示）",
+    "inactiveBehaviorLabel": "非アクティブ時の動作",
+    "inactiveBehaviorInfo": "起動するまでテキストとナビゲーションのハイライトを隠すか、テキストは表示したまま操作だけ無効にします。手動ホットキーが有効なままでない限り、ナビゲーション終了時にこの動作へ戻ります。",
+    "inactiveHideOverlay": "起動するまでオーバーレイを非表示",
+    "inactiveDisableInteraction": "オーバーレイは表示したまま操作を無効化",
+    "focusOverlayLabel": "起動時にオーバーレイへフォーカス",
+    "hotkeyLabel": "ホットキー",
+    "hotkeyInfo": "入力欄をクリックしてキーまたは Mouse4/Mouse5 を押してください（修飾キーは任意）。",
+    "ctrlWarning": "警告: Ctrl キーはゲーム操作（テキストスキップ）と干渉する可能性があります",
+    "hotkeyInputTitle": "有効なホットキーを入力してください（例: Shift + Space や Mouse4）\n\n⚠️ 警告: ゲームやビジュアルノベルでは Ctrl キーを避けてください\n（Ctrl はテキストスキップによく使われます）\n\n注: 一部のキーは動作しない場合があります（例: テンキーの +、特定の特殊キー）\n高い互換性のため通常のキーボードキーを使用してください",
+    "requireGameFocusLabel": "すべての「押している間だけ表示」ホットキーでゲームフォーカスを必須にする",
+    "requireGameFocusInfo": "オフのときは Shift や Ctrl+Alt のような修飾キーのみのショートカットだけゲームフォーカスを必須にします。",
+    "pressKeys": "キーを押してください...",
+    "invalidHotkeyAlert": "無効なホットキー形式です。Shift+Space のようなキー、または Shift のような修飾キーのみのホットキーを使用してください。",
+    "mouseHoldWarning": "Mouse4 または Mouse5 を長押ししている間、Yomitan の検索を取りこぼす場合があります。長押し・ハイブリッドにはキーボードショートカットを使うか、マウスボタンでは「切り替え」を使用してください。",
+    "backendInputServer": "入力サーバー",
+    "backendElectron": "Electron",
+    "statusBackend": "バックエンド: {backend}",
+    "statusElectronPending": "バックエンド: Electron（再構成待機中）",
+    "statusWaylandPortal": "バックエンド: Wayland ポータル",
+    "statusInputServerFallback": "バックエンド: 入力サーバー（Electron 登録フォールバック）",
+    "statusWithHoldBestEffort": "{status} | 長押し検出はベストエフォート",
+    "warningMacosAccessibility": "macOS で入力サーバーの手動ホットキーを使うにはアクセシビリティ権限が必要です。",
+    "warningWaylandAssigned": "デスクトップショートカット: {hotkey}",
+    "warningWaylandPortal": "「押している間だけ表示」が有効なとき、GSM はデスクトップポータル経由でこのショートカットを要求します。",
+    "warningWaylandRegularKey": "Wayland のショートカットには通常キーが必要です。Shift+Space や F8 を試してください。",
+    "warningLinuxBestEffort": "Linux の手動ホットキーはベストエフォート動作です。Wayland ではグローバルキーボードフックがブロックされる場合があります。",
+    "warningElectronHold": "グローバルショートカットではキー離上を検知できないため、Electron の長押しモードはリピート / ウォッチドッグによる離上判定を使用します。",
+    "warningInputServerUnavailable": "入力サーバーのキーボードリスナーを利用できません。"
+  },
+  "fullscreenRec": {
+    "title": "ボーダーレスフルスクリーンを推奨",
+    "heading": "排他フルスクリーンを検出しました",
+    "defaultTarget": "OBS 対象",
+    "summary": "排他フルスクリーンではゲームがディスプレイを占有します。GSM オーバーレイやゲームパッドナビゲーションがフォーカスを受け取ると、Windows がゲームを最小化し、辞書検索や操作が中断される場合があります。",
+    "primaryAdviceHeading": "推奨: ゲームをボーダーレスフルスクリーンまたはウィンドウモードに切り替えてください。",
+    "primaryAdviceBody": "まずゲームの「ディスプレイ」や「グラフィック」設定を確認してください。「ボーダーレス」「フルスクリーンウィンドウ」「ウィンドウフルスクリーン」はいずれも同じ意味です。多くのゲームでは <kbd>Alt</kbd> + <kbd>Enter</kbd> でもウィンドウモードを切り替えられます。",
+    "noBorderlessHeading": "ゲームにボーダーレス設定がない場合",
+    "magpieBestFor": "通常ウィンドウで動作する古いゲームに最適です。",
+    "magpieDescription": "Windows 10/11 向けの軽量ウィンドウ拡大ツールです。ゲームをウィンドウモードで起動し、Magpie で全画面に拡大表示できます。FSR、Anime4K、CRT フィルター、マルチモニターに対応しています。GSM は Magpie を自動認識し、互換動作を適用します。",
+    "magpieLink": "GitHub で Magpie を開く ↗",
+    "specialKBestFor": "ゲームのウィンドウモードを上書きする必要がある場合に最適です。",
+    "specialKDescription": "Window Management 機能でボーダーレスフルスクリーンを強制できる PC ゲーム用 MOD フレームワークです。フレームペーシング、フレームレート制限、HDR、ディスプレイ制御も備えています。互換性はゲームによって異なります。明示的に許可されていない限り、アンチチート搭載ゲームやオンラインゲームには使用しないでください。",
+    "specialKLink": "Special K を開く ↗",
+    "note": "表示モードを変更した後、ゲーム画面に戻してください。Windows が排他 Direct3D フルスクリーンセッションを報告しなくなると、GSM はこの警告を表示しなくなります。",
+    "dismissGame": "このゲームでは今後表示しない",
+    "dismissAny": "どのゲームでも今後表示しない",
+    "gotIt": "了解"
+  },
+  "hud": {
+    "title": "GSM オーバーレイ",
+    "gamepadNoController": "🎮 コントローラー未接続",
+    "gamepadModeToken": "トークン",
+    "gamepadModeChar": "文字",
+    "gamepadNavigating": "🎮 ナビゲーション: ブロック {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 コントローラー準備完了（LB + D-pad 長押しで移動）",
+    "gamepadNavigationReady": "🎮 ナビゲーション準備完了",
+    "fullscreenNotice": "<strong>フルスクリーンゲームを検出:</strong> 排他フルスクリーンモードを使用している場合、「押している間だけ表示」にするとオーバーレイが安定しやすくなります。",
+    "fullscreenNoticeManual": "<strong>フルスクリーンゲームを検出:</strong> 排他フルスクリーンモードを使用している場合、手動モードにするとオーバーレイが安定しやすくなります。",
+    "cursorHiddenNotice": "<strong>マウスカーソル非表示を検出:</strong> このゲームではマウスカーソルが隠れるため、オーバーレイが使いにくくなることがあります。「押している間だけ表示」ならホットキーで呼び出せます。",
+    "enablePushToShow": "「押している間だけ表示」を有効化",
+    "gotIt": "了解",
+    "fontSizeAriaLabel": "フローティングウィンドウのフォントサイズを調整",
+    "fontSizeTitle": "フォントサイズ",
+    "fontSizeDialogAriaLabel": "フローティングウィンドウのフォントサイズ",
+    "translateToolbarTitle": "翻訳（必要に応じて AI セットアップを開きます）",
+    "aiHelpAriaLabel": "AI による文の解説",
+    "aiHelpTitle": "AI による文の解説",
+    "explainMenu": "解説…",
+    "explainSentence": "文の構造解説",
+    "explainGrammar": "文法",
+    "explainVocabulary": "語彙",
+    "explainNuance": "ニュアンス・語調",
+    "explainContext": "シーンの要約",
+    "explainSetup": "AI セットアップ…",
+    "aiSetup": "AI セットアップ",
+    "close": "閉じる",
+    "dictionarySettingsTitle": "辞書設定",
+    "hideFloatingBox": "フローティングボックスを非表示",
+    "hideBoxHint": "Alt+Shift+H でこのボックスを非表示",
+    "sudachiSetupRequired": "日本語辞書のセットアップが必要です。「設定 → ふりがな・トークナイザー」を開いてダウンロードまたは再試行してください。",
+    "explaining": "解説を生成中…",
+    "translationFailed": "翻訳に失敗しました: {error}"
+  },
+  "quickActions": {
+    "title": "クイックアクション",
+    "translateTitle": "翻訳・解説",
+    "close": "閉じる",
+    "back": "戻る",
+    "actionTranslation": "翻訳 / 翻訳の表示切り替え",
+    "actionSentence": "文の構造解説",
+    "actionGrammar": "文法",
+    "actionVocabulary": "語彙",
+    "actionNuance": "ニュアンス・語調",
+    "actionContext": "シーンの要約",
+    "actionCustom": "カスタム質問を聞く",
+    "actionPauseInput": "テキスト入力を一時停止 / 再開",
+    "actionReplayAudio": "直前の行の音声を再生",
+    "actionFurigana": "ふりがなを表示 / 非表示",
+    "actionTranslateMenu": "翻訳・解説…",
+    "resumeTextInput": "テキスト入力を再開",
+    "pauseTextInput": "テキスト入力を一時停止",
+    "hideFurigana": "ふりがなを非表示",
+    "showFurigana": "ふりがなを表示",
+    "defaultQuestion": "この文をもっと分かりやすく説明してください。",
+    "statusTranslationToggled": "翻訳をリクエスト / 表示を切り替えました",
+    "statusSetCustomQuestion": "先に「コントローラー → クイックアクション」でカスタム質問を設定してください。",
+    "explaining": "解説を生成中…",
+    "statusInputPaused": "テキスト入力を一時停止しました",
+    "statusInputResumed": "テキスト入力を再開しました",
+    "statusReplayingAudio": "最新の音声を再生中",
+    "emptyHint": "「コントローラー → クイックアクション」でショートカットを選択してください。",
+    "noCustomQuestion": "カスタム質問が設定されていません。",
+    "working": "処理中…",
+    "footerHints": "D-pad / スティック: 移動 · 決定: 選択 · 戻る: 前の画面"
+  },
+  "liveStats": {
+    "charsPerHour": "文字数/時間",
+    "characters": "文字数",
+    "activeTime": "実質時間",
+    "rawTime": "経過時間",
+    "cardsMined": "マイニング済み",
+    "goalFallback": "目標",
+    "intakePaused": "統計の計測を一時停止中",
+    "session": "セッション",
+    "waitingForStats": "統計待機中",
+    "noFieldsSelected": "表示項目が未選択です"
+  },
+  "nav": {
+    "categories": {
+      "overview": "ホーム",
+      "reading": "読み・表示",
+      "capture": "キャプチャ・OCR",
+      "interaction": "操作",
+      "gamepad": "コントローラー",
+      "tools": "ウィジェット・ツール",
+      "system": "システム"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "オーバーレイ概要",
+        "description": "構成を選んで、普段使う設定を1か所で調整できます。"
+      },
+      "reading-readings": {
+        "label": "読み表示",
+        "description": "日本語のふりがなと中国語のピンインおよび外観を設定します。"
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "Jiten Reader を連携し、語彙ハイライトを設定します。"
+      },
+      "reading-indicators": {
+        "label": "インジケーター",
+        "description": "ゲーム上に表示するキャプチャや接続のインジケーターを選択します。"
+      },
+      "capture-source": {
+        "label": "キャプチャ元",
+        "description": "OCR エンジンとキャプチャ対象モニターを選択します。これらの設定は GSM プロファイルに追従します。"
+      },
+      "capture-scanning": {
+        "label": "スキャン",
+        "description": "オーバーレイが新しいテキストをスキャンするタイミングを設定します。"
+      },
+      "capture-results": {
+        "label": "結果処理",
+        "description": "テキストが移動したり消えたりしたときのオーバーレイの挙動を選択します。"
+      },
+      "capture-alignment": {
+        "label": "位置調整",
+        "description": "オーバーレイテキストがゲーム画面とずれている場合に位置を調整します。"
+      },
+      "capture-advanced": {
+        "label": "詳細設定",
+        "description": "追加のキャプチャ設定です。トラブルシューティングが必要な場合以外は既定値のままにしてください。"
+      },
+      "interaction-mouse": {
+        "label": "マウス・テキスト",
+        "description": "オーバーレイテキスト上のクリックをゲームへ透過するか、テキスト選択やクリック検索のためにオフにするか設定します。"
+      },
+      "interaction-reveal": {
+        "label": "押している間だけ表示",
+        "description": "キーの長押しや切り替え操作で必要なときだけオーバーレイを表示します。"
+      },
+      "interaction-hotkeys": {
+        "label": "ホットキー",
+        "description": "オーバーレイウィンドウや各種アクションのキーボードショートカットを設定します。"
+      },
+      "interaction-behavior": {
+        "label": "起動・動作",
+        "description": "オーバーレイの起動方法、フォーカス動作、無操作時の挙動を選択します。"
+      },
+      "gamepad-setup": {
+        "label": "セットアップ",
+        "description": "コントローラーナビゲーションを有効にし、起動方法を選択します。"
+      },
+      "gamepad-bindings": {
+        "label": "ボタン割り当て",
+        "description": "ナビゲーションやゲーム操作にコントローラーボタンとキーボードキーを割り当てます。"
+      },
+      "gamepad-navigation": {
+        "label": "ナビゲーション",
+        "description": "単語選択、表示内容、リピート速度を調整します。"
+      },
+      "gamepad-advanced": {
+        "label": "詳細設定",
+        "description": "方向長押し、ブロック移動、カーソル挙動を調整します。"
+      },
+      "gamepad-devices": {
+        "label": "デバイス・テスト",
+        "description": "コントローラー監視の管理、デバイスの無視設定、入力テストを行います。"
+      },
+      "gamepad-quick-actions": {
+        "label": "クイックアクション",
+        "description": "コントローラーメニューに表示するショートカットを選択・並べ替えします。"
+      },
+      "tools-stats": {
+        "label": "統計・目標",
+        "description": "プレイ中に読書統計と選択した目標を表示しておきます。"
+      },
+      "tools-pomodoro": {
+        "label": "ポモドーロ",
+        "description": "読書セッション向けの集中・休憩リマインダーを設定します。"
+      },
+      "tools-textfeed": {
+        "label": "テキストフィード",
+        "description": "取得したテキストを別の閲覧ウィンドウで読み返します。"
+      },
+      "tools-guide": {
+        "label": "VN ガイド",
+        "description": "先の選択肢をネタバレせずに攻略チャートを1ステップずつ確認します。"
+      },
+      "tools-custom": {
+        "label": "カスタムページ",
+        "description": "ゲームと一緒に便利な Web サイトを開きます。"
+      },
+      "tools-translation": {
+        "label": "翻訳",
+        "description": "翻訳リクエストと翻訳ショートカットを設定します。"
+      },
+      "system-dictionary": {
+        "label": "辞書",
+        "description": "辞書検索に使用するリーダーを選択・設定します。"
+      },
+      "system-tokenizer": {
+        "label": "トークナイザー",
+        "description": "日本語テキストを単語や読みに分割する方法を選択します。コントローラーナビゲーションと共有されます。"
+      },
+      "system-profiles": {
+        "label": "プロファイル",
+        "description": "オーバーレイ設定が GSM プロファイルにどう追従するかを管理します。"
+      },
+      "system-developer": {
+        "label": "開発者向け",
+        "description": "テストやトラブルシューティング用のプラットフォーム擬似設定です。"
+      }
+    },
+    "experimental": "実験的",
+    "categorySectionsAria": "{category} のセクション",
+    "searchResultsTitle": "検索結果",
+    "searchResultsDescription": "全カテゴリから一致した設定を表示しています。検索をクリアするかタブを選ぶと戻ります。"
+  },
+  "home": {
+    "activeProfile": "アクティブプロファイル",
+    "quickSetup": "クイック設定",
+    "presets": "プリセット",
+    "setShortcut": "ショートカットを設定",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "オーバーレイ常時表示",
+    "electronHoldWarning": "お使いのゲームでショートカットの長押しが不安定な場合は、「切り替え」を選択してください。",
+    "sections": {
+      "activation": {
+        "title": "操作"
+      },
+      "capture": {
+        "title": "キャプチャ元"
+      },
+      "readings": {
+        "title": "読み・表示"
+      },
+      "dictionary": {
+        "title": "辞書"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "オーバーレイテキストをクリック透過",
+        "help": "既定ではオーバーレイテキストがクリックを受け取ります。オンにするとホバー検索を保ったままクリックをゲームへ透過します。",
+        "helpLinux": "ゲームテキスト上のクリックを直接ゲームへ送ります。Linux でホバー検索を使う場合はオフにしてください。"
+      },
+      "manualMode": {
+        "label": "押している間だけ表示",
+        "help": "起動するまでオーバーレイを邪魔にならないよう隠しておきます。"
+      },
+      "manualModeType": {
+        "label": "起動方式",
+        "options": {
+          "hold": "長押しで表示",
+          "hybrid": "ハイブリッド · 辞書検索中は開いたまま",
+          "toggle": "切り替えで表示"
+        }
+      },
+      "showHotkey": {
+        "label": "表示 / 非表示ショートカット",
+        "help": "入力欄をクリックしてからキーを押してください。テキストスキップに Ctrl を使うゲームでは Ctrl を避けてください。"
+      },
+      "manualModeInactiveBehavior": {
+        "label": "非アクティブ時",
+        "options": {
+          "hide-overlay": "オーバーレイを非表示",
+          "disable-interaction": "テキストを表示したまま"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "GSM OCR のテキストと位置を使用",
+        "help": "GSM OCR からテキスト位置が提供されるときはオーバーレイスキャンを省略します。追加のテキストをスキャンするにはオフにしてください。"
+      },
+      "engine_v2": {
+        "label": "オーバーレイスキャンエンジン"
+      },
+      "use_overlay_area_config": {
+        "label": "保存済みオーバーレイ範囲を使用",
+        "help": "オーバーレイテキストの表示をこのゲーム用に保存した範囲に制限します。文章取得用の範囲は OCR タブで別管理されます。"
+      },
+      "monitor_to_capture": {
+        "label": "キャプチャモニター"
+      },
+      "showFurigana": {
+        "label": "ふりがな / ピンインを表示"
+      },
+      "furiganaWordFilter": {
+        "label": "ふりがなを表示する対象"
+      },
+      "readingLanguage": {
+        "label": "読み仮名の言語"
+      },
+      "showTextIndicators": {
+        "label": "取得テキストに薄い枠線を表示"
+      },
+      "dictionaryReaderSelection": {
+        "label": "検索用辞書",
+        "help": "リーダーを変更するとオーバーレイが再起動します。"
+      }
+    },
+    "actions": {
+      "editOcrAreas": "オーバーレイ OCR 範囲を編集…",
+      "openDictionarySettings": "Yomitan 設定"
+    },
+    "links": {
+      "manageProfiles": "プロファイルを管理 →",
+      "mouseAndText": "マウス・テキスト設定 →",
+      "pushToShow": "押している間だけ表示の設定 →",
+      "allSettings": "すべての設定 →",
+      "readingSettings": "読み設定 →",
+      "displaySettings": "表示設定 →",
+      "jitenSettings": "Jiten 設定 →"
+    }
+  },
+  "presets": {
+    "activeBadge": "適用中",
+    "appliedStatus": "「{name}」を適用しました。下の設定で細かく調整できます。",
+    "pushToShowRequired": "このプラットフォームでは「押している間だけ表示」が必須です。",
+    "items": {
+      "automatic": {
+        "name": "常時表示",
+        "kicker": "マウス・キーボード",
+        "blurb": "ゲーム画面と一緒にオーバーレイを表示します。マウスカーソルが常に表示されるゲームに最適です。",
+        "effect": "「押している間だけ表示」をオフにします。"
+      },
+      "manual-hold": {
+        "name": "長押しで辞書検索",
+        "kicker": "ほとんどのゲームにおすすめ",
+        "blurb": "Shift を押している間だけオーバーレイを表示します。離すとゲームに戻ります。",
+        "effect": "押している間だけ表示 · 長押し · Shift · 離すと非表示。",
+        "blurbWayland": "Shift+Space を押している間だけオーバーレイを表示します。離すとゲームに戻ります。",
+        "effectWayland": "押している間だけ表示 · 長押し · Shift+Space · 離すと非表示。"
+      },
+      "manual-toggle": {
+        "name": "必要なときだけ切り替え",
+        "kicker": "長押しではなくショートカットで操作",
+        "blurb": "Shift+Space でオーバーレイを表示し、もう一度押すと非表示にします。",
+        "effect": "押している間だけ表示 · 切り替え · Shift+Space · 非アクティブ時は非表示。"
+      },
+      "clean-screen": {
+        "name": "すっきり画面",
+        "blurb": "読み表示とキャプチャインジケーターを非表示にします。",
+        "effect": "読み表示、テキスト枠、準備完了・再表示行インジケーターをオフにします。"
+      },
+      "japanese-readings": {
+        "name": "日本語の読み表示",
+        "blurb": "ふりがなを常に表示します。",
+        "effect": "日本語 · 読み表示オン · 起動時から表示。"
+      },
+      "chinese-readings": {
+        "name": "中国語の読み表示",
+        "blurb": "ピンインを常に表示します。",
+        "effect": "中国語 · 読み表示オン · 起動時から表示。"
+      },
+      "controller-ready": {
+        "name": "コントローラーナビゲーション",
+        "blurb": "修飾ボタン + D-pad の長押しでテキストを選択します。",
+        "effect": "コントローラーナビゲーションを長押しモードで有効にし、起動するまでオーバーレイを隠します。割り当てた修飾ボタンを押しながら D-pad でテキストを選択できます。既存のボタン割り当ては維持されます。"
+      },
+      "reading-progress": {
+        "name": "読書進捗",
+        "blurb": "統計と未達成の目標を表示します。",
+        "effect": "統計オン · 目標オン · 達成済みの目標を非表示。選択済みの目標は維持されます。"
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "オーバーレイが接続されキャプチャ準備が完了しているときに小さな点を表示します。",
+      "showTextIndicators": "辞書検索できる位置が分かるよう、取得テキストの周囲に薄い青灰色の枠線を表示します。枠線を消すにはオフにしてください。",
+      "showTextHitboxes": "デバッグ用に個々の辞書検索エリアを赤い枠線で囲みます。一部の言語では単語単位のエリアになります。",
+      "showRecycledIndicator": "オーバーレイが以前に表示したことのある行（再表示テキスト）に印を付けます。",
+      "showMainBoxOnStartup": "起動時にフローティングデバッグボックスを表示します。非推奨のため、代わりにトレイを使用してください。",
+      "last_sent_ocr_presence_invalidate_lookups": "すでに表示されていない古い OCR テキストを Yomitan やコントローラー検索で選択できないよう除去します。",
+      "liveStatsFieldActiveReadingTime": "このセッションで実際に読書していた時間を表示します。",
+      "liveStatsFieldRawReadingTime": "無操作の間隔を含むセッションの総経過時間を表示します。"
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "{title} のヘルプ",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "{count} 件一致",
+    "matchOther": "{count} 件一致"
+  },
+  "settingsQuickActions": {
+    "moveUp": "上へ移動",
+    "moveDown": "下へ移動",
+    "moveUpAria": "上へ移動: {action}",
+    "moveDownAria": "下へ移動: {action}"
+  },
+  "ocrModels": {
+    "selectedReady": "選択中のモデル: {model}。次のスキャンから適用されます。",
+    "meiki": {
+      "busy": "モデルをダウンロードして確認中…",
+      "unavailable": "MeikiOCR を利用できません。バックエンドとローカル環境を確認してください。"
+    },
+    "vita": {
+      "busy": "VOCR ランタイムとモデルをダウンロードして確認中…",
+      "autoSetup": "VOCR はランタイムとモデルを自動でダウンロードします。初回セットアップにはインターネット接続が必要です。"
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "{reader} 設定",
+    "readerSettingsHotkey": "{reader} 設定ホットキー",
+    "switchingReader": "辞書リーダーを切り替え中…",
+    "manageReaderDescription": "選択中のリーダーの辞書、外観、辞書検索の動作を管理します。",
+    "switchReaderError": "辞書リーダーを切り替えられませんでした。",
+    "profileDisabled": "無効",
+    "noProfilesFound": "GSM プロファイルが見つかりません。",
+    "profileActiveBadge": "アクティブ",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "シーン: {scenes}",
+    "noScenesAssigned": "割り当てられたシーンはありません",
+    "pushToShowRequired": "このプラットフォームでは「押している間だけ表示」が必須です。"
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "無視中",
+      "ignore": "無視",
+      "hidingNow": "現在テキストを非表示中",
+      "overlappingOff": "テキストに重なっています · 非表示はオフ",
+      "lastHidAt": "最後にテキストを隠した時刻: {time}",
+      "lastOverlappedAt": "最後にテキストと重なった時刻: {time}",
+      "ignoreAria": "{name} を無視",
+      "empty": "このセッションでテキストと重なったウィンドウはありません。"
+    },
+    "monitorFallback": "モニター {number}",
+    "goals": {
+      "empty": "有効な目標はありません。目標ページで作成してから更新してください。",
+      "defaultName": "目標",
+      "viewToday": "今日",
+      "viewOverall": "全体",
+      "loading": "目標を読み込み中…",
+      "loadError": "目標を読み込めませんでした（GSM は起動していますか？）。"
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "辞書はダウンロード済みです ✓",
+        "downloading": "Sudachi 辞書をダウンロード中...",
+        "verifying": "チェックサムを検証中...",
+        "extracting": "辞書を展開中...",
+        "done": "Sudachi 辞書の準備ができました！",
+        "error": "ダウンロードに失敗しました"
+      },
+      "unknownError": "不明なエラー",
+      "downloadProgress": "{downloaded} / {total} MB ({percent}%)",
+      "setup": {
+        "ready": "日本語辞書の準備ができています。",
+        "installing": "共有日本語辞書をダウンロードして準備中...",
+        "required": "日本語辞書のセットアップが必要です。エディションを選択して「ダウンロード / 再試行」をクリックしてください。",
+        "error": "辞書のセットアップに失敗しました。接続を確認して再試行してください。",
+        "sharedEdition": "共有エディション: {dictionary}。",
+        "unreachable": "日本語辞書セットアップに接続できませんでした。GSM を起動して再試行してください。{error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "キーを押してください...",
+    "waylandShortcutNeedsRegularKey": "Wayland のショートカットには通常キーが必要です。Shift+Space や F8 を試してください。",
+    "invalidHotkeyFormat": "無効なホットキー形式です。Shift+Space のようなキー、または Shift のような修飾キーのみのホットキーを使用してください。",
+    "listeningForController": "コントローラー入力を待機中...",
+    "waitingForController": "コントローラーを待機中...",
+    "pressAKey": "キーを押してください...",
+    "unknownController": "不明なコントローラー",
+    "bindingAriaLabel": "{label}（{kind}）",
+    "deviceKind": {
+      "controller": "コントローラー",
+      "keyboard": "キーボード"
+    },
+    "bindings": {
+      "gamepadModifierButton": "修飾ボタン",
+      "gamepadToggleButton": "切り替えボタン",
+      "gamepadConfirmButton": "決定ボタン",
+      "gamepadCancelButton": "キャンセルボタン",
+      "gamepadForwardEnterButton": "Enter 転送ボタン",
+      "gamepadForwardSpaceButton": "Space 転送ボタン",
+      "gamepadForwardCtrlButton": "Ctrl 転送ボタン",
+      "gamepadForwardEscapeButton": "Esc 転送ボタン",
+      "gamepadForwardClickButton": "クリック転送ボタン",
+      "gamepadManualOverlayScanButton": "手動オーバーレイスキャンボタン",
+      "gamepadTranslateButton": "翻訳ボタン",
+      "gamepadPauseToggleButton": "一時停止ボタン",
+      "gamepadQuickActionsButton": "クイックアクションボタン",
+      "gamepadTokenModeToggleButton": "トークンモード切り替えボタン",
+      "gamepadMineButton": "マイニングボタン",
+      "gamepadNextEntryButton": "次の Yomitan 項目ボタン",
+      "gamepadPrevEntryButton": "前の Yomitan 項目ボタン",
+      "gamepadPrevJitenWordButton": "前の新規 / i+1 Jiten 単語",
+      "gamepadNextJitenWordButton": "次の新規 / i+1 Jiten 単語",
+      "gamepadNavigateUp": "上へ移動",
+      "gamepadNavigateDown": "下へ移動",
+      "gamepadNavigateLeft": "左へ移動",
+      "gamepadNavigateRight": "右へ移動",
+      "keyboardQuickActionsKey": "キーボードのクイックアクションキー",
+      "keyboardModifierKey": "キーボードの修飾キー",
+      "keyboardToggleKey": "キーボードの切り替えキー",
+      "keyboardConfirmKey": "キーボードの決定キー",
+      "keyboardCancelKey": "キーボードのキャンセルキー",
+      "keyboardForwardEnterKey": "キーボードの Enter 転送キー",
+      "keyboardForwardSpaceKey": "キーボードの Space 転送キー",
+      "keyboardForwardCtrlKey": "キーボードの Ctrl 転送キー",
+      "keyboardForwardEscapeKey": "キーボードの Esc 転送キー",
+      "keyboardForwardClickKey": "キーボードのクリック転送キー",
+      "keyboardManualOverlayScanKey": "キーボードの手動オーバーレイスキャンキー",
+      "keyboardPauseToggleKey": "キーボードの一時停止キー",
+      "keyboardTokenModeToggleKey": "キーボードのトークン切り替えキー",
+      "keyboardNextEntryKey": "キーボードの次の項目キー",
+      "keyboardPrevEntryKey": "キーボードの前の項目キー",
+      "keyboardPrevJitenWordKey": "キーボードの前の新規 / i+1 Jiten 単語",
+      "keyboardNextJitenWordKey": "キーボードの次の新規 / i+1 Jiten 単語",
+      "keyboardNavigateUp": "キーボードの上へ移動",
+      "keyboardNavigateDown": "キーボードの下へ移動",
+      "keyboardNavigateLeft": "キーボードの左へ移動",
+      "keyboardNavigateRight": "キーボードの右へ移動",
+      "keyboardMineButton": "キーボードのマイニングキー"
+    },
+    "console": {
+      "empty": "入力イベントはまだありません。",
+      "capturing": "{label} の入力を待機中...",
+      "saved": "{label} を保存しました: {value}",
+      "cleared": "{label} を解除しました",
+      "ignoredDevice": "デバイスを無視しました: {device}",
+      "allowedDevice": "デバイスを許可しました: {device}",
+      "testStarted": "入力テストを開始しました（オーバーレイ入力を抑制中）",
+      "testStopped": "入力テストを停止しました（オーバーレイ入力を復元）",
+      "gamepadConnected": "ゲームパッドを接続しました: {device}",
+      "gamepadDisconnected": "ゲームパッドを切断しました: {device}"
+    },
+    "devices": {
+      "noDetected": "検出されたデバイスはありません。",
+      "ignoreAria": "{device} を無視",
+      "noIgnored": "無視されたデバイスはありません。",
+      "allowAria": "{device} を許可"
+    },
+    "status": {
+      "multipleConnected": "✓ {count} 台のコントローラーが接続されています",
+      "noneConnected": "コントローラー未接続"
+    },
+    "inputTest": {
+      "start": "テスト開始",
+      "stop": "テスト停止",
+      "running": "実行中",
+      "idle": "待機中"
+    },
+    "serverStatus": {
+      "connected": "✅ 接続済み",
+      "notRunning": "❌ 停止中",
+      "error": "❌ エラー: {message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "既定値に戻す",
+    "invalidCustomPageUrl": "完全な http:// または https:// の URL を入力してください。"
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "カタログを読み込み中…",
+      "chooseGuide": "ガイドを選択…",
+      "loadingStatus": "ガイドカタログを読み込み中…",
+      "availableCount": "{total} 件中 {shown} 件のガイドを表示中。",
+      "noneAvailable": "利用可能なガイドはありません。",
+      "loadError": "ガイドカタログを読み込めませんでした。更新を試してください。"
+    },
+    "route": {
+      "defaultOption": "URL または最初のルート",
+      "unreviewedOption": "{title}（上流未レビュー）"
+    },
+    "status": {
+      "stepsRange": "ステップ {start}–{end}",
+      "stepSingle": "ステップ {step}",
+      "loading": "VN-Guide を読み込み中…",
+      "complete": "完了",
+      "progressOf": "{position} / {total}",
+      "unreviewedRoute": "上流で未レビューのルート",
+      "contentChanged": "ガイドの内容が変更されました。続ける前に現在位置を確認してください。",
+      "caughtUp": "ステップ {step} から追いつきました。「戻る」で取り消せます。",
+      "empty": "ヘルパーを有効にしてゲームガイドを選択してください。",
+      "completeMessage": "おつかれさま！",
+      "unreachable": "ガイドヘルパーに接続できませんでした。オーバーレイ設定を開き直してから再試行してください。"
+    },
+    "updates": {
+      "available": "ガイドの更新があります。再読み込みして適用してください（変更された指示により現在位置がリセットされる場合があります）。",
+      "checking": "ガイドの更新を確認中…",
+      "error": "更新を確認できませんでした: {error}。キャッシュ済みのガイドは引き続き利用できます。",
+      "lastChecked": "最終確認: {time}",
+      "upToDate": "ガイドは最新です。最終確認: {time}"
+    },
+    "saveBeforeChoosing": "選択前にセーブ: {saves}",
+    "buttons": {
+      "continueToRoute": "{route} へ進む",
+      "nextDone": "次へ / 完了",
+      "updateFromSource": "ソースからガイドを更新",
+      "reloadFromSource": "ソースからガイドを再読み込み"
+    }
+  }
+}

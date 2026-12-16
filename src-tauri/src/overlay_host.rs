@@ -17,7 +17,7 @@ use crate::overlay_magpie::{
 use crate::overlay_pointer::{PointerPacer, IDLE_INTERVAL, RECENT_TEXT_WINDOW};
 use crate::overlay_preload::{
     overlay_main_init_script, overlay_settings_init_script, overlay_simple_ipc_init_script,
-    overlay_vn_guide_hud_init_script,
+    overlay_textfeed_init_script, overlay_vn_guide_hud_init_script,
 };
 use crate::overlay_settings::{
     apply_backend_profile_state, apply_gsm_owned_config_update, backend_profile_name,
@@ -76,6 +76,40 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+fn is_local_loopback_http_url(url: &url::Url) -> bool {
+    url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1" | "[::1]"))
+}
+
+fn should_reset_interactions_on_input_disconnect(
+    manual_hotkey_backend: &str,
+    navigation_active: bool,
+) -> bool {
+    manual_hotkey_backend == "input_server" || navigation_active
+}
+
+fn resolve_manual_hotkey_focus(
+    is_macos: bool,
+    wayland_portal: bool,
+    target_id: Option<u64>,
+    target_pid: Option<u32>,
+    reported_focused: bool,
+    check_target: impl FnOnce(u64) -> bool,
+    check_pid: impl FnOnce(u32) -> bool,
+) -> bool {
+    if wayland_portal {
+        return true;
+    }
+    match target_id {
+        Some(id) => {
+            check_target(id)
+                || (is_macos && target_pid.is_some_and(check_pid))
+        }
+        None if is_macos => target_pid.map_or(true, check_pid),
+        None => reported_focused,
+    }
 }
 
 fn normalize_external_http_url(raw: &str) -> Result<String, String> {
@@ -680,6 +714,60 @@ impl OverlayHost {
         self.sync_window_ignore_mouse(app);
     }
 
+    async fn attach_reader_to_window_locked(
+        &self,
+        app: &AppHandle,
+        dm: &DictionaryManager,
+        win: &tauri::WebviewWindow,
+        ext: &crate::dictionary_host::LoadedExtension,
+        jiten_ext: Option<&crate::dictionary_host::LoadedExtension>,
+    ) -> Result<bool, String> {
+        let label = win.label().to_string();
+        let will_reload = dictionary_host::use_windows_native_extensions()
+            && dm.get_home_reader_extension(&label).as_deref() != Some(ext.id.as_str());
+        dm.attach_reader_window(app, win, ext).await?;
+        if will_reload {
+            return Ok(true);
+        }
+        if !dictionary_host::use_windows_native_extensions() {
+            if let Some(jiten_ext) = jiten_ext {
+                let url = win.url().map_err(|e| e.to_string())?;
+                win.eval(dm.portable_preload_for_window(&label, jiten_ext, url.as_str(), 1))
+                    .map_err(|e| e.to_string())?;
+                dm.inject_portable_content(app, win, jiten_ext).await?;
+            }
+        }
+        Ok(false)
+    }
+
+    async fn attach_dictionary_to_texthooker(&self, app: &AppHandle) -> Result<(), String> {
+        let _guard = self.reader_switch.lock().await;
+        let Some(win) = app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL) else {
+            return Ok(());
+        };
+        let Ok(url) = win.url() else {
+            return Ok(());
+        };
+        if !is_local_loopback_http_url(&url) {
+            return Ok(());
+        }
+        let dm = app.state::<DictionaryManager>();
+        let (reader, ext) = dm.load_selected_extension(app).await?;
+        if reader == "hachidori" {
+            dm.ensure_hachidori_engine(app, &ext).await?;
+        }
+        let jiten = self.inner.lock().unwrap().user_settings["enableJitenReader"] == true;
+        let jiten_ext = if jiten && !dictionary_host::use_windows_native_extensions() {
+            Some(dm.load_jiten_extension(app).await?)
+        } else {
+            None
+        };
+        let _ = self
+            .attach_reader_to_window_locked(app, &dm, &win, &ext, jiten_ext.as_ref())
+            .await?;
+        Ok(())
+    }
+
     async fn attach_selected_dictionary(&self, app: &AppHandle) -> Result<(), String> {
         let dm = app.state::<DictionaryManager>();
         let (reader, ext) = dm.load_selected_extension(app).await?;
@@ -688,6 +776,11 @@ impl OverlayHost {
         }
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
             dm.attach_reader_window(app, &win, &ext).await?;
+        }
+        if let Some(win) = app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL) {
+            if win.url().is_ok_and(|url| is_local_loopback_http_url(&url)) {
+                let _ = dm.attach_reader_window(app, &win, &ext).await;
+            }
         }
         Ok(())
     }
@@ -763,7 +856,16 @@ impl OverlayHost {
     }
 
     fn restore_game_focus(&self, app: &AppHandle) {
-        let request = Self::game_focus_request(&self.inner.lock().unwrap());
+        let (request, macos_pid) = {
+            let inner = self.inner.lock().unwrap();
+            (Self::game_focus_request(&inner), inner.game_state.pid)
+        };
+        #[cfg(target_os = "macos")]
+        if let Some(pid) = macos_pid.filter(|&pid| pid != 0) {
+            let _ = window_platform::activate_pid(pid);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = macos_pid;
         self.deliver_game_input(app, request);
     }
 
@@ -916,7 +1018,7 @@ impl OverlayHost {
         }
     }
 
-    fn refresh_tray(&self, app: &AppHandle) {
+    pub(crate) fn refresh_tray(&self, app: &AppHandle) {
         self.update_on_main_thread(app, Self::refresh_tray_on_main);
     }
 
@@ -1542,6 +1644,10 @@ impl OverlayHost {
                 let _ = win.destroy();
             }
             self.unregister_window_access(app, label);
+            if label == OVERLAY_TEXTHOOKER_LABEL {
+                app.state::<DictionaryManager>()
+                    .clear_window_content_contexts(label);
+            }
         }
 
         self.refresh_tray(app);
@@ -1701,6 +1807,8 @@ impl OverlayHost {
                 .transparent(true)
                 .decorations(false)
                 .always_on_top(true)
+                .visible_on_all_workspaces(true)
+                .accept_first_mouse(true)
                 .skip_taskbar(true)
                 .resizable(false)
                 .focusable(false)
@@ -1723,9 +1831,16 @@ impl OverlayHost {
             .build()
             .map_err(|e| format!("Failed creating overlay window: {e}"))?;
         let host = self.clone();
+        #[cfg(target_os = "macos")]
+        let win_for_focus = win.clone();
         win.on_window_event(move |event| {
             if let tauri::WindowEvent::Focused(focused) = event {
                 host.inner.lock().unwrap().overlay_focused = *focused;
+                #[cfg(target_os = "macos")]
+                if *focused {
+                    let webview: &tauri::Webview = win_for_focus.as_ref();
+                    let _ = webview.set_focus();
+                }
             }
         });
 
@@ -1777,26 +1892,26 @@ impl OverlayHost {
             None
         };
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
-            let will_reload = dictionary_host::use_windows_native_extensions()
-                && dm.get_home_reader_extension(OVERLAY_MAIN_LABEL).as_deref()
-                    != Some(ext.id.as_str());
-            dm.attach_reader_window(app, &win, &ext).await?;
+            let will_reload = self
+                .attach_reader_to_window_locked(app, &dm, &win, &ext, jiten_ext.as_ref())
+                .await?;
             if will_reload {
                 // The next document-ready handshake completes attachment.
                 self.inner.lock().unwrap().dictionary_ready = false;
                 return Ok(());
             }
-            if !dictionary_host::use_windows_native_extensions() {
-                if let Some(jiten_ext) = jiten_ext {
-                    let url = win.url().map_err(|e| e.to_string())?;
-                    win.eval(dm.portable_preload_for_window(
-                        OVERLAY_MAIN_LABEL,
-                        &jiten_ext,
-                        url.as_str(),
-                        1,
-                    ))
-                    .map_err(|e| e.to_string())?;
-                    dm.inject_portable_content(app, &win, &jiten_ext).await?;
+        }
+        if let Some(win) = app.get_webview_window(OVERLAY_TEXTHOOKER_LABEL) {
+            if win.url().is_ok_and(|url| is_local_loopback_http_url(&url)) {
+                if let Err(error) = self
+                    .attach_reader_to_window_locked(app, &dm, &win, &ext, jiten_ext.as_ref())
+                    .await
+                {
+                    crate::desktop_log::warn(
+                        app,
+                        "dictionary",
+                        format!("TextFeed dictionary attachment warning: {error}"),
+                    );
                 }
             }
         }
@@ -1935,14 +2050,25 @@ impl OverlayHost {
                 .get("texthookerUrl")
                 .and_then(Value::as_str)
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("http://127.0.0.1:{}/texthooker", inner.single_port))
+                .unwrap_or_else(|| format!("http://127.0.0.1:{}/textfeed", inner.single_port))
         };
         let parsed =
             url::Url::parse(&raw_url).map_err(|e| format!("Invalid texthooker URL: {e}"))?;
         if !matches!(parsed.scheme(), "http" | "https") {
             return Err("Texthooker URL must be http or https".into());
         }
-        let builder = dictionary_host::apply_shared_webview_options(WebviewWindowBuilder::new(
+        let local_textfeed = is_local_loopback_http_url(&parsed);
+        let allowed_origin = parsed.origin().ascii_serialization();
+        let init_script = if local_textfeed {
+            let token = self.register_window_access(app, OVERLAY_TEXTHOOKER_LABEL, "textfeed");
+            app.state::<DictionaryManager>()
+                .register_portable_host_origin(app, &allowed_origin);
+            overlay_textfeed_init_script(&token, &allowed_origin)
+        } else {
+            AUX_WINDOW_SCRIPT.to_owned()
+        };
+        let nav_origin = allowed_origin.clone();
+        let mut builder = dictionary_host::apply_shared_webview_options(WebviewWindowBuilder::new(
             app,
             OVERLAY_TEXTHOOKER_LABEL,
             WebviewUrl::External(parsed),
@@ -1953,15 +2079,59 @@ impl OverlayHost {
         .shadow(false)
         .resizable(false)
         .always_on_top(true)
+        .accept_first_mouse(true)
         .skip_taskbar(true)
         .inner_size(1100.0, 760.0)
         .visible(false)
-        .initialization_script(AUX_WINDOW_SCRIPT)
-        .on_navigation(|url| matches!(url.scheme(), "http" | "https"));
+        .initialization_script(&init_script)
+        .on_navigation(move |url| {
+            if local_textfeed {
+                url.origin().ascii_serialization() == nav_origin
+            } else {
+                matches!(url.scheme(), "http" | "https")
+            }
+        })
+        .on_new_window(|target, _| {
+            if matches!(target.scheme(), "http" | "https") {
+                let _ = crate::native::shell_open_external(target.as_str());
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
+        if local_textfeed {
+            let loaded_host = self.clone();
+            let loaded_app = app.clone();
+            builder = builder.on_page_load(move |_, event| {
+                if event.event() != tauri::webview::PageLoadEvent::Finished {
+                    return;
+                }
+                loaded_app
+                    .state::<DictionaryManager>()
+                    .clear_window_content_contexts(OVERLAY_TEXTHOOKER_LABEL);
+                let host = loaded_host.clone();
+                let app_handle = loaded_app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = host.attach_dictionary_to_texthooker(&app_handle).await {
+                        crate::desktop_log::warn(
+                            &app_handle,
+                            "dictionary",
+                            format!("TextFeed dictionary attachment failed: {error}"),
+                        );
+                    }
+                });
+            });
+        }
         let directory = self.inner.lock().unwrap().overlay_data_dir.clone();
-        let win = dictionary_host::apply_profile_data_directory(builder, &directory)?
-            .build()
-            .map_err(|e| format!("Failed opening texthooker window: {e}"))?;
+        let win = match dictionary_host::apply_profile_data_directory(builder, &directory)
+            .and_then(|b| b.build().map_err(|e| format!("Failed opening texthooker window: {e}")))
+        {
+            Ok(win) => win,
+            Err(error) => {
+                if local_textfeed {
+                    self.unregister_window_access(app, OVERLAY_TEXTHOOKER_LABEL);
+                }
+                return Err(error);
+            }
+        };
         self.install_aux_window(app, &win);
         Ok(win)
     }
@@ -1971,11 +2141,26 @@ impl OverlayHost {
         let host = self.clone();
         let app = app.clone();
         let label = window.label().to_owned();
-        window.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        #[cfg(target_os = "macos")]
+        let win_for_focus = window.clone();
+        window.on_window_event(move |event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 host.hide_aux_window(&app, &label);
             }
+            tauri::WindowEvent::Destroyed => {
+                host.unregister_window_access(&app, &label);
+                if label == OVERLAY_TEXTHOOKER_LABEL {
+                    app.state::<DictionaryManager>()
+                        .clear_window_content_contexts(&label);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            tauri::WindowEvent::Focused(true) => {
+                let webview: &tauri::Webview = win_for_focus.as_ref();
+                let _ = webview.set_focus();
+            }
+            _ => {}
         });
     }
 
@@ -2827,13 +3012,13 @@ impl OverlayHost {
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
             if available && !afk && !hidden {
                 if !win.is_visible().unwrap_or(false) {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     let _ = window_platform::apply(&win, "showWithoutActivating", &Value::Null);
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                     let _ = win.show();
                     // A topmost game can regain the front of the topmost band
                     // while the overlay is hidden. Raise it without taking focus.
-                    #[cfg(windows)]
+                    #[cfg(any(windows, target_os = "macos"))]
                     let _ = window_platform::apply(&win, "moveTop", &Value::Null);
                     main_revealed = true;
                 }
@@ -2963,18 +3148,27 @@ impl OverlayHost {
         if manual_mode && !manual_needs_input_server {
             if let Some(accel) = to_tauri_accelerator(&show_hotkey) {
                 let this_c = self.clone();
-                if app.global_shortcut()
-                    .on_shortcut(accel.as_str(), move |app, _shortcut, event| {
+                match app.global_shortcut().on_shortcut(
+                    accel.as_str(),
+                    move |app, _shortcut, event| {
                         this_c.on_global_shortcut_event(
                             app,
                             "showHotkey",
                             event.state == ShortcutState::Pressed,
                         );
-                    })
-                    .is_ok()
-                {
-                    tauri_registered.insert(accel, "showHotkey".into());
-                    manual_using_tauri = true;
+                    },
+                ) {
+                    Ok(()) => {
+                        tauri_registered.insert(accel, "showHotkey".into());
+                        manual_using_tauri = true;
+                    }
+                    Err(error) => {
+                        crate::desktop_log::warn(
+                            app,
+                            "overlay",
+                            format!("Global shortcut '{accel}' for showHotkey failed; falling back to input server: {error}"),
+                        );
+                    }
                 }
             }
         }
@@ -2992,19 +3186,27 @@ impl OverlayHost {
                     {
                         let this_c = self.clone();
                         let act = action_key.clone();
-                        if app
-                            .global_shortcut()
-                            .on_shortcut(entry.key().as_str(), move |app, _shortcut, event| {
+                        match app.global_shortcut().on_shortcut(
+                            entry.key().as_str(),
+                            move |app, _shortcut, event| {
                                 this_c.on_global_shortcut_event(
                                     app,
                                     &act,
                                     event.state == ShortcutState::Pressed,
                                 );
-                            })
-                            .is_ok()
-                        {
-                            entry.insert(action_key);
-                            continue;
+                            },
+                        ) {
+                            Ok(()) => {
+                                entry.insert(action_key);
+                                continue;
+                            }
+                            Err(error) => {
+                                crate::desktop_log::warn(
+                                    app,
+                                    "overlay",
+                                    format!("Global shortcut '{}' for {action_key} failed; falling back to input server: {error}", entry.key()),
+                                );
+                            }
                         }
                     }
                 }
@@ -3102,23 +3304,49 @@ impl OverlayHost {
     }
 
     fn handle_manual_hotkey(&self, app: &AppHandle, pressed: bool) {
-        let transition = {
+        let (transition, dropped_reason) = {
             let mut inner = self.inner.lock().unwrap();
             if !Self::manual_mode(&inner) || inner.hotkey_suppressed_for_input_test {
                 return;
             }
+            let was_blocked = inner.manual_hotkey.blocked_until_release;
+            let was_down = inner.manual_hotkey.key_down;
+            let capture_ok = Self::capture_available(&inner);
             let target = inner.target_hwnd.filter(|&id| id != 0);
+            let target_pid = inner.game_state.pid.filter(|&pid| pid != 0);
             let reported_focused = inner.game_state.state == "active";
-            Self::manual_hotkey_signal(&mut inner, pressed, || match target {
-                // PipeWire can report an available capture without reporting
-                // focus. The compositor has already granted this global key.
-                _ if window_platform::uses_wayland_shortcut_portal() => true,
-                // Sample at the press instead of trusting an earlier OBS frame
-                // that may predate an Alt-Tab.
-                Some(id) => window_platform::is_capture_target_focused(id),
-                None => reported_focused,
-            })
+            let transition = Self::manual_hotkey_signal(&mut inner, pressed, || {
+                resolve_manual_hotkey_focus(
+                    cfg!(target_os = "macos"),
+                    window_platform::uses_wayland_shortcut_portal(),
+                    target,
+                    target_pid,
+                    reported_focused,
+                    window_platform::is_capture_target_focused,
+                    window_platform::is_capture_pid_focused,
+                )
+            });
+            let dropped = if pressed && !was_down && !was_blocked && inner.manual_hotkey.blocked_until_release {
+                Some(if !capture_ok {
+                    "capture unavailable".to_owned()
+                } else {
+                    format!(
+                        "game window not focused (target={target:?}, pid={target_pid:?}, state={})",
+                        inner.game_state.state
+                    )
+                })
+            } else {
+                None
+            };
+            (transition, dropped)
         };
+        if let Some(reason) = dropped_reason {
+            crate::desktop_log::info(
+                app,
+                "overlay",
+                format!("Manual show hotkey ignored: {reason}"),
+            );
+        }
         match transition {
             Some(ManualHotkeyAction::SetActive(active)) => {
                 self.emit_manual_hotkey_state(app, active)
@@ -5171,7 +5399,7 @@ impl OverlayHost {
                         }
                     }
                 }
-                {
+                let should_reset = {
                     let mut inner = host.inner.lock().unwrap();
                     if !inner.running || inner.worker_gen != gen {
                         return;
@@ -5180,8 +5408,14 @@ impl OverlayHost {
                     inner.keyboard_available = false;
                     inner.keyboard_error = Some("Input service disconnected".into());
                     inner.assigned_manual_hotkey = None;
+                    should_reset_interactions_on_input_disconnect(
+                        &inner.manual_hotkey_backend,
+                        inner.navigation_active,
+                    )
+                };
+                if should_reset {
+                    host.reset_interactions(&app);
                 }
-                host.reset_interactions(&app);
                 host.push_preload_settings(&app);
             }
         });
@@ -7396,7 +7630,7 @@ mod tests {
         .clone();
 
         let host = OverlayHost::default();
-        let mut ctrl = VnGuideController::new(reqwest::Client::new(), dir.path());
+        let mut ctrl = VnGuideController::new(crate::test_http_client(), dir.path());
         ctrl.configure(&settings, false).await;
         ctrl.set_available(false, None);
 
@@ -7628,7 +7862,7 @@ mod tests {
             inner.capture_available = Some(true);
             inner.game_state.state = "active".into();
         }
-        let mut ctrl = VnGuideController::new(reqwest::Client::new(), dir.path());
+        let mut ctrl = VnGuideController::new(crate::test_http_client(), dir.path());
         ctrl.configure(&settings, false).await;
 
         assert!(host.reconcile_vn_guide_ctrl_available(&mut ctrl, Some("Guide game")));
@@ -7683,6 +7917,100 @@ mod tests {
         assert!(!OverlayHost::consume_settings_painted_focus(&mut pending, true));
         // If the window is hidden again, painted still reveals it.
         assert!(OverlayHost::consume_settings_painted_focus(&mut pending, false));
+    }
+
+    #[test]
+    fn macos_manual_hotkey_focus_falls_back_when_no_target_id_is_tracked() {
+        // macOS OBS Display/Application Capture or fallback has target_id=None, target_pid=None,
+        // and session.rs reports "background" (never "active"). Must allow Push-to-Show.
+        assert!(resolve_manual_hotkey_focus(
+            true,
+            false,
+            None,
+            None,
+            false,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ));
+        // When macOS knows the target PID (even without a CGWindowID), enforce frontmost PID.
+        assert!(!resolve_manual_hotkey_focus(
+            true,
+            false,
+            None,
+            Some(4242),
+            false,
+            |_| unreachable!(),
+            |pid| pid == 9999,
+        ));
+        assert!(resolve_manual_hotkey_focus(
+            true,
+            false,
+            None,
+            Some(4242),
+            false,
+            |_| unreachable!(),
+            |pid| pid == 4242,
+        ));
+        // When macOS has both target window ID and PID, match either window or frontmost PID.
+        assert!(resolve_manual_hotkey_focus(
+            true,
+            false,
+            Some(77),
+            Some(4242),
+            false,
+            |_| false,
+            |pid| pid == 4242,
+        ));
+        assert!(!resolve_manual_hotkey_focus(
+            true,
+            false,
+            Some(77),
+            Some(4242),
+            false,
+            |_| false,
+            |_| false,
+        ));
+        // Non-macOS without Wayland portal keeps existing reported_focused check when target_id=None.
+        assert!(!resolve_manual_hotkey_focus(
+            false,
+            false,
+            None,
+            None,
+            false,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ));
+        assert!(resolve_manual_hotkey_focus(
+            false,
+            false,
+            None,
+            None,
+            true,
+            |_| unreachable!(),
+            |_| unreachable!(),
+        ));
+    }
+
+    #[test]
+    fn input_server_disconnect_only_resets_when_input_server_owns_interaction() {
+        assert!(!should_reset_interactions_on_input_disconnect("electron", false));
+        assert!(should_reset_interactions_on_input_disconnect("electron", true));
+        assert!(should_reset_interactions_on_input_disconnect("input_server", false));
+    }
+
+    #[test]
+    fn local_loopback_http_url_detection_matches_only_local_http() {
+        for (raw, expected) in [
+            ("http://localhost:7275/textfeed", true),
+            ("http://127.0.0.1:7275/textfeed", true),
+            ("http://[::1]:7275/textfeed", true),
+            ("https://localhost:7275/textfeed", false),
+            ("https://example.com/textfeed", false),
+            ("http://example.com/textfeed", false),
+        ] {
+            let parsed = url::Url::parse(raw).unwrap();
+            assert_eq!(is_local_loopback_http_url(&parsed), expected, "{raw}");
+        }
     }
 
     #[test]

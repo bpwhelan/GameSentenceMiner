@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "Overlay Settings",
+      "gsmOverlay": "GSM Overlay",
+      "settingsControls": "Settings & Controls",
+      "manageDictionariesAppearanceAndLoo": "Manage dictionaries, appearance, and lookup behavior",
+      "categories": "Categories",
+      "settingsCategories": "Settings categories",
+      "overlayGuide": "Overlay guide",
+      "controllerGuide": "Controller guide",
+      "overlaySettings2": "Overlay settings",
+      "autoSaved": "Auto-saved",
+      "searchSettingsOrPress": "Search settings or press / …",
+      "searchAllOverlaySettings": "Search all overlay settings",
+      "quickFilterTopics": "Quick filter topics",
+      "hotkeys": "Hotkeys",
+      "furigana": "Furigana",
+      "ocrArea": "OCR & Area",
+      "jiten": "Jiten",
+      "stats": "Stats",
+      "overviewPages": "Overview pages",
+      "noSettingsMatchYourSearchTryASetti": "No settings match your search. Try a setting name or click one of the filter topics above."
+    },
+    "common": {
+      "clearSearch": "Clear search",
+      "controller": "Controller",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl may trigger text skipping in visual novels",
+      "jitenapiKey": "JitenAPI Key",
+      "pasteYourXApiKey": "Paste your X-Api-Key",
+      "experimental": "Experimental",
+      "retry": "Retry",
+      "notTypicallyNeededOnWindows": "Not typically needed on Windows",
+      "warningCtrlKeyMayInterfereWithGame": "Warning: Ctrl key may interfere with game controls (text skipping)",
+      "action": "Action",
+      "keyboard": "Keyboard",
+      "clickAndPressAControllerCombo": "Click and press a controller combo",
+      "clickAndPressAKey": "Click and press a key",
+      "tokenFuriganaBackend": "Token/Furigana Backend",
+      "chooseWhetherTokenizationFuriganaU": "Choose whether tokenization/furigana uses the shared Sudachi dictionary, Yomitan bridge, Yomitan API, JitenAPI, or JPDB API",
+      "sudachiSharedDictionary": "Sudachi (Shared dictionary)",
+      "yomitanBridgeOverlay": "Yomitan Bridge (Overlay)",
+      "yomitanApiSetupRequired": "Yomitan API (Setup Required)",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Sudachi Dictionary",
+      "chooseTheSharedSudachiDictionaryEd": "Choose the shared Sudachi dictionary edition, then use Download / Retry below. Small is the mini option; Full includes more proper nouns.",
+      "smallDefault": "Small (Default)",
+      "core": "Core",
+      "full": "Full",
+      "yomitanApiUrl": "Yomitan API URL",
+      "baseUrlForYomitanApiDefaultHttp127": "Base URL for Yomitan API (default: http://127.0.0.1:19633)",
+      "yomitanScanLength": "Yomitan Scan Length",
+      "scanlengthSentToYomitanTokenizeHig": "scanLength sent to Yomitan /tokenize (higher can capture longer compounds)",
+      "requiredForJitenRequestsStoredLoca": "Required for Jiten requests. Stored locally in overlay settings.",
+      "jpdbApiKey": "JPDB API Key",
+      "requiredForJpdbParseApiStoredLocal": "Required for JPDB parse API. Stored locally in overlay settings.",
+      "pasteYourBearerToken": "Paste your bearer token",
+      "checking": "Checking...",
+      "inputTest": "Input Test",
+      "topRight": "Top right",
+      "topLeft": "Top left",
+      "bottomRight": "Bottom right",
+      "bottomLeft": "Bottom left"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "Furigana & Pinyin Readings",
+      "readingLanguage": "Reading Language",
+      "chooseJapaneseFuriganaOrChinesePin": "Choose Japanese furigana or Chinese pinyin. Japanese uses the backend in System → Tokenizer; Chinese is computed locally.",
+      "japaneseFurigana": "Japanese (Furigana)",
+      "chinesePinyin": "Chinese (Pinyin)",
+      "enableFurigana": "Enable Furigana",
+      "showFuriganaFor": "Show Furigana For",
+      "hideFuriganaOnKnownWordsUsingJiten": "Hide furigana on known words using Jiten Reader, JitenAPI, JPDB API, or Local Vocabulary. Shows all furigana when no word-status source is active.",
+      "allWordsDefault": "All words (default)",
+      "unknownLearningWordsHideKnown": "Unknown & learning words (hide known)",
+      "newDueWords": "New & due words",
+      "newWordsOnly": "New words only",
+      "highlightedWordsOnlyMatchJitenHigh": "Highlighted words only (match Jiten highlights)",
+      "hideFuriganaOnStartupToggleWithHot": "Hide Furigana on Startup (Toggle with hotkey to show)",
+      "hideFuriganaAfterSeconds0Disabled": "Hide Furigana After (seconds, 0 = disabled)",
+      "toggleFuriganaHotkey": "Toggle Furigana Hotkey",
+      "showOrHideReadingsOnTheOverlay": "Show or hide readings on the overlay",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+F). Avoid Ctrl in visual novels.",
+      "pinyinToneColors": "Pinyin Tone Colors",
+      "colorCodePinyinByTone": "Color-code pinyin by tone",
+      "colorEachPinyinSyllableByItsToneCh": "Color each pinyin syllable by its tone (Chinese only) so tones stay readable when the font is small.",
+      "tone1HighLevelColor": "Tone 1 (high level) Color",
+      "tone2RisingColor": "Tone 2 (rising) Color",
+      "tone3DippingColor": "Tone 3 (dipping) Color",
+      "tone4FallingColor": "Tone 4 (falling) Color",
+      "tone5NeutralColor": "Tone 5 (neutral) Color",
+      "furiganaStyle": "Furigana Style",
+      "sizeScale": "Size Scale",
+      "multiplierAppliedToTheDetectedText": "Multiplier applied to the detected text height.",
+      "yOffsetPx": "Y Offset (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "Move furigana up or down relative to the top of the kanji.",
+      "textColor": "Text Color",
+      "outlineColor": "Outline Color",
+      "outlineWidthPx": "Outline Width (px)",
+      "fontFamily": "Font Family",
+      "anyCssFontFamilyStringAvailableOnY": "Any CSS font-family string available on your system.",
+      "fontWeight": "Font Weight",
+      "k400Regular": "400 Regular",
+      "k500Medium": "500 Medium",
+      "k600Semibold": "600 SemiBold",
+      "k700Bold": "700 Bold",
+      "k800Extrabold": "800 ExtraBold"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "Enable Jiten Reader",
+      "masterSwitchForTheJitenReaderDicti": "Master switch for the Jiten Reader dictionary extension and its overlay integrations.",
+      "requiredForJitenRequestsSharedWith": "Required for Jiten requests. Shared with the JitenAPI tokenizer/furigana backend — set it here once. Stored locally in overlay settings.",
+      "jitenReaderSettings": "Jiten Reader Settings",
+      "configureJitenReaderPopupSettingsD": "Configure Jiten Reader popup settings (decks, parsing, grading, and more).",
+      "openSettings": "Open Settings",
+      "overlayIntegration": "Overlay Integration",
+      "toAvoidUnnecessaryApiCallsSomeOper": "To avoid unnecessary API calls, some operations are intentionally throttled to respect Jiten's API rate limits.",
+      "showJitenStyleTextHighlighting": "Show Jiten Style Text Highlighting",
+      "highlightsOverlayTextBySrsStateJit": "Highlights overlay text by SRS state, Jiten Reader style. Some options are configured in Jiten Reader itself.",
+      "highlightVerticalOffsetPx": "Highlight Vertical Offset (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "Move the SRS highlight underline up or down relative to the word.",
+      "showJitenGraderButtonsAboveYomitan": "Show Jiten Grader Buttons Above Yomitan Popup",
+      "addsBlacklistNeverForgetReviewGrad": "Adds Blacklist / Never Forget / review-grade buttons to the top of the Yomitan popup."
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "Capture & Status Indicators",
+      "showReadyIndicator": "Show \"Ready\" Indicator",
+      "showTextIndicatorsSubtleBorder": "Show Text Indicators (Subtle Border)",
+      "fadeTextIndicators": "Fade Text Indicators",
+      "showTextHitboxesDebug": "Show Text Hitboxes (Debug)",
+      "outlineIndividualLookupAreasSomeLa": "Outline individual lookup areas. Some languages use word-sized areas.",
+      "showRecycledLineIndicator": "Show Recycled Line Indicator"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "Overlay OCR areas",
+      "chooseWhereTheReadingOverlayCanSho": "Choose where the reading overlay can show text for the current game. The OCR tab has its own capture areas for the text feed and sentence mining.",
+      "useSavedOverlayAreas": "Use saved overlay areas",
+      "appliesToOverlayScansAndReusedText": "Applies to overlay scans and reused text positions. With no areas drawn, the whole capture is available.",
+      "editOverlayOcrAreas": "Edit overlay OCR areas…",
+      "ocrCaptureSource": "OCR / Capture Source",
+      "storedWithYourActiveGsmProfile": "Stored with your active GSM profile.",
+      "useGsmOcrTextAndPositions": "Use GSM OCR text and positions",
+      "showTextFoundInTheOcrTabsCaptureAr": "Show text found in the OCR tab’s capture areas. Turn this off to scan for additional text. Overlay OCR areas still limit where text can appear.",
+      "overlayScanEngine": "Overlay scan engine",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR (Japanese only, experimental)",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR (horizontal Japanese)",
+      "vocrLineDetectorGoogleLens": "VOCR line detector → Google Lens",
+      "vocrModelSize": "VOCR model size",
+      "small082Mb": "Small · 0.82 MB",
+      "normal119MbDefault": "Normal · 1.19 MB (default)",
+      "large248Mb": "Large · 2.48 MB",
+      "sharedByMainAndOverlayOcrAcrossAll": "Shared by main and overlay OCR across all profiles. Downloads once if needed; applies on the next scan.",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR downloads its runtime and model automatically on first use. No build tools are needed. Model weights are for non-commercial use.",
+      "meikiocrDetectorModel": "MeikiOCR detector model",
+      "small320192Faster": "Small · 320×192 (faster)",
+      "large960544Default": "Large · 960×544 (default)",
+      "smallScansFasterButMayMissSmallTex": "Small scans faster but may miss small text. Recognition models are the same. Shared by main and overlay OCR across profiles; applies on the next scan.",
+      "findsTextLinesLocallyWithThe52KbVo": "Finds text lines locally with the 52 KB VOCR detector, then sends those areas to Google Lens. Empty scenes skip Lens. GRAD is the fallback if the detector cannot run.",
+      "monitorToCapture": "Monitor to Capture",
+      "monitor1": "Monitor 1",
+      "overlayOcrCaptureScale": "Overlay OCR capture scale (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "Lower values speed up OCR. Use 100% for small text.",
+      "textAppearsInstantly": "Text Appears Instantly",
+      "runOnlyTheFirstOverlayOcrScanInste": "Run only the first overlay OCR scan instead of retrying until the text stabilizes. Enable this only when the full line appears at once; if text spools or types in gradually, Yomitan lookups can miss characters that appeared after the scan.",
+      "aggressiveOcrRetries": "Aggressive OCR Retries",
+      "retryAlmostImmediatelyWhileTextIsC": "Retry almost immediately while text is clearly expanding, and gradually wait longer when progress is uncertain. Off by default; applies when Text Appears Instantly is off.",
+      "scanOnOverlayActivation": "Scan on Overlay Activation",
+      "runAFreshOverlayScanWhenEnteringPu": "Run a fresh overlay scan when entering Push to Show or controller navigation, or when reopening the main text box."
+    },
+    "captureScanning": {
+      "periodicScanning": "Periodic Scanning",
+      "enablePeriodicScanning": "Enable Periodic Scanning",
+      "scanIntervalSeconds": "Scan Interval (seconds)",
+      "onlyScanWhenTheCursorMovesOverTheG": "Only Scan When the Cursor Moves Over the Game",
+      "addScannedLinesToTheTextLogMiningS": "Add Scanned Lines to the Text Log (mining/stats)"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "OCR Text Visibility",
+      "checkWhetherTheLastOcrTextIsStillV": "Check Whether the Last OCR Text Is Still Visible",
+      "comparesTheTightlyCroppedLastSentT": "Compares the tightly cropped last-sent text area in the background and clears or refreshes stale text when it moves or disappears.",
+      "removeNotationJitenHighlightsFurig": "Remove Notation (Jiten highlights, furigana, and indicators)",
+      "invalidateTextForLookups": "Invalidate Text for Lookups"
+    },
+    "captureAlignment": {
+      "textOffset": "Text Offset",
+      "xOffset": "X Offset (%)",
+      "yOffset": "Y Offset (%)",
+      "calibrateResetOffset": "Calibrate/Reset Offset",
+      "opensAFullScreenHelperThatShowsThe": "Opens a full-screen helper that shows the latest OCR text, supports 1px arrow-key nudging, and saves the new offset back here. Reset sets both offsets to 0.",
+      "calibrate": "Calibrate",
+      "reset": "Reset"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "Legacy / Advanced Capture Options",
+      "periodicScanRatio": "Periodic Scan Ratio",
+      "advancedPeriodicScanTuningLeaveAtT": "Advanced periodic-scan tuning. Leave at the default (0.9) unless instructed otherwise."
+    },
+    "interactionMouse": {
+      "mouseText": "Mouse & Text",
+      "hideTextCoveredByOtherWindows": "Hide text covered by other windows",
+      "onWindowsHideLookupBoxesReadingInd": "On Windows, hide lookup boxes, reading indicators, and overlay HUD elements where another window overlaps the game.",
+      "recentWindowsCoveringText": "Recent windows covering text",
+      "noWindowsHaveCoveredTextThisSessio": "No windows have covered text this session.",
+      "windowsToIgnoreWhenCheckingCoverag": "Windows to ignore when checking coverage",
+      "ignoreARecentWindowAboveOrEnterOne": "Ignore a recent window above, or enter one executable name or class:WindowClass per line. Remove a line to check it again. Applies to all profiles.",
+      "clickThroughOverlayText": "Click through overlay text",
+      "inAutomaticModeSendClicksOverTextT": "In automatic mode, send clicks over text to the game. On Linux, keep this off for hover lookups. Clicks outside text go to the game while the dictionary is closed.",
+      "toggleClickThroughHotkey": "Toggle Click-Through Hotkey",
+      "toggleClickingThroughOverlayTextOn": "Toggle clicking through overlay text on or off",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+Shift+C). Avoid Ctrl in visual novels."
+    },
+    "interactionReveal": {
+      "recommendationPopups": "Recommendation Popups",
+      "thesePreferencesApplyToAllGamesAnd": "These preferences apply to all games and overlay profiles.",
+      "showPushToShowRecommendation": "Show Push to Show recommendation",
+      "suggestPushToShowWhenAGameHidesThe": "Suggest Push to Show when a game hides the mouse cursor.",
+      "showExclusiveFullscreenWarning": "Show exclusive fullscreen warning",
+      "suggestBorderlessFullscreenOrWindo": "Suggest Borderless Fullscreen or Windowed mode for exclusive fullscreen games.",
+      "exclusiveFullscreenCompatibility": "Exclusive Fullscreen Compatibility",
+      "freezeGameFrameBehindOverlayExclus": "Freeze Game Frame Behind Overlay (Exclusive Fullscreen)",
+      "forExclusiveFullscreenGamesEGResid": "For exclusive-fullscreen games (e.g. Resident Evil 7) whose frame disappears when the overlay steals focus: grab a fresh full-monitor snapshot and paint it behind the overlay so lookups sit over the last game frame. May flicker."
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "Global Shortcuts",
+      "routeAllHotkeysThroughInputServer": "Route all hotkeys through input server",
+      "forGamesEGSkyrimWhereNormalGlobalH": "For games (e.g. Skyrim) where normal global hotkeys don't fire. Uses GSM's low-level keyboard and mouse hook for every hotkey. Also enables F13–F24 and Mouse4/Mouse5 bindings.",
+      "toggleWindowHotkey": "Toggle Window Hotkey",
+      "showHideFloatingOverlayBox": "Show/hide floating overlay box",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+Shift+H)",
+      "minimizeHotkey": "Minimize Hotkey",
+      "minimizeRestoreOverlayWindow": "Minimize/restore overlay window",
+      "clickAndPressYourDesiredShortcutEG2": "Click and press your desired shortcut (e.g., Alt+Shift+J)",
+      "openSettingsForTheSelectedDictiona": "Open settings for the selected dictionary reader",
+      "clickAndPressYourDesiredShortcutEG3": "Click and press your desired shortcut (e.g., Alt+Shift+Y)",
+      "overlaySettingsHotkey": "Overlay Settings Hotkey",
+      "openOverlaySettingsThisWindow": "Open overlay settings (this window)",
+      "clickAndPressYourDesiredShortcutEG4": "Click and press your desired shortcut (e.g., Alt+Shift+S)"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "Startup & Window Behavior",
+      "openSettingsOnStartup": "Open Settings on Startup",
+      "hideOverlayOnStartup": "Hide Overlay on Startup",
+      "showMainBoxOnStartup": "Show Main Box on Startup",
+      "debug": "Debug",
+      "floatingWindowFontSize": "Floating Window Font Size",
+      "textSizeForTheFloatingMainBoxInPix": "Text size for the floating main box, in pixels.",
+      "focusOverlayOnYomitanLookup": "Focus Overlay on Yomitan Lookup",
+      "bringTheOverlayToTheForegroundWhil": "Bring the overlay to the foreground while Yomitan popups are open, then restore the prior pass-through state when they close.",
+      "closeDictionaryPopupAfterAddingANo": "Close dictionary popup after adding a note",
+      "closeThePopupAfterASuccessfulAnkiS": "Close the popup after a successful Anki save, including mouse, keyboard, and controller mining. Off by default. Failed saves keep the popup open so you can retry.",
+      "autoMinimizeAfterInactivityMinutes": "Auto-Minimize After Inactivity (minutes, 0 = disabled)"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "Gamepad Navigation",
+      "enableGamepadNavigation": "Enable Gamepad Navigation",
+      "useControllerToNavigateTextAndTrig": "Use controller to navigate text and trigger Yomitan lookups",
+      "controllerNavigationIsOffEnableItT": "Controller navigation is off. Enable it to edit navigation settings.",
+      "activationMethods": "Activation Methods",
+      "activationMode": "Activation Mode",
+      "howToActivateGamepadTextNavigation": "How to activate gamepad text navigation",
+      "modifierHoldButtonDpad": "Modifier (hold button + DPAD)",
+      "togglePressToEnterExitMode": "Toggle (press to enter/exit mode)",
+      "enableControllerActivation": "Enable Controller Activation",
+      "enableModifierToggleControllerButt": "Enable modifier/toggle controller buttons for navigation activation (D-pad and other controls still work while navigation is active)",
+      "enableKeyboardHotkey": "Enable Keyboard Hotkey",
+      "allowKeyboardHotkeyToToggleNavigat": "Allow keyboard hotkey to toggle navigation mode",
+      "keyboardToggleHotkey": "Keyboard Toggle Hotkey",
+      "keyboardShortcutToToggleGamepadNav": "Keyboard shortcut to toggle gamepad navigation mode",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+G). Avoid Ctrl in visual novels."
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "Activation and Selection",
+      "clickAnyBindingSlotToCaptureAContr": "Click any binding slot to capture a controller combo or keyboard key. Press Backspace/Delete to disable a binding, or Esc to cancel.",
+      "modifierButton": "Modifier Button",
+      "holdThisButtonWhileUsingDpadToNavi": "Hold this button while using DPAD to navigate (modifier mode only)",
+      "toggleButton": "Toggle Button",
+      "pressToEnterExitNavigationModeTogg": "Press to enter/exit navigation mode (toggle mode only)",
+      "confirmButton": "Confirm Button",
+      "pressToConfirmSelectionForYomitanL": "Press to confirm selection for yomitan lookup (optional - auto-confirm is enabled). This is the same button to mine in Yomitan.",
+      "cancelButton": "Cancel Button",
+      "pressToHideYomitanLookupWindow": "Press to hide Yomitan Lookup Window.",
+      "gameInput": "Game Input",
+      "forwardEnterButton": "Forward Enter Button",
+      "sendEnterToTheCurrentGsmTargetWind": "Send Enter to the current GSM target window",
+      "forwardSpaceButton": "Forward Space Button",
+      "sendSpaceToTheCurrentGsmTargetWind": "Send Space to the current GSM target window (advance text)",
+      "forwardCtrlButton": "Forward Ctrl Button",
+      "sendCtrlToTheCurrentGsmTargetWindo": "Send Ctrl to the current GSM target window (skip in many VNs)",
+      "forwardEscapeButton": "Forward Escape Button",
+      "sendEscapeToTheCurrentGsmTargetWin": "Send Escape to the current GSM target window (menu/back)",
+      "forwardClickButton": "Forward Click Button",
+      "leftClickTheTopLeftCornerOfTheCurr": "Left-click the top left corner of the current GSM target window",
+      "overlayActions": "Overlay Actions",
+      "manualOverlayScanButton": "Manual Overlay Scan Button",
+      "triggerTheSameScanAsGsmsManualOver": "Trigger the same scan as GSM's Manual Overlay Scan hotkey",
+      "translationButton": "Translation Button",
+      "requestAnLlmTranslationOrToggleIts": "Request an LLM translation or toggle its visibility, just like the hotkey in Widgets & tools → Translation. Works without entering navigation mode.",
+      "pauseButton": "Pause Button",
+      "whileNavigatingPauseTheTextSourceS": "While navigating, pause the text source so you can take your time with lookups. Press again to resume. Activating navigation is unaffected.",
+      "dictionaryAndMining": "Dictionary and Mining",
+      "nextYomitanEntryButton": "Next Yomitan Entry Button",
+      "whileTheYomitanPopupIsOpenMoveToTh": "While the Yomitan popup is open, move to the next entry in the list",
+      "previousYomitanEntryButton": "Previous Yomitan Entry Button",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "While the Yomitan popup is open, move to the previous entry in the list",
+      "previousNewI1JitenWord": "Previous New / i+1 Jiten Word",
+      "whileNavigatingJumpToThePreviousNe": "While navigating, jump to the previous new or i+1 Jiten word (for example, bind to LB)",
+      "nextNewI1JitenWord": "Next New / i+1 Jiten Word",
+      "whileNavigatingJumpToTheNextNewOrI": "While navigating, jump to the next new or i+1 Jiten word (for example, bind to RB)",
+      "theseWordJumpsNeedJitenReaderHighl": "These word jumps need Jiten Reader highlighting and follow the Left/Right at an Edge setting. With no matching word, the selection stays put.",
+      "tokenModeToggle": "Token Mode Toggle",
+      "pressToSwitchBetweenCharacterAndTo": "Press to switch between character and token navigation",
+      "mineButton": "Mine Button",
+      "pressToMineTheCurrentYomitanEntry": "Press to mine the current Yomitan entry",
+      "navigationBindings": "Navigation Bindings",
+      "clickAControllerFieldPressAnInputO": "Click a controller field, press an input or combo, then release to save. Generic controllers may show numbered buttons. Unmapped axis directions can also be assigned.",
+      "direction": "Direction",
+      "navigateUp": "Navigate Up",
+      "moveToThePreviousTextBlock": "Move to the previous text block",
+      "navigateDown": "Navigate Down",
+      "moveToTheNextTextBlock": "Move to the next text block",
+      "navigateLeft": "Navigate Left",
+      "moveCursorLeft": "Move cursor left",
+      "navigateRight": "Navigate Right",
+      "moveCursorRight": "Move cursor right"
+    },
+    "gamepadNavigation": {
+      "textSelection": "Text Selection",
+      "tokenNavigationMode": "Token Navigation Mode",
+      "navigateByTokenizerWordUnitsInstea": "Navigate by tokenizer word units instead of individual characters. Use the Token Mode Toggle binding during navigation to switch modes.",
+      "autoConfirmSelection": "Auto-Confirm Selection",
+      "automaticallyTriggerYomitanLookupW": "Automatically trigger Yomitan lookup when moving cursor via gamepad",
+      "focusOverlayOnEntry": "Focus Overlay On Entry",
+      "bringTheOverlayWindowToTheForegrou": "Bring the overlay window to the foreground when gamepad navigation starts",
+      "overlayVisibility": "Overlay Visibility",
+      "showTokenCharacterMode": "Show Token/Character Mode",
+      "showTheNavigationModeIndicatorWhil": "Show the navigation mode indicator while gamepad navigation is active",
+      "showNavigationStatus": "Show Navigation Status",
+      "showTheBottomGamepadStatusLineWhil": "Show the bottom gamepad status line while navigation is active",
+      "navigationRepeat": "Navigation Repeat",
+      "navigationRepeatDelayMs": "Navigation Repeat Delay (ms)",
+      "initialDelayBeforeNavigationRepeat": "Initial delay before navigation repeats when holding direction",
+      "navigationRepeatRateMs": "Navigation Repeat Rate (ms)",
+      "speedOfRepeatedNavigationWhenHoldi": "Speed of repeated navigation when holding direction"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "Navigation Experiments",
+      "mixTheseOptionsUsingYourExistingBu": "Mix these options using your existing buttons. Defaults preserve the original navigation. Try sentence jumps for dialogue, or spatial block hopping with nearest-point entry for menus.",
+      "holdDirection": "Hold Direction",
+      "tapsKeepTheCurrentCharacterWordSte": "Taps keep the current character/word step. After the repeat delay, left/right uses the selected jump. Acceleration applies to all directions and reaches a 50 ms interval after 1.2 seconds of repeating.",
+      "normalRepeatDefault": "Normal repeat (default)",
+      "acceleratingRepeat": "Accelerating repeat",
+      "jumpToSentenceStarts": "Jump to sentence starts",
+      "jumpToNewJitenWords": "Jump to new Jiten words",
+      "jumpToHighlightedJitenWords": "Jump to highlighted Jiten words",
+      "jumpToADifferentJitenStatus": "Jump to a different Jiten status",
+      "jitenJumpsNeedJitenReaderHighlight": "Jiten jumps need Jiten Reader highlighting and reuse its current results. Without a matching target, normal movement is used. Sentence jumps use punctuation; abbreviations may count as sentence breaks.",
+      "leftRightAtAnEdge": "Left/Right at an Edge",
+      "chooseWhereHorizontalMovementWraps": "Choose where horizontal movement wraps. Also limits held sentence/Jiten jumps; up/down can still leave the line or block.",
+      "continueToOtherBlocksDefault": "Continue to other blocks (default)",
+      "wrapWithinTheCurrentLine": "Wrap within the current line",
+      "wrapWithinTheCurrentBlock": "Wrap within the current block",
+      "upDownMovement": "Up/Down Movement",
+      "directHoppingSkipsLinesSpatialHopp": "Direct hopping skips lines. Spatial hopping chooses a nearby block above/below, preferring the same column, and stops at screen edges.",
+      "linesThenBlocksDefault": "Lines, then blocks (default)",
+      "wholeBlocksInReadingOrder": "Whole blocks in reading order",
+      "nearestBlockAboveBelow": "Nearest block above/below",
+      "startingPosition": "Starting Position",
+      "onActivationAndEntryIntoAnotherBlo": "On activation and entry into another block. First new starts at the first unknown Jiten word and resumes your cursor when reopening unchanged text. If Jiten is still parsing, it starts at the beginning and jumps when results arrive, unless you have navigated. Nearest point applies on block entry and uses the position you just left.",
+      "resumeOnActivationBlockStartOnEntr": "Resume on activation; block start on entry (default)",
+      "startOfBlock": "Start of block",
+      "middleOfBlock": "Middle of block",
+      "firstNewJitenWord": "First new Jiten word",
+      "nearestPointToPreviousPosition": "Nearest point to previous position",
+      "leftStickSpeedCurve": "Left-Stick Speed Curve",
+      "gentleTiltGivesFinerCursorControlF": "Gentle tilt gives finer cursor control; full tilt moves twice as fast. The left stick still moves the cursor freely.",
+      "blockJumpTrail": "Block-Jump Trail",
+      "aShortLightStreakConnectsTheOldAnd": "A short light streak connects the old and new cursor positions when changing blocks. Respects reduced-motion preferences."
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "Input Server Settings",
+      "listenForXinputControllers": "Listen for XInput Controllers",
+      "listenToXboxControllersAndXinputEm": "Listen to Xbox controllers and XInput emulators. Enabled by default. Turn off to stop XInput input throughout GSM.",
+      "enableExtendedControllerSupportDir": "Enable Extended Controller Support (DirectInput / SDL)",
+      "optInToNativeSwitchPlaystationAndG": "Opt in to native Switch, PlayStation, and generic DirectInput controllers. Off by default to keep the original XInput path. If you use a controller emulator, leave this off to avoid detecting both the physical and virtual controller.",
+      "restartGsmAfterChangingEitherListe": "Restart GSM after changing either listener. These settings apply across GSM and all game profiles. Turn both off to stop controller listening; keyboard navigation remains available.",
+      "serverPort": "Server Port",
+      "portForTheRustGamepadWebsocketServ": "Port for the Rust gamepad WebSocket server (default: 7276)",
+      "serverStatus": "Server Status",
+      "connectionStatusToTheRustGamepadSe": "Connection status to the Rust gamepad server",
+      "controllers": "Controllers",
+      "gamepadStatus": "Gamepad Status",
+      "showsConnectedControllerS": "Shows connected controller(s)",
+      "detectedDevices": "Detected Devices",
+      "ignoredDevices": "Ignored Devices",
+      "logsHumanReadableButtonsAxesForThe": "Logs human-readable buttons/axes for the first connected controller",
+      "startTest": "Start Test",
+      "idle": "Idle",
+      "inputConsole": "Input Console",
+      "clear": "Clear",
+      "noInputEventsYet": "No input events yet."
+    },
+    "gamepadQuickActions": {
+      "quickActions": "Quick actions",
+      "whileControllerNavigationIsActiveP": "While controller navigation is active, press Start to open your shortcuts. Use the D-pad or either stick to move, your Confirm button to select, and Cancel to go back. The same menu works with keyboard navigation using Tab.",
+      "openCloseQuickActions": "Open / close quick actions",
+      "selectTheButtonsToIncludeMoveEnabl": "Select the buttons to include. Move enabled shortcuts up or down to arrange your menu. Translate & explain includes all the Text Feed explanation options; you can also add them directly.",
+      "customAiQuestion": "Custom AI question",
+      "savedHereSoYouCanAskItFromTheContr": "Saved here so you can ask it from the controller without typing."
+    },
+    "toolsStats": {
+      "liveStats": "Live Stats",
+      "enableLiveStats": "Enable Live Stats",
+      "showsLiveReadingStatsForTheSelecte": "Shows live reading stats for the selected period in the overlay.",
+      "statsPeriod": "Stats Period",
+      "statsFollowTheActiveGameSessionRes": "Stats follow the active game. Session resets after a game change or session break. Today keeps each game's daily totals across sessions and restarts, using the Stats day rollover setting (4am by default).",
+      "session": "Session",
+      "today": "Today",
+      "showGoals": "Show Goals",
+      "showsTheGoalsYouPickBelowInTheLive": "Shows the goals you pick below in the live stats widget.",
+      "hideCompletedGoals": "Hide Completed Goals",
+      "removesEachGoalFromTheLiveStatsWid": "Removes each goal from the live stats widget once its selected Today or Overall target is complete.",
+      "hideWhenTextOverlaps": "Hide When Text Overlaps",
+      "temporarilyHidesTheLiveStatsWidget": "Temporarily hides the live stats widget when incoming overlay text covers it. It returns when a later text event does not overlap it.",
+      "toggleStatsGoalsHotkey": "Toggle Stats/Goals Hotkey",
+      "cyclesVisibleLiveOverlayPartsStats": "Cycles visible live overlay parts: stats only, goals only, hidden, then all.",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+Shift+L). Avoid Ctrl in visual novels.",
+      "goalsToShow": "Goals to show",
+      "refreshGoals": "Refresh goals",
+      "loadingGoals": "Loading goals…",
+      "displayMode": "Display Mode",
+      "chooseWhetherStatsStayVisibleOrApp": "Choose whether stats stay visible or appear briefly after new stats arrive.",
+      "showBrieflyAfterUpdates": "Show briefly after updates",
+      "alwaysShow": "Always show",
+      "layout": "Layout",
+      "oneLineModeKeepsSelectedStatsInACo": "One-line mode keeps selected stats in a compact horizontal strip.",
+      "stacked": "Stacked",
+      "oneLine": "One line",
+      "hideAfterSeconds": "Hide After Seconds",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "Only used by brief display mode. Set 0 to keep visible after the first update.",
+      "position": "Position",
+      "activeWindowUsesTheDetectedGameWin": "Active window uses the detected game window when bounds are available.",
+      "activeGameWindow": "Active game window",
+      "overlayMonitor": "Overlay monitor",
+      "corner": "Corner",
+      "chooseWhichCornerOfTheGameWindowOr": "Choose which corner of the game window (or overlay monitor) to anchor Live Stats to.",
+      "scaleSizeWithWindow": "Scale size with window",
+      "shrinkLiveStatsProportionallyOnSma": "Shrink Live Stats proportionally on smaller windows (full size at 2560×1440 and above).",
+      "fields": "Fields",
+      "charactersPerHour": "Characters per Hour",
+      "totalCharacters": "Total Characters",
+      "activeReadingTime": "Active Reading Time",
+      "rawTime": "Raw Time",
+      "cardsMined": "Cards Mined"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "Pomodoro",
+      "enablePomodoro": "Enable Pomodoro",
+      "showsAWorkBreakCountdownInTheLiveS": "Shows a work/break countdown in the live stats widget. Control it from the tray (Pomodoro menu).",
+      "workMinutes": "Work Minutes",
+      "breakMinutes": "Break Minutes",
+      "autoStartWithReadingSession": "Auto-start with reading session",
+      "startsAWorkBlockAutomaticallyWhenA": "Starts a work block automatically when a reading session begins."
+    },
+    "toolsTextfeed": {
+      "textfeed": "TextFeed",
+      "textfeedHotkey": "TextFeed Hotkey",
+      "toggleTheTextfeedWindowAScrollable": "Toggle the TextFeed window — a scrollable feed of recent lines, great for re-reading or copying text. One of the overlay's most useful shortcuts.",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+Shift+R). Avoid Ctrl in visual novels.",
+      "textfeedUrl": "TextFeed URL",
+      "automaticallySyncedFromGsmsSingleP": "Automatically synced from GSM's single-port texthooker setting."
+    },
+    "toolsGuide": {
+      "vnGuide": "VN Guide",
+      "followARouteFromKanjieatersVnGuide": "Follow a route from kanjieater’s VN-Guide, a GitHub fork, or a local game guide folder at the top left. Only the current step is shown. Guides are cached locally and checked for changes when opened and hourly. Updates wait for you to reload the guide. All sources must use the same VN-Guide format. Your game text stays on your computer. The guide, route, and enable setting are saved per OBS scene. Appearance and shortcuts follow your overlay profile preferences.",
+      "enableVnGuide": "Enable VN Guide",
+      "catalogueSource": "Catalogue source",
+      "defaultsToKanjieatersVnGuideUseAGi": "Defaults to kanjieater’s VN-Guide. Use a GitHub repository or branch URL, or a local root folder containing guide folders or games.json. This source is shared across scenes; choosing a guide saves it to the current OBS scene.",
+      "useDefaultCatalogue": "Use default catalogue",
+      "chooseCatalogueFolder": "Choose catalogue folder",
+      "refreshCatalogue": "Refresh catalogue",
+      "searchGuides": "Search guides",
+      "gameTitleOrFolderName": "Game title or folder name",
+      "availableGuides": "Available guides",
+      "loadingCatalogue": "Loading catalogue…",
+      "gameGuideUrlOrFolder": "Game guide URL or folder",
+      "pasteAGamePageFromVnGuideOrAForkAG": "Paste a game page from VN-Guide or a fork, a GitHub game folder or guide.json URL, or a local game folder path. Local folders must contain guide.json and route_{id}.json files in the VN-Guide format. URL route/step fragments also work. GitHub Pages URLs use the main branch; for another branch, paste its GitHub or raw file URL.",
+      "chooseLocalFolder": "Choose local folder",
+      "useCurrentCustomPage": "Use current Custom Page",
+      "checkForUpdates": "Check for updates",
+      "reloadGuideFromSource": "Reload guide from source",
+      "route": "Route",
+      "fromUrlOrFirstRoute": "From URL or first route",
+      "enableTheHelperAndChooseAGameGuide": "Enable the helper and choose a game guide.",
+      "backUndo": "Back / Undo",
+      "nextDone": "Next / Done",
+      "showHide": "Show / Hide",
+      "jumpToStep": "Jump to step",
+      "stepNumbersStartAt1SavesAreShownWi": "Step numbers start at 1. Saves are shown with the following choice; either step number takes you there. Future choice text is kept hidden.",
+      "go": "Go",
+      "guideAppearance": "Guide appearance",
+      "plainTextShowsOnlyTheCurrentInstru": "Plain text shows only the current instruction, with no box or buttons. Clicks pass through to the game. Use the guide hotkeys or these settings to navigate.",
+      "cardWithControls": "Card with controls",
+      "plainTextClickThrough": "Plain text (click-through)",
+      "followGameWindow": "Follow game window",
+      "anchorTheGuideInsideTheDetectedGam": "Anchor the guide inside the detected game window when its bounds are available. Turn off to pin it to the overlay monitor.",
+      "guidePosition": "Guide position",
+      "chooseACornerOrDragTheVnGuideCardH": "Choose a corner or drag the VN Guide card header directly to save a custom window-relative position.",
+      "customDragCardHeader": "Custom (drag card header)",
+      "scaleGuideSizeWithWindow": "Scale guide size with window",
+      "shrinkTheGuideCardAndTextProportio": "Shrink the guide card and text proportionally on smaller windows (full size at 2560×1440 and above).",
+      "showTheGuide": "Show the guide",
+      "whenAChoiceIsDetectedWithSaveLoadR": "When a choice is detected, with save/load reminders",
+      "alwaysShowTheCurrentStep": "Always show the current step",
+      "onlyWhenToggledWithTheHotkey": "Only when toggled with the hotkey",
+      "saveStepsBrieflyNotifyYouThenStayW": "Save steps briefly notify you, then stay with the next choice as a reminder to save before choosing. Advancing that choice clears both instructions. Outside Always mode, a card opened with Show / Hide hides after two new game lines. Hiding does not suppress the next automatically detected choice. Loads, and saves without a following choice, wait for Done.",
+      "automaticallyFollowDetectedChoices": "Automatically follow detected choices",
+      "advancesWhenADetectedMenuClearsOrC": "Advances when a detected menu clears, or catches up to a uniquely detected choice within the next three choices. Stops at loads and preserves save reminders. Tentative: OCR cannot verify your selection or save. Back undoes the advance or catch-up. Turn this off to advance every choice yourself.",
+      "clickThroughOverlayTextDuringChoic": "Click through overlay text during choices",
+      "sendClicksToTheGameWhileVnGuideDet": "Send clicks to the game while VN Guide detects a choice. Your usual mouse setting resumes when the choice clears.",
+      "theGuideStaysAvailableWhenManualMo": "The guide stays available when manual mode hides the lookup overlay. Detection needs overlay OCR coordinates with multiple separated options on screen. Short dialogue matches, text hooks alone, and uncertain layouts do not trigger it. Use the hotkey or Always mode when needed; manual mode may need a scan at the choice screen.",
+      "showHideGuideHotkey": "Show / Hide Guide Hotkey",
+      "nextDoneHotkey": "Next / Done Hotkey",
+      "backUndoHotkey": "Back / Undo Hotkey"
+    },
+    "toolsCustom": {
+      "customPage": "Custom Page",
+      "enableCustomPage": "Enable Custom Page",
+      "optionallyOpenAGuideOrOtherWebPage": "Optionally open a guide or other web page over your game. Nothing opens or loads until you use the hotkey.",
+      "pageUrl": "Page URL",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "Paste an http:// or https:// address, such as https://kanjieater.github.io/VN-Guide/ or a specific game's walkthrough.",
+      "enterAFullHttpOrHttpsUrl": "Enter a full http:// or https:// URL.",
+      "customPageHotkey": "Custom Page Hotkey",
+      "showOrHideThePageWithoutLosingYour": "Show or hide the page without losing your place. Escape returns to the game. Alt+Left/Right navigates back/forward."
+    },
+    "toolsTranslation": {
+      "translation": "Translation",
+      "autoRequestTranslation": "Auto-Request Translation",
+      "workInProgressManualHotkeyRecommen": "Work in progress — manual hotkey recommended",
+      "automaticallyRequestsTranslationWh": "Automatically requests translation when OCR text is received",
+      "aiGuide": "AI Guide",
+      "translationHotkey": "Translation Hotkey",
+      "pressToRequestToggleTranslationVis": "Press to request/toggle translation visibility",
+      "clickAndPressYourDesiredShortcutEG": "Click and press your desired shortcut (e.g., Alt+T). Avoid Ctrl in visual novels."
+    },
+    "systemDictionary": {
+      "dictionary": "Dictionary",
+      "dictionaryReader": "Dictionary Reader",
+      "chooseTheDictionaryUsedForLookupsC": "Choose the dictionary used for lookups. Changing it automatically restarts the overlay and returns here.",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "Manage dictionaries, appearance, and lookup behavior for the selected reader."
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "Japanese Tokenizer",
+      "sharedWithControllerWordNavigation": "Shared with controller word navigation — changing these updates Controller → Navigation automatically.",
+      "localFallbackProvider": "Local Fallback Provider",
+      "ifTheSelectedBackendFailsRetryWith": "If the selected backend fails, retry with this local provider.",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "Download / Retry Japanese dictionary",
+      "checkingJapaneseDictionarySetup": "Checking Japanese dictionary setup...",
+      "downloadingSudachiDictionary": "Downloading Sudachi dictionary..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "Overlay Profiles",
+      "enableProfileSpecificOverlaySettin": "Enable Profile-Specific Overlay Settings",
+      "usesGsmProfileNamesAndSceneAssignm": "Uses GSM profile names and scene assignments from the main Profiles settings.",
+      "overlayProfile": "Overlay Profile",
+      "gsmProfile": "GSM Profile",
+      "mainProfileSettings": "Main Profile Settings",
+      "opensTheGsmProfilesTabToEditProfil": "Opens the GSM Profiles tab to edit profile names and scene assignments.",
+      "openProfiles": "Open Profiles"
+    },
+    "systemDeveloper": {
+      "developer": "Developer",
+      "mimicPlatform": "Mimic Platform",
+      "reloadsSettingsWindowToApplyUiChan": "Reloads settings window to apply UI changes for the selected OS.",
+      "default": "Default",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "Avoid Using The Floating Main Box",
+      "theFloatingMainBoxIsOnlyForTempora": "The floating main box is only for temporary/debug use. Please configure and control the overlay from the tray icon instead.",
+      "thisIsTheYomitanPngUsedInYourSyste": "This is the Yomitan PNG used in your system tray.",
+      "useTheTrayIconToOpenOverlaySetting": "Use the tray icon to open overlay settings and toggle behavior. This warning is shown one time.",
+      "iUnderstand": "I Understand"
+    }
+  },
+  "startup": {
+    "title": "GSM Overlay Ready",
+    "name": "GSM Overlay",
+    "ready": "Ready"
+  },
+  "vnGuideHud": {
+    "title": "VN Guide",
+    "hideDefaultTitle": "Hide this step; use the guide hotkey to reveal it",
+    "hideAriaLabel": "Hide guide",
+    "back": "Back",
+    "next": "Next",
+    "done": "Done",
+    "dragHeaderTitle": "Drag header to reposition VN Guide",
+    "choiceLogged": "Choice {choice} logged",
+    "hideConfirmationTitle": "Hide confirmation",
+    "statusSaveNotice": "Next step: save",
+    "statusComplete": "Route complete",
+    "statusSave": "Save your game",
+    "statusLoad": "Load your save",
+    "statusDetected": "Choice detected",
+    "statusRemembered": "Last detected choice",
+    "statusNextStep": "Next guide step",
+    "saveBeforeChoosing": "Save before choosing: {saves}",
+    "noteSaveNotice": "Save at your earliest convenience, ideally at the next choice.",
+    "continueTo": "Continue to {route}",
+    "continueToWithHotkey": "Continue to {route} · {hotkey}",
+    "noteLastRoute": "You have reached the last route in this guide.",
+    "noteDoInGame": "Do this in the game, then press Done.",
+    "noteCaughtUpSave": "Caught up from step {step}; save here before choosing. Back undoes this.",
+    "noteCaughtUp": "Caught up from step {step}; Back undoes this.",
+    "noteChain": "Follow the instructions in order. Next advances past the whole group.",
+    "noteRemembered": "Waiting for a fresh scan. You can also advance manually.",
+    "noteSaveDetected": "Save here, then choose this option in the game.",
+    "noteSaveTentative": "Save at the next choice. Back undoes the last advance if needed.",
+    "noteSaveNext": "At the next choice screen, save first, then choose this option.",
+    "noteTentative": "Advanced after the menu cleared. Back undoes this if needed.",
+    "noteDetected": "Choose this option in the game.",
+    "noteWaiting": "Waiting for a choice screen. You can advance manually.",
+    "updateAvailable": "Guide update available. Reload in Overlay Settings → VN Guide.",
+    "hideSaveNoticeTitle": "Dismiss this notice; the save reminder returns at the choice",
+    "hideCardTitle": "Hide this card; automatic mode shows it again at the next choice"
+  },
+  "offsetHelper": {
+    "title": "Offset Helper",
+    "hidePanel": "Hide Panel",
+    "showPanel": "Show Panel",
+    "controlPanelAriaLabel": "Offset calibration controls",
+    "eyebrow": "Linux Offset Helper",
+    "heading": "Align the bright overlay text to the game text underneath.",
+    "statusWaiting": "Waiting for live OCR text. Leave this helper open and trigger text capture in your game.",
+    "statusLoaded": "Live OCR boxes loaded. Move the bright overlay until it sits directly on the game text.",
+    "statusFallback": "Plain text fallback loaded. This is visible, but OCR boxes were not available for this sample.",
+    "xOffset": "X Offset",
+    "yOffset": "Y Offset",
+    "statsAriaLabel": "Calibration status",
+    "detectedBoxes": "Detected Boxes",
+    "displaySize": "Display Size",
+    "nudgeAriaLabel": "Nudge controls",
+    "nudgeTitle": "Nudge",
+    "nudgeSubtitle": "Arrow keys work anywhere outside the number fields.",
+    "moveUp": "Move up",
+    "moveLeft": "Move left",
+    "reset": "Reset",
+    "resetAriaLabel": "Reset offset",
+    "moveRight": "Move right",
+    "moveDown": "Move down",
+    "nudgeHint": "Arrow keys = 1px. Shift + Arrow = 10px. Enter or Ctrl+S saves. R resets. Esc cancels.",
+    "cancel": "Cancel",
+    "saveOffset": "Save Offset",
+    "previewAriaLabel": "Detected text preview",
+    "detectedTextTitle": "Detected Text",
+    "previewMetaWaiting": "Waiting for text...",
+    "previewMetaFallback": "Plain text fallback",
+    "boxesCount": "{count} boxes",
+    "previewTextWaiting": "Waiting for live OCR text...",
+    "previewNoLines": "OCR boxes detected, but no grouped preview lines were produced.",
+    "stageAriaLabel": "Offset calibration canvas",
+    "emptyTitle": "No live OCR text yet",
+    "emptyCopy": "Leave this helper open and trigger text capture in your game. New OCR text will appear here automatically."
+  },
+  "manualMode": {
+    "recTitle": "Push to Show Recommended",
+    "recIntro": "GSM noticed this game may be hiding the mouse cursor, which can make the automatic overlay awkward to use. Push to Show keeps the overlay hidden until you press your hotkey — you can enable and configure it below.",
+    "dismissGame": "Don't show again for this game",
+    "dismissAny": "Don't show again for any game",
+    "done": "Done",
+    "heading": "Push to Show",
+    "enabledLabel": "Manual Mode (Enabled)",
+    "enabledInfo": "Activate with the hotkey or by entering gamepad/keyboard navigation.",
+    "typeLabel": "Push to Show Type",
+    "typeHold": "Hold (press and hold to show)",
+    "typeHybrid": "Hybrid (hold to show, keep open until the last lookup closes)",
+    "typeToggle": "Toggle (press once to show, press again to hide)",
+    "inactiveBehaviorLabel": "Inactive Behavior",
+    "inactiveBehaviorInfo": "Hide text and navigation highlights until activation, or keep text visible with interaction disabled. Leaving navigation restores this behavior unless the manual hotkey is still active.",
+    "inactiveHideOverlay": "Hide overlay until activation",
+    "inactiveDisableInteraction": "Keep overlay visible, disable interaction",
+    "focusOverlayLabel": "Focus Overlay on Activate",
+    "hotkeyLabel": "Hotkey",
+    "hotkeyInfo": "Click input and press a key or Mouse4/Mouse5 (modifiers optional).",
+    "ctrlWarning": "Warning: Ctrl key may interfere with game controls (text skipping)",
+    "hotkeyInputTitle": "Enter a valid hotkey (e.g., Shift + Space or Mouse4)\n\n⚠️ WARNING: Avoid Ctrl key in games/visual novels\n(Ctrl is commonly used for text skipping)\n\nNote: Some keys may not work (e.g., numpad +, certain special keys)\nUse regular keyboard keys for best compatibility",
+    "requireGameFocusLabel": "Require Game Focus for All Push to Show Hotkeys",
+    "requireGameFocusInfo": "When off, only modifier-only shortcuts like Shift or Ctrl+Alt require game focus.",
+    "pressKeys": "Press keys...",
+    "invalidHotkeyAlert": "Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.",
+    "mouseHoldWarning": "Yomitan may miss lookups while Mouse4 or Mouse5 is held. Use a keyboard shortcut for Hold or Hybrid, or use Toggle with a mouse button.",
+    "backendInputServer": "Input Server",
+    "backendElectron": "Electron",
+    "statusBackend": "Backend: {backend}",
+    "statusElectronPending": "Backend: Electron (pending reconfiguration)",
+    "statusWaylandPortal": "Backend: Wayland Portal",
+    "statusInputServerFallback": "Backend: Input Server (Electron registration fallback)",
+    "statusWithHoldBestEffort": "{status} | Hold detection is best-effort",
+    "warningMacosAccessibility": "Input-server manual hotkeys on macOS require Accessibility permission.",
+    "warningWaylandAssigned": "Desktop shortcut: {hotkey}",
+    "warningWaylandPortal": "GSM requests this shortcut through the desktop portal when Push to Show is enabled.",
+    "warningWaylandRegularKey": "Wayland shortcuts need a regular key. Try Shift+Space or F8.",
+    "warningLinuxBestEffort": "Linux manual hotkeys are best-effort. Wayland may block global keyboard hooks.",
+    "warningElectronHold": "Electron hold mode uses repeat/watchdog release detection because global shortcuts do not expose key-up.",
+    "warningInputServerUnavailable": "Input-server keyboard listener unavailable."
+  },
+  "fullscreenRec": {
+    "title": "Borderless Fullscreen Recommended",
+    "heading": "Exclusive fullscreen detected",
+    "defaultTarget": "OBS target",
+    "summary": "Exclusive fullscreen gives the game sole control of the display. When the GSM overlay or gamepad navigation takes focus, Windows may minimize the game, interrupting lookups and navigation.",
+    "primaryAdviceHeading": "Recommended: switch the game to Borderless Fullscreen or Windowed.",
+    "primaryAdviceBody": "Check the game's Display or Graphics settings first. “Borderless,” “Fullscreen Windowed,” and “Windowed Fullscreen” are equivalent names. <kbd>Alt</kbd> + <kbd>Enter</kbd> also toggles window mode in many games.",
+    "noBorderlessHeading": "If the game has no borderless option",
+    "magpieBestFor": "Best for older games that can run in a normal window.",
+    "magpieDescription": "A lightweight window scaler for Windows 10/11. Run the game in Windowed mode, then let Magpie present and upscale it fullscreen. It includes FSR, Anime4K, CRT filters, and multi-monitor support. GSM also recognizes Magpie and applies its compatibility behavior automatically.",
+    "magpieLink": "Open Magpie on GitHub ↗",
+    "specialKBestFor": "Best when a game needs its window mode overridden.",
+    "specialKDescription": "A PC game mod framework that can force borderless fullscreen through Window Management. It also offers frame-pacing, limiter, HDR, and display controls. Compatibility varies by game; do not inject it into anti-cheat or online games unless the game explicitly permits it.",
+    "specialKLink": "Open Special K ↗",
+    "note": "After changing the display mode, restore the game. GSM will stop warning once Windows no longer reports an exclusive Direct3D fullscreen session.",
+    "dismissGame": "Don't show again for this game",
+    "dismissAny": "Don't show again for any game",
+    "gotIt": "Got it"
+  },
+  "hud": {
+    "title": "GSM Overlay",
+    "gamepadNoController": "🎮 No controller",
+    "gamepadModeToken": "Token",
+    "gamepadModeChar": "Char",
+    "gamepadNavigating": "🎮 Navigation: Block {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 Controller ready (hold LB + D-Pad to navigate)",
+    "gamepadNavigationReady": "🎮 Navigation ready",
+    "fullscreenNotice": "<strong>Fullscreen Game Detected:</strong> If you're using exclusive fullscreen mode, Push to Show may provide better overlay stability.",
+    "fullscreenNoticeManual": "<strong>Fullscreen Game Detected:</strong> If you're using exclusive fullscreen mode, manual mode may provide better overlay stability.",
+    "cursorHiddenNotice": "<strong>Mouse Cursor Hidden:</strong> This game hides the mouse cursor, which can make the overlay hard to use. Push to Show lets you summon it with a hotkey.",
+    "enablePushToShow": "Enable Push to Show",
+    "gotIt": "Got it",
+    "fontSizeAriaLabel": "Adjust floating window font size",
+    "fontSizeTitle": "Font size",
+    "fontSizeDialogAriaLabel": "Floating window font size",
+    "translateToolbarTitle": "Translate (opens AI setup if needed)",
+    "aiHelpAriaLabel": "AI sentence help",
+    "aiHelpTitle": "AI sentence help",
+    "explainMenu": "Explain…",
+    "explainSentence": "Sentence breakdown",
+    "explainGrammar": "Grammar",
+    "explainVocabulary": "Vocabulary",
+    "explainNuance": "Nuance and tone",
+    "explainContext": "Scene summary",
+    "explainSetup": "AI setup…",
+    "aiSetup": "AI setup",
+    "close": "Close",
+    "dictionarySettingsTitle": "Dictionary settings",
+    "hideFloatingBox": "Hide floating box",
+    "hideBoxHint": "Hide this box with Alt+Shift+H",
+    "sudachiSetupRequired": "Japanese dictionary setup required. Open Settings → Furigana and Tokenization to download or retry.",
+    "explaining": "Explaining…",
+    "translationFailed": "Translation failed: {error}"
+  },
+  "quickActions": {
+    "title": "Quick actions",
+    "translateTitle": "Translate & explain",
+    "close": "Close",
+    "back": "Back",
+    "actionTranslation": "Translate / show translation",
+    "actionSentence": "Sentence breakdown",
+    "actionGrammar": "Grammar",
+    "actionVocabulary": "Vocabulary",
+    "actionNuance": "Nuance and tone",
+    "actionContext": "Scene summary",
+    "actionCustom": "Ask a custom question",
+    "actionPauseInput": "Pause / resume text input",
+    "actionReplayAudio": "Replay last line’s audio",
+    "actionFurigana": "Show / hide furigana",
+    "actionTranslateMenu": "Translate & explain…",
+    "resumeTextInput": "Resume text input",
+    "pauseTextInput": "Pause text input",
+    "hideFurigana": "Hide furigana",
+    "showFurigana": "Show furigana",
+    "defaultQuestion": "Explain this sentence in simpler terms.",
+    "statusTranslationToggled": "Translation requested / visibility toggled",
+    "statusSetCustomQuestion": "Set a custom question in Controller → Quick actions first.",
+    "explaining": "Explaining…",
+    "statusInputPaused": "Text input paused",
+    "statusInputResumed": "Text input resumed",
+    "statusReplayingAudio": "Replaying latest audio",
+    "emptyHint": "Choose your shortcuts in Controller → Quick actions.",
+    "noCustomQuestion": "No custom question configured.",
+    "working": "Working…",
+    "footerHints": "D-pad / stick: move · Confirm: select · Back: return"
+  },
+  "liveStats": {
+    "charsPerHour": "Chars/hour",
+    "characters": "Characters",
+    "activeTime": "Active time",
+    "rawTime": "Raw time",
+    "cardsMined": "Cards mined",
+    "goalFallback": "Goal",
+    "intakePaused": "Stats intake paused",
+    "session": "Session",
+    "waitingForStats": "Waiting for stats",
+    "noFieldsSelected": "No fields selected"
+  },
+  "nav": {
+    "categories": {
+      "overview": "Home",
+      "reading": "Reading & display",
+      "capture": "Capture & OCR",
+      "interaction": "Interaction",
+      "gamepad": "Controller",
+      "tools": "Widgets & tools",
+      "system": "System"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "Your overlay",
+        "description": "Choose a setup, then adjust your everyday settings in one place."
+      },
+      "reading-readings": {
+        "label": "Readings",
+        "description": "Control Japanese furigana and Chinese pinyin, including their appearance."
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "Connect Jiten Reader and configure vocabulary highlighting."
+      },
+      "reading-indicators": {
+        "label": "Indicators",
+        "description": "Choose which capture and connection indicators appear over your game."
+      },
+      "capture-source": {
+        "label": "Capture source",
+        "description": "Choose your OCR engine and capture monitor. These settings follow your GSM profile."
+      },
+      "capture-scanning": {
+        "label": "Scanning",
+        "description": "Control when the overlay scans for new text."
+      },
+      "capture-results": {
+        "label": "Results",
+        "description": "Choose how the overlay handles text that moves or disappears."
+      },
+      "capture-alignment": {
+        "label": "Alignment",
+        "description": "Calibrate overlay text if it does not line up with your game."
+      },
+      "capture-advanced": {
+        "label": "Advanced",
+        "description": "Extra capture options. Keep the defaults unless you need to troubleshoot."
+      },
+      "interaction-mouse": {
+        "label": "Mouse & text",
+        "description": "Let clicks pass through overlay text to your game, or turn this off for text selection and click lookups."
+      },
+      "interaction-reveal": {
+        "label": "Push to show",
+        "description": "Reveal the overlay by holding a key or toggling it on demand."
+      },
+      "interaction-hotkeys": {
+        "label": "Hotkeys",
+        "description": "Set keyboard shortcuts for overlay windows and actions."
+      },
+      "interaction-behavior": {
+        "label": "Startup & behavior",
+        "description": "Choose how the overlay opens, focuses, and responds to inactivity."
+      },
+      "gamepad-setup": {
+        "label": "Setup",
+        "description": "Enable controller navigation and choose how to activate it."
+      },
+      "gamepad-bindings": {
+        "label": "Button bindings",
+        "description": "Assign controller buttons and keyboard equivalents to navigation and game actions."
+      },
+      "gamepad-navigation": {
+        "label": "Navigation",
+        "description": "Tune word selection, visibility, and repeat speed."
+      },
+      "gamepad-advanced": {
+        "label": "Advanced",
+        "description": "Adjust held directions, block movement, and cursor behavior."
+      },
+      "gamepad-devices": {
+        "label": "Devices & testing",
+        "description": "Manage controller listeners, ignore devices, and test incoming input."
+      },
+      "gamepad-quick-actions": {
+        "label": "Quick actions",
+        "description": "Choose and arrange the shortcuts in your controller menu."
+      },
+      "tools-stats": {
+        "label": "Stats & goals",
+        "description": "Keep reading stats and your selected goals visible while you play."
+      },
+      "tools-pomodoro": {
+        "label": "Pomodoro",
+        "description": "Set focus and break reminders for your reading sessions."
+      },
+      "tools-textfeed": {
+        "label": "TextFeed",
+        "description": "Revisit captured lines in a separate reading window."
+      },
+      "tools-guide": {
+        "label": "VN Guide",
+        "description": "Follow a walkthrough one step at a time without exposing future choices."
+      },
+      "tools-custom": {
+        "label": "Custom page",
+        "description": "Open a useful website alongside your game."
+      },
+      "tools-translation": {
+        "label": "Translation",
+        "description": "Configure translation requests and the translation shortcut."
+      },
+      "system-dictionary": {
+        "label": "Dictionary",
+        "description": "Select and configure the dictionary used for lookups."
+      },
+      "system-tokenizer": {
+        "label": "Tokenizer",
+        "description": "Choose how Japanese text is split into words and readings. Shared with controller navigation."
+      },
+      "system-profiles": {
+        "label": "Profiles",
+        "description": "Manage how overlay settings follow your GSM profiles."
+      },
+      "system-developer": {
+        "label": "Developer",
+        "description": "Platform overrides for testing and troubleshooting."
+      }
+    },
+    "experimental": "Experimental",
+    "categorySectionsAria": "{category} sections",
+    "searchResultsTitle": "Search results",
+    "searchResultsDescription": "Matching settings from every category. Clear the search or choose a tab to return."
+  },
+  "home": {
+    "activeProfile": "Active Profile",
+    "quickSetup": "Quick Setup",
+    "presets": "Presets",
+    "setShortcut": "Set a shortcut",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "Overlay always available",
+    "electronHoldWarning": "If holding the shortcut is unreliable in your game, choose Toggle instead.",
+    "sections": {
+      "activation": {
+        "title": "Interaction"
+      },
+      "capture": {
+        "title": "Capture source"
+      },
+      "readings": {
+        "title": "Readings & display"
+      },
+      "dictionary": {
+        "title": "Dictionary"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "Click through overlay text",
+        "help": "Overlay text accepts clicks by default. Turn this on to send clicks to the game while keeping hover lookups.",
+        "helpLinux": "Send clicks over game text directly to the game. Turn this off for hover lookups on Linux."
+      },
+      "manualMode": {
+        "label": "Push to show",
+        "help": "Keep the overlay out of the way until you activate it."
+      },
+      "manualModeType": {
+        "label": "Activation",
+        "options": {
+          "hold": "Hold to show",
+          "hybrid": "Hybrid · keep open during lookups",
+          "toggle": "Toggle to show"
+        }
+      },
+      "showHotkey": {
+        "label": "Show / hide shortcut",
+        "help": "Click the field, then press your keys. Avoid Ctrl if your game uses it to skip text."
+      },
+      "manualModeInactiveBehavior": {
+        "label": "When inactive",
+        "options": {
+          "hide-overlay": "Hide overlay",
+          "disable-interaction": "Keep text visible"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "Use GSM OCR text and positions",
+        "help": "Skip the overlay scan when GSM OCR supplies text positions. Turn off to scan for additional text."
+      },
+      "engine_v2": {
+        "label": "Overlay scan engine"
+      },
+      "use_overlay_area_config": {
+        "label": "Use saved overlay areas",
+        "help": "Limit overlay text to the areas saved for this game. The OCR tab has separate areas for sentence capture."
+      },
+      "monitor_to_capture": {
+        "label": "Capture monitor"
+      },
+      "showFurigana": {
+        "label": "Show furigana / pinyin"
+      },
+      "furiganaWordFilter": {
+        "label": "Show furigana for"
+      },
+      "readingLanguage": {
+        "label": "Reading language"
+      },
+      "showTextIndicators": {
+        "label": "Subtle borders around captured text"
+      },
+      "dictionaryReaderSelection": {
+        "label": "Lookup dictionary",
+        "help": "Changing readers restarts the overlay."
+      }
+    },
+    "actions": {
+      "editOcrAreas": "Edit overlay OCR areas…",
+      "openDictionarySettings": "Yomitan Settings"
+    },
+    "links": {
+      "manageProfiles": "Manage Profiles →",
+      "mouseAndText": "Mouse & text settings →",
+      "pushToShow": "Push to show settings →",
+      "allSettings": "All settings →",
+      "readingSettings": "Reading settings →",
+      "displaySettings": "Display settings →",
+      "jitenSettings": "Jiten settings →"
+    }
+  },
+  "presets": {
+    "activeBadge": "Active",
+    "appliedStatus": "{name} applied. You can fine-tune the settings below.",
+    "pushToShowRequired": "Push to show is required on this platform.",
+    "items": {
+      "automatic": {
+        "name": "Always available",
+        "kicker": "Mouse & keyboard",
+        "blurb": "Show the overlay with your game. Best when your mouse cursor stays visible.",
+        "effect": "Turns Push to show off."
+      },
+      "manual-hold": {
+        "name": "Hold to look up",
+        "kicker": "Recommended for most games",
+        "blurb": "Hold Shift to reveal the overlay. Release it to return to your game.",
+        "effect": "Push to show · Hold · Shift · Hide when released.",
+        "blurbWayland": "Hold Shift+Space to reveal the overlay. Release it to return to your game.",
+        "effectWayland": "Push to show · Hold · Shift+Space · Hide when released."
+      },
+      "manual-toggle": {
+        "name": "Toggle on demand",
+        "kicker": "A shortcut instead of a held key",
+        "blurb": "Press Shift+Space to show the overlay. Press again to hide it.",
+        "effect": "Push to show · Toggle · Shift+Space · Hide when inactive."
+      },
+      "clean-screen": {
+        "name": "Clean screen",
+        "blurb": "Hide readings and capture indicators.",
+        "effect": "Turns off readings, text borders, ready and recycled-line indicators."
+      },
+      "japanese-readings": {
+        "name": "Japanese readings",
+        "blurb": "Keep furigana visible.",
+        "effect": "Japanese · Readings on · Visible on startup."
+      },
+      "chinese-readings": {
+        "name": "Chinese readings",
+        "blurb": "Keep pinyin visible.",
+        "effect": "Chinese · Readings on · Visible on startup."
+      },
+      "controller-ready": {
+        "name": "Controller navigation",
+        "blurb": "Hold your modifier button + D-pad to select text.",
+        "effect": "Enables controller navigation in hold mode and hides the overlay until you activate it. Hold your assigned modifier button and use the D-pad to select text. Existing button assignments are kept."
+      },
+      "reading-progress": {
+        "name": "Reading progress",
+        "blurb": "Show stats and unfinished goals.",
+        "effect": "Stats on · Goals on · Completed goals hidden. Your selected goals are kept."
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "Show a small dot when the overlay is connected and ready to capture.",
+      "showTextIndicators": "Show subtle blue-gray borders around captured text so you can see where lookups are available. Turn this off to hide the borders.",
+      "showTextHitboxes": "Show red outlines around individual text lookup areas for debugging. Some languages use word-sized areas.",
+      "showRecycledIndicator": "Mark lines the overlay has already shown before (recycled text).",
+      "showMainBoxOnStartup": "Show the floating debug box on startup. Not recommended — use the tray instead.",
+      "last_sent_ocr_presence_invalidate_lookups": "Remove stale OCR text targets so Yomitan and controller lookups cannot select text that is no longer visible.",
+      "liveStatsFieldActiveReadingTime": "Show time spent actively reading this session.",
+      "liveStatsFieldRawReadingTime": "Show raw elapsed session time, including idle gaps."
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "Help for {title}",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "{count} match",
+    "matchOther": "{count} matches"
+  },
+  "settingsQuickActions": {
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "moveUpAria": "Move up: {action}",
+    "moveDownAria": "Move down: {action}"
+  },
+  "ocrModels": {
+    "selectedReady": "Selected model: {model}. Ready for the next scan.",
+    "meiki": {
+      "busy": "Downloading and checking model…",
+      "unavailable": "MeikiOCR is unavailable. Check the backend and local installation."
+    },
+    "vita": {
+      "busy": "Downloading and checking VOCR runtime and model…",
+      "autoSetup": "VOCR will download its runtime and model automatically. An internet connection is needed for the first setup."
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "{reader} Settings",
+    "readerSettingsHotkey": "{reader} Settings Hotkey",
+    "switchingReader": "Switching dictionary reader…",
+    "manageReaderDescription": "Manage dictionaries, appearance, and lookup behavior for the selected reader.",
+    "switchReaderError": "Could not switch dictionary reader.",
+    "profileDisabled": "Disabled",
+    "noProfilesFound": "No GSM profiles found.",
+    "profileActiveBadge": "Active",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "Scenes: {scenes}",
+    "noScenesAssigned": "No scenes assigned",
+    "pushToShowRequired": "Push to Show is required on this platform."
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "Ignored",
+      "ignore": "Ignore",
+      "hidingNow": "Hiding text now",
+      "overlappingOff": "Overlapping text · hiding is off",
+      "lastHidAt": "Last hid text at {time}",
+      "lastOverlappedAt": "Last overlapped text at {time}",
+      "ignoreAria": "Ignore {name}",
+      "empty": "No windows have covered text this session."
+    },
+    "monitorFallback": "Monitor {number}",
+    "goals": {
+      "empty": "No active goals. Create goals on the Goals page, then refresh.",
+      "defaultName": "Goal",
+      "viewToday": "Today",
+      "viewOverall": "Overall",
+      "loading": "Loading goals…",
+      "loadError": "Could not load goals (is GSM running?)."
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "Dictionary already downloaded ✓",
+        "downloading": "Downloading Sudachi dictionary...",
+        "verifying": "Verifying checksum...",
+        "extracting": "Extracting dictionary...",
+        "done": "Sudachi dictionary ready!",
+        "error": "Download failed"
+      },
+      "unknownError": "Unknown error",
+      "downloadProgress": "{downloaded} / {total} MB ({percent}%)",
+      "setup": {
+        "ready": "Japanese dictionary ready.",
+        "installing": "Downloading and preparing the shared Japanese dictionary...",
+        "required": "Japanese dictionary setup required. Choose an edition and click Download / Retry.",
+        "error": "Dictionary setup failed. Check your connection and retry.",
+        "sharedEdition": "Shared edition: {dictionary}.",
+        "unreachable": "Could not reach Japanese dictionary setup. Start GSM and retry. {error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "Press keys...",
+    "waylandShortcutNeedsRegularKey": "Wayland shortcuts need a regular key. Try Shift+Space or F8.",
+    "invalidHotkeyFormat": "Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.",
+    "listeningForController": "Listening for controller input...",
+    "waitingForController": "Waiting for controller...",
+    "pressAKey": "Press a key...",
+    "unknownController": "Unknown controller",
+    "bindingAriaLabel": "{label} ({kind})",
+    "deviceKind": {
+      "controller": "Controller",
+      "keyboard": "Keyboard"
+    },
+    "bindings": {
+      "gamepadModifierButton": "Modifier Button",
+      "gamepadToggleButton": "Toggle Button",
+      "gamepadConfirmButton": "Confirm Button",
+      "gamepadCancelButton": "Cancel Button",
+      "gamepadForwardEnterButton": "Forward Enter Button",
+      "gamepadForwardSpaceButton": "Forward Space Button",
+      "gamepadForwardCtrlButton": "Forward Ctrl Button",
+      "gamepadForwardEscapeButton": "Forward Escape Button",
+      "gamepadForwardClickButton": "Forward Click Button",
+      "gamepadManualOverlayScanButton": "Manual Overlay Scan Button",
+      "gamepadTranslateButton": "Translation Button",
+      "gamepadPauseToggleButton": "Pause Button",
+      "gamepadQuickActionsButton": "Quick Actions Button",
+      "gamepadTokenModeToggleButton": "Token Mode Toggle Button",
+      "gamepadMineButton": "Mine Button",
+      "gamepadNextEntryButton": "Next Yomitan Entry Button",
+      "gamepadPrevEntryButton": "Previous Yomitan Entry Button",
+      "gamepadPrevJitenWordButton": "Previous New / i+1 Jiten Word",
+      "gamepadNextJitenWordButton": "Next New / i+1 Jiten Word",
+      "gamepadNavigateUp": "Navigate Up",
+      "gamepadNavigateDown": "Navigate Down",
+      "gamepadNavigateLeft": "Navigate Left",
+      "gamepadNavigateRight": "Navigate Right",
+      "keyboardQuickActionsKey": "Keyboard Quick Actions Key",
+      "keyboardModifierKey": "Keyboard Modifier Key",
+      "keyboardToggleKey": "Keyboard Toggle Key",
+      "keyboardConfirmKey": "Keyboard Confirm Key",
+      "keyboardCancelKey": "Keyboard Cancel Key",
+      "keyboardForwardEnterKey": "Keyboard Forward Enter Key",
+      "keyboardForwardSpaceKey": "Keyboard Forward Space Key",
+      "keyboardForwardCtrlKey": "Keyboard Forward Ctrl Key",
+      "keyboardForwardEscapeKey": "Keyboard Forward Escape Key",
+      "keyboardForwardClickKey": "Keyboard Forward Click Key",
+      "keyboardManualOverlayScanKey": "Keyboard Manual Overlay Scan Key",
+      "keyboardPauseToggleKey": "Keyboard Pause Key",
+      "keyboardTokenModeToggleKey": "Keyboard Token Toggle Key",
+      "keyboardNextEntryKey": "Keyboard Next Entry Key",
+      "keyboardPrevEntryKey": "Keyboard Prev Entry Key",
+      "keyboardPrevJitenWordKey": "Keyboard Previous New / i+1 Jiten Word",
+      "keyboardNextJitenWordKey": "Keyboard Next New / i+1 Jiten Word",
+      "keyboardNavigateUp": "Keyboard Navigate Up",
+      "keyboardNavigateDown": "Keyboard Navigate Down",
+      "keyboardNavigateLeft": "Keyboard Navigate Left",
+      "keyboardNavigateRight": "Keyboard Navigate Right",
+      "keyboardMineButton": "Keyboard Mine Button"
+    },
+    "console": {
+      "empty": "No input events yet.",
+      "capturing": "Capturing {label}...",
+      "saved": "Saved {label}: {value}",
+      "cleared": "Cleared {label}",
+      "ignoredDevice": "Ignored device: {device}",
+      "allowedDevice": "Allowed device: {device}",
+      "testStarted": "Input test started (overlay input suppressed)",
+      "testStopped": "Input test stopped (overlay input restored)",
+      "gamepadConnected": "Gamepad connected: {device}",
+      "gamepadDisconnected": "Gamepad disconnected: {device}"
+    },
+    "devices": {
+      "noDetected": "No detected devices.",
+      "ignoreAria": "Ignore {device}",
+      "noIgnored": "No ignored devices.",
+      "allowAria": "Allow {device}"
+    },
+    "status": {
+      "multipleConnected": "✓ {count} controllers connected",
+      "noneConnected": "No controller connected"
+    },
+    "inputTest": {
+      "start": "Start Test",
+      "stop": "Stop Test",
+      "running": "Running",
+      "idle": "Idle"
+    },
+    "serverStatus": {
+      "connected": "✅ Connected",
+      "notRunning": "❌ Not running",
+      "error": "❌ Error: {message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "Reset to default",
+    "invalidCustomPageUrl": "Enter a full http:// or https:// URL."
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "Loading catalogue…",
+      "chooseGuide": "Choose a guide…",
+      "loadingStatus": "Loading guide catalogue…",
+      "availableCount": "{shown} of {total} guides available.",
+      "noneAvailable": "No guides available.",
+      "loadError": "Could not load the guide catalogue. Try refreshing it."
+    },
+    "route": {
+      "defaultOption": "From URL or first route",
+      "unreviewedOption": "{title} (not reviewed upstream)"
+    },
+    "status": {
+      "stepsRange": "Steps {start}–{end}",
+      "stepSingle": "Step {step}",
+      "loading": "Loading VN-Guide…",
+      "complete": "Complete",
+      "progressOf": "{position} of {total}",
+      "unreviewedRoute": "Route not yet reviewed upstream",
+      "contentChanged": "Guide content changed; check your position before continuing.",
+      "caughtUp": "Caught up from step {step}; Back undoes this.",
+      "empty": "Enable the helper and choose a game guide.",
+      "completeMessage": "おつかれさま！",
+      "unreachable": "Could not reach the guide helper. Try again after reopening Overlay Settings."
+    },
+    "updates": {
+      "available": "A guide update is available. Reload to apply it; changed instructions may reset your position.",
+      "checking": "Checking for guide updates…",
+      "error": "Could not check for updates: {error}. Your cached guide is still available.",
+      "lastChecked": "Last checked: {time}.",
+      "upToDate": "Guide is up to date. Last checked: {time}."
+    },
+    "saveBeforeChoosing": "Save before choosing: {saves}",
+    "buttons": {
+      "continueToRoute": "Continue to {route}",
+      "nextDone": "Next / Done",
+      "updateFromSource": "Update guide from source",
+      "reloadFromSource": "Reload guide from source"
+    }
+  }
+}

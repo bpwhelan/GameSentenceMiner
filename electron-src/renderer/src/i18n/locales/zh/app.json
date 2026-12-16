@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "主页",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "文本预处理",
+    "stats": "统计",
+    "gameSettings": "游戏自动化",
+    "settings": "设置",
+    "python": "Python",
+    "logs": "日志"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "支持 GSM"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors（首选）",
+    "kofi": "Ko-fi",
+    "githubStar": "在 GitHub 上加星（免费）"
+  },
+  "titlebar": {
+    "cycleTheme": "将主题切换为 {theme}",
+    "menu": "应用菜单",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "还原",
+    "close": "关闭",
+    "minimizeToTray": "最小化到系统托盘",
+    "exitGsm": "退出 GSM",
+    "updateGsm": "更新 GSM",
+    "openFolder": "打开 GSM 文件夹",
+    "restartAsAdmin": "以管理员身份重启",
+    "docs": "打开文档",
+    "whatsChanged": "更新日志",
+    "exportDebug": "导出调试包",
+    "devPreviewUpdate": "预览更新日志",
+    "devClearPreview": "清除更新预览",
+    "devReload": "重新加载界面",
+    "devtools": "切换开发者工具",
+    "quit": "退出"
+  },
+  "closePrompt": {
+    "title": "让 GSM 在系统托盘中继续运行？",
+    "description": "GSM 会在后台继续运行以支持文本捕获、覆盖层和挖句。您可以随时通过系统托盘图标重新打开或退出。",
+    "remember": "记住我的选择",
+    "changeLater": "您可以随时在设置中更改此项。",
+    "minimizeToTray": "最小化到托盘",
+    "exitGsm": "退出 GSM",
+    "cancel": "取消"
+  },
+  "update": {
+    "available": "有可用更新",
+    "previewDescription": "使用最新在线发行说明的开发预览。安装已禁用。",
+    "availableVersion": "有可用更新：{version}",
+    "title": "更新至 {version}",
+    "restartDescription": "GSM 将下载更新并重启以进行安装。",
+    "install": "更新并重启",
+    "notNow": "暂不更新",
+    "installing": "正在更新…",
+    "installingDescription": "正在下载更新。准备就绪后 GSM 将重启。",
+    "installFailed": "无法安装更新。请重试或选择“暂不更新”。",
+    "notesUnavailable": "无法加载更新说明。你可以重试或直接下载更新。",
+    "changed": "可用更新已更改。请关闭并重新打开此窗口以查看最新版本。",
+    "downloadDescription": "可在继续使用 GSM 的同时在后台下载更新，准备好后随时重启即可应用。",
+    "download": "下载更新",
+    "downloading": "正在下载…",
+    "downloadingShort": "正在下载 {percent}%",
+    "downloadingProgress": "正在下载… {percent}%",
+    "downloadingTitle": "正在下载更新…",
+    "downloadingDescription": "下载期间你可以关闭此窗口并继续使用 GSM。",
+    "downloadingTooltip": "正在下载更新 {version}… 点击查看进度。",
+    "hideInBackground": "后台继续",
+    "readyTitle": "更新已准备好安装",
+    "readyDescription": "版本 {version} 已下载并验证完成。立即重启 GSM 即可马上应用更新。",
+    "readyTooltip": "更新 {version} 已就绪，点击重启并安装。",
+    "restartToUpdate": "重启以更新",
+    "restarting": "正在重启…",
+    "restartingTitle": "正在重启以更新…",
+    "restartingDescription": "正在关闭 GSM 服务并启动安装程序…",
+    "downloadFailed": "无法下载更新。请检查网络连接后重试。"
+  },
+  "stats": {
+    "loading": "等待 GSM 统计数据加载..."
+  },
+  "console": {
+    "openLogsFolder": "打开日志文件夹",
+    "openLogsFolderTooltip": "打开日志文件夹",
+    "modeSimple": "模式：简单",
+    "modeAdvanced": "模式：高级",
+    "modeSimpleTooltip": "切换到高级日志（显示基本和后台日志）",
+    "modeAdvancedTooltip": "切换到简单日志（隐藏后台日志）"
+  },
+  "python": {
+    "cancel": "取消",
+    "cuda": {
+      "title": "CUDA 安装",
+      "install": "安装 CUDA GPU 支持",
+      "uninstall": "卸载 CUDA 支持",
+      "installTitle": "安装 CUDA GPU 支持",
+      "installMessage": "安装 CUDA GPU 支持？",
+      "installDetail": "这将安装 onnxruntime-gpu 以加快处理速度。\n\n- 需要额外存储空间\n- 可能不兼容所有系统\n- 安装风险自负",
+      "installConfirm": "安装",
+      "installCancelled": "CUDA 安装已取消。",
+      "installing": "正在安装 CUDA GPU 支持...",
+      "uninstallTitle": "卸载 CUDA GPU 支持",
+      "uninstallMessage": "卸载 CUDA GPU 支持？",
+      "uninstallDetail": "这将卸载 onnxruntime-gpu，可修复 GPU 相关问题。",
+      "uninstallConfirm": "卸载",
+      "uninstallCancelled": "CUDA 卸载已取消。",
+      "uninstalling": "正在卸载 CUDA GPU 支持..."
+    },
+    "management": {
+      "title": "GSM 管理",
+      "resetDeps": "重置 Python 依赖",
+      "resetTitle": "重置 Python 依赖",
+      "resetMessage": "重置 Python 依赖？",
+      "resetDetail": "这将运行 \"uv sync\" 并从锁文件恢复依赖版本。",
+      "resetConfirm": "重置",
+      "resetCancelled": "依赖重置已取消。",
+      "resetting": "正在重置 Python 依赖..."
+    },
+    "customPackage": {
+      "title": "自定义包安装",
+      "label": "包名称",
+      "placeholder": "numpy、requests 等",
+      "installBtn": "安装包",
+      "enterName": "请输入包名称。",
+      "installing": "正在安装包：{package}..."
+    },
+    "envInfo": {
+      "title": "Python 环境信息",
+      "version": "Python 版本：{version}",
+      "path": "Python 路径：{path}",
+      "pipVersion": "Pip 版本：{version}",
+      "unknown": "未知",
+      "error": "加载错误",
+      "loading": "加载中...",
+      "refresh": "刷新信息"
+    }
+  }
+}

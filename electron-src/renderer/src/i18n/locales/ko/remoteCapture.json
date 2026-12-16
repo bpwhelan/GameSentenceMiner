@@ -1,0 +1,8 @@
+{
+  "title": "원격 캡처",
+  "help": "신뢰할 수 있는 네트워크에서 Android 또는 Steam Deck의 GSM Remote로 연결한 다음, 여기에서 각 기기를 한 번 승인하세요.",
+  "pair": "데스크톱 주소: {address} · 포트: {port}",
+  "lanAddress": "데스크톱의 Wi-Fi 주소",
+  "forget": "페어링된 기기 모두 삭제",
+  "forgotten": "다음 연결 시 기기를 다시 승인해야 합니다."
+}

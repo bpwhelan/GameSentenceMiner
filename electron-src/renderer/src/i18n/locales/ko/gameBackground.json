@@ -1,0 +1,29 @@
+{
+  "title": "게임 후크 (실험적)",
+  "help": "이 장면에서 캡처한 게임용 경량 Windows 훅입니다. 설정은 이 실행 파일별로 기억됩니다.",
+  "enabled": "이 게임에 사용",
+  "keepRendering": "포커스가 없어도 렌더링 유지",
+  "blockGamepad": "포커스가 없을 때 게임패드 입력 차단",
+  "target": "{name} (PID {pid})",
+  "noInput": "지원되는 컨트롤러 API가 아직 감지되지 않았습니다. XInput 및 DirectInput 8 게임패드를 지원합니다.",
+  "partial": "일부 훅을 설치하지 못해 부분적으로만 지원됩니다.",
+  "error": "훅 오류: {error}",
+  "retry": "다시 시도",
+  "limitations": "안티 치트가 없는 오프라인 게임용입니다. 사용하기 전에 Special K를 종료하세요. 일부 엔진은 여전히 일시 정지될 수 있으며, 훅을 완전히 제거하려면 게임을 재시작하세요.",
+  "status": {
+    "disabled": "이 게임에서는 꺼져 있습니다.",
+    "waiting": "캡처된 게임을 기다리는 중입니다.",
+    "blocked": "다른 인젝터가 활성화되어 있습니다.",
+    "attaching": "게임 동작 적용 중…",
+    "active": "훅이 활성화되었습니다.",
+    "error": "훅을 적용하지 못했습니다."
+  },
+  "reason": {
+    "unsupported": "Windows에서만 사용할 수 있습니다.",
+    "missingBuild": "게임 백그라운드 도우미가 빌드되거나 설치되지 않았습니다.",
+    "noCapture": "OBS에서 게임 창 캡처를 선택하세요.",
+    "notRunning": "캡처된 게임이 실행 중이 아닙니다.",
+    "ambiguous": "이 캡처와 일치하는 게임 창이 여러 개입니다. 더 구체적인 캡처를 선택하세요.",
+    "specialK": "Special K가 로드되어 있습니다. GSM 훅을 사용하려면 Special K 없이 게임을 다시 시작하세요."
+  }
+}

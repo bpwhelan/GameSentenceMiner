@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "오버레이 설정",
+      "gsmOverlay": "GSM 오버레이",
+      "settingsControls": "설정 및 제어",
+      "manageDictionariesAppearanceAndLoo": "사전, 모양 및 검색 동작 관리",
+      "categories": "카테고리",
+      "settingsCategories": "설정 카테고리",
+      "overlayGuide": "오버레이 가이드",
+      "controllerGuide": "컨트롤러 가이드",
+      "overlaySettings2": "오버레이 설정",
+      "autoSaved": "자동 저장됨",
+      "searchSettingsOrPress": "설정 검색 또는 / 키 누르기…",
+      "searchAllOverlaySettings": "모든 오버레이 설정 검색",
+      "quickFilterTopics": "빠른 필터 주제",
+      "hotkeys": "단축키",
+      "furigana": "후리가나",
+      "ocrArea": "OCR 및 영역",
+      "jiten": "Jiten",
+      "stats": "통계",
+      "overviewPages": "개요 페이지",
+      "noSettingsMatchYourSearchTryASetti": "검색어와 일치하는 설정이 없습니다. 설정 이름을 입력하거나 위의 필터 주제를 클릭해 보세요."
+    },
+    "common": {
+      "clearSearch": "검색 지우기",
+      "controller": "컨트롤러",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl 키는 비주얼 노벨에서 텍스트 건너뛰기를 실행할 수 있습니다",
+      "jitenapiKey": "JitenAPI 키",
+      "pasteYourXApiKey": "X-Api-Key 붙여넣기",
+      "experimental": "실험적",
+      "retry": "재시도",
+      "notTypicallyNeededOnWindows": "Windows에서는 보통 필요하지 않습니다",
+      "warningCtrlKeyMayInterfereWithGame": "경고: Ctrl 키는 게임 조작(텍스트 건너뛰기)과 충돌할 수 있습니다",
+      "action": "동작",
+      "keyboard": "키보드",
+      "clickAndPressAControllerCombo": "클릭 후 컨트롤러 버튼 조합을 누르세요",
+      "clickAndPressAKey": "클릭 후 키를 누르세요",
+      "tokenFuriganaBackend": "토큰/후리가나 백엔드",
+      "chooseWhetherTokenizationFuriganaU": "토큰화 및 후리가나에 공유 Sudachi 사전, Yomitan 브리지, Yomitan API, JitenAPI, JPDB API 중 무엇을 사용할지 선택합니다",
+      "sudachiSharedDictionary": "Sudachi (공유 사전)",
+      "yomitanBridgeOverlay": "Yomitan 브리지 (오버레이)",
+      "yomitanApiSetupRequired": "Yomitan API (설정 필요)",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Sudachi 사전",
+      "chooseTheSharedSudachiDictionaryEd": "공유 Sudachi 사전 에디션을 선택한 뒤 아래의 다운로드 / 재시도를 사용하세요. Small은 경량 옵션이며, Full에는 더 많은 고유명사가 포함됩니다.",
+      "smallDefault": "Small (기본값)",
+      "core": "Core",
+      "full": "Full",
+      "yomitanApiUrl": "Yomitan API URL",
+      "baseUrlForYomitanApiDefaultHttp127": "Yomitan API의 기본 URL (기본값: http://127.0.0.1:19633)",
+      "yomitanScanLength": "Yomitan 스캔 길이",
+      "scanlengthSentToYomitanTokenizeHig": "Yomitan /tokenize에 전달되는 scanLength 값입니다 (높을수록 긴 복합어를 인식할 수 있음)",
+      "requiredForJitenRequestsStoredLoca": "Jiten 요청에 필요합니다. 오버레이 설정에 로컬로 저장됩니다.",
+      "jpdbApiKey": "JPDB API 키",
+      "requiredForJpdbParseApiStoredLocal": "JPDB 파싱 API에 필요합니다. 오버레이 설정에 로컬로 저장됩니다.",
+      "pasteYourBearerToken": "Bearer 토큰 붙여넣기",
+      "checking": "확인 중...",
+      "inputTest": "입력 테스트",
+      "topRight": "오른쪽 상단",
+      "topLeft": "왼쪽 상단",
+      "bottomRight": "오른쪽 하단",
+      "bottomLeft": "왼쪽 하단"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "후리가나 및 병음 표기",
+      "readingLanguage": "읽기 표기 언어",
+      "chooseJapaneseFuriganaOrChinesePin": "일본어 후리가나 또는 중국어 병음을 선택합니다. 일본어는 시스템 → 토크나이저의 백엔드를 사용하며, 중국어는 로컬에서 계산됩니다.",
+      "japaneseFurigana": "일본어 (후리가나)",
+      "chinesePinyin": "중국어 (병음)",
+      "enableFurigana": "후리가나 사용",
+      "showFuriganaFor": "후리가나 표시 대상",
+      "hideFuriganaOnKnownWordsUsingJiten": "Jiten Reader, JitenAPI, JPDB API 또는 로컬 어휘를 사용해 아는 단어의 후리가나를 숨깁니다. 활성화된 단어 상태 소스가 없으면 모든 후리가나를 표시합니다.",
+      "allWordsDefault": "모든 단어 (기본값)",
+      "unknownLearningWordsHideKnown": "모르는 단어 및 학습 중인 단어 (아는 단어 숨김)",
+      "newDueWords": "새 단어 및 복습 예정 단어",
+      "newWordsOnly": "새 단어만",
+      "highlightedWordsOnlyMatchJitenHigh": "강조 표시된 단어만 (Jiten 강조 표시와 일치)",
+      "hideFuriganaOnStartupToggleWithHot": "시작 시 후리가나 숨기기 (단축키로 전환하여 표시)",
+      "hideFuriganaAfterSeconds0Disabled": "후리가나 자동 숨김 시간 (초, 0 = 사용 안 함)",
+      "toggleFuriganaHotkey": "후리가나 전환 단축키",
+      "showOrHideReadingsOnTheOverlay": "오버레이에서 읽기 표기를 표시하거나 숨깁니다",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+F). 비주얼 노벨에서는 Ctrl을 피하세요.",
+      "pinyinToneColors": "병음 성조 색상",
+      "colorCodePinyinByTone": "성조별 병음 색상 지정",
+      "colorEachPinyinSyllableByItsToneCh": "글꼴이 작을 때도 성조를 쉽게 구분할 수 있도록 각 병음 음절에 성조별 색상을 적용합니다 (중국어 전용).",
+      "tone1HighLevelColor": "1성 (높고 평탄함) 색상",
+      "tone2RisingColor": "2성 (올라감) 색상",
+      "tone3DippingColor": "3성 (내려갔다 올라감) 색상",
+      "tone4FallingColor": "4성 (내려감) 색상",
+      "tone5NeutralColor": "5성 (경성) 색상",
+      "furiganaStyle": "후리가나 스타일",
+      "sizeScale": "크기 배율",
+      "multiplierAppliedToTheDetectedText": "감지된 텍스트 높이에 적용되는 배율입니다.",
+      "yOffsetPx": "Y 오프셋 (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "한자 상단을 기준으로 후리가나를 위아래로 이동합니다.",
+      "textColor": "텍스트 색상",
+      "outlineColor": "외곽선 색상",
+      "outlineWidthPx": "외곽선 두께 (px)",
+      "fontFamily": "글꼴 패밀리",
+      "anyCssFontFamilyStringAvailableOnY": "시스템에서 사용할 수 있는 임의의 CSS font-family 문자열입니다.",
+      "fontWeight": "글꼴 굵기",
+      "k400Regular": "400 보통 (Regular)",
+      "k500Medium": "500 중간 (Medium)",
+      "k600Semibold": "600 약간 굵게 (SemiBold)",
+      "k700Bold": "700 굵게 (Bold)",
+      "k800Extrabold": "800 아주 굵게 (ExtraBold)"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "Jiten Reader 사용",
+      "masterSwitchForTheJitenReaderDicti": "Jiten Reader 사전 확장 프로그램과 오버레이 연동 기능의 전체 스위치입니다.",
+      "requiredForJitenRequestsSharedWith": "Jiten 요청에 필요합니다. JitenAPI 토크나이저/후리가나 백엔드와 공유되므로 여기에 한 번만 설정하면 됩니다. 오버레이 설정에 로컬로 저장됩니다.",
+      "jitenReaderSettings": "Jiten Reader 설정",
+      "configureJitenReaderPopupSettingsD": "Jiten Reader 팝업 설정(덱, 파싱, 평가 등)을 구성합니다.",
+      "openSettings": "설정 열기",
+      "overlayIntegration": "오버레이 연동",
+      "toAvoidUnnecessaryApiCallsSomeOper": "불필요한 API 호출을 방지하고 Jiten의 API 속도 제한을 준수하기 위해 일부 작업은 의도적으로 요청 빈도가 제한됩니다.",
+      "showJitenStyleTextHighlighting": "Jiten 스타일 텍스트 강조 표시",
+      "highlightsOverlayTextBySrsStateJit": "Jiten Reader 스타일로 SRS 상태에 따라 오버레이 텍스트를 강조 표시합니다. 일부 옵션은 Jiten Reader 자체에서 설정합니다.",
+      "highlightVerticalOffsetPx": "강조 표시 세로 오프셋 (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "단어를 기준으로 SRS 강조 밑줄을 위아래로 이동합니다.",
+      "showJitenGraderButtonsAboveYomitan": "Yomitan 팝업 위에 Jiten 평가 버튼 표시",
+      "addsBlacklistNeverForgetReviewGrad": "Yomitan 팝업 상단에 블랙리스트 / 절대 잊지 않기 / 복습 평가 버튼을 추가합니다."
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "캡처 및 상태 표시기",
+      "showReadyIndicator": "\"준비됨\" 표시기 보기",
+      "showTextIndicatorsSubtleBorder": "텍스트 표시기 보기 (은은한 테두리)",
+      "fadeTextIndicators": "텍스트 표시기 흐리게",
+      "showTextHitboxesDebug": "텍스트 히트박스 보기 (디버그)",
+      "outlineIndividualLookupAreasSomeLa": "개별 검색 영역에 윤곽선을 표시합니다. 일부 언어는 단어 크기의 영역을 사용합니다.",
+      "showRecycledLineIndicator": "재사용된 줄 표시기 보기"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "오버레이 OCR 영역",
+      "chooseWhereTheReadingOverlayCanSho": "현재 게임에서 읽기 오버레이가 텍스트를 표시할 영역을 선택합니다. OCR 탭에는 텍스트 피드와 문장 마이닝을 위한 별도의 캡처 영역이 있습니다.",
+      "useSavedOverlayAreas": "저장된 오버레이 영역 사용",
+      "appliesToOverlayScansAndReusedText": "오버레이 스캔과 재사용된 텍스트 위치에 적용됩니다. 지정된 영역이 없으면 전체 캡처 화면을 사용합니다.",
+      "editOverlayOcrAreas": "오버레이 OCR 영역 편집…",
+      "ocrCaptureSource": "OCR / 캡처 소스",
+      "storedWithYourActiveGsmProfile": "활성 GSM 프로필에 함께 저장됩니다.",
+      "useGsmOcrTextAndPositions": "GSM OCR 텍스트 및 위치 사용",
+      "showTextFoundInTheOcrTabsCaptureAr": "OCR 탭의 캡처 영역에서 찾은 텍스트를 표시합니다. 추가 텍스트를 스캔하려면 이 옵션을 끄세요. 오버레이 OCR 영역은 여전히 텍스트가 표시될 위치를 제한합니다.",
+      "overlayScanEngine": "오버레이 스캔 엔진",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR (일본어 전용, 실험적)",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR (가로쓰기 일본어)",
+      "vocrLineDetectorGoogleLens": "VOCR 줄 감지기 → Google Lens",
+      "vocrModelSize": "VOCR 모델 크기",
+      "small082Mb": "소형 · 0.82 MB",
+      "normal119MbDefault": "보통 · 1.19 MB (기본값)",
+      "large248Mb": "대형 · 2.48 MB",
+      "sharedByMainAndOverlayOcrAcrossAll": "모든 프로필의 메인 OCR과 오버레이 OCR에서 공유됩니다. 필요 시 한 번만 다운로드되며 다음 스캔부터 적용됩니다.",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR은 처음 사용할 때 런타임과 모델을 자동으로 다운로드합니다. 별도의 빌드 도구가 필요하지 않습니다. 모델 가중치는 비상업적 용도로만 사용할 수 있습니다.",
+      "meikiocrDetectorModel": "MeikiOCR 감지기 모델",
+      "small320192Faster": "소형 · 320×192 (더 빠름)",
+      "large960544Default": "대형 · 960×544 (기본값)",
+      "smallScansFasterButMayMissSmallTex": "소형 모델은 더 빠르게 스캔하지만 작은 텍스트를 놓칠 수 있습니다. 인식 모델은 동일합니다. 모든 프로필의 메인 OCR과 오버레이 OCR에서 공유되며 다음 스캔부터 적용됩니다.",
+      "findsTextLinesLocallyWithThe52KbVo": "52 KB VOCR 감지기로 로컬에서 텍스트 줄을 찾은 뒤 해당 영역을 Google Lens로 전송합니다. 텍스트가 없는 화면은 Google Lens 요청을 건너뜁니다. 감지기를 실행할 수 없으면 GRAD를 대체 수단으로 사용합니다.",
+      "monitorToCapture": "캡처할 모니터",
+      "monitor1": "모니터 1",
+      "overlayOcrCaptureScale": "오버레이 OCR 캡처 배율 (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "값이 낮을수록 OCR 속도가 빨라집니다. 작은 텍스트에는 100%를 사용하세요.",
+      "textAppearsInstantly": "텍스트가 즉시 표시됨",
+      "runOnlyTheFirstOverlayOcrScanInste": "텍스트가 안정될 때까지 재시도하는 대신 첫 번째 오버레이 OCR 스캔만 실행합니다. 한 줄 전체가 한 번에 나타나는 경우에만 활성화하세요. 텍스트가 한 글자씩 출력되는 경우 스캔 이후 나타난 글자를 Yomitan 검색에서 놓칠 수 있습니다.",
+      "aggressiveOcrRetries": "적극적인 OCR 재시도",
+      "retryAlmostImmediatelyWhileTextIsC": "텍스트가 계속 늘어나고 있을 때는 거의 즉시 재시도하고, 진행 여부가 불확실할 때는 점차 대기 시간을 늘립니다. 기본값은 꺼짐이며 '텍스트가 즉시 표시됨'이 꺼져 있을 때 적용됩니다.",
+      "scanOnOverlayActivation": "오버레이 활성화 시 스캔",
+      "runAFreshOverlayScanWhenEnteringPu": "눌러서 표시나 컨트롤러 탐색에 진입할 때, 또는 메인 텍스트 박스를 다시 열 때 새 오버레이 스캔을 실행합니다."
+    },
+    "captureScanning": {
+      "periodicScanning": "주기적 스캔",
+      "enablePeriodicScanning": "주기적 스캔 사용",
+      "scanIntervalSeconds": "스캔 간격 (초)",
+      "onlyScanWhenTheCursorMovesOverTheG": "커서가 게임 위에서 움직일 때만 스캔",
+      "addScannedLinesToTheTextLogMiningS": "스캔된 줄을 텍스트 로그에 추가 (마이닝/통계)"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "OCR 텍스트 표시 상태",
+      "checkWhetherTheLastOcrTextIsStillV": "마지막 OCR 텍스트가 여전히 표시되고 있는지 확인",
+      "comparesTheTightlyCroppedLastSentT": "백그라운드에서 마지막으로 전송된 텍스트 영역을 밀착 비교하여, 텍스트가 이동하거나 사라지면 오래된 텍스트를 지우거나 새로 고칩니다.",
+      "removeNotationJitenHighlightsFurig": "표기 제거 (Jiten 강조 표시, 후리가나 및 표시기)",
+      "invalidateTextForLookups": "검색용 텍스트 무효화"
+    },
+    "captureAlignment": {
+      "textOffset": "텍스트 오프셋",
+      "xOffset": "X 오프셋 (%)",
+      "yOffset": "Y 오프셋 (%)",
+      "calibrateResetOffset": "오프셋 보정 / 초기화",
+      "opensAFullScreenHelperThatShowsThe": "최신 OCR 텍스트를 보여주는 전체 화면 도우미를 엽니다. 방향키로 1px 단위 미세 조정이 가능하며 새 오프셋을 여기에 저장합니다. 초기화는 두 오프셋을 모두 0으로 설정합니다.",
+      "calibrate": "보정",
+      "reset": "초기화"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "레거시 / 고급 캡처 옵션",
+      "periodicScanRatio": "주기적 스캔 비율",
+      "advancedPeriodicScanTuningLeaveAtT": "고급 주기적 스캔 미세 조정 값입니다. 별도 안내가 없다면 기본값(0.9)을 유지하세요."
+    },
+    "interactionMouse": {
+      "mouseText": "마우스 및 텍스트",
+      "hideTextCoveredByOtherWindows": "다른 창에 가려진 텍스트 숨기기",
+      "onWindowsHideLookupBoxesReadingInd": "Windows에서 다른 창이 게임을 덮고 있는 부분의 검색 상자, 읽기 표시기 및 오버레이 HUD 요소를 숨깁니다.",
+      "recentWindowsCoveringText": "최근 텍스트를 가린 창",
+      "noWindowsHaveCoveredTextThisSessio": "이번 세션에서 텍스트를 가린 창이 없습니다.",
+      "windowsToIgnoreWhenCheckingCoverag": "가림 여부 확인 시 무시할 창",
+      "ignoreARecentWindowAboveOrEnterOne": "위에서 최근 창을 무시하거나, 한 줄에 하나씩 실행 파일 이름 또는 class:WindowClass를 입력하세요. 다시 확인하려면 해당 줄을 삭제하세요. 모든 프로필에 적용됩니다.",
+      "clickThroughOverlayText": "오버레이 텍스트 클릭 통과",
+      "inAutomaticModeSendClicksOverTextT": "자동 모드에서 텍스트 위의 클릭을 게임으로 전달합니다. Linux에서 마우스 오버 검색을 사용하려면 이 옵션을 꺼 두세요. 사전이 닫혀 있을 때 텍스트 바깥의 클릭은 게임으로 전달됩니다.",
+      "toggleClickThroughHotkey": "클릭 통과 전환 단축키",
+      "toggleClickingThroughOverlayTextOn": "오버레이 텍스트 클릭 통과를 켜거나 끕니다",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+C). 비주얼 노벨에서는 Ctrl을 피하세요."
+    },
+    "interactionReveal": {
+      "recommendationPopups": "권장 알림 팝업",
+      "thesePreferencesApplyToAllGamesAnd": "이 설정은 모든 게임과 오버레이 프로필에 적용됩니다.",
+      "showPushToShowRecommendation": "눌러서 표시 권장 알림 표시",
+      "suggestPushToShowWhenAGameHidesThe": "게임이 마우스 커서를 숨길 때 눌러서 표시 기능을 권장합니다.",
+      "showExclusiveFullscreenWarning": "단독 전체 화면 경고 표시",
+      "suggestBorderlessFullscreenOrWindo": "단독 전체 화면 게임에서 테두리 없는 전체 화면 또는 창 모드를 권장합니다.",
+      "exclusiveFullscreenCompatibility": "단독 전체 화면 호환성",
+      "freezeGameFrameBehindOverlayExclus": "오버레이 뒤에 게임 프레임 고정 (단독 전체 화면)",
+      "forExclusiveFullscreenGamesEGResid": "오버레이가 포커스를 가져갈 때 화면이 사라지는 단독 전체 화면 게임(예: Resident Evil 7)을 위한 옵션입니다. 전체 모니터의 최신 스냅샷을 캡처해 오버레이 뒤에 그려 마지막 게임 화면 위에서 사전을 검색할 수 있게 합니다. 깜빡임이 발생할 수 있습니다."
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "전역 단축키",
+      "routeAllHotkeysThroughInputServer": "모든 단축키를 입력 서버로 라우팅",
+      "forGamesEGSkyrimWhereNormalGlobalH": "일반 전역 단축키가 작동하지 않는 게임(예: Skyrim)을 위한 옵션입니다. 모든 단축키에 GSM의 저수준 키보드 및 마우스 후크를 사용합니다. F13–F24 및 Mouse4/Mouse5 바인딩도 사용할 수 있습니다.",
+      "toggleWindowHotkey": "창 전환 단축키",
+      "showHideFloatingOverlayBox": "플로팅 오버레이 박스 표시/숨기기",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+H)",
+      "minimizeHotkey": "최소화 단축키",
+      "minimizeRestoreOverlayWindow": "오버레이 창 최소화/복원",
+      "clickAndPressYourDesiredShortcutEG2": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+J)",
+      "openSettingsForTheSelectedDictiona": "선택한 사전 리더의 설정 열기",
+      "clickAndPressYourDesiredShortcutEG3": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+Y)",
+      "overlaySettingsHotkey": "오버레이 설정 단축키",
+      "openOverlaySettingsThisWindow": "오버레이 설정(이 창) 열기",
+      "clickAndPressYourDesiredShortcutEG4": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+S)"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "시작 및 창 동작",
+      "openSettingsOnStartup": "시작 시 설정 열기",
+      "hideOverlayOnStartup": "시작 시 오버레이 숨기기",
+      "showMainBoxOnStartup": "시작 시 메인 박스 표시",
+      "debug": "디버그",
+      "floatingWindowFontSize": "플로팅 창 글꼴 크기",
+      "textSizeForTheFloatingMainBoxInPix": "플로팅 메인 박스의 텍스트 크기(픽셀 단위)입니다.",
+      "focusOverlayOnYomitanLookup": "Yomitan 검색 시 오버레이에 포커스",
+      "bringTheOverlayToTheForegroundWhil": "Yomitan 팝업이 열려 있는 동안 오버레이를 맨 앞으로 가져오고, 닫히면 이전 통과 상태로 복원합니다.",
+      "closeDictionaryPopupAfterAddingANo": "노트 추가 후 사전 팝업 닫기",
+      "closeThePopupAfterASuccessfulAnkiS": "마우스, 키보드, 컨트롤러 마이닝을 포함해 Anki 저장에 성공하면 팝업을 닫습니다. 기본값은 꺼짐입니다. 저장에 실패하면 다시 시도할 수 있도록 팝업이 열린 상태로 유지됩니다.",
+      "autoMinimizeAfterInactivityMinutes": "비활성 상태 후 자동 최소화 (분, 0 = 사용 안 함)"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "게임패드 탐색",
+      "enableGamepadNavigation": "게임패드 탐색 사용",
+      "useControllerToNavigateTextAndTrig": "컨트롤러로 텍스트를 탐색하고 Yomitan 검색을 실행합니다",
+      "controllerNavigationIsOffEnableItT": "컨트롤러 탐색이 꺼져 있습니다. 탐색 설정을 편집하려면 먼저 켜세요.",
+      "activationMethods": "활성화 방법",
+      "activationMode": "활성화 모드",
+      "howToActivateGamepadTextNavigation": "게임패드 텍스트 탐색을 활성화하는 방법입니다",
+      "modifierHoldButtonDpad": "보조 버튼 (버튼 누른 채 D-pad)",
+      "togglePressToEnterExitMode": "토글 (눌러서 모드 진입/종료)",
+      "enableControllerActivation": "컨트롤러 활성화 사용",
+      "enableModifierToggleControllerButt": "탐색 활성화를 위한 보조/토글 컨트롤러 버튼을 사용합니다 (탐색이 활성화된 동안 D-pad 및 기타 조작은 계속 작동합니다)",
+      "enableKeyboardHotkey": "키보드 단축키 사용",
+      "allowKeyboardHotkeyToToggleNavigat": "키보드 단축키로 탐색 모드를 전환할 수 있게 합니다",
+      "keyboardToggleHotkey": "키보드 전환 단축키",
+      "keyboardShortcutToToggleGamepadNav": "게임패드 탐색 모드를 전환하는 키보드 단축키",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+G). 비주얼 노벨에서는 Ctrl을 피하세요."
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "활성화 및 선택",
+      "clickAnyBindingSlotToCaptureAContr": "아무 바인딩 슬롯이나 클릭해 컨트롤러 조합 또는 키보드 키를 지정하세요. Backspace/Delete로 바인딩을 해제하고, Esc로 취소합니다.",
+      "modifierButton": "보조 버튼",
+      "holdThisButtonWhileUsingDpadToNavi": "D-pad로 탐색하는 동안 누르고 있을 버튼입니다 (보조 버튼 모드 전용)",
+      "toggleButton": "토글 버튼",
+      "pressToEnterExitNavigationModeTogg": "눌러서 탐색 모드에 진입하거나 종료합니다 (토글 모드 전용)",
+      "confirmButton": "확인 버튼",
+      "pressToConfirmSelectionForYomitanL": "눌러서 선택 항목을 확정하고 Yomitan으로 검색합니다 (선택 사항 - 자동 확정이 켜져 있음). Yomitan에서 마이닝할 때도 동일한 버튼이 사용됩니다.",
+      "cancelButton": "취소 버튼",
+      "pressToHideYomitanLookupWindow": "눌러서 Yomitan 검색 창을 숨깁니다.",
+      "gameInput": "게임 입력",
+      "forwardEnterButton": "Enter 전달 버튼",
+      "sendEnterToTheCurrentGsmTargetWind": "현재 GSM 대상 창에 Enter 키를 보냅니다",
+      "forwardSpaceButton": "Space 전달 버튼",
+      "sendSpaceToTheCurrentGsmTargetWind": "현재 GSM 대상 창에 Space 키를 보냅니다 (텍스트 진행)",
+      "forwardCtrlButton": "Ctrl 전달 버튼",
+      "sendCtrlToTheCurrentGsmTargetWindo": "현재 GSM 대상 창에 Ctrl 키를 보냅니다 (많은 비주얼 노벨에서 건너뛰기)",
+      "forwardEscapeButton": "Esc 전달 버튼",
+      "sendEscapeToTheCurrentGsmTargetWin": "현재 GSM 대상 창에 Esc 키를 보냅니다 (메뉴/뒤로)",
+      "forwardClickButton": "클릭 전달 버튼",
+      "leftClickTheTopLeftCornerOfTheCurr": "현재 GSM 대상 창의 왼쪽 상단 모서리를 왼쪽 클릭합니다",
+      "overlayActions": "오버레이 동작",
+      "manualOverlayScanButton": "수동 오버레이 스캔 버튼",
+      "triggerTheSameScanAsGsmsManualOver": "GSM의 수동 오버레이 스캔 단축키와 동일한 스캔을 실행합니다",
+      "translationButton": "번역 버튼",
+      "requestAnLlmTranslationOrToggleIts": "위젯 및 도구 → 번역의 단축키와 동일하게 LLM 번역을 요청하거나 표시를 전환합니다. 탐색 모드에 진입하지 않아도 작동합니다.",
+      "pauseButton": "일시 정지 버튼",
+      "whileNavigatingPauseTheTextSourceS": "탐색 중 텍스트 소스를 일시 정지해 여유롭게 사전을 검색할 수 있습니다. 다시 누르면 재개됩니다. 탐색 활성화에는 영향을 주지 않습니다.",
+      "dictionaryAndMining": "사전 및 마이닝",
+      "nextYomitanEntryButton": "다음 Yomitan 항목 버튼",
+      "whileTheYomitanPopupIsOpenMoveToTh": "Yomitan 팝업이 열려 있는 동안 목록의 다음 항목으로 이동합니다",
+      "previousYomitanEntryButton": "이전 Yomitan 항목 버튼",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "Yomitan 팝업이 열려 있는 동안 목록의 이전 항목으로 이동합니다",
+      "previousNewI1JitenWord": "이전 새 단어 / i+1 Jiten 단어",
+      "whileNavigatingJumpToThePreviousNe": "탐색 중 이전의 새 단어 또는 i+1 Jiten 단어로 이동합니다 (예: LB에 할당)",
+      "nextNewI1JitenWord": "다음 새 단어 / i+1 Jiten 단어",
+      "whileNavigatingJumpToTheNextNewOrI": "탐색 중 다음의 새 단어 또는 i+1 Jiten 단어로 이동합니다 (예: RB에 할당)",
+      "theseWordJumpsNeedJitenReaderHighl": "이 단어 점프 기능은 Jiten Reader 강조 표시가 필요하며 '가장자리에서 좌/우 이동' 설정을 따릅니다. 일치하는 단어가 없으면 선택 위치가 유지됩니다.",
+      "tokenModeToggle": "토큰 모드 전환",
+      "pressToSwitchBetweenCharacterAndTo": "눌러서 문자 단위 탐색과 토큰 단위 탐색 사이를 전환합니다",
+      "mineButton": "마이닝 버튼",
+      "pressToMineTheCurrentYomitanEntry": "눌러서 현재 Yomitan 항목을 마이닝합니다",
+      "navigationBindings": "탐색 바인딩",
+      "clickAControllerFieldPressAnInputO": "컨트롤러 입력란을 클릭하고 입력 또는 조합을 누른 뒤 손을 떼면 저장됩니다. 일반 컨트롤러는 번호가 매겨진 버튼으로 표시될 수 있습니다. 매핑되지 않은 축 방향도 할당할 수 있습니다.",
+      "direction": "방향",
+      "navigateUp": "위로 탐색",
+      "moveToThePreviousTextBlock": "이전 텍스트 블록으로 이동",
+      "navigateDown": "아래로 탐색",
+      "moveToTheNextTextBlock": "다음 텍스트 블록으로 이동",
+      "navigateLeft": "왼쪽으로 탐색",
+      "moveCursorLeft": "커서를 왼쪽으로 이동",
+      "navigateRight": "오른쪽으로 탐색",
+      "moveCursorRight": "커서를 오른쪽으로 이동"
+    },
+    "gamepadNavigation": {
+      "textSelection": "텍스트 선택",
+      "tokenNavigationMode": "토큰 탐색 모드",
+      "navigateByTokenizerWordUnitsInstea": "개별 문자 대신 토크나이저 단어 단위로 탐색합니다. 탐색 중 '토큰 모드 전환' 바인딩을 사용해 모드를 전환할 수 있습니다.",
+      "autoConfirmSelection": "선택 자동 확정",
+      "automaticallyTriggerYomitanLookupW": "게임패드로 커서를 이동할 때 자동으로 Yomitan 검색을 실행합니다",
+      "focusOverlayOnEntry": "진입 시 오버레이에 포커스",
+      "bringTheOverlayWindowToTheForegrou": "게임패드 탐색이 시작될 때 오버레이 창을 맨 앞으로 가져옵니다",
+      "overlayVisibility": "오버레이 표시 상태",
+      "showTokenCharacterMode": "토큰/문자 모드 표시",
+      "showTheNavigationModeIndicatorWhil": "게임패드 탐색이 활성화된 동안 탐색 모드 표시기를 표시합니다",
+      "showNavigationStatus": "탐색 상태 표시",
+      "showTheBottomGamepadStatusLineWhil": "탐색이 활성화된 동안 하단 게임패드 상태 줄을 표시합니다",
+      "navigationRepeat": "탐색 반복",
+      "navigationRepeatDelayMs": "탐색 반복 지연 시간 (ms)",
+      "initialDelayBeforeNavigationRepeat": "방향을 길게 누를 때 반복 이동이 시작되기 전의 초기 지연 시간입니다",
+      "navigationRepeatRateMs": "탐색 반복 속도 (ms)",
+      "speedOfRepeatedNavigationWhenHoldi": "방향을 길게 누르고 있을 때 반복 이동되는 속도입니다"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "탐색 실험 기능",
+      "mixTheseOptionsUsingYourExistingBu": "기존 버튼을 그대로 사용하면서 아래 옵션을 조합해 보세요. 기본값은 기존 탐색 방식을 유지합니다. 대사에는 문장 점프를, 메뉴에는 가장 가까운 지점 진입을 포함한 공간 블록 점프를 사용해 보세요.",
+      "holdDirection": "방향 길게 누르기",
+      "tapsKeepTheCurrentCharacterWordSte": "짧게 누르면 현재 문자/단어 단위 이동이 유지됩니다. 반복 지연 시간 이후에는 좌/우 방향이 선택한 점프 방식으로 동작합니다. 가속은 모든 방향에 적용되며 1.2초 동안 반복되면 50ms 간격에 도달합니다.",
+      "normalRepeatDefault": "일반 반복 (기본값)",
+      "acceleratingRepeat": "가속 반복",
+      "jumpToSentenceStarts": "문장 시작으로 점프",
+      "jumpToNewJitenWords": "새 Jiten 단어로 점프",
+      "jumpToHighlightedJitenWords": "강조 표시된 Jiten 단어로 점프",
+      "jumpToADifferentJitenStatus": "다른 Jiten 상태로 점프",
+      "jitenJumpsNeedJitenReaderHighlight": "Jiten 점프는 Jiten Reader 강조 표시가 필요하며 현재 결과를 재사용합니다. 일치하는 대상이 없으면 일반 이동을 사용합니다. 문장 점프는 문장부호를 기준으로 하며, 약어가 문장 구분으로 인식될 수 있습니다.",
+      "leftRightAtAnEdge": "가장자리에서 좌/우 이동",
+      "chooseWhereHorizontalMovementWraps": "가로 이동이 어디에서 순환될지 선택합니다. 길게 눌러 실행하는 문장/Jiten 점프에도 적용되며, 위/아래 이동으로는 여전히 줄이나 블록을 벗어날 수 있습니다.",
+      "continueToOtherBlocksDefault": "다른 블록으로 계속 이동 (기본값)",
+      "wrapWithinTheCurrentLine": "현재 줄 안에서 순환",
+      "wrapWithinTheCurrentBlock": "현재 블록 안에서 순환",
+      "upDownMovement": "위/아래 이동",
+      "directHoppingSkipsLinesSpatialHopp": "직접 이동은 줄을 건너뜁니다. 공간 이동은 같은 열을 우선하여 위/아래의 가까운 블록을 선택하고 화면 가장자리에서 멈춥니다.",
+      "linesThenBlocksDefault": "줄 우선, 이후 블록 (기본값)",
+      "wholeBlocksInReadingOrder": "읽기 순서대로 블록 단위 이동",
+      "nearestBlockAboveBelow": "위/아래 가장 가까운 블록",
+      "startingPosition": "시작 위치",
+      "onActivationAndEntryIntoAnotherBlo": "활성화 시 및 다른 블록 진입 시 적용됩니다. '첫 번째 새 Jiten 단어'는 처음 나오는 모르는 Jiten 단어에서 시작하며, 텍스트가 바뀌지 않았을 때 다시 열면 이전 커서 위치를 복원합니다. Jiten이 아직 파싱 중이면 처음 위치에서 시작하고, 이동하지 않은 경우 결과가 도착하면 해당 단어로 점프합니다. '이전 위치에서 가장 가까운 지점'은 블록 진입 시 방금 떠난 위치를 기준으로 적용됩니다.",
+      "resumeOnActivationBlockStartOnEntr": "활성화 시 이전 위치 복원, 블록 진입 시 시작 위치 (기본값)",
+      "startOfBlock": "블록 시작",
+      "middleOfBlock": "블록 중간",
+      "firstNewJitenWord": "첫 번째 새 Jiten 단어",
+      "nearestPointToPreviousPosition": "이전 위치에서 가장 가까운 지점",
+      "leftStickSpeedCurve": "왼쪽 스틱 속도 곡선",
+      "gentleTiltGivesFinerCursorControlF": "살짝 기울이면 커서를 더 세밀하게 조작하고, 끝까지 기울이면 두 배 빠르게 이동합니다. 왼쪽 스틱으로 커서를 자유롭게 움직일 수 있습니다.",
+      "blockJumpTrail": "블록 점프 궤적",
+      "aShortLightStreakConnectsTheOldAnd": "블록을 전환할 때 이전 커서 위치와 새 커서 위치를 짧은 빛줄기로 연결합니다. 시스템의 동작 줄이기 설정을 존중합니다."
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "입력 서버 설정",
+      "listenForXinputControllers": "XInput 컨트롤러 수신",
+      "listenToXboxControllersAndXinputEm": "Xbox 컨트롤러 및 XInput 에뮬레이터의 입력을 수신합니다. 기본값은 켜짐입니다. GSM 전체에서 XInput 입력을 중지하려면 끄세요.",
+      "enableExtendedControllerSupportDir": "확장 컨트롤러 지원 사용 (DirectInput / SDL)",
+      "optInToNativeSwitchPlaystationAndG": "네이티브 Switch, PlayStation 및 일반 DirectInput 컨트롤러 지원을 활성화합니다. 기존 XInput 경로를 유지하기 위해 기본값은 꺼짐입니다. 컨트롤러 에뮬레이터를 사용 중이라면 물리 컨트롤러와 가상 컨트롤러가 중복 감지되지 않도록 꺼 두세요.",
+      "restartGsmAfterChangingEitherListe": "두 수신 설정 중 하나라도 변경한 후에는 GSM을 다시 시작하세요. 이 설정은 GSM과 모든 게임 프로필에 공통으로 적용됩니다. 둘 다 끄면 컨트롤러 입력 수신이 중지되지만 키보드 탐색은 계속 사용할 수 있습니다.",
+      "serverPort": "서버 포트",
+      "portForTheRustGamepadWebsocketServ": "Rust 게임패드 WebSocket 서버의 포트입니다 (기본값: 7276)",
+      "serverStatus": "서버 상태",
+      "connectionStatusToTheRustGamepadSe": "Rust 게임패드 서버와의 연결 상태",
+      "controllers": "컨트롤러",
+      "gamepadStatus": "게임패드 상태",
+      "showsConnectedControllerS": "연결된 컨트롤러를 표시합니다",
+      "detectedDevices": "감지된 장치",
+      "ignoredDevices": "무시된 장치",
+      "logsHumanReadableButtonsAxesForThe": "첫 번째로 연결된 컨트롤러의 버튼/축 입력을 읽기 쉬운 형식으로 기록합니다",
+      "startTest": "테스트 시작",
+      "idle": "대기 중",
+      "inputConsole": "입력 콘솔",
+      "clear": "지우기",
+      "noInputEventsYet": "아직 입력 이벤트가 없습니다."
+    },
+    "gamepadQuickActions": {
+      "quickActions": "빠른 작업",
+      "whileControllerNavigationIsActiveP": "컨트롤러 탐색이 활성화된 동안 Start 버튼을 누르면 단축 메뉴가 열립니다. D-pad나 양쪽 스틱으로 이동하고, 확인 버튼으로 선택하며, 취소 버튼으로 뒤로 이동합니다. 키보드 탐색에서는 Tab 키로 같은 메뉴를 열 수 있습니다.",
+      "openCloseQuickActions": "빠른 작업 열기 / 닫기",
+      "selectTheButtonsToIncludeMoveEnabl": "포함할 버튼을 선택하세요. 활성화된 단축 항목을 위아래로 이동해 메뉴 순서를 정할 수 있습니다. '번역 및 설명'에는 텍스트 피드의 모든 설명 옵션이 포함되며, 각 옵션을 직접 추가할 수도 있습니다.",
+      "customAiQuestion": "사용자 지정 AI 질문",
+      "savedHereSoYouCanAskItFromTheContr": "여기에 저장해 두면 입력하지 않고도 컨트롤러에서 바로 질문할 수 있습니다."
+    },
+    "toolsStats": {
+      "liveStats": "실시간 통계",
+      "enableLiveStats": "실시간 통계 사용",
+      "showsLiveReadingStatsForTheSelecte": "선택한 기간의 실시간 읽기 통계를 오버레이에 표시합니다.",
+      "statsPeriod": "통계 기간",
+      "statsFollowTheActiveGameSessionRes": "통계는 현재 활성 게임을 따릅니다. '세션'은 게임이 바뀌거나 세션이 끊기면 초기화됩니다. '오늘'은 통계 날짜 전환 설정(기본값 오전 4시)을 기준으로 세션과 재시작을 거쳐도 각 게임의 일일 합계를 유지합니다.",
+      "session": "세션",
+      "today": "오늘",
+      "showGoals": "목표 표시",
+      "showsTheGoalsYouPickBelowInTheLive": "아래에서 선택한 목표를 실시간 통계 위젯에 표시합니다.",
+      "hideCompletedGoals": "완료된 목표 숨기기",
+      "removesEachGoalFromTheLiveStatsWid": "선택한 '오늘' 또는 '전체' 목표치를 달성하면 실시간 통계 위젯에서 해당 목표를 숨깁니다.",
+      "hideWhenTextOverlaps": "텍스트와 겹칠 때 숨기기",
+      "temporarilyHidesTheLiveStatsWidget": "새로 들어온 오버레이 텍스트가 실시간 통계 위젯을 덮으면 일시적으로 숨깁니다. 이후 겹치지 않는 텍스트 이벤트가 들어오면 다시 표시됩니다.",
+      "toggleStatsGoalsHotkey": "통계/목표 전환 단축키",
+      "cyclesVisibleLiveOverlayPartsStats": "표시되는 실시간 오버레이 항목을 순서대로 전환합니다: 통계만, 목표만, 숨김, 모두 표시.",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+L). 비주얼 노벨에서는 Ctrl을 피하세요.",
+      "goalsToShow": "표시할 목표",
+      "refreshGoals": "목표 새로고침",
+      "loadingGoals": "목표 불러오는 중…",
+      "displayMode": "표시 모드",
+      "chooseWhetherStatsStayVisibleOrApp": "통계를 계속 표시할지, 새 통계가 도착할 때 잠시만 표시할지 선택합니다.",
+      "showBrieflyAfterUpdates": "업데이트 후 잠시 표시",
+      "alwaysShow": "항상 표시",
+      "layout": "레이아웃",
+      "oneLineModeKeepsSelectedStatsInACo": "한 줄 모드는 선택한 통계를 간결한 가로 막대 형태로 표시합니다.",
+      "stacked": "세로 쌓기",
+      "oneLine": "한 줄",
+      "hideAfterSeconds": "자동 숨김 시간 (초)",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "'업데이트 후 잠시 표시' 모드에서만 사용됩니다. 첫 업데이트 이후 계속 표시하려면 0으로 설정하세요.",
+      "position": "위치",
+      "activeWindowUsesTheDetectedGameWin": "'활성 게임 창'은 게임 창 영역을 감지할 수 있을 때 해당 창을 기준으로 삼습니다.",
+      "activeGameWindow": "활성 게임 창",
+      "overlayMonitor": "오버레이 모니터",
+      "corner": "모서리",
+      "chooseWhichCornerOfTheGameWindowOr": "실시간 통계를 게임 창(또는 오버레이 모니터)의 어느 모서리에 고정할지 선택합니다.",
+      "scaleSizeWithWindow": "창 크기에 맞춰 크기 조절",
+      "shrinkLiveStatsProportionallyOnSma": "작은 창에서는 실시간 통계를 비례적으로 축소합니다 (2560×1440 이상에서는 기본 크기).",
+      "fields": "표시 항목",
+      "charactersPerHour": "시간당 글자 수",
+      "totalCharacters": "총 글자 수",
+      "activeReadingTime": "실제 읽기 시간",
+      "rawTime": "총 경과 시간",
+      "cardsMined": "마이닝한 카드"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "포모도로",
+      "enablePomodoro": "포모도로 사용",
+      "showsAWorkBreakCountdownInTheLiveS": "실시간 통계 위젯에 집중/휴식 카운트다운을 표시합니다. 트레이의 포모도로 메뉴에서 제어할 수 있습니다.",
+      "workMinutes": "집중 시간 (분)",
+      "breakMinutes": "휴식 시간 (분)",
+      "autoStartWithReadingSession": "읽기 세션과 함께 자동 시작",
+      "startsAWorkBlockAutomaticallyWhenA": "읽기 세션이 시작되면 집중 타이머를 자동으로 시작합니다."
+    },
+    "toolsTextfeed": {
+      "textfeed": "텍스트 피드",
+      "textfeedHotkey": "텍스트 피드 단축키",
+      "toggleTheTextfeedWindowAScrollable": "최근 대사를 스크롤해 볼 수 있는 텍스트 피드 창을 전환합니다. 대사를 다시 읽거나 복사할 때 유용하며 오버레이에서 가장 많이 쓰이는 단축키 중 하나입니다.",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+Shift+R). 비주얼 노벨에서는 Ctrl을 피하세요.",
+      "textfeedUrl": "텍스트 피드 URL",
+      "automaticallySyncedFromGsmsSingleP": "GSM의 단일 포트 텍스트후커 설정에서 자동으로 동기화됩니다."
+    },
+    "toolsGuide": {
+      "vnGuide": "VN 가이드",
+      "followARouteFromKanjieatersVnGuide": "왼쪽 상단에서 kanjieater의 VN-Guide, GitHub 포크 또는 로컬 게임 가이드 폴더의 공략 루트를 따라갑니다. 현재 단계만 표시됩니다. 가이드는 로컬에 캐시되며 열 때와 매시간 변경 사항을 확인합니다. 업데이트는 가이드를 다시 불러올 때까지 대기합니다. 모든 소스는 동일한 VN-Guide 형식을 사용해야 합니다. 게임 텍스트는 내 컴퓨터에만 머뭅니다. 가이드, 루트 및 사용 여부는 OBS 장면별로 저장되며, 모양과 단축키는 오버레이 프로필 설정을 따릅니다.",
+      "enableVnGuide": "VN 가이드 사용",
+      "catalogueSource": "카탈로그 소스",
+      "defaultsToKanjieatersVnGuideUseAGi": "기본값은 kanjieater의 VN-Guide입니다. GitHub 저장소 또는 브랜치 URL이나, 가이드 폴더 또는 games.json이 들어 있는 로컬 루트 폴더를 사용할 수 있습니다. 이 소스는 모든 장면에서 공유되며, 가이드를 선택하면 현재 OBS 장면에 저장됩니다.",
+      "useDefaultCatalogue": "기본 카탈로그 사용",
+      "chooseCatalogueFolder": "카탈로그 폴더 선택",
+      "refreshCatalogue": "카탈로그 새로고침",
+      "searchGuides": "가이드 검색",
+      "gameTitleOrFolderName": "게임 제목 또는 폴더 이름",
+      "availableGuides": "사용 가능한 가이드",
+      "loadingCatalogue": "카탈로그 불러오는 중…",
+      "gameGuideUrlOrFolder": "게임 가이드 URL 또는 폴더",
+      "pasteAGamePageFromVnGuideOrAForkAG": "VN-Guide 또는 포크의 게임 페이지, GitHub 게임 폴더나 guide.json URL, 또는 로컬 게임 폴더 경로를 붙여넣으세요. 로컬 폴더에는 VN-Guide 형식의 guide.json과 route_{id}.json 파일이 있어야 합니다. URL의 루트/단계 프래그먼트도 지원됩니다. GitHub Pages URL은 main 브랜치를 사용하며, 다른 브랜치를 사용하려면 해당 GitHub 또는 raw 파일 URL을 붙여넣으세요.",
+      "chooseLocalFolder": "로컬 폴더 선택",
+      "useCurrentCustomPage": "현재 사용자 지정 페이지 사용",
+      "checkForUpdates": "업데이트 확인",
+      "reloadGuideFromSource": "소스에서 가이드 다시 불러오기",
+      "route": "루트",
+      "fromUrlOrFirstRoute": "URL 기준 또는 첫 번째 루트",
+      "enableTheHelperAndChooseAGameGuide": "도우미를 활성화하고 게임 가이드를 선택하세요.",
+      "backUndo": "뒤로 / 실행 취소",
+      "nextDone": "다음 / 완료",
+      "showHide": "표시 / 숨기기",
+      "jumpToStep": "단계로 이동",
+      "stepNumbersStartAt1SavesAreShownWi": "단계 번호는 1부터 시작합니다. 저장 지시는 다음 선택지와 함께 표시되며, 둘 중 어느 단계 번호를 입력해도 해당 위치로 이동합니다. 앞으로 나올 선택지 내용은 숨겨집니다.",
+      "go": "이동",
+      "guideAppearance": "가이드 모양",
+      "plainTextShowsOnlyTheCurrentInstru": "일반 텍스트 모드는 상자나 버튼 없이 현재 지시만 표시합니다. 클릭은 게임으로 통과됩니다. 이동하려면 가이드 단축키나 이 설정을 사용하세요.",
+      "cardWithControls": "컨트롤이 있는 카드",
+      "plainTextClickThrough": "일반 텍스트 (클릭 통과)",
+      "followGameWindow": "게임 창 따라가기",
+      "anchorTheGuideInsideTheDetectedGam": "게임 창 영역을 감지할 수 있을 때 가이드를 게임 창 안쪽에 고정합니다. 끄면 오버레이 모니터에 고정됩니다.",
+      "guidePosition": "가이드 위치",
+      "chooseACornerOrDragTheVnGuideCardH": "모서리를 선택하거나 VN 가이드 카드 상단바를 직접 드래그해 창 기준 사용자 지정 위치를 저장하세요.",
+      "customDragCardHeader": "사용자 지정 (카드 상단바 드래그)",
+      "scaleGuideSizeWithWindow": "창 크기에 맞춰 가이드 크기 조절",
+      "shrinkTheGuideCardAndTextProportio": "작은 창에서는 가이드 카드와 텍스트를 비례적으로 축소합니다 (2560×1440 이상에서는 기본 크기).",
+      "showTheGuide": "가이드 표시 시점",
+      "whenAChoiceIsDetectedWithSaveLoadR": "선택지가 감지될 때 (저장/불러오기 알림 포함)",
+      "alwaysShowTheCurrentStep": "항상 현재 단계 표시",
+      "onlyWhenToggledWithTheHotkey": "단축키로 전환할 때만 표시",
+      "saveStepsBrieflyNotifyYouThenStayW": "저장 단계는 잠시 알림을 표시한 뒤, 선택 전에 저장하도록 다음 선택지와 함께 유지됩니다. 해당 선택지를 진행하면 두 지시가 모두 지워집니다. '항상 표시' 모드가 아닐 때 '표시 / 숨기기'로 연 카드는 새 게임 대사가 두 줄 나오면 자동으로 숨겨집니다. 카드를 숨겨도 다음 자동 감지 선택지는 정상 표시됩니다. 불러오기 단계와 뒤에 선택지가 없는 저장 단계는 '완료'를 누를 때까지 대기합니다.",
+      "automaticallyFollowDetectedChoices": "감지된 선택지 자동 추적",
+      "advancesWhenADetectedMenuClearsOrC": "감지된 선택지 메뉴가 사라지면 다음으로 진행하며, 이후 세 선택지 이내에서 고유하게 일치하는 선택지가 감지되면 그 위치까지 따라잡습니다. 불러오기 단계에서는 멈추고 저장 알림은 유지합니다. 잠정 동작이므로 OCR이 실제 선택이나 저장 여부를 검증할 수는 없습니다. '뒤로'로 진행 또는 따라잡기를 취소할 수 있습니다. 모든 선택지를 직접 넘기려면 이 옵션을 끄세요.",
+      "clickThroughOverlayTextDuringChoic": "선택지 표시 중 오버레이 텍스트 클릭 통과",
+      "sendClicksToTheGameWhileVnGuideDet": "VN 가이드가 선택지를 감지하는 동안 클릭을 게임으로 전달합니다. 선택지가 사라지면 기존 마우스 설정으로 돌아갑니다.",
+      "theGuideStaysAvailableWhenManualMo": "수동 모드로 검색 오버레이가 숨겨져 있어도 가이드는 계속 사용할 수 있습니다. 선택지 감지에는 화면에 분리된 여러 선택지의 오버레이 OCR 좌표가 필요합니다. 짧은 대사 일치, 텍스트 후크 단독 입력, 불확실한 레이아웃에서는 작동하지 않습니다. 필요할 때는 단축키나 '항상 표시' 모드를 사용하세요. 수동 모드에서는 선택지 화면에서 스캔이 필요할 수 있습니다.",
+      "showHideGuideHotkey": "가이드 표시 / 숨기기 단축키",
+      "nextDoneHotkey": "다음 / 완료 단축키",
+      "backUndoHotkey": "뒤로 / 실행 취소 단축키"
+    },
+    "toolsCustom": {
+      "customPage": "사용자 지정 페이지",
+      "enableCustomPage": "사용자 지정 페이지 사용",
+      "optionallyOpenAGuideOrOtherWebPage": "게임 위에 공략이나 다른 웹페이지를 선택적으로 엽니다. 단축키를 사용하기 전까지는 아무것도 열리거나 로드되지 않습니다.",
+      "pageUrl": "페이지 URL",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "https://kanjieater.github.io/VN-Guide/ 또는 특정 게임 공략 같은 http:// 또는 https:// 주소를 붙여넣으세요.",
+      "enterAFullHttpOrHttpsUrl": "전체 http:// 또는 https:// URL을 입력하세요.",
+      "customPageHotkey": "사용자 지정 페이지 단축키",
+      "showOrHideThePageWithoutLosingYour": "보던 위치를 유지한 채 페이지를 표시하거나 숨깁니다. Esc 키로 게임으로 돌아가고, Alt+왼쪽/오른쪽 화살표로 뒤로/앞으로 이동합니다."
+    },
+    "toolsTranslation": {
+      "translation": "번역",
+      "autoRequestTranslation": "번역 자동 요청",
+      "workInProgressManualHotkeyRecommen": "개발 중 — 수동 단축키 사용 권장",
+      "automaticallyRequestsTranslationWh": "OCR 텍스트가 수신되면 자동으로 번역을 요청합니다",
+      "aiGuide": "AI 가이드",
+      "translationHotkey": "번역 단축키",
+      "pressToRequestToggleTranslationVis": "눌러서 번역을 요청하거나 번역 표시를 전환합니다",
+      "clickAndPressYourDesiredShortcutEG": "클릭하고 원하는 단축키를 누르세요 (예: Alt+T). 비주얼 노벨에서는 Ctrl을 피하세요."
+    },
+    "systemDictionary": {
+      "dictionary": "사전",
+      "dictionaryReader": "사전 리더",
+      "chooseTheDictionaryUsedForLookupsC": "사전 검색에 사용할 사전을 선택합니다. 변경하면 오버레이가 자동으로 다시 시작된 뒤 이 화면으로 돌아옵니다.",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "선택한 리더의 사전, 모양 및 검색 동작을 관리합니다."
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "일본어 토크나이저",
+      "sharedWithControllerWordNavigation": "컨트롤러 단어 탐색과 공유됩니다 — 여기에서 변경하면 컨트롤러 → 탐색 설정도 자동으로 업데이트됩니다.",
+      "localFallbackProvider": "로컬 대체 제공자",
+      "ifTheSelectedBackendFailsRetryWith": "선택한 백엔드가 실패하면 이 로컬 제공자로 다시 시도합니다.",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "일본어 사전 다운로드 / 재시도",
+      "checkingJapaneseDictionarySetup": "일본어 사전 설정 확인 중...",
+      "downloadingSudachiDictionary": "Sudachi 사전 다운로드 중..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "오버레이 프로필",
+      "enableProfileSpecificOverlaySettin": "프로필별 오버레이 설정 사용",
+      "usesGsmProfileNamesAndSceneAssignm": "메인 프로필 설정의 GSM 프로필 이름과 장면 할당을 사용합니다.",
+      "overlayProfile": "오버레이 프로필",
+      "gsmProfile": "GSM 프로필",
+      "mainProfileSettings": "메인 프로필 설정",
+      "opensTheGsmProfilesTabToEditProfil": "프로필 이름과 장면 할당을 편집할 수 있도록 GSM 프로필 탭을 엽니다.",
+      "openProfiles": "프로필 열기"
+    },
+    "systemDeveloper": {
+      "developer": "개발자",
+      "mimicPlatform": "플랫폼 에뮬레이션",
+      "reloadsSettingsWindowToApplyUiChan": "선택한 OS에 맞는 UI 변경 사항을 적용하기 위해 설정 창을 새로고침합니다.",
+      "default": "기본값",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "플로팅 메인 박스 사용을 피해 주세요",
+      "theFloatingMainBoxIsOnlyForTempora": "플로팅 메인 박스는 임시/디버그 용도로만 제공됩니다. 오버레이 설정과 제어는 시스템 트레이 아이콘에서 해 주세요.",
+      "thisIsTheYomitanPngUsedInYourSyste": "시스템 트레이에 표시되는 Yomitan 아이콘 이미지입니다.",
+      "useTheTrayIconToOpenOverlaySetting": "트레이 아이콘을 사용해 오버레이 설정을 열고 동작을 전환하세요. 이 경고는 한 번만 표시됩니다.",
+      "iUnderstand": "이해했습니다"
+    }
+  },
+  "startup": {
+    "title": "GSM 오버레이 준비 완료",
+    "name": "GSM 오버레이",
+    "ready": "준비됨"
+  },
+  "vnGuideHud": {
+    "title": "VN 가이드",
+    "hideDefaultTitle": "이 단계 숨기기 (가이드 단축키로 다시 표시)",
+    "hideAriaLabel": "가이드 숨기기",
+    "back": "뒤로",
+    "next": "다음",
+    "done": "완료",
+    "dragHeaderTitle": "상단바를 드래그해 VN 가이드 위치 이동",
+    "choiceLogged": "선택지 {choice} 기록됨",
+    "hideConfirmationTitle": "확인 메시지 숨기기",
+    "statusSaveNotice": "다음 단계: 저장",
+    "statusComplete": "루트 완료",
+    "statusSave": "게임 저장",
+    "statusLoad": "세이브 불러오기",
+    "statusDetected": "선택지 감지됨",
+    "statusRemembered": "마지막 감지된 선택지",
+    "statusNextStep": "다음 가이드 단계",
+    "saveBeforeChoosing": "선택 전 저장: {saves}",
+    "noteSaveNotice": "가능한 빠른 시점에 저장하세요. 다음 선택지에서 저장하는 것이 좋습니다.",
+    "continueTo": "{route}(으)로 계속",
+    "continueToWithHotkey": "{route}(으)로 계속 · {hotkey}",
+    "noteLastRoute": "이 가이드의 마지막 루트에 도달했습니다.",
+    "noteDoInGame": "게임에서 실행한 뒤 '완료'를 누르세요.",
+    "noteCaughtUpSave": "{step}단계에서 따라잡았습니다. 선택하기 전에 여기서 저장하세요. '뒤로'로 취소할 수 있습니다.",
+    "noteCaughtUp": "{step}단계에서 따라잡았습니다. '뒤로'로 취소할 수 있습니다.",
+    "noteChain": "안내를 순서대로 따르세요. '다음'을 누르면 이 묶음 전체를 넘어갑니다.",
+    "noteRemembered": "새 스캔을 기다리는 중입니다. 수동으로 진행할 수도 있습니다.",
+    "noteSaveDetected": "여기서 저장한 뒤 게임에서 이 선택지를 고르세요.",
+    "noteSaveTentative": "다음 선택지에서 저장하세요. 필요하면 '뒤로'로 이전 진행을 취소할 수 있습니다.",
+    "noteSaveNext": "다음 선택지 화면에서 먼저 저장한 뒤 이 선택지를 고르세요.",
+    "noteTentative": "메뉴가 사라져 다음으로 진행했습니다. 필요하면 '뒤로'로 취소할 수 있습니다.",
+    "noteDetected": "게임에서 이 선택지를 고르세요.",
+    "noteWaiting": "선택지 화면을 기다리는 중입니다. 수동으로 진행할 수도 있습니다.",
+    "updateAvailable": "가이드 업데이트가 있습니다. 오버레이 설정 → VN 가이드에서 다시 불러오세요.",
+    "hideSaveNoticeTitle": "이 알림 닫기 (선택지에서 저장 알림이 다시 표시됩니다)",
+    "hideCardTitle": "이 카드 숨기기 (자동 모드에서는 다음 선택지에서 다시 표시됩니다)"
+  },
+  "offsetHelper": {
+    "title": "오프셋 도우미",
+    "hidePanel": "패널 숨기기",
+    "showPanel": "패널 표시",
+    "controlPanelAriaLabel": "오프셋 보정 컨트롤",
+    "eyebrow": "Linux 오프셋 도우미",
+    "heading": "밝은 오버레이 텍스트를 아래의 게임 텍스트에 맞춰 정렬하세요.",
+    "statusWaiting": "실시간 OCR 텍스트를 기다리는 중입니다. 이 도우미를 열어 둔 채 게임에서 텍스트 캡처를 실행하세요.",
+    "statusLoaded": "실시간 OCR 상자를 불러왔습니다. 밝은 오버레이가 게임 텍스트 위에 정확히 겹치도록 이동하세요.",
+    "statusFallback": "일반 텍스트 대체 모드로 불러왔습니다. 텍스트는 표시되지만 이 샘플에는 OCR 상자 정보가 없습니다.",
+    "xOffset": "X 오프셋",
+    "yOffset": "Y 오프셋",
+    "statsAriaLabel": "보정 상태",
+    "detectedBoxes": "감지된 상자",
+    "displaySize": "화면 크기",
+    "nudgeAriaLabel": "미세 조정 컨트롤",
+    "nudgeTitle": "미세 조정",
+    "nudgeSubtitle": "숫자 입력란 바깥 어디에서나 방향키를 사용할 수 있습니다.",
+    "moveUp": "위로 이동",
+    "moveLeft": "왼쪽으로 이동",
+    "reset": "초기화",
+    "resetAriaLabel": "오프셋 초기화",
+    "moveRight": "오른쪽으로 이동",
+    "moveDown": "아래로 이동",
+    "nudgeHint": "방향키 = 1px. Shift + 방향키 = 10px. Enter 또는 Ctrl+S로 저장. R로 초기화. Esc로 취소.",
+    "cancel": "취소",
+    "saveOffset": "오프셋 저장",
+    "previewAriaLabel": "감지된 텍스트 미리보기",
+    "detectedTextTitle": "감지된 텍스트",
+    "previewMetaWaiting": "텍스트 대기 중...",
+    "previewMetaFallback": "일반 텍스트 대체",
+    "boxesCount": "{count}개 상자",
+    "previewTextWaiting": "실시간 OCR 텍스트를 기다리는 중...",
+    "previewNoLines": "OCR 상자는 감지되었지만 그룹화된 미리보기 줄이 생성되지 않았습니다.",
+    "stageAriaLabel": "오프셋 보정 캔버스",
+    "emptyTitle": "아직 실시간 OCR 텍스트가 없습니다",
+    "emptyCopy": "이 도우미를 열어 둔 채 게임에서 텍스트 캡처를 실행하세요. 새 OCR 텍스트가 자동으로 여기에 표시됩니다."
+  },
+  "manualMode": {
+    "recTitle": "눌러서 표시 권장",
+    "recIntro": "이 게임이 마우스 커서를 숨기고 있어 자동 오버레이 사용이 불편할 수 있습니다. '눌러서 표시'를 사용하면 단축키를 누를 때까지 오버레이가 숨겨져 있습니다 — 아래에서 켜고 설정할 수 있습니다.",
+    "dismissGame": "이 게임에서 다시 표시 안 함",
+    "dismissAny": "모든 게임에서 다시 표시 안 함",
+    "done": "완료",
+    "heading": "눌러서 표시",
+    "enabledLabel": "수동 모드 (사용)",
+    "enabledInfo": "단축키를 누르거나 게임패드/키보드 탐색에 진입해 활성화합니다.",
+    "typeLabel": "눌러서 표시 방식",
+    "typeHold": "길게 누르기 (누르고 있는 동안 표시)",
+    "typeHybrid": "하이브리드 (길게 눌러 표시, 마지막 검색이 닫힐 때까지 유지)",
+    "typeToggle": "토글 (한 번 눌러 표시, 다시 눌러 숨기기)",
+    "inactiveBehaviorLabel": "비활성 시 동작",
+    "inactiveBehaviorInfo": "활성화될 때까지 텍스트와 탐색 강조 표시를 숨기거나, 상호작용만 비활성화한 채 텍스트를 계속 표시합니다. 수동 단축키가 계속 활성화되어 있지 않다면 탐색을 종료할 때 이 동작으로 복원됩니다.",
+    "inactiveHideOverlay": "활성화될 때까지 오버레이 숨기기",
+    "inactiveDisableInteraction": "오버레이 표시 유지, 상호작용 비활성화",
+    "focusOverlayLabel": "활성화 시 오버레이에 포커스",
+    "hotkeyLabel": "단축키",
+    "hotkeyInfo": "입력란을 클릭하고 키 또는 Mouse4/Mouse5를 누르세요 (보조 키 조합은 선택 사항).",
+    "ctrlWarning": "경고: Ctrl 키는 게임 조작(텍스트 건너뛰기)과 충돌할 수 있습니다",
+    "hotkeyInputTitle": "올바른 단축키를 입력하세요 (예: Shift + Space 또는 Mouse4)\n\n⚠️ 경고: 게임/비주얼 노벨에서는 Ctrl 키를 피하세요\n(Ctrl은 보통 텍스트 건너뛰기에 사용됩니다)\n\n참고: 일부 키는 작동하지 않을 수 있습니다 (예: 숫자 패드 +, 일부 특수 키)\n최상의 호환성을 위해 일반 키보드 키를 사용하세요",
+    "requireGameFocusLabel": "모든 눌러서 표시 단축키에 게임 포커스 필요",
+    "requireGameFocusInfo": "끄면 Shift나 Ctrl+Alt 같은 보조 키 단독 단축키에만 게임 포커스가 필요합니다.",
+    "pressKeys": "키를 누르세요...",
+    "invalidHotkeyAlert": "잘못된 단축키 형식입니다. Shift+Space 같은 키 조합이나 Shift 같은 보조 키 단독 단축키를 사용하세요.",
+    "mouseHoldWarning": "Mouse4 또는 Mouse5를 길게 누르는 동안 Yomitan이 검색을 놓칠 수 있습니다. 길게 누르기나 하이브리드에는 키보드 단축키를 사용하거나, 마우스 버튼에는 토글 방식을 사용하세요.",
+    "backendInputServer": "입력 서버",
+    "backendElectron": "Electron",
+    "statusBackend": "백엔드: {backend}",
+    "statusElectronPending": "백엔드: Electron (재구성 대기 중)",
+    "statusWaylandPortal": "백엔드: Wayland 포털",
+    "statusInputServerFallback": "백엔드: 입력 서버 (Electron 등록 대체)",
+    "statusWithHoldBestEffort": "{status} | 길게 누르기 감지는 최선 노력(best-effort) 방식입니다",
+    "warningMacosAccessibility": "macOS에서 입력 서버 수동 단축키를 사용하려면 손쉬운 사용 권한이 필요합니다.",
+    "warningWaylandAssigned": "데스크톱 단축키: {hotkey}",
+    "warningWaylandPortal": "'눌러서 표시'가 활성화되면 GSM이 데스크톱 포털을 통해 이 단축키를 요청합니다.",
+    "warningWaylandRegularKey": "Wayland 단축키에는 일반 키가 필요합니다. Shift+Space 또는 F8을 사용해 보세요.",
+    "warningLinuxBestEffort": "Linux 수동 단축키는 최선 노력 방식으로 동작합니다. Wayland에서는 전역 키보드 후크가 차단될 수 있습니다.",
+    "warningElectronHold": "전역 단축키는 키 뗌(key-up) 이벤트를 제공하지 않으므로 Electron 길게 누르기 모드는 반복/워치독 해제 감지를 사용합니다.",
+    "warningInputServerUnavailable": "입력 서버 키보드 리스너를 사용할 수 없습니다."
+  },
+  "fullscreenRec": {
+    "title": "테두리 없는 전체 화면 권장",
+    "heading": "단독 전체 화면 감지됨",
+    "defaultTarget": "OBS 대상",
+    "summary": "단독 전체 화면에서는 게임이 디스플레이를 독점 제어합니다. GSM 오버레이나 게임패드 탐색이 포커스를 가져가면 Windows가 게임을 최소화하여 사전 검색과 탐색이 끊길 수 있습니다.",
+    "primaryAdviceHeading": "권장: 게임을 테두리 없는 전체 화면 또는 창 모드로 전환하세요.",
+    "primaryAdviceBody": "먼저 게임의 디스플레이 또는 그래픽 설정을 확인하세요. “테두리 없음(Borderless)”, “전체 창 모드(Fullscreen Windowed)”, “창 전체 화면(Windowed Fullscreen)”은 모두 같은 의미입니다. 많은 게임에서 <kbd>Alt</kbd> + <kbd>Enter</kbd>로도 창 모드를 전환할 수 있습니다.",
+    "noBorderlessHeading": "게임에 테두리 없음 옵션이 없는 경우",
+    "magpieBestFor": "일반 창 모드로 실행할 수 있는 오래된 게임에 가장 적합합니다.",
+    "magpieDescription": "Windows 10/11용 경량 창 스케일러입니다. 게임을 창 모드로 실행한 뒤 Magpie로 전체 화면 업스케일링을 적용하세요. FSR, Anime4K, CRT 필터 및 다중 모니터를 지원합니다. GSM도 Magpie를 인식해 호환성 동작을 자동으로 적용합니다.",
+    "magpieLink": "GitHub에서 Magpie 열기 ↗",
+    "specialKBestFor": "게임의 창 모드를 강제로 변경해야 할 때 가장 적합합니다.",
+    "specialKDescription": "창 관리(Window Management) 기능을 통해 테두리 없는 전체 화면을 강제할 수 있는 PC 게임 모드 프레임워크입니다. 프레임 페이싱, 프레임 제한, HDR 및 디스플레이 제어도 제공합니다. 호환성은 게임마다 다르며, 명시적으로 허용되지 않은 안티치트 게임이나 온라인 게임에는 주입하지 마세요.",
+    "specialKLink": "Special K 열기 ↗",
+    "note": "디스플레이 모드를 변경한 뒤 게임 창을 복원하세요. Windows가 더 이상 단독 Direct3D 전체 화면 세션을 보고하지 않으면 GSM 경고가 중지됩니다.",
+    "dismissGame": "이 게임에서 다시 표시 안 함",
+    "dismissAny": "모든 게임에서 다시 표시 안 함",
+    "gotIt": "알겠습니다"
+  },
+  "hud": {
+    "title": "GSM 오버레이",
+    "gamepadNoController": "🎮 컨트롤러 없음",
+    "gamepadModeToken": "토큰",
+    "gamepadModeChar": "문자",
+    "gamepadNavigating": "🎮 탐색: 블록 {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 컨트롤러 준비됨 (LB + D-pad를 길게 눌러 탐색)",
+    "gamepadNavigationReady": "🎮 탐색 준비됨",
+    "fullscreenNotice": "<strong>전체 화면 게임 감지됨:</strong> 단독 전체 화면 모드를 사용 중이라면 '눌러서 표시'가 오버레이 안정성을 높여 줄 수 있습니다.",
+    "fullscreenNoticeManual": "<strong>전체 화면 게임 감지됨:</strong> 단독 전체 화면 모드를 사용 중이라면 수동 모드가 오버레이 안정성을 높여 줄 수 있습니다.",
+    "cursorHiddenNotice": "<strong>마우스 커서 숨겨짐:</strong> 이 게임은 마우스 커서를 숨기므로 오버레이 사용이 어려울 수 있습니다. '눌러서 표시'를 사용하면 단축키로 오버레이를 불러올 수 있습니다.",
+    "enablePushToShow": "눌러서 표시 사용",
+    "gotIt": "알겠습니다",
+    "fontSizeAriaLabel": "플로팅 창 글꼴 크기 조절",
+    "fontSizeTitle": "글꼴 크기",
+    "fontSizeDialogAriaLabel": "플로팅 창 글꼴 크기",
+    "translateToolbarTitle": "번역 (필요 시 AI 설정 열기)",
+    "aiHelpAriaLabel": "AI 문장 도움말",
+    "aiHelpTitle": "AI 문장 도움말",
+    "explainMenu": "설명…",
+    "explainSentence": "문장 분석",
+    "explainGrammar": "문법",
+    "explainVocabulary": "어휘",
+    "explainNuance": "뉘앙스 및 어조",
+    "explainContext": "장면 요약",
+    "explainSetup": "AI 설정…",
+    "aiSetup": "AI 설정",
+    "close": "닫기",
+    "dictionarySettingsTitle": "사전 설정",
+    "hideFloatingBox": "플로팅 박스 숨기기",
+    "hideBoxHint": "Alt+Shift+H로 이 상자를 숨길 수 있습니다",
+    "sudachiSetupRequired": "일본어 사전 설정이 필요합니다. 설정 → 후리가나 및 토큰화에서 다운로드하거나 재시도하세요.",
+    "explaining": "설명 생성 중…",
+    "translationFailed": "번역 실패: {error}"
+  },
+  "quickActions": {
+    "title": "빠른 작업",
+    "translateTitle": "번역 및 설명",
+    "close": "닫기",
+    "back": "뒤로",
+    "actionTranslation": "번역 / 번역 표시",
+    "actionSentence": "문장 분석",
+    "actionGrammar": "문법",
+    "actionVocabulary": "어휘",
+    "actionNuance": "뉘앙스 및 어조",
+    "actionContext": "장면 요약",
+    "actionCustom": "사용자 지정 질문하기",
+    "actionPauseInput": "텍스트 입력 일시 정지 / 재개",
+    "actionReplayAudio": "마지막 대사 오디오 다시 재생",
+    "actionFurigana": "후리가나 표시 / 숨기기",
+    "actionTranslateMenu": "번역 및 설명…",
+    "resumeTextInput": "텍스트 입력 재개",
+    "pauseTextInput": "텍스트 입력 일시 정지",
+    "hideFurigana": "후리가나 숨기기",
+    "showFurigana": "후리가나 표시",
+    "defaultQuestion": "이 문장을 더 쉽게 설명해 주세요.",
+    "statusTranslationToggled": "번역 요청 / 표시 전환됨",
+    "statusSetCustomQuestion": "먼저 컨트롤러 → 빠른 작업에서 사용자 지정 질문을 설정하세요.",
+    "explaining": "설명 생성 중…",
+    "statusInputPaused": "텍스트 입력 일시 정지됨",
+    "statusInputResumed": "텍스트 입력 재개됨",
+    "statusReplayingAudio": "최근 오디오 다시 재생 중",
+    "emptyHint": "컨트롤러 → 빠른 작업에서 단축 항목을 선택하세요.",
+    "noCustomQuestion": "설정된 사용자 지정 질문이 없습니다.",
+    "working": "처리 중…",
+    "footerHints": "D-pad / 스틱: 이동 · 확인: 선택 · 뒤로: 돌아가기"
+  },
+  "liveStats": {
+    "charsPerHour": "글자/시간",
+    "characters": "글자 수",
+    "activeTime": "실제 읽기 시간",
+    "rawTime": "총 경과 시간",
+    "cardsMined": "마이닝한 카드",
+    "goalFallback": "목표",
+    "intakePaused": "통계 수집 일시 정지됨",
+    "session": "세션",
+    "waitingForStats": "통계 대기 중",
+    "noFieldsSelected": "선택된 항목 없음"
+  },
+  "nav": {
+    "categories": {
+      "overview": "홈",
+      "reading": "읽기 및 표시",
+      "capture": "캡처 및 OCR",
+      "interaction": "상호작용",
+      "gamepad": "컨트롤러",
+      "tools": "위젯 및 도구",
+      "system": "시스템"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "내 오버레이",
+        "description": "설정을 선택한 뒤 일상적으로 쓰는 옵션을 한곳에서 조정하세요."
+      },
+      "reading-readings": {
+        "label": "읽기 표기",
+        "description": "일본어 후리가나와 중국어 병음 및 모양을 설정합니다."
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "Jiten Reader를 연결하고 어휘 강조 표시를 구성합니다."
+      },
+      "reading-indicators": {
+        "label": "표시기",
+        "description": "게임 위에 표시할 캡처 및 연결 표시기를 선택합니다."
+      },
+      "capture-source": {
+        "label": "캡처 소스",
+        "description": "OCR 엔진과 캡처할 모니터를 선택합니다. 이 설정은 GSM 프로필을 따릅니다."
+      },
+      "capture-scanning": {
+        "label": "스캔",
+        "description": "오버레이가 새 텍스트를 언제 스캔할지 제어합니다."
+      },
+      "capture-results": {
+        "label": "결과",
+        "description": "이동하거나 사라진 텍스트를 오버레이가 어떻게 처리할지 선택합니다."
+      },
+      "capture-alignment": {
+        "label": "정렬",
+        "description": "오버레이 텍스트가 게임 텍스트와 맞지 않을 때 위치를 보정합니다."
+      },
+      "capture-advanced": {
+        "label": "고급",
+        "description": "추가 캡처 옵션입니다. 문제를 해결해야 하는 경우가 아니면 기본값을 유지하세요."
+      },
+      "interaction-mouse": {
+        "label": "마우스 및 텍스트",
+        "description": "오버레이 텍스트 위의 클릭을 게임으로 통과시키거나, 텍스트 선택과 클릭 검색을 위해 끌 수 있습니다."
+      },
+      "interaction-reveal": {
+        "label": "눌러서 표시",
+        "description": "키를 길게 누르거나 필요할 때 전환해 오버레이를 표시합니다."
+      },
+      "interaction-hotkeys": {
+        "label": "단축키",
+        "description": "오버레이 창과 동작을 위한 키보드 단축키를 설정합니다."
+      },
+      "interaction-behavior": {
+        "label": "시작 및 동작",
+        "description": "오버레이가 열리는 방식, 포커스 동작 및 비활성 시 동작을 선택합니다."
+      },
+      "gamepad-setup": {
+        "label": "설정",
+        "description": "컨트롤러 탐색을 켜고 활성화 방식을 선택합니다."
+      },
+      "gamepad-bindings": {
+        "label": "버튼 할당",
+        "description": "탐색 및 게임 동작에 컨트롤러 버튼과 대응하는 키보드 키를 할당합니다."
+      },
+      "gamepad-navigation": {
+        "label": "탐색",
+        "description": "단어 선택, 표시 상태 및 반복 속도를 조정합니다."
+      },
+      "gamepad-advanced": {
+        "label": "고급",
+        "description": "방향 길게 누르기, 블록 이동 및 커서 동작을 조정합니다."
+      },
+      "gamepad-devices": {
+        "label": "장치 및 테스트",
+        "description": "컨트롤러 리스너를 관리하고 장치를 무시하거나 입력을 테스트합니다."
+      },
+      "gamepad-quick-actions": {
+        "label": "빠른 작업",
+        "description": "컨트롤러 메뉴에 표시할 단축 항목을 선택하고 순서를 정합니다."
+      },
+      "tools-stats": {
+        "label": "통계 및 목표",
+        "description": "플레이하는 동안 읽기 통계와 선택한 목표를 계속 표시합니다."
+      },
+      "tools-pomodoro": {
+        "label": "포모도로",
+        "description": "읽기 세션을 위한 집중 및 휴식 알림을 설정합니다."
+      },
+      "tools-textfeed": {
+        "label": "텍스트 피드",
+        "description": "캡처된 대사를 별도의 읽기 창에서 다시 확인합니다."
+      },
+      "tools-guide": {
+        "label": "VN 가이드",
+        "description": "앞으로 나올 선택지를 미리 노출하지 않고 공략을 한 단계씩 따라갑니다."
+      },
+      "tools-custom": {
+        "label": "사용자 지정 페이지",
+        "description": "게임과 함께 유용한 웹사이트를 열어 둡니다."
+      },
+      "tools-translation": {
+        "label": "번역",
+        "description": "번역 요청과 번역 단축키를 설정합니다."
+      },
+      "system-dictionary": {
+        "label": "사전",
+        "description": "사전 검색에 사용할 사전을 선택하고 설정합니다."
+      },
+      "system-tokenizer": {
+        "label": "토크나이저",
+        "description": "일본어 텍스트를 단어와 읽기 표기로 나누는 방식을 선택합니다. 컨트롤러 탐색과 공유됩니다."
+      },
+      "system-profiles": {
+        "label": "프로필",
+        "description": "오버레이 설정이 GSM 프로필을 따르는 방식을 관리합니다."
+      },
+      "system-developer": {
+        "label": "개발자",
+        "description": "테스트 및 문제 해결을 위한 플랫폼 재정의 설정입니다."
+      }
+    },
+    "experimental": "실험적",
+    "categorySectionsAria": "{category} 섹션",
+    "searchResultsTitle": "검색 결과",
+    "searchResultsDescription": "모든 카테고리에서 일치하는 설정입니다. 돌아가려면 검색을 지우거나 탭을 선택하세요."
+  },
+  "home": {
+    "activeProfile": "활성 프로필",
+    "quickSetup": "빠른 설정",
+    "presets": "프리셋",
+    "setShortcut": "단축키 설정",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "오버레이 항상 표시",
+    "electronHoldWarning": "게임에서 단축키 길게 누르기가 불안정하다면 대신 '토글'을 선택하세요.",
+    "sections": {
+      "activation": {
+        "title": "상호작용"
+      },
+      "capture": {
+        "title": "캡처 소스"
+      },
+      "readings": {
+        "title": "읽기 표기 및 표시"
+      },
+      "dictionary": {
+        "title": "사전"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "오버레이 텍스트 클릭 통과",
+        "help": "기본적으로 오버레이 텍스트는 클릭을 받습니다. 마우스 오버 검색을 유지하면서 클릭을 게임으로 보내려면 켜세요.",
+        "helpLinux": "게임 텍스트 위의 클릭을 게임으로 직접 전달합니다. Linux에서 마우스 오버 검색을 사용하려면 끄세요."
+      },
+      "manualMode": {
+        "label": "눌러서 표시",
+        "help": "활성화하기 전까지 오버레이가 화면을 방해하지 않도록 숨겨 둡니다."
+      },
+      "manualModeType": {
+        "label": "활성화 방식",
+        "options": {
+          "hold": "길게 눌러 표시",
+          "hybrid": "하이브리드 · 사전 검색 중 유지",
+          "toggle": "토글하여 표시"
+        }
+      },
+      "showHotkey": {
+        "label": "표시 / 숨기기 단축키",
+        "help": "입력란을 클릭한 뒤 키를 누르세요. 게임에서 텍스트 건너뛰기에 Ctrl을 사용한다면 Ctrl은 피하세요."
+      },
+      "manualModeInactiveBehavior": {
+        "label": "비활성 시",
+        "options": {
+          "hide-overlay": "오버레이 숨기기",
+          "disable-interaction": "텍스트 표시 유지"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "GSM OCR 텍스트 및 위치 사용",
+        "help": "GSM OCR이 텍스트 위치를 제공할 때 오버레이 스캔을 건너뜁니다. 추가 텍스트를 스캔하려면 끄세요."
+      },
+      "engine_v2": {
+        "label": "오버레이 스캔 엔진"
+      },
+      "use_overlay_area_config": {
+        "label": "저장된 오버레이 영역 사용",
+        "help": "오버레이 텍스트를 이 게임에 저장된 영역으로 제한합니다. OCR 탭에는 문장 캡처용 영역이 별도로 있습니다."
+      },
+      "monitor_to_capture": {
+        "label": "캡처 모니터"
+      },
+      "showFurigana": {
+        "label": "후리가나 / 병음 표시"
+      },
+      "furiganaWordFilter": {
+        "label": "후리가나 표시 대상"
+      },
+      "readingLanguage": {
+        "label": "읽기 표기 언어"
+      },
+      "showTextIndicators": {
+        "label": "캡처된 텍스트 주위에 은은한 테두리 표시"
+      },
+      "dictionaryReaderSelection": {
+        "label": "검색 사전",
+        "help": "리더를 변경하면 오버레이가 다시 시작됩니다."
+      }
+    },
+    "actions": {
+      "editOcrAreas": "오버레이 OCR 영역 편집…",
+      "openDictionarySettings": "Yomitan 설정"
+    },
+    "links": {
+      "manageProfiles": "프로필 관리 →",
+      "mouseAndText": "마우스 및 텍스트 설정 →",
+      "pushToShow": "눌러서 표시 설정 →",
+      "allSettings": "모든 설정 →",
+      "readingSettings": "읽기 표기 설정 →",
+      "displaySettings": "표시 설정 →",
+      "jitenSettings": "Jiten 설정 →"
+    }
+  },
+  "presets": {
+    "activeBadge": "사용 중",
+    "appliedStatus": "{name} 프리셋이 적용되었습니다. 아래에서 세부 설정을 조정할 수 있습니다.",
+    "pushToShowRequired": "이 플랫폼에서는 '눌러서 표시'가 필수입니다.",
+    "items": {
+      "automatic": {
+        "name": "항상 사용 가능",
+        "kicker": "마우스 및 키보드",
+        "blurb": "게임과 함께 오버레이를 표시합니다. 마우스 커서가 항상 보이는 게임에 가장 적합합니다.",
+        "effect": "눌러서 표시를 끕니다."
+      },
+      "manual-hold": {
+        "name": "길게 눌러 검색",
+        "kicker": "대부분의 게임에 권장",
+        "blurb": "Shift 키를 길게 눌러 오버레이를 표시하고, 손을 떼면 게임으로 돌아갑니다.",
+        "effect": "눌러서 표시 · 길게 누르기 · Shift · 손을 떼면 숨김.",
+        "blurbWayland": "Shift+Space를 길게 눌러 오버레이를 표시하고, 손을 떼면 게임으로 돌아갑니다.",
+        "effectWayland": "눌러서 표시 · 길게 누르기 · Shift+Space · 손을 떼면 숨김."
+      },
+      "manual-toggle": {
+        "name": "필요할 때 토글",
+        "kicker": "길게 누르는 대신 단축키로 전환",
+        "blurb": "Shift+Space를 눌러 오버레이를 표시하고, 다시 눌러 숨깁니다.",
+        "effect": "눌러서 표시 · 토글 · Shift+Space · 비활성 시 숨김."
+      },
+      "clean-screen": {
+        "name": "깔끔한 화면",
+        "blurb": "읽기 표기와 캡처 표시기를 숨깁니다.",
+        "effect": "읽기 표기, 텍스트 테두리, 준비됨 및 재사용된 줄 표시기를 모두 끕니다."
+      },
+      "japanese-readings": {
+        "name": "일본어 읽기 표기",
+        "blurb": "후리가나를 계속 표시합니다.",
+        "effect": "일본어 · 읽기 표기 켜짐 · 시작 시 표시."
+      },
+      "chinese-readings": {
+        "name": "중국어 읽기 표기",
+        "blurb": "병음을 계속 표시합니다.",
+        "effect": "중국어 · 읽기 표기 켜짐 · 시작 시 표시."
+      },
+      "controller-ready": {
+        "name": "컨트롤러 탐색",
+        "blurb": "보조 버튼 + D-pad를 길게 눌러 텍스트를 선택합니다.",
+        "effect": "컨트롤러 탐색을 길게 누르기 모드로 켜고 활성화하기 전까지 오버레이를 숨깁니다. 지정한 보조 버튼을 누른 채 D-pad로 텍스트를 선택하세요. 기존 버튼 할당은 유지됩니다."
+      },
+      "reading-progress": {
+        "name": "읽기 진행 상황",
+        "blurb": "통계와 미완료 목표를 표시합니다.",
+        "effect": "통계 켜짐 · 목표 켜짐 · 완료된 목표 숨김. 선택한 목표는 유지됩니다."
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "오버레이가 연결되어 캡처할 준비가 되면 작은 점을 표시합니다.",
+      "showTextIndicators": "사전 검색이 가능한 위치를 알 수 있도록 캡처된 텍스트 주위에 은은한 청회색 테두리를 표시합니다. 테두리를 숨기려면 끄세요.",
+      "showTextHitboxes": "디버깅을 위해 개별 텍스트 검색 영역 주위에 빨간색 윤곽선을 표시합니다. 일부 언어는 단어 크기의 영역을 사용합니다.",
+      "showRecycledIndicator": "오버레이가 이전에 이미 표시했던 줄(재사용된 텍스트)을 표시합니다.",
+      "showMainBoxOnStartup": "시작 시 플로팅 디버그 박스를 표시합니다. 권장하지 않으며, 대신 트레이를 사용하세요.",
+      "last_sent_ocr_presence_invalidate_lookups": "Yomitan과 컨트롤러 검색이 더 이상 화면에 보이지 않는 텍스트를 선택하지 않도록 오래된 OCR 텍스트 대상을 제거합니다.",
+      "liveStatsFieldActiveReadingTime": "이번 세션에서 실제로 읽는 데 사용한 시간을 표시합니다.",
+      "liveStatsFieldRawReadingTime": "자리 비움 구간을 포함한 세션의 전체 경과 시간을 표시합니다."
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "{title} 도움말",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "일치 항목 {count}개",
+    "matchOther": "일치 항목 {count}개"
+  },
+  "settingsQuickActions": {
+    "moveUp": "위로 이동",
+    "moveDown": "아래로 이동",
+    "moveUpAria": "위로 이동: {action}",
+    "moveDownAria": "아래로 이동: {action}"
+  },
+  "ocrModels": {
+    "selectedReady": "선택된 모델: {model}. 다음 스캔에 바로 적용됩니다.",
+    "meiki": {
+      "busy": "모델 다운로드 및 확인 중…",
+      "unavailable": "MeikiOCR을 사용할 수 없습니다. 백엔드와 로컬 설치 상태를 확인하세요."
+    },
+    "vita": {
+      "busy": "VOCR 런타임 및 모델 다운로드 및 확인 중…",
+      "autoSetup": "VOCR은 런타임과 모델을 자동으로 다운로드합니다. 최초 설정 시 인터넷 연결이 필요합니다."
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "{reader} 설정",
+    "readerSettingsHotkey": "{reader} 설정 단축키",
+    "switchingReader": "사전 리더 전환 중…",
+    "manageReaderDescription": "선택한 리더의 사전, 모양 및 검색 동작을 관리합니다.",
+    "switchReaderError": "사전 리더를 전환할 수 없습니다.",
+    "profileDisabled": "사용 안 함",
+    "noProfilesFound": "GSM 프로필을 찾을 수 없습니다.",
+    "profileActiveBadge": "활성",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "장면: {scenes}",
+    "noScenesAssigned": "할당된 장면 없음",
+    "pushToShowRequired": "이 플랫폼에서는 '눌러서 표시'가 필수입니다."
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "무시됨",
+      "ignore": "무시",
+      "hidingNow": "지금 텍스트 숨기는 중",
+      "overlappingOff": "텍스트와 겹침 · 숨기기 꺼짐",
+      "lastHidAt": "마지막으로 텍스트를 숨긴 시각: {time}",
+      "lastOverlappedAt": "마지막으로 텍스트와 겹친 시각: {time}",
+      "ignoreAria": "{name} 무시",
+      "empty": "이번 세션에서 텍스트를 가린 창이 없습니다."
+    },
+    "monitorFallback": "모니터 {number}",
+    "goals": {
+      "empty": "활성 목표가 없습니다. 목표 페이지에서 목표를 만든 뒤 새로고침하세요.",
+      "defaultName": "목표",
+      "viewToday": "오늘",
+      "viewOverall": "전체",
+      "loading": "목표 불러오는 중…",
+      "loadError": "목표를 불러올 수 없습니다 (GSM이 실행 중인가요?)."
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "사전 다운로드 완료 ✓",
+        "downloading": "Sudachi 사전 다운로드 중...",
+        "verifying": "체크섬 확인 중...",
+        "extracting": "사전 압축 해제 중...",
+        "done": "Sudachi 사전 준비 완료!",
+        "error": "다운로드 실패"
+      },
+      "unknownError": "알 수 없는 오류",
+      "downloadProgress": "{downloaded} / {total} MB ({percent}%)",
+      "setup": {
+        "ready": "일본어 사전 준비 완료.",
+        "installing": "공유 일본어 사전을 다운로드하고 준비하는 중...",
+        "required": "일본어 사전 설정이 필요합니다. 에디션을 선택하고 다운로드 / 재시도를 클릭하세요.",
+        "error": "사전 설정에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+        "sharedEdition": "공유 에디션: {dictionary}.",
+        "unreachable": "일본어 사전 설정에 연결할 수 없습니다. GSM을 시작한 뒤 다시 시도하세요. {error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "키를 누르세요...",
+    "waylandShortcutNeedsRegularKey": "Wayland 단축키에는 일반 키가 필요합니다. Shift+Space 또는 F8을 사용해 보세요.",
+    "invalidHotkeyFormat": "잘못된 단축키 형식입니다. Shift+Space 같은 키 조합이나 Shift 같은 보조 키 단독 단축키를 사용하세요.",
+    "listeningForController": "컨트롤러 입력 대기 중...",
+    "waitingForController": "컨트롤러 대기 중...",
+    "pressAKey": "키를 누르세요...",
+    "unknownController": "알 수 없는 컨트롤러",
+    "bindingAriaLabel": "{label} ({kind})",
+    "deviceKind": {
+      "controller": "컨트롤러",
+      "keyboard": "키보드"
+    },
+    "bindings": {
+      "gamepadModifierButton": "보조 버튼",
+      "gamepadToggleButton": "토글 버튼",
+      "gamepadConfirmButton": "확인 버튼",
+      "gamepadCancelButton": "취소 버튼",
+      "gamepadForwardEnterButton": "Enter 전달 버튼",
+      "gamepadForwardSpaceButton": "Space 전달 버튼",
+      "gamepadForwardCtrlButton": "Ctrl 전달 버튼",
+      "gamepadForwardEscapeButton": "Esc 전달 버튼",
+      "gamepadForwardClickButton": "클릭 전달 버튼",
+      "gamepadManualOverlayScanButton": "수동 오버레이 스캔 버튼",
+      "gamepadTranslateButton": "번역 버튼",
+      "gamepadPauseToggleButton": "일시 정지 버튼",
+      "gamepadQuickActionsButton": "빠른 작업 버튼",
+      "gamepadTokenModeToggleButton": "토큰 모드 전환 버튼",
+      "gamepadMineButton": "마이닝 버튼",
+      "gamepadNextEntryButton": "다음 Yomitan 항목 버튼",
+      "gamepadPrevEntryButton": "이전 Yomitan 항목 버튼",
+      "gamepadPrevJitenWordButton": "이전 새 단어 / i+1 Jiten 단어",
+      "gamepadNextJitenWordButton": "다음 새 단어 / i+1 Jiten 단어",
+      "gamepadNavigateUp": "위로 탐색",
+      "gamepadNavigateDown": "아래로 탐색",
+      "gamepadNavigateLeft": "왼쪽으로 탐색",
+      "gamepadNavigateRight": "오른쪽으로 탐색",
+      "keyboardQuickActionsKey": "키보드 빠른 작업 키",
+      "keyboardModifierKey": "키보드 보조 키",
+      "keyboardToggleKey": "키보드 토글 키",
+      "keyboardConfirmKey": "키보드 확인 키",
+      "keyboardCancelKey": "키보드 취소 키",
+      "keyboardForwardEnterKey": "키보드 Enter 전달 키",
+      "keyboardForwardSpaceKey": "키보드 Space 전달 키",
+      "keyboardForwardCtrlKey": "키보드 Ctrl 전달 키",
+      "keyboardForwardEscapeKey": "키보드 Esc 전달 키",
+      "keyboardForwardClickKey": "키보드 클릭 전달 키",
+      "keyboardManualOverlayScanKey": "키보드 수동 오버레이 스캔 키",
+      "keyboardPauseToggleKey": "키보드 일시 정지 키",
+      "keyboardTokenModeToggleKey": "키보드 토큰 전환 키",
+      "keyboardNextEntryKey": "키보드 다음 항목 키",
+      "keyboardPrevEntryKey": "키보드 이전 항목 키",
+      "keyboardPrevJitenWordKey": "키보드 이전 새 단어 / i+1 Jiten 단어",
+      "keyboardNextJitenWordKey": "키보드 다음 새 단어 / i+1 Jiten 단어",
+      "keyboardNavigateUp": "키보드 위로 탐색",
+      "keyboardNavigateDown": "키보드 아래로 탐색",
+      "keyboardNavigateLeft": "키보드 왼쪽으로 탐색",
+      "keyboardNavigateRight": "키보드 오른쪽으로 탐색",
+      "keyboardMineButton": "키보드 마이닝 버튼"
+    },
+    "console": {
+      "empty": "아직 입력 이벤트가 없습니다.",
+      "capturing": "{label} 입력 감지 중...",
+      "saved": "{label} 저장됨: {value}",
+      "cleared": "{label} 지워짐",
+      "ignoredDevice": "무시된 장치: {device}",
+      "allowedDevice": "허용된 장치: {device}",
+      "testStarted": "입력 테스트 시작됨 (오버레이 입력 일시 차단)",
+      "testStopped": "입력 테스트 중지됨 (오버레이 입력 복원됨)",
+      "gamepadConnected": "게임패드 연결됨: {device}",
+      "gamepadDisconnected": "게임패드 연결 해제됨: {device}"
+    },
+    "devices": {
+      "noDetected": "감지된 장치가 없습니다.",
+      "ignoreAria": "{device} 무시",
+      "noIgnored": "무시된 장치가 없습니다.",
+      "allowAria": "{device} 허용"
+    },
+    "status": {
+      "multipleConnected": "✓ 컨트롤러 {count}개 연결됨",
+      "noneConnected": "연결된 컨트롤러 없음"
+    },
+    "inputTest": {
+      "start": "테스트 시작",
+      "stop": "테스트 중지",
+      "running": "실행 중",
+      "idle": "대기 중"
+    },
+    "serverStatus": {
+      "connected": "✅ 연결됨",
+      "notRunning": "❌ 실행 중이 아님",
+      "error": "❌ 오류: {message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "기본값으로 재설정",
+    "invalidCustomPageUrl": "전체 http:// 또는 https:// URL을 입력하세요."
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "카탈로그 불러오는 중…",
+      "chooseGuide": "가이드 선택…",
+      "loadingStatus": "가이드 카탈로그 불러오는 중…",
+      "availableCount": "전체 {total}개 중 {shown}개 가이드 사용 가능.",
+      "noneAvailable": "사용 가능한 가이드가 없습니다.",
+      "loadError": "가이드 카탈로그를 불러올 수 없습니다. 새로고침해 보세요."
+    },
+    "route": {
+      "defaultOption": "URL 기준 또는 첫 번째 루트",
+      "unreviewedOption": "{title} (원본 미검토)"
+    },
+    "status": {
+      "stepsRange": "{start}–{end}단계",
+      "stepSingle": "{step}단계",
+      "loading": "VN-Guide 불러오는 중…",
+      "complete": "완료",
+      "progressOf": "{position} / {total}",
+      "unreviewedRoute": "원본에서 아직 검토되지 않은 루트",
+      "contentChanged": "가이드 내용이 변경되었습니다. 계속하기 전에 현재 위치를 확인하세요.",
+      "caughtUp": "{step}단계에서 따라잡았습니다. '뒤로'로 취소할 수 있습니다.",
+      "empty": "도우미를 활성화하고 게임 가이드를 선택하세요.",
+      "completeMessage": "수고하셨습니다!",
+      "unreachable": "가이드 도우미에 연결할 수 없습니다. 오버레이 설정을 다시 연 뒤 시도해 보세요."
+    },
+    "updates": {
+      "available": "가이드 업데이트가 있습니다. 적용하려면 다시 불러오세요. 지시가 변경된 경우 현재 위치가 초기화될 수 있습니다.",
+      "checking": "가이드 업데이트 확인 중…",
+      "error": "업데이트를 확인할 수 없습니다: {error}. 캐시된 가이드는 계속 사용할 수 있습니다.",
+      "lastChecked": "마지막 확인: {time}.",
+      "upToDate": "가이드가 최신 상태입니다. 마지막 확인: {time}."
+    },
+    "saveBeforeChoosing": "선택 전 저장: {saves}",
+    "buttons": {
+      "continueToRoute": "{route}(으)로 계속",
+      "nextDone": "다음 / 완료",
+      "updateFromSource": "소스에서 가이드 업데이트",
+      "reloadFromSource": "소스에서 가이드 다시 불러오기"
+    }
+  }
+}

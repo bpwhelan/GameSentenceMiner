@@ -240,7 +240,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "fontSize": 42,
         "weburl1": format!("ws://localhost:{DEFAULT_GSM_SINGLE_PORT}/ws/texthooker"),
         "weburl2": format!("ws://localhost:{DEFAULT_GSM_SINGLE_PORT}/ws/overlay"),
-        "texthookerUrl": format!("http://localhost:{DEFAULT_GSM_SINGLE_PORT}/texthooker"),
+        "texthookerUrl": format!("http://localhost:{DEFAULT_GSM_SINGLE_PORT}/textfeed"),
         "openTexthookerOnStartup": false,
         "openSettingsOnStartup": false,
         "hideOnStartup": true,
@@ -466,7 +466,7 @@ pub fn derive_gsm_urls(single_port: u16) -> (String, String, String) {
     (
         format!("ws://localhost:{port}/ws/texthooker"),
         format!("ws://localhost:{port}/ws/overlay"),
-        format!("http://localhost:{port}/texthooker"),
+        format!("http://localhost:{port}/textfeed"),
     )
 }
 
@@ -1604,7 +1604,7 @@ mod tests {
         assert_eq!(map["weburl2"], json!("ws://localhost:9001/ws/overlay"));
         assert_eq!(
             map["texthookerUrl"],
-            json!("http://localhost:9001/texthooker")
+            json!("http://localhost:9001/textfeed")
         );
     }
 

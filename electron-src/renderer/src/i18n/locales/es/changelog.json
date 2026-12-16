@@ -1,0 +1,28 @@
+{
+  "title": "Novedades",
+  "versionRange": "{from} → {to}",
+  "loading": "Cargando notas de la versión...",
+  "empty": "No hay notas de la versión disponibles para esta actualización.",
+  "imageAlt": "Imagen de las notas de la versión",
+  "youtubeVideo": "Vídeo de YouTube",
+  "fallbackNote": "Mostrando las notas de la versión incluidas porque no se pudieron cargar las más recientes en línea.",
+  "continue": "Continuar",
+  "close": "Cerrar",
+  "syncing": "Sincronizando el backend...",
+  "settingChoice": {
+    "enabled": "Activado para este perfil.",
+    "disabled": "Mantenido desactivado para este perfil.",
+    "error": "No se pudo guardar esta elección de ajuste. Vuelve a intentarlo cuando el backend esté listo."
+  },
+  "source": {
+    "loading": "Cargando",
+    "bundled": "Notas incluidas",
+    "remote": "Notas más recientes"
+  },
+  "backend": {
+    "title": "Actualizando el backend de Python",
+    "preparing": "Preparando la sincronización del backend...",
+    "completed": "Sincronización del backend completada.",
+    "failed": "Error al sincronizar el backend."
+  }
+}

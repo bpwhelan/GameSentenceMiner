@@ -1,0 +1,20 @@
+{
+  "range": "{first} ~ {last}",
+  "title": "스크린샷 선택",
+  "hint": "사용할 프레임을 클릭하세요. Ctrl 또는 Shift 키를 누른 채 클릭하면 여러 프레임을 순서대로 모을 수 있습니다.",
+  "earlier": "← 이전 프레임",
+  "reset": "기본값으로 돌아가기",
+  "later": "다음 프레임 →",
+  "error": "{message}",
+  "saving": "스크린샷 내보내는 중…",
+  "loading": "프레임 불러오는 중…",
+  "seconds": "{value}초",
+  "order": "{number}. ",
+  "defaultFrame": "기본 · {time}",
+  "moveEarlier": "앞으로 이동",
+  "moveLater": "뒤로 이동",
+  "remove": "프레임 제거",
+  "clear": "선택 지우기",
+  "cancel": "취소",
+  "use": "선택한 프레임 사용 ({count})"
+}

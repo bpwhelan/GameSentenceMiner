@@ -75,7 +75,7 @@ async fn cached_matches_update_existing_groups_and_respect_review_and_caps() {
                 .unwrap();
         }
     });
-    let client = reqwest::Client::new();
+    let client = crate::test_http_client();
     let anki = Collection {
         client: &client,
         url: &url,

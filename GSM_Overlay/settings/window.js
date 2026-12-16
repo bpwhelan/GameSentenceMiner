@@ -1,4 +1,13 @@
 // Window actions, profile status, and platform-specific presentation.
+var _t =
+  globalThis._gsmOverlayT ||
+  (globalThis._gsmOverlayT = function (key, vars, fallback) {
+    const i18n = globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  });
 const { ipcRenderer } = require("electron");
 
 // Inject the shared Manual Mode card markup before the binding system runs so
@@ -40,11 +49,42 @@ if (dictionarySettingsInDesktop) {
   document.getElementById("openJitenReaderSettings")?.closest("label")?.remove();
 }
 
+let dictionaryReaderStatusMode = null;
+let dictionaryReaderErrorDetail = "";
+let manualModePlatformLocked = false;
+
 function syncDictionaryReaderUi() {
   const reader = document.getElementById("dictionaryReaderSelection")?.selectedOptions[0]?.textContent || "Yomitan";
   document.querySelectorAll("[data-dictionary-settings-label]").forEach((label) => {
-    label.textContent = `${reader} Settings${label.dataset.dictionarySettingsLabel}`;
+    const suffix = label.dataset.dictionarySettingsLabel || "";
+    if (suffix.trim() === "Hotkey") {
+      label.textContent = _t("settingsWindow.readerSettingsHotkey", { reader }, "{reader} Settings Hotkey");
+    } else if (!suffix) {
+      label.textContent = _t("settingsWindow.readerSettings", { reader }, "{reader} Settings");
+    } else {
+      label.textContent = _t("settingsWindow.readerSettings", { reader }, "{reader} Settings") + suffix;
+    }
   });
+}
+
+function renderDictionaryReaderStatus() {
+  if (dictionarySettingsInDesktop || !dictionaryReaderStatusMode) return;
+  const statusEl = document.getElementById("dictionaryReaderStatus");
+  if (!statusEl) return;
+  if (dictionaryReaderStatusMode === "switching") {
+    statusEl.textContent = _t("settingsWindow.switchingReader", null, "Switching dictionary reader…");
+  } else if (dictionaryReaderStatusMode === "idle") {
+    statusEl.textContent = _t(
+      "settingsWindow.manageReaderDescription",
+      null,
+      "Manage dictionaries, appearance, and lookup behavior for the selected reader.",
+    );
+  } else if (dictionaryReaderStatusMode === "error") {
+    statusEl.textContent = String(
+      dictionaryReaderErrorDetail ||
+        _t("settingsWindow.switchReaderError", null, "Could not switch dictionary reader."),
+    );
+  }
 }
 
 ipcRenderer.on("select-settings-tab", (_event, tab) => {
@@ -56,13 +96,15 @@ ipcRenderer.on("dictionary-reader-switching", (_event, switching) => {
   document.getElementById("dictionaryReaderSelection").disabled = switching;
   document.getElementById("openDictionarySettings").disabled = switching;
   document.getElementById("openYomitanSettings").disabled = switching;
-  document.getElementById("dictionaryReaderStatus").textContent = switching
-    ? "Switching dictionary reader…"
-    : "Manage dictionaries, appearance, and lookup behavior for the selected reader.";
+  dictionaryReaderStatusMode = switching ? "switching" : "idle";
+  dictionaryReaderErrorDetail = "";
+  renderDictionaryReaderStatus();
 });
 ipcRenderer.on("dictionary-reader-error", (_event, message) => {
   if (dictionarySettingsInDesktop) return;
-  document.getElementById("dictionaryReaderStatus").textContent = String(message || "Could not switch dictionary reader.");
+  dictionaryReaderStatusMode = "error";
+  dictionaryReaderErrorDetail = message ? String(message) : "";
+  renderDictionaryReaderStatus();
 });
 document.getElementById("openDictionarySettings")?.addEventListener("click", () => {
   ipcRenderer.send("open-yomitan-settings");
@@ -100,7 +142,9 @@ function renderOverlayProfileState() {
   const list = document.getElementById("overlayProfilesList");
 
   if (activeName) {
-    activeName.textContent = overlayProfileState.enabled ? overlayProfileState.activeProfileName : "Disabled";
+    activeName.textContent = overlayProfileState.enabled
+      ? overlayProfileState.activeProfileName
+      : _t("settingsWindow.profileDisabled", null, "Disabled");
   }
   if (currentName) {
     currentName.textContent = overlayProfileState.currentGSMProfileName;
@@ -108,7 +152,13 @@ function renderOverlayProfileState() {
   if (!list) return;
 
   if (overlayProfileState.profiles.length === 0) {
-    list.innerHTML = '<div class="profile-card"><div class="profile-card-scenes">No GSM profiles found.</div></div>';
+    const card = document.createElement("div");
+    card.className = "profile-card";
+    const empty = document.createElement("div");
+    empty.className = "profile-card-scenes";
+    empty.textContent = _t("settingsWindow.noProfilesFound", null, "No GSM profiles found.");
+    card.appendChild(empty);
+    list.replaceChildren(card);
     return;
   }
 
@@ -133,18 +183,21 @@ function renderOverlayProfileState() {
       if (overlayProfileState.enabled && profile.name === overlayProfileState.activeProfileName) {
         const badge = document.createElement("span");
         badge.className = "profile-card-badge";
-        badge.textContent = "Active";
+        badge.textContent = _t("settingsWindow.profileActiveBadge", null, "Active");
         header.appendChild(badge);
       } else if (profile.current) {
         const badge = document.createElement("span");
         badge.className = "profile-card-badge";
-        badge.textContent = "GSM";
+        badge.textContent = _t("settingsWindow.profileGsmBadge", null, "GSM");
         header.appendChild(badge);
       }
 
       const scenes = document.createElement("div");
       scenes.className = "profile-card-scenes";
-      scenes.textContent = profile.scenes.length > 0 ? `Scenes: ${profile.scenes.join(", ")}` : "No scenes assigned";
+      scenes.textContent =
+        profile.scenes.length > 0
+          ? _t("settingsWindow.profileScenes", { scenes: profile.scenes.join(", ") }, "Scenes: {scenes}")
+          : _t("settingsWindow.noScenesAssigned", null, "No scenes assigned");
 
       card.appendChild(header);
       card.appendChild(scenes);
@@ -199,13 +252,18 @@ async function applyPlatformSpecifics() {
   const manualModeCheckbox = document.getElementById("manualMode");
   if (manualModeCheckbox) {
     const locked = platform !== "win32" && !(platform === "linux" && window.gsmEnv?.shell === "tauri");
+    manualModePlatformLocked = locked;
     if (locked) {
       if (settingBindingMap.has("manualMode")) setSettingValueWithoutPersist("manualMode", true);
       else manualModeCheckbox.checked = true;
     }
     manualModeCheckbox.disabled = locked;
     const label = manualModeCheckbox.closest("label");
-    if (label) label.title = locked ? "Push to Show is required on this platform." : "";
+    if (label) {
+      label.title = locked
+        ? _t("settingsWindow.pushToShowRequired", null, "Push to Show is required on this platform.")
+        : "";
+    }
   }
 
   const platformOverrideInput = document.getElementById("platform-override");
@@ -235,4 +293,17 @@ async function handleSettingChange(settingKey, value, element) {
 
   console.log(`Setting changed: ${settingKey} = ${value}`);
   ipcRenderer.send("setting-changed", { key: settingKey, value: value });
+}
+
+function refreshSettingsWindowLocale() {
+  syncDictionaryReaderUi();
+  renderDictionaryReaderStatus();
+  renderOverlayProfileState();
+  const manualModeCheckbox = document.getElementById("manualMode");
+  const label = manualModeCheckbox?.closest("label");
+  if (label) {
+    label.title = manualModePlatformLocked
+      ? _t("settingsWindow.pushToShowRequired", null, "Push to Show is required on this platform.")
+      : "";
+  }
 }

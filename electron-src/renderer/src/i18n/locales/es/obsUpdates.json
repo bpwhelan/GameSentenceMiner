@@ -1,0 +1,26 @@
+{
+  "title": "OBS Studio",
+  "description": "Gestiona el OBS portátil instalado por GSM. Las actualizaciones reinician OBS y esperan hasta que finalicen la grabación y la transmisión.",
+  "unknown": "Sin comprobar",
+  "custom": "GSM solo actualiza su propio OBS portátil. GSM está usando una instalación o conexión personalizada de OBS.",
+  "unsupported": "Gestiona OBS mediante el instalador de tu sistema en macOS y Linux.",
+  "pinned": "Versión aprobada por GSM: {version}",
+  "target": "Última versión estable: {version}",
+  "automatic": "Actualizar OBS automáticamente al iniciar",
+  "automaticHelp": "Desactivado de forma predeterminada. Comprueba una vez al iniciar, sigue la política de versiones de GSM y pospone la actualización mientras grabas o transmites. Sin recordatorios de actualización.",
+  "update": "Actualizar OBS",
+  "updateTo": "Actualizar a {version}",
+  "rollback": "Restaurar OBS {version}",
+  "backupHelp": "Se conservan el OBS anterior y su configuración para poder volver atrás. Al restaurar también se recuperan esos ajustes anteriores y se desactivan las actualizaciones automáticas de OBS.",
+  "progress": "Progreso de descarga de OBS",
+  "phase": {
+    "idle": "Listo",
+    "checking": "Comprobando OBS…",
+    "downloading": "Descargando y verificando OBS…",
+    "extracting": "Preparando OBS…",
+    "stopping": "Cerrando OBS correctamente…",
+    "installing": "Instalando OBS…",
+    "validating": "Comprobando la conexión del OBS actualizado…",
+    "error": "Error al actualizar OBS"
+  }
+}

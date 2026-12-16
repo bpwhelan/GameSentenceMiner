@@ -5,9 +5,9 @@ edition = "2021"
 license = "LGPL-3.0-only"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 sha2 = "0.10"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
 caseless = "0.2"
 gsm-db = { path = "../gsm-db" }
@@ -17,8 +17,6 @@ chrono = { version = "0.4", features = ["serde"] }
 csv = "1.4"
 flate2 = "1"
 fancy-regex = "0.17"
-fuzzy-regex = "0.2"
-pcre2 = "0.2"
 indexmap = { version = "2", features = ["serde"] }
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }

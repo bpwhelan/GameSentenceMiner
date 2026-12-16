@@ -21,7 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 
 pub(crate) const NATIVE_ENGINES: &[&str] = &[
@@ -1445,7 +1444,7 @@ pub async fn try_invoke(
                 "rectangles": areas["rectangles"],
             });
             let pretty = serde_json::to_string_pretty(&export_payload).unwrap_or_default();
-            Some(match app.clipboard().write_text(pretty) {
+            Some(match crate::clipboard::write_text(pretty) {
                 Ok(()) => Ok(json!({
                     "success": true,
                     "message": "OCR config (rectangles & coordinate system) exported to clipboard"
@@ -1454,7 +1453,7 @@ pub async fn try_invoke(
             })
         }
         "ocr.import-ocr-config" => {
-            let Ok(text) = app.clipboard().read_text() else {
+            let Ok(text) = crate::clipboard::read_text() else {
                 return Some(Ok(
                     json!({ "success": false, "message": "Clipboard read failed" }),
                 ));

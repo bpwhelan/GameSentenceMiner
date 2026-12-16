@@ -1,0 +1,112 @@
+{
+  "ok": "Aceptar",
+  "close": "Cerrar",
+  "cancel": "Cancelar",
+  "preview": {
+    "title": "Visualizador del filtro de furigana",
+    "unified": "Unificada",
+    "screenshot": "Captura de origen del OCR",
+    "loading": "Cargando datos de OCR…",
+    "sensitivity": "Sensibilidad del filtro de furigana:",
+    "pixels": "{value} px",
+    "switch": "Cambiar vista ({mode})"
+  },
+  "anki": {
+    "title": "Configurar tarjetas de Anki recomendadas",
+    "instructions": "Abre Anki con AnkiConnect activado. Elige un tipo de tarjeta y un mazo para las nuevas tarjetas. GSM descarga los tipos de nota que falten desde sus versiones oficiales y abre la pantalla de importación de Anki. Los paquetes pueden incluir tarjetas de ejemplo. Los tipos de nota existentes se reutilizan.",
+    "cardType": "Tipo de tarjeta",
+    "deck": "Mazo",
+    "check": "Comprobar Anki / actualizar mazos",
+    "guide": "Guía oficial de configuración",
+    "configure": "Configurar Yomitan en la superposición de GSM en ejecución",
+    "details": "GSM activará las actualizaciones de Anki y aplicará los campos siguientes al perfil actual de GSM. Los campos de oración, audio, imagen y furigana usan el modo de sobrescritura. Se conservan tus preferencias de captura. Las asignaciones opcionales no compatibles se limpian. La salida de IA usa el campo de traducción cuando está disponible. La agrupación de campos se conserva solo para Kiku.",
+    "yomitanDetails": "Yomitan recibe un perfil de GSM independiente con tus diccionarios actuales, el mazo seleccionado y estos campos. Tus perfiles anteriores se conservan. El Yomitan del navegador puede configurarse manualmente con la tabla de campos. El glosario usa tus diccionarios activados.",
+    "gsmSetting": "Ajuste de GSM",
+    "ankiField": "Campo de Anki",
+    "yomitanValue": "Valor de Yomitan",
+    "copy": "Copiar tabla de campos de Yomitan",
+    "install": "Instalar y configurar",
+    "finish": "Finalizar configuración",
+    "again": "Aplicar ajustes de nuevo",
+    "tabs": {
+      "gsm": "Campos de GSM",
+      "yomitan": "Campos de Yomitan"
+    },
+    "fields": {
+      "word": "Palabra",
+      "sentence": "Oración",
+      "sentence_audio": "Audio de la oración",
+      "picture": "Captura de pantalla",
+      "sentence_furigana": "Furigana de la oración",
+      "game_name": "Nombre del juego / origen"
+    },
+    "description": {
+      "lapis": "Una tarjeta ligera con cambio de diccionario, acento tonal e información de frecuencia.",
+      "kiku": "Tarjetas interactivas con expresiones relacionadas y agrupación de campos. Requiere Anki 25.09 o posterior. El complemento opcional Kiku Note Manager habilita la caché de Kanji Web.",
+      "senren": "Tarjetas personalizables con cambio de diccionario, acento tonal y preferencias de visualización."
+    },
+    "status": {
+      "prompt": "Usa «Comprobar Anki» para confirmar la conexión o inicia la configuración abajo.",
+      "checking": "Comprobando AnkiConnect…",
+      "connected": "Conectado a Anki. Elige un tipo de tarjeta y un mazo y, a continuación, inicia la configuración.",
+      "preparing": "Comprobando el tipo de nota y preparando su paquete oficial…",
+      "checkingImport": "Comprobando el tipo de nota importado…",
+      "configuringYomitan": "Ajustes de GSM guardados. Configurando el perfil de Yomitan de la superposición…",
+      "pending": "El paquete se ha descargado y la pantalla de importación de Anki está abierta. Completa la importación en Anki y luego haz clic en «Finalizar configuración» aquí. Los ajustes de GSM aún no han cambiado.",
+      "saved": "{model} está listo y los ajustes de GSM se han guardado. Usa la tabla de campos de Yomitan si minas con el Yomitan del navegador.",
+      "complete": "Configuración completada. Ajustes de GSM guardados. Se ha seleccionado el perfil de Yomitan «{profile}». Las nuevas tarjetas usarán el mazo y los campos elegidos.",
+      "yomitanError": "Ajustes de GSM guardados. Yomitan aún necesita configuración. {error}",
+      "error": "{error}",
+      "copied": "Copiado. En el Yomitan del navegador, elige el mazo y el modelo en Anki → Configurar tarjetas de Anki y copia cada valor en su campo."
+    }
+  },
+  "area": {
+    "overlayTitle": "Áreas de OCR de la superposición · {scene}",
+    "overlayInclude": "Incluir",
+    "overlayHelp": "Arrastra para incluir texto en la superposición. Mantén Mayús al arrastrar para excluirlo. Si solo dibujas exclusiones, se lee el resto de la imagen. Haz clic derecho en un recuadro para eliminarlo y guarda los cambios.",
+    "title": "Selector de área de OCR",
+    "addTitle": "OCR — Añadir nueva área",
+    "singleHint": "Dibuja un recuadro para guardar y cerrar",
+    "undo": "↶ Deshacer",
+    "redo": "↷ Rehacer",
+    "all": "▣ Todo",
+    "refresh": "⟳ Actualizar",
+    "help": "ℹ Ayuda",
+    "autoSend": "🔴 Envío automático",
+    "autoRefresh": "🔄 Actualización automática",
+    "save": "💾 Guardar y salir",
+    "autoSendTip": "Aplica cada cambio de recuadro al OCR en ejecución sin cerrar esta ventana",
+    "autoRefreshTip": "Mantiene actualizada la imagen de vista previa. Desactívalo para congelar la imagen mientras editas.",
+    "capturing": "Capturando pantalla…",
+    "retry": "Reintentar",
+    "delete": "Eliminar #{number} ({type})",
+    "toggleInstructions": "Mostrar u ocultar instrucciones",
+    "quit": "❌ Salir sin guardar",
+    "tips": {
+      "normal": "Captura automáticamente el diálogo de esta zona. Dibuja el recuadro alrededor del panel de diálogo.",
+      "exclusion": "Ignora las líneas cuyo centro cae dentro del recuadro. Úsalo para omitir el nombre del hablante o un indicador de la interfaz.",
+      "secondary": "Usa el atajo de OCR de menús para leer esta zona. Sirve para menús y opciones de diálogo.",
+      "exclusive": "Si una línea cabe dentro de este recuadro, el OCR automático conserva solo las líneas de los recuadros exclusivos. Sirve para leer opciones superpuestas al diálogo.",
+      "blackHole": "Si el texto reconocido se superpone al recuadro, se descarta toda la lectura. Úsalo en un título de menú o de pausa."
+    },
+    "modes": {
+      "normal": "Normal",
+      "exclusion": "Exclusión",
+      "secondary": "Secundaria",
+      "exclusive": "Exclusiva",
+      "blackHole": "Agujero negro"
+    },
+    "draw": {
+      "normal": "Dibujar área(s) de captura normal",
+      "exclusion": "Dibujar área(s) de exclusión",
+      "secondary": "Dibujar área(s) secundaria(s) (menú)",
+      "exclusive": "Dibujar área(s) de OCR automático exclusivo",
+      "blackHole": "Dibujar área(s) de agujero negro"
+    },
+    "instructions": {
+      "standard": "Controles:\n• Clic izquierdo + arrastrar: Crear área de captura (verde)\n• Shift + clic izquierdo + arrastrar: Área de exclusión (naranja)\n• Ctrl + clic izquierdo + arrastrar: Área secundaria (morada)\n• Alt + clic izquierdo + arrastrar: Área de OCR automático exclusivo (cian)\n• Ctrl + Alt + clic izquierdo + arrastrar: Área de agujero negro (negra)\n• Ctrl + A: Seleccionar toda la pantalla (verde)\n• Clic derecho en un recuadro: Eliminarlo\n   (¿superpuestos? elige cuál eliminar)\n• Clic derecho en espacio vacío: Menú\n\nOpciones de guardado (¡sin teclado!):\n• Doble clic en espacio vacío\n• Botón central del ratón\n• Pulsación larga (1 s) en espacio vacío\n• Ctrl + S o usa el panel de control",
+      "single": "Añadir nueva área:\n• Dibuja un recuadro para guardar y cerrar\n• Se conservan las áreas existentes\n• Normal (verde): OCR automático\n• Secundaria (morada): Atajo de OCR de menú\n• Ctrl + arrastrar: Dibujar un área secundaria\n• Elige otros tipos de área en la barra de herramientas\n• Esc: Cancelar sin guardar",
+      "monitor": "Modo de selección de área principal (Monitor {monitor}):\n• Clic izquierdo + arrastrar: Crear área de selección\n• Ctrl + A: Seleccionar toda la pantalla\n• Clic derecho en un recuadro: Eliminarlo\n   (¿superpuestos? elige cuál eliminar)\n• Los modificadores (Shift/Ctrl) están desactivados\n\nOpciones de guardado:\n• Doble clic en espacio vacío\n• Botón central del ratón\n• Ctrl + S o usa el panel de control"
+    }
+  }
+}

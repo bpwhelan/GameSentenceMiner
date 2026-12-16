@@ -184,6 +184,9 @@ pub async fn dispatch(app: &tauri::AppHandle, params: Value) -> Result<Value, St
     .await
     .map_err(|e| e.to_string())?
 }
+fn agent_ui_stage_dir(active_dir: &Path, label: &str) -> PathBuf {
+    active_dir.join("cache").join(label)
+}
 async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
     let controller = app.state::<Agent>().controller(app);
     let content = tauri::async_runtime::spawn_blocking(move || controller.request("ui", &[]))
@@ -193,16 +196,16 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
         .as_str()
         .ok_or("Agent session has ended")?;
     let label = format!("agent-ui-{id}");
+    let existing = app.get_webview_window(&label);
+    if refresh && existing.is_none() {
+        return Ok(());
+    }
     let html = content["html"]
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or("This Agent script does not provide a control window")?;
     let desktop = app.state::<crate::desktop_state::DesktopState>();
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join(&label);
+    let dir = agent_ui_stage_dir(&crate::desktop_services::paths_for(app).active, &label);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let page = dir.join("index.html");
     fs::write(&page, html).map_err(|e| e.to_string())?;
@@ -212,16 +215,13 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
             .map_err(|_| "Invalid Agent UI path")?
             .as_str(),
     )?;
-    if let Some(window) = app.get_webview_window(&label) {
+    if let Some(window) = existing {
         if refresh {
             window.navigate(url).map_err(|e| e.to_string())?;
         } else {
             window.show().map_err(|e| e.to_string())?;
             window.set_focus().map_err(|e| e.to_string())?;
         }
-        return Ok(());
-    }
-    if refresh {
         return Ok(());
     }
     let token = uuid::Uuid::new_v4().to_string();
@@ -249,9 +249,17 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
                 url[..url::Position::BeforePath] == authority && url.path().starts_with(&prefix)
             }),
     );
-    let window = crate::dictionary_host::apply_profile_data_directory(builder, &overlay_data)?
-        .build()
-        .map_err(|e| e.to_string())?;
+    let window = match crate::dictionary_host::apply_profile_data_directory(builder, &overlay_data)
+        .and_then(|builder| builder.build().map_err(|e| e.to_string()))
+    {
+        Ok(window) => window,
+        Err(error) => {
+            desktop.unregister_window(&label);
+            desktop.assets.unmount(&label);
+            let _ = fs::remove_dir_all(&dir);
+            return Err(error);
+        }
+    };
     let app = app.clone();
     window.on_window_event(move |event| {
         if matches!(event, tauri::WindowEvent::Destroyed) {
@@ -259,6 +267,7 @@ async fn show_ui(app: &tauri::AppHandle, refresh: bool) -> Result<(), String> {
                 desktop.unregister_window(&label);
                 desktop.assets.unmount(&label);
             }
+            let _ = fs::remove_dir_all(&dir);
         }
     });
     Ok(())
@@ -296,8 +305,17 @@ pub async fn agent_ui_call(
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_local_runtime_archive;
+    use super::{agent_ui_stage_dir, resolve_local_runtime_archive};
     use std::{ffi::OsStr, fs, path::PathBuf};
+
+    #[test]
+    fn stages_agent_ui_inside_active_profile_cache() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(
+            agent_ui_stage_dir(temp.path(), "agent-ui-session-1"),
+            temp.path().join("cache").join("agent-ui-session-1")
+        );
+    }
 
     #[test]
     fn resolves_local_runtime_archive_across_target_layouts() {

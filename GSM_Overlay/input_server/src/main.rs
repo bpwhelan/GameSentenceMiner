@@ -2,6 +2,8 @@ mod features;
 #[cfg(any(target_os = "windows", test))]
 mod gamepad_input;
 mod language;
+#[cfg(any(target_os = "macos", test))]
+mod macos_keyboard_listener;
 mod raw_gamepad;
 #[cfg(target_os = "windows")]
 mod sdl_gamepad;
@@ -21,7 +23,7 @@ use clap::Parser;
 use features::{FeatureRegistry, ServiceFeature, PROTOCOL_VERSION};
 use futures_util::{SinkExt, StreamExt};
 use gilrs::{Axis, Button as GamepadButton, Event, EventType, Gilrs};
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 use rdev::listen as listen_global_keyboard;
 use rdev::{
     Button as MouseButton, Event as KeyboardEvent, EventType as KeyboardEventType,
@@ -34,7 +36,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -46,6 +48,8 @@ use tokio_tungstenite::{
     tungstenite::{handshake::server::Request, Message},
 };
 use tracing::{debug, error, info, warn};
+#[cfg(target_os = "macos")]
+use macos_keyboard_listener::listen as listen_global_keyboard;
 #[cfg(target_os = "windows")]
 use windows_keyboard_listener::listen as listen_global_keyboard;
 
@@ -2944,6 +2948,7 @@ fn keyboard_input_thread(
     tx: broadcast::Sender<String>,
     manual_hotkey: SharedManualHotkey,
     features: FeatureRegistry,
+    running: Arc<AtomicBool>,
 ) {
     let mut pressed_keys = HashSet::new();
     let mut pressed_mouse_buttons = HashSet::new();
@@ -2964,6 +2969,7 @@ fn keyboard_input_thread(
         );
     });
 
+    running.store(false, Ordering::Release);
     if let Err(err) = result {
         let message = format!("{err:?}");
         warn!("global keyboard listener unavailable: {message}");
@@ -3027,7 +3033,7 @@ async fn optional_feature_lifecycle_loop(
     wayland: bool,
 ) {
     let mut changes = features.subscribe();
-    let mut keyboard_started = false;
+    let keyboard_running = Arc::new(AtomicBool::new(false));
     let mut keyboard_was_enabled = false;
     let mut sudachi_was_enabled = false;
 
@@ -3035,24 +3041,26 @@ async fn optional_feature_lifecycle_loop(
         let keyboard_enabled = features.is_enabled(ServiceFeature::Keyboard);
         let sudachi_enabled = features.is_enabled(ServiceFeature::Sudachi);
 
-        if keyboard_enabled && !keyboard_started {
-            keyboard_started = true;
-            if !wayland {
-                let tx_for_keyboard = tx.clone();
-                let hotkey_for_keyboard = manual_hotkey.clone();
-                let features_for_keyboard = features.clone();
-                thread::spawn(move || {
-                    keyboard_input_thread(
-                        tx_for_keyboard,
-                        hotkey_for_keyboard,
-                        features_for_keyboard,
-                    )
-                });
-            }
+        if keyboard_enabled && !wayland && !keyboard_running.swap(true, Ordering::AcqRel) {
+            let tx_for_keyboard = tx.clone();
+            let hotkey_for_keyboard = manual_hotkey.clone();
+            let features_for_keyboard = features.clone();
+            let running_for_keyboard = keyboard_running.clone();
+            thread::spawn(move || {
+                keyboard_input_thread(
+                    tx_for_keyboard,
+                    hotkey_for_keyboard,
+                    features_for_keyboard,
+                    running_for_keyboard,
+                )
+            });
         } else if keyboard_was_enabled && !keyboard_enabled {
             deactivate_keyboard_capability(&tx, &manual_hotkey);
-        }
-        if keyboard_enabled && !keyboard_was_enabled && !wayland {
+        } else if keyboard_enabled
+            && !keyboard_was_enabled
+            && !wayland
+            && keyboard_running.load(Ordering::Acquire)
+        {
             set_manual_hotkey_listener_status(&manual_hotkey, &tx, true, None);
         }
 

@@ -1,0 +1,255 @@
+{
+  "workspace": {
+    "title": "Captura de texto",
+    "brandHint": "Texto directo del juego",
+    "currentGame": "Juego actual",
+    "navigation": "Vistas de captura de texto",
+    "live": "Texto en vivo",
+    "liveHelp": "Elige un hook y comprueba que su salida coincida con el diálogo del juego.",
+    "engine": "Motor y script",
+    "output": "Salida y tiempos",
+    "outputHelp": "Ajusta la entrega de texto, el tiempo de revisión y la longitud máxima.",
+    "tools": "Herramientas",
+    "toolsHelp": "Consulta la ayuda y administra los motores instalados.",
+    "noHookSelected": "Ningún hook seleccionado",
+    "logHelp": "Mensajes del motor de captura de esta sesión.",
+    "closeLog": "Volver al espacio de trabajo",
+    "clearLog": "Limpiar registro"
+  },
+  "updates": {
+    "title": "LunaHook y Textractor",
+    "description": "Las nuevas compilaciones se descargan en segundo plano y se aplican cuando no hay ningún text hook en ejecución. Ambos motores se actualizan juntos.",
+    "settings": "Ajustes de motores",
+    "automatic": "Actualizar automáticamente",
+    "automaticOn": "Actualizaciones automáticas activadas",
+    "automaticOff": "Actualizaciones automáticas desactivadas",
+    "versionChoice": "Versión del paquete de motores",
+    "installSelected": "Instalar la versión seleccionada",
+    "updateLatest": "Actualizar a la última versión",
+    "recommended": "Recomendada",
+    "latest": "Última",
+    "pinHint": "Puedes actualizar ambos motores o volver a una versión anterior. Instalar una versión seleccionada desactiva las actualizaciones automáticas y conserva tu elección hasta que la cambies o vuelvas a activarlas.",
+    "buildPinDescription": "Esta compilación de GSM instala su paquete correspondiente de Textractor y LunaHook en el primer uso.",
+    "buildPin": "Paquete para esta compilación de GSM: {version}",
+    "buildVersions": "LunaHook {luna} · Textractor {textractor}",
+    "verificationHint": "Cada archivo se verifica antes de que GSM cambie de paquete. Se conserva el paquete anterior.",
+    "repair": "Reparar / reinstalar",
+    "updateNow": "Actualizar ahora",
+    "install": "Instalar motores",
+    "verifying": "Verificando los archivos descargados…",
+    "installing": "Instalando actualización verificada…",
+    "waiting": "Actualización verificada: se instalará cuando se detenga el hook activo.",
+    "failed": "Error al actualizar los motores. Comprueba de nuevo o reinstala para reintentar.",
+    "preferenceFailed": "No se pudo guardar el ajuste de actualización automática.",
+    "installed": "Paquete instalado: {version}",
+    "available": "Paquete disponible: {version}",
+    "unknownVersion": "versión desconocida",
+    "notInstalled": "Los motores no están instalados o necesitan reparación.",
+    "check": "Comprobar ahora",
+    "checking": "Comprobando los archivos de los motores instalados…",
+    "checkFailed": "No se pudieron comprobar los archivos de los motores. Inténtalo de nuevo.",
+    "updateAvailable": "Actualización de motores disponible.",
+    "upToDate": "Actualizado",
+    "download": "Descargar/actualizar motores",
+    "downloading": "Descargando motores…",
+    "downloadFailed": "No se pudieron descargar los motores de hooking. Inténtalo de nuevo.",
+    "ready": "Los motores de hooking están listos.",
+    "stopFirst": "Detén el text hook activo antes de descargar los motores.",
+    "progress": "Descargando motores de hooking ({current}/{total}): {file}"
+  },
+  "notice": {
+    "title": "Acerca de la captura de texto (text hooking)",
+    "description": "El text hooking captura el texto directamente desde un juego en ejecución, lo que puede ofrecer un texto más limpio y preciso que el OCR cuando el juego es compatible.",
+    "engineGuide": "Usa Luna Hook o Textractor para la mayoría de las novelas visuales. Usa Agent para los juegos con scripts compatibles.",
+    "preloadedHooks": "{game} ya tenía un text hook cargado ({modules}). Si LunaHook se desconecta o pierde diálogos, guarda tu progreso, reinicia el juego e inicia primero LunaHook.",
+    "lunaAlreadyInjected": "LunaHook indica que ya estaba inyectado en {game}. Si faltan diálogos, cierra cualquier otra sesión de Luna. Si la captura sigue fallando, guarda tu progreso y reinicia el juego antes de volver a intentarlo.",
+    "processingPrefix": "Si la salida no es exactamente la que quieres, usa la pestaña ",
+    "processingSuffix": " para limpiarla, filtrarla o transformarla antes de minar."
+  },
+  "credits": {
+    "text": "Herramientas de text hook",
+    "agent": "Agent",
+    "textractor": "Textractor",
+    "luna": "LunaTranslator"
+  },
+  "steps": {
+    "targetDesc": "Proceso del juego detectado desde la captura de OBS",
+    "engineConfig": "Motor y configuración",
+    "engineDesc": "Elige un motor de hooking y configúralo",
+    "options": "Opciones y perfil",
+    "optionsDesc": "Ajusta el retardo de salida y guarda tus ajustes",
+    "manualHookLabel": "Opcional / avanzado: código de hook manual"
+  },
+  "capture": {
+    "title": "Captura activa",
+    "scene": "Escena",
+    "executable": "Ejecutable",
+    "pid": "PID",
+    "refresh": "Actualizar",
+    "unknown": "Desconocido",
+    "noScene": "Sin escena activa"
+  },
+  "engine": {
+    "title": "Motor",
+    "label": "Motor de hooking:",
+    "luna": "Luna Hook",
+    "textractor": "Textractor",
+    "agent": "Agent",
+    "mages": "Hook de juego integrado (Experimental)"
+  },
+  "mages": {
+    "title": "Hook de juego integrado",
+    "experimentalBadge": "Experimental",
+    "availability": "Este hook experimental solo funciona con los juegos y motores indicados abajo. Otros juegos, ediciones, tiendas y compilaciones de ejecutables aún no son compatibles.",
+    "support": {
+      "title": "Compatibles actualmente"
+    },
+    "description": "Para un objetivo compatible, GSM se adjunta directamente al juego y captura el texto y las posiciones de los glifos sin OCR ni un script externo de Agent.",
+    "advance": "Avanzar texto",
+    "advanceFailed": "No se pudo avanzar el texto del juego."
+  },
+  "agent": {
+    "title": "Script de Agent",
+    "scriptPath": "Ruta del script:",
+    "scriptPlaceholder": "Selecciona un script .js de Agent",
+    "search": "Buscar scripts",
+    "searching": "Preparando scripts…",
+    "browse": "Elegir archivo…",
+    "save": "Guardar",
+    "noScripts": "No se encontraron scripts de Agent.",
+    "pickerTitle": "Seleccionar script de Agent",
+    "pickerClose": "Cerrar",
+    "searchPlaceholder": "Buscar scripts por juego o nombre de archivo",
+    "pickerNoResults": "No se encontraron scripts coincidentes.",
+    "scriptCandidate": "Script de Agent",
+    "showScriptUi": "Mostrar interfaz del script",
+    "runDetached": "Mantener Agent en ejecución al cerrar GSM",
+    "runDetachedHint": "GSM se reconecta a la sesión de Agent en ejecución la próxima vez que se abra."
+  },
+  "profile": {
+    "title": "Guardar para la próxima vez",
+    "saved": "Guardado",
+    "saveHint": "Guarda un hook que funcione para reutilizarlo la próxima vez.",
+    "autoSaveHint": "GSM guarda el hook seleccionado y sus filtros después de tres líneas diferentes. Usa Guardar hook para guardarlo de inmediato.",
+    "autoHook": "Adjuntar hook automáticamente al próximo inicio",
+    "copyToClipboard": "Copiar el texto procesado al portapapeles",
+    "flushDelay": "Ventana de revisión de texto (ms):",
+    "adaptiveFlushDelay": "Acortar automáticamente la ventana de revisión",
+    "maxWindow": "Ventana máxima de revisión (ms)",
+    "currentWindow": "Ventana actual de {ms} ms",
+    "manualHook": "Código de hook manual (H/R-code, opcional):",
+    "manualHookHint": "Déjalo vacío salvo que ya tengas un H-code o R-code específico. La mayoría de usuarios debería iniciar el motor y elegir un hook detectado.",
+    "attachManual": "Adjuntar hook manual",
+    "save": "Guardar hook",
+    "delete": "Eliminar perfil"
+  },
+  "global": {
+    "maxBufferSize": "Longitud máxima de texto entrante:",
+    "maxBufferSizeHint": "Se aplica a todos los text hooks. El texto más largo se trunca antes de que GSM lo procese o lo muestre."
+  },
+  "finder": {
+    "waiting": "ScreenAI compara los hooks automáticamente a medida que llega texto del juego.",
+    "scanning": "Comparando hooks con la escena…",
+    "noScene": "Esperando una escena activa de OBS.",
+    "noText": "Esperando diálogo legible en la escena.",
+    "stale": "Esperando la escena de OBS del hook.",
+    "error": "ScreenAI no pudo comparar los hooks con la escena activa.",
+    "noMatch": "Aún no hay coincidencias claras. La clasificación se actualiza a medida que llega texto del juego.",
+    "ranked": "Clasificado por ScreenAI. Al seleccionar un hook se aplica cualquier cambio de filtro mostrado en su fila.",
+    "selected": "Hook seleccionado. Se detuvieron las comprobaciones de ScreenAI.",
+    "selectFailed": "No se pudo seleccionar ese hook. Inténtalo de nuevo.",
+    "onScreen": "En pantalla · {text}",
+    "enable": "Activar {filter}",
+    "languageMode": {
+      "blocks": "Filtrar bloques por idioma objetivo",
+      "trim": "Recortar otros idiomas de los bordes del bloque",
+      "strict": "Conservar solo caracteres del idioma objetivo"
+    },
+    "tiers": {
+      "exact": "Coincidencia casi exacta",
+      "fuzzy": "Coincidencia aproximada casi exacta",
+      "filtered": "Coincidencia cercana con cambio de filtro",
+      "close": "Coincidencia cercana",
+      "unmatched": "Sin coincidencia clara"
+    }
+  },
+  "hooks": {
+    "title": "Hooks detectados",
+    "count": "{count} hooks",
+    "selectHint": "Haz clic en una fila de hook detectado para seleccionarlo como salida.",
+    "selected": "Seleccionado #{id}",
+    "rowLabel": "Seleccionar hook #{id}: {name}",
+    "searchTitle": "Búsqueda de hooks",
+    "waiting": "Esperando hooks. Genera texto en el juego.",
+    "notRunning": "Inicia la captura de texto para encontrar hooks.",
+    "noTextYet": "(sin texto aún)",
+    "rankingHint": "El texto legible que coincide con tu idioma de aprendizaje ({language}) aparece primero. Las pistas de idioma se basan en el sistema de escritura y son aproximadas. El hook seleccionado siempre permanece visible.",
+    "readabilityHint": "El texto legible aparece primero. El hook seleccionado siempre permanece visible.",
+    "showNoise": "Mostrar posible ruido ({count})",
+    "onlyNoise": "Por ahora solo hay posible ruido. Muéstralo para revisarlo o avanza el texto en el juego.",
+    "quality": {
+      "targetLanguage": "Coincidencia probable de idioma",
+      "possibleLanguage": "Posible coincidencia de idioma",
+      "readable": "Texto legible",
+      "mixed": "Texto mezclado con ruido",
+      "paths": "Rutas o texto técnico",
+      "garbled": "Posiblemente corrupto",
+      "repetitive": "Texto repetitivo",
+      "symbols": "Principalmente números o símbolos"
+    }
+  },
+  "output": {
+    "title": "Salida del hook seleccionado",
+    "copyLine": "Copiar línea",
+    "original": "Texto original",
+    "filteredOut": "Filtrado por completo",
+    "checkHint": "Se muestra el texto después de aplicar tus filtros. Pasa el cursor sobre el icono del ojo para ver el original.",
+    "waiting": "Esperando texto del hook seleccionado…",
+    "selectHook": "Selecciona un hook de la lista para ver su texto."
+  },
+  "log": {
+    "title": "Registro del motor",
+    "empty": "Aún no hay mensajes."
+  },
+  "status": {
+    "attached": "Adjuntado",
+    "starting": "Iniciando",
+    "waitingForText": "Esperando texto",
+    "receiving": "Recibiendo texto",
+    "ready": "Listo",
+    "noTarget": "Sin objetivo"
+  },
+  "layout": {
+    "captureOptions": "Opciones de captura",
+    "troubleshooting": "Solución de problemas"
+  },
+  "actions": {
+    "start": "Iniciar",
+    "searchHooks": "Buscar hooks",
+    "stop": "Detener",
+    "preparing": "Preparando la captura de texto…"
+  },
+  "dev": {
+    "sendLargePayload": "Enviar carga aleatoria en japonés ({size} caracteres)",
+    "largePayloadSent": "Se enviaron {size} caracteres a través del bus de texthook.",
+    "largePayloadTruncated": "Se enviaron {size} caracteres tras truncar una carga de prueba de {originalSize} caracteres.",
+    "largePayloadFailed": "No se pudo enviar la carga de desarrollador."
+  },
+  "notices": {
+    "started": "Adjuntado a {exe} (PID {pid}).",
+    "selected": "Hook #{id} seleccionado. La salida se reenvía a GSM.",
+    "manualAttached": "Código de hook manual adjuntado.",
+    "profileSaved": "Perfil de hook guardado para este juego.",
+    "profileDeleted": "Perfil de hook eliminado."
+  },
+  "errors": {
+    "startFailed": "No se pudo iniciar el motor de hooking.",
+    "stopFailed": "No se pudo detener el motor de hooking.",
+    "manualFailed": "No se pudo adjuntar el hook manual.",
+    "profileSaveFailed": "No se pudo guardar el perfil del hook.",
+    "maxBufferSizeSaveFailed": "No se pudo guardar la longitud máxima de texto.",
+    "agentUiFailed": "No se pudo abrir la interfaz del script de Agent.",
+    "noExe": "No se detectó ejecutable para la captura activa.",
+    "textExceededLimit": "Texthook superó los {limit} caracteres; el texto fue ignorado."
+  }
+}

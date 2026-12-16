@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8" />
-  <title>Borderless Fullscreen Recommended</title>
+  <title data-i18n="fullscreenRec.title">Borderless Fullscreen Recommended</title>
   <style>
     :root {
       color-scheme: dark;
@@ -212,69 +212,91 @@
     <header class="header">
       <span class="header-icon" aria-hidden="true">🖥️</span>
       <div>
-        <h1>Exclusive fullscreen detected</h1>
-        <div class="game-name" id="game-name">OBS target</div>
+        <h1 data-i18n="fullscreenRec.heading">Exclusive fullscreen detected</h1>
+        <div class="game-name" id="game-name" data-i18n="fullscreenRec.defaultTarget">OBS target</div>
       </div>
     </header>
 
-    <p class="summary">
+    <p class="summary" data-i18n="fullscreenRec.summary">
       Exclusive fullscreen gives the game sole control of the display. When the GSM overlay or gamepad navigation
       takes focus, Windows may minimize the game, interrupting lookups and navigation.
     </p>
 
     <section class="primary-advice">
-      <strong>Recommended: switch the game to Borderless Fullscreen or Windowed.</strong>
-      <p>
+      <strong data-i18n="fullscreenRec.primaryAdviceHeading">Recommended: switch the game to Borderless Fullscreen or Windowed.</strong>
+      <p data-i18n-html="fullscreenRec.primaryAdviceBody">
         Check the game's Display or Graphics settings first. “Borderless,” “Fullscreen Windowed,” and “Windowed
         Fullscreen” are equivalent names. <kbd>Alt</kbd> + <kbd>Enter</kbd> also toggles window mode in many games.
       </p>
     </section>
 
-    <h2>If the game has no borderless option</h2>
+    <h2 data-i18n="fullscreenRec.noBorderlessHeading">If the game has no borderless option</h2>
     <div class="resource-grid">
       <section class="resource-card">
         <h3>Magpie</h3>
-        <p class="best-for">Best for older games that can run in a normal window.</p>
-        <p>
+        <p class="best-for" data-i18n="fullscreenRec.magpieBestFor">Best for older games that can run in a normal window.</p>
+        <p data-i18n="fullscreenRec.magpieDescription">
           A lightweight window scaler for Windows 10/11. Run the game in Windowed mode, then let Magpie present and
           upscale it fullscreen. It includes FSR, Anime4K, CRT filters, and multi-monitor support. GSM also recognizes
           Magpie and applies its compatibility behavior automatically.
         </p>
-        <button class="resource-link" type="button" data-resource="magpie">Open Magpie on GitHub ↗</button>
+        <button class="resource-link" type="button" data-resource="magpie" data-i18n="fullscreenRec.magpieLink">Open Magpie on GitHub ↗</button>
       </section>
 
       <section class="resource-card">
         <h3>Special K</h3>
-        <p class="best-for">Best when a game needs its window mode overridden.</p>
-        <p>
+        <p class="best-for" data-i18n="fullscreenRec.specialKBestFor">Best when a game needs its window mode overridden.</p>
+        <p data-i18n="fullscreenRec.specialKDescription">
           A PC game mod framework that can force borderless fullscreen through Window Management. It also offers
           frame-pacing, limiter, HDR, and display controls. Compatibility varies by game; do not inject it into
           anti-cheat or online games unless the game explicitly permits it.
         </p>
-        <button class="resource-link" type="button" data-resource="specialK">Open Special K ↗</button>
+        <button class="resource-link" type="button" data-resource="specialK" data-i18n="fullscreenRec.specialKLink">Open Special K ↗</button>
       </section>
     </div>
 
-    <p class="note">
+    <p class="note" data-i18n="fullscreenRec.note">
       After changing the display mode, restore the game. GSM will stop warning once Windows no longer reports an
       exclusive Direct3D fullscreen session.
     </p>
 
     <footer class="footer">
-      <button type="button" class="btn" id="btn-dismiss">Don't show again for this game</button>
-      <button type="button" class="btn" id="btn-disable">Don't show again for any game</button>
-      <button type="button" class="btn btn-primary" id="btn-close">Got it</button>
+      <button type="button" class="btn" id="btn-dismiss" data-i18n="fullscreenRec.dismissGame">Don't show again for this game</button>
+      <button type="button" class="btn" id="btn-disable" data-i18n="fullscreenRec.dismissAny">Don't show again for any game</button>
+      <button type="button" class="btn btn-primary" id="btn-close" data-i18n="fullscreenRec.gotIt">Got it</button>
     </footer>
   </main>
 
+  <script src="./locales/bundle.js"></script>
+  <script src="./i18n.js"></script>
   <script>
     const { ipcRenderer } = require("electron");
+
+    function _t(key, vars, fallback) {
+      const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+      if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+      if (!vars) return fallback;
+      return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+    }
+
     let currentGame = "";
+
+    function renderGameName() {
+      const el = document.getElementById("game-name");
+      if (!el) return;
+      el.textContent = currentGame || _t("fullscreenRec.defaultTarget", null, "OBS target");
+    }
 
     ipcRenderer.on("preload-fullscreen-mode-recommendation", (event, { game = "" } = {}) => {
       currentGame = game || "";
-      document.getElementById("game-name").textContent = currentGame || "OBS target";
+      renderGameName();
     });
+
+    if (window.GSMOverlayI18n && typeof window.GSMOverlayI18n.onChange === "function") {
+      window.GSMOverlayI18n.onChange(() => {
+        renderGameName();
+      });
+    }
 
     document.querySelectorAll("[data-resource]").forEach((button) => {
       button.addEventListener("click", () => {

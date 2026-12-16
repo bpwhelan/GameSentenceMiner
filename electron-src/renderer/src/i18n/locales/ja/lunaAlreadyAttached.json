@@ -1,0 +1,8 @@
+{
+  "title": "LunaHook はすでに {game} にアタッチされています",
+  "titlePreloaded": "{game} にはすでにテキストフックが読み込まれています",
+  "description": "LunaHook は {game} にすでに注入されていると報告しました。台詞を取得できない場合は、他に起動している Luna のセッションを終了してください。それでも取得できない場合は、セーブしてゲームを再起動してから、もう一度お試しください。",
+  "descriptionPreloaded": "{game} にはすでにテキストフック（{modules}）が読み込まれています。LunaHook が切断されたり、台詞を取得できなかったりする場合は、セーブしてゲームを再起動し、最初に LunaHook を起動してください。",
+  "openTextHook": "テキストフックを開く",
+  "dismiss": "閉じる"
+}

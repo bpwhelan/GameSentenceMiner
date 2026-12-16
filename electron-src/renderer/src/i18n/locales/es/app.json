@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "Inicio",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "Procesamiento de texto",
+    "stats": "Estadísticas",
+    "gameSettings": "Automatización de juegos",
+    "settings": "Ajustes",
+    "python": "Python",
+    "logs": "Registros"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "Apoyar GSM"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors (Preferido)",
+    "kofi": "Ko-fi",
+    "githubStar": "Estrella en GitHub (Gratis)"
+  },
+  "titlebar": {
+    "cycleTheme": "Cambiar tema a {theme}",
+    "menu": "Menú de la aplicación",
+    "minimize": "Minimizar",
+    "maximize": "Maximizar",
+    "restore": "Restaurar",
+    "close": "Cerrar",
+    "minimizeToTray": "Minimizar a la bandeja",
+    "exitGsm": "Salir de GSM",
+    "updateGsm": "Actualizar GSM",
+    "openFolder": "Abrir carpeta de GSM",
+    "restartAsAdmin": "Reiniciar como administrador",
+    "docs": "Abrir documentación",
+    "whatsChanged": "Novedades",
+    "exportDebug": "Exportar paquete de depuración",
+    "devPreviewUpdate": "Vista previa de cambios",
+    "devClearPreview": "Limpiar vista previa",
+    "devReload": "Recargar interfaz",
+    "devtools": "Alternar herramientas de desarrollo",
+    "quit": "Salir"
+  },
+  "closePrompt": {
+    "title": "¿Mantener GSM ejecutándose en la bandeja del sistema?",
+    "description": "GSM permanece en segundo plano para la captura de texto, la superposición y el minado. Puedes volver a abrirlo o salir en cualquier momento desde el icono de la bandeja del sistema.",
+    "remember": "Recordar mi elección",
+    "changeLater": "Puedes cambiar esto en cualquier momento en Configuración.",
+    "minimizeToTray": "Minimizar a la bandeja",
+    "exitGsm": "Salir de GSM",
+    "cancel": "Cancelar"
+  },
+  "update": {
+    "available": "Actualización disponible",
+    "previewDescription": "Vista previa de desarrollo con las últimas notas de la versión en línea. La instalación está desactivada.",
+    "availableVersion": "Actualización disponible: {version}",
+    "title": "Actualizar a {version}",
+    "restartDescription": "GSM descargará la actualización y se reiniciará para instalarla.",
+    "install": "Actualizar y reiniciar",
+    "notNow": "Ahora no",
+    "installing": "Actualizando…",
+    "installingDescription": "Descargando la actualización. GSM se reiniciará cuando esté lista.",
+    "installFailed": "No se pudo instalar la actualización. Inténtalo de nuevo o elige «Ahora no».",
+    "notesUnavailable": "No se pudieron cargar las notas de la versión. Puedes reintentar o descargar la actualización ahora.",
+    "changed": "La actualización disponible ha cambiado. Cierra esta ventana y vuelve a abrirla para consultar la última versión.",
+    "downloadDescription": "Descarga la actualización en segundo plano mientras sigues usando GSM y reinicia cuando quieras aplicarla.",
+    "download": "Descargar actualización",
+    "downloading": "Descargando…",
+    "downloadingShort": "Descargando {percent}%",
+    "downloadingProgress": "Descargando… {percent}%",
+    "downloadingTitle": "Descargando actualización…",
+    "downloadingDescription": "Puedes cerrar esta ventana y seguir usando GSM mientras se descarga la actualización.",
+    "downloadingTooltip": "Descargando actualización {version}… Haz clic para ver el progreso.",
+    "hideInBackground": "Continuar en segundo plano",
+    "readyTitle": "Actualización lista para instalar",
+    "readyDescription": "La versión {version} está descargada y verificada. Reinicia GSM ahora para aplicarla de inmediato.",
+    "readyTooltip": "Actualización {version} lista. Haz clic para reiniciar e instalar.",
+    "restartToUpdate": "Reiniciar para actualizar",
+    "restarting": "Reiniciando…",
+    "restartingTitle": "Reiniciando para actualizar…",
+    "restartingDescription": "Cerrando los servicios de GSM e iniciando el instalador…",
+    "downloadFailed": "No se pudo descargar la actualización. Comprueba tu conexión e inténtalo de nuevo."
+  },
+  "stats": {
+    "loading": "Esperando a que se carguen las estadísticas de GSM..."
+  },
+  "console": {
+    "openLogsFolder": "Abrir carpeta de registros",
+    "openLogsFolderTooltip": "Abrir carpeta de registros",
+    "modeSimple": "Modo: Simple",
+    "modeAdvanced": "Modo: Avanzado",
+    "modeSimpleTooltip": "Cambiar a registros avanzados (muestra básicos + en segundo plano)",
+    "modeAdvancedTooltip": "Cambiar a registros simples (oculta registros en segundo plano)"
+  },
+  "python": {
+    "cancel": "Cancelar",
+    "cuda": {
+      "title": "Instalación de CUDA",
+      "install": "Instalar soporte GPU CUDA",
+      "uninstall": "Desinstalar soporte CUDA",
+      "installTitle": "Instalar soporte GPU CUDA",
+      "installMessage": "¿Instalar soporte GPU CUDA?",
+      "installDetail": "Esto instala onnxruntime-gpu para un procesamiento más rápido.\n\n- Requiere almacenamiento adicional\n- Puede no ser compatible con todos los sistemas\n- Instalar bajo tu responsabilidad",
+      "installConfirm": "Instalar",
+      "installCancelled": "Instalación de CUDA cancelada.",
+      "installing": "Instalando soporte GPU CUDA...",
+      "uninstallTitle": "Desinstalar soporte GPU CUDA",
+      "uninstallMessage": "¿Desinstalar soporte GPU CUDA?",
+      "uninstallDetail": "Esto desinstala onnxruntime-gpu y puede solucionar problemas relacionados con la GPU.",
+      "uninstallConfirm": "Desinstalar",
+      "uninstallCancelled": "Desinstalación de CUDA cancelada.",
+      "uninstalling": "Desinstalando soporte GPU CUDA..."
+    },
+    "management": {
+      "title": "Gestión de GSM",
+      "resetDeps": "Restablecer dependencias de Python",
+      "resetTitle": "Restablecer dependencias de Python",
+      "resetMessage": "¿Restablecer dependencias de Python?",
+      "resetDetail": "Esto ejecuta \"uv sync\" y restaura las versiones de dependencias desde el archivo de bloqueo.",
+      "resetConfirm": "Restablecer",
+      "resetCancelled": "Restablecimiento de dependencias cancelado.",
+      "resetting": "Restableciendo dependencias de Python..."
+    },
+    "customPackage": {
+      "title": "Instalación de paquete personalizado",
+      "label": "Nombre del paquete",
+      "placeholder": "numpy, requests, etc.",
+      "installBtn": "Instalar paquete",
+      "enterName": "Por favor, introduce el nombre del paquete.",
+      "installing": "Instalando paquete: {package}..."
+    },
+    "envInfo": {
+      "title": "Información del entorno Python",
+      "version": "Versión de Python: {version}",
+      "path": "Ruta de Python: {path}",
+      "pipVersion": "Versión de Pip: {version}",
+      "unknown": "Desconocido",
+      "error": "Error al cargar",
+      "loading": "Cargando...",
+      "refresh": "Actualizar información"
+    }
+  }
+}

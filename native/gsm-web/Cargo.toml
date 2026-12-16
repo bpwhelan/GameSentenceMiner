@@ -6,23 +6,24 @@ license = "LGPL-3.0-only"
 publish = false
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 chrono = "0.4"
 form_urlencoded = "1"
 gsm-history = { path = "../gsm-history" }
 gsm-settings = { path = "../gsm-settings" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff", "pnm", "tga"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 jiff = "0.2"
 minijinja = { version = "3", default-features = false, features = ["builtins", "multi_template", "json", "serde"] }
 percent-encoding = "2"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "multipart", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tempfile = "3"
 uuid = { version = "1", features = ["v4", "v5"] }
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 serde_json = "1"

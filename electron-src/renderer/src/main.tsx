@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { I18nProvider } from "./i18n";
 import { TooltipLayer } from "./components/Tooltip";
 import { installDevPreviewBridge } from "./lib/devPreview";
-import { applyTheme } from "./lib/theme";
+import { startThemeSync } from "./lib/theme";
 import { startSeasonalEffects } from "./lib/seasonal";
 import "./styles.css";
 import "./seasonal.css";
@@ -29,14 +29,25 @@ console.log = suppressReactDevtoolsBanner(originalConsoleLog);
 
 const desktopReady = Promise.resolve().then(() => installDevPreviewBridge());
 
-async function getInitialSettings(): Promise<{ locale: string; theme?: string; seasonalEffectsDisabled?: boolean }> {
+async function getInitialSettings(): Promise<{
+  locale: string;
+  theme?: string;
+  showTitlebarThemeButton?: boolean;
+  seasonalEffectsDisabled?: boolean;
+}> {
   try {
     const settings = await window.ipcRenderer.invoke<{
       locale?: string;
       theme?: string;
+      showTitlebarThemeButton?: boolean;
       seasonalEffectsDisabled?: boolean;
     }>("settings.getSettings");
-    return { locale: settings?.locale || "en", theme: settings?.theme, seasonalEffectsDisabled: settings?.seasonalEffectsDisabled };
+    return {
+      locale: settings?.locale || "en",
+      theme: settings?.theme,
+      showTitlebarThemeButton: settings?.showTitlebarThemeButton,
+      seasonalEffectsDisabled: settings?.seasonalEffectsDisabled,
+    };
   } catch (error) {
     console.error("Failed to load initial settings:", error);
     return { locale: "en" };
@@ -67,9 +78,9 @@ function loadWindow() {
   }
 }
 
-void Promise.all([desktopReady.then(getInitialSettings), loadWindow()]).then(([{ locale, theme, seasonalEffectsDisabled }, WindowContent]) => {
+void Promise.all([desktopReady.then(getInitialSettings), loadWindow()]).then(([{ locale, theme, showTitlebarThemeButton, seasonalEffectsDisabled }, WindowContent]) => {
   // Apply the persisted theme before first paint to avoid a flash.
-  applyTheme(theme);
+  startThemeSync(theme, showTitlebarThemeButton !== false);
   startSeasonalEffects(seasonalEffectsDisabled === true);
   root.render(
     <I18nProvider initialLocale={locale}>

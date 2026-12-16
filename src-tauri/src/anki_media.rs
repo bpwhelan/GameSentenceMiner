@@ -210,7 +210,7 @@ mod tests {
             captured
         });
 
-        let client = reqwest::Client::new();
+        let client = crate::test_http_client();
         assert_eq!(
             store_file(&client, &url, None, &file, "clip.bin")
                 .await

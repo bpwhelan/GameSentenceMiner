@@ -1,17 +1,33 @@
 // Settings IPC updates, goals, tokenizer state, and recommended setups.
+var _t =
+  globalThis._gsmOverlayT ||
+  (globalThis._gsmOverlayT = function (key, vars, fallback) {
+    const i18n = globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  });
+
+let lastCoverageHistory = null;
+let lastMonitorList = null;
+
 function updateCoverageIgnoreButtons(value) {
   const rules = new Set(String(value ?? '').split('\n').map(line => line.trim().toLowerCase().replace(/^class:\s*/, 'class:')));
   for (const button of document.querySelectorAll('#coverage-history button')) {
     button.disabled = rules.has(button.dataset.rule.toLowerCase());
-    button.textContent = button.disabled ? 'Ignored' : 'Ignore';
+    button.textContent = button.disabled
+      ? _t('settingsFeatures.coverage.ignored', null, 'Ignored')
+      : _t('settingsFeatures.coverage.ignore', null, 'Ignore');
   }
 }
 
 function renderCoverageHistory(history) {
+  lastCoverageHistory = Array.isArray(history) ? history : [];
   const list = document.getElementById('coverage-history');
   list.replaceChildren();
   const field = document.getElementById('windowCoverageExclusions');
-  for (const entry of Array.isArray(history) ? history : []) {
+  for (const entry of lastCoverageHistory) {
     if (!entry || typeof entry.rule !== 'string' || !entry.rule.trim() || /[\r\n]/.test(entry.rule)) continue;
     const row = document.createElement('div');
     row.className = 'coverage-history-row';
@@ -20,15 +36,22 @@ function renderCoverageHistory(history) {
     info.textContent = name;
     const status = document.createElement('div');
     status.className = 'hotkey-info';
-    const time = new Date(entry.time).toLocaleTimeString();
-    if (entry.active) status.textContent = entry.hiding ? 'Hiding text now' : 'Overlapping text · hiding is off';
-    else status.textContent = entry.hiding ? 'Last hid text at ' + time : 'Last overlapped text at ' + time;
+    const time = new Date(entry.time).toLocaleTimeString(globalThis.GSMOverlayI18n?.intlLocale?.());
+    if (entry.active) {
+      status.textContent = entry.hiding
+        ? _t('settingsFeatures.coverage.hidingNow', null, 'Hiding text now')
+        : _t('settingsFeatures.coverage.overlappingOff', null, 'Overlapping text · hiding is off');
+    } else {
+      status.textContent = entry.hiding
+        ? _t('settingsFeatures.coverage.lastHidAt', { time }, 'Last hid text at {time}')
+        : _t('settingsFeatures.coverage.lastOverlappedAt', { time }, 'Last overlapped text at {time}');
+    }
     info.append(status);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'secondary';
     button.dataset.rule = entry.rule;
-    button.setAttribute('aria-label', 'Ignore ' + name);
+    button.setAttribute('aria-label', _t('settingsFeatures.coverage.ignoreAria', { name }, 'Ignore {name}'));
     button.addEventListener('click', () => {
       const existing = field.value.trimEnd();
       void commitSettingValue('windowCoverageExclusions', existing ? existing + '\n' + entry.rule : entry.rule, field);
@@ -39,7 +62,7 @@ function renderCoverageHistory(history) {
   if (!list.childElementCount) {
     const empty = document.createElement('p');
     empty.className = 'hotkey-info';
-    empty.textContent = 'No windows have covered text this session.';
+    empty.textContent = _t('settingsFeatures.coverage.empty', null, 'No windows have covered text this session.');
     list.append(empty);
   }
   updateCoverageIgnoreButtons(field.value);
@@ -61,11 +84,15 @@ function populateMonitorOptions(monitors) {
   if (!select || !Array.isArray(monitors) || monitors.length === 0) {
     return;
   }
+  lastMonitorList = monitors;
   select.innerHTML = "";
   monitors.forEach((label, index) => {
     const option = document.createElement("option");
     option.value = String(index);
-    option.textContent = typeof label === "string" && label.trim() ? label : `Monitor ${index + 1}`;
+    option.textContent =
+      typeof label === "string" && label.trim()
+        ? label
+        : _t("settingsFeatures.monitorFallback", { number: index + 1 }, "Monitor {number}");
     select.appendChild(option);
   });
   // Restore the active monitor index (tracked even when options weren't populated yet).
@@ -279,6 +306,7 @@ ipcRenderer.on("settings-updated", (event, updatedSettings = {}) => {
 let overlayGoalsSelection = {};
 let overlayGoalsActive = [];
 let overlayGoalsRefreshBound = false;
+let overlayGoalsLoadState = "idle";
 
 function normalizeOverlayGoalsValue(value) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -319,10 +347,30 @@ function renderOverlayGoalsPicker() {
   if (!list) return;
   list.replaceChildren();
 
+  if (overlayGoalsLoadState === "loading") {
+    const loading = document.createElement("div");
+    loading.className = "overlay-goals-empty";
+    loading.textContent = _t("settingsFeatures.goals.loading", null, "Loading goals…");
+    list.appendChild(loading);
+    return;
+  }
+
+  if (overlayGoalsLoadState === "error") {
+    const err = document.createElement("div");
+    err.className = "overlay-goals-empty";
+    err.textContent = _t("settingsFeatures.goals.loadError", null, "Could not load goals (is GSM running?).");
+    list.appendChild(err);
+    return;
+  }
+
   if (!Array.isArray(overlayGoalsActive) || overlayGoalsActive.length === 0) {
     const empty = document.createElement("div");
     empty.className = "overlay-goals-empty";
-    empty.textContent = "No active goals. Create goals on the Goals page, then refresh.";
+    empty.textContent = _t(
+      "settingsFeatures.goals.empty",
+      null,
+      "No active goals. Create goals on the Goals page, then refresh.",
+    );
     list.appendChild(empty);
     return;
   }
@@ -342,7 +390,7 @@ function renderOverlayGoalsPicker() {
 
     const name = document.createElement("span");
     name.className = "overlay-goal-name";
-    name.textContent = `${goal.icon || "🎯"} ${goal.name || "Goal"}`;
+    name.textContent = `${goal.icon || "🎯"} ${goal.name || _t("settingsFeatures.goals.defaultName", null, "Goal")}`;
     name.title = name.textContent;
     row.appendChild(name);
 
@@ -350,10 +398,10 @@ function renderOverlayGoalsPicker() {
     view.className = "overlay-goal-view";
     const todayOpt = document.createElement("option");
     todayOpt.value = "today";
-    todayOpt.textContent = "Today";
+    todayOpt.textContent = _t("settingsFeatures.goals.viewToday", null, "Today");
     const overallOpt = document.createElement("option");
     overallOpt.value = "overall";
-    overallOpt.textContent = "Overall";
+    overallOpt.textContent = _t("settingsFeatures.goals.viewOverall", null, "Overall");
     view.appendChild(todayOpt);
     view.appendChild(overallOpt);
     view.value = cfg.view === "overall" ? "overall" : "today";
@@ -365,7 +413,6 @@ function renderOverlayGoalsPicker() {
 }
 
 async function loadOverlayGoalsPicker() {
-  const list = document.getElementById("overlayGoalsList");
   if (!overlayGoalsRefreshBound) {
     const refreshBtn = document.getElementById("overlayGoalsRefresh");
     if (refreshBtn) {
@@ -373,26 +420,17 @@ async function loadOverlayGoalsPicker() {
       overlayGoalsRefreshBound = true;
     }
   }
-  if (list) {
-    list.replaceChildren();
-    const loading = document.createElement("div");
-    loading.className = "overlay-goals-empty";
-    loading.textContent = "Loading goals…";
-    list.appendChild(loading);
-  }
+  overlayGoalsLoadState = "loading";
+  renderOverlayGoalsPicker();
   try {
     const result = await ipcRenderer.invoke("overlay-get-active-goals");
     overlayGoalsActive = Array.isArray(result?.goals) ? result.goals : [];
+    overlayGoalsLoadState = "loaded";
     renderOverlayGoalsPicker();
   } catch (error) {
     console.error("Failed to load overlay goals:", error);
-    if (list) {
-      list.replaceChildren();
-      const err = document.createElement("div");
-      err.className = "overlay-goals-empty";
-      err.textContent = "Could not load goals (is GSM running?).";
-      list.appendChild(err);
-    }
+    overlayGoalsLoadState = "error";
+    renderOverlayGoalsPicker();
   }
 }
 
@@ -413,7 +451,7 @@ ipcRenderer.on("websocket-opened", (event, type) => {
 
 // ==================== Sudachi Download Progress ====================
 
-const SUDACHI_STAGE_LABELS = {
+const SUDACHI_STAGE_FALLBACKS = {
   ready: "Dictionary already downloaded ✓",
   downloading: "Downloading Sudachi dictionary...",
   verifying: "Verifying checksum...",
@@ -421,11 +459,47 @@ const SUDACHI_STAGE_LABELS = {
   done: "Sudachi dictionary ready!",
   error: "Download failed",
 };
+let lastSudachiProgressData = null;
 
-function updateSudachiProgress(data) {
-  const container = document.getElementById("sudachiProgressContainer");
+function getSudachiStageLabel(stage) {
+  return Object.prototype.hasOwnProperty.call(SUDACHI_STAGE_FALLBACKS, stage)
+    ? _t(`settingsFeatures.sudachi.stage.${stage}`, null, SUDACHI_STAGE_FALLBACKS[stage])
+    : stage;
+}
+
+function renderSudachiProgressText(data) {
   const label = document.getElementById("sudachiProgressLabel");
   const percent = document.getElementById("sudachiProgressPercent");
+  const errorEl = document.getElementById("sudachiProgressError");
+  if (!label || !percent || !errorEl) return;
+
+  const stage = data.stage || "downloading";
+  const pct = Math.min(100, Math.max(0, data.percent || 0));
+
+  label.textContent = getSudachiStageLabel(stage);
+  if (stage === "error") {
+    percent.textContent = "";
+    errorEl.textContent = data.error || _t("settingsFeatures.sudachi.unknownError", null, "Unknown error");
+  } else if (stage === "downloading") {
+    if (data.totalBytes) {
+      const downloadedMB = ((data.totalBytes * pct) / 100 / 1024 / 1024).toFixed(1);
+      const totalMB = (data.totalBytes / 1024 / 1024).toFixed(1);
+      percent.textContent = _t(
+        "settingsFeatures.sudachi.downloadProgress",
+        { downloaded: downloadedMB, total: totalMB, percent: pct },
+        "{downloaded} / {total} MB ({percent}%)",
+      );
+    } else {
+      percent.textContent = pct > 0 ? pct + "%" : "";
+    }
+  } else {
+    percent.textContent = "";
+  }
+}
+
+function updateSudachiProgress(data) {
+  lastSudachiProgressData = data;
+  const container = document.getElementById("sudachiProgressContainer");
   const fill = document.getElementById("sudachiProgressFill");
   const errorEl = document.getElementById("sudachiProgressError");
   if (!container) return;
@@ -438,8 +512,7 @@ function updateSudachiProgress(data) {
 
   if (stage === "ready") {
     container.classList.add("visible", "done", "ready");
-    label.textContent = SUDACHI_STAGE_LABELS.ready;
-    percent.textContent = "";
+    renderSudachiProgressText(data);
     fill.style.width = "100%";
     errorEl.style.display = "none";
     // Auto-hide after 3 seconds
@@ -451,18 +524,15 @@ function updateSudachiProgress(data) {
 
   if (stage === "error") {
     container.classList.add("visible", "error");
-    label.textContent = SUDACHI_STAGE_LABELS.error;
-    percent.textContent = "";
+    renderSudachiProgressText(data);
     fill.style.width = "100%";
-    errorEl.textContent = data.error || "Unknown error";
     errorEl.style.display = "block";
     return;
   }
 
   if (stage === "done") {
     container.classList.add("visible", "done");
-    label.textContent = SUDACHI_STAGE_LABELS.done;
-    percent.textContent = "";
+    renderSudachiProgressText(data);
     fill.style.width = "100%";
     errorEl.style.display = "none";
     // Auto-hide after 4 seconds
@@ -476,21 +546,13 @@ function updateSudachiProgress(data) {
   if (stage === "extracting" || stage === "verifying") {
     container.classList.add(stage);
   }
-  label.textContent = SUDACHI_STAGE_LABELS[stage] || stage;
+  renderSudachiProgressText(data);
   errorEl.style.display = "none";
 
   if (stage === "downloading") {
     fill.style.width = pct + "%";
-    if (data.totalBytes) {
-      const downloadedMB = ((data.totalBytes * pct) / 100 / 1024 / 1024).toFixed(1);
-      const totalMB = (data.totalBytes / 1024 / 1024).toFixed(1);
-      percent.textContent = `${downloadedMB} / ${totalMB} MB (${pct}%)`;
-    } else {
-      percent.textContent = pct > 0 ? pct + "%" : "";
-    }
   } else {
     fill.style.width = "100%";
-    percent.textContent = "";
   }
 }
 
@@ -587,6 +649,41 @@ function updateControllerActivationFieldState() {
 
 // Status requests never download; only this explicit setup/retry action does.
 let sudachiSetupBusy = false;
+let lastSudachiSetupState = null;
+let lastSudachiSetupError = null;
+
+function renderSudachiSetupStatus() {
+  const statusEl = document.getElementById('sudachiSetupStatus');
+  if (!statusEl) return;
+  if (lastSudachiSetupError !== null) {
+    statusEl.textContent = _t(
+      'settingsFeatures.sudachi.setup.unreachable',
+      { error: lastSudachiSetupError },
+      'Could not reach Japanese dictionary setup. Start GSM and retry. {error}',
+    );
+    return;
+  }
+  if (!lastSudachiSetupState) return;
+  const state = lastSudachiSetupState;
+  const labels = {
+    ready: _t('settingsFeatures.sudachi.setup.ready', null, 'Japanese dictionary ready.'),
+    installed: _t('settingsFeatures.sudachi.setup.ready', null, 'Japanese dictionary ready.'),
+    installing: _t('settingsFeatures.sudachi.setup.installing', null, 'Downloading and preparing the shared Japanese dictionary...'),
+    setup_required: _t(
+      'settingsFeatures.sudachi.setup.required',
+      null,
+      'Japanese dictionary setup required. Choose an edition and click Download / Retry.',
+    ),
+    error: _t('settingsFeatures.sudachi.setup.error', null, 'Dictionary setup failed. Check your connection and retry.'),
+  };
+  statusEl.textContent =
+    (labels[state.state] || labels.setup_required)
+    + (state.dictionary
+      ? ' ' + _t('settingsFeatures.sudachi.setup.sharedEdition', { dictionary: state.dictionary }, 'Shared edition: {dictionary}.')
+      : '')
+    + (state.error ? ` ${state.error}` : '');
+}
+
 async function refreshSudachiSetup(action = 'status') {
   const statusEl = document.getElementById('sudachiSetupStatus');
   const button = document.getElementById('sudachiSetupRetry');
@@ -598,17 +695,27 @@ async function refreshSudachiSetup(action = 'status') {
       dictionary: action === 'install' ? settingBindingState.get('gamepadSudachiDictionary') : undefined,
     });
     button.disabled = state.state === 'installing';
-    const labels = { ready: 'Japanese dictionary ready.', installed: 'Japanese dictionary ready.',
-      installing: 'Downloading and preparing the shared Japanese dictionary...',
-      setup_required: 'Japanese dictionary setup required. Choose an edition and click Download / Retry.',
-      error: 'Dictionary setup failed. Check your connection and retry.' };
-    statusEl.textContent = (labels[state.state] || labels.setup_required)
-      + (state.dictionary ? ` Shared edition: ${state.dictionary}.` : '')
-      + (state.error ? ` ${state.error}` : '');
+    lastSudachiSetupState = state;
+    lastSudachiSetupError = null;
+    renderSudachiSetupStatus();
   } catch (error) {
     button.disabled = false;
-    statusEl.textContent = `Could not reach Japanese dictionary setup. Start GSM and retry. ${error.message}`;
+    lastSudachiSetupState = null;
+    lastSudachiSetupError = error.message;
+    renderSudachiSetupStatus();
   } finally { sudachiSetupBusy = false; }
+}
+
+function refreshSettingsFeaturesLocale() {
+  if (lastCoverageHistory !== null) renderCoverageHistory(lastCoverageHistory);
+  if (lastMonitorList !== null) populateMonitorOptions(lastMonitorList);
+  if (overlayGoalsLoadState !== "idle") renderOverlayGoalsPicker();
+  if (lastSudachiProgressData && document.getElementById("sudachiProgressContainer")?.classList.contains("visible")) {
+    renderSudachiProgressText(lastSudachiProgressData);
+  }
+  if (lastSudachiSetupState !== null || lastSudachiSetupError !== null) {
+    renderSudachiSetupStatus();
+  }
 }
 document.getElementById('sudachiSetupRetry')?.addEventListener('click', () => refreshSudachiSetup('install'));
 void refreshSudachiSetup();

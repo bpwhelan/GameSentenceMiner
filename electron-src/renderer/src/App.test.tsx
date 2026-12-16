@@ -520,12 +520,12 @@ describe('App install-session integration', () => {
             'http://localhost:6123/overview',
             expect.objectContaining({ signal: expect.any(AbortSignal) })
         );
-        expect(container.querySelector('iframe[title="stats"]')?.getAttribute('src')).toBe(
+        expect(container.querySelector('iframe[title="Stats"]')?.getAttribute('src')).toBe(
             'http://localhost:6123/overview'
         );
         const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Home')!;
         await act(async () => (home as HTMLButtonElement).click());
-        expect(container.querySelector('iframe[title="stats"]')).toBeNull();
+        expect(container.querySelector('iframe[title="Stats"]')).toBeNull();
     });
 
     it('normalizes statsEndpoint paths and retries after transient probe failures', async () => {
@@ -573,7 +573,7 @@ describe('App install-session integration', () => {
             });
 
             expect(fetchMock).toHaveBeenCalledTimes(1);
-            expect(container.querySelector('iframe[title="stats"]')).toBeNull();
+            expect(container.querySelector('iframe[title="Stats"]')).toBeNull();
 
             await act(async () => {
                 await vi.advanceTimersByTimeAsync(2000);
@@ -584,7 +584,7 @@ describe('App install-session integration', () => {
                 'http://localhost:7275/stats',
                 expect.objectContaining({ signal: expect.any(AbortSignal) })
             );
-            expect(container.querySelector('iframe[title="stats"]')?.getAttribute('src')).toBe(
+            expect(container.querySelector('iframe[title="Stats"]')?.getAttribute('src')).toBe(
                 'http://localhost:7275/stats'
             );
         } finally {
@@ -634,7 +634,7 @@ describe('App install-session integration', () => {
             await Promise.resolve();
         });
 
-        const initialIframe = container.querySelector<HTMLIFrameElement>('iframe[title="stats"]');
+        const initialIframe = container.querySelector<HTMLIFrameElement>('iframe[title="Stats"]');
         expect(initialIframe).not.toBeNull();
 
         await act(async () => {
@@ -650,7 +650,7 @@ describe('App install-session integration', () => {
             await Promise.resolve();
         });
 
-        const reloadedIframe = container.querySelector<HTMLIFrameElement>('iframe[title="stats"]');
+        const reloadedIframe = container.querySelector<HTMLIFrameElement>('iframe[title="Stats"]');
         expect(reloadedIframe).not.toBe(initialIframe);
 
         await act(async () => {

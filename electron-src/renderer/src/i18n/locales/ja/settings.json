@@ -1,0 +1,639 @@
+{
+  "dictionary": {
+    "title": "辞書",
+    "reader": "検索に使う辞書",
+    "openReader": "{name} の設定を開く",
+    "openJiten": "Jiten Reader の設定を開く",
+    "browserImport": "ブラウザーからインポート",
+    "owotanImport": "Yomitan から辞書コレクションと設定をエクスポートしてください。OwOtan の設定で「Backup」を開き、先に辞書コレクションを、次に設定ファイルをインポートしてください。",
+    "browserHint": "このコンピューターの Yomitan と Hachidori のプロファイルを検索します。",
+    "scan": "ブラウザープロファイルを検索",
+    "browse": "プロファイルフォルダーを選択",
+    "noSources": "検索したプロファイルに対応する辞書データが見つかりませんでした。",
+    "source": "ブラウザープロファイル",
+    "chooseSource": "インポート元を選択",
+    "sourceLabel": "{browser} · {profile} · {name}",
+    "customProfile": "カスタムプロファイル",
+    "importHint": "インポート前に元のブラウザーを閉じてください。GSM はデータを別のライブラリにコピーし、{name} での辞書検索に使用します。",
+    "importAction": "辞書と設定をインポート",
+    "firefoxHint": "Firefox では、拡張機能のバックアップ画面から設定と辞書コレクションをエクスポートし、GSM の対応する辞書の設定からインポートしてください。",
+    "useOriginal": "元の {name} ライブラリを使う",
+    "error": "辞書の操作に失敗しました。{message}"
+  },
+  "notifications": {
+    "title": "通知とサウンド",
+    "description": "4種類の通知グループの通知方法を選べます。GSMがトレイにある間も控えめな確認音が鳴ります。",
+    "volume": "サウンドの音量",
+    "volumeValue": "{volume}%",
+    "quietDefaults": "控えめな初期設定に戻す",
+    "delivery": "通知方法",
+    "sound": "サウンド",
+    "preview": "試聴",
+    "deliveryFor": "{event}の通知方法",
+    "soundFor": "{event}のサウンド",
+    "previewFor": "{event}を試聴",
+    "loading": "通知設定を読み込み中…",
+    "saving": "保存中…",
+    "autoSave": "変更は自動保存されます。音量はGSMの確認音にのみ適用されます。",
+    "retry": "再試行",
+    "loadError": "通知設定を読み込めませんでした。",
+    "saveError": "通知設定を保存できませんでした。",
+    "previewError": "サウンドを試聴できませんでした。",
+    "modes": {
+      "off": "オフ",
+      "sound": "サウンドのみ",
+      "banner": "音なしバナー",
+      "both": "バナーとサウンド"
+    },
+    "sounds": {
+      "soft-ping": "控えめなピング",
+      "bell": "柔らかなベル",
+      "bubble": "泡",
+      "wood": "木のタップ",
+      "glass": "ガラス",
+      "success": "成功",
+      "ascending": "上昇音",
+      "descending": "下降音",
+      "double-tap": "ダブルタップ",
+      "chime": "チャイム",
+      "pause-resume": "下降音・上昇音",
+      "marimba": "マリンバ",
+      "sparkle": "きらめき",
+      "low-knock": "低いノック音"
+    },
+    "categories": {
+      "confirmation": "完了の確認",
+      "cardError": "カードのエラー",
+      "pauseResume": "一時停止・再開",
+      "appAlert": "アプリの警告"
+    },
+    "categoryDescriptions": {
+      "confirmation": "カード更新、音声や画像の保存、GSMの準備完了。音声のないカードも正常です。",
+      "cardError": "カード処理、メディア生成、Ankiへのアップロードの失敗。音声未検出はエラーではありません。",
+      "pauseResume": "OCRと統計収集の一時停止・再開。",
+      "appAlert": "その他のアプリのエラー、OBSの警告、未確認カードのリマインダー。"
+    },
+    "globalHint": "すべてのゲームとプロファイルに適用されます。通知音とバナーはここで設定できます。"
+  },
+  "python": {
+    "title": "Python とデバッグ",
+    "description": "GSM のトラブルシューティングに使う環境情報と復旧ツールです。",
+    "environment": "環境",
+    "openLogs": "ログを開く",
+    "version": "Python バージョン",
+    "path": "実行ファイル",
+    "pip": "pip",
+    "recovery": "依存関係の復旧",
+    "resetHelp": "同梱のロックファイルから GSM の依存関係を復元します。バックエンドは停止して再起動します。",
+    "customHelp": "トラブルシューティング用に特定のパッケージをインストールします。GSM の Python 環境を変更し、バックエンドを再起動します。",
+    "actionFailed": "処理を完了できませんでした: {error}"
+  },
+  "resources": {
+    "title": "リソース使用量",
+    "scope": "GSM と補助プロセスの CPU 使用率と専用メモリ使用量を表示します。OBS とゲームは含まれません。",
+    "measuring": "リソース使用量を測定しています…",
+    "failed": "リソース使用量を測定できませんでした。再試行しています…",
+    "unavailable": "取得できません",
+    "component": "コンポーネント",
+    "cpu": "CPU",
+    "memory": "常駐メモリ",
+    "cpuValue": "{value}%",
+    "memoryValue": "{value} MiB",
+    "desktop": "GSM デスクトップ",
+    "webview": "WebView2",
+    "backend": "Python バックエンド",
+    "overlay": "オーバーレイ補助プロセス",
+    "textHook": "テキストフック",
+    "capture": "キャプチャと音声認識",
+    "total": "GSM の合計",
+    "commit": "プライベート コミット",
+    "memoryScope": "常駐メモリは物理 RAM 上にあるプロセス専用のメモリです。プライベート コミットには、RAM の外にあるページも含め、Windows が確保した専用メモリが含まれます。各 WebView2 プロセスは WebView2 の小計に含まれます。",
+    "process": {
+      "browser": "ブラウザープロセス",
+      "gpu": "GPU プロセス",
+      "renderer": "ページレンダラー",
+      "extension": "拡張機能レンダラー",
+      "utility": "ユーティリティプロセス",
+      "other": "その他の WebView2 プロセス",
+      "pid": "PID {value}"
+    },
+    "window": {
+      "overlay": "オーバーレイ",
+      "overlaySettings": "オーバーレイ設定",
+      "dictionaryController": "辞書コントローラー",
+      "dictionarySearch": "辞書検索",
+      "readerLookup": "リーダーの辞書参照"
+    },
+    "model": {
+      "title": "読み込み済みのネイティブモデルと辞書",
+      "empty": "読み込み済みのモデルや辞書は報告されていません。",
+      "scope": "推定 RAM 使用量は、読み込み時のデスクトッププロセスのメモリ使用量の変化を基に算出します。これらのリソースはデスクトッププロセスに含まれています。メモリマップされたファイルは共有ページを利用できるため、ファイルサイズと常駐メモリ使用量は異なる場合があります。",
+      "name": "モデルまたは辞書",
+      "files": "ファイルサイズ",
+      "estimate": "推定 RAM 使用量",
+      "idle": "待機時間",
+      "ocr": "OCR",
+      "vad": "音声区間検出",
+      "dictionary": "辞書",
+      "mapped": "メモリマップ",
+      "instances": "{value} インスタンス",
+      "seconds": "{value} 秒",
+      "unloads": "未使用時に解放",
+      "persistent": "読み込んだまま"
+    },
+    "extensions": {
+      "title": "ブラウザー拡張機能",
+      "name": "拡張機能",
+      "status": "状態",
+      "enabled": "有効",
+      "disabled": "無効",
+      "empty": "このプロファイルにインストール済みのブラウザー拡張機能はありません。",
+      "unavailable": "辞書プロファイルの拡張機能一覧を取得できません。"
+    },
+    "dictionary": {
+      "inspect": "辞書のメモリ使用量を調べる",
+      "failed": "Hachidori のメモリ使用量を取得できませんでした。辞書エンジンの準備ができたら、もう一度お試しください。",
+      "heap": "Hachidori エンジンのヒープ · {value}",
+      "lowRam": "デフォルトで RAM 使用量を抑える · {value}",
+      "empty": "読み込み済みの辞書はありません。",
+      "residentHash": "常駐ハッシュインデックス",
+      "paged": "ディスクから読み込む",
+      "resident": "メモリに保持"
+    }
+  },
+  "gpu": {
+    "progress": {
+      "stopping": "ランタイムを更新するため GSM を停止中…",
+      "installing": "選択したランタイムをダウンロード・検証中…",
+      "starting": "GSM の再接続を待っています…"
+    },
+    "unavailable": "GPU の状態を取得できません。GSM バックエンドが実行中か確認してください。",
+    "title": "GPU とパフォーマンス",
+    "setup": "NVIDIA CUDA のセットアップ",
+    "intro": "まず NVIDIA の CUDA Toolkit と cuDNN のインストーラーを使用してください。GSM はライブラリを自動検出します。Python 版は必要な場合のみ使用できます。",
+    "checks": {
+      "driver": "NVIDIA GPU / ドライバー",
+      "cuda": "CUDA 12 ランタイム",
+      "cudnn": "cuDNN 9",
+      "onnx": "ONNX GPU ランタイム",
+      "whisper": "Whisper ランタイム"
+    },
+    "checking": "確認中…",
+    "available": "利用可能",
+    "missing": "未検出",
+    "enabled": "有効",
+    "disabled": "無効",
+    "downloadCuda": "CUDA Toolkit 12.9 を入手",
+    "downloadCudnn": "cuDNN 9 を入手",
+    "refresh": "再確認",
+    "installHint": "CUDA Toolkit 12.9 は Windows x86_64 を、cuDNN 9 は CUDA 12 対応版を選択してください。ドライバーに表示される CUDA バージョンだけでは、ライブラリの導入を確認できません。",
+    "engines": "エンジン別の GPU 使用",
+    "shared": "すべての GSM プロファイルで共有されます。変更は次のスキャンまたは音声処理から適用されます。実行中の処理は現在のデバイスで完了します。",
+    "names": {
+      "meiki": "MeikiOCR",
+      "firered": "FireRedVAD",
+      "whisper": "Whisper"
+    },
+    "help": {
+      "meiki": "メイン OCR とオーバーレイの文字検出・認識に適用されます。",
+      "firered": "短い音声では CPU が既定です。GPU を有効にしてお使いの環境で比較できます。",
+      "whisper": "GPU では float16、CPU では int8 の CTranslate2 を使用します。大きなモデルほど効果が期待できます。"
+    },
+    "notLoaded": "モデル未読み込み",
+    "pending": "次の使用時に変更を適用",
+    "mixed": "CPU と GPU の両方で読み込み済み",
+    "loadedGpu": "GPU に読み込み済み",
+    "loadedCpu": "CPU に読み込み済み",
+    "reasons": {
+      "ready": "GPU を利用できます",
+      "driver": "NVIDIA GPU / ドライバーを利用できないため CPU を使用します",
+      "cuda": "CUDA 12 ライブラリを読み込めないため CPU を使用します",
+      "cudnn": "cuDNN 9 を読み込めないため CPU を使用します",
+      "onnx": "下の ONNX GPU ランタイムを導入してください。現在は CPU を使用します",
+      "whisper": "Whisper ランタイムを利用できないため CPU を使用します",
+      "platform": "この CUDA セットアップは現在 Windows のみ対応しています。CPU を使用します"
+    },
+    "fallback": "GPU からのフォールバック：{error}",
+    "otherEngines": "Silero、ScreenAI、OneOCR、VOCR には GSM の CUDA 切り替えはありません。リモート AI、ローカル AI サーバー、OBS の GPU 使用は各アプリで管理します。",
+    "enginePackage": "MeikiOCR と FireRed 用の ONNX Runtime",
+    "enginePackageHelp": "NVIDIA のインストーラーは CUDA ライブラリを導入します。MeikiOCR と FireRed には GPU 版 ONNX Runtime も必要です。Whisper は GPU に対応済みです。パッケージの変更時は GSM の Python プロセスを再起動します。",
+    "installEngine": "ONNX GPU ランタイムを導入・修復",
+    "removeEngine": "CPU 版 ONNX Runtime を使用",
+    "fallbackTitle": "Python ライブラリを代替手段として使用",
+    "fallbackHelp": "NVIDIA のインストーラーを使用できない場合のみ選択してください。CUDA/cuDNN ライブラリと ONNX GPU ランタイムを GSM の Python 環境に導入します。システムのライブラリを優先して使用します。",
+    "installLibraries": "同梱 CUDA ライブラリを導入",
+    "details": "ライブラリの場所と診断",
+    "sources": {
+      "system": "NVIDIA / システムのインストール",
+      "python": "Python パッケージの代替版"
+    },
+    "working": "変更を適用中…",
+    "open": "GPU とパフォーマンスを開く",
+    "pythonHint": "GPU の導入、エンジンの切り替え、デバイスの状態は「設定 → デスクトップ → 一般 → GPU とパフォーマンス」にあります。"
+  },
+  "workspace": {
+    "desktopCategory": "デスクトップ",
+    "miningCategory": "マイニング",
+    "brandHint": "設定とツール",
+    "general": "一般",
+    "generalHelp": "外観、言語、起動時の動作を設定します。",
+    "layout": "タブとウィンドウ",
+    "layoutHelp": "表示するタブやゲームウィンドウとの連携を設定します。",
+    "updatesHelp": "デスクトップアプリとバックエンドの更新を管理します。",
+    "backupsHelp": "データベースの自動バックアップや選択したデータのバックアップを作成します。",
+    "storageHelp": "設定、データベース、ダウンロード済みツールの保存先を管理します。",
+    "appearance": "外観",
+    "behavior": "起動と動作",
+    "moreSettings": "GSMとオーバーレイの設定",
+    "autoSave": "デスクトップ設定は自動保存されます。",
+    "searchPlaceholder": "すべての設定を検索…",
+    "searchResults": "検索結果",
+    "clearSearch": "検索をクリア",
+    "openSection": "設定を開く",
+    "navigation": "設定のセクション",
+    "selectiveBackup": "選択した項目のバックアップと復元",
+    "statsOverview": "概要",
+    "statsReading": "読書統計",
+    "statsGoals": "目標",
+    "statsAnki": "Anki統計",
+    "statsSearch": "検索"
+  },
+  "hub": {
+    "findSetting": "設定を探す",
+    "findDescription": "変更したい内容を検索すると、GSMが適切な設定画面を開きます。",
+    "openGSMSettings": "GSMのメイン設定を開く",
+    "openOverlaySettings": "オーバーレイ設定を開く",
+    "searchLabel": "設定を検索:",
+    "searchPlaceholder": "例: Ankiフィールド、OBSパスワード、OCRエリア、ふりがなホットキー、JPDB",
+    "searchHint": "日常的な言葉、機能名、ホットキー、ポート、フィールド名、ツール名で検索してみてください。",
+    "resultCount": "{count} 件の結果",
+    "resultCountPlural": "{count} 件の結果",
+    "noResults": "一致する設定が見つかりません。anki、hotkey、overlay、OBS、audioなどの広い単語で試してください。",
+    "overlayNotAvailable": "オーバーレイ設定を自動的に開けませんでした。まずオーバーレイを起動/接続するか、トレイアイコンを使用してください。"
+  },
+  "desktop": {
+    "title": "デスクトップアプリ設定",
+    "iconStyle": "アイコンスタイル:",
+    "iconDefault": "デフォルト",
+    "iconAnimeGirl": "アニメガール",
+    "iconJacked": "マッチョ",
+    "iconCursed": "呪われた",
+    "iconMetalSlime": "メタルスライム",
+    "iconAnimeGirlTray": "アニメガール（トレイアイコンも）",
+    "iconJackedTray": "マッチョ（トレイアイコンも）",
+    "iconCursedTray": "呪われた（トレイアイコンも）",
+    "iconMetalSlimeTray": "メタルスライム（トレイアイコンも）",
+    "iconRandom": "ランダム",
+    "iconRandomTray": "ランダム（トレイアイコンも）",
+    "theme": "テーマ:",
+    "showTitlebarThemeButton": "タイトルバーにクイックテーマ切替ボタンを表示",
+    "showTitlebarThemeButtonHelp": "トップバーにテーマを切り替えるボタンを表示します。上のリストから直接テーマを選択することもできます。",
+    "disableSeasonalEffects": "季節の演出を無効にする",
+    "seasonalEffectsHelp": "すべての季節・祝日のアイコン、テーマのアクセント、装飾を無効にします。選択したテーマは保存されたままです。",
+    "themeGroupDark": "ダーク",
+    "themeGroupLight": "ライト",
+    "themeGroupHighContrast": "ハイコントラスト",
+    "themeGsmDark": "GSM ダーク（既定）",
+    "themeLight": "ライト",
+    "themeDracula": "Dracula",
+    "themeNord": "Nord",
+    "themeCatppuccin": "Catppuccin Mocha",
+    "themeSolarizedDark": "Solarized ダーク",
+    "themeSolarizedLight": "Solarized ライト",
+    "themeHighContrast": "ハイコントラスト",
+    "language": "言語:",
+    "startMinimized": "コンソール最小化で起動:",
+    "runOverlayOnStartup": "起動時にオーバーレイを実行:",
+    "runOverlayWithActiveGame": "アクティブなゲームに合わせてオーバーレイを開く・閉じる:",
+    "quitOnWindowClose": "ウィンドウを閉じたときにGSMを終了:",
+    "windowCloseAction": "ウィンドウを閉じるときの動作:",
+    "windowCloseActionAsk": "毎回確認する",
+    "windowCloseActionTray": "システムトレイに最小化",
+    "windowCloseActionQuit": "GSM を終了",
+    "textCaptureWizard": "キャプチャ設定後にテキストキャプチャウィザードを表示:"
+  },
+  "visibility": {
+    "title": "表示設定",
+    "visibleTabs": "表示するタブ:",
+    "tabGameSettings": "ゲーム自動化",
+    "tabStats": "統計",
+    "tabPython": "Python",
+    "tabConsole": "コンソール",
+    "statsTarget": "統計ターゲット:",
+    "statsView": "統計のデフォルト表示:"
+  },
+  "updates": {
+    "title": "アップデート",
+    "autoUpdate": "自動アップデート:",
+    "betaUpdates": "ベータ版アップデート:",
+    "betaTooltip": "developブランチからベータ版アップデートを受け取ります。より新しいバージョンのみ提供されます。",
+    "description": "バックエンドパッケージとデスクトップアプリの両方をここから確認できます。",
+    "backend": "GameSentenceMinerバックエンド",
+    "electronApp": "Electronアプリ",
+    "desktopApp": "デスクトップアプリ",
+    "current": "現在: {version}",
+    "latest": "最新: {version}",
+    "channel": "チャンネル: {channel}",
+    "upToDate": "最新です",
+    "manualBranch": "手動ブランチ追跡",
+    "lastChecked": "最終確認: {time}",
+    "checkForUpdates": "アップデートを確認",
+    "checking": "確認中...",
+    "viewReleaseNotes": "リリースノートを表示",
+    "loadingReleaseNotes": "ノートを読み込み中...",
+    "releaseNotesUnavailable": "選択したアップデートのリリースノートは利用できません。",
+    "updateNow": "今すぐアップデート",
+    "updating": "アップデート中...",
+    "unknown": "不明",
+    "readyToInstall": "インストール準備完了",
+    "loadFailed": "アップデート状況を読み込めませんでした。",
+    "checkFailed": "アップデートの確認に失敗しました。"
+  },
+  "backup": {
+    "title": "バックアップと復元",
+    "automatic": {
+      "title": "データベースの自動バックアップ",
+      "description": "1日1回、圧縮されたデータベースのスナップショットを作成します。自動バックアップはオプトインで、既定では最新の2件を保持します。",
+      "enabled": "データベースの自動バックアップを有効にする",
+      "retentionCount": "保持するバックアップ数",
+      "directory": "バックアップフォルダー",
+      "defaultDirectory": "既定：GSMデータベースの隣の backup/database",
+      "chooseDirectory": "フォルダーを選択...",
+      "useDefaultDirectory": "既定のフォルダーを使用",
+      "restartHint": "変更は次回GSMバックエンドを起動したときに適用されます。"
+    },
+    "description": "一時ファイルやキャッシュを含めずに、GSM設定、Overlay/Yomitanストレージ、OBS設定、GSMデータベース、OCR設定をバックアップします。",
+    "selectionHint": "バックアップの作成または復元に含める項目を選択してください。",
+    "selectAtLeastOne": "バックアップまたは復元する項目を1つ以上選択してください。",
+    "categories": {
+      "all": "すべて",
+      "database": "データベース",
+      "settings": "設定",
+      "pythonSettings": "Python設定",
+      "desktopSettings": "デスクトップアプリ設定",
+      "overlaySettings": "オーバーレイ設定",
+      "sceneConfig": "シーン設定",
+      "ocrConfigs": "OCR設定",
+      "obsConfig": "OBSシーンと設定",
+      "textHookSettings": "テキストフック設定",
+      "windowLayouts": "ウィンドウとマイニングのレイアウト",
+      "yomitan": "Yomitanデータ",
+      "customizations": "スクリプトとカスタマイズ",
+      "plugins": "Pythonプラグイン",
+      "agentScripts": "Agentスクリプト",
+      "userScripts": "ユーザースクリプト"
+    },
+    "operationCreate": "バックアップ",
+    "operationRestore": "復元",
+    "progressSummary": "{operation}: {phase}",
+    "progressPercent": "{percent}%",
+    "progressFile": "ファイル: {file}",
+    "progressCount": "{completed} / {total}ファイル",
+    "progress": {
+      "scanning": "ファイルをスキャン中...",
+      "archiving": "アーカイブを書き込み中...",
+      "extracting": "アーカイブを展開中...",
+      "stoppingObs": "OBSを停止中...",
+      "stoppingPython": "Pythonプロセスを停止中...",
+      "restoring": "ファイルを復元中...",
+      "restartingPython": "Pythonバックエンドを再起動中...",
+      "done": "完了",
+      "error": "失敗"
+    },
+    "create": "バックアップを作成...",
+    "creating": "バックアップ作成中...",
+    "restore": "バックアップを復元...",
+    "restoring": "バックアップ復元中...",
+    "created": "バックアップを作成しました: {path} ({count}ファイル)",
+    "restored": "バックアップを復元しました。",
+    "restoredRestart": "バックアップを復元しました。復元した設定を読み込むにはGSMを再起動してください。",
+    "cancelled": "バックアップ操作をキャンセルしました。",
+    "failed": "バックアップ操作に失敗しました: {error}",
+    "unknownError": "不明なエラー"
+  },
+  "dataFolder": {
+    "title": "データフォルダー",
+    "intro": "GSMの設定、データベース、ログ、ダウンロードしたツールの保存先を選択します。変更するとGSMが再起動します。",
+    "database": "データベース: {path}",
+    "locationFile": "保存先の設定ファイル",
+    "locationHint": "ホームの.config/GameSentenceMinerにある小さなdata_dir.jsonファイルが保存先を記憶するため、元のAppDataフォルダーを削除しても設定が保持されます。GSMを終了してからdataDirのパスを手動で編集することもできます。古いデータを整理する際は、このファイルを残してください。",
+    "description": "GSM設定、デスクトップアプリ設定、オーバーレイ設定、データベースをコピーします。Chromiumのセッション/ストレージおよびYomitanデータはコピーされません。変更前にYomitan辞書をエクスポートし、変更後にインポートしてください。元のファイルは削除されません。",
+    "current": "現在のフォルダー: {path}",
+    "original": "元のAppDataフォルダー: {path}",
+    "loading": "読み込み中...",
+    "change": "データフォルダーを変更...",
+    "changing": "データフォルダーを変更中...",
+    "restore": "元のAppDataフォルダーを使用",
+    "restoring": "元のAppDataフォルダーに戻しています...",
+    "restoreHint": "元のフォルダーに既にあるデータを使用します。現在のカスタムフォルダーでの変更はコピーされず、カスタムフォルダーはそのまま残ります。",
+    "cancelled": "データフォルダーの変更をキャンセルしました。",
+    "restoreCancelled": "元のAppDataフォルダーに戻す操作をキャンセルしました。",
+    "failed": "データフォルダーを変更できませんでした: {error}",
+    "restoreFailed": "元のAppDataフォルダーに戻せませんでした: {error}",
+    "loadFailed": "現在のデータフォルダーを読み込めませんでした: {error}",
+    "unknownError": "不明なエラー",
+    "progress": {
+      "validating": "データフォルダーの変更を準備中...",
+      "copying": "GSMの設定とデータベースをコピー中...",
+      "finalizing": "新しいデータフォルダーを設定中...",
+      "done": "データフォルダーを更新しました。再起動中..."
+    }
+  },
+  "catalog": {
+    "openTextProcessing": "テキスト処理を開く",
+    "desktopDictionary": {
+      "label": "辞書",
+      "description": "検索用の辞書を選択したり、ブラウザーのプロファイルから辞書や設定をインポートしたりできます。"
+    },
+    "desktopNotifications": {
+      "label": "通知とサウンド",
+      "description": "イベントごとに控えめなサウンド、音なしバナー、通知なしを選べます。"
+    },
+    "desktopPython": {
+      "label": "Python とデバッグ",
+      "description": "Python 環境の確認、依存関係のリセット、デバッグ用パッケージのインストールを行います。"
+    },
+    "desktopGpu": {
+      "label": "GPU とパフォーマンス",
+      "description": "まず NVIDIA の CUDA Toolkit と cuDNN のインストーラーを使用してください。GSM はライブラリを自動検出します。Python 版は必要な場合のみ使用できます。"
+    },
+    "alreadyOnScreen": "この画面にいます",
+    "openGSMSettings": "GSMのメイン設定を開く",
+    "openOverlaySettings": "オーバーレイ設定を開く",
+    "locationElectron": "この画面",
+    "locationPython": "GSMのメイン設定",
+    "locationOverlay": "オーバーレイ設定",
+    "desktopAppearance": {
+      "label": "デスクトップアプリの外観と起動",
+      "description": "デスクトップアプリのビジュアル、トレイアイコン、起動動作を変更します。"
+    },
+    "desktopTabs": {
+      "label": "デスクトップタブと統計",
+      "description": "音声認識を含むデスクトップタブの表示/非表示とデフォルトの統計ページを選択します。"
+    },
+    "desktopUpdates": {
+      "label": "アップデートとベータリリース",
+      "description": "アップデート確認とベータビルドの提供を制御します。",
+      "notes": "一部のアップデート変更は次回起動時に有効になります。"
+    },
+    "desktopBackups": {
+      "label": "設定とデータベースのバックアップ",
+      "description": "対象を選んでバックアップや復元を行い、データベースの自動コピーを設定します。"
+    },
+    "desktopDataFolder": {
+      "label": "データフォルダーの場所",
+      "description": "GSMデータを別のドライブへ移動するか、元のAppDataフォルダーへ戻します。",
+      "notes": "データフォルダーを変更するとアプリが再起動します。"
+    },
+    "keySettings": {
+      "label": "キー設定",
+      "description": "メインセットアップ、接続ポート、最も重要な初回設定。",
+      "notes": "接続設定は全体で共有されます。採掘設定は選択したプロファイルまたはゲームに適用されます。"
+    },
+    "general": {
+      "label": "一般",
+      "description": "入力ソース、起動動作、言語、ポート、一般的な自動化を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "features": {
+      "label": "機能",
+      "description": "便利機能、トークン化、Longplay録画、ゲーム一時停止を設定します。",
+      "notes": "ゲームのミュートはWindowsのみ対応し、トークン化とプロセス一時停止は実験的機能です。"
+    },
+    "paths": {
+      "label": "パスとエクスポートメディア",
+      "description": "リプレイと出力フォルダーを選び、エクスポート済みメディアの整理方法を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "discord": {
+      "label": "Discord Rich Presence",
+      "description": "現在のゲームをDiscordに表示し、プライバシーと非アクティブ時の動作を設定します。",
+      "notes": "GSMのメイン設定に保存されます。"
+    },
+    "textProcessing": {
+      "label": "テキストのフィルターと置換",
+      "description": "フィルター、正規表現、置換ルールで入力テキストを整形します。",
+      "notes": "ログ記録またはオーバーレイ送信の前に適用されます。"
+    },
+    "anki": {
+      "label": "Anki",
+      "description": "AnkiConnect、ノートフィールド、更新、メディアの上書き動作を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "ankiConfirmation": {
+      "label": "Anki確認ダイアログ",
+      "description": "カード確認画面、自動承認タイマー、音声の設定を変更します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "ankiFieldGrouping": {
+      "label": "Ankiフィールドグループ化",
+      "description": "重複するAnkiノートへ新しいマイニング文脈を統合し、対象フィールドを選びます。",
+      "notes": "同じノートタイプで完全一致の単語が見つかった場合に使用します。"
+    },
+    "ankiTags": {
+      "label": "Ankiタグ",
+      "description": "マイニングしたカードへカスタム、ゲーム、親、音声なしタグを追加します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "screenshot": {
+      "label": "スクリーンショット",
+      "description": "スクリーンショットの形式、タイミング、アニメーションを設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "audio": {
+      "label": "音声",
+      "description": "音声の抽出、形式、再エンコード、パス、外部編集を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "voiceDetection": {
+      "label": "音声検出（VAD）",
+      "description": "音声検出モデルと、トリミング、プリロール、フォールバック、推論動作を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "hotkeys": {
+      "label": "GSMメインホットキー",
+      "description": "テキスト入力、対象ウィンドウの音声、再生、スキャン、スクリーンショットのグローバルショートカットを割り当てます。",
+      "notes": "オーバーレイの割り当てとは別の、デスクトップ全体で使うGSMショートカットです。"
+    },
+    "obs": {
+      "label": "OBS",
+      "description": "OBSゲームキャプチャ、録画、関連するキャプチャ動作。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "ai": {
+      "label": "AIと翻訳",
+      "description": "クラウドとローカルのAIプロバイダー、モデル、APIキー、翻訳出力を設定します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "aiPrompts": {
+      "label": "AI翻訳プロンプト",
+      "description": "翻訳と会話文脈に使う定型およびカスタム指示を編集します。",
+      "notes": "GSMプロファイルごとに保存されます。"
+    },
+    "gsmCloud": {
+      "label": "GSM Cloud",
+      "description": "GSM Cloud の認証と翻訳モデルを設定します。",
+      "notes": "GSM Cloudのプレビュー機能が利用できない場合、このタブは非表示になります。"
+    },
+    "gsmOverlayCapture": {
+      "label": "オーバーレイのキャプチャ",
+      "description": "OCR エンジン、キャプチャ範囲、読み取り結果の結合方法を設定します。",
+      "notes": "オーバーレイ設定のキャプチャタブで変更できます。"
+    },
+    "advanced": {
+      "label": "詳細設定",
+      "description": "ネットワークポート、キャプチャ、ポーリングを設定します。",
+      "notes": "ほとんどのユーザーには頻繁に必要ありません。"
+    },
+    "experimental": {
+      "label": "実験的なゲーム一時停止",
+      "description": "オーバーレイ、テキストフィード、ゲームパッド操作中にアクティブなゲームを一時停止・再開します。",
+      "notes": "実験的機能です。実行ファイルの安全ルールが適用されます。"
+    },
+    "tokenization": {
+      "label": "トークン化",
+      "description": "取り込んだ行を単語頻度と漢字頻度の機能向けにトークン化します。",
+      "notes": "実験的機能で、CPU、メモリ、ディスクを多く使用する場合があります。"
+    },
+    "profiles": {
+      "label": "プロファイル",
+      "description": "GSMプロファイルの作成、コピー、削除、切替。",
+      "notes": "プロファイルはゲームごとに異なるセットアップを保存します。"
+    },
+    "overlayDisplay": {
+      "label": "オーバーレイの表示、操作、ホットキー",
+      "description": "Push to Show、表示状態、起動動作、ウィンドウフォーカス、オフセット、ショートカットを設定します。",
+      "notes": "オーバーレイウィンドウ自体に保存されます。"
+    },
+    "overlayReadingStats": {
+      "label": "オーバーレイ読書統計とポモドーロ",
+      "description": "セッション指標、目標、インジケーター、レイアウト、ポモドーロ時間を選択します。",
+      "notes": "オーバーレイ設定の「読書、統計、Jiten」にあります。"
+    },
+    "overlayFuriganaTokenization": {
+      "label": "ふりがな、ピンイン、トークン化",
+      "description": "読みの表示を整え、Sudachi、Yomitan、Jiten、JPDBのトークナイザーを選択します。",
+      "notes": "オーバーレイ設定の「読書、統計、Jiten」にあります。"
+    },
+    "overlayTranslation": {
+      "label": "オーバーレイの翻訳とリーダーツール",
+      "description": "翻訳リクエスト、リーダーツール、Yomitan、テキストフィードオプション。",
+      "notes": "オーバーレイウィンドウ自体に保存されます。"
+    },
+    "overlayOcr": {
+      "label": "オーバーレイOCRとキャプチャ",
+      "description": "OCRエンジン、モニター、領域、拡大率、スキャン間隔、結果処理を選択します。",
+      "notes": "オーバーレイ設定の「キャプチャ / OCR」にあります。"
+    },
+    "overlayGamepad": {
+      "label": "オーバーレイのゲームパッドナビゲーション",
+      "description": "コントローラーナビゲーション、トークナイザーバックエンド、キーボード切替、入力テスト。",
+      "notes": "オーバーレイウィンドウ自体に保存されます。"
+    },
+    "overlayProfilesSystem": {
+      "label": "オーバーレイのプロファイルとシステム",
+      "description": "プロファイル別のオーバーレイ設定を使い、プラットフォーム固有の動作を確認または上書きします。",
+      "notes": "オーバーレイ設定の「システム」にあります。"
+    }
+  }
+}

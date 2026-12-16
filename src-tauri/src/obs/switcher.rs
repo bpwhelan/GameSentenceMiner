@@ -49,21 +49,24 @@ fn executable(raw: &str) -> String {
         .trim()
         .to_lowercase()
 }
-fn validate(pattern: &str) -> Result<regress::Regex, String> {
+fn validate(pattern: &str) -> Result<fancy_regex::Regex, String> {
     if pattern.trim().is_empty() {
         return Err("A window title regular expression is required".into());
     }
     if pattern.len() > 4096 {
         return Err("The window title regular expression is too long".into());
     }
-    regress::Regex::with_flags(pattern, "i").map_err(err)
+    fancy_regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .map_err(err)
 }
 pub(super) fn matches(rule: &Value, foreground: &Value) -> Value {
     let regex = match validate(text(rule, "titlePattern")) {
         Ok(r) => r,
         Err(error) => return json!({"matched":false,"executableVerified":false,"error":error}),
     };
-    if rule["enabled"] != true || regex.find(text(foreground, "title")).is_none() {
+    if rule["enabled"] != true || !regex.is_match(text(foreground, "title")).unwrap_or(false) {
         return json!({"matched":false,"executableVerified":false});
     }
     let needed = executable(text(rule, "executableName"));

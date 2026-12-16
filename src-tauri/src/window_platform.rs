@@ -19,7 +19,7 @@ pub fn is_capture_target_focused(id: u64) -> bool {
     unsafe { GetForegroundWindow().0 as usize as u64 == id }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn is_capture_target_focused(id: u64) -> bool {
     if is_wayland_session() {
         return false;
@@ -31,6 +31,85 @@ pub fn is_capture_target_focused(id: u64) -> bool {
                 && window.is_focused().unwrap_or(false)
         })
     })
+}
+
+#[cfg(target_os = "macos")]
+fn macos_frontmost_pid() -> Option<u32> {
+    let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    u32::try_from(app.processIdentifier()).ok().filter(|&pid| pid != 0)
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_capture_pid_focused(pid: u32) -> bool {
+    pid != 0 && macos_frontmost_pid() == Some(pid)
+}
+
+#[cfg(not(target_os = "macos"))]
+#[allow(dead_code)]
+pub fn is_capture_pid_focused(_pid: u32) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_capture_target_focused(id: u64) -> bool {
+    use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString};
+    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption};
+    use std::ffi::c_void;
+
+    let Some(frontmost_pid) = macos_frontmost_pid() else {
+        return false;
+    };
+    let Some(windows) = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        0,
+    ) else {
+        return false;
+    };
+    let id_key = CFString::from_str("kCGWindowNumber");
+    let pid_key = CFString::from_str("kCGWindowOwnerPID");
+    let count = windows.count();
+    for index in 0..count {
+        let dict_ptr = unsafe { windows.value_at_index(index) } as *const CFDictionary;
+        if dict_ptr.is_null() {
+            continue;
+        }
+        let dict = unsafe { &*dict_ptr };
+        let read_i32 = |key: &CFString| -> Option<i32> {
+            let value_ptr = unsafe { dict.value((key as *const CFString).cast()) } as *const CFNumber;
+            if value_ptr.is_null() {
+                return None;
+            }
+            let mut value = 0i32;
+            let ok = unsafe {
+                (*value_ptr).value(CFNumberType::IntType, (&mut value as *mut i32).cast::<c_void>())
+            };
+            ok.then_some(value)
+        };
+        let Some(window_number) = read_i32(id_key.as_ref()).and_then(|v| u32::try_from(v).ok())
+        else {
+            continue;
+        };
+        if u64::from(window_number) == id {
+            return read_i32(pid_key.as_ref())
+                .and_then(|v| u32::try_from(v).ok())
+                .is_some_and(|owner_pid| owner_pid == frontmost_pid);
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn activate_pid(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+        .is_some_and(|app| {
+            app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty())
+        })
 }
 
 pub fn is_foreground_window(window: &WebviewWindow) -> bool {
@@ -297,10 +376,23 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
         "showWithoutActivating" => native.orderFrontRegardless(),
         "opacity" => native.setAlphaValue(value.as_f64().ok_or("Opacity must be a number")?.clamp(0.0, 1.0)),
         "ignoreCursor" => native.setIgnoresMouseEvents(value["ignore"].as_bool().unwrap_or(false)),
-        "focus" => { window.set_focus().map_err(|e| e.to_string())?; },
+        "focus" => {
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
+            }
+            native.makeKeyAndOrderFront(None);
+            let webview: &tauri::Webview = window.as_ref();
+            let _ = webview.set_focus();
+        }
         "blur" => native.resignKeyWindow(),
         "moveTop" => native.orderFrontRegardless(),
-        "frameless" => {},
+        "frameless" => {
+            native.setLevel(objc2_app_kit::NSScreenSaverWindowLevel);
+            native.setCollectionBehavior(
+                objc2_app_kit::NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | objc2_app_kit::NSWindowCollectionBehavior::FullScreenAuxiliary,
+            );
+        }
         _ => return Err(format!("Window operation is unavailable on macOS: {action}")),
     }
     Ok(())

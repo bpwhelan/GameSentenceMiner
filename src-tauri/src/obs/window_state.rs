@@ -204,6 +204,17 @@ struct CoveringWindow {
     coverage_rule: Option<&'static str>,
 }
 
+fn is_ignored_window_class(class: &str) -> bool {
+    // Taskbar hover thumbnail flyouts can span the monitor width above the taskbar without
+    // representing a normal covering app window; exclude the class rather than explorer.exe.
+    class.eq_ignore_ascii_case("TaskListThumbnailWnd")
+        || class.starts_with("Window_Magpie_")
+        || class.starts_with("Magpie_")
+        || (class.contains("Qt5") && class.contains("QWindowIcon"))
+        || class.contains("CEF-OSC-WIDGET")
+        || (class.contains("HwndWrapper") && class.contains("[JL;"))
+}
+
 fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<CoveringWindow> {
     let style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     let passthrough = WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0;
@@ -213,13 +224,7 @@ fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<Coveri
     let mut buf = [0u16; 256];
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     let class = String::from_utf16_lossy(&buf[..n as usize]);
-    if exclusions.ignores_class(&class)
-        || class.starts_with("Window_Magpie_")
-        || class.starts_with("Magpie_")
-        || (class.contains("Qt5") && class.contains("QWindowIcon"))
-        || class.contains("CEF-OSC-WIDGET")
-        || (class.contains("HwndWrapper") && class.contains("[JL;"))
-    {
+    if exclusions.ignores_class(&class) || is_ignored_window_class(&class) {
         return None;
     }
     let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
@@ -1017,6 +1022,17 @@ mod tests {
             assert!(exclusions.ignores_class(crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL));
             assert!(!exclusions.ignores_class("Chrome_WidgetWin_1"));
         }
+    }
+
+    #[test]
+    fn taskbar_thumbnail_window_class_is_excluded_without_ignoring_explorer() {
+        assert!(super::is_ignored_window_class("TaskListThumbnailWnd"));
+        assert!(super::is_ignored_window_class("tasklistthumbnailwnd"));
+        assert!(!super::is_ignored_window_class("CabinetWClass"));
+        assert!(!is_overlay_process(
+            "CabinetWClass",
+            Path::new(r"C:\Windows\explorer.exe")
+        ));
     }
 
     #[test]

@@ -1,0 +1,112 @@
+{
+  "ok": "确定",
+  "close": "关闭",
+  "cancel": "取消",
+  "preview": {
+    "title": "假名过滤可视化预览",
+    "unified": "合并视图",
+    "screenshot": "OCR 源截图",
+    "loading": "正在加载 OCR 数据…",
+    "sensitivity": "假名过滤灵敏度：",
+    "pixels": "{value} px",
+    "switch": "切换视图（{mode}）"
+  },
+  "anki": {
+    "title": "配置推荐的 Anki 卡片",
+    "instructions": "请打开已启用 AnkiConnect 的 Anki，选择一种卡片类型和用于存放新卡片的牌组。GSM 会从官方发布下载缺失的笔记类型并打开 Anki 的导入界面。模板包可能包含示例卡片；已存在的笔记类型将被直接复用。",
+    "cardType": "卡片类型",
+    "deck": "牌组",
+    "check": "检查 Anki / 刷新牌组",
+    "guide": "官方设置指南",
+    "configure": "在运行中的 GSM 叠加层中配置 Yomitan",
+    "details": "GSM 将启用 Anki 更新，并将以下字段应用到当前 GSM 配置文件。句子、音频、图片和注音字段使用覆盖模式。你的捕获偏好将被保留。不支持的可选映射将被清除。AI 输出会在可用时使用翻译字段。字段分组仅对 Kiku 保留。",
+    "yomitanDetails": "Yomitan 将获得一个独立的 GSM 配置文件，其中包含你当前的词典、所选牌组以及这些字段。你之前的配置文件会被保留。浏览器版 Yomitan 可以参照字段表手动配置。释义将使用你已启用的词典。",
+    "gsmSetting": "GSM 设置",
+    "ankiField": "Anki 字段",
+    "yomitanValue": "Yomitan 值",
+    "copy": "复制 Yomitan 字段表",
+    "install": "安装并配置",
+    "finish": "完成配置",
+    "again": "重新应用设置",
+    "tabs": {
+      "gsm": "GSM 字段",
+      "yomitan": "Yomitan 字段"
+    },
+    "fields": {
+      "word": "单词",
+      "sentence": "句子",
+      "sentence_audio": "句子音频",
+      "picture": "截图",
+      "sentence_furigana": "句子注音",
+      "game_name": "游戏 / 来源名称"
+    },
+    "description": {
+      "lapis": "轻量级卡片，支持词典切换、音调高低和词频信息。",
+      "kiku": "支持关联词条和字段分组的交互式卡片。需要 Anki 25.09 或更高版本。可选的 Kiku Note Manager 插件可启用 Kanji Web 缓存。",
+      "senren": "可高度自定义的卡片，支持词典切换、音调高低和显示偏好设置。"
+    },
+    "status": {
+      "prompt": "请点击“检查 Anki”以确认连接，或在下方开始配置。",
+      "checking": "正在检查 AnkiConnect…",
+      "connected": "已连接到 Anki。请选择卡片类型和牌组，然后开始配置。",
+      "preparing": "正在检查笔记类型并准备其官方模板包…",
+      "checkingImport": "正在检查已导入的笔记类型…",
+      "configuringYomitan": "GSM 设置已保存。正在配置叠加层的 Yomitan 配置文件…",
+      "pending": "模板包已下载，且 Anki 的导入界面已打开。请在 Anki 中完成导入，然后在此点击“完成配置”。GSM 设置尚未更改。",
+      "saved": "{model} 已就绪，GSM 设置已保存。如果你使用浏览器版 Yomitan 制卡，请参考 Yomitan 字段表。",
+      "complete": "配置完成。GSM 设置已保存，并已选中 Yomitan 配置文件“{profile}”。新卡片将使用你选择的牌组和字段。",
+      "yomitanError": "GSM 设置已保存，但 Yomitan 仍需配置。{error}",
+      "error": "{error}",
+      "copied": "已复制。请在浏览器版 Yomitan 中进入 Anki → 配置 Anki 闪卡，选择对应的牌组和笔记类型，然后将每个值复制到对应字段。"
+    }
+  },
+  "area": {
+    "overlayTitle": "叠加层 OCR 区域 · {scene}",
+    "overlayInclude": "包含",
+    "overlayHelp": "拖动鼠标可选择要在叠加层显示文本的区域。按住 Shift 拖动可排除区域。如果仅设置排除区域，叠加层会读取画面的其余部分。右键点击方框可将其删除。编辑完成后请保存。",
+    "title": "OCR 区域选择器",
+    "addTitle": "OCR — 添加新区域",
+    "singleHint": "绘制一个方框即可保存并关闭",
+    "undo": "↶ 撤销",
+    "redo": "↷ 重做",
+    "all": "▣ 全屏",
+    "refresh": "⟳ 刷新",
+    "help": "ℹ 帮助",
+    "autoSend": "🔴 自动发送",
+    "autoRefresh": "🔄 自动刷新",
+    "save": "💾 保存并退出",
+    "autoSendTip": "不关闭此窗口，将每次框选更改直接应用到运行中的 OCR",
+    "autoRefreshTip": "保持预览图像实时更新。关闭后可在编辑时冻结画面。",
+    "capturing": "正在捕获截图…",
+    "retry": "重试",
+    "delete": "删除 #{number}（{type}）",
+    "toggleInstructions": "显示/隐藏操作说明",
+    "quit": "❌ 不保存并退出",
+    "tips": {
+      "normal": "自动 OCR 会读取这个区域内的对话。请框住游戏的对话框。",
+      "exclusion": "忽略中心落在框内的文字行。可用来排除说话人姓名或界面标签。",
+      "secondary": "使用菜单 OCR 快捷键读取这个区域。适合菜单和对话选项。",
+      "exclusive": "当一行文字完全落在框内时，自动 OCR 只保留专属区域内的文字行。适合读取叠在对话框上的选项。",
+      "blackHole": "当识别到的文字与这个区域重叠时，丢弃本次识别的全部结果。可框住暂停画面或菜单标题。"
+    },
+    "modes": {
+      "normal": "常规",
+      "exclusion": "排除",
+      "secondary": "次要",
+      "exclusive": "专属",
+      "blackHole": "黑洞"
+    },
+    "draw": {
+      "normal": "绘制常规捕获区域",
+      "exclusion": "绘制排除区域",
+      "secondary": "绘制次要（菜单）区域",
+      "exclusive": "绘制专属自动 OCR 区域",
+      "blackHole": "绘制黑洞区域"
+    },
+    "instructions": {
+      "standard": "操作说明：\n• 左键拖动：创建捕获区域（绿色）\n• Shift + 左键拖动：创建排除区域（橙色）\n• Ctrl + 左键拖动：创建次要区域（紫色）\n• Alt + 左键拖动：创建专属自动 OCR 区域（青色）\n• Ctrl + Alt + 左键拖动：创建黑洞区域（黑色）\n• Ctrl + A：选择整个屏幕（绿色）\n• 右键点击方框：将其删除\n   （若有重叠，可选择要删除的方框）\n• 右键点击空白处：打开菜单\n\n保存方式（无需键盘！）：\n• 双击空白处\n• 点击鼠标中键\n• 长按空白处（1 秒）\n• 按 Ctrl + S 或使用控制面板",
+      "single": "添加新区域：\n• 绘制一个方框即可保存并关闭\n• 现有区域将被保留\n• 常规（绿色）：自动 OCR\n• 次要（紫色）：菜单 OCR 快捷键\n• Ctrl + 拖动：绘制次要区域\n• 可在工具栏选择其他区域类型\n• Esc：不保存并取消",
+      "monitor": "主区域选择模式（显示器 {monitor}）：\n• 左键拖动：创建选择区域\n• Ctrl + A：选择整个屏幕\n• 右键点击方框：将其删除\n   （若有重叠，可选择要删除的方框）\n• 修饰键（Shift/Ctrl）已禁用\n\n保存方式：\n• 双击空白处\n• 点击鼠标中键\n• 按 Ctrl + S 或使用控制面板"
+    }
+  }
+}

@@ -16,6 +16,7 @@ mod browser_extensions;
 #[cfg(windows)]
 mod jiten_webview;
 mod capture_windows;
+mod clipboard;
 mod commands;
 mod desktop_changelog;
 mod desktop_log;
@@ -46,6 +47,7 @@ mod screenshot_selector;
 mod anki_cards;
 mod text_correlation;
 mod text_intake;
+mod i18n;
 mod anki_connect;
 mod anki_edit;
 mod anki_group;
@@ -279,24 +281,19 @@ async fn desktop_clipboard(
     text: Option<String>,
     token: String,
     window: tauri::WebviewWindow,
-    app: tauri::AppHandle,
     desktop: State<'_, desktop_state::DesktopState>,
 ) -> Result<Value, String> {
-    use tauri_plugin_clipboard_manager::ClipboardExt;
     desktop.authorize(&window, &token)?;
     if matches!(
         desktop.window_scope(window.label()).as_deref(),
-        Some("remote" | "vn-guide")
+        Some("remote" | "vn-guide" | "textfeed")
     ) {
         return Err("This window cannot access the clipboard".into());
     }
     match operation.as_str() {
         "read-image" => {
             use base64::Engine;
-            let image = app.clipboard().read_image().map_err(|e| e.to_string())?;
-            let pixels =
-                image::RgbaImage::from_raw(image.width(), image.height(), image.rgba().to_vec())
-                    .ok_or("Invalid clipboard image")?;
+            let pixels = clipboard::read_image()?;
             let mut buffer = std::io::Cursor::new(Vec::new());
             image::DynamicImage::ImageRgba8(pixels)
                 .write_to(&mut buffer, image::ImageFormat::Png)
@@ -306,16 +303,8 @@ async fn desktop_clipboard(
                 base64::engine::general_purpose::STANDARD.encode(buffer.into_inner())
             )))
         }
-        "read" => app
-            .clipboard()
-            .read_text()
-            .map(Value::String)
-            .map_err(|e| e.to_string()),
-        "write" => app
-            .clipboard()
-            .write_text(text.unwrap_or_default())
-            .map(|_| Value::Null)
-            .map_err(|e| e.to_string()),
+        "read" => clipboard::read_text().map(Value::String),
+        "write" => clipboard::write_text(text.unwrap_or_default()).map(|_| Value::Null),
         _ => Err("Invalid clipboard operation".into()),
     }
 }
@@ -463,6 +452,7 @@ fn main() {
             .push_str(&format!(".profile{hash:x}"));
     }
     let assets = Arc::new(assets::Assets::default());
+    gsm_packages::downloads::ensure_tls_provider();
     let protocol_assets = assets.clone();
     let yomitan_assets = assets.clone();
     let owotan_assets = assets.clone();
@@ -491,9 +481,11 @@ fn main() {
                 .build(),
         );
     }
+    #[cfg(not(windows))]
+    {
+        builder = builder.plugin(tauri_plugin_notification::init());
+    }
     let application = builder
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("gsm", move |_context, request| {
             protocol_assets.response(request)
@@ -521,17 +513,20 @@ fn main() {
             jiten_assets.response(request)
         })
         .setup(move |app| {
-            use tauri_plugin_notification::NotificationExt;
-            let handle = app.handle().clone();
-            app.notification().on_action(move |action| {
-                if let Some(notification) = action.notification() {
-                    app_lifecycle::on_notification_action(
-                        &handle,
-                        i64::from(notification.id()),
-                        action.action_id(),
-                    );
-                }
-            })?;
+            #[cfg(not(windows))]
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let handle = app.handle().clone();
+                app.notification().on_action(move |action| {
+                    if let Some(notification) = action.notification() {
+                        app_lifecycle::on_notification_action(
+                            &handle,
+                            i64::from(notification.id()),
+                            action.action_id(),
+                        );
+                    }
+                })?;
+            }
             let root = match app_root_override() {
                 Some(root) => root,
                 None => app.path().resource_dir()?.join("app"),
@@ -620,6 +615,7 @@ fn main() {
                 .unwrap_or(false);
             let pkg_version = app.package_info().version.to_string();
             let active_dir = paths.active.clone();
+            i18n::init_from_preferences(&active_dir);
             app.manage(settings::Settings { paths });
             let desktop_state = desktop_state::DesktopState::with_runtime(
                 root.clone(),
@@ -760,6 +756,7 @@ fn main() {
             }
             app.state::<runtime::Runtime>().shutdown();
             app.state::<install_session::InstallSessions>().shutdown();
+            clipboard::cleanup();
         }
         _ => {}
     });
@@ -824,4 +821,10 @@ fn main() {
         }
     }
     std::process::exit(code);
+}
+
+#[cfg(test)]
+pub(crate) fn test_http_client() -> reqwest::Client {
+    gsm_packages::downloads::ensure_tls_provider();
+    reqwest::Client::new()
 }

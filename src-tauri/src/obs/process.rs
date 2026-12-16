@@ -212,7 +212,19 @@ pub fn find(
         Ok(remembered.filter(|pid| image_path(*pid).is_some_and(|p| same_path(&p, executable))))
     }
 }
-pub fn start(executable: &Path, args: &[String]) -> Result<u32, String> {
+#[derive(Clone, Debug)]
+pub struct StartedProcess {
+    pub pid: u32,
+    exited: Arc<AtomicBool>,
+}
+
+impl StartedProcess {
+    pub fn is_alive(&self) -> bool {
+        !self.exited.load(Ordering::Acquire)
+    }
+}
+
+pub fn start(executable: &Path, args: &[String]) -> Result<StartedProcess, String> {
     let mut command = gsm_process::host_command(executable);
     command
         .args(args)
@@ -229,10 +241,13 @@ pub fn start(executable: &Path, args: &[String]) -> Result<u32, String> {
     }
     let mut child = command.spawn().map_err(err)?;
     let pid = child.id();
+    let exited = Arc::new(AtomicBool::new(false));
+    let exited_reaper = exited.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
+        exited_reaper.store(true, Ordering::Release);
     });
-    Ok(pid)
+    Ok(StartedProcess { pid, exited })
 }
 #[cfg(windows)]
 fn windows_for_pid(pid: u32) -> Vec<windows::Win32::Foundation::HWND> {

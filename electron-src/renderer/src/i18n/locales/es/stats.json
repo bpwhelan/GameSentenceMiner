@@ -1,0 +1,137 @@
+{
+  "loading": "Cargando estadísticas…",
+  "waiting": "Esperando a que se carguen las estadísticas de GSM…",
+  "stale": "No se pudieron actualizar las estadísticas. Se muestran los últimos datos cargados mientras GSM sigue intentándolo.",
+  "toolbar": {
+    "view": "Vista de estadísticas",
+    "desktop": "Escritorio",
+    "web": "Aplicación web",
+    "temporary": "Se muestra hasta que salgas de esta pestaña.",
+    "makeDefault": "Establecer como predeterminada",
+    "refresh": "Actualizar estadísticas",
+    "openBrowser": "Abrir en el navegador"
+  },
+  "settings": {
+    "title": "Ajustes de estadísticas",
+    "defaultView": "Abrir la pestaña Estadísticas con",
+    "desktopOption": "Estadísticas de escritorio",
+    "desktopHint": "Resumen integrado, mapa de calor y estadísticas de lectura",
+    "webOption": "Aplicación web",
+    "webHint": "La aplicación web completa de estadísticas dentro de esta pestaña",
+    "webPage": "Página de la aplicación web"
+  },
+  "duration": {
+    "minutes": "{m}m",
+    "hours": "{h}h",
+    "hoursMinutes": "{h}h {m}m"
+  },
+  "units": {
+    "perHour": "{value}/h",
+    "characters": "{value} caracteres"
+  },
+  "game": {
+    "current": "Leyendo ahora",
+    "lastPlayed": "Último jugado",
+    "none": "Aún no hay juegos. Empieza a leer y tu juego actual aparecerá aquí.",
+    "unknown": "Juego desconocido",
+    "completed": "Completado",
+    "completion": "Progreso",
+    "completionValue": "{percent}% · {read} / {total}",
+    "characters": "Caracteres",
+    "time": "Tiempo de lectura",
+    "speed": "Velocidad",
+    "cards": "Tarjetas minadas",
+    "started": "Iniciado",
+    "lastRead": "Última lectura",
+    "showMore": "Mostrar más",
+    "showLess": "Mostrar menos",
+    "recent": "Últimos 30 días"
+  },
+  "today": {
+    "title": "Hoy",
+    "characters": "Caracteres",
+    "time": "Tiempo",
+    "speed": "Velocidad",
+    "sessions": "Sesiones"
+  },
+  "heatmap": {
+    "label": "Actividad de lectura",
+    "dayStreak": "días de racha",
+    "longest": "Más larga",
+    "days": "{count} días",
+    "daysRead": "Días leídos",
+    "metric": "Medida",
+    "pastYear": "Último año",
+    "older": "Anterior",
+    "newer": "Siguiente",
+    "summaryPast": "{count} días leídos en las últimas {weeks} semanas",
+    "summaryYear": "{count} días leídos en {year}",
+    "less": "Menos",
+    "more": "Más",
+    "cellTitle": "{date}: {chars} caracteres · {time}",
+    "cellEmpty": "{date}: sin lectura"
+  },
+  "metric": {
+    "characters": "Caracteres",
+    "time": "Tiempo"
+  },
+  "range": {
+    "label": "Intervalo de fechas",
+    "groupCalendar": "Calendario",
+    "groupRolling": "Relativo",
+    "today": "Hoy",
+    "thisWeek": "Esta semana",
+    "thisMonth": "Este mes",
+    "thisYear": "Este año",
+    "week": "Últimos 7 días",
+    "month": "Últimos 30 días",
+    "year": "Últimos 365 días",
+    "all": "Todo el tiempo",
+    "custom": "Elegir fechas",
+    "customOption": "Intervalo personalizado",
+    "from": "Desde",
+    "to": "Hasta",
+    "titleToday": "Hoy",
+    "titleThisWeek": "Esta semana",
+    "titleThisMonth": "Este mes",
+    "titleThisYear": "Este año",
+    "titleWeek": "Los últimos 7 días",
+    "titleMonth": "Los últimos 30 días",
+    "titleYear": "Los últimos 365 días",
+    "titleAll": "Todo el tiempo",
+    "titleCustom": "{start} – {end}",
+    "empty": "No hay lectura registrada en este período.",
+    "breakdownError": "No se pudo cargar este desglose."
+  },
+  "cards": {
+    "characters": "Caracteres",
+    "time": "Tiempo de lectura",
+    "speed": "Velocidad",
+    "speedSub": "caracteres por hora",
+    "daysRead": "Días leídos",
+    "daysReadSub": "de {total} días",
+    "perReadDay": "{value} al día en días de lectura"
+  },
+  "charts": {
+    "perDay": "por día",
+    "perWeek": "por semana",
+    "perMonth": "por mes",
+    "speed": "Velocidad",
+    "speedOverall": "{value}/h en total",
+    "timeOfDay": "Hora del día",
+    "mostlyAround": "Principalmente alrededor de {hour}",
+    "noHourly": "Aún no hay datos por hora del día para este período.",
+    "today": "Hoy",
+    "barTitle": "{label}: {value}"
+  },
+  "games": {
+    "title": "Juegos",
+    "count": "{count} juegos",
+    "empty": "No se leyeron juegos en este período.",
+    "game": "Juego",
+    "characters": "Caracteres",
+    "time": "Tiempo",
+    "speed": "Velocidad",
+    "lastRead": "Última lectura"
+  }
+}

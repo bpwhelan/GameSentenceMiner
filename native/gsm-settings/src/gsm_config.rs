@@ -378,6 +378,7 @@ pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Pa
         "iconStyle": read_string(&doc, "iconStyle", "gsm"),
         "locale": doc.get("locale").and_then(Value::as_str).unwrap_or("en"),
         "theme": read_string(&doc, "theme", "gsm-dark"),
+        "showTitlebarThemeButton": read_bool(&doc, "showTitlebarThemeButton", true),
         "seasonalEffectsDisabled": read_bool(&doc, "seasonalEffectsDisabled", false),
         "consoleMode": console_mode,
         "setupWizardVersion": setup_wizard_version,
@@ -513,6 +514,7 @@ mod tests {
         assert_eq!(snap["singlePort"], json!(7275));
         assert_eq!(snap["locale"], json!("en"));
         assert_eq!(snap["theme"], json!("gsm-dark"));
+        assert_eq!(snap["showTitlebarThemeButton"], json!(true));
         assert_eq!(snap["iconStyle"], json!("gsm"));
         assert_eq!(snap["databaseBackupEnabled"], json!(true));
         assert_eq!(snap["databaseBackupRetentionCount"], json!(2));

@@ -28,7 +28,7 @@ pub async fn open_text_feed(app: &AppHandle) -> Result<(), String> {
     let config = paths_for(app).active.join("config.json");
     let port = app.state::<std::sync::Arc<crate::mining::MiningService>>().bound_gateway_port()
         .unwrap_or_else(|| gsm_settings::gsm_config::get_configured_single_port(&config));
-    tauri::async_runtime::spawn_blocking(move || crate::native::shell_open_external(&format!("http://localhost:{port}")))
+    tauri::async_runtime::spawn_blocking(move || crate::native::shell_open_external(&format!("http://localhost:{port}/textfeed")))
         .await.map_err(|e| e.to_string())?
 }
 

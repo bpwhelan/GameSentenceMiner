@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "Home",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "Text Processing",
+    "stats": "Stats",
+    "gameSettings": "Game Automation",
+    "settings": "Settings",
+    "python": "Python",
+    "logs": "Logs"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "Support GSM"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors (Preferred)",
+    "kofi": "Ko-fi",
+    "githubStar": "Star on GitHub (Free)"
+  },
+  "titlebar": {
+    "cycleTheme": "Switch theme to {theme}",
+    "menu": "App menu",
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close",
+    "minimizeToTray": "Minimize to tray",
+    "exitGsm": "Exit GSM",
+    "updateGsm": "Update GSM",
+    "openFolder": "Open GSM Folder",
+    "restartAsAdmin": "Restart as Admin",
+    "docs": "Open Documentation",
+    "whatsChanged": "What's Changed",
+    "exportDebug": "Export Debug Package",
+    "devPreviewUpdate": "Preview Update Changelog",
+    "devClearPreview": "Clear Update Preview",
+    "devReload": "Reload UI",
+    "devtools": "Toggle Developer Tools",
+    "quit": "Quit"
+  },
+  "closePrompt": {
+    "title": "Keep GSM running in the system tray?",
+    "description": "GSM stays in the background for text capture, overlay, and mining. You can reopen or exit anytime from the system tray icon.",
+    "remember": "Remember my choice",
+    "changeLater": "You can change this anytime in Settings.",
+    "minimizeToTray": "Minimize to Tray",
+    "exitGsm": "Exit GSM",
+    "cancel": "Cancel"
+  },
+  "update": {
+    "available": "Update Available",
+    "previewDescription": "Development preview using the latest online release notes. Installation is disabled.",
+    "availableVersion": "Update available: {version}",
+    "title": "Update to {version}",
+    "restartDescription": "GSM will download the update and restart to install it.",
+    "install": "Update and Restart",
+    "notNow": "Not Now",
+    "installing": "Updating…",
+    "installingDescription": "Downloading the update. GSM will restart when it is ready.",
+    "installFailed": "The update could not be installed. Try again or choose Not Now.",
+    "notesUnavailable": "Release notes could not be loaded. You can retry or download the update now.",
+    "changed": "The available update has changed. Close this dialog and reopen it to review the latest release.",
+    "downloadDescription": "Download the update in the background while you keep using GSM, then restart whenever you're ready.",
+    "download": "Download Update",
+    "downloading": "Downloading…",
+    "downloadingShort": "Downloading {percent}%",
+    "downloadingProgress": "Downloading… {percent}%",
+    "downloadingTitle": "Downloading update…",
+    "downloadingDescription": "You can close this window and keep using GSM while the update downloads.",
+    "downloadingTooltip": "Downloading update {version}… Click to view progress.",
+    "hideInBackground": "Continue in Background",
+    "readyTitle": "Update ready to install",
+    "readyDescription": "Version {version} is downloaded and verified. Restart GSM now to apply it immediately.",
+    "readyTooltip": "Update {version} is downloaded and ready. Click to restart and install.",
+    "restartToUpdate": "Restart to Update",
+    "restarting": "Restarting…",
+    "restartingTitle": "Restarting to update…",
+    "restartingDescription": "Closing GSM services and launching the installer…",
+    "downloadFailed": "The update could not be downloaded. Check your connection and try again."
+  },
+  "stats": {
+    "loading": "Waiting for GSM stats to load..."
+  },
+  "console": {
+    "openLogsFolder": "Open Logs Folder",
+    "openLogsFolderTooltip": "Open logs folder",
+    "modeSimple": "Mode: Simple",
+    "modeAdvanced": "Mode: Advanced",
+    "modeSimpleTooltip": "Switch to Advanced logs (shows basic + background logs)",
+    "modeAdvancedTooltip": "Switch to Simple logs (hides background logs)"
+  },
+  "python": {
+    "cancel": "Cancel",
+    "cuda": {
+      "title": "CUDA Installation",
+      "install": "Install CUDA GPU Support",
+      "uninstall": "Uninstall CUDA Support",
+      "installTitle": "Install CUDA GPU Support",
+      "installMessage": "Install CUDA GPU Support?",
+      "installDetail": "This installs onnxruntime-gpu for faster processing.\n\n- Requires additional storage\n- May not be compatible with all systems\n- Install at your own risk",
+      "installConfirm": "Install",
+      "installCancelled": "CUDA installation cancelled.",
+      "installing": "Installing CUDA GPU support...",
+      "uninstallTitle": "Uninstall CUDA GPU Support",
+      "uninstallMessage": "Uninstall CUDA GPU Support?",
+      "uninstallDetail": "This uninstalls onnxruntime-gpu and can fix GPU-related issues.",
+      "uninstallConfirm": "Uninstall",
+      "uninstallCancelled": "CUDA uninstallation cancelled.",
+      "uninstalling": "Uninstalling CUDA GPU support..."
+    },
+    "management": {
+      "title": "GSM Management",
+      "resetDeps": "Reset Python Dependencies",
+      "resetTitle": "Reset Python Dependencies",
+      "resetMessage": "Reset Python Dependencies?",
+      "resetDetail": "This runs \"uv sync\" and restores dependency versions from the lockfile.",
+      "resetConfirm": "Reset",
+      "resetCancelled": "Dependency reset cancelled.",
+      "resetting": "Resetting Python dependencies..."
+    },
+    "customPackage": {
+      "title": "Custom Package Installation",
+      "label": "Package Name",
+      "placeholder": "numpy, requests, etc.",
+      "installBtn": "Install Package",
+      "enterName": "Please enter a package name.",
+      "installing": "Installing package: {package}..."
+    },
+    "envInfo": {
+      "title": "Python Environment Info",
+      "version": "Python Version: {version}",
+      "path": "Python Path: {path}",
+      "pipVersion": "Pip Version: {version}",
+      "unknown": "Unknown",
+      "error": "Error loading",
+      "loading": "Loading...",
+      "refresh": "Refresh Info"
+    }
+  }
+}

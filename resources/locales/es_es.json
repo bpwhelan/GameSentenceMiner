@@ -21,16 +21,29 @@
         "ok": "OK",
         "run_function": "Ejecutar Función"
       },
+      "search": {
+        "placeholder": "Buscar en toda la configuración… (WIP)",
+        "matches": "{count} coincidencias",
+        "match": "1 coincidencia",
+        "no_results": "Ningún ajuste coincide con tu búsqueda."
+      },
       "tabs": {
         "session_review": {
           "open_on_card_queued": "Abrir la revisión en segundo plano al añadir una tarjeta a la cola",
           "title": "Revisión tras la sesión",
           "description": "Crea tarjetas sin interrupciones. GSM las actualiza durante la partida y guarda la repetición, el audio, las imágenes y el diálogo para editarlas al cerrar el juego. La cola se conserva tras reiniciar.",
           "enabled": "Revisar tarjetas Anki después de la sesión",
+          "enabled_tooltip": "Omite la confirmación inmediata, incluida su cuenta atrás. Las tarjetas se siguen guardando en Anki durante la partida. Al confirmar solo se modifican los campos que edites.",
           "open_on_game_close": "Abrir la revisión al cerrar el juego",
+          "max_future_context_lines": "Máximo de líneas de contexto posterior",
+          "max_future_context_lines_tooltip": "Guarda una repetición adicional tras este número de líneas de diálogo siguientes. Solo se usa si añades contexto posterior durante la revisión y se elimina al confirmar. 0 desactiva esta captura.",
+          "open_on_game_close_tooltip": "Usa la detección de juego o captura de GSM. Minimizar un juego supervisado no finaliza la sesión. También puedes abrir la cola manualmente.",
           "auto_advance": "Seleccionar la siguiente tarjeta al guardar",
+          "auto_advance_tooltip": "Pasa de inmediato a la siguiente revisión mientras esta tarjeta se guarda en segundo plano.",
           "delete_local_after_review": "Eliminar los archivos guardados al terminar",
+          "delete_local_after_review_tooltip": "Elimina la repetición y las copias multimedia de esta función tras guardar correctamente o quitar la tarjeta de la cola. Las tarjetas sin revisar nunca se eliminan automáticamente.",
           "cleanup_anki_media": "Eliminar de Anki los archivos multimedia reemplazados",
+          "cleanup_anki_media_tooltip": "Usa AnkiConnect para eliminar archivos multimedia de GSM solo cuando ninguna nota ni plantilla hace referencia a ellos. Si la limpieza falla, puede reintentarse desde la ventana de revisión.",
           "seconds_suffix": " segundos",
           "delay_seconds": "Espera tras cerrar el juego",
           "review_now": "Revisar las tarjetas pendientes",
@@ -106,6 +119,10 @@
             "label": "Abrir GSM Text Feed al Iniciar:",
             "tooltip": "Abrir la página del flujo de texto al iniciar GSM. Se desactiva mientras GSM se ejecuta como administrador para evitar iniciar el navegador con privilegios de administrador. Tu preferencia se conserva para los inicios normales.",
             "disabled_admin": "Desactivado mientras GSM se ejecuta como administrador."
+          },
+          "single_port": {
+            "label": "Puerto unificado de GSM:",
+            "tooltip": "Puerto principal usado tanto para las páginas web de GSM como para los endpoints WebSocket. Cambiarlo requiere reiniciar la aplicación."
           },
           "current_version": {
             "label": "Versión Actual:",
@@ -269,6 +286,10 @@
             "label": "URL de Anki:",
             "tooltip": "La URL para conectarse a su instancia de Anki."
           },
+          "api_key": {
+            "label": "Clave API (opcional):",
+            "tooltip": "Clave API opcional necesaria si apiKey está configurada en los ajustes del complemento AnkiConnect. Déjalo en blanco si AnkiConnect no la requiere."
+          },
           "sentence_field": {
             "label": "Campo de Oración:",
             "tooltip": "Campo en Anki para la oración principal."
@@ -296,6 +317,10 @@
           "video_field": {
             "label": "Campo de Video:",
             "tooltip": "Campo en Anki para videos asociados. Este será un video codificado en AV1 de la Línea de Voz Recortada por VAD, si no se encuentra voz, esto estará vacío. (OPCIONAL)"
+          },
+          "sentence_furigana_field": {
+            "label": "Furigana de la oración:",
+            "tooltip": "Campo en Anki para el furigana correspondiente a la oración."
           },
           "custom_tags": {
             "label": "Agregar Etiquetas:",
@@ -340,6 +365,30 @@
           "reuse_screenshot_for_same_selected_lines_different_mined_line": {
             "label": "Misma Selección, Línea Diferente: Reutilizar Captura:",
             "tooltip": "Al minar otra palabra de las mismas líneas seleccionadas pero desde una línea minada diferente, guardar una nueva repetición y reutilizar la captura de pantalla de la tarjeta anterior."
+          },
+          "field_grouping_enabled": {
+            "label": "Activar agrupación de campos:",
+            "tooltip": "Cuando se encuentra una palabra duplicada exacta en el mismo tipo de nota, ofrece combinar el nuevo contexto en una nota existente."
+          },
+          "field_grouping_overwrite": {
+            "label": "Sobrescribir en lugar de combinar (no Kiku):",
+            "tooltip": "Sobrescribe en lugar de combinar. Cuando está activado, cada campo agrupado se reemplaza por completo con el contenido de la nota recién minada en vez de combinarse con el original mediante el marcado data-group-id. Para tipos de nota que no son Kiku."
+          },
+          "field_grouping_auto_merge": {
+            "label": "Combinar automáticamente:",
+            "tooltip": "Combina en la coincidencia exacta más antigua usando los valores predeterminados configurados, sin abrir el diálogo de agrupación de campos."
+          },
+          "field_grouping_order": {
+            "label": "Orden predeterminado del nuevo contexto:",
+            "tooltip": "Preselecciona si el contexto recién combinado aparece al principio o al final del grupo."
+          },
+          "field_grouping_delete_duplicate": {
+            "label": "Eliminar duplicado de forma predeterminada:",
+            "tooltip": "Preselecciona la eliminación del duplicado recién creado una vez que su contexto se haya combinado correctamente."
+          },
+          "field_grouping_additional_fields": {
+            "label": "Campos agrupados adicionales:",
+            "tooltip": "Campos de texto separados por comas que se agruparán además de los campos configurados de oración, audio, captura de pantalla, furigana y traducción por IA."
           },
           "multi_overwrites_sentence": {
             "label": "Minería de Múltiples Líneas Sobrescribe Oración:",
@@ -400,6 +449,10 @@
             "label": "Forzar CPU:",
             "tooltip": "Incluso si CUDA está instalado, usar CPU para Whisper"
           },
+          "preload_vad_model": {
+            "label": "Precargar modelo VAD:",
+            "tooltip": "Carga el modelo VAD al iniciar en lugar de en el primer uso. Se comparte entre todos los perfiles."
+          },
           "use_tts_as_fallback": {
             "label": "Usar TTS como Respaldo:",
             "tooltip": "Usar Texto a Voz como respaldo cuando no se encuentra audio."
@@ -407,10 +460,6 @@
           "tts_url": {
             "label": "URL de TTS:",
             "tooltip": "URL para el servicio de Texto a Voz. Use $s como marcador de posición para el texto."
-          },
-          "use_vad_filter_for_whisper": {
-            "label": "Usar filtro VAD para Whisper:",
-            "tooltip": "Usar filtro VAD para mejorar la detección de Whisper."
           }
         },
         "features": {
@@ -574,6 +623,9 @@
         "hotkeys": {
           "title": "Atajos",
           "description": "Atajos centralizados para GSM. Deja un atajo vacío para desactivarlo.",
+          "keyboard_label": "Teclado",
+          "gamepad_label": "Mando",
+          "gamepad_disabled": "Desactivado",
           "groups": {
             "input": "Entrada",
             "overlay": "Overlay",
@@ -583,6 +635,10 @@
           "pause_text_intake": {
             "label": "Atajo para Pausar la Entrada de Texto de GSM:",
             "tooltip": "Pausa o reanuda temporalmente la recopilación de estadísticas de GSM. El texto recibido durante la pausa no actualiza las estadísticas en vivo, la actividad de Discord ni la base de datos. Si el reenvío de texto está activado, la creación de tarjetas y el overlay siguen funcionando. Déjalo vacío para desactivar este atajo; no tiene atajo predeterminado."
+          },
+          "copy_game_screenshot": {
+            "label": "Atajo para copiar captura del juego:",
+            "tooltip": "Captura la imagen actual del juego y la copia al portapapeles. El valor predeterminado es F8; déjalo vacío para desactivarlo."
           },
           "mute_target_window": {
             "label": "Atajo para Silenciar/Activar el Sonido de la Ventana Objetivo:",
@@ -647,13 +703,17 @@
             "label": "Desactivar Gestión de Búfer de Repetición:",
             "tooltip": "Deshabilitar la Gestión del Búfer de Repetición de OBS. Esto es útil si desea administrar manualmente el búfer de repetición en OBS."
           },
-          "replay_buffer_duration": {
-            "label": "Duración del Búfer de Repetición (segundos):",
-            "tooltip": "Establece la duración máxima de repetición en OBS. GSM la aplica mediante OBS WebSocket y reinicia el búfer si está activo."
+          "auto_manage_replay_buffer": {
+            "label": "Gestionar búfer de repetición automáticamente:",
+            "tooltip": "Inicia y detiene automáticamente la gestión del búfer de repetición de OBS."
           },
           "replay_buffer_enabled": {
             "label": "Garantizar que el Búfer de Repetición esté Habilitado:",
             "tooltip": "GSM comprueba el perfil activo de OBS al iniciar y habilita el búfer si es necesario. Desactivar esta opción no lo deshabilita en OBS."
+          },
+          "replay_buffer_duration": {
+            "label": "Duración del Búfer de Repetición (segundos):",
+            "tooltip": "Establece la duración máxima de repetición en OBS. GSM la aplica mediante OBS WebSocket y reinicia el búfer si está activo."
           }
         },
         "profiles": {
@@ -732,18 +792,6 @@
           "mute_game_on_background_delay_seconds": {
             "label": "Retardo de Silencio en Segundo Plano (segundos):",
             "tooltip": "Tiempo que la ventana del juego debe permanecer completamente cubierta antes de silenciarlo (0–300 segundos). Usa 0 para silenciar inmediatamente. Volver a darle el foco o descubrir la ventana antes de que termine el retardo cancela la cuenta atrás. No retrasa el silencio al minimizar."
-          },
-          "localhost_bind_address": {
-            "label": "Dirección de Enlace de Localhost:",
-            "tooltip": "Dirección de enlace para el servidor local."
-          },
-          "current_version": {
-            "label": "Versión Actual:",
-            "tooltip": "La versión actual de la aplicación."
-          },
-          "latest_version": {
-            "label": "Última Versión:",
-            "tooltip": "La última versión disponible de la aplicación."
           }
         },
         "ai": {
@@ -764,6 +812,15 @@
             "label": "Modelo de IA Gemini:",
             "tooltip": "Seleccione el modelo de IA a usar."
           },
+          "gemini_recommendations": "Modelos gratuitos recomendados: Gemini 3.5 Flash-Lite y Gemma 4.",
+          "gemini_show_other_models": {
+            "label": "Mostrar otros modelos de la API",
+            "tooltip": "Muestra otros modelos de texto disponibles mediante la API. El precio varía según el modelo. Tus modelos seleccionados permanecen visibles."
+          },
+          "gemini_backup_model": {
+            "label": "Modelo de respaldo de Gemini:",
+            "tooltip": "Modelo opcional de Gemini con el que reintentar cuando el modelo principal alcanza el límite de peticiones o falla."
+          },
           "gemini_api_key": {
             "label": "Clave API de Gemini:",
             "tooltip": "Clave API para el proveedor de IA seleccionado (solo Gemini actualmente)."
@@ -771,6 +828,10 @@
           "groq_model": {
             "label": "Modelo de IA Groq:",
             "tooltip": "Seleccione el modelo de IA Groq a usar."
+          },
+          "groq_backup_model": {
+            "label": "Modelo de respaldo de Groq:",
+            "tooltip": "Modelo opcional de Groq con el que reintentar cuando el modelo principal alcanza el límite de peticiones o falla."
           },
           "groq_api_key": {
             "label": "Clave API de Groq:",
@@ -783,6 +844,10 @@
           "openai_model": {
             "label": "Modelo de OpenAI:",
             "tooltip": "Seleccione el modelo de OpenAI a usar."
+          },
+          "openai_backup_model": {
+            "label": "Modelo de respaldo de OpenAI:",
+            "tooltip": "Modelo opcional de OpenAI con el que reintentar cuando el modelo principal falla."
           },
           "openai_apikey": {
             "label": "Clave API de OpenAI:",
@@ -806,6 +871,14 @@
             "label": "URL de API de OpenAI:",
             "tooltip": "URL personalizada para la API de OpenAI. Dejar en blanco para usar la predeterminada."
           },
+          "ollama_backup_model": {
+            "label": "Modelo de respaldo de Ollama:",
+            "tooltip": "Modelo opcional de Ollama con el que reintentar cuando el modelo principal falla."
+          },
+          "lm_studio_backup_model": {
+            "label": "Modelo de respaldo de LM Studio:",
+            "tooltip": "Modelo opcional de LM Studio con el que reintentar cuando el modelo principal falla."
+          },
           "anki_field": {
             "label": "Campo de Anki:",
             "tooltip": "Campo en Anki para contenido generado por IA."
@@ -826,10 +899,6 @@
             "label": "Prompt Personalizado:",
             "tooltip": "Prompt personalizado para procesamiento de IA."
           },
-          "custom_texthooker_prompt": {
-            "label": "Prompt Personalizado de Text Feed:",
-            "tooltip": "Prompt personalizado para procesamiento de Text Feed con IA."
-          },
           "deepl_api_key": {
             "label": "Clave API de DeepL:",
             "tooltip": "Tu clave API de DeepL. Obtén una en https://www.deepl.com/pro-api"
@@ -840,7 +909,6 @@
           }
         },
         "overlay": {
-          "title": "Superposición",
           "websocket_port": {
             "label": "Puerto WebSocket de Superposición:",
             "tooltip": "Puerto para la comunicación WebSocket de superposición. Utilizado para funciones experimentales de superposición."
@@ -862,23 +930,22 @@
             "label": "Intervalo de Captura (Segundos):",
             "tooltip": "Intervalo en segundos para captura periódica de pantalla."
           },
+          "scan_on_mouse_move": {
+            "label": "Escanear solo al mover el ratón:",
+            "tooltip": "Mientras la captura periódica está activada, escanea solo cuando el ratón se mueve y está sobre la ventana visible del juego. Evita repetir el OCR constantemente cuando estás inactivo o mirando otra ventana. Solo Windows."
+          },
+          "inject_scanned_lines": {
+            "label": "Añadir líneas escaneadas al registro (no recomendado):",
+            "tooltip": "No recomendado. El minado desde la superposición ya funciona sin esto. Al activarlo, cada escaneo distinto se escribe en el registro de texto, lo que infla tus estadísticas y llena el texthooker con ruido de OCR. Actívalo solo si quieres expresamente que las líneas escaneadas aparezcan allí."
+          },
           "periodic_ratio": {
             "label": "Relación de Coincidencia Periódica:",
             "tooltip": "Relación (0-1) utilizada durante el escaneo periódico para determinar cuánto de la región debe coincidir para contar como detectado. Más alto = Menos Estricto, más Escaneo."
-          },
-          "scan_delay": {
-            "label": "Retraso de Escaneo:",
-            "tooltip": "Retraso entre escaneos en milisegundos."
           },
           "number_of_local_scans_per_event": {
             "label": "Escaneos Locales por Evento de Texto:",
             "tooltip": "Cuántos escaneos locales realizar por evento de texto (agente, textractor, etc.) antes de detenerse o enviar resultados al motor OCR. Retraso de .1s entre escaneos por ahora."
           },
-          "minimum_character_size": {
-            "label": "Tamaño Mínimo de Carácter:",
-            "tooltip": "Tamaño mínimo de carácter para detección OCR."
-          }
-          ,
           "use_overlay_area_config": {
             "label": "Usar área dedicada para la superposición (Recomendado):",
             "tooltip": "Usa una configuración de área exclusiva para la superposición en lugar de reutilizar la configuración de área OCR. Si está activado, tiene prioridad sobre las opciones del área OCR."
@@ -910,10 +977,22 @@
           "supplement_ocr_result_with_overlay": {
             "label": "Complementar resultado OCR con escaneo:",
             "tooltip": "Al activar, muestra inmediatamente los resultados OCR precomputados y luego realiza un escaneo complementario para que el resto de la pantalla también sea consultable."
+          },
+          "manual_mode_desktop_background": {
+            "label": "Congelar fotograma del juego tras la superposición (pantalla completa exclusiva):",
+            "tooltip": "Para juegos en pantalla completa exclusiva (p. ej., Resident Evil 7) cuya imagen desaparece cuando «Pulsar para mostrar» toma el foco: en cuanto se muestra la superposición, GSM toma una captura reciente de todo el monitor y la dibuja detrás de la superposición para que las búsquedas aparezcan sobre el último fotograma del juego en lugar del escritorio. Puede haber algo de parpadeo; es inevitable."
+          },
+          "check_previous_lines_for_recycled_indicator": {
+            "label": "Comprobar líneas anteriores:",
+            "tooltip": "Compara cada línea entrante con las líneas vistas anteriormente en el juego actual y marca las líneas repetidas en la superposición. Advertencia: esto carga en la RAM una caché normalizada de líneas anteriores y puede aumentar considerablemente el uso de memoria según cuántas líneas tengas."
           }
         },
         "experimental": {
-          "title": "Experimental"
+          "title": "Experimental",
+          "enable_hachidori": {
+            "label": "Activar Hachidori:",
+            "tooltip": "Usa Hachidori en lugar de Yomitan para las búsquedas de diccionario en la superposición. También debe estar activado el interruptor principal experimental y hay que reiniciar la superposición."
+          }
         },
         "tokenization": {
           "title": "Tokenización"
@@ -927,6 +1006,18 @@
           "hotkey": {
             "label": "Tecla Rápida de Pausa de Juego:",
             "tooltip": "Tecla rápida para pausar/reanudar el proceso de juego activo."
+          },
+          "overlay_manual_hotkey_requests_pause": {
+            "label": "El atajo manual de la superposición solicita pausa:",
+            "tooltip": "Cuando está activado, el atajo manual de la superposición solicita pausar el juego al abrirse y reanudarlo al salir."
+          },
+          "overlay_texthooker_hotkey_requests_pause": {
+            "label": "El atajo de Text Feed de la superposición solicita pausa:",
+            "tooltip": "Cuando está activado, el atajo de Text Feed de la superposición solicita pausar el juego al abrirse y reanudarlo al salir."
+          },
+          "overlay_gamepad_navigation_requests_pause": {
+            "label": "La navegación con mando de la superposición solicita pausa:",
+            "tooltip": "Cuando está activado, la navegación con mando de la superposición solicita pausar el juego al entrar y reanudarlo al salir."
           },
           "anki_confirmation_requests_pause": {
             "label": "Pausar mientras la confirmación de Anki esté abierta:",

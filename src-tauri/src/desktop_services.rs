@@ -109,15 +109,18 @@ pub async fn invoke(
         .state::<crate::desktop_state::DesktopState>()
         .window_scope(label);
     if scope.as_deref() == Some("vn-guide")
-        && !matches!(channel, "vn-guide-state" | "vn-guide-command")
+        && !matches!(channel, "vn-guide-state" | "vn-guide-command" | "settings.getLocale")
     {
         return Some(Err(
             "This VN guide window cannot access that desktop channel".into(),
         ));
     }
     if matches!(scope.as_deref(), Some("overlay" | "vn-guide"))
-        && !(scope.as_deref() == Some("overlay")
-            && matches!(channel, "settings.getTheme" | "docs.openWindow"))
+        && !(matches!(
+            channel,
+            "settings.getLocale"
+        ) || (scope.as_deref() == Some("overlay")
+            && matches!(channel, "settings.getTheme" | "docs.openWindow")))
     {
         return app
             .state::<crate::overlay_host::OverlayHost>()
@@ -278,6 +281,7 @@ pub async fn invoke(
         channel if channel.starts_with("settings.mining.") => Some(crate::mining_settings::invoke(
             app, label, channel, args.first().cloned().unwrap_or(Value::Null)).await),
         "settings.getTheme" => Some(handle_get_theme(app).await),
+        "settings.getLocale" => Some(handle_get_locale(app).await),
         "settings.getUpdateStatus" => {
             let mgr = app
                 .state::<crate::update_manager::UpdateManager>()
@@ -852,6 +856,20 @@ async fn handle_get_theme(app: &tauri::AppHandle) -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+async fn handle_get_locale(app: &tauri::AppHandle) -> Result<Value, String> {
+    let paths = paths_for(app);
+    tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let locale = Preferences::new(&paths.active)
+            .get("locale")?
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "en".into());
+        Ok(json!(crate::i18n::normalize_locale(&locale)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 async fn patch_bool_pref(
     app: &tauri::AppHandle,
     key: &'static str,
@@ -892,6 +910,7 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             "runOverlayWithActiveGame",
             "textCaptureWizardEnabled",
             "databaseBackupEnabled",
+            "showTitlebarThemeButton",
             "seasonalEffectsDisabled",
             "hasCompletedSetup",
         ] {
@@ -998,6 +1017,9 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             patch.insert("setupWizardVersion".into(), json!(v));
         }
 
+        let next_show_titlebar_theme_button = patch
+            .get("showTitlebarThemeButton")
+            .and_then(Value::as_bool);
         let next_seasonal_disabled = patch
             .get("seasonalEffectsDisabled")
             .and_then(Value::as_bool);
@@ -1027,8 +1049,10 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
         Ok(SaveOutcome {
             snapshot,
             next_theme,
+            next_locale,
             next_visible_tabs,
             next_window_close_action,
+            next_show_titlebar_theme_button,
             next_seasonal_disabled,
             update_channel_changed,
             icon_style_changed,
@@ -1077,6 +1101,13 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
             &[Value::String(theme)],
         );
     }
+    if let Some(show) = outcome.next_show_titlebar_theme_button {
+        crate::desktop_state::emit_to_desktop_windows(
+            app,
+            "settings.showTitlebarThemeButtonChanged",
+            &[Value::Bool(show)],
+        );
+    }
     if let Some(disabled) = outcome.next_seasonal_disabled {
         crate::desktop_state::emit_to_desktop_windows(
             app,
@@ -1086,6 +1117,36 @@ async fn handle_save_settings(app: &tauri::AppHandle, args: &[Value]) -> Result<
     }
     if outcome.icon_style_changed.is_some() || outcome.next_seasonal_disabled.is_some() {
         let _ = crate::app_identity::apply_icon_style(app, None);
+    }
+    if let Some(locale) = outcome.next_locale {
+        let normalized = crate::i18n::set_active_locale(&locale);
+        for label in [
+            crate::overlay_host::OVERLAY_SETTINGS_LABEL,
+            crate::overlay_host::OVERLAY_MAIN_LABEL,
+            crate::overlay_host::OVERLAY_OFFSET_LABEL,
+            crate::overlay_host::OVERLAY_STARTUP_LABEL,
+            crate::overlay_host::OVERLAY_REC_MANUAL_LABEL,
+            crate::overlay_host::OVERLAY_REC_FS_LABEL,
+            crate::overlay_host::OVERLAY_VN_GUIDE_LABEL,
+        ] {
+            crate::desktop_state::emit_to_window(
+                app,
+                label,
+                "settings.localeChanged",
+                &[json!(normalized)],
+            );
+        }
+        crate::desktop_state::emit_to_desktop_windows(
+            app,
+            "settings.localeChanged",
+            &[json!(normalized)],
+        );
+        let _ = crate::tray::refresh_menu(app);
+        crate::tray::refresh_presentation(app);
+        crate::app_lifecycle::refresh_hub_menu(app);
+        if let Some(overlay) = app.try_state::<crate::overlay_host::OverlayHost>() {
+            overlay.refresh_tray(app);
+        }
     }
     if outcome.did_sync_locale {
         let _ = crate::runtime::backend_command(app, "reload_settings", json!({})).await;
@@ -1098,8 +1159,10 @@ struct SaveOutcome {
     snapshot: Value,
     update_channel_changed: bool,
     next_theme: Option<String>,
+    next_locale: Option<String>,
     next_visible_tabs: Option<Vec<Value>>,
     next_window_close_action: Option<String>,
+    next_show_titlebar_theme_button: Option<bool>,
     next_seasonal_disabled: Option<bool>,
     icon_style_changed: Option<String>,
     did_sync_locale: bool,

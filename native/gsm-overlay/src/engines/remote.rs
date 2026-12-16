@@ -58,6 +58,7 @@ fn line(value: &Value, bounds: [f64; 4]) -> TextBox {
 }
 impl Remote {
     pub fn new(root: &Path) -> Result<Self> {
+        gsm_downloads::ensure_tls_provider();
         let cookies = std::sync::Arc::new(reqwest::cookie::Jar::default());
         let client = Client::builder()
             .cookie_provider(cookies.clone())

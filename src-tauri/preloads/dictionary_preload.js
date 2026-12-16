@@ -7,6 +7,9 @@
   const frame = window === window.top ? 0 : crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   const popupFrames = new Map();
   const channelName = 'gsm.dictionary.popup';
+  const allowedHostOrigins = new Set(
+    [initial.hostOrigin, ...(Array.isArray(initial.hostOrigins) ? initial.hostOrigins : [])].filter(Boolean)
+  );
   function request(port, message) {
     return new Promise((resolve, reject) => {
       const reply = new MessageChannel();
@@ -36,21 +39,70 @@
   if (popup) {
     const link = new MessageChannel();
     respond(link.port1, ({type, args}) => globalThis.__GSM_DICTIONARY_DISPATCH__(initial.id, type, args, frame));
-    window.parent.postMessage({channel: channelName, id: initial.id, frame}, initial.hostOrigin, [link.port2]);
-    invoke = ({operation, args}) => request(link.port1, {operation, args});
+    let detectedOrigin = '';
+    try {
+      const ancestor = location.ancestorOrigins?.[0];
+      if (ancestor && allowedHostOrigins.has(ancestor)) detectedOrigin = ancestor;
+    } catch {}
+    if (!detectedOrigin && document.referrer) {
+      try {
+        const refOrigin = new URL(document.referrer).origin;
+        if (allowedHostOrigins.has(refOrigin)) detectedOrigin = refOrigin;
+      } catch {}
+    }
+    if (!detectedOrigin && allowedHostOrigins.size === 1) {
+      detectedOrigin = initial.hostOrigin;
+    }
+    if (detectedOrigin) {
+      window.parent.postMessage({channel: channelName, id: initial.id, frame}, detectedOrigin, [link.port2]);
+      invoke = ({operation, args}) => request(link.port1, {operation, args});
+    } else {
+      const ready = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          window.removeEventListener('message', onAck);
+          reject(Error('Dictionary popup host did not respond'));
+        }, 15000);
+        const onAck = event => {
+          const data = event.data || {};
+          if (
+            event.source !== window.parent ||
+            !allowedHostOrigins.has(event.origin) ||
+            data.channel !== `${channelName}.ack` ||
+            data.id !== initial.id ||
+            data.frame !== frame
+          ) return;
+          clearTimeout(timer);
+          window.removeEventListener('message', onAck);
+          window.parent.postMessage({channel: channelName, id: initial.id, frame}, event.origin, [link.port2]);
+          resolve(link.port1);
+        };
+        window.addEventListener('message', onAck);
+        for (const origin of allowedHostOrigins) {
+          try {
+            window.parent.postMessage({channel: `${channelName}.probe`, id: initial.id, frame}, origin);
+          } catch {}
+        }
+      });
+      invoke = ({operation, args}) => ready.then(port => request(port, {operation, args}));
+    }
     window.addEventListener('pagehide', () => link.port1.close(), {once: true});
   } else {
     invoke = params => window.__GSM_INVOKE__('dictionary_call', {params});
   }
-  if (window === window.top && location.origin === initial.hostOrigin) {
+  if (window === window.top && allowedHostOrigins.has(location.origin)) {
     window.addEventListener('message', event => {
       const {channel, id, frame: childFrame} = event.data || {};
-      const port = event.ports[0];
-      if (channel !== channelName || !port || !Number.isSafeInteger(childFrame) || childFrame <= 0) return;
+      if (!Number.isSafeInteger(childFrame) || childFrame <= 0) return;
       const context = contexts.get(id);
       if (!context || event.origin !== context.config.base || !/yomitan|owotan/i.test(context.config.manifest.name)) return;
       const children = Array.from(window.frames);
       if (!children.includes(event.source)) return;
+      if (channel === `${channelName}.probe`) {
+        event.source.postMessage({channel: `${channelName}.ack`, id, frame: childFrame}, event.origin);
+        return;
+      }
+      const port = event.ports[0];
+      if (channel !== channelName || !port) return;
       for (const [key, entry] of popupFrames) {
         if (entry.source === event.source || !children.includes(entry.source)) {
           entry.port.close();
@@ -94,7 +146,7 @@
     };
     const api={
       runtime:{id:config.id,getURL:file=>config.base+'/'+String(file||'').replace(/^\//,''),getManifest:()=>config.manifest,
-        getPlatformInfo:callback=>{const result={os:window.gsmEnv?.platform==='win32'?'win':window.gsmEnv?.platform==='darwin'?'mac':'linux',arch:'x86-64'};if(callback)callback(result);else return Promise.resolve(result);},
+        getPlatformInfo:callback=>{const plat=window.gsmEnv?.platform||initial.platform;const result={os:plat==='win32'?'win':plat==='darwin'?'mac':'linux',arch:'x86-64'};if(callback)callback(result);else return Promise.resolve(result);},
         sendMessage:method('runtime.sendMessage'),getContexts:method('runtime.getContexts'),openOptionsPage:method('runtime.openOptionsPage'),
         connect:info=>connect('runtime.connect',info),onMessage:event(),onConnect:event(),onInstalled:event(),onStartup:event(),
         ContextType:{OFFSCREEN_DOCUMENT:'OFFSCREEN_DOCUMENT',BACKGROUND:'BACKGROUND',TAB:'TAB'}},
@@ -201,26 +253,54 @@
       return await Promise.race([response,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Dictionary response timed out')),55000);})]);
     } finally { clearTimeout(timer); }
   };
-  const originalFetch=globalThis.fetch.bind(globalThis);
-  globalThis.fetch=async(input,options)=>{
-    const request=new Request(input,options);
-    const target=new URL(request.url);
+  const shouldProxyHttpUrl = rawUrl => {
+    let target;
+    try { target = new URL(rawUrl, location.href); } catch { return false; }
     // Tauri's Windows IPC itself uses fetch to ipc.localhost. Routing that
     // request through dictionary_call would recursively invoke this wrapper.
-    if(!/^https?:/.test(request.url)||target.origin===location.origin||target.hostname==='ipc.localhost'||/^gsm(?:-yomitan|-owotan|-hachidori|-jiten)?\.localhost$/.test(target.hostname))return originalFetch(input,options);
-    const body=['GET','HEAD'].includes(request.method)?null:new Uint8Array(await request.arrayBuffer());
-    let encoded='';if(body){for(let i=0;i<body.length;i+=32768)encoded+=String.fromCharCode(...body.subarray(i,i+32768));encoded=btoa(encoded);}
-    const context=contexts.get(initial.id)||contexts.values().next().value;
-    const response=await context.call('fetch',[{url:request.url,method:request.method,headers:[...request.headers],body:encoded||null}]);
-    let bytes;
-    if (Uint8Array.fromBase64) {
-      bytes = Uint8Array.fromBase64(response.body);
-    } else {
-      const decoded = atob(response.body);
-      bytes = new Uint8Array(decoded.length);
-      for (let i = 0; i < bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+    return (target.protocol === 'http:' || target.protocol === 'https:')
+      && target.origin !== location.origin
+      && target.hostname !== 'ipc.localhost'
+      && !/^gsm(?:-yomitan|-owotan|-hachidori|-jiten)?\.localhost$/.test(target.hostname);
+  };
+  const encodeBase64 = bytes => {
+    if (!bytes || !bytes.length) return null;
+    let encoded = '';
+    for (let i = 0; i < bytes.length; i += 32768) {
+      encoded += String.fromCharCode(...bytes.subarray(i, i + 32768));
     }
-    const result = new Response([101,204,205,304].includes(response.status)?null:bytes,{status:response.status,statusText:response.statusText,headers:response.headers});
+    return btoa(encoded);
+  };
+  const decodeBase64 = body => {
+    if (!body) return new Uint8Array(0);
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(body);
+    const decoded = atob(body);
+    const bytes = new Uint8Array(decoded.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = decoded.charCodeAt(i);
+    return bytes;
+  };
+  const proxyFetchRaw = (url, method, headers, bodyBytes) => {
+    const context = contexts.get(own?.id || initial.id) || contexts.values().next().value;
+    return context.call('fetch', [{url, method, headers, body: encodeBase64(bodyBytes)}]);
+  };
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (input, options) => {
+    const request = new Request(input, options);
+    if (!shouldProxyHttpUrl(request.url)) return originalFetch(input, options);
+    if (request.signal?.aborted) {
+      throw request.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const body = ['GET', 'HEAD'].includes(request.method) ? null : new Uint8Array(await request.arrayBuffer());
+    const response = await proxyFetchRaw(request.url, request.method, [...request.headers], body);
+    if (request.signal?.aborted) {
+      throw request.signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+    }
+    const bytes = decodeBase64(response.body);
+    const result = new Response([101, 204, 205, 304].includes(response.status) ? null : bytes, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
     // Constructed responses have no URL. Hachidori checks the final URL
     // before trusting an archive served through a redirect.
     Object.defineProperties(result, {
@@ -229,5 +309,337 @@
     });
     return result;
   };
+  if (own && !popup && typeof globalThis.XMLHttpRequest === 'function') {
+    const OriginalXHR = globalThis.XMLHttpRequest;
+    const BaseTarget = typeof globalThis.EventTarget === 'function' ? globalThis.EventTarget : class {
+      constructor() { this._listeners = new Map(); }
+      addEventListener(type, listener) {
+        if (typeof listener !== 'function') return;
+        let set = this._listeners.get(type);
+        if (!set) { set = new Set(); this._listeners.set(type, set); }
+        set.add(listener);
+      }
+      removeEventListener(type, listener) { this._listeners.get(type)?.delete(listener); }
+      dispatchEvent(event) {
+        for (const listener of [...(this._listeners.get(event.type) || [])]) listener.call(this, event);
+        return true;
+      }
+    };
+    const xhrEvents = ['readystatechange', 'loadstart', 'progress', 'abort', 'error', 'load', 'timeout', 'loadend'];
+    const makeEvent = (type, progress) => {
+      if (progress && typeof globalThis.ProgressEvent === 'function') return new ProgressEvent(type, progress);
+      if (typeof globalThis.Event === 'function') {
+        const ev = new Event(type);
+        if (progress) Object.assign(ev, progress);
+        return ev;
+      }
+      return {type, ...(progress || {})};
+    };
+    const serializeXhrBody = async (method, body, headers) => {
+      if (body === null || body === undefined || method === 'GET' || method === 'HEAD') return null;
+      const hasContentType = () => headers.some(([k]) => k.toLowerCase() === 'content-type');
+      if (typeof body === 'string') {
+        if (!hasContentType()) headers.push(['Content-Type', 'text/plain;charset=UTF-8']);
+        return new TextEncoder().encode(body);
+      }
+      if (typeof URLSearchParams === 'function' && body instanceof URLSearchParams) {
+        if (!hasContentType()) headers.push(['Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8']);
+        return new TextEncoder().encode(body.toString());
+      }
+      if (body instanceof ArrayBuffer) return new Uint8Array(body);
+      if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+      if (typeof Blob === 'function' && body instanceof Blob) {
+        if (body.type && !hasContentType()) headers.push(['Content-Type', body.type]);
+        return new Uint8Array(await body.arrayBuffer());
+      }
+      if (typeof Response === 'function') {
+        const res = new Response(body);
+        const type = res.headers.get('content-type');
+        if (type && !hasContentType()) headers.push(['Content-Type', type]);
+        return new Uint8Array(await res.arrayBuffer());
+      }
+      return new TextEncoder().encode(String(body));
+    };
+    // Yomitan and OwOtan download recommended, URL, and updated dictionaries
+    // via XMLHttpRequest. Route cross-origin async requests through Rust fetch
+    // so WebKit's custom-scheme CORS checks do not block dictionary installs.
+    class GsmXMLHttpRequest extends BaseTarget {
+      constructor() {
+        super();
+        this._handlers = Object.create(null);
+        this._native = null;
+        this._proxied = false;
+        this._method = 'GET';
+        this._url = '';
+        this._requestHeaders = [];
+        this._responseHeaders = [];
+        this._readyState = 0;
+        this._status = 0;
+        this._statusText = '';
+        this._responseURL = '';
+        this._response = '';
+        this._responseText = '';
+        this._responseType = '';
+        this._timeout = 0;
+        this._withCredentials = false;
+        this._overrideMimeType = null;
+        this._aborted = false;
+        this._inFlight = false;
+        this._seq = 0;
+        this._timer = null;
+        this._upload = new BaseTarget();
+      }
+      _emit(type, progress) {
+        this.dispatchEvent(makeEvent(type, progress));
+      }
+      _clearTimer() {
+        if (this._timer !== null) { clearTimeout(this._timer); this._timer = null; }
+      }
+      get readyState() { return this._native ? this._native.readyState : this._readyState; }
+      get status() { return this._native ? this._native.status : this._status; }
+      get statusText() { return this._native ? this._native.statusText : this._statusText; }
+      get responseURL() { return this._native ? this._native.responseURL : this._responseURL; }
+      get response() { return this._native ? this._native.response : this._response; }
+      get responseText() { return this._native ? this._native.responseText : this._responseText; }
+      get responseXML() {
+        if (this._native) return this._native.responseXML;
+        if (this._responseType === 'document') return this._response;
+        if (this._responseType === '' && typeof DOMParser === 'function' && this._responseText) {
+          const mime = (this._overrideMimeType || this.getResponseHeader('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (mime === 'text/xml' || mime === 'application/xml' || mime.endsWith('+xml')) {
+            return new DOMParser().parseFromString(this._responseText, mime);
+          }
+        }
+        return null;
+      }
+      get upload() { return this._native ? this._native.upload : this._upload; }
+      get responseType() { return this._native ? this._native.responseType : this._responseType; }
+      set responseType(value) {
+        this._responseType = value;
+        if (this._native) this._native.responseType = value;
+      }
+      get timeout() { return this._native ? this._native.timeout : this._timeout; }
+      set timeout(value) {
+        this._timeout = Number(value) || 0;
+        if (this._native) this._native.timeout = this._timeout;
+      }
+      get withCredentials() { return this._native ? this._native.withCredentials : this._withCredentials; }
+      set withCredentials(value) {
+        this._withCredentials = Boolean(value);
+        if (this._native) this._native.withCredentials = this._withCredentials;
+      }
+      open(method, url, async = true, user = null, password = null) {
+        this._clearTimer();
+        this._seq++;
+        this._inFlight = false;
+        this._aborted = false;
+        if (this._native) {
+          try { this._native.abort(); } catch {}
+          this._native = null;
+        }
+        this._requestHeaders = [];
+        this._responseHeaders = [];
+        this._status = 0;
+        this._statusText = '';
+        this._responseURL = '';
+        this._response = this._responseType === '' || this._responseType === 'text' ? '' : null;
+        this._responseText = '';
+        const rawUrl = String(url);
+        let resolvedUrl = rawUrl;
+        try { resolvedUrl = new URL(rawUrl, location.href).href; } catch {}
+        this._proxied = async !== false && shouldProxyHttpUrl(resolvedUrl);
+        if (!this._proxied) {
+          const native = new OriginalXHR();
+          this._native = native;
+          if (this._overrideMimeType !== null && typeof native.overrideMimeType === 'function') {
+            native.overrideMimeType(this._overrideMimeType);
+          }
+          for (const type of xhrEvents) {
+            native.addEventListener?.(type, ev => {
+              const progress = type === 'readystatechange' ? null : {
+                lengthComputable: Boolean(ev?.lengthComputable),
+                loaded: Number(ev?.loaded) || 0,
+                total: Number(ev?.total) || 0,
+              };
+              this._emit(type, progress);
+            });
+          }
+          if (user !== null && user !== undefined) native.open(method, rawUrl, async, user, password);
+          else native.open(method, rawUrl, async);
+          if (this._responseType) native.responseType = this._responseType;
+          if (this._timeout) native.timeout = this._timeout;
+          if (this._withCredentials) native.withCredentials = this._withCredentials;
+          return;
+        }
+        this._method = String(method || 'GET').toUpperCase();
+        this._url = resolvedUrl;
+        if (user !== null && user !== undefined) {
+          const creds = new TextEncoder().encode(`${user}:${password ?? ''}`);
+          this._requestHeaders.push(['Authorization', `Basic ${encodeBase64(creds) || ''}`]);
+        }
+        this._readyState = 1;
+        this._emit('readystatechange');
+      }
+      setRequestHeader(name, value) {
+        if (this._native) { this._native.setRequestHeader(name, value); return; }
+        const key = String(name), val = String(value);
+        const existing = this._requestHeaders.find(([k]) => k.toLowerCase() === key.toLowerCase());
+        if (existing) existing[1] = `${existing[1]}, ${val}`;
+        else this._requestHeaders.push([key, val]);
+      }
+      overrideMimeType(mime) {
+        this._overrideMimeType = String(mime);
+        if (this._native && typeof this._native.overrideMimeType === 'function') {
+          this._native.overrideMimeType(this._overrideMimeType);
+        }
+      }
+      getResponseHeader(name) {
+        if (this._native) return this._native.getResponseHeader(name);
+        const target = String(name).toLowerCase();
+        const values = this._responseHeaders.filter(([k]) => k.toLowerCase() === target).map(([, v]) => v);
+        return values.length ? values.join(', ') : null;
+      }
+      getAllResponseHeaders() {
+        if (this._native) return this._native.getAllResponseHeaders();
+        if (!this._responseHeaders.length) return '';
+        return this._responseHeaders.map(([k, v]) => `${k.toLowerCase()}: ${v}`).join('\r\n') + '\r\n';
+      }
+      abort() {
+        if (this._native) { this._native.abort(); return; }
+        this._clearTimer();
+        const wasInFlight = this._inFlight;
+        this._aborted = true;
+        this._inFlight = false;
+        this._seq++;
+        if (wasInFlight) {
+          this._readyState = 4;
+          this._status = 0;
+          this._statusText = '';
+          this._response = this._responseType === '' || this._responseType === 'text' ? '' : null;
+          this._responseText = '';
+          this._emit('readystatechange');
+          this._emit('abort', {lengthComputable: false, loaded: 0, total: 0});
+          this._emit('loadend', {lengthComputable: false, loaded: 0, total: 0});
+        }
+        this._readyState = 0;
+      }
+      send(body = null) {
+        if (this._native) {
+          if (this._responseType) this._native.responseType = this._responseType;
+          if (this._timeout) this._native.timeout = this._timeout;
+          if (this._withCredentials) this._native.withCredentials = this._withCredentials;
+          this._native.send(body);
+          return;
+        }
+        if (!this._proxied || this._readyState !== 1 || this._inFlight) {
+          const message = "Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.";
+          throw typeof DOMException === 'function' ? new DOMException(message, 'InvalidStateError') : Error(message);
+        }
+        const seq = ++this._seq;
+        this._inFlight = true;
+        this._aborted = false;
+        this._emit('loadstart', {lengthComputable: false, loaded: 0, total: 0});
+        if (this._timeout > 0) {
+          this._timer = setTimeout(() => {
+            if (this._seq !== seq || !this._inFlight) return;
+            this._timer = null;
+            this._inFlight = false;
+            this._seq++;
+            this._readyState = 4;
+            this._status = 0;
+            this._statusText = '';
+            this._response = this._responseType === '' || this._responseType === 'text' ? '' : null;
+            this._responseText = '';
+            this._emit('readystatechange');
+            this._emit('timeout', {lengthComputable: false, loaded: 0, total: 0});
+            this._emit('loadend', {lengthComputable: false, loaded: 0, total: 0});
+          }, this._timeout);
+        }
+        void (async () => {
+          try {
+            const headers = this._requestHeaders.map(pair => [...pair]);
+            const bodyBytes = await serializeXhrBody(this._method, body, headers);
+            if (this._seq !== seq || this._aborted) return;
+            const response = await proxyFetchRaw(this._url, this._method, headers, bodyBytes);
+            this._clearTimer();
+            if (this._seq !== seq || this._aborted) return;
+            this._inFlight = false;
+            const bytes = decodeBase64(response.body);
+            this._status = response.status;
+            this._statusText = response.statusText || '';
+            this._responseURL = response.url || this._url;
+            this._responseHeaders = Array.isArray(response.headers) ? response.headers : [];
+            this._readyState = 2;
+            this._emit('readystatechange');
+            if (this._seq !== seq || this._aborted) return;
+            this._readyState = 3;
+            this._emit('readystatechange');
+            if (this._seq !== seq || this._aborted) return;
+            const progress = {lengthComputable: true, loaded: bytes.byteLength, total: bytes.byteLength};
+            this._emit('progress', progress);
+            if (this._seq !== seq || this._aborted) return;
+            const mime = this._overrideMimeType || this.getResponseHeader('content-type') || '';
+            if (this._responseType === 'blob') {
+              this._response = new Blob([bytes], mime ? {type: mime} : undefined);
+              this._responseText = '';
+            } else if (this._responseType === 'arraybuffer') {
+              this._response = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+              this._responseText = '';
+            } else if (this._responseType === 'json') {
+              try { this._response = JSON.parse(new TextDecoder().decode(bytes)); } catch { this._response = null; }
+              this._responseText = '';
+            } else if (this._responseType === 'document') {
+              const text = new TextDecoder().decode(bytes);
+              const docType = (mime.split(';')[0] || 'text/xml').trim() || 'text/xml';
+              this._response = typeof DOMParser === 'function' ? new DOMParser().parseFromString(text, docType) : null;
+              this._responseText = '';
+            } else {
+              const text = new TextDecoder().decode(bytes);
+              this._response = text;
+              this._responseText = text;
+            }
+            this._readyState = 4;
+            this._emit('readystatechange');
+            this._emit('load', progress);
+            this._emit('loadend', progress);
+          } catch {
+            this._clearTimer();
+            if (this._seq !== seq || this._aborted) return;
+            this._inFlight = false;
+            this._readyState = 4;
+            this._status = 0;
+            this._statusText = '';
+            this._response = this._responseType === '' || this._responseType === 'text' ? '' : null;
+            this._responseText = '';
+            this._emit('readystatechange');
+            this._emit('error', {lengthComputable: false, loaded: 0, total: 0});
+            this._emit('loadend', {lengthComputable: false, loaded: 0, total: 0});
+          }
+        })();
+      }
+    }
+    for (const [key, value] of [['UNSENT', 0], ['OPENED', 1], ['HEADERS_RECEIVED', 2], ['LOADING', 3], ['DONE', 4]]) {
+      Object.defineProperty(GsmXMLHttpRequest, key, {value});
+      Object.defineProperty(GsmXMLHttpRequest.prototype, key, {value});
+    }
+    for (const type of xhrEvents) {
+      Object.defineProperty(GsmXMLHttpRequest.prototype, 'on' + type, {
+        configurable: true,
+        enumerable: true,
+        get() { return this._handlers[type] ?? null; },
+        set(listener) {
+          const prev = this._handlers[type];
+          if (prev) this.removeEventListener(type, prev);
+          if (typeof listener === 'function') {
+            this._handlers[type] = listener;
+            this.addEventListener(type, listener);
+          } else {
+            this._handlers[type] = null;
+          }
+        },
+      });
+    }
+    globalThis.XMLHttpRequest = GsmXMLHttpRequest;
+  }
   globalThis.__GSM_DICTIONARY_BOOTED__=new Promise(resolve=>{if(document.readyState==='complete')resolve();else window.addEventListener('load',resolve,{once:true});});
 })();

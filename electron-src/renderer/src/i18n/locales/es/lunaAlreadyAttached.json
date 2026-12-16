@@ -1,0 +1,8 @@
+{
+  "title": "LunaHook ya está conectado a {game}",
+  "titlePreloaded": "{game} ya tiene un gancho de texto cargado",
+  "description": "LunaHook informa que ya estaba inyectado en {game}. Si faltan diálogos, cierra cualquier otra sesión de Luna. Si la captura sigue fallando, guarda tu progreso y reinicia el juego antes de intentarlo de nuevo.",
+  "descriptionPreloaded": "{game} ya tenía un gancho de texto cargado ({modules}). Si LunaHook se desconecta o pierde diálogos, guarda tu progreso, reinicia el juego y luego inicia LunaHook primero.",
+  "openTextHook": "Abrir Texthook",
+  "dismiss": "Ocultar"
+}

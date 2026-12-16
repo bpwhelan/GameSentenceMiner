@@ -1,0 +1,65 @@
+{
+  "tray": {
+    "openSettings": "Open Settings",
+    "openTextFeed": "Open Text Feed",
+    "switchProfile": "Switch Profile",
+    "noProfiles": "No Profiles Found",
+    "testWindows": "Test Windows",
+    "testAnkiConfirmation": "Anki Confirmation Dialog",
+    "testScreenshotSelector": "Screenshot Selector",
+    "testAreaSelector": "Area Selector",
+    "openGsmFolder": "Open GSM Folder",
+    "restartAsAdmin": "Restart as Admin",
+    "restartApp": "Restart App",
+    "exit": "Exit",
+    "tooltip": {
+      "normal": "GameSentenceMiner",
+      "loading": "GameSentenceMiner (Starting up)",
+      "ready": "GameSentenceMiner (Ready)",
+      "paused": "GameSentenceMiner (Text Intake Paused)",
+      "recording": "GameSentenceMiner (Native Capture Recording)",
+      "recordingPaused": "GameSentenceMiner (Native Capture Recording, Text Intake Paused)"
+    },
+    "update": {
+      "idle": "Update GSM",
+      "available": "Update Available",
+      "availableVersion": "Update Available (v{version})",
+      "downloading": "Downloading Update...",
+      "downloaded": "Restart to Update",
+      "downloadedVersion": "Restart to Update (v{version})",
+      "installing": "Restarting to Update..."
+    }
+  },
+  "overlayTray": {
+    "tooltip": "GSM Overlay",
+    "toggleWindow": "Toggle Window",
+    "overlaySettings": "Overlay Settings",
+    "dictionarySettings": "Dictionary Settings",
+    "jitenSettings": "Jiten Reader Settings",
+    "pushToShow": "Push to Show",
+    "showFurigana": "Show Furigana",
+    "showTextIndicators": "Show Text Indicators",
+    "fadeTextIndicators": "Fade Text Indicators",
+    "pomodoro": "Pomodoro",
+    "pomodoroEnabled": "Enabled",
+    "pomodoroAutoStart": "Auto-start with reading session",
+    "pomodoroToggle": "Start / Pause / Resume",
+    "pomodoroReset": "Reset",
+    "turnOff": "Turn off overlay"
+  },
+  "menu": {
+    "file": "File",
+    "help": "Help",
+    "quit": "Quit",
+    "openDocs": "Open Documentation",
+    "whatsChanged": "What's Changed",
+    "discord": "Discord",
+    "exportDebugPackage": "Export Debug Package",
+    "openDevConsole": "Open Developer Console",
+    "development": "Development",
+    "devPreviewUpdate": "Show Update Available (Latest Online Changelog)",
+    "devClearPreview": "Clear Update Preview",
+    "devReloadUi": "Reload UI",
+    "devToggleDevtools": "Toggle Developer Tools"
+  }
+}

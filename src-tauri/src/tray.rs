@@ -50,6 +50,25 @@ impl TrayVisualState {
         }
     }
 
+    pub fn tooltip_key(self) -> &'static str {
+        match self {
+            Self::Recording {
+                text_intake_paused: true,
+            } => "tray.tooltip.recordingPaused",
+            Self::Recording {
+                text_intake_paused: false,
+            } => "tray.tooltip.recording",
+            Self::Loading => "tray.tooltip.loading",
+            Self::Ready => "tray.tooltip.ready",
+            Self::Paused => "tray.tooltip.paused",
+            Self::Normal => "tray.tooltip.normal",
+        }
+    }
+
+    pub fn tooltip_localized(self) -> String {
+        crate::i18n::t(self.tooltip_key())
+    }
+
     pub fn tooltip(self) -> &'static str {
         match self {
             Self::Recording {
@@ -139,26 +158,26 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
 
     let menu = Menu::new(app).map_err(|e| e.to_string())?;
     menu.append(
-        &MenuItem::with_id(app, "tray::open-settings", "Open Settings", true, None::<&str>)
+        &MenuItem::with_id(app, "tray::open-settings", crate::i18n::t("tray.openSettings"), true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     menu.append(
-        &MenuItem::with_id(app, "tray::open-texthooker", "Open Text Feed", true, None::<&str>)
+        &MenuItem::with_id(app, "tray::open-texthooker", crate::i18n::t("tray.openTextFeed"), true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
 
-    let profile_submenu = Submenu::new(app, "Switch Profile", true).map_err(|e| e.to_string())?;
+    let profile_submenu = Submenu::new(app, crate::i18n::t("tray.switchProfile"), true).map_err(|e| e.to_string())?;
     if profile_names.is_empty() {
         profile_submenu
             .append(
                 &MenuItem::with_id(
                     app,
                     "tray::no-profiles",
-                    "No Profiles Found",
+                    crate::i18n::t("tray.noProfiles"),
                     false,
                     None::<&str>,
                 )
@@ -185,15 +204,15 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
     menu.append(&profile_submenu).map_err(|e| e.to_string())?;
 
     if cfg!(debug_assertions) {
-        let dev_submenu = Submenu::new(app, "Test Windows", true).map_err(|e| e.to_string())?;
-        for (id, label) in [
-            ("tray::dev::test_anki_confirmation", "Anki Confirmation Dialog"),
-            ("tray::dev::test_screenshot_selector", "Screenshot Selector"),
-            ("tray::dev::test_area_selector", "Area Selector"),
+        let dev_submenu = Submenu::new(app, crate::i18n::t("tray.testWindows"), true).map_err(|e| e.to_string())?;
+        for (id, label_key) in [
+            ("tray::dev::test_anki_confirmation", "tray.testAnkiConfirmation"),
+            ("tray::dev::test_screenshot_selector", "tray.testScreenshotSelector"),
+            ("tray::dev::test_area_selector", "tray.testAreaSelector"),
         ] {
             dev_submenu
                 .append(
-                    &MenuItem::with_id(app, id, label, true, None::<&str>)
+                    &MenuItem::with_id(app, id, crate::i18n::t(label_key), true, None::<&str>)
                         .map_err(|e| e.to_string())?,
                 )
                 .map_err(|e| e.to_string())?;
@@ -210,7 +229,7 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
     )
     .map_err(|e| e.to_string())?;
     menu.append(
-        &MenuItem::with_id(app, "tray::open-gsm-folder", "Open GSM Folder", true, None::<&str>)
+        &MenuItem::with_id(app, "tray::open-gsm-folder", crate::i18n::t("tray.openGsmFolder"), true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
@@ -220,7 +239,7 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
             &MenuItem::with_id(
                 app,
                 "tray::restart-as-admin",
-                "Restart as Admin",
+                crate::i18n::t("tray.restartAsAdmin"),
                 true,
                 None::<&str>,
             )
@@ -231,7 +250,7 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
 
     if crate::LOCAL_BUILD {
         menu.append(
-            &MenuItem::with_id(app, "tray::restart-app", "Restart App", true, None::<&str>)
+            &MenuItem::with_id(app, "tray::restart-app", crate::i18n::t("tray.restartApp"), true, None::<&str>)
                 .map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
@@ -240,7 +259,7 @@ pub fn build_tray_menu(app: &tauri::AppHandle) -> Result<Menu<tauri::Wry>, Strin
     menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     menu.append(
-        &MenuItem::with_id(app, "tray::quit", "Exit", true, None::<&str>)
+        &MenuItem::with_id(app, "tray::quit", crate::i18n::t("tray.exit"), true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
@@ -286,7 +305,7 @@ pub fn ensure_created(app: &tauri::AppHandle) -> Result<(), String> {
     let menu = build_tray_menu(app)?;
     let _tray = TrayIconBuilder::with_id(CANONICAL_TRAY_ID)
         .icon(icon)
-        .tooltip(state.tooltip())
+        .tooltip(state.tooltip_localized())
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -332,10 +351,8 @@ pub fn refresh_presentation(app: &tauri::AppHandle) {
             let _ = tray.set_icon(Some(image));
         }
     }
-    let tip = custom_tooltip
-        .as_deref()
-        .unwrap_or_else(|| visual_state.tooltip());
-    let _ = tray.set_tooltip(Some(tip));
+    let tip = custom_tooltip.unwrap_or_else(|| visual_state.tooltip_localized());
+    let _ = tray.set_tooltip(Some(tip.as_str()));
 }
 
 pub fn handle_menu_event(app: &tauri::AppHandle, id: &str) {

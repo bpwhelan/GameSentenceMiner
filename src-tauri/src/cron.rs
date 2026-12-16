@@ -843,7 +843,7 @@ mod tests {
             history,
             path,
             default_config: dir.path().join("config.json"),
-            http: reqwest::Client::new(),
+            http: crate::test_http_client(),
             anki: Default::default(),
             runtime: Default::default(),
         }

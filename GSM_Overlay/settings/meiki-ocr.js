@@ -1,4 +1,11 @@
 window.GSMMeikiModelSettings = (() => {
+  const _t = (key, vars, fallback) => {
+    const i18n = window.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === 'function') return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== 'string') return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  };
   const row = document.getElementById('meiki-ocr-model-row');
   const select = document.getElementById('meiki-ocr-model');
   const message = document.getElementById('meiki-ocr-model-status');
@@ -8,17 +15,26 @@ window.GSMMeikiModelSettings = (() => {
   let changing = false;
   let refreshing = false;
   let generation = 0;
+  let hasRendered = false;
+  let lastFailure = '';
   function render(failure = '') {
+    hasRendered = true;
+    lastFailure = failure;
     if (!changing) select.value = status?.model || 'large';
     select.disabled = changing || !status?.available || status.busy;
-    message.textContent = changing || status?.busy ? 'Downloading and checking model…'
-      : status?.available ? `Selected model: ${status.model}. Ready for the next scan.`
-      : 'MeikiOCR is unavailable. Check the backend and local installation.';
+    message.textContent = changing || status?.busy
+      ? _t('ocrModels.meiki.busy', null, 'Downloading and checking model…')
+      : status?.available
+        ? _t('ocrModels.selectedReady', { model: status.model }, 'Selected model: {model}. Ready for the next scan.')
+        : _t('ocrModels.meiki.unavailable', null, 'MeikiOCR is unavailable. Check the backend and local installation.');
     const detail = failure || status?.error || '';
     error.textContent = detail;
     error.hidden = !detail;
     retry.hidden = !detail;
     retry.disabled = changing;
+  }
+  function refreshLocale() {
+    if (hasRendered) render(lastFailure);
   }
   async function refresh() {
     if (row.hidden || changing || refreshing) return;
@@ -49,5 +65,5 @@ window.GSMMeikiModelSettings = (() => {
   window.addEventListener('focus', () => void refresh());
   const timer = setInterval(() => void refresh(), 3000);
   window.addEventListener('beforeunload', () => clearInterval(timer));
-  return { sync };
+  return { sync, refreshLocale };
 })();

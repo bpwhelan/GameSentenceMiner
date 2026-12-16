@@ -1,0 +1,9 @@
+{
+  "title": "OBS 장면 선택",
+  "description": "현재 활성 창이 여러 장면과 일치합니다.",
+  "windowTitle": "창 제목",
+  "executable": "실행 파일",
+  "untitled": "제목 없는 창",
+  "unavailable": "사용 불가",
+  "cancel": "취소"
+}

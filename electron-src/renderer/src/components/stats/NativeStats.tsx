@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocale, useTranslation } from "../../i18n";
+import { intlLocale, useLocale, useTranslation } from "../../i18n";
 import { startVisiblePolling } from "../../lib/visiblePolling";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { CurrentGameCard } from "./CurrentGameCard";
@@ -37,10 +37,7 @@ import {
 const REFRESH_MS = 60_000;
 const RETRY_MS = 3_000;
 
-/** Intl does not recognize GSM's legacy Ukrainian locale code. */
-export function intlLocale(locale: string): string {
-  return locale === "ukr" ? "uk" : locale;
-}
+export { intlLocale };
 
 export function NativeStats({
   base,

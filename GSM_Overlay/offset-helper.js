@@ -1,5 +1,12 @@
 const { ipcRenderer } = require("electron");
 
+function _t(key, vars, fallback) {
+  const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+  if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+  if (!vars) return fallback;
+  return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+}
+
 const overlayLayer = document.getElementById("overlayLayer");
 const stage = document.getElementById("stage");
 const controlPanel = document.getElementById("controlPanel");
@@ -366,6 +373,29 @@ function startPointerMovement(dx, dy) {
   }, 60);
 }
 
+function computeTokenLayout(text, widthPixels, heightPixels) {
+  const chars = Array.from(String(text || ""));
+  const charCount = Math.max(1, chars.length);
+  const isVertical =
+    heightPixels > widthPixels * 1.35 && charCount > 1 && /[^\u0000-\u007F]/.test(String(text || ""));
+
+  if (isVertical) {
+    const maxByCross = widthPixels * 0.85;
+    const maxByRun = (heightPixels / charCount) * 0.92;
+    const fontSize = Math.max(8, Math.min(96, Math.round(Math.min(maxByCross, maxByRun))));
+    return { fontSize, isVertical: true };
+  }
+
+  const effectiveGlyphs = Math.max(
+    1,
+    chars.reduce((sum, ch) => sum + (/^[\u0000-\u007F\uFF61-\uFF9F]$/.test(ch) ? 0.62 : 1.0), 0)
+  );
+  const maxByHeight = heightPixels * 0.82;
+  const maxByWidth = (widthPixels / effectiveGlyphs) * 0.95;
+  const fontSize = Math.max(8, Math.min(96, Math.round(Math.min(maxByHeight, maxByWidth))));
+  return { fontSize, isVertical: false };
+}
+
 function renderOverlay() {
   overlayLayer.innerHTML = "";
 
@@ -382,15 +412,19 @@ function renderOverlay() {
       const token = document.createElement("div");
       const widthPixels = Math.max(item.width * getSafeViewportWidth(), 6);
       const heightPixels = Math.max(item.height * getSafeViewportHeight(), 8);
-      const fontSize = Math.max(10, Math.min(96, Math.round(heightPixels * 0.86)));
+      const { fontSize, isVertical } = computeTokenLayout(item.text, widthPixels, heightPixels);
 
       token.className = "overlay-token";
       token.textContent = item.text;
       token.style.left = `${item.left * 100}%`;
       token.style.top = `${item.top * 100}%`;
-      token.style.minWidth = `${Math.round(widthPixels)}px`;
-      token.style.minHeight = `${Math.round(heightPixels)}px`;
+      token.style.width = `${Math.round(widthPixels)}px`;
+      token.style.height = `${Math.round(heightPixels)}px`;
       token.style.fontSize = `${fontSize}px`;
+      if (isVertical) {
+        token.style.writingMode = "vertical-rl";
+        token.style.justifyContent = "center";
+      }
       fragment.appendChild(token);
     });
   } else {
@@ -406,26 +440,42 @@ function renderOverlay() {
 
 function updateStatusCopy() {
   if (state.items.length > 0) {
-    helperStatus.textContent = "Live OCR boxes loaded. Move the bright overlay until it sits directly on the game text.";
-    previewMeta.textContent = `${state.items.length} boxes`;
+    helperStatus.textContent = _t(
+      "offsetHelper.statusLoaded",
+      null,
+      "Live OCR boxes loaded. Move the bright overlay until it sits directly on the game text."
+    );
+    previewMeta.textContent = _t("offsetHelper.boxesCount", { count: state.items.length }, "{count} boxes");
     previewText.textContent = state.previewLines.length
       ? state.previewLines.join("\n")
-      : "OCR boxes detected, but no grouped preview lines were produced.";
+      : _t(
+          "offsetHelper.previewNoLines",
+          null,
+          "OCR boxes detected, but no grouped preview lines were produced."
+        );
     boxCountDisplay.textContent = String(state.items.length);
     return;
   }
 
   if (state.fallbackSentence) {
-    helperStatus.textContent = "Plain text fallback loaded. This is visible, but OCR boxes were not available for this sample.";
-    previewMeta.textContent = "Plain text fallback";
+    helperStatus.textContent = _t(
+      "offsetHelper.statusFallback",
+      null,
+      "Plain text fallback loaded. This is visible, but OCR boxes were not available for this sample."
+    );
+    previewMeta.textContent = _t("offsetHelper.previewMetaFallback", null, "Plain text fallback");
     previewText.textContent = state.fallbackSentence;
     boxCountDisplay.textContent = "0";
     return;
   }
 
-  helperStatus.textContent = "Waiting for live OCR text. Leave this helper open and trigger text capture in your game.";
-  previewMeta.textContent = "Waiting for text...";
-  previewText.textContent = "Waiting for live OCR text...";
+  helperStatus.textContent = _t(
+    "offsetHelper.statusWaiting",
+    null,
+    "Waiting for live OCR text. Leave this helper open and trigger text capture in your game."
+  );
+  previewMeta.textContent = _t("offsetHelper.previewMetaWaiting", null, "Waiting for text...");
+  previewText.textContent = _t("offsetHelper.previewTextWaiting", null, "Waiting for live OCR text...");
   boxCountDisplay.textContent = "0";
 }
 
@@ -492,10 +542,17 @@ function isTypingTarget(target) {
   return tagName === "INPUT" || tagName === "TEXTAREA" || target.isContentEditable;
 }
 
-function toggleHud() {
-  const collapsed = document.body.classList.toggle("panel-collapsed");
-  toggleHudButton.textContent = collapsed ? "Show Panel" : "Hide Panel";
+function updateHudToggleLabel() {
+  const collapsed = document.body.classList.contains("panel-collapsed");
+  toggleHudButton.textContent = collapsed
+    ? _t("offsetHelper.showPanel", null, "Show Panel")
+    : _t("offsetHelper.hidePanel", null, "Hide Panel");
   toggleHudButton.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function toggleHud() {
+  document.body.classList.toggle("panel-collapsed");
+  updateHudToggleLabel();
 }
 
 function handlePixelInputCommit() {
@@ -636,6 +693,14 @@ ipcRenderer.on("text-data", (_event, payload) => {
 });
 ipcRenderer.send("overlay-settings-ready");
 
+if (window.GSMOverlayI18n && typeof window.GSMOverlayI18n.onChange === "function") {
+  window.GSMOverlayI18n.onChange(() => {
+    updateStatusCopy();
+    updateHudToggleLabel();
+  });
+}
+
 updateOffsetDisplay();
 updateStatusCopy();
+updateHudToggleLabel();
 focusStage();

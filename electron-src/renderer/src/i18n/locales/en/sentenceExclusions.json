@@ -1,0 +1,22 @@
+{
+  "title": "Excluded sentences",
+  "perGame": "Per game",
+  "description": "Block exact captured entries for the selected game before text processing. Matching is case-sensitive, ignores surrounding whitespace, and preserves line breaks. These rules apply to all text sources for this game and are saved separately from settings profiles.",
+  "game": "Game",
+  "noGame": "No game available",
+  "sentence": "Whole sentence or captured entry",
+  "placeholder": "Paste the exact text to exclude…",
+  "add": "Add exclusion",
+  "remove": "Remove",
+  "removeSentence": "Remove exclusion: {sentence}",
+  "empty": "No excluded sentences for this game.",
+  "failed": "Could not load or save sentence exclusions. Please try again.",
+  "lineActions": "Captured text actions",
+  "forGame": "For {game}",
+  "noCaptureGame": "This capture has no associated game. Capture new text with a game selected to add an exclusion.",
+  "exclude": "Exclude this sentence for this game",
+  "unexclude": "Remove sentence exclusion",
+  "added": "Sentence excluded for {game}. Future matches will be blocked.",
+  "removed": "Sentence exclusion removed for {game}.",
+  "excluded": "Excluded"
+}

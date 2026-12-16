@@ -346,7 +346,7 @@ pub fn create_debug_package(
 
             for i in 0..inner.len() {
                 let mut entry = inner.by_index(i).map_err(|e| e.to_string())?;
-                let entry_name = entry.name().to_owned();
+                let entry_name = entry.name().map_err(|e| e.to_string())?.into_owned();
                 let mode = entry.unix_mode().map(|m| m & 0o170000).unwrap_or(0);
                 let is_valid_mode = mode == 0 || mode == 0o100000 || mode == 0o040000;
                 total_uncompressed = total_uncompressed
@@ -448,7 +448,7 @@ mod tests {
             let mut file = archive.by_index(i).unwrap();
             let mut content = String::new();
             file.read_to_string(&mut content).unwrap();
-            entries.insert(file.name().to_owned(), content);
+            entries.insert(file.name().unwrap().into_owned(), content);
         }
         let output = format!("{entries:?}");
         for private in ["secret", "192.168.1.80", "2001:db8::cafe", "10.0.0.2", "0.0.0.0"] {
@@ -521,7 +521,7 @@ mod tests {
         let mut entry_names = Vec::new();
         for i in 0..reader.len() {
             let mut file = reader.by_index(i).unwrap();
-            let name = file.name().to_owned();
+            let name = file.name().unwrap().into_owned();
             let mut content = String::new();
             file.read_to_string(&mut content).unwrap();
             assert!(!name.contains("Alice"), "path escaped redaction: {name}");

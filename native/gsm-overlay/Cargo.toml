@@ -8,15 +8,14 @@ publish = false
 gsm-downloads = { path = "../gsm-downloads" }
 gsm-ocr-frame = { path = "../gsm-ocr-frame" }
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 tempfile = "3"
-dirs = "6"
+dirs = "7"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libloading = "0.8"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "api-24", "download-binaries", "copy-dylibs", "tls-native"] }
 prost = "0.14"
-rand = "0.10"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "cookies", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "multipart", "cookies", "rustls-no-provider"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -24,11 +23,11 @@ uuid = { version = "1", features = ["v4"] }
 unicode-normalization = "0.1"
 fancy-regex = "0.17"
 jsonwebtoken = { version = "10", features = ["rust_crypto"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["ApplicationModel", "Management_Deployment"] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

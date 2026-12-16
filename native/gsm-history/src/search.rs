@@ -79,6 +79,10 @@ pub struct SearchResult {
     pub translation: Option<String>,
     pub has_audio: bool,
     pub has_screenshot: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reading: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub matched_words: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -194,6 +198,15 @@ fn value_to_f64(val: ValueRef<'_>) -> f64 {
     }
 }
 
+fn value_to_i64(val: ValueRef<'_>) -> Option<i64> {
+    match val {
+        ValueRef::Integer(i) => Some(i),
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok()?.trim().parse::<i64>().ok(),
+        ValueRef::Real(f) if f.is_finite() => Some(f as i64),
+        _ => None,
+    }
+}
+
 fn value_is_truthy_str(val: ValueRef<'_>) -> bool {
     match val {
         ValueRef::Null => false,
@@ -212,7 +225,11 @@ fn serialize_timestamp(ts: f64) -> Value {
     }
 }
 
-fn search_result_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<SearchResult> {
+fn search_result_from_row(
+    row: &Row<'_>,
+    offset: usize,
+    reading_col: Option<usize>,
+) -> rusqlite::Result<SearchResult> {
     let id = value_to_string(row.get_ref(offset)?);
     let raw_sentence = value_to_string(row.get_ref(offset + 1)?);
     let (sentence, sentence_length, sentence_truncated) = truncate_sentence(&raw_sentence);
@@ -231,6 +248,21 @@ fn search_result_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<Sear
     };
     let has_audio = value_is_truthy_str(row.get_ref(offset + 5)?);
     let has_screenshot = value_is_truthy_str(row.get_ref(offset + 6)?);
+    let reading = if !sentence_truncated {
+        match reading_col {
+            Some(idx) => {
+                let raw_reading = value_to_string(row.get_ref(idx)?);
+                if raw_reading.is_empty() {
+                    None
+                } else {
+                    Some(raw_reading)
+                }
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
     Ok(SearchResult {
         id,
         sentence,
@@ -241,18 +273,26 @@ fn search_result_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<Sear
         translation,
         has_audio,
         has_screenshot,
+        reading,
+        matched_words: Vec::new(),
     })
 }
 
-fn hydrate_by_rowids(conn: &Connection, rowids: &[i64]) -> Result<Vec<SearchResult>> {
+fn hydrate_by_rowids(
+    conn: &Connection,
+    rowids: &[i64],
+    include_reading: bool,
+) -> Result<Vec<SearchResult>> {
     if rowids.is_empty() {
         return Ok(Vec::new());
     }
+    let reading_col = if include_reading { ", line_reading" } else { "" };
+    let reading_idx = if include_reading { Some(8) } else { None };
     let mut by_rowid: HashMap<i64, SearchResult> = HashMap::with_capacity(rowids.len());
     for chunk in rowids.chunks(HYDRATE_CHUNK_SIZE) {
-        let mut sql = String::from(
-            "SELECT rowid, id, line_text, game_name, timestamp, translation, audio_path, screenshot_path \
-             FROM game_lines WHERE rowid IN (",
+        let mut sql = format!(
+            "SELECT rowid, id, line_text, game_name, timestamp, translation, audio_path, screenshot_path{reading_col} \
+             FROM game_lines WHERE rowid IN ("
         );
         for i in 0..chunk.len() {
             if i > 0 {
@@ -265,7 +305,7 @@ fn hydrate_by_rowids(conn: &Connection, rowids: &[i64]) -> Result<Vec<SearchResu
         let mut rows = stmt.query(params_from_iter(chunk.iter().copied()))?;
         while let Some(row) = rows.next()? {
             let rowid: i64 = row.get(0)?;
-            let item = search_result_from_row(row, 1)?;
+            let item = search_result_from_row(row, 1, reading_idx)?;
             by_rowid.insert(rowid, item);
         }
     }
@@ -381,10 +421,10 @@ impl SentenceQuery {
         }
 
         let lookup_sql = format!(
-            "SELECT id FROM words WHERE {} LIMIT 500",
+            "SELECT id, word FROM words WHERE {} LIMIT 500",
             lookup_clauses.join(" OR ")
         );
-        let word_ids: Vec<i64> = {
+        let word_rows: Vec<(i64, String)> = {
             let mut stmt = tx.prepare(&lookup_sql).map_err(|err| {
                 if is_schema_error(&err) {
                     TokenizedError::SchemaMissing
@@ -393,7 +433,9 @@ impl SentenceQuery {
                 }
             })?;
             let rows = stmt
-                .query_map(params_from_iter(lookup_params.iter()), |row| row.get(0))
+                .query_map(params_from_iter(lookup_params.iter()), |row| {
+                    Ok((row.get(0)?, value_to_string(row.get_ref(1)?)))
+                })
                 .map_err(|err| {
                     if is_schema_error(&err) {
                         TokenizedError::SchemaMissing
@@ -401,14 +443,14 @@ impl SentenceQuery {
                         TokenizedError::Other(err.into())
                     }
                 })?;
-            let mut ids = Vec::new();
+            let mut pairs = Vec::new();
             for row in rows {
-                ids.push(row.map_err(|err| TokenizedError::Other(err.into()))?);
+                pairs.push(row.map_err(|err| TokenizedError::Other(err.into()))?);
             }
-            ids
+            pairs
         };
 
-        if word_ids.is_empty() {
+        if word_rows.is_empty() {
             return Ok(SearchPage {
                 results: Vec::new(),
                 total: 0,
@@ -418,14 +460,32 @@ impl SentenceQuery {
             });
         }
 
-        let single_word = word_ids.len() == 1;
+        let single_word = word_rows.len() == 1;
+        let include_matched_words = jp.has_reading_expansion();
+        let word_by_id: HashMap<i64, String> = if include_matched_words {
+            word_rows
+                .iter()
+                .filter(|(_, word)| !word.is_empty())
+                .map(|(id, word)| (*id, word.clone()))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let single_matched_word = if single_word && include_matched_words {
+            word_rows
+                .first()
+                .map(|(_, word)| word.clone())
+                .filter(|word| !word.is_empty())
+        } else {
+            None
+        };
         let mut where_sql = if single_word {
             String::from("WHERE wo.word_id = ?")
         } else {
-            format!("WHERE wo.word_id IN ({})", vec!["?"; word_ids.len()].join(","))
+            format!("WHERE wo.word_id IN ({})", vec!["?"; word_rows.len()].join(","))
         };
         let mut params: Vec<rusqlite::types::Value> =
-            word_ids.into_iter().map(Into::into).collect();
+            word_rows.into_iter().map(|(id, _)| id.into()).collect();
         if let Some(g) = game {
             where_sql.push_str(" AND gl.game_name = ?");
             params.push(g.to_owned().into());
@@ -492,8 +552,27 @@ impl SentenceQuery {
             SortBy::DateDesc | SortBy::Relevance | SortBy::Other => "ORDER BY gl.timestamp DESC",
         };
 
+        let select_reading = jp.reading_hiragana.is_some() && has_line_reading_column(tx);
+        let reading_col = if select_reading {
+            ", gl.line_reading"
+        } else {
+            ""
+        };
+        let reading_idx = if select_reading { Some(7) } else { None };
+        let select_grouped_word_ids = include_matched_words && !single_word;
+        let grouped_word_ids_col = if select_grouped_word_ids {
+            ", GROUP_CONCAT(DISTINCT wo.word_id)"
+        } else {
+            ""
+        };
+        let grouped_word_ids_idx = if select_grouped_word_ids {
+            Some(7 + usize::from(select_reading))
+        } else {
+            None
+        };
+
         let select_sql = format!(
-            "SELECT gl.id, gl.line_text, gl.game_name, gl.timestamp, gl.translation, gl.audio_path, gl.screenshot_path \
+            "SELECT gl.id, gl.line_text, gl.game_name, gl.timestamp, gl.translation, gl.audio_path, gl.screenshot_path{reading_col}{grouped_word_ids_col} \
              FROM game_lines gl INNER JOIN word_occurrences wo ON gl.id = wo.line_id \
              {where_sql} {group_sql} {order_sql} LIMIT ? OFFSET ?"
         );
@@ -512,9 +591,29 @@ impl SentenceQuery {
             .map_err(|err| TokenizedError::Other(err.into()))?;
         let mut results = Vec::with_capacity(page_size.min(total - offset));
         while let Some(row) = rows.next().map_err(|err| TokenizedError::Other(err.into()))? {
-            results.push(
-                search_result_from_row(row, 0).map_err(|err| TokenizedError::Other(err.into()))?,
-            );
+            let mut item = search_result_from_row(row, 0, reading_idx)
+                .map_err(|err| TokenizedError::Other(err.into()))?;
+            if let Some(ref word) = single_matched_word {
+                item.matched_words.push(word.clone());
+            } else if let Some(idx) = grouped_word_ids_idx {
+                let raw_ids = value_to_string(
+                    row.get_ref(idx)
+                        .map_err(|err| TokenizedError::Other(err.into()))?,
+                );
+                let mut words = Vec::new();
+                for token in raw_ids.split(',') {
+                    if let Ok(word_id) = token.trim().parse::<i64>() {
+                        if let Some(word) = word_by_id.get(&word_id) {
+                            if !words.contains(word) {
+                                words.push(word.clone());
+                            }
+                        }
+                    }
+                }
+                words.sort_unstable();
+                item.matched_words = words;
+            }
+            results.push(item);
         }
 
         Ok(SearchPage {
@@ -739,7 +838,7 @@ impl SentenceQuery {
             }
         };
 
-        let results = hydrate_by_rowids(tx, &page_rowids)?;
+        let results = hydrate_by_rowids(tx, &page_rowids, select_reading)?;
         Ok(SearchPage {
             results,
             total,
@@ -763,9 +862,9 @@ impl SentenceQuery {
             let jp = JapaneseSearchQuery::new(query);
             let select_reading =
                 jp.reading_hiragana.is_some() && has_line_reading_column(tx);
-            let fallback_ids = load_word_reading_fallback_line_ids(tx, &jp, select_reading)?;
-            let select_id = !fallback_ids.is_empty();
-            return self.run_streaming_filter(
+            let mut fallback_words = load_word_reading_fallback_words(tx, &jp, select_reading)?;
+            let select_id = !fallback_words.is_empty();
+            let mut result_page = self.run_streaming_filter(
                 tx,
                 game,
                 page,
@@ -776,9 +875,19 @@ impl SentenceQuery {
                 |text, reading, line_id| {
                     jp.matches_line(text, reading)
                         || (reading.is_none()
-                            && line_id.is_some_and(|id| fallback_ids.contains(id)))
+                            && line_id.is_some_and(|id| fallback_words.contains_key(id)))
                 },
-            );
+            )?;
+            if !fallback_words.is_empty() {
+                for item in &mut result_page.results {
+                    if item.reading.is_none() {
+                        if let Some(words) = fallback_words.remove(&item.id) {
+                            item.matched_words = words;
+                        }
+                    }
+                }
+            }
+            return Ok(result_page);
         }
         let mut where_sql = String::from("WHERE ");
         let mut params: Vec<rusqlite::types::Value> = Vec::new();
@@ -841,7 +950,7 @@ impl SentenceQuery {
         let mut rows = stmt.query(params_from_iter(params.iter()))?;
         let mut results = Vec::with_capacity(page_size.min(total - offset));
         while let Some(row) = rows.next()? {
-            results.push(search_result_from_row(row, 0)?);
+            results.push(search_result_from_row(row, 0, None)?);
         }
 
         Ok(SearchPage {
@@ -949,7 +1058,7 @@ impl DuplicateQuery {
         });
 
         let rowids: Vec<i64> = duplicates.iter().map(|d| d.2).collect();
-        let results = hydrate_by_rowids(tx, &rowids)?;
+        let results = hydrate_by_rowids(tx, &rowids, false)?;
         let count = results.len();
         Ok(DuplicateResponse {
             results,
@@ -960,16 +1069,16 @@ impl DuplicateQuery {
     }
 }
 
-fn load_word_reading_fallback_line_ids(
+fn load_word_reading_fallback_words(
     tx: &Transaction<'_>,
     jp: &JapaneseSearchQuery,
     has_reading_col: bool,
-) -> Result<HashSet<String>> {
+) -> Result<HashMap<String, Vec<String>>> {
     let (Some(ref hira), Some(ref kata)) = (&jp.reading_hiragana, &jp.reading_katakana) else {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     };
     if !table_exists(tx, "words")? || !table_exists(tx, "word_occurrences")? {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     }
     if has_reading_col {
         let has_missing: bool = tx.query_row(
@@ -978,32 +1087,50 @@ fn load_word_reading_fallback_line_ids(
             |r| r.get(0),
         )?;
         if !has_missing {
-            return Ok(HashSet::new());
+            return Ok(HashMap::new());
         }
     }
     let mut word_stmt = tx.prepare(
-        "SELECT id FROM words WHERE reading LIKE ?1 ESCAPE '\\' OR reading LIKE ?2 ESCAPE '\\' LIMIT 500",
+        "SELECT id, word FROM words WHERE reading LIKE ?1 ESCAPE '\\' OR reading LIKE ?2 ESCAPE '\\' LIMIT 500",
     )?;
-    let word_ids: Vec<i64> = word_stmt
+    let word_rows: Vec<(i64, String)> = word_stmt
         .query_map(rusqlite::params![escape_like(kata), escape_like(hira)], |r| {
-            r.get(0)
+            Ok((r.get(0)?, value_to_string(r.get_ref(1)?)))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if word_ids.is_empty() {
-        return Ok(HashSet::new());
+    if word_rows.is_empty() {
+        return Ok(HashMap::new());
     }
-    let ph = vec!["?"; word_ids.len()].join(",");
-    let sql = format!("SELECT DISTINCT line_id FROM word_occurrences WHERE word_id IN ({ph})");
+    let word_by_id: HashMap<i64, String> = word_rows
+        .iter()
+        .filter(|(_, word)| !word.is_empty())
+        .map(|(id, word)| (*id, word.clone()))
+        .collect();
+    let ph = vec!["?"; word_rows.len()].join(",");
+    let sql = format!(
+        "SELECT DISTINCT line_id, word_id FROM word_occurrences WHERE word_id IN ({ph})"
+    );
     let mut occ_stmt = tx.prepare(&sql)?;
-    let mut rows = occ_stmt.query(params_from_iter(word_ids.iter().copied()))?;
-    let mut ids = HashSet::new();
+    let mut rows = occ_stmt.query(params_from_iter(word_rows.iter().map(|(id, _)| *id)))?;
+    let mut by_line: HashMap<String, Vec<String>> = HashMap::new();
     while let Some(row) = rows.next()? {
-        let id = value_to_string(row.get_ref(0)?);
-        if !id.is_empty() {
-            ids.insert(id);
+        let line_id = value_to_string(row.get_ref(0)?);
+        if line_id.is_empty() {
+            continue;
+        }
+        let entry = by_line.entry(line_id).or_default();
+        if let Some(word_id) = value_to_i64(row.get_ref(1)?) {
+            if let Some(word) = word_by_id.get(&word_id) {
+                if !entry.contains(word) {
+                    entry.push(word.clone());
+                }
+            }
         }
     }
-    Ok(ids)
+    for words in by_line.values_mut() {
+        words.sort_unstable();
+    }
+    Ok(by_line)
 }
 
 enum TokenizedError {
@@ -1092,6 +1219,10 @@ mod tests {
             .map(|r| r["id"].as_str().unwrap())
             .collect();
         assert_eq!(ids, vec!["l1", "l2", "l3"]);
+        assert_eq!(romaji["results"][0]["reading"], "それはてきとうにえらんだ");
+        assert_eq!(romaji["results"][1]["reading"], "てきとうがかった");
+        assert!(romaji["results"][2].get("reading").is_none());
+        assert!(romaji["results"][0].get("matched_words").is_none());
 
         let exact_kanji = SentenceQuery {
             query: "適当".into(),
@@ -1113,6 +1244,8 @@ mod tests {
             .map(|r| r["id"].as_str().unwrap())
             .collect();
         assert_eq!(kanji_ids, vec!["l1"]);
+        assert!(exact_kanji["results"][0].get("reading").is_none());
+        assert!(exact_kanji["results"][0].get("matched_words").is_none());
 
         // Fallback via words/word_occurrences while line_reading IS NULL (TEXT word_id affinity)
         let fallback = SentenceQuery {
@@ -1135,8 +1268,10 @@ mod tests {
             .map(|r| r["id"].as_str().unwrap())
             .collect();
         assert_eq!(fb_ids, vec!["l4"]);
+        assert!(fallback["results"][0].get("reading").is_none());
+        assert_eq!(fallback["results"][0]["matched_words"], json!(["学校"]));
 
-        // Tokenized Word Search resolves romaji/hiragana -> kanji word_ids
+        // Tokenized Word Search resolves romaji/hiragana -> kanji word_ids and returns reading + matched_words
         let tokenized = SentenceQuery {
             query: "tekitou".into(),
             game: None,
@@ -1157,5 +1292,56 @@ mod tests {
             .map(|r| r["id"].as_str().unwrap())
             .collect();
         assert_eq!(tok_ids, vec!["l1", "l3"]);
+        assert_eq!(tokenized["results"][0]["reading"], "それはてきとうにえらんだ");
+        assert_eq!(tokenized["results"][0]["matched_words"], json!(["適当"]));
+        assert!(tokenized["results"][1].get("reading").is_none());
+        assert_eq!(tokenized["results"][1]["matched_words"], json!(["てきとう"]));
+
+        // Single-word tokenized search with NULL line_reading still exposes matched_words
+        let tokenized_single = SentenceQuery {
+            query: "gakkou".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateAsc,
+            page: 1,
+            page_size: 20,
+            use_regex: false,
+            use_tokenized: true,
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(tokenized_single["results"][0]["id"], "l4");
+        assert!(tokenized_single["results"][0].get("reading").is_none());
+        assert_eq!(tokenized_single["results"][0]["matched_words"], json!(["学校"]));
+    }
+
+    #[test]
+    fn truncated_sentence_omits_reading() {
+        let mut conn = setup_search_db();
+        let long_sentence = format!("適当{}", "あ".repeat(SEARCH_RESULT_TEXT_MAX_LENGTH + 50));
+        let long_reading = format!("てきとう{}", "あ".repeat(SEARCH_RESULT_TEXT_MAX_LENGTH + 50));
+        conn.execute(
+            "INSERT INTO game_lines VALUES ('long', 'GameA', ?1, 500.0, '', '', '', ?2)",
+            rusqlite::params![long_sentence, long_reading],
+        )
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        let res = SentenceQuery {
+            query: "tekitou".into(),
+            game: None,
+            start: None,
+            end: None,
+            sort: SortBy::DateDesc,
+            page: 1,
+            page_size: 5,
+            use_regex: false,
+            use_tokenized: false,
+        }
+        .run(&tx)
+        .unwrap();
+        assert_eq!(res["results"][0]["id"], "long");
+        assert_eq!(res["results"][0]["sentence_truncated"], true);
+        assert!(res["results"][0].get("reading").is_none());
     }
 }

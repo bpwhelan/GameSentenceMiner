@@ -1,0 +1,10 @@
+{
+  "name": "gsm-icon-tools",
+  "private": true,
+  "type": "module",
+  "description": "On-demand icon generation tooling for scripts/generate_icons.js. Install with: npm --prefix scripts/icon-tools install",
+  "dependencies": {
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.5"
+  }
+}

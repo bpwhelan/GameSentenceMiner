@@ -61,6 +61,25 @@ export class DisplayAnki extends UpstreamDisplayAnki {
                 return;
             }
 
+            if (data.type === 'gsm-yomitan-hotkey') {
+                const hotkeyHandler = this._display?.hotkeyHandler;
+                const key = (typeof data.key === 'string' || data.key === null) ? data.key : void 0;
+                const modifiers = Array.isArray(data.modifiers) ? data.modifiers : null;
+                if (hotkeyHandler && key !== void 0 && modifiers !== null) {
+                    if (key === null) {
+                        // eslint-disable-next-line no-underscore-dangle
+                        const info = hotkeyHandler._hotkeys?.get(null);
+                        if (typeof info !== 'undefined') {
+                            // eslint-disable-next-line no-underscore-dangle
+                            hotkeyHandler._invokeHandlers(modifiers, info, '');
+                        }
+                    } else {
+                        hotkeyHandler.simulate(key, modifiers);
+                    }
+                }
+                return;
+            }
+
             if (data.type !== 'gsm-yomitan-control') { return; }
             this._handleGsmYomitanControl(data);
         } catch (e) {

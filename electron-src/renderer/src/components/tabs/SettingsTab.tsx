@@ -14,11 +14,18 @@ import {
   SETTINGS_CATALOG,
   SETTINGS_CATALOG_I18N_KEYS,
 } from "./settingsCatalog";
-import { SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
+import { intlLocale, SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
 import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
 import "./SettingsTab.css";
 import type { SettingsCatalogEntry, SettingsCatalogOwner } from "../../types/settings";
-import { applyTheme, DEFAULT_THEME, THEME_GROUPS } from "../../lib/theme";
+import {
+  applyTheme,
+  DEFAULT_THEME,
+  normalizeTheme,
+  setShowTitlebarThemeButton,
+  THEME_CHANGED_EVENT,
+  THEME_GROUPS,
+} from "../../lib/theme";
 import { setSeasonalEffectsDisabled } from "../../lib/seasonal";
 import { GpuSettings } from "./GpuSettings";
 import { NotificationSettings } from "./NotificationSettings";
@@ -72,6 +79,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   singlePort: 7275,
   locale: "en",
   theme: DEFAULT_THEME,
+  showTitlebarThemeButton: true,
   seasonalEffectsDisabled: false,
 };
 
@@ -429,6 +437,7 @@ function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppS
         : DEFAULT_SETTINGS.databaseBackupRetentionCount,
     locale: value.locale || DEFAULT_SETTINGS.locale,
     theme: value.theme || DEFAULT_SETTINGS.theme,
+    showTitlebarThemeButton: value.showTitlebarThemeButton !== false,
     seasonalEffectsDisabled: value.seasonalEffectsDisabled === true,
   };
 }
@@ -437,7 +446,7 @@ function toggleValue(values: string[], value: string): string[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }
 
-function formatCheckedAt(value: string | null): string | null {
+function formatCheckedAt(value: string | null, localeTag: string): string | null {
   if (!value) {
     return null;
   }
@@ -447,13 +456,13 @@ function formatCheckedAt(value: string | null): string | null {
     return null;
   }
 
-  return timestamp.toLocaleString();
+  return timestamp.toLocaleString(localeTag);
 }
 
-function getDisplayCurrentVersion(status: UpdateTargetStatus): string {
+function getDisplayCurrentVersion(status: UpdateTargetStatus, unknownLabel: string): string {
   return status.currentVersion && status.currentVersion.trim().length > 0
     ? status.currentVersion
-    : "Unknown";
+    : unknownLabel;
 }
 
 function getDisplayLatestVersion(_label: "backend" | "app", status: UpdateTargetStatus): string {
@@ -714,7 +723,35 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
         );
       }
     });
-    return () => offCloseAction();
+    const syncTheme = (nextTheme: string) => {
+      const normalized = normalizeTheme(nextTheme);
+      setSettings((current) =>
+        current.theme === normalized ? current : { ...current, theme: normalized },
+      );
+    };
+    const onThemeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string") syncTheme(detail);
+    };
+    window.addEventListener(THEME_CHANGED_EVENT, onThemeEvent);
+    const offTheme = onIpc("settings.themeChanged", (_event, nextTheme) => {
+      if (typeof nextTheme === "string") syncTheme(nextTheme);
+    });
+    const offThemeButton = onIpc("settings.showTitlebarThemeButtonChanged", (_event, visible) => {
+      if (typeof visible === "boolean") {
+        setSettings((current) =>
+          current.showTitlebarThemeButton === visible
+            ? current
+            : { ...current, showTitlebarThemeButton: visible },
+        );
+      }
+    });
+    return () => {
+      offCloseAction();
+      window.removeEventListener(THEME_CHANGED_EVENT, onThemeEvent);
+      offTheme();
+      offThemeButton();
+    };
   }, []);
 
   useEffect(() => {
@@ -759,9 +796,9 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
       }
     } catch (error) {
       console.error("Failed to load update status:", error);
-      setUpdateMessage(error instanceof Error ? error.message : "Failed to load update status.");
+      setUpdateMessage(error instanceof Error ? error.message : t("settings.updates.loadFailed"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!active) {
@@ -831,11 +868,11 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
       }
     } catch (error) {
       console.error("Failed to check for updates:", error);
-      setUpdateMessage(error instanceof Error ? error.message : "Failed to check for updates.");
+      setUpdateMessage(error instanceof Error ? error.message : t("settings.updates.checkFailed"));
     } finally {
       setIsCheckingUpdates(false);
     }
-  }, []);
+  }, [t]);
 
   const downloadAppUpdate = useCallback(async () => {
     setIsStartingDownload(true);
@@ -1128,7 +1165,8 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
         ? updateStatus.app.checkedAt
         : updateStatus.backend.checkedAt
       : updateStatus.app.checkedAt || updateStatus.backend.checkedAt || null;
-  const displayCheckedAt = formatCheckedAt(checkedAt);
+  const displayCheckedAt = formatCheckedAt(checkedAt, intlLocale(currentLocale));
+  const unknownVersionLabel = t("settings.updates.unknown");
   const combinedUpdateError = updateMessage || updateStatus.backend.error || updateStatus.app.error;
   const localizedCatalogEntries = useMemo(
     () =>
@@ -1492,6 +1530,27 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                   </div>
                   <div className="settings-seasonal-effects">
                     <div className="input-group">
+                      <label htmlFor="show-titlebar-theme-button">
+                        {t("settings.desktop.showTitlebarThemeButton")}
+                      </label>
+                      <input
+                        id="show-titlebar-theme-button"
+                        type="checkbox"
+                        checked={settings.showTitlebarThemeButton}
+                        aria-describedby="titlebar-theme-button-help"
+                        onChange={(event) => {
+                          const visible = event.target.checked;
+                          setShowTitlebarThemeButton(visible);
+                          patchSettings({ showTitlebarThemeButton: visible });
+                        }}
+                      />
+                    </div>
+                    <p id="titlebar-theme-button-help">
+                      {t("settings.desktop.showTitlebarThemeButtonHelp")}
+                    </p>
+                  </div>
+                  <div className="settings-seasonal-effects">
+                    <div className="input-group">
                       <label htmlFor="disable-seasonal-effects">
                         {t("settings.desktop.disableSeasonalEffects")}
                       </label>
@@ -1753,7 +1812,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                           <strong>{t("settings.updates.backend")}</strong>
                           <div className="update-version-meta">
                             {t("settings.updates.current", {
-                              version: getDisplayCurrentVersion(updateStatus.backend),
+                              version: getDisplayCurrentVersion(updateStatus.backend, unknownVersionLabel),
                             })}
                           </div>
                           <div className="update-version-meta">
@@ -1767,7 +1826,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                           updateStatus.backend.latestVersion ? (
                             <div className="update-version-delta">
                               <span className="update-version-current">
-                                {getDisplayCurrentVersion(updateStatus.backend)}
+                                {getDisplayCurrentVersion(updateStatus.backend, unknownVersionLabel)}
                               </span>
                               <span className="update-version-arrow">→</span>
                               <span className="update-version-next">
@@ -1787,7 +1846,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                           <strong>{t("settings.updates.desktopApp")}</strong>
                           <div className="update-version-meta">
                             {t("settings.updates.current", {
-                              version: getDisplayCurrentVersion(updateStatus.app),
+                              version: getDisplayCurrentVersion(updateStatus.app, unknownVersionLabel),
                             })}
                           </div>
                           <div className="update-version-meta">
@@ -1816,7 +1875,7 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
                           ) : updateStatus.app.updateAvailable && updateStatus.app.latestVersion ? (
                             <div className="update-version-delta">
                               <span className="update-version-current">
-                                {getDisplayCurrentVersion(updateStatus.app)}
+                                {getDisplayCurrentVersion(updateStatus.app, unknownVersionLabel)}
                               </span>
                               <span className="update-version-arrow">→</span>
                               <span className="update-version-next">

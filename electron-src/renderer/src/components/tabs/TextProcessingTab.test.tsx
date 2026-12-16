@@ -314,4 +314,39 @@ describe("TextProcessingTab workspace", () => {
     expect(saveCalls()).toHaveLength(2);
     expect(saveCalls()[1][1].string_replacement.rules[0].replace).toBe("retry");
   });
+
+  it("exposes configuration panels for repeated filters, extract lines, and unicode normalize", async () => {
+    await render();
+    const rows = Array.from(container.querySelectorAll<HTMLElement>(".processor-item"));
+    const findRow = (name: string) =>
+      rows.find((item) => item.querySelector(".processor-name")?.textContent === name)!;
+
+    for (const label of [
+      "Remove Repeated Characters",
+      "Remove Repeated Lines",
+      "Extract/Limit Lines",
+      "Unicode Normalization",
+    ]) {
+      const row = findRow(label);
+      expect(row).toBeDefined();
+      expect(row.querySelector<HTMLButtonElement>(".btn-config")).not.toBeNull();
+    }
+
+    const extractRow = findRow("Extract/Limit Lines");
+    await act(async () => extractRow.querySelector<HTMLButtonElement>(".btn-config")!.click());
+    const maxLinesInput = extractRow.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const fromEndInput = extractRow.querySelector<HTMLInputElement>('input[type="checkbox"]:not(.processor-toggle input)')!;
+    expect(maxLinesInput).not.toBeNull();
+    expect(maxLinesInput.value).toBe("3");
+    expect(fromEndInput.checked).toBe(true);
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(maxLinesInput, "1");
+      maxLinesInput.dispatchEvent(new Event("input", { bubbles: true }));
+      fromEndInput.click();
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    const saved = saveCalls().at(-1)?.[1];
+    expect(saved.extract_lines_config).toEqual({ max_lines: 1, from_end: false });
+  });
 });

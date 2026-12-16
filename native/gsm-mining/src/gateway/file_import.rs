@@ -287,6 +287,7 @@ mod tests {
         let url = format!("http://{}/api/import-mokuro", gateway.bound_addr);
         let content = json!({"uuid":{"volume_title":"古い本","chars":12,"addedOn":"2025-03-11","cover":"x".repeat(650_000)}});
         let multipart=format!("--form\r\nContent-Disposition: form-data; name=\"file\"; filename=\"volume-data.json\"\r\nContent-Type: application/json\r\n\r\n\u{feff}{content}\r\n--form\r\nContent-Disposition: form-data; name=\"clear_previous\"\r\n\r\nTRUE\r\n--form--\r\n");
+        crate::ensure_tls_provider();
         let response = reqwest::Client::new()
             .post(url)
             .header(

@@ -1,0 +1,8 @@
+{
+  "title": "LunaHook이 이미 {game}에 연결되어 있습니다",
+  "titlePreloaded": "{game}에 이미 텍스트 훅이 로드되어 있습니다",
+  "description": "LunaHook이 {game}에 이미 주입되었다고 보고했습니다. 대사가 표시되지 않으면 다른 Luna 세션을 닫아 주세요. 그래도 캡처에 실패하면 진행 상황을 저장하고 게임을 다시 시작한 뒤 다시 시도하세요.",
+  "descriptionPreloaded": "{game}에 이미 텍스트 훅({modules})이 로드되어 있었습니다. LunaHook 연결이 끊기거나 대사가 누락되면 진행 상황을 저장하고 게임을 다시 시작한 다음 LunaHook을 먼저 시작하세요.",
+  "openTextHook": "텍스트 훅 열기",
+  "dismiss": "닫기"
+}

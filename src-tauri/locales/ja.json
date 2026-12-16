@@ -1,0 +1,65 @@
+{
+  "tray": {
+    "openSettings": "設定を開く",
+    "openTextFeed": "テキストフィードを開く",
+    "switchProfile": "プロファイル切り替え",
+    "noProfiles": "プロファイルが見つかりません",
+    "testWindows": "テストウィンドウ",
+    "testAnkiConfirmation": "Anki 確認ダイアログ",
+    "testScreenshotSelector": "スクリーンショット選択",
+    "testAreaSelector": "エリア選択",
+    "openGsmFolder": "GSM フォルダを開く",
+    "restartAsAdmin": "管理者として再起動",
+    "restartApp": "アプリを再起動",
+    "exit": "終了",
+    "tooltip": {
+      "normal": "GameSentenceMiner",
+      "loading": "GameSentenceMiner（起動中）",
+      "ready": "GameSentenceMiner（準備完了）",
+      "paused": "GameSentenceMiner（テキスト取得を一時停止中）",
+      "recording": "GameSentenceMiner（ネイティブキャプチャ録画中）",
+      "recordingPaused": "GameSentenceMiner（ネイティブキャプチャ録画中・テキスト取得を一時停止中）"
+    },
+    "update": {
+      "idle": "GSM を更新",
+      "available": "アップデートあり",
+      "availableVersion": "アップデートあり (v{version})",
+      "downloading": "アップデートをダウンロード中...",
+      "downloaded": "再起動して更新",
+      "downloadedVersion": "再起動して更新 (v{version})",
+      "installing": "更新のため再起動中..."
+    }
+  },
+  "overlayTray": {
+    "tooltip": "GSM オーバーレイ",
+    "toggleWindow": "ウィンドウを切り替え",
+    "overlaySettings": "オーバーレイ設定",
+    "dictionarySettings": "辞書設定",
+    "jitenSettings": "Jiten Reader 設定",
+    "pushToShow": "押している間だけ表示",
+    "showFurigana": "ふりがなを表示",
+    "showTextIndicators": "テキスト枠を表示",
+    "fadeTextIndicators": "テキスト枠をフェード",
+    "pomodoro": "ポモドーロ",
+    "pomodoroEnabled": "有効",
+    "pomodoroAutoStart": "読書セッションと自動開始",
+    "pomodoroToggle": "開始 / 一時停止 / 再開",
+    "pomodoroReset": "リセット",
+    "turnOff": "オーバーレイを終了"
+  },
+  "menu": {
+    "file": "ファイル",
+    "help": "ヘルプ",
+    "quit": "終了",
+    "openDocs": "ドキュメントを開く",
+    "whatsChanged": "更新履歴",
+    "discord": "Discord",
+    "exportDebugPackage": "デバッグパッケージを書き出す",
+    "openDevConsole": "開発者コンソールを開く",
+    "development": "開発",
+    "devPreviewUpdate": "アップデート通知を表示（最新のオンライン変更履歴）",
+    "devClearPreview": "アップデートプレビューをクリア",
+    "devReloadUi": "UI を再読み込み",
+    "devToggleDevtools": "開発者ツールを切り替え"
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "tray": {
+    "openSettings": "Abrir configuración",
+    "openTextFeed": "Abrir fuente de texto",
+    "switchProfile": "Cambiar perfil",
+    "noProfiles": "No se encontraron perfiles",
+    "testWindows": "Ventanas de prueba",
+    "testAnkiConfirmation": "Diálogo de confirmación de Anki",
+    "testScreenshotSelector": "Selector de capturas",
+    "testAreaSelector": "Selector de área",
+    "openGsmFolder": "Abrir carpeta de GSM",
+    "restartAsAdmin": "Reiniciar como administrador",
+    "restartApp": "Reiniciar aplicación",
+    "exit": "Salir",
+    "tooltip": {
+      "normal": "GameSentenceMiner",
+      "loading": "GameSentenceMiner (Iniciando)",
+      "ready": "GameSentenceMiner (Listo)",
+      "paused": "GameSentenceMiner (Recepción de texto en pausa)",
+      "recording": "GameSentenceMiner (Grabación de captura nativa)",
+      "recordingPaused": "GameSentenceMiner (Grabación de captura nativa, recepción de texto en pausa)"
+    },
+    "update": {
+      "idle": "Actualizar GSM",
+      "available": "Actualización disponible",
+      "availableVersion": "Actualización disponible (v{version})",
+      "downloading": "Descargando actualización...",
+      "downloaded": "Reiniciar para actualizar",
+      "downloadedVersion": "Reiniciar para actualizar (v{version})",
+      "installing": "Reiniciando para actualizar..."
+    }
+  },
+  "overlayTray": {
+    "tooltip": "Superposición de GSM",
+    "toggleWindow": "Mostrar u ocultar ventana",
+    "overlaySettings": "Configuración de la superposición",
+    "dictionarySettings": "Configuración del diccionario",
+    "jitenSettings": "Configuración de Jiten Reader",
+    "pushToShow": "Mantener pulsado para mostrar",
+    "showFurigana": "Mostrar furigana",
+    "showTextIndicators": "Mostrar indicadores de texto",
+    "fadeTextIndicators": "Atenuar indicadores de texto",
+    "pomodoro": "Pomodoro",
+    "pomodoroEnabled": "Activado",
+    "pomodoroAutoStart": "Iniciar automáticamente con la sesión de lectura",
+    "pomodoroToggle": "Iniciar / Pausar / Reanudar",
+    "pomodoroReset": "Restablecer",
+    "turnOff": "Desactivar superposición"
+  },
+  "menu": {
+    "file": "Archivo",
+    "help": "Ayuda",
+    "quit": "Salir",
+    "openDocs": "Abrir documentación",
+    "whatsChanged": "Novedades",
+    "discord": "Discord",
+    "exportDebugPackage": "Exportar paquete de depuración",
+    "openDevConsole": "Abrir consola de desarrollador",
+    "development": "Desarrollo",
+    "devPreviewUpdate": "Mostrar actualización disponible (último registro de cambios en línea)",
+    "devClearPreview": "Limpiar vista previa de actualización",
+    "devReloadUi": "Recargar interfaz",
+    "devToggleDevtools": "Alternar herramientas de desarrollador"
+  }
+}

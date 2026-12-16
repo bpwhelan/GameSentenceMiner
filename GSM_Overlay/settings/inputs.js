@@ -1,5 +1,14 @@
 // Keyboard/controller capture, device status, and input diagnostics.
 // Loaded before bindings.js; side effects start in initializeSettingsInputs().
+var _t =
+  globalThis._gsmOverlayT ||
+  (globalThis._gsmOverlayT = function (key, vars, fallback) {
+    const i18n = globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  });
 const GAMEPAD_INPUT_CONSOLE_MAX_LINES = 120;
 const gamepadInputConsoleLines = [];
 const GAMEPAD_BUTTON_LABELS = {
@@ -201,9 +210,15 @@ let gamepadStatusSocketReconnectTimer = null;
 let activeGamepadBindingCapture = null;
 let renderingGamepadDeviceLists = false;
 let overlayInputSuppressed = false;
+let lastGamepadServerStatus = null;
 const activeGamepadSuppressionReasons = new Set();
 const serverReportedGamepads = new Set();
 const serverGamepadStates = new Map();
+
+function getBindingConfigLabel(config) {
+  if (!config) return "";
+  return _t(`settingsInputs.bindings.${config.settingKey}`, null, config.label);
+}
 
 // Reusable hotkey input initialization function
 function initializeHotkeyInput(inputId, options = {}) {
@@ -221,11 +236,15 @@ function initializeHotkeyInput(inputId, options = {}) {
 
   let isCapturing = false;
   let previousValue = input.value;
+  let activePlaceholder = "";
+  const resolvePlaceholder = () =>
+    placeholder === "Press keys..." ? _t("settingsInputs.pressKeys", null, "Press keys...") : placeholder;
 
   input.addEventListener("focus", (event) => {
     isCapturing = true;
     previousValue = event.target.value; // Store the current value before editing
-    event.target.value = placeholder;
+    activePlaceholder = resolvePlaceholder();
+    event.target.value = activePlaceholder;
     event.target.classList.add("capturing-hotkey");
   });
 
@@ -234,7 +253,7 @@ function initializeHotkeyInput(inputId, options = {}) {
     event.target.classList.remove("capturing-hotkey");
 
     // If no valid hotkey was captured, restore the previous value
-    if (event.target.value === placeholder || event.target.value.trim() === "") {
+    if (event.target.value === activePlaceholder || event.target.value.trim() === "") {
       event.target.value = previousValue;
       if (settingKey === "showHotkey") {
         syncManualHotkeyStatusUi();
@@ -245,7 +264,13 @@ function initializeHotkeyInput(inputId, options = {}) {
     const modifierOnlyOnWayland = manualHotkeyRuntimeState.waylandShortcutPortal
       && isModifierOnlyHotkey(event.target.value);
     if (modifierOnlyOnWayland) {
-      alert("Wayland shortcuts need a regular key. Try Shift+Space or F8.");
+      alert(
+        _t(
+          "settingsInputs.waylandShortcutNeedsRegularKey",
+          null,
+          "Wayland shortcuts need a regular key. Try Shift+Space or F8.",
+        ),
+      );
       event.target.value = previousValue;
     } else if (validateHotkey(event.target.value)) {
       previousValue = event.target.value; // Update previous value on successful change
@@ -255,7 +280,13 @@ function initializeHotkeyInput(inputId, options = {}) {
         handleSettingChange(settingKey, event.target.value, event.target);
       }
     } else {
-      alert("Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.");
+      alert(
+        _t(
+          "settingsInputs.invalidHotkeyFormat",
+          null,
+          "Invalid hotkey format. Use a key like Shift+Space or a modifier-only hotkey like Shift.",
+        ),
+      );
       event.target.value = previousValue; // Restore previous value on invalid input
     }
     if (showCtrlWarning && warningElementId) {
@@ -285,7 +316,7 @@ function initializeHotkeyInput(inputId, options = {}) {
   });
 
   input.addEventListener("keyup", (event) => {
-    if (isCapturing && event.target.value !== placeholder) {
+    if (isCapturing && event.target.value !== activePlaceholder) {
       // Handle Ctrl warning
       if (showCtrlWarning && warningElementId) {
         updateCtrlWarning(event.target.value, warningElementId);
@@ -425,10 +456,12 @@ function startGamepadBindingCapture(inputId) {
     intervalId: null,
   };
 
-  input.value = "Listening for controller input...";
+  input.value = _t("settingsInputs.listeningForController", null, "Listening for controller input...");
   input.classList.add("capturing-hotkey");
   setOverlayGamepadBindingCaptureSuppression(true);
-  addGamepadInputConsoleLine(`Capturing ${config.label}...`);
+  addGamepadInputConsoleLine(
+    _t("settingsInputs.console.capturing", { label: getBindingConfigLabel(config) }, "Capturing {label}..."),
+  );
 
   activeGamepadBindingCapture.intervalId = setInterval(pollGamepadBindingCapture, GAMEPAD_BINDING_CAPTURE_POLL_MS);
 }
@@ -441,7 +474,7 @@ function pollGamepadBindingCapture() {
   if (!targetGamepad) {
     capture.lockedGamepadIndex = null;
     capture.capturedButtons = null;
-    capture.input.value = "Waiting for controller...";
+    capture.input.value = _t("settingsInputs.waitingForController", null, "Waiting for controller...");
     return;
   }
 
@@ -452,7 +485,7 @@ function pollGamepadBindingCapture() {
       return;
     }
 
-    capture.input.value = "Listening for controller input...";
+    capture.input.value = _t("settingsInputs.listeningForController", null, "Listening for controller input...");
     return;
   }
 
@@ -473,7 +506,11 @@ function commitGamepadBindingCapture() {
   stopGamepadBindingCapture({
     nextValue: bindingValue,
     shouldSave: true,
-    logLine: `Saved ${capture.config.label}: ${bindingValue}`,
+    logLine: _t(
+      "settingsInputs.console.saved",
+      { label: getBindingConfigLabel(capture.config), value: bindingValue },
+      "Saved {label}: {value}",
+    ),
     blurInput: true,
   });
 }
@@ -492,7 +529,9 @@ function clearGamepadBindingInput(inputId) {
   input.classList.remove("capturing-hotkey");
   input.value = "Disabled";
   void commitSettingValue(config.settingKey, "Disabled", input);
-  addGamepadInputConsoleLine(`Cleared ${config.label}`);
+  addGamepadInputConsoleLine(
+    _t("settingsInputs.console.cleared", { label: getBindingConfigLabel(config) }, "Cleared {label}"),
+  );
 }
 
 function stopGamepadBindingCapture(options = {}) {
@@ -715,7 +754,7 @@ function startKeyboardBindingCapture(inputId) {
   if (!input || !config) return;
 
   const previousValue = input.value;
-  input.value = "Press a key...";
+  input.value = _t("settingsInputs.pressAKey", null, "Press a key...");
   input.classList.add("capturing-keyboard");
   setOverlayGamepadBindingCaptureSuppression(true);
   setServerKeyboardCaptureAll(true);
@@ -777,7 +816,11 @@ function commitKeyboardBindingCapture() {
     nextValue: displayLabel,
     shouldSave: true,
     saveValue: settingValue,
-    logLine: `Saved ${capture.config.label}: ${displayLabel}`,
+    logLine: _t(
+      "settingsInputs.console.saved",
+      { label: getBindingConfigLabel(capture.config), value: displayLabel },
+      "Saved {label}: {value}",
+    ),
     blurInput: true,
   });
 }
@@ -794,7 +837,9 @@ function clearKeyboardBindingInput(inputId) {
   input.classList.remove("capturing-keyboard");
   input.value = "Disabled";
   void commitSettingValue(config.settingKey, "Disabled", input);
-  addGamepadInputConsoleLine(`Cleared ${config.label}`);
+  addGamepadInputConsoleLine(
+    _t("settingsInputs.console.cleared", { label: getBindingConfigLabel(config) }, "Cleared {label}"),
+  );
 }
 
 function stopKeyboardBindingCapture(options = {}) {
@@ -885,7 +930,7 @@ function validateHotkey(hotkey) {
 }
 
 function addGamepadInputConsoleLine(message) {
-  const timestamp = new Date().toLocaleTimeString();
+  const timestamp = new Date().toLocaleTimeString(globalThis.GSMOverlayI18n?.intlLocale?.());
   gamepadInputConsoleLines.push(`[${timestamp}] ${message}`);
   if (gamepadInputConsoleLines.length > GAMEPAD_INPUT_CONSOLE_MAX_LINES) {
     gamepadInputConsoleLines.shift();
@@ -901,7 +946,7 @@ function renderGamepadInputConsole() {
   if (!consoleEl) return;
 
   if (!gamepadInputConsoleLines.length) {
-    consoleEl.textContent = "No input events yet.";
+    consoleEl.textContent = _t("settingsInputs.console.empty", null, "No input events yet.");
     consoleEl.classList.add("empty");
     return;
   }
@@ -917,7 +962,9 @@ function clearGamepadInputConsole() {
 }
 
 function getDisplayControllerLabel(name) {
-  if (typeof name !== "string" || !name.trim()) return "Unknown controller";
+  if (typeof name !== "string" || !name.trim()) {
+    return _t("settingsInputs.unknownController", null, "Unknown controller");
+  }
   const trimmed = name.trim();
   return trimmed.length > 40 ? `${trimmed.slice(0, 40)}...` : trimmed;
 }
@@ -1005,7 +1052,13 @@ function addGamepadDeviceToBlacklist(deviceName) {
   serverReportedGamepads.delete(normalized);
   serverGamepadStates.delete(normalized);
   setGamepadDeviceBlacklist(getSortedGamepadDeviceBlacklist(), { persist: true });
-  addGamepadInputConsoleLine(`Ignored device: ${getDisplayControllerLabel(normalized)}`);
+  addGamepadInputConsoleLine(
+    _t(
+      "settingsInputs.console.ignoredDevice",
+      { device: getDisplayControllerLabel(normalized) },
+      "Ignored device: {device}",
+    ),
+  );
 }
 
 function removeGamepadDeviceFromBlacklist(deviceName) {
@@ -1014,7 +1067,13 @@ function removeGamepadDeviceFromBlacklist(deviceName) {
     return;
   }
   setGamepadDeviceBlacklist(getSortedGamepadDeviceBlacklist(), { persist: true });
-  addGamepadInputConsoleLine(`Allowed device: ${getDisplayControllerLabel(normalized)}`);
+  addGamepadInputConsoleLine(
+    _t(
+      "settingsInputs.console.allowedDevice",
+      { device: getDisplayControllerLabel(normalized) },
+      "Allowed device: {device}",
+    ),
+  );
 }
 
 function getDetectedGamepadDeviceNames() {
@@ -1081,14 +1140,30 @@ function renderGamepadDeviceLists() {
     const detectedDevices = getDetectedGamepadDeviceNames();
     const ignoredDevices = getSortedGamepadDeviceBlacklist();
 
-    renderGamepadDeviceList(detectedList, detectedDevices, "No detected devices.", (deviceName) =>
-      createGamepadDeviceRow(deviceName, "-", `Ignore ${deviceName}`, () => addGamepadDeviceToBlacklist(deviceName)),
+    renderGamepadDeviceList(
+      detectedList,
+      detectedDevices,
+      _t("settingsInputs.devices.noDetected", null, "No detected devices."),
+      (deviceName) =>
+        createGamepadDeviceRow(
+          deviceName,
+          "-",
+          _t("settingsInputs.devices.ignoreAria", { device: deviceName }, "Ignore {device}"),
+          () => addGamepadDeviceToBlacklist(deviceName),
+        ),
     );
 
-    renderGamepadDeviceList(ignoredList, ignoredDevices, "No ignored devices.", (deviceName) =>
-      createGamepadDeviceRow(deviceName, "+", `Allow ${deviceName}`, () =>
-        removeGamepadDeviceFromBlacklist(deviceName),
-      ),
+    renderGamepadDeviceList(
+      ignoredList,
+      ignoredDevices,
+      _t("settingsInputs.devices.noIgnored", null, "No ignored devices."),
+      (deviceName) =>
+        createGamepadDeviceRow(
+          deviceName,
+          "+",
+          _t("settingsInputs.devices.allowAria", { device: deviceName }, "Allow {device}"),
+          () => removeGamepadDeviceFromBlacklist(deviceName),
+        ),
     );
   } finally {
     renderingGamepadDeviceLists = false;
@@ -1381,7 +1456,11 @@ function updateGamepadStatus() {
     if (serverNames.length === 1) {
       statusText.textContent = `✓ ${getDisplayControllerLabel(serverNames[0])}`;
     } else {
-      statusText.textContent = `✓ ${serverNames.length} controllers connected`;
+      statusText.textContent = _t(
+        "settingsInputs.status.multipleConnected",
+        { count: serverNames.length },
+        "✓ {count} controllers connected",
+      );
     }
     statusText.style.color = "#4CAF50";
     renderGamepadDeviceLists();
@@ -1391,13 +1470,17 @@ function updateGamepadStatus() {
   const connectedGamepads = getConnectedGamepads();
 
   if (connectedGamepads.length === 0) {
-    statusText.textContent = "No controller connected";
+    statusText.textContent = _t("settingsInputs.status.noneConnected", null, "No controller connected");
     statusText.style.color = "#888";
   } else if (connectedGamepads.length === 1) {
     statusText.textContent = `✓ ${getDisplayControllerLabel(connectedGamepads[0].id)}`;
     statusText.style.color = "#4CAF50";
   } else {
-    statusText.textContent = `✓ ${connectedGamepads.length} controllers connected`;
+    statusText.textContent = _t(
+      "settingsInputs.status.multipleConnected",
+      { count: connectedGamepads.length },
+      "✓ {count} controllers connected",
+    );
     statusText.style.color = "#4CAF50";
   }
 
@@ -1564,10 +1647,14 @@ function setGamepadInputTestUi(running) {
   const toggleButton = document.getElementById("gamepadInputTestToggle");
   const status = document.getElementById("gamepadInputTestStatus");
   if (toggleButton) {
-    toggleButton.textContent = running ? "Stop Test" : "Start Test";
+    toggleButton.textContent = running
+      ? _t("settingsInputs.inputTest.stop", null, "Stop Test")
+      : _t("settingsInputs.inputTest.start", null, "Start Test");
   }
   if (status) {
-    status.textContent = running ? "Running" : "Idle";
+    status.textContent = running
+      ? _t("settingsInputs.inputTest.running", null, "Running")
+      : _t("settingsInputs.inputTest.idle", null, "Idle");
     status.style.color = running ? "#4CAF50" : "#888";
   }
 }
@@ -1578,7 +1665,9 @@ function startGamepadInputTest() {
   setGamepadInputTestUi(true);
   setOverlayInputTestSuppression(true);
   console.log("[Gamepad Input Test] Started");
-  addGamepadInputConsoleLine("Input test started (overlay input suppressed)");
+  addGamepadInputConsoleLine(
+    _t("settingsInputs.console.testStarted", null, "Input test started (overlay input suppressed)"),
+  );
 
   gamepadInputTestInterval = setInterval(() => {
     const connectedGamepads = getConnectedGamepads();
@@ -1586,7 +1675,7 @@ function startGamepadInputTest() {
       if (previousGamepadInputSignature !== "no-gamepad") {
         previousGamepadInputSignature = "no-gamepad";
         console.log("[Gamepad Input Test] No controller connected");
-        addGamepadInputConsoleLine("No controller connected");
+        addGamepadInputConsoleLine(_t("settingsInputs.status.noneConnected", null, "No controller connected"));
       }
       return;
     }
@@ -1609,7 +1698,28 @@ function stopGamepadInputTest() {
   previousGamepadInputSignature = "";
   setOverlayInputTestSuppression(false);
   console.log("[Gamepad Input Test] Stopped");
-  addGamepadInputConsoleLine("Input test stopped (overlay input restored)");
+  addGamepadInputConsoleLine(
+    _t("settingsInputs.console.testStopped", null, "Input test stopped (overlay input restored)"),
+  );
+}
+
+function renderGamepadServerStatus() {
+  const serverStatusEl = document.getElementById("gamepadServerStatus");
+  if (!serverStatusEl || !lastGamepadServerStatus) return;
+  if (lastGamepadServerStatus.state === "connected") {
+    serverStatusEl.textContent = _t("settingsInputs.serverStatus.connected", null, "✅ Connected");
+    serverStatusEl.style.color = "#4ade80";
+  } else if (lastGamepadServerStatus.state === "not-running") {
+    serverStatusEl.textContent = _t("settingsInputs.serverStatus.notRunning", null, "❌ Not running");
+    serverStatusEl.style.color = "#f87171";
+  } else if (lastGamepadServerStatus.state === "error") {
+    serverStatusEl.textContent = _t(
+      "settingsInputs.serverStatus.error",
+      { message: lastGamepadServerStatus.message },
+      "❌ Error: {message}",
+    );
+    serverStatusEl.style.color = "#f87171";
+  }
 }
 
 // Check gamepad server connection status
@@ -1621,35 +1731,64 @@ function checkGamepadServerStatus(port) {
     const ws = new WebSocket(`ws://localhost:${port}`);
 
     ws.onopen = () => {
-      serverStatusEl.textContent = "✅ Connected";
-      serverStatusEl.style.color = "#4ade80";
+      lastGamepadServerStatus = { state: "connected", message: "" };
+      renderGamepadServerStatus();
       ws.close();
     };
 
     ws.onerror = () => {
-      serverStatusEl.textContent = "❌ Not running";
-      serverStatusEl.style.color = "#f87171";
+      lastGamepadServerStatus = { state: "not-running", message: "" };
+      renderGamepadServerStatus();
     };
 
     ws.onclose = () => {};
   } catch (e) {
-    serverStatusEl.textContent = "❌ Error: " + e.message;
-    serverStatusEl.style.color = "#f87171";
+    lastGamepadServerStatus = { state: "error", message: e.message };
+    renderGamepadServerStatus();
   }
+}
+
+function getBindingFieldLeadLabel(input) {
+  const copy = input.closest("label")?.querySelector(".label-text");
+  if (!copy) return "";
+  return Array.from(copy.childNodes)
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((node) => node.textContent.trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+function refreshBindingDeviceLabels() {
+  document.querySelectorAll(".gamepad-binding-input, .keyboard-binding-input").forEach((input) => {
+    const isGamepad = input.classList.contains("gamepad-binding-input");
+    const kind = isGamepad
+      ? _t("settingsInputs.deviceKind.controller", null, "Controller")
+      : _t("settingsInputs.deviceKind.keyboard", null, "Keyboard");
+    const label = getBindingFieldLeadLabel(input) || input.id;
+    input.setAttribute("aria-label", _t("settingsInputs.bindingAriaLabel", { label, kind }, "{label} ({kind})"));
+    const shell = input.closest(".setting-control-shell");
+    let caption = shell?.querySelector(".binding-device-label");
+    if (!caption && shell) {
+      caption = document.createElement("span");
+      caption.className = "binding-device-label";
+      caption.setAttribute("aria-hidden", "true");
+      shell.prepend(caption);
+    }
+    if (caption) caption.textContent = kind;
+  });
+}
+
+function refreshSettingsInputsLocale() {
+  refreshBindingDeviceLabels();
+  updateGamepadStatus();
+  setGamepadInputTestUi(gamepadInputTestInterval !== null);
+  renderGamepadInputConsole();
+  renderGamepadServerStatus();
 }
 
 function initializeSettingsInputs() {
   // Distinguish paired fields without changing their IDs or capture handlers.
-  document.querySelectorAll(".gamepad-binding-input, .keyboard-binding-input").forEach((input) => {
-    const kind = input.classList.contains("gamepad-binding-input") ? "Controller" : "Keyboard";
-    const label = input.closest("label")?.querySelector(".label-text")?.firstChild?.textContent.trim();
-    input.setAttribute("aria-label", `${label || input.id} (${kind})`);
-    const caption = document.createElement("span");
-    caption.className = "binding-device-label";
-    caption.textContent = kind;
-    caption.setAttribute("aria-hidden", "true");
-    input.closest(".setting-control-shell")?.prepend(caption);
-  });
+  refreshBindingDeviceLabels();
   // Check gamepad status periodically
   gamepadStatusInterval = setInterval(updateGamepadStatus, 2000);
   updateGamepadStatus();
@@ -1679,13 +1818,25 @@ function initializeSettingsInputs() {
   // Listen for gamepad connect/disconnect events
   window.addEventListener("gamepadconnected", (e) => {
     console.log("Gamepad connected:", e.gamepad.id);
-    addGamepadInputConsoleLine(`Gamepad connected: ${getDisplayControllerLabel(e.gamepad.id)}`);
+    addGamepadInputConsoleLine(
+      _t(
+        "settingsInputs.console.gamepadConnected",
+        { device: getDisplayControllerLabel(e.gamepad.id) },
+        "Gamepad connected: {device}",
+      ),
+    );
     updateGamepadStatus();
   });
 
   window.addEventListener("gamepaddisconnected", (e) => {
     console.log("Gamepad disconnected:", e.gamepad.id);
-    addGamepadInputConsoleLine(`Gamepad disconnected: ${getDisplayControllerLabel(e.gamepad.id)}`);
+    addGamepadInputConsoleLine(
+      _t(
+        "settingsInputs.console.gamepadDisconnected",
+        { device: getDisplayControllerLabel(e.gamepad.id) },
+        "Gamepad disconnected: {device}",
+      ),
+    );
     updateGamepadStatus();
   });
 

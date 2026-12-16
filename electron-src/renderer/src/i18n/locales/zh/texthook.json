@@ -1,0 +1,255 @@
+{
+  "workspace": {
+    "title": "文本钩子",
+    "brandHint": "直接提取游戏文本",
+    "currentGame": "当前游戏",
+    "navigation": "文本钩子视图",
+    "live": "实时文本",
+    "liveHelp": "选择钩子，检查输出是否与游戏中的对话一致。",
+    "engine": "引擎与脚本",
+    "output": "输出与时序",
+    "outputHelp": "调整文本输出、修订等待时间和文本长度上限。",
+    "tools": "工具",
+    "toolsHelp": "了解文本钩子并管理已安装的引擎。",
+    "noHookSelected": "未选择钩子",
+    "logHelp": "本次会话中钩子引擎的消息。",
+    "closeLog": "返回工作区",
+    "clearLog": "清空日志"
+  },
+  "updates": {
+    "title": "LunaHook 与 Textractor",
+    "description": "新版本会在后台自动下载，并在没有文本钩子运行时自动应用。两个引擎会一起更新。",
+    "settings": "引擎设置",
+    "automatic": "自动更新",
+    "automaticOn": "已开启自动更新",
+    "automaticOff": "已关闭自动更新",
+    "versionChoice": "引擎包版本",
+    "installSelected": "安装所选版本",
+    "updateLatest": "更新到最新版",
+    "recommended": "推荐",
+    "latest": "最新",
+    "pinHint": "可以同时升级或降级两个引擎。安装所选版本后会关闭自动更新，并保持该版本，直到您更改选择或重新启用自动更新。",
+    "buildPinDescription": "此 GSM 构建会在首次使用时安装与其匹配的 Textractor 和 LunaHook 引擎包。",
+    "buildPin": "当前 GSM 构建对应的引擎包：{version}",
+    "buildVersions": "LunaHook {luna} · Textractor {textractor}",
+    "verificationHint": "GSM 在切换引擎包之前会对每个文件进行校验，并保留先前的引擎包。",
+    "repair": "修复 / 重新安装",
+    "updateNow": "立即更新",
+    "install": "安装引擎",
+    "verifying": "正在校验已下载的文件…",
+    "installing": "正在安装已校验的更新…",
+    "waiting": "更新已校验——将在当前活动的钩子停止后安装。",
+    "failed": "引擎更新失败。请重新检查或重新安装以重试。",
+    "preferenceFailed": "无法保存自动更新设置。",
+    "installed": "已安装的引擎包：{version}",
+    "available": "可用的引擎包：{version}",
+    "unknownVersion": "未知版本",
+    "notInstalled": "引擎尚未安装或需要修复。",
+    "check": "立即检查",
+    "checking": "正在检查已安装的引擎文件…",
+    "checkFailed": "无法检查引擎文件，请重试。",
+    "updateAvailable": "有可用的引擎更新。",
+    "upToDate": "已是最新",
+    "download": "下载 / 更新引擎",
+    "downloading": "正在下载引擎…",
+    "downloadFailed": "无法下载钩子引擎，请重试。",
+    "ready": "钩子引擎已就绪。",
+    "stopFirst": "下载引擎前请先停止当前活动的文本钩子。",
+    "progress": "正在下载钩子引擎（{current}/{total}）：{file}"
+  },
+  "notice": {
+    "title": "关于文本钩子",
+    "description": "文本钩子可直接从运行中的游戏里提取文本；当游戏兼容时，其文本比 OCR 更干净、更准确。",
+    "engineGuide": "大多数视觉小说推荐使用 Luna Hook 或 Textractor；对于有适配脚本的游戏，请使用 Agent。",
+    "preloadedHooks": "{game} 已经加载了文本钩子（{modules}）。如果 LunaHook 断开连接或遗漏对话，请先保存游戏进度、重启游戏，然后先启动 LunaHook。",
+    "lunaAlreadyInjected": "LunaHook 报告已注入到 {game} 中。如果对话缺失，请关闭其他 Luna 会话；如果仍无法捕获，请先保存进度并重启游戏后再试。",
+    "processingPrefix": "如果输出结果与您的预期不完全一致，请使用 ",
+    "processingSuffix": " 标签页在挖词前进行清理、过滤或转换。"
+  },
+  "credits": {
+    "text": "文本挂接工具",
+    "agent": "Agent",
+    "textractor": "Textractor",
+    "luna": "LunaTranslator"
+  },
+  "steps": {
+    "targetDesc": "从 OBS 捕获检测到的游戏进程",
+    "engineConfig": "引擎和配置",
+    "engineDesc": "选择并配置挂接引擎",
+    "options": "选项和配置",
+    "optionsDesc": "微调输出时序并保存设置",
+    "manualHookLabel": "可选 / 高级：手动挂接代码"
+  },
+  "capture": {
+    "title": "活动捕获",
+    "scene": "场景",
+    "executable": "可执行文件",
+    "pid": "PID",
+    "refresh": "刷新",
+    "unknown": "未知",
+    "noScene": "无活动场景"
+  },
+  "engine": {
+    "title": "引擎",
+    "label": "挂接引擎：",
+    "luna": "Luna Hook",
+    "textractor": "Textractor",
+    "agent": "Agent",
+    "mages": "内置游戏钩子（实验性）"
+  },
+  "mages": {
+    "title": "内置游戏钩子",
+    "experimentalBadge": "实验性",
+    "availability": "此实验性钩子仅支持下方列出的游戏和引擎。暂不支持其他游戏、版本、平台商店或可执行文件构建。",
+    "support": {
+      "title": "当前支持"
+    },
+    "description": "对于受支持的目标，GSM 会直接附加到游戏进程，无需 OCR 或外部 Agent 脚本即可捕获文本和字形位置。",
+    "advance": "推进文本",
+    "advanceFailed": "无法推进游戏文本。"
+  },
+  "agent": {
+    "title": "Agent 脚本",
+    "scriptPath": "脚本路径：",
+    "scriptPlaceholder": "选择一个 .js Agent 脚本",
+    "search": "搜索脚本",
+    "searching": "正在准备脚本…",
+    "browse": "选择文件…",
+    "save": "保存",
+    "noScripts": "未找到任何 Agent 脚本。",
+    "pickerTitle": "选择 Agent 脚本",
+    "pickerClose": "关闭",
+    "searchPlaceholder": "按游戏名或文件名搜索脚本",
+    "pickerNoResults": "未找到匹配的脚本。",
+    "scriptCandidate": "Agent 脚本",
+    "showScriptUi": "显示脚本界面",
+    "runDetached": "关闭 GSM 时保持 Agent 继续运行",
+    "runDetachedHint": "下次打开 GSM 时将自动重新连接到仍在运行的 Agent 会话。"
+  },
+  "profile": {
+    "title": "保存以供下次使用",
+    "saved": "已保存",
+    "saveHint": "保存可用的挂接，下次即可继续使用。",
+    "autoSaveHint": "捕获到三条不同文本行后，GSM 会自动保存所选钩子及其过滤器。点击“保存挂接”可立即保存。",
+    "autoHook": "下次启动时自动附加挂接",
+    "copyToClipboard": "将处理后的文本复制到剪贴板",
+    "flushDelay": "文本修订窗口（ms）：",
+    "adaptiveFlushDelay": "自动缩短文本修订窗口",
+    "maxWindow": "最大文本修订窗口（毫秒）",
+    "currentWindow": "当前窗口为 {ms} 毫秒",
+    "manualHook": "手动挂接代码（H/R-code，可选）：",
+    "manualHookHint": "除非你已有特定的 H-code 或 R-code，否则请留空。大多数用户应先启动引擎，然后选择检测到的挂接。",
+    "attachManual": "附加手动挂接",
+    "save": "保存挂接",
+    "delete": "删除配置"
+  },
+  "global": {
+    "maxBufferSize": "最大接收文本长度：",
+    "maxBufferSizeHint": "适用于所有文本钩子。超过此长度的文本将在 GSM 处理或显示前被截断。"
+  },
+  "finder": {
+    "waiting": "随着游戏文本到来，ScreenAI 会自动比对各个钩子。",
+    "scanning": "正在将钩子与画面进行比对…",
+    "noScene": "正在等待活动的 OBS 场景。",
+    "noText": "正在等待画面中出现可读对话。",
+    "stale": "正在等待该钩子对应的 OBS 场景。",
+    "error": "ScreenAI 无法将钩子与当前活动场景进行比对。",
+    "noMatch": "暂未找到明确匹配项。排名会随游戏文本的到来实时更新。",
+    "ranked": "由 ScreenAI 排序。选择某个钩子时会自动应用该行显示的过滤器更改。",
+    "selected": "已选择钩子，ScreenAI 检测已停止。",
+    "selectFailed": "无法选择该钩子，请重试。",
+    "onScreen": "画面文本 · {text}",
+    "enable": "开启 {filter}",
+    "languageMode": {
+      "blocks": "按目标语言过滤文本块",
+      "trim": "裁剪文本块边缘的其他语言字符",
+      "strict": "仅保留目标语言的字符"
+    },
+    "tiers": {
+      "exact": "几乎完全匹配",
+      "fuzzy": "几乎完全模糊匹配",
+      "filtered": "更改过滤后接近匹配",
+      "close": "高度接近",
+      "unmatched": "无明显匹配"
+    }
+  },
+  "hooks": {
+    "title": "检测到的挂接",
+    "count": "{count} 个挂接",
+    "selectHint": "点击检测到的钩子行以将其选为输出。",
+    "selected": "已选 #{id}",
+    "rowLabel": "选择钩子 #{id}：{name}",
+    "searchTitle": "搜索钩子",
+    "waiting": "等待挂接中。请在游戏中触发文本。",
+    "notRunning": "启动文本捕获以查找钩子。",
+    "noTextYet": "（尚无文本）",
+    "rankingHint": "优先显示符合目标语言（{language}）的可读文本。语言提示基于文字系统，仅供参考。已选挂接始终可见。",
+    "readabilityHint": "优先显示可读文本。已选挂接始终可见。",
+    "showNoise": "显示疑似杂讯（{count}）",
+    "onlyNoise": "目前只有疑似杂讯。可显示杂讯进行检查，或推进游戏中的文本。",
+    "quality": {
+      "targetLanguage": "很可能符合目标语言",
+      "possibleLanguage": "可能符合目标语言",
+      "readable": "可读文本",
+      "mixed": "文本混有杂讯",
+      "paths": "路径或技术文本",
+      "garbled": "可能是乱码",
+      "repetitive": "重复文本",
+      "symbols": "主要为数字或符号"
+    }
+  },
+  "output": {
+    "title": "所选挂接输出",
+    "copyLine": "复制此行",
+    "original": "原始文本",
+    "filteredOut": "已被过滤",
+    "checkHint": "显示应用过滤器后的文本。将鼠标悬停在眼睛图标上可查看原文。",
+    "waiting": "等待所选挂接输出文本…",
+    "selectHook": "从列表中选择一个挂接以预览其文本。"
+  },
+  "log": {
+    "title": "引擎日志",
+    "empty": "暂无日志。"
+  },
+  "status": {
+    "attached": "已附加",
+    "starting": "正在启动",
+    "waitingForText": "等待文本",
+    "receiving": "正在接收文本",
+    "ready": "就绪",
+    "noTarget": "无目标"
+  },
+  "layout": {
+    "captureOptions": "文本捕获选项",
+    "troubleshooting": "故障排除"
+  },
+  "actions": {
+    "start": "开始",
+    "searchHooks": "搜索钩子",
+    "stop": "停止",
+    "preparing": "正在准备文本捕获…"
+  },
+  "dev": {
+    "sendLargePayload": "发送随机日语负载（{size} 个字符）",
+    "largePayloadSent": "已通过文本钩子总线发送 {size} 个字符。",
+    "largePayloadTruncated": "已截断 {originalSize} 字符的测试负载，并发送了 {size} 个字符。",
+    "largePayloadFailed": "发送开发者测试负载失败。"
+  },
+  "notices": {
+    "started": "已附加到 {exe}（PID {pid}）。",
+    "selected": "已选择挂接 #{id}。输出正在转发到 GSM。",
+    "manualAttached": "手动挂接代码已附加。",
+    "profileSaved": "已为该游戏保存挂接配置。",
+    "profileDeleted": "挂接配置已删除。"
+  },
+  "errors": {
+    "startFailed": "无法启动挂接引擎。",
+    "stopFailed": "停止钩子引擎失败。",
+    "manualFailed": "无法附加手动挂接。",
+    "profileSaveFailed": "无法保存挂接配置。",
+    "maxBufferSizeSaveFailed": "保存最大文本长度失败。",
+    "agentUiFailed": "打开 Agent 脚本界面失败。",
+    "noExe": "未检测到活动捕获的可执行文件。",
+    "textExceededLimit": "文本钩子内容超过 {limit} 个字符，文本已被忽略。"
+  }
+}

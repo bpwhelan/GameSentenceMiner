@@ -60,6 +60,7 @@ pub fn launch(
             crate::FRIDA_VERSION,
             name
         );
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let response = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(180))
             .build()

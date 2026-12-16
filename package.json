@@ -21,7 +21,7 @@
     "start:tauri": "node scripts/start-tauri.mjs",
     "agent:restart": "node scripts/restart-gsm.mjs",
     "agent:status": "node scripts/restart-gsm.mjs --status",
-    "build": "npm run sync:version && npm run sync:theme && npm run sync:legacy && npm run build:renderer",
+    "build": "npm run sync:version && npm run sync:theme && npm run sync:overlay-i18n && npm run sync:legacy && npm run build:renderer",
     "build:renderer": "vite build --config electron-src/renderer/vite.config.ts",
     "build:windows-audio": "node scripts/build-windows-audio-helper.mjs",
     "build:windows-speech": "node scripts/build-windows-speech-helper.mjs",
@@ -32,6 +32,8 @@
     "dev:renderer": "vite --config electron-src/renderer/vite.config.ts",
     "sync:legacy": "node electron-src/renderer/scripts/sync-legacy-assets.mjs",
     "sync:theme": "node scripts/sync-overlay-theme.mjs",
+    "sync:overlay-i18n": "node scripts/sync-overlay-i18n.mjs",
+    "i18n:check": "node scripts/check-i18n.mjs",
     "test:ts": "vitest run --config vitest.config.ts",
     "test:ts:watch": "vitest --config vitest.config.ts",
     "app:dir": "npm run app:prepare && node scripts/build-native-desktop.mjs --no-bundle",
@@ -46,7 +48,7 @@
     "test:native": "node scripts/check-native-desktop.mjs",
     "app:prepare": "npm run build && npm run build:windows-helpers && npm run build:input-server && npm run stage:native",
     "app:dist:signed": "npm run app:prepare && node scripts/build-native-desktop.mjs --signed && node scripts/collect-native-assets.mjs",
-    "dev:prepare": "npm run sync:theme && npm run sync:legacy && npm run build:helpers",
+    "dev:prepare": "npm run sync:theme && npm run sync:overlay-i18n && npm run sync:legacy && npm run build:helpers",
     "build:helpers": "node scripts/build-native-helpers.mjs",
     "check:desktop": "cargo check --locked --manifest-path src-tauri/Cargo.toml",
     "test:desktop": "cargo test --locked --manifest-path src-tauri/Cargo.toml -- --test-threads=1"
@@ -55,7 +57,6 @@
   "engines": {
     "node": ">=22.22.2"
   },
-  "tsc": {},
   "repository": {
     "type": "git",
     "url": "https://github.com/bpwhelan/GameSentenceMiner.git"
@@ -71,27 +72,23 @@
     "@vitejs/plugin-react": "^6.0.4",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "archiver": "^7.0.1",
     "daisyui": "^5.7.4",
-    "frida": "^17.16.4",
     "js-yaml": "^4.3.2",
     "jsdom": "^30.0.0",
-    "png-to-ico": "^3.0.2",
+    "proper-lockfile": "^4.1.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "sharp": "^0.35.5",
+    "semver": "^7.8.5",
     "tailwindcss": "^4.3.1",
     "typescript": "^6.0.3",
     "vite": "^8.2.4",
-    "vitest": "^4.1.12"
-  },
-  "dependencies": {
-    "archiver": "^7.0.1",
-    "proper-lockfile": "^4.1.2",
-    "semver": "^7.8.5",
+    "vitest": "^4.1.12",
     "ws": "^8.21.1",
     "yauzl": "^3.4.0"
-  }
+  },
+  "dependencies": {}
 }

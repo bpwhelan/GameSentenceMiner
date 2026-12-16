@@ -1,0 +1,9 @@
+{
+  "title": "选择 OBS 场景",
+  "description": "当前前台窗口匹配了多个场景。",
+  "windowTitle": "窗口标题",
+  "executable": "可执行文件",
+  "untitled": "无标题窗口",
+  "unavailable": "不可用",
+  "cancel": "取消"
+}

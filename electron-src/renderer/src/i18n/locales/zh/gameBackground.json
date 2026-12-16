@@ -1,0 +1,29 @@
+{
+  "title": "游戏钩子（实验性）",
+  "help": "用于此场景所捕获游戏的小型 Windows 钩子。设置会按此可执行文件记住。",
+  "enabled": "为此游戏启用",
+  "keepRendering": "失焦时保持渲染",
+  "blockGamepad": "失焦时屏蔽手柄输入",
+  "target": "{name} (PID {pid})",
+  "noInput": "尚未检测到受支持的手柄 API。支持 XInput 和 DirectInput 8 手柄。",
+  "partial": "部分钩子无法安装，仅提供部分支持。",
+  "error": "钩子错误：{error}",
+  "retry": "重试",
+  "limitations": "适用于无反作弊的离线游戏。尝试前请关闭 Special K。某些引擎仍可能会暂停；重启游戏可完全移除钩子。",
+  "status": {
+    "disabled": "此游戏已关闭。",
+    "waiting": "正在等待所捕获的游戏。",
+    "blocked": "有其他注入器处于活动状态。",
+    "attaching": "正在应用游戏行为…",
+    "active": "钩子已生效。",
+    "error": "无法应用钩子。"
+  },
+  "reason": {
+    "unsupported": "仅在 Windows 上可用。",
+    "missingBuild": "游戏后台辅助程序尚未构建或安装。",
+    "noCapture": "请在 OBS 中选择游戏窗口捕获。",
+    "notRunning": "所捕获的游戏未在运行。",
+    "ambiguous": "多个游戏窗口与此捕获匹配。请选择更具体的捕获。",
+    "specialK": "检测到已加载 Special K。请在不使用它的情况下重启游戏，然后再尝试 GSM 的钩子。"
+  }
+}

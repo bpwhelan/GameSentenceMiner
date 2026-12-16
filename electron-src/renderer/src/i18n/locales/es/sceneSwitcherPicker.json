@@ -1,0 +1,9 @@
+{
+  "title": "Elegir una escena de OBS",
+  "description": "Esta ventana en primer plano coincide con más de una escena.",
+  "windowTitle": "Título de la ventana",
+  "executable": "Ejecutable",
+  "untitled": "Ventana sin título",
+  "unavailable": "No disponible",
+  "cancel": "Cancelar"
+}

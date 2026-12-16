@@ -6,14 +6,15 @@ license = "LGPL-3.0-only"
 
 [features]
 default = ["runtime"]
-runtime = ["dep:reqwest", "dep:lzma-rust2", "dep:sha2"]
+runtime = ["dep:reqwest", "dep:rustls", "dep:lzma-rust2", "dep:sha2"]
 
 [dependencies]
 gsm-texthook = { path = "../gsm-texthook" }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"], optional = true }
+base64 = "0.23"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"], optional = true }
 lzma-rust2 = { version = "0.15.8", optional = true }
 
 sha2 = { version = "0.10", optional = true }

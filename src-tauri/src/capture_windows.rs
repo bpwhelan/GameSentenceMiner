@@ -131,6 +131,91 @@ pub fn list() -> Result<Vec<CaptureWindow>, String> {
         .collect())
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn target_windows() -> Result<Vec<CaptureWindow>, String> {
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFNumberType, CFString};
+    use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption};
+    use std::ffi::c_void;
+
+    let Some(windows) = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        0,
+    ) else {
+        return Ok(Vec::new());
+    };
+    let id_key = CFString::from_str("kCGWindowNumber");
+    let pid_key = CFString::from_str("kCGWindowOwnerPID");
+    let owner_key = CFString::from_str("kCGWindowOwnerName");
+    let name_key = CFString::from_str("kCGWindowName");
+    let sharing_key = CFString::from_str("kCGWindowSharingState");
+    let onscreen_key = CFString::from_str("kCGWindowIsOnscreen");
+    let self_pid = std::process::id();
+    let mut results = Vec::new();
+    let count = windows.count();
+    for index in 0..count {
+        let dict_ptr = unsafe { windows.value_at_index(index) } as *const CFDictionary;
+        if dict_ptr.is_null() {
+            continue;
+        }
+        let dict = unsafe { &*dict_ptr };
+        let read_i32 = |key: &CFString| -> Option<i32> {
+            let value_ptr = unsafe { dict.value((key as *const CFString).cast()) } as *const CFNumber;
+            if value_ptr.is_null() {
+                return None;
+            }
+            let mut value = 0i32;
+            let ok = unsafe {
+                (*value_ptr).value(CFNumberType::IntType, (&mut value as *mut i32).cast::<c_void>())
+            };
+            ok.then_some(value)
+        };
+        let read_string = |key: &CFString| -> Option<String> {
+            let value_ptr = unsafe { dict.value((key as *const CFString).cast()) } as *const CFString;
+            if value_ptr.is_null() {
+                return None;
+            }
+            Some(unsafe { &*value_ptr }.to_string())
+        };
+        let read_bool = |key: &CFString| -> Option<bool> {
+            let value_ptr = unsafe { dict.value((key as *const CFString).cast()) } as *const CFBoolean;
+            if value_ptr.is_null() {
+                return None;
+            }
+            Some(unsafe { &*value_ptr }.value())
+        };
+        if read_i32(sharing_key.as_ref()) == Some(0) {
+            continue;
+        }
+        let Some(id) = read_i32(id_key.as_ref()).and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        let Some(pid) = read_i32(pid_key.as_ref()).and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        if pid == 0 || pid == self_pid {
+            continue;
+        }
+        let owner = read_string(owner_key.as_ref()).unwrap_or_default();
+        let title = read_string(name_key.as_ref()).unwrap_or_default();
+        if title == "StatusIndicator" && owner == "Window Server" {
+            continue;
+        }
+        let minimized = !read_bool(onscreen_key.as_ref()).unwrap_or(true);
+        let last_focused_at = HISTORY.lock().unwrap().last_focused_at((id, pid));
+        results.push(CaptureWindow {
+            id: format!("window:{id}:{pid}"),
+            pid,
+            title,
+            process_path: process_path(pid),
+            window_class: owner,
+            minimized,
+            last_focused_at,
+        });
+    }
+    Ok(results)
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn target_windows() -> Result<Vec<CaptureWindow>, String> {
     // No capture/portal is started just to populate a picker.
     #[cfg(target_os = "linux")]

@@ -1,0 +1,255 @@
+{
+  "workspace": {
+    "title": "Text hook",
+    "brandHint": "Direct game text",
+    "currentGame": "Current game",
+    "navigation": "Text hook views",
+    "live": "Live text",
+    "liveHelp": "Choose a hook and check that its output matches the dialogue in your game.",
+    "engine": "Engine & script",
+    "output": "Output & timing",
+    "outputHelp": "Fine-tune text delivery, revision timing, and the maximum text length.",
+    "tools": "Tools",
+    "toolsHelp": "Learn about text hooking and manage installed engines.",
+    "noHookSelected": "No hook selected",
+    "logHelp": "Messages from the hook engine for this session.",
+    "closeLog": "Back to workspace",
+    "clearLog": "Clear log"
+  },
+  "updates": {
+    "title": "LunaHook & Textractor",
+    "description": "New builds download in the background and are applied when no text hook is running. Both engines are updated together.",
+    "settings": "Engine settings",
+    "automatic": "Update automatically",
+    "automaticOn": "Automatic updates on",
+    "automaticOff": "Automatic updates off",
+    "versionChoice": "Engine package version",
+    "installSelected": "Install selected version",
+    "updateLatest": "Update to latest",
+    "recommended": "Recommended",
+    "latest": "Latest",
+    "pinHint": "You can upgrade or downgrade both engines together. Automatic updates turn off when you install a selected version, keeping your choice until you change it or enable automatic updates again.",
+    "buildPinDescription": "This GSM build installs its matching Textractor and LunaHook package on first use.",
+    "buildPin": "Package for this GSM build: {version}",
+    "buildVersions": "LunaHook {luna} · Textractor {textractor}",
+    "verificationHint": "Every file is verified before GSM switches packages. The previous package is kept.",
+    "repair": "Repair / reinstall",
+    "updateNow": "Update now",
+    "install": "Install engines",
+    "verifying": "Verifying downloaded files…",
+    "installing": "Installing verified update…",
+    "waiting": "Update verified — installs when the active hook stops.",
+    "failed": "Engine update failed. Check again or reinstall to retry.",
+    "preferenceFailed": "Could not save the automatic update setting.",
+    "installed": "Installed package: {version}",
+    "available": "Available package: {version}",
+    "unknownVersion": "unknown version",
+    "notInstalled": "Engines are not installed or need repair.",
+    "check": "Check now",
+    "checking": "Checking the installed engine files…",
+    "checkFailed": "Could not check the engine files. Try again.",
+    "updateAvailable": "Engine update available.",
+    "upToDate": "Up to date",
+    "download": "Download/update engines",
+    "downloading": "Downloading engines…",
+    "downloadFailed": "Could not download hook engines. Try again.",
+    "ready": "Hook engines are ready.",
+    "stopFirst": "Stop the active text hook before downloading engines.",
+    "progress": "Downloading hook engines ({current}/{total}): {file}"
+  },
+  "notice": {
+    "title": "About text hooking",
+    "description": "Text hooking captures text directly from a running game, which can provide cleaner and more accurate text than OCR when the game is compatible.",
+    "engineGuide": "Use Luna Hook or Textractor for most visual novels. Use Agent for games with supported scripts.",
+    "preloadedHooks": "{game} already had a text hook loaded ({modules}). If LunaHook disconnects or misses dialogue, save your progress, restart the game, then start LunaHook first.",
+    "lunaAlreadyInjected": "LunaHook reports it was already injected into {game}. If dialogue is missing, close any other Luna session. If capture still fails, save your progress and restart the game before trying again.",
+    "processingPrefix": "If the output is not exactly what you want, use the ",
+    "processingSuffix": " tab to clean, filter, or transform it before mining."
+  },
+  "credits": {
+    "text": "Credits",
+    "agent": "Agent",
+    "textractor": "Textractor",
+    "luna": "LunaTranslator"
+  },
+  "steps": {
+    "targetDesc": "Detected game process from OBS capture",
+    "engineConfig": "Engine & Configuration",
+    "engineDesc": "Choose a hooking engine and configure it",
+    "options": "Options & Profile",
+    "optionsDesc": "Fine-tune output timing and save your settings",
+    "manualHookLabel": "Optional / Advanced: Manual Hook Code"
+  },
+  "capture": {
+    "title": "Active Capture",
+    "scene": "Scene",
+    "executable": "Executable",
+    "pid": "PID",
+    "refresh": "Refresh",
+    "unknown": "Unknown",
+    "noScene": "No active scene"
+  },
+  "engine": {
+    "title": "Engine",
+    "label": "Hooking engine:",
+    "luna": "Luna Hook",
+    "textractor": "Textractor",
+    "agent": "Agent",
+    "mages": "Built-in Game Hook (Experimental)"
+  },
+  "mages": {
+    "title": "Built-in Game Hook",
+    "experimentalBadge": "Experimental",
+    "availability": "This experimental hook works only with the games and engines listed below. Other games, editions, storefronts, and executable builds are not supported yet.",
+    "support": {
+      "title": "Currently supported"
+    },
+    "description": "For a supported target, GSM attaches directly to the game and captures text and glyph positions without OCR or an external Agent script.",
+    "advance": "Advance text",
+    "advanceFailed": "Could not advance the game text."
+  },
+  "agent": {
+    "title": "Agent Script",
+    "scriptPath": "Script path:",
+    "scriptPlaceholder": "Select a .js Agent script",
+    "search": "Search scripts",
+    "searching": "Preparing scripts…",
+    "browse": "Choose file…",
+    "save": "Save",
+    "noScripts": "No Agent scripts were found.",
+    "pickerTitle": "Select Agent Script",
+    "pickerClose": "Close",
+    "searchPlaceholder": "Search scripts by game or file name",
+    "pickerNoResults": "No matching scripts found.",
+    "scriptCandidate": "Agent script",
+    "showScriptUi": "Show Script UI",
+    "runDetached": "Keep Agent running when GSM closes",
+    "runDetachedHint": "GSM reconnects to the running Agent session the next time it opens."
+  },
+  "profile": {
+    "title": "Save for next time",
+    "saved": "Saved",
+    "saveHint": "Save a working hook to reuse it next time.",
+    "autoSaveHint": "GSM saves the selected hook and its filters after three different lines. Use Save Hook to save immediately.",
+    "autoHook": "Auto-attach saved hook on next start",
+    "copyToClipboard": "Copy processed text to clipboard",
+    "flushDelay": "Text revision window (ms):",
+    "adaptiveFlushDelay": "Automatically shorten the revision window",
+    "maxWindow": "Maximum revision window (ms)",
+    "currentWindow": "Current window {ms} ms",
+    "manualHook": "Manual hook code (H/R-code, optional):",
+    "manualHookHint": "Leave this blank unless you already have a specific H-code or R-code. Most users should start the engine and pick a detected hook instead.",
+    "attachManual": "Attach manual hook",
+    "save": "Save Hook",
+    "delete": "Delete Profile"
+  },
+  "global": {
+    "maxBufferSize": "Maximum incoming text length:",
+    "maxBufferSizeHint": "Applies to every text hook. Longer text is truncated before GSM processes or displays it."
+  },
+  "finder": {
+    "waiting": "ScreenAI compares hooks automatically as game text arrives.",
+    "scanning": "Comparing hooks with the scene…",
+    "noScene": "Waiting for an active OBS scene.",
+    "noText": "Waiting for readable dialogue in the scene.",
+    "stale": "Waiting for the hook’s OBS scene.",
+    "error": "ScreenAI could not compare hooks with the active scene.",
+    "noMatch": "No clear matches yet. The ranking updates as game text arrives.",
+    "ranked": "Ranked by ScreenAI. Selecting a hook applies any filter change shown on its row.",
+    "selected": "Hook selected. ScreenAI checks stopped.",
+    "selectFailed": "Could not select that hook. Try again.",
+    "onScreen": "On screen · {text}",
+    "enable": "Turn on {filter}",
+    "languageMode": {
+      "blocks": "Filter blocks by target language",
+      "trim": "Trim other languages from block edges",
+      "strict": "Keep only characters in the target language"
+    },
+    "tiers": {
+      "exact": "Near exact match",
+      "fuzzy": "Near exact fuzzy match",
+      "filtered": "Near match with a filter change",
+      "close": "Close match",
+      "unmatched": "No clear match"
+    }
+  },
+  "hooks": {
+    "title": "Detected Hooks",
+    "count": "{count} hooks",
+    "selectHint": "Click a detected hook row to select it for output.",
+    "selected": "Selected #{id}",
+    "rowLabel": "Select hook #{id}: {name}",
+    "searchTitle": "Hook Search",
+    "waiting": "Waiting for hooks. Trigger some text in the game.",
+    "notRunning": "Start text capture to find hooks.",
+    "noTextYet": "(no text yet)",
+    "rankingHint": "Readable text matching your target language ({language}) appears first. Language hints use writing systems and are approximate. Your selected hook stays visible.",
+    "readabilityHint": "Readable text appears first. Your selected hook stays visible.",
+    "showNoise": "Show likely noise ({count})",
+    "onlyNoise": "Only likely noise so far. Show likely noise to inspect it, or advance the text in the game.",
+    "quality": {
+      "targetLanguage": "Likely language match",
+      "possibleLanguage": "Possible language match",
+      "readable": "Readable text",
+      "mixed": "Text mixed with noise",
+      "paths": "Paths or technical text",
+      "garbled": "Possibly garbled",
+      "repetitive": "Repetitive text",
+      "symbols": "Mostly numbers or symbols"
+    }
+  },
+  "output": {
+    "title": "Selected Hook Output",
+    "copyLine": "Copy line",
+    "original": "Original text",
+    "filteredOut": "Filtered out",
+    "checkHint": "Showing text after your filters. Hover the eye icon to see the original.",
+    "waiting": "Waiting for text from the selected hook…",
+    "selectHook": "Select a hook from the list to preview its text."
+  },
+  "log": {
+    "title": "Engine Log",
+    "empty": "No log messages yet."
+  },
+  "status": {
+    "attached": "Attached",
+    "starting": "Starting",
+    "waitingForText": "Waiting for text",
+    "receiving": "Receiving text",
+    "ready": "Ready",
+    "noTarget": "No Target"
+  },
+  "layout": {
+    "captureOptions": "Capture options",
+    "troubleshooting": "Troubleshooting"
+  },
+  "actions": {
+    "start": "Start",
+    "searchHooks": "Search for hooks",
+    "stop": "Stop",
+    "preparing": "Preparing text capture…"
+  },
+  "dev": {
+    "sendLargePayload": "Send random Japanese payload ({size} characters)",
+    "largePayloadSent": "Sent {size} characters through the texthook bus.",
+    "largePayloadTruncated": "Sent {size} characters after truncating a {originalSize}-character test payload.",
+    "largePayloadFailed": "Failed to send the developer payload."
+  },
+  "notices": {
+    "started": "Attached to {exe} (PID {pid}).",
+    "selected": "Selected hook #{id}. Output is now being forwarded to GSM.",
+    "manualAttached": "Manual hook code attached.",
+    "profileSaved": "Hook profile saved for this game.",
+    "profileDeleted": "Hook profile deleted."
+  },
+  "errors": {
+    "startFailed": "Failed to start the hook engine.",
+    "stopFailed": "Failed to stop the hook engine.",
+    "manualFailed": "Failed to attach manual hook.",
+    "profileSaveFailed": "Failed to save hook profile.",
+    "maxBufferSizeSaveFailed": "Failed to save the maximum text length.",
+    "agentUiFailed": "Failed to open Agent script UI.",
+    "noExe": "No executable detected for the active capture.",
+    "textExceededLimit": "Texthook exceeded {limit} characters; text was ignored."
+  }
+}

@@ -17,6 +17,7 @@
  */
 
 import {Frontend as UpstreamFrontend} from './frontend.upstream.js';
+import {getActiveModifiers, isInputElementFocused} from '../dom/document-util.js';
 import {TextSourceRange} from '../dom/text-source-range.js';
 import {GsmYomitanApiBridge} from './gsm-yomitan-api-bridge.js';
 
@@ -26,6 +27,16 @@ const GSM_YOMITAN_CONTROL_ACTION_HIDE_POPUP = 'hide-popup';
 const GSM_YOMITAN_CONTROL_ACTION_LOOKUP_POINT = 'lookup-point';
 const GSM_YOMITAN_LOOKUP_TARGET_ATTRIBUTE = 'data-gsm-yomitan-lookup-target';
 const GSM_YOMITAN_SCAN_DISABLE_SELECTOR = '[data-gsm-yomitan-scan-disable],[data-gsm-yomitan-scan-disable] *';
+const GSM_MODIFIER_KEYCODES = new Set([
+    'ControlLeft',
+    'ControlRight',
+    'ShiftLeft',
+    'ShiftRight',
+    'AltLeft',
+    'AltRight',
+    'MetaLeft',
+    'MetaRight',
+]);
 
 export class Frontend extends UpstreamFrontend {
     constructor(options) {
@@ -42,10 +53,50 @@ export class Frontend extends UpstreamFrontend {
             window.addEventListener('gsm-reader-feed-closed', this._onClosePopups.bind(this));
         }
         new GsmYomitanApiBridge(this._application.api).prepare();
+        this._hotkeyHandler.on('keydownNonHotkey', this._onGsmKeyDownNonHotkey.bind(this));
         window.addEventListener('message', this._onGsmPostMessage.bind(this));
         window.addEventListener(GSM_GAMEPAD_NAVIGATION_EVENT_TYPE, this._onGsmGamepadNavigationEvent.bind(this));
         window.addEventListener('gsm-overlay-hover', this._onGsmOverlayHover.bind(this));
         window.dispatchEvent(new Event('gsm-overlay-hover-request'));
+    }
+
+    _onGsmKeyDownNonHotkey(event) {
+        if (event.defaultPrevented) { return; }
+        const popup = this._popup;
+        if (popup === null || typeof popup.isVisibleSync !== 'function' || !popup.isVisibleSync()) { return; }
+        if (typeof popup.forwardGsmHotkey !== 'function') { return; }
+
+        const key = GSM_MODIFIER_KEYCODES.has(event.code) ? null : event.code;
+        const modifiers = getActiveModifiers(event);
+        if (!this._hasMatchingPopupHotkey(key, modifiers, event.key)) { return; }
+
+        event.preventDefault();
+        popup.forwardGsmHotkey(key, modifiers);
+    }
+
+    _hasMatchingPopupHotkey(key, modifiers, eventKey) {
+        const hotkeys = this._options?.inputs?.hotkeys;
+        if (!Array.isArray(hotkeys)) { return false; }
+
+        const isCharInput = typeof eventKey === 'string' && (eventKey.length === 1 || eventKey === 'Process');
+        if (
+            (modifiers.length === 0 || (modifiers.length === 1 && modifiers[0] === 'shift')) &&
+            isInputElementFocused() &&
+            isCharInput
+        ) {
+            return false;
+        }
+
+        for (const entry of hotkeys) {
+            if (!entry?.enabled || !entry.action || !Array.isArray(entry.scopes) || !entry.scopes.includes('popup')) { continue; }
+            if (entry.key !== key) { continue; }
+            const expected = Array.isArray(entry.modifiers) ? entry.modifiers : [];
+            if (expected.length !== modifiers.length) { continue; }
+            if (expected.every((modifier) => modifiers.includes(modifier))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     _onGsmPostMessage(event) {

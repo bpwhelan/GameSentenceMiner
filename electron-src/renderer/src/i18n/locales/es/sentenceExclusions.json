@@ -1,0 +1,22 @@
+{
+  "title": "Frases excluidas",
+  "perGame": "Por juego",
+  "description": "Bloquea las entradas capturadas completas que coincidan exactamente para el juego seleccionado antes de procesar el texto. Distingue mayúsculas, ignora espacios al principio y al final y conserva los saltos de línea. Se aplica a todas las fuentes de texto del juego y se guarda aparte de los perfiles de ajustes.",
+  "game": "Juego",
+  "noGame": "No hay juegos disponibles",
+  "sentence": "Frase completa o entrada capturada",
+  "placeholder": "Pega el texto exacto que quieres excluir…",
+  "add": "Añadir exclusión",
+  "remove": "Eliminar",
+  "removeSentence": "Eliminar exclusión: {sentence}",
+  "empty": "No hay frases excluidas para este juego.",
+  "failed": "No se pudieron cargar o guardar las exclusiones. Inténtalo de nuevo.",
+  "lineActions": "Acciones del texto capturado",
+  "forGame": "Para {game}",
+  "noCaptureGame": "Esta captura no tiene un juego asociado. Selecciona un juego y captura texto nuevo para añadir una exclusión.",
+  "exclude": "Excluir esta frase para este juego",
+  "unexclude": "Eliminar exclusión de frase",
+  "added": "Frase excluida para {game}. Se bloquearán las coincidencias futuras.",
+  "removed": "Exclusión de frase eliminada para {game}.",
+  "excluded": "Excluida"
+}

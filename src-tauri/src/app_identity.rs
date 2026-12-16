@@ -905,6 +905,36 @@ pub fn write_data_dir_registry(data_dir: &Path, has_profile: bool) {
     }
 }
 
+#[cfg(any(test, all(target_os = "linux", not(feature = "portable-preview"))))]
+fn linux_portal_desktop_entry_contents(executable: &str, development: bool) -> String {
+    let escaped_exec = format!(
+        "\"{}\"",
+        executable
+            .replace('\\', "\\\\")
+            .replace('`', "\\`")
+            .replace('"', "\\\"")
+            .replace('$', "\\$")
+    );
+    let no_display = if development { "true" } else { "false" };
+    format!(
+        "[Desktop Entry]\nType=Application\nName=GameSentenceMiner\nExec={escaped_exec} --no-sandbox %U\nIcon=com.beangate.gamesentenceminer\nStartupWMClass=GameSentenceMiner\nNoDisplay={no_display}\nX-GSM-Portal-Identity=true\n"
+    )
+}
+
+#[cfg(any(test, all(target_os = "linux", not(feature = "portable-preview"))))]
+fn write_linux_portal_desktop_entry(entry_path: &Path, executable: &str, development: bool) {
+    let contents = linux_portal_desktop_entry_contents(executable, development);
+    if let Some(parent) = entry_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(existing) = std::fs::read_to_string(entry_path) {
+        if development || !existing.contains("X-GSM-Portal-Identity=true") || existing == contents {
+            return;
+        }
+    }
+    let _ = std::fs::write(entry_path, contents);
+}
+
 #[cfg(all(target_os = "linux", not(feature = "portable-preview")))]
 fn ensure_linux_portal_desktop_entry() {
     let appimage = std::env::var_os("APPIMAGE")
@@ -935,26 +965,7 @@ fn ensure_linux_portal_desktop_entry() {
     let entry_path = Path::new(&data_home)
         .join("applications")
         .join("com.beangate.gamesentenceminer.desktop");
-    let escaped_exec = format!(
-        "\"{}\"",
-        executable
-            .replace('\\', "\\\\")
-            .replace('`', "\\`")
-            .replace('"', "\\\"")
-            .replace('$', "\\$")
-    );
-    let contents = format!(
-        "[Desktop Entry]\nType=Application\nName=GameSentenceMiner\nExec={escaped_exec} --no-sandbox %U\nIcon=com.beangate.gamesentenceminer\nStartupWMClass=GameSentenceMiner\nNoDisplay=true\nX-GSM-Portal-Identity=true\n"
-    );
-    if let Some(parent) = entry_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(existing) = std::fs::read_to_string(&entry_path) {
-        if development || !existing.contains("X-GSM-Portal-Identity=true") || existing == contents {
-            return;
-        }
-    }
-    let _ = std::fs::write(&entry_path, contents);
+    write_linux_portal_desktop_entry(&entry_path, &executable, development);
 }
 
 #[cfg(test)]
@@ -1293,5 +1304,47 @@ mod tests {
             quote_windows_argument(r#"C:\dir with space\"#),
             r#""C:\dir with space\\""#
         );
+    }
+
+    #[test]
+    fn linux_portal_desktop_entry_shows_appimage_and_hides_dev_builds() {
+        let appimage_entry =
+            linux_portal_desktop_entry_contents("/home/user/GameSentenceMiner.AppImage", false);
+        assert!(appimage_entry.contains("NoDisplay=false\n"));
+        assert!(appimage_entry.contains("X-GSM-Portal-Identity=true\n"));
+        assert!(appimage_entry.contains("Exec=\"/home/user/GameSentenceMiner.AppImage\" --no-sandbox %U\n"));
+
+        let dev_entry = linux_portal_desktop_entry_contents("/tmp/gsm-dev", true);
+        assert!(dev_entry.contains("NoDisplay=true\n"));
+    }
+
+    #[test]
+    fn linux_portal_desktop_entry_upgrades_hidden_gsm_entry_without_clobbering_user_entry() {
+        let temp = tempfile::tempdir().unwrap();
+        let entry_path = temp
+            .path()
+            .join("applications")
+            .join("com.beangate.gamesentenceminer.desktop");
+
+        // Legacy GSM portal entry had NoDisplay=true; AppImage launch upgrades it.
+        std::fs::create_dir_all(entry_path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &entry_path,
+            "[Desktop Entry]\nName=GameSentenceMiner\nNoDisplay=true\nX-GSM-Portal-Identity=true\n",
+        )
+        .unwrap();
+        write_linux_portal_desktop_entry(&entry_path, "/opt/GameSentenceMiner.AppImage", false);
+        let upgraded = std::fs::read_to_string(&entry_path).unwrap();
+        assert!(upgraded.contains("NoDisplay=false\n"));
+
+        // Development launch does not overwrite an existing entry.
+        write_linux_portal_desktop_entry(&entry_path, "/tmp/dev-bin", true);
+        assert_eq!(std::fs::read_to_string(&entry_path).unwrap(), upgraded);
+
+        // User-managed entry without X-GSM-Portal-Identity=true is never overwritten.
+        let custom = "[Desktop Entry]\nName=Custom GSM\nExec=/usr/bin/gsm\n";
+        std::fs::write(&entry_path, custom).unwrap();
+        write_linux_portal_desktop_entry(&entry_path, "/opt/GameSentenceMiner.AppImage", false);
+        assert_eq!(std::fs::read_to_string(&entry_path).unwrap(), custom);
     }
 }

@@ -1,0 +1,22 @@
+{
+  "title": "排除的句子",
+  "perGame": "按游戏保存",
+  "description": "在文本处理前，屏蔽所选游戏中完全匹配的整条捕获文本。区分大小写，忽略首尾空白，保留换行。这些规则适用于该游戏的所有文本来源，并独立于设置配置保存。",
+  "game": "游戏",
+  "noGame": "没有可用的游戏",
+  "sentence": "完整句子或捕获记录",
+  "placeholder": "粘贴要排除的原始文本…",
+  "add": "添加排除项",
+  "remove": "移除",
+  "removeSentence": "移除排除项：{sentence}",
+  "empty": "此游戏没有排除的句子。",
+  "failed": "无法加载或保存排除项。请重试。",
+  "lineActions": "捕获文本操作",
+  "forGame": "适用于 {game}",
+  "noCaptureGame": "此记录未关联游戏。请选择游戏并重新捕获文本以添加排除项。",
+  "exclude": "为此游戏排除此句",
+  "unexclude": "移除句子排除项",
+  "added": "已为 {game} 排除此句。之后匹配的文本将被屏蔽。",
+  "removed": "已移除 {game} 的句子排除项。",
+  "excluded": "已排除"
+}

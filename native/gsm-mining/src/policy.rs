@@ -1040,5 +1040,10 @@ mod tests {
         assert!(should_show_confirmation_dialog(&cfg, Some(&voiced), false));
         let no_vad = VadResult::new(true, 0.0, 1.0, "No VAD");
         assert!(should_show_confirmation_dialog(&cfg, Some(&no_vad), false));
+
+        cfg.anki.show_update_confirmation_dialog_v2 = false;
+        assert!(!should_show_confirmation_dialog(&cfg, Some(&voiced), false));
+        assert!(!should_show_confirmation_dialog(&cfg, Some(&no_vad), false));
+        assert!(!should_show_confirmation_dialog(&cfg, None, false));
     }
 }

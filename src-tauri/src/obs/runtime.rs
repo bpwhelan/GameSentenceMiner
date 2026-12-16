@@ -266,7 +266,7 @@ fn extract(archive: &Path, target: &Path) -> Result<(), String> {
             .unix_mode()
             .is_some_and(|mode| mode & 0o170000 == 0o120000)
             || relative.to_string_lossy().contains(':')
-            || file.name().contains('\\')
+            || file.name().map_err(err)?.contains('\\')
         {
             return Err("OBS archive contains an unsafe entry".into());
         }
@@ -371,6 +371,7 @@ impl Obs {
             .as_ref()
             .map(|v| format!("tags/{v}"))
             .unwrap_or("latest".into());
+        gsm_packages::downloads::ensure_tls_provider();
         let response: Value = reqwest::Client::new()
             .get(format!(
                 "https://api.github.com/repos/obsproject/obs-studio/releases/{endpoint}"
@@ -574,6 +575,7 @@ impl Obs {
                 }
                 let (url, expected) = download_asset(&release)?;
                 self.phase(app, "downloading", Some(0.0));
+                gsm_packages::downloads::ensure_tls_provider();
                 let mut response = reqwest::Client::new()
                     .get(url)
                     .timeout(Duration::from_secs(600))

@@ -15,31 +15,33 @@ export interface FieldRuleMeta {
     gamepad?: boolean;
     secret?: boolean;
     placeholder?: string;
+    placeholderKey?: string;
     options?: readonly string[];
     optionLabels?: Record<string, string>;
+    optionLabelKeys?: Record<string, string>;
     numericOptions?: readonly number[];
     range?: readonly [number, number];
 }
 
-export const GAMEPAD_BUTTON_OPTIONS: readonly { value: string; label: string }[] = [
-    { value: '', label: '' }, // Translated as Disabled
-    { value: '0', label: 'A (South)' },
-    { value: '1', label: 'B (East)' },
-    { value: '2', label: 'X (West)' },
-    { value: '3', label: 'Y (North)' },
-    { value: '4', label: 'LB' },
-    { value: '5', label: 'RB' },
-    { value: '6', label: 'LT' },
-    { value: '7', label: 'RT' },
-    { value: '8', label: 'Back / Select' },
-    { value: '9', label: 'Start' },
-    { value: '10', label: 'LS (Left Stick)' },
-    { value: '11', label: 'RS (Right Stick)' },
-    { value: '12', label: 'DPad Up' },
-    { value: '13', label: 'DPad Down' },
-    { value: '14', label: 'DPad Left' },
-    { value: '15', label: 'DPad Right' },
-    { value: '16', label: 'Guide' },
+export const GAMEPAD_BUTTON_OPTIONS: readonly { value: string; label: string; labelKey: string }[] = [
+    { value: '', label: '', labelKey: 'mining.disabled' },
+    { value: '0', label: 'A (South)', labelKey: 'mining.gamepadButtons.a' },
+    { value: '1', label: 'B (East)', labelKey: 'mining.gamepadButtons.b' },
+    { value: '2', label: 'X (West)', labelKey: 'mining.gamepadButtons.x' },
+    { value: '3', label: 'Y (North)', labelKey: 'mining.gamepadButtons.y' },
+    { value: '4', label: 'LB', labelKey: 'mining.gamepadButtons.lb' },
+    { value: '5', label: 'RB', labelKey: 'mining.gamepadButtons.rb' },
+    { value: '6', label: 'LT', labelKey: 'mining.gamepadButtons.lt' },
+    { value: '7', label: 'RT', labelKey: 'mining.gamepadButtons.rt' },
+    { value: '8', label: 'Back / Select', labelKey: 'mining.gamepadButtons.back' },
+    { value: '9', label: 'Start', labelKey: 'mining.gamepadButtons.start' },
+    { value: '10', label: 'LS (Left Stick)', labelKey: 'mining.gamepadButtons.ls' },
+    { value: '11', label: 'RS (Right Stick)', labelKey: 'mining.gamepadButtons.rs' },
+    { value: '12', label: 'DPad Up', labelKey: 'mining.gamepadButtons.dpadUp' },
+    { value: '13', label: 'DPad Down', labelKey: 'mining.gamepadButtons.dpadDown' },
+    { value: '14', label: 'DPad Left', labelKey: 'mining.gamepadButtons.dpadLeft' },
+    { value: '15', label: 'DPad Right', labelKey: 'mining.gamepadButtons.dpadRight' },
+    { value: '16', label: 'Guide', labelKey: 'mining.gamepadButtons.guide' },
 ];
 
 export const RECOMMENDED_GEMINI_MODELS = [
@@ -237,7 +239,15 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     // Discord
     'discord.update_interval': { unit: 's', range: [1, 3600] },
     'discord.inactivity_timer': { unit: 's', range: [120, 900] },
-    'discord.icon': { options: ['GSM', 'Cute', 'Jacked', 'Cursed'] },
+    'discord.icon': {
+        options: ['GSM', 'Cute', 'Jacked', 'Cursed'],
+        optionLabelKeys: {
+            GSM: 'mining.options.discordIcon.gsm',
+            Cute: 'mining.options.discordIcon.cute',
+            Jacked: 'mining.options.discordIcon.jacked',
+            Cursed: 'mining.options.discordIcon.cursed',
+        },
+    },
     'discord.show_reading_stats': {
         options: [
             'None',
@@ -246,6 +256,13 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
             'Cards Mined',
             'Active Reading Time',
         ],
+        optionLabelKeys: {
+            None: 'mining.options.discordStats.none',
+            'Characters per Hour': 'mining.options.discordStats.cph',
+            'Total Characters': 'mining.options.discordStats.chars',
+            'Cards Mined': 'mining.options.discordStats.cards',
+            'Active Reading Time': 'mining.options.discordStats.time',
+        },
     },
 
     // Anki General
@@ -274,6 +291,10 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     'anki.field_grouping_order': {
         options: ['front', 'back'],
         optionLabels: { front: 'Front', back: 'Back' },
+        optionLabelKeys: {
+            front: 'mining.options.fieldGroupingOrder.front',
+            back: 'mining.options.fieldGroupingOrder.back',
+        },
     },
 
     // Anki Tags
@@ -299,6 +320,10 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
             libsvtav1: 'libsvtav1 (fast)',
             'libaom-av1': 'libaom-av1 (slow, higher quality)',
         },
+        optionLabelKeys: {
+            libsvtav1: 'mining.options.animatedCodec.libsvtav1',
+            'libaom-av1': 'mining.options.animatedCodec.libaom',
+        },
     },
     'screenshot.animated_settings.quality': { range: [0, 10], step: 1 },
     'screenshot.animated_settings.target_size_kb': {
@@ -313,6 +338,11 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
             balanced: 'Balanced',
             prefer_fps: 'Prefer FPS',
             prefer_quality: 'Prefer quality',
+        },
+        optionLabelKeys: {
+            balanced: 'mining.options.sizePriority.balanced',
+            prefer_fps: 'mining.options.sizePriority.preferFps',
+            prefer_quality: 'mining.options.sizePriority.preferQuality',
         },
     },
 
@@ -347,7 +377,11 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     // AI
     'ai.gemini_api_key': { secret: true },
     'ai.groq_api_key': { secret: true },
-    'ai.zai_api_key': { secret: true, placeholder: 'Paste key from Z.ai -> API Keys' },
+    'ai.zai_api_key': {
+        secret: true,
+        placeholder: 'Paste key from Z.ai -> API Keys',
+        placeholderKey: 'mining.placeholders.zaiApiKey',
+    },
     'ai.open_ai_api_key': { secret: true },
     'ai.lm_studio_api_key': { secret: true },
     'ai.deepl_api_key': { secret: true },
@@ -365,6 +399,16 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
             xhigh: 'Extra high',
             max: 'Maximum',
         },
+        optionLabelKeys: {
+            '': 'mining.options.reasoningEffort.default',
+            none: 'mining.options.reasoningEffort.none',
+            minimal: 'mining.options.reasoningEffort.minimal',
+            low: 'mining.options.reasoningEffort.low',
+            medium: 'mining.options.reasoningEffort.medium',
+            high: 'mining.options.reasoningEffort.high',
+            xhigh: 'mining.options.reasoningEffort.xhigh',
+            max: 'mining.options.reasoningEffort.max',
+        },
     },
     'ai.prompt_preset': {
         options: ['', 'translation', 'sentence', 'grammar', 'vocabulary', 'nuance', 'context'],
@@ -376,6 +420,15 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
             vocabulary: 'Vocabulary and expressions',
             nuance: 'Nuance and tone',
             context: 'Scene summary',
+        },
+        optionLabelKeys: {
+            '': 'mining.options.promptPreset.default',
+            translation: 'mining.options.promptPreset.translation',
+            sentence: 'mining.options.promptPreset.sentence',
+            grammar: 'mining.options.promptPreset.grammar',
+            vocabulary: 'mining.options.promptPreset.vocabulary',
+            nuance: 'mining.options.promptPreset.nuance',
+            context: 'mining.options.promptPreset.context',
         },
     },
     'ai.dialogue_context_length': { importance: 'advanced' },
@@ -391,10 +444,16 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     'experimental.tokenization_sudachi_dictionary': {
         options: ['small', 'core', 'full'],
         optionLabels: { small: 'Small', core: 'Core', full: 'Full' },
+        optionLabelKeys: {
+            small: 'mining.options.sudachiDict.small',
+            core: 'mining.options.sudachiDict.core',
+            full: 'mining.options.sudachiDict.full',
+        },
     },
     'process_pausing.auto_resume_seconds': { unit: 's', range: [5, 300], step: 1 },
     'process_pausing.linux_target_process': {
         placeholder: 'eldenring.exe (Proton) or native binary name',
+        placeholderKey: 'mining.placeholders.linuxTargetProcess',
     },
 
     // Advanced

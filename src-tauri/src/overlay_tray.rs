@@ -24,32 +24,32 @@ pub fn refresh(
         return Ok(());
     }
     let menu = Menu::new(app).map_err(|e| e.to_string())?;
-    for (id, title) in [
-        ("toggleWindowHotkey", "Toggle Window"),
-        ("settings", "Overlay Settings"),
-        ("dictionary", "Dictionary Settings"),
-        ("jiten", "Jiten Reader Settings"),
+    for (id, key) in [
+        ("toggleWindowHotkey", "overlayTray.toggleWindow"),
+        ("settings", "overlayTray.overlaySettings"),
+        ("dictionary", "overlayTray.dictionarySettings"),
+        ("jiten", "overlayTray.jitenSettings"),
     ] {
         menu.append(
-            &MenuItem::with_id(app, format!("overlay::{id}"), title, true, None::<&str>)
+            &MenuItem::with_id(app, format!("overlay::{id}"), crate::i18n::t(key), true, None::<&str>)
                 .map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
     }
     menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    for (key, title) in [
-        ("manualMode", "Push to Show"),
-        ("showFurigana", "Show Furigana"),
-        ("showTextIndicators", "Show Text Indicators"),
-        ("fadeTextIndicators", "Fade Text Indicators"),
+    for (key, label_key) in [
+        ("manualMode", "overlayTray.pushToShow"),
+        ("showFurigana", "overlayTray.showFurigana"),
+        ("showTextIndicators", "overlayTray.showTextIndicators"),
+        ("fadeTextIndicators", "overlayTray.fadeTextIndicators"),
     ] {
         let checked = settings.get(key).and_then(Value::as_bool).unwrap_or(false);
         menu.append(
             &CheckMenuItem::with_id(
                 app,
                 format!("overlay::{key}"),
-                title,
+                crate::i18n::t(label_key),
                 true,
                 checked,
                 None::<&str>,
@@ -58,17 +58,17 @@ pub fn refresh(
         )
         .map_err(|e| e.to_string())?;
     }
-    let pomodoro = Submenu::new(app, "Pomodoro", true).map_err(|e| e.to_string())?;
-    for (key, title) in [
-        ("pomodoroEnabled", "Enabled"),
-        ("pomodoroAutoStart", "Auto-start with reading session"),
+    let pomodoro = Submenu::new(app, crate::i18n::t("overlayTray.pomodoro"), true).map_err(|e| e.to_string())?;
+    for (key, label_key) in [
+        ("pomodoroEnabled", "overlayTray.pomodoroEnabled"),
+        ("pomodoroAutoStart", "overlayTray.pomodoroAutoStart"),
     ] {
         pomodoro
             .append(
                 &CheckMenuItem::with_id(
                     app,
                     format!("overlay::{key}"),
-                    title,
+                    crate::i18n::t(label_key),
                     true,
                     settings.get(key).and_then(Value::as_bool).unwrap_or(false),
                     None::<&str>,
@@ -77,16 +77,16 @@ pub fn refresh(
             )
             .map_err(|e| e.to_string())?;
     }
-    for (id, title) in [
-        ("pomodoro-toggle", "Start / Pause / Resume"),
-        ("pomodoro-reset", "Reset"),
+    for (id, label_key) in [
+        ("pomodoro-toggle", "overlayTray.pomodoroToggle"),
+        ("pomodoro-reset", "overlayTray.pomodoroReset"),
     ] {
         pomodoro
             .append(
                 &MenuItem::with_id(
                     app,
                     format!("overlay::{id}"),
-                    title,
+                    crate::i18n::t(label_key),
                     settings["pomodoroEnabled"] == true,
                     None::<&str>,
                 )
@@ -98,12 +98,13 @@ pub fn refresh(
     menu.append(&PredefinedMenuItem::separator(app).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     menu.append(
-        &MenuItem::with_id(app, "overlay::stop", "Turn off overlay", true, None::<&str>)
+        &MenuItem::with_id(app, "overlay::stop", crate::i18n::t("overlayTray.turnOff"), true, None::<&str>)
             .map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     if let Some(tray) = app.tray_by_id(ID) {
         tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+        let _ = tray.set_tooltip(Some(crate::i18n::t("overlayTray.tooltip").as_str()));
         #[cfg(target_os = "linux")]
         tray.set_visible(true).map_err(|e| e.to_string())?;
         return Ok(());
@@ -122,7 +123,7 @@ pub fn refresh(
     .ok_or("Overlay tray icon missing")?;
     TrayIconBuilder::with_id(ID)
         .icon(crate::native::tray_icon_from_path(&icon_path)?)
-        .tooltip("GSM Overlay")
+        .tooltip(crate::i18n::t("overlayTray.tooltip"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {

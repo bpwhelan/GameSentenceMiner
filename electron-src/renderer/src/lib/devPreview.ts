@@ -49,6 +49,7 @@ function previewInvokeResult(channel: string, args: unknown[] = []): unknown {
       return {
         locale: params.get("locale") ?? "en",
         theme: params.get("theme") ?? "gsm-dark",
+        showTitlebarThemeButton: params.get("showTitlebarThemeButton") !== "false",
         visibleTabs: DEFAULT_VISIBLE_TABS,
         runOverlayWithActiveGame: homePreview,
         isDev: true,

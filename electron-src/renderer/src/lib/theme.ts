@@ -61,12 +61,72 @@ export const THEME_GROUPS: ThemeGroup[] = ([
 
 export const DEFAULT_THEME = "gsm-dark";
 
-export const THEME_CHANGED_EVENT = "gsm-theme-changed";
+// Featured themes appear first in the titlebar cycle, followed by every remaining theme.
+const FEATURED_THEME_IDS: readonly string[] = [
+  "gsm-dark",
+  "catppuccin-mocha",
+  "dracula",
+  "black",
+  "nord",
+  "light",
+];
 
-const THEME_IDS = new Set(THEMES.map((theme) => theme.id));
+export const CYCLE_THEMES: readonly string[] = [
+  ...FEATURED_THEME_IDS,
+  ...THEMES.map((theme) => theme.id).filter((id) => !FEATURED_THEME_IDS.includes(id)),
+];
+
+export const THEME_CHANGED_EVENT = "gsm-theme-changed";
+export const THEME_BUTTON_VISIBILITY_EVENT = "gsm-theme-button-visibility-changed";
+
+const THEME_MAP = new Map(THEMES.map((theme) => [theme.id, theme]));
+const THEME_IDS = new Set(THEME_MAP.keys());
+
+let showTitlebarThemeButton = true;
 
 export function normalizeTheme(theme: string | undefined | null): string {
   return theme && THEME_IDS.has(theme) ? theme : DEFAULT_THEME;
+}
+
+export function getActiveTheme(): string {
+  return normalizeTheme(
+    typeof document !== "undefined" ? document.documentElement.dataset.theme : undefined
+  );
+}
+
+export function getThemeOption(theme: string | undefined | null): ThemeOption {
+  const id = normalizeTheme(theme);
+  return THEME_MAP.get(id) ?? THEMES[0];
+}
+
+export function getThemeLabel(
+  theme: string | undefined | null,
+  translate: (key: string) => string
+): string {
+  const option = getThemeOption(theme);
+  return option.labelKey ? translate(option.labelKey) : option.label ?? option.id;
+}
+
+/** Return the next theme in the titlebar cycle order across all available themes. */
+export function getNextQuickTheme(currentTheme: string | undefined | null): string {
+  const current = normalizeTheme(currentTheme);
+  const index = CYCLE_THEMES.indexOf(current);
+  if (index === -1) {
+    return CYCLE_THEMES[0];
+  }
+  return CYCLE_THEMES[(index + 1) % CYCLE_THEMES.length];
+}
+
+export function getShowTitlebarThemeButton(): boolean {
+  return showTitlebarThemeButton;
+}
+
+export function setShowTitlebarThemeButton(visible: boolean): void {
+  if (showTitlebarThemeButton === visible) return;
+  showTitlebarThemeButton = visible;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(THEME_BUTTON_VISIBILITY_EVENT, { detail: visible }));
+  }
 }
 
 /** Apply a theme to <html> and notify listeners (e.g. xterm terminals). */
@@ -74,6 +134,32 @@ export function applyTheme(theme: string | undefined | null): void {
   const id = normalizeTheme(theme);
   document.documentElement.dataset.theme = id;
   window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT, { detail: id }));
+}
+
+/** Keep open desktop windows synced with theme and titlebar theme-button changes. */
+export function startThemeSync(
+  initialTheme: string | undefined | null,
+  initialShowTitlebarThemeButton = true
+): () => void {
+  applyTheme(initialTheme);
+  setShowTitlebarThemeButton(initialShowTitlebarThemeButton);
+  const offTheme = window.ipcRenderer?.on("settings.themeChanged", (_event, next) => {
+    if (typeof next === "string") {
+      applyTheme(next);
+    }
+  });
+  const offButton = window.ipcRenderer?.on(
+    "settings.showTitlebarThemeButtonChanged",
+    (_event, next) => {
+      if (typeof next === "boolean") {
+        setShowTitlebarThemeButton(next);
+      }
+    }
+  );
+  return () => {
+    offTheme?.();
+    offButton?.();
+  };
 }
 
 /** Read the active theme's base colors for xterm.js terminals. */

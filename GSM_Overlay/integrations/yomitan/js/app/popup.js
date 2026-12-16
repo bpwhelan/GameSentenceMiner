@@ -51,7 +51,25 @@ export class Popup extends UpstreamPopup {
         if (displayDetails !== null) {
             safePerformance.mark('invokeDisplaySetContent:start');
             void this._invokeSafe('displaySetContent', {details: displayDetails});
+            if (displayDetails.focus === true && document.hasFocus()) {
+                try {
+                    this._frame.focus({preventScroll: true});
+                } catch {
+                    try { this._frame.focus(); } catch {}
+                }
+            }
         }
+    }
+
+    forwardGsmHotkey(key, modifiers) {
+        let target = this;
+        while (target._child !== null && typeof target._child.isVisibleSync === 'function' && target._child.isVisibleSync()) {
+            target = target._child;
+        }
+        const contentWindow = target._frame?.contentWindow;
+        if (!contentWindow) { return false; }
+        contentWindow.postMessage({type: 'gsm-yomitan-hotkey', key, modifiers}, target._targetOrigin);
+        return true;
     }
 
     async _show(sourceRects, writingMode, token) {

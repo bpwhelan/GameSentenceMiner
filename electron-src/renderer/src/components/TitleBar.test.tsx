@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
+import { applyTheme, CYCLE_THEMES, DEFAULT_THEME, setShowTitlebarThemeButton } from "../lib/theme";
 import { TitleBar } from "./TitleBar";
 
 describe("TitleBar", () => {
@@ -15,6 +16,8 @@ describe("TitleBar", () => {
   beforeEach(() => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     listeners.clear();
+    applyTheme(DEFAULT_THEME);
+    setShowTitlebarThemeButton(true);
     invokeMock = vi.fn(async (channel: string) => {
       if (channel === "window.getTitlebarState") {
         return {
@@ -25,6 +28,8 @@ describe("TitleBar", () => {
           isDev: true,
           customTitlebar: true,
           iconUrl: "data:image/png;base64,abc",
+          showTitlebarThemeButton: true,
+          theme: DEFAULT_THEME,
         };
       }
       if (channel === "window.toggleMaximize") {
@@ -199,14 +204,15 @@ describe("TitleBar", () => {
       container.querySelectorAll<HTMLButtonElement>(".app-titlebar__actions > .app-titlebar__icon-btn")
     );
     expect(actionButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Switch theme to Catppuccin Mocha",
       "GitHub",
       "Discord",
       "Support GSM",
       "App menu",
     ]);
 
-    const [githubButton, discordButton, supportTrigger, menuTrigger] = actionButtons;
-    for (const button of [githubButton, discordButton, supportTrigger]) {
+    const [themeButton, githubButton, discordButton, supportTrigger, menuTrigger] = actionButtons;
+    for (const button of [themeButton, githubButton, discordButton, supportTrigger]) {
       expect(button.getAttribute("data-tip")).toBeNull();
       expect(button.getAttribute("title")).toBeNull();
     }
@@ -310,5 +316,55 @@ describe("TitleBar", () => {
     });
     expect(closeButton.getAttribute("aria-label")).toBe("Close");
     expect(closeButton.getAttribute("data-tip")).toBeNull();
+  });
+
+  it("cycles through all themes from the titlebar button and hides when disabled", async () => {
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        root.render(
+          <I18nProvider>
+            <TitleBar />
+          </I18nProvider>
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const themeButton = container.querySelector<HTMLButtonElement>(".app-titlebar__theme-btn")!;
+      expect(themeButton).toBeInstanceOf(HTMLButtonElement);
+      expect(themeButton.getAttribute("data-tip")).toBeNull();
+      expect(themeButton.getAttribute("title")).toBeNull();
+      expect(container.querySelector(".app-titlebar__theme-badge")).toBeNull();
+
+      const expectedSequence = [...CYCLE_THEMES.slice(1), CYCLE_THEMES[0]];
+      for (const expectedTheme of expectedSequence) {
+        await act(async () => {
+          themeButton.click();
+        });
+        expect(document.documentElement.dataset.theme).toBe(expectedTheme);
+        expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { theme: expectedTheme });
+        expect(container.querySelector(".app-titlebar__theme-badge")?.textContent?.length).toBeGreaterThan(0);
+      }
+
+      // Badge clears after timeout.
+      await act(async () => {
+        vi.advanceTimersByTime(1700);
+      });
+      expect(container.querySelector(".app-titlebar__theme-badge")).toBeNull();
+
+      // Live hide/show event from settings removes and restores the button.
+      await act(async () => {
+        for (const cb of listeners.get("settings.showTitlebarThemeButtonChanged") ?? []) cb({}, false);
+      });
+      expect(container.querySelector(".app-titlebar__theme-btn")).toBeNull();
+
+      await act(async () => {
+        for (const cb of listeners.get("settings.showTitlebarThemeButtonChanged") ?? []) cb({}, true);
+      });
+      expect(container.querySelector(".app-titlebar__theme-btn")).toBeInstanceOf(HTMLButtonElement);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

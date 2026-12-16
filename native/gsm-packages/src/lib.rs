@@ -28,6 +28,7 @@ pub fn download_cache() -> Result<std::path::PathBuf> {
         .join("v1"))
 }
 pub fn client(seconds: u64) -> Result<reqwest::blocking::Client> {
+    downloads::ensure_tls_provider();
     reqwest::blocking::Client::builder()
         .user_agent("GameSentenceMiner")
         .timeout(Duration::from_secs(seconds))
@@ -102,7 +103,7 @@ fn extract_with_entry_limit(
     }
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_owned();
+        let name = entry.name().map_err(|e| e.to_string())?.into_owned();
         on_entry(&name);
         if name.contains('\\')
             || name.contains(':')

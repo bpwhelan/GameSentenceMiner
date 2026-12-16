@@ -1,0 +1,8 @@
+{
+  "title": "Remote capture",
+  "help": "On a trusted network, connect from GSM Remote on Android or Steam Deck. Approve each device here once.",
+  "pair": "Desktop address: {address} · Port: {port}",
+  "lanAddress": "your desktop’s Wi-Fi address",
+  "forget": "Forget all paired devices",
+  "forgotten": "Devices will request approval the next time they connect."
+}

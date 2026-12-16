@@ -2,7 +2,7 @@
 <html data-gsm-preload-dictionary-popup>
 
 <head>
-<title>GSM Overlay</title>
+<title data-i18n="hud.title">GSM Overlay</title>
 <link rel="stylesheet" href="quick_actions.css">
 <style>
   /* Hidden container for Jiten Reader to parse text into .jiten-word spans.
@@ -918,14 +918,14 @@ background: rgba(202, 12, 12, 0.692);
   <!-- Manual Mode Recommendation Banner -->
   <div id="manual-mode-recommendation">
     <span class="recommendation-icon">💡</span>
-    <div class="recommendation-text">
+    <div class="recommendation-text" data-i18n-html="hud.fullscreenNotice">
       <strong>Fullscreen Game Detected:</strong> If you're using exclusive fullscreen mode, Push to Show may provide better overlay stability.
     </div>
     <div class="recommendation-buttons">
-      <button class="recommendation-btn recommendation-btn-primary" id="btn-enable-manual">
+      <button class="recommendation-btn recommendation-btn-primary" id="btn-enable-manual" data-i18n="hud.enablePushToShow">
         Enable Push to Show
       </button>
-      <button class="recommendation-btn recommendation-btn-secondary" id="btn-dismiss-recommendation">
+      <button class="recommendation-btn recommendation-btn-secondary" id="btn-dismiss-recommendation" data-i18n="hud.gotIt">
         Got it
       </button>
     </div>
@@ -970,9 +970,11 @@ background: rgba(202, 12, 12, 0.692);
           class="control-btn font-size-button"
           id="btn-font-size"
           aria-label="Adjust floating window font size"
+          data-i18n-aria-label="hud.fontSizeAriaLabel"
           aria-controls="font-size-popover"
           aria-expanded="false"
           title="Font size"
+          data-i18n-title="hud.fontSizeTitle"
         >
           <span class="font-size-icon-large" aria-hidden="true">A</span>
           <span class="font-size-icon-small" aria-hidden="true">a</span>
@@ -982,6 +984,7 @@ background: rgba(202, 12, 12, 0.692);
           id="font-size-popover"
           role="dialog"
           aria-label="Floating window font size"
+          data-i18n-aria-label="hud.fontSizeDialogAriaLabel"
         >
           <output class="font-size-value" id="font-size-value" for="floating-font-size">42 px</output>
           <input
@@ -989,6 +992,7 @@ background: rgba(202, 12, 12, 0.692);
             class="font-size-slider"
             id="floating-font-size"
             aria-label="Floating window font size"
+            data-i18n-aria-label="hud.fontSizeDialogAriaLabel"
             aria-orientation="vertical"
             value="42"
             min="8"
@@ -998,19 +1002,19 @@ background: rgba(202, 12, 12, 0.692);
         </div>
       </div>
       <button class="control-btn" id="btn-pin">⬤</button>
-      <button class="control-btn" id="btn-translate-toolbar" title="Translate (opens AI setup if needed)">🌐</button>
-      <select class="control-btn" id="ai-help-toolbar" aria-label="AI sentence help" style="max-width: 150px; font-size: 13px;">
-        <option value="">Explain…</option>
-        <option value="sentence">Sentence breakdown</option>
-        <option value="grammar">Grammar</option>
-        <option value="vocabulary">Vocabulary</option>
-        <option value="nuance">Nuance and tone</option>
-        <option value="context">Scene summary</option>
-        <option value="setup">AI setup…</option>
+      <button class="control-btn" id="btn-translate-toolbar" title="Translate (opens AI setup if needed)" data-i18n-title="hud.translateToolbarTitle">🌐</button>
+      <select class="control-btn" id="ai-help-toolbar" aria-label="AI sentence help" data-i18n-aria-label="hud.aiHelpAriaLabel" style="max-width: 150px; font-size: 13px;">
+        <option value="" data-i18n="hud.explainMenu">Explain…</option>
+        <option value="sentence" data-i18n="hud.explainSentence">Sentence breakdown</option>
+        <option value="grammar" data-i18n="hud.explainGrammar">Grammar</option>
+        <option value="vocabulary" data-i18n="hud.explainVocabulary">Vocabulary</option>
+        <option value="nuance" data-i18n="hud.explainNuance">Nuance and tone</option>
+        <option value="context" data-i18n="hud.explainContext">Scene summary</option>
+        <option value="setup" data-i18n="hud.explainSetup">AI setup…</option>
       </select>
       <button class="control-btn" id="btn-settings">⚙</button>
-      <button class="control-btn" id="btn-yomitan" title="Dictionary settings"><img src="yomitan-icon.svg"></button>
-      <button class="control-btn" id="btn-minimize" title="Hide floating box" aria-label="Hide floating box">➖</button>
+      <button class="control-btn" id="btn-yomitan" title="Dictionary settings" data-i18n-title="hud.dictionarySettingsTitle"><img src="yomitan-icon.svg"></button>
+      <button class="control-btn" id="btn-minimize" title="Hide floating box" data-i18n-title="hud.hideFloatingBox" aria-label="Hide floating box" data-i18n-aria-label="hud.hideFloatingBox">➖</button>
       <button class="control-btn" id="btn-close">✖</button>
     </div>
     <div id="text" class="interactive">Hide this box with Alt+Shift+H</div>
@@ -1498,12 +1502,20 @@ background: rgba(202, 12, 12, 0.692);
 <script src="block_detection.js"></script>
 <script src="native_layout.js"></script>
 <script src="block_translation.js"></script>
+<script src="./locales/bundle.js"></script>
+<script src="./i18n.js"></script>
 <script src="quick_actions.js"></script>
 <script src="live_stats_widget.js"></script>
 <script src="window_occlusion.js"></script>
 <script src="linux_input_regions.js"></script>
 <script>
   const { ipcRenderer } = require("electron");
+  function _t(key, vars, fallback) {
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  }
   // Native input resets can arrive before the gamepad integration script loads.
   let gamepadHandler = null;
   // Try to load OverlayUtils if available (since this is an Electron renderer process)
@@ -5144,7 +5156,8 @@ background: rgba(202, 12, 12, 0.692);
     notice.id = 'sudachi-setup-notice';
     notice.type = 'button';
     notice.setAttribute('role', 'status');
-    notice.textContent = 'Japanese dictionary setup required. Open Settings → Furigana and Tokenization to download or retry.';
+    notice.setAttribute('data-i18n', 'hud.sudachiSetupRequired');
+    notice.textContent = _t('hud.sudachiSetupRequired', null, 'Japanese dictionary setup required. Open Settings → Furigana and Tokenization to download or retry.');
     notice.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:420px;z-index:2147483647;padding:12px;background:#292524;color:#fff;border:1px solid #fbbf24;border-radius:8px;pointer-events:auto;';
     notice.addEventListener('click', () => ipcRenderer.send('open-settings'));
     document.body.appendChild(notice);
@@ -5881,14 +5894,15 @@ background: rgba(202, 12, 12, 0.692);
     showLegacy: showTranslation,
     showAnalysis: text => { if (!window.gsmQuickActions?.showResult(text)) showAIHelp(text); },
     onStart: mode => {
-      if (mode !== 'translation' && !window.gsmQuickActions?.showResult('Explaining…')) showAIHelp('Explaining…');
+      const explainingText = _t('hud.explaining', null, 'Explaining…');
+      if (mode !== 'translation' && !window.gsmQuickActions?.showResult(explainingText)) showAIHelp(explainingText);
     },
     showError: (error, mode) => {
       ipcRenderer.send('translation-request-failed');
       if (mode && mode !== 'translation') {
         if (!window.gsmQuickActions?.showResult(error)) showAIHelp(error);
       }
-      else showTranslation('Translation failed: ' + error);
+      else showTranslation(_t('hud.translationFailed', { error }, 'Translation failed: {error}'));
     },
   });
   window.gsmQuickActions = new window.GSMQuickActions.QuickActions({
@@ -5973,7 +5987,8 @@ background: rgba(202, 12, 12, 0.692);
     const panel = document.createElement('section');
     panel.id = 'ai-help-display';
     panel.className = 'interactive';
-    panel.setAttribute('aria-label', 'AI sentence help');
+    panel.setAttribute('aria-label', _t('hud.aiHelpAriaLabel', null, 'AI sentence help'));
+    panel.setAttribute('data-i18n-aria-label', 'hud.aiHelpAriaLabel');
     Object.assign(panel.style, {
       position: 'fixed', right: '24px', bottom: '24px', width: 'min(560px, 85vw)', maxHeight: '65vh',
       overflowY: 'auto', padding: '16px', boxSizing: 'border-box', background: 'rgba(20, 24, 29, 0.98)',
@@ -5983,12 +5998,15 @@ background: rgba(202, 12, 12, 0.692);
     const header = document.createElement('div');
     Object.assign(header.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' });
     const title = document.createElement('strong');
-    title.textContent = 'AI sentence help';
+    title.setAttribute('data-i18n', 'hud.aiHelpTitle');
+    title.textContent = _t('hud.aiHelpTitle', null, 'AI sentence help');
     const setup = document.createElement('button');
-    setup.textContent = 'AI setup';
+    setup.setAttribute('data-i18n', 'hud.aiSetup');
+    setup.textContent = _t('hud.aiSetup', null, 'AI setup');
     setup.onclick = () => ipcRenderer.send('open-ai-settings');
     const close = document.createElement('button');
-    close.textContent = 'Close';
+    close.setAttribute('data-i18n', 'hud.close');
+    close.textContent = _t('hud.close', null, 'Close');
     close.onclick = () => {
       blockTranslation.dismissAnalysis();
       panel.remove();
@@ -6013,6 +6031,45 @@ background: rgba(202, 12, 12, 0.692);
     blockTranslation.error(error);
   });
 
+  let lastHideBoxHint = 'Hide this box with Alt+Shift+H';
+  function syncHideBoxHint() {
+    const el = document.getElementById('text');
+    if (!el) return;
+    const nextHint = _t('hud.hideBoxHint', null, 'Hide this box with Alt+Shift+H');
+    if (el.textContent === lastHideBoxHint) {
+      el.textContent = nextHint;
+    }
+    lastHideBoxHint = nextHint;
+  }
+
+  let currentRecommendationReason = null;
+  function renderManualModeRecommendationText() {
+    const banner = document.getElementById('manual-mode-recommendation');
+    const recTextEl = banner?.querySelector('.recommendation-text');
+    if (!recTextEl) return;
+    if (currentRecommendationReason === 'cursor-hidden') {
+      recTextEl.innerHTML = _t(
+        'hud.cursorHiddenNotice',
+        null,
+        '<strong>Mouse Cursor Hidden:</strong> This game hides the mouse cursor, which can make the overlay hard to use. Push to Show lets you summon it with a hotkey.'
+      );
+    } else if (currentRecommendationReason !== null) {
+      recTextEl.innerHTML = _t(
+        'hud.fullscreenNoticeManual',
+        null,
+        "<strong>Fullscreen Game Detected:</strong> If you're using exclusive fullscreen mode, manual mode may provide better overlay stability."
+      );
+    }
+  }
+
+  syncHideBoxHint();
+  if (window.GSMOverlayI18n && typeof window.GSMOverlayI18n.onChange === 'function') {
+    window.GSMOverlayI18n.onChange(() => {
+      syncHideBoxHint();
+      renderManualModeRecommendationText();
+    });
+  }
+
   // Handle manual mode recommendation
   ipcRenderer.on('recommend-manual-mode', (event, { game, reason }) => {
     if (dismissedRecommendationGames.includes(game)) {
@@ -6021,17 +6078,11 @@ background: rgba(202, 12, 12, 0.692);
     }
 
     currentGameForRecommendation = game;
+    currentRecommendationReason = reason || 'fullscreen';
     const banner = document.getElementById('manual-mode-recommendation');
     if (banner) {
       // Tailor the copy to why we're recommending manual mode.
-      const textEl = banner.querySelector('.recommendation-text');
-      if (textEl) {
-        if (reason === 'cursor-hidden') {
-          textEl.innerHTML = "<strong>Mouse Cursor Hidden:</strong> This game hides the mouse cursor, which can make the overlay hard to use. Push to Show lets you summon it with a hotkey.";
-        } else {
-          textEl.innerHTML = "<strong>Fullscreen Game Detected:</strong> If you're using exclusive fullscreen mode, manual mode may provide better overlay stability.";
-        }
-      }
+      renderManualModeRecommendationText();
       banner.classList.add('visible');
       window.GSMWindowOcclusion?.refresh(banner);
     }
@@ -6186,6 +6237,12 @@ background: rgba(202, 12, 12, 0.692);
   let gamepadInputSuppressed = false;
   let gamepadStatusHideTimeout = null;
   let wasGamepadConnected = false;
+  function _tHud(key, vars, fallback) {
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  }
   const GAMEPAD_NAVIGATION_OPTIONS = [
     ['gamepadNavigateUp', 'dpadUp'],
     ['gamepadNavigateDown', 'dpadDown'],
@@ -6503,16 +6560,28 @@ background: rgba(202, 12, 12, 0.692);
     ) {
       statusEl.style.display = 'none';
     } else if (state.isActive) {
-      const modeLabel = state.tokenMode && state.totalTokens > 0 ? 'Token' : 'Char';
+      const modeLabel = state.tokenMode && state.totalTokens > 0
+        ? _tHud('hud.gamepadModeToken', null, 'Token')
+        : _tHud('hud.gamepadModeChar', null, 'Char');
       const totalUnits = state.tokenMode && state.totalTokens > 0 ? state.totalTokens : state.totalCharacters;
-      statusEl.dataset.text = `🎮 Navigation: Block ${state.currentBlockIndex + 1}/${state.totalBlocks} | ${modeLabel} ${state.currentCursorIndex + 1}/${totalUnits}`;
+      statusEl.dataset.text = _tHud(
+        'hud.gamepadNavigating',
+        {
+          block: state.currentBlockIndex + 1,
+          totalBlocks: state.totalBlocks,
+          mode: modeLabel,
+          cursor: state.currentCursorIndex + 1,
+          totalUnits,
+        },
+        '🎮 Navigation: Block {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}'
+      );
       statusEl.style.display = 'block';
       statusEl.style.color = '#00ff88';
       window.GSMWindowOcclusion?.refresh(statusEl);
     } else {
       const readyMessage = navigationAvailability.controller
-        ? '🎮 Controller ready (hold LB + D-Pad to navigate)'
-        : '🎮 Navigation ready';
+        ? _tHud('hud.gamepadControllerReady', null, '🎮 Controller ready (hold LB + D-Pad to navigate)')
+        : _tHud('hud.gamepadNavigationReady', null, '🎮 Navigation ready');
       statusEl.dataset.text = readyMessage;
       statusEl.style.display = justConnected ? 'block' : 'none';
       statusEl.style.color = '#00ff88';
@@ -6873,6 +6942,21 @@ background: rgba(202, 12, 12, 0.692);
   // Expose for debugging
   window.getGamepadState = () => gamepadHandler ? gamepadHandler.getCurrentState() : null;
   window.gamepadHandler = gamepadHandler;
+
+  function syncGamepadStatusLocale() {
+    if (gamepadHandler) {
+      updateGamepadStatusIndicator();
+    } else {
+      const statusEl = document.getElementById('gamepad-status');
+      if (statusEl) {
+        statusEl.dataset.text = _tHud('hud.gamepadNoController', null, '🎮 No controller');
+      }
+    }
+  }
+  syncGamepadStatusLocale();
+  if (window.GSMOverlayI18n && typeof window.GSMOverlayI18n.onChange === 'function') {
+    window.GSMOverlayI18n.onChange(syncGamepadStatusLocale);
+  }
 
   // The main window can become ready before this large renderer script has
   // installed its settings listeners. Ask for a fresh snapshot only after all

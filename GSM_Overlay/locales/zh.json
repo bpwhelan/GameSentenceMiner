@@ -1,0 +1,1327 @@
+{
+  "settingsHtml": {
+    "shell": {
+      "overlaySettings": "悬浮窗设置",
+      "gsmOverlay": "GSM 悬浮窗",
+      "settingsControls": "设置与控制",
+      "manageDictionariesAppearanceAndLoo": "管理词典、外观和查词行为",
+      "categories": "分类",
+      "settingsCategories": "设置分类",
+      "overlayGuide": "悬浮窗指南",
+      "controllerGuide": "手柄指南",
+      "overlaySettings2": "悬浮窗设置",
+      "autoSaved": "已自动保存",
+      "searchSettingsOrPress": "搜索设置或按 / …",
+      "searchAllOverlaySettings": "搜索所有悬浮窗设置",
+      "quickFilterTopics": "快速筛选主题",
+      "hotkeys": "快捷键",
+      "furigana": "假名注音",
+      "ocrArea": "OCR 与区域",
+      "jiten": "Jiten",
+      "stats": "统计",
+      "overviewPages": "概览页面",
+      "noSettingsMatchYourSearchTryASetti": "没有匹配的设置。请尝试输入设置名称或点击上方的筛选主题。"
+    },
+    "common": {
+      "clearSearch": "清除搜索",
+      "controller": "手柄",
+      "ctrlMayTriggerTextSkippingInVisual": "Ctrl 可能会在视觉小说中触发快进文本",
+      "jitenapiKey": "JitenAPI 密钥",
+      "pasteYourXApiKey": "粘贴您的 X-Api-Key",
+      "experimental": "实验性",
+      "retry": "重试",
+      "notTypicallyNeededOnWindows": "在 Windows 上通常不需要",
+      "warningCtrlKeyMayInterfereWithGame": "警告：Ctrl 键可能会干扰游戏操作（快进文本）",
+      "action": "操作",
+      "keyboard": "键盘",
+      "clickAndPressAControllerCombo": "点击并按下手柄组合键",
+      "clickAndPressAKey": "点击并按下一个按键",
+      "tokenFuriganaBackend": "分词/假名注音后端",
+      "chooseWhetherTokenizationFuriganaU": "选择分词与假名注音使用共享 Sudachi 词典、Yomitan 桥接、Yomitan API、JitenAPI 还是 JPDB API",
+      "sudachiSharedDictionary": "Sudachi（共享词典）",
+      "yomitanBridgeOverlay": "Yomitan 桥接（悬浮窗）",
+      "yomitanApiSetupRequired": "Yomitan API（需要配置）",
+      "jitenapi": "JitenAPI",
+      "jpdbApi": "JPDB API",
+      "sudachiDictionary": "Sudachi 词典",
+      "chooseTheSharedSudachiDictionaryEd": "选择共享的 Sudachi 词典版本，然后使用下方的“下载 / 重试”。Small 为精简版；Full 包含更多专有名词。",
+      "smallDefault": "Small（默认）",
+      "core": "Core（核心版）",
+      "full": "Full（完整版）",
+      "yomitanApiUrl": "Yomitan API URL",
+      "baseUrlForYomitanApiDefaultHttp127": "Yomitan API 的基础 URL（默认：http://127.0.0.1:19633）",
+      "yomitanScanLength": "Yomitan 扫描长度",
+      "scanlengthSentToYomitanTokenizeHig": "发送给 Yomitan /tokenize 的 scanLength（值越高越容易识别较长的复合词）",
+      "requiredForJitenRequestsStoredLoca": "发送 Jiten 请求所需，仅保存在本地悬浮窗设置中。",
+      "jpdbApiKey": "JPDB API 密钥",
+      "requiredForJpdbParseApiStoredLocal": "调用 JPDB 解析 API 所需，仅保存在本地悬浮窗设置中。",
+      "pasteYourBearerToken": "粘贴您的 Bearer Token",
+      "checking": "正在检查...",
+      "inputTest": "输入测试",
+      "topRight": "右上角",
+      "topLeft": "左上角",
+      "bottomRight": "右下角",
+      "bottomLeft": "左下角"
+    },
+    "readingReadings": {
+      "furiganaPinyinReadings": "假名注音与拼音",
+      "readingLanguage": "注音语言",
+      "chooseJapaneseFuriganaOrChinesePin": "选择日语假名注音或中文拼音。日语使用“系统 → 分词器”中的后端；中文在本地计算。",
+      "japaneseFurigana": "日语（假名注音）",
+      "chinesePinyin": "中文（拼音）",
+      "enableFurigana": "启用假名注音",
+      "showFuriganaFor": "假名注音显示范围",
+      "hideFuriganaOnKnownWordsUsingJiten": "通过 Jiten Reader、JitenAPI、JPDB API 或本地词库隐藏已知词汇的假名注音。当未启用任何词汇状态来源时，将显示全部假名注音。",
+      "allWordsDefault": "所有词汇（默认）",
+      "unknownLearningWordsHideKnown": "未知和学习中的词汇（隐藏已知词）",
+      "newDueWords": "生词与待复习词汇",
+      "newWordsOnly": "仅生词",
+      "highlightedWordsOnlyMatchJitenHigh": "仅高亮词汇（与 Jiten 高亮一致）",
+      "hideFuriganaOnStartupToggleWithHot": "启动时隐藏假名注音（使用快捷键切换显示）",
+      "hideFuriganaAfterSeconds0Disabled": "假名注音自动隐藏时间（秒，0 = 禁用）",
+      "toggleFuriganaHotkey": "切换假名注音快捷键",
+      "showOrHideReadingsOnTheOverlay": "在悬浮窗中显示或隐藏注音",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+F）。在视觉小说中请避免使用 Ctrl。",
+      "pinyinToneColors": "拼音声调配色",
+      "colorCodePinyinByTone": "按声调为拼音着色",
+      "colorEachPinyinSyllableByItsToneCh": "按声调为每个拼音音节着色（仅限中文），便于字号较小时辨识声调。",
+      "tone1HighLevelColor": "第一声（阴平）颜色",
+      "tone2RisingColor": "第二声（阳平）颜色",
+      "tone3DippingColor": "第三声（上声）颜色",
+      "tone4FallingColor": "第四声（去声）颜色",
+      "tone5NeutralColor": "轻声颜色",
+      "furiganaStyle": "假名注音样式",
+      "sizeScale": "大小缩放",
+      "multiplierAppliedToTheDetectedText": "应用于检测到的文本高度的缩放倍率。",
+      "yOffsetPx": "垂直偏移 (px)",
+      "moveFuriganaUpOrDownRelativeToTheT": "相对于汉字顶部上下移动假名注音。",
+      "textColor": "文字颜色",
+      "outlineColor": "描边颜色",
+      "outlineWidthPx": "描边宽度 (px)",
+      "fontFamily": "字体",
+      "anyCssFontFamilyStringAvailableOnY": "您系统中可用的任意 CSS font-family 字体名称。",
+      "fontWeight": "字重",
+      "k400Regular": "400 常规",
+      "k500Medium": "500 中等",
+      "k600Semibold": "600 半粗",
+      "k700Bold": "700 粗体",
+      "k800Extrabold": "800 特粗"
+    },
+    "readingJiten": {
+      "jitenReader": "Jiten Reader",
+      "enableJitenReader": "启用 Jiten Reader",
+      "masterSwitchForTheJitenReaderDicti": "Jiten Reader 词典扩展及其悬浮窗集成的总开关。",
+      "requiredForJitenRequestsSharedWith": "发送 Jiten 请求所需，与 JitenAPI 分词/假名注音后端共享——在此设置一次即可，仅保存在本地悬浮窗设置中。",
+      "jitenReaderSettings": "Jiten Reader 设置",
+      "configureJitenReaderPopupSettingsD": "配置 Jiten Reader 弹窗设置（牌组、解析、评分等）。",
+      "openSettings": "打开设置",
+      "overlayIntegration": "悬浮窗集成",
+      "toAvoidUnnecessaryApiCallsSomeOper": "为避免不必要的 API 调用，部分操作会刻意限流以遵守 Jiten 的 API 速率限制。",
+      "showJitenStyleTextHighlighting": "显示 Jiten 风格文本高亮",
+      "highlightsOverlayTextBySrsStateJit": "按 SRS 状态以 Jiten Reader 风格高亮悬浮窗文本。部分选项需在 Jiten Reader 内部配置。",
+      "highlightVerticalOffsetPx": "高亮垂直偏移 (px)",
+      "moveTheSrsHighlightUnderlineUpOrDo": "相对于词汇上下移动 SRS 高亮下划线。",
+      "showJitenGraderButtonsAboveYomitan": "在 Yomitan 弹窗上方显示 Jiten 评分按钮",
+      "addsBlacklistNeverForgetReviewGrad": "在 Yomitan 弹窗顶部添加黑名单 / 永不遗忘 / 复习评分按钮。"
+    },
+    "readingIndicators": {
+      "captureStatusIndicators": "捕获与状态指示器",
+      "showReadyIndicator": "显示“就绪”指示器",
+      "showTextIndicatorsSubtleBorder": "显示文本指示框（淡色边框）",
+      "fadeTextIndicators": "淡出文本指示框",
+      "showTextHitboxesDebug": "显示文本判定框（调试）",
+      "outlineIndividualLookupAreasSomeLa": "勾勒出各个独立的查词区域。某些语言会使用按词划分的区域。",
+      "showRecycledLineIndicator": "显示复用行指示器"
+    },
+    "captureSource": {
+      "overlayOcrAreas": "悬浮窗 OCR 区域",
+      "chooseWhereTheReadingOverlayCanSho": "选择阅读悬浮窗可在当前游戏中显示文本的区域。OCR 选项卡另有独立的捕获区域，用于文本流和挖句制卡。",
+      "useSavedOverlayAreas": "使用已保存的悬浮窗区域",
+      "appliesToOverlayScansAndReusedText": "适用于悬浮窗扫描和复用的文本位置。若未绘制任何区域，则整个捕获画面均可用。",
+      "editOverlayOcrAreas": "编辑悬浮窗 OCR 区域…",
+      "ocrCaptureSource": "OCR / 捕获源",
+      "storedWithYourActiveGsmProfile": "随您当前的 GSM 配置文件一起保存。",
+      "useGsmOcrTextAndPositions": "使用 GSM OCR 文本与位置",
+      "showTextFoundInTheOcrTabsCaptureAr": "显示在 OCR 选项卡捕获区域中识别到的文本。关闭此项可扫描更多文本。悬浮窗 OCR 区域仍会限制文本可显示的范围。",
+      "overlayScanEngine": "悬浮窗扫描引擎",
+      "oneocr": "OneOCR",
+      "googleLens": "Google Lens",
+      "meikiocr": "MeikiOCR",
+      "screenai": "ScreenAI",
+      "vocrJapaneseOnlyExperimental": "VOCR（仅限日语，实验性）",
+      "midaVocrHorizontalJapanese": "MIDA + VOCR（横排日语）",
+      "vocrLineDetectorGoogleLens": "VOCR 文本行检测器 → Google Lens",
+      "vocrModelSize": "VOCR 模型大小",
+      "small082Mb": "小模型 · 0.82 MB",
+      "normal119MbDefault": "标准模型 · 1.19 MB（默认）",
+      "large248Mb": "大模型 · 2.48 MB",
+      "sharedByMainAndOverlayOcrAcrossAll": "由所有配置文件的主 OCR 与悬浮窗 OCR 共享。需要时仅下载一次，下次扫描即生效。",
+      "vocrDownloadsItsRuntimeAndModelAut": "VOCR 会在首次使用时自动下载运行时和模型，无需构建工具。模型权重仅限非商业用途。",
+      "meikiocrDetectorModel": "MeikiOCR 检测器模型",
+      "small320192Faster": "小模型 · 320×192（更快）",
+      "large960544Default": "大模型 · 960×544（默认）",
+      "smallScansFasterButMayMissSmallTex": "小模型扫描更快，但可能漏掉较小的文字。识别模型完全相同。由所有配置文件的主 OCR 与悬浮窗 OCR 共享，下次扫描即生效。",
+      "findsTextLinesLocallyWithThe52KbVo": "先在本地使用 52 KB 的 VOCR 检测器查找文本行，再将这些区域发送给 Google Lens。空画面会跳过 Lens。若检测器无法运行，则回退使用 GRAD。",
+      "monitorToCapture": "捕获显示器",
+      "monitor1": "显示器 1",
+      "overlayOcrCaptureScale": "悬浮窗 OCR 捕获缩放 (%)",
+      "lowerValuesSpeedUpOcrUse100ForSmal": "较低的值可加快 OCR 速度；文字较小时请使用 100%。",
+      "textAppearsInstantly": "文本瞬间显示",
+      "runOnlyTheFirstOverlayOcrScanInste": "仅执行首次悬浮窗 OCR 扫描，不再重试等待文本稳定。仅在整行文本一次性出现时启用此项；若文本逐字打出，Yomitan 查词可能会漏掉扫描后才出现的字符。",
+      "aggressiveOcrRetries": "积极 OCR 重试",
+      "retryAlmostImmediatelyWhileTextIsC": "在文本明显持续增加时几乎立即重试，进度不确定时再逐步延长等待时间。默认关闭；在“文本瞬间显示”关闭时生效。",
+      "scanOnOverlayActivation": "激活悬浮窗时扫描",
+      "runAFreshOverlayScanWhenEnteringPu": "进入按住显示、手柄导航或重新打开主文本框时，执行一次新的悬浮窗扫描。"
+    },
+    "captureScanning": {
+      "periodicScanning": "定时扫描",
+      "enablePeriodicScanning": "启用定时扫描",
+      "scanIntervalSeconds": "扫描间隔（秒）",
+      "onlyScanWhenTheCursorMovesOverTheG": "仅当鼠标指针在游戏画面上移动时扫描",
+      "addScannedLinesToTheTextLogMiningS": "将扫描到的文本行添加到文本记录（挖句/统计）"
+    },
+    "captureResults": {
+      "ocrTextVisibility": "OCR 文本可见性",
+      "checkWhetherTheLastOcrTextIsStillV": "检查上次 OCR 文本是否仍然可见",
+      "comparesTheTightlyCroppedLastSentT": "在后台比对紧贴裁切的上次发送文本区域，当文本移动或消失时清除或刷新过期文本。",
+      "removeNotationJitenHighlightsFurig": "移除标注（Jiten 高亮、假名注音和指示器）",
+      "invalidateTextForLookups": "使过期文本无法用于查词"
+    },
+    "captureAlignment": {
+      "textOffset": "文本偏移",
+      "xOffset": "X 偏移 (%)",
+      "yOffset": "Y 偏移 (%)",
+      "calibrateResetOffset": "校准/重置偏移",
+      "opensAFullScreenHelperThatShowsThe": "打开全屏校准助手以显示最新 OCR 文本，支持方向键按 1px 微调，并将新偏移保存回此处。“重置”会将两个偏移均设为 0。",
+      "calibrate": "校准",
+      "reset": "重置"
+    },
+    "captureAdvanced": {
+      "legacyAdvancedCaptureOptions": "旧版 / 高级捕获选项",
+      "periodicScanRatio": "定时扫描比率",
+      "advancedPeriodicScanTuningLeaveAtT": "高级定时扫描微调参数。除非另有指导，否则请保持默认值 (0.9)。"
+    },
+    "interactionMouse": {
+      "mouseText": "鼠标与文本",
+      "hideTextCoveredByOtherWindows": "隐藏被其他窗口遮挡的文本",
+      "onWindowsHideLookupBoxesReadingInd": "在 Windows 上，当其他窗口覆盖游戏画面时，隐藏被遮挡处的查词框、注音指示器和悬浮窗 HUD 元素。",
+      "recentWindowsCoveringText": "最近遮挡文本的窗口",
+      "noWindowsHaveCoveredTextThisSessio": "本次会话尚无窗口遮挡过文本。",
+      "windowsToIgnoreWhenCheckingCoverag": "检查遮挡时忽略的窗口",
+      "ignoreARecentWindowAboveOrEnterOne": "可在上方忽略最近的窗口，或每行输入一个可执行文件名或 class:WindowClass。删除对应行即可重新检测。适用于所有配置文件。",
+      "clickThroughOverlayText": "点击穿透悬浮窗文本",
+      "inAutomaticModeSendClicksOverTextT": "在自动模式下，将文本区域上的点击传递给游戏。在 Linux 上请保持关闭以便悬停查词。词典关闭时，文本外的点击会自动传递给游戏。",
+      "toggleClickThroughHotkey": "切换点击穿透快捷键",
+      "toggleClickingThroughOverlayTextOn": "开启或关闭点击穿透悬浮窗文本",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+Shift+C）。在视觉小说中请避免使用 Ctrl。"
+    },
+    "interactionReveal": {
+      "recommendationPopups": "推荐提示弹窗",
+      "thesePreferencesApplyToAllGamesAnd": "这些偏好设置适用于所有游戏和悬浮窗配置文件。",
+      "showPushToShowRecommendation": "显示按住显示推荐提示",
+      "suggestPushToShowWhenAGameHidesThe": "当游戏隐藏鼠标指针时，建议使用按住显示。",
+      "showExclusiveFullscreenWarning": "显示独占全屏警告",
+      "suggestBorderlessFullscreenOrWindo": "为独占全屏游戏建议改用无边框全屏或窗口模式。",
+      "exclusiveFullscreenCompatibility": "独占全屏兼容性",
+      "freezeGameFrameBehindOverlayExclus": "在悬浮窗后方冻结游戏画面（独占全屏）",
+      "forExclusiveFullscreenGamesEGResid": "适用于悬浮窗获取焦点后画面消失的独占全屏游戏（如《生化危机 7》）：截取一张最新的全屏画面并绘制在悬浮窗后方，使查词保持在最后的游戏画面上。可能会有闪烁。"
+    },
+    "interactionHotkeys": {
+      "globalShortcuts": "全局快捷键",
+      "routeAllHotkeysThroughInputServer": "通过输入服务器路由所有快捷键",
+      "forGamesEGSkyrimWhereNormalGlobalH": "适用于常规全局快捷键无法触发的游戏（如《上古卷轴 5》）。为所有快捷键使用 GSM 的底层键鼠钩子，同时支持 F13–F24 以及 Mouse4/Mouse5 绑定。",
+      "toggleWindowHotkey": "切换窗口快捷键",
+      "showHideFloatingOverlayBox": "显示/隐藏浮动悬浮窗文本框",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+Shift+H）",
+      "minimizeHotkey": "最小化快捷键",
+      "minimizeRestoreOverlayWindow": "最小化/恢复悬浮窗窗口",
+      "clickAndPressYourDesiredShortcutEG2": "点击并按下您想要的快捷键（例如 Alt+Shift+J）",
+      "openSettingsForTheSelectedDictiona": "打开所选词典阅读器的设置",
+      "clickAndPressYourDesiredShortcutEG3": "点击并按下您想要的快捷键（例如 Alt+Shift+Y）",
+      "overlaySettingsHotkey": "悬浮窗设置快捷键",
+      "openOverlaySettingsThisWindow": "打开悬浮窗设置（本窗口）",
+      "clickAndPressYourDesiredShortcutEG4": "点击并按下您想要的快捷键（例如 Alt+Shift+S）"
+    },
+    "interactionBehavior": {
+      "startupWindowBehavior": "启动与窗口行为",
+      "openSettingsOnStartup": "启动时打开设置",
+      "hideOverlayOnStartup": "启动时隐藏悬浮窗",
+      "showMainBoxOnStartup": "启动时显示主文本框",
+      "debug": "调试",
+      "floatingWindowFontSize": "浮动窗口字号",
+      "textSizeForTheFloatingMainBoxInPix": "浮动主文本框的文字大小（单位：像素）。",
+      "focusOverlayOnYomitanLookup": "Yomitan 查词时聚焦悬浮窗",
+      "bringTheOverlayToTheForegroundWhil": "在 Yomitan 弹窗打开时将悬浮窗置顶到前台，弹窗关闭后恢复先前的穿透状态。",
+      "closeDictionaryPopupAfterAddingANo": "添加笔记后关闭词典弹窗",
+      "closeThePopupAfterASuccessfulAnkiS": "在 Anki 保存成功后自动关闭弹窗，包括鼠标、键盘和手柄制卡。默认关闭。保存失败时会保持弹窗打开以便重试。",
+      "autoMinimizeAfterInactivityMinutes": "无操作后自动最小化（分钟，0 = 禁用）"
+    },
+    "gamepadSetup": {
+      "gamepadNavigation": "手柄导航",
+      "enableGamepadNavigation": "启用手柄导航",
+      "useControllerToNavigateTextAndTrig": "使用手柄浏览文本并触发 Yomitan 查词",
+      "controllerNavigationIsOffEnableItT": "手柄导航已关闭。请先启用后再编辑导航设置。",
+      "activationMethods": "激活方式",
+      "activationMode": "激活模式",
+      "howToActivateGamepadTextNavigation": "如何激活手柄文本导航",
+      "modifierHoldButtonDpad": "修饰键模式（按住按钮 + 方向键）",
+      "togglePressToEnterExitMode": "切换模式（按下进入/退出导航）",
+      "enableControllerActivation": "启用手柄激活",
+      "enableModifierToggleControllerButt": "启用手柄修饰/切换按钮以激活导航（导航激活后，D-pad 及其他控制仍可正常使用）",
+      "enableKeyboardHotkey": "启用键盘快捷键",
+      "allowKeyboardHotkeyToToggleNavigat": "允许使用键盘快捷键切换导航模式",
+      "keyboardToggleHotkey": "键盘切换快捷键",
+      "keyboardShortcutToToggleGamepadNav": "用于切换手柄导航模式的键盘快捷键",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+G）。在视觉小说中请避免使用 Ctrl。"
+    },
+    "gamepadBindings": {
+      "activationAndSelection": "激活与选择",
+      "clickAnyBindingSlotToCaptureAContr": "点击任意绑定槽位以捕获手柄组合键或键盘按键。按 Backspace/Delete 禁用绑定，或按 Esc 取消。",
+      "modifierButton": "修饰按钮",
+      "holdThisButtonWhileUsingDpadToNavi": "按住此按钮并配合方向键进行导航（仅限修饰键模式）",
+      "toggleButton": "切换按钮",
+      "pressToEnterExitNavigationModeTogg": "按下进入或退出导航模式（仅限切换模式）",
+      "confirmButton": "确认按钮",
+      "pressToConfirmSelectionForYomitanL": "按下以确认选择并进行 Yomitan 查词（可选——自动确认已启用）。这也是在 Yomitan 中制卡的按钮。",
+      "cancelButton": "取消按钮",
+      "pressToHideYomitanLookupWindow": "按下以隐藏 Yomitan 查词窗口。",
+      "gameInput": "游戏输入",
+      "forwardEnterButton": "转发 Enter 按钮",
+      "sendEnterToTheCurrentGsmTargetWind": "向当前 GSM 目标窗口发送 Enter",
+      "forwardSpaceButton": "转发 Space 按钮",
+      "sendSpaceToTheCurrentGsmTargetWind": "向当前 GSM 目标窗口发送 Space（推进文本）",
+      "forwardCtrlButton": "转发 Ctrl 按钮",
+      "sendCtrlToTheCurrentGsmTargetWindo": "向当前 GSM 目标窗口发送 Ctrl（许多视觉小说用于快进）",
+      "forwardEscapeButton": "转发 Esc 按钮",
+      "sendEscapeToTheCurrentGsmTargetWin": "向当前 GSM 目标窗口发送 Esc（菜单/返回）",
+      "forwardClickButton": "转发点击按钮",
+      "leftClickTheTopLeftCornerOfTheCurr": "左键点击当前 GSM 目标窗口的左上角",
+      "overlayActions": "悬浮窗操作",
+      "manualOverlayScanButton": "手动悬浮窗扫描按钮",
+      "triggerTheSameScanAsGsmsManualOver": "触发与 GSM“手动悬浮窗扫描”快捷键相同的扫描",
+      "translationButton": "翻译按钮",
+      "requestAnLlmTranslationOrToggleIts": "请求 LLM 翻译或切换其显示状态，效果与“小组件与工具 → 翻译”中的快捷键相同。无需进入导航模式即可使用。",
+      "pauseButton": "暂停按钮",
+      "whileNavigatingPauseTheTextSourceS": "导航时暂停文本源，方便您从容查词。再次按下以恢复。不影响导航的激活。",
+      "dictionaryAndMining": "词典与制卡",
+      "nextYomitanEntryButton": "下一个 Yomitan 词条按钮",
+      "whileTheYomitanPopupIsOpenMoveToTh": "在 Yomitan 弹窗打开时，移动到列表中的下一个词条",
+      "previousYomitanEntryButton": "上一个 Yomitan 词条按钮",
+      "whileTheYomitanPopupIsOpenMoveToTh2": "在 Yomitan 弹窗打开时，移动到列表中的上一个词条",
+      "previousNewI1JitenWord": "上一个生词 / i+1 Jiten 词汇",
+      "whileNavigatingJumpToThePreviousNe": "导航时跳转到上一个生词或 i+1 Jiten 词汇（例如绑定到 LB）",
+      "nextNewI1JitenWord": "下一个生词 / i+1 Jiten 词汇",
+      "whileNavigatingJumpToTheNextNewOrI": "导航时跳转到下一个生词或 i+1 Jiten 词汇（例如绑定到 RB）",
+      "theseWordJumpsNeedJitenReaderHighl": "这些词汇跳转需要开启 Jiten Reader 高亮，并遵循“边缘左右移动行为”设置。若无匹配词汇，选区保持不变。",
+      "tokenModeToggle": "分词模式切换",
+      "pressToSwitchBetweenCharacterAndTo": "按下以在字符导航与分词导航之间切换",
+      "mineButton": "制卡按钮",
+      "pressToMineTheCurrentYomitanEntry": "按下以对当前 Yomitan 词条制卡",
+      "navigationBindings": "导航绑定",
+      "clickAControllerFieldPressAnInputO": "点击手柄输入框，按下按键或组合键，松开即保存。通用手柄可能会显示编号按键，也可绑定未映射的摇杆轴方向。",
+      "direction": "方向",
+      "navigateUp": "向上导航",
+      "moveToThePreviousTextBlock": "移动到上一个文本块",
+      "navigateDown": "向下导航",
+      "moveToTheNextTextBlock": "移动到下一个文本块",
+      "navigateLeft": "向左导航",
+      "moveCursorLeft": "将光标左移",
+      "navigateRight": "向右导航",
+      "moveCursorRight": "将光标右移"
+    },
+    "gamepadNavigation": {
+      "textSelection": "文本选择",
+      "tokenNavigationMode": "分词导航模式",
+      "navigateByTokenizerWordUnitsInstea": "按分词器的词元单位而非单个字符进行导航。导航时可使用“分词模式切换”按键随时切换模式。",
+      "autoConfirmSelection": "自动确认选择",
+      "automaticallyTriggerYomitanLookupW": "使用手柄移动光标时自动触发 Yomitan 查词",
+      "focusOverlayOnEntry": "进入时聚焦悬浮窗",
+      "bringTheOverlayWindowToTheForegrou": "启动手柄导航时将悬浮窗窗口置顶到前台",
+      "overlayVisibility": "悬浮窗可见性",
+      "showTokenCharacterMode": "显示分词/字符模式",
+      "showTheNavigationModeIndicatorWhil": "手柄导航激活时显示导航模式指示器",
+      "showNavigationStatus": "显示导航状态",
+      "showTheBottomGamepadStatusLineWhil": "导航激活时在底部显示手柄状态栏",
+      "navigationRepeat": "导航连发",
+      "navigationRepeatDelayMs": "导航连发延迟 (ms)",
+      "initialDelayBeforeNavigationRepeat": "按住方向键时开始连续导航前的初始延迟",
+      "navigationRepeatRateMs": "导航连发间隔 (ms)",
+      "speedOfRepeatedNavigationWhenHoldi": "按住方向键时连续导航的触发速度"
+    },
+    "gamepadAdvanced": {
+      "navigationExperiments": "导航实验性功能",
+      "mixTheseOptionsUsingYourExistingBu": "使用现有按键自由搭配这些选项。默认配置保留原有导航行为。对话场景可尝试按句跳转，菜单场景可尝试空间块跳转搭配最近点进入。",
+      "holdDirection": "按住方向键行为",
+      "tapsKeepTheCurrentCharacterWordSte": "轻按仍保持当前的字符/词步进。超过连发延迟后，左右方向将使用所选跳转模式。加速连发适用于所有方向，连续触发 1.2 秒后可达 50 ms 间隔。",
+      "normalRepeatDefault": "普通连发（默认）",
+      "acceleratingRepeat": "加速连发",
+      "jumpToSentenceStarts": "跳转到句首",
+      "jumpToNewJitenWords": "跳转到新的 Jiten 词汇",
+      "jumpToHighlightedJitenWords": "跳转到高亮的 Jiten 词汇",
+      "jumpToADifferentJitenStatus": "跳转到不同 Jiten 状态的词汇",
+      "jitenJumpsNeedJitenReaderHighlight": "Jiten 跳转需要启用 Jiten Reader 高亮并复用其当前结果。没有匹配目标时将使用普通移动。按句跳转依据标点判断，缩写词可能被视为断句。",
+      "leftRightAtAnEdge": "边缘左右移动行为",
+      "chooseWhereHorizontalMovementWraps": "选择水平移动到达边缘时的折行范围。同时也会限制按住时的按句/Jiten 跳转；上下方向仍可移出当前行或文本块。",
+      "continueToOtherBlocksDefault": "继续移动到其他文本块（默认）",
+      "wrapWithinTheCurrentLine": "在当前行内循环",
+      "wrapWithinTheCurrentBlock": "在当前文本块内循环",
+      "upDownMovement": "上下移动行为",
+      "directHoppingSkipsLinesSpatialHopp": "整块跳转会跳过行内移动。空间跳转会选择上方/下方最近的文本块（优先同列），并在屏幕边缘停止。",
+      "linesThenBlocksDefault": "先换行，再换块（默认）",
+      "wholeBlocksInReadingOrder": "按阅读顺序整块移动",
+      "nearestBlockAboveBelow": "上方/下方最近的文本块",
+      "startingPosition": "起始位置",
+      "onActivationAndEntryIntoAnotherBlo": "激活导航以及进入其他文本块时的定位方式。“首个生词”会定位到第一个未知 Jiten 词汇，重新打开未变化文本时会恢复上次光标位置；若 Jiten 仍在解析，则先从开头开始并在结果返回后跳转（除非您已手动移动）。“最近点”适用于进入新块时，会定位到最接近上一个位置的字符。",
+      "resumeOnActivationBlockStartOnEntr": "激活时恢复上次位置；进入新块时从块首开始（默认）",
+      "startOfBlock": "文本块开头",
+      "middleOfBlock": "文本块中间",
+      "firstNewJitenWord": "首个新的 Jiten 词汇",
+      "nearestPointToPreviousPosition": "距上一位置最近的点",
+      "leftStickSpeedCurve": "左摇杆速度曲线",
+      "gentleTiltGivesFinerCursorControlF": "轻推可实现更精细的光标控制，推满时移动速度加倍。左摇杆仍可自由移动光标。",
+      "blockJumpTrail": "跨块跳转轨迹",
+      "aShortLightStreakConnectsTheOldAnd": "切换文本块时，用一道短暂的光迹连接旧光标与新光标位置。会遵循系统的减少动态效果设置。"
+    },
+    "gamepadDevices": {
+      "inputServerSettings": "输入服务器设置",
+      "listenForXinputControllers": "监听 XInput 手柄",
+      "listenToXboxControllersAndXinputEm": "监听 Xbox 手柄和 XInput 模拟器。默认启用。关闭后将在整个 GSM 中停止监听 XInput 输入。",
+      "enableExtendedControllerSupportDir": "启用扩展手柄支持（DirectInput / SDL）",
+      "optInToNativeSwitchPlaystationAndG": "启用对原生 Switch、PlayStation 和通用 DirectInput 手柄的支持。默认关闭以保留原版 XInput 路径。若您正在使用手柄模拟器，请保持关闭，以免同时检测到物理手柄和虚拟手柄。",
+      "restartGsmAfterChangingEitherListe": "更改任一监听器后请重启 GSM。这些设置适用于整个 GSM 及所有游戏配置文件。同时关闭两项即可停止手柄监听；键盘导航仍可正常使用。",
+      "serverPort": "服务器端口",
+      "portForTheRustGamepadWebsocketServ": "Rust 手柄 WebSocket 服务器的端口（默认：7276）",
+      "serverStatus": "服务器状态",
+      "connectionStatusToTheRustGamepadSe": "与 Rust 手柄服务器的连接状态",
+      "controllers": "手柄",
+      "gamepadStatus": "手柄状态",
+      "showsConnectedControllerS": "显示已连接的手柄",
+      "detectedDevices": "已检测到的设备",
+      "ignoredDevices": "已忽略的设备",
+      "logsHumanReadableButtonsAxesForThe": "为第一个已连接的手柄记录可读的按键/摇杆轴事件",
+      "startTest": "开始测试",
+      "idle": "空闲",
+      "inputConsole": "输入控制台",
+      "clear": "清空",
+      "noInputEventsYet": "尚无输入事件。"
+    },
+    "gamepadQuickActions": {
+      "quickActions": "快捷操作",
+      "whileControllerNavigationIsActiveP": "手柄导航激活时，按 Start 打开快捷菜单。使用 D-pad 或任意摇杆移动，按确认按钮选择，按取消返回。在键盘导航中按 Tab 也可使用同一菜单。",
+      "openCloseQuickActions": "打开 / 关闭快捷操作",
+      "selectTheButtonsToIncludeMoveEnabl": "勾选要包含的按钮，上下移动已启用的快捷项来调整菜单顺序。“翻译与解析”包含文本流中的所有解析选项，您也可以单独添加它们。",
+      "customAiQuestion": "自定义 AI 问题",
+      "savedHereSoYouCanAskItFromTheContr": "保存在此处后，即可通过手柄直接提问，无需打字。"
+    },
+    "toolsStats": {
+      "liveStats": "实时统计",
+      "enableLiveStats": "启用实时统计",
+      "showsLiveReadingStatsForTheSelecte": "在悬浮窗中显示所选时间段的实时阅读统计。",
+      "statsPeriod": "统计周期",
+      "statsFollowTheActiveGameSessionRes": "统计跟随当前游戏。“本次会话”会在切换游戏或会话中断后重置；“今日”会跨会话和重启保留每款游戏的当日总计，并遵循统计日切时间设置（默认凌晨 4 点）。",
+      "session": "本次会话",
+      "today": "今日",
+      "showGoals": "显示目标",
+      "showsTheGoalsYouPickBelowInTheLive": "在实时统计小组件中显示您在下方选择的目标。",
+      "hideCompletedGoals": "隐藏已完成的目标",
+      "removesEachGoalFromTheLiveStatsWid": "当目标所选的“今日”或“总计”进度达成后，自动将其从实时统计小组件中移除。",
+      "hideWhenTextOverlaps": "文本重叠时隐藏",
+      "temporarilyHidesTheLiveStatsWidget": "当新出现的悬浮窗文本覆盖实时统计小组件时暂时将其隐藏，并在后续不重叠的文本事件出现时恢复显示。",
+      "toggleStatsGoalsHotkey": "切换统计/目标快捷键",
+      "cyclesVisibleLiveOverlayPartsStats": "循环切换实时悬浮窗显示内容：仅统计、仅目标、隐藏、全部显示。",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+Shift+L）。在视觉小说中请避免使用 Ctrl。",
+      "goalsToShow": "要显示的目标",
+      "refreshGoals": "刷新目标",
+      "loadingGoals": "正在加载目标…",
+      "displayMode": "显示模式",
+      "chooseWhetherStatsStayVisibleOrApp": "选择统计是保持常显，还是在收到新统计后短暂显示。",
+      "showBrieflyAfterUpdates": "更新后短暂显示",
+      "alwaysShow": "始终显示",
+      "layout": "布局",
+      "oneLineModeKeepsSelectedStatsInACo": "单行模式会将所选统计项紧凑排列在一行中。",
+      "stacked": "堆叠",
+      "oneLine": "单行",
+      "hideAfterSeconds": "自动隐藏时间（秒）",
+      "onlyUsedByBriefDisplayModeSet0ToKe": "仅在短暂显示模式下生效。设为 0 可在首次更新后保持常显。",
+      "position": "位置",
+      "activeWindowUsesTheDetectedGameWin": "当可获取到游戏窗口边界时，“活动游戏窗口”会以检测到的游戏窗口为基准。",
+      "activeGameWindow": "活动游戏窗口",
+      "overlayMonitor": "悬浮窗显示器",
+      "corner": "角落位置",
+      "chooseWhichCornerOfTheGameWindowOr": "选择将实时统计固定在游戏窗口（或悬浮窗显示器）的哪个角落。",
+      "scaleSizeWithWindow": "随窗口缩放大小",
+      "shrinkLiveStatsProportionallyOnSma": "在较小窗口上按比例缩小实时统计（2560×1440 及以上为完整尺寸）。",
+      "fields": "显示字段",
+      "charactersPerHour": "每小时字符数",
+      "totalCharacters": "总字符数",
+      "activeReadingTime": "有效阅读时长",
+      "rawTime": "总经过时长",
+      "cardsMined": "已制卡片"
+    },
+    "toolsPomodoro": {
+      "pomodoro": "番茄钟",
+      "enablePomodoro": "启用番茄钟",
+      "showsAWorkBreakCountdownInTheLiveS": "在实时统计小组件中显示专注/休息倒计时。可通过系统托盘中的“番茄钟”菜单控制。",
+      "workMinutes": "专注时长（分钟）",
+      "breakMinutes": "休息时长（分钟）",
+      "autoStartWithReadingSession": "随阅读会话自动开始",
+      "startsAWorkBlockAutomaticallyWhenA": "阅读会话开始时自动开启一个专注时段。"
+    },
+    "toolsTextfeed": {
+      "textfeed": "文本流",
+      "textfeedHotkey": "文本流快捷键",
+      "toggleTheTextfeedWindowAScrollable": "切换文本流窗口——一个可滚动的近期文本列表，非常适合回看或复制文本，是悬浮窗最实用的快捷键之一。",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+Shift+R）。在视觉小说中请避免使用 Ctrl。",
+      "textfeedUrl": "文本流 URL",
+      "automaticallySyncedFromGsmsSingleP": "自动从 GSM 的单端口文本挂钩（texthooker）设置同步。"
+    },
+    "toolsGuide": {
+      "vnGuide": "VN 攻略",
+      "followARouteFromKanjieatersVnGuide": "在左上角逐步跟随 kanjieater 的 VN-Guide、GitHub 分支或本地游戏攻略文件夹中的路线攻略。界面仅显示当前步骤。攻略会缓存在本地，打开时及每小时检查一次更新，需由您手动重新加载以应用更新。所有来源均须符合 VN-Guide 格式。您的游戏文本始终保留在本机。攻略、路线和启用状态按 OBS 场景分别保存，外观和快捷键则遵循您的悬浮窗配置文件偏好。",
+      "enableVnGuide": "启用 VN 攻略",
+      "catalogueSource": "攻略目录来源",
+      "defaultsToKanjieatersVnGuideUseAGi": "默认使用 kanjieater 的 VN-Guide。您也可以使用 GitHub 仓库或分支 URL，或包含攻略文件夹或 games.json 的本地根目录。该来源在所有场景间共享；所选具体攻略则保存到当前 OBS 场景。",
+      "useDefaultCatalogue": "使用默认目录",
+      "chooseCatalogueFolder": "选择目录文件夹",
+      "refreshCatalogue": "刷新目录",
+      "searchGuides": "搜索攻略",
+      "gameTitleOrFolderName": "游戏名称或文件夹名称",
+      "availableGuides": "可用攻略",
+      "loadingCatalogue": "正在加载目录…",
+      "gameGuideUrlOrFolder": "游戏攻略 URL 或文件夹",
+      "pasteAGamePageFromVnGuideOrAForkAG": "粘贴 VN-Guide 或其分支的游戏页面链接、GitHub 游戏文件夹或 guide.json URL，或本地游戏文件夹路径。本地文件夹须包含符合 VN-Guide 格式的 guide.json 和 route_{id}.json 文件。支持包含路线/步骤锚点的 URL。GitHub Pages 链接默认使用 main 分支；如需其他分支，请粘贴其 GitHub 页面或 raw 文件 URL。",
+      "chooseLocalFolder": "选择本地文件夹",
+      "useCurrentCustomPage": "使用当前自定义页面",
+      "checkForUpdates": "检查更新",
+      "reloadGuideFromSource": "从来源重新加载攻略",
+      "route": "路线",
+      "fromUrlOrFirstRoute": "来自 URL 或首条路线",
+      "enableTheHelperAndChooseAGameGuide": "请先启用攻略助手并选择一份游戏攻略。",
+      "backUndo": "返回 / 撤销",
+      "nextDone": "下一步 / 完成",
+      "showHide": "显示 / 隐藏",
+      "jumpToStep": "跳转到步骤",
+      "stepNumbersStartAt1SavesAreShownWi": "步骤编号从 1 开始。存档提示会随下一个选项一同显示，输入其中任意编号均可定位到该处。后续选项内容会保持隐藏。",
+      "go": "跳转",
+      "guideAppearance": "攻略外观",
+      "plainTextShowsOnlyTheCurrentInstru": "纯文本模式仅显示当前指引，不显示边框和按钮，且鼠标点击直接穿透到游戏。请使用攻略快捷键或此处设置来控制进度。",
+      "cardWithControls": "带控制按钮的卡片",
+      "plainTextClickThrough": "纯文本（点击穿透）",
+      "followGameWindow": "跟随游戏窗口",
+      "anchorTheGuideInsideTheDetectedGam": "当可获取到游戏窗口边界时，将攻略锚定在游戏窗口内。关闭此项可将其固定在悬浮窗显示器上。",
+      "guidePosition": "攻略位置",
+      "chooseACornerOrDragTheVnGuideCardH": "选择一个角落，或直接拖动 VN 攻略卡片标题栏以保存自定义的相对窗口位置。",
+      "customDragCardHeader": "自定义（拖动卡片标题栏）",
+      "scaleGuideSizeWithWindow": "随窗口缩放攻略大小",
+      "shrinkTheGuideCardAndTextProportio": "在较小窗口上按比例缩小攻略卡片和文字（2560×1440 及以上为完整尺寸）。",
+      "showTheGuide": "攻略显示时机",
+      "whenAChoiceIsDetectedWithSaveLoadR": "检测到选项时显示（含存档/读档提醒）",
+      "alwaysShowTheCurrentStep": "始终显示当前步骤",
+      "onlyWhenToggledWithTheHotkey": "仅在使用快捷键切换时显示",
+      "saveStepsBrieflyNotifyYouThenStayW": "存档步骤会先短暂提醒您，随后停留在下一个选项处提醒您先存档再选择。推进该选项后两条指引都会清除。非始终显示模式下，通过“显示 / 隐藏”打开的卡片会在出现两行新游戏文本后自动隐藏，且不会阻止下一次自动检测到的选项显示。读档步骤以及后续没有选项的存档步骤需手动点击“完成”。",
+      "automaticallyFollowDetectedChoices": "自动跟随检测到的选项",
+      "advancesWhenADetectedMenuClearsOrC": "当检测到的选项菜单消失时自动推进，或在接下来的三个选项内自动追赶到唯一匹配的选项。遇到读档步骤时会暂停并保留存档提醒。此功能为推测性推进：OCR 无法验证您的实际选择或存档操作，按“返回”可撤销推进或追赶。关闭此项可改为每一步都手动推进。",
+      "clickThroughOverlayTextDuringChoic": "选项界面时点击穿透悬浮窗文本",
+      "sendClicksToTheGameWhileVnGuideDet": "在 VN 攻略检测到选项时将点击直接传递给游戏。选项消失后恢复您原有的鼠标设置。",
+      "theGuideStaysAvailableWhenManualMo": "当手动模式隐藏查词悬浮窗时，攻略依然可用。自动检测需要包含多个分离选项的悬浮窗 OCR 坐标；简短对话匹配、纯文本挂钩以及不确定的布局不会触发检测。需要时请使用快捷键或始终显示模式；手动模式下可能需要在选项画面执行一次扫描。",
+      "showHideGuideHotkey": "显示 / 隐藏攻略快捷键",
+      "nextDoneHotkey": "下一步 / 完成快捷键",
+      "backUndoHotkey": "返回 / 撤销快捷键"
+    },
+    "toolsCustom": {
+      "customPage": "自定义页面",
+      "enableCustomPage": "启用自定义页面",
+      "optionallyOpenAGuideOrOtherWebPage": "可选地在游戏上方打开攻略或其他网页。在您按下快捷键前不会打开或加载任何内容。",
+      "pageUrl": "页面 URL",
+      "pasteAnHttpOrHttpsAddressSuchAsHtt": "粘贴 http:// 或 https:// 网址，例如 https://kanjieater.github.io/VN-Guide/ 或某款游戏的攻略页面。",
+      "enterAFullHttpOrHttpsUrl": "请输入完整的 http:// 或 https:// URL。",
+      "customPageHotkey": "自定义页面快捷键",
+      "showOrHideThePageWithoutLosingYour": "显示或隐藏该页面并保留浏览位置。按 Esc 返回游戏，按 Alt+左/右 方向键后退/前进。"
+    },
+    "toolsTranslation": {
+      "translation": "翻译",
+      "autoRequestTranslation": "自动请求翻译",
+      "workInProgressManualHotkeyRecommen": "开发中——建议使用手动快捷键",
+      "automaticallyRequestsTranslationWh": "收到 OCR 文本时自动请求翻译",
+      "aiGuide": "AI 指南",
+      "translationHotkey": "翻译快捷键",
+      "pressToRequestToggleTranslationVis": "按下以请求翻译或切换翻译显示",
+      "clickAndPressYourDesiredShortcutEG": "点击并按下您想要的快捷键（例如 Alt+T）。在视觉小说中请避免使用 Ctrl。"
+    },
+    "systemDictionary": {
+      "dictionary": "词典",
+      "dictionaryReader": "词典阅读器",
+      "chooseTheDictionaryUsedForLookupsC": "选择用于查词的词典阅读器。切换后将自动重启悬浮窗并返回此页面。",
+      "yomitan": "Yomitan",
+      "owotan": "OwOtan",
+      "hachidori": "Hachidori",
+      "manageDictionariesAppearanceAndLoo": "管理所选词典阅读器的词典、外观和查词行为。"
+    },
+    "systemTokenizer": {
+      "japaneseTokenizer": "日语分词器",
+      "sharedWithControllerWordNavigation": "与手柄按词导航共享——修改这些设置会自动同步更新“手柄 → 导航”。",
+      "localFallbackProvider": "本地回退提供程序",
+      "ifTheSelectedBackendFailsRetryWith": "如果所选后端失败，则使用此本地提供程序重试。",
+      "sudachi": "Sudachi",
+      "downloadRetryJapaneseDictionary": "下载 / 重试日语词典",
+      "checkingJapaneseDictionarySetup": "正在检查日语词典配置...",
+      "downloadingSudachiDictionary": "正在下载 Sudachi 词典..."
+    },
+    "systemProfiles": {
+      "overlayProfiles": "悬浮窗配置文件",
+      "enableProfileSpecificOverlaySettin": "启用按配置文件区分的悬浮窗设置",
+      "usesGsmProfileNamesAndSceneAssignm": "使用主“配置文件”设置中的 GSM 配置文件名称和场景分配。",
+      "overlayProfile": "悬浮窗配置文件",
+      "gsmProfile": "GSM 配置文件",
+      "mainProfileSettings": "主配置文件设置",
+      "opensTheGsmProfilesTabToEditProfil": "打开 GSM 配置文件选项卡以编辑配置文件名称和场景分配。",
+      "openProfiles": "打开配置文件"
+    },
+    "systemDeveloper": {
+      "developer": "开发者",
+      "mimicPlatform": "模拟平台",
+      "reloadsSettingsWindowToApplyUiChan": "重新加载设置窗口以应用所选操作系统的界面样式。",
+      "default": "默认",
+      "windows": "Windows",
+      "linux": "Linux",
+      "macos": "macOS"
+    },
+    "mainBoxWarning": {
+      "avoidUsingTheFloatingMainBox": "请避免使用浮动主文本框",
+      "theFloatingMainBoxIsOnlyForTempora": "浮动主文本框仅用于临时或调试用途。请改用系统托盘图标来配置和控制悬浮窗。",
+      "thisIsTheYomitanPngUsedInYourSyste": "这是系统托盘中显示的 Yomitan 图标。",
+      "useTheTrayIconToOpenOverlaySetting": "请使用系统托盘图标打开悬浮窗设置并切换各项功能。此提示仅显示一次。",
+      "iUnderstand": "我知道了"
+    }
+  },
+  "startup": {
+    "title": "GSM 悬浮窗已就绪",
+    "name": "GSM 悬浮窗",
+    "ready": "已就绪"
+  },
+  "vnGuideHud": {
+    "title": "VN 攻略",
+    "hideDefaultTitle": "隐藏此步骤；使用攻略快捷键重新显示",
+    "hideAriaLabel": "隐藏攻略",
+    "back": "返回",
+    "next": "下一步",
+    "done": "完成",
+    "dragHeaderTitle": "拖动标题栏以移动 VN 攻略位置",
+    "choiceLogged": "已记录选项：{choice}",
+    "hideConfirmationTitle": "隐藏确认提示",
+    "statusSaveNotice": "下一步：存档",
+    "statusComplete": "路线已完成",
+    "statusSave": "请保存游戏",
+    "statusLoad": "请读取存档",
+    "statusDetected": "检测到选项",
+    "statusRemembered": "上次检测到的选项",
+    "statusNextStep": "下一攻略步骤",
+    "saveBeforeChoosing": "选择前请先存档：{saves}",
+    "noteSaveNotice": "请尽快存档，建议在下一个选项处保存。",
+    "continueTo": "继续前往 {route}",
+    "continueToWithHotkey": "继续前往 {route} · {hotkey}",
+    "noteLastRoute": "您已完成本攻略的最后一条路线。",
+    "noteDoInGame": "请在游戏内完成此操作，然后点击“完成”。",
+    "noteCaughtUpSave": "已从第 {step} 步自动追赶至此；选择前请先存档。按“返回”可撤销。",
+    "noteCaughtUp": "已从第 {step} 步自动追赶至此；按“返回”可撤销。",
+    "noteChain": "请按顺序执行这些指引。点击“下一步”将跳过整组步骤。",
+    "noteRemembered": "正在等待新的扫描，您也可以手动推进。",
+    "noteSaveDetected": "请在此存档，然后在游戏中选择此项。",
+    "noteSaveTentative": "请在下一个选项处存档。如有需要，按“返回”可撤销上次推进。",
+    "noteSaveNext": "到达下一个选项画面时，先存档再选择此项。",
+    "noteTentative": "菜单消失后已自动推进。如有需要，按“返回”可撤销。",
+    "noteDetected": "请在游戏中选择此项。",
+    "noteWaiting": "正在等待选项画面，您也可以手动推进。",
+    "updateAvailable": "攻略有可用更新。请在“悬浮窗设置 → VN 攻略”中重新加载。",
+    "hideSaveNoticeTitle": "关闭此提示；存档提醒会在到达选项时再次显示",
+    "hideCardTitle": "隐藏此卡片；自动模式会在下一个选项时再次显示"
+  },
+  "offsetHelper": {
+    "title": "偏移校准助手",
+    "hidePanel": "隐藏面板",
+    "showPanel": "显示面板",
+    "controlPanelAriaLabel": "偏移校准控制面板",
+    "eyebrow": "Linux 偏移校准助手",
+    "heading": "将高亮的悬浮窗文字与下方的游戏文字对齐。",
+    "statusWaiting": "正在等待实时 OCR 文本。请保持此助手打开，并在游戏中触发文本捕获。",
+    "statusLoaded": "已加载实时 OCR 文本框。请移动高亮悬浮文字，使其准确覆盖在游戏文字上。",
+    "statusFallback": "已加载纯文本回退预览。文字可见，但此样本没有可用的 OCR 边界框。",
+    "xOffset": "X 偏移",
+    "yOffset": "Y 偏移",
+    "statsAriaLabel": "校准状态",
+    "detectedBoxes": "检测到的文本框",
+    "displaySize": "显示尺寸",
+    "nudgeAriaLabel": "微调控制",
+    "nudgeTitle": "微调",
+    "nudgeSubtitle": "在数字输入框以外的任何位置均可使用方向键。",
+    "moveUp": "向上移动",
+    "moveLeft": "向左移动",
+    "reset": "重置",
+    "resetAriaLabel": "重置偏移",
+    "moveRight": "向右移动",
+    "moveDown": "向下移动",
+    "nudgeHint": "方向键 = 1px。Shift + 方向键 = 10px。Enter 或 Ctrl+S 保存。R 重置。Esc 取消。",
+    "cancel": "取消",
+    "saveOffset": "保存偏移",
+    "previewAriaLabel": "检测文本预览",
+    "detectedTextTitle": "检测到的文本",
+    "previewMetaWaiting": "等待文本中...",
+    "previewMetaFallback": "纯文本回退",
+    "boxesCount": "{count} 个文本框",
+    "previewTextWaiting": "正在等待实时 OCR 文本...",
+    "previewNoLines": "检测到了 OCR 文本框，但未能生成分组预览行。",
+    "stageAriaLabel": "偏移校准画布",
+    "emptyTitle": "尚无实时 OCR 文本",
+    "emptyCopy": "请保持此助手打开，并在游戏中触发文本捕获。新的 OCR 文本将自动显示在这里。"
+  },
+  "manualMode": {
+    "recTitle": "建议使用按住显示",
+    "recIntro": "GSM 检测到此游戏可能隐藏了鼠标指针，这会导致自动悬浮窗难以操作。“按住显示”会让悬浮窗保持隐藏，直到您按下快捷键——您可以在下方启用并配置它。",
+    "dismissGame": "此游戏不再提示",
+    "dismissAny": "所有游戏均不再提示",
+    "done": "完成",
+    "heading": "按住显示",
+    "enabledLabel": "手动模式（已启用）",
+    "enabledInfo": "通过快捷键，或进入手柄/键盘导航来激活。",
+    "typeLabel": "按住显示类型",
+    "typeHold": "按住（按住快捷键显示，松开隐藏）",
+    "typeHybrid": "混合（按住显示，保持打开直到最后一个查词弹窗关闭）",
+    "typeToggle": "切换（按一次显示，再按一次隐藏）",
+    "inactiveBehaviorLabel": "未激活时行为",
+    "inactiveBehaviorInfo": "在激活前隐藏文本与导航高亮，或保持文本可见但禁用交互。退出导航时会恢复此行为（除非手动快捷键仍处于激活状态）。",
+    "inactiveHideOverlay": "激活前隐藏悬浮窗",
+    "inactiveDisableInteraction": "保持悬浮窗可见，禁用交互",
+    "focusOverlayLabel": "激活时聚焦悬浮窗",
+    "hotkeyLabel": "快捷键",
+    "hotkeyInfo": "点击输入框并按下一个按键或 Mouse4/Mouse5（修饰键可选）。",
+    "ctrlWarning": "警告：Ctrl 键可能会干扰游戏操作（快进文本）",
+    "hotkeyInputTitle": "请输入有效的快捷键（例如 Shift + Space 或 Mouse4）\n\n⚠️ 警告：在游戏/视觉小说中请避免使用 Ctrl 键\n（Ctrl 通常用于快进文本）\n\n注意：部分按键可能无效（例如小键盘 + 及某些特殊键）\n建议使用常规键盘按键以获得最佳兼容性",
+    "requireGameFocusLabel": "所有按住显示快捷键均要求游戏处于焦点状态",
+    "requireGameFocusInfo": "关闭时，仅 Shift 或 Ctrl+Alt 等纯修饰快捷键要求游戏处于焦点状态。",
+    "pressKeys": "请按下按键...",
+    "invalidHotkeyAlert": "快捷键格式无效。请使用类似 Shift+Space 的组合键，或类似 Shift 的纯修饰快捷键。",
+    "mouseHoldWarning": "按住 Mouse4 或 Mouse5 时 Yomitan 可能会漏查词。建议在“按住”或“混合”模式下使用键盘快捷键，或将鼠标侧键用于“切换”模式。",
+    "backendInputServer": "输入服务器",
+    "backendElectron": "Electron",
+    "statusBackend": "后端：{backend}",
+    "statusElectronPending": "后端：Electron（等待重新配置）",
+    "statusWaylandPortal": "后端：Wayland Portal",
+    "statusInputServerFallback": "后端：输入服务器（Electron 注册回退）",
+    "statusWithHoldBestEffort": "{status} | 按住检测为尽力而为",
+    "warningMacosAccessibility": "macOS 上使用输入服务器的手动快捷键需要“辅助功能”权限。",
+    "warningWaylandAssigned": "桌面快捷键：{hotkey}",
+    "warningWaylandPortal": "启用按住显示时，GSM 会通过桌面门户请求此快捷键。",
+    "warningWaylandRegularKey": "Wayland 快捷键必须包含常规按键。请尝试 Shift+Space 或 F8。",
+    "warningLinuxBestEffort": "Linux 上的手动快捷键为尽力而为模式。Wayland 可能会拦截全局键盘钩子。",
+    "warningElectronHold": "由于全局快捷键无法获取按键松开事件，Electron 按住模式使用按键重复/看门狗机制来检测松开。",
+    "warningInputServerUnavailable": "输入服务器键盘监听器不可用。"
+  },
+  "fullscreenRec": {
+    "title": "建议使用无边框全屏",
+    "heading": "检测到独占全屏",
+    "defaultTarget": "OBS 目标窗口",
+    "summary": "独占全屏会让游戏独占显示器控制权。当 GSM 悬浮窗或手柄导航获取焦点时，Windows 可能会将游戏最小化，从而中断查词和导航。",
+    "primaryAdviceHeading": "建议：将游戏切换为“无边框全屏”或“窗口模式”。",
+    "primaryAdviceBody": "请先检查游戏的显示或画面设置。“无边框”、“全屏窗口化”和“窗口化全屏”均为等效选项。在许多游戏中，也可以按 <kbd>Alt</kbd> + <kbd>Enter</kbd> 切换窗口模式。",
+    "noBorderlessHeading": "如果游戏没有无边框全屏选项",
+    "magpieBestFor": "最适合能够以普通窗口运行的较老游戏。",
+    "magpieDescription": "一款面向 Windows 10/11 的轻量级窗口缩放工具。以窗口模式运行游戏，再由 Magpie 将其无损全屏放大显示。内置 FSR、Anime4K、CRT 滤镜并支持多显示器。GSM 也会自动识别 Magpie 并应用兼容处理。",
+    "magpieLink": "在 GitHub 上打开 Magpie ↗",
+    "specialKBestFor": "最适合需要强制覆盖窗口模式的游戏。",
+    "specialKDescription": "一款 PC 游戏增强框架，可通过窗口管理功能强制开启无边框全屏，同时提供帧同步、帧率限制、HDR 和显示控制。兼容性因游戏而异；除非游戏明确允许，否则切勿将其注入带有反作弊或联机功能的游戏中。",
+    "specialKLink": "打开 Special K ↗",
+    "note": "更改显示模式后，请切回游戏窗口。当 Windows 不再报告独占 Direct3D 全屏会话时，GSM 将自动停止此警告。",
+    "dismissGame": "此游戏不再提示",
+    "dismissAny": "所有游戏均不再提示",
+    "gotIt": "知道了"
+  },
+  "hud": {
+    "title": "GSM 悬浮窗",
+    "gamepadNoController": "🎮 未连接手柄",
+    "gamepadModeToken": "分词",
+    "gamepadModeChar": "字符",
+    "gamepadNavigating": "🎮 导航：文本块 {block}/{totalBlocks} | {mode} {cursor}/{totalUnits}",
+    "gamepadControllerReady": "🎮 手柄已就绪（按住 LB + D-pad 进行导航）",
+    "gamepadNavigationReady": "🎮 导航已就绪",
+    "fullscreenNotice": "<strong>检测到全屏游戏：</strong>如果您正在使用独占全屏模式，开启“按住显示”可能会获得更好的悬浮窗稳定性。",
+    "fullscreenNoticeManual": "<strong>检测到全屏游戏：</strong>如果您正在使用独占全屏模式，开启手动模式可能会获得更好的悬浮窗稳定性。",
+    "cursorHiddenNotice": "<strong>鼠标指针已隐藏：</strong>此游戏隐藏了鼠标指针，可能会导致悬浮窗难以操作。“按住显示”可让您通过快捷键随时唤出悬浮窗。",
+    "enablePushToShow": "启用按住显示",
+    "gotIt": "知道了",
+    "fontSizeAriaLabel": "调整浮动窗口字号",
+    "fontSizeTitle": "字号",
+    "fontSizeDialogAriaLabel": "浮动窗口字号",
+    "translateToolbarTitle": "翻译（如未配置则打开 AI 设置）",
+    "aiHelpAriaLabel": "AI 句子助手",
+    "aiHelpTitle": "AI 句子助手",
+    "explainMenu": "解析…",
+    "explainSentence": "句子拆解",
+    "explainGrammar": "语法解析",
+    "explainVocabulary": "词汇解析",
+    "explainNuance": "语感与语气",
+    "explainContext": "场景摘要",
+    "explainSetup": "AI 设置…",
+    "aiSetup": "AI 设置",
+    "close": "关闭",
+    "dictionarySettingsTitle": "词典设置",
+    "hideFloatingBox": "隐藏浮动文本框",
+    "hideBoxHint": "按 Alt+Shift+H 隐藏此框",
+    "sudachiSetupRequired": "需要配置日语词典。请打开“设置 → 假名注音与分词”进行下载或重试。",
+    "explaining": "正在解析…",
+    "translationFailed": "翻译失败：{error}"
+  },
+  "quickActions": {
+    "title": "快捷操作",
+    "translateTitle": "翻译与解析",
+    "close": "关闭",
+    "back": "返回",
+    "actionTranslation": "翻译 / 显示翻译",
+    "actionSentence": "句子拆解",
+    "actionGrammar": "语法解析",
+    "actionVocabulary": "词汇解析",
+    "actionNuance": "语感与语气",
+    "actionContext": "场景摘要",
+    "actionCustom": "提出自定义问题",
+    "actionPauseInput": "暂停 / 恢复文本输入",
+    "actionReplayAudio": "重播上一句音频",
+    "actionFurigana": "显示 / 隐藏假名注音",
+    "actionTranslateMenu": "翻译与解析…",
+    "resumeTextInput": "恢复文本输入",
+    "pauseTextInput": "暂停文本输入",
+    "hideFurigana": "隐藏假名注音",
+    "showFurigana": "显示假名注音",
+    "defaultQuestion": "请用更通俗易懂的话解释这句话。",
+    "statusTranslationToggled": "已请求翻译 / 切换显示状态",
+    "statusSetCustomQuestion": "请先在“手柄 → 快捷操作”中设置自定义问题。",
+    "explaining": "正在解析…",
+    "statusInputPaused": "已暂停文本输入",
+    "statusInputResumed": "已恢复文本输入",
+    "statusReplayingAudio": "正在重播最新音频",
+    "emptyHint": "请在“手柄 → 快捷操作”中选择您的快捷项。",
+    "noCustomQuestion": "尚未配置自定义问题。",
+    "working": "处理中…",
+    "footerHints": "D-pad / 摇杆：移动 · 确认：选择 · 返回：上一级"
+  },
+  "liveStats": {
+    "charsPerHour": "字/小时",
+    "characters": "字符数",
+    "activeTime": "有效时长",
+    "rawTime": "总时长",
+    "cardsMined": "已制卡片",
+    "goalFallback": "目标",
+    "intakePaused": "统计接收已暂停",
+    "session": "本次会话",
+    "waitingForStats": "等待统计数据",
+    "noFieldsSelected": "未选择显示字段"
+  },
+  "nav": {
+    "categories": {
+      "overview": "主页",
+      "reading": "阅读与显示",
+      "capture": "捕获与 OCR",
+      "interaction": "交互",
+      "gamepad": "手柄",
+      "tools": "小组件与工具",
+      "system": "系统"
+    },
+    "pages": {
+      "overview-start": {
+        "label": "您的悬浮窗",
+        "description": "先选择一个预设方案，再在此统一调整常用设置。"
+      },
+      "reading-readings": {
+        "label": "注音",
+        "description": "控制日语假名注音与中文拼音及其外观样式。"
+      },
+      "reading-jiten": {
+        "label": "Jiten",
+        "description": "连接 Jiten Reader 并配置词汇高亮。"
+      },
+      "reading-indicators": {
+        "label": "指示器",
+        "description": "选择在游戏画面上显示哪些捕获与连接状态指示器。"
+      },
+      "capture-source": {
+        "label": "捕获源",
+        "description": "选择您的 OCR 引擎和捕获显示器。这些设置跟随您的 GSM 配置文件。"
+      },
+      "capture-scanning": {
+        "label": "扫描",
+        "description": "控制悬浮窗何时扫描新文本。"
+      },
+      "capture-results": {
+        "label": "结果处理",
+        "description": "选择悬浮窗如何处理移动或消失的文本。"
+      },
+      "capture-alignment": {
+        "label": "位置对齐",
+        "description": "如果悬浮窗文本未与游戏文本对齐，可在此校准偏移。"
+      },
+      "capture-advanced": {
+        "label": "高级",
+        "description": "额外的捕获选项。除非排查问题，否则建议保持默认。"
+      },
+      "interaction-mouse": {
+        "label": "鼠标与文本",
+        "description": "允许点击穿透悬浮窗文本直达游戏，或关闭以支持文本选中和点击查词。"
+      },
+      "interaction-reveal": {
+        "label": "按住显示",
+        "description": "通过按住按键或按需切换来唤出悬浮窗。"
+      },
+      "interaction-hotkeys": {
+        "label": "快捷键",
+        "description": "为悬浮窗窗口和各项操作设置键盘快捷键。"
+      },
+      "interaction-behavior": {
+        "label": "启动与行为",
+        "description": "选择悬浮窗的打开、聚焦以及无操作时的响应方式。"
+      },
+      "gamepad-setup": {
+        "label": "基础设置",
+        "description": "启用手柄导航并选择激活方式。"
+      },
+      "gamepad-bindings": {
+        "label": "按键绑定",
+        "description": "为导航和游戏操作分配手柄按键与对应的键盘按键。"
+      },
+      "gamepad-navigation": {
+        "label": "导航",
+        "description": "调整选词方式、可见性和连发速度。"
+      },
+      "gamepad-advanced": {
+        "label": "高级",
+        "description": "调整按住方向键、文本块移动和光标定位行为。"
+      },
+      "gamepad-devices": {
+        "label": "设备与测试",
+        "description": "管理手柄监听器、忽略设备并测试接收到的输入。"
+      },
+      "gamepad-quick-actions": {
+        "label": "快捷操作",
+        "description": "选择并排列手柄快捷菜单中的功能项。"
+      },
+      "tools-stats": {
+        "label": "统计与目标",
+        "description": "在游玩时持续显示阅读统计和您选定的目标。"
+      },
+      "tools-pomodoro": {
+        "label": "番茄钟",
+        "description": "为您的阅读会话设置专注与休息提醒。"
+      },
+      "tools-textfeed": {
+        "label": "文本流",
+        "description": "在独立的阅读窗口中回看捕获的文本行。"
+      },
+      "tools-guide": {
+        "label": "VN 攻略",
+        "description": "逐步骤跟随路线攻略，避免提前剧透后续选项。"
+      },
+      "tools-custom": {
+        "label": "自定义页面",
+        "description": "在游戏旁随时打开常用网页。"
+      },
+      "tools-translation": {
+        "label": "翻译",
+        "description": "配置翻译请求和翻译快捷键。"
+      },
+      "system-dictionary": {
+        "label": "词典",
+        "description": "选择并配置用于查词的词典阅读器。"
+      },
+      "system-tokenizer": {
+        "label": "分词器",
+        "description": "选择日语文本的分词与注音方式。与手柄导航共享。"
+      },
+      "system-profiles": {
+        "label": "配置文件",
+        "description": "管理悬浮窗设置如何跟随您的 GSM 配置文件。"
+      },
+      "system-developer": {
+        "label": "开发者",
+        "description": "用于测试和故障排查的平台模拟覆盖选项。"
+      }
+    },
+    "experimental": "实验性",
+    "categorySectionsAria": "{category}分区",
+    "searchResultsTitle": "搜索结果",
+    "searchResultsDescription": "来自所有分类的匹配设置。清除搜索或点击左侧标签页即可返回。"
+  },
+  "home": {
+    "activeProfile": "当前配置文件",
+    "quickSetup": "快速设置",
+    "presets": "预设方案",
+    "setShortcut": "设置快捷键",
+    "manualSetupSummary": "{mode} · {hotkey}",
+    "overlayAlwaysAvailable": "悬浮窗始终可用",
+    "electronHoldWarning": "如果在您的游戏中按住快捷键不够稳定，请改用“切换”模式。",
+    "sections": {
+      "activation": {
+        "title": "交互"
+      },
+      "capture": {
+        "title": "捕获源"
+      },
+      "readings": {
+        "title": "注音与显示"
+      },
+      "dictionary": {
+        "title": "词典"
+      }
+    },
+    "fields": {
+      "textHoverClickThrough": {
+        "label": "点击穿透悬浮窗文本",
+        "help": "默认情况下悬浮窗文本会接收点击。开启后，点击将传递给游戏，同时保留悬停查词。",
+        "helpLinux": "将游戏文本区域上的点击直接传递给游戏。在 Linux 上请关闭此项以便悬停查词。"
+      },
+      "manualMode": {
+        "label": "按住显示",
+        "help": "在主动激活前保持悬浮窗隐藏，不遮挡游戏画面。"
+      },
+      "manualModeType": {
+        "label": "激活方式",
+        "options": {
+          "hold": "按住显示",
+          "hybrid": "混合 · 查词期间保持打开",
+          "toggle": "按键切换显示"
+        }
+      },
+      "showHotkey": {
+        "label": "显示 / 隐藏快捷键",
+        "help": "点击输入框后按下按键。如果游戏使用 Ctrl 快进文本，请避免使用 Ctrl。"
+      },
+      "manualModeInactiveBehavior": {
+        "label": "未激活时",
+        "options": {
+          "hide-overlay": "隐藏悬浮窗",
+          "disable-interaction": "保持文本可见"
+        }
+      },
+      "reuse_ocr_positions": {
+        "label": "使用 GSM OCR 文本与位置",
+        "help": "当 GSM OCR 已提供文本位置时跳过悬浮窗扫描。关闭此项可扫描更多文本。"
+      },
+      "engine_v2": {
+        "label": "悬浮窗扫描引擎"
+      },
+      "use_overlay_area_config": {
+        "label": "使用已保存的悬浮窗区域",
+        "help": "将悬浮窗文本限制在为此游戏保存的区域内。OCR 选项卡另有用于挖句的独立区域。"
+      },
+      "monitor_to_capture": {
+        "label": "捕获显示器"
+      },
+      "showFurigana": {
+        "label": "显示假名注音 / 拼音"
+      },
+      "furiganaWordFilter": {
+        "label": "假名注音显示范围"
+      },
+      "readingLanguage": {
+        "label": "注音语言"
+      },
+      "showTextIndicators": {
+        "label": "在捕获的文本周围显示淡色边框"
+      },
+      "dictionaryReaderSelection": {
+        "label": "查词词典",
+        "help": "切换词典阅读器会重启悬浮窗。"
+      }
+    },
+    "actions": {
+      "editOcrAreas": "编辑悬浮窗 OCR 区域…",
+      "openDictionarySettings": "Yomitan 设置"
+    },
+    "links": {
+      "manageProfiles": "管理配置文件 →",
+      "mouseAndText": "鼠标与文本设置 →",
+      "pushToShow": "按住显示设置 →",
+      "allSettings": "全部设置 →",
+      "readingSettings": "注音设置 →",
+      "displaySettings": "显示设置 →",
+      "jitenSettings": "Jiten 设置 →"
+    }
+  },
+  "presets": {
+    "activeBadge": "当前启用",
+    "appliedStatus": "已应用“{name}”。您可以在下方继续微调各项设置。",
+    "pushToShowRequired": "此平台必须使用按住显示模式。",
+    "items": {
+      "automatic": {
+        "name": "始终可用",
+        "kicker": "键鼠游玩",
+        "blurb": "让悬浮窗随游戏常驻显示，最适合鼠标指针常显的游戏。",
+        "effect": "关闭按住显示。"
+      },
+      "manual-hold": {
+        "name": "按住查词",
+        "kicker": "大多数游戏推荐",
+        "blurb": "按住 Shift 唤出悬浮窗，松开即可回到游戏。",
+        "effect": "按住显示 · 按住 · Shift · 松开后隐藏。",
+        "blurbWayland": "按住 Shift+Space 唤出悬浮窗，松开即可回到游戏。",
+        "effectWayland": "按住显示 · 按住 · Shift+Space · 松开后隐藏。"
+      },
+      "manual-toggle": {
+        "name": "按需切换",
+        "kicker": "快捷键切换而非长按",
+        "blurb": "按 Shift+Space 显示悬浮窗，再按一次隐藏。",
+        "effect": "按住显示 · 切换 · Shift+Space · 未激活时隐藏。"
+      },
+      "clean-screen": {
+        "name": "纯净画面",
+        "blurb": "隐藏注音和捕获状态指示器。",
+        "effect": "关闭注音、文本边框、就绪指示器和复用行指示器。"
+      },
+      "japanese-readings": {
+        "name": "日语注音",
+        "blurb": "保持假名注音可见。",
+        "effect": "日语 · 开启注音 · 启动时可见。"
+      },
+      "chinese-readings": {
+        "name": "中文注音",
+        "blurb": "保持拼音可见。",
+        "effect": "中文 · 开启注音 · 启动时可见。"
+      },
+      "controller-ready": {
+        "name": "手柄导航",
+        "blurb": "按住修饰按钮 + D-pad 选择文本。",
+        "effect": "以按住模式启用手柄导航，并在激活前隐藏悬浮窗。按住指定的修饰按钮并配合 D-pad 选择文本。会保留现有的按键绑定。"
+      },
+      "reading-progress": {
+        "name": "阅读进度",
+        "blurb": "显示统计数据和未完成的目标。",
+        "effect": "开启统计 · 开启目标 · 隐藏已完成目标。会保留您已选择的目标。"
+      }
+    }
+  },
+  "settingsMeta": {
+    "descriptions": {
+      "showReadyIndicator": "悬浮窗已连接并准备好捕获时，显示一个小圆点。",
+      "showTextIndicators": "在捕获的文本周围显示淡蓝灰色边框，方便确认哪些区域支持查词。关闭此项可隐藏边框。",
+      "showTextHitboxes": "在各个独立的查词区域周围显示红色轮廓，用于调试。某些语言会使用按词划分的区域。",
+      "showRecycledIndicator": "标记悬浮窗之前已经显示过的文本行（复用文本）。",
+      "showMainBoxOnStartup": "启动时显示浮动调试文本框。不建议开启——请改用系统托盘。",
+      "last_sent_ocr_presence_invalidate_lookups": "移除过期的 OCR 文本目标，防止 Yomitan 和手柄查词选中已不可见的文字。",
+      "liveStatsFieldActiveReadingTime": "显示本次会话中实际有效阅读的时长。",
+      "liveStatsFieldRawReadingTime": "显示本次会话经过的总时长（包括空闲间隔）。"
+    }
+  },
+  "settingsEnhancer": {
+    "helpFor": "关于“{title}”的说明",
+    "searchLocation": "{category} / {page}",
+    "matchOne": "{count} 个匹配项",
+    "matchOther": "{count} 个匹配项"
+  },
+  "settingsQuickActions": {
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "moveUpAria": "上移：{action}",
+    "moveDownAria": "下移：{action}"
+  },
+  "ocrModels": {
+    "selectedReady": "已选择模型：{model}。下次扫描即生效。",
+    "meiki": {
+      "busy": "正在下载并校验模型…",
+      "unavailable": "MeikiOCR 不可用。请检查后端与本地安装状态。"
+    },
+    "vita": {
+      "busy": "正在下载并校验 VOCR 运行时和模型…",
+      "autoSetup": "VOCR 将自动下载运行时和模型。首次配置需要联网。"
+    }
+  },
+  "settingsWindow": {
+    "readerSettings": "{reader} 设置",
+    "readerSettingsHotkey": "{reader} 设置快捷键",
+    "switchingReader": "正在切换词典阅读器…",
+    "manageReaderDescription": "管理所选词典阅读器的词典、外观和查词行为。",
+    "switchReaderError": "无法切换词典阅读器。",
+    "profileDisabled": "已禁用",
+    "noProfilesFound": "未找到 GSM 配置文件。",
+    "profileActiveBadge": "当前启用",
+    "profileGsmBadge": "GSM",
+    "profileScenes": "场景：{scenes}",
+    "noScenesAssigned": "未分配场景",
+    "pushToShowRequired": "此平台必须使用按住显示模式。"
+  },
+  "settingsFeatures": {
+    "coverage": {
+      "ignored": "已忽略",
+      "ignore": "忽略",
+      "hidingNow": "当前正在隐藏文本",
+      "overlappingOff": "与文本重叠 · 遮挡隐藏已关闭",
+      "lastHidAt": "上次隐藏文本于 {time}",
+      "lastOverlappedAt": "上次与文本重叠于 {time}",
+      "ignoreAria": "忽略 {name}",
+      "empty": "本次会话尚无窗口遮挡过文本。"
+    },
+    "monitorFallback": "显示器 {number}",
+    "goals": {
+      "empty": "暂无活动目标。请在“目标”页面创建目标后再点击刷新。",
+      "defaultName": "目标",
+      "viewToday": "今日",
+      "viewOverall": "总计",
+      "loading": "正在加载目标…",
+      "loadError": "无法加载目标（请确认 GSM 正在运行）。"
+    },
+    "sudachi": {
+      "stage": {
+        "ready": "词典已下载 ✓",
+        "downloading": "正在下载 Sudachi 词典...",
+        "verifying": "正在校验完整性...",
+        "extracting": "正在解压词典...",
+        "done": "Sudachi 词典已就绪！",
+        "error": "下载失败"
+      },
+      "unknownError": "未知错误",
+      "downloadProgress": "{downloaded} / {total} MB ({percent}%)",
+      "setup": {
+        "ready": "日语词典已就绪。",
+        "installing": "正在下载并准备共享日语词典...",
+        "required": "需要配置日语词典。请选择一个版本并点击“下载 / 重试”。",
+        "error": "词典配置失败。请检查网络连接后重试。",
+        "sharedEdition": "共享版本：{dictionary}。",
+        "unreachable": "无法访问日语词典配置服务。请启动 GSM 后重试。{error}"
+      }
+    }
+  },
+  "settingsInputs": {
+    "pressKeys": "请按下按键...",
+    "waylandShortcutNeedsRegularKey": "Wayland 快捷键必须包含常规按键。请尝试 Shift+Space 或 F8。",
+    "invalidHotkeyFormat": "快捷键格式无效。请使用类似 Shift+Space 的组合键，或类似 Shift 的纯修饰快捷键。",
+    "listeningForController": "正在监听手柄输入...",
+    "waitingForController": "正在等待手柄...",
+    "pressAKey": "请按下一个按键...",
+    "unknownController": "未知手柄",
+    "bindingAriaLabel": "{label}（{kind}）",
+    "deviceKind": {
+      "controller": "手柄",
+      "keyboard": "键盘"
+    },
+    "bindings": {
+      "gamepadModifierButton": "修饰按钮",
+      "gamepadToggleButton": "切换按钮",
+      "gamepadConfirmButton": "确认按钮",
+      "gamepadCancelButton": "取消按钮",
+      "gamepadForwardEnterButton": "转发 Enter 按钮",
+      "gamepadForwardSpaceButton": "转发 Space 按钮",
+      "gamepadForwardCtrlButton": "转发 Ctrl 按钮",
+      "gamepadForwardEscapeButton": "转发 Esc 按钮",
+      "gamepadForwardClickButton": "转发点击按钮",
+      "gamepadManualOverlayScanButton": "手动悬浮窗扫描按钮",
+      "gamepadTranslateButton": "翻译按钮",
+      "gamepadPauseToggleButton": "暂停按钮",
+      "gamepadQuickActionsButton": "快捷操作按钮",
+      "gamepadTokenModeToggleButton": "分词模式切换按钮",
+      "gamepadMineButton": "制卡按钮",
+      "gamepadNextEntryButton": "下一个 Yomitan 词条按钮",
+      "gamepadPrevEntryButton": "上一个 Yomitan 词条按钮",
+      "gamepadPrevJitenWordButton": "上一个生词 / i+1 Jiten 词汇",
+      "gamepadNextJitenWordButton": "下一个生词 / i+1 Jiten 词汇",
+      "gamepadNavigateUp": "向上导航",
+      "gamepadNavigateDown": "向下导航",
+      "gamepadNavigateLeft": "向左导航",
+      "gamepadNavigateRight": "向右导航",
+      "keyboardQuickActionsKey": "键盘快捷操作键",
+      "keyboardModifierKey": "键盘修饰键",
+      "keyboardToggleKey": "键盘切换键",
+      "keyboardConfirmKey": "键盘确认键",
+      "keyboardCancelKey": "键盘取消键",
+      "keyboardForwardEnterKey": "键盘转发 Enter 键",
+      "keyboardForwardSpaceKey": "键盘转发 Space 键",
+      "keyboardForwardCtrlKey": "键盘转发 Ctrl 键",
+      "keyboardForwardEscapeKey": "键盘转发 Esc 键",
+      "keyboardForwardClickKey": "键盘转发点击键",
+      "keyboardManualOverlayScanKey": "键盘手动悬浮窗扫描键",
+      "keyboardPauseToggleKey": "键盘暂停键",
+      "keyboardTokenModeToggleKey": "键盘分词切换键",
+      "keyboardNextEntryKey": "键盘下一个词条键",
+      "keyboardPrevEntryKey": "键盘上一个词条键",
+      "keyboardPrevJitenWordKey": "键盘上一个生词 / i+1 Jiten 词汇键",
+      "keyboardNextJitenWordKey": "键盘下一个生词 / i+1 Jiten 词汇键",
+      "keyboardNavigateUp": "键盘向上导航键",
+      "keyboardNavigateDown": "键盘向下导航键",
+      "keyboardNavigateLeft": "键盘向左导航键",
+      "keyboardNavigateRight": "键盘向右导航键",
+      "keyboardMineButton": "键盘制卡键"
+    },
+    "console": {
+      "empty": "尚无输入事件。",
+      "capturing": "正在捕获 {label}...",
+      "saved": "已保存 {label}：{value}",
+      "cleared": "已清除 {label}",
+      "ignoredDevice": "已忽略设备：{device}",
+      "allowedDevice": "已允许设备：{device}",
+      "testStarted": "输入测试已开始（已暂停悬浮窗输入响应）",
+      "testStopped": "输入测试已停止（已恢复悬浮窗输入响应）",
+      "gamepadConnected": "手柄已连接：{device}",
+      "gamepadDisconnected": "手柄已断开：{device}"
+    },
+    "devices": {
+      "noDetected": "未检测到设备。",
+      "ignoreAria": "忽略 {device}",
+      "noIgnored": "没有已忽略的设备。",
+      "allowAria": "允许 {device}"
+    },
+    "status": {
+      "multipleConnected": "✓ 已连接 {count} 个手柄",
+      "noneConnected": "未连接手柄"
+    },
+    "inputTest": {
+      "start": "开始测试",
+      "stop": "停止测试",
+      "running": "运行中",
+      "idle": "空闲"
+    },
+    "serverStatus": {
+      "connected": "✅ 已连接",
+      "notRunning": "❌ 未运行",
+      "error": "❌ 错误：{message}"
+    }
+  },
+  "settingsBindings": {
+    "resetToDefault": "恢复默认",
+    "invalidCustomPageUrl": "请输入完整的 http:// 或 https:// URL。"
+  },
+  "vnGuideSettings": {
+    "catalogue": {
+      "loadingOption": "正在加载目录…",
+      "chooseGuide": "选择攻略…",
+      "loadingStatus": "正在加载攻略目录…",
+      "availableCount": "共有 {total} 份攻略，当前显示 {shown} 份。",
+      "noneAvailable": "暂无可用攻略。",
+      "loadError": "无法加载攻略目录，请尝试刷新。"
+    },
+    "route": {
+      "defaultOption": "来自 URL 或首条路线",
+      "unreviewedOption": "{title}（上游尚未审核）"
+    },
+    "status": {
+      "stepsRange": "第 {start}–{end} 步",
+      "stepSingle": "第 {step} 步",
+      "loading": "正在加载 VN-Guide…",
+      "complete": "已完成",
+      "progressOf": "{position} / 共 {total} 步",
+      "unreviewedRoute": "此路线在上游尚未审核",
+      "contentChanged": "攻略内容已变动，继续前请先核对当前进度位置。",
+      "caughtUp": "已从第 {step} 步自动追赶至此；按“返回”可撤销。",
+      "empty": "请先启用攻略助手并选择一份游戏攻略。",
+      "completeMessage": "辛苦了！",
+      "unreachable": "无法连接到攻略助手。请重新打开“悬浮窗设置”后再试。"
+    },
+    "updates": {
+      "available": "攻略有可用更新。重新加载即可应用；若指引有变动，当前进度位置可能会重置。",
+      "checking": "正在检查攻略更新…",
+      "error": "无法检查更新：{error}。您仍可使用已缓存的攻略。",
+      "lastChecked": "上次检查：{time}。",
+      "upToDate": "攻略已是最新版本。上次检查：{time}。"
+    },
+    "saveBeforeChoosing": "选择前请先存档：{saves}",
+    "buttons": {
+      "continueToRoute": "继续前往 {route}",
+      "nextDone": "下一步 / 完成",
+      "updateFromSource": "从来源更新攻略",
+      "reloadFromSource": "从来源重新加载攻略"
+    }
+  }
+}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GSM Overlay Ready</title>
+  <title data-i18n="startup.title">GSM Overlay Ready</title>
   <style>
     * {
       box-sizing: border-box;
@@ -86,11 +86,13 @@
 </head>
 <body>
   <div class="startup-notification" role="status">
-    <span class="startup-notification__name">GSM Overlay</span>
-    <span class="startup-notification__status">
+    <span class="startup-notification__name" data-i18n="startup.name">GSM Overlay</span>
+    <span class="startup-notification__status" data-i18n-lead="startup.ready">
       <span class="startup-notification__dot" aria-hidden="true"></span>
       Ready
     </span>
   </div>
+  <script src="./locales/bundle.js"></script>
+  <script src="./i18n.js"></script>
 </body>
 </html>

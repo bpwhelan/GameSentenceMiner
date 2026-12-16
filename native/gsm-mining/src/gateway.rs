@@ -203,6 +203,7 @@ pub async fn start_with_services(
     };
 
     // Disable automatic decompression so upstream gzip/br responses pass through byte-for-byte.
+    crate::ensure_tls_provider();
     let http_client = reqwest::Client::builder()
         .no_proxy()
         .tcp_nodelay(true)
@@ -304,9 +305,8 @@ async fn serve(
 fn reader_path(path: &str) -> Option<Channel> {
     match path.trim_end_matches('/').to_ascii_lowercase().as_str() {
         "" | "/jl" | "/ws/jl" | "/ws/plaintext" | "/plaintext" => Some(Channel::Plain),
-        "/ws" | "/ws/texthooker" | "/hooker" | "/texthooker" | "/api/ws/text/origin" => {
-            Some(Channel::Reader)
-        }
+        "/ws" | "/ws/texthooker" | "/ws/textfeed" | "/hooker" | "/texthooker" | "/textfeed"
+        | "/api/ws/text/origin" => Some(Channel::Reader),
         "/overlay" | "/ws/overlay" => Some(Channel::Overlay),
         _ => None,
     }
@@ -1184,6 +1184,27 @@ mod tests {
                 .unwrap(),
             json!({"error":"Invalid kanji parameter"})
         );
+        let root = client
+            .send_request(Request::get("/").body(body()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(root.status(), StatusCode::FOUND);
+        assert_eq!(root.headers()[header::LOCATION], "/textfeed");
+        root.collect().await.unwrap();
+        for feed_path in ["/textfeed", "/texthooker"] {
+            let feed = client
+                .send_request(Request::get(feed_path).body(body()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(feed.status(), StatusCode::OK, "{feed_path}");
+            assert_eq!(feed.headers()[header::CACHE_CONTROL], "no-cache", "{feed_path}");
+            assert_eq!(
+                feed.headers()[header::CONTENT_TYPE],
+                "text/html; charset=utf-8",
+                "{feed_path}"
+            );
+            assert!(!feed.collect().await.unwrap().to_bytes().is_empty(), "{feed_path}");
+        }
         let request = Request::head("/static/js/shared.js")
             .header(header::ACCEPT_ENCODING, "gzip")
             .body(body())
@@ -1318,6 +1339,7 @@ mod tests {
         let gw = start_gateway("127.0.0.1", 0, beacon).await.unwrap();
         gw.set_upstreams(Some(up_port), Some(7299), 0);
         let base = format!("http://127.0.0.1:{}", gw.bound_addr.port());
+        crate::ensure_tls_provider();
         let client = reqwest::Client::new();
 
         // An older installed compatibility backend can still serve Flasgger.

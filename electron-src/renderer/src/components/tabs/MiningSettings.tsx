@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invokeIpc, onIpc } from '../../lib/ipc';
-import { useLocale, useTranslation } from '../../i18n';
+import { intlLocale, useLocale, useTranslation } from '../../i18n';
 import type { MiningDestination } from '../../types/settings';
 import type { ObsScene } from '../../types/models';
 import {
@@ -179,7 +179,7 @@ function FieldInput({
                         key={opt.value}
                         value={opt.value}
                     >
-                        {opt.value === '' ? t('mining.disabled') : opt.label}
+                        {t(opt.labelKey)}
                     </option>
                 ))}
             </select>
@@ -234,7 +234,8 @@ function FieldInput({
                 onChange={(e) => change(e.target.value)}
             >
                 {options.map((v) => {
-                    const pretty = meta.optionLabels?.[v];
+                    const labelKey = meta.optionLabelKeys?.[v];
+                    const pretty = labelKey ? t(labelKey) : meta.optionLabels?.[v];
                     return (
                         <option
                             key={v}
@@ -437,7 +438,7 @@ function FieldInput({
                 value={String(value ?? '')}
                 name={name}
                 hint={hint}
-                placeholder={meta.placeholder}
+                placeholder={meta.placeholderKey ? t(meta.placeholderKey) : meta.placeholder}
                 disabled={disabled}
                 onChange={(next) => change(next)}
             />
@@ -483,7 +484,7 @@ function FieldInput({
         );
     }
     return <input {...props} type="text" autoComplete="off" spellCheck={false}
-        placeholder={meta.placeholder} value={current} onChange={(event) => change(event.target.value)} />;
+        placeholder={meta.placeholderKey ? t(meta.placeholderKey) : meta.placeholder} value={current} onChange={(event) => change(event.target.value)} />;
 }
 
 interface MiningSettingsProps {
@@ -499,7 +500,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const label = useFieldLabels(true);
     const [locale] = useLocale();
     const languages = useMemo(
-        () => new Intl.DisplayNames([locale === 'ukr' ? 'uk' : locale], { type: 'language' }),
+        () => new Intl.DisplayNames([intlLocale(locale)], { type: 'language' }),
         [locale],
     );
     const [manage, setManage] = useState(false);
@@ -1080,7 +1081,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         const portVal = isPort ? String(value ?? 7275) : '';
         const endpointsTip = isPort
             ? [
-                  `HTTP: http://127.0.0.1:${portVal}/, /texthooker, /stats, /tools`,
+                  `HTTP: http://127.0.0.1:${portVal}/, /textfeed, /stats, /tools`,
                   `WS: ws://127.0.0.1:${portVal}/ws/texthooker, /ws/overlay, /ws/plaintext`,
               ].join('\n')
             : undefined;

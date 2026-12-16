@@ -1,0 +1,9 @@
+{
+  "name": "gsm-engine-hooks-tools",
+  "private": true,
+  "type": "module",
+  "description": "On-demand Frida probe tooling for scripts/engine-hooks/*.mjs. Install with: npm --prefix scripts/engine-hooks install",
+  "dependencies": {
+    "frida": "^17.16.4"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "title": "GSMをインストール中",
+  "preparing": "セットアップを準備中...",
+  "steps": "{completed}/{total} ステップ",
+  "stages": {
+    "pythonSetup": "Pythonセットアップ",
+    "gsmBackend": "GSMバックエンド",
+    "obs": "OBS",
+    "ffmpeg": "FFmpeg",
+    "oneocr": "OneOCR",
+    "finalize": "最終処理"
+  },
+  "status": {
+    "done": "完了",
+    "completed": "完了しました。",
+    "skipped": "スキップ",
+    "skippedDetail": "スキップしました。",
+    "failed": "失敗",
+    "failedDetail": "失敗しました。",
+    "downloading": "ダウンロード中",
+    "working": "処理中",
+    "workingDetail": "処理中...",
+    "pending": "待機中",
+    "waiting": "待機中..."
+  },
+  "estimatedProgress": "推定進捗 — インストールは続行中です。",
+  "logs": "ログ",
+  "waitingForLogs": "ログを待機中...",
+  "emptyLog": "（空）",
+  "retry": "再試行",
+  "openLogs": "ログを開く",
+  "quit": "終了"
+}

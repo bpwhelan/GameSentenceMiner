@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "../i18n";
+import {
+  applyTheme,
+  getActiveTheme,
+  getNextQuickTheme,
+  getShowTitlebarThemeButton,
+  getThemeLabel,
+  normalizeTheme,
+  setShowTitlebarThemeButton,
+  THEME_BUTTON_VISIBILITY_EVENT,
+  THEME_CHANGED_EVENT,
+} from "../lib/theme";
 import type { WindowCloseAction } from "../types/models";
 import { AppUpdateNotice } from "./AppUpdateNotice";
 import { SeasonalTitlebarDecorations } from "./SeasonalDecorations";
@@ -15,6 +26,8 @@ interface TitlebarState {
   customTitlebar?: boolean;
   iconUrl?: string | null;
   windowCloseAction?: WindowCloseAction;
+  showTitlebarThemeButton?: boolean;
+  theme?: string;
 }
 
 interface MenuItemDef {
@@ -80,6 +93,55 @@ export function TitleBar({
   const [supportPosition, setSupportPosition] = useState({ right: 8, top: 34 });
   const supportTriggerRef = useRef<HTMLButtonElement>(null);
   const supportRef = useRef<HTMLDivElement>(null);
+  const [currentTheme, setCurrentTheme] = useState<string>(() => getActiveTheme());
+  const [showThemeButton, setShowThemeButton] = useState<boolean>(() =>
+    getShowTitlebarThemeButton()
+  );
+  const [themeBadge, setThemeBadge] = useState<string | null>(null);
+  const themeBadgeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onThemeEvent = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string") {
+        setCurrentTheme(normalizeTheme(detail));
+      }
+    };
+    const onButtonVisibilityEvent = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail;
+      if (typeof detail === "boolean") {
+        setShowThemeButton(detail);
+        if (!detail) setThemeBadge(null);
+      }
+    };
+    window.addEventListener(THEME_CHANGED_EVENT, onThemeEvent);
+    window.addEventListener(THEME_BUTTON_VISIBILITY_EVENT, onButtonVisibilityEvent);
+    const offTheme = window.ipcRenderer?.on("settings.themeChanged", (_event, next) => {
+      if (typeof next === "string") {
+        setCurrentTheme(normalizeTheme(next));
+      }
+    });
+    const offButtonVisibility = window.ipcRenderer?.on(
+      "settings.showTitlebarThemeButtonChanged",
+      (_event, next) => {
+        if (typeof next === "boolean") {
+          setShowTitlebarThemeButton(next);
+          setShowThemeButton(next);
+          if (!next) setThemeBadge(null);
+        }
+      }
+    );
+    return () => {
+      window.removeEventListener(THEME_CHANGED_EVENT, onThemeEvent);
+      window.removeEventListener(THEME_BUTTON_VISIBILITY_EVENT, onButtonVisibilityEvent);
+      offTheme?.();
+      offButtonVisibility?.();
+      if (themeBadgeTimerRef.current !== null) {
+        window.clearTimeout(themeBadgeTimerRef.current);
+        themeBadgeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isTauri) return;
@@ -89,6 +151,13 @@ export function TitleBar({
       .then((snapshot) => {
         if (disposed || !snapshot || typeof snapshot !== "object") return;
         setState((prev) => ({ ...prev, ...snapshot }));
+        if (typeof snapshot.showTitlebarThemeButton === "boolean") {
+          setShowTitlebarThemeButton(snapshot.showTitlebarThemeButton);
+          setShowThemeButton(snapshot.showTitlebarThemeButton);
+        }
+        if (typeof snapshot.theme === "string" && snapshot.theme.length > 0) {
+          setCurrentTheme(normalizeTheme(snapshot.theme));
+        }
         onMaximizedChange?.(snapshot.maximized === true);
       })
       .catch(() => {});
@@ -258,6 +327,23 @@ export function TitleBar({
     [closeSupport]
   );
 
+  const handleCycleTheme = useCallback(() => {
+    setMenuOpen(false);
+    setSupportOpen(false);
+    const next = getNextQuickTheme(currentTheme);
+    setCurrentTheme(next);
+    applyTheme(next);
+    setThemeBadge(getThemeLabel(next, t));
+    if (themeBadgeTimerRef.current !== null) {
+      window.clearTimeout(themeBadgeTimerRef.current);
+    }
+    themeBadgeTimerRef.current = window.setTimeout(() => {
+      setThemeBadge(null);
+      themeBadgeTimerRef.current = null;
+    }, 1600);
+    void window.ipcRenderer.invoke("settings.saveSettings", { theme: next }).catch(() => {});
+  }, [currentTheme, t]);
+
   const menuEntries: MenuEntry[] = [
     { id: "app-menu::update-gsm", labelKey: "app.titlebar.updateGsm" },
     { id: "app-menu::open-folder", labelKey: "app.titlebar.openFolder" },
@@ -286,6 +372,7 @@ export function TitleBar({
   ];
 
   const versionLabel = state.version ? `v${state.version}` : "";
+  const nextThemeLabel = getThemeLabel(getNextQuickTheme(currentTheme), t);
   const closeButtonLabel =
     state.windowCloseAction === "tray"
       ? t("app.titlebar.minimizeToTray")
@@ -318,7 +405,40 @@ export function TitleBar({
 
       <div className="app-titlebar__actions" data-no-drag>
         <AppUpdateNotice />
-        {/* Intentionally omit `data-tip` / `title` tooltips on the GitHub, Discord, and Support
+        {showThemeButton ? (
+          <>
+            {themeBadge ? (
+              <span className="app-titlebar__theme-badge" role="status" aria-live="polite">
+                {themeBadge}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="app-titlebar__icon-btn app-titlebar__theme-btn"
+              aria-label={t("app.titlebar.cycleTheme", { theme: nextThemeLabel })}
+              onClick={handleCycleTheme}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="13.5" cy="6.5" r="0.5" fill="currentColor" />
+                <circle cx="17.5" cy="10.5" r="0.5" fill="currentColor" />
+                <circle cx="8.5" cy="7.5" r="0.5" fill="currentColor" />
+                <circle cx="6.5" cy="12.5" r="0.5" fill="currentColor" />
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+              </svg>
+            </button>
+          </>
+        ) : null}
+        {/* Intentionally omit `data-tip` / `title` tooltips on the theme, GitHub, Discord, and Support
             titlebar icon buttons; keep `aria-label` for accessibility only. */}
         <button
           type="button"

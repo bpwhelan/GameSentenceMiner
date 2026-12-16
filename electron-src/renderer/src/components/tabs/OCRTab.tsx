@@ -1261,7 +1261,10 @@ export function OCRTab({ active }: OcrTabProps) {
     mode: null
   });
   const [paused, setPaused] = useState(false);
-  const [runtimeMessage, setRuntimeMessage] = useState("Idle");
+  const [runtimeStatus, setRuntimeStatus] = useState<{
+    key: string;
+    vars?: Record<string, string | number>;
+  }>({ key: "ocr.runtime.idle" });
   const [runtimeEngine, setRuntimeEngine] = useState("");
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewId | "console">("capture");
@@ -1694,10 +1697,10 @@ export function OCRTab({ active }: OcrTabProps) {
         lastFooterScanKeyRef.current = "";
         scanTimingsRef.current = [];
         setPaused(false);
-        setRuntimeMessage("Idle");
+        setRuntimeStatus({ key: "ocr.runtime.idle" });
         setRuntimeEngine("");
       } else if (nextState.mode === "manual") {
-        setRuntimeMessage("Running manual OCR");
+        setRuntimeStatus({ key: "ocr.runtime.runningManual" });
       }
     } catch (error) {
       console.error("Failed to refresh OCR running state:", error);
@@ -1801,7 +1804,7 @@ export function OCRTab({ active }: OcrTabProps) {
       }
 
       if (cleanContent.endsWith("sleeping.")) {
-        setRuntimeMessage("Sleeping: image empty or unchanged");
+        setRuntimeStatus({ key: "ocr.runtime.sleeping" });
         return;
       }
 
@@ -1859,19 +1862,35 @@ export function OCRTab({ active }: OcrTabProps) {
           !(currentConfig.advancedMode && !currentConfig.twoPassOCR) &&
           textResultEngineKey &&
           textResultEngineKey !== engineKey;
-        const textResultSuffix = usesSeparateTextResultEngine
-          ? ` and using ${getEngineLabel(textResultEngineKey)} for text results`
+        const resultEngineLabel = usesSeparateTextResultEngine
+          ? getEngineLabel(textResultEngineKey)
           : "";
-        const nextRuntimeMessage = speed
-          ? `Scanning with ${engineLabel} in ${displaySpeed}s${textResultSuffix}`
-          : `Scanning with ${engineLabel}${textResultSuffix}`;
-        const footerScanKey = `scan:${engineKey}:${nextRuntimeMessage}`;
+        const nextRuntimeStatus: { key: string; vars?: Record<string, string | number> } = speed
+          ? usesSeparateTextResultEngine
+            ? {
+                key: "ocr.runtime.scanningWithAndResult",
+                vars: { engine: engineLabel, speed: displaySpeed, resultEngine: resultEngineLabel }
+              }
+            : {
+                key: "ocr.runtime.scanningWith",
+                vars: { engine: engineLabel, speed: displaySpeed }
+              }
+          : usesSeparateTextResultEngine
+            ? {
+                key: "ocr.runtime.scanningAndResult",
+                vars: { engine: engineLabel, resultEngine: resultEngineLabel }
+              }
+            : {
+                key: "ocr.runtime.scanning",
+                vars: { engine: engineLabel }
+              };
+        const footerScanKey = `scan:${engineKey}:${nextRuntimeStatus.key}:${displaySpeed}:${resultEngineLabel}`;
         setRuntimeEngine((current) =>
           current === engineLabel ? current : engineLabel
         );
         if (lastFooterScanKeyRef.current !== footerScanKey) {
           lastFooterScanKeyRef.current = footerScanKey;
-          setRuntimeMessage(nextRuntimeMessage);
+          setRuntimeStatus(nextRuntimeStatus);
         }
         return;
       }
@@ -1913,7 +1932,7 @@ export function OCRTab({ active }: OcrTabProps) {
         current.isRunning ? current : { ...current, isRunning: true }
       );
       setPaused(false);
-      setRuntimeMessage("Starting OCR...");
+      setRuntimeStatus({ key: "ocr.runtime.starting" });
     });
 
     const offStopped = onIpc("ocr-stopped", () => {
@@ -1923,13 +1942,13 @@ export function OCRTab({ active }: OcrTabProps) {
     const offPaused = onIpc("ocr-ipc-paused", () => {
       lastFooterScanKeyRef.current = "";
       setPaused(true);
-      setRuntimeMessage("Paused");
+      setRuntimeStatus({ key: "ocr.runtime.paused" });
     });
 
     const offUnpaused = onIpc("ocr-ipc-unpaused", () => {
       lastFooterScanKeyRef.current = "";
       setPaused(false);
-      setRuntimeMessage("Running");
+      setRuntimeStatus({ key: "ocr.runtime.running" });
     });
 
     const offStatus = onIpc("ocr-ipc-status", (_event, payload) => {
@@ -1957,29 +1976,40 @@ export function OCRTab({ active }: OcrTabProps) {
       );
 
       if (status.paused) {
-        setRuntimeMessage("Paused");
+        setRuntimeStatus({ key: "ocr.runtime.paused" });
         return;
       }
 
       if (status.mode === "manual") {
-        setRuntimeMessage(
+        setRuntimeStatus(
           status.engineLabel
-            ? `Running manual OCR with ${status.engineLabel}`
-            : "Running manual OCR"
+            ? { key: "ocr.runtime.runningManualWith", vars: { engine: status.engineLabel } }
+            : { key: "ocr.runtime.runningManual" }
         );
         return;
       }
 
-      setRuntimeMessage(
+      setRuntimeStatus(
         status.engineLabel
-          ? `Running auto OCR with ${status.engineLabel} at ${status.scanRate.toFixed(1)}s`
-          : `Running auto OCR at ${status.scanRate.toFixed(1)}s`
+          ? {
+              key: "ocr.runtime.runningAutoWith",
+              vars: { engine: status.engineLabel, rate: status.scanRate.toFixed(1) }
+            }
+          : {
+              key: "ocr.runtime.runningAutoAt",
+              vars: { rate: status.scanRate.toFixed(1) }
+            }
       );
     });
 
     const offError = onIpc("ocr-ipc-error", (_event, payload) => {
-      const message = String(payload ?? "Unknown OCR error");
-      setRuntimeMessage(`Error: ${message}`);
+      const hasPayload = payload != null && String(payload).trim().length > 0;
+      const message = hasPayload ? String(payload) : t("ocr.runtime.unknownError");
+      setRuntimeStatus(
+        hasPayload
+          ? { key: "ocr.runtime.error", vars: { message } }
+          : { key: "ocr.runtime.unknownError" }
+      );
       setNotice({ type: "error", message });
       appendTerminalLine(`\x1b[91m${message}\x1b[0m`);
     });
@@ -2099,7 +2129,9 @@ export function OCRTab({ active }: OcrTabProps) {
       lastFooterScanKeyRef.current = "";
       scanTimingsRef.current = [];
       setPaused(false);
-      setRuntimeMessage(manual ? "Starting manual OCR..." : "Starting auto OCR...");
+      setRuntimeStatus({
+        key: manual ? "ocr.runtime.startingManual" : "ocr.runtime.startingAuto"
+      });
       setRunningState((current) => ({
         ...current,
         isRunning: true,
@@ -2124,7 +2156,7 @@ export function OCRTab({ active }: OcrTabProps) {
         return ocrRunningStatesEqual(current, nextState) ? current : nextState;
       });
       setPaused(false);
-      setRuntimeMessage("Idle");
+      setRuntimeStatus({ key: "ocr.runtime.idle" });
       setRuntimeEngine("");
     } catch (error) {
       console.error("Failed to stop OCR:", error);
@@ -3732,7 +3764,7 @@ export function OCRTab({ active }: OcrTabProps) {
               role="status"
             >
               <i aria-hidden="true" />
-              <span>{runningState.isRunning ? runtimeMessage : t("ocr.desk.settingsSaved")}</span>
+              <span>{runningState.isRunning ? t(runtimeStatus.key, runtimeStatus.vars) : t("ocr.desk.settingsSaved")}</span>
             </div>
             <button
               id="ocr-console-toggle"

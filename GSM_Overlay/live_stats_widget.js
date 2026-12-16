@@ -1,4 +1,24 @@
 (() => {
+  function _t(key, vars, fallback) {
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    if (!vars) return fallback;
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  }
+
+  const FIELD_LABEL_KEYS = Object.freeze({
+    chars_per_hour: "liveStats.charsPerHour",
+    total_characters: "liveStats.characters",
+    active_reading_time: "liveStats.activeTime",
+    raw_reading_time: "liveStats.rawTime",
+    cards_mined: "liveStats.cardsMined",
+  });
+
+  function getFieldLabel(field) {
+    const key = FIELD_LABEL_KEYS[field.key];
+    return key ? _t(key, null, field.label) : field.label;
+  }
+
   const DEFAULT_FIELD_DEFINITIONS = Object.freeze([
     { key: "chars_per_hour", label: "Chars/hour", format: "integer", default_visible: true },
     { key: "total_characters", label: "Characters", format: "integer", default_visible: true },
@@ -53,6 +73,8 @@
 
   const state = {
     root: null,
+    intakeWarning: null,
+    title: null,
     grid: null,
     status: null,
     textIntakePaused: false,
@@ -253,7 +275,9 @@
     if (!Number.isFinite(numeric)) {
       return "0";
     }
-    return Math.round(numeric).toLocaleString();
+    const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+    const locale = i18n && typeof i18n.intlLocale === "function" ? i18n.intlLocale() : undefined;
+    return locale ? Math.round(numeric).toLocaleString(locale) : Math.round(numeric).toLocaleString();
   }
 
   function formatDuration(value) {
@@ -483,7 +507,7 @@
 
       const label = document.createElement("span");
       label.className = "gsm-live-goal-label";
-      setText(label, `${goal.icon || "🎯"} ${goal.name || "Goal"}`);
+      setText(label, `${goal.icon || "🎯"} ${goal.name || _t("liveStats.goalFallback", null, "Goal")}`);
       row.appendChild(label);
 
       if (goal.view === "overall") {
@@ -562,14 +586,15 @@
     const intakeWarning = document.createElement("div");
     intakeWarning.className = "gsm-live-stats-intake-warning";
     intakeWarning.setAttribute("role", "status");
-    intakeWarning.setAttribute("aria-label", "Stats intake paused");
-    setText(intakeWarning, "Stats intake paused");
+    const intakePausedText = _t("liveStats.intakePaused", null, "Stats intake paused");
+    intakeWarning.setAttribute("aria-label", intakePausedText);
+    setText(intakeWarning, intakePausedText);
 
     const header = document.createElement("div");
     header.className = "gsm-live-stats-header";
 
     const title = document.createElement("span");
-    setText(title, "Session");
+    setText(title, _t("liveStats.session", null, "Session"));
     header.appendChild(title);
 
     const status = document.createElement("span");
@@ -594,6 +619,8 @@
     document.body.appendChild(root);
 
     state.root = root;
+    state.intakeWarning = intakeWarning;
+    state.title = title;
     state.grid = grid;
     state.status = status;
     state.pomodoroEl = pomodoro;
@@ -604,6 +631,10 @@
 
   function render() {
     ensureRoot();
+    const intakePausedText = _t("liveStats.intakePaused", null, "Stats intake paused");
+    state.intakeWarning.setAttribute("aria-label", intakePausedText);
+    setText(state.intakeWarning, intakePausedText);
+    setText(state.title, _t("liveStats.session", null, "Session"));
     renderPomodoro();
     renderGoals();
     state.root.classList.toggle("gsm-live-stats-one-line", state.settings.liveStatsLayoutV2 === "one-line");
@@ -623,7 +654,7 @@
     if (!payload) {
       const empty = document.createElement("div");
       empty.className = "gsm-live-stats-empty";
-      setText(empty, "Waiting for stats");
+      setText(empty, _t("liveStats.waitingForStats", null, "Waiting for stats"));
       state.grid.appendChild(empty);
       updateVisibility();
       window.GSMWindowOcclusion?.refresh(state.root);
@@ -636,7 +667,7 @@
     if (visibleFields.length === 0) {
       const empty = document.createElement("div");
       empty.className = "gsm-live-stats-empty";
-      setText(empty, "No fields selected");
+      setText(empty, _t("liveStats.noFieldsSelected", null, "No fields selected"));
       state.grid.appendChild(empty);
       updateVisibility();
       window.GSMWindowOcclusion?.refresh(state.root);
@@ -649,7 +680,7 @@
 
       const label = document.createElement("span");
       label.className = "gsm-live-stats-label";
-      setText(label, field.label);
+      setText(label, getFieldLabel(field));
 
       const value = document.createElement("span");
       value.className = "gsm-live-stats-value";
@@ -1042,6 +1073,15 @@
     });
     ipcRenderer.on("pomodoro-update", (_event, payload) => {
       handlePomodoroUpdate(payload);
+    });
+  }
+
+  const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+  if (i18n && typeof i18n.onChange === "function") {
+    i18n.onChange(() => {
+      if (state.root) {
+        render();
+      }
     });
   }
 

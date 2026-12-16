@@ -1,9 +1,23 @@
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import pngToIco from "png-to-ico";
-import sharp from "sharp";
+const iconToolsRequire = createRequire(new URL("./icon-tools/package.json", import.meta.url));
+async function loadIconTool(name) {
+  try {
+    return (await import(pathToFileURL(iconToolsRequire.resolve(name)).href)).default;
+  } catch (error) {
+    if (error?.code === "MODULE_NOT_FOUND" || error?.code === "ERR_MODULE_NOT_FOUND") {
+      throw new Error(
+        `Missing icon generator dependency "${name}". Run "npm --prefix scripts/icon-tools install" first.`,
+      );
+    }
+    throw error;
+  }
+}
+const pngToIco = await loadIconTool("png-to-ico");
+const sharp = await loadIconTool("sharp");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = path.join(__dirname, "..", "electron-src", "assets");

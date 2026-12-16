@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "ホーム",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "テキスト処理",
+    "stats": "統計",
+    "gameSettings": "ゲーム自動化",
+    "settings": "設定",
+    "python": "Python",
+    "logs": "ログ"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "GSMを支援する"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors（推奨）",
+    "kofi": "Ko-fi",
+    "githubStar": "GitHubでスターを付ける（無料）"
+  },
+  "titlebar": {
+    "cycleTheme": "テーマを {theme} に切り替え",
+    "menu": "アプリメニュー",
+    "minimize": "最小化",
+    "maximize": "最大化",
+    "restore": "元のサイズに戻す",
+    "close": "閉じる",
+    "minimizeToTray": "システムトレイに最小化",
+    "exitGsm": "GSM を終了",
+    "updateGsm": "GSM を更新",
+    "openFolder": "GSM フォルダを開く",
+    "restartAsAdmin": "管理者として再起動",
+    "docs": "ドキュメントを開く",
+    "whatsChanged": "更新内容",
+    "exportDebug": "デバッグパッケージを出力",
+    "devPreviewUpdate": "更新履歴をプレビュー",
+    "devClearPreview": "更新プレビューをクリア",
+    "devReload": "UI を再読み込み",
+    "devtools": "開発者ツールを切り替え",
+    "quit": "終了"
+  },
+  "closePrompt": {
+    "title": "GSM をシステムトレイで実行し続けますか？",
+    "description": "GSM はテキストキャプチャ、オーバーレイ、マイニングのためにバックグラウンドで動作し続けます。システムトレイアイコンからいつでも再表示または終了できます。",
+    "remember": "選択を記憶する",
+    "changeLater": "この設定は設定画面からいつでも変更できます。",
+    "minimizeToTray": "トレイに最小化",
+    "exitGsm": "GSM を終了",
+    "cancel": "キャンセル"
+  },
+  "update": {
+    "available": "更新があります",
+    "previewDescription": "最新のオンラインリリースノートを使った開発用プレビューです。インストールは無効になっています。",
+    "availableVersion": "更新があります: {version}",
+    "title": "{version} に更新",
+    "restartDescription": "更新をダウンロードし、GSM を再起動してインストールします。",
+    "install": "更新して再起動",
+    "notNow": "今はしない",
+    "installing": "更新中…",
+    "installingDescription": "更新をダウンロードしています。準備ができると GSM が再起動します。",
+    "installFailed": "更新をインストールできませんでした。再試行するか、「今はしない」を選択してください。",
+    "notesUnavailable": "リリースノートを読み込めませんでした。再試行するか、このままアップデートをダウンロードできます。",
+    "changed": "利用可能な更新が変わりました。この画面を閉じて開き直し、最新のリリースを確認してください。",
+    "downloadDescription": "GSMを使い続けながらバックグラウンドでアップデートをダウンロードし、準備ができたら再起動して適用できます。",
+    "download": "アップデートをダウンロード",
+    "downloading": "ダウンロード中…",
+    "downloadingShort": "ダウンロード中 {percent}%",
+    "downloadingProgress": "ダウンロード中… {percent}%",
+    "downloadingTitle": "アップデートをダウンロード中…",
+    "downloadingDescription": "ダウンロード中もこのウィンドウを閉じてGSMを使い続けられます。",
+    "downloadingTooltip": "アップデート {version} をダウンロード中… クリックして進行状況を表示。",
+    "hideInBackground": "バックグラウンドで続行",
+    "readyTitle": "インストールの準備完了",
+    "readyDescription": "バージョン {version} のダウンロードと検証が完了しました。今すぐGSMを再起動して適用できます。",
+    "readyTooltip": "アップデート {version} の準備が完了しました。クリックして再起動し、インストールします。",
+    "restartToUpdate": "再起動してアップデート",
+    "restarting": "再起動中…",
+    "restartingTitle": "再起動してアップデート中…",
+    "restartingDescription": "GSMサービスを終了してインストーラーを起動しています…",
+    "downloadFailed": "アップデートをダウンロードできませんでした。接続を確認して再試行してください。"
+  },
+  "stats": {
+    "loading": "GSM統計の読み込みを待機中..."
+  },
+  "console": {
+    "openLogsFolder": "ログフォルダを開く",
+    "openLogsFolderTooltip": "ログフォルダを開く",
+    "modeSimple": "モード: シンプル",
+    "modeAdvanced": "モード: 詳細",
+    "modeSimpleTooltip": "詳細ログに切替（基本＋バックグラウンドログを表示）",
+    "modeAdvancedTooltip": "シンプルログに切替（バックグラウンドログを非表示）"
+  },
+  "python": {
+    "cancel": "キャンセル",
+    "cuda": {
+      "title": "CUDAインストール",
+      "install": "CUDA GPUサポートをインストール",
+      "uninstall": "CUDAサポートをアンインストール",
+      "installTitle": "CUDA GPUサポートのインストール",
+      "installMessage": "CUDA GPUサポートをインストールしますか？",
+      "installDetail": "onnxruntime-gpuをインストールして処理を高速化します。\n\n- 追加のストレージが必要です\n- すべてのシステムと互換性がない場合があります\n- 自己責任でインストールしてください",
+      "installConfirm": "インストール",
+      "installCancelled": "CUDAインストールがキャンセルされました。",
+      "installing": "CUDA GPUサポートをインストール中...",
+      "uninstallTitle": "CUDA GPUサポートのアンインストール",
+      "uninstallMessage": "CUDA GPUサポートをアンインストールしますか？",
+      "uninstallDetail": "onnxruntime-gpuをアンインストールし、GPU関連の問題を解決できます。",
+      "uninstallConfirm": "アンインストール",
+      "uninstallCancelled": "CUDAアンインストールがキャンセルされました。",
+      "uninstalling": "CUDA GPUサポートをアンインストール中..."
+    },
+    "management": {
+      "title": "GSM管理",
+      "resetDeps": "Python依存関係をリセット",
+      "resetTitle": "Python依存関係のリセット",
+      "resetMessage": "Python依存関係をリセットしますか？",
+      "resetDetail": "\"uv sync\" を実行し、ロックファイルから依存関係のバージョンを復元します。",
+      "resetConfirm": "リセット",
+      "resetCancelled": "依存関係のリセットがキャンセルされました。",
+      "resetting": "Python依存関係をリセット中..."
+    },
+    "customPackage": {
+      "title": "カスタムパッケージのインストール",
+      "label": "パッケージ名",
+      "placeholder": "numpy, requests など",
+      "installBtn": "パッケージをインストール",
+      "enterName": "パッケージ名を入力してください。",
+      "installing": "パッケージをインストール中: {package}..."
+    },
+    "envInfo": {
+      "title": "Python環境情報",
+      "version": "Pythonバージョン: {version}",
+      "path": "Pythonパス: {path}",
+      "pipVersion": "Pipバージョン: {version}",
+      "unknown": "不明",
+      "error": "読み込みエラー",
+      "loading": "読み込み中...",
+      "refresh": "情報を更新"
+    }
+  }
+}

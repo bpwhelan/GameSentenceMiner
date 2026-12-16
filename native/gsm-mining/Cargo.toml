@@ -11,7 +11,6 @@ flate2 = "1"
 gsm-settings = { path = "../gsm-settings" }
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
-dirs = "6"
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-tungstenite = "0.28"
 http = "1"
@@ -24,7 +23,8 @@ hyper-util = { version = "0.1", features = ["tokio", "http1", "client-legacy"] }
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "api-24", "download-binaries", "copy-dylibs", "tls-native"] }
 rapidfuzz = "0.5"
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"

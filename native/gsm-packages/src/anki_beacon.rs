@@ -119,7 +119,7 @@ pub fn write_configured_anki_beacon_addon(
 
         for idx in 0..archive.len() {
             let mut entry = archive.by_index(idx).map_err(|e| e.to_string())?;
-            let name = entry.name().to_owned();
+            let name = entry.name().map_err(|e| e.to_string())?.into_owned();
             if name == ANKI_BEACON_CONFIG_FILE {
                 seen_config = true;
                 let mut raw = String::new();

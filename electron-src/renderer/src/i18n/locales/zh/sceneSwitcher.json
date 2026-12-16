@@ -1,0 +1,37 @@
+{
+  "buildFromText": "从窗口标题文本生成正则表达式",
+  "literalPlaceholder": "例如 youtube",
+  "matchAnywhere": "包含",
+  "matchExactly": "完全匹配",
+  "startsWith": "开头匹配",
+  "endsWith": "结尾匹配",
+  "title": "自动场景切换",
+  "description": "根据前台游戏窗口自动切换 OBS 场景。",
+  "hook": {
+    "running": "前台窗口钩子运行中",
+    "starting": "前台窗口钩子启动中",
+    "failed": "前台窗口钩子不可用"
+  },
+  "collectionEnabled": "为此场景集合启用自动切换",
+  "migrationPending": "GSM 正在等待禁用 OBS 的旧版自动场景切换器。为避免冲突，自动切换已暂停。",
+  "ruleEnabled": "当对应窗口处于活动状态时切换到此场景",
+  "titlePattern": "窗口标题正则表达式",
+  "titlePatternPlaceholder": ".*游戏标题.*",
+  "executableName": "可执行文件名称（可选）",
+  "executablePlaceholder": "game.exe",
+  "useCaptureSource": "使用捕获源",
+  "testCurrent": "测试当前窗口",
+  "save": "保存规则",
+  "remove": "移除规则",
+  "status": {
+    "loadFailed": "加载场景切换设置失败。",
+    "saveFailed": "保存场景切换规则失败。",
+    "saved": "场景切换规则已保存。",
+    "removed": "场景切换规则已移除。",
+    "noCaptureSource": "未在此场景中找到兼容的捕获源。",
+    "sourceLoaded": "已加载当前的 OBS 捕获源。",
+    "noForeground": "当前没有可用的前台窗口。",
+    "matchesForeground": "该规则与当前前台窗口匹配。",
+    "noForegroundMatch": "该规则与当前前台窗口不匹配。"
+  }
+}

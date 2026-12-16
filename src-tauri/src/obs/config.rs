@@ -13,6 +13,43 @@ pub struct Paths {
     pub policy: PathBuf,
 }
 
+/// Resolve a Homebrew/shell wrapper script (such as `/opt/homebrew/bin/obs`)
+/// to its `OBS.app/Contents/MacOS/OBS` target so GSM launches and tracks the
+/// real Mach-O executable directly instead of a `/bin/sh` shim.
+pub(super) fn parse_macos_shell_exec_target(script: &str) -> Option<PathBuf> {
+    if !script.starts_with("#!") {
+        return None;
+    }
+    for line in script.lines().skip(1) {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed
+            .strip_prefix("exec ")
+            .or_else(|| trimmed.strip_prefix("exec\t"))
+        else {
+            continue;
+        };
+        let words = shell_words::split(rest).ok()?;
+        let candidate = words.first()?;
+        if candidate.starts_with('/')
+            && candidate.ends_with(".app/Contents/MacOS/OBS")
+        {
+            return Some(PathBuf::from(candidate));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_macos_wrapper_executable(path: &Path) -> Option<PathBuf> {
+    let meta = fs::metadata(path).ok()?;
+    if meta.len() > 4096 {
+        return None;
+    }
+    let script = fs::read_to_string(path).ok()?;
+    let target = parse_macos_shell_exec_target(&script)?;
+    target.is_file().then_some(target)
+}
+
 pub(super) fn local_server(settings: &Value) -> bool {
     matches!(
         settings["host"].as_str().unwrap_or("localhost"),
@@ -97,6 +134,10 @@ impl Paths {
             return executable.canonicalize().map(|exe| (exe, vec![])).map_err(err);
         }
         if Path::new(&raw).is_file() {
+            #[cfg(target_os = "macos")]
+            if let Some(target) = resolve_macos_wrapper_executable(Path::new(&raw)) {
+                return Ok((target.canonicalize().map_err(err)?, vec![]));
+            }
             return Ok((Path::new(&raw).canonicalize().map_err(err)?, vec![]));
         }
         let words = process::split_command(&raw)?;
@@ -460,5 +501,20 @@ pub(super) mod tests {
         let config = read_json(&f.0.obs().join("plugin_config/obs-websocket/config.json")).unwrap();
         assert_ne!(config["server_port"], port);
         assert_eq!(config["auth_required"], false);
+    }
+    #[test]
+    fn resolves_homebrew_obs_wrapper_exec_target() {
+        let cask_wrapper = "#!/bin/sh\nexec '/Applications/OBS.app/Contents/MacOS/OBS' \"$@\"\n";
+        assert_eq!(
+            parse_macos_shell_exec_target(cask_wrapper),
+            Some(PathBuf::from("/Applications/OBS.app/Contents/MacOS/OBS"))
+        );
+        let double_quoted = "#!/bin/bash\nexec \"/Applications/OBS.app/Contents/MacOS/OBS\" \"$@\"\n";
+        assert_eq!(
+            parse_macos_shell_exec_target(double_quoted),
+            Some(PathBuf::from("/Applications/OBS.app/Contents/MacOS/OBS"))
+        );
+        assert_eq!(parse_macos_shell_exec_target("#!/bin/sh\nexec /usr/bin/env obs \"$@\"\n"), None);
+        assert_eq!(parse_macos_shell_exec_target("\x7fELF"), None);
     }
 }

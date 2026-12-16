@@ -1,0 +1,58 @@
+{
+  "skip": "跳过设置",
+  "back": "← 返回",
+  "next": "下一步 →",
+  "getStarted": "开始使用 →",
+  "welcome": {
+    "title": "欢迎使用 GameSentenceMiner！🎮",
+    "description": "GSM 帮助你自动从游戏中创建 Anki 闪卡。它会捕获文本、音频和截图，为语言学习制作高质量卡片。",
+    "whatYouNeed": "你需要准备：",
+    "ankiLabel": "Anki",
+    "ankiWith": "以及",
+    "ankiConnect": "AnkiConnect",
+    "ankiAddonRunning": "插件已安装并运行",
+    "textSourceLabel": "文本来源",
+    "textSourceDesc": "— Agent、Textractor 或内置 OCR",
+    "obsLabel": "OBS Studio",
+    "obsDesc": "（可选）— 用于录音/录像",
+    "hint": "此向导将引导你完成基本设置。你随时可以更改设置。"
+  },
+  "textSources": {
+    "title": "文本输入来源 📝",
+    "description": "GSM 需要一种方式来读取游戏中的文本。以下是最常见的选项：",
+    "agentTitle": "🔌 Agent（推荐）",
+    "agentDesc": "适用于大多数视觉小说。通过 9001 端口的 WebSocket 自动连接。",
+    "agentLink": "获取 Agent →",
+    "ocrTitle": "👁️ 内置 OCR",
+    "ocrDesc": "在文本钩子不起作用的游戏中使用屏幕 OCR。设置后在 OCR 标签页中配置。",
+    "clipboardTitle": "📋 剪贴板",
+    "clipboardDesc": "如果你的文本来源复制到剪贴板，GSM 可以自动读取。",
+    "hint": "WebSocket 来源（Agent、Textractor、LunaTranslator）可在设置 → 通用中管理。"
+  },
+  "connectivity": {
+    "title": "连接检查 🔗",
+    "description": "让我们验证外部工具是否可访问：",
+    "ankiLabel": "Anki（AnkiConnect）",
+    "checking": "正在检查连接...",
+    "ankiConnected": "已连接！AnkiConnect 正在运行。",
+    "ankiFailedPre": "无法访问。请确保 Anki 已打开并安装了",
+    "ankiConnectAddon": "AnkiConnect 插件",
+    "ankiFailedPost": "。",
+    "obsLabel": "OBS Studio（WebSocket）",
+    "obsConnected": "已连接！OBS WebSocket 服务器正在运行。",
+    "obsFailed": "无法访问。OBS 是可选的 — 你可以稍后在设置中配置。",
+    "hint": "即使连接失败也可以继续 — 稍后在设置中配置。"
+  },
+  "finish": {
+    "title": "准备就绪！🎉",
+    "description": "GSM 已准备好。以下是一些入门提示：",
+    "tipHome": "打开<strong>主页</strong>标签查看当前游戏文本流",
+    "tipGameSettings": "使用<strong>游戏自动化</strong>配置每个游戏的自动化",
+    "tipSettings": "查看<strong>设置</strong>标签以配置 Anki、音频和热键",
+    "tipConsole": "<strong>控制台</strong>标签显示 GSM 的后台运行情况",
+    "guidePre": "如需详细指南和故障排除，请访问",
+    "guideWikiLink": "GSM Wiki",
+    "guideOr": "或加入",
+    "guideDiscordLink": "Discord 社区"
+  }
+}

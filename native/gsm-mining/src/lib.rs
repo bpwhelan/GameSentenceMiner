@@ -27,6 +27,10 @@ pub mod frame_selector;
 pub mod text;
 pub mod vad;
 
+pub(crate) fn ensure_tls_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[cfg(test)]
 mod bench_tests {
     use crate::beacon::BeaconReceiver;
@@ -212,6 +216,7 @@ mod bench_tests {
         let (beacon, mut _rx) = BeaconReceiver::new(512);
         let gw = start_gateway("127.0.0.1", 0, beacon).await.unwrap();
         let url = format!("http://127.0.0.1:{}/anki/events", gw.bound_addr.port());
+        crate::ensure_tls_provider();
         let client = reqwest::Client::builder()
             .no_proxy()
             .tcp_nodelay(true)

@@ -1,0 +1,8 @@
+{
+  "title": "{game} se está ejecutando como administrador",
+  "description": "GSM se está ejecutando sin privilegios de administrador. Esta diferencia puede interferir con la captura de OBS, la extracción de texto, la superposición o los atajos de teclado. Se recomienda reiniciar GSM como administrador.",
+  "restart": "Reiniciar GSM como administrador",
+  "restarting": "Reiniciando…",
+  "dismiss": "Ocultar durante esta sesión del juego",
+  "restartError": "No se pudo reiniciar GSM. También puedes cerrar GSM y elegir «Ejecutar como administrador» en su acceso directo."
+}

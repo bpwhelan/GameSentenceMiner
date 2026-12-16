@@ -1,0 +1,112 @@
+{
+  "ok": "확인",
+  "close": "닫기",
+  "cancel": "취소",
+  "preview": {
+    "title": "후리가나 필터 시각화 도구",
+    "unified": "통합",
+    "screenshot": "OCR 원본 스크린샷",
+    "loading": "OCR 데이터 불러오는 중…",
+    "sensitivity": "후리가나 필터 감도:",
+    "pixels": "{value} px",
+    "switch": "보기 전환 ({mode})"
+  },
+  "anki": {
+    "title": "권장 Anki 카드 설정",
+    "instructions": "AnkiConnect가 활성화된 상태로 Anki를 여세요. 새 카드에 사용할 카드 유형과 덱을 선택하세요. GSM이 공식 릴리스에서 없는 노트 유형을 다운로드해 Anki 가져오기 화면을 엽니다. 패키지에는 예시 카드가 포함될 수 있습니다. 기존 노트 유형은 그대로 재사용됩니다.",
+    "cardType": "카드 유형",
+    "deck": "덱",
+    "check": "Anki 확인 / 덱 새로고침",
+    "guide": "공식 설정 가이드",
+    "configure": "실행 중인 GSM 오버레이에서 Yomitan 구성",
+    "details": "GSM이 Anki 업데이트를 활성화하고 아래 필드를 현재 GSM 프로필에 적용합니다. 문장, 오디오, 그림 및 후리가나 필드는 덮어쓰기 모드를 사용합니다. 기존 캡처 기본 설정은 유지됩니다. 지원되지 않는 선택 매핑은 지워집니다. AI 출력은 사용 가능한 경우 번역 필드를 사용합니다. 필드 그룹화는 Kiku에서만 유지됩니다.",
+    "yomitanDetails": "Yomitan에는 현재 사전, 선택한 덱 및 아래 필드가 포함된 별도의 GSM 프로필이 생성됩니다. 기존 프로필은 그대로 유지됩니다. 브라우저 Yomitan은 필드 표를 보고 수동으로 구성할 수 있습니다. 용어집에는 활성화된 사전이 사용됩니다.",
+    "gsmSetting": "GSM 설정",
+    "ankiField": "Anki 필드",
+    "yomitanValue": "Yomitan 값",
+    "copy": "Yomitan 필드 표 복사",
+    "install": "설치 및 설정",
+    "finish": "설정 완료",
+    "again": "설정 다시 적용",
+    "tabs": {
+      "gsm": "GSM 필드",
+      "yomitan": "Yomitan 필드"
+    },
+    "fields": {
+      "word": "단어",
+      "sentence": "문장",
+      "sentence_audio": "문장 오디오",
+      "picture": "스크린샷",
+      "sentence_furigana": "문장 후리가나",
+      "game_name": "게임 / 소스 이름"
+    },
+    "description": {
+      "lapis": "사전 전환, 피치 악센트, 빈도 정보를 지원하는 가벼운 카드입니다.",
+      "kiku": "관련 표현과 필드 그룹화를 지원하는 대화형 카드입니다. Anki 25.09 이상이 필요합니다. 선택 사항인 Kiku Note Manager 애드온을 사용하면 Kanji Web 캐시를 활용할 수 있습니다.",
+      "senren": "사전 전환, 피치 악센트 및 표시 옵션을 자유롭게 맞춤 설정할 수 있는 카드입니다."
+    },
+    "status": {
+      "prompt": "Anki 확인을 눌러 연결을 확인하거나 아래에서 설정을 시작하세요.",
+      "checking": "AnkiConnect 확인 중…",
+      "connected": "Anki에 연결되었습니다. 카드 유형과 덱을 선택한 뒤 설정을 시작하세요.",
+      "preparing": "노트 유형을 확인하고 공식 패키지를 준비하는 중…",
+      "checkingImport": "가져온 노트 유형 확인 중…",
+      "configuringYomitan": "GSM 설정이 저장되었습니다. 오버레이의 Yomitan 프로필을 구성하는 중…",
+      "pending": "패키지가 다운로드되어 Anki 가져오기 화면이 열렸습니다. Anki에서 가져오기를 완료한 뒤 여기서 설정 완료를 클릭하세요. GSM 설정은 아직 변경되지 않았습니다.",
+      "saved": "{model} 준비가 완료되었고 GSM 설정이 저장되었습니다. 브라우저 Yomitan으로 마이닝하는 경우 Yomitan 필드 표를 사용하세요.",
+      "complete": "설정이 완료되었습니다. GSM 설정이 저장되었고 Yomitan 프로필 ‘{profile}’이(가) 선택되었습니다. 새 카드는 선택한 덱과 필드를 사용합니다.",
+      "yomitanError": "GSM 설정이 저장되었습니다. Yomitan 설정이 아직 필요합니다. {error}",
+      "error": "{error}",
+      "copied": "복사되었습니다. 브라우저 Yomitan의 Anki → Anki 플래시카드 구성에서 덱과 모델을 선택한 뒤 각 값을 해당 필드에 붙여넣으세요."
+    }
+  },
+  "area": {
+    "overlayTitle": "오버레이 OCR 영역 · {scene}",
+    "overlayInclude": "포함",
+    "overlayHelp": "드래그하여 오버레이에 텍스트를 표시할 영역을 지정하세요. Shift를 누른 채 드래그하면 제외할 수 있습니다. 제외 영역만 지정하면 나머지 화면을 읽습니다. 상자를 오른쪽 클릭하면 삭제할 수 있습니다. 편집 후 변경 사항을 저장하세요.",
+    "title": "OCR 영역 선택기",
+    "addTitle": "OCR — 새 영역 추가",
+    "singleHint": "상자를 하나 그려 저장하고 닫으세요",
+    "undo": "↶ 실행 취소",
+    "redo": "↷ 다시 실행",
+    "all": "▣ 전체",
+    "refresh": "⟳ 새로고침",
+    "help": "ℹ 도움말",
+    "autoSend": "🔴 자동 전송",
+    "autoRefresh": "🔄 자동 새로고침",
+    "save": "💾 저장 후 종료",
+    "autoSendTip": "이 창을 닫지 않고 각 상자 변경 사항을 실행 중인 OCR에 바로 적용합니다",
+    "autoRefreshTip": "미리보기 이미지를 최신 상태로 유지합니다. 편집하는 동안 화면을 고정하려면 끄세요.",
+    "capturing": "스크린샷 캡처 중…",
+    "retry": "다시 시도",
+    "delete": "#{number} 삭제 ({type})",
+    "toggleInstructions": "안내 표시 전환",
+    "quit": "❌ 저장하지 않고 종료",
+    "tips": {
+      "normal": "자동 OCR로 대사를 읽을 영역입니다. 대화창을 둘러싸도록 그리세요.",
+      "exclusion": "중심이 이 영역 안에 있는 줄을 무시합니다. 화자 이름이나 화면 표시를 제외할 때 유용합니다.",
+      "secondary": "메뉴 OCR 단축키로 이 영역을 읽습니다. 메뉴나 선택지에 사용하세요.",
+      "exclusive": "한 줄이 이 영역에 완전히 들어오면 자동 OCR은 전용 영역 안의 줄만 남깁니다. 대화창 위에 뜨는 선택지를 읽을 때 유용합니다.",
+      "blackHole": "인식된 텍스트가 이 영역과 겹치면 해당 인식 결과 전체를 버립니다. 일시 정지 화면이나 메뉴 제목에 사용하세요."
+    },
+    "modes": {
+      "normal": "일반",
+      "exclusion": "제외",
+      "secondary": "보조",
+      "exclusive": "전용",
+      "blackHole": "블랙홀"
+    },
+    "draw": {
+      "normal": "일반 캡처 영역 그리기",
+      "exclusion": "제외 영역 그리기",
+      "secondary": "보조(메뉴) 영역 그리기",
+      "exclusive": "전용 자동 OCR 영역 그리기",
+      "blackHole": "블랙홀 영역 그리기"
+    },
+    "instructions": {
+      "standard": "조작 방법:\n• 왼쪽 클릭 + 드래그: 캡처 영역 생성 (녹색)\n• Shift + 왼쪽 클릭 + 드래그: 제외 영역 (주황색)\n• Ctrl + 왼쪽 클릭 + 드래그: 보조 영역 (보라색)\n• Alt + 왼쪽 클릭 + 드래그: 전용 자동 OCR 영역 (청록색)\n• Ctrl + Alt + 왼쪽 클릭 + 드래그: 블랙홀 영역 (검정색)\n• Ctrl + A: 전체 화면 선택 (녹색)\n• 상자 우클릭: 삭제\n   (겹친 경우 삭제할 영역 선택)\n• 빈 공간 우클릭: 메뉴\n\n저장 방법 (키보드 불필요!):\n• 빈 공간 더블 클릭\n• 마우스 가운데 버튼\n• 빈 공간 길게 누르기 (1초)\n• Ctrl + S 또는 제어판 사용",
+      "single": "새 영역 추가:\n• 상자를 하나 그려 저장하고 닫기\n• 기존 영역은 유지됨\n• 일반 (녹색): 자동 OCR\n• 보조 (보라색): 메뉴 OCR 단축키\n• Ctrl + 드래그: 보조 영역 그리기\n• 도구 모음에서 다른 영역 유형 선택\n• Esc: 저장하지 않고 취소",
+      "monitor": "기본 영역 선택 모드 (모니터 {monitor}):\n• 왼쪽 클릭 + 드래그: 선택 영역 생성\n• Ctrl + A: 전체 화면 선택\n• 상자 우클릭: 삭제\n   (겹친 경우 삭제할 영역 선택)\n• 보조 키(Shift/Ctrl)는 비활성화됨\n\n저장 방법:\n• 빈 공간 더블 클릭\n• 마우스 가운데 버튼\n• Ctrl + S 또는 제어판 사용"
+    }
+  }
+}

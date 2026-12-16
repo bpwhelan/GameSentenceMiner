@@ -23,7 +23,7 @@ async fn setup(mode: &str) -> (tempfile::TempDir, VnGuideController, Map<String,
     .as_object()
     .unwrap()
     .clone();
-    let mut ctrl = VnGuideController::new(reqwest::Client::new(), dir.path());
+    let mut ctrl = VnGuideController::new(crate::test_http_client(), dir.path());
     let state = ctrl.configure(&settings, false).await;
     assert_eq!(state["error"], "");
     (dir, ctrl, settings)
@@ -90,7 +90,7 @@ async fn eve_chains_navigate_as_cards_and_resume_at_the_saved_source_row() {
     assert_eq!(travel["chainEndIndex"], 11);
     let (jumped, _) = ctrl.command("jump", Some(&json!(9)), &settings).await;
     assert_eq!(jumped["text"], "移動する → 桂木探偵事務所 → 桂木探偵事務所");
-    let mut reopened = VnGuideController::new(reqwest::Client::new(), dir.path());
+    let mut reopened = VnGuideController::new(crate::test_http_client(), dir.path());
     let saved = reopened.configure(&settings, false).await;
     assert_eq!(saved["index"], 9);
     assert_eq!(saved["text"], jumped["text"]);
@@ -404,7 +404,7 @@ async fn completion_is_visible_and_continuation_preserves_route_progress() {
         state["reviewed"], false,
         "missing review metadata must not claim an upstream review"
     );
-    let mut reopened = VnGuideController::new(reqwest::Client::new(), dir.path());
+    let mut reopened = VnGuideController::new(crate::test_http_client(), dir.path());
     assert_eq!(reopened.configure(&settings, false).await["complete"], true);
 }
 

@@ -1,0 +1,58 @@
+{
+  "skip": "セットアップをスキップ",
+  "back": "← 戻る",
+  "next": "次へ →",
+  "getStarted": "始める →",
+  "welcome": {
+    "title": "GameSentenceMinerへようこそ！🎮",
+    "description": "GSMはプレイ中のゲームからAnkiフラッシュカードを自動作成するツールです。テキスト、音声、スクリーンショットをキャプチャして高品質な言語学習カードを作成します。",
+    "whatYouNeed": "必要なもの:",
+    "ankiLabel": "Anki",
+    "ankiWith": "（",
+    "ankiConnect": "AnkiConnect",
+    "ankiAddonRunning": "アドオンがインストールされ実行中であること）",
+    "textSourceLabel": "テキストソース",
+    "textSourceDesc": "— Agent、Textractor、または内蔵OCR",
+    "obsLabel": "OBS Studio",
+    "obsDesc": "（任意）— 音声/動画録画用",
+    "hint": "このウィザードで基本設定を行います。設定はいつでも変更できます。"
+  },
+  "textSources": {
+    "title": "テキスト入力ソース 📝",
+    "description": "GSMがゲームからテキストを読み取る方法が必要です。よく使われるオプション:",
+    "agentTitle": "🔌 Agent（推奨）",
+    "agentDesc": "ほとんどのビジュアルノベルで動作します。ポート9001のWebSocket経由で自動接続します。",
+    "agentLink": "Agentを入手 →",
+    "ocrTitle": "👁️ 内蔵OCR",
+    "ocrDesc": "テキストフッキングが使えないゲームで画面OCRを使用します。セットアップ後にOCRタブで設定してください。",
+    "clipboardTitle": "📋 クリップボード",
+    "clipboardDesc": "テキストソースがクリップボードにコピーする場合、GSMが自動的に読み取ります。",
+    "hint": "WebSocketソース（Agent、Textractor、LunaTranslator）は設定 → 一般で管理できます。"
+  },
+  "connectivity": {
+    "title": "接続チェック 🔗",
+    "description": "外部ツールへの接続を確認します:",
+    "ankiLabel": "Anki (AnkiConnect)",
+    "checking": "接続を確認中...",
+    "ankiConnected": "接続済み！AnkiConnectが実行中です。",
+    "ankiFailedPre": "接続できません。Ankiを開いて",
+    "ankiConnectAddon": "AnkiConnectアドオン",
+    "ankiFailedPost": "がインストールされていることを確認してください。",
+    "obsLabel": "OBS Studio (WebSocket)",
+    "obsConnected": "接続済み！OBS WebSocketサーバーが実行中です。",
+    "obsFailed": "接続できません。OBSは任意です — 後で設定から設定できます。",
+    "hint": "接続に失敗しても続行できます — 後で設定から設定してください。"
+  },
+  "finish": {
+    "title": "準備完了！🎉",
+    "description": "GSMの準備ができました。始めるためのヒント:",
+    "tipHome": "<strong>ホーム</strong>タブを開いて現在のゲームテキストストリームを確認",
+    "tipGameSettings": "<strong>ゲーム自動化</strong>でゲームごとの自動化を設定",
+    "tipSettings": "<strong>設定</strong>タブでAnki、音声、ホットキーの設定を確認",
+    "tipConsole": "<strong>コンソール</strong>タブでGSMの動作を確認",
+    "guidePre": "詳細なガイドとトラブルシューティングは",
+    "guideWikiLink": "GSM Wiki",
+    "guideOr": "またはコミュニティの",
+    "guideDiscordLink": "Discord"
+  }
+}

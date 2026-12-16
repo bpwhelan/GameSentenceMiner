@@ -1,0 +1,639 @@
+{
+  "dictionary": {
+    "title": "词典",
+    "reader": "查词阅读器",
+    "openReader": "打开 {name} 设置",
+    "openJiten": "打开 Jiten Reader 设置",
+    "browserImport": "从浏览器导入",
+    "owotanImport": "请先从 Yomitan 导出您的词典集合与设置。然后在 OwOtan 设置中打开“Backup（备份）”，先导入词典集合，再导入设置文件。",
+    "browserHint": "查找此电脑上的 Yomitan 和 Hachidori 配置文件。",
+    "scan": "扫描浏览器配置文件",
+    "browse": "选择配置文件夹",
+    "noSources": "在扫描的配置文件中未找到受支持的词典数据。",
+    "source": "浏览器配置文件",
+    "chooseSource": "选择来源",
+    "sourceLabel": "{browser} · {profile} · {name}",
+    "customProfile": "自定义配置文件",
+    "importHint": "导入前请先关闭源浏览器。GSM 会将数据复制到独立词典库中，并将其用于 {name} 查词。",
+    "importAction": "导入词典与设置",
+    "firefoxHint": "对于 Firefox，请在扩展程序的备份界面中导出设置和词典集合，然后在 GSM 中打开对应阅读器的设置进行导入。",
+    "useOriginal": "使用原始 {name} 词典库",
+    "error": "词典操作失败。{message}"
+  },
+  "notifications": {
+    "title": "通知与声音",
+    "description": "为四类通知选择通知方式。GSM 在托盘中时也能播放轻柔的确认音。",
+    "volume": "声音音量",
+    "volumeValue": "{volume}%",
+    "quietDefaults": "使用轻柔默认设置",
+    "delivery": "通知方式",
+    "sound": "声音",
+    "preview": "试听",
+    "deliveryFor": "{event}的通知方式",
+    "soundFor": "{event}的声音",
+    "previewFor": "试听{event}",
+    "loading": "正在加载通知设置…",
+    "saving": "正在保存…",
+    "autoSave": "更改会自动保存。音量仅影响 GSM 的确认音。",
+    "retry": "重试",
+    "loadError": "无法加载通知设置。",
+    "saveError": "无法保存通知设置。",
+    "previewError": "无法播放试听声音。",
+    "modes": {
+      "off": "关闭",
+      "sound": "仅声音",
+      "banner": "静音横幅",
+      "both": "横幅与声音"
+    },
+    "sounds": {
+      "soft-ping": "轻柔提示音",
+      "bell": "柔和铃声",
+      "bubble": "气泡",
+      "wood": "木头轻敲",
+      "glass": "玻璃",
+      "success": "成功",
+      "ascending": "上升音",
+      "descending": "下降音",
+      "double-tap": "双击",
+      "chime": "风铃",
+      "pause-resume": "下降音 / 上升音",
+      "marimba": "马林巴琴",
+      "sparkle": "闪烁音",
+      "low-knock": "低沉敲击声"
+    },
+    "categories": {
+      "confirmation": "完成确认",
+      "cardError": "卡片错误",
+      "pauseResume": "暂停 / 恢复",
+      "appAlert": "应用警告"
+    },
+    "categoryDescriptions": {
+      "confirmation": "卡片更新、音频或截图保存以及 GSM 就绪。无语音的卡片属于正常情况。",
+      "cardError": "卡片处理、媒体生成或 Anki 上传失败。未检测到语音不属于错误。",
+      "pauseResume": "暂停或恢复 OCR 和统计收集。",
+      "appAlert": "其他应用错误、OBS 警告和待审核卡片提醒。"
+    },
+    "globalHint": "适用于所有游戏和配置。在此统一设置通知声音与横幅。"
+  },
+  "python": {
+    "title": "Python 与调试",
+    "description": "用于排查 GSM 问题的环境信息与恢复工具。",
+    "environment": "运行环境",
+    "openLogs": "打开日志",
+    "version": "Python 版本",
+    "path": "可执行文件",
+    "pip": "pip",
+    "recovery": "依赖恢复",
+    "resetHelp": "从内置锁文件还原 GSM 依赖。此操作会停止并重启后端。",
+    "customHelp": "安装指定包以排查问题。此操作会修改 GSM 的 Python 环境并重启后端。",
+    "actionFailed": "无法完成请求：{error}"
+  },
+  "resources": {
+    "title": "资源占用",
+    "scope": "GSM 及其辅助进程的实时 CPU 与私有内存占用。不包含 OBS 和游戏本身。",
+    "measuring": "正在检测资源占用…",
+    "failed": "无法检测资源占用，正在重试…",
+    "unavailable": "不可用",
+    "component": "组件",
+    "cpu": "CPU",
+    "memory": "常驻内存",
+    "cpuValue": "{value}%",
+    "memoryValue": "{value} MiB",
+    "desktop": "GSM 桌面端",
+    "webview": "WebView2",
+    "backend": "Python 后端",
+    "overlay": "覆盖层辅助进程",
+    "textHook": "文本钩子",
+    "capture": "捕获与语音",
+    "total": "GSM 总计",
+    "commit": "私有提交内存",
+    "memoryScope": "常驻内存指当前位于物理内存中的私有内存。私有提交内存包含 Windows 已提交的所有私有内存（含未驻留在物理内存中的页面）。WebView2 进程已计入 WebView2 小计。",
+    "process": {
+      "browser": "浏览器进程",
+      "gpu": "GPU 进程",
+      "renderer": "页面渲染进程",
+      "extension": "扩展渲染进程",
+      "utility": "实用程序进程",
+      "other": "其他 WebView2 进程",
+      "pid": "PID {value}"
+    },
+    "window": {
+      "overlay": "覆盖层",
+      "overlaySettings": "覆盖层设置",
+      "dictionaryController": "词典控制器",
+      "dictionarySearch": "词典搜索",
+      "readerLookup": "阅读器查词"
+    },
+    "model": {
+      "title": "已加载的原生模型与词典",
+      "empty": "未检测到已加载的模型或词典。",
+      "scope": "内存估算基于加载期间桌面进程的内存变化。这些资源本身已包含在桌面进程的内存占用中。内存映射文件可能使用共享页面，因此文件大小与常驻内存可能不同。",
+      "name": "模型或词典",
+      "files": "文件大小",
+      "estimate": "内存估算",
+      "idle": "空闲时长",
+      "ocr": "OCR",
+      "vad": "语音活动检测",
+      "dictionary": "词典",
+      "mapped": "内存映射",
+      "instances": "{value} 个实例",
+      "seconds": "{value} 秒",
+      "unloads": "空闲时自动卸载",
+      "persistent": "常驻内存"
+    },
+    "extensions": {
+      "title": "浏览器扩展",
+      "name": "扩展",
+      "status": "状态",
+      "enabled": "已启用",
+      "disabled": "已禁用",
+      "empty": "此配置文件中未安装浏览器扩展。",
+      "unavailable": "该词典配置文件没有可用的扩展清单。"
+    },
+    "dictionary": {
+      "inspect": "检查词典内存",
+      "failed": "无法检查 Hachidori 内存。请在词典引擎就绪后重试。",
+      "heap": "Hachidori 引擎堆内存 · {value}",
+      "lowRam": "默认使用低内存模式 · {value}",
+      "empty": "未加载任何词典。",
+      "residentHash": "常驻哈希索引",
+      "paged": "按需从磁盘读取",
+      "resident": "常驻内存"
+    }
+  },
+  "gpu": {
+    "progress": {
+      "stopping": "正在停止 GSM 以更新运行时…",
+      "installing": "正在下载并校验所选运行时…",
+      "starting": "正在等待 GSM 重新连接…"
+    },
+    "unavailable": "GPU 状态不可用。请检查 GSM 后端是否正在运行。",
+    "title": "GPU 与性能",
+    "setup": "NVIDIA CUDA 配置",
+    "intro": "请优先使用 NVIDIA 官方的 CUDA Toolkit 和 cuDNN 安装程序。GSM 会自动查找其库文件；Python 库包仅作为可选的回退方案。",
+    "checks": {
+      "driver": "NVIDIA GPU / 驱动",
+      "cuda": "CUDA 12 运行时",
+      "cudnn": "cuDNN 9",
+      "onnx": "ONNX GPU 运行时",
+      "whisper": "Whisper 运行时"
+    },
+    "checking": "检查中…",
+    "available": "可用",
+    "missing": "缺失",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "downloadCuda": "获取 CUDA Toolkit 12.9",
+    "downloadCudnn": "获取 cuDNN 9",
+    "refresh": "重新检查",
+    "installHint": "CUDA Toolkit 12.9 请选择 Windows x86_64，cuDNN 9 安装程序请选择 CUDA 12 支持。显卡驱动显示的 CUDA 版本本身并不代表已安装这些运行库。",
+    "engines": "各引擎的 GPU 使用设置",
+    "shared": "所有 GSM 配置文件共享此设置。更改会在下一次扫描或音频操作时生效；正在进行的操作会在当前设备上完成。",
+    "names": {
+      "meiki": "MeikiOCR",
+      "firered": "FireRedVAD",
+      "whisper": "Whisper"
+    },
+    "help": {
+      "meiki": "控制主 OCR 和覆盖层的文本检测与识别。",
+      "firered": "短音频片段默认使用 CPU。可开启 GPU 在您的设备上对比速度。",
+      "whisper": "使用 CTranslate2，在 GPU 上采用 float16，在 CPU 上采用 int8。较大的模型通常收益更明显。"
+    },
+    "notLoaded": "模型未加载",
+    "pending": "更改将在下次使用时生效",
+    "mixed": "模型同时加载在 CPU 和 GPU 上",
+    "loadedGpu": "已加载至 GPU",
+    "loadedCpu": "已加载至 CPU",
+    "reasons": {
+      "ready": "GPU 已就绪",
+      "driver": "NVIDIA GPU / 驱动不可用，正在使用 CPU",
+      "cuda": "CUDA 12 运行库缺失或无法加载，正在使用 CPU",
+      "cudnn": "cuDNN 9 缺失或无法加载，正在使用 CPU",
+      "onnx": "请在下方安装 ONNX GPU 运行时，当前正在使用 CPU",
+      "whisper": "Whisper 运行时不可用，正在使用 CPU",
+      "platform": "此 CUDA 配置目前仅支持 Windows，正在使用 CPU"
+    },
+    "fallback": "GPU 回退：{error}",
+    "otherEngines": "Silero、ScreenAI、OneOCR 和 VOCR 没有 GSM CUDA 开关。远程 AI、本地 AI 服务和 OBS 均自行管理其硬件加速。",
+    "enginePackage": "用于 MeikiOCR 和 FireRed 的 ONNX Runtime",
+    "enginePackageHelp": "NVIDIA 安装程序仅提供 CUDA 运行库。MeikiOCR 和 FireRed 还需要 GPU 版本的 ONNX Runtime；Whisper 已内置 GPU 支持。更改依赖包会重启 GSM 的 Python 进程。",
+    "installEngine": "安装 / 修复 ONNX GPU 运行时",
+    "removeEngine": "改用 CPU 版 ONNX Runtime",
+    "fallbackTitle": "可选的 Python 库回退方案",
+    "fallbackHelp": "仅在无法使用 NVIDIA 系统安装程序时使用此项。该操作会将 CUDA/cuDNN 库和 ONNX GPU 运行时下载到 GSM 的 Python 环境中。系统级安装库仍为首选。",
+    "installLibraries": "安装内置 CUDA 运行库",
+    "details": "运行库路径与诊断信息",
+    "sources": {
+      "system": "NVIDIA / 系统安装",
+      "python": "Python 包回退方案"
+    },
+    "working": "正在应用更改…",
+    "open": "打开 GPU 与性能",
+    "pythonHint": "GPU 配置、引擎开关和设备状态位于“设置 → 桌面 → 常规 → GPU 与性能”。"
+  },
+  "workspace": {
+    "desktopCategory": "桌面",
+    "miningCategory": "挖掘",
+    "brandHint": "偏好设置与工具",
+    "general": "常规",
+    "generalHelp": "选择外观、语言和启动行为。",
+    "layout": "标签页与窗口",
+    "layoutHelp": "选择常用标签页并设置游戏窗口相关功能。",
+    "updatesHelp": "在此管理桌面应用和后端的更新。",
+    "backupsHelp": "自动备份数据库，或备份所选数据。",
+    "storageHelp": "管理设置、数据库和下载工具的存储位置。",
+    "appearance": "外观",
+    "behavior": "启动与行为",
+    "moreSettings": "GSM 与悬浮窗设置",
+    "autoSave": "桌面偏好设置会自动保存。",
+    "searchPlaceholder": "搜索所有设置…",
+    "searchResults": "搜索结果",
+    "clearSearch": "清除搜索",
+    "openSection": "打开设置",
+    "navigation": "设置分类",
+    "selectiveBackup": "选择性备份与恢复",
+    "statsOverview": "概览",
+    "statsReading": "阅读统计",
+    "statsGoals": "目标",
+    "statsAnki": "Anki 统计",
+    "statsSearch": "搜索"
+  },
+  "hub": {
+    "findSetting": "查找设置",
+    "findDescription": "搜索你想更改的内容，GSM 将打开正确的设置页面。",
+    "openGSMSettings": "打开 GSM 主设置",
+    "openOverlaySettings": "打开覆盖层设置",
+    "searchLabel": "查找设置：",
+    "searchPlaceholder": "尝试：anki 字段、OBS 密码、OCR 区域、假名热键、JPDB",
+    "searchHint": "尝试常用词、功能名称、热键、端口、字段名或工具名。",
+    "resultCount": "{count} 个结果",
+    "resultCountPlural": "{count} 个结果",
+    "noResults": "未找到匹配的设置。尝试更广泛的词汇，如 anki、热键、覆盖层、OBS 或音频。",
+    "overlayNotAvailable": "无法自动打开覆盖层设置。请先启动/连接覆盖层，或使用其托盘图标。"
+  },
+  "desktop": {
+    "title": "桌面应用设置",
+    "iconStyle": "图标样式：",
+    "iconDefault": "默认",
+    "iconAnimeGirl": "动漫女孩",
+    "iconJacked": "肌肉",
+    "iconCursed": "诡异",
+    "iconMetalSlime": "金属史莱姆",
+    "iconAnimeGirlTray": "动漫女孩（含托盘图标）",
+    "iconJackedTray": "肌肉（含托盘图标）",
+    "iconCursedTray": "诡异（含托盘图标）",
+    "iconMetalSlimeTray": "金属史莱姆（含托盘图标）",
+    "iconRandom": "随机",
+    "iconRandomTray": "随机（含托盘图标）",
+    "theme": "主题：",
+    "showTitlebarThemeButton": "在标题栏显示快速主题切换按钮",
+    "showTitlebarThemeButtonHelp": "在顶部栏显示用于循环切换主题的按钮。您也可以直接从上方列表中选择任意主题。",
+    "disableSeasonalEffects": "禁用季节效果",
+    "seasonalEffectsHelp": "关闭所有节日的季节图标、主题点缀和装饰。您选择的主题会保留。",
+    "themeGroupDark": "深色",
+    "themeGroupLight": "浅色",
+    "themeGroupHighContrast": "高对比度",
+    "themeGsmDark": "GSM 深色（默认）",
+    "themeLight": "浅色",
+    "themeDracula": "Dracula",
+    "themeNord": "Nord",
+    "themeCatppuccin": "Catppuccin Mocha",
+    "themeSolarizedDark": "Solarized Dark",
+    "themeSolarizedLight": "Solarized Light",
+    "themeHighContrast": "高对比度",
+    "language": "显示语言（AI）：",
+    "startMinimized": "启动时最小化控制台：",
+    "runOverlayOnStartup": "启动时运行覆盖层：",
+    "runOverlayWithActiveGame": "随活动游戏自动开关覆盖层：",
+    "quitOnWindowClose": "关闭窗口时退出 GSM：",
+    "windowCloseAction": "关闭窗口时：",
+    "windowCloseActionAsk": "每次询问",
+    "windowCloseActionTray": "最小化到系统托盘",
+    "windowCloseActionQuit": "退出 GSM",
+    "textCaptureWizard": "完成捕获设置后显示文本捕获向导："
+  },
+  "visibility": {
+    "title": "可见性设置",
+    "visibleTabs": "可见标签页：",
+    "tabGameSettings": "游戏自动化",
+    "tabStats": "统计",
+    "tabPython": "Python",
+    "tabConsole": "控制台",
+    "statsTarget": "统计目标：",
+    "statsView": "默认统计视图："
+  },
+  "updates": {
+    "title": "更新",
+    "autoUpdate": "自动更新：",
+    "betaUpdates": "测试版更新：",
+    "betaTooltip": "接收来自 develop 分支的测试版更新。仅提供较新版本。",
+    "description": "从此处检查后端包和桌面应用的更新。",
+    "backend": "GameSentenceMiner 后端",
+    "electronApp": "Electron 应用",
+    "desktopApp": "桌面应用",
+    "current": "当前：{version}",
+    "latest": "最新：{version}",
+    "channel": "渠道：{channel}",
+    "upToDate": "已是最新",
+    "manualBranch": "手动分支跟踪",
+    "lastChecked": "上次检查：{time}",
+    "checkForUpdates": "检查更新",
+    "checking": "检查中...",
+    "viewReleaseNotes": "查看更新日志",
+    "loadingReleaseNotes": "正在加载更新日志…",
+    "releaseNotesUnavailable": "所选更新没有可用的更新日志。",
+    "updateNow": "立即更新",
+    "updating": "更新中...",
+    "unknown": "未知",
+    "readyToInstall": "已准备好安装",
+    "loadFailed": "加载更新状态失败。",
+    "checkFailed": "检查更新失败。"
+  },
+  "backup": {
+    "title": "备份与恢复",
+    "automatic": {
+      "title": "自动数据库备份",
+      "description": "每天创建一份压缩数据库快照。自动备份需手动开启，默认保留最新的 2 份。",
+      "enabled": "启用自动数据库备份",
+      "retentionCount": "保留的备份份数",
+      "directory": "备份文件夹",
+      "defaultDirectory": "默认：位于 GSM 数据库旁的 backup/database",
+      "chooseDirectory": "选择文件夹…",
+      "useDefaultDirectory": "使用默认文件夹",
+      "restartHint": "更改将在下次 GSM 后端启动时生效。"
+    },
+    "description": "备份 GSM 设置、覆盖层/Yomitan 存储数据、OBS 设置、GSM 数据库以及 OCR 配置（不包含临时文件和缓存）。",
+    "selectionHint": "选择创建或恢复备份时要包含的项目。",
+    "selectAtLeastOne": "请至少选择一项进行备份或恢复。",
+    "categories": {
+      "all": "全部",
+      "database": "数据库",
+      "settings": "设置",
+      "pythonSettings": "Python 设置",
+      "desktopSettings": "桌面应用设置",
+      "overlaySettings": "覆盖层设置",
+      "sceneConfig": "场景配置",
+      "ocrConfigs": "OCR 配置",
+      "obsConfig": "OBS 场景与配置",
+      "textHookSettings": "文本钩子设置",
+      "windowLayouts": "窗口与挖掘布局",
+      "yomitan": "Yomitan 数据",
+      "customizations": "脚本与自定义项",
+      "plugins": "Python 插件",
+      "agentScripts": "Agent 脚本",
+      "userScripts": "用户脚本"
+    },
+    "operationCreate": "备份",
+    "operationRestore": "恢复",
+    "progressSummary": "{operation}：{phase}",
+    "progressPercent": "{percent}%",
+    "progressFile": "文件：{file}",
+    "progressCount": "{completed} / {total} 个文件",
+    "progress": {
+      "scanning": "正在扫描文件…",
+      "archiving": "正在写入归档…",
+      "extracting": "正在解压归档…",
+      "stoppingObs": "正在停止 OBS…",
+      "stoppingPython": "正在停止 Python 进程…",
+      "restoring": "正在恢复文件…",
+      "restartingPython": "正在重启 Python 后端…",
+      "done": "完成",
+      "error": "失败"
+    },
+    "create": "创建备份…",
+    "creating": "正在创建备份…",
+    "restore": "恢复备份…",
+    "restoring": "正在恢复备份…",
+    "created": "备份已创建：{path}（共 {count} 个文件）",
+    "restored": "备份已恢复。",
+    "restoredRestart": "备份已恢复。请重启 GSM 以加载恢复后的设置。",
+    "cancelled": "备份操作已取消。",
+    "failed": "备份操作失败：{error}",
+    "unknownError": "未知错误"
+  },
+  "dataFolder": {
+    "title": "数据文件夹",
+    "intro": "选择 GSM 保存设置、数据库、日志和已下载工具的位置。更改此文件夹将重启 GSM。",
+    "database": "数据库：{path}",
+    "locationFile": "此选择的保存位置",
+    "locationHint": "用户主目录下 .config/GameSentenceMiner 文件夹中的一个小型 data_dir.json 文件会记住该路径，即使删除原始 AppData 文件夹也不会丢失。您也可以在 GSM 关闭时手动编辑其中的 dataDir 路径。清理旧数据时请保留此文件。",
+    "description": "此操作会复制 GSM 配置、桌面应用设置、覆盖层设置和数据库。不会复制 Chromium 会话/存储和 Yomitan 数据；请在更改文件夹前导出 Yomitan 词典，更改后再重新导入。源文件夹中的文件不会被删除。",
+    "current": "当前文件夹：{path}",
+    "original": "原始 AppData 文件夹：{path}",
+    "loading": "加载中…",
+    "change": "更改数据文件夹…",
+    "changing": "正在更改数据文件夹…",
+    "restore": "恢复使用原始 AppData 文件夹",
+    "restoring": "正在恢复原始 AppData 文件夹…",
+    "restoreHint": "恢复后将直接使用原始文件夹中已有的数据。当前自定义文件夹中的更改不会被复制回去，自定义文件夹本身也将保持原样。",
+    "cancelled": "已取消更改数据文件夹。",
+    "restoreCancelled": "已取消恢复原始 AppData 文件夹。",
+    "failed": "更改数据文件夹失败：{error}",
+    "restoreFailed": "恢复原始 AppData 文件夹失败：{error}",
+    "loadFailed": "加载当前数据文件夹失败：{error}",
+    "unknownError": "未知错误",
+    "progress": {
+      "validating": "正在准备更改数据文件夹…",
+      "copying": "正在复制 GSM 配置与数据库…",
+      "finalizing": "正在设置新的数据文件夹…",
+      "done": "数据文件夹已更新，正在重启…"
+    }
+  },
+  "catalog": {
+    "openTextProcessing": "打开文本处理",
+    "desktopDictionary": {
+      "label": "词典",
+      "description": "选择查词阅读器，或从浏览器配置文件导入词典与设置。"
+    },
+    "desktopNotifications": {
+      "label": "通知与声音",
+      "description": "为每个事件选择轻柔的声音、静音横幅或关闭通知。"
+    },
+    "desktopPython": {
+      "label": "Python 与调试",
+      "description": "检查 Python 环境、重置依赖，或安装特定包进行调试。"
+    },
+    "desktopGpu": {
+      "label": "GPU 与性能",
+      "description": "请优先使用 NVIDIA 的 CUDA Toolkit 和 cuDNN 安装程序。GSM 会自动查找其运行库；Python 库包仅作为可选的回退方案。"
+    },
+    "alreadyOnScreen": "已在此页面",
+    "openGSMSettings": "打开 GSM 主设置",
+    "openOverlaySettings": "打开覆盖层设置",
+    "locationElectron": "此页面",
+    "locationPython": "GSM 主设置",
+    "locationOverlay": "覆盖层设置",
+    "desktopAppearance": {
+      "label": "桌面应用外观和启动",
+      "description": "更改桌面应用视觉效果、托盘图标和启动行为。"
+    },
+    "desktopTabs": {
+      "label": "桌面标签页和统计",
+      "description": "显示或隐藏桌面标签页并选择默认统计页面。"
+    },
+    "desktopUpdates": {
+      "label": "更新和测试版",
+      "description": "控制更新检查以及是否提供测试版构建。",
+      "notes": "部分更新更改将在下次启动时生效。"
+    },
+    "desktopBackups": {
+      "label": "设置与数据库备份",
+      "description": "创建选择性备份、恢复备份，以及配置自动数据库备份。"
+    },
+    "desktopDataFolder": {
+      "label": "数据文件夹位置",
+      "description": "将 GSM 数据移动到其他磁盘，或恢复使用原始 AppData 文件夹。",
+      "notes": "更改数据文件夹将重启应用。"
+    },
+    "keySettings": {
+      "label": "关键设置",
+      "description": "主要设置、连接端口和最重要的首次运行设置。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "general": {
+      "label": "通用",
+      "description": "通用行为、文件夹、Discord 状态和文本清理设置。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "features": {
+      "label": "功能",
+      "description": "配置可选便捷功能、分词、Longplay 录制与游戏暂停。",
+      "notes": "游戏静音仅支持 Windows；分词和进程暂停为实验性功能。"
+    },
+    "paths": {
+      "label": "路径与导出媒体",
+      "description": "选择回放和输出文件夹，并控制导出媒体的清理策略。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "discord": {
+      "label": "Discord Rich Presence",
+      "description": "将当前游玩的游戏发布到 Discord，并配置隐私与空闲规则。",
+      "notes": "保存在 GSM 主设置中。"
+    },
+    "textProcessing": {
+      "label": "文本过滤与替换",
+      "description": "使用过滤器、正则表达式和替换规则清理接收到的文本。",
+      "notes": "在文本被记录或发送到覆盖层之前生效。"
+    },
+    "anki": {
+      "label": "Anki",
+      "description": "牌组、字段、确认弹窗行为和 Anki 卡片标签。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "ankiConfirmation": {
+      "label": "Anki 确认对话框",
+      "description": "配置卡片确认窗口、自动确认倒计时和音频选项。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "ankiFieldGrouping": {
+      "label": "Anki 字段分组",
+      "description": "将新的挖掘上下文合并到重复的 Anki 笔记中，并选择要分组的字段。",
+      "notes": "在同一笔记类型中发现完全相同的词汇时触发。"
+    },
+    "ankiTags": {
+      "label": "Anki 标签",
+      "description": "为挖掘的卡片添加自定义标签、游戏标签、父级标签和无语音标签。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "screenshot": {
+      "label": "截图",
+      "description": "调整截图大小、格式、时机和动画捕获选项。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "audio": {
+      "label": "音频",
+      "description": "音频片段、裁剪、导出、语音检测和语音模型设置。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "voiceDetection": {
+      "label": "语音检测（VAD）",
+      "description": "选择语音检测模型，并调整裁剪、前置缓冲、回退和推理行为。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "hotkeys": {
+      "label": "GSM 主热键",
+      "description": "为文本接收、捕获窗口音频、音频回放、扫描和截图分配全局快捷键。",
+      "notes": "这些是桌面全局 GSM 快捷键，独立于覆盖层快捷键绑定。"
+    },
+    "obs": {
+      "label": "OBS",
+      "description": "OBS 游戏捕获、录制和相关捕获行为。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "ai": {
+      "label": "AI 和翻译",
+      "description": "AI 提供商、提示词、翻译设置和 GSM Cloud。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "aiPrompts": {
+      "label": "AI 翻译提示词",
+      "description": "编辑用于翻译和对话上下文的内置及自定义指令。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "gsmCloud": {
+      "label": "GSM Cloud",
+      "description": "配置 GSM Cloud 身份认证与翻译模型。",
+      "notes": "当 GSM Cloud 预览功能不可用时，此标签页可能会被隐藏。"
+    },
+    "gsmOverlayCapture": {
+      "label": "覆盖层捕获",
+      "description": "设置 OCR 引擎、捕获区域以及扫描结果的合并方式。",
+      "notes": "位于覆盖层设置的“捕获”标签页中。"
+    },
+    "advanced": {
+      "label": "高级",
+      "description": "高级网络、播放器路径、端口和实验性进程暂停。",
+      "notes": "大多数用户不经常需要此设置。"
+    },
+    "experimental": {
+      "label": "实验性游戏暂停",
+      "description": "在操作覆盖层、文本流或手柄导航时自动暂停和恢复当前游戏。",
+      "notes": "实验性功能，受可执行文件安全规则限制。"
+    },
+    "tokenization": {
+      "label": "分词",
+      "description": "对捕获的文本行进行分词，以支持词汇和汉字词频功能。",
+      "notes": "实验性功能，可能会占用较多 CPU、内存和磁盘空间。"
+    },
+    "profiles": {
+      "label": "配置文件",
+      "description": "创建、复制、删除和切换 GSM 配置文件。",
+      "notes": "配置文件为不同游戏保存不同的设置。"
+    },
+    "overlayDisplay": {
+      "label": "覆盖层显示和热键",
+      "description": "覆盖层可见性、假名显示、指示器、偏移和热键。",
+      "notes": "保存在覆盖层窗口中。"
+    },
+    "overlayReadingStats": {
+      "label": "覆盖层阅读统计与番茄钟",
+      "description": "选择覆盖层会话指标、目标、指示器、布局以及番茄钟计时。",
+      "notes": "位于覆盖层设置的“阅读、统计与 Jiten”分类下。"
+    },
+    "overlayFuriganaTokenization": {
+      "label": "假名注音、拼音与分词",
+      "description": "设置读音样式，并选择 Sudachi、Yomitan、Jiten 或 JPDB 分词器后端。",
+      "notes": "位于覆盖层设置的“阅读、统计与 Jiten”分类下。"
+    },
+    "overlayTranslation": {
+      "label": "覆盖层翻译和阅读工具",
+      "description": "翻译请求、阅读工具、Yomitan 和文本源选项。",
+      "notes": "保存在覆盖层窗口中。"
+    },
+    "overlayOcr": {
+      "label": "覆盖层 OCR",
+      "description": "选择显示器、OCR 区域和后端覆盖层捕获行为。",
+      "notes": "按 GSM 配置文件保存。"
+    },
+    "overlayGamepad": {
+      "label": "覆盖层手柄导航",
+      "description": "手柄导航、分词器后端、键盘切换和输入测试。",
+      "notes": "保存在覆盖层窗口中。"
+    },
+    "overlayProfilesSystem": {
+      "label": "覆盖层配置文件与系统",
+      "description": "按配置文件使用独立的覆盖层设置，并检查或覆盖特定平台的行为。",
+      "notes": "位于覆盖层设置的“系统”分类下。"
+    }
+  }
+}

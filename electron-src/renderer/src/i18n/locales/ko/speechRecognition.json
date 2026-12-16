@@ -1,0 +1,77 @@
+{
+  "workspace": {
+    "capture": "실시간 대사",
+    "captureHelp": "선택한 OBS 장면의 게임에서 음성 대사를 인식합니다.",
+    "advanced": "고급 설정",
+    "activity": "활동 로그",
+    "navigation": "음성 인식 보기",
+    "session": "음성 인식 세션",
+    "unsaved": "저장하지 않은 변경 사항",
+    "transcript": "인식된 대사",
+    "clearText": "텍스트 지우기",
+    "interim": "인식 중…",
+    "waiting": "게임 대사를 기다리는 중…",
+    "empty": "음성 인식을 시작하면 여기에 대사가 표시됩니다.",
+    "forwarding": "인식된 대사에는 GSM의 텍스트 처리 규칙이 적용됩니다."
+  },
+  "title": "음성 인식",
+  "subtitle": "현재 OBS 장면에서 음성 인식을 실행하고 인식된 대사를 GSM 텍스트 파이프라인으로 전송합니다.",
+  "experimental": "실험적 · Windows 전용",
+  "loading": "음성 인식 작업 공간 불러오는 중...",
+  "loadFailed": "음성 인식 설정을 불러오지 못했습니다.",
+  "scenesLoadFailed": "OBS 장면을 불러오지 못했습니다.",
+  "sceneSwitchFailed": "활성 OBS 장면을 전환하지 못했습니다.",
+  "scene": {
+    "title": "장면",
+    "hint": "게임 오디오를 인식할 OBS 장면을 선택하세요.",
+    "label": "OBS 장면",
+    "refresh": "새로고침",
+    "none": "OBS 장면을 찾을 수 없음",
+    "savedPerScene": "아래 설정은 {scene} 장면에만 저장됩니다.",
+    "connectObs": "장면을 선택하려면 OBS를 연결하세요."
+  },
+  "engine": {
+    "title": "인식",
+    "hint": "이 장면이 시작될 때 사용할 음성 인식기를 구성합니다.",
+    "downloadHint": "내장 백엔드는 처음 사용할 때 약 358 MB를 다운로드하고 약 492 MB의 압축을 풀 수 있습니다."
+  },
+  "backend": "인식 백엔드",
+  "backendEmbedded": "내장 음성 인식 (권장)",
+  "backendSapi": "Windows SAPI",
+  "language": "인식 언어",
+  "languageJapanese": "일본어",
+  "languageEnglish": "영어",
+  "advanced": "고급 런타임 재정의",
+  "advancedHint": "GSM이 다운로드한 음성 번들과 자동 감지를 사용하려면 비워 두세요.",
+  "modelPath": "모델 경로",
+  "runtimePath": "런타임 경로",
+  "licenseFile": "내장 음성 인식 라이선스 파일",
+  "automatic": "자동",
+  "optional": "선택 사항",
+  "save": "저장",
+  "saving": "저장 중...",
+  "savedForScene": "{scene}의 음성 인식 설정이 저장되었습니다.",
+  "saveFailed": "음성 인식 설정을 저장하지 못했습니다.",
+  "start": "음성 인식 시작",
+  "stop": "음성 인식 중지",
+  "startFailed": "음성 인식을 시작하지 못했습니다.",
+  "stopFailed": "음성 인식을 중지하지 못했습니다.",
+  "status": {
+    "idle": "대기 중",
+    "starting": "시작 중",
+    "running": "실행 중",
+    "stopping": "중지 중",
+    "error": "오류"
+  },
+  "console": {
+    "title": "인식 로그",
+    "hint": "런타임 메시지와 인식된 텍스트는 이 앱 세션 내에만 유지됩니다.",
+    "clear": "지우기",
+    "empty": "음성 인식을 시작하면 여기에 런타임 로그와 인식된 텍스트가 표시됩니다."
+  },
+  "footer": {
+    "noScene": "선택된 장면 없음",
+    "runningHint": "OBS 장면이 바뀌면 음성 인식이 자동으로 중지됩니다.",
+    "idleHint": "설정은 장면별로 저장됩니다. 준비되면 음성 인식을 시작하세요."
+  }
+}

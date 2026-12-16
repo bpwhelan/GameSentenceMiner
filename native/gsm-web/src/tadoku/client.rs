@@ -12,6 +12,7 @@ fn http() -> Result<&'static Client> {
     if let Some(http) = HTTP.get() {
         return Ok(http);
     }
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

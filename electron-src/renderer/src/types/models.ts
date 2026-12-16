@@ -111,6 +111,7 @@ export interface AppSettings {
   singlePort: number;
   locale: string;
   theme: string;
+  showTitlebarThemeButton: boolean;
   seasonalEffectsDisabled: boolean;
 }
 

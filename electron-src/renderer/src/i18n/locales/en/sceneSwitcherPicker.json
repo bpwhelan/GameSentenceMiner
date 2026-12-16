@@ -1,0 +1,9 @@
+{
+  "title": "Choose an OBS Scene",
+  "description": "This foreground window matches more than one scene.",
+  "windowTitle": "Window title",
+  "executable": "Executable",
+  "untitled": "Untitled window",
+  "unavailable": "Unavailable",
+  "cancel": "Cancel"
+}

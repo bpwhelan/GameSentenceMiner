@@ -1,0 +1,16 @@
+{
+  "title": "合并重复的 Anki 笔记",
+  "prompt": "选择要接收“{word}”新上下文的原笔记。",
+  "target": "原笔记",
+  "note": "笔记 {id} — {sentence}",
+  "noSentence": "无例句上下文",
+  "order": "新上下文顺序",
+  "front": "最新在前",
+  "back": "最新在后",
+  "delete": "更新成功后删除新创建的重复笔记",
+  "groups": "现有分组 ID 将被保留。未分组的字段会为 Kiku 等笔记类型分配匹配的 ID。",
+  "keep": "保持独立",
+  "overwrite": "用新上下文覆盖",
+  "overwriteHelp": "仅替换此笔记中包含新内容的分组字段。",
+  "merge": "合并上下文"
+}

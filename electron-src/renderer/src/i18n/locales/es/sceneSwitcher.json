@@ -1,0 +1,37 @@
+{
+  "buildFromText": "Crear un patrón a partir del título de la ventana",
+  "literalPlaceholder": "Por ejemplo, youtube",
+  "matchAnywhere": "Contiene",
+  "matchExactly": "Coincide exactamente",
+  "startsWith": "Empieza por",
+  "endsWith": "Termina en",
+  "title": "Cambio automático de escena",
+  "description": "Cambia de escena en OBS según la ventana del juego en primer plano.",
+  "hook": {
+    "running": "Hook de primer plano en ejecución",
+    "starting": "Iniciando hook de primer plano",
+    "failed": "Hook de primer plano no disponible"
+  },
+  "collectionEnabled": "Activar cambio automático para esta colección de escenas",
+  "migrationPending": "GSM está esperando para desactivar el cambiador automático de escenas heredado de OBS. El cambio automático está en pausa para evitar conflictos.",
+  "ruleEnabled": "Cambiar a esta escena cuando su ventana esté activa",
+  "titlePattern": "Expresión regular del título de ventana",
+  "titlePatternPlaceholder": ".*Título del juego.*",
+  "executableName": "Nombre del ejecutable (opcional)",
+  "executablePlaceholder": "juego.exe",
+  "useCaptureSource": "Usar fuente de captura",
+  "testCurrent": "Probar ventana actual",
+  "save": "Guardar regla",
+  "remove": "Eliminar regla",
+  "status": {
+    "loadFailed": "No se pudieron cargar los ajustes de cambio de escena.",
+    "saveFailed": "No se pudo guardar la regla de cambio de escena.",
+    "saved": "Regla de cambio de escena guardada.",
+    "removed": "Regla de cambio de escena eliminada.",
+    "noCaptureSource": "No se encontró ninguna fuente de captura compatible para esta escena.",
+    "sourceLoaded": "Se cargó la fuente de captura actual de OBS.",
+    "noForeground": "Todavía no hay ninguna ventana en primer plano disponible.",
+    "matchesForeground": "La regla coincide con la ventana actual en primer plano.",
+    "noForegroundMatch": "La regla no coincide con la ventana actual en primer plano."
+  }
+}

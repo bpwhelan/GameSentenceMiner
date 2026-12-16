@@ -1,0 +1,20 @@
+{
+  "range": "{first} to {last}",
+  "title": "Select a screenshot",
+  "hint": "Click a frame to use it. Hold Ctrl or Shift while clicking to collect several frames in order.",
+  "earlier": "← Earlier frames",
+  "reset": "Return to default",
+  "later": "Later frames →",
+  "error": "{message}",
+  "saving": "Exporting screenshots…",
+  "loading": "Loading frames…",
+  "seconds": "{value}s",
+  "order": "{number}. ",
+  "defaultFrame": "Default · {time}",
+  "moveEarlier": "Move earlier",
+  "moveLater": "Move later",
+  "remove": "Remove frame",
+  "clear": "Clear selection",
+  "cancel": "Cancel",
+  "use": "Use selected frames ({count})"
+}

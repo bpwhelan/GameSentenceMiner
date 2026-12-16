@@ -1,0 +1,143 @@
+{
+  "tabs": {
+    "home": "홈",
+    "ocr": "OCR",
+    "textHook": "Texthook / Agent",
+    "textProcessing": "텍스트 처리",
+    "stats": "통계",
+    "gameSettings": "게임 자동화",
+    "settings": "설정",
+    "python": "Python",
+    "logs": "로그"
+  },
+  "header": {
+    "github": "GitHub",
+    "discord": "Discord",
+    "support": "GSM 후원"
+  },
+  "support": {
+    "githubSponsors": "GitHub Sponsors (권장)",
+    "kofi": "Ko-fi",
+    "githubStar": "GitHub에서 별 누르기 (무료)"
+  },
+  "titlebar": {
+    "cycleTheme": "테마를 {theme}(으)로 전환",
+    "menu": "앱 메뉴",
+    "minimize": "최소화",
+    "maximize": "최대화",
+    "restore": "이전 크기로 복원",
+    "close": "닫기",
+    "minimizeToTray": "시스템 트레이로 최소화",
+    "exitGsm": "GSM 종료",
+    "updateGsm": "GSM 업데이트",
+    "openFolder": "GSM 폴더 열기",
+    "restartAsAdmin": "관리자 권한으로 다시 시작",
+    "docs": "문서 열기",
+    "whatsChanged": "변경 사항",
+    "exportDebug": "디버그 패키지 내보내기",
+    "devPreviewUpdate": "업데이트 변경 로그 미리보기",
+    "devClearPreview": "업데이트 미리보기 지우기",
+    "devReload": "UI 새로고침",
+    "devtools": "개발자 도구 전환",
+    "quit": "종료"
+  },
+  "closePrompt": {
+    "title": "GSM을 시스템 트레이에서 계속 실행할까요?",
+    "description": "GSM은 텍스트 캡처, 오버레이, 마이닝을 위해 백그라운드에서 계속 실행됩니다. 시스템 트레이 아이콘에서 언제든지 다시 열거나 종료할 수 있습니다.",
+    "remember": "내 선택 기억하기",
+    "changeLater": "설정에서 언제든지 변경할 수 있습니다.",
+    "minimizeToTray": "트레이로 최소화",
+    "exitGsm": "GSM 종료",
+    "cancel": "취소"
+  },
+  "update": {
+    "available": "업데이트 있음",
+    "previewDescription": "최신 온라인 릴리스 노트를 사용하는 개발용 미리보기입니다. 설치는 비활성화되어 있습니다.",
+    "availableVersion": "업데이트 있음: {version}",
+    "title": "{version}(으)로 업데이트",
+    "restartDescription": "GSM이 업데이트를 다운로드한 후 재시작하여 설치합니다.",
+    "install": "업데이트 및 재시작",
+    "notNow": "나중에",
+    "installing": "업데이트 중…",
+    "installingDescription": "업데이트를 다운로드하고 있습니다. 준비가 완료되면 GSM이 재시작됩니다.",
+    "installFailed": "업데이트를 설치하지 못했습니다. 다시 시도하거나 ‘나중에’를 선택하세요.",
+    "notesUnavailable": "릴리스 노트를 불러오지 못했습니다. 다시 시도하거나 지금 업데이트를 다운로드할 수 있습니다.",
+    "changed": "사용 가능한 업데이트가 변경되었습니다. 이 창을 닫고 다시 열어 최신 릴리스를 확인하세요.",
+    "downloadDescription": "GSM을 계속 사용하면서 백그라운드에서 업데이트를 다운로드한 뒤, 원할 때 재시작하여 적용할 수 있습니다.",
+    "download": "업데이트 다운로드",
+    "downloading": "다운로드 중…",
+    "downloadingShort": "다운로드 중 {percent}%",
+    "downloadingProgress": "다운로드 중… {percent}%",
+    "downloadingTitle": "업데이트 다운로드 중…",
+    "downloadingDescription": "다운로드가 진행되는 동안 이 창을 닫고 GSM을 계속 사용할 수 있습니다.",
+    "downloadingTooltip": "업데이트 {version} 다운로드 중… 클릭하여 진행률을 확인하세요.",
+    "hideInBackground": "백그라운드에서 계속",
+    "readyTitle": "업데이트 설치 준비 완료",
+    "readyDescription": "버전 {version}의 다운로드 및 검증이 완료되었습니다. 지금 GSM을 재시작하면 즉시 적용됩니다.",
+    "readyTooltip": "업데이트 {version} 준비 완료. 클릭하여 재시작하고 설치하세요.",
+    "restartToUpdate": "재시작하여 업데이트",
+    "restarting": "재시작 중…",
+    "restartingTitle": "업데이트를 위해 재시작 중…",
+    "restartingDescription": "GSM 서비스를 종료하고 설치 프로그램을 실행하는 중…",
+    "downloadFailed": "업데이트를 다운로드하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+  },
+  "stats": {
+    "loading": "GSM 통계 로딩 대기 중..."
+  },
+  "console": {
+    "openLogsFolder": "로그 폴더 열기",
+    "openLogsFolderTooltip": "로그 폴더 열기",
+    "modeSimple": "모드: 간단",
+    "modeAdvanced": "모드: 고급",
+    "modeSimpleTooltip": "고급 로그로 전환 (기본 + 백그라운드 로그 표시)",
+    "modeAdvancedTooltip": "간단 로그로 전환 (백그라운드 로그 숨김)"
+  },
+  "python": {
+    "cancel": "취소",
+    "cuda": {
+      "title": "CUDA 설치",
+      "install": "CUDA GPU 지원 설치",
+      "uninstall": "CUDA 지원 제거",
+      "installTitle": "CUDA GPU 지원 설치",
+      "installMessage": "CUDA GPU 지원을 설치하시겠습니까?",
+      "installDetail": "더 빠른 처리를 위해 onnxruntime-gpu를 설치합니다.\n\n- 추가 저장 공간 필요\n- 모든 시스템과 호환되지 않을 수 있음\n- 자기 책임하에 설치",
+      "installConfirm": "설치",
+      "installCancelled": "CUDA 설치가 취소되었습니다.",
+      "installing": "CUDA GPU 지원 설치 중...",
+      "uninstallTitle": "CUDA GPU 지원 제거",
+      "uninstallMessage": "CUDA GPU 지원을 제거하시겠습니까?",
+      "uninstallDetail": "onnxruntime-gpu를 제거하여 GPU 관련 문제를 해결할 수 있습니다.",
+      "uninstallConfirm": "제거",
+      "uninstallCancelled": "CUDA 제거가 취소되었습니다.",
+      "uninstalling": "CUDA GPU 지원 제거 중..."
+    },
+    "management": {
+      "title": "GSM 관리",
+      "resetDeps": "Python 의존성 초기화",
+      "resetTitle": "Python 의존성 초기화",
+      "resetMessage": "Python 의존성을 초기화하시겠습니까?",
+      "resetDetail": "\"uv sync\"를 실행하여 잠금 파일에서 의존성 버전을 복원합니다.",
+      "resetConfirm": "초기화",
+      "resetCancelled": "의존성 초기화가 취소되었습니다.",
+      "resetting": "Python 의존성 초기화 중..."
+    },
+    "customPackage": {
+      "title": "사용자 지정 패키지 설치",
+      "label": "패키지 이름",
+      "placeholder": "numpy, requests 등",
+      "installBtn": "패키지 설치",
+      "enterName": "패키지 이름을 입력해 주세요.",
+      "installing": "패키지 설치 중: {package}..."
+    },
+    "envInfo": {
+      "title": "Python 환경 정보",
+      "version": "Python 버전: {version}",
+      "path": "Python 경로: {path}",
+      "pipVersion": "Pip 버전: {version}",
+      "unknown": "알 수 없음",
+      "error": "로딩 오류",
+      "loading": "로딩 중...",
+      "refresh": "정보 새로고침"
+    }
+  }
+}

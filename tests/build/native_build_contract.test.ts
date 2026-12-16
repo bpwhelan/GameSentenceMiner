@@ -42,4 +42,33 @@ describe('native desktop distribution contract', () => {
         expect(source).not.toContain('Visual Studio 17 2022');
         expect(source).not.toContain("'-A', 'x64'");
     });
+
+    it('keeps every desktop webview and cache path inside the active GSM profile directory', () => {
+        const rustFiles: string[] = [];
+        const walk = (dir: string) => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+                const full = `${dir}/${entry.name}`;
+                if (entry.isDirectory()) walk(full);
+                else if (entry.name.endsWith('.rs')) rustFiles.push(full);
+            }
+        };
+        walk('src-tauri/src');
+
+        const missingProfileDir: string[] = [];
+        const identifierPaths: string[] = [];
+        for (const file of rustFiles) {
+            const source = fs.readFileSync(file, 'utf8');
+            const builders = (source.match(/WebviewWindowBuilder::new\(/g) ?? []).length;
+            const profileDirs = (source.match(/apply_profile_data_directory\(/g) ?? []).length;
+            if (builders > 0 && profileDirs < builders) {
+                missingProfileDir.push(`${file} (${builders} builders, ${profileDirs} apply_profile_data_directory calls)`);
+            }
+            const forbidden = source.match(/\.\s*(?:app_cache_dir|app_local_data_dir|app_data_dir|app_config_dir|app_log_dir)\s*\(/g);
+            if (forbidden) {
+                identifierPaths.push(`${file}: ${forbidden.join(', ')}`);
+            }
+        }
+        expect(missingProfileDir).toEqual([]);
+        expect(identifierPaths).toEqual([]);
+    });
 });

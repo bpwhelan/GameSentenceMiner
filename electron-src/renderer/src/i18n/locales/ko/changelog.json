@@ -1,0 +1,28 @@
+{
+  "title": "변경 사항",
+  "versionRange": "{from} → {to}",
+  "loading": "릴리스 노트 불러오는 중...",
+  "empty": "이 업데이트에 대한 릴리스 노트가 없습니다.",
+  "imageAlt": "릴리스 노트 이미지",
+  "youtubeVideo": "YouTube 동영상",
+  "fallbackNote": "최신 온라인 릴리스 노트를 불러올 수 없어 내장된 릴리스 노트를 표시합니다.",
+  "continue": "계속",
+  "close": "닫기",
+  "syncing": "백엔드 동기화 중...",
+  "settingChoice": {
+    "enabled": "이 프로필에서 활성화되었습니다.",
+    "disabled": "이 프로필에서 비활성화 상태로 유지됩니다.",
+    "error": "이 설정 선택을 저장하지 못했습니다. 백엔드가 준비된 후 다시 시도하세요."
+  },
+  "source": {
+    "loading": "불러오는 중",
+    "bundled": "내장 노트",
+    "remote": "최신 노트"
+  },
+  "backend": {
+    "title": "Python 백엔드 업데이트 중",
+    "preparing": "백엔드 동기화 준비 중...",
+    "completed": "백엔드 동기화가 완료되었습니다.",
+    "failed": "백엔드 동기화에 실패했습니다."
+  }
+}

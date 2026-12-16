@@ -1,0 +1,112 @@
+{
+  "ok": "OK",
+  "close": "Close",
+  "cancel": "Cancel",
+  "preview": {
+    "title": "Furigana Filter Visualizer",
+    "unified": "Unified",
+    "screenshot": "OCR source screenshot",
+    "loading": "Loading OCR data…",
+    "sensitivity": "Furigana Filter Sensitivity:",
+    "pixels": "{value} px",
+    "switch": "Switch View ({mode})"
+  },
+  "anki": {
+    "title": "Set up recommended Anki cards",
+    "instructions": "Open Anki with AnkiConnect enabled. Choose a card type and a deck for new cards. GSM downloads missing note types from their official releases and opens Anki's import screen. Packages may include example cards. Existing note types are reused.",
+    "cardType": "Card type",
+    "deck": "Deck",
+    "check": "Check Anki / refresh decks",
+    "guide": "Official setup guide",
+    "configure": "Configure Yomitan in the running GSM overlay",
+    "details": "GSM will enable Anki updates and apply the fields below to the current GSM profile. Sentence, audio, picture and furigana fields use overwrite mode. Your capture preferences are kept. Unsupported optional mappings are cleared. AI output uses the translation field when available. Field grouping is kept only for Kiku.",
+    "yomitanDetails": "Yomitan receives a separate GSM profile with your current dictionaries, the selected deck and these fields. Your previous profiles are kept. Browser Yomitan can be configured manually using the field table. The glossary uses your enabled dictionaries.",
+    "gsmSetting": "GSM setting",
+    "ankiField": "Anki field",
+    "yomitanValue": "Yomitan value",
+    "copy": "Copy Yomitan field table",
+    "install": "Install and set up",
+    "finish": "Finish setup",
+    "again": "Apply settings again",
+    "tabs": {
+      "gsm": "GSM fields",
+      "yomitan": "Yomitan fields"
+    },
+    "fields": {
+      "word": "Word",
+      "sentence": "Sentence",
+      "sentence_audio": "Sentence audio",
+      "picture": "Screenshot",
+      "sentence_furigana": "Sentence furigana",
+      "game_name": "Game / source name"
+    },
+    "description": {
+      "lapis": "A lightweight card with dictionary switching, pitch accents and frequency information.",
+      "kiku": "Interactive cards with related expressions and field grouping. Requires Anki 25.09 or later. The optional Kiku Note Manager add-on enables the Kanji Web cache.",
+      "senren": "Customizable cards with dictionary switching, pitch accents and display preferences."
+    },
+    "status": {
+      "prompt": "Use Check Anki to confirm the connection, or start setup below.",
+      "checking": "Checking AnkiConnect…",
+      "connected": "Connected to Anki. Choose a card type and deck, then start setup.",
+      "preparing": "Checking the note type and preparing its official package…",
+      "checkingImport": "Checking the imported note type…",
+      "configuringYomitan": "GSM settings saved. Configuring the overlay’s Yomitan profile…",
+      "pending": "The package is downloaded and Anki's import screen is open. Complete the import in Anki, then click Finish setup here. GSM settings have not changed yet.",
+      "saved": "{model} is ready and GSM settings are saved. Use the Yomitan field table if you mine with browser Yomitan.",
+      "complete": "Setup complete. GSM settings saved. Yomitan profile ‘{profile}’ is selected. New cards will use your chosen deck and fields.",
+      "yomitanError": "GSM settings saved. Yomitan still needs setup. {error}",
+      "error": "{error}",
+      "copied": "Copied. In browser Yomitan, choose the deck and model under Anki → Configure Anki flashcards, then copy each value into its field."
+    }
+  },
+  "area": {
+    "overlayTitle": "Overlay OCR areas · {scene}",
+    "overlayInclude": "Include",
+    "overlayHelp": "Drag to include text in the reading overlay. Shift-drag to exclude text. With only exclusions, the rest of the game stays visible to the overlay. Right-click a box to delete it, then save your changes.",
+    "title": "OCR Area Selector",
+    "addTitle": "OCR — Add new area",
+    "singleHint": "Draw one box to save and close",
+    "undo": "↶ Undo",
+    "redo": "↷ Redo",
+    "all": "▣ All",
+    "refresh": "⟳ Refresh",
+    "help": "ℹ Help",
+    "autoSend": "🔴 Auto-Send",
+    "autoRefresh": "🔄 Auto-Refresh",
+    "save": "💾 Save & Quit",
+    "autoSendTip": "Apply each box change to the running OCR without closing this window",
+    "autoRefreshTip": "Keep the preview image up to date. Turn off to freeze the image while editing.",
+    "capturing": "Capturing screenshot…",
+    "retry": "Retry",
+    "delete": "Delete #{number} ({type})",
+    "toggleInstructions": "Toggle Instructions",
+    "quit": "❌ Quit without Saving",
+    "tips": {
+      "normal": "Capture dialogue here during automatic OCR. Draw a box around the dialogue panel.",
+      "exclusion": "Ignore lines centered inside this box. Use it for a speaker name or a HUD label.",
+      "secondary": "Scan this box with the Menu OCR hotkey. Use it for menus and choices.",
+      "exclusive": "When a line fits inside this box, automatic OCR keeps only lines inside exclusive boxes. Useful for choices over dialogue.",
+      "blackHole": "When recognized text overlaps this box, discard the entire scan. Use it for a pause screen or a menu heading."
+    },
+    "modes": {
+      "normal": "Normal",
+      "exclusion": "Exclusion",
+      "secondary": "Secondary",
+      "exclusive": "Exclusive",
+      "blackHole": "Black Hole"
+    },
+    "draw": {
+      "normal": "Draw Normal Capture Area(s)",
+      "exclusion": "Draw Exclusion Area(s)",
+      "secondary": "Draw Secondary (Menu) Area(s)",
+      "exclusive": "Draw Exclusive Auto OCR Area(s)",
+      "blackHole": "Draw Black Hole Area(s)"
+    },
+    "instructions": {
+      "standard": "Controls:\n• Left Click + Drag: Create capture area (green)\n• Shift + Left Click + Drag: Exclusion area (orange)\n• Ctrl + Left Click + Drag: Secondary area (purple)\n• Alt + Left Click + Drag: Exclusive auto OCR area (cyan)\n• Ctrl + Alt + Left Click + Drag: Black hole area (black)\n• Ctrl + A: Select entire screen (green)\n• Right-Click on box: Delete it\n   (overlapping? pick which to delete)\n• Right-Click empty space: Menu\n\nSave Options (No Keyboard Needed!):\n• Double-Click empty space\n• Middle Mouse Button\n• Long-press (1s) empty space\n• Ctrl + S or use Control Panel",
+      "single": "Add new area:\n• Draw one box to save and close\n• Existing areas are kept\n• Normal (green): Automatic OCR\n• Secondary (purple): Menu OCR hotkey\n• Ctrl + Drag: Draw a secondary area\n• Choose other area types in the toolbar\n• Esc: Cancel without saving",
+      "monitor": "Primary Area Selection Mode (Monitor {monitor}):\n• Left Click + Drag: Create selection area\n• Ctrl + A: Select entire screen\n• Right-Click on box: Delete it\n   (overlapping? pick which to delete)\n• Modifiers (Shift/Ctrl) are disabled\n\nSave Options:\n• Double-Click empty space\n• Middle Mouse Button\n• Ctrl + S or use Control Panel"
+    }
+  }
+}

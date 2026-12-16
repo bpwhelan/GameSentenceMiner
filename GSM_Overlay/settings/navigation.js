@@ -2,16 +2,24 @@
 (function (global) {
   "use strict";
 
+  const _t = (key, vars, fallback) => {
+    const i18n = global.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  };
+
   const categories = [
     {
       id: "overview",
-      label: "Home",
+      enLabel: "Home",
       icon: "home",
       pages: [["start", "Your overlay", "Choose a setup, then adjust your everyday settings in one place."]],
     },
     {
       id: "reading",
-      label: "Reading & display",
+      enLabel: "Reading & display",
       icon: "book",
       pages: [
         ["readings", "Readings", "Control Japanese furigana and Chinese pinyin, including their appearance."],
@@ -21,7 +29,7 @@
     },
     {
       id: "capture",
-      label: "Capture & OCR",
+      enLabel: "Capture & OCR",
       icon: "scan",
       pages: [
         [
@@ -37,7 +45,7 @@
     },
     {
       id: "interaction",
-      label: "Interaction",
+      enLabel: "Interaction",
       icon: "cursor",
       pages: [
         ["mouse", "Mouse & text", "Let clicks pass through overlay text to your game, or turn this off for text selection and click lookups."],
@@ -48,7 +56,7 @@
     },
     {
       id: "gamepad",
-      label: "Controller",
+      enLabel: "Controller",
       icon: "controller",
       pages: [
         ["setup", "Setup", "Enable controller navigation and choose how to activate it."],
@@ -65,7 +73,7 @@
     },
     {
       id: "tools",
-      label: "Widgets & tools",
+      enLabel: "Widgets & tools",
       icon: "grid",
       pages: [
         ["stats", "Stats & goals", "Keep reading stats and your selected goals visible while you play."],
@@ -78,7 +86,7 @@
     },
     {
       id: "system",
-      label: "System",
+      enLabel: "System",
       icon: "settings",
       pages: [
         ...(global.gsmEnv?.shell === "tauri" ? [] : [
@@ -94,6 +102,7 @@
       ],
     },
   ];
+  const getCategoryLabel = (category) => _t(`nav.categories.${category.id}`, null, category.enLabel);
   const icons = {
     home: '<path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/>',
     book: '<path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15"/>',
@@ -105,14 +114,26 @@
     settings: '<path d="m9 3-1 3-3 1-2 4 2 2v4l4 2 3-1 3 1 4-2v-4l2-2-2-4-3-1-1-3Z"/><circle cx="12" cy="11" r="3"/>',
   };
   const pages = categories.flatMap((category) =>
-    category.pages.map(([slug, label, description]) => ({
-      id: `${category.id}-${slug}`,
-      category: category.id,
-      categoryLabel: category.label,
-      label,
-      description,
-      experimental: category.id === "tools" && slug === "translation",
-    })),
+    category.pages.map(([slug, enLabel, enDescription]) => {
+      const id = `${category.id}-${slug}`;
+      return {
+        id,
+        category: category.id,
+        enCategoryLabel: category.enLabel,
+        enLabel,
+        enDescription,
+        get categoryLabel() {
+          return getCategoryLabel(category);
+        },
+        get label() {
+          return _t(`nav.pages.${id}.label`, null, enLabel);
+        },
+        get description() {
+          return _t(`nav.pages.${id}.description`, null, enDescription);
+        },
+        experimental: category.id === "tools" && slug === "translation",
+      };
+    }),
   );
   const unavailable = new Set();
   let activePage = pages[0];
@@ -128,13 +149,16 @@
       banner.className = "settings-section-banner";
       const titleEl = document.createElement("div");
       titleEl.className = "settings-section-banner-title";
-      titleEl.textContent = page.label;
+      const titleNode = document.createTextNode(page.label);
+      titleEl.append(titleNode);
+      titleEl._gsmTitleNode = titleNode;
       titleEl.title = page.description;
       if (page.experimental) {
         const badge = document.createElement("span");
         badge.className = "setting-badge badge-experimental";
-        badge.textContent = "Experimental";
+        badge.textContent = _t("nav.experimental", null, "Experimental");
         titleEl.append(badge);
+        titleEl._gsmExperimentalBadge = badge;
       }
 
       const groups = firstSection.querySelectorAll(".setting-group");
@@ -146,6 +170,39 @@
       banner.append(titleEl);
       firstSection.prepend(banner);
     });
+  }
+
+  function refreshLocale() {
+    const sidebar = document.getElementById("settingsCategories");
+    const subtabs = document.getElementById("settingsSubtabs");
+    if (sidebar) {
+      sidebar.querySelectorAll("[data-settings-tab]").forEach((button) => {
+        const category = categories.find((item) => item.id === button.dataset.settingsTab);
+        const span = button.querySelector("span");
+        if (category && span) span.textContent = getCategoryLabel(category);
+      });
+      sidebar.querySelectorAll("[data-settings-tree-page]").forEach((button) => {
+        const page = pages.find((item) => item.id === button.dataset.settingsTreePage);
+        if (page) button.textContent = page.label;
+      });
+    }
+    if (subtabs) {
+      subtabs.querySelectorAll("[data-settings-page]").forEach((button) => {
+        const page = pages.find((item) => item.id === button.dataset.settingsPage);
+        if (page) button.textContent = page.label;
+      });
+    }
+    pages.forEach((page) => {
+      if (page.category === "overview") return;
+      const titleEl = document.querySelector(`.settings-page[data-page="${page.id}"] .settings-section-banner-title`);
+      if (!titleEl) return;
+      if (titleEl._gsmTitleNode) titleEl._gsmTitleNode.textContent = page.label;
+      titleEl.title = page.description;
+      if (titleEl._gsmExperimentalBadge) {
+        titleEl._gsmExperimentalBadge.textContent = _t("nav.experimental", null, "Experimental");
+      }
+    });
+    refreshNavigation();
   }
 
   function refreshNavigation() {
@@ -179,23 +236,31 @@
       else button.removeAttribute("aria-current");
     });
     document.getElementById("settingsCategoryTitle").textContent = activePage.categoryLabel;
-    subtabs.setAttribute("aria-label", `${activePage.categoryLabel} sections`);
+    subtabs.setAttribute(
+      "aria-label",
+      _t("nav.categorySectionsAria", { category: activePage.categoryLabel }, "{category} sections"),
+    );
     subtabs.hidden =
       searching || pages.filter((page) => page.category === activePage.category && !unavailable.has(page.id)).length < 2;
     document
       .getElementById("settingsCategoryPanel")
       .setAttribute("aria-labelledby", `settings-category-${activePage.category}`);
     const panel = document.getElementById("settingsPagePanel");
+    const searchResultsTitle = _t("nav.searchResultsTitle", null, "Search results");
     if (searching) {
       panel.removeAttribute("aria-labelledby");
-      panel.setAttribute("aria-label", "Search results");
+      panel.setAttribute("aria-label", searchResultsTitle);
     } else {
       panel.removeAttribute("aria-label");
       panel.setAttribute("aria-labelledby", `settings-page-${activePage.id}`);
     }
-    document.getElementById("settingsPageTitle").textContent = searching ? "Search results" : activePage.label;
+    document.getElementById("settingsPageTitle").textContent = searching ? searchResultsTitle : activePage.label;
     document.getElementById("settingsPageDescription").textContent = searching
-      ? "Matching settings from every category. Clear the search or choose a tab to return."
+      ? _t(
+          "nav.searchResultsDescription",
+          null,
+          "Matching settings from every category. Clear the search or choose a tab to return.",
+        )
       : activePage.description;
     document.querySelectorAll("[data-page]").forEach((region) => {
       region.classList.toggle("is-focused-section", region.dataset.page === activePage.id);
@@ -336,7 +401,8 @@
         button.dataset.settingsTab = category.id;
         button.setAttribute("role", "tab");
         button.setAttribute("aria-controls", "settingsCategoryPanel");
-        button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[category.icon]}</svg><span>${category.label}</span>`;
+        button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[category.icon]}</svg><span></span>`;
+        button.querySelector("span").textContent = getCategoryLabel(category);
         button.addEventListener("click", () => navigate(category.id));
         group.appendChild(button);
 
@@ -396,6 +462,7 @@
     pages,
     navigate,
     refresh,
+    refreshLocale,
     setPageAvailable,
     get activePage() {
       return activePage;

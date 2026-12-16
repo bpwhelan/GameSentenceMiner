@@ -1,0 +1,26 @@
+{
+  "title": "OBS Studio",
+  "description": "Manage the portable OBS installed by GSM. Updates restart OBS and wait until recording and streaming have stopped.",
+  "unknown": "Not checked",
+  "custom": "GSM updates only its own portable OBS. GSM is using a custom OBS installation or connection.",
+  "unsupported": "Manage OBS through your system installer on macOS and Linux.",
+  "pinned": "GSM-approved version: {version}",
+  "target": "Latest stable version: {version}",
+  "automatic": "Automatically update OBS at startup",
+  "automaticHelp": "Off by default. Checks once at startup, follows GSM’s version policy, and defers while recording or streaming. No update reminders.",
+  "update": "Update OBS",
+  "updateTo": "Update to {version}",
+  "rollback": "Restore OBS {version}",
+  "backupHelp": "The previous OBS and its settings are kept for rollback. Restoring also restores those older settings and turns automatic OBS updates off.",
+  "progress": "OBS download progress",
+  "phase": {
+    "idle": "Ready",
+    "checking": "Checking OBS…",
+    "downloading": "Downloading and verifying OBS…",
+    "extracting": "Preparing OBS…",
+    "stopping": "Closing OBS cleanly…",
+    "installing": "Installing OBS…",
+    "validating": "Checking the updated OBS connection…",
+    "error": "OBS update failed"
+  }
+}

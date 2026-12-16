@@ -73,7 +73,6 @@ async fn dispatch(app: &AppHandle, action: &str) -> Result<(), String> {
         "scan" => intake.overlay_event(json!({"type":"native-overlay-command","action":"scan","manual":true,"source":"hotkey"})),
         "pause" => app.state::<GamePause>().request(app,"process_pause_hotkey","toggle")?,
         "screenshot" => {
-            use tauri_plugin_clipboard_manager::ClipboardExt;
             let keys=app.state::<Hotkeys>();
             let Ok(_guard)=keys.screenshot.try_lock() else {return Ok(())};
             let obs=app.state::<Obs>();
@@ -82,7 +81,7 @@ async fn dispatch(app: &AppHandle, action: &str) -> Result<(), String> {
             let app=app.clone();
             tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
                 let frame=tauri::image::Image::from_bytes(&bytes).map_err(|e|e.to_string())?;
-                app.clipboard().write_image(&frame).map_err(|e|e.to_string())?;
+                crate::clipboard::write_image(&frame)?;
                 if let Some(mining) = app.try_state::<Arc<MiningService>>() {
                     match mining.load_config() {
                         Ok(config) => {

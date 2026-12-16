@@ -10,7 +10,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 pub(crate) type Windows = native_dialog::Sessions<SetupWindow>;
 type Fields = Vec<(String, String)>;
@@ -121,9 +120,7 @@ pub(crate) async fn invoke(
         "recommendedAnki.title" => return native_dialog::title(app, label, value),
         "recommendedAnki.copy" => {
             let text = value.as_str().ok_or("Missing Yomitan field table")?;
-            app.clipboard()
-                .write_text(text)
-                .map_err(|e| e.to_string())?;
+            crate::clipboard::write_text(text)?;
             return Ok(Value::Null);
         }
         "recommendedAnki.close" => {
@@ -412,6 +409,7 @@ fn save_settings(
 }
 
 async fn download(preset: &Preset, directory: &Path) -> Result<PathBuf, String> {
+    gsm_packages::downloads::ensure_tls_provider();
     let client = Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(5))

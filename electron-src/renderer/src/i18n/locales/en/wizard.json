@@ -1,0 +1,58 @@
+{
+  "skip": "Skip Setup",
+  "back": "← Back",
+  "next": "Next →",
+  "getStarted": "Get Started →",
+  "welcome": {
+    "title": "Welcome to GameSentenceMiner! 🎮",
+    "description": "GSM helps you automatically create Anki flashcards from games you play. It captures text, audio, and screenshots to build high-quality cards for Language learning.",
+    "whatYouNeed": "What you'll need:",
+    "ankiLabel": "Anki",
+    "ankiWith": "with the",
+    "ankiConnect": "AnkiConnect",
+    "ankiAddonRunning": "add-on installed and running",
+    "textSourceLabel": "A text source",
+    "textSourceDesc": "— Agent, Textractor, or built-in OCR",
+    "obsLabel": "OBS Studio",
+    "obsDesc": "(optional) — for audio/video recording",
+    "hint": "This wizard will walk you through the basics. You can always change settings later."
+  },
+  "textSources": {
+    "title": "Text Input Sources 📝",
+    "description": "GSM needs a way to read text from your game. Here are the most common options:",
+    "agentTitle": "🔌 Agent (Recommended)",
+    "agentDesc": "Works with most Visual Novels. Connects automatically via websocket on port 9001.",
+    "agentLink": "Get Agent →",
+    "ocrTitle": "👁️ Built-in OCR",
+    "ocrDesc": "Use screen OCR for games where text hooking doesn't work. Configure in the OCR tab after setup.",
+    "clipboardTitle": "📋 Clipboard",
+    "clipboardDesc": "If your text source copies to clipboard, GSM can read from there automatically.",
+    "hint": "Websocket sources (Agent, Textractor, LunaTranslator) can be managed in Settings → General."
+  },
+  "connectivity": {
+    "title": "Connectivity Check 🔗",
+    "description": "Let's verify your external tools are reachable:",
+    "ankiLabel": "Anki (AnkiConnect)",
+    "checking": "Checking connection...",
+    "ankiConnected": "Connected! AnkiConnect is running.",
+    "ankiFailedPre": "Not reachable. Make sure Anki is open with the",
+    "ankiConnectAddon": "AnkiConnect add-on",
+    "ankiFailedPost": "installed.",
+    "obsLabel": "OBS Studio (WebSocket)",
+    "obsConnected": "Connected! OBS WebSocket server is running.",
+    "obsFailed": "Not reachable. OBS is optional — you can set it up later in Settings.",
+    "hint": "You can continue even if connections fail — configure them later in Settings."
+  },
+  "finish": {
+    "title": "You're All Set! 🎉",
+    "description": "GSM is ready to go. Here are some tips to get started:",
+    "tipHome": "Open the <strong>Home</strong> tab to see the current game text stream",
+    "tipGameSettings": "Use <strong>Game Automation</strong> to configure per-game automation",
+    "tipSettings": "Check the <strong>Settings</strong> tab for Anki, audio, and hotkey configuration",
+    "tipConsole": "The <strong>Console</strong> tab shows what GSM is doing behind the scenes",
+    "guidePre": "For detailed guides and troubleshooting, visit the",
+    "guideWikiLink": "GSM Wiki",
+    "guideOr": "or join the",
+    "guideDiscordLink": "Discord community"
+  }
+}

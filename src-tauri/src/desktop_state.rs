@@ -39,6 +39,7 @@ impl DesktopState {
         assets: Arc<Assets>,
         relaunch: Arc<Mutex<Option<Vec<String>>>>,
     ) -> Self {
+        gsm_packages::downloads::ensure_tls_provider();
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .user_agent("GameSentenceMiner")
@@ -310,7 +311,11 @@ pub fn focus_window(window: &WebviewWindow) -> Result<(), String> {
         crate::window_platform::apply(window, "focus", &Value::Null)?;
         let _ = window.set_focus();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::window_platform::apply(window, "focus", &Value::Null)?;
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         window.set_focus().map_err(|e| e.to_string())?;
     }

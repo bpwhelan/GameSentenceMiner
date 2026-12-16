@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
   <meta charset="UTF-8" />
-  <title>Push to Show Recommended</title>
+  <title data-i18n="manualMode.recTitle">Push to Show Recommended</title>
   <link rel="stylesheet" href="./components/manual-mode-card.css" />
   <style>
     * {
@@ -109,21 +109,30 @@
   <div class="container">
     <div class="header">
       <span class="icon">🖱️</span>
-      <h1>Push to Show Recommended</h1>
+      <h1 data-i18n="manualMode.recTitle">Push to Show Recommended</h1>
     </div>
 
     <div class="setting-group gsm-mm-card" id="manualModeCardMount"></div>
 
     <div class="footer">
-      <button type="button" class="btn" id="btn-dismiss">Don't show again for this game</button>
-      <button type="button" class="btn" id="btn-disable">Don't show again for any game</button>
-      <button type="button" class="btn btn-primary" id="btn-close">Done</button>
+      <button type="button" class="btn" id="btn-dismiss" data-i18n="manualMode.dismissGame">Don't show again for this game</button>
+      <button type="button" class="btn" id="btn-disable" data-i18n="manualMode.dismissAny">Don't show again for any game</button>
+      <button type="button" class="btn btn-primary" id="btn-close" data-i18n="manualMode.done">Done</button>
     </div>
   </div>
 
+  <script src="./locales/bundle.js"></script>
+  <script src="./i18n.js"></script>
   <script src="./components/manual-mode-card.js"></script>
   <script>
     const { ipcRenderer } = require("electron");
+
+    function _t(key, vars, fallback) {
+      const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
+      if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+      if (!vars) return fallback;
+      return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+    }
 
     let currentGame = "";
     let cardController = null;
@@ -131,15 +140,19 @@
     function mountCard({ initial = {}, runtimeState = {}, game = "" } = {}) {
       currentGame = game || "";
       const mount = document.getElementById("manualModeCardMount");
-      const intro =
+      const intro = _t(
+        "manualMode.recIntro",
+        null,
         "GSM noticed this game may be hiding the mouse cursor, which can make the automatic overlay awkward to use. " +
-        "Push to Show keeps the overlay hidden until you press your hotkey — you can enable and configure it below.";
+        "Push to Show keeps the overlay hidden until you press your hotkey — you can enable and configure it below."
+      );
 
       cardController = GSMManualModeCard.mount(mount, {
         initial,
         runtimeState,
         platform: window.gsmEnv?.platform || globalThis.process?.platform,
         intro,
+        introKey: "manualMode.recIntro",
         onChange: (key, value) => {
           // Reuse the existing settings persistence/reconfiguration path in main.js.
           ipcRenderer.send("setting-changed", { key, value });

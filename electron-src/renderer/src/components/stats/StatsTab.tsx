@@ -83,7 +83,7 @@ function WebStatsFrame({
           key={reloadKey}
           className="legacy-frame"
           src={ready}
-          title="stats"
+          title={t("app.tabs.stats")}
           allow="clipboard-read; clipboard-write"
           onLoad={() => setLoaded(true)}
         />

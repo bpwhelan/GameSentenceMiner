@@ -9,6 +9,7 @@ use std::{
 };
 
 fn files(root: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    println!("cargo:rerun-if-changed={}", root.display());
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -34,11 +35,11 @@ fn main() -> io::Result<()> {
     let epoch = env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<u64>().ok());
     for dir in ["static", "templates"] {
         let folder = root.join(dir);
-        println!("cargo:rerun-if-changed={}", folder.display());
         let mut inputs = Vec::new();
         files(&folder, &mut inputs)?;
         inputs.sort();
         for file in inputs {
+            println!("cargo:rerun-if-changed={}", file.display());
             let key = file
                 .strip_prefix(&folder)
                 .unwrap()
@@ -110,10 +111,13 @@ fn main() -> io::Result<()> {
                 }
             }
             let url = if dir == "templates" {
-                "/texthooker".into()
+                "/textfeed".into()
             } else {
                 format!("/static/{key}")
             };
+            if url == "/textfeed" {
+                assets.push_str("\"/texthooker\" | ");
+            }
             if url == "/static/favicon.ico" {
                 assets.push_str("\"/favicon.ico\" | ");
             }

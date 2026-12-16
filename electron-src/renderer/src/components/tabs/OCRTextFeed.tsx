@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocale, useTranslation } from "../../i18n";
+import { intlLocale, useLocale, useTranslation } from "../../i18n";
 import { onIpc } from "../../lib/ipc";
 import { useBufferedState } from "../../lib/useBufferedState";
 import { DEBUG_TEXT_HISTORY_LIMIT as HISTORY_LIMIT } from "../../lib/debugHistory";
@@ -80,7 +80,7 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
   const [lineMenu, setLineMenu] = useState<{ capture: Capture; anchor: HTMLButtonElement } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const closeMenu = useCallback(() => setLineMenu(null), []);
-  const timeLocale = locale === "ukr" ? "uk" : locale;
+  const timeLocale = intlLocale(locale);
 
   useEffect(() => { setLineMenu(null); }, [active, viewerTarget]);
   useEffect(() => {

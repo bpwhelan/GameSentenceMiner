@@ -1,0 +1,37 @@
+{
+  "buildFromText": "창 제목의 텍스트로 패턴 만들기",
+  "literalPlaceholder": "예: youtube",
+  "matchAnywhere": "부분 일치",
+  "matchExactly": "정확히 일치",
+  "startsWith": "시작 문자열",
+  "endsWith": "끝 문자열",
+  "title": "자동 장면 전환",
+  "description": "활성 게임 창에 따라 OBS 장면을 자동으로 전환합니다.",
+  "hook": {
+    "running": "활성 창 훅 실행 중",
+    "starting": "활성 창 훅 시작 중",
+    "failed": "활성 창 훅 사용 불가"
+  },
+  "collectionEnabled": "이 장면 모음에 자동 전환 활성화",
+  "migrationPending": "GSM이 OBS의 기존 자동 장면 전환기를 비활성화할 때까지 대기 중입니다. 충돌을 피하기 위해 자동 전환이 일시 중지되었습니다.",
+  "ruleEnabled": "해당 창이 활성화되면 이 장면으로 전환",
+  "titlePattern": "창 제목 정규 표현식",
+  "titlePatternPlaceholder": ".*게임 제목.*",
+  "executableName": "실행 파일 이름 (선택 사항)",
+  "executablePlaceholder": "game.exe",
+  "useCaptureSource": "캡처 소스 사용",
+  "testCurrent": "현재 창 테스트",
+  "save": "규칙 저장",
+  "remove": "규칙 제거",
+  "status": {
+    "loadFailed": "장면 전환 설정을 불러오지 못했습니다.",
+    "saveFailed": "장면 전환 규칙을 저장하지 못했습니다.",
+    "saved": "장면 전환 규칙이 저장되었습니다.",
+    "removed": "장면 전환 규칙이 제거되었습니다.",
+    "noCaptureSource": "이 장면에서 호환되는 캡처 소스를 찾지 못했습니다.",
+    "sourceLoaded": "현재 OBS 캡처 소스를 불러왔습니다.",
+    "noForeground": "아직 감지된 활성 창이 없습니다.",
+    "matchesForeground": "규칙이 현재 활성 창과 일치합니다.",
+    "noForegroundMatch": "규칙이 현재 활성 창과 일치하지 않습니다."
+  }
+}

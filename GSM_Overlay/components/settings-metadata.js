@@ -10,9 +10,17 @@
 (function (global) {
   "use strict";
 
+  const _t = (key, vars, fallback) => {
+    const i18n = global.GSMOverlayI18n;
+    if (i18n && typeof i18n.t === "function") return i18n.t(key, vars, fallback);
+    const template = fallback !== undefined ? fallback : key;
+    if (!vars || typeof template !== "string") return template;
+    return template.replace(/\{(\w+)\}/g, (_, k) => (vars[k] != null ? String(vars[k]) : `{${k}}`));
+  };
+
   // Keep only useful context. Straightforward titles do not need a second
   // explanation or a help icon; existing markup supplies the detailed help.
-  const GSM_SETTING_DESCRIPTIONS = {
+  const RAW_SETTING_DESCRIPTIONS = {
     // Visibility / capture indicators
     showReadyIndicator: "Show a small dot when the overlay is connected and ready to capture.",
     showTextIndicators:
@@ -31,6 +39,16 @@
     liveStatsFieldActiveReadingTime: "Show time spent actively reading this session.",
     liveStatsFieldRawReadingTime: "Show raw elapsed session time, including idle gaps.",
   };
+
+  const GSM_SETTING_DESCRIPTIONS = {};
+  Object.entries(RAW_SETTING_DESCRIPTIONS).forEach(([id, fallback]) => {
+    Object.defineProperty(GSM_SETTING_DESCRIPTIONS, id, {
+      enumerable: true,
+      get() {
+        return _t(`settingsMeta.descriptions.${id}`, null, fallback);
+      },
+    });
+  });
 
   // Matched case-insensitively against each group's heading (<h4>/<summary>) text.
   // Every label inside a matching group inherits these terms in the search index.
@@ -56,5 +74,6 @@
   };
 
   global.GSM_SETTING_DESCRIPTIONS = GSM_SETTING_DESCRIPTIONS;
+  global.GSM_SETTING_DESCRIPTIONS_EN = RAW_SETTING_DESCRIPTIONS;
   global.GSM_GROUP_KEYWORDS = GSM_GROUP_KEYWORDS;
 })(typeof window !== "undefined" ? window : globalThis);

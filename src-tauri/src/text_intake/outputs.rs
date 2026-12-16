@@ -2,7 +2,6 @@
 use gsm_intake::Record;
 use std::sync::Arc;
 use tauri::AppHandle;
-use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::sync::mpsc;
 
 pub(super) struct Output {
@@ -32,7 +31,7 @@ impl Output {
         };
         crate::desktop_log::emit_rust(Some(&self.app), "text-intake", "TEXT_RECEIVED", &message);
         if self.append && r.copy_to_clipboard && !r.text.is_empty() && r.stats_status != "skipped" {
-            if let Err(err) = self.app.clipboard().write_text(r.text.to_string()) {
+            if let Err(err) = crate::clipboard::write_text(r.text.as_ref()) {
                 crate::desktop_log::warn(
                     &self.app,
                     "text-intake",

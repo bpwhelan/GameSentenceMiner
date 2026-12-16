@@ -26,11 +26,15 @@ The desktop entry point is in `src-tauri/`. Edit backend features in the Rust wo
 - See `GSM_Overlay/HACHIDORI_BRIDGE.md` for the API, ownership, and validation commands.
 
 ## Localization (i18n)
-- All user-facing strings in Electron renderer components must use `t("key")` from `useTranslation()`. Never hardcode English text in JSX.
-- Locale files live in `electron-src/renderer/src/i18n/` (`en.json`, `ja.json`, `ukr.json`).
-- When adding new UI text, add the key to `en.json` first, then add translations to `ja.json` and `ukr.json`.
-- Use `{variable}` interpolation for dynamic values: `t("key", { name: value })`.
+- Supported locales are `en`, `ja`, `ukr`, `zh`, `ko`, and `es`. Whenever you add or change user-facing strings, update **all 6 locales** — never leave any locale out.
+- All user-facing strings in desktop React components must use `t("key")` from `useTranslation()` (or `useNamespace("ns")` for strict namespace-scoped typing). Never hardcode English text in JSX.
+- Renderer locale files live in per-namespace JSON files under `electron-src/renderer/src/i18n/locales/<locale>/<namespace>.json` (new namespaces must also be exported in `electron-src/renderer/src/i18n/en.ts`).
+- Mining field translations live in `resources/locales/{en_us,ja_jp,ukr_ua,zh_cn,ko_kr,es_es}.json`.
+- Native Tauri tray and menu translations live in `src-tauri/locales/{en,ja,ukr,zh,ko,es}.json`.
+- GSM Overlay translations live in `GSM_Overlay/locales/{en,ja,ukr,zh,ko,es}.json`; run `npm run sync:overlay-i18n` after editing them to regenerate `GSM_Overlay/locales/bundle.js`.
+- Use `{variable}` interpolation for dynamic values (`t("key", { name: value })`) and `intlLocale(locale)` from `i18n` for `Intl` / `.toLocaleString()` formatting.
 - For module-scope constants (outside React components), store i18n key strings in a `labelKey` field or key-map object, then translate at render time with `t(item.labelKey)`.
+- Run `npm run i18n:check` (and `npm run test:ts` / `npm run test:desktop`) to verify full key parity, placeholder parity, and static key references across all 6 locales.
 - See `docs/LOCALIZATION.md` for the full guide, key naming conventions, and code patterns.
 
 ## Tooltips & UI Guidelines

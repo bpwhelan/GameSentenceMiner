@@ -1,0 +1,9 @@
+{
+  "title": "OBSシーンを選択",
+  "description": "この前面ウィンドウは複数のシーンに一致します。",
+  "windowTitle": "ウィンドウタイトル",
+  "executable": "実行ファイル",
+  "untitled": "無題のウィンドウ",
+  "unavailable": "利用不可",
+  "cancel": "キャンセル"
+}
