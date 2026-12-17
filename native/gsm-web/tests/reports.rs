@@ -675,6 +675,21 @@ fn dashboard_pages_and_reports_run_without_a_python_upstream() {
         asset("/texthooker").unwrap().bytes,
         asset("/textfeed").unwrap().bytes
     );
+    let textfeed_html = std::str::from_utf8(asset("/textfeed").unwrap().bytes).unwrap();
+    assert!(textfeed_html.contains("rel=\"manifest\"") && textfeed_html.contains("/site.webmanifest"));
+    let manifest_asset = asset("/site.webmanifest").unwrap();
+    assert_eq!(manifest_asset.content_type, "application/manifest+json");
+    assert_eq!(
+        manifest_asset.bytes,
+        asset("/static/site.webmanifest").unwrap().bytes
+    );
+    let manifest: serde_json::Value = serde_json::from_slice(manifest_asset.bytes).unwrap();
+    assert_eq!(manifest["display"], "standalone");
+    assert_eq!(manifest["scope"], "/");
+    assert_eq!(manifest["start_url"], "/textfeed");
+    for icon in manifest["icons"].as_array().unwrap() {
+        assert!(asset(icon["src"].as_str().unwrap()).is_some());
+    }
     assert!(asset("/static/js/shared.js").unwrap().gzip.is_some());
     assert!(asset("/static/../templates/stats.html").is_none());
     assert!(Route::parse("/api/game/a%2fb/kanji-grid").is_none());
