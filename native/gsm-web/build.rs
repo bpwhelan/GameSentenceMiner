@@ -121,6 +121,9 @@ fn main() -> io::Result<()> {
             if url == "/static/favicon.ico" {
                 assets.push_str("\"/favicon.ico\" | ");
             }
+            if url == "/static/site.webmanifest" {
+                assets.push_str("\"/site.webmanifest\" | ");
+            }
             writeln!(assets, "{url:?} => Asset{{ bytes:include_bytes!({path:?}), gzip:{compressed}, content_type:{mime:?}, modified:{modified}, etag:{:?}, gzip_etag:{:?} }},",format!("\"{hash}\""), format!("\"{gzip_hash}\"")).unwrap();
         }
     }
