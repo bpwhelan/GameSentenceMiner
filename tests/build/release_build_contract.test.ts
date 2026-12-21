@@ -72,7 +72,7 @@ describe('coordinated native release',()=>{
         expect(native.jobs.build.permissions.contents).toBe('read');
         expect(native.jobs.build.steps).toContainEqual(expect.objectContaining({
             if: 'inputs.portable_preview',
-            uses: 'actions/upload-artifact@v4',
+            uses: 'actions/upload-artifact@v7',
             with: expect.objectContaining({path: 'dist/native-preview/*.zip'}),
         }));
         expect(native.jobs.units.if).toBe('inputs.publish && !inputs.skip_units');
@@ -101,7 +101,7 @@ describe('coordinated native release',()=>{
         expect(mac.on.workflow_dispatch.inputs.platform.options).toEqual(['macos','darwin-arm64','darwin-x64']);
         expect(mac.jobs.smoke).toMatchObject({needs:'build',uses:'./.github/workflows/desktop_smoke.yml'});
         expect(smoke.jobs.smoke.steps).toContainEqual(expect.objectContaining({
-            uses: 'actions/download-artifact@v4',
+            uses: 'actions/download-artifact@v8',
             with: expect.objectContaining({'run-id': '${{ inputs.run_id }}'}),
         }));
         const checks = workflow('desktop_verify.yml').jobs.test;
@@ -139,7 +139,7 @@ describe('coordinated native release',()=>{
     it('exercises the final Windows installer immediately after the Windows build uploads it',()=>{
         const steps = native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string;with?:{name?:string}}>;
         const uploadIdx = steps.findIndex(
-            step => step.uses === 'actions/upload-artifact@v4' && step.with?.name === 'native-release-${{ matrix.platform }}',
+            step => step.uses === 'actions/upload-artifact@v7' && step.with?.name === 'native-release-${{ matrix.platform }}',
         );
         const prepareIdx = steps.findIndex(step => step.run?.includes('scripts/windows-handoff-test/prepare.ps1'));
         const exerciseIdx = steps.findIndex(step => step.run?.includes('scripts/windows-handoff-test/exercise.mjs'));

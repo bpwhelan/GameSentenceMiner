@@ -1523,6 +1523,7 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
             return Ok(json!({"reader":reader, "id":extension.id, "filesystemBackend":summary["filesystemBackend"]}));
         }
     }
+    #[cfg(windows)]
     let mut expected_staged_id = None;
     if matches!(phase.as_str(), "overlay-move-import" | "overlay-move-reopen") {
         let old_stage = profile_path.join("native-dictionaries/extensions/yomitan");
@@ -1540,7 +1541,10 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
             gsm_packages::overlay_directory::copy_profile(&profile_path, &overlay)?;
             profile_path = overlay;
         }
-        expected_staged_id = Some(id);
+        #[cfg(windows)]
+        {
+            expected_staged_id = Some(id);
+        }
     }
     std::env::set_var("GSM_OVERLAY_DATA_PATH", &profile_path);
 
@@ -2701,6 +2705,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
             "closed",
             "active",
         ] {
+            #[cfg(windows)]
             let previous_samples = evaluate_raw(app, &main_win, "window.__gsmNativePointerSamples").await?;
             let _ = host.present_session(app, &json!({
                 "scene":"Guide game", "available": !matches!(state, "closed" | "minimized"),

@@ -357,7 +357,7 @@ pub fn find_any_primary_pid_by_exes(exe_names: &[&str]) -> Option<(u32, String)>
             .map(|c| c.trim().to_owned())
             .unwrap_or_default();
         let comm_lower = comm.to_ascii_lowercase();
-        let mut cmdline_cache: Option<String> = None;
+        let mut cmdline_cache: Option<Vec<String>> = None;
 
         for (idx, (target_raw, target)) in targets.iter().enumerate() {
             if target.is_empty() {

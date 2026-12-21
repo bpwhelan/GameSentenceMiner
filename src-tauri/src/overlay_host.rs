@@ -4653,11 +4653,11 @@ impl OverlayHost {
                 return false;
             }
         }
+        #[cfg(windows)]
         if let (Some(info), Some(win)) = (
             native_info.as_ref(),
             app.get_webview_window(OVERLAY_MAIN_LABEL),
         ) {
-            #[cfg(windows)]
             if source_focused(info)
                 && win
                     .hwnd()
@@ -4668,11 +4668,11 @@ impl OverlayHost {
                 let _ = window_platform::apply(&win, "moveTop", &Value::Null);
             }
         }
+        #[cfg(windows)]
         if let (Some(info), Some(guide_win)) = (
             native_info.as_ref(),
             app.get_webview_window(OVERLAY_VN_GUIDE_LABEL),
         ) {
-            #[cfg(windows)]
             if guide_win.is_visible().unwrap_or(false)
                 && source_focused(info)
                 && guide_win

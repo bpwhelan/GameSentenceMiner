@@ -157,6 +157,7 @@ fn rotate_log_file(file_path: &Path, backup_count: usize) {
     }
 }
 
+#[cfg(test)]
 fn append_file_line(log_file: &Path, line: &str) {
     if let Ok(meta) = fs::metadata(log_file) {
         if meta.len() >= MAX_LOG_BYTES {

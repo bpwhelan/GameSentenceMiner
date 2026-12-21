@@ -5,7 +5,9 @@
 //! and `CreateToolhelp32Snapshot`, eliminating ~200-400 ms per check and any
 //! PowerShell process spawn.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(windows)]
+use serde_json::json;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -821,6 +823,7 @@ fn is_trusted_desktop_hub_or_desktop(label: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::time::Instant;
 
     #[test]

@@ -1,5 +1,6 @@
 //! Minimal single-stream ISO/IEC 13818-1 MPEG-TS packetizer for H.264 Annex-B frames.
 //! Used when direct GPU NVENC falls back to H.264 (e.g., GTX 10/16 and RTX 20/30).
+#![cfg_attr(not(any(windows, test)), allow(dead_code))]
 
 const TS_PACKET_SIZE: usize = 188;
 const PAT_PID: u16 = 0x0000;

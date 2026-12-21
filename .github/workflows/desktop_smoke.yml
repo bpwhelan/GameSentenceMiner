@@ -70,7 +70,7 @@ jobs:
           path: source
           ref: ${{ needs.select.outputs.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
@@ -143,7 +143,7 @@ jobs:
           fi
       - name: Preserve macOS crash reports
         if: failure() && runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-crashes-${{ matrix.platform }}
           path: ~/Library/Logs/DiagnosticReports/*.ips

@@ -4,8 +4,8 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  root: path.resolve(__dirname),
-  publicDir: path.resolve(__dirname, "public"),
+  root: path.resolve(import.meta.dirname),
+  publicDir: path.resolve(import.meta.dirname, "public"),
   plugins: [react(), tailwindcss()],
   base: "./",
   server: {
@@ -14,7 +14,8 @@ export default defineConfig({
     strictPort: true
   },
   build: {
-    outDir: path.resolve(__dirname, "../../dist/renderer"),
-    emptyOutDir: true
+    outDir: path.resolve(import.meta.dirname, "../../dist/renderer"),
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 1000
   }
 });

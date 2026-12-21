@@ -297,7 +297,7 @@ impl UpdateManager {
             };
 
             let url = tauri::Url::parse(&endpoint).map_err(|e| e.to_string())?;
-            let mut builder = app
+            let builder = app
                 .updater_builder()
                 .endpoints(vec![url])
                 .map_err(|e| e.to_string())?
@@ -306,13 +306,15 @@ impl UpdateManager {
                 .version_comparator(|_, _| true);
 
             #[cfg(debug_assertions)]
-            if let Some(pubkey) = std::env::var("GSM_DEV_UPDATE_PUBKEY")
+            let builder = if let Some(pubkey) = std::env::var("GSM_DEV_UPDATE_PUBKEY")
                 .ok()
                 .map(|v| v.trim().to_owned())
                 .filter(|v| !v.is_empty())
             {
-                builder = builder.pubkey(pubkey);
-            }
+                builder.pubkey(pubkey)
+            } else {
+                builder
+            };
 
             let updater = builder.build().map_err(|e| e.to_string())?;
 
@@ -1071,6 +1073,7 @@ pub fn tray_update_menu_label(app: &tauri::AppHandle) -> String {
     tray_update_menu_label_for_status_in_locale(&status, locale)
 }
 
+#[cfg(test)]
 pub fn tray_update_menu_label_for_status(status: &AppUpdateStatus) -> String {
     tray_update_menu_label_for_status_in_locale(status, "en")
 }

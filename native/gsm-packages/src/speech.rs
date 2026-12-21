@@ -221,13 +221,9 @@ pub fn embedded(
             .flat_map(|base| roots(&base))
             .collect::<Vec<_>>()
     };
-    let mut selected = search(model_paths).iter().find_map(|p| model(p, locale));
-    if selected.is_none() {
-        #[cfg(windows)]
-        {
-            selected = installed_model(locale);
-        }
-    }
+    let selected = search(model_paths).iter().find_map(|p| model(p, locale));
+    #[cfg(windows)]
+    let selected = selected.or_else(|| installed_model(locale));
     let model = selected.ok_or_else(|| {
         fallback_error.unwrap_or_else(|| format!("No Windows speech model found for {locale}"))
     })?;

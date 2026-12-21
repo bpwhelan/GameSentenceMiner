@@ -358,6 +358,15 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
     }
 }
 
+#[cfg(not(windows))]
+fn image_hash(dimensions: (u32, u32), pixels: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    dimensions.hash(&mut hash);
+    pixels.hash(&mut hash);
+    hash.finish()
+}
+
 fn wait_for_input(shared: &Shared, listen: bool, received_input: bool) {
     // A moving controller can send hundreds of axis messages per second even
     // when OCR's gamepad bindings are disabled. Drain queued messages promptly;

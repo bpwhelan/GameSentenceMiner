@@ -69,6 +69,7 @@ impl TrayVisualState {
         crate::i18n::t(self.tooltip_key())
     }
 
+    #[cfg(test)]
     pub fn tooltip(self) -> &'static str {
         match self {
             Self::Recording {

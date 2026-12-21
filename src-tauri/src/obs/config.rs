@@ -16,6 +16,7 @@ pub struct Paths {
 /// Resolve a Homebrew/shell wrapper script (such as `/opt/homebrew/bin/obs`)
 /// to its `OBS.app/Contents/MacOS/OBS` target so GSM launches and tracks the
 /// real Mach-O executable directly instead of a `/bin/sh` shim.
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn parse_macos_shell_exec_target(script: &str) -> Option<PathBuf> {
     if !script.starts_with("#!") {
         return None;

@@ -252,6 +252,8 @@ pub fn capture_shared(
     background: bool,
     state: &mut Capture,
 ) -> Result<SharedCapture, String> {
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = state;
     #[cfg(target_os = "linux")]
     if !background {
         if let Some(id) = config["target_id"].as_u64() {
