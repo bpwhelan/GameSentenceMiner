@@ -39,6 +39,93 @@ test('includeSource excludes Node runtime, JS backend, build caches, sourcemaps,
   assert.equal(includeSource('GSM_Overlay/out/gsm_overlay-win32-x64/gsm_overlay.exe'), false);
 });
 
+test('excludes unused legacy resources, duplicate icon copies, and overlay developer docs while keeping runtime assets', () => {
+  for (const excluded of [
+    'resources/assets/old icon',
+    'resources/assets/old icon/icon.png',
+    'electron-src/assets/old icon/icon.png',
+    'assets/old icon/icon.png',
+    'resources/assets/qt_themes.json',
+    'resources/assets/anki_confirmation_example.png',
+    'resources/assets/pickaxe.png',
+    'resources/assets/icon.png',
+    'resources/assets/icon32.png',
+    'resources/assets/icon64.png',
+    'resources/assets/icon128.png',
+    'resources/assets/icon256.png',
+    'resources/assets/icon512.png',
+    'electron-src/assets/icon.png',
+    'electron-src/assets/icon512.png',
+    'assets/icon.png',
+    'assets/icon256.png',
+    'assets/star-history.svg',
+    'assets/original.ico',
+    'electron-src/assets/original.ico',
+    'assets/gsm-paused-test.ico',
+    'electron-src/assets/gsm-paused-test.ico',
+    'GSM_Overlay/README.md',
+    'GSM_Overlay/HACHIDORI_BRIDGE.md',
+    'GSM_Overlay/JITEN_REQUESTS.md',
+    'GSM_Overlay/OWOTAN.md',
+    'GSM_Overlay/yomitan_update_instructions.md',
+    'GSM_Overlay/yomitan_update_prompt.md',
+    'GSM_Overlay/Node.gitignore',
+    'GSM_Overlay/integrations/hachidori',
+    'GSM_Overlay/integrations/hachidori/bridge.js',
+    'GSM_Overlay/locales/en.json',
+    'GSM_Overlay/locales/ja.json',
+  ]) {
+    assert.equal(includeSource(excluded), false, excluded);
+  }
+
+  for (const included of [
+    'assets/gsm.png',
+    'assets/gsm.ico',
+    'electron-src/assets/gsm.png',
+    'electron-src/assets/gsm-loading.png',
+    'electron-src/assets/gsm-ready.ico',
+    'electron-src/assets/gsm-paused.ico',
+    'electron-src/assets/gsm-recording.png',
+    'resources/assets/obs-release-policy.json',
+    'resources/assets/fireredvad/fireredvad_vad.onnx',
+    'resources/assets/silero/silero_vad_v6.onnx',
+    'GSM_Overlay/overlay.ico',
+    'GSM_Overlay/overlay-24.png',
+    'GSM_Overlay/locales/bundle.js',
+    'GSM_Overlay/third_party/jiten-parser/README.md',
+    'GSM_Overlay/hachidori/gsm/bridge.js',
+    'GSM_Overlay/hachidori/assets/ATTRIBUTION.md',
+    'GSM_Overlay/yomitan/images/icon32.png',
+  ]) {
+    assert.equal(includeSource(included), true, included);
+  }
+});
+
+test('auditNativePackage rejects leaked legacy resources and duplicate icons in staged output', async t => {
+  for (const leaked of [
+    'resources/assets/old icon/icon.png',
+    'resources/assets/qt_themes.json',
+    'resources/assets/pickaxe.png',
+    'assets/icon.png',
+    'assets/star-history.svg',
+    'assets/gsm-paused-test.ico',
+    'assets/original.ico',
+    'GSM_Overlay/README.md',
+    'GSM_Overlay/locales/en.json',
+  ]) {
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-pkg-legacy-'));
+    t.after(() => fs.rm(temp, { recursive: true, force: true }));
+    const target = path.join(temp, leaked);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, 'leaked');
+    await assert.rejects(
+      () => auditNativePackage(temp, { platform: 'win32', arch: 'x64' }),
+      /Forbidden artifact/,
+      leaked,
+    );
+  }
+});
+
 test('excludes MeCab and runtime Sudachi dictionaries on every platform', () => {
   for (const platform of ['win32', 'linux', 'darwin']) {
     for (const file of ['sys.dic', 'user_dic.dic', 'matrix.bin', 'mecab.exe', 'libmecab.dll', 'mecab.lin', 'libmecab.so.1', 'mecab.mac', 'libmecab.2.dylib']) {

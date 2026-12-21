@@ -65,9 +65,14 @@ export function includeSource(relative, platform = process.platform) {
   if (name === 'electron-src/assets/python' || name.startsWith('electron-src/assets/python/')) return false;
   if (['pyproject.toml', 'uv.lock', '.python-version'].includes(name) || name.endsWith('.whl')) return false;
   if (/^(?:electron-src\/)?assets\/qt(?:\/|$)/.test(name)) return false;
+  if (/^(?:(?:electron-src|resources)\/)?assets\/old icon(?:\/|$)/.test(name)) return false;
+  if (/^(?:(?:electron-src|resources)\/)?assets\/icon(?:32|64|128|256|512)?\.png$/.test(name)) return false;
+  if (/^resources\/assets\/(?:qt_themes\.json|anki_confirmation_example\.png|pickaxe\.png)$/.test(name)) return false;
+  if (/^(?:electron-src\/)?assets\/(?:star-history\.svg|original\.ico|gsm-paused-test\.ico)$/.test(name)) return false;
   if (name === 'assets/scripts/legacy_dictionary_export.py' || name.startsWith('assets/scripts/vendor/chromium-reader') || name.startsWith('assets/scripts/vendor/simple-snappy')) return false;
   if (name === 'GSM_Overlay/window.js') return false;
-  if (/^GSM_Overlay\/integrations\/(?:yomitan|owotan|jiten-reader)(?:\/|$)/.test(name)) return false;
+  if (/^GSM_Overlay\/integrations\/(?:yomitan|owotan|jiten-reader|hachidori)(?:\/|$)/.test(name)) return false;
+  if (/^GSM_Overlay\/(?:[^/]+\.md|Node\.gitignore|locales\/[^/]+\.json)$/i.test(name)) return false;
   if (name.endsWith('/mecab_bridge.py') || /(?:^|\/)system_(?:small|core|full)\.dic$/.test(name)) return false;
   return true;
 }
