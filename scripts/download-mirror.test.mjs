@@ -10,9 +10,12 @@ import {
   R2_RELEASES_SUBPATH,
   catalogObjectKey,
   collectReleaseDirPlan,
+  createR2Backend,
   loadAllManifestEntries,
   mirrorObjectKey,
   mirrorSources,
+  r2OriginObjectPath,
+  resolveR2Credentials,
   runMirrorSync,
   sha256Hex,
 } from './download-mirror.mjs';
@@ -872,4 +875,77 @@ test('chunks large GitHub upload batches cleanly according to GITHUB_UPLOAD_CHUN
     github.uploadBatches.map(batch => batch.length),
     [GITHUB_UPLOAD_CHUNK_SIZE, 3],
   );
+});
+
+test('reads r2.gamesentenceminer.com origins via authenticated R2 API instead of public HTTP', async t => {
+  assert.equal(
+    r2OriginObjectPath('https://r2.gamesentenceminer.com/screenai/screen-ai-windows-amd64.zip'),
+    'screenai/screen-ai-windows-amd64.zip',
+  );
+  assert.equal(r2OriginObjectPath('https://r2.gamesentenceminer.com/oneocr.zip'), 'oneocr.zip');
+  assert.equal(r2OriginObjectPath('https://github.com/org/repo/releases/download/v1/a.zip'), null);
+  assert.equal(r2OriginObjectPath('https://r2.gamesentenceminer.com/../secret'), null);
+
+  const screenAiBytes = Buffer.from('authenticated-r2-screenai-zip');
+  const origin = 'https://r2.gamesentenceminer.com/screenai/screen-ai-windows-amd64.zip';
+  const key = mirrorObjectKey(origin);
+  const repoRoot = await createMiniRepo(t, {
+    externalAssets: [
+      {
+        id: 'ocr/screenai-windows-amd64',
+        category: 'runtime',
+        origin,
+        sha256: null,
+        sourceFile: 'native/gsm-overlay/src/models.rs',
+      },
+    ],
+  });
+
+  const r2 = createInMemoryR2({'screenai/screen-ai-windows-amd64.zip': screenAiBytes});
+  const github = createInMemoryGitHub();
+  let publicFetchCalls = 0;
+  const blockingFetch = async url => {
+    publicFetchCalls += 1;
+    return {ok: false, status: 403, headers: new Map(), body: null, url};
+  };
+
+  const report = await runMirrorSync({
+    repoRoot,
+    publish: true,
+    r2,
+    github,
+    fetchFn: blockingFetch,
+  });
+
+  assert.equal(publicFetchCalls, 0);
+  assert.deepEqual(report.contentAddressed.uploadedR2, [key]);
+  assert.deepEqual(report.contentAddressed.uploadedGitHub, [key]);
+  assert.deepEqual(r2.store.get(`${R2_DOWNLOADS_SUBPATH}/${key}`), screenAiBytes);
+  assert.deepEqual(github.state.get(ASSETS_RELEASE_TAG).assets.get(key).bytes, screenAiBytes);
+});
+
+test('createR2Backend passes --s3-no-head and RCLONE_CONFIG_GSMR2_NO_CHECK_BUCKET for R2 compatibility', async () => {
+  const token = 'test-r2-token-value';
+  const fakeFetch = async () => ({
+    json: async () => ({result: {status: 'active', id: '0123456789abcdef0123456789abcdef'}}),
+  });
+  const env = await resolveR2Credentials(token, {fetchFn: fakeFetch});
+  assert.equal(env.RCLONE_CONFIG_GSMR2_NO_CHECK_BUCKET, 'true');
+  assert.equal(env.R2_STORAGE, undefined);
+
+  const calls = [];
+  const backend = await createR2Backend({
+    token,
+    fetchFn: fakeFetch,
+    execFileSyncFn: (cmd, args) => {
+      calls.push({cmd, args});
+      return '';
+    },
+  });
+  await backend.uploadObject('/tmp/test.bin', 'downloads/v1/test.bin', {immutable: true});
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, 'rclone');
+  assert.ok(calls[0].args.includes('--s3-no-head'));
+  assert.ok(calls[0].args.includes('--s3-no-check-bucket'));
+  assert.ok(calls[0].args.includes('--immutable'));
 });

@@ -131,6 +131,44 @@ export function mirrorSources(origin, expected) {
   return [r2, github, origin];
 }
 
+/**
+ * If `origin` points to GSM's own public Cloudflare R2 domain, returns the
+ * bucket-relative object key so CI can fetch it via authenticated S3 API
+ * (avoiding public WAF/bot 403s on datacenter runner IPs).
+ */
+export function r2OriginObjectPath(origin) {
+  if (!origin) return null;
+  let url;
+  let base;
+  try {
+    url = new URL(origin);
+    base = new URL(R2_PUBLIC_BASE);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== base.protocol || url.hostname !== base.hostname || url.search) {
+    return null;
+  }
+  if (/(?:^|\/)\.\.(?:\/|$)|\\/.test(origin.slice(R2_PUBLIC_BASE.length))) {
+    return null;
+  }
+  let objectPath;
+  try {
+    objectPath = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  } catch {
+    return null;
+  }
+  if (
+    !objectPath ||
+    objectPath.endsWith('/') ||
+    objectPath.includes('\\') ||
+    objectPath.split('/').some(seg => !seg || seg === '.' || seg === '..')
+  ) {
+    return null;
+  }
+  return objectPath;
+}
+
 export function escapeGhGlob(name) {
   return String(name).replace(/[\\*?[\]]/g, '\\$&');
 }
@@ -648,6 +686,7 @@ export async function resolveR2Credentials(
           RCLONE_CONFIG_GSMR2_SECRET_ACCESS_KEY: sha256Hex(token),
           RCLONE_CONFIG_GSMR2_ENDPOINT: `https://${accountId}.r2.cloudflarestorage.com`,
           RCLONE_CONFIG_GSMR2_REGION: 'auto',
+          RCLONE_CONFIG_GSMR2_NO_CHECK_BUCKET: 'true',
         };
         delete env.R2_STORAGE;
         return env;
@@ -727,7 +766,7 @@ export async function createR2Backend({
     },
     async uploadObject(localFile, remotePath, {immutable = true} = {}) {
       const target = `${bucketRemote}/${remotePath}`;
-      const args = ['copyto', localFile, target, '--checksum'];
+      const args = ['copyto', localFile, target, '--checksum', '--s3-no-head'];
       if (immutable) {
         args.push('--immutable');
       } else {
@@ -1254,12 +1293,30 @@ export async function runMirrorSync({
           sourcePath = stagedPath;
           stats = await fileStatsAndHash(stagedPath);
         } else if (item.origin) {
-          stats = await fetchToFile(item.origin, stagedPath, {
-            fetchFn,
-            maxBytes: maxGithubAssetBytes,
-          });
-          tempCreated = true;
-          sourcePath = stagedPath;
+          const ownR2Path = r2 ? r2OriginObjectPath(item.origin) : null;
+          if (ownR2Path) {
+            try {
+              await r2.downloadObject(ownR2Path, stagedPath);
+              tempCreated = true;
+              sourcePath = stagedPath;
+              stats = await fileStatsAndHash(stagedPath);
+            } catch {
+              await fs.rm(stagedPath, {force: true}).catch(() => {});
+              stats = await fetchToFile(item.origin, stagedPath, {
+                fetchFn,
+                maxBytes: maxGithubAssetBytes,
+              });
+              tempCreated = true;
+              sourcePath = stagedPath;
+            }
+          } else {
+            stats = await fetchToFile(item.origin, stagedPath, {
+              fetchFn,
+              maxBytes: maxGithubAssetBytes,
+            });
+            tempCreated = true;
+            sourcePath = stagedPath;
+          }
         } else {
           throw Error(`No available source to stage ${item.id} (${item.key})`);
         }

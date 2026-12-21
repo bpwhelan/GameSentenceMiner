@@ -78,8 +78,14 @@ jobs:
       - name: Install rclone
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y rclone
+          set -euo pipefail
+          rclone_deb="$RUNNER_TEMP/rclone-v1.76.1-linux-amd64.deb"
+          curl --fail --silent --show-error --location --retry 3 -o "$rclone_deb" \
+            https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.deb
+          echo "4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108  $rclone_deb" | sha256sum -c -
+          sudo dpkg -i "$rclone_deb"
+          rm -f "$rclone_deb"
+          rclone version
       - name: Mirror and reconcile artifacts across GitHub and Cloudflare R2
         shell: bash
         env:
