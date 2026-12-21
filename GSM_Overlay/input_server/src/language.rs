@@ -1,38 +1,60 @@
-use gsm_sudachi::{LanguageService, PipeReply, PipeRequest, Request, REPLY_PREFIX, REQUEST_PREFIX};
+use gsm_sudachi::{LanguageService, Request};
+#[cfg(feature = "standalone")]
+use gsm_sudachi::{PipeReply, PipeRequest, REPLY_PREFIX, REQUEST_PREFIX};
 use serde_json::Value;
+#[cfg(feature = "standalone")]
 use std::collections::HashMap;
+#[cfg(feature = "standalone")]
 use std::io::{BufRead, Write};
+#[cfg(feature = "standalone")]
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(feature = "standalone")]
+use std::sync::Mutex;
+#[cfg(feature = "standalone")]
 use tokio::sync::oneshot;
 
 pub enum Language {
+    /// Owned by a standalone CLI `gsm_overlay_server` process; released when
+    /// no WebSocket client leases the `sudachi` feature.
+    #[cfg(feature = "standalone")]
     Standalone(Arc<LanguageService>),
+    /// Shared in-process with `gsm-desktop`, which owns its idle lifecycle.
+    Shared(Arc<LanguageService>),
+    /// Pipe-proxied to a parent desktop process (standalone CLI with `GSM_DESKTOP_SUDACHI_PIPE=1`).
+    #[cfg(feature = "standalone")]
     Desktop(DesktopLanguage),
 }
 
 impl Language {
     pub async fn execute(&self, request: Request) -> Result<Value, String> {
         match self {
+            #[cfg(feature = "standalone")]
             Self::Standalone(service) => service.execute(request).await,
+            Self::Shared(service) => service.execute(request).await,
+            #[cfg(feature = "standalone")]
             Self::Desktop(desktop) => desktop.execute(request).await,
         }
     }
 
     pub async fn release_standalone(&self) {
+        #[cfg(feature = "standalone")]
         if let Self::Standalone(service) = self {
             service.release().await;
         }
     }
 }
 
+#[cfg(feature = "standalone")]
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
 
+#[cfg(feature = "standalone")]
 pub struct DesktopLanguage {
     pending: Arc<Mutex<Option<Pending>>>,
     next_id: AtomicU64,
 }
 
+#[cfg(feature = "standalone")]
 impl DesktopLanguage {
     pub fn start() -> (Self, oneshot::Receiver<()>) {
         let pending = Arc::new(Mutex::new(Some(Pending::new())));

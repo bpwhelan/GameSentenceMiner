@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {createDictionaryFixture, seedDictionaryGame} from './dictionary-fixture.mjs';
-import {nativeExecutable, nativeTargetDirectory} from './native-paths.mjs';
+import {nativeExecutable} from './native-paths.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const packagedRoot = process.env.GSM_SMOKE_APP_DIR;
@@ -53,29 +53,6 @@ for(const mode of targets) {
   const appRoot = isolated ? path.join(profile, 'app') : resources;
   if (isolated) {
     await fs.cp(process.env.GSM_SMOKE_RENDERER_DIR || path.join(resources, 'dist', 'renderer'), path.join(appRoot, 'dist', 'renderer'), {recursive: true});
-    // A raw cargo binary has no sibling input helper. Stage the built native
-    // helper alone so the isolated wizard can exercise real dictionary setup.
-    const helper = process.platform === 'win32' ? 'gsm_overlay_server.exe' : 'gsm_overlay_server';
-    const sibling = path.join(path.dirname(executable), helper);
-    const hasSibling = (await fs.stat(sibling).catch(() => null))?.isFile();
-    if (pythonless || !hasSibling) {
-      const relative = 'GSM_Overlay/input_server/target/release';
-      let source = sibling;
-      if (packagedRoot && !hasSibling) {
-        source = path.join(packagedRoot, 'GSM_Overlay', helper);
-      } else if (!hasSibling) {
-        const inputTarget = await nativeTargetDirectory({manifest: 'GSM_Overlay/input_server/Cargo.toml'});
-        const configured = path.join(inputTarget, 'release', helper);
-        source = (await fs.stat(configured).catch(() => null))?.isFile()
-          ? configured
-          : path.join(root, relative, helper);
-      }
-      const development = path.join(appRoot, relative, helper);
-      const packaged = path.join(appRoot, 'GSM_Overlay', helper);
-      await fs.mkdir(path.dirname(development), {recursive: true});
-      await fs.copyFile(source, development);
-      await fs.link(development, packaged).catch(() => fs.copyFile(source, packaged));
-    }
   }
   let reviewedSentence = '本を読む';
   const animationWrites = [];

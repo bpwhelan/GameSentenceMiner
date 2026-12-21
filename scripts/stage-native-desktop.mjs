@@ -80,22 +80,6 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   await fs.mkdir(path.join(destination,'native'),{recursive:true});
   await fs.writeFile(path.join(destination,'native/agent-runtime.json'),JSON.stringify(manifest,null,2));
   if (portablePreview) await copy(archive, path.join(destination, 'native/agent-runtime.zip'));
-  const server=process.platform==='win32'?'gsm_overlay_server.exe':'gsm_overlay_server';
-  let serverSource=process.env.GSM_PREBUILT_INPUT_SERVER?path.resolve(process.env.GSM_PREBUILT_INPUT_SERVER):null;
-  if(serverSource) {
-    await fs.access(serverSource);
-  } else {
-    const inputTarget=await nativeTargetDirectory({manifest:'GSM_Overlay/input_server/Cargo.toml'});
-    const serverCandidates=[
-      path.join(inputTarget,'release',server),
-      ...['target/release','bin/'+process.platform,'bin'].map(directory=>path.join(root,'GSM_Overlay/input_server',directory,server)),
-    ];
-    serverSource=(await Promise.all(serverCandidates.map(async filename=>await exists(filename)?filename:null))).find(Boolean);
-  }
-  if(!serverSource)throw Error('Build the native input server before staging the application');
-  const serverTarget = process.platform === 'darwin' ? macSidecarSource(server) : path.join(destination,'GSM_Overlay',server);
-  await copy(serverSource,serverTarget);
-  if(process.platform!=='win32')await fs.chmod(serverTarget,0o755);
   for(const relative of process.platform==='win32' ? ['native/windows-audio-capture','native/windows-speech-recognition'].map(directory=>`${directory}/bin/${process.arch==='arm64'?'arm64':'x64'}`) : []) {
     if(await exists(path.join(root,relative)))await copy(path.join(root,relative),path.join(destination,relative),sourceFilter);
   }

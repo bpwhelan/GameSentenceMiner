@@ -27,7 +27,6 @@ enum Group {
     Desktop,
     Webview,
     Backend,
-    Overlay,
     TextHook,
     Capture,
 }
@@ -36,7 +35,6 @@ fn helper_group(name: &str) -> Option<Group> {
     match name {
         "msedgewebview2.exe" => Some(Group::Webview),
         "python.exe" | "pythonw.exe" | "uv.exe" => Some(Group::Backend),
-        "gsm_overlay_server.exe" => Some(Group::Overlay),
         "lunahostcli32.exe" | "lunahostcli64.exe" | "gsm-agent-host.exe" => Some(Group::TextHook),
         "gsm-windows-audio-capture.exe"
         | "gsm-windows-speech-recognition.exe"

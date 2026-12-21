@@ -55,6 +55,7 @@ const EVENT_MASK: u64 = (1 << EVENT_LEFT_MOUSE_DOWN)
 #[cfg(target_os = "macos")]
 mod native {
     use super::*;
+    use crate::KeyboardStop;
     use std::cell::RefCell;
     use std::ffi::c_void;
     use std::io;
@@ -63,7 +64,7 @@ mod native {
     type CFMachPortRef = *mut c_void;
     type CFAllocatorRef = *const c_void;
     type CFRunLoopSourceRef = *mut c_void;
-    type CFRunLoopRef = *mut c_void;
+    pub(crate) type CFRunLoopRef = *mut c_void;
     type CFRunLoopMode = *const c_void;
     type CGEventTapProxy = *mut c_void;
     type CGEventRef = *mut c_void;
@@ -103,15 +104,34 @@ mod native {
             port: CFMachPortRef,
             order: CFIndex,
         ) -> CFRunLoopSourceRef;
+        fn CFMachPortInvalidate(port: CFMachPortRef);
         fn CFRunLoopGetCurrent() -> CFRunLoopRef;
         fn CFRunLoopAddSource(
             run_loop: CFRunLoopRef,
             source: CFRunLoopSourceRef,
             mode: CFRunLoopMode,
         );
-        fn CFRunLoopRun();
+        fn CFRunLoopRemoveSource(
+            run_loop: CFRunLoopRef,
+            source: CFRunLoopSourceRef,
+            mode: CFRunLoopMode,
+        );
+        fn CFRunLoopRunInMode(
+            mode: CFRunLoopMode,
+            seconds: f64,
+            return_after_source_handled: u8,
+        ) -> i32;
+        fn CFRunLoopStop(run_loop: CFRunLoopRef);
+        fn CFRetain(cf: *const c_void) -> *const c_void;
         fn CFRelease(cf: *const c_void);
         static kCFRunLoopCommonModes: CFRunLoopMode;
+        static kCFRunLoopDefaultMode: CFRunLoopMode;
+    }
+
+    pub(crate) unsafe fn stop_run_loop(run_loop: CFRunLoopRef) {
+        if !run_loop.is_null() {
+            CFRunLoopStop(run_loop);
+        }
     }
 
     struct TapState {
@@ -193,7 +213,10 @@ mod native {
     /// GSM only consumes `EventType`, so reading `kCGKeyboardEventKeycode` and
     /// `CGEventFlags` directly avoids the crash and also captures `OtherMouseDown`/Up
     /// (`Mouse4`/`Mouse5`), `ControlRight`, and `F13`-`F20`.
-    pub fn listen<T>(callback: T) -> Result<(), io::Error>
+    ///
+    /// Runs on its own dedicated background thread's `CFRunLoop` and exits cleanly
+    /// when `stop` signals `CFRunLoopStop`, tearing down the event tap before returning.
+    pub(crate) fn listen_with_stop<T>(callback: T, stop: &KeyboardStop) -> Result<(), io::Error>
     where
         T: FnMut(KeyboardEvent) + 'static,
     {
@@ -246,7 +269,10 @@ mod native {
 
         let source = unsafe { CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0) };
         if source.is_null() {
-            unsafe { CFRelease(tap.cast()) };
+            unsafe {
+                CFMachPortInvalidate(tap);
+                CFRelease(tap.cast());
+            }
             clear_state();
             return Err(io::Error::new(
                 io::ErrorKind::Other,
@@ -264,7 +290,20 @@ mod native {
             let run_loop = CFRunLoopGetCurrent();
             CFRunLoopAddSource(run_loop, source, kCFRunLoopCommonModes);
             CGEventTapEnable(tap, true);
-            CFRunLoopRun();
+            CFRetain(run_loop.cast());
+            if stop.register_macos_run_loop(run_loop) {
+                while !stop.is_stopped() {
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, 0);
+                }
+                if let Some(retained) = stop.take_macos_run_loop() {
+                    CFRelease(retained.cast());
+                }
+            } else {
+                CFRelease(run_loop.cast());
+            }
+            CGEventTapEnable(tap, false);
+            CFRunLoopRemoveSource(run_loop, source, kCFRunLoopCommonModes);
+            CFMachPortInvalidate(tap);
             CFRelease(source.cast());
             CFRelease(tap.cast());
         }
@@ -280,7 +319,7 @@ mod native {
 }
 
 #[cfg(target_os = "macos")]
-pub use native::listen;
+pub(crate) use native::{listen_with_stop, stop_run_loop, CFRunLoopRef};
 
 fn translate_event(
     event_type: u32,

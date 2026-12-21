@@ -9,11 +9,9 @@ import {prepareOnnxRuntime} from './prepare-onnxruntime.mjs';
 
 export async function buildNativeHelpers(profile) {
   await Promise.all([buildScreenAI(), prepareOnnxRuntime()]);
-  const inputTarget = await nativeTargetDirectory({manifest: 'GSM_Overlay/input_server/Cargo.toml'});
   const agentTarget = await nativeTargetDirectory({manifest: 'native/gsm-agent/Cargo.toml'});
   const agentFlags = profile === 'release' ? ['--release'] : [];
   for (const args of [
-    ['build', '--locked', '--release', '--manifest-path', 'GSM_Overlay/input_server/Cargo.toml', '--target-dir', inputTarget],
     ['build', '--locked', ...agentFlags, '-p', 'gsm-replay', '--target-dir', agentTarget],
     ['build', '--locked', ...agentFlags, '--manifest-path', 'native/gsm-agent/Cargo.toml', '--bin', 'gsm-agent-host', '--target-dir', agentTarget],
   ]) {

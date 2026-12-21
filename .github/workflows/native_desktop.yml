@@ -220,12 +220,6 @@ jobs:
         with:
           path: native/screenai
           key: screenai-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.rustc-cache-key }}-${{ hashFiles('native/gsm-screenai/**', 'scripts/build-screenai.mjs', 'Cargo.toml', 'Cargo.lock', '.cargo/config.toml') }}
-      - name: Cache compiled native input helper
-        id: input-server-cache
-        uses: actions/cache@v6
-        with:
-          path: .ci-helpers/input-server
-          key: input-server-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.rustc-cache-key }}-${{ hashFiles('GSM_Overlay/input_server/**', 'assets/gsm.ico', '.cargo/config.toml') }}
       - name: Cache compiled Agent runtime helper
         id: agent-host-cache
         uses: actions/cache@v6
@@ -256,17 +250,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: desktop-web-resources
-      - name: Build the native input helper
-        if: steps.input-server-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/gsm-input-server-target"
-          npm run build:input-server
-          mkdir -p .ci-helpers/input-server
-          bin="gsm_overlay_server"
-          if [[ "$RUNNER_OS" == Windows ]]; then bin="gsm_overlay_server.exe"; fi
-          cp "$CARGO_TARGET_DIR/release/$bin" ".ci-helpers/input-server/$bin"
-          rm -rf "$CARGO_TARGET_DIR"
       - name: Build the Agent runtime helper
         if: steps.agent-host-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -302,7 +285,6 @@ jobs:
         run: |
           suffix=""
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
-          export GSM_PREBUILT_INPUT_SERVER="$GITHUB_WORKSPACE/.ci-helpers/input-server/gsm_overlay_server$suffix"
           export GSM_PREBUILT_AGENT_HOST="$GITHUB_WORKSPACE/.ci-helpers/agent-host/gsm-agent-host$suffix"
           export GSM_PREBUILT_REPLAY="$GITHUB_WORKSPACE/.ci-helpers/replay/gsm-replay$suffix"
           npm run stage:native -- ${{ inputs.portable_preview && '--portable-preview' || '' }}

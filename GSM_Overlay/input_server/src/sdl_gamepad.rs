@@ -2,8 +2,8 @@
 //! WGI's generic parser can mistake Switch report counters for button bits. Keep
 //! decoding in SDL, which understands both simple and full Switch input reports.
 use super::{
-    is_device_blacklisted, normalize_stick, raw_gamepad, send_broadcast, should_send_axis,
-    ButtonCode, Config, GamepadState, SharedDeviceBlacklist, SharedStates,
+    is_device_blacklisted, normalize_stick, raw_gamepad, should_send_axis, ButtonCode, Config,
+    EventBroadcaster, GamepadState, GamepadStop, SharedDeviceBlacklist, SharedStates,
 };
 use sdl2::{
     controller::{Axis, Button, GameController},
@@ -14,10 +14,9 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     sync::Arc,
-    thread,
     time::{Duration, Instant},
 };
-use tokio::sync::{broadcast, Notify};
+use tokio::sync::Notify;
 use tracing::{error, info, warn};
 
 enum Handle {
@@ -82,27 +81,43 @@ fn configure_hints(xinput_enabled: bool) {
 }
 
 pub(super) fn input_thread(
-    tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
+    broadcaster: EventBroadcaster,
+    states: SharedStates,
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
     axis_changed: Option<Arc<Notify>>,
+    stop: Arc<GamepadStop>,
 ) {
-    if let Err(error) = run(tx, states, blacklist, cfg, xinput_enabled, axis_changed) {
+    if let Err(error) = run(
+        broadcaster,
+        &states,
+        blacklist,
+        cfg,
+        xinput_enabled,
+        axis_changed,
+        &stop,
+    ) {
         error!("SDL gamepad input failed: {error}");
     }
 }
 
 fn run(
-    tx: broadcast::Sender<String>,
+    broadcaster: EventBroadcaster,
     states: &SharedStates,
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
     axis_changed: Option<Arc<Notify>>,
+    stop: &GamepadStop,
 ) -> Result<(), String> {
+    if stop.is_stopped() {
+        return Ok(());
+    }
     configure_hints(xinput_enabled);
+    // Only initialize SDL's gamecontroller, joystick, and event subsystems
+    // (never SDL_INIT_VIDEO) so SDL never creates a video window or interferes
+    // with Tauri/WebView2 windows on the desktop's UI thread.
     let sdl = sdl2::init()?;
     let controllers = sdl.game_controller()?;
     let joysticks = sdl.joystick()?;
@@ -131,8 +146,7 @@ fn run(
                     states
                         .blocking_lock()
                         .insert(id, GamepadState::new(device.name.clone()));
-                    send_broadcast(
-                        &tx,
+                    broadcaster.send(
                         json!({"type": "gamepad_connected", "device": device.name}).to_string(),
                         "gamepad_connected(sdl)",
                     );
@@ -151,7 +165,7 @@ fn run(
         register(index, &mut devices);
     }
     info!("SDL gamepad input initialized; background input and Switch HID decoding enabled");
-    loop {
+    while !stop.is_stopped() {
         for event in pump.poll_iter() {
             match event {
                 Event::JoyDeviceAdded { which, .. }
@@ -162,8 +176,7 @@ fn run(
                 | Event::ControllerDeviceRemoved { which, .. } => {
                     if let Some(device) = devices.remove(&(which as usize)) {
                         if states.blocking_lock().remove(&(which as usize)).is_some() {
-                            send_broadcast(
-                                &tx,
+                            broadcaster.send(
                                 json!({"type": "gamepad_disconnected", "device": device.name})
                                     .to_string(),
                                 "gamepad_disconnected(sdl)",
@@ -198,16 +211,19 @@ fn run(
                         }
                     }
                     for payload in outgoing {
-                        send_broadcast(&tx, payload, "gamepad(sdl)");
+                        broadcaster.send(payload, "gamepad(sdl)");
                     }
                 }
             }
         }
         // Back off polling when no SDL controllers are connected so idle
-        // sessions don't wake the CPU at 250 Hz.
+        // sessions don't wake the CPU at 250 Hz, while waking immediately on stop.
         let sleep_ms = if devices.is_empty() { 150 } else { 4 };
-        thread::sleep(Duration::from_millis(sleep_ms));
+        if stop.wait_timeout(Duration::from_millis(sleep_ms)) {
+            break;
+        }
     }
+    Ok(())
 }
 
 fn is_xinput_identity(

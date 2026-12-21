@@ -7,10 +7,9 @@ use std::{
     process::Command,
 };
 
-const FILES: [&str; 3] = [
+const FILES: [&str; 2] = [
     "gsm-desktop.exe",
     "agent-runtime.json",
-    "gsm_overlay_server.exe",
 ];
 
 fn stable_directory(executable: &Path, root: &Path, arch: &str) -> Option<PathBuf> {
@@ -198,7 +197,7 @@ mod tests {
         let destination = temp.path().join("current");
         fs::create_dir(&destination).unwrap();
         prepare(&first, &destination).unwrap();
-        fs::remove_file(second.join(FILES[2])).unwrap();
+        fs::remove_file(second.join(FILES[1])).unwrap();
         assert!(prepare(&second, &destination).is_err());
         assert_eq!(
             fs::read_to_string(destination.join(FILES[0])).unwrap(),

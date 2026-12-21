@@ -43,7 +43,6 @@ for (const binary of binaries) {
     assert.match(line.trim(), /^(?:@(?:rpath|executable_path|loader_path)\/|\/System\/Library\/|\/usr\/lib\/)/, binary);
   }
 }
-run(path.join(bin, 'gsm_overlay_server'), ['--version']);
 const reply = JSON.parse(run(path.join(bin, 'gsm-replay'), [], {input: '{"id":1,"method":"version"}\n'}));
 assert.equal(reply.id, 1);
 assert.equal(reply.result?.protocol, 1);

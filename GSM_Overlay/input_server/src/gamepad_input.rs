@@ -1,12 +1,18 @@
 //! Windows listener selection. Preferences take effect when the server starts.
 #[cfg(target_os = "windows")]
-use super::{gilrs_input_thread, sdl_gamepad, Config, SharedDeviceBlacklist, SharedStates};
+use super::{
+    gilrs_input_thread, sdl_gamepad, Config, EventBroadcaster, GamepadStop, SharedDeviceBlacklist,
+    SharedStates,
+};
 use serde_json::Value;
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 #[cfg(target_os = "windows")]
 use std::sync::Arc;
 #[cfg(target_os = "windows")]
-use tokio::sync::{broadcast, Notify};
+use tokio::sync::Notify;
 #[cfg(target_os = "windows")]
 use tracing::info;
 use tracing::warn;
@@ -34,11 +40,12 @@ impl InputSettings {
         }
     }
 
-    fn load() -> Self {
-        // Both managed and standalone launches supply this directory. Read it
-        // before opening devices, even when the overlay itself is not running.
-        let path = std::env::var_os("GSM_GAMEPAD_SETTINGS_PATH")
-            .map(PathBuf::from)
+    fn load(settings_path: Option<&Path>) -> Self {
+        // In-process desktop runs pass the settings path explicitly; standalone
+        // launches supply it through environment variables.
+        let path = settings_path
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::var_os("GSM_GAMEPAD_SETTINGS_PATH").map(PathBuf::from))
             .or_else(|| {
                 std::env::var_os("GSM_OVERLAY_DATA_PATH")
                     .map(|directory| PathBuf::from(directory).join("settings.json"))
@@ -91,13 +98,15 @@ enum WindowsBackend {
 
 #[cfg(target_os = "windows")]
 pub(super) fn input_thread(
-    tx: broadcast::Sender<String>,
-    states: &'static SharedStates,
+    broadcaster: EventBroadcaster,
+    states: SharedStates,
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     axis_changed: Arc<Notify>,
+    settings_path: Option<PathBuf>,
+    stop: Arc<GamepadStop>,
 ) {
-    let backend = InputSettings::load().windows_backend();
+    let backend = InputSettings::load(settings_path.as_deref()).windows_backend();
     info!("Windows gamepad listener: {backend:?}");
     // Never initialize SDL on the default path. gilrs 0.10's XInput polling
     // thread survives dropping Gilrs, so switching requires a process restart
@@ -105,10 +114,18 @@ pub(super) fn input_thread(
     match backend {
         WindowsBackend::Disabled => {}
         WindowsBackend::XInput => {
-            gilrs_input_thread(tx, states, blacklist, cfg, Some(axis_changed))
+            gilrs_input_thread(broadcaster, states, blacklist, cfg, Some(axis_changed), stop)
         }
         WindowsBackend::Sdl { xinput } => {
-            sdl_gamepad::input_thread(tx, states, blacklist, cfg, xinput, Some(axis_changed))
+            sdl_gamepad::input_thread(
+                broadcaster,
+                states,
+                blacklist,
+                cfg,
+                xinput,
+                Some(axis_changed),
+                stop,
+            )
         }
     }
 }
@@ -147,5 +164,25 @@ mod tests {
             }));
             assert_eq!(settings.windows_backend(), backend);
         }
+    }
+
+    #[test]
+    fn explicit_settings_path_overrides_environment_defaults() {
+        let dir = std::env::temp_dir().join(format!(
+            "gsm-gamepad-settings-{}",
+            std::process::id()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        let file = dir.join("settings.json");
+        fs::write(
+            &file,
+            r#"{"gamepadXinputEnabled":false,"gamepadDinputEnabled":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            InputSettings::load(Some(&file)).windows_backend(),
+            WindowsBackend::Disabled
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 }

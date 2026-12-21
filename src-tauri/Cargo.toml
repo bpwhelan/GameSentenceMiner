@@ -26,6 +26,7 @@ gsm-agent = { path = "../native/gsm-agent", default-features = false }
 gsm-texthook = { path = "../native/gsm-texthook" }
 gsm-capture = { path = "../native/gsm-capture" }
 gsm-sudachi = { path = "../GSM_Overlay/input_server/language" }
+gsm_overlay_server = { path = "../GSM_Overlay/input_server" }
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 futures-util = { version = "0.3", features = ["sink"] }
 sha2 = "0.10"

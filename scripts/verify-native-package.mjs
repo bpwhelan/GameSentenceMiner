@@ -30,7 +30,7 @@ if (process.platform === 'darwin') {
   for (const name of macSidecars) await fs.access(macSidecarSource(name), fs.constants.X_OK);
 } else {
   const suffix = process.platform === 'win32' ? '.exe' : '';
-  for (const file of ['native/gsm-replay', 'GSM_Overlay/gsm_overlay_server']) {
+  for (const file of ['native/gsm-replay']) {
     await fs.access(path.join(root, file + suffix), fs.constants.X_OK);
   }
 }
@@ -46,4 +46,4 @@ validateReleaseMetadata(vendor.release);
 await verifyVocrBundle(path.join(root,'resources/assets/vocr'), {downloadable: true});
 const audit=await auditNativePackage(root);
 console.log(`Audited package contents: ${(audit.total/1024**2).toFixed(1)} MiB, ${audit.count} files, zero Node/Electron runtime payloads.`);
-console.log('Verified native services, renderer, dictionary engines, input server, and downloadable Agent runtime metadata.');
+console.log('Verified native services, renderer, dictionary engines, and downloadable Agent runtime metadata.');

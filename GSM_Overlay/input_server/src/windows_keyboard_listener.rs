@@ -1,3 +1,4 @@
+use crate::KeyboardStop;
 use rdev::{
     Button as MouseButton, Event as KeyboardEvent, EventType as KeyboardEventType,
     Key as KeyboardKey,
@@ -9,12 +10,13 @@ use std::ptr::null_mut;
 use std::time::SystemTime;
 use winapi::shared::minwindef::{LPARAM, LRESULT, WPARAM};
 use winapi::um::errhandlingapi::GetLastError;
+use winapi::um::processthreadsapi::GetCurrentThreadId;
 use winapi::um::winuser::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, MSG, MSLLHOOKSTRUCT,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-    WM_XBUTTONDOWN, WM_XBUTTONUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT,
+    LLKHF_EXTENDED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_QUIT,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 type KeyboardCallback = Box<dyn FnMut(KeyboardEvent)>;
@@ -25,6 +27,12 @@ thread_local! {
     static KEYBOARD_CALLBACK: RefCell<Option<KeyboardCallback>> = RefCell::new(None);
 }
 
+pub(crate) fn post_quit(thread_id: u32) {
+    unsafe {
+        PostThreadMessageW(thread_id, WM_QUIT, 0, 0);
+    }
+}
+
 /// Listen for physical keyboard transitions without resolving typed text.
 ///
 /// `rdev::listen` 0.5.3 resolves `Event.name` on every Windows key-down by
@@ -32,7 +40,11 @@ thread_local! {
 /// state when input threads are attached, which can interfere with games that
 /// poll keyboard state under heavy input. GSM only consumes `EventType`, so this
 /// listener reads the virtual-key code directly and always leaves `name` unset.
-pub fn listen<T>(callback: T) -> Result<(), io::Error>
+///
+/// The listener owns its Win32 message loop on the calling OS thread and exits
+/// cleanly when `stop` posts `WM_QUIT` via `PostThreadMessageW`, unhooking both
+/// low-level hooks before returning.
+pub(crate) fn listen_with_stop<T>(callback: T, stop: &KeyboardStop) -> Result<(), io::Error>
 where
     T: FnMut(KeyboardEvent) + 'static,
 {
@@ -47,6 +59,14 @@ where
         *slot = Some(Box::new(callback));
         Ok(())
     })?;
+
+    // Force creation of this thread's Win32 message queue before publishing our
+    // thread ID so a concurrent `PostThreadMessageW(tid, WM_QUIT, 0, 0)` can
+    // never race ahead of queue initialization.
+    unsafe {
+        let mut msg = MaybeUninit::<MSG>::zeroed();
+        PeekMessageW(msg.as_mut_ptr(), null_mut(), 0, 0, PM_NOREMOVE);
+    }
 
     let keyboard_hook_handle =
         unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
@@ -67,7 +87,15 @@ where
         return Err(error);
     }
 
-    let message_loop_result = run_message_loop();
+    let thread_id = unsafe { GetCurrentThreadId() };
+    let message_loop_result = if stop.register_win32_thread(thread_id) {
+        let result = run_message_loop();
+        stop.clear_win32_thread();
+        result
+    } else {
+        Ok(())
+    };
+
     unsafe {
         UnhookWindowsHookEx(mouse_hook_handle);
         UnhookWindowsHookEx(keyboard_hook_handle);
@@ -318,6 +346,8 @@ fn keyboard_key_from_hook(hook_data: &KBDLLHOOKSTRUCT) -> KeyboardKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     fn hook_data(vk_code: u32, scan_code: u32, flags: u32) -> KBDLLHOOKSTRUCT {
         KBDLLHOOKSTRUCT {
@@ -404,6 +434,23 @@ mod tests {
         assert_eq!(
             mouse5_released.event_type,
             KeyboardEventType::ButtonRelease(MouseButton::Unknown(2))
+        );
+    }
+
+    #[test]
+    fn windows_hook_thread_exits_cleanly_on_wm_quit() {
+        let stop = Arc::new(KeyboardStop::new());
+        let stop_for_thread = stop.clone();
+        let started = stop.spawn_thread("test-win-kbd", move || {
+            let _ = listen_with_stop(|_| {}, &stop_for_thread);
+        });
+        assert!(started);
+        std::thread::sleep(Duration::from_millis(30));
+        let before = Instant::now();
+        stop.stop_and_join();
+        assert!(
+            before.elapsed() < Duration::from_secs(2),
+            "Windows keyboard hook thread did not exit promptly after WM_QUIT"
         );
     }
 }

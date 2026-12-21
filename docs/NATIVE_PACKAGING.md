@@ -26,8 +26,9 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
   uploads the renderer first so platform runners start immediately, while
   frontend contract checks run in parallel with native builds when enabled.
   Each platform stages its native helpers (reusing content-hashed caches for
-  ScreenAI, `gsm_overlay_server`, `gsm-agent-host`, `gsm-replay`, and Windows
-  C++/Rust helpers) and builds the shipping desktop once. Unsigned previews can
+  ScreenAI, `gsm-agent-host`, `gsm-replay`, and Windows C++/Rust helpers; the
+  input/Sudachi server runs in-process inside `gsm-desktop`) and builds the
+  shipping desktop once. Unsigned previews can
   target one platform or all four.
   - **Dev beta releases (`dev_release_exe.yml`)** on pushes to `main` cancel
     superseded in-progress pushes, skip duplicate Rust/frontend unit checks

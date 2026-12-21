@@ -8,7 +8,7 @@
       "../native/gsm-text-preview/src", "../native/gsm-runtime/src", "../native/gsm-agent/src",
       "../native/gsm-capture/src", "../native/gsm-texthook/src",
       "../native/gsm-overlay/src", "../native/gsm-intake/src", "../resources/web",
-      "../GSM_Overlay/input_server/language/src"
+      "../GSM_Overlay/input_server/src", "../GSM_Overlay/input_server/language/src"
     ]
   }
 }

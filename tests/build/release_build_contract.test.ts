@@ -119,11 +119,12 @@ describe('coordinated native release',()=>{
         }));
         const steps = native.jobs.build.steps as Array<{id?:string;uses?:string;run?:string;if?:string}>;
         const versionIdx = steps.findIndex(step => step.run?.includes('sync:version'));
-        for (const cacheId of ['screenai-cache', 'input-server-cache', 'agent-host-cache', 'replay-cache', 'win-helpers-cache']) {
+        for (const cacheId of ['screenai-cache', 'agent-host-cache', 'replay-cache', 'win-helpers-cache']) {
             const idx = steps.findIndex(step => step.id === cacheId);
             expect(idx).toBeGreaterThan(-1);
             expect(idx).toBeLessThan(versionIdx);
         }
+        expect(steps.some(step => step.id === 'input-server-cache')).toBe(false);
         expect(steps.some(step => step.uses?.startsWith('compnerd/gha-setup-swift@'))).toBe(false);
         const screenAiTests = steps.filter(step => step.run?.includes('real_worker_reads'));
         expect(screenAiTests).toHaveLength(2);
@@ -158,7 +159,7 @@ describe('coordinated native release',()=>{
         expect(notes.run).toContain('changelog-v${RELEASE_VERSION}.json');
     });
 
-    it('selects platforms safely, enforces four platforms for stable releases, and builds input server from checkout',()=>{
+    it('selects platforms safely, enforces four platforms for stable releases, and folds input server into desktop',()=>{
         const platforms = JSON.parse(fs.readFileSync('.github/desktop-platforms.json', 'utf8'));
         const selector = native.jobs.version.steps.find((step:{id?:string}) => step.id === 'platforms');
         expect(selector.env.PLATFORM).toContain('inputs.publish');
@@ -169,7 +170,8 @@ describe('coordinated native release',()=>{
         expect(native.jobs.build.strategy.matrix).toBe('${{ fromJSON(needs.version.outputs.matrix) }}');
         expect(platforms.map((entry:{platform:string})=>entry.platform)).toEqual(['win32-x64','linux-x64','darwin-arm64','darwin-x64']);
         const commands=native.jobs.build.steps.map((step:{run?:string})=>step.run||'').join('\n');
-        expect(commands).toContain('npm run build:input-server');
+        expect(commands).not.toContain('npm run build:input-server');
+        expect(commands).not.toContain('GSM_PREBUILT_INPUT_SERVER');
         expect(commands).not.toContain('gh release download overlay-server');
     });
 
