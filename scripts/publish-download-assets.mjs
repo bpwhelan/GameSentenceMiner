@@ -1,182 +1,219 @@
-import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream, createWriteStream} from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import {Readable} from 'node:stream';
-import {pipeline} from 'node:stream/promises';
+import {fileURLToPath} from 'node:url';
+import {
+  ASSETS_RELEASE_TAG,
+  createGitHubBackend,
+  createR2Backend,
+  formatSummaryMarkdown,
+  runMirrorSync,
+} from './download-mirror.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
-const repository = 'bpwhelan/GameSentenceMiner';
-const tag = 'gsm-assets-v1';
-const r2Prefix = 'GSMR2:gamesentenceminer/downloads/v1';
-const accountId = 'eb6f3aaa8492feed2490ff04c24c21a1';
-const publish = process.argv.includes('--publish');
-const catalog = JSON.parse(await fs.readFile(path.join(root, 'native/gsm-downloads/assets.json'), 'utf8'));
-const sha256 = /^[a-f0-9]{64}$/;
-const safeName = /^(?!.*\.$)[a-zA-Z0-9_.+-]+$/;
-const digest = value => createHash('sha256').update(value).digest('hex');
-const exists = file => fs.access(file).then(() => true, () => false);
 
-async function fileHash(file) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return hash.digest('hex');
-}
+export function parseCliArgs(argv) {
+  const options = {
+    publish: false,
+    dryRun: false,
+    requireBoth: false,
+    includeShared: true,
+    includeExternal: true,
+    categories: undefined,
+    explicitAssets: [],
+    releaseDirs: [],
+    releaseTag: undefined,
+    isStable: undefined,
+    syncReleaseTags: [],
+    syncRecentReleases: 0,
+    includePrereleases: true,
+    reconcile: true,
+    verifyHashes: false,
+    forceReleaseOverwrite: false,
+    json: false,
+  };
 
-function mirrorName(origin, expected) {
-  const url = new URL(origin);
-  const name = url.pathname.split('/').at(-1);
-  if (url.protocol !== 'https:' || url.username || url.password || !safeName.test(name) ||
-      (expected ? !sha256.test(expected) : url.search || url.pathname.includes('/latest/'))) {
-    throw Error(`Invalid mirror source: ${url.hostname}`);
-  }
-  return `${expected ?? 'origin-' + digest(url.href)}-${name}`;
-}
-
-function gh(args, options = {}) {
-  return execFileSync('gh', [...args, '--repo', repository], {
-    encoding: 'utf8', windowsHide: true, ...options,
-  });
-}
-
-async function r2Credentials(token) {
-  for (const endpoint of ['user/tokens/verify', `accounts/${accountId}/tokens/verify`]) {
-    try {
-      const response = await fetch(`https://api.cloudflare.com/client/v4/${endpoint}`, {
-        headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(25000),
-      });
-      const result = (await response.json()).result;
-      if (result?.status === 'active' && /^[a-f0-9]{32}$/.test(result.id)) {
-        return {
-          ...process.env,
-          RCLONE_CONFIG_GSMR2_TYPE: 's3',
-          RCLONE_CONFIG_GSMR2_PROVIDER: 'Cloudflare',
-          RCLONE_CONFIG_GSMR2_ACCESS_KEY_ID: result.id,
-          RCLONE_CONFIG_GSMR2_SECRET_ACCESS_KEY: digest(token),
-          RCLONE_CONFIG_GSMR2_ENDPOINT: `https://${accountId}.r2.cloudflarestorage.com`,
-          RCLONE_CONFIG_GSMR2_REGION: 'auto',
-        };
-      }
-    } catch {
-      // Suppress diagnostics from credential-bearing requests.
-    }
-  }
-  throw Error('R2_STORAGE did not verify as an active Cloudflare token');
-}
-
-const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-download-assets-'));
-const mirror = path.join(temporary, 'mirror');
-const desktop = path.join(temporary, 'desktop');
-await fs.mkdir(mirror);
-await fs.mkdir(desktop);
-try {
-  for (const [id, asset] of Object.entries(catalog)) {
-    const name = id.split('/').at(-1);
-    if (!safeName.test(name) || !sha256.test(asset.sha256) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 1) {
-      throw Error(`Invalid catalog entry: ${id}`);
-    }
-    const file = path.join(root, asset.source);
-    const output = path.join(mirror, `${asset.sha256}-${name}`);
-    if (await exists(file)) {
-      await fs.copyFile(file, output);
-    } else if (asset.origin) {
-      const response = await fetch(asset.origin, {signal: AbortSignal.timeout(90000)});
-      if (!response.ok || !response.body) throw Error(`Cannot stage ${id} (HTTP ${response.status})`);
-      await pipeline(Readable.fromWeb(response.body), createWriteStream(output));
-    } else {
-      throw Error(`Missing publish source for ${id}`);
-    }
-    if ((await fs.stat(output)).size !== asset.bytes || await fileHash(output) !== asset.sha256) {
-      throw Error(`Catalog verification failed for ${id}`);
-    }
-  }
-
-  for (let i = 2; i < process.argv.length; i += 1) {
-    switch (process.argv[i]) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    switch (arg) {
       case '--publish':
+        options.publish = true;
         break;
+      case '--dry-run':
+      case '--verify-only':
+        options.dryRun = true;
+        break;
+      case '--require-both':
+        options.requireBoth = true;
+        break;
+      case '--skip-shared':
+        options.includeShared = false;
+        break;
+      case '--skip-external':
+        options.includeExternal = false;
+        break;
+      case '--categories': {
+        const value = argv[++i];
+        if (!value) throw Error('--categories requires a comma-separated list');
+        options.categories = value
+          .split(',')
+          .map(item => item.trim())
+          .filter(Boolean);
+        break;
+      }
       case '--asset': {
-        const [origin, file, hashOrDash] = process.argv.slice(i + 1, i + 4);
-        if (!origin || !file || !hashOrDash) throw Error('--asset needs URL, file, and SHA-256 or "-"');
-        const expected = hashOrDash === '-' ? undefined : hashOrDash;
-        const name = mirrorName(origin, expected);
-        if (expected && await fileHash(file) !== expected) throw Error(`SHA-256 mismatch for ${name}`);
-        await fs.copyFile(file, path.join(mirror, name));
+        const [origin, file, sha256] = argv.slice(i + 1, i + 4);
+        if (!origin || !file || !sha256) {
+          throw Error('--asset needs URL, file, and SHA-256 or "-"');
+        }
+        options.explicitAssets.push({origin, file, sha256});
         i += 3;
         break;
       }
       case '--release-dir': {
-        const directory = path.resolve(process.argv[++i]);
-        for (const entry of await fs.readdir(directory, {withFileTypes: true})) {
-          if (!entry.isDirectory()) continue;
-          const platform = path.join(directory, entry.name);
-          const platformId = entry.name.replace(/^native-release-/, '');
-          const manifest = JSON.parse(await fs.readFile(path.join(platform, 'tauri-platform.json'), 'utf8'));
-          const runtime = JSON.parse(await fs.readFile(path.join(platform, `agent-runtime-${platformId}.json`), 'utf8'));
-          for (const [origin, key, expected] of [
-            ...Object.values(manifest.platforms).map(asset => [asset.url, digest(asset.signature), undefined]),
-            [runtime.archive.url, runtime.archive.sha256, runtime.archive.sha256],
-          ]) {
-            const name = mirrorName(origin, key);
-            const file = path.join(platform, path.basename(new URL(origin).pathname));
-            if (expected && await fileHash(file) !== expected) throw Error(`SHA-256 mismatch for ${name}`);
-            await fs.copyFile(file, path.join(desktop, name));
-          }
+        const directory = argv[++i];
+        if (!directory) throw Error('--release-dir requires a directory path');
+        options.releaseDirs.push({directory: path.resolve(directory)});
+        break;
+      }
+      case '--release-tag': {
+        const tag = argv[++i];
+        if (!tag) throw Error('--release-tag requires a tag name');
+        options.releaseTag = tag;
+        break;
+      }
+      case '--stable':
+        options.isStable = true;
+        break;
+      case '--prerelease':
+        options.isStable = false;
+        break;
+      case '--sync-release': {
+        const tag = argv[++i];
+        if (!tag) throw Error('--sync-release requires a release tag');
+        options.syncReleaseTags.push(tag);
+        break;
+      }
+      case '--sync-releases': {
+        const next = argv[i + 1];
+        if (next && /^\d+$/.test(next)) {
+          options.syncRecentReleases = Number(next);
+          i += 1;
+        } else {
+          options.syncRecentReleases = 10;
         }
         break;
       }
+      case '--release-limit': {
+        const value = Number(argv[++i]);
+        if (!Number.isInteger(value) || value < 1) {
+          throw Error('--release-limit requires a positive integer');
+        }
+        options.syncRecentReleases = value;
+        break;
+      }
+      case '--include-prereleases':
+        options.includePrereleases = true;
+        break;
+      case '--stable-only':
+        options.includePrereleases = false;
+        break;
+      case '--reconcile':
+        options.reconcile = true;
+        break;
+      case '--no-reconcile':
+        options.reconcile = false;
+        break;
+      case '--verify-hashes':
+        options.verifyHashes = true;
+        break;
+      case '--force-release-overwrite':
+        options.forceReleaseOverwrite = true;
+        break;
+      case '--json':
+        options.json = true;
+        break;
       default:
-        throw Error(`Unknown argument: ${process.argv[i]}`);
+        throw Error(`Unknown argument: ${arg}`);
     }
   }
 
-  const mirrorFiles = await fs.readdir(mirror);
-  const desktopFiles = await fs.readdir(desktop);
-  console.log(`Verified ${mirrorFiles.length} shared and ${desktopFiles.length} desktop download assets.`);
-  if (publish) {
-    const token = process.env.R2_STORAGE?.trim();
-    if (token) {
-      const env = await r2Credentials(token);
-      delete env.R2_STORAGE;
-      const rclone = args => execFileSync('rclone', [
-        ...args, '--config', process.platform === 'win32' ? 'NUL' : '/dev/null',
-        '--s3-no-check-bucket', '--retries', '2', '--timeout', '60s',
-      ], {env, stdio: 'inherit', windowsHide: true});
-      for (const source of [mirror, desktop]) {
-        if (!(await fs.readdir(source)).length) continue;
-        rclone(['copy', source, r2Prefix, '--immutable', '--checksum']);
-        rclone(['check', source, r2Prefix, '--one-way', '--download']);
-      }
-    } else {
-      console.log('R2_STORAGE is unset. Publication will use GitHub.');
+  if (options.releaseTag || options.isStable !== undefined) {
+    if (options.releaseDirs.length !== 1) {
+      throw Error('--release-tag/--stable/--prerelease requires exactly one --release-dir');
+    }
+    options.releaseDirs[0].releaseTag = options.releaseTag;
+    options.releaseDirs[0].isStable = options.isStable;
+  }
+
+  if (options.dryRun) {
+    options.publish = false;
+  }
+  return options;
+}
+
+async function main() {
+  const options = parseCliArgs(process.argv.slice(2));
+  const dryRun = options.dryRun || !options.publish;
+  const r2Token = process.env.R2_STORAGE?.trim();
+
+  let r2 = null;
+  let github = null;
+
+  const needsRemoteInspection =
+    options.publish ||
+    options.requireBoth ||
+    options.syncReleaseTags.length > 0 ||
+    options.syncRecentReleases > 0 ||
+    Boolean(r2Token);
+
+  if (needsRemoteInspection) {
+    if (r2Token) {
+      r2 = await createR2Backend({token: r2Token});
+    } else if (!options.requireBoth) {
+      console.log('R2_STORAGE is unset. Mirroring will skip Cloudflare R2.');
     }
 
-    let existing;
-    try {
-      existing = JSON.parse(gh(['release', 'view', tag, '--json', 'assets'], {stdio: ['ignore', 'pipe', 'ignore']})).assets;
-    } catch {
-      gh(['release', 'create', tag, '--draft', '--prerelease', '--latest=false',
-        '--title', 'GSM download assets', '--notes', 'Versioned download assets used by GameSentenceMiner.']);
-      existing = [];
-    }
-    const prior = new Set(existing.map(asset => asset.name));
-    const verify = path.join(temporary, 'github');
-    await fs.mkdir(verify);
-    for (const name of mirrorFiles.filter(name => prior.has(name))) {
-      gh(['release', 'download', tag, '--pattern', name, '--dir', verify]);
-      if (await fileHash(path.join(verify, name)) !== await fileHash(path.join(mirror, name))) {
-        throw Error(`GitHub already has different bytes for mirror object ${name}`);
+    const ghBackend = createGitHubBackend();
+    if (await ghBackend.checkAuth()) {
+      github = ghBackend;
+    } else if (options.publish || options.requireBoth || options.syncReleaseTags.length > 0 || options.syncRecentReleases > 0) {
+      if (!options.requireBoth) {
+        throw Error(`GitHub authentication (GH_TOKEN or gh auth login) is required for ${ASSETS_RELEASE_TAG} operations`);
       }
     }
-    const missing = mirrorFiles.filter(name => !prior.has(name)).map(name => path.join(mirror, name));
-    if (missing.length) gh(['release', 'upload', tag, ...missing]);
-    gh(['release', 'edit', tag, '--draft=false', '--prerelease', '--latest=false']);
-    console.log('Published GSM download assets.');
   }
-} finally {
-  if (path.dirname(await fs.realpath(temporary)) === await fs.realpath(os.tmpdir())) {
-    await fs.rm(temporary, {recursive: true});
+
+  const report = await runMirrorSync({
+    repoRoot: root,
+    publish: options.publish,
+    dryRun,
+    requireBoth: options.requireBoth,
+    includeShared: options.includeShared,
+    includeExternal: options.includeExternal,
+    categories: options.categories,
+    explicitAssets: options.explicitAssets,
+    releaseDirs: options.releaseDirs,
+    syncReleaseTags: options.syncReleaseTags,
+    syncRecentReleases: options.syncRecentReleases,
+    includePrereleases: options.includePrereleases,
+    reconcile: options.reconcile,
+    verifyHashes: options.verifyHashes,
+    forceReleaseOverwrite: options.forceReleaseOverwrite,
+    r2,
+    github,
+  });
+
+  if (options.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(formatSummaryMarkdown(report));
   }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, `${formatSummaryMarkdown(report)}\n`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
 }

@@ -1,0 +1,269 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "ocr/meiki-rec-horizontal",
+      "category": "runtime",
+      "origin": "https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/main/meiki.text.rec.v0.960x32.onnx",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/engines/meiki.rs",
+      "notes": "MeikiOCR horizontal recognition model downloaded via gsm_downloads::download (origin-keyed)"
+    },
+    {
+      "id": "ocr/meiki-rec-vertical",
+      "category": "runtime",
+      "origin": "https://huggingface.co/rtr46/meiki.txt.recognition.v0/resolve/main/meiki.text.rec.v0.vertical.32x480.onnx",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/engines/meiki.rs",
+      "notes": "MeikiOCR vertical recognition model downloaded via gsm_downloads::download (origin-keyed)"
+    },
+    {
+      "id": "ocr/meiki-detect-small",
+      "category": "runtime",
+      "origin": "https://huggingface.co/rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.320x192.onnx",
+      "sha256": "8cdc5daa5c13a5f93adb40ee2e53ad1a3d2f7e372584c5c665b038adeb74ae6d",
+      "sourceFile": "native/gsm-overlay/src/engines/meiki/selection.rs",
+      "notes": "Pinned MeikiOCR small detector model"
+    },
+    {
+      "id": "ocr/meiki-detect-large",
+      "category": "runtime",
+      "origin": "https://huggingface.co/rtr46/meiki.text.detect.v0/resolve/a9cffa4f60cbf72ddb87edf19c6f98a01cd042e6/meiki.text.detect.v0.1.960x544.onnx",
+      "sha256": "40b6a016667745cae7d3055929ae3b8b1e7716aac795f5904cd3c2c7c3b8404b",
+      "sourceFile": "native/gsm-overlay/src/engines/meiki/selection.rs",
+      "notes": "Pinned MeikiOCR large detector model"
+    },
+    {
+      "id": "ocr/mida-s",
+      "category": "runtime",
+      "origin": "https://huggingface.co/rtr46/mida/resolve/683e57083c4aee7492522a7442b34205889d1604/mida_s_alpha_v0.0.2.onnx",
+      "sha256": "397244baee29af25f82e6d7dcbe13d4813a6db3317f86fe4a1174fb013e92376",
+      "sourceFile": "native/gsm-overlay/src/engines/mida.rs",
+      "notes": "Pinned MIDA-S horizontal line detector model"
+    },
+    {
+      "id": "ocr/screenai-windows-amd64",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/screenai/screen-ai-windows-amd64.zip",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/models.rs",
+      "notes": "ScreenAI Windows x64 runtime archive (origin-keyed)"
+    },
+    {
+      "id": "ocr/screenai-mac-arm64",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/screenai/screen-ai-mac-arm64.zip",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/models.rs",
+      "notes": "ScreenAI macOS arm64 runtime archive (origin-keyed)"
+    },
+    {
+      "id": "ocr/screenai-mac-amd64",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/screenai/screen-ai-mac-amd64.zip",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/models.rs",
+      "notes": "ScreenAI macOS x64 runtime archive (origin-keyed)"
+    },
+    {
+      "id": "ocr/screenai-linux",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/screenai/screen-ai-linux.zip",
+      "sha256": null,
+      "sourceFile": "native/gsm-overlay/src/models.rs",
+      "notes": "ScreenAI Linux runtime archive (origin-keyed)"
+    },
+    {
+      "id": "ocr/oneocr-fallback",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/oneocr.zip",
+      "sha256": "a9e7758e4b6665834edda2ed42c0175e7af58497b091853add6fb6224c0f6a84",
+      "sourceFile": "native/gsm-overlay/src/models/oneocr.rs",
+      "notes": "Pinned Windows x64 OneOCR fallback archive"
+    },
+    {
+      "id": "ffmpeg/windows-x64",
+      "category": "runtime",
+      "origin": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-full_build-shared.zip",
+      "sha256": "4296b396bdfd5fbc3dfc75ab4c8703354a56963232d65c4182993543df2d2f45",
+      "sourceFile": "native/gsm-packages/src/ffmpeg.rs",
+      "notes": "Pinned Windows x64 FFmpeg shared bundle"
+    },
+    {
+      "id": "ffmpeg/windows-arm64",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/ffmpeg-8.0-essentials-shared-win-arm64.zip",
+      "sha256": "e1a0844299abfde1ef9d079dc283fefbe5f880df93da57d8d0a443668fb06e88",
+      "sourceFile": "native/gsm-packages/src/ffmpeg.rs",
+      "notes": "Pinned Windows ARM64 FFmpeg shared bundle"
+    },
+    {
+      "id": "speech/direct-live-captions",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/DirectLiveCaptions.zip",
+      "sha256": null,
+      "sourceFile": "native/gsm-packages/src/speech.rs",
+      "notes": "Windows DirectLiveCaptions speech runtime and models (origin-keyed)"
+    },
+    {
+      "id": "texthook/engines-1.0.5",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/texthook/zip/versions/1.0.5/texthook.zip",
+      "sha256": "0a3148667fd8621122652bf96c91a98c17b15e16293ae1306e12045dc7cbdcba",
+      "sourceFile": "texthook_manifest_v2.json",
+      "notes": "Pinned LunaHook + Textractor engine archive v1.0.5"
+    },
+    {
+      "id": "texthook/engines-1.0.4",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/texthook/zip/versions/1.0.4/texthook.zip",
+      "sha256": "7cdf4ae47c7d67af1e7a456ef166c2a81a191d2e771b9a2fb17192b2136fc530",
+      "sourceFile": "texthook_manifest_v2.json",
+      "notes": "Pinned LunaHook + Textractor engine archive v1.0.4"
+    },
+    {
+      "id": "texthook/engines-1.0.3",
+      "category": "runtime",
+      "origin": "https://r2.gamesentenceminer.com/texthook/zip/versions/1.0.3/texthook.zip",
+      "sha256": "195b9e2ef01572d331f5e70514c8108179d4e3a264f7cd29266b66109546568d",
+      "sourceFile": "texthook_manifest_v2.json",
+      "notes": "Pinned LunaHook + Textractor engine archive v1.0.3"
+    },
+    {
+      "id": "sudachi/20260116-small",
+      "category": "runtime-direct",
+      "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-small.zip",
+      "sha256": "0ac281c48fd9273e5cdfbb7d49d1457579998b5540da711767c6f733c95a6aa9",
+      "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
+      "notes": "Pinned Sudachi V0 small dictionary (pre-mirrored for gsm_downloads parity)"
+    },
+    {
+      "id": "sudachi/20260116-core",
+      "category": "runtime-direct",
+      "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-core.zip",
+      "sha256": "e80e68c8e7b17e2082341284cffefbc11fb7838b2c318ae280c1690fc1ee1e2f",
+      "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
+      "notes": "Pinned Sudachi V0 core dictionary (pre-mirrored for gsm_downloads parity)"
+    },
+    {
+      "id": "sudachi/20260116-full",
+      "category": "runtime-direct",
+      "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-full.zip",
+      "sha256": "2a1eda5a0240a42f45daf8003d97df5565c5d252bb2d58e71807bbbd082f7eea",
+      "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
+      "notes": "Pinned Sudachi V0 full dictionary (pre-mirrored for gsm_downloads parity)"
+    },
+    {
+      "id": "frida/wine-server-windows-x86",
+      "category": "runtime-direct",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-server-17.16.4-windows-x86.exe.xz",
+      "sha256": "2b3b9c4176cc8939572ad9a003ed2e903fd49fa6d6e15d4d5f8ce18124d2c921",
+      "sourceFile": "native/gsm-agent/src/wine.rs",
+      "notes": "Pinned Frida Wine bridge server (x86)"
+    },
+    {
+      "id": "frida/wine-server-windows-x86_64",
+      "category": "runtime-direct",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-server-17.16.4-windows-x86_64.exe.xz",
+      "sha256": "6480897078125ca80e1bec2e2559bc7c9ec67d2514e4415d75c80679ebf34c09",
+      "sourceFile": "native/gsm-agent/src/wine.rs",
+      "notes": "Pinned Frida Wine bridge server (x86_64)"
+    },
+    {
+      "id": "texthooker/font-ackaisyo",
+      "category": "runtime-direct",
+      "origin": "https://r2.gamesentenceminer.com/ackaisyo.ttf",
+      "sha256": null,
+      "sourceFile": "texthooker/src/app.css",
+      "notes": "Texthooker web font hosted on R2, mirrored to GitHub gsm-assets-v1"
+    },
+    {
+      "id": "texthooker/font-cinecaption226",
+      "category": "runtime-direct",
+      "origin": "https://r2.gamesentenceminer.com/cinecaption226.ttf",
+      "sha256": null,
+      "sourceFile": "texthooker/src/app.css",
+      "notes": "Texthooker web font hosted on R2, mirrored to GitHub gsm-assets-v1"
+    },
+    {
+      "id": "build/onnxruntime-nuget-1.24.2",
+      "category": "build",
+      "origin": "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.2/microsoft.ml.onnxruntime.1.24.2.nupkg",
+      "sha256": "782564d3d68e87269ea1812cc94710ad06fe014faf093f01a6f89d0bd58719d3",
+      "sourceFile": "scripts/prepare-onnxruntime.mjs",
+      "notes": "Pinned ONNX Runtime NuGet package used at build time"
+    },
+    {
+      "id": "build/onnxruntime-mac-x64-1.24.2",
+      "category": "build",
+      "origin": "https://blob.handy.computer/onnxruntime-osx-x86_64-1.24.2.tgz",
+      "sha256": "590cee05699047b85e4a8115b4cec792073c2972ce78de383356a552a296a9c4",
+      "sourceFile": "scripts/prepare-onnxruntime.mjs",
+      "notes": "Pinned Intel macOS ONNX Runtime archive used at build time"
+    },
+    {
+      "id": "build/screenai-mac-tflite-dylib",
+      "category": "build",
+      "origin": "https://raw.githubusercontent.com/tensorflow/flutter-tflite/85fb92ecea445b1949da35b35b92b0792c29ddba/macos/libtensorflowlite_c-mac.dylib",
+      "sha256": "b800483ff1ac0911ae8634ed77a69ffd9b14e4c36a92e43e341d0f7d85fc99c0",
+      "sourceFile": "scripts/build-screenai.mjs",
+      "notes": "Pinned macOS TensorFlow Lite C library used by ScreenAI build"
+    },
+    {
+      "id": "build/screenai-mac-tflite-license",
+      "category": "build",
+      "origin": "https://raw.githubusercontent.com/tensorflow/flutter-tflite/85fb92ecea445b1949da35b35b92b0792c29ddba/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "sourceFile": "scripts/build-screenai.mjs",
+      "notes": "Pinned TensorFlow Lite license used by ScreenAI build"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-windows-x86_64",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-windows-x86_64.tar.xz",
+      "sha256": "1adf13bf929dcb354cfda8975f865cfb2c2be0e427e90b2bbcb91841b5fe6b14",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (windows-x86_64)"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-windows-x86",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-windows-x86.tar.xz",
+      "sha256": "bf85d95c7bcdd3c582dde22152d26d86761a19167cd33de12b647022968ab059",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (windows-x86)"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-windows-arm64",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-windows-arm64.tar.xz",
+      "sha256": "976bfda9fcfd1e952c7b033b6c9144dadcd73d4c61359b22686f6e5a37523116",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (windows-arm64)"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-linux-x86_64",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-linux-x86_64.tar.xz",
+      "sha256": "d6f0f44fc4f9a6b3e0b8f52779b1cd9e6595c511b8cbcc78fe4dd065f8ff0cf2",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (linux-x86_64)"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-macos-arm64",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-macos-arm64.tar.xz",
+      "sha256": "f56a015db5e2421f3dabcc622cba0fa53aa5ba48b7e1fc45b3c6f889b25d8277",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (macos-arm64)"
+    },
+    {
+      "id": "build/frida-devkit-17.16.4-macos-x86_64",
+      "category": "build",
+      "origin": "https://github.com/frida/frida/releases/download/17.16.4/frida-core-devkit-17.16.4-macos-x86_64.tar.xz",
+      "sha256": "0515cb584b85bd5d997fc100a93bb78d5cf114d602a159b3255d0045d8d5eed4",
+      "sourceFile": "native/gsm-agent/build.rs",
+      "notes": "Pinned Frida native devkit (macos-x86_64)"
+    }
+  ]
+}

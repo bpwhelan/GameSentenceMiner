@@ -389,4 +389,82 @@ mod tests {
             assert!(valid_digest(&asset.sha256) && (1..=MAX_BYTES).contains(&asset.bytes));
         }
     }
+
+    #[test]
+    fn external_manifest_entries_resolve_to_unique_dual_mirror_keys() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ExternalManifest {
+            schema_version: u32,
+            assets: Vec<ExternalAsset>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ExternalAsset {
+            id: String,
+            category: String,
+            origin: String,
+            sha256: Option<String>,
+            source_file: String,
+        }
+
+        let manifest: ExternalManifest =
+            serde_json::from_str(include_str!("../external-assets.json"))
+                .expect("valid external-assets.json manifest");
+        assert_eq!(manifest.schema_version, 1);
+        assert!(!manifest.assets.is_empty());
+
+        let mut seen_ids = std::collections::BTreeSet::new();
+        let mut seen_keys = std::collections::BTreeSet::new();
+        for (id, asset) in catalog() {
+            let name = id.rsplit('/').next().unwrap();
+            let key = format!("{}-{name}", asset.sha256);
+            assert!(seen_keys.insert(key), "Duplicate catalog mirror key for {id}");
+        }
+
+        for entry in &manifest.assets {
+            assert!(
+                seen_ids.insert(entry.id.clone()),
+                "Duplicate external asset id: {}",
+                entry.id
+            );
+            assert!(
+                matches!(
+                    entry.category.as_str(),
+                    "runtime" | "runtime-direct" | "build"
+                ),
+                "Unexpected category {} for {}",
+                entry.category,
+                entry.id
+            );
+            assert!(
+                !entry.source_file.trim().is_empty(),
+                "Missing sourceFile for {}",
+                entry.id
+            );
+            if let Some(hash) = entry.sha256.as_deref() {
+                assert!(valid_digest(hash), "Invalid sha256 for {}", entry.id);
+            }
+            let resolved = sources(&entry.origin, entry.sha256.as_deref());
+            assert_eq!(
+                resolved.len(),
+                3,
+                "External asset {} ({}) must resolve to R2 + GitHub + origin",
+                entry.id,
+                entry.origin
+            );
+            assert!(resolved[0].starts_with(&format!("{R2}/")));
+            assert!(resolved[1].starts_with(&format!("{GITHUB}/")));
+            assert_eq!(resolved[2], entry.origin);
+
+            let r2_key = resolved[0].strip_prefix(&format!("{R2}/")).unwrap();
+            let gh_key = resolved[1].strip_prefix(&format!("{GITHUB}/")).unwrap();
+            assert_eq!(r2_key, gh_key, "R2 and GitHub keys diverged for {}", entry.id);
+            assert!(
+                seen_keys.insert(r2_key.to_owned()),
+                "Mirror key collision for {}: {r2_key}",
+                entry.id
+            );
+        }
+    }
 }

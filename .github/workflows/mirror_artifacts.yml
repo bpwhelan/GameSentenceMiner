@@ -1,0 +1,131 @@
+name: Mirror GitHub and R2 artifacts
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'native/gsm-downloads/**'
+      - 'native/gsm-overlay/src/models.rs'
+      - 'native/gsm-overlay/src/models/**'
+      - 'native/gsm-overlay/src/engines/meiki.rs'
+      - 'native/gsm-overlay/src/engines/meiki/**'
+      - 'native/gsm-overlay/src/engines/mida.rs'
+      - 'native/gsm-overlay/src/engines/vocr.rs'
+      - 'native/gsm-packages/src/**'
+      - 'native/gsm-agent/src/wine.rs'
+      - 'native/gsm-agent/build.rs'
+      - 'GSM_Overlay/input_server/language/**'
+      - 'texthook_manifest_v2.json'
+      - 'texthooker/src/app.css'
+      - 'scripts/prepare-onnxruntime.mjs'
+      - 'scripts/build-screenai.mjs'
+      - 'scripts/download-mirror.mjs'
+      - 'scripts/publish-download-assets.mjs'
+      - '.github/workflows/mirror_artifacts.yml'
+  release:
+    types:
+      - published
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      sync_release_tag:
+        description: Optional release tag to mirror (e.g. v2026.12.0), or "recent" to sync recent releases
+        type: string
+        default: ''
+      sync_external_assets:
+        description: Mirror shared catalog and external runtime/build assets to both GitHub and R2
+        type: boolean
+        default: true
+      reconcile_mirrors:
+        description: Reconcile drift between R2 downloads/v1 and GitHub gsm-assets-v1
+        type: boolean
+        default: true
+      verify_hashes:
+        description: Download and SHA-256 verify existing remote objects on both mirrors
+        type: boolean
+        default: false
+      release_limit:
+        description: Maximum recent releases to mirror when syncing recent releases
+        type: string
+        default: '10'
+      dry_run:
+        description: Validate and report planned changes without mutating GitHub or R2
+        type: boolean
+        default: false
+
+concurrency:
+  group: mirror-artifacts
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    name: Populate and reconcile GitHub and R2 mirrors
+    if: >-
+      github.repository == 'bpwhelan/GameSentenceMiner' &&
+      (github.event_name != 'release' || github.event.release.tag_name != 'gsm-assets-v1')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.1'
+      - name: Install rclone
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rclone
+      - name: Mirror and reconcile artifacts across GitHub and Cloudflare R2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_STORAGE: ${{ secrets.R2_STORAGE }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUBLISHED_TAG: ${{ github.event.release.tag_name }}
+          INPUT_SYNC_RELEASE_TAG: ${{ inputs.sync_release_tag }}
+          INPUT_SYNC_EXTERNAL: ${{ inputs.sync_external_assets }}
+          INPUT_RECONCILE: ${{ inputs.reconcile_mirrors }}
+          INPUT_VERIFY_HASHES: ${{ inputs.verify_hashes }}
+          INPUT_RELEASE_LIMIT: ${{ inputs.release_limit }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--require-both)
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              args+=(--dry-run)
+            else
+              args+=(--publish)
+            fi
+            if [ "$INPUT_SYNC_EXTERNAL" = "false" ]; then
+              args+=(--skip-shared --skip-external)
+            fi
+            if [ "$INPUT_RECONCILE" = "false" ]; then
+              args+=(--no-reconcile)
+            else
+              args+=(--reconcile)
+            fi
+            if [ "$INPUT_VERIFY_HASHES" = "true" ]; then
+              args+=(--verify-hashes)
+            fi
+            if [ "$INPUT_SYNC_RELEASE_TAG" = "recent" ]; then
+              limit="${INPUT_RELEASE_LIMIT:-10}"
+              args+=(--sync-releases "$limit" --include-prereleases)
+            elif [ -n "$INPUT_SYNC_RELEASE_TAG" ]; then
+              args+=(--sync-release "$INPUT_SYNC_RELEASE_TAG")
+            fi
+          elif [ "$EVENT_NAME" = "release" ]; then
+            args+=(--publish --reconcile --sync-release "$PUBLISHED_TAG")
+          elif [ "$EVENT_NAME" = "schedule" ]; then
+            args+=(--publish --reconcile --sync-releases 10 --include-prereleases --verify-hashes)
+          else
+            # push to main touching download manifests/sources
+            args+=(--publish --reconcile)
+          fi
+
+          node scripts/publish-download-assets.mjs "${args[@]}"

@@ -458,16 +458,6 @@ jobs:
           else
             node scripts/merge-native-updates.mjs
           fi
-      - name: Publish on-demand assets and mirror signed update downloads
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          R2_STORAGE: ${{ secrets.R2_STORAGE }}
-        run: |
-          if [ -n "$R2_STORAGE" ]; then
-            sudo apt-get update
-            sudo apt-get install -y rclone
-          fi
-          node scripts/publish-download-assets.mjs --publish --release-dir dist/native-release
       - name: Prepare release notes and in-app changelog
         shell: bash
         env:
@@ -481,6 +471,34 @@ jobs:
           if [ "$ASYNC_INTEL_MAC" = true ]; then extra+=(--pending-intel-mac); fi
           node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" "${extra[@]}" > dist/native-release/release-notes.md
           node scripts/export-changelog-release-asset.mjs --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --out "dist/native-release/changelog-v${RELEASE_VERSION}.json"
+      - name: Publish on-demand assets and mirror release artifacts to GitHub and R2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_STORAGE: ${{ secrets.R2_STORAGE }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+        run: |
+          if [ -n "$R2_STORAGE" ]; then
+            sudo apt-get update
+            sudo apt-get install -y rclone
+          fi
+          extra=()
+          if [ "$PRERELEASE" = true ]; then
+            extra+=(--prerelease)
+          else
+            extra+=(--stable)
+          fi
+          if [ "$FORCE_REBUILD" = true ]; then
+            extra+=(--force-release-overwrite)
+          fi
+          node scripts/publish-download-assets.mjs \
+            --publish \
+            --release-dir dist/native-release \
+            --release-tag "v${RELEASE_VERSION}" \
+            --reconcile \
+            "${extra[@]}"
       - name: Publish only after every selected platform succeeds
         run: node scripts/publish-native-assets.mjs
         env:
@@ -512,19 +530,41 @@ jobs:
         with:
           pattern: native-release-*
           path: dist/native-release
-      - name: Mirror signed update downloads and Agent runtime
+      - name: Mirror signed update downloads, Agent runtime, and platform release assets
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           R2_STORAGE: ${{ secrets.R2_STORAGE }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [ -n "$R2_STORAGE" ]; then
             sudo apt-get update
             sudo apt-get install -y rclone
           fi
-          node scripts/publish-download-assets.mjs --publish --release-dir dist/native-release
+          node scripts/publish-download-assets.mjs \
+            --publish \
+            --release-dir dist/native-release \
+            --release-tag "v${RELEASE_VERSION}" \
+            --prerelease \
+            --reconcile
       - name: Attach verified platform assets and update manifests
         run: node scripts/attach-native-platform.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           GSM_ATTACH_PLATFORM: ${{ inputs.platform }}
+      - name: Mirror updated release manifests to R2
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_STORAGE: ${{ secrets.R2_STORAGE }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [ -n "$R2_STORAGE" ]; then
+            node scripts/publish-download-assets.mjs \
+              --publish \
+              --sync-release "v${RELEASE_VERSION}" \
+              --skip-shared \
+              --skip-external \
+              --no-reconcile
+          fi
