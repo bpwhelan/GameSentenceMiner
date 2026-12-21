@@ -84,5 +84,25 @@
   "audioError": "无法播放音频。请在该行仍处于回放缓冲区内时重试。",
   "audioTimeout": "音频准备耗时过长。请检查 OBS 回放录制是否正在运行。",
   "actionFailed": "无法完成该操作。",
-  "historyUnavailable": "无法在此设备上保存阅读历史。"
+  "historyUnavailable": "无法在此设备上保存阅读历史。",
+  "jiten": {
+    "title": "Jiten Reader 高亮",
+    "buttonLabel": "Jiten",
+    "enable": "启用 Jiten 高亮",
+    "statusAttaching": "正在连接 Jiten Reader…",
+    "statusMissingKey": "请在 Jiten Reader 设置中填写 Jiten API 密钥以启用高亮。",
+    "statusPaused": "Jiten Reader 解析目前已暂停。",
+    "statusUnavailable": "当前窗口无法使用 Jiten Reader。",
+    "furiganaLabel": "注音假名",
+    "furiganaDefault": "跟随 Jiten Reader 设置",
+    "furiganaOff": "隐藏",
+    "furiganaHover": "悬停时显示",
+    "hoverPopup": "Jiten 悬停弹窗",
+    "hoverPopupHint": "悬停单词时显示 Jiten 弹窗和评分操作。",
+    "statusBar": "覆盖率状态栏",
+    "statusBarHint": "在底部显示 Jiten 的词汇覆盖率和词态栏。",
+    "highlightHistory": "高亮历史文本",
+    "highlightHistoryHint": "关闭后仅解析当前会话的新文本行。",
+    "openSettings": "Jiten Reader 设置…"
+  }
 }

@@ -21,6 +21,7 @@ pub(super) struct Projection {
     pub presence: Presence,
     pub pending_mined: std::collections::HashMap<String, Vec<gsm_history::mining::MinedLine>>,
     pending_scan: Option<Arc<gsm_intake::Record>>,
+    sequence: u64,
 }
 impl Projection {
     pub fn configure(
@@ -54,11 +55,14 @@ impl Projection {
         }
         Ok(())
     }
-    pub fn payload(&mut self, reason: &str, paused: bool) -> Value {
+    pub fn payload(&mut self, reason: &str, paused: bool, now_monotonic: f64) -> Value {
+        self.sequence += 1;
         let mut v = self.live.values();
         v["type"] = json!("live_stats_update");
         v["reason"] = json!(reason);
         v["updated_at"] = json!(chrono::Utc::now().timestamp_micros() as f64 / 1e6);
+        v["updated_seq"] = json!(self.sequence);
+        v["session_elapsed_seconds"] = json!(self.live.session_elapsed(now_monotonic));
         v["text_intake_paused"] = json!(paused);
         v["fields"] = json!([
             {"key":"chars_per_hour","label":"Chars/hour","format":"integer","default_visible":true},
@@ -129,7 +133,7 @@ impl Projection {
                 self.pending_mined.remove(&r.line_id);
                 if self.collect && !self.interrupted {
                     let at = r.first_seen_at_utc.timestamp_micros() as f64 / 1e6;
-                    self.live.interrupt(at);
+                    self.live.interrupt(r.first_seen_monotonic_ns as f64 / 1e9);
                     if let Some(w) = &self.writer {
                         w.interrupt(at);
                     }
@@ -175,6 +179,7 @@ impl Projection {
                         text: &r.text,
                         scene: &r.scene,
                         time: r.first_seen_at_utc.timestamp_micros() as f64 / 1e6,
+                        monotonic: r.first_seen_monotonic_ns as f64 / 1e9,
                         revision: r.revision,
                     },
                     &self.cleaner,

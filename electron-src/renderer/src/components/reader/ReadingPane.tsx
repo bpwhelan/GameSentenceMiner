@@ -30,6 +30,11 @@ import {
   selectReaderRange,
 } from '../../lib/readerState';
 import { useReader } from '../../lib/useReader';
+import {
+  hasJapaneseScript,
+  normalizeFuriganaMode,
+  useHomeJiten,
+} from '../../lib/useHomeJiten';
 import { useDocumentVisible } from '../../lib/useDocumentVisible';
 import './ReadingPane.css';
 
@@ -58,6 +63,8 @@ const ICON_PATHS: Record<string, string> = {
   translate: 'M3 5h12M9 2v3M6 5c0 6 4 9 8 11M12 5c0 6-4 9-9 11m12 5 4-12 4 12m-6-4h4',
   clip: 'm13 7-7 7a3 3 0 0 0 4 4l9-9a5 5 0 0 0-7-7L3 11a7 7 0 0 0 10 10l8-8',
   more: 'M6 12h.01M12 12h.01M18 12h.01',
+  jiten: 'm12 3 1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7-4.6-1.8 4.6-1.8L12 3Zm6.5 11.5.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z',
+  settings: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm7.4 4.5a7.5 7.5 0 0 0 0-2l2-1.5-2-3.4-2.4.9a7.3 7.3 0 0 0-1.7-1L15 3.5h-6l-.3 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-.9-2 3.4 2 1.5a7.5 7.5 0 0 0 0 2l-2 1.5 2 3.4 2.4-.9a7.3 7.3 0 0 0 1.7 1l.3 2.5h6l.3-2.5a7.3 7.3 0 0 0 1.7-1l2.4.9 2-3.4-2-1.5Z',
 };
 
 const Icon = memo(function Icon({ name }: { name: string }) {
@@ -116,8 +123,38 @@ interface ReadingLineRowProps {
   isHistorySession: boolean;
   scanModifier: ReaderScanModifier;
   highlightQuery: ParsedJapaneseQuery | null;
+  jitenEnabled: boolean;
   labels: RowLabels;
 }
+
+const ReadingLineText = memo(function ReadingLineText({
+  text,
+  reading,
+  highlightQuery,
+  jitenEnabled,
+}: {
+  text: string;
+  reading?: string;
+  highlightQuery: ParsedJapaneseQuery | null;
+  jitenEnabled: boolean;
+}) {
+  const renderedText = useMemo(
+    () => renderHighlightedText(text, highlightQuery, reading),
+    [text, highlightQuery, reading],
+  );
+  const parseable = jitenEnabled && hasJapaneseScript(text);
+  // Key changes whenever text, search highlights, or Jiten mode changes so React
+  // cleanly replaces the wrapper instead of reconciling text nodes mutated by Jiten.
+  const contentKey = `${parseable ? 'j' : 'p'}:${highlightQuery?.raw ?? ''}:${text}`;
+  if (parseable) {
+    return (
+      <span key={contentKey} className="reading-text-jiten" data-gsm-jiten-line="true">
+        <span>{renderedText}</span>
+      </span>
+    );
+  }
+  return <span key={contentKey}>{renderedText}</span>;
+});
 
 function renderHighlightedText(
   text: string,
@@ -164,14 +201,11 @@ const ReadingLineRow = memo(function ReadingLineRow({
   isHistorySession,
   scanModifier,
   highlightQuery,
+  jitenEnabled,
   labels,
 }: ReadingLineRowProps) {
   const replayLabel = isPlaying ? labels.stop : isPreparing ? labels.preparingAudio : labels.replay;
   const isAudioActive = isPlaying || isPreparing;
-  const renderedText = useMemo(
-    () => renderHighlightedText(line.text, highlightQuery, line.reading),
-    [line.text, highlightQuery, line.reading],
-  );
   return (
     <li data-line-key={lineKey}>
       {showSession && (
@@ -198,7 +232,12 @@ const ReadingLineRow = memo(function ReadingLineRow({
         <div className="reading-line-body">
           <div className="reading-text-block">
             <p className="reading-text" data-gsm-reader-scan={scanModifier}>
-              {renderedText}
+              <ReadingLineText
+                text={line.text}
+                reading={line.reading}
+                highlightQuery={highlightQuery}
+                jitenEnabled={jitenEnabled}
+              />
             </p>
             {translationText && (
               <p className="reading-translation" data-gsm-reader-scan={scanModifier}>
@@ -296,6 +335,24 @@ export const ReadingPane = memo(function ReadingPane({
       }),
     [locale],
   );
+  const formattedTimeCacheRef = useRef<{
+    locale: string;
+    map: Map<string, string>;
+  }>({ locale, map: new Map() });
+  if (formattedTimeCacheRef.current.locale !== locale) {
+    formattedTimeCacheRef.current = { locale, map: new Map() };
+  }
+  const formatCapturedTime = (capturedAt?: string) => {
+    if (!capturedAt) return '';
+    const cache = formattedTimeCacheRef.current.map;
+    const cached = cache.get(capturedAt);
+    if (cached !== undefined) return cached;
+    const date = new Date(capturedAt);
+    const formatted = Number.isFinite(date.getTime()) ? timeFormat.format(date) : '';
+    if (cache.size > 4096) cache.clear();
+    cache.set(capturedAt, formatted);
+    return formatted;
+  };
   const numberFormat = useMemo(
     () => new Intl.NumberFormat(locale === 'ukr' ? 'uk' : locale),
     [locale],
@@ -316,9 +373,38 @@ export const ReadingPane = memo(function ReadingPane({
   const [pending, setPending] = useState<string | null>(null);
   const [dragSelection, setDragSelection] = useState<Set<string> | null>(null);
   const [isDraggingSelection, setIsDraggingSelection] = useState(false);
+  const [jitenMenuOpen, setJitenMenuOpen] = useState(false);
+  const jitenWrapRef = useRef<HTMLDivElement>(null);
 
   const visible = useDocumentVisible();
   const presenting = active && visible;
+  const jiten = useHomeJiten(presenting);
+
+  useEffect(() => {
+    if (!jitenMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && jitenWrapRef.current?.contains(target)) return;
+      setJitenMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setJitenMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [jitenMenuOpen]);
+
+  useEffect(() => {
+    if (!presenting) setJitenMenuOpen(false);
+  }, [presenting]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -836,10 +922,14 @@ export const ReadingPane = memo(function ReadingPane({
         reader.setError(reason instanceof Error ? reason.message : String(reason)),
       );
     };
-    const off = onIpc('dictionary-library-changed', attachDictionary);
+    const offLibrary = onIpc('dictionary-library-changed', attachDictionary);
+    const offSwitch = onIpc('dictionary-reader-switching', (_event, switching) => {
+      if (switching === false) attachDictionary();
+    });
     attachDictionary();
     return () => {
-      off();
+      offLibrary();
+      offSwitch();
       window.dispatchEvent(new Event('gsm-reader-feed-closed'));
     };
   }, [active]);
@@ -951,16 +1041,77 @@ export const ReadingPane = memo(function ReadingPane({
     const list = listRef.current;
     if (!list) return null;
     const items = list.children;
+    const n = items.length;
+    if (n === 0) return null;
+
+    const getUsable = (idx: number): ReaderLine | null => {
+      const key = (items[idx] as HTMLElement | undefined)?.dataset.lineKey;
+      if (!key) return null;
+      const line = lineByKeyRef.current.get(key);
+      return line && canUseMediaRef.current(line) ? line : null;
+    };
+
+    // Binary search vertically ordered rows so drag-selection avoids O(N) DOM layout reads.
+    let lo = 0;
+    let hi = n - 1;
+    let pivot = -1;
+    let hasGeometry = false;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const rect = (items[mid] as HTMLElement).getBoundingClientRect();
+      if (rect.height === 0 && rect.width === 0) {
+        // Fallback to linear scan when geometry is absent (e.g. unlaid-out jsdom).
+        hasGeometry = false;
+        pivot = -1;
+        break;
+      }
+      hasGeometry = true;
+      pivot = mid;
+      if (clientY < rect.top) {
+        hi = mid - 1;
+      } else if (clientY > rect.bottom) {
+        lo = mid + 1;
+      } else {
+        const line = getUsable(mid);
+        if (line) return line.id;
+        break;
+      }
+    }
+
+    if (hasGeometry && pivot >= 0) {
+      let bestId: string | null = null;
+      let bestDist = Infinity;
+      const consider = (idx: number): boolean => {
+        const line = getUsable(idx);
+        if (!line) return false;
+        const rect = (items[idx] as HTMLElement).getBoundingClientRect();
+        if (rect.height === 0 && rect.width === 0) return false;
+        const dist =
+          clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestId = line.id;
+        }
+        return true;
+      };
+      // Expand outward from the vertical pivot until we find the nearest usable row above and below.
+      for (let i = pivot; i >= 0; i--) {
+        if (consider(i)) break;
+      }
+      for (let i = pivot + 1; i < n; i++) {
+        if (consider(i)) break;
+      }
+      if (bestId) return bestId;
+    }
+
     let firstUsableId: string | null = null;
     let lastUsableId: string | null = null;
     let closestUsableId: string | null = null;
     let closestDistance = Infinity;
-    for (let i = 0; i < items.length; i++) {
+    for (let i = 0; i < n; i++) {
       const item = items[i] as HTMLElement;
-      const key = item.dataset.lineKey;
-      if (!key) continue;
-      const line = lineByKeyRef.current.get(key);
-      if (!line || !canUseMediaRef.current(line)) continue;
+      const line = getUsable(i);
+      if (!line) continue;
       if (!firstUsableId) firstUsableId = line.id;
       lastUsableId = line.id;
       const rect = item.getBoundingClientRect();
@@ -1221,6 +1372,8 @@ export const ReadingPane = memo(function ReadingPane({
       ref={pane}
       className="reading-pane"
       aria-label={t('reader.title')}
+      data-jiten-active={jiten.isActive ? 'true' : undefined}
+      data-jiten-furigana={jiten.isActive ? jiten.options.furigana : undefined}
       style={{ '--reading-font-size': `${fontSize}px` } as CSSProperties}
       onKeyDown={event => {
         if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
@@ -1328,6 +1481,130 @@ export const ReadingPane = memo(function ReadingPane({
             >
               {t('reader.largerSymbol')}
             </button>
+          </div>
+          <span className="reading-tools-divider" aria-hidden="true" />
+          <div className="reading-jiten-wrap" ref={jitenWrapRef}>
+            <button
+              type="button"
+              className={`reading-jiten-trigger ${jiten.isActive ? 'is-jiten-active' : ''} ${jiten.options.enabled && !jiten.isActive ? 'is-jiten-pending' : ''}`}
+              onClick={() => setJitenMenuOpen(open => !open)}
+              aria-haspopup="dialog"
+              aria-expanded={jitenMenuOpen}
+              aria-pressed={jiten.options.enabled}
+              aria-label={t('reader.jiten.title')}
+            >
+              <Icon name="jiten" />
+              <span>{t('reader.jiten.buttonLabel')}</span>
+              {jiten.options.enabled && (
+                <span className="reading-jiten-dot" aria-hidden="true" />
+              )}
+            </button>
+            {jitenMenuOpen && (
+              <div
+                className="reading-jiten-popover"
+                role="dialog"
+                aria-label={t('reader.jiten.title')}
+              >
+                <div className="reading-jiten-header">
+                  <label className="reading-jiten-toggle reading-jiten-toggle--master">
+                    <span>{t('reader.jiten.enable')}</span>
+                    <input
+                      type="checkbox"
+                      checked={jiten.options.enabled}
+                      onChange={event =>
+                        jiten.updateOptions({ enabled: event.target.checked })
+                      }
+                    />
+                  </label>
+                </div>
+                {jiten.options.enabled && jiten.status !== 'ready' && (
+                  <div
+                    className={`reading-jiten-status ${jiten.status === 'attaching' ? 'is-info' : 'is-warning'}`}
+                    role="status"
+                  >
+                    <span>
+                      {jiten.status === 'attaching'
+                        ? t('reader.jiten.statusAttaching')
+                        : jiten.status === 'missing-key'
+                          ? t('reader.jiten.statusMissingKey')
+                          : jiten.status === 'paused'
+                            ? t('reader.jiten.statusPaused')
+                            : jiten.error || t('reader.jiten.statusUnavailable')}
+                    </span>
+                  </div>
+                )}
+                <div className="reading-jiten-options">
+                  <label className="reading-jiten-select-row">
+                    <span>{t('reader.jiten.furiganaLabel')}</span>
+                    <select
+                      aria-label={t('reader.jiten.furiganaLabel')}
+                      value={jiten.options.furigana}
+                      onChange={event =>
+                        jiten.updateOptions({
+                          furigana: normalizeFuriganaMode(event.target.value),
+                        })
+                      }
+                    >
+                      <option value="default">{t('reader.jiten.furiganaDefault')}</option>
+                      <option value="off">{t('reader.jiten.furiganaOff')}</option>
+                      <option value="hover">{t('reader.jiten.furiganaHover')}</option>
+                    </select>
+                  </label>
+                  <label className="reading-jiten-toggle">
+                    <span className="reading-jiten-toggle-copy">
+                      <span>{t('reader.jiten.hoverPopup')}</span>
+                      <small>{t('reader.jiten.hoverPopupHint')}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={jiten.options.hoverPopup}
+                      onChange={event =>
+                        jiten.updateOptions({ hoverPopup: event.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className="reading-jiten-toggle">
+                    <span className="reading-jiten-toggle-copy">
+                      <span>{t('reader.jiten.statusBar')}</span>
+                      <small>{t('reader.jiten.statusBarHint')}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={jiten.options.statusBar}
+                      onChange={event =>
+                        jiten.updateOptions({ statusBar: event.target.checked })
+                      }
+                    />
+                  </label>
+                  <label className="reading-jiten-toggle">
+                    <span className="reading-jiten-toggle-copy">
+                      <span>{t('reader.jiten.highlightHistory')}</span>
+                      <small>{t('reader.jiten.highlightHistoryHint')}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={jiten.options.highlightHistory}
+                      onChange={event =>
+                        jiten.updateOptions({ highlightHistory: event.target.checked })
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="reading-jiten-footer">
+                  <button
+                    type="button"
+                    className="reading-jiten-settings-btn"
+                    onClick={() => {
+                      setJitenMenuOpen(false);
+                      jiten.openJitenSettings();
+                    }}
+                  >
+                    <Icon name="settings" />
+                    <span>{t('reader.jiten.openSettings')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
           <span className="reading-tools-divider" aria-hidden="true" />
           <button
@@ -1480,58 +1757,64 @@ export const ReadingPane = memo(function ReadingPane({
           onMouseUp={handleListMouseUp}
         >
           {presenting &&
-            visibleLines.map((line, index) => {
-              const key = readerLineKey(line);
-              const usable = canUseMedia(line);
-              const checked =
-                Boolean(reader.sessionId) &&
-                line.sessionId === reader.sessionId &&
-                effectiveSelected.has(line.id);
-              const translation = translations[key];
-              const translationText =
-                translation?.source === line.text && translation.visible ? translation.text : null;
-              const isCurrentSession =
-                Boolean(reader.sessionId) && line.sessionId === reader.sessionId;
-              const sessionChanged = !index || visibleLines[index - 1].sessionId !== line.sessionId;
-              const sceneDiffers = Boolean(line.scene && line.scene !== trimmedGameName);
-              // Keep single live sessions clean; show dividers for previous-session history or transitions.
-              const showSession = sessionChanged && (!isCurrentSession || index > 0 || sceneDiffers);
-              const sessionStateLabel = t(
-                isCurrentSession ? 'reader.currentSession' : 'reader.previousSession',
-              );
-              const dividerParts = [
-                sceneDiffers ? line.scene : '',
-                sessionStateLabel,
-                !isCurrentSession ? t('reader.historyOnlyShort') : '',
-              ].filter(Boolean);
-              const date = line.capturedAt ? new Date(line.capturedAt) : null;
-              const timeText =
-                date && Number.isFinite(date.getTime()) ? timeFormat.format(date) : '';
-              const pendingAction =
-                pending && pending.startsWith(`${key}/`) ? pending.slice(key.length + 1) : null;
-              return (
-                <ReadingLineRow
-                  key={key}
-                  lineKey={key}
-                  line={line}
-                  checked={checked}
-                  usable={usable}
-                  isLatest={usable && index === visibleLines.length - 1}
-                  selecting={reader.selecting}
-                  isPlaying={reader.playing === line.id}
-                  isPreparing={reader.preparing === line.id}
-                  pendingAction={pendingAction}
-                  translationText={translationText}
-                  timeText={timeText}
-                  showSession={showSession}
-                  sessionDividerLabel={dividerParts.join(' · ')}
-                  isHistorySession={!isCurrentSession}
-                  scanModifier={scanModifier}
-                  highlightQuery={highlightQuery}
-                  labels={rowLabels}
-                />
-              );
-            })}
+            (() => {
+              const currentSessionLabel = t('reader.currentSession');
+              const previousSessionLabel = t('reader.previousSession');
+              const historyOnlyShortLabel = t('reader.historyOnlyShort');
+              return visibleLines.map((line, index) => {
+                const key = readerLineKey(line);
+                const usable = canUseMedia(line);
+                const checked =
+                  Boolean(reader.sessionId) &&
+                  line.sessionId === reader.sessionId &&
+                  effectiveSelected.has(line.id);
+                const translation = translations[key];
+                const translationText =
+                  translation?.source === line.text && translation.visible ? translation.text : null;
+                const isCurrentSession =
+                  Boolean(reader.sessionId) && line.sessionId === reader.sessionId;
+                const sessionChanged = !index || visibleLines[index - 1].sessionId !== line.sessionId;
+                const sceneDiffers = Boolean(line.scene && line.scene !== trimmedGameName);
+                // Keep single live sessions clean; show dividers for previous-session history or transitions.
+                const showSession = sessionChanged && (!isCurrentSession || index > 0 || sceneDiffers);
+                const sessionStateLabel = isCurrentSession
+                  ? currentSessionLabel
+                  : previousSessionLabel;
+                const dividerParts = [
+                  sceneDiffers ? line.scene : '',
+                  sessionStateLabel,
+                  !isCurrentSession ? historyOnlyShortLabel : '',
+                ].filter(Boolean);
+                const timeText = formatCapturedTime(line.capturedAt);
+                const pendingAction =
+                  pending && pending.startsWith(`${key}/`) ? pending.slice(key.length + 1) : null;
+                return (
+                  <ReadingLineRow
+                    key={key}
+                    lineKey={key}
+                    line={line}
+                    checked={checked}
+                    usable={usable}
+                    isLatest={usable && index === visibleLines.length - 1}
+                    selecting={reader.selecting}
+                    isPlaying={reader.playing === line.id}
+                    isPreparing={reader.preparing === line.id}
+                    pendingAction={pendingAction}
+                    translationText={translationText}
+                    timeText={timeText}
+                    showSession={showSession}
+                    sessionDividerLabel={dividerParts.join(' · ')}
+                    isHistorySession={!isCurrentSession}
+                    scanModifier={scanModifier}
+                    highlightQuery={highlightQuery}
+                    jitenEnabled={
+                      jiten.isActive && (jiten.options.highlightHistory || isCurrentSession)
+                    }
+                    labels={rowLabels}
+                  />
+                );
+              });
+            })()}
         </ol>
       </div>
       </div>

@@ -531,6 +531,7 @@ fn main() {
                 Some(root) => root,
                 None => app.path().resource_dir()?.join("app"),
             };
+            gsm_ort::set_runtime_directory(root.join("native/onnxruntime"));
             gsm_overlay::engines::set_screenai_worker_directory(root.join("native/screenai"));
             gsm_overlay::engines::vocr::set_asset_directory(
                 root.join("resources/assets/vocr"),

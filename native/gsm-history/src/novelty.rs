@@ -58,6 +58,19 @@ fn table_has_column(conn: &Connection, table: &str, column: &str) -> bool {
     false
 }
 
+fn words_first_seen_expr(conn: &Connection, qualified: &str) -> Result<String> {
+    let has_text: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM words WHERE first_seen >= '')",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(if has_text {
+        format!("CAST({qualified} AS REAL)")
+    } else {
+        qualified.to_owned()
+    })
+}
+
 fn has_word_novelty_support(conn: &Connection) -> bool {
     table_exists(conn, "words")
         && table_exists(conn, "word_occurrences")
@@ -267,21 +280,26 @@ pub(crate) fn build_global_word_novelty(
     }
 
     let (start_ts, end_ts) = local_day_bounds(start_d, end_d);
+    let timestamp = crate::game_stats::timestamp_expression(conn)?;
+    let first_seen = words_first_seen_expr(conn, "first_seen")?;
+    let w_first_seen = words_first_seen_expr(conn, "w.first_seen")?;
     let unique_words_seen = unique_words(conn, start_ts, end_ts.next_up(), None, false)?;
     let tokenized_chars: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(LENGTH(COALESCE(line_text, ''))), 0) \
-         FROM game_lines \
-         WHERE tokenized = 1 AND CAST(timestamp AS REAL) >= ?1 AND CAST(timestamp AS REAL) <= ?2",
+        &format!(
+            "SELECT COALESCE(SUM(LENGTH(COALESCE(line_text, ''))), 0) \
+             FROM game_lines \
+             WHERE likely(tokenized = 1) AND {timestamp} >= ?1 AND {timestamp} <= ?2"
+        ),
         params![start_ts, end_ts],
         |r| r.get(0),
     )?;
     let mut counts: HashMap<String, i64> = HashMap::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT first_seen FROM words \
              WHERE first_seen IS NOT NULL \
-               AND CAST(first_seen AS REAL) >= ?1 AND CAST(first_seen AS REAL) <= ?2",
-        )?;
+               AND {first_seen} >= ?1 AND {first_seen} <= ?2"
+        ))?;
         let mut rows = stmt.query(params![start_ts, end_ts])?;
         while let Some(row) = rows.next()? {
             if let Some(ts) = val_f64(row.get_ref(0)?) {
@@ -301,13 +319,13 @@ pub(crate) fn build_global_word_novelty(
     let titles = game_display_titles(conn);
     let mut ranked: Vec<(String, i64)> = Vec::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT gl.game_id, gl.game_name, COUNT(*) AS cnt \
              FROM words w JOIN game_lines gl ON gl.id = w.first_seen_line_id \
-             WHERE w.first_seen IS NOT NULL AND gl.tokenized = 1 \
-               AND CAST(w.first_seen AS REAL) >= ?1 AND CAST(w.first_seen AS REAL) <= ?2 \
-             GROUP BY gl.game_id, gl.game_name",
-        )?;
+             WHERE w.first_seen IS NOT NULL AND likely(gl.tokenized = 1) \
+               AND {w_first_seen} >= ?1 AND {w_first_seen} <= ?2 \
+             GROUP BY gl.game_id, gl.game_name"
+        ))?;
         let mut rows = stmt.query(params![start_ts, end_ts])?;
         while let Some(row) = rows.next()? {
             let cnt: i64 = row.get(2)?;
@@ -395,10 +413,12 @@ pub(crate) fn build_game_word_novelty(
         );
     }
 
+    let timestamp = crate::game_stats::timestamp_expression(conn)?;
+    let w_first_seen = words_first_seen_expr(conn, "w.first_seen")?;
     let unique_words: i64 = conn.query_row(
         "SELECT COUNT(DISTINCT wo.word_id) \
          FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id \
-         WHERE gl.game_id = ?1 AND gl.tokenized = 1",
+         WHERE gl.game_id = ?1 AND likely(gl.tokenized = 1)",
         [game_id],
         |r| r.get(0),
     )?;
@@ -428,11 +448,11 @@ pub(crate) fn build_game_word_novelty(
     let mut cumulative = 0i64;
     let mut line_end_positions: HashMap<String, i64> = HashMap::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT id, LENGTH(COALESCE(line_text, '')) \
-             FROM game_lines WHERE game_id = ?1 AND tokenized = 1 \
-             ORDER BY CAST(timestamp AS REAL) ASC, id ASC",
-        )?;
+             FROM game_lines WHERE game_id = ?1 AND likely(tokenized = 1) \
+             ORDER BY {timestamp} ASC, id ASC"
+        ))?;
         let mut rows = stmt.query([game_id])?;
         while let Some(row) = rows.next()? {
             let id = val_str(row.get_ref(0)?);
@@ -443,12 +463,12 @@ pub(crate) fn build_game_word_novelty(
     }
     let mut positions: Vec<i64> = Vec::new();
     if !line_end_positions.is_empty() {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT w.first_seen_line_id \
              FROM words w JOIN game_lines gl ON gl.id = w.first_seen_line_id \
-             WHERE w.first_seen_line_id IS NOT NULL AND gl.game_id = ?1 AND gl.tokenized = 1 \
-             ORDER BY CAST(w.first_seen AS REAL) ASC, w.first_seen_line_id ASC",
-        )?;
+             WHERE w.first_seen_line_id IS NOT NULL AND gl.game_id = ?1 AND likely(gl.tokenized = 1) \
+             ORDER BY {w_first_seen} ASC, w.first_seen_line_id ASC"
+        ))?;
         let mut rows = stmt.query([game_id])?;
         while let Some(row) = rows.next()? {
             let lid = val_str(row.get_ref(0)?);
@@ -558,6 +578,7 @@ fn build_word_novelty_with_archives(
         .unwrap_or_else(|| Local::now().timestamp() as f64);
 
     let timestamp = crate::game_stats::timestamp_expression(conn)?;
+    let w_first_seen = words_first_seen_expr(conn, "w.first_seen")?;
     let mut counts = HashMap::new();
     let mut games_counts = HashMap::new();
     let mut archived_origins: HashMap<String, Vec<NaiveDate>> = HashMap::new();
@@ -569,11 +590,11 @@ fn build_word_novelty_with_archives(
 
     // Resolve live origins by primary key. Only missing origins need to be
     // matched against archive events. Multiple words can debut on one line.
-    let mut words = conn.prepare(
+    let mut words = conn.prepare(&format!(
         "SELECT w.first_seen, w.first_seen_line_id, gl.id, gl.game_id FROM words w
          LEFT JOIN game_lines gl ON gl.id=w.first_seen_line_id AND gl.tokenized=1
-         WHERE CAST(w.first_seen AS REAL)>=?1 AND CAST(w.first_seen AS REAL)<?2",
-    )?;
+         WHERE w.first_seen IS NOT NULL AND {w_first_seen}>=?1 AND {w_first_seen}<?2"
+    ))?;
     let mut rows = words.query(params![start_ts, end_ts])?;
     while let Some(row) = rows.next()? {
         let Some(day) = val_f64(row.get_ref(0)?).and_then(|ts| local_date(ts).ok()) else {
@@ -593,12 +614,42 @@ fn build_word_novelty_with_archives(
         }
     }
 
+    // For global novelty, resolve archived origin line_ids from the compact
+    // `archived_word_stats` index so we avoid decompressing every historical
+    // `archived_game_days` blob outside [start_ts, end_ts].
+    if game_id.is_none()
+        && !archived_origins.is_empty()
+        && table_exists(conn, "archived_word_stats")
+    {
+        let line_ids: Vec<&String> = archived_origins.keys().collect();
+        if let Ok(ids_json) = serde_json::to_string(&line_ids) {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT DISTINCT first_line_id, game_id FROM archived_word_stats \
+                 WHERE first_line_id IN (SELECT value FROM json_each(?1))",
+            ) {
+                if let Ok(mut resolved) = stmt.query([&ids_json]) {
+                    while let Ok(Some(row)) = resolved.next() {
+                        let line = val_str(row.get_ref(0).unwrap_or(ValueRef::Null));
+                        let gid = val_str(row.get_ref(1).unwrap_or(ValueRef::Null));
+                        if !gid.is_empty() {
+                            if let Some(dates) = archived_origins.remove(&line) {
+                                for day in dates {
+                                    add_words(&gid, day);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Only the per-game report needs character positions in timestamp/id order.
     let mut position_lines = Vec::new();
     let mut chars: i64 = if let Some(id) = game_id {
         let mut live = conn.prepare(
             "SELECT CAST(timestamp AS REAL), id, length(coalesce(line_text,'')) FROM game_lines
-             WHERE game_id=? AND tokenized=1",
+             WHERE game_id=? AND likely(tokenized=1)",
         )?;
         let mut rows = live.query([id])?;
         let mut chars = 0;

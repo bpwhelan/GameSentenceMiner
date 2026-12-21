@@ -10,7 +10,7 @@ use tauri::{AppHandle, Monitor};
 
 #[cfg(windows)]
 use windows::{
-    core::PCWSTR,
+    core::{w, PCWSTR},
     Win32::{
         Foundation::{HWND, POINT},
         UI::{
@@ -145,14 +145,8 @@ pub struct PointerSample {
 }
 
 #[cfg(windows)]
-fn wide_null(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-#[cfg(windows)]
 pub fn register_magpie_scaling_message() -> u32 {
-    let name = wide_null("MagpieScalingChanged");
-    unsafe { RegisterWindowMessageW(PCWSTR(name.as_ptr())) }
+    unsafe { RegisterWindowMessageW(w!("MagpieScalingChanged")) }
 }
 
 #[cfg(not(windows))]
@@ -161,17 +155,22 @@ pub fn register_magpie_scaling_message() -> u32 {
 }
 
 #[cfg(windows)]
-fn read_prop_i32(hwnd: HWND, prop: &str) -> f64 {
-    let w = wide_null(prop);
-    let handle = unsafe { GetPropW(hwnd, PCWSTR(w.as_ptr())) };
+#[inline]
+fn read_prop_i32(hwnd: HWND, prop: PCWSTR) -> f64 {
+    let handle = unsafe { GetPropW(hwnd, prop) };
     // Zero is a valid screen edge; Magpie stores signed LONGs as HANDLEs.
     (handle.0 as isize as i32) as f64
 }
 
 #[cfg(windows)]
 pub fn read_native_magpie_info() -> Option<MagpieInfo> {
-    let class = wide_null(MAGPIE_SCALING_WINDOW_CLASS);
-    let hwnd = unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR::null()).ok()? };
+    let hwnd = unsafe {
+        FindWindowW(
+            w!("Window_Magpie_967EB565-6F73-4E94-AE53-00CC42592A22"),
+            PCWSTR::null(),
+        )
+        .ok()?
+    };
     if hwnd.0.is_null() || !unsafe { IsWindow(Some(hwnd)).as_bool() } {
         return None;
     }
@@ -179,20 +178,17 @@ pub fn read_native_magpie_info() -> Option<MagpieInfo> {
         return None;
     }
 
-    let src_handle = unsafe {
-        let w = wide_null("Magpie.SrcHWND");
-        GetPropW(hwnd, PCWSTR(w.as_ptr()))
-    };
+    let src_handle = unsafe { GetPropW(hwnd, w!("Magpie.SrcHWND")) };
     let source_hwnd = src_handle.0 as usize as u64;
 
-    let dest_left = read_prop_i32(hwnd, "Magpie.DestLeft");
-    let dest_top = read_prop_i32(hwnd, "Magpie.DestTop");
-    let dest_right = read_prop_i32(hwnd, "Magpie.DestRight");
-    let dest_bottom = read_prop_i32(hwnd, "Magpie.DestBottom");
-    let src_left = read_prop_i32(hwnd, "Magpie.SrcLeft");
-    let src_top = read_prop_i32(hwnd, "Magpie.SrcTop");
-    let src_right = read_prop_i32(hwnd, "Magpie.SrcRight");
-    let src_bottom = read_prop_i32(hwnd, "Magpie.SrcBottom");
+    let dest_left = read_prop_i32(hwnd, w!("Magpie.DestLeft"));
+    let dest_top = read_prop_i32(hwnd, w!("Magpie.DestTop"));
+    let dest_right = read_prop_i32(hwnd, w!("Magpie.DestRight"));
+    let dest_bottom = read_prop_i32(hwnd, w!("Magpie.DestBottom"));
+    let src_left = read_prop_i32(hwnd, w!("Magpie.SrcLeft"));
+    let src_top = read_prop_i32(hwnd, w!("Magpie.SrcTop"));
+    let src_right = read_prop_i32(hwnd, w!("Magpie.SrcRight"));
+    let src_bottom = read_prop_i32(hwnd, w!("Magpie.SrcBottom"));
 
     if source_hwnd == 0
         || dest_right <= dest_left

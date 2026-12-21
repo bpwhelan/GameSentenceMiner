@@ -3,12 +3,14 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 const {load}=createRequire(import.meta.url)('js-yaml');
 const workflow=(name:string)=>load(fs.readFileSync('.github/workflows/'+name,'utf8'));
+const action=(name:string)=>load(fs.readFileSync(`.github/actions/${name}/action.yml`,'utf8'));
 const native=workflow('native_desktop.yml');
 
 describe('coordinated native release',()=>{
-    it('publishes dev beta prereleases on main push and keeps portable ZIPs available on demand',()=>{
+    it('publishes fast dev beta prereleases on main push and dispatches Intel macOS asynchronously',()=>{
         const stable = workflow('release_exe.yml').jobs.release;
         const preview = workflow('dev_release_exe.yml');
+        const intel = workflow('dev_release_intel_mac.yml');
         expect(stable.uses).toBe('./.github/workflows/native_desktop.yml');
         expect(stable.with.publish).toBe(true);
         expect(Object.keys(preview.on).sort()).toEqual(['push', 'workflow_dispatch']);
@@ -17,36 +19,79 @@ describe('coordinated native release',()=>{
         expect(preview.on.workflow_dispatch.inputs.electron_beta).toBeUndefined();
         expect(native.on.workflow_call.inputs.electron_beta).toBeUndefined();
         expect(preview.on.workflow_dispatch.inputs.portable_only.default).toBe(false);
+        expect(preview.on.workflow_dispatch.inputs.include_intel_mac.default).toBe(false);
         expect(preview.jobs.preview.with).toEqual({
             portable_preview: '${{ inputs.portable_only == true }}',
             prerelease: true,
             publish: '${{ inputs.portable_only != true }}',
+            skip_units: "${{ github.event_name == 'push' }}",
+            exclude_intel_mac: '${{ inputs.portable_only != true && inputs.include_intel_mac != true }}',
         });
         expect(preview.jobs.preview.secrets).toBe('inherit');
         expect(preview.concurrency.group).not.toContain('github.ref');
+        expect(preview.concurrency['cancel-in-progress']).toBe("${{ github.event_name == 'push' }}");
         expect(preview.permissions.contents).toBe('write');
+        expect(preview.permissions.actions).toBe('write');
+        expect(preview.jobs['dispatch-intel-mac'].needs).toBe('preview');
+        expect(preview.jobs['dispatch-intel-mac'].steps[0].run).toContain('gh workflow run dev_release_intel_mac.yml');
+
+        expect(Object.keys(intel.on)).toEqual(['workflow_dispatch']);
+        expect(intel.on.workflow_dispatch.inputs.version.required).toBe(true);
+        expect(intel.concurrency).toEqual({group: 'native-preview-intel-mac', 'cancel-in-progress': true});
+        expect(intel.permissions.contents).toBe('write');
+        expect(intel.jobs['intel-mac'].uses).toBe(stable.uses);
+        expect(intel.jobs['intel-mac'].with).toEqual({
+            platform: 'darwin-x64',
+            prerelease: true,
+            publish: false,
+            attach_to_release: true,
+            release_version: '${{ inputs.version }}',
+            checkout_ref: 'v${{ inputs.version }}',
+        });
+
         expect(workflow('release_exe.yml').permissions.contents).toBe('write');
+        expect(workflow('release_artifacts_only.yml').permissions.contents).toBe('read');
+        expect(workflow('release_artifacts_only.yml').jobs.release.uses).toBe(stable.uses);
+        expect(workflow('release_artifacts_only.yml').jobs.release.with).toEqual({
+            publish: false,
+            prerelease: false,
+            platform: '${{ inputs.platform }}',
+            upload_signpath_inputs: true,
+        });
+        expect(workflow('release_artifacts_only.yml').jobs.release.secrets).toBeUndefined();
         expect(workflow('dev_windows_unpacked.yml').permissions.contents).toBe('read');
         expect(fs.existsSync('.github/workflows/build_overlay_server.yml')).toBe(false);
         expect(fs.existsSync('.github/workflows/release_linux.yml')).toBe(false);
         expect(fs.existsSync('.github/workflows/release_windows.yml')).toBe(false);
+        expect(fs.existsSync('.github/workflows/windows_release_migration.yml')).toBe(false);
         expect(native.permissions).toBeUndefined();
         expect(native.jobs.publish.permissions).toBeUndefined();
+        expect(native.jobs.attach.permissions).toBeUndefined();
         expect(native.jobs.version.permissions.contents).toBe('read');
+        expect(native.jobs.frontend_checks.permissions.contents).toBe('read');
         expect(native.jobs.build.permissions.contents).toBe('read');
         expect(native.jobs.build.steps).toContainEqual(expect.objectContaining({
             if: 'inputs.portable_preview',
             uses: 'actions/upload-artifact@v4',
             with: expect.objectContaining({path: 'dist/native-preview/*.zip'}),
         }));
-        expect(native.jobs.units.if).toBe('inputs.publish');
+        expect(native.jobs.units.if).toBe('inputs.publish && !inputs.skip_units');
         expect(native.jobs.units.uses).toBe('./.github/workflows/desktop_verify.yml');
+        expect(native.jobs.frontend_checks.if).toBe('inputs.publish && !inputs.skip_units');
     });
-    it('shares one renderer and keeps GUI smoke tests out of builds and unit checks', () => {
+
+    it('shares one renderer, runs frontend tests off the build critical path, and keeps GUI smoke tests out of builds', () => {
         const steps = native.jobs.build.steps as Array<{uses?:string;run?:string;with?:{name?:string}}>;
         const commands = steps.map(step => step.run || '').join('\n');
         expect(native.on.pull_request).toBeUndefined();
-        expect(native.jobs.version.steps).toContainEqual(expect.objectContaining({uses:'./.github/actions/desktop-frontend'}));
+        expect(native.jobs.version.steps).toContainEqual(expect.objectContaining({
+            uses: './.github/actions/desktop-frontend',
+            with: expect.objectContaining({upload: true, 'run-tests': 'false'}),
+        }));
+        expect(native.jobs.frontend_checks.steps).toContainEqual(expect.objectContaining({
+            uses: './.github/actions/desktop-frontend',
+            with: expect.objectContaining({upload: false, 'run-tests': 'true'}),
+        }));
         expect(steps.find(step => step.uses?.startsWith('actions/download-artifact@'))?.with?.name).toBe('desktop-web-resources');
         expect(commands).not.toMatch(/build:tauri|build-native-dev|npm run build(?:\s|$)/m);
         expect(commands).not.toMatch(/test-native-package|test-native-linux|check-native-desktop/);
@@ -66,15 +111,45 @@ describe('coordinated native release',()=>{
         expect(cargoTests).toContainEqual(expect.stringContaining('--workspace --exclude gsm-agent'));
         expect(cargoTests).toContainEqual(expect.stringContaining('-p gsm-agent'));
     });
-    it('exercises the final Windows installer before publishing any release',()=>{
-        expect(native.jobs.migration.if).toBe('inputs.publish');
-        expect(native.jobs.migration.needs).toContain('build');
-        const steps = workflow('windows_release_migration.yml').jobs.upgrade.steps;
-        expect(steps).toContainEqual(expect.objectContaining({
-            uses: 'actions/download-artifact@v4', with: expect.objectContaining({name: 'native-release-win32-x64'}),
+
+    it('caches Rust workspace dependencies and prebuilt helpers and runs ScreenAI lib tests only', () => {
+        const rustAction = action('desktop-rust');
+        expect(rustAction.runs.steps).toContainEqual(expect.objectContaining({
+            uses: 'Swatinem/rust-cache@v2',
         }));
-        expect(steps).toContainEqual(expect.objectContaining({run: 'node scripts/windows-handoff-test/exercise.mjs'}));
+        const steps = native.jobs.build.steps as Array<{id?:string;uses?:string;run?:string;if?:string}>;
+        const versionIdx = steps.findIndex(step => step.run?.includes('sync:version'));
+        for (const cacheId of ['screenai-cache', 'input-server-cache', 'agent-host-cache', 'replay-cache', 'win-helpers-cache']) {
+            const idx = steps.findIndex(step => step.id === cacheId);
+            expect(idx).toBeGreaterThan(-1);
+            expect(idx).toBeLessThan(versionIdx);
+        }
+        expect(steps.some(step => step.uses?.startsWith('compnerd/gha-setup-swift@'))).toBe(false);
+        const screenAiTests = steps.filter(step => step.run?.includes('real_worker_reads'));
+        expect(screenAiTests).toHaveLength(2);
+        for (const step of screenAiTests) {
+            expect(step.run).toContain('-p gsm-overlay --lib real_worker_reads');
+        }
+        expect(steps).toContainEqual(expect.objectContaining({
+            if: 'always()',
+            run: expect.stringContaining('$CARGO_TARGET_DIR/release/bundle'),
+        }));
     });
+
+    it('exercises the final Windows installer immediately after the Windows build uploads it',()=>{
+        const steps = native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string;with?:{name?:string}}>;
+        const uploadIdx = steps.findIndex(
+            step => step.uses === 'actions/upload-artifact@v4' && step.with?.name === 'native-release-${{ matrix.platform }}',
+        );
+        const prepareIdx = steps.findIndex(step => step.run?.includes('scripts/windows-handoff-test/prepare.ps1'));
+        const exerciseIdx = steps.findIndex(step => step.run?.includes('scripts/windows-handoff-test/exercise.mjs'));
+        expect(uploadIdx).toBeGreaterThan(-1);
+        expect(prepareIdx).toBeGreaterThan(uploadIdx);
+        expect(exerciseIdx).toBeGreaterThan(prepareIdx);
+        expect(steps[prepareIdx].if).toBe("inputs.publish && runner.os == 'Windows'");
+        expect(steps[exerciseIdx].if).toBe("inputs.publish && runner.os == 'Windows'");
+    });
+
     it('publishes beta prereleases after existing tags and exports notes under the name the app reads',()=>{
         const versionRun = native.jobs.version.steps.find((step:{id?:string})=>step.id === 'version').run;
         expect(versionRun).toContain('--preid beta --after-published');
@@ -82,33 +157,48 @@ describe('coordinated native release',()=>{
         const notes = native.jobs.publish.steps.find((step:{run?:string})=>step.run?.includes('export-changelog-release-asset'));
         expect(notes.run).toContain('changelog-v${RELEASE_VERSION}.json');
     });
-    it('builds the input server from the same checkout on every target',()=>{
+
+    it('selects platforms safely, enforces four platforms for stable releases, and builds input server from checkout',()=>{
         const platforms = JSON.parse(fs.readFileSync('.github/desktop-platforms.json', 'utf8'));
         const selector = native.jobs.version.steps.find((step:{id?:string}) => step.id === 'platforms');
-        expect(selector.env.PLATFORM).toBe("${{ inputs.publish && 'all' || inputs.platform || 'all' }}");
+        expect(selector.env.PLATFORM).toContain('inputs.publish');
+        expect(selector.env.PLATFORM).toContain('inputs.exclude_intel_mac');
         expect(selector.run).toContain('.github/desktop-platforms.json');
+        expect(selector.run).toContain('Stable releases must include all four platforms.');
+        expect(selector.run).toContain('Stable releases must run unit checks.');
         expect(native.jobs.build.strategy.matrix).toBe('${{ fromJSON(needs.version.outputs.matrix) }}');
-        const selection = native.jobs.version.steps.find((step:{id?:string}) => step.id === 'platforms');
-        expect(selection.env.PLATFORM).toContain("inputs.publish && 'all'");
         expect(platforms.map((entry:{platform:string})=>entry.platform)).toEqual(['win32-x64','linux-x64','darwin-arm64','darwin-x64']);
         const commands=native.jobs.build.steps.map((step:{run?:string})=>step.run||'').join('\n');
         expect(commands).toContain('npm run build:input-server');
         expect(commands).not.toContain('gh release download overlay-server');
     });
-    it('publishes only after all platform builds and verification succeed',()=>{
-        expect(native.jobs.publish.needs).toEqual(['version','units','build','migration']);
-        expect(native.jobs.publish.if).toContain("needs.migration.result == 'success'");
+
+    it('publishes only after selected platform builds and verification succeed, and attaches async platforms safely',()=>{
+        expect(native.jobs.publish.needs).toEqual(['version','frontend_checks','units','build']);
+        expect(native.jobs.publish.if).toContain("needs.build.result == 'success'");
         expect(native.jobs.publish.if).not.toContain('electron_beta');
         const commands=native.jobs.publish.steps.map((step:{run?:string})=>step.run||'').join('\n');
         expect(commands.indexOf('merge-native-updates.mjs')).toBeLessThan(commands.indexOf('publish-native-assets.mjs'));
+        expect(commands).toContain('--allow-missing darwin-x64');
         expect(commands).toContain('export-changelog-release-asset.mjs');
+
+        expect(native.jobs.attach.needs).toEqual(['version', 'build']);
+        const attachCommands=native.jobs.attach.steps.map((step:{run?:string})=>step.run||'').join('\n');
+        expect(attachCommands.indexOf('publish-download-assets.mjs')).toBeLessThan(attachCommands.indexOf('attach-native-platform.mjs'));
     });
-    it('signs previews on every OS and signs stable Windows updates after SignPath',()=>{
+
+    it('signs previews and async attachments on every OS and signs stable Windows updates after SignPath',()=>{
         const steps=native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string}>;
         const previewSigning = steps.find(step => step.run === 'node scripts/build-native-desktop.mjs --signed');
-        expect(previewSigning?.if).toBe("inputs.publish && (runner.os != 'Windows' || inputs.prerelease)");
+        expect(previewSigning?.if).toBe("(inputs.publish || inputs.attach_to_release) && (runner.os != 'Windows' || inputs.prerelease)");
         for (const step of steps.filter(step => step.uses?.startsWith('signpath/'))) {
+            expect(step.if).toContain('inputs.publish');
             expect(step.if).toContain('!inputs.prerelease');
+            expect(step.if).not.toContain('upload_signpath_inputs');
+        }
+        for (const uploadId of ['windows-installer', 'windows-portable']) {
+            const uploadStep = steps.find(step => (step as {id?:string}).id === uploadId);
+            expect(uploadStep?.if).toContain('inputs.upload_signpath_inputs');
         }
         const signing=steps.findLastIndex(step=>step.uses?.startsWith('signpath/'));
         const manifest=steps.findIndex(step=>step.run?.includes('sign-native-assets.mjs'));

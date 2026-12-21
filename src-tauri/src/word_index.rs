@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc};
 use tauri::Manager;
 use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 
-const BATCH: usize = 32;
+const BATCH: usize = 128;
 type Reply = oneshot::Sender<Result<usize, String>>;
 
 enum Job {

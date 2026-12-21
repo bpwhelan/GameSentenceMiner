@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { intlLocale, useLocale, useTranslation } from "../i18n";
 import { invokeIpc, onIpc } from "../lib/ipc";
+import { startVisiblePolling } from "../lib/visiblePolling";
 import { audioFilters, keepRanges, ReviewWaveform, useReviewAudio } from "./cardReviewAudio";
 import type { AudioFilter, AudioForm, Range } from "./cardReviewAudio";
 import "./CardReviewWindow.css";
@@ -76,6 +77,13 @@ function editPayload(draft: Draft, voice: boolean) {
 function isEdited(document: Document) {
   const baseline = initial(document.form).draft;
   return JSON.stringify(editPayload(document.draft, false)) !== JSON.stringify(editPayload(baseline, false));
+}
+
+function latestUnsavedId(entries: Entry[], saveGuard: Set<string>): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (!saveGuard.has(entries[i].id)) return entries[i].id;
+  }
+  return null;
 }
 
 function ReviewPrompt({ kind, onCancel, onConfirm, onDelete }: {
@@ -177,8 +185,7 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
         }
       } catch { if (alive) refreshError.current = true; }
     };
-    const timer = window.setInterval(() => { void refresh(); }, 1400);
-    return () => { alive = false; window.clearInterval(timer); };
+    return startVisiblePolling(refresh, 1400, "refresh", false);
   }, [dialogue, entry, update]);
 
   const selectPicture = (previous: boolean) => work(async () => {
@@ -542,6 +549,7 @@ export function CardReviewWindow() {
   const [review] = useState(() => new URLSearchParams(window.location.search).get("window") === "session-review");
   const [backgroundLaunch] = useState(() => review && new URLSearchParams(window.location.search).get("live") === "1");
   const live = useRef(backgroundLaunch);
+  const selectLatestOnArrival = useRef(backgroundLaunch);
   const [quietSelection, setQuietSelection] = useState(backgroundLaunch);
   const [docs, setDocs] = useState<Record<string, Document>>({});
   const [queue, setQueue] = useState<Queue>({ entries: [] });
@@ -565,6 +573,9 @@ export function CardReviewWindow() {
   const last = useRef<string | null>(null);
   const inWindow = useRef(true);
   const loaded = useRef(new Set<string>());
+  const queueList = useRef<HTMLDivElement>(null);
+  const selectionGuard = useRef({ current, busy, editorBusy, prompt, filter, docs });
+  selectionGuard.current = { current, busy, editorBusy, prompt, filter, docs };
   const showError = useCallback((reason: unknown) => setError(String(reason)), []);
   const cancelTimer = useCallback(() => setTimerCancelled(true), []);
   const document = current !== null ? docs[current] : undefined;
@@ -576,7 +587,7 @@ export function CardReviewWindow() {
   const update = useCallback((entry: string, apply: (doc: Document) => Document) => {
     setDocs(docs => docs[entry] ? { ...docs, [entry]: apply(docs[entry]) } : docs);
   }, []);
-  const refresh = useCallback(async (select = false) => {
+  const refresh = useCallback(async (select: "keep" | "latest" | false = false) => {
     const request = ++listRequest.current;
     const snapshot = await call<Queue>("list");
     if (!inWindow.current) return;
@@ -585,30 +596,61 @@ export function CardReviewWindow() {
       setQueue(snapshot);
     }
     const result = latestQueue.current.queue;
-    if (select) setCurrent(old => result.entries.some(entry => entry.id === old)
-      ? old : (result.entries.find(entry => !saveGuard.current.has(entry.id))?.id ?? null));
+    if (select === "latest") {
+      const { current: active, busy, editorBusy, prompt, filter, docs } = selectionGuard.current;
+      const latest = latestUnsavedId(result.entries, saveGuard.current);
+      const activeStillExists = active !== null && result.entries.some(entry => entry.id === active);
+      const activeEdited = active !== null && !!docs[active] && isEdited(docs[active]);
+      const canSwitch = !activeStillExists || (!busy && !editorBusy && !prompt && !filter.trim() && !activeEdited);
+      if (canSwitch && latest !== active) {
+        last.current = latest;
+        setQuietSelection(true);
+        if (latest === null) setLoading(false);
+        else if (loaded.current.has(latest)) setLoading(!docs[latest]);
+        setCurrent(latest);
+      }
+    } else if (select === "keep") {
+      setCurrent(old => result.entries.some(entry => entry.id === old)
+        ? old : (result.entries.find(entry => !saveGuard.current.has(entry.id))?.id ?? null));
+    }
     return result;
   }, []);
 
   useEffect(() => {
     inWindow.current = true;
     void call("ready", { title, live: backgroundLaunch }).catch(showError);
-    if (review) void refresh(true).catch(showError);
+    if (review) void refresh(backgroundLaunch ? "latest" : "keep").catch(showError);
     const updateQueue = () => { void refresh().catch(showError); };
-    const off = review ? onIpc("cardDialog.queueChanged", () => {
+    const off = review ? onIpc("cardDialog.queueChanged", (_event, payload) => {
       live.current = true;
-      updateQueue();
+      const selectLatest = typeof payload === "object" && payload !== null && "selectLatest" in payload
+        ? (payload as { selectLatest?: unknown }).selectLatest === true
+        : selectLatestOnArrival.current;
+      selectLatestOnArrival.current = selectLatest;
+      void refresh(selectLatest ? "latest" : false).catch(showError);
     }) : undefined;
-    const timer = review ? window.setInterval(updateQueue, 2000) : undefined;
-    return () => { inWindow.current = false; off?.(); window.clearInterval(timer); };
+    const stopPoll = review
+      ? startVisiblePolling(updateQueue, 2000, "refresh", false)
+      : undefined;
+    return () => { inWindow.current = false; off?.(); stopPoll?.(); };
   }, [backgroundLaunch, refresh, review, showError, title]);
 
   useEffect(() => {
     if (live.current && current === null && !saving.length && queue.entries.length) {
-      setQuietSelection(true);
-      setCurrent(queue.entries[0].id);
+      const next = selectLatestOnArrival.current
+        ? latestUnsavedId(queue.entries, saveGuard.current)
+        : (queue.entries.find(entry => !saveGuard.current.has(entry.id))?.id ?? null);
+      if (next !== null) {
+        setQuietSelection(true);
+        setCurrent(next);
+      }
     }
   }, [current, queue, saving.length]);
+
+  useEffect(() => {
+    if (current === null) return;
+    queueList.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [current, visible.length]);
 
   useEffect(() => {
     if (current === null || loaded.current.has(current)) return;
@@ -753,7 +795,7 @@ export function CardReviewWindow() {
         <aside aria-label={t("cardReview.queue")}>
           <input type="search" autoFocus={!backgroundLaunch} value={filter} placeholder={t("cardReview.filter")} aria-label={t("cardReview.filter")}
             onChange={e => setFilter(e.currentTarget.value)}/>
-          <div className="cr-queue">
+          <div className="cr-queue" ref={queueList}>
             {visible.map(entry => <button type="button" key={entry.id} aria-current={entry.id === current}
               disabled={saving.includes(entry.id) || busy || editorBusy} title={entry.sentence}
               onClick={() => {
@@ -784,12 +826,12 @@ export function CardReviewWindow() {
       <footer className="cr-session-footer">
         <button type="button" disabled={!canReview} onClick={() => void background(async () => {
           const result = await call<string>("openInAnki", { entry: current });
-          if (result === "missing") { setStatus(t("cardReview.result.missing")); await refresh(true); }
+          if (result === "missing") { setStatus(t("cardReview.result.missing")); await refresh("keep"); }
           else setStatus(t("cardReview.opened"));
         })}>{t("cardReview.editInAnki")}</button>
         <button type="button" disabled={!canReview} onClick={() => { if (current !== null) void complete(current, "discard", { delete: false }); }}>{t("cardReview.keepCard")}</button>
         <button type="button" disabled={!canReview} onClick={() => setPrompt("delete")}>{t("cardReview.deleteCard")}</button>
-        <button type="button" disabled={isBlocked} onClick={() => void background(async () => { await refresh(true); })}>{t("cardReview.refreshList")}</button>
+        <button type="button" disabled={isBlocked} onClick={() => void background(async () => { await refresh("keep"); })}>{t("cardReview.refreshList")}</button>
         <button type="button" disabled={isBlocked || saveCount > 0} onClick={() => void background(async () => {
           const count = await call<number>("cleanup");
           setStatus(t("cardReview.cleanupDone", { count }));

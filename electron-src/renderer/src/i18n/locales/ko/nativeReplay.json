@@ -18,7 +18,7 @@
   "customCrf": "사용자 지정(CRF {crf})",
   "captureAudio": "오디오 녹음",
   "replayHeading": "리플레이 버퍼",
-  "sharedReplay": "두 녹화 방식이 이 설정을 공유합니다. 네이티브 캡처는 최대 한 시간까지 보관합니다. 저장한 길이는 다음 버퍼부터 적용됩니다.",
+  "sharedReplay": "이 설정은 OBS와 공유됩니다. 네이티브 캡처는 최대 1시간(3,600초)까지 지원하며, 길이 변경 사항은 다음 리플레이 버퍼가 시작될 때 적용됩니다.",
   "enableBuffer": "리플레이 버퍼 사용",
   "manageBuffer": "버퍼 자동 시작 및 중지",
   "bufferLength": "리플레이 길이(초)",
@@ -62,5 +62,7 @@
   "start": "캡처 시작",
   "stop": "캡처 중지",
   "save": "리플레이 저장",
-  "saved": "리플레이를 {path}에 저장했습니다"
+  "saved": "리플레이를 {path}에 저장했습니다",
+  "fpsMode": "프레임 속도 모드",
+  "animatedFpsFloor": "애니메이션 스크린샷을 사용하려면 {min} FPS 이상으로 캡처해야 합니다."
 }

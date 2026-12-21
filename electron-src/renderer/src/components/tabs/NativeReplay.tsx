@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "../../i18n";
 import { invokeIpc } from "../../lib/ipc";
-import { startVisiblePolling } from "../../lib/visiblePolling";
+import { retainEqual, startVisiblePolling } from "../../lib/visiblePolling";
 import type { ObsScene } from "../../types/models";
 import { WorkspaceIcon } from "../Workspace";
 import { NativeCapturePreview } from "./NativeCapturePreview";
@@ -74,7 +74,10 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
       const ticket = revision.current;
       try {
         const next = await invokeIpc<ReplayState>("obs.native.state");
-        if (ticket === revision.current) { setState(next); setPollError(""); }
+        if (ticket === revision.current) {
+          setState((current) => retainEqual(current, next));
+          setPollError("");
+        }
       } catch (e) {
         if (ticket === revision.current) setPollError(String(e));
       }

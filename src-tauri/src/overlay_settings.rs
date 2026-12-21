@@ -290,6 +290,7 @@ pub fn default_user_settings_map() -> Map<String, Value> {
         "vnGuideRoute": "",
         "vnGuideMode": "auto",
         "vnGuideDisplayStyle": "card",
+        "vnGuideHoverControls": false,
         "vnGuideFollowWindow": true,
         "vnGuideScaleWithWindow": true,
         "vnGuideAnchor": "top-left",
@@ -979,6 +980,10 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
     {
         settings.insert("vnGuideDisplayStyle".into(), json!("card"));
     }
+    settings.insert(
+        "vnGuideHoverControls".into(),
+        json!(norm_bool(settings.get("vnGuideHoverControls"), false)),
+    );
     settings.insert(
         "vnGuideFollowWindow".into(),
         json!(norm_bool(settings.get("vnGuideFollowWindow"), true)),

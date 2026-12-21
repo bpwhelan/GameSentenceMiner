@@ -1,25 +1,26 @@
-// The application supplies the OCR worker. The model weights stay in the
-// user's installed ScreenAI component on every platform.
-import {execFileSync, spawnSync} from 'node:child_process';
+// The application supplies the pure-Rust ScreenAI OCR worker. The model weights
+// stay in the user's installed Chrome ScreenAI component on every platform.
+import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {macSidecarSource, root} from './native-paths.mjs';
-import * as windows from './build-screenai-windows.mjs';
+import {macSidecarSource, nativeTargetDirectory, root} from './native-paths.mjs';
 
-const mac = process.platform === 'darwin';
+const win = process.platform === 'win32' && process.arch === 'x64';
 const linux = process.platform === 'linux' && process.arch === 'x64';
-export const supportsScreenAIWorker = windows.supportsScreenAIWorker || linux ||
-  (mac && ['arm64', 'x64'].includes(process.arch));
-const source = path.join(root, 'native/gsm-overlay/screenai-worker');
+const mac = process.platform === 'darwin' && ['arm64', 'x64'].includes(process.arch);
+export const supportsScreenAIWorker = win || linux || mac;
+
+const source = path.join(root, 'native/gsm-screenai');
 const output = path.join(root, 'native/screenai');
-const executable = 'gsm-screenai';
+const executableName = 'gsm-screenai';
+const binary = win ? `${executableName}.exe` : executableName;
 const library = 'libtensorflowlite_c.dylib';
 export const macScreenAILibrary = path.join(output, library);
 const metadata = ['metadata/names.json', 'metadata/recognizers.json', 'metadata/langid.json'];
-const notices = ['LICENSE.Swift', 'LICENSE.Dispatch', 'LICENSE.Foundation', 'LICENSE.ICU', 'UPSTREAM.md'];
-const resources = [...metadata, ...notices, 'LICENSE.MacPopup', ...(mac ? ['LICENSE.TensorFlowLite'] : [])];
+const notices = ['LICENSE.MacPopup', 'UPSTREAM.md'];
+const resources = [...metadata, ...notices, ...(mac ? ['LICENSE.TensorFlowLite'] : [])];
 
 // The Google component on macOS is a Mach-O main executable. Use TensorFlow's
 // universal C library so the signed worker can load its own TFLite runtime.
@@ -42,82 +43,128 @@ async function prepareMacRuntime() {
   }
 }
 
+async function collectFiles(dir, prefix = '') {
+  const entries = await fs.readdir(dir, {withFileTypes: true});
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  const files = [];
+  for (const entry of entries) {
+    if (entry.name === 'target') continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await collectFiles(full, rel));
+    } else if (entry.isFile()) {
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
+async function cleanStaleOutputs() {
+  const entries = await fs.readdir(output, {withFileTypes: true}).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const keep = new Set([
+    binary,
+    'metadata',
+    'source.sha256',
+    ...notices,
+    ...(mac ? [library, 'LICENSE.TensorFlowLite'] : []),
+  ]);
+  for (const entry of entries) {
+    if (keep.has(entry.name)) continue;
+    await fs.rm(path.join(output, entry.name), {recursive: true, force: true}).catch(() => {});
+  }
+}
+
+async function installBinary(from, to) {
+  const staged = `${to}.tmp-${process.pid}`;
+  await fs.copyFile(from, staged);
+  if (!win) await fs.chmod(staged, 0o755);
+  try {
+    // Replace by rename so a running Unix development worker can finish its read.
+    await fs.rename(staged, to);
+  } catch (error) {
+    if (win && ['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) {
+      const displaced = `${to}.old-${process.pid}`;
+      try {
+        // Windows cannot overwrite a running executable, but moving it aside lets
+        // the active worker keep running while staging the replacement binary.
+        await fs.rename(to, displaced);
+        try {
+          await fs.rename(staged, to);
+        } catch (replaceError) {
+          await fs.rename(displaced, to).catch(() => {});
+          throw replaceError;
+        }
+        await fs.rm(displaced, {force: true}).catch(() => {});
+        return;
+      } catch {
+        await fs.rm(staged, {force: true}).catch(() => {});
+        await fs.copyFile(from, to);
+        return;
+      }
+    }
+    await fs.rm(staged, {force: true}).catch(() => {});
+    throw error;
+  }
+}
+
 export async function verifyScreenAIWorker(dir) {
-  if (windows.supportsScreenAIWorker) return windows.verifyScreenAIWorker(dir);
   if (!supportsScreenAIWorker) return;
   for (const name of resources) {
     const stat = await fs.stat(path.join(dir, name));
     if (!stat.isFile() || !stat.size) throw Error('Invalid ScreenAI resource ' + name);
   }
-  const bundledMac = mac && path.resolve(dir) !== output;
-  await fs.access(bundledMac ? macSidecarSource(executable) : path.join(dir, executable), fs.constants.X_OK);
-  if (mac) await fs.access(macScreenAILibrary);
-}
-
-async function compile(tmp, swift) {
-  const options = {cwd: source, stdio: 'inherit'};
-  const args = ['-O', '-whole-module-optimization', '-import-objc-header', 'UnixLite.h', ...swift];
+  const bundledMac = mac && path.resolve(dir) !== path.resolve(output);
+  const exePath = bundledMac ? macSidecarSource(executableName) : path.join(dir, binary);
+  const stat = await fs.stat(exePath);
+  if (!stat.isFile() || !stat.size) throw Error('Invalid ScreenAI worker binary: ' + exePath);
+  if (!win) await fs.access(exePath, fs.constants.X_OK);
   if (mac) {
-    const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
-    args.push('-target', arch + '-apple-macosx14.0', '-L', output, '-ltensorflowlite_c',
-      '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
-      '-Xlinker', '-rpath', '-Xlinker', '@executable_path');
-  } else {
-    const loader = path.join(tmp, 'LinuxLite.o');
-    execFileSync('cc', ['-O2', '-fvisibility=hidden', '-c', 'LinuxLite.c', '-o', loader], options);
-    args.push('-static-stdlib', loader, '-ldl');
+    const libStat = await fs.stat(macScreenAILibrary);
+    if (!libStat.isFile() || !libStat.size) throw Error('Invalid macOS TensorFlow Lite library');
   }
-  const binary = path.join(tmp, executable);
-  execFileSync('swiftc', [...args, '-o', binary], options);
-  if (linux) execFileSync('strip', ['--strip-unneeded', binary], options);
-  // Replace by rename so a running development worker can finish its read.
-  await fs.rename(binary, path.join(output, executable));
 }
 
-export async function buildScreenAI({required = true, destination} = {}) {
-  if (windows.supportsScreenAIWorker) return windows.buildScreenAI({required, destination});
+export async function buildScreenAI({destination} = {}) {
   if (!supportsScreenAIWorker) return;
-  const swift = ['Lite.swift', 'main.swift', ...(await fs.readdir(path.join(source, 'MacPopup')))
-    .filter(n => n.endsWith('.swift')).sort().map(n => 'MacPopup/' + n)];
-  const hash = createHash('sha256').update(await fs.readFile(import.meta.filename))
-    .update(process.platform + '-' + process.arch);
-  const bridge = ['Lite.h', 'UnixLite.h', ...(linux ? ['LinuxLite.c'] : [])];
-  for (const name of [...swift, ...bridge, ...metadata, ...notices, 'MacPopup/LICENSE']) {
+  const sourceFiles = await collectFiles(source);
+  const hash = createHash('sha256')
+    .update(await fs.readFile(fileURLToPath(import.meta.url)))
+    .update(`${process.platform}-${process.arch}`);
+  for (const name of sourceFiles) {
     hash.update(name).update(await fs.readFile(path.join(source, name)));
   }
   const digest = hash.digest('hex');
-  const marker = path.join(output, 'unix-source.sha256');
+  const marker = path.join(output, 'source.sha256');
   const cached = (await fs.readFile(marker, 'utf8').catch(() => '')) === digest &&
     await verifyScreenAIWorker(output).then(() => true, () => false);
   if (!cached) {
-    if (spawnSync('swiftc', ['--version']).status !== 0) {
-      if (required) throw Error('Install Swift 6.4 on Linux or select Xcode 26 on macOS to build ScreenAI.');
-      console.warn('Swift unavailable. This development build will use the original ScreenAI library.');
-      await fs.rm(path.join(output, executable), {force: true});
-      return;
-    }
     await fs.mkdir(path.join(output, 'metadata'), {recursive: true});
+    await cleanStaleOutputs();
     if (mac) await prepareMacRuntime();
-    const tmp = await fs.mkdtemp(path.join(output, '.build-'));
-    try {
-      await compile(tmp, swift);
-      for (const name of [...metadata, ...notices]) {
-        await fs.copyFile(path.join(source, name), path.join(output, name));
-      }
-      await fs.copyFile(path.join(source, 'MacPopup/LICENSE'), path.join(output, 'LICENSE.MacPopup'));
-      await verifyScreenAIWorker(output);
-      await fs.writeFile(marker, digest);
-    } finally {
-      await fs.rm(tmp, {recursive: true, force: true});
+    const targetDir = await nativeTargetDirectory({manifest: 'native/gsm-screenai/Cargo.toml'});
+    execFileSync(
+      'cargo',
+      ['build', '--locked', '--release', '-p', 'gsm-screenai', '--target-dir', targetDir],
+      {cwd: root, stdio: 'inherit', windowsHide: true},
+    );
+    await installBinary(path.join(targetDir, 'release', binary), path.join(output, binary));
+    for (const name of [...metadata, ...notices]) {
+      await fs.copyFile(path.join(source, name), path.join(output, name));
     }
+    await verifyScreenAIWorker(output);
+    await fs.writeFile(marker, digest);
   }
   if (destination) {
     await fs.mkdir(path.join(destination, 'metadata'), {recursive: true});
     for (const name of resources) await fs.copyFile(path.join(output, name), path.join(destination, name));
-    const target = mac ? macSidecarSource(executable) : path.join(destination, executable);
+    const target = mac ? macSidecarSource(executableName) : path.join(destination, binary);
     await fs.mkdir(path.dirname(target), {recursive: true});
-    await fs.copyFile(path.join(output, executable), target);
-    await fs.chmod(target, 0o755);
+    await fs.copyFile(path.join(output, binary), target);
+    if (!win) await fs.chmod(target, 0o755);
     await verifyScreenAIWorker(destination);
   }
 }

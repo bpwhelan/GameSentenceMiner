@@ -12,6 +12,21 @@ pub(super) struct Field {
     pub default: Value,
 }
 
+pub(super) fn is_capture_recording_field(key: &str) -> bool {
+    key.starts_with("native_capture.")
+        || matches!(
+            key,
+            "obs.disable_recording"
+                | "obs.fps_mode"
+                | "obs.recording_fps"
+                | "obs.replay_buffer_enabled"
+                | "obs.automatically_manage_replay_buffer"
+                | "obs.replay_buffer_duration_seconds"
+                | "obs.capture_magpie_output"
+                | "obs.get_game_from_scene"
+        )
+}
+
 fn shared(key: &str) -> bool {
     matches!(
         key,
@@ -64,6 +79,7 @@ pub(super) static FIELDS: LazyLock<BTreeMap<String, Field>> = LazyLock::new(|| {
         "experimental",
         "discord",
         "switch_to_default_if_not_found",
+        "capture_settings_scope",
     ] {
         collect(&mut fields, key, &MINING_DEFAULTS[key], Scope::Root);
     }
@@ -104,7 +120,8 @@ pub(super) fn editable(key: &str) -> bool {
         )
         && !matches!(
             key,
-            "anki.available_fields"
+            "capture_settings_scope"
+                | "anki.available_fields"
                 | "anki.overwrite_audio"
                 | "anki.overwrite_picture"
                 | "anki.overwrite_sentence"
@@ -180,6 +197,8 @@ pub(super) fn options(key: &str) -> &'static [&'static str] {
             "vocr_lens",
         ],
         "overlay.manual_mode_desktop_background" => &["off", "on_demand"],
+        "obs.fps_mode" | "native_capture.fps_mode" => &["auto", "custom"],
+        "capture_settings_scope" => &["global", "profile"],
         "text_processing.unicode_normalize_config.form" => &["NFC", "NFD", "NFKC", "NFKD"],
         _ => &[],
     }

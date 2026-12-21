@@ -1,7 +1,7 @@
 //! Index the committed version of captured dialogue. Dictionary analysis happens
 //! between the read and write phases, outside the database writer lock.
 use crate::{kanji::is_kanji, History, Result};
-use rusqlite::{params, types::Value as SqlValue, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, types::Value as SqlValue, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -201,7 +201,7 @@ impl History {
         limit: usize,
         generation: Option<u64>,
     ) -> Result<(Vec<String>, Option<Cursor>)> {
-        self.with_writer_generation(path, generation, |conn| {
+        self.with_reader_generation(path, generation, |conn| {
             let mut args = vec![SqlValue::Integer(limit as i64)];
             let range = match after {
                 None => "",
@@ -255,24 +255,33 @@ impl History {
         ids: &[String],
         generation: Option<u64>,
     ) -> Result<Vec<Line>> {
-        self.with_writer_generation(path, generation, |conn| {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids_json = serde_json::to_string(ids)?;
+        self.with_reader_generation(path, generation, |conn| {
             let mut select = conn.prepare_cached(
-                "SELECT coalesce(CAST(line_text AS TEXT),''), CAST(nullif(timestamp,'') AS REAL)
-                FROM game_lines WHERE id=? AND coalesce(tokenized,0)=0",
+                "SELECT id, coalesce(CAST(line_text AS TEXT),''), CAST(nullif(timestamp,'') AS REAL)
+                FROM game_lines
+                WHERE id IN (SELECT value FROM json_each(?1)) AND coalesce(tokenized,0)=0",
             )?;
-            let mut lines = Vec::with_capacity(ids.len());
+            let mut by_id = std::collections::HashMap::with_capacity(ids.len());
+            let mut rows = select.query([&ids_json])?;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                by_id.insert(
+                    id.clone(),
+                    Line {
+                        id,
+                        text: row.get(1)?,
+                        timestamp: row.get(2)?,
+                        words: Vec::new(),
+                    },
+                );
+            }
+            let mut lines = Vec::with_capacity(by_id.len());
             for id in ids {
-                if let Some(line) = select
-                    .query_row([id], |row| {
-                        Ok(Line {
-                            id: id.clone(),
-                            text: row.get(0)?,
-                            timestamp: row.get(1)?,
-                            words: Vec::new(),
-                        })
-                    })
-                    .optional()?
-                {
+                if let Some(line) = by_id.remove(id) {
                     lines.push(line);
                 }
             }
@@ -362,7 +371,12 @@ fn store_batch(conn: &mut rusqlite::Connection, lines: &[Line]) -> rusqlite::Res
                 word_occ.execute(params![id, line.id])?;
             }
             let mut utf8 = [0; 4];
+            let mut seen_kanji = smallvec::SmallVec::<[char; 16]>::new();
             for ch in line.text.chars().filter(is_kanji) {
+                if seen_kanji.contains(&ch) {
+                    continue;
+                }
+                seen_kanji.push(ch);
                 let s: &str = ch.encode_utf8(&mut utf8);
                 kanji.execute([s])?;
                 kanji_occ.execute(params![s, line.id])?;

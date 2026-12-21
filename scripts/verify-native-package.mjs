@@ -5,9 +5,11 @@ import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
 import {macSidecars, macSidecarSource} from './native-paths.mjs';
 import {supportsScreenAIWorker, verifyScreenAIWorker} from './build-screenai.mjs';
+import {verifyOnnxRuntime} from './prepare-onnxruntime.mjs';
 
 const root=path.resolve(process.argv[2]||'build/native-desktop/app');
 if (supportsScreenAIWorker) await verifyScreenAIWorker(path.join(root, 'native/screenai'));
+await verifyOnnxRuntime(path.join(root, 'native/onnxruntime'), {bundledMac: process.platform === 'darwin'});
 for(const relative of [
   'dist/renderer/index.html',
   'resources/locales/en_us.json',

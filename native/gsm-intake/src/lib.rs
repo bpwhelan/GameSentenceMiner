@@ -112,15 +112,13 @@ impl Stream {
     pub fn maintain(&mut self, now: Clock, retention_seconds: i64, events: &mut Vec<Event>) {
         self.freeze_due(now, events);
         self.poll_stats(now, events);
-        let cutoff = now
-            .wall
-            .timestamp()
-            .saturating_sub(retention_seconds.max(0));
+        let retention_ns = i128::from(retention_seconds.max(0)) * 1_000_000_000;
+        let cutoff_ns = i128::from(now.ns) - retention_ns;
         let expired = self
             .journal
             .expire(|r| {
                 Ok::<_, std::convert::Infallible>(
-                    r.state == "frozen" && r.first_seen_at_utc.timestamp() < cutoff,
+                    r.state == "frozen" && i128::from(r.first_seen_monotonic_ns) < cutoff_ns,
                 )
             })
             .unwrap();

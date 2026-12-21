@@ -18,7 +18,7 @@
   "customCrf": "自定义（CRF {crf}）",
   "captureAudio": "录制音频",
   "replayHeading": "回放缓冲区",
-  "sharedReplay": "两种录制方式共用这些回放设置。原生捕获最多保留一小时。下次启动缓冲区时将使用保存的时长。",
+  "sharedReplay": "这些设置与 OBS 共用。原生捕获最多支持 1 小时（3,600 秒），时长更改将在下次启动回放缓冲区时生效。",
   "enableBuffer": "启用回放缓冲区",
   "manageBuffer": "自动启动和停止缓冲区",
   "bufferLength": "回放时长（秒）",
@@ -62,5 +62,7 @@
   "start": "开始捕获",
   "stop": "停止捕获",
   "save": "保存回放",
-  "saved": "回放已保存至 {path}"
+  "saved": "回放已保存至 {path}",
+  "fpsMode": "帧率模式",
+  "animatedFpsFloor": "动态截图需要以 {min} FPS 或更高的帧率捕获。"
 }

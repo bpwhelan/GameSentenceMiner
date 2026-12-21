@@ -5,6 +5,8 @@ export function WorkspaceIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     settings:
       "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm-2-5h4l1 3 3 1 3 3v4l-3 1-1 3-3 3h-4l-1-3-3-1-3-3v-4l3-1 1-3 3-3Z",
+    dictionary:
+      "M12 5c-3-2-7-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Zm0 0v15",
     general: "M4 4h16v12H4V4Zm4 16h8M12 16v4",
     layout: "M4 4h16v16H4V4Zm5 0v16M9 10h11",
     notifications: "M9 18h6m-3-15a6 6 0 0 1 6 6v4l2 3H4l2-3V9a6 6 0 0 1 6-6Zm-2 16a2 2 0 0 0 4 0",

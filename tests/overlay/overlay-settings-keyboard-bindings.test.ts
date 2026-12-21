@@ -1250,6 +1250,14 @@ describe("overlay settings keyboard binding capture", () => {
       page.listeners.get('settings-updated')?.(null, { vnGuideDisplayStyle: 'card' });
       await nextTick();
       expect(appearance.value).toBe('card');
+      const hoverControls = document.getElementById('vnGuideHoverControls') as HTMLInputElement;
+      expect(hoverControls.checked).toBe(false);
+      hoverControls.checked = true;
+      hoverControls.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+      expect(page.sent.findLast(entry => entry.channel === 'setting-changed')?.payload).toEqual({ key: 'vnGuideHoverControls', value: true });
+      page.listeners.get('settings-updated')?.(null, { vnGuideHoverControls: false });
+      await nextTick();
+      expect(hoverControls.checked).toBe(false);
       for (const id of ['vnGuideFollowWindow', 'vnGuideScaleWithWindow']) {
         const checkbox = document.getElementById(id) as HTMLInputElement;
         expect(checkbox.checked).toBe(true);

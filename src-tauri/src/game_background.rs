@@ -113,6 +113,7 @@ struct ProfileIndex {
 #[derive(Clone)]
 struct ActiveAttachment {
     key: String,
+    scene_id: String,
     target: GameBackgroundTarget,
     options: GameBackgroundOptions,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
@@ -123,6 +124,7 @@ struct ActiveAttachment {
 #[derive(Default)]
 struct BackgroundCore {
     profile_index: Option<ProfileIndex>,
+    cached_helpers: Option<(PathBuf, PathBuf)>,
     attached: Option<ActiveAttachment>,
     state: GameBackgroundState,
     latched_error: Option<(String, u32, String)>,
@@ -250,6 +252,7 @@ pub fn resolve_helper_in_root(root: &Path, arch: &str) -> Result<PathBuf, String
     Ok(helper)
 }
 
+#[cfg(test)]
 pub fn build_available_in_root(root: &Path) -> bool {
     resolve_helper_in_root(root, "x64").is_ok() && resolve_helper_in_root(root, "x86").is_ok()
 }
@@ -267,23 +270,47 @@ fn candidate_roots(app: &tauri::AppHandle) -> Vec<PathBuf> {
     roots
 }
 
-fn find_helper_for_arch(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
+fn resolve_cached_helpers(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
+    if let Some(bg) = app.try_state::<GameBackground>() {
+        if let Some(cached) = bg.core.lock().unwrap().cached_helpers.clone() {
+            return Ok(cached);
+        }
+    }
     let mut last_err = None;
     for root in candidate_roots(app) {
-        if build_available_in_root(&root) {
-            return resolve_helper_in_root(&root, arch);
-        }
-        if let Err(err) = resolve_helper_in_root(&root, arch) {
-            last_err = Some(err);
+        match (
+            resolve_helper_in_root(&root, "x64"),
+            resolve_helper_in_root(&root, "x86"),
+        ) {
+            (Ok(x64), Ok(x86)) => {
+                if let Some(bg) = app.try_state::<GameBackground>() {
+                    bg.core.lock().unwrap().cached_helpers = Some((x64.clone(), x86.clone()));
+                }
+                return Ok((x64, x86));
+            }
+            (Err(err), _) | (_, Err(err)) => last_err = Some(err),
         }
     }
     Err(last_err.unwrap_or_else(|| "Missing game-background-hooks build".into()))
 }
 
+fn invalidate_cached_helpers(app: &tauri::AppHandle) {
+    if let Some(bg) = app.try_state::<GameBackground>() {
+        bg.core.lock().unwrap().cached_helpers = None;
+    }
+}
+
+fn find_helper_for_arch(app: &tauri::AppHandle, arch: &str) -> Result<PathBuf, String> {
+    let (x64, x86) = resolve_cached_helpers(app)?;
+    match arch {
+        "x64" => Ok(x64),
+        "x86" => Ok(x86),
+        _ => Err(format!("Unsupported target architecture: {arch}")),
+    }
+}
+
 fn any_build_available(app: &tauri::AppHandle) -> bool {
-    candidate_roots(app)
-        .into_iter()
-        .any(|root| build_available_in_root(&root))
+    resolve_cached_helpers(app).is_ok()
 }
 
 fn load_profile_index(app: &tauri::AppHandle) -> ProfileIndex {
@@ -445,6 +472,7 @@ async fn resolve_active_capture_for_background(
 fn spawn_attachment(
     app: &tauri::AppHandle,
     helper: &Path,
+    scene_id: &str,
     target: &GameBackgroundTarget,
     options: &GameBackgroundOptions,
     generation: u64,
@@ -581,6 +609,7 @@ fn spawn_attachment(
 
     Ok(ActiveAttachment {
         key,
+        scene_id: scene_id.to_owned(),
         target: target.clone(),
         options: options.clone(),
         stdin: stdin_arc,
@@ -747,6 +776,64 @@ async fn reconcile_background(
         };
     }
 
+    // Fast path when already attached to the active scene/exe and the target process
+    // is still alive: avoid spawning `gsm-game-background-helper.exe --probe` every 2.5s.
+    if !interactive {
+        let existing = bg.core.lock().unwrap().attached.clone();
+        if let Some(att) = existing {
+            if att.scene_id == scene_id
+                && exe_basename_lower(&att.target.path) == exe_lower
+                && crate::process_probe::is_pid_alive(att.target.pid)
+            {
+                let options = profile_index
+                    .profiles
+                    .get(&att.key)
+                    .cloned()
+                    .unwrap_or_default();
+                if !options.enabled {
+                    return detach_with_state(
+                        &bg,
+                        GameBackgroundState {
+                            scene_id,
+                            phase: "disabled".into(),
+                            reason: None,
+                            target: Some(att.target),
+                            options,
+                            telemetry: None,
+                            error: None,
+                        },
+                    )
+                    .await;
+                }
+                if att.options != options {
+                    if let Err(err) = configure_attachment(&att, &options).await {
+                        return detach_with_state(
+                            &bg,
+                            GameBackgroundState {
+                                scene_id,
+                                phase: "error".into(),
+                                reason: None,
+                                target: Some(att.target),
+                                options,
+                                telemetry: None,
+                                error: Some(err),
+                            },
+                        )
+                        .await;
+                    }
+                    let mut guard = bg.core.lock().unwrap();
+                    if let Some(active_att) = guard.attached.as_mut() {
+                        active_att.options = options.clone();
+                    }
+                }
+                let mut guard = bg.core.lock().unwrap();
+                guard.state.scene_id = scene_id;
+                guard.state.options = options;
+                return guard.state.clone();
+            }
+        }
+    }
+
     let probe_helper = match find_helper_for_arch(app, "x64") {
         Ok(path) => path,
         Err(err) => {
@@ -765,6 +852,7 @@ async fn reconcile_background(
     let candidates = match probe_targets_helper(&probe_helper, &exe_name).await {
         Ok(list) => list,
         Err(err) => {
+            invalidate_cached_helpers(app);
             return detach_with_state(
                 &bg,
                 GameBackgroundState {
@@ -907,6 +995,9 @@ async fn reconcile_background(
                 }
             }
             let mut guard = bg.core.lock().unwrap();
+            if let Some(active_att) = guard.attached.as_mut() {
+                active_att.scene_id = scene_id.clone();
+            }
             guard.state.scene_id = scene_id;
             guard.state.target = Some(target);
             guard.state.options = options;
@@ -938,7 +1029,7 @@ async fn reconcile_background(
         guard.generation
     };
 
-    match spawn_attachment(app, &helper, &target, &options, generation) {
+    match spawn_attachment(app, &helper, &scene_id, &target, &options, generation) {
         Ok(att) => {
             let next = GameBackgroundState {
                 scene_id,
@@ -955,6 +1046,7 @@ async fn reconcile_background(
             next
         }
         Err(err) => {
+            invalidate_cached_helpers(app);
             let mut guard = bg.core.lock().unwrap();
             guard.latched_error = Some((key, target.pid, err.clone()));
             let next = GameBackgroundState {

@@ -84,5 +84,25 @@
   "audioError": "Не вдалося відтворити аудіо. Спробуйте, поки речення доступне в буфері повтору.",
   "audioTimeout": "Підготовка аудіо тривала надто довго. Перевірте запис повторів OBS.",
   "actionFailed": "Не вдалося виконати дію.",
-  "historyUnavailable": "Не вдалося зберегти історію читання на цьому пристрої."
+  "historyUnavailable": "Не вдалося зберегти історію читання на цьому пристрої.",
+  "jiten": {
+    "title": "Підсвічування Jiten Reader",
+    "buttonLabel": "Jiten",
+    "enable": "Увімкнути підсвічування Jiten",
+    "statusAttaching": "Підключення до Jiten Reader…",
+    "statusMissingKey": "Додайте API-ключ Jiten у налаштуваннях Jiten Reader, щоб підсвічувати рядки.",
+    "statusPaused": "Розбір Jiten Reader наразі призупинено.",
+    "statusUnavailable": "Jiten Reader недоступний у цьому вікні.",
+    "furiganaLabel": "Фуріґана",
+    "furiganaDefault": "За налаштуванням Jiten Reader",
+    "furiganaOff": "Сховати",
+    "furiganaHover": "Показувати при наведенні",
+    "hoverPopup": "Спливне вікно Jiten",
+    "hoverPopupHint": "Показувати вікно Jiten і кнопки оцінювання при наведенні на слово.",
+    "statusBar": "Панель охоплення",
+    "statusBarHint": "Показувати панель охоплення та станів слів Jiten унизу.",
+    "highlightHistory": "Підсвічувати рядки з історії",
+    "highlightHistoryHint": "Вимкніть, щоб розбирати лише рядки поточної сесії.",
+    "openSettings": "Налаштування Jiten Reader…"
+  }
 }

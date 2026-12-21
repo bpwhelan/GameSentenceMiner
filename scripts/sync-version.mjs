@@ -11,6 +11,23 @@ if (!appVersion || typeof appVersion !== "string") {
   process.exit(1);
 }
 
+const packageLockPath = path.join(repoRoot, "package-lock.json");
+if (fs.existsSync(packageLockPath)) {
+  const packageLock = JSON.parse(fs.readFileSync(packageLockPath, "utf8"));
+  let lockChanged = false;
+  if (packageLock.version !== appVersion) {
+    packageLock.version = appVersion;
+    lockChanged = true;
+  }
+  if (packageLock.packages?.[""] && packageLock.packages[""].version !== appVersion) {
+    packageLock.packages[""].version = appVersion;
+    lockChanged = true;
+  }
+  if (lockChanged) {
+    fs.writeFileSync(packageLockPath, `${JSON.stringify(packageLock, null, 2)}\n`);
+  }
+}
+
 const nativeConfigPath = path.join(repoRoot, 'src-tauri', 'tauri.conf.json');
 const nativeConfig = JSON.parse(fs.readFileSync(nativeConfigPath, 'utf8'));
 if (nativeConfig.version !== appVersion) {

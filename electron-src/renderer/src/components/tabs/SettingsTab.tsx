@@ -167,6 +167,7 @@ const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 
 interface SettingsTabProps {
   destination?: MiningDestination;
+  requestedView?: { view: "obs" | "python"; nonce: number } | null;
   active: boolean;
   onRequestConsole?: () => void;
   onOpenSetup?: () => void;
@@ -538,7 +539,7 @@ function normalizeSettingsBackupProgress(value: unknown): SettingsBackupProgress
   };
 }
 
-export function SettingsTab({ active: tabActive, destination, onRequestConsole, onOpenSetup }: SettingsTabProps) {
+export function SettingsTab({ active: tabActive, destination, requestedView, onRequestConsole, onOpenSetup }: SettingsTabProps) {
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
@@ -575,6 +576,18 @@ export function SettingsTab({ active: tabActive, destination, onRequestConsole, 
     }
   }, [destination, openMining]);
   const [obsVisited, setObsVisited] = useState(false);
+  useEffect(() => {
+    if (!requestedView) return;
+    if (requestedView.view === "obs") {
+      setCategory("desktop");
+      setWorkspaceView("obs");
+      setSettingsSearchQuery("");
+    } else if (requestedView.view === "python" && pythonBackend) {
+      setCategory("desktop");
+      setWorkspaceView("python");
+      setSettingsSearchQuery("");
+    }
+  }, [requestedView, pythonBackend]);
   useEffect(() => {
     const open = () => {
       setCategory("desktop");

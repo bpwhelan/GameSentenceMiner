@@ -62,7 +62,10 @@ function activityFromLog(payload: unknown): Activity | null {
   if (isRecognitionLog(line)) return null;
   if (line.includes("Text is identified as all menu items, skipping further processing.")) return "menu";
   if (line.includes("Text is inside a black hole OCR box, skipping further processing.")) return "ignored";
-  if (line.includes("Seems like Text we already sent")) return "duplicate";
+  if (
+    line.includes("Seems like Text we already sent") ||
+    line.includes("Skipped duplicate OCR result")
+  ) return "duplicate";
   if (line.includes("Image is empty (all pixels same)") || line.includes("Screen Capture Didn't get Capturing anything")) return "noText";
   if (/No text detected, sleeping\.$/i.test(line)) return "noText";
   if (/sleeping\.$/i.test(line)) return "unchanged";

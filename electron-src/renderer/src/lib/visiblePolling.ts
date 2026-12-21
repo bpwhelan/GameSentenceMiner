@@ -7,7 +7,10 @@ export const NATIVE_VISIBILITY_EVENT = 'gsm-native-visibilitychange';
 export const isDocumentVisible = () => document.visibilityState !== 'hidden' && window.__GSM_NATIVE_WINDOW_VISIBLE__ !== false;
 
 export function startVisiblePolling(
-  poll: () => void | Promise<unknown>, intervalMs: number, onShow: 'refresh' | 'resume' = 'refresh',
+  poll: () => void | Promise<unknown>,
+  intervalMs: number,
+  onShow: 'refresh' | 'resume' = 'refresh',
+  immediate = true,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let nextPollAt = 0;
@@ -35,7 +38,12 @@ export function startVisiblePolling(
   };
   document.addEventListener('visibilitychange', changed);
   window.addEventListener(NATIVE_VISIBILITY_EVENT, changed);
-  void run();
+  if (immediate) {
+    void run();
+  } else if (visible()) {
+    if (onShow === 'resume') nextPollAt = performance.now() + intervalMs;
+    timer = setTimeout(run, intervalMs);
+  }
   return () => {
     stopped = true;
     clearTimeout(timer);

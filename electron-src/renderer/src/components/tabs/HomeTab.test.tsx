@@ -1709,4 +1709,121 @@ describe("HomeTab", () => {
     });
     expect(container.querySelector("#home-activity-history-dialog")).toBeNull();
   });
+
+  it("shows a compact dictionary selector and settings button in Tauri and switches readers cleanly", async () => {
+    await act(async () => {
+      root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+    expect(container.querySelector(".home-dictionary-card")).toBeNull();
+
+    const listeners = new Map<string, Set<(_event: unknown, ...args: unknown[]) => void>>();
+    const emit = (channel: string, ...args: unknown[]) => {
+      for (const listener of listeners.get(channel) ?? []) listener({}, ...args);
+    };
+    let currentReader: "yomitan" | "owotan" | "hachidori" = "yomitan";
+    const nativeInvokeMock = vi.fn(async (command: string, payload?: { request?: Record<string, unknown> }) => {
+      if (command === "dictionary_service") {
+        const action = payload?.request?.action;
+        if (action === "settings") {
+          return { reader: currentReader, browserImport: { supported: false, selection: {} } };
+        }
+        if (action === "select") {
+          currentReader = payload?.request?.reader as typeof currentReader;
+          return null;
+        }
+        if (action === "openSettings") {
+          return null;
+        }
+      }
+      if (command === "overlay_lifecycle") {
+        return { isRunning: false };
+      }
+      return null;
+    });
+    const previousNativeInvoke = window.__GSM_INVOKE__;
+    Object.defineProperty(window, "__GSM_INVOKE__", {
+      configurable: true,
+      writable: true,
+      value: nativeInvokeMock,
+    });
+    Object.defineProperty(window, "ipcRenderer", {
+      configurable: true,
+      value: {
+        invoke: invokeMock,
+        send: sendMock,
+        on: (channel: string, listener: (_event: unknown, ...args: unknown[]) => void) => {
+          const set = listeners.get(channel) ?? new Set();
+          set.add(listener);
+          listeners.set(channel, set);
+          return () => set.delete(listener);
+        },
+        once: () => {},
+        removeListener: () => {},
+        removeAllListeners: () => {},
+      },
+    });
+    Object.defineProperty(window, "gsmEnv", {
+      configurable: true,
+      value: { platform: "win32", shell: "tauri" },
+    });
+
+    try {
+      await act(async () => {
+        root.render(<I18nProvider><HomeTab active /></I18nProvider>);
+        await flushAsyncWork();
+      });
+
+      const card = container.querySelector<HTMLElement>(".home-dictionary-card")!;
+      expect(card).not.toBeNull();
+      const select = card.querySelector<HTMLSelectElement>("#home-dictionary-select")!;
+      const settingsBtn = card.querySelector<HTMLButtonElement>(".home-dictionary-settings-btn")!;
+      expect(select.value).toBe("yomitan");
+      expect(select.disabled).toBe(false);
+      expect(settingsBtn.getAttribute("aria-label")).toBe("Open Yomitan Settings");
+      expect(settingsBtn.getAttribute("data-tip")).toBeNull();
+      expect(settingsBtn.getAttribute("title")).toBeNull();
+
+      await act(async () => {
+        settingsBtn.click();
+        await flushAsyncWork();
+      });
+      expect(nativeInvokeMock).toHaveBeenCalledWith("dictionary_service", {
+        request: { action: "openSettings" },
+      });
+
+      await act(async () => {
+        setElementValue(select, "owotan", "change");
+        await flushAsyncWork();
+      });
+      expect(nativeInvokeMock).toHaveBeenCalledWith("dictionary_service", {
+        request: { action: "select", reader: "owotan" },
+      });
+      expect(select.disabled).toBe(true);
+      expect(settingsBtn.disabled).toBe(true);
+      expect(card.querySelector('[role="status"]')?.textContent).toBe("Switching dictionary reader…");
+
+      await act(async () => {
+        emit("dictionary-reader-switching", false);
+        await flushAsyncWork();
+      });
+      expect(select.value).toBe("owotan");
+      expect(select.disabled).toBe(false);
+      expect(settingsBtn.disabled).toBe(false);
+      expect(settingsBtn.getAttribute("aria-label")).toBe("Open OwOtan Settings");
+      expect(card.querySelector('[role="status"]')).toBeNull();
+
+      await act(async () => {
+        emit("dictionary-reader-error", "Extension failed");
+        await flushAsyncWork();
+      });
+      expect(card.querySelector('[role="alert"]')?.textContent).toContain("Extension failed");
+    } finally {
+      Object.defineProperty(window, "__GSM_INVOKE__", {
+        configurable: true,
+        writable: true,
+        value: previousNativeInvoke,
+      });
+    }
+  });
 });

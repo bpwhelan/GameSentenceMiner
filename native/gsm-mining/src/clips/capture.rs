@@ -73,6 +73,10 @@ impl ClipWindow {
         }
         (end - now).clamp(0., 20.)
     }
+    pub fn replay_seconds_needed(&self, now: f64) -> f64 {
+        let (start, _) = self.bounds();
+        (now - start + 10.0).max(15.0)
+    }
     pub fn offsets(&self, replay_end: f64, length: f64) -> Result<(f64, f64), String> {
         if length <= 0. || !length.is_finite() {
             return Err("Could not read the OBS replay duration.".into());

@@ -1032,6 +1032,7 @@ const SETTING_BINDING_DEFINITIONS = [
   }),
   createSelectBinding("vnGuideMode", "#vnGuideMode"),
   createSelectBinding("vnGuideDisplayStyle", "#vnGuideDisplayStyle"),
+  createCheckboxBinding("vnGuideHoverControls", "#vnGuideHoverControls"),
   createCheckboxBinding("vnGuideFollowWindow", "#vnGuideFollowWindow"),
   createSelectBinding("vnGuideAnchor", "#vnGuideAnchor", {
     normalize: normalizeVnGuideAnchorValue,

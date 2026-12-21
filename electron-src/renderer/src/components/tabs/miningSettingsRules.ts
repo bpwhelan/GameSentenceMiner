@@ -369,6 +369,14 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     'obs.password': { secret: true },
     'obs.allow_automatic_updates': { importance: 'advanced', bold: true },
     'obs.disable_recording': { importance: 'advanced', bold: true },
+    'obs.fps_mode': {
+        importance: 'recommended',
+        options: ['auto', 'custom'],
+        optionLabelKeys: {
+            auto: 'mining.options.captureFpsMode.auto',
+            custom: 'mining.options.captureFpsMode.custom',
+        },
+    },
     'obs.recording_fps': { unit: 'FPS', range: [1, 120], step: 1 },
     'obs.replay_buffer_enabled': { importance: 'recommended' },
     'obs.automatically_manage_replay_buffer': { importance: 'recommended' },
@@ -654,6 +662,9 @@ export function isFieldDisabled(path: string, values: Record<string, unknown>): 
         return true;
     }
     if (path === 'vad.tts_url' && values['vad.use_tts_as_fallback'] === false) {
+        return true;
+    }
+    if (path === 'obs.recording_fps' && values['obs.fps_mode'] === 'auto') {
         return true;
     }
     if (
@@ -1353,7 +1364,12 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
         {
             id: 'obs-recording',
             titleKey: 'mining.cards.obsRecording',
-            fields: ['obs.disable_recording', 'obs.recording_fps', 'obs.capture_magpie_output'],
+            fields: [
+                'obs.disable_recording',
+                'obs.fps_mode',
+                'obs.recording_fps',
+                'obs.capture_magpie_output',
+            ],
         },
         {
             id: 'obs-replay',

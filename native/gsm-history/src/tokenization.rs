@@ -78,19 +78,28 @@ fn has_word_stats_cache(conn: &Connection) -> bool {
     table_exists(conn, WORD_STATS_CACHE_TABLE) && !has_archives(conn)
 }
 
-fn word_occurrence_source(archived: bool) -> &'static str {
-    if archived {
-        "SELECT wo.word_id, gl.game_id, gl.game_name, CAST(gl.timestamp AS REAL) AS timestamp, \
-                gl.tokenized, 1 AS frequency \
-         FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id \
-         UNION ALL \
-         SELECT a.word_id, a.game_id, d.game_name, a.first_seen, 1, a.frequency \
-         FROM archived_word_stats a JOIN archived_game_days d \
-         ON d.game_id = a.game_id AND d.date = a.date"
+fn word_occurrence_source(archived: bool, timestamp_expr: &str) -> String {
+    let ts = if timestamp_expr == "timestamp" {
+        "gl.timestamp"
     } else {
-        "SELECT wo.word_id, gl.game_id, gl.game_name, CAST(gl.timestamp AS REAL) AS timestamp, \
-                gl.tokenized, 1 AS frequency \
-         FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id"
+        "CAST(gl.timestamp AS REAL)"
+    };
+    if archived {
+        format!(
+            "SELECT wo.word_id, gl.game_id, gl.game_name, {ts} AS timestamp, \
+                    gl.tokenized, 1 AS frequency \
+             FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id \
+             UNION ALL \
+             SELECT a.word_id, a.game_id, d.game_name, a.first_seen, 1, a.frequency \
+             FROM archived_word_stats a JOIN archived_game_days d \
+             ON d.game_id = a.game_id AND d.date = a.date"
+        )
+    } else {
+        format!(
+            "SELECT wo.word_id, gl.game_id, gl.game_name, {ts} AS timestamp, \
+                    gl.tokenized, 1 AS frequency \
+             FROM word_occurrences wo JOIN game_lines gl ON gl.id = wo.line_id"
+        )
     }
 }
 
@@ -102,7 +111,8 @@ impl crate::History {
     ) -> Result<()> {
         self.with_reader(path, |conn| {
             let tx = conn.transaction()?;
-            let source = word_occurrence_source(has_archives(&tx));
+            let ts = crate::game_stats::timestamp_expression(&tx)?;
+            let source = word_occurrence_source(has_archives(&tx), ts);
             let mut statement = tx.prepare(&format!(
                 "SELECT w.word, w.reading, SUM(wo.frequency) AS freq
                  FROM words w JOIN ({source}) wo ON w.id=wo.word_id
@@ -121,18 +131,27 @@ impl crate::History {
     }
 }
 
-fn kanji_occurrence_source(archived: bool) -> &'static str {
-    if archived {
-        "SELECT k.character, gl.game_id, CAST(gl.timestamp AS REAL) AS timestamp, 1 AS frequency \
-         FROM kanji_occurrences ko JOIN kanji k ON k.id = ko.kanji_id \
-         JOIN game_lines gl ON gl.id = ko.line_id \
-         UNION ALL \
-         SELECT j.key, d.game_id, d.first_timestamp, j.value \
-         FROM archived_game_days d, json_each(d.token_kanji) j"
+fn kanji_occurrence_source(archived: bool, timestamp_expr: &str) -> String {
+    let ts = if timestamp_expr == "timestamp" {
+        "gl.timestamp"
     } else {
-        "SELECT k.character, gl.game_id, CAST(gl.timestamp AS REAL) AS timestamp, 1 AS frequency \
-         FROM kanji_occurrences ko JOIN kanji k ON k.id = ko.kanji_id \
-         JOIN game_lines gl ON gl.id = ko.line_id"
+        "CAST(gl.timestamp AS REAL)"
+    };
+    if archived {
+        format!(
+            "SELECT k.character, gl.game_id, {ts} AS timestamp, 1 AS frequency \
+             FROM kanji_occurrences ko JOIN kanji k ON k.id = ko.kanji_id \
+             JOIN game_lines gl ON gl.id = ko.line_id \
+             UNION ALL \
+             SELECT j.key, d.game_id, d.first_timestamp, j.value \
+             FROM archived_game_days d, json_each(d.token_kanji) j"
+        )
+    } else {
+        format!(
+            "SELECT k.character, gl.game_id, {ts} AS timestamp, 1 AS frequency \
+             FROM kanji_occurrences ko JOIN kanji k ON k.id = ko.kanji_id \
+             JOIN game_lines gl ON gl.id = ko.line_id"
+        )
     }
 }
 
@@ -359,7 +378,8 @@ impl WordsQuery {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             (mapped, total)
         } else {
-            let src = word_occurrence_source(has_archives(tx));
+            let ts = crate::game_stats::timestamp_expression(tx)?;
+            let src = word_occurrence_source(has_archives(tx), ts);
             let where_sql = conditions.join(" AND ");
             let count_sql = format!(
                 "SELECT COUNT(DISTINCT w.id) FROM ({src}) gl JOIN words w ON w.id = gl.word_id WHERE {where_sql}"
@@ -447,7 +467,8 @@ impl KanjiQuery {
         } else {
             format!(" AND {}", conditions.join(" AND "))
         };
-        let src = kanji_occurrence_source(has_archives(tx));
+        let ts = crate::game_stats::timestamp_expression(tx)?;
+        let src = kanji_occurrence_source(has_archives(tx), ts);
         let count_sql = format!(
             "SELECT COUNT(DISTINCT gl.character) FROM ({src}) gl WHERE 1=1{where_clause}"
         );
@@ -690,7 +711,8 @@ impl WordDetailQuery {
             scope_params.extend(self.game_ids.iter().cloned().map(Into::into));
         }
         let scope_where = scope_conditions.join(" AND ");
-        let src = word_occurrence_source(has_archives(tx));
+        let ts = crate::game_stats::timestamp_expression(tx)?;
+        let src = word_occurrence_source(has_archives(tx), ts);
 
         let total_occurrences: i64 = if use_cached {
             cached_total
@@ -1170,7 +1192,8 @@ impl WordsNotInAnkiQuery {
         };
         params.extend(cond_params);
 
-        let src = word_occurrence_source(has_archives(tx));
+        let ts = crate::game_stats::timestamp_expression(tx)?;
+        let src = word_occurrence_source(has_archives(tx), ts);
         let where_sql = conditions.join(" AND ");
         let sql = format!(
             "SELECT w.id, w.word, w.reading, w.pos, SUM(gl.frequency) AS frequency, {rank_sql} \

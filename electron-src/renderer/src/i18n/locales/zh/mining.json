@@ -281,7 +281,8 @@
     "ai_api_key": "API 密钥",
     "advanced_localhost_bind_address": "本地绑定地址",
     "experimental_enable_tokenization": "启用分词",
-    "general_native_language": "母语"
+    "general_native_language": "母语",
+    "obs_fps_mode": "录制帧率模式"
   },
   "resetSources": "重置来源",
   "feed": "文本流",
@@ -390,7 +391,10 @@
     "locked": "当前配置文件中的动画截图功能要求 OBS 以不低于 {min} FPS 的帧率录制。",
     "low": "实验性：低于 10 FPS 可能会影响 OCR 的时机与清晰度，并漏掉停留时间较短的文本行。",
     "high": "高帧率提示：高于 30 FPS 通常会浪费系统资源，除非您同时为内容创作录制实况画面。",
-    "recommended": "仅用于 GSM 捕获的推荐范围：10–30 FPS（默认：15）。"
+    "recommended": "仅用于 GSM 捕获的推荐范围：10–30 FPS（默认：15）。",
+    "autoStatic": "自动：静态截图模式下以 {fps} FPS 录制（兼顾 OCR、黑边检测和回放保存的最低稳定帧率）。",
+    "autoAnimated": "自动：以 {fps} FPS 录制以匹配动态截图设置。",
+    "autoVideo": "自动：以 {fps} FPS 录制以匹配视频片段设置。"
   },
   "promptBuilder": {
     "open": "提示词模板构建器",
@@ -546,10 +550,19 @@
       "small": "小型（Small）",
       "core": "核心（Core）",
       "full": "完整（Full）"
+    },
+    "captureFpsMode": {
+      "auto": "自动（匹配动态截图）",
+      "custom": "自定义"
     }
   },
   "placeholders": {
     "zaiApiKey": "粘贴来自 Z.ai -> API Keys 的密钥",
     "linuxTargetProcess": "eldenring.exe（Proton）或原生可执行文件名"
+  },
+  "captureScope": {
+    "label": "捕获与 OBS 设置",
+    "global": "全局（所有配置文件）",
+    "profile": "按配置文件保存"
   }
 }

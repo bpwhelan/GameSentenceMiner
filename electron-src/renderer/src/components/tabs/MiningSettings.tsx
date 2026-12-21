@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { invokeIpc, onIpc } from '../../lib/ipc';
 import { intlLocale, useLocale, useTranslation } from '../../i18n';
 import type { MiningDestination } from '../../types/settings';
@@ -63,9 +63,12 @@ type Snapshot = {
     active: string;
     profiles: Profile[];
     fields: Field[];
+    captureSettingsScope?: 'global' | 'profile';
     sourceDefaults?: Source[];
     ankiFields?: string[];
     animatedLockFps?: number | null;
+    autoCaptureFps?: number | null;
+    autoCaptureReason?: 'animated' | 'video' | 'static' | null;
     migrationBackup: string | null;
     migrationProfile: string | null;
 };
@@ -497,7 +500,7 @@ interface MiningSettingsProps {
 export function MiningSettings({ obsOnly = false, nativeCapture, active = true, destination }: MiningSettingsProps) {
     const view = nativeCapture !== undefined ? 'capture' : obsOnly ? 'obs' : 'mining';
     const t = useTranslation();
-    const label = useFieldLabels(true);
+    const label = useFieldLabels(active);
     const [locale] = useLocale();
     const languages = useMemo(
         () => new Intl.DisplayNames([intlLocale(locale)], { type: 'language' }),
@@ -511,6 +514,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const [group, setGroup] = useState(obsOnly ? 'obs' : 'key_settings');
     const [subtabs, setSubtabs] = useState<Record<string, string>>({});
     const [search, setSearch] = useState('');
+    const deferredSearch = useDeferredValue(search);
     const [draft, setDraft] = useState<Record<string, Edit>>({});
     const [busy, setBusy] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -544,7 +548,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const load = useCallback(
         async (which: string | null | undefined) => {
             const ticket = ++serial.current;
-            const requestedTarget = view === 'mining' ? which : null;
+            const requestedTarget = view === 'mining' ? which : (which ?? null);
             try {
                 const next = await invokeIpc<Snapshot>('settings.mining.read', {
                     view,
@@ -570,10 +574,22 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
             .catch(() => {});
     }, []);
 
+    const activeRef = useRef(active);
+    activeRef.current = active;
+    const staleWhileHiddenRef = useRef(false);
+
+    useEffect(() => {
+        if (active && staleWhileHiddenRef.current) {
+            staleWhileHiddenRef.current = false;
+            void load(currentTarget.current);
+        }
+    }, [active, load]);
+
     useEffect(() => {
         void load(currentTarget.current);
         return onIpc('settings.mining.changed', () => {
             if (saveInFlight.current) refreshAfterSave.current = true;
+            else if (!activeRef.current) staleWhileHiddenRef.current = true;
             else void load(currentTarget.current);
         });
     }, [load]);
@@ -784,6 +800,113 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         return () => { live = false; };
     }, [showAiModels, modelTarget, provider, modelPrefix, modelUrl, modelKey]);
 
+    const byPath = useMemo(
+        () => new Map((data?.fields ?? []).map((f) => [f.path, f])),
+        [data],
+    );
+    const keyRows = useMemo(
+        () => keySettings.flatMap((path) => (byPath.has(path) ? [byPath.get(path)!] : [])),
+        [byPath],
+    );
+    const available = useMemo(
+        () =>
+            (data?.fields ?? []).filter((f) => {
+                if (f.path === 'obs.capture_magpie_output' && window.gsmEnv?.platform !== 'win32')
+                    return false;
+                const [category] = fieldPage(f.path);
+                return obsOnly ? category === 'obs' : category in categories && category !== 'obs';
+            }),
+        [data, obsOnly],
+    );
+    const groups = useMemo(
+        () =>
+            Object.keys(categories).filter((g) =>
+                g === 'key_settings'
+                    ? !obsOnly && keyRows.length > 0
+                    : available.some((f) => fieldPage(f.path)[0] === g),
+            ),
+        [available, keyRows.length, obsOnly],
+    );
+    const section = groups.includes(group) ? group : groups[0];
+    const sectionRows = useMemo(
+        () => available.filter((f) => fieldPage(f.path)[0] === section),
+        [available, section],
+    );
+
+    const providerOptions = byPath.get('ai.provider')?.options ?? [];
+    const gsmCloudEnabled =
+        providerOptions.includes('GSM Cloud') || subtabs.ai === 'gsm_cloud';
+
+    const tabs = useMemo(
+        () =>
+            (categories[section] || []).filter((tabKey) => {
+                if (section === 'ai' && tabKey === 'gsm_cloud' && !gsmCloudEnabled) return false;
+                return sectionRows.some((f) => fieldPage(f.path)[1] === tabKey);
+            }),
+        [section, sectionRows, gsmCloudEnabled],
+    );
+    const tab = tabs.includes(subtabs[section]) ? subtabs[section] : tabs[0];
+    const query = deferredSearch.trim().toLocaleLowerCase();
+
+    // Confirmation master state (Qt: show_update_confirmation_dialog_v2 || review_after_session.enabled)
+    const afterSession = Boolean(effectiveValues['features.review_after_session.enabled']);
+    const confirmationEnabled =
+        Boolean(effectiveValues['anki.show_update_confirmation_dialog_v2']) || afterSession;
+
+    const visibilityContext = useMemo(
+        () => ({
+            isSearch: Boolean(query),
+            isGlobalScope: data?.target === null,
+            confirmationEnabled,
+            afterSession,
+        }),
+        [query, data?.target, confirmationEnabled, afterSession],
+    );
+
+    const rawRows = useMemo(
+        () =>
+            !data
+                ? []
+                : manage
+                  ? data.fields.filter((f) => fieldPage(f.path)[0] === 'profiles')
+                  : query
+                    ? available.filter((f) =>
+                          [
+                              f.path,
+                              label(f.path).name,
+                              label(f.path).help ?? '',
+                              ...fieldPage(f.path).map((k) => t('mining.sections.' + k)),
+                          ]
+                              .join(' ')
+                              .toLocaleLowerCase()
+                              .includes(query),
+                      )
+                    : section === 'key_settings'
+                      ? keyRows
+                      : orderFields(
+                            sectionRows.filter((f) => fieldPage(f.path)[1] === tab),
+                            section,
+                            tab,
+                        ),
+        [data, manage, query, available, label, t, section, keyRows, sectionRows, tab],
+    );
+
+    const groupMappings = !manage && !query && section === 'anki' && tab === 'general';
+    const visibleRows = useMemo(
+        () =>
+            rawRows.filter((f) => {
+                if (
+                    groupMappings &&
+                    /^anki\.[^.]+\.(enabled|overwrite|append)$/.test(f.path) &&
+                    byPath.has(f.path.slice(0, f.path.lastIndexOf('.')) + '.name')
+                ) {
+                    return false;
+                }
+                return isFieldVisible(f.path, effectiveValues, visibilityContext);
+            }),
+        [rawRows, groupMappings, byPath, effectiveValues, visibilityContext],
+    );
+
     const openExternal = useCallback((url: string) => {
         void invokeIpc('open-external-link', url).catch((e) => setError(String(e)));
     }, []);
@@ -813,78 +936,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const profile = data.profiles.find((p) => p.name === data.target);
     const bases = data.profiles.filter((p) => !p.parent);
     const games = data.profiles.filter((p) => p.parent);
-    const byPath = new Map(data.fields.map((f) => [f.path, f]));
-    const keyRows = keySettings.flatMap((path) => (byPath.has(path) ? [byPath.get(path)!] : []));
-    const available = data.fields.filter((f) => {
-        if (f.path === 'obs.capture_magpie_output' && window.gsmEnv?.platform !== 'win32') return false;
-        const [category] = fieldPage(f.path);
-        return obsOnly ? category === 'obs' : category in categories && category !== 'obs';
-    });
-
-    const groups = Object.keys(categories).filter((g) =>
-        g === 'key_settings'
-            ? !obsOnly && keyRows.length > 0
-            : available.some((f) => fieldPage(f.path)[0] === g),
-    );
-    const section = groups.includes(group) ? group : groups[0];
-    const sectionRows = available.filter((f) => fieldPage(f.path)[0] === section);
-
-    const providerOptions = byPath.get('ai.provider')?.options ?? [];
-    const gsmCloudEnabled =
-        providerOptions.includes('GSM Cloud') || subtabs.ai === 'gsm_cloud';
-
-    const tabs = (categories[section] || []).filter((tabKey) => {
-        if (section === 'ai' && tabKey === 'gsm_cloud' && !gsmCloudEnabled) return false;
-        return sectionRows.some((f) => fieldPage(f.path)[1] === tabKey);
-    });
-    const tab = tabs.includes(subtabs[section]) ? subtabs[section] : tabs[0];
-    const query = search.trim().toLocaleLowerCase();
-
-    // Confirmation master state (Qt: show_update_confirmation_dialog_v2 || review_after_session.enabled)
-    const afterSession = Boolean(effectiveValues['features.review_after_session.enabled']);
-    const confirmationEnabled =
-        Boolean(effectiveValues['anki.show_update_confirmation_dialog_v2']) || afterSession;
-
-    const visibilityContext = {
-        isSearch: Boolean(query),
-        isGlobalScope: data.target === null,
-        confirmationEnabled,
-        afterSession,
-    };
-
-    const rawRows = manage
-        ? data.fields.filter((f) => fieldPage(f.path)[0] === 'profiles')
-        : query
-          ? available.filter((f) =>
-                [
-                    f.path,
-                    label(f.path).name,
-                    label(f.path).help ?? '',
-                    ...fieldPage(f.path).map((k) => t('mining.sections.' + k)),
-                ]
-                    .join(' ')
-                    .toLocaleLowerCase()
-                    .includes(query),
-            )
-          : section === 'key_settings'
-            ? keyRows
-            : orderFields(
-                  sectionRows.filter((f) => fieldPage(f.path)[1] === tab),
-                  section,
-                  tab,
-              );
-
-    const groupMappings = !manage && !query && section === 'anki' && tab === 'general';
-    const visibleRows = rawRows.filter((f) => {
-        if (
-            groupMappings &&
-            /^anki\.[^.]+\.(enabled|overwrite|append)$/.test(f.path) &&
-            byPath.has(f.path.slice(0, f.path.lastIndexOf('.')) + '.name')
-        ) {
-            return false;
-        }
-        return isFieldVisible(f.path, effectiveValues, visibilityContext);
-    });
 
     const choose = (next: string | null) => {
         ++serial.current;
@@ -1089,8 +1140,20 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         const autoAcceptNum = Number(value ?? 0);
         const autoAcceptOn = Number.isFinite(autoAcceptNum) && autoAcceptNum > 0;
 
+        const isObsAutoFps = effectiveValues['obs.fps_mode'] === 'auto';
         const obsFpsStatus = isObsFps
-            ? getObsFpsStatus(Number(value ?? 15), data.animatedLockFps)
+            ? isObsAutoFps
+                ? {
+                      tone: 'info' as const,
+                      key:
+                          data.autoCaptureReason === 'animated'
+                              ? 'mining.obsFps.autoAnimated'
+                              : data.autoCaptureReason === 'video'
+                                ? 'mining.obsFps.autoVideo'
+                                : 'mining.obsFps.autoStatic',
+                      vars: { fps: data.autoCaptureFps ?? 5 },
+                  }
+                : getObsFpsStatus(Number(value ?? 15), data.animatedLockFps)
             : null;
 
         const fullPromptValid = isCustomFullPrompt
@@ -2214,7 +2277,90 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     return (
         <div className={obsOnly ? 'mining-editor mining-obs' : 'gsm-workspace mining-editor'}>
             {obsOnly ? (
-                <p className="mining-scope-pill">{t('mining.globalHint')}</p>
+                <div className="mining-capture-scope-bar">
+                    {data.captureSettingsScope !== undefined && (
+                        <div className="mining-capture-scope-controls">
+                            <label htmlFor="mining-capture-scope">{t('mining.captureScope.label')}</label>
+                            <select
+                                id="mining-capture-scope"
+                                disabled={locked}
+                                value={data.captureSettingsScope}
+                                onChange={(e) =>
+                                    void mutate({
+                                        op: 'setCaptureScope',
+                                        scope: e.target.value,
+                                        target: data.target,
+                                    })
+                                }
+                            >
+                                <option value="global">{t('mining.captureScope.global')}</option>
+                                <option value="profile">{t('mining.captureScope.profile')}</option>
+                            </select>
+                        </div>
+                    )}
+                    {data.captureSettingsScope === 'profile' ? (
+                        <div className="mining-capture-profile-controls">
+                            <label htmlFor="mining-capture-target">{t('mining.editing')}</label>
+                            <select
+                                id="mining-capture-target"
+                                disabled={locked}
+                                value={data.target ?? data.active}
+                                onChange={(e) => choose(e.target.value)}
+                            >
+                                {[
+                                    [t('mining.profiles'), bases],
+                                    [t('mining.games'), games],
+                                ].map(([heading, items]) =>
+                                    (items as Profile[]).length > 0 ? (
+                                        <optgroup
+                                            key={heading as string}
+                                            label={heading as string}
+                                        >
+                                            {(items as Profile[]).map((p) => (
+                                                <option
+                                                    key={p.name}
+                                                    value={p.name}
+                                                >
+                                                    {p.name}
+                                                    {p.name === data.active ? ' ✓' : ''}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    ) : null,
+                                )}
+                            </select>
+                            {profile && profile.name !== data.active && (
+                                <button
+                                    type="button"
+                                    className="mining-activate-btn"
+                                    disabled={locked}
+                                    onClick={async () => {
+                                        setBusy(true);
+                                        try {
+                                            await invokeIpc('settings.mining.activate', {
+                                                name: profile.name,
+                                            });
+                                            await load(profile.name);
+                                        } catch (e) {
+                                            setError(String(e));
+                                        } finally {
+                                            setBusy(false);
+                                        }
+                                    }}
+                                >
+                                    {t('mining.activate')}
+                                </button>
+                            )}
+                            {profile?.parent && (
+                                <span className="mining-scope-pill">
+                                    {t('mining.gameHint', { base: profile.parent })}
+                                </span>
+                            )}
+                        </div>
+                    ) : (
+                        <p className="mining-scope-pill">{t('mining.globalHint')}</p>
+                    )}
+                </div>
             ) : (
                 <header className="mining-window-head">
                     <div className="mining-brand">
@@ -2321,12 +2467,22 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
             )}
 
             {nativeCapture ? (
-                <NativeCaptureFields values={effectiveValues}
+                <NativeCaptureFields
+                    values={effectiveValues}
                     editingDuration={!!draft['obs.replay_buffer_duration_seconds']}
+                    autoCaptureFps={data.autoCaptureFps}
+                    autoCaptureReason={data.autoCaptureReason}
+                    animatedLockFps={data.animatedLockFps}
+                    renderInheritance={(path) => {
+                        const field = byPath.get(path);
+                        return field ? inheritanceControl(field, true) : null;
+                    }}
+                    isFieldInherited={(path) => !!draft[path]?.inherit}
                     change={(path, value, invalid) => {
                         const field = byPath.get(path);
                         if (field) applyFieldChange(field, value, !!invalid, false);
-                    }} />
+                    }}
+                />
             ) : <div className="mining-body">
                 {!obsOnly && (
                     <aside className="mining-sidebar">

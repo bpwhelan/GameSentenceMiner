@@ -2,10 +2,82 @@ use super::Ocr;
 use crate::obs::Obs;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use std::{io::Cursor, time::SystemTime};
+use std::{
+    io::Cursor,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant, SystemTime},
+};
 use tauri::Manager;
 
 const JPEG_PREFIX: &str = "data:image/jpeg;base64,";
+const PREVIEW_CAPTURE_IDLE_TTL: Duration = Duration::from_secs(8);
+
+struct PreviewCaptureState {
+    capture: Option<gsm_capture::Capture>,
+    last_used: Instant,
+    reaper_running: bool,
+}
+
+fn preview_capture_state() -> &'static Mutex<PreviewCaptureState> {
+    static STATE: OnceLock<Mutex<PreviewCaptureState>> = OnceLock::new();
+    STATE.get_or_init(|| {
+        Mutex::new(PreviewCaptureState {
+            capture: None,
+            last_used: Instant::now(),
+            reaper_running: false,
+        })
+    })
+}
+
+fn capture_window_cached(context: &Value) -> Result<image::RgbaImage, String> {
+    let mut capture = {
+        let mut guard = preview_capture_state().lock().unwrap();
+        guard.last_used = Instant::now();
+        guard.capture.take().unwrap_or_default()
+    };
+    let result = gsm_capture::capture_window(context, &mut capture);
+    #[cfg(windows)]
+    if result.is_ok() {
+        capture.set_interval(Duration::from_secs(1));
+    }
+    let spawn_reaper = {
+        let mut guard = preview_capture_state().lock().unwrap();
+        guard.last_used = Instant::now();
+        if result.is_ok() {
+            guard.capture = Some(capture);
+            if !guard.reaper_running {
+                guard.reaper_running = true;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    };
+    if spawn_reaper {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    let mut guard = preview_capture_state().lock().unwrap();
+                    if guard.capture.is_none()
+                        || guard.last_used.elapsed() >= PREVIEW_CAPTURE_IDLE_TTL
+                    {
+                        guard.capture = None;
+                        guard.reaper_running = false;
+                        break;
+                    }
+                }
+            });
+        } else {
+            let mut guard = preview_capture_state().lock().unwrap();
+            guard.capture = None;
+            guard.reaper_running = false;
+        }
+    }
+    result
+}
 
 struct Thumbnail {
     data: String,
@@ -16,7 +88,7 @@ struct Thumbnail {
 
 impl Thumbnail {
     fn from_window(context: &Value) -> Option<Self> {
-        let image = gsm_capture::capture_window(context, &mut Default::default()).ok()?;
+        let image = capture_window_cached(context).ok()?;
         let source_size = Some(image.dimensions());
         let image = image::DynamicImage::ImageRgba8(image);
         let image = if image.width() > 960 || image.height() > 720 {

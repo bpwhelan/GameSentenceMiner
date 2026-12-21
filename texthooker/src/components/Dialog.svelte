@@ -19,9 +19,9 @@
 	}
 </script>
 
-<div class="fixed top-12 flex justify-center w-full z-30">
+<div class="fixed top-12 flex justify-center w-full z-[80] pointer-events-none">
 	<div
-		class="alert shadow-lg max-w-xl"
+		class="alert shadow-lg max-w-xl pointer-events-auto"
 		class:alert-info={type === 'info'}
 		class:alert-warning={type === 'warning'}
 		class:alert-error={type === 'error'}

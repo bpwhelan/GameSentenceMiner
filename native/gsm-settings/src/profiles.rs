@@ -1,6 +1,15 @@
-use crate::{read_object, with_lock, write_atomic, Result};
+use crate::{read_object, read_object_cached, with_lock, write_atomic, Result};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+fn normalized_cache() -> &'static Mutex<HashMap<PathBuf, (Arc<Value>, Arc<Value>)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Arc<Value>, Arc<Value>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 pub struct Profiles {
     pub file: PathBuf,
@@ -11,11 +20,29 @@ impl Profiles {
             file: root.into().join("texthook/profiles.json"),
         }
     }
+    fn list_cached(&self) -> Result<Arc<Value>> {
+        let raw = read_object_cached(&self.file)?;
+        {
+            let guard = normalized_cache().lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((cached_raw, cached_norm)) = guard.get(&self.file) {
+                if Arc::ptr_eq(cached_raw, &raw) {
+                    return Ok(Arc::clone(cached_norm));
+                }
+            }
+        }
+        let norm = Arc::new(normalized(&raw));
+        let mut guard = normalized_cache().lock().unwrap_or_else(|p| p.into_inner());
+        if guard.len() >= 32 {
+            guard.clear();
+        }
+        guard.insert(self.file.clone(), (raw, Arc::clone(&norm)));
+        Ok(norm)
+    }
     pub fn list(&self) -> Result<Value> {
-        Ok(normalized(&read_object(&self.file)?))
+        Ok((*self.list_cached()?).clone())
     }
     pub fn get(&self, exe: &str, scene: Option<&str>) -> Result<Value> {
-        let all = self.list()?;
+        let all = self.list_cached()?;
         Ok(Self::lookup(&all, exe, scene).clone())
     }
     /// Look up a profile in a normalized snapshot returned by `list`.

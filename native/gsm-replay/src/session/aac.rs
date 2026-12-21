@@ -1,9 +1,9 @@
 //! The live AAC encoder consumes capture-clock-aligned PCM. ADTS frames have
 //! 1024 samples; the native FFmpeg AAC encoder emits one frame of priming.
 use super::{lock, Shared};
-use crate::{export::ReplayAudio, replay::hidden_command, PLAYBACK_AUDIO_FILTER};
+use crate::{audio_stream::AudioStream, replay::hidden_command, PLAYBACK_AUDIO_FILTER};
 use std::collections::VecDeque;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::atomic::Ordering;
@@ -159,33 +159,43 @@ impl Encoder {
         let cache = Arc::new(PacketCache::default());
         let reader = cache.clone();
         let capacity = ((seconds as usize + 12) * RATE as usize).div_ceil(FRAME) + 2;
-        let read = thread::spawn(move || reader.read(stdout, capacity));
+        let fallback_seconds = seconds as f64 + 12.0;
+        let read_shared = shared.clone();
+        let read = thread::spawn(move || {
+            reader.read(stdout, capacity);
+            if !read_shared.stop.load(Ordering::Acquire) {
+                lock(&read_shared.audio).set_seconds(fallback_seconds);
+            }
+        });
         let write = thread::spawn(move || {
-            let mut sent = 0;
+            let mut sent = 0u64;
+            let mut stream = AudioStream::new(RATE, FRAME);
+            let mut pcm = Vec::with_capacity(16 * FRAME);
             while !shared.stop.load(Ordering::Acquire) {
                 let start = *lock(&shared.start_ms);
                 if let Some(start) = start {
                     let captured = shared.frames.load(Ordering::Acquire) as f64 / f64::from(fps);
                     let ring = lock(&shared.audio);
-                    // Keep uncommon device rates on the original export encoder.
-                    if ring.sample_rate() != RATE {
-                        break;
-                    }
-                    let received = ring.end_ms().map_or(0., |end| (end - start) / 1000.);
-                    // The device/ring owns gap detection. Only commit through its
-                    // watermark, so late audio can never be replaced with silence.
-                    let ready = (received.min(captured) * f64::from(RATE)) as usize;
-                    let count = ready.saturating_sub(sent).min(16 * FRAME) / FRAME * FRAME;
-                    if count > 0 {
-                        let begin = start + sent as f64 * 1000. / f64::from(RATE);
-                        sent += count;
-                        let end = start + sent as f64 * 1000. / f64::from(RATE);
-                        let audio = ReplayAudio::snapshot(&ring, begin, end);
+                    let target = (captured * f64::from(RATE)) as u64;
+                    let max_count = target
+                        .saturating_sub(sent)
+                        .min((16 * FRAME) as u64) as usize
+                        / FRAME
+                        * FRAME;
+                    if max_count > 0 {
+                        pcm.clear();
+                        // Read contiguously by sample index rather than re-slicing wall-clock
+                        // snapshots so half-sample phase or packet jitter never inserts zeros.
+                        let count = stream.read(&ring, start, sent, max_count, false, &mut pcm);
                         drop(ring);
-                        if audio.write_to(&mut stdin).is_err() {
-                            break;
+                        if count > 0 {
+                            sent += count as u64;
+                            if write_pcm(&mut stdin, &pcm[..count]).is_err() {
+                                lock(&shared.audio).set_seconds(fallback_seconds);
+                                break;
+                            }
+                            continue;
                         }
-                        continue;
                     }
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -207,4 +217,11 @@ impl Drop for Encoder {
             let _ = thread.join();
         }
     }
+}
+
+fn write_pcm(out: &mut impl Write, samples: &[f32]) -> io::Result<()> {
+    for chunk in samples.chunks(16 * 1024) {
+        out.write_all(bytemuck::cast_slice(chunk))?;
+    }
+    Ok(())
 }

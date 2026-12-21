@@ -1,5 +1,7 @@
 CREATE UNIQUE INDEX IF NOT EXISTS idx_words_word ON words(word);
 
+CREATE INDEX IF NOT EXISTS idx_words_reading ON words(reading);
+
 CREATE INDEX IF NOT EXISTS idx_words_in_anki ON words(in_anki);
 
 CREATE INDEX IF NOT EXISTS idx_words_pos ON words(pos);
@@ -12,17 +14,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_kanji_character ON kanji(character);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_word_occ_unique ON word_occurrences(word_id, line_id);
 
-CREATE INDEX IF NOT EXISTS idx_word_occ_word_id ON word_occurrences(word_id);
-
 CREATE INDEX IF NOT EXISTS idx_word_occ_line_id ON word_occurrences(line_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_kanji_occ_unique ON kanji_occurrences(kanji_id, line_id);
 
-CREATE INDEX IF NOT EXISTS idx_kanji_occ_kanji_id ON kanji_occurrences(kanji_id);
-
 CREATE INDEX IF NOT EXISTS idx_kanji_occ_line_id ON kanji_occurrences(line_id);
 
 CREATE INDEX IF NOT EXISTS idx_game_lines_tokenized ON game_lines(tokenized);
+
+CREATE INDEX IF NOT EXISTS idx_game_lines_untokenized_ts_id
+        ON game_lines(timestamp, id) WHERE tokenized = 0;
 
 CREATE INDEX IF NOT EXISTS idx_game_lines_timestamp ON game_lines(timestamp);
 
@@ -40,13 +41,9 @@ CREATE INDEX IF NOT EXISTS idx_anki_reviews_card_id ON anki_reviews(card_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_word_anki_links_unique ON word_anki_links(word_id, note_id);
 
-CREATE INDEX IF NOT EXISTS idx_word_anki_links_word_id ON word_anki_links(word_id);
-
 CREATE INDEX IF NOT EXISTS idx_word_anki_links_note_id ON word_anki_links(note_id);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_card_kanji_links_unique ON card_kanji_links(card_id, kanji_id);
-
-CREATE INDEX IF NOT EXISTS idx_card_kanji_links_card_id ON card_kanji_links(card_id);
 
 CREATE INDEX IF NOT EXISTS idx_card_kanji_links_kanji_id ON card_kanji_links(kanji_id);
 

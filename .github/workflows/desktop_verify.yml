@@ -26,9 +26,3 @@ jobs:
       # Cargo invocation links Frida's SQLite into the desktop test harness on macOS.
       - name: Test the standalone agent runtime
         run: cargo test --locked -p gsm-agent
-      - name: Save compiler outputs
-        if: steps.rust.outputs.save-key != ''
-        uses: actions/cache/save@v6
-        with:
-          path: .ci-sccache
-          key: ${{ steps.rust.outputs.save-key }}

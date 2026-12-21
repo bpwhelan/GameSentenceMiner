@@ -132,7 +132,8 @@ async fn capture(
             window = current;
         }
     }
-    let replay = save_mining_replay(app, remove_video).await?;
+    let targeted_seconds = remove_video.then(|| window.replay_seconds_needed(now_epoch()));
+    let replay = save_mining_replay_window(app, remove_video, targeted_seconds).await?;
     if let Some(current) = app
         .state::<Intake>()
         .clip_window(app, &window.selected.id, false)
@@ -173,9 +174,17 @@ pub(crate) async fn save_mining_replay(
     app: &AppHandle,
     temporary: bool,
 ) -> Result<PathBuf, String> {
+    save_mining_replay_window(app, temporary, None).await
+}
+
+pub(crate) async fn save_mining_replay_window(
+    app: &AppHandle,
+    temporary: bool,
+    seconds: Option<f64>,
+) -> Result<PathBuf, String> {
     let obs = app.state::<crate::obs::Obs>();
     let saved = if temporary && obs.native_enabled() {
-        obs.native_save_with_preroll(true).await
+        obs.native_save_with_options(true, seconds).await
     } else {
         obs.save_replay(app).await
     }

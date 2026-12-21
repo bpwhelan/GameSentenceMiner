@@ -67,6 +67,7 @@ fn tensor(image: &RgbaImage, bgr: bool, scale: f32) -> Result<Tensor<f32>> {
             pixels[c * area + i] = pixel[if bgr { 2 - c } else { c }] as f32 * scale;
         }
     }
+    gsm_ort::ensure_initialized().map_err(anyhow::Error::msg)?;
     Ok(Tensor::from_array((
         [1, 3, h, w],
         pixels.into_boxed_slice(),

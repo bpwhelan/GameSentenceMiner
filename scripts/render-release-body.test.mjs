@@ -66,3 +66,22 @@ test("published preview notes explain the first install and link to the matching
   assert.doesNotMatch(notes, /alongside Electron/i);
   assert.ok(notes.includes(`/releases/download/v${version}/GameSentenceMiner-Setup-${version}.exe`));
 });
+
+test("renderPrereleaseBody marks Intel macOS as pending when attached asynchronously", () => {
+  const version = "2026.11.2-beta.13";
+  const pending = renderPrereleaseBody({
+    repo: "bpwhelan/GameSentenceMiner",
+    version,
+    pendingIntelMac: true,
+  });
+  assert.match(pending, /\| macOS \(Apple Silicon\) \| \[GameSentenceMiner-2026\.11\.2-beta\.13-arm64\.dmg\]/);
+  assert.match(pending, /\| macOS \(Intel\) \| \*Building asynchronously — will attach when ready\* \|/);
+  assert.doesNotMatch(pending, /GameSentenceMiner-2026\.11\.2-beta\.13-x64\.dmg/);
+
+  const complete = renderPrereleaseBody({
+    repo: "bpwhelan/GameSentenceMiner",
+    version,
+    pendingIntelMac: false,
+  });
+  assert.match(complete, /\| macOS \(Intel\) \| \[GameSentenceMiner-2026\.11\.2-beta\.13-x64\.dmg\]/);
+});

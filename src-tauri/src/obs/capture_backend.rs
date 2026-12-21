@@ -125,6 +125,7 @@ impl Obs {
         // Let the previous recorder finish its current operation, including saves
         // and longplay finalization. Only its monitor can publish a game session.
         self.0.switching.store(true, Ordering::Release);
+        self.0.maintain_wake.notify_waiters();
         self.stop_remote().await;
         let task = self.0.capture_tasks.lock().unwrap().take();
         let result = async {

@@ -231,28 +231,71 @@ pub fn is_allowed_docs_url(raw: &str) -> bool {
     parsed.scheme() == "https" && parsed.host_str() == Some(DOCS_HOSTNAME)
 }
 
+#[cfg(windows)]
+fn dispatch_wide_json(window: &WebviewWindow, wide: Arc<Vec<u16>>) {
+    use windows::core::PCWSTR;
+    let _ = window.with_webview(move |view| unsafe {
+        if let Ok(webview) = view.controller().CoreWebView2() {
+            let _ = webview.PostWebMessageAsJson(PCWSTR(wide.as_ptr()));
+        }
+    });
+}
+
+#[cfg(windows)]
+fn encode_dispatch_wide(channel: &str, args: &[Value]) -> Arc<Vec<u16>> {
+    let payload = json!({
+        "__gsmDispatch": 1,
+        "channel": channel,
+        "args": args,
+    })
+    .to_string();
+    Arc::new(payload.encode_utf16().chain(std::iter::once(0)).collect())
+}
+
 pub fn emit_to_window(app: &tauri::AppHandle, label: &str, channel: &str, args: &[Value]) {
     let Some(window) = app.get_webview_window(label) else {
         return;
     };
-    let script = format!(
-        "window.__GSM_DESKTOP_DISPATCH__?.({}, {})",
-        json!(channel),
-        json!(args)
-    );
-    let _ = window.eval(&script);
+    #[cfg(windows)]
+    {
+        dispatch_wide_json(&window, encode_dispatch_wide(channel, args));
+    }
+    #[cfg(not(windows))]
+    {
+        let script = format!(
+            "window.__GSM_DESKTOP_DISPATCH__?.({}, {})",
+            json!(channel),
+            json!(args)
+        );
+        let _ = window.eval(&script);
+    }
 }
 
 pub fn emit_to_desktop_windows(app: &tauri::AppHandle, channel: &str, args: &[Value]) {
-    let script = format!(
-        "window.__GSM_DESKTOP_DISPATCH__?.({}, {})",
-        json!(channel),
-        json!(args)
-    );
     let labels = desktop_window_labels(app);
-    for label in labels {
-        if let Some(window) = app.get_webview_window(&label) {
-            let _ = window.eval(&script);
+    if labels.is_empty() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let wide = encode_dispatch_wide(channel, args);
+        for label in labels {
+            if let Some(window) = app.get_webview_window(&label) {
+                dispatch_wide_json(&window, Arc::clone(&wide));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let script = format!(
+            "window.__GSM_DESKTOP_DISPATCH__?.({}, {})",
+            json!(channel),
+            json!(args)
+        );
+        for label in labels {
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.eval(&script);
+            }
         }
     }
 }

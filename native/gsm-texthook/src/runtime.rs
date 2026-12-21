@@ -508,20 +508,32 @@ impl Actor {
     }
     fn run(mut self, rx: mpsc::Receiver<Request>) {
         loop {
-            match rx.recv_timeout(Duration::from_millis(10)) {
-                Ok(request) => {
-                    let result = self.request(&request.action, request.params);
-                    if let Err(e) = &result {
-                        self.log(e.clone());
-                    }
-                    let _ = request.reply.send(result);
+            // Block without polling when no hook engine is running so an idle
+            // texthook controller never wakes the CPU at 100 Hz.
+            let next = if self.engine.is_none() {
+                match rx.recv() {
+                    Ok(request) => Some(request),
+                    Err(_) => break,
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            } else {
+                match rx.recv_timeout(Duration::from_millis(10)) {
+                    Ok(request) => Some(request),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                }
+            };
+            if let Some(request) = next {
+                let result = self.request(&request.action, request.params);
+                if let Err(e) = &result {
+                    self.log(e.clone());
+                }
+                let _ = request.reply.send(result);
             }
-            if let Err(error) = self.pump() {
-                self.log(format!("Hook session failed: {error}"));
-                self.stop(true);
+            if self.engine.is_some() {
+                if let Err(error) = self.pump() {
+                    self.log(format!("Hook session failed: {error}"));
+                    self.stop(true);
+                }
             }
         }
         self.stop(true);

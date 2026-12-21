@@ -139,6 +139,9 @@ describe("OCR captured text", () => {
     expect(status()).toContain("Text in an ignored area skipped");
     await act(async () => emit("ocr-log", "Seems like Text we already sent"));
     expect(status()).toContain("Repeated text skipped");
+    await act(async () => emit("ocr-log", "No text detected, sleeping."));
+    await act(async () => emit("ocr-log", "[rust:ocr] Skipped duplicate OCR result in 0.032s using ScreenAI OCR (total 35ms): こんにちは"));
+    expect(status()).toContain("Repeated text skipped");
     await act(async () => emit("ocr-log", "[py:ocr] 2026-10-22 13:20:09 | OCR | BACKGROUND | No text detected, sleeping."));
     expect(status()).toContain("No text detected");
     expect(container.querySelectorAll(".desk-text-entry")).toHaveLength(0);

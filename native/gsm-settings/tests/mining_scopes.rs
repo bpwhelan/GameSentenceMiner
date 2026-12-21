@@ -427,3 +427,178 @@ fn key_settings_share_connections_and_keep_game_offsets_in_one_transaction() {
         .iter()
         .all(|f| f["path"].as_str().unwrap().starts_with("obs.")));
 }
+
+#[test]
+fn capture_settings_can_be_tied_to_profiles_with_scene_overrides_and_restored_to_global() {
+    let tmp = tempdir().unwrap();
+    let paths = Paths {
+        active: tmp.path().into(),
+        shared: tmp.path().into(),
+        has_profile: true,
+    };
+    let file = tmp.path().join("config.json");
+    profile_config::prepare(&paths, tmp.path(), "2026.11.0").unwrap();
+    scopes::apply(
+        &file,
+        &json!({"op":"createProfile","base":"Default","name":"VN"}),
+    )
+    .unwrap();
+    scopes::apply(
+        &file,
+        &json!({"op":"createScene","base":"VN","name":"ActionGame","follow":true}),
+    )
+    .unwrap();
+
+    // Default scope is global, and auto FPS resolves to the stable static floor (5 FPS).
+    let initial = scopes::read(&file, &json!({"view":"capture"})).unwrap();
+    assert_eq!(initial["captureSettingsScope"], "global");
+    assert!(initial["target"].is_null());
+    assert_eq!(initial["autoCaptureFps"], 5);
+    assert_eq!(initial["autoCaptureReason"], "static");
+
+    // Opt into per-profile capture/OBS settings.
+    let switched = scopes::apply(
+        &file,
+        &json!({"op":"setCaptureScope","view":"capture","scope":"profile"}),
+    )
+    .unwrap();
+    assert_eq!(switched["captureSettingsScope"], "profile");
+    assert_eq!(switched["target"], "Default");
+    let fields = switched["fields"].as_array().unwrap();
+    assert!(fields
+        .iter()
+        .any(|f| f["path"] == "obs.host" && f["global"] == true));
+    assert!(fields
+        .iter()
+        .any(|f| f["path"] == "obs.recording_fps" && f["global"] == false));
+    assert!(fields
+        .iter()
+        .any(|f| f["path"] == "native_capture.fps" && f["global"] == false));
+    assert!(fields
+        .iter()
+        .any(|f| f["path"] == "native_capture.fps_mode" && f["global"] == false));
+
+    // Customize VN capture settings without affecting Default.
+    scopes::apply(
+        &file,
+        &json!({"op":"edit","view":"capture","target":"VN","changes":[
+            {"path":"native_capture.fps_mode","before":"auto","value":"custom","pinned":false},
+            {"path":"native_capture.fps","before":15,"value":3,"pinned":false},
+            {"path":"obs.fps_mode","before":"auto","value":"custom","pinned":false},
+            {"path":"obs.recording_fps","before":15,"value":8,"pinned":false}
+        ]}),
+    )
+    .unwrap();
+    let doc = read_object(&file).unwrap();
+    assert_eq!(doc["configs"]["Default"]["native_capture"]["fps_mode"], "auto");
+    assert_eq!(doc["configs"]["Default"]["native_capture"]["fps"], 15);
+    assert_eq!(doc["configs"]["VN"]["native_capture"]["fps_mode"], "custom");
+    assert_eq!(doc["configs"]["VN"]["native_capture"]["fps"], 3);
+    assert_eq!(doc["configs"]["ActionGame"]["native_capture"]["fps"], 3);
+
+    // Pin an override on the scene profile and enable animated screenshots for it.
+    scopes::apply(
+        &file,
+        &json!({"op":"edit","view":"capture","target":"ActionGame","changes":[
+            {"path":"native_capture.fps","before":3,"value":30,"pinned":false}
+        ]}),
+    )
+    .unwrap();
+    scopes::apply(
+        &file,
+        &json!({"op":"edit","view":"mining","target":"ActionGame","changes":[
+            {"path":"screenshot.animated","before":false,"value":true,"pinned":false},
+            {"path":"screenshot.animated_settings.fps","before":15,"value":20,"pinned":false}
+        ]}),
+    )
+    .unwrap();
+    let action_snap = scopes::read(&file, &json!({"view":"capture","target":"ActionGame"})).unwrap();
+    assert_eq!(action_snap["autoCaptureFps"], 20);
+    assert_eq!(action_snap["autoCaptureReason"], "animated");
+    assert_eq!(action_snap["animatedLockFps"], 20);
+    assert!(action_snap["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["path"] == "native_capture.fps" && f["value"] == 30 && f["pinned"] == true && f["baseValue"] == 3));
+
+    // Re-running prepare() must preserve per-profile capture settings and scene overrides.
+    assert!(!profile_config::prepare(&paths, tmp.path(), "2026.11.0").unwrap());
+    let doc = read_object(&file).unwrap();
+    assert_eq!(doc["capture_settings_scope"], "profile");
+    assert_eq!(doc["configs"]["VN"]["native_capture"]["fps"], 3);
+    assert_eq!(doc["configs"]["ActionGame"]["native_capture"]["fps"], 30);
+
+    // Unpinning returns the scene profile to its base profile value.
+    scopes::apply(
+        &file,
+        &json!({"op":"edit","view":"capture","target":"ActionGame","changes":[
+            {"path":"native_capture.fps","before":30,"pinned":true,"inherit":true}
+        ]}),
+    )
+    .unwrap();
+    assert_eq!(
+        read_object(&file).unwrap()["configs"]["ActionGame"]["native_capture"]["fps"],
+        3
+    );
+
+    // Switching back to global promotes the targeted profile's capture settings everywhere.
+    let back = scopes::apply(
+        &file,
+        &json!({"op":"setCaptureScope","view":"capture","scope":"global","target":"VN"}),
+    )
+    .unwrap();
+    assert_eq!(back["captureSettingsScope"], "global");
+    assert!(back["target"].is_null());
+    let doc = read_object(&file).unwrap();
+    for profile in doc["configs"].as_object().unwrap().values() {
+        assert_eq!(profile["native_capture"]["fps_mode"], "custom");
+        assert_eq!(profile["native_capture"]["fps"], 3);
+        assert_eq!(profile["obs"]["recording_fps"], 8);
+    }
+}
+
+#[test]
+fn effective_capture_fps_tracks_auto_static_animated_video_and_custom_modes() {
+    let static_auto = json!({
+        "obs": {"fps_mode": "auto", "recording_fps": 30},
+        "native_capture": {"fps_mode": "auto", "fps": 30},
+        "screenshot": {"animated": false, "animated_settings": {"fps": 20}},
+        "anki": {"video": {"name": "", "enabled": true}}
+    });
+    assert_eq!(scopes::effective_obs_fps(&static_auto), scopes::AUTO_STATIC_CAPTURE_FPS);
+    assert_eq!(scopes::effective_native_capture_fps(&static_auto), scopes::AUTO_STATIC_CAPTURE_FPS);
+
+    let animated_auto = json!({
+        "obs": {"fps_mode": "auto", "recording_fps": 10},
+        "native_capture": {"fps_mode": "auto", "fps": 10},
+        "screenshot": {"animated": true, "animated_settings": {"fps": 24}}
+    });
+    assert_eq!(scopes::effective_obs_fps(&animated_auto), 24);
+    assert_eq!(scopes::effective_native_capture_fps(&animated_auto), 24);
+
+    let video_auto = json!({
+        "obs": {"fps_mode": "auto", "recording_fps": 10},
+        "native_capture": {"fps_mode": "auto", "fps": 10},
+        "screenshot": {"animated": false, "animated_settings": {"fps": 18}},
+        "anki": {"video": {"name": "Video", "enabled": true}}
+    });
+    assert_eq!(scopes::effective_obs_fps(&video_auto), 18);
+    assert_eq!(scopes::effective_native_capture_fps(&video_auto), 18);
+
+    let custom_static = json!({
+        "obs": {"fps_mode": "custom", "recording_fps": 2},
+        "native_capture": {"fps_mode": "custom", "fps": 2},
+        "screenshot": {"animated": false, "animated_settings": {"fps": 20}}
+    });
+    assert_eq!(scopes::effective_obs_fps(&custom_static), 2);
+    assert_eq!(scopes::effective_native_capture_fps(&custom_static), 2);
+
+    let custom_animated = json!({
+        "obs": {"fps_mode": "custom", "recording_fps": 5},
+        "native_capture": {"fps_mode": "custom", "fps": 5},
+        "screenshot": {"animated": true, "animated_settings": {"fps": 20}}
+    });
+    assert_eq!(scopes::effective_obs_fps(&custom_animated), 20);
+    assert_eq!(scopes::effective_native_capture_fps(&custom_animated), 20);
+}

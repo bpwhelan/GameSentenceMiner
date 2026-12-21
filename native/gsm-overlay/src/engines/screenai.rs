@@ -10,6 +10,7 @@ use image::RgbaImage;
 use prost::Message;
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 
+mod oov;
 mod worker;
 
 static WORKER_DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
@@ -404,16 +405,29 @@ mod native_impl {
 }
 
 pub fn release_idle(idle_for: Duration) -> bool {
-    worker::release_idle(idle_for)
+    let worker = worker::release_idle(idle_for);
+    let oov = oov::release_idle(idle_for);
+    worker || oov
 }
 
-pub(super) fn ocr_image(image: Pixels<'_>, language: &str) -> Result<Recognition> {
+pub fn worker_pid() -> Option<u32> {
+    worker::worker_pid()
+}
+
+pub(super) fn ocr_image(
+    image: Pixels<'_>,
+    language: &str,
+    policy: &crate::scheduling::ThreadPolicy,
+) -> Result<Recognition> {
     let (w, h) = image.dimensions();
     if w == 0 || h == 0 {
         return Ok(Recognition::default());
     }
-    if let Some(result) = worker::recognize(image, language) {
-        return result;
-    }
-    native_impl::ocr_image(&image.rgba())
+    let mut result = if let Some(result) = worker::recognize(image, language, policy) {
+        result?
+    } else {
+        native_impl::ocr_image(&image.rgba())?
+    };
+    oov::resolve(image, language, &mut result);
+    Ok(result)
 }

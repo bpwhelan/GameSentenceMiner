@@ -3371,7 +3371,7 @@ background: rgba(202, 12, 12, 0.692);
         // Clear existing text boxes
         const mainBoxBounds = mainBox.getBoundingClientRect();
 
-        console.log(data);
+        if (window.__GSM_DEBUG_OVERLAY__) console.log(data);
 
         let renderedTextPayload = false;
 
@@ -3394,8 +3394,6 @@ background: rgba(202, 12, 12, 0.692);
               : null;
             setImmediateSentenceRecycled(isSentenceRecycled);
           }
-          // Handle array of {text, bounding_rect}
-          if (!restoringForManualMode) ipcRenderer.send("text-received", data);
 
           const renderGeneration = isSupplemental ? overlayRenderGeneration : ++overlayRenderGeneration;
           
@@ -3457,23 +3455,25 @@ background: rgba(202, 12, 12, 0.692);
             }
           }
           
-          console.log("Detected text blocks:", Array.from(blockBoundaries.entries()).map(([blockId, boundaries]) => ({
-            blockId,
-            start: boundaries.start,
-            end: boundaries.end,
-            role: blockMetadata.get(blockId)?.role || 'text',
-          })));
-          
-          // Log the complete text of each block
-          blockBoundaries.forEach((_, blockId) => {
-            let blockText = '';
-            for (let i = 0; i < data.data.length; i++) {
-              if (lineBlocks.get(i) === blockId) {
-                blockText += data.data[i].text;
+          if (window.__GSM_DEBUG_OVERLAY__) {
+            console.log("Detected text blocks:", Array.from(blockBoundaries.entries()).map(([blockId, boundaries]) => ({
+              blockId,
+              start: boundaries.start,
+              end: boundaries.end,
+              role: blockMetadata.get(blockId)?.role || 'text',
+            })));
+
+            // Log the complete text of each block
+            blockBoundaries.forEach((_, blockId) => {
+              let blockText = '';
+              for (let i = 0; i < data.data.length; i++) {
+                if (lineBlocks.get(i) === blockId) {
+                  blockText += data.data[i].text;
+                }
               }
-            }
-            console.log(`Block ${blockId} text:`, blockText);
-          });
+              console.log(`Block ${blockId} text:`, blockText);
+            });
+          }
           
           // SECOND PASS: Process lines with block awareness
           const blockContainers = new Map(); // Map from block ID to container div
@@ -3490,7 +3490,7 @@ background: rgba(202, 12, 12, 0.692);
           
           for (let lineIdx = 0; lineIdx < data.data.length; lineIdx++) {
             const line = data.data[lineIdx];
-            console.log("Processing line:", line);
+            if (window.__GSM_DEBUG_OVERLAY__) console.log("Processing line:", line);
             
             // Check if this is the start or end of a block
             const linePlan = renderSignatureInfo.linePlans[lineIdx];
@@ -4764,11 +4764,14 @@ background: rgba(202, 12, 12, 0.692);
     textHover.refresh();
     const interactiveElements = document.querySelectorAll('.interactive');
     const halfInteractiveElements = document.querySelectorAll('.half-interactive');
-    const textBoxElements = document.querySelectorAll('.text-box');
     const bigInteractiveAreas = document.querySelectorAll('.big-interactive-area');
     let isMouseOverInteractiveElement = false;
 
     interactiveElements.forEach((element) => {
+      // Character `.text-box` spans are owned by `textHover` capture-phase
+      // pointer tracking; per-glyph mouseenter/mouseleave listeners cause an
+      // IPC + refresh ping-pong on every character crossed.
+      if (element.classList.contains('text-box')) return;
       if (element.dataset.gsmInteractiveBound === '1') return;
       element.dataset.gsmInteractiveBound = '1';
       element.addEventListener('mouseenter', (event) => {

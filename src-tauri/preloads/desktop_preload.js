@@ -46,6 +46,12 @@
       try { listener({ sender: null }, ...args); } catch (error) { console.error(error); }
     }
   };
+  window.chrome?.webview?.addEventListener?.('message', event => {
+    const data = event?.data;
+    if (data && data.__gsmDispatch === 1 && typeof data.channel === 'string') {
+      window.__GSM_DESKTOP_DISPATCH__?.(data.channel, Array.isArray(data.args) ? data.args : []);
+    }
+  });
   const ipcRenderer = {
     invoke: (channel, ...args) => invoke('desktop_call', { mode: 'invoke', channel, args }),
     send: (channel, ...args) => { void invoke('desktop_call', { mode: 'send', channel, args }).catch(console.error); },

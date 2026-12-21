@@ -1,13 +1,12 @@
-use super::{video_header, write_packet, SessionOptions};
+use super::{lock, video_header, write_packet, SessionOptions};
 use crate::replay::{error, hidden_command};
+use crate::ring::{pump_ivf_pipe, pump_mpegts_pipe, VideoFormat, VideoRing};
 use kimochi_capture::{Frame, Result};
-use std::fs::{self, File};
-use std::io::Write;
-use std::path::Path;
+use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::thread;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tempfile::TempDir;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct VideoEncoder(pub &'static str);
@@ -45,14 +44,6 @@ const CANDIDATES: &[&str] = &["libx264"];
 impl VideoEncoder {
     pub fn is_av1(self) -> bool {
         self.0.starts_with("av1_") || self.0 == "libaom-av1"
-    }
-
-    pub fn extension(self) -> &'static str {
-        if self.is_av1() {
-            "ivf"
-        } else {
-            "ts"
-        }
     }
 
     // TS carries H.264 on a 90 kHz clock. Give IVF the same precision so a
@@ -195,14 +186,9 @@ impl VideoEncoder {
         }
     }
 
-    fn command(
-        self,
-        options: &SessionOptions,
-        spool: &Path,
-        input: VideoInput<'_>,
-    ) -> Result<Command> {
+    fn command(self, options: &SessionOptions, input: VideoInput<'_>) -> Command {
         let mut command = hidden_command(&options.ffmpeg);
-        command.current_dir(spool).args([
+        command.args([
             "-hide_banner",
             "-loglevel",
             "error",
@@ -238,55 +224,60 @@ impl VideoEncoder {
             "20M",
             "-bufsize",
             "40M",
-            "-f",
-            "segment",
-            "-segment_time",
-            "2",
         ]);
         if self.is_av1() {
-            // FFmpeg identifies AV1 in MPEG-TS as private data. IVF preserves
-            // each picture's capture tick and allows reading the open segment.
-            command.args([
-                "-segment_format",
-                "ivf",
-                "-segment_format_options",
-                "flush_packets=1",
-            ]);
+            command.args(["-f", "ivf", "-flush_packets", "1", "pipe:1"]);
         } else {
             command.args([
-                "-segment_format",
+                "-f",
                 "mpegts",
-                "-segment_format_options",
-                "mpegts_copyts=1:mpegts_flags=+initial_discontinuity:flush_packets=1",
+                "-mpegts_copyts",
+                "1",
+                "-mpegts_flags",
+                "+initial_discontinuity+resend_headers",
+                "-flush_packets",
+                "1",
+                "pipe:1",
             ]);
         }
-        let log = File::create(spool.join("encoder.log")).map_err(|e| error("storage", e))?;
         command
-            .args([
-                "-segment_list",
-                "segments.csv",
-                "-segment_list_type",
-                "csv",
-                "-segment_list_size",
-                &(options.replay_seconds.div_ceil(2) + 8).to_string(),
-                &format!("segment-%06d.{}", self.extension()),
-            ])
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(log));
-        Ok(command)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
     }
 }
 
 pub(super) struct StartedEncoder {
     pub encoder: VideoEncoder,
-    pub spool: TempDir,
     pub child: Child,
     pub input: ChildStdin,
+    pub ring: Arc<VideoRing>,
+    pub reader: JoinHandle<()>,
+    pub stderr_thread: JoinHandle<()>,
+    pub stderr_log: Arc<Mutex<String>>,
+}
+
+fn read_stderr_tail(mut stream: impl Read, log: Arc<Mutex<String>>) {
+    let mut chunk = [0u8; 2048];
+    while let Ok(n) = stream.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        let text = String::from_utf8_lossy(&chunk[..n]);
+        let mut guard = lock(&log);
+        guard.push_str(&text);
+        if guard.len() > 8192 {
+            let cut = guard.floor_char_boundary(guard.len() - 4096);
+            guard.drain(..cut);
+        }
+    }
 }
 
 pub(super) fn start(options: &SessionOptions, first: &Frame) -> Result<StartedEncoder> {
     let header = video_header(first.info.width, first.info.height, options.fps)?;
+    let mut av1_header = video_header(first.info.width, first.info.height, 90_000)?;
+    av1_header[8..12].copy_from_slice(b"AV01");
     let mut failures = Vec::new();
     let candidates = CANDIDATES.iter().flat_map(|&name| {
         let d3d11 = (cfg!(windows) && name.ends_with("_nvenc")).then_some((name, VideoInput::D3d11));
@@ -294,19 +285,34 @@ pub(super) fn start(options: &SessionOptions, first: &Frame) -> Result<StartedEn
     });
     for (name, upload) in candidates {
         let encoder = VideoEncoder(name);
-        let spool = tempfile::Builder::new()
-            .prefix("gsm-capture-")
-            .tempdir_in(&options.directory)
-            .map_err(|e| error("storage", e))?;
+        let format = if encoder.is_av1() {
+            VideoFormat::Ivf { header: av1_header }
+        } else {
+            VideoFormat::MpegTs
+        };
+        let ring = Arc::new(VideoRing::new(
+            format,
+            options.replay_seconds,
+            options.directory.clone(),
+        ));
         let mut child = encoder
-            .command(options, spool.path(), upload)?
+            .command(options, upload)
             .spawn()
             .map_err(|e| error("encoder", e))?;
         let mut input = child.stdin.take().expect("piped encoder input");
-        let segment = spool
-            .path()
-            .join(format!("segment-000000.{}", encoder.extension()));
-        let log_path = spool.path().join("encoder.log");
+        let stdout = child.stdout.take().expect("piped encoder output");
+        let stderr = child.stderr.take().expect("piped encoder stderr");
+        let stderr_log = Arc::new(Mutex::new(String::new()));
+        let stderr_log_clone = Arc::clone(&stderr_log);
+        let stderr_thread = thread::spawn(move || read_stderr_tail(stderr, stderr_log_clone));
+        let ring_clone = Arc::clone(&ring);
+        let reader = thread::spawn(move || {
+            let _ = if encoder.is_av1() {
+                pump_ivf_pipe(stdout, &ring_clone)
+            } else {
+                pump_mpegts_pipe(stdout, &ring_clone)
+            };
+        });
         // Keep the successfully initialized process. A separate capability
         // probe can succeed even when the real session cannot acquire the GPU.
         let ready = thread::scope(|scope| {
@@ -319,18 +325,18 @@ pub(super) fn start(options: &SessionOptions, first: &Frame) -> Result<StartedEn
                 if !matches!(child.try_wait(), Ok(None)) || Instant::now() >= deadline {
                     break false;
                 }
-                if fs::metadata(&segment).is_ok_and(|m| m.len() > 44) {
+                if ring.has_started() {
                     break true;
                 }
                 // FFmpeg can report a fatal encoder error, then wait for the
                 // still-open input pipe. Drivers may also log recoverable errors
                 // while trying adapters, so only act on FFmpeg's terminal error.
-                if fs::metadata(&log_path).is_ok_and(|m| m.len() != 0)
-                    && fs::read_to_string(&log_path).is_ok_and(|log| {
-                        log.contains("Error while opening encoder")
-                            || log.contains("Error initializing output stream")
-                    })
-                {
+                let terminal = {
+                    let log = lock(&stderr_log);
+                    log.contains("Error while opening encoder")
+                        || log.contains("Error initializing output stream")
+                };
+                if terminal {
                     break false;
                 }
                 thread::sleep(Duration::from_millis(8));
@@ -347,14 +353,20 @@ pub(super) fn start(options: &SessionOptions, first: &Frame) -> Result<StartedEn
         if ready {
             return Ok(StartedEncoder {
                 encoder,
-                spool,
                 child,
                 input,
+                ring,
+                reader,
+                stderr_thread,
+                stderr_log,
             });
         }
+        drop(input);
         let _ = child.kill();
         let _ = child.wait();
-        let log = fs::read_to_string(&log_path).unwrap_or_default();
+        let _ = reader.join();
+        let _ = stderr_thread.join();
+        let log = lock(&stderr_log).clone();
         failures.push(format!(
             "{name}: {}",
             log.lines().next().unwrap_or("no encoded frame")

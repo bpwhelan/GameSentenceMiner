@@ -1,0 +1,28 @@
+name: Release native desktop (artifacts only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to build
+        type: choice
+        default: all
+        options: [all, win32-x64, linux-x64, darwin-arm64, darwin-x64]
+
+concurrency:
+  group: native-stable-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/native_desktop.yml
+    with:
+      publish: false
+      prerelease: false
+      platform: ${{ inputs.platform }}
+      upload_signpath_inputs: true

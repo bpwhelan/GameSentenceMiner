@@ -593,3 +593,35 @@ async fn follow_window_and_scale_with_window_default_on_and_scale_hud_layout() {
     assert_eq!(unscaled.scale, 1.0);
     assert_eq!((unscaled.x, unscaled.y, unscaled.width, unscaled.height), (582, 436, 400, 246));
 }
+
+#[tokio::test]
+async fn plain_text_hover_controls_defaults_off_and_reserves_chain_room() {
+    let (_dir, mut ctrl, mut settings) = setup("always").await;
+    let initial = ctrl.snapshot();
+    assert_eq!(initial["hoverControls"], false);
+
+    settings.insert("vnGuideDisplayStyle".into(), json!("text"));
+    let plain_off = ctrl.configure(&settings, false).await;
+    assert_eq!(plain_off["displayStyle"], "text");
+    assert_eq!(plain_off["hoverControls"], false);
+
+    settings.insert("vnGuideHoverControls".into(), json!(true));
+    let plain_on = ctrl.configure(&settings, false).await;
+    assert_eq!(plain_on["displayStyle"], "text");
+    assert_eq!(plain_on["hoverControls"], true);
+
+    let mut chain_off = plain_off.clone();
+    chain_off["chainEndIndex"] = json!(1);
+    chain_off["text"] = json!("調べる");
+    let mut chain_on = plain_on.clone();
+    chain_on["chainEndIndex"] = json!(1);
+    chain_on["text"] = json!("調べる");
+    let layout_off = compute_vn_guide_hud_layout(0, 0, 1920, 1080, &chain_off);
+    let layout_on = compute_vn_guide_hud_layout(0, 0, 1920, 1080, &chain_on);
+    assert!(
+        layout_on.height > layout_off.height,
+        "hover controls should reserve vertical room for compact controls in plain-text chains ({} vs {})",
+        layout_on.height,
+        layout_off.height
+    );
+}

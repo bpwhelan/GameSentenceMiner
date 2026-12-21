@@ -78,8 +78,12 @@ struct Session {
     events: VecDeque<Event>,
     first: u64,
     exclusions_revision: Option<(std::time::SystemTime, u64)>,
+    clock: Option<Instant>,
 }
 impl Session {
+    pub(super) fn monotonic_seconds(&self) -> f64 {
+        self.clock.map_or(0.0, |c| c.elapsed().as_secs_f64())
+    }
     fn change_pause(&mut self, paused: bool, now: Clock) -> bool {
         if self.policy.paused == paused {
             return false;
@@ -88,7 +92,7 @@ impl Session {
         if self.native_reader {
             if paused {
                 let at = now.wall.timestamp_micros() as f64 / 1e6;
-                self.projection.live.interrupt(at);
+                self.projection.live.interrupt(now.ns as f64 / 1e9);
                 if let Some(writer) = &self.projection.writer { writer.interrupt(at); }
             }
             self.stats_changed(if paused { "intake_paused" } else { "intake_resumed" });
@@ -200,7 +204,10 @@ impl Session {
 
     fn stats_changed(&mut self, reason: &str) {
         if self.feed.overlay.receiver_count() > 0 {
-            let payload = self.projection.payload(reason, self.policy.paused);
+            let now_monotonic = self.monotonic_seconds();
+            let payload = self
+                .projection
+                .payload(reason, self.policy.paused, now_monotonic);
             let _ = self.feed.overlay.send(payload.to_string().into());
         }
     }
@@ -316,15 +323,19 @@ pub struct Intake {
 }
 impl Default for Intake {
     fn default() -> Self {
+        let clock = Instant::now();
         Self {
             today_stats: Default::default(),
             pause_controls: Mutex::new(()),
             scan: Default::default(),
             epoch: 0.into(),
-            state: Default::default(),
+            state: Mutex::new(Session {
+                clock: Some(clock),
+                ..Default::default()
+            }),
             wake: Default::default(),
             deadline: Default::default(),
-            clock: Instant::now(),
+            clock,
         }
     }
 }
@@ -694,6 +705,7 @@ pub async fn request(app: &tauri::AppHandle, epoch: u64, mut data: Value) -> Res
                 token: token.into(),
                 activity: state.activity,
                 outputs: state.outputs.take(),
+                clock: state.clock,
                 ..Default::default()
             };
         }
@@ -782,7 +794,8 @@ pub async fn request(app: &tauri::AppHandle, epoch: u64, mut data: Value) -> Res
                 }
                 _ => {
                     let paused = state.policy.paused;
-                    state.projection.payload("refresh", paused)
+                    let now_monotonic = state.monotonic_seconds();
+                    state.projection.payload("refresh", paused, now_monotonic)
                 }
             };
             if gsm_runtime::serialized_size(&value)? > REPLY_LIMIT {

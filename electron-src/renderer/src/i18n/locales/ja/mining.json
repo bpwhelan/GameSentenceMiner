@@ -281,7 +281,8 @@
     "ai_api_key": "API キー",
     "advanced_localhost_bind_address": "ローカルのバインドアドレス",
     "experimental_enable_tokenization": "形態素解析を有効化",
-    "general_native_language": "母語"
+    "general_native_language": "母語",
+    "obs_fps_mode": "録画FPSモード"
   },
   "resetSources": "入力元を初期化",
   "feed": "テキストフィード",
@@ -390,7 +391,10 @@
     "locked": "現在のプロファイルでは、アニメーションスクリーンショットのために OBS が {min} FPS 以上で録画します。",
     "low": "実験的: 10 FPS未満ではOCR精度やタイミングが低下し、短い行を取りこぼす可能性があります。",
     "high": "高FPS警告: 30 FPS超は動画撮影を兼ねる場合を除きリソースの無駄になりやすいです。",
-    "recommended": "GSM専用キャプチャの推奨範囲: 10〜30 FPS（既定: 15）。"
+    "recommended": "GSM専用キャプチャの推奨範囲: 10〜30 FPS（既定: 15）。",
+    "autoStatic": "自動: 静止画スクリーンショット用に {fps} FPS で録画します（OCR・黒帯検出・リプレイ保存が安定する最小レート）。",
+    "autoAnimated": "自動: アニメーションスクリーンショットに合わせて {fps} FPS で録画します。",
+    "autoVideo": "自動: 動画クリップ設定に合わせて {fps} FPS で録画します。"
   },
   "promptBuilder": {
     "open": "プロンプトテンプレートビルダー",
@@ -546,10 +550,19 @@
       "small": "Small（小）",
       "core": "Core（標準）",
       "full": "Full（完全）"
+    },
+    "captureFpsMode": {
+      "auto": "自動（アニメーションスクリーンショットに連動）",
+      "custom": "カスタム"
     }
   },
   "placeholders": {
     "zaiApiKey": "Z.ai → API Keys のキーを貼り付け",
     "linuxTargetProcess": "eldenring.exe（Proton）またはネイティブバイナリ名"
+  },
+  "captureScope": {
+    "label": "キャプチャ・OBS設定",
+    "global": "グローバル（全プロファイル共通）",
+    "profile": "プロファイルごと"
   }
 }

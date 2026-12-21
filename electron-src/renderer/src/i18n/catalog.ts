@@ -61,9 +61,20 @@ export function intlLocale(locale: string): string {
 
 type JsonNode = Record<string, unknown>;
 
-const namespaceModules = import.meta.glob<{ default: JsonNode }>("./locales/*/*.json", {
+const englishNamespaceModules = import.meta.glob<{ default: JsonNode }>("./locales/en/*.json", {
   eager: true,
 });
+
+const lazyLocaleGlobs: Record<
+  Exclude<SupportedLocale, "en">,
+  Record<string, () => Promise<{ default: JsonNode }>>
+> = {
+  ja: import.meta.glob<{ default: JsonNode }>("./locales/ja/*.json"),
+  ukr: import.meta.glob<{ default: JsonNode }>("./locales/ukr/*.json"),
+  zh: import.meta.glob<{ default: JsonNode }>("./locales/zh/*.json"),
+  ko: import.meta.glob<{ default: JsonNode }>("./locales/ko/*.json"),
+  es: import.meta.glob<{ default: JsonNode }>("./locales/es/*.json"),
+};
 
 const nestedCatalogs: Record<SupportedLocale, Record<string, JsonNode>> = {
   en: {},
@@ -83,6 +94,9 @@ const flatCatalogs: Record<SupportedLocale, Record<string, string>> = {
   es: {},
 };
 
+const loadedLocales = new Set<SupportedLocale>(["en"]);
+const inflightLocales = new Map<SupportedLocale, Promise<void>>();
+
 function flattenInto(target: Record<string, string>, obj: unknown, prefix: string): void {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return;
   for (const [key, value] of Object.entries(obj)) {
@@ -95,15 +109,47 @@ function flattenInto(target: Record<string, string>, obj: unknown, prefix: strin
   }
 }
 
-for (const [modulePath, mod] of Object.entries(namespaceModules)) {
-  const match = modulePath.match(/\/locales\/([^/]+)\/([^/]+)\.json$/);
-  if (!match) continue;
-  const [, rawLocale, namespace] = match;
-  if (!LOCALE_SET.has(rawLocale)) continue;
-  const locale = rawLocale as SupportedLocale;
-  const data = mod.default;
+function registerNamespace(locale: SupportedLocale, modulePath: string, data: JsonNode): void {
+  const match = modulePath.match(/\/locales\/[^/]+\/([^/]+)\.json$/);
+  if (!match) return;
+  const [, namespace] = match;
   nestedCatalogs[locale][namespace] = data;
   flattenInto(flatCatalogs[locale], data, namespace);
+}
+
+for (const [modulePath, mod] of Object.entries(englishNamespaceModules)) {
+  registerNamespace("en", modulePath, mod.default);
+}
+
+/** Whether a locale's message catalog has finished loading into memory. */
+export function isLocaleLoaded(locale: SupportedLocale): boolean {
+  return loadedLocales.has(locale);
+}
+
+/** Lazily load a single locale's namespace JSON chunks on demand. */
+export function ensureLocaleLoaded(locale: SupportedLocale): Promise<void> {
+  if (loadedLocales.has(locale)) return Promise.resolve();
+  const existing = inflightLocales.get(locale);
+  if (existing) return existing;
+  const loaders = lazyLocaleGlobs[locale as Exclude<SupportedLocale, "en">];
+  if (!loaders) {
+    loadedLocales.add(locale);
+    return Promise.resolve();
+  }
+  const promise = Promise.all(
+    Object.entries(loaders).map(async ([modulePath, loader]) => {
+      const mod = await loader();
+      registerNamespace(locale, modulePath, mod.default);
+    }),
+  )
+    .then(() => {
+      loadedLocales.add(locale);
+    })
+    .finally(() => {
+      inflightLocales.delete(locale);
+    });
+  inflightLocales.set(locale, promise);
+  return promise;
 }
 
 /** Return the nested namespace catalog for a locale (primarily for inspection/tests). */

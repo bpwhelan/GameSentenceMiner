@@ -57,18 +57,48 @@ export function TooltipLayer() {
     let hovered: TooltipTarget | null = null;
     let focused: TooltipTarget | null = null;
     let dismissed: HTMLElement | null = null;
+    let observedSource: HTMLElement | null = null;
+    let observedAnchor: HTMLElement | null = null;
+    let observer: MutationObserver | null = null;
+
+    const syncObserver = (target: TooltipTarget | null) => {
+      if (!observer) return;
+      const nextSource = target?.source ?? null;
+      const nextAnchor = target?.anchor ?? null;
+      if (nextSource === observedSource && nextAnchor === observedAnchor) return;
+      observer.disconnect();
+      observedSource = nextSource;
+      observedAnchor = nextAnchor;
+      if (!target) return;
+      // Only observe while a tooltip is actively shown, and never use
+      // `subtree: true` on `document.body`. Watching `data-tip` on the source
+      // plus direct `childList` on its ancestor chain detects text changes and
+      // target/ancestor removal without firing on unrelated DOM updates.
+      observer.observe(target.source, { attributes: true, attributeFilter: ["data-tip"] });
+      const ancestors = new Set<Node>();
+      for (const leaf of [target.source, target.anchor]) {
+        let parent = leaf.parentNode;
+        while (parent && !ancestors.has(parent)) {
+          ancestors.add(parent);
+          observer.observe(parent, { childList: true });
+          parent = parent.parentNode;
+        }
+      }
+    };
 
     const update = () => {
       if (!hovered?.anchor.isConnected || !hovered.source.isConnected) hovered = null;
       if (!focused?.anchor.isConnected || !focused.source.isConnected) focused = null;
       const target = hovered ?? focused;
       const text = target?.source.dataset.tip;
+      const visibleTarget = target && text?.trim() && target.source !== dismissed ? target : null;
+      syncObserver(visibleTarget);
       setActive((current) => {
-        if (!target || !text?.trim() || target.source === dismissed) return null;
-        if (current?.source === target.source && current.anchor === target.anchor && current.text === text) {
+        if (!visibleTarget || !text) return null;
+        if (current?.source === visibleTarget.source && current.anchor === visibleTarget.anchor && current.text === text) {
           return current;
         }
-        return { ...target, text };
+        return { ...visibleTarget, text };
       });
     };
     const hover = (target: EventTarget | null) => {
@@ -91,6 +121,7 @@ export function TooltipLayer() {
     };
     const dismiss = () => {
       dismissed = (hovered ?? focused)?.source ?? null;
+      syncObserver(null);
       setActive(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -111,10 +142,10 @@ export function TooltipLayer() {
     document.addEventListener("scroll", dismiss, true);
     window.addEventListener("resize", dismiss);
     window.addEventListener("blur", onBlur);
-    const observer = new MutationObserver(update);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-tip"] });
+    observer = new MutationObserver(update);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      observer = null;
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("focusin", onFocusIn, true);

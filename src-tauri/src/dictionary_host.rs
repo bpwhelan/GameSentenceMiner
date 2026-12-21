@@ -166,6 +166,7 @@ pub struct DictionaryManager {
     downloads: Mutex<HashMap<u64, DownloadRecord>>,
     transfers: Mutex<HashMap<String, TransferProgress>>,
     home_reader_ext: Mutex<HashMap<String, String>>,
+    home_jiten_ext: Mutex<HashMap<String, String>>,
     home_reader_windows: Mutex<HashSet<String>>,
     hachidori_engine_ready: Mutex<HashSet<String>>,
     download_seq: AtomicU64,
@@ -192,6 +193,7 @@ impl Default for DictionaryManager {
             downloads: Mutex::new(HashMap::new()),
             transfers: Mutex::new(HashMap::new()),
             home_reader_ext: Mutex::new(HashMap::new()),
+            home_jiten_ext: Mutex::new(HashMap::new()),
             home_reader_windows: Mutex::new(HashSet::new()),
             hachidori_engine_ready: Mutex::new(HashSet::new()),
             download_seq: AtomicU64::new(1),
@@ -407,6 +409,58 @@ pub fn extension_content_revision(directory: &Path) -> Result<String, String> {
     visit(directory, "", &mut hasher, &mut scratch)?;
     let digest = hasher.finalize();
     Ok(hex_lower(&digest))
+}
+
+/// Fast metadata-only stamp across every file in an unpacked extension folder.
+/// Avoids reading 12-30 MB of unchanged extension assets on cold launch when a
+/// cached registration stamp already matches.
+#[cfg(any(windows, test))]
+fn extension_metadata_stamp(directory: &Path) -> Result<String, String> {
+    use std::time::UNIX_EPOCH;
+    fn visit(base: &Path, rel: &str, hasher: &mut Sha256) -> Result<(), String> {
+        let current = if rel.is_empty() {
+            base.to_path_buf()
+        } else {
+            base.join(rel)
+        };
+        let mut entries = fs::read_dir(&current)
+            .map_err(|e| format!("Failed to read extension dir {}: {e}", current.display()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed to read dir entry in {}: {e}", current.display()))?;
+        entries.sort_by_key(|a| a.file_name());
+        for entry in entries {
+            let file_type = entry
+                .file_type()
+                .map_err(|e| format!("Failed to stat {}: {e}", entry.path().display()))?;
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            let next_rel = if rel.is_empty() {
+                name_str.into_owned()
+            } else {
+                format!("{rel}/{name_str}")
+            };
+            if file_type.is_dir() {
+                visit(base, &next_rel, hasher)?;
+            } else if file_type.is_file() {
+                let meta = entry
+                    .metadata()
+                    .map_err(|e| format!("Failed to stat {}: {e}", entry.path().display()))?;
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                let header = format!("{next_rel}\0{}\0{mtime}\0", meta.len());
+                hasher.update(header.as_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    let mut hasher = Sha256::new();
+    visit(directory, "", &mut hasher)?;
+    Ok(hex_lower(&hasher.finalize()))
 }
 
 fn hex_lower(bytes: &[u8]) -> String {
@@ -649,6 +703,114 @@ fn has_windows_extension_storage(directory: &Path, id: &str, include_settings: b
         || (include_settings && has_current(&settings, &legacy_settings))
 }
 
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct WindowsExtensionRegistration {
+    id: String,
+    path: String,
+    name: String,
+    version: String,
+    revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_stamp: Option<String>,
+}
+
+#[cfg(any(windows, test))]
+fn windows_extension_registration_path(profile: &Path, id: &str) -> PathBuf {
+    profile.join(format!(".gsm-extension-registration-v1-{id}.json"))
+}
+
+#[cfg(any(windows, test))]
+fn normalized_windows_extension_path(path: &Path) -> String {
+    let resolved = canonical_path_for_hash(path).to_string_lossy().into_owned();
+    if cfg!(windows) {
+        resolved.to_ascii_lowercase()
+    } else {
+        resolved
+    }
+}
+
+#[cfg(any(windows, test))]
+fn windows_extension_registration_revision(
+    content_dir: &Path,
+    manifest: &Value,
+) -> Result<String, String> {
+    let content_rev = extension_content_revision(content_dir)?;
+    let mut hasher = Sha256::new();
+    hasher.update(content_rev.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(manifest.to_string().as_bytes());
+    Ok(hex_lower(&hasher.finalize()))
+}
+
+#[cfg(any(windows, test))]
+fn secure_preferences_extension_path(profile: &Path, id: &str) -> Option<String> {
+    let raw = fs::read_to_string(profile.join("Secure Preferences")).ok()?;
+    let parsed: Value = serde_json::from_str(&raw).ok()?;
+    let path = parsed["extensions"]["settings"][id]["path"].as_str()?;
+    Some(normalized_windows_extension_path(Path::new(path)))
+}
+
+#[cfg(any(windows, test))]
+fn read_windows_extension_registration(
+    profile: &Path,
+    id: &str,
+) -> Option<WindowsExtensionRegistration> {
+    let raw = fs::read_to_string(windows_extension_registration_path(profile, id)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+#[cfg(any(windows, test))]
+fn save_windows_extension_registration(
+    profile: &Path,
+    registration: &WindowsExtensionRegistration,
+) -> Result<(), String> {
+    let path = windows_extension_registration_path(profile, &registration.id);
+    let value = serde_json::to_value(registration).map_err(|e| e.to_string())?;
+    gsm_settings::write_atomic(&path, &value).map_err(|e| e.to_string())
+}
+
+/// Returns `Some((is_enabled, registered_name))` when WebView2 already holds an
+/// identical registration for this extension and calling `AddBrowserExtension`
+/// would only force an unnecessary live reinstall (which races MV3 module
+/// service-worker startup on cold launch).
+#[cfg(any(windows, test))]
+fn can_reuse_windows_extension(
+    registrations: &Value,
+    profile: &Path,
+    expected: &WindowsExtensionRegistration,
+    active_dir: &Path,
+    relocated: bool,
+    direct_clone: bool,
+) -> Option<(bool, String)> {
+    if relocated || direct_clone || !active_dir.join("manifest.json").is_file() {
+        return None;
+    }
+    let item = registrations
+        .as_array()?
+        .iter()
+        .find(|entry| entry["id"].as_str() == Some(expected.id.as_str()))?;
+    let stored = read_windows_extension_registration(profile, &expected.id)?;
+    if stored.id != expected.id
+        || stored.path != expected.path
+        || stored.version != expected.version
+        || stored.revision != expected.revision
+        || stored.name == "GSM Browser Transfer"
+    {
+        return None;
+    }
+    let registered_name = item["name"].as_str()?;
+    if registered_name != stored.name {
+        return None;
+    }
+    if let Some(pref_path) = secure_preferences_extension_path(profile, &expected.id) {
+        if pref_path != expected.path {
+            return None;
+        }
+    }
+    Some((item["enabled"].as_bool() == Some(true), stored.name))
+}
+
 pub fn find_legacy_dictionary(
     session_directory: &Path,
     extension_id: &str,
@@ -705,7 +867,13 @@ pub async fn discover_legacy(
     extension_name: &str,
     extension_path: &Path,
 ) -> Result<Option<LegacySource>, String> {
-    if let Some(source) = find_legacy_dictionary(session_directory, extension_id, extension_path) {
+    let sess = session_directory.to_owned();
+    let ext_id = extension_id.to_owned();
+    let ext_path = extension_path.to_owned();
+    let found = tokio::task::spawn_blocking(move || find_legacy_dictionary(&sess, &ext_id, &ext_path))
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(source) = found {
         return Ok(Some(source));
     }
     let kind = extension_kind(extension_name);
@@ -1936,12 +2104,11 @@ async fn wait_for_chrome_extension_url(window: &WebviewWindow) {
     }
 }
 
-pub async fn evaluate_raw(
+pub async fn evaluate_statement_raw(
     app: &AppHandle,
     window: &WebviewWindow,
     source: &str,
 ) -> Result<Value, String> {
-    let wrapped = page_script_body_lossy(source);
     #[cfg(windows)]
     if window
         .url()
@@ -1954,11 +2121,20 @@ pub async fn evaluate_raw(
                 == Some("dictionary"))
     {
         wait_for_chrome_extension_url(window).await;
-        return crate::browser_extensions::evaluate(window, wrapped).await;
+        return crate::browser_extensions::evaluate(window, source.to_string()).await;
     }
     app.state::<crate::desktop_state::DesktopState>()
-        .evaluate(window, &wrapped)
+        .evaluate(window, source)
         .await
+}
+
+pub async fn evaluate_raw(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    source: &str,
+) -> Result<Value, String> {
+    let wrapped = page_script_body_lossy(source);
+    evaluate_statement_raw(app, window, &wrapped).await
 }
 
 pub async fn evaluate_page_script(
@@ -2055,6 +2231,7 @@ impl DictionaryManager {
     /// Shared engines and persistent dictionary storage belong to the app.
     pub fn forget_window(&self, app: &AppHandle, label: &str) {
         self.home_reader_ext.lock().unwrap().remove(label);
+        self.home_jiten_ext.lock().unwrap().remove(label);
         self.home_reader_windows.lock().unwrap().remove(label);
         self.contexts.lock().unwrap().remove(label);
         self.content_contexts.lock().unwrap().retain(|(owner, _), _| owner != label);
@@ -2108,12 +2285,28 @@ impl DictionaryManager {
         self.home_reader_ext.lock().unwrap().get(label).cloned()
     }
 
+    pub(crate) fn get_home_jiten_extension(&self, label: &str) -> Option<String> {
+        self.home_jiten_ext.lock().unwrap().get(label).cloned()
+    }
+
     pub(crate) fn invalidate_reader_attachments(&self) {
         self.home_reader_ext.lock().unwrap().clear();
+        self.home_jiten_ext.lock().unwrap().clear();
+    }
+
+    pub(crate) fn invalidate_jiten_attachments(&self) {
+        self.home_jiten_ext.lock().unwrap().clear();
     }
 
     fn set_home_reader_extension(&self, label: &str, extension_id: &str) {
         self.home_reader_ext
+            .lock()
+            .unwrap()
+            .insert(label.to_string(), extension_id.to_string());
+    }
+
+    pub(crate) fn set_home_jiten_extension(&self, label: &str, extension_id: &str) {
+        self.home_jiten_ext
             .lock()
             .unwrap()
             .insert(label.to_string(), extension_id.to_string());
@@ -2162,6 +2355,17 @@ impl DictionaryManager {
     }
 
     pub fn register_portable_host_origin(&self, app: &AppHandle, origin: &str) {
+        let assets = app
+            .try_state::<crate::desktop_state::DesktopState>()
+            .map(|desktop| desktop.assets.clone());
+        self.register_portable_host_origin_with_assets(assets.as_deref(), origin);
+    }
+
+    fn register_portable_host_origin_with_assets(
+        &self,
+        assets: Option<&crate::assets::Assets>,
+        origin: &str,
+    ) {
         let Ok(parsed) = url::Url::parse(origin) else {
             return;
         };
@@ -2178,7 +2382,9 @@ impl DictionaryManager {
             }
             origins.push(normalized);
         }
-        let assets = app.state::<crate::assets::Assets>();
+        let Some(assets) = assets else {
+            return;
+        };
         let extensions: Vec<LoadedExtension> = self
             .portable_extensions
             .lock()
@@ -2555,14 +2761,15 @@ impl DictionaryManager {
                 });
             let use_existing_storage = matches!(&retained_stage, Some((_, false)));
             let mut staged = false;
+            let mut copy_pinned = false;
+            let mut initial_registrations: Option<Value> = None;
             if let Some(path) = imported {
                 active_dir = path;
                 manifest["key"] = read_manifest(&active_dir)?["key"].clone();
                 staged = true;
             } else if let Some(path) = pinned_source {
                 active_dir = path;
-                copy_dir_recursive(&canonical_source, &active_dir)?;
-                expected = extension_id_for_directory(&active_dir, &manifest, true);
+                copy_pinned = true;
             } else if let Some((path, _)) = retained_stage {
                 active_dir = path;
                 staged = true;
@@ -2587,6 +2794,7 @@ impl DictionaryManager {
                         manifest["key"] = json!(YOMITAN_PUBLIC_KEY);
                     }
                 }
+                initial_registrations = Some(installed);
             } else if kind == "jiten" && std::env::var_os("GSM_SMOKE_TEST").is_some() {
                 active_dir =
                     crate::smoke_test::stage_jiten_extension(&canonical_source, &overlay_data)?;
@@ -2598,7 +2806,109 @@ impl DictionaryManager {
                 active_dir = state_root.join("extensions").join(folder_name);
                 staged = true;
             }
-            if staged {
+
+            expected = extension_id_for_directory(&active_dir, &manifest, true);
+            let marker = state_root.join(format!("{expected}-legacy-transfer.json"));
+            let marker_format = fs::read_to_string(&marker)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v["format"].as_u64())
+                .unwrap_or(0);
+            let relocated = staged
+                && !use_existing_storage
+                && legacy.as_ref().is_some_and(|source| source.id != expected)
+                && marker_format < 4;
+            let direct_clone = relocated && kind == "yomitan";
+            let profile = browser_profile_dir(&overlay_data);
+            let content_dir = if staged || copy_pinned {
+                canonical_source.clone()
+            } else {
+                active_dir.clone()
+            };
+            let normalized_path = normalized_windows_extension_path(&active_dir);
+            let registrations = match initial_registrations {
+                Some(list) => list,
+                None => crate::browser_extensions::list(&controller).await?,
+            };
+            let manifest_for_rev = manifest.clone();
+            let profile_for_rev = profile.clone();
+            let expected_id_for_rev = expected.clone();
+            let normalized_path_for_rev = normalized_path.clone();
+            let name_for_rev = name.clone();
+            let version_for_rev = version.clone();
+            let active_dir_for_rev = active_dir.clone();
+            let registrations_for_rev = registrations.clone();
+            let (revision, content_stamp, reused) = tokio::task::spawn_blocking(move || {
+                let fast_stamp = extension_metadata_stamp(&content_dir).ok().map(|s| {
+                    let mut h = Sha256::new();
+                    h.update(s.as_bytes());
+                    h.update(b"\0");
+                    h.update(manifest_for_rev.to_string().as_bytes());
+                    hex_lower(&h.finalize())
+                });
+                // Fast path: if the stored registration's metadata stamp matches every file's
+                // (path, len, mtime) and manifest, reuse its verified SHA-256 content revision
+                // without reading and hashing 12-30 MB of unchanged extension files on launch.
+                let revision = if let (Some(stamp), Some(stored)) = (
+                    fast_stamp.as_deref(),
+                    read_windows_extension_registration(&profile_for_rev, &expected_id_for_rev),
+                ) {
+                    if stored.content_stamp.as_deref() == Some(stamp)
+                        && stored.id == expected_id_for_rev
+                        && stored.path == normalized_path_for_rev
+                        && stored.version == version_for_rev
+                        && stored.name != "GSM Browser Transfer"
+                    {
+                        stored.revision
+                    } else {
+                        windows_extension_registration_revision(&content_dir, &manifest_for_rev)?
+                    }
+                } else {
+                    windows_extension_registration_revision(&content_dir, &manifest_for_rev)?
+                };
+                let expected_registration = WindowsExtensionRegistration {
+                    id: expected_id_for_rev,
+                    path: normalized_path_for_rev,
+                    name: name_for_rev,
+                    version: version_for_rev,
+                    revision: revision.clone(),
+                    content_stamp: fast_stamp.clone(),
+                };
+                let reused = can_reuse_windows_extension(
+                    &registrations_for_rev,
+                    &profile_for_rev,
+                    &expected_registration,
+                    &active_dir_for_rev,
+                    relocated,
+                    direct_clone,
+                );
+                Ok::<_, String>((revision, fast_stamp, reused))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            if let Some((currently_enabled, registered_name)) = reused {
+                // Reusing an unchanged WebView2 registration avoids calling
+                // AddBrowserExtension on cold start, which reinstalls the live
+                // extension and races MV3 module service-worker startup.
+                if !currently_enabled {
+                    crate::browser_extensions::enable(&controller, expected.clone(), true)
+                        .await
+                        .map_err(|e| format!("browser_extensions::enable(reuse): {e}"))?;
+                }
+                let loaded = LoadedExtension {
+                    id: expected.clone(),
+                    name: registered_name,
+                    version,
+                    path: active_dir,
+                    source_path: canonical_source,
+                    manifest,
+                    base: format!("chrome-extension://{expected}"),
+                };
+                self.select_windows_extension(app, &controller, &loaded).await?;
+                return Ok(loaded);
+            }
+
+            if copy_pinned || staged {
                 copy_dir_recursive(&canonical_source, &active_dir)?;
                 expected = extension_id_for_directory(&active_dir, &manifest, true);
             }
@@ -2672,9 +2982,19 @@ impl DictionaryManager {
             // replacing the manifest. AddBrowserExtension can report an enabled
             // result while the profile still retains that disabled registration.
             let registrations = crate::browser_extensions::list(&controller).await?;
-            let was_disabled = registrations.as_array().is_some_and(|items| {
-                items.iter().any(|item| item["id"] == expected && item["enabled"] == false)
-            });
+            let existing = registrations
+                .as_array()
+                .and_then(|items| items.iter().find(|item| item["id"] == expected));
+            let was_enabled = existing.is_some_and(|item| item["enabled"] == true);
+            let mut needs_enable = was_enabled || existing.is_some_and(|item| item["enabled"] == false);
+            if was_enabled {
+                // Disable an already-enabled registration before reinstalling it
+                // so Chromium tears down the old MV3 service worker cleanly
+                // instead of racing unregister against the replacement worker.
+                crate::browser_extensions::enable(&controller, expected.clone(), false)
+                    .await
+                    .map_err(|e| format!("browser_extensions::enable(pre-load): {e}"))?;
+            }
             let mut installed = crate::browser_extensions::load(
                 &controller,
                 active_dir.to_string_lossy().into_owned(),
@@ -2721,6 +3041,12 @@ impl DictionaryManager {
                 .map_err(|e| format!("migrate_windows_legacy(relocated): {e}"))?;
                 fs::write(active_dir.join("manifest.json"), manifest.to_string())
                     .map_err(|e| e.to_string())?;
+                if installed["enabled"] == true {
+                    crate::browser_extensions::enable(&controller, installed_id.clone(), false)
+                        .await
+                        .map_err(|e| format!("browser_extensions::enable(pre-post-relocate): {e}"))?;
+                    needs_enable = true;
+                }
                 installed = crate::browser_extensions::load(
                     &controller,
                     active_dir.to_string_lossy().into_owned(),
@@ -2729,7 +3055,7 @@ impl DictionaryManager {
                 .map_err(|e| format!("browser_extensions::load(post-relocate): {e}"))?;
             }
 
-            if was_disabled || installed["enabled"] != true {
+            if needs_enable || installed["enabled"] != true {
                 crate::browser_extensions::enable(&controller, installed_id.clone(), true)
                     .await
                     .map_err(|e| format!("browser_extensions::enable: {e}"))?;
@@ -2747,6 +3073,21 @@ impl DictionaryManager {
                 base: format!("chrome-extension://{installed_id}"),
             };
             self.select_windows_extension(app, &controller, &loaded).await?;
+            let final_registration = WindowsExtensionRegistration {
+                id: loaded.id.clone(),
+                path: normalized_windows_extension_path(&loaded.path),
+                name: loaded.name.clone(),
+                version: loaded.version.clone(),
+                revision,
+                content_stamp,
+            };
+            if let Err(error) = save_windows_extension_registration(&profile, &final_registration) {
+                crate::desktop_log::warn(
+                    app,
+                    "dictionary",
+                    format!("Could not save WebView2 extension registration stamp: {error}"),
+                );
+            }
             Ok(loaded)
         }
     }
@@ -3108,6 +3449,10 @@ impl DictionaryManager {
                     "<!doctype html><title>GSM Dictionary Transfer</title>",
                 )
                 .map_err(|e| e.to_string())?;
+                let _ = fs::remove_file(windows_extension_registration_path(
+                    &browser_profile_dir(&overlay_data),
+                    &id,
+                ));
                 let installed = crate::browser_extensions::load(
                     &controller,
                     active_dir.to_string_lossy().into_owned(),
@@ -3771,6 +4116,7 @@ impl DictionaryManager {
     }
 
     pub async fn disable_jiten_extension(&self, app: &AppHandle) -> Result<(), String> {
+        self.invalidate_jiten_attachments();
         #[cfg(windows)]
         if use_windows_native_extensions() {
             let _guard = self.windows_lock.lock().await;
@@ -3947,10 +4293,36 @@ impl DictionaryManager {
         self.set_home_reader_extension(&label, &extension.id);
         let cur_url = window.url().map(|u| u.to_string()).unwrap_or_default();
         let preload = self.portable_preload_for_window(&label, extension, &cur_url, 1);
-        let _ = evaluate_raw(app, window, &preload).await?;
+        let _ = evaluate_statement_raw(app, window, &preload).await?;
         let select = format!("globalThis.__GSM_DICTIONARY_SELECT__({})", json!(extension.id));
-        let _ = evaluate_raw(app, window, &select).await?;
+        let _ = evaluate_statement_raw(app, window, &select).await?;
         self.inject_portable_content(app, window, extension).await?;
+        Ok(())
+    }
+
+    pub async fn attach_jiten_window(
+        &self,
+        app: &AppHandle,
+        window: &WebviewWindow,
+        extension: &LoadedExtension,
+    ) -> Result<(), String> {
+        let label = window.label().to_string();
+        if use_windows_native_extensions() {
+            if self.get_home_jiten_extension(&label).as_deref() == Some(extension.id.as_str()) {
+                return Ok(());
+            }
+            let url = window.url().map_err(|e| e.to_string())?;
+            window.navigate(url).map_err(|e| e.to_string())?;
+            self.set_home_jiten_extension(&label, &extension.id);
+            return Ok(());
+        }
+
+        self.mark_home_reader_window(&label, true);
+        let cur_url = window.url().map(|u| u.to_string()).unwrap_or_default();
+        let preload = self.portable_preload_for_window(&label, extension, &cur_url, 1);
+        let _ = evaluate_statement_raw(app, window, &preload).await?;
+        self.inject_portable_content(app, window, extension).await?;
+        self.set_home_jiten_extension(&label, &extension.id);
         Ok(())
     }
 
@@ -4022,22 +4394,22 @@ impl DictionaryManager {
                 json!(css_combined),
                 js_combined
             );
-            let _ = evaluate_raw(app, window, &script).await?;
+            let _ = evaluate_statement_raw(app, window, &script).await?;
         }
         Ok(())
     }
 
-    fn read_portable_storage(
+    fn ensure_portable_storage_loaded(
         &self,
         state_root: &Path,
         id: &str,
         area: &str,
-    ) -> Result<Map<String, Value>, String> {
+    ) -> Result<String, String> {
         let key = format!("{id}-{area}");
         {
             let guard = self.storage_memory.lock().unwrap();
-            if let Some(existing) = guard.get(&key) {
-                return Ok(existing.clone());
+            if guard.contains_key(&key) {
+                return Ok(key);
             }
         }
         let data = if area != "session" {
@@ -4051,8 +4423,64 @@ impl DictionaryManager {
             Map::new()
         };
         let mut guard = self.storage_memory.lock().unwrap();
-        let entry = guard.entry(key).or_insert_with(|| data.clone());
-        Ok(entry.clone())
+        guard.entry(key.clone()).or_insert(data);
+        Ok(key)
+    }
+
+    fn read_portable_storage(
+        &self,
+        state_root: &Path,
+        id: &str,
+        area: &str,
+    ) -> Result<Map<String, Value>, String> {
+        let key = self.ensure_portable_storage_loaded(state_root, id, area)?;
+        let guard = self.storage_memory.lock().unwrap();
+        Ok(guard.get(&key).cloned().unwrap_or_default())
+    }
+
+    fn read_portable_storage_keys(
+        &self,
+        state_root: &Path,
+        id: &str,
+        area: &str,
+        keys: Value,
+    ) -> Result<Value, String> {
+        let key = self.ensure_portable_storage_loaded(state_root, id, area)?;
+        let guard = self.storage_memory.lock().unwrap();
+        let Some(data) = guard.get(&key) else {
+            return Ok(match keys {
+                Value::Object(defaults) => Value::Object(defaults),
+                _ => Value::Object(Map::new()),
+            });
+        };
+        Ok(match keys {
+            Value::Null => Value::Object(data.clone()),
+            Value::String(k) => {
+                let mut m = Map::new();
+                if let Some(v) = data.get(&k) {
+                    m.insert(k, v.clone());
+                }
+                Value::Object(m)
+            }
+            Value::Array(arr) => {
+                let mut m = Map::new();
+                for k in arr.iter().filter_map(Value::as_str) {
+                    if let Some(v) = data.get(k) {
+                        m.insert(k.to_string(), v.clone());
+                    }
+                }
+                Value::Object(m)
+            }
+            Value::Object(mut defaults) => {
+                for (k, slot) in defaults.iter_mut() {
+                    if let Some(v) = data.get(k) {
+                        *slot = v.clone();
+                    }
+                }
+                Value::Object(defaults)
+            }
+            _ => Value::Object(Map::new()),
+        })
     }
 
     fn write_portable_storage(
@@ -4063,17 +4491,64 @@ impl DictionaryManager {
         data: &Map<String, Value>,
     ) -> Result<(), String> {
         let key = format!("{id}-{area}");
+        let snapshot = data.clone();
         self.storage_memory
             .lock()
             .unwrap()
-            .insert(key.clone(), data.clone());
+            .insert(key.clone(), snapshot.clone());
         if area != "session" {
-            fs::create_dir_all(state_root).map_err(|e| e.to_string())?;
-            let file = state_root.join(format!("{key}.json"));
-            let tmp = state_root.join(format!("{key}.json.tmp"));
-            let serialized = serde_json::to_vec(&Value::Object(data.clone())).map_err(|e| e.to_string())?;
-            fs::write(&tmp, serialized).map_err(|e| e.to_string())?;
-            fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            {
+                fs::create_dir_all(state_root).map_err(|e| e.to_string())?;
+                let file = state_root.join(format!("{key}.json"));
+                let tmp = state_root.join(format!("{key}.json.tmp"));
+                let serialized =
+                    serde_json::to_vec(&Value::Object(snapshot)).map_err(|e| e.to_string())?;
+                fs::write(&tmp, serialized).map_err(|e| e.to_string())?;
+                fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+            }
+            #[cfg(not(test))]
+            {
+                static STORAGE_WRITER: std::sync::OnceLock<
+                    std::sync::mpsc::Sender<(PathBuf, String, Map<String, Value>)>,
+                > = std::sync::OnceLock::new();
+                let tx = STORAGE_WRITER.get_or_init(|| {
+                    let (tx, rx) =
+                        std::sync::mpsc::channel::<(PathBuf, String, Map<String, Value>)>();
+                    let _ = std::thread::Builder::new()
+                        .name("dict-storage-writer".into())
+                        .spawn(move || {
+                            while let Ok(first) = rx.recv() {
+                                let mut pending = vec![first];
+                                while let Ok(next) = rx.try_recv() {
+                                    if let Some(slot) = pending
+                                        .iter_mut()
+                                        .find(|(root, k, _)| *root == next.0 && *k == next.1)
+                                    {
+                                        slot.2 = next.2;
+                                    } else {
+                                        pending.push(next);
+                                    }
+                                }
+                                for (root, k, map) in pending {
+                                    if fs::create_dir_all(&root).is_ok() {
+                                        let file = root.join(format!("{k}.json"));
+                                        let tmp = root.join(format!("{k}.json.tmp"));
+                                        if let Ok(bytes) =
+                                            serde_json::to_vec(&Value::Object(map))
+                                        {
+                                            if fs::write(&tmp, bytes).is_ok() {
+                                                let _ = fs::rename(&tmp, &file);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    tx
+                });
+                let _ = tx.send((state_root.to_path_buf(), key, snapshot));
+            }
         }
         Ok(())
     }
@@ -4251,39 +4726,11 @@ impl DictionaryManager {
             if !matches!(area, "local" | "sync" | "session") {
                 return Err("Unknown storage area".into());
             }
-            let mut data = self.read_portable_storage(&state_root, id, area)?;
             let keys = args.first().cloned().unwrap_or(Value::Null);
             if action == "get" {
-                return Ok(match keys {
-                    Value::Null => Value::Object(data),
-                    Value::String(k) => {
-                        let mut m = Map::new();
-                        if let Some(v) = data.get(&k) {
-                            m.insert(k, v.clone());
-                        }
-                        Value::Object(m)
-                    }
-                    Value::Array(arr) => {
-                        let mut m = Map::new();
-                        for k in arr.iter().filter_map(Value::as_str) {
-                            if let Some(v) = data.get(k) {
-                                m.insert(k.to_string(), v.clone());
-                            }
-                        }
-                        Value::Object(m)
-                    }
-                    Value::Object(defaults) => {
-                        let mut m = defaults;
-                        for (k, v) in data {
-                            if m.contains_key(&k) {
-                                m.insert(k, v);
-                            }
-                        }
-                        Value::Object(m)
-                    }
-                    _ => Value::Object(Map::new()),
-                });
+                return self.read_portable_storage_keys(&state_root, id, area, keys);
             }
+            let mut data = self.read_portable_storage(&state_root, id, area)?;
             if action == "getBytesInUse" {
                 let len = Value::Object(data).to_string().len();
                 return Ok(json!(len));
@@ -5398,17 +5845,33 @@ mod tests {
     #[test]
     fn portable_injection_allows_registered_textfeed_origin_only() {
         let manager = DictionaryManager::default();
+        let assets = crate::assets::Assets::default();
+        let dir = TempDir::new().unwrap();
+        assets.mount("ext-owotan", dir.path()).unwrap();
+        manager.portable_extensions.lock().unwrap().insert(
+            "ext-owotan".into(),
+            LoadedExtension {
+                id: "ext-owotan".into(),
+                name: "OwOtan".into(),
+                version: "1.0.0".into(),
+                path: dir.path().to_path_buf(),
+                source_path: dir.path().to_path_buf(),
+                base: format!("{}/ext-owotan", crate::assets::origin()),
+                manifest: json!({"name": "OwOtan", "manifest_version": 3}),
+            },
+        );
         assert!(manager.is_injectable_portable_url("gsm-overlay-main", "gsm://localhost/overlay/index.html"));
         assert!(!manager.is_injectable_portable_url(
             crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL,
             "http://localhost:7275/textfeed"
         ));
 
-        manager
-            .portable_host_origins
-            .lock()
-            .unwrap()
-            .push("http://localhost:7275".into());
+        manager.register_portable_host_origin_with_assets(Some(&assets), "https://example.com");
+        assert!(!manager
+            .portable_host_origins()
+            .contains(&"https://example.com".to_string()));
+
+        manager.register_portable_host_origin_with_assets(Some(&assets), "http://localhost:7275");
 
         assert!(manager.is_injectable_portable_url(
             crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL,
@@ -5425,5 +5888,141 @@ mod tests {
         assert!(manager
             .portable_host_origins()
             .contains(&"http://localhost:7275".to_string()));
+        let bridge_req = tauri::http::Request::builder()
+            .uri(format!("{}/ext-owotan/__gsm_popup_bridge__.js", crate::assets::origin()))
+            .body(Vec::new())
+            .unwrap();
+        let bridge_resp = assets.response(bridge_req);
+        assert_eq!(bridge_resp.status(), 200);
+        let bridge_body = String::from_utf8_lossy(bridge_resp.body());
+        assert!(bridge_body.contains("http://localhost:7275"));
+    }
+
+    #[test]
+    fn windows_extension_registration_reuses_unchanged_and_reinstalls_on_changes() {
+        let dir = TempDir::new().unwrap();
+        let profile = dir.path().join("profile");
+        let ext_dir = dir.path().join("owotan");
+        fs::create_dir_all(&profile).unwrap();
+        fs::create_dir_all(&ext_dir).unwrap();
+        let manifest = json!({
+            "manifest_version": 3,
+            "name": "OwOtan for GSM Overlay",
+            "version": "26.11.9.10",
+        });
+        fs::write(ext_dir.join("manifest.json"), manifest.to_string()).unwrap();
+        fs::write(ext_dir.join("sw.js"), "console.log('v1');").unwrap();
+
+        let id = "oebhopnbhlbfpbikpnenfcollfkmpibo".to_string();
+        let revision = windows_extension_registration_revision(&ext_dir, &manifest).unwrap();
+        let expected = WindowsExtensionRegistration {
+            id: id.clone(),
+            path: normalized_windows_extension_path(&ext_dir),
+            name: "OwOtan for GSM Overlay".into(),
+            version: "26.11.9.10".into(),
+            revision: revision.clone(),
+            content_stamp: None,
+        };
+        let enabled_list = json!([{
+            "id": id,
+            "name": "OwOtan for GSM Overlay",
+            "enabled": true,
+        }]);
+
+        // Missing stamp requires an initial install/reinstall.
+        assert_eq!(
+            can_reuse_windows_extension(&enabled_list, &profile, &expected, &ext_dir, false, false),
+            None
+        );
+
+        save_windows_extension_registration(&profile, &expected).unwrap();
+        fs::write(
+            profile.join("Secure Preferences"),
+            json!({
+                "extensions": {
+                    "settings": {
+                        &expected.id: { "path": ext_dir.to_string_lossy() }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // Matching stamp, manifest, content, and Secure Preferences path reuses without reinstall.
+        assert_eq!(
+            can_reuse_windows_extension(&enabled_list, &profile, &expected, &ext_dir, false, false),
+            Some((true, "OwOtan for GSM Overlay".into()))
+        );
+
+        // Disabled registration is still reusable (caller only needs to enable it).
+        let disabled_list = json!([{
+            "id": expected.id,
+            "name": "OwOtan for GSM Overlay",
+            "enabled": false,
+        }]);
+        assert_eq!(
+            can_reuse_windows_extension(&disabled_list, &profile, &expected, &ext_dir, false, false),
+            Some((false, "OwOtan for GSM Overlay".into()))
+        );
+
+        // Relocated or direct-clone migrations must not reuse.
+        assert_eq!(
+            can_reuse_windows_extension(&enabled_list, &profile, &expected, &ext_dir, true, false),
+            None
+        );
+        assert_eq!(
+            can_reuse_windows_extension(&enabled_list, &profile, &expected, &ext_dir, false, true),
+            None
+        );
+
+        // Updating any extension file invalidates the content revision.
+        fs::write(ext_dir.join("sw.js"), "console.log('v2');").unwrap();
+        let updated_expected = WindowsExtensionRegistration {
+            revision: windows_extension_registration_revision(&ext_dir, &manifest).unwrap(),
+            ..expected.clone()
+        };
+        assert_ne!(updated_expected.revision, expected.revision);
+        assert_eq!(
+            can_reuse_windows_extension(
+                &enabled_list,
+                &profile,
+                &updated_expected,
+                &ext_dir,
+                false,
+                false
+            ),
+            None
+        );
+
+        // Moving the registered path in Secure Preferences invalidates reuse.
+        let moved_dir = dir.path().join("other-owotan");
+        fs::write(
+            profile.join("Secure Preferences"),
+            json!({
+                "extensions": {
+                    "settings": {
+                        &expected.id: { "path": moved_dir.to_string_lossy() }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            can_reuse_windows_extension(&enabled_list, &profile, &expected, &ext_dir, false, false),
+            None
+        );
+
+        // A temporary transfer extension name must never be reused.
+        let transfer_list = json!([{
+            "id": expected.id,
+            "name": "GSM Browser Transfer",
+            "enabled": false,
+        }]);
+        assert_eq!(
+            can_reuse_windows_extension(&transfer_list, &profile, &expected, &ext_dir, false, false),
+            None
+        );
     }
 }

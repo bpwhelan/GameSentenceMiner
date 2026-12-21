@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { hasTranslation, useLocale, useTranslation } from '../../i18n';
 import { PROCESSOR_META } from '../../lib/textProcessorMetadata';
 
@@ -50,6 +50,8 @@ const aliases: Record<string, string> = {
     'overlay.engine_v2': 'overlay.overlay_engine',
     'overlay.monitor_to_capture': 'overlay.overlay_monitor',
 };
+const PROCESSOR_BY_ID = new Map(PROCESSOR_META.map((p) => [p.id, p]));
+
 export function fieldGroup(path: string) {
     return path.includes('.') ? path.split('.')[0] : 'profiles';
 }
@@ -80,66 +82,74 @@ export function useFieldLabels(active: boolean) {
             live = false;
         };
     }, [locale, active]);
-    return (path: string) => {
-        const parts = path.split('.');
-        const key = parts.pop()!;
-        const originalGroup = fieldGroup(path);
-        let group = originalGroup === 'process_pausing' ? 'game_pausing' : originalGroup;
-        let lookup = key;
-        if (parts[1] === 'review_after_session') group = 'session_review';
-        if (group === 'ai') lookup = key.replace('open_ai_', 'openai_');
-        const alias = aliases[originalGroup + '.' + key];
-        if (alias) [group, lookup] = alias.split('.');
-        const mapping =
-            group === 'anki' && parts.length === 2 && key === 'name'
-                ? (copy.anki?.[parts[1] + '_field'] ?? fallbackCopy.anki?.[parts[1] + '_field'])
-                : undefined;
-        const message = mapping || copy[group]?.[lookup] || fallbackCopy[group]?.[lookup];
-        const processor =
-            originalGroup === 'text_processing' &&
-            PROCESSOR_META.find((p) => p.id === key.replace(/_v2$/, ''));
-        const sectionLabel = t('mining.sections.' + originalGroup);
-        const custom = 'mining.fields.' + path.replace(/\./g, '_');
-        const termKey = 'mining.terms.' + key;
-        const label =
-            hasTranslation(custom)
-                ? t(custom)
-                : processor
-                  ? t(processor.labelKey)
-                  : hasTranslation(termKey)
-                    ? t(termKey)
-                    : typeof message === 'string'
-                      ? message
-                      : (message?.label ??
-                        t('mining.fieldName', {
-                            name: key
-                                .replace(/_v2$/, '')
-                                .replace(/_/g, ' ')
-                                .replace(/^./, (c) => c.toUpperCase()),
-                        }));
-        let name = label.replace(/[:：]\s*$/, '');
-        if (mapping && typeof mapping === 'object' && mapping.label)
-            name = mapping.label.replace(/[:：]\s*$/, '');
-        if (!mapping && parts.length > 1 && group !== 'session_review') {
-            const parent = parts.slice(1).join(' ');
-            const entry = copy[group]?.[parent + '_field'] ?? fallbackCopy[group]?.[parent + '_field'];
-            const parentKey = 'mining.groups.' + parent;
-            const parentLabel =
-                typeof entry === 'object' && entry.label
-                    ? entry.label.replace(/[:：]\s*$/, '')
-                    : hasTranslation(parentKey)
-                      ? t(parentKey)
-                      : parent.replace(/_/g, ' ');
-            name = t('mining.nested', { group: parentLabel, field: name });
-        }
-        return {
-            name,
-            sectionLabel,
-            help: processor
-                ? t(processor.descKey)
-                : typeof message === 'object'
-                  ? message.tooltip
-                  : undefined,
+    return useMemo(() => {
+        const cache = new Map<string, { name: string; sectionLabel: string; help: string | undefined }>();
+        return (path: string) => {
+            const cached = cache.get(path);
+            if (cached) return cached;
+            const parts = path.split('.');
+            const key = parts.pop()!;
+            const originalGroup = fieldGroup(path);
+            let group = originalGroup === 'process_pausing' ? 'game_pausing' : originalGroup;
+            let lookup = key;
+            if (parts[1] === 'review_after_session') group = 'session_review';
+            if (group === 'ai') lookup = key.replace('open_ai_', 'openai_');
+            const alias = aliases[originalGroup + '.' + key];
+            if (alias) [group, lookup] = alias.split('.');
+            const mapping =
+                group === 'anki' && parts.length === 2 && key === 'name'
+                    ? (copy.anki?.[parts[1] + '_field'] ?? fallbackCopy.anki?.[parts[1] + '_field'])
+                    : undefined;
+            const message = mapping || copy[group]?.[lookup] || fallbackCopy[group]?.[lookup];
+            const processor =
+                originalGroup === 'text_processing'
+                    ? PROCESSOR_BY_ID.get(key.replace(/_v2$/, ''))
+                    : undefined;
+            const sectionLabel = t('mining.sections.' + originalGroup);
+            const custom = 'mining.fields.' + path.replace(/\./g, '_');
+            const termKey = 'mining.terms.' + key;
+            const label =
+                hasTranslation(custom)
+                    ? t(custom)
+                    : processor
+                      ? t(processor.labelKey)
+                      : hasTranslation(termKey)
+                        ? t(termKey)
+                        : typeof message === 'string'
+                          ? message
+                          : (message?.label ??
+                            t('mining.fieldName', {
+                                name: key
+                                    .replace(/_v2$/, '')
+                                    .replace(/_/g, ' ')
+                                    .replace(/^./, (c) => c.toUpperCase()),
+                            }));
+            let name = label.replace(/[:：]\s*$/, '');
+            if (mapping && typeof mapping === 'object' && mapping.label)
+                name = mapping.label.replace(/[:：]\s*$/, '');
+            if (!mapping && parts.length > 1 && group !== 'session_review') {
+                const parent = parts.slice(1).join(' ');
+                const entry = copy[group]?.[parent + '_field'] ?? fallbackCopy[group]?.[parent + '_field'];
+                const parentKey = 'mining.groups.' + parent;
+                const parentLabel =
+                    typeof entry === 'object' && entry.label
+                        ? entry.label.replace(/[:：]\s*$/, '')
+                        : hasTranslation(parentKey)
+                          ? t(parentKey)
+                          : parent.replace(/_/g, ' ');
+                name = t('mining.nested', { group: parentLabel, field: name });
+            }
+            const resolved = {
+                name,
+                sectionLabel,
+                help: processor
+                    ? t(processor.descKey)
+                    : typeof message === 'object'
+                      ? message.tooltip
+                      : undefined,
+            };
+            cache.set(path, resolved);
+            return resolved;
         };
-    };
+    }, [copy, fallbackCopy, t]);
 }

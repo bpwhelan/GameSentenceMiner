@@ -2,11 +2,11 @@
 use gsm_history::recycled::Lines;
 use std::{
     path::PathBuf,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Context {
@@ -61,6 +61,7 @@ pub struct Recycled {
     db: PathBuf,
     desired: watch::Receiver<Context>,
     state: Mutex<State>,
+    wake_loader: Arc<Notify>,
 }
 
 impl Recycled {
@@ -68,27 +69,42 @@ impl Recycled {
         self.state.lock().unwrap().started
     }
 
-    // The OBS watch lock is released before reading SQLite. A scan or an intake event arriving
-    // before the background watcher also synchronizes here, before that line can be persisted.
-    fn with_lines<T>(&self, app: &AppHandle, f: impl FnOnce(&mut State) -> T) -> T {
-        let mut state = self.state.lock().unwrap();
-        if !state.started {
-            return f(&mut state);
-        }
+    // Load history off-lock in the background watcher so live text intake and
+    // overlay verdict checks never block on SQLite I/O under `Recycled.state`
+    // or `Intake.state`.
+    fn load_pending_off_lock(&self, app: &AppHandle) -> Option<Instant> {
         loop {
-            state.select(&self.desired.borrow());
-            if !state.needs_load || state.retry_at.is_some_and(|at| Instant::now() < at) {
-                break;
-            }
+            let (context, full_load) = {
+                let mut state = self.state.lock().unwrap();
+                if !state.started {
+                    return None;
+                }
+                state.select(&self.desired.borrow());
+                if !state.needs_load {
+                    return None;
+                }
+                if let Some(at) = state.retry_at {
+                    if Instant::now() < at {
+                        return Some(at);
+                    }
+                }
+                (state.context.clone(), state.full_load)
+            };
+
             let start = Instant::now();
-            let loaded = Lines::load(&self.db, &state.context.scene, state.full_load);
-            if *self.desired.borrow() != state.context {
+            let loaded = Lines::load(&self.db, &context.scene, full_load);
+
+            let mut state = self.state.lock().unwrap();
+            state.select(&self.desired.borrow());
+            if state.context != context {
                 continue;
             }
             match loaded {
                 Ok(loaded) => {
                     let count = loaded.len();
-                    state.lines.as_mut().unwrap().apply_loaded_history(loaded);
+                    if let Some(lines) = state.lines.as_mut() {
+                        lines.apply_loaded_history(loaded);
+                    }
                     state.retry_at = None;
                     state.needs_load = false;
                     crate::desktop_log::info(
@@ -100,6 +116,7 @@ impl Recycled {
                             start.elapsed().as_millis()
                         ),
                     );
+                    return None;
                 }
                 Err(error) => {
                     if state.retry_at.is_none() {
@@ -112,22 +129,40 @@ impl Recycled {
                             ),
                         );
                     }
-                    state.retry_at = Some(Instant::now() + Duration::from_secs(5));
+                    let retry = Instant::now() + Duration::from_secs(5);
+                    state.retry_at = Some(retry);
+                    return Some(retry);
                 }
             }
-            break;
         }
-        f(&mut state)
+    }
+
+    fn with_lines_nonblocking<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let mut state = self.state.lock().unwrap();
+        if !state.started {
+            return f(&mut state);
+        }
+        state.select(&self.desired.borrow());
+        let wake = state.needs_load
+            && state
+                .retry_at
+                .is_none_or(|at| Instant::now() >= at);
+        let result = f(&mut state);
+        drop(state);
+        if wake {
+            self.wake_loader.notify_one();
+        }
+        result
     }
 
     pub fn observe(
         &self,
-        app: &AppHandle,
+        _app: &AppHandle,
         record: &gsm_intake::Record,
         append: bool,
         previous: Option<&str>,
     ) {
-        self.with_lines(app, |state| {
+        self.with_lines_nonblocking(|state| {
             if let Some(lines) = &mut state.lines {
                 if record.scene.as_ref() != state.context.scene {
                     if append {
@@ -140,8 +175,8 @@ impl Recycled {
         });
     }
 
-    pub fn verdict(&self, app: &AppHandle, scene: &str, line_id: &str, text: &str) -> bool {
-        self.with_lines(app, |state| {
+    pub fn verdict(&self, _app: &AppHandle, scene: &str, line_id: &str, text: &str) -> bool {
+        self.with_lines_nonblocking(|state| {
             scene == state.context.scene
                 && state
                     .lines
@@ -170,6 +205,7 @@ pub fn register(app: &AppHandle, db: PathBuf) {
         db,
         desired: app.state::<crate::obs::Obs>().recycled_context(),
         state: Mutex::default(),
+        wake_loader: Arc::new(Notify::new()),
     });
 }
 
@@ -177,6 +213,7 @@ pub fn start(app: &AppHandle) {
     let service = app.state::<Recycled>();
     service.state.lock().unwrap().started = true;
     let mut desired = service.desired.clone();
+    let wake_loader = service.wake_loader.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
@@ -185,19 +222,30 @@ pub fn start(app: &AppHandle) {
             let retry = tauri::async_runtime::spawn_blocking(move || {
                 handle
                     .state::<Recycled>()
-                    .with_lines(&handle, |state| state.retry_at)
+                    .load_pending_off_lock(&handle)
             })
             .await;
-            let changed = match retry {
-                Ok(Some(at)) => match tokio::time::timeout_at(at.into(), desired.changed()).await {
-                    Ok(changed) => changed,
-                    Err(_) => continue,
-                },
-                Ok(None) => desired.changed().await,
-                Err(_) => return,
-            };
-            if changed.is_err() {
+            let Ok(retry) = retry else {
                 return;
+            };
+            match retry {
+                Some(at) => {
+                    tokio::select! {
+                        changed = desired.changed() => {
+                            if changed.is_err() { return; }
+                        }
+                        _ = wake_loader.notified() => {}
+                        _ = tokio::time::sleep_until(at.into()) => {}
+                    }
+                }
+                None => {
+                    tokio::select! {
+                        changed = desired.changed() => {
+                            if changed.is_err() { return; }
+                        }
+                        _ = wake_loader.notified() => {}
+                    }
+                }
             }
         }
     });

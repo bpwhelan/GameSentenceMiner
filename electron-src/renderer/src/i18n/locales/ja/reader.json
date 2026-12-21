@@ -84,5 +84,25 @@
   "audioError": "音声を再生できませんでした。リプレイの有効期間内に再試行してください。",
   "audioTimeout": "音声の準備がタイムアウトしました。OBSのリプレイ録画を確認してください。",
   "actionFailed": "操作を完了できませんでした。",
-  "historyUnavailable": "この端末に読書履歴を保存できませんでした。"
+  "historyUnavailable": "この端末に読書履歴を保存できませんでした。",
+  "jiten": {
+    "title": "Jiten Reader ハイライト",
+    "buttonLabel": "Jiten",
+    "enable": "Jiten ハイライトを有効にする",
+    "statusAttaching": "Jiten Reader に接続しています…",
+    "statusMissingKey": "行をハイライトするには Jiten Reader の設定で API キーを入力してください。",
+    "statusPaused": "Jiten Reader の解析は現在一時停止中です。",
+    "statusUnavailable": "このウィンドウでは Jiten Reader を利用できません。",
+    "furiganaLabel": "ふりがな",
+    "furiganaDefault": "Jiten Reader の設定に従う",
+    "furiganaOff": "非表示",
+    "furiganaHover": "ホバー時に表示",
+    "hoverPopup": "Jiten ホバーポップアップ",
+    "hoverPopupHint": "単語にカーソルを合わせると Jiten のポップアップと評価ボタンを表示します。",
+    "statusBar": "カバー率ステータスバー",
+    "statusBarHint": "下部に Jiten のカバー率・単語状態バーを表示します。",
+    "highlightHistory": "履歴の行もハイライト",
+    "highlightHistoryHint": "オフにすると現在のセッションの行だけを解析します。",
+    "openSettings": "Jiten Reader 設定…"
+  }
 }

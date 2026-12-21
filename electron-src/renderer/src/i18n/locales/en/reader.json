@@ -84,5 +84,25 @@
   "audioError": "The audio could not be played. Try again while the line is in the replay buffer.",
   "audioTimeout": "Audio preparation took too long. Check that OBS replay recording is running.",
   "actionFailed": "The action could not be completed.",
-  "historyUnavailable": "Reading history could not be saved on this device."
+  "historyUnavailable": "Reading history could not be saved on this device.",
+  "jiten": {
+    "title": "Jiten Reader highlighting",
+    "buttonLabel": "Jiten",
+    "enable": "Enable Jiten highlighting",
+    "statusAttaching": "Connecting to Jiten Reader…",
+    "statusMissingKey": "Add your Jiten API key in Jiten Reader settings to highlight lines.",
+    "statusPaused": "Jiten Reader parsing is currently paused.",
+    "statusUnavailable": "Jiten Reader is unavailable in this window.",
+    "furiganaLabel": "Furigana",
+    "furiganaDefault": "Jiten Reader default",
+    "furiganaOff": "Hide",
+    "furiganaHover": "Show on hover",
+    "hoverPopup": "Jiten hover popup",
+    "hoverPopupHint": "Show Jiten's word popup and grading actions on hover.",
+    "statusBar": "Coverage status bar",
+    "statusBarHint": "Show Jiten's coverage and word-state bar at the bottom.",
+    "highlightHistory": "Highlight history lines",
+    "highlightHistoryHint": "Turn off to only parse lines from the current session.",
+    "openSettings": "Jiten Reader settings…"
+  }
 }

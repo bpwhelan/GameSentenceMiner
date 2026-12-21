@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {invokeIpc, onIpc} from './lib/ipc';
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { GameAutomationTab } from "./components/tabs/GameAutomationTab";
 import type { MiningDestination } from "./types/settings";
-import { SettingsTab } from "./components/tabs/SettingsTab";
 import { SetupWizard } from "./components/SetupWizard";
 import type { OnboardingSnapshot } from '../../shared/onboarding';
 import { InstallSessionModal, StartupDownloads } from "./components/InstallSessionModal";
@@ -17,16 +15,32 @@ import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotic
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations, SeasonalTabBarDecorations } from "./components/SeasonalDecorations";
 import { DEFAULT_VISIBLE_TABS, isControlledTab } from "../../shared/desktopTabs";
-import { OCRTab } from "./components/tabs/OCRTab";
 import { getDevPreviewTab } from "./lib/devPreview";
-import { TextHookTab } from "./components/tabs/TextHookTab";
-import { TextProcessingTab } from "./components/tabs/TextProcessingTab";
 import { HomeTab } from "./components/tabs/HomeTab";
 import { isDocumentVisible, NATIVE_VISIBILITY_EVENT } from './lib/visiblePolling';
+import { getInitialDesktopSettings } from "./lib/initialSettings";
 import { DeferredPanel } from './components/DeferredPanel';
-import { SpeechRecognitionTab } from "./components/tabs/SpeechRecognitionTab";
 import { StatsTab } from "./components/stats/StatsTab";
 import { useTranslation } from "./i18n";
+
+const OCRTab = lazy(() =>
+  import("./components/tabs/OCRTab").then((m) => ({ default: m.OCRTab }))
+);
+const TextHookTab = lazy(() =>
+  import("./components/tabs/TextHookTab").then((m) => ({ default: m.TextHookTab }))
+);
+const TextProcessingTab = lazy(() =>
+  import("./components/tabs/TextProcessingTab").then((m) => ({ default: m.TextProcessingTab }))
+);
+const SpeechRecognitionTab = lazy(() =>
+  import("./components/tabs/SpeechRecognitionTab").then((m) => ({ default: m.SpeechRecognitionTab }))
+);
+const GameAutomationTab = lazy(() =>
+  import("./components/tabs/GameAutomationTab").then((m) => ({ default: m.GameAutomationTab }))
+);
+const SettingsTab = lazy(() =>
+  import("./components/tabs/SettingsTab").then((m) => ({ default: m.SettingsTab }))
+);
 import { getTerminalColors, THEME_CHANGED_EVENT } from "./lib/theme";
 import { createBufferedTerminalWriter } from "./lib/bufferedTerminal";
 import {
@@ -556,6 +570,24 @@ export default function App() {
       : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [settingsDestination, setSettingsDestination] = useState<MiningDestination>();
+  const [requestedSettingsView, setRequestedSettingsView] = useState<{
+    view: "obs" | "python";
+    nonce: number;
+  } | null>(null);
+  const requestSettingsSubView = useCallback((view: "obs" | "python") => {
+    setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1 }));
+    setActiveTab("settings");
+  }, []);
+  useEffect(() => {
+    const openObs = () => requestSettingsSubView("obs");
+    const openPython = () => requestSettingsSubView("python");
+    window.addEventListener("gsm-open-obs-settings", openObs);
+    window.addEventListener("gsm-open-python-settings", openPython);
+    return () => {
+      window.removeEventListener("gsm-open-obs-settings", openObs);
+      window.removeEventListener("gsm-open-python-settings", openPython);
+    };
+  }, [requestSettingsSubView]);
   useEffect(() => {
     if (window.gsmEnv?.shell !== "tauri") return;
     const navigate = async () => {
@@ -581,8 +613,15 @@ export default function App() {
   const [desktopUpdateBackendStatus, setDesktopUpdateBackendStatus] = useState<
     "pending" | "running" | "completed" | "failed"
   >("pending");
-  const [hasCompletedSetup, setHasCompletedSetup] = useState<boolean | null>(null);
-  const [visibleControlledTabs, setVisibleControlledTabs] = useState(DEFAULT_VISIBLE_TABS);
+  const initialSettings = getInitialDesktopSettings();
+  const [hasCompletedSetup, setHasCompletedSetup] = useState<boolean | null>(() =>
+    initialSettings ? initialSettings.hasCompletedSetup === true : null
+  );
+  const [visibleControlledTabs, setVisibleControlledTabs] = useState(() =>
+    initialSettings?.visibleTabs
+      ? initialSettings.visibleTabs.filter(isControlledTab)
+      : DEFAULT_VISIBLE_TABS
+  );
   const [closePromptOpen, setClosePromptOpen] = useState(false);
 
   const isTabVisible = useCallback(
@@ -665,9 +704,16 @@ export default function App() {
       receivedChange = true;
       applyVisibleTabs(value as string[]);
     });
-    void window.ipcRenderer.invoke<{visibleTabs?: string[]}>("settings.getSettings")
-      .then(settings => { if (!receivedChange) applyVisibleTabs(settings?.visibleTabs); })
-      .catch(error => console.error('Failed to load visible tabs:', error));
+    if (!getInitialDesktopSettings()) {
+      void window.ipcRenderer
+        .invoke<{ visibleTabs?: string[]; hasCompletedSetup?: boolean }>("settings.getSettings")
+        .then(settings => {
+          if (disposed) return;
+          if (!receivedChange) applyVisibleTabs(settings?.visibleTabs);
+          setHasCompletedSetup(settings?.hasCompletedSetup === true);
+        })
+        .catch(error => console.error('Failed to load initial desktop settings:', error));
+    }
     return () => { disposed = true; off(); };
   }, []);
 
@@ -793,22 +839,6 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    let disposed = false;
-
-    void window.ipcRenderer
-      .invoke<{ hasCompletedSetup?: boolean }>("settings.getSettings")
-      .then((settings) => {
-        if (!disposed) {
-          setHasCompletedSetup(settings?.hasCompletedSetup === true);
-        }
-      });
-
-    return () => {
-      disposed = true;
-    };
-  }, []);
-
   const retryInstallSession = useCallback(async () => {
     if (installSession) await invokeIpc("install-session.retry", {sessionId:installSession.id, attempt:installSession.attempt ?? 1});
   }, [installSession]);
@@ -930,23 +960,45 @@ export default function App() {
       ) : startupDownloads}
       <main className="tab-content-area">
         <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideAddGame={guideStep === 'game'} />
-        <DeferredPanel active={activeTab === 'ocr'}><OCRTab active={activeTab === "ocr"} /></DeferredPanel>
+        <DeferredPanel active={activeTab === 'ocr'}>
+          <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} /></Suspense>
+        </DeferredPanel>
         {canTextHook ? (
           <DeferredPanel active={activeTab === 'texthook'}>
-          <TextHookTab
-            active={activeTab === "texthook"}
-            onNavigateTab={selectTab}
-          />
+            <Suspense fallback={null}>
+              <TextHookTab
+                active={activeTab === "texthook"}
+                onNavigateTab={selectTab}
+              />
+            </Suspense>
           </DeferredPanel>
         ) : null}
-        <DeferredPanel active={activeTab === 'textprocessing'}><TextProcessingTab active={activeTab === "textprocessing"} /></DeferredPanel>
-        {isWindows ? <DeferredPanel active={activeTab === 'speech'}><SpeechRecognitionTab active={activeTab === "speech"} /></DeferredPanel> : null}
+        <DeferredPanel active={activeTab === 'textprocessing'}>
+          <Suspense fallback={null}><TextProcessingTab active={activeTab === "textprocessing"} /></Suspense>
+        </DeferredPanel>
+        {isWindows ? (
+          <DeferredPanel active={activeTab === 'speech'}>
+            <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} /></Suspense>
+          </DeferredPanel>
+        ) : null}
         <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />
-        <DeferredPanel active={activeTab === 'launcher'}><GameAutomationTab active={activeTab === "launcher"} /></DeferredPanel>
-          <SettingsTab active={activeTab === "settings"} destination={settingsDestination} onRequestConsole={switchToConsole} onOpenSetup={() => {
-          setWizardSession(value => value + 1);
-          setShowWizard(true);
-        }} />
+        <DeferredPanel active={activeTab === 'launcher'}>
+          <Suspense fallback={null}><GameAutomationTab active={activeTab === "launcher"} /></Suspense>
+        </DeferredPanel>
+        <DeferredPanel active={activeTab === 'settings'}>
+          <Suspense fallback={null}>
+            <SettingsTab
+              active={activeTab === "settings"}
+              destination={settingsDestination}
+              requestedView={requestedSettingsView}
+              onRequestConsole={switchToConsole}
+              onOpenSetup={() => {
+                setWizardSession(value => value + 1);
+                setShowWizard(true);
+              }}
+            />
+          </Suspense>
+        </DeferredPanel>
         <ConsolePanel
           active={activeTab === "console"}
           onRequestConsole={switchToConsole}

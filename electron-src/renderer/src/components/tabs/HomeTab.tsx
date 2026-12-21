@@ -12,6 +12,7 @@ import { HomeGameMenu } from "./HomeGameMenu";
 import { ActivityHistoryDialog, HomeActivityCard, useHomeActivity } from "./HomeActivity";
 import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
+import { DICTIONARY_READERS, useDictionaryReader, type DictionaryReader } from "./DictionarySettings";
 import { ReadingPane } from "../reader/ReadingPane";
 import type { GsmStatus, ObsCaptureMode, ObsScene, ObsWindow } from "../../types/models";
 import "./HomeTab.css";
@@ -459,10 +460,67 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene?: strin
   );
 }
 
+function HomeDictionaryCard({ active }: { active: boolean }) {
+  const t = useTranslation();
+  const { reader, switching, unavailable, error, selectReader, openReaderSettings } =
+    useDictionaryReader(active);
+  const readerName = (name: DictionaryReader) => t(`onboarding.${name}`);
+
+  return (
+    <section
+      className="home-card home-dictionary-card"
+      aria-labelledby="home-dictionary-heading"
+      aria-busy={switching}
+    >
+      <div className="home-card__header">
+        <h2 id="home-dictionary-heading">
+          <WorkspaceIcon name="dictionary" />
+          <label htmlFor="home-dictionary-select">{t("settings.dictionary.title")}</label>
+        </h2>
+      </div>
+      <div className="home-dictionary-card__controls">
+        <select
+          id="home-dictionary-select"
+          className="home-select"
+          value={reader}
+          disabled={unavailable}
+          onChange={(event) => selectReader(event.currentTarget.value as DictionaryReader)}
+        >
+          {DICTIONARY_READERS.map((name) => (
+            <option key={name} value={name}>
+              {readerName(name)}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="home-dictionary-settings-btn"
+          disabled={unavailable}
+          aria-label={t("settings.dictionary.openReader", { name: readerName(reader) })}
+          onClick={openReaderSettings}
+        >
+          <WorkspaceIcon name="settings" />
+        </button>
+      </div>
+      {switching && (
+        <p className="home-dictionary-card__status" role="status">
+          {t("onboarding.switching")}
+        </p>
+      )}
+      {error && (
+        <p className="home-dictionary-card__error" role="alert">
+          {t("settings.dictionary.error", { message: error })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
+  const isTauri = window.gsmEnv?.shell === "tauri";
   const [readingFocus, setReadingFocus] = useState(false);
   const [gameOptionsOpen, setGameOptionsOpen] = useState(false);
   const toggleReadingFocus = useCallback(() => setReadingFocus(value => !value), []);
@@ -1127,7 +1185,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           <WorkspaceIcon name="settings" />
           {t("home.actions.overlaySettings")}
         </button>
-        {window.gsmEnv?.shell === "tauri" && !isWindows && (
+        {isTauri && !isWindows && (
           <button type="button" className="home-quick-btn" onClick={() => void openOverlayCalibration()}>
             {t("home.actions.overlayCalibration")}
           </button>
@@ -1551,6 +1609,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
             <div className="home-tools">
               {overlaySection}
+              {isTauri && <HomeDictionaryCard active={active} />}
               <button
                 type="button"
                 className="home-settings-link"

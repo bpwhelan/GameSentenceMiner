@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBufferedState } from "../../lib/useBufferedState";
 import type {
   ActivityCategory,
   ActivityEvent,
@@ -199,7 +200,7 @@ function trackLabel(
 }
 
 export function useHomeActivity(active: boolean, gsmStatus: GsmStatus | null) {
-  const [snapshot, setSnapshot] = useState<ActivitySnapshot | null>(null);
+  const [snapshot, setSnapshot] = useBufferedState<ActivitySnapshot | null>(null, active);
 
   useEffect(() => {
     let disposed = false;

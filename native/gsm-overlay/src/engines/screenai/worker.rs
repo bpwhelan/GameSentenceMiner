@@ -2,12 +2,17 @@
 //! thread owns both pipes so the deadline also covers a blocked frame write.
 use super::{Pixels, Recognition, Result, WORKER_DIRECTORY, parse_annotation};
 use crate::engines::telemetry::ModelRegistration;
+use crate::scheduling::{ThreadPolicy, ThreadPriority};
 use anyhow::{Context, ensure};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{Mutex, mpsc},
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -30,12 +35,23 @@ fn executable(dir: &Path) -> PathBuf {
 struct State {
     worker: Option<Worker>,
     failed: Option<Instant>,
+    threads: Option<usize>,
+    priority: Option<ThreadPriority>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
     worker: None,
     failed: None,
+    threads: None,
+    priority: None,
 });
+
+static WORKER_PID: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn worker_pid() -> Option<u32> {
+    let pid = WORKER_PID.load(Ordering::Relaxed);
+    (pid != 0).then_some(pid)
+}
 
 pub(super) fn release_idle(idle_for: Duration) -> bool {
     let Ok(mut state) = STATE.try_lock() else {
@@ -52,7 +68,11 @@ pub(super) fn release_idle(idle_for: Duration) -> bool {
     false
 }
 
-pub(super) fn recognize(image: Pixels<'_>, language: &str) -> Option<Result<Recognition>> {
+pub(super) fn recognize(
+    image: Pixels<'_>,
+    language: &str,
+    policy: &ThreadPolicy,
+) -> Option<Result<Recognition>> {
     let backend = std::env::var("GSM_SCREENAI_BACKEND").unwrap_or_default();
     if backend == "dll" {
         return None;
@@ -62,6 +82,13 @@ pub(super) fn recognize(image: Pixels<'_>, language: &str) -> Option<Result<Reco
         return required.then(|| Err(anyhow::anyhow!("ScreenAI worker was not staged")));
     };
     let mut state = STATE.lock().unwrap_or_else(|p| p.into_inner());
+    let desired_threads = policy.resolve_onnx_threads(4);
+    let desired_priority = policy.priority;
+    if state.worker.is_some()
+        && (state.threads != Some(desired_threads) || state.priority != Some(desired_priority))
+    {
+        state.worker = None;
+    }
     if !required
         && state
             .failed
@@ -69,7 +96,7 @@ pub(super) fn recognize(image: Pixels<'_>, language: &str) -> Option<Result<Reco
     {
         return None;
     }
-    let result = state.read(dir, image, language);
+    let result = state.read(dir, image, language, desired_threads, desired_priority);
     if let Err(error) = &result {
         state.worker = None;
         state.failed = Some(Instant::now());
@@ -82,10 +109,19 @@ pub(super) fn recognize(image: Pixels<'_>, language: &str) -> Option<Result<Reco
 }
 
 impl State {
-    fn read(&mut self, dir: &Path, image: Pixels<'_>, language: &str) -> Result<Recognition> {
+    fn read(
+        &mut self,
+        dir: &Path,
+        image: Pixels<'_>,
+        language: &str,
+        threads: usize,
+        priority: ThreadPriority,
+    ) -> Result<Recognition> {
         let request = frame(image, language)?;
         if self.worker.is_none() {
-            self.worker = Some(Worker::start(dir)?);
+            self.worker = Some(Worker::start(dir, threads, priority)?);
+            self.threads = Some(threads);
+            self.priority = Some(priority);
             self.failed = None;
         }
         let worker = self.worker.as_mut().unwrap();
@@ -150,7 +186,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(dir: &Path) -> Result<Self> {
+    fn start(dir: &Path, threads: usize, priority: ThreadPriority) -> Result<Self> {
         let library = crate::models::ensure_screenai_library()?;
         let models = library
             .parent()
@@ -158,7 +194,7 @@ impl Worker {
         // The output indices, scales and language-weight offsets belong to
         // these exact graphs. Other component versions can still use PerformOCR.
         let mut file_bytes = library.metadata()?.len();
-        for entry in include_str!("../../../screenai-worker/metadata/sha256.txt").lines() {
+        for entry in include_str!("../../../../gsm-screenai/metadata/sha256.txt").lines() {
             let (digest, name) = entry.split_once("  ").context("Invalid model manifest")?;
             let file = models.join(name);
             crate::models::verify_sha256(&file, digest)?;
@@ -168,7 +204,7 @@ impl Worker {
         let (mut child, registration) = ModelRegistration::measure_load(
             "screenai_worker",
             "ScreenAI",
-            Some("MacPopup · TFLite worker".into()),
+            Some("Rust · TFLite worker".into()),
             file_bytes,
             true,
             || {
@@ -176,9 +212,20 @@ impl Worker {
                 #[cfg(windows)]
                 {
                     use std::os::windows::process::CommandExt;
-                    cmd.env("PATH", models).creation_flags(0x08000000); // CREATE_NO_WINDOW
+                    let priority_flag = match priority {
+                        ThreadPriority::Low => 0x0000_0040,         // IDLE_PRIORITY_CLASS
+                        ThreadPriority::BelowNormal => 0x0000_4000, // BELOW_NORMAL_PRIORITY_CLASS
+                        ThreadPriority::Normal => 0x0000_0020,      // NORMAL_PRIORITY_CLASS
+                        ThreadPriority::AboveNormal => 0x0000_8000, // ABOVE_NORMAL_PRIORITY_CLASS
+                        ThreadPriority::High => 0x0000_0080,        // HIGH_PRIORITY_CLASS
+                    };
+                    cmd.env("PATH", models)
+                        .creation_flags(0x0800_0000 | priority_flag); // CREATE_NO_WINDOW
                 }
-                cmd.args([models, &dir.join("metadata")])
+                #[cfg(not(windows))]
+                let _ = priority;
+                cmd.env("GSM_SCREENAI_THREADS", threads.to_string())
+                    .args([models, &dir.join("metadata")])
                     .current_dir(dir)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
@@ -190,6 +237,7 @@ impl Worker {
         let mut output = child.stdout.take().unwrap();
         let (requests, rx) = mpsc::channel::<Vec<u8>>();
         let (tx, responses) = mpsc::channel();
+        WORKER_PID.store(child.id(), Ordering::Relaxed);
         let worker = Self {
             child,
             requests,
@@ -223,6 +271,12 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
+        let _ = WORKER_PID.compare_exchange(
+            self.child.id(),
+            0,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -268,7 +322,7 @@ mod tests {
             .to_rgba8();
         super::super::set_worker_directory(dir);
         let read = |language| {
-            recognize(Pixels::Rgba(&image), language)
+            recognize(Pixels::Rgba(&image), language, &ThreadPolicy::default())
                 .expect("worker fallback")
                 .unwrap()
         };

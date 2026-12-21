@@ -11,6 +11,7 @@ const HIDDEN_GRACE: Duration = Duration::from_secs(10);
 struct ViewState {
     hidden_since: Option<Instant>,
     reduced: bool,
+    last_visible: Option<bool>,
 }
 
 impl ViewState {
@@ -27,19 +28,40 @@ impl ViewState {
         self.reduced = reduce;
         Some(reduce)
     }
+
+    fn observe_visibility(&mut self, visible: bool) -> bool {
+        if self.last_visible == Some(visible) {
+            return false;
+        }
+        self.last_visible = Some(visible);
+        true
+    }
 }
 
 #[derive(Default)]
 pub struct MemoryPolicy(Mutex<HashMap<String, ViewState>>);
+
+fn eval_visibility(window: &WebviewWindow, visible: bool) {
+    let _ = window.eval(format!(
+        "if (window.__GSM_NATIVE_WINDOW_VISIBLE__ !== {visible}) {{ window.__GSM_NATIVE_WINDOW_VISIBLE__ = {visible}; window.dispatchEvent(new Event('gsm-native-visibilitychange')); }}"
+    ));
+}
 
 /// Native hiding/minimizing does not consistently change Page Visibility in
 /// WebView2 (especially with the live overlay's browser flags). UI work must
 /// honor the actual window state as well as browser visibility.
 pub fn sync_visibility(window: &WebviewWindow) {
     let visible = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
-    let _ = window.eval(format!(
-        "if (window.__GSM_NATIVE_WINDOW_VISIBLE__ !== {visible}) {{ window.__GSM_NATIVE_WINDOW_VISIBLE__ = {visible}; window.dispatchEvent(new Event('gsm-native-visibilitychange')); }}"
-    ));
+    if let Some(policy) = window.app_handle().try_state::<MemoryPolicy>() {
+        policy
+            .0
+            .lock()
+            .unwrap()
+            .entry(window.label().to_owned())
+            .or_default()
+            .last_visible = Some(visible);
+    }
+    eval_visibility(window, visible);
 }
 
 fn presentation_view(label: &str, scope: Option<&str>, overlay_running: bool) -> bool {
@@ -155,24 +177,23 @@ pub fn start(app: &AppHandle) {
                         let mut states = policy.0.lock().unwrap();
                         states.retain(|label, _| windows.contains_key(label));
                         for (label, window) in windows {
-                            if desktop.window_scope(&label).as_deref() == Some("desktop")
-                                || label == crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL
-                            {
-                                sync_visibility(&window);
-                            }
                             let visible = window.is_visible().unwrap_or(true)
                                 && !window.is_minimized().unwrap_or(false);
+                            let scope = desktop.window_scope(&label);
+                            let state = states.entry(label.clone()).or_default();
+                            if (scope.as_deref() == Some("desktop")
+                                || label == crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL)
+                                && state.observe_visibility(visible)
+                            {
+                                eval_visibility(&window, visible);
+                            }
                             let inactive = !visible
                                 && presentation_view(
                                     &label,
-                                    desktop.window_scope(&label).as_deref(),
+                                    scope.as_deref(),
                                     running,
                                 );
-                            if let Some(reduced) = states
-                                .entry(label)
-                                .or_default()
-                                .observe(inactive, Instant::now())
-                            {
+                            if let Some(reduced) = state.observe(inactive, Instant::now()) {
                                 set_reduced(&window, reduced);
                             }
                         }
@@ -199,6 +220,16 @@ mod tests {
         assert_eq!(view.observe(true, now + HIDDEN_GRACE), None);
         assert_eq!(view.observe(false, now + HIDDEN_GRACE), Some(false));
         assert_eq!(view.observe(true, now + HIDDEN_GRACE), None);
+    }
+
+    #[test]
+    fn visibility_sync_deduplicates_unchanged_states() {
+        let mut view = ViewState::default();
+        assert!(view.observe_visibility(true));
+        assert!(!view.observe_visibility(true));
+        assert!(view.observe_visibility(false));
+        assert!(!view.observe_visibility(false));
+        assert!(view.observe_visibility(true));
     }
 
     #[test]

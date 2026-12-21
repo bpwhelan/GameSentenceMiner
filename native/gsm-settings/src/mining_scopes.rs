@@ -6,9 +6,85 @@ use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path, sync::LazyLock};
 
 mod schema;
-use schema::{available_options, editable, range, validate_value, Scope, FIELDS};
+use schema::{
+    available_options, editable, is_capture_recording_field, range, validate_value, Field, Scope,
+    FIELDS,
+};
 
 const LAYERS: &str = "profile_layers";
+/// Lowest stable frame rate for automatic static-screenshot capture across
+/// OBS, native GPU/FFmpeg replay encoders, black-bar probing, frame selection,
+/// and replay tail audio alignment.
+pub const AUTO_STATIC_CAPTURE_FPS: u32 = 5;
+
+pub fn capture_per_profile(doc: &Value) -> bool {
+    doc.get("capture_settings_scope").and_then(Value::as_str) == Some("profile")
+}
+
+fn effective_scope(doc: &Value, key: &str, field: &Field) -> Scope {
+    if field.scope == Scope::Shared && is_capture_recording_field(key) && capture_per_profile(doc) {
+        Scope::Profile
+    } else {
+        field.scope
+    }
+}
+
+pub fn animated_capture_fps(profile: &Value) -> Option<(u32, &'static str)> {
+    let screenshot = &profile["screenshot"];
+    let animated = screenshot["animated"] == true;
+    let video = !animated
+        && profile["anki"]["video"]["enabled"] != false
+        && profile["anki"]["video"]["name"]
+            .as_str()
+            .is_some_and(|name| !name.trim().is_empty());
+    if !animated && !video {
+        return None;
+    }
+    let fps = screenshot["animated_settings"]["fps"]
+        .as_u64()
+        .unwrap_or(15)
+        .clamp(1, 120) as u32;
+    Some((fps, if animated { "animated" } else { "video" }))
+}
+
+pub fn effective_obs_fps(profile: &Value) -> u32 {
+    let obs = &profile["obs"];
+    let mode = obs["fps_mode"].as_str().unwrap_or("auto");
+    if mode == "custom" {
+        let fps = obs["recording_fps"].as_u64().unwrap_or(15).clamp(1, 120) as u32;
+        if let Some((animated, "animated")) = animated_capture_fps(profile) {
+            fps.max(animated)
+        } else {
+            fps
+        }
+    } else {
+        animated_capture_fps(profile)
+            .map_or(AUTO_STATIC_CAPTURE_FPS, |(fps, _)| fps)
+            .clamp(1, 120)
+    }
+}
+
+pub fn effective_native_capture_fps(profile: &Value) -> u32 {
+    let capture = &profile["native_capture"];
+    let obs = &profile["obs"];
+    let mode = capture["fps_mode"].as_str().unwrap_or("auto");
+    if mode == "custom" {
+        let fps = capture["fps"]
+            .as_u64()
+            .or_else(|| obs["recording_fps"].as_u64())
+            .unwrap_or(15)
+            .clamp(1, 60) as u32;
+        if let Some((animated, "animated")) = animated_capture_fps(profile) {
+            fps.max(animated.min(60))
+        } else {
+            fps
+        }
+    } else {
+        animated_capture_fps(profile)
+            .map_or(AUTO_STATIC_CAPTURE_FPS, |(fps, _)| fps)
+            .clamp(1, 60)
+    }
+}
 
 fn get<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.').try_fold(root, |v, k| v.get(k))
@@ -70,9 +146,11 @@ pub(crate) fn prepare(doc: &mut Value, previous: &Value, file: &Path) -> Result<
         .as_object()
         .cloned()
         .unwrap_or_default();
+    let per_profile = capture_per_profile(doc);
     let mut conflict = false;
     // The native recorder previously took its frame rate from the OBS settings.
-    if !shared_values.contains_key("native_capture.fps")
+    if !per_profile
+        && !shared_values.contains_key("native_capture.fps")
         && previous["configs"][&active]["native_capture"]["fps"].is_null()
     {
         if let Some(fps) = shared_values
@@ -83,7 +161,10 @@ pub(crate) fn prepare(doc: &mut Value, previous: &Value, file: &Path) -> Result<
             shared_values.insert("native_capture.fps".into(), json!(fps.clamp(1, 60)));
         }
     }
-    for (key, field) in FIELDS.iter().filter(|(_, f)| f.scope == Scope::Shared) {
+    for (key, field) in FIELDS
+        .iter()
+        .filter(|(k, f)| effective_scope(doc, k, f) == Scope::Shared)
+    {
         if !shared_values.contains_key(key) {
             let chosen = get(&doc["configs"][&active], key).unwrap_or(&field.default);
             conflict |= profiles(doc)?
@@ -112,7 +193,13 @@ pub(crate) fn prepare(doc: &mut Value, previous: &Value, file: &Path) -> Result<
     if let Some(scenes) = doc[LAYERS]["scenes"].as_object_mut() {
         for scene in scenes.values_mut() {
             if let Some(overrides) = scene.get_mut("overrides").and_then(Value::as_object_mut) {
-                overrides.retain(|key, _| !(key.starts_with("obs.") && FIELDS.contains_key(key)));
+                overrides.retain(|key, _| {
+                    !((key.starts_with("obs.") || key.starts_with("native_capture."))
+                        && FIELDS.get(key).is_some_and(|f| {
+                            f.scope == Scope::Shared
+                                && !(per_profile && is_capture_recording_field(key))
+                        }))
+                });
             }
         }
     }
@@ -147,7 +234,7 @@ fn resolve(doc: &mut Value) -> Result<()> {
         }
         let changes: Vec<_> = FIELDS
             .iter()
-            .filter(|(_, f)| f.scope == Scope::Profile)
+            .filter(|(k, f)| effective_scope(doc, k, f) == Scope::Profile)
             .filter_map(|(k, _)| {
                 overrides
                     .get(k)
@@ -161,13 +248,16 @@ fn resolve(doc: &mut Value) -> Result<()> {
         }
     }
     let overlay = doc["overlay"].clone();
+    let per_profile = capture_per_profile(doc);
     for p in doc["configs"]
         .as_object_mut()
         .ok_or("Invalid mining profiles")?
         .values_mut()
     {
         for (key, value) in &global {
-            if FIELDS.get(key).is_some_and(|f| f.scope == Scope::Shared) {
+            if FIELDS.get(key).is_some_and(|f| {
+                f.scope == Scope::Shared && !(per_profile && is_capture_recording_field(key))
+            }) {
                 set(p, key, value.clone())?;
             }
         }
@@ -230,7 +320,12 @@ pub fn update<T>(path: &Path, edit: impl FnOnce(&mut Value) -> Result<T>) -> Res
                     };
                     for (key, field) in FIELDS.iter().filter(|(_, f)| f.scope != Scope::Root) {
                         if let Some(value) = get(p, key).filter(|v| get(old, key) != Some(*v)) {
-                            edits.push((name.clone(), key, field.scope, value.clone()));
+                            edits.push((
+                                name.clone(),
+                                key,
+                                effective_scope(&doc, key, field),
+                                value.clone(),
+                            ));
                         }
                     }
                 }
@@ -303,19 +398,20 @@ fn snapshot(doc: &Value, target: Option<&str>, view: View) -> Result<Value> {
         return Err("Profile no longer exists".into());
     }
     let mut fields = Vec::new();
-    for (key, f) in FIELDS
-        .iter()
-        .filter(|(k, f)| editable(k) && view.includes(k) && view.shows(f.scope, target))
-    {
-        let value = match f.scope {
+    for (key, f) in FIELDS.iter().filter(|(k, f)| {
+        editable(k) && view.includes(k) && view.shows(effective_scope(doc, k, f), target)
+    }) {
+        let scope = effective_scope(doc, key, f);
+        let value = match scope {
             Scope::Root => get(doc, key),
             Scope::Shared => doc[LAYERS]["global"].get(key),
             Scope::Profile => get(&profiles[target.unwrap()], key),
         }
         .unwrap_or(&f.default);
-        fields.push(json!({"path":key,"value":value,"global":f.scope != Scope::Profile,"options":available_options(key,doc,value),"range":range(key),
-            "baseValue":target.and_then(|n|parent(doc,n)).and_then(|n|get(&profiles[n],key)),
-            "pinned":target.is_some_and(|n|doc[LAYERS]["scenes"][n]["overrides"].get(key).is_some())}));
+        let is_profile = scope == Scope::Profile;
+        fields.push(json!({"path":key,"value":value,"global":!is_profile,"options":available_options(key,doc,value),"range":range(key),
+            "baseValue":if is_profile { target.and_then(|n|parent(doc,n)).and_then(|n|get(&profiles[n],key)) } else { None },
+            "pinned":is_profile && target.is_some_and(|n|doc[LAYERS]["scenes"][n]["overrides"].get(key).is_some())}));
     }
     if let Some(n) = target.filter(|n| view.includes("profiles.scenes") && parent(doc, n).is_none())
     {
@@ -327,12 +423,27 @@ fn snapshot(doc: &Value, target: Option<&str>, view: View) -> Result<Value> {
         .collect();
     let active = current(doc)?;
     let fps_profile = if view.capture_page() {
-        Some(active)
+        target.or(Some(active))
     } else {
         target
     };
+    let (auto_capture_fps, auto_capture_reason) = match fps_profile.and_then(|n| profiles.get(n)) {
+        Some(p) => match animated_capture_fps(p) {
+            Some((fps, reason)) => (
+                Some(if view == View::Capture {
+                    fps.min(60)
+                } else {
+                    fps
+                }),
+                Some(reason),
+            ),
+            None => (Some(AUTO_STATIC_CAPTURE_FPS), Some("static")),
+        },
+        None => (None, None),
+    };
     Ok(
         json!({"target":target,"active":active,"profiles":choices,"fields":fields,
+        "captureSettingsScope":if capture_per_profile(doc) { "profile" } else { "global" },
         "sourceDefaults":if view == View::Mining { Some(&FIELDS["general.websocket_sources"].default) } else { None },
         "ankiFields":if view == View::Mining { target.and_then(|n|get(&profiles[n],"anki.available_fields")) } else { None },
         "animatedLockFps":fps_profile.and_then(|n| {
@@ -340,6 +451,8 @@ fn snapshot(doc: &Value, target: Option<&str>, view: View) -> Result<Value> {
                 .then(|| get(&profiles[n], "screenshot.animated_settings.fps").and_then(Value::as_u64))
                 .flatten()
         }),
+        "autoCaptureFps":auto_capture_fps,
+        "autoCaptureReason":auto_capture_reason,
         "migrationBackup":doc[LAYERS]["migrationBackup"],"migrationProfile":doc[LAYERS]["migrationProfile"]}),
     )
 }
@@ -420,7 +533,11 @@ pub fn read(path: &Path, request: &Value) -> Result<Value> {
     }
     let view = View::from_request(request)?;
     let target = if view.capture_page() {
-        None
+        if capture_per_profile(&doc) {
+            request["target"].as_str().or(Some(current(&doc)?))
+        } else {
+            None
+        }
     } else if request.get("target").is_none() {
         Some(current(&doc)?)
     } else {
@@ -457,11 +574,12 @@ fn edit_fields(doc: &mut Value, target: Option<&str>, changes: &Value, view: Vie
         }
         let field = FIELDS
             .get(key)
-            .filter(|f| editable(key) && view.shows(f.scope, target))
+            .filter(|f| editable(key) && view.shows(effective_scope(doc, key, f), target))
             .ok_or("Setting belongs to a different scope")?;
-        let link = target.filter(|n| field.scope == Scope::Profile && parent(doc, n).is_some());
+        let scope = effective_scope(doc, key, field);
+        let link = target.filter(|n| scope == Scope::Profile && parent(doc, n).is_some());
         let pinned = link.is_some_and(|n| doc[LAYERS]["scenes"][n]["overrides"].get(key).is_some());
-        let old = match field.scope {
+        let old = match scope {
             Scope::Root => get(doc, key),
             Scope::Shared => doc[LAYERS]["global"].get(key),
             Scope::Profile => get(&doc["configs"][target.unwrap()], key),
@@ -484,7 +602,7 @@ fn edit_fields(doc: &mut Value, target: Option<&str>, changes: &Value, view: Vie
         }
         let v = change.get("value").ok_or("Missing setting value")?;
         validate_value(key, v, &field.default)?;
-        match (field.scope, link) {
+        match (scope, link) {
             (Scope::Root, _) => set(doc, key, v.clone())?,
             (Scope::Shared, _) => {
                 doc[LAYERS]["global"][key] = v.clone();
@@ -505,11 +623,26 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
             return Err("Mining settings have not been prepared".into());
         }
         let view = View::from_request(req)?;
-        if view.capture_page() && req["op"] != "edit" {
+        if view.capture_page() && !matches!(req["op"].as_str(), Some("edit" | "setCaptureScope")) {
             return Err("Expected a capture settings edit".into());
         }
-        let mut target = req["target"].as_str().filter(|_| !view.capture_page());
-        if target.is_some_and(|n| !doc["configs"][n].is_object()) {
+        let per_profile = capture_per_profile(&doc);
+        let mut target: Option<String> = if view.capture_page() {
+            if per_profile {
+                req["target"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| current(&doc).ok().map(str::to_owned))
+            } else {
+                None
+            }
+        } else {
+            req["target"].as_str().map(str::to_owned)
+        };
+        if target
+            .as_deref()
+            .is_some_and(|n| !doc["configs"][n].is_object())
+        {
             return Err("Profile no longer exists".into());
         }
         let requested_name = || {
@@ -520,6 +653,49 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
                 .ok_or("Enter a name")
         };
         match req["op"].as_str() {
+            Some("setCaptureScope") => {
+                let scope = req["scope"].as_str().ok_or("Missing capture scope")?;
+                if !matches!(scope, "global" | "profile") {
+                    return Err("Invalid capture scope".into());
+                }
+                let next_per_profile = scope == "profile";
+                if per_profile && !next_per_profile {
+                    let source_name = req["target"]
+                        .as_str()
+                        .filter(|n| doc["configs"][*n].is_object())
+                        .unwrap_or(current(&doc)?)
+                        .to_owned();
+                    for (key, field) in FIELDS.iter().filter(|(k, _)| is_capture_recording_field(k))
+                    {
+                        let val = get(&doc["configs"][&source_name], key)
+                            .unwrap_or(&field.default)
+                            .clone();
+                        doc[LAYERS]["global"][key] = val;
+                    }
+                    if let Some(scenes) = doc[LAYERS]["scenes"].as_object_mut() {
+                        for scene in scenes.values_mut() {
+                            if let Some(overrides) =
+                                scene.get_mut("overrides").and_then(Value::as_object_mut)
+                            {
+                                overrides.retain(|k, _| !is_capture_recording_field(k));
+                            }
+                        }
+                    }
+                }
+                doc["capture_settings_scope"] = json!(scope);
+                resolve(&mut doc)?;
+                let next_target = if next_per_profile {
+                    req["target"]
+                        .as_str()
+                        .filter(|n| doc["configs"][*n].is_object())
+                        .or_else(|| current(&doc).ok())
+                } else {
+                    None
+                };
+                let result = snapshot(&doc, next_target, view)?;
+                write_atomic(path, &doc)?;
+                return Ok(result);
+            }
             Some(op @ ("createProfile" | "createScene")) => {
                 let base = req["base"]
                     .as_str()
@@ -556,7 +732,10 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
                 if scene {
                     let mut overrides = serde_json::Map::new();
                     if req["follow"].as_bool() == Some(false) {
-                        for (k, _) in FIELDS.iter().filter(|(_, f)| f.scope == Scope::Profile) {
+                        for (k, _) in FIELDS
+                            .iter()
+                            .filter(|(k, f)| effective_scope(&doc, k, f) == Scope::Profile)
+                        {
                             if let Some(v) = get(&entry, k) {
                                 overrides.insert(k.clone(), v.clone());
                             }
@@ -571,9 +750,9 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
                 write_atomic(path, &doc)?;
                 return Ok(result);
             }
-            Some("edit") => edit_fields(&mut doc, target, &req["changes"], view)?,
+            Some("edit") => edit_fields(&mut doc, target.as_deref(), &req["changes"], view)?,
             Some("rename") => {
-                let old = target.ok_or("Choose a profile")?;
+                let old = target.as_deref().ok_or("Choose a profile")?;
                 if old == "Default" {
                     return Err("Keep the default profile name".into());
                 }
@@ -597,10 +776,10 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
                 if doc["current_profile"] == old {
                     doc["current_profile"] = json!(name);
                 }
-                target = Some(name);
+                target = Some(name.to_owned());
             }
             Some("delete") => {
-                let name = target.ok_or("Choose a profile")?;
+                let name = target.as_deref().ok_or("Choose a profile")?;
                 if name == "Default"
                     || profiles(&doc)?.len() == 1
                     || profiles(&doc)?
@@ -625,7 +804,7 @@ pub fn apply(path: &Path, req: &Value) -> Result<Value> {
             _ => return Err("Unknown mining settings action".into()),
         }
         resolve(&mut doc)?;
-        let result = snapshot(&doc, target, view)?;
+        let result = snapshot(&doc, target.as_deref(), view)?;
         write_atomic(path, &doc)?;
         Ok(result)
     })

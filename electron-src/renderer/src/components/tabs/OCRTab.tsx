@@ -1,9 +1,17 @@
 import { useActiveScene } from "../../lib/useActiveScene";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { OCR_HOTKEY_ACTIONS, QuickCaptureButtons, quickCaptureBindings } from "./OCRQuickCapture";
-import { startVisiblePolling, isDocumentVisible, NATIVE_VISIBILITY_EVENT } from '../../lib/visiblePolling';
+import { startVisiblePolling, isDocumentVisible, NATIVE_VISIBILITY_EVENT, retainEqual } from '../../lib/visiblePolling';
+import { useBufferedState } from "../../lib/useBufferedState";
 import { OCRCaptureMap, type CaptureMapConfig } from "./OCRCaptureMap";
 import { OCRTextFeed } from "./OCRTextFeed";
+import {
+  OCRPerformancePanel,
+  formatDurationMs,
+  formatMiB,
+  formatPercent,
+  type OcrTelemetrySnapshot
+} from "./OCRPerformancePanel";
 import { VitaOcrModel } from "./VitaOcrModel";
 import { MeikiOcrModel } from "./MeikiOcrModel";
 import { FitAddon } from "@xterm/addon-fit";
@@ -20,7 +28,7 @@ import {
 } from "../../../../shared/ocr_defaults";
 import { invokeIpc, onIpc, platformFromEnv, sendIpc } from "../../lib/ipc";
 import type { SceneLaunchProfile, SceneOcrMode } from "../../types/models";
-import { useTranslation } from "../../i18n";
+import { useLocale, useTranslation } from "../../i18n";
 import { HelpTip, tooltipProps } from "../Tooltip";
 import { getTerminalColors, THEME_CHANGED_EVENT } from "../../lib/theme";
 import { createBufferedTerminalWriter } from "../../lib/bufferedTerminal";
@@ -514,6 +522,7 @@ const BLACK_HOLE_LOG_MESSAGE =
   "Text is inside a black hole OCR box, skipping further processing.";
 const BLACK_HOLE_CONSOLE_MESSAGE =
   "\x1b[33mSkipped OCR result: text is inside a black hole box\x1b[0m";
+const DUPLICATE_SKIP_PREFIX = "Skipped duplicate OCR result";
 const ANSI_RESET = "\x1b[0m";
 const OCR_SCAN_AVERAGE_WINDOW_MS = 5000;
 
@@ -578,6 +587,8 @@ const ENGINE_COLORS: Record<string, string> = {
   meikiocr: "\x1b[95m",
   vitaocr: "\x1b[94m",
   vocr_detector: "\x1b[94m",
+  mida_detector: "\x1b[94m",
+  mida_vocr: "\x1b[94m",
   alivetext: "\x1b[96m"
 };
 
@@ -1215,6 +1226,7 @@ function WorkspaceIcon({ name }: { name: string }) {
 
 export function OCRTab({ active }: OcrTabProps) {
   const t = useTranslation();
+  const [locale] = useLocale();
   const ocrTooltips = useMemo(() => {
     const localized = {} as Record<keyof typeof OCR_TOOLTIP_KEYS, string>;
     for (const key of Object.keys(OCR_TOOLTIP_KEYS) as Array<
@@ -1261,14 +1273,19 @@ export function OCRTab({ active }: OcrTabProps) {
     mode: null
   });
   const [paused, setPaused] = useState(false);
-  const [runtimeStatus, setRuntimeStatus] = useState<{
+  const [runtimeStatus, setRuntimeStatus] = useBufferedState<{
     key: string;
     vars?: Record<string, string | number>;
-  }>({ key: "ocr.runtime.idle" });
-  const [runtimeEngine, setRuntimeEngine] = useState("");
+  }>({ key: "ocr.runtime.idle" }, active);
+  const [runtimeEngine, setRuntimeEngine] = useBufferedState("", active);
+  const [telemetry, setTelemetry] = useBufferedState<OcrTelemetrySnapshot | null>(
+    null,
+    active
+  );
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewId | "console">("capture");
   const lastWorkspaceView = useRef<WorkspaceViewId>("capture");
+  const lastNonDiagnosticsView = useRef<WorkspaceViewId>("capture");
   useEffect(() => {
     if (workspaceView !== "console") lastWorkspaceView.current = workspaceView;
     else if (active) document.getElementById("ocr-view-console")?.focus();
@@ -1286,6 +1303,17 @@ export function OCRTab({ active }: OcrTabProps) {
   };
   const [comparisonSubTab, setComparisonSubTab] = useState<ComparisonSubTabId>("primary");
   const [toolsSubTab, setToolsSubTab] = useState<ToolsSubTabId>("diagnostics");
+  const toggleTelemetryView = () => {
+    if (workspaceView === "tools" && toolsSubTab === "diagnostics") {
+      openWorkspace(lastNonDiagnosticsView.current);
+    } else {
+      if (workspaceView !== "console" && !(workspaceView === "tools" && toolsSubTab === "diagnostics")) {
+        lastNonDiagnosticsView.current = workspaceView;
+      }
+      setToolsSubTab("diagnostics");
+      setWorkspaceView("tools");
+    }
+  };
   const pythonPackagesAvailable = window.gsmEnv?.pythonBackend !== false;
   const toolsTabs = pythonPackagesAvailable ? OCR_TOOLS_TABS : OCR_TOOLS_TABS.filter(tab => tab.id !== "packages");
   const [installDependency, setInstallDependency] = useState(
@@ -1300,6 +1328,8 @@ export function OCRTab({ active }: OcrTabProps) {
   const terminalWriterRef = useRef<ReturnType<typeof createBufferedTerminalWriter> | null>(null);
   const terminalVisibleRef = useRef(false);
   terminalVisibleRef.current = active && workspaceView === "console";
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const fitAddonRef = useRef<FitAddon | null>(null);
   const resizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1312,6 +1342,8 @@ export function OCRTab({ active }: OcrTabProps) {
   const lastOcrStatusSignatureRef = useRef("");
   const lastFooterScanKeyRef = useRef("");
   const scanTimingsRef = useRef<OcrScanTiming[]>([]);
+  const hydratedRecentLogsRef = useRef(false);
+  const terminalClearedRef = useRef(false);
 
   const selectedAutostartMode = sceneAutostart && sceneAutostart.sceneId === activeScene?.id
     ? sceneAutostart.mode
@@ -1403,6 +1435,8 @@ export function OCRTab({ active }: OcrTabProps) {
   const effectiveScanRate = config.advancedMode
     ? config.advancedScanRate
     : config.basicScanRate;
+  const effectiveScanRateRef = useRef(effectiveScanRate);
+  effectiveScanRateRef.current = effectiveScanRate;
   const effectiveMainEngine = config.advancedMode
     ? config.mainOcr
     : config.basicOcrEngine;
@@ -1613,6 +1647,7 @@ export function OCRTab({ active }: OcrTabProps) {
   );
 
   const clearTerminal = useCallback(() => {
+    terminalClearedRef.current = true;
     terminalWriterRef.current?.clear();
     terminalRef.current?.clear();
     previousLogLineRef.current = "";
@@ -1740,6 +1775,17 @@ export function OCRTab({ active }: OcrTabProps) {
     };
   }, [platform]);
 
+  const refreshTelemetry = useCallback(async () => {
+    try {
+      const next = await invokeIpc<OcrTelemetrySnapshot | null>("ocr.get-telemetry");
+      if (next && typeof next === "object" && "timings" in next && "resources" in next) {
+        setTelemetry((current) => retainEqual(current, next));
+      }
+    } catch (error) {
+      console.error("Failed to refresh OCR telemetry:", error);
+    }
+  }, [setTelemetry]);
+
   useEffect(() => {
     if (!active) {
       return;
@@ -1755,7 +1801,15 @@ export function OCRTab({ active }: OcrTabProps) {
   }, [active, refreshRunningState]);
 
   useEffect(() => {
-    const offLog = onIpc("ocr-log", (_event, payload) => {
+    if (!active) {
+      return;
+    }
+
+    return startVisiblePolling(refreshTelemetry, 1500);
+  }, [active, refreshTelemetry]);
+
+  const handleOcrLogPayload = useCallback(
+    (payload: unknown) => {
       const rawLine = String(payload ?? "");
       const trimmedLine = rawLine.trim();
       if (!trimmedLine) {
@@ -1906,10 +1960,13 @@ export function OCRTab({ active }: OcrTabProps) {
 
       const isMenuOnlyLog = lowerLine.includes(MENU_ONLY_LOG_MESSAGE.toLowerCase());
       const isBlackHoleLog = lowerLine.includes(BLACK_HOLE_LOG_MESSAGE.toLowerCase());
+      const isDuplicateSkipLog = cleanContent.startsWith(DUPLICATE_SKIP_PREFIX);
       const nextTerminalLine = isMenuOnlyLog
         ? `${originPrefix}${MENU_ONLY_CONSOLE_MESSAGE}`
         : isBlackHoleLog
           ? `${originPrefix}${BLACK_HOLE_CONSOLE_MESSAGE}`
+        : isDuplicateSkipLog
+          ? `${originPrefix}\x1b[33m${contentLine}\x1b[0m`
         : OCR_RUN_2_RECOGNIZED_PATTERN.test(cleanContent)
           ? `${originPrefix}\x1b[92m${contentLine}\x1b[0m`
           : `${originPrefix}${replaceEngineLabelsWithAnsi(contentLine)}`;
@@ -1919,42 +1976,91 @@ export function OCRTab({ active }: OcrTabProps) {
           ? MENU_ONLY_LOG_MESSAGE
           : isBlackHoleLog
             ? BLACK_HOLE_LOG_MESSAGE
-            : undefined
+            : isDuplicateSkipLog
+              ? `duplicate:${cleanContent.split(":").slice(1).join(":").trim() || cleanContent}`
+              : undefined
       });
       previousLogLineRef.current = contentLine;
+    },
+    [appendTerminalLine, t]
+  );
+
+  useEffect(() => {
+    if (hydratedRecentLogsRef.current) {
+      return;
+    }
+    hydratedRecentLogsRef.current = true;
+    let cancelled = false;
+    void invokeIpc<string[] | null>("ocr.get-recent-logs")
+      .then((recentLogs) => {
+        if (cancelled || terminalClearedRef.current || !Array.isArray(recentLogs)) {
+          return;
+        }
+        for (const line of recentLogs) {
+          if (typeof line === "string" && line.trim()) {
+            handleOcrLogPayload(line);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [handleOcrLogPayload]);
+
+  useEffect(() => {
+    const offLog = onIpc("ocr-log", (_event, payload) => {
+      handleOcrLogPayload(payload);
     });
 
     const offStarted = onIpc("ocr-started", () => {
       lastOcrStatusSignatureRef.current = "";
       lastFooterScanKeyRef.current = "";
       scanTimingsRef.current = [];
-      setRunningState((current) =>
-        current.isRunning ? current : { ...current, isRunning: true }
-      );
+      setRunningState((current) => {
+        const next = current.isRunning ? current : { ...current, isRunning: true };
+        runningStateRef.current = next;
+        return next;
+      });
+      pausedRef.current = false;
       setPaused(false);
       setRuntimeStatus({ key: "ocr.runtime.starting" });
+      if (activeRef.current) {
+        void refreshTelemetry();
+      }
     });
 
     const offStopped = onIpc("ocr-stopped", () => {
       void refreshRunningState();
+      if (activeRef.current) {
+        void refreshTelemetry();
+      }
     });
 
     const offPaused = onIpc("ocr-ipc-paused", () => {
       lastFooterScanKeyRef.current = "";
+      pausedRef.current = true;
       setPaused(true);
       setRuntimeStatus({ key: "ocr.runtime.paused" });
+      if (activeRef.current) {
+        void refreshTelemetry();
+      }
     });
 
     const offUnpaused = onIpc("ocr-ipc-unpaused", () => {
       lastFooterScanKeyRef.current = "";
+      pausedRef.current = false;
       setPaused(false);
       setRuntimeStatus({ key: "ocr.runtime.running" });
+      if (activeRef.current) {
+        void refreshTelemetry();
+      }
     });
 
     const offStatus = onIpc("ocr-ipc-status", (_event, payload) => {
       const status = normalizeOcrStatusPayload(
         (payload ?? {}) as OcrStatusPayload,
-        effectiveScanRate
+        effectiveScanRateRef.current
       );
       if (lastOcrStatusSignatureRef.current === status.signature) {
         return;
@@ -1962,6 +2068,7 @@ export function OCRTab({ active }: OcrTabProps) {
       lastOcrStatusSignatureRef.current = status.signature;
       lastFooterScanKeyRef.current = "";
 
+      pausedRef.current = status.paused;
       setPaused((current) => (current === status.paused ? current : status.paused));
       setRunningState((current) => {
         const nextState = {
@@ -1969,7 +2076,9 @@ export function OCRTab({ active }: OcrTabProps) {
           isRunning: true,
           mode: status.mode
         };
-        return ocrRunningStatesEqual(current, nextState) ? current : nextState;
+        const resolved = ocrRunningStatesEqual(current, nextState) ? current : nextState;
+        runningStateRef.current = resolved;
+        return resolved;
       });
       setRuntimeEngine((current) =>
         current === status.engineLabel ? current : status.engineLabel
@@ -2044,7 +2153,7 @@ export function OCRTab({ active }: OcrTabProps) {
       offConfigReloaded();
       offForceStable();
     };
-  }, [appendTerminalLine, effectiveScanRate, refreshRunningState]);
+  }, [appendTerminalLine, handleOcrLogPayload, refreshRunningState, refreshTelemetry, setRuntimeEngine, setRuntimeStatus, t]);
 
   const setComparisonValue = useCallback(
     (key: ComparisonFieldKey, value: number) => {
@@ -2372,7 +2481,7 @@ export function OCRTab({ active }: OcrTabProps) {
                     onSaved={setActiveSceneAreaConfig}
                     onFeedTarget={setViewerFeedTarget}
                     workspace={editorWorkspace}
-                    active={active}
+                    active={active && workspaceView === "capture"}
                     scene={activeScene ?? null}
                     ocrRunning={runningState.isRunning}
                     areaActions={
@@ -3388,6 +3497,11 @@ export function OCRTab({ active }: OcrTabProps) {
                   hidden={toolsSubTab !== "diagnostics"}
                   className="form-group ocr-form-group ocr-details-body desk-tools-panel"
                 >
+                  <OCRPerformancePanel
+                    telemetry={telemetry}
+                    getEngineLabel={getEngineLabel}
+                  />
+
                   <div className="input-group">
                     <label
                       htmlFor="process-priority"
@@ -3766,18 +3880,89 @@ export function OCRTab({ active }: OcrTabProps) {
               <i aria-hidden="true" />
               <span>{runningState.isRunning ? t(runtimeStatus.key, runtimeStatus.vars) : t("ocr.desk.settingsSaved")}</span>
             </div>
-            <button
-              id="ocr-console-toggle"
-              type="button"
-              className={workspaceView === "console" ? "is-active" : ""}
-              aria-expanded={workspaceView === "console"}
-              aria-controls="ocr-view-console"
-              onClick={toggleConsole}
-            >
-              <WorkspaceIcon name="console" />
-              {t("ocr.console.title")}
-              <span aria-hidden="true">{workspaceView === "console" ? "−" : "+"}</span>
-            </button>
+            <div className="desk-statusbar-actions">
+              {(() => {
+                if (!telemetry) return null;
+                const avgScanMs = telemetry.timings.avgScanMs ?? telemetry.timings.lastScanMs;
+                const hasModelsRam =
+                  telemetry.resources.ocrModelsRamBytes != null &&
+                  telemetry.resources.models.length > 0;
+                const ramBytes = hasModelsRam
+                  ? telemetry.resources.ocrModelsRamBytes
+                  : telemetry.resources.totalRamBytes;
+                const showStrip =
+                  runningState.isRunning ||
+                  telemetry.running ||
+                  telemetry.resources.models.length > 0 ||
+                  avgScanMs != null;
+                if (!showStrip) return null;
+                const hasCpu = telemetry.resources.cpuPercent != null;
+                return (
+                  <button
+                    id="ocr-telemetry-toggle"
+                    type="button"
+                    className={
+                      "desk-telemetry-strip" +
+                      (telemetry.overBudget ? " is-warning" : "") +
+                      (workspaceView === "tools" && toolsSubTab === "diagnostics" ? " is-active" : "")
+                    }
+                    aria-label={t("ocr.telemetry.openDetails")}
+                    onClick={toggleTelemetryView}
+                  >
+                    {avgScanMs != null ? (
+                      <span
+                        className={
+                          "desk-telemetry-chip" + (telemetry.overBudget ? " is-warning" : "")
+                        }
+                      >
+                        <span className="desk-telemetry-label">
+                          {t("ocr.telemetry.shortScan")}
+                        </span>
+                        <strong>{formatDurationMs(avgScanMs, locale, t)}</strong>
+                      </span>
+                    ) : null}
+                    {hasCpu || runningState.isRunning || telemetry.running ? (
+                      <span className="desk-telemetry-chip">
+                        <span className="desk-telemetry-label">
+                          {hasCpu ? t("ocr.telemetry.shortCpu") : t("ocr.telemetry.shortDuty")}
+                        </span>
+                        <strong>
+                          {formatPercent(
+                            hasCpu
+                              ? telemetry.resources.cpuPercent
+                              : telemetry.activity.activeDutyPercent,
+                            locale,
+                            t
+                          )}
+                        </strong>
+                      </span>
+                    ) : null}
+                    {ramBytes != null ? (
+                      <span className="desk-telemetry-chip desk-telemetry-chip--ram">
+                        <span className="desk-telemetry-label">
+                          {hasModelsRam
+                            ? t("ocr.telemetry.shortOcrRam")
+                            : t("ocr.telemetry.shortRam")}
+                        </span>
+                        <strong>{formatMiB(ramBytes, locale, t, 0)}</strong>
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })()}
+              <button
+                id="ocr-console-toggle"
+                type="button"
+                className={workspaceView === "console" ? "is-active" : ""}
+                aria-expanded={workspaceView === "console"}
+                aria-controls="ocr-view-console"
+                onClick={toggleConsole}
+              >
+                <WorkspaceIcon name="console" />
+                {t("ocr.console.title")}
+                <span aria-hidden="true">{workspaceView === "console" ? "−" : "+"}</span>
+              </button>
+            </div>
           </footer>
         </div>
       </div>

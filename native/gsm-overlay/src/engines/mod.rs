@@ -24,6 +24,11 @@ pub fn loaded_models_snapshot() -> Vec<ModelUsageSnapshot> {
     telemetry::snapshot()
 }
 
+/// PID of the active out-of-process ScreenAI worker, if one is currently running.
+pub fn screenai_worker_pid() -> Option<u32> {
+    screenai::worker_pid()
+}
+
 /// Release shared OCR engines once no capture worker has used them for the idle interval.
 pub fn release_idle_models(idle_for: std::time::Duration) -> bool {
     let oneocr = oneocr::release_idle(idle_for);
@@ -142,7 +147,7 @@ impl Engines {
 
     fn read(&mut self, pixels: Pixels<'_>, engine: &str, language: &str) -> Result<Recognition> {
         match engine {
-            "screenai" => return screenai::ocr_image(pixels, language),
+            "screenai" => return screenai::ocr_image(pixels, language, &self.policy),
             "lens" | "glens" => {
                 if self.lens.is_none() {
                     self.lens = Some(lens::Lens::new()?);

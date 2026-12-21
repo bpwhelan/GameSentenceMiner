@@ -1,36 +1,44 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 
-type Reader = "yomitan" | "owotan" | "hachidori";
+export const DICTIONARY_READERS = ["yomitan", "owotan", "hachidori"] as const;
+export type DictionaryReader = (typeof DICTIONARY_READERS)[number];
+
 type BrowserSource = {
   browser: string;
   profile: string;
   directory: string;
   id: string;
-  reader: Reader;
+  reader: DictionaryReader;
   direct: boolean;
 };
 
-type DictionaryState = {
-  reader: Reader;
+export type DictionaryState = {
+  reader: DictionaryReader;
   browserImport: {
     supported: boolean;
-    selection: Partial<Record<Reader, string>>;
+    selection: Partial<Record<DictionaryReader, string>>;
   };
 };
 
-export function DictionarySettings({ active }: { active: boolean }) {
-  const t = useTranslation();
-  const readerName = (reader: Reader) => t(`onboarding.${reader}`);
+function isDictionaryReader(value: unknown): value is DictionaryReader {
+  return value === "yomitan" || value === "owotan" || value === "hachidori";
+}
+
+export function useDictionaryReader(active: boolean) {
   const [settings, setSettings] = useState<DictionaryState>();
-  const [sources, setSources] = useState<BrowserSource[]>();
-  const [source, setSource] = useState<BrowserSource>();
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState("");
+  const revision = useRef(0);
+
   const refresh = useCallback(async () => {
-    setSettings(await invokeIpc<DictionaryState>("dictionary.settings"));
+    const request = ++revision.current;
+    const next = await invokeIpc<DictionaryState | null>("dictionary.settings");
+    if (request === revision.current && next && isDictionaryReader(next.reader)) {
+      setSettings(next);
+    }
   }, []);
 
   useEffect(() => {
@@ -43,16 +51,74 @@ export function DictionarySettings({ active }: { active: boolean }) {
     const offError = onIpc("dictionary-reader-error", (_event, value) => report(value));
     setSwitching(false);
     void refresh().catch(report);
-    return () => { offSwitch(); offError(); };
+    return () => {
+      ++revision.current;
+      offSwitch();
+      offError();
+    };
   }, [active, refresh]);
 
-  async function run(action: () => Promise<void>) {
+  const run = useCallback(async (action: () => Promise<void>) => {
     setBusy(true);
     setError("");
     try { await action(); }
     catch (reason) { setError(String(reason)); }
     finally { setBusy(false); }
-  }
+  }, []);
+
+  const reader: DictionaryReader = settings?.reader ?? "yomitan";
+  const unavailable = busy || switching || !settings;
+
+  const selectReader = useCallback((next: DictionaryReader) => {
+    if (next === settings?.reader) return;
+    setSwitching(true);
+    void run(async () => {
+      try {
+        await invokeIpc("dictionary.select", next);
+        await refresh();
+      } catch (reason) {
+        setSwitching(false);
+        throw reason;
+      }
+    });
+  }, [refresh, run, settings?.reader]);
+
+  const openReaderSettings = useCallback(() => {
+    void run(async () => {
+      await invokeIpc("dictionary.openSettings");
+    });
+  }, [run]);
+
+  return {
+    settings,
+    reader,
+    busy,
+    switching,
+    unavailable,
+    error,
+    refresh,
+    run,
+    selectReader,
+    openReaderSettings,
+  };
+}
+
+export function DictionarySettings({ active }: { active: boolean }) {
+  const t = useTranslation();
+  const readerName = (reader: DictionaryReader) => t(`onboarding.${reader}`);
+  const {
+    settings,
+    reader,
+    switching,
+    unavailable,
+    error,
+    refresh,
+    run,
+    selectReader,
+    openReaderSettings,
+  } = useDictionaryReader(active);
+  const [sources, setSources] = useState<BrowserSource[]>();
+  const [source, setSource] = useState<BrowserSource>();
 
   async function scan(channel: "dictionary.browserSources" | "dictionary.browseProfile") {
     const found = await invokeIpc<BrowserSource[] | null>(channel);
@@ -61,34 +127,22 @@ export function DictionarySettings({ active }: { active: boolean }) {
     setSource(undefined);
   }
 
-  const reader = settings?.reader ?? "yomitan";
-  const unavailable = busy || switching || !settings;
   return <div className="settings-form-width">
     <section className="ws-section">
       <label className="input-group">
         <span>{t("settings.dictionary.reader")}</span>
         <select className="select" value={reader} disabled={unavailable} onChange={event => {
-          const next = event.currentTarget.value as Reader;
-          setSwitching(true);
-          void run(async () => {
-            try {
-              await invokeIpc("dictionary.select", next);
-              await refresh();
-            } catch (reason) {
-              setSwitching(false);
-              throw reason;
-            }
-          });
+          selectReader(event.currentTarget.value as DictionaryReader);
         }}>
-          <option value="yomitan">{readerName("yomitan")}</option>
-          <option value="owotan">{readerName("owotan")}</option>
-          <option value="hachidori">{readerName("hachidori")}</option>
+          {DICTIONARY_READERS.map(name => (
+            <option key={name} value={name}>{readerName(name)}</option>
+          ))}
         </select>
       </label>
       <div className="ws-header-actions">
-        <button className="btn btn-sm" disabled={unavailable} onClick={() => void run(async () => {
-          await invokeIpc("dictionary.openSettings");
-        })}>{t("settings.dictionary.openReader", { name: readerName(reader) })}</button>
+        <button className="btn btn-sm" disabled={unavailable} onClick={openReaderSettings}>
+          {t("settings.dictionary.openReader", { name: readerName(reader) })}
+        </button>
         <button className="btn btn-sm" disabled={unavailable} onClick={() => void run(async () => {
           await invokeIpc("dictionary.openJitenSettings");
         })}>{t("settings.dictionary.openJiten")}</button>
@@ -96,7 +150,7 @@ export function DictionarySettings({ active }: { active: boolean }) {
       {reader === "owotan" && <p>{t("settings.dictionary.owotanImport")}</p>}
       {switching && <p role="status">{t("onboarding.switching")}</p>}
     </section>
-    {settings?.browserImport.supported && <section className="ws-section">
+    {settings?.browserImport?.supported && <section className="ws-section">
       <h2>{t("settings.dictionary.browserImport")}</h2>
       <p>{t("settings.dictionary.browserHint")}</p>
       <div className="ws-header-actions">

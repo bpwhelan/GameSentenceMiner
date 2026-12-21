@@ -1317,4 +1317,155 @@ describe("OCRTab", () => {
       })
     );
   });
+
+  it("hydrates recent OCR logs on mount and formats native duplicate skip logs", async () => {
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "ocr.get-recent-logs") {
+        return [
+          "[rust:ocr] Started native Rust OCR session (scene: Game, auto, ScreenAI OCR -> Google Lens, 0.5s).",
+          "[rust:ocr] OCR Run 2: Text recognized in 0.140s using Google Lens (total 182ms, capture 2ms, pass1 40ms): こんにちは"
+        ];
+      }
+      return null;
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+
+    const toggle = container.querySelector<HTMLButtonElement>("#ocr-console-toggle")!;
+    await act(async () => {
+      toggle.click();
+      await flushAsyncWork();
+    });
+
+    const emitOcrLog = (line: string) => {
+      for (const listener of ipcListeners.get("ocr-log") ?? []) listener({}, line);
+    };
+    await act(async () => {
+      emitOcrLog("[rust:ocr] Skipped duplicate OCR result in 0.035s using ScreenAI OCR (total 38ms): こんにちは");
+      emitOcrLog("[rust:ocr] Skipped duplicate OCR result in 0.036s using ScreenAI OCR (total 39ms): こんにちは");
+    });
+
+    const written = terminalMocks.write.mock.calls.map(([data]) => data).join("");
+    const plain = written.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
+    expect(plain).toContain("Started native Rust OCR session (scene: Game, auto, ScreenAI OCR -> Google Lens, 0.5s).");
+    expect(written).toContain("\x1b[92mOCR Run 2: Text recognized in 0.140s using Google Lens");
+    expect(written).toContain("\x1b[33mSkipped duplicate OCR result in 0.035s using ScreenAI OCR");
+    expect(written).toContain("x2");
+  });
+
+  it("shows live scan speed and resource usage in the statusbar and Diagnostics panel", async () => {
+    const mib = 2 ** 20;
+    const telemetryPayload = {
+      running: true,
+      paused: false,
+      mode: "auto",
+      twoPass: true,
+      autoActivity: "watching",
+      intervalMs: 200,
+      overBudget: true,
+      firstEngine: "screenai",
+      secondEngine: "glens",
+      lastEngine: "glens",
+      lastOutcome: "delivered",
+      lastFrameSize: [1920, 1080],
+      lastCropSize: [1200, 240],
+      lastScanAtMs: Date.now(),
+      sampleCount: 6,
+      timings: {
+        lastScanMs: 245,
+        avgScanMs: 230,
+        lastCaptureMs: 2.5,
+        avgCaptureMs: 2.3,
+        lastFirstPassMs: 42,
+        avgFirstPassMs: 40,
+        lastSecondPassMs: 198,
+        avgSecondPassMs: 185,
+        lastOcrMs: 240,
+        avgOcrMs: 225
+      },
+      activity: {
+        activeDutyPercent: 64.5,
+        scansPerSec: 2.2,
+        inferencesPerSec: 1.1,
+        capturedFrames: 50,
+        unchangedFrames: 25,
+        unchangedSkipPercent: 50,
+        inferenceCalls: 30,
+        deliveredResults: 12,
+        skippedDuplicates: 3,
+        skippedBlackHole: 0
+      },
+      resources: {
+        cpuPercent: 4.8,
+        ocrWorkerCpuPercent: 3.9,
+        hostCpuPercent: 1.1,
+        screenaiCpuPercent: 3.7,
+        hostRamBytes: 110 * mib,
+        screenaiRamBytes: 142 * mib,
+        totalRamBytes: 252 * mib,
+        ocrModelsRamBytes: 142 * mib,
+        ocrModelsFileBytes: 40 * mib,
+        logicalCores: 16,
+        models: [
+          {
+            id: "screenai_worker",
+            category: "ocr",
+            name: "ScreenAI",
+            detail: "Rust · TFLite worker",
+            instances: 1,
+            fileBytes: 40 * mib,
+            estimatedRamBytes: 142 * mib,
+            idleSeconds: 2,
+            unloadsOnIdle: true,
+            storage: "ram"
+          }
+        ]
+      }
+    };
+
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "ocr.get-running-state") return { isRunning: true, mode: "auto" };
+      if (channel === "ocr.get-telemetry") return telemetryPayload;
+      return null;
+    });
+
+    await act(async () => {
+      root.render(<I18nProvider><OCRTab active /></I18nProvider>);
+      await flushAsyncWork();
+    });
+
+    const strip = container.querySelector<HTMLButtonElement>("#ocr-telemetry-toggle");
+    expect(strip).not.toBeNull();
+    expect(strip!.classList.contains("is-warning")).toBe(true);
+    expect(strip!.textContent).toContain("230 ms");
+    expect(strip!.textContent).toContain("4.8%");
+    expect(strip!.textContent).toContain("142 MiB");
+
+    await act(async () => {
+      strip!.click();
+      await flushAsyncWork();
+    });
+
+    const diagnostics = container.querySelector<HTMLElement>("#ocr-tools-panel-diagnostics")!;
+    expect(diagnostics.hidden).toBe(false);
+    expect(diagnostics.textContent).toContain("Performance & resources");
+    expect(diagnostics.textContent).toContain("Slower than interval");
+    expect(diagnostics.textContent).toContain("64.5%");
+    expect(diagnostics.textContent).toContain("ScreenAI worker 3.7%");
+    expect(diagnostics.textContent).toContain("GSM + OCR 252 MiB");
+    expect(diagnostics.textContent).toContain("Pass 1 (ScreenAI OCR): 40 ms");
+    expect(diagnostics.textContent).toContain("Pass 2 (Google Lens): 185 ms");
+    expect(diagnostics.textContent).toContain("Crop: 1,200×240");
+    expect(diagnostics.textContent).toContain("Duplicates skipped: 3");
+    expect(diagnostics.textContent).toContain("Rust · TFLite worker");
+
+    await act(async () => {
+      strip!.click();
+      await flushAsyncWork();
+    });
+    expect(container.querySelector<HTMLElement>("#ocr-view-capture")!.hidden).toBe(false);
+  });
 });

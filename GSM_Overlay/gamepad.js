@@ -787,6 +787,11 @@ class GamepadHandler {
     this.init();
   }
   
+  isNavigationEnabled() {
+    if (!this.config) return true;
+    return Boolean(this.config.controllerEnabled || this.config.keyboardEnabled);
+  }
+
   init() {
     // Create visual elements
     this.createVisualElements();
@@ -796,8 +801,11 @@ class GamepadHandler {
       this.connectWebSocket();
     }
 
-    // Keep overlays in sync with new text even without controller input
-    this.setupTextObserver();
+    // Keep overlays in sync with new text only when gamepad/keyboard navigation is enabled
+    // (the handler may also stay mounted purely for WebSocket furigana).
+    if (this.isNavigationEnabled()) {
+      this.setupTextObserver();
+    }
     this.setupDictionaryPopupTracking();
     this.stopJitenNavigationTracking = window.GsmJitenHighlight?.subscribeNavigationTokens?.(
       () => this.retryPendingJitenEntryPosition(),
@@ -3753,14 +3761,20 @@ class GamepadHandler {
 
   isElementVisible(element) {
     if (!element || !element.isConnected) return false;
+    if (
+      element.hidden ||
+      element.style?.display === 'none' ||
+      element.style?.visibility === 'hidden' ||
+      element.classList?.contains('gsm-window-occluded')
+    ) {
+      return false;
+    }
 
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
       const computed = window.getComputedStyle(element);
       if (computed.display === 'none' || computed.visibility === 'hidden') {
         return false;
       }
-    } else if (element.style?.display === 'none') {
-      return false;
     }
 
     return true;
@@ -4080,6 +4094,10 @@ class GamepadHandler {
 
   handleOverlayTextRenderComplete(options = {}) {
     if (this.destroyed) return;
+    if (!this.isNavigationEnabled() && !this.isActive && !this.pendingNavigationActivation) {
+      this.textMutationObserver?.takeRecords();
+      return;
+    }
     const preserveSelection = options.preserveSelection !== false;
     const snapshot = options.snapshot || this.lastSelectionSnapshot;
     const navigationActive = this.isNavigationActive();
@@ -4130,6 +4148,9 @@ class GamepadHandler {
 
   refreshOnTextChange() {
     if (this.destroyed) return;
+    if (!this.isNavigationEnabled() && !this.isActive && !this.pendingNavigationActivation) {
+      return;
+    }
     if (this.pendingNavigationActivation) {
       this.completeNavigationActivation();
       return;
@@ -4607,7 +4628,7 @@ class GamepadHandler {
   }
 
   prefetchTokenizationForAllBlocks() {
-    if (!this.textBlocks.length) return;
+    if (!this.textBlocks.length || (!this.isNavigationEnabled() && !this.isActive)) return;
 
     for (let blockIndex = 0; blockIndex < this.textBlocks.length; blockIndex++) {
       this.requestTokenizationForBlock(blockIndex);
@@ -6925,6 +6946,7 @@ class GamepadHandler {
     const oldJitenApiKey = this.config.jitenApiKey;
     const oldJpdbApiKey = this.config.jpdbApiKey;
     const oldConnectToServer = this.config.connectToServer !== false;
+    const oldNavigationEnabled = this.isNavigationEnabled();
     const oldKeyboardEnabled = this.config.keyboardEnabled !== false;
     const oldSudachiDictionary = this.config.sudachiDictionary;
     const oldInputSuppressed = this.config.inputSuppressed === true;
@@ -6969,6 +6991,22 @@ class GamepadHandler {
     this.config.focusOverlayOnEntry = this.config.focusOverlayOnEntry !== false;
     this.config.showModeIndicator = this.config.showModeIndicator !== false;
     console.log('[GamepadHandler] Config updated:', this.getConfigForLogging());
+
+    const nowNavigationEnabled = this.isNavigationEnabled();
+    if (!oldNavigationEnabled && nowNavigationEnabled) {
+      this.setupTextObserver();
+      this.scheduleTextRefresh();
+    } else if (oldNavigationEnabled && !nowNavigationEnabled) {
+      if (this.textMutationObserver) {
+        this.textMutationObserver.disconnect();
+        this.textMutationObserver = null;
+      }
+      this.tokenCacheByBlock.clear();
+      this.cancelPendingTokenization('Navigation disabled');
+      if (this.isActive) {
+        this.deactivateNavigation();
+      }
+    }
 
     if (oldFocusOverlayOnEntry !== this.config.focusOverlayOnEntry) {
       this.syncOverlayFocusState();

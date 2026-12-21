@@ -507,6 +507,8 @@
       "plainTextShowsOnlyTheCurrentInstru": "일반 텍스트 모드는 상자나 버튼 없이 현재 지시만 표시합니다. 클릭은 게임으로 통과됩니다. 이동하려면 가이드 단축키나 이 설정을 사용하세요.",
       "cardWithControls": "컨트롤이 있는 카드",
       "plainTextClickThrough": "일반 텍스트 (클릭 통과)",
+      "showControlsOnHover": "마우스를 올리면 컨트롤 표시 (일반 텍스트)",
+      "whenUsingPlainTextHoveringOverTheG": "일반 텍스트 모양을 사용할 때 가이드 위에 마우스를 올리면 전체 카드를 표시하지 않고 간단한 뒤로, 다음, 숨기기 컨트롤을 표시합니다.",
       "followGameWindow": "게임 창 따라가기",
       "anchorTheGuideInsideTheDetectedGam": "게임 창 영역을 감지할 수 있을 때 가이드를 게임 창 안쪽에 고정합니다. 끄면 오버레이 모니터에 고정됩니다.",
       "guidePosition": "가이드 위치",

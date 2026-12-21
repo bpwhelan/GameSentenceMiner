@@ -17,10 +17,14 @@ const lookup = spawnSync('gh', [
   'release', 'view', tag, '--repo', repository, '--json', 'isDraft,isPrerelease,targetCommitish',
 ], {encoding: 'utf8', windowsHide: true});
 if (lookup.error) throw lookup.error;
-const release = lookup.status === 0 ? JSON.parse(lookup.stdout) : null;
+let release = lookup.status === 0 ? JSON.parse(lookup.stdout) : null;
 if (release && process.env.GSM_RELEASE_FORCE !== 'true') {
-  // A retry can finish its own partial draft. Published versions are immutable here.
-  if (!release.isDraft || release.targetCommitish !== process.env.GITHUB_SHA || release.isPrerelease !== prerelease) {
+  if (prerelease && release.isDraft && release.isPrerelease && release.targetCommitish !== process.env.GITHUB_SHA) {
+    // Clean up an abandoned unpublished draft left behind by a cancelled superseded dev push.
+    await gh(['release', 'delete', tag, '--repo', repository, '--yes']);
+    release = null;
+  } else if (!release.isDraft || release.targetCommitish !== process.env.GITHUB_SHA || release.isPrerelease !== prerelease) {
+    // A retry can finish its own partial draft. Published versions are immutable here.
     throw Error('This version already belongs to another release.');
   }
 }

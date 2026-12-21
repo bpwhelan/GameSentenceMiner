@@ -232,14 +232,26 @@ fn open(path: &Path, writes: bool) -> Result<Connection> {
     conn.busy_timeout(Duration::from_secs(30))?;
     if writes {
         conn.pragma_update(None, "foreign_keys", true)?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
+        let journal: String = conn
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))
+            .unwrap_or_default();
+        let sync_mode = if journal.eq_ignore_ascii_case("wal") {
+            "NORMAL"
+        } else {
+            "FULL"
+        };
+        conn.pragma_update(None, "synchronous", sync_mode)?;
     } else {
         conn.pragma_update(None, "temp_store", "MEMORY")?;
+        // 16 MiB private page cache avoids thrashing on 200 MB-2 GB history DBs.
+        conn.pragma_update(None, "cache_size", -16384)?;
+        #[cfg(not(windows))]
+        let _ = conn.pragma_update(None, "mmap_size", 134_217_728i64);
     }
     Ok(conn)
 }
 
-const MAX_IDLE_READERS: usize = 2;
+const MAX_IDLE_READERS: usize = 6;
 
 #[derive(Default)]
 pub struct History {
@@ -324,6 +336,26 @@ impl History {
             drop(conn);
         }
         outcome
+    }
+
+    fn with_reader_generation<T>(
+        &self,
+        path: &Path,
+        generation: Option<u64>,
+        f: impl FnOnce(&mut Connection) -> Result<T>,
+    ) -> Result<T> {
+        if let Some(expected) = generation {
+            if self.generation()? != expected {
+                return Err("Job cancelled because the database closed".into());
+            }
+        }
+        let outcome = self.with_reader(path, f)?;
+        if let Some(expected) = generation {
+            if self.generation()? != expected {
+                return Err("Job cancelled because the database closed".into());
+            }
+        }
+        Ok(outcome)
     }
 
     fn with_writer<T>(

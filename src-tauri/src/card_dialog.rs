@@ -249,16 +249,21 @@ pub(crate) async fn open_review(app: &AppHandle) -> Result<Value, String> {
 #[derive(Clone, Copy, PartialEq)]
 enum ReviewTrigger {
     Manual,
-    CardQueued,
+    CardQueued { select_latest: bool },
     GameClosed,
 }
 
 pub(crate) async fn review_queued(app: &AppHandle, mined: &ProfileConfig) -> Result<(), String> {
-    if app.get_webview_window(REVIEW).is_some()
-        || (mined.review_after_session_enabled()
-            && mined.features.review_after_session.open_on_card_queued)
-    {
-        show_review(app, ReviewTrigger::CardQueued).await?;
+    let open_in_background = mined.review_after_session_enabled()
+        && mined.features.review_after_session.open_on_card_queued;
+    if app.get_webview_window(REVIEW).is_some() || open_in_background {
+        show_review(
+            app,
+            ReviewTrigger::CardQueued {
+                select_latest: open_in_background,
+            },
+        )
+        .await?;
     }
     Ok(())
 }
@@ -267,13 +272,19 @@ async fn show_review(app: &AppHandle, trigger: ReviewTrigger) -> Result<Value, S
     let windows = app.state::<Windows>();
     let _open = windows.opening_review.lock().await;
     if let Some(window) = app.get_webview_window(REVIEW) {
-        if trigger == ReviewTrigger::CardQueued {
-            crate::desktop_state::emit_to_window(app, REVIEW, "cardDialog.queueChanged", &[]);
+        if let ReviewTrigger::CardQueued { select_latest } = trigger {
+            crate::desktop_state::emit_to_window(
+                app,
+                REVIEW,
+                "cardDialog.queueChanged",
+                &[json!({ "selectLatest": select_latest })],
+            );
         } else if trigger == ReviewTrigger::Manual && window.is_visible().unwrap_or(false) {
             crate::desktop_state::focus_window(&window)?;
         }
     } else {
-        create_window(app, true, trigger != ReviewTrigger::CardQueued, false)?;
+        let focus = !matches!(trigger, ReviewTrigger::CardQueued { .. });
+        create_window(app, true, focus, false)?;
     }
     Ok(Value::Null)
 }

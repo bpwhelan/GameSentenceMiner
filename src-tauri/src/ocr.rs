@@ -4,7 +4,7 @@
 use crate::overlay::Capture;
 use gsm_overlay::{
     engines::Engines,
-    ocr::{self, flag, number, Stability},
+    ocr::{self, flag, number, FinishOutcome, Stability},
     pipeline::{ocr_coordinates, CoordinateSpace, Recognition},
     scheduling::ThreadPolicy,
 };
@@ -13,7 +13,9 @@ use serde::Serialize;
 use tauri::Manager;
 use serde_json::{json, Value};
 use std::{
-    path::PathBuf,
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -23,6 +25,8 @@ mod benchmark;
 pub(crate) mod inputs;
 #[path = "ocr/keyboard.rs"]
 pub(crate) mod keyboard;
+#[path = "ocr/telemetry.rs"]
+pub(crate) mod telemetry;
 
 #[derive(Clone, Copy, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -54,6 +58,7 @@ struct Inner {
     auto_activity: AutoActivity,
     preview: Value,
     metrics: Value,
+    telemetry: telemetry::TelemetryTracker,
 }
 type Shared = Arc<(Mutex<Inner>, Condvar)>;
 const CONTEXT_LEASE: Duration = Duration::from_secs(4);
@@ -78,22 +83,47 @@ impl Inner {
 }
 
 #[derive(Clone)]
-pub struct Ocr(Shared);
+pub struct Ocr(Shared, Arc<telemetry::ResourceSampler>);
 impl Ocr {
     pub fn new(app: tauri::AppHandle) -> Self {
         let shared = Arc::new((Mutex::new(Inner::default()), Condvar::new()));
+        let resources = Arc::new(telemetry::ResourceSampler::default());
         let worker = shared.clone();
+        let worker_resources = resources.clone();
         let thread = std::thread::Builder::new()
             .name("gsm-ocr".into())
             .spawn({
                 let app = app.clone();
-                move || run(app, worker)
+                move || run(app, worker, worker_resources)
             })
             .expect("Start OCR worker");
         shared.0.lock().unwrap().worker = Some(thread);
-        let this = Self(shared);
+        let this = Self(shared, resources);
         inputs::start(app, this.clone());
         this
+    }
+    pub fn telemetry(&self) -> Value {
+        let resources = self.1.sample();
+        let s = self.0.0.lock().unwrap();
+        let settings = &s.config["settings"];
+        let mode = s.config["mode"].as_str().unwrap_or("auto");
+        let two_pass = mode == "auto" && flag(settings, "twoPassOCR", true);
+        let first = settings["ocr1"].as_str().unwrap_or("");
+        let second = settings["ocr2"].as_str().unwrap_or(first);
+        let interval_ms = number(settings, "scanRate", 0.5).clamp(0.1, 60.0) * 1000.0;
+        let auto_activity = serde_json::to_value(s.auto_activity()).unwrap_or(Value::Null);
+        s.telemetry.snapshot(
+            Instant::now(),
+            s.running,
+            s.paused,
+            mode,
+            interval_ms,
+            first,
+            second,
+            two_pass,
+            auto_activity,
+            resources,
+        )
     }
     pub fn command(&self, message: Value) -> Result<Value, String> {
         let (lock, wake) = &*self.0;
@@ -123,6 +153,8 @@ impl Ocr {
                         .into();
                     s.running = true;
                     s.paused = false;
+                    s.metrics = Value::Null;
+                    s.telemetry.reset_session();
                 }
                 // An unchanged heartbeat can renew a lease, but must never
                 // make an in-flight scan from an expired lease current again.
@@ -139,6 +171,22 @@ impl Ocr {
                     s.preview = Value::Null;
                 }
                 s.lease = Some(Instant::now());
+            }
+            "renew_lease" => {
+                let was_expired = s.running && !s.has_current_context();
+                if was_expired {
+                    s.generation += 1;
+                    s.pending = None;
+                    s.clipboard = None;
+                    s.pending_ready = None;
+                    s.auto_activity = AutoActivity::Scanning;
+                    s.preview = Value::Null;
+                }
+                s.lease = Some(Instant::now());
+                if was_expired {
+                    wake.notify_all();
+                }
+                return Ok(status(&s));
             }
             "stop" => {
                 s.generation += 1;
@@ -275,7 +323,272 @@ impl ReaderImage {
     }
 }
 
-fn run(app: tauri::AppHandle, shared: Shared) {
+struct ScanTrace {
+    started: Instant,
+    action: String,
+    two_pass: bool,
+    outcome: telemetry::ScanOutcome,
+    capture_ms: f64,
+    first_pass_ms: Option<f64>,
+    second_pass_ms: Option<f64>,
+    ocr_ms: Option<f64>,
+    first_engine: Option<String>,
+    second_engine: Option<String>,
+    frame_size: Option<[u32; 2]>,
+    crop_size: Option<[u32; 2]>,
+    ran_inference: bool,
+    inference_passes: u64,
+    first_pass_boxes: usize,
+    first_pass_text: String,
+    final_boxes: usize,
+    final_text: String,
+    error: Option<String>,
+}
+
+impl ScanTrace {
+    fn new(started: Instant, action: &str) -> Self {
+        Self {
+            started,
+            action: action.to_owned(),
+            two_pass: false,
+            outcome: telemetry::ScanOutcome::NoText,
+            capture_ms: 0.0,
+            first_pass_ms: None,
+            second_pass_ms: None,
+            ocr_ms: None,
+            first_engine: None,
+            second_engine: None,
+            frame_size: None,
+            crop_size: None,
+            ran_inference: false,
+            inference_passes: 0,
+            first_pass_boxes: 0,
+            first_pass_text: String::new(),
+            final_boxes: 0,
+            final_text: String::new(),
+            error: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct LogState {
+    last_run1_preview: Option<String>,
+    last_run1_boxes: Option<usize>,
+    logged_no_text: bool,
+    logged_no_area: bool,
+}
+
+impl LogState {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+struct DebugJsonlWriter {
+    session: String,
+    path: PathBuf,
+    file: File,
+}
+
+impl DebugJsonlWriter {
+    fn open(profile: &Path, session: &str) -> Result<Self, String> {
+        let dir = profile.join("logs");
+        fs::create_dir_all(&dir).map_err(|e| format!("Failed creating {}: {e}", dir.display()))?;
+        let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let path = dir.join(format!("ocr_debug_{stamp}.jsonl"));
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("Failed opening {}: {e}", path.display()))?;
+        Ok(Self {
+            session: session.to_owned(),
+            path,
+            file,
+        })
+    }
+
+    fn write(&mut self, trace: &ScanTrace, total_ms: f64) {
+        let entry = json!({
+            "ts": milliseconds(),
+            "session": self.session,
+            "action": trace.action,
+            "outcome": trace.outcome,
+            "two_pass": trace.two_pass,
+            "first_engine": trace.first_engine,
+            "second_engine": trace.second_engine,
+            "capture_ms": (trace.capture_ms * 10.0).round() / 10.0,
+            "first_pass_ms": trace.first_pass_ms.map(|v| (v * 10.0).round() / 10.0),
+            "second_pass_ms": trace.second_pass_ms.map(|v| (v * 10.0).round() / 10.0),
+            "ocr_ms": trace.ocr_ms.map(|v| (v * 10.0).round() / 10.0),
+            "total_ms": (total_ms * 10.0).round() / 10.0,
+            "frame_size": trace.frame_size,
+            "crop_size": trace.crop_size,
+            "ran_inference": trace.ran_inference,
+            "first_pass_boxes": trace.first_pass_boxes,
+            "final_boxes": trace.final_boxes,
+            "text_preview": telemetry::preview_text(
+                if !trace.final_text.is_empty() {
+                    &trace.final_text
+                } else {
+                    &trace.first_pass_text
+                },
+                160,
+            ),
+            "error": trace.error,
+        });
+        let _ = writeln!(self.file, "{entry}");
+    }
+}
+
+fn action_display_label(action: &str) -> Option<&'static str> {
+    match action {
+        "manual_ocr" => Some("manual"),
+        "menu_ocr" => Some("menu"),
+        "area_select_ocr" => Some("area"),
+        "whole_window_ocr" => Some("window"),
+        "clipboard_ocr" => Some("clipboard"),
+        _ => None,
+    }
+}
+
+fn build_scan_logs(
+    trace: &ScanTrace,
+    total_ms: f64,
+    log_state: &mut LogState,
+    debug_logging: bool,
+) -> Vec<String> {
+    use telemetry::{engine_display_label, preview_text, ScanOutcome};
+
+    let mut lines = Vec::new();
+    let automatic = trace.action == "auto";
+    let first_label = engine_display_label(trace.first_engine.as_deref().unwrap_or(""));
+    let second_label = engine_display_label(
+        trace
+            .second_engine
+            .as_deref()
+            .or(trace.first_engine.as_deref())
+            .unwrap_or(""),
+    );
+
+    match trace.outcome {
+        ScanOutcome::Cancelled | ScanOutcome::Error => {}
+        ScanOutcome::Unchanged => {
+            if debug_logging {
+                lines.push(format!(
+                    "Frame unchanged, skipped inference (capture {:.1}ms)",
+                    trace.capture_ms
+                ));
+            }
+        }
+        ScanOutcome::NoArea => {
+            if debug_logging || !log_state.logged_no_area {
+                log_state.logged_no_area = true;
+                lines.push("No usable OCR capture area configured for current frame.".into());
+            }
+        }
+        ScanOutcome::Settled => {
+            if debug_logging {
+                let first_s = trace.first_pass_ms.unwrap_or(0.0) / 1000.0;
+                lines.push(format!(
+                    "OCR Run 1: Unchanged text in {first_s:.3}s using {first_label} (capture {:.0}ms)",
+                    trace.capture_ms
+                ));
+            }
+        }
+        ScanOutcome::Stabilizing => {
+            log_state.logged_no_text = false;
+            log_state.logged_no_area = false;
+            let first_s = trace.first_pass_ms.unwrap_or(0.0) / 1000.0;
+            let preview = preview_text(&trace.first_pass_text, 200);
+            if !preview.is_empty() {
+                let changed = log_state.last_run1_preview.as_deref() != Some(preview.as_str());
+                if debug_logging || changed {
+                    log_state.last_run1_preview = Some(preview.clone());
+                    lines.push(format!(
+                        "OCR Run 1: Text recognized in {first_s:.3}s using {first_label} (capture {:.0}ms): {preview}",
+                        trace.capture_ms
+                    ));
+                }
+            } else if trace.first_pass_boxes > 0 {
+                let changed = log_state.last_run1_boxes != Some(trace.first_pass_boxes);
+                if debug_logging || changed {
+                    log_state.last_run1_boxes = Some(trace.first_pass_boxes);
+                    lines.push(format!(
+                        "{} text boxes recognized in {first_s:.3}s using {first_label} (capture {:.0}ms)",
+                        trace.first_pass_boxes, trace.capture_ms
+                    ));
+                }
+            }
+        }
+        ScanOutcome::NoText => {
+            log_state.logged_no_area = false;
+            log_state.last_run1_preview = None;
+            log_state.last_run1_boxes = None;
+            let ocr_s = trace.ocr_ms.or(trace.first_pass_ms).unwrap_or(0.0) / 1000.0;
+            if let Some(action_label) = action_display_label(&trace.action) {
+                lines.push(format!(
+                    "Manual OCR ({action_label}) finished in {ocr_s:.3}s using {second_label} (total {total_ms:.0}ms, capture {:.0}ms): no text detected",
+                    trace.capture_ms
+                ));
+            } else if debug_logging || !log_state.logged_no_text {
+                log_state.logged_no_text = true;
+                lines.push(format!(
+                    "No text detected in {ocr_s:.3}s using {first_label} (capture {:.0}ms)",
+                    trace.capture_ms
+                ));
+            }
+        }
+        ScanOutcome::BlackHole => {
+            log_state.logged_no_text = false;
+            log_state.logged_no_area = false;
+            lines.push("Text is inside a black hole OCR box, skipping further processing.".into());
+        }
+        ScanOutcome::Duplicate => {
+            log_state.logged_no_text = false;
+            log_state.logged_no_area = false;
+            let ocr_s = trace.ocr_ms.or(trace.first_pass_ms).unwrap_or(0.0) / 1000.0;
+            let preview = preview_text(&trace.final_text, 200);
+            lines.push(format!(
+                "Skipped duplicate OCR result in {ocr_s:.3}s using {second_label} (total {total_ms:.0}ms): {preview}"
+            ));
+        }
+        ScanOutcome::Delivered => {
+            log_state.logged_no_text = false;
+            log_state.logged_no_area = false;
+            log_state.last_run1_preview = None;
+            log_state.last_run1_boxes = None;
+            let preview = preview_text(&trace.final_text, 240);
+            if let Some(second_ms) = trace.second_pass_ms {
+                let second_s = second_ms / 1000.0;
+                let first_ms = trace.first_pass_ms.unwrap_or(0.0);
+                lines.push(format!(
+                    "OCR Run 2: Text recognized in {second_s:.3}s using {second_label} (total {total_ms:.0}ms, capture {:.0}ms, pass1 {first_ms:.0}ms): {preview}",
+                    trace.capture_ms
+                ));
+            } else {
+                let ocr_s = trace.ocr_ms.or(trace.first_pass_ms).unwrap_or(0.0) / 1000.0;
+                if let Some(action_label) = action_display_label(&trace.action) {
+                    lines.push(format!(
+                        "OCR Run 2 (bypassed): Text recognized in {ocr_s:.3}s using {second_label} ({action_label}, total {total_ms:.0}ms, capture {:.0}ms): {preview}",
+                        trace.capture_ms
+                    ));
+                } else if automatic {
+                    lines.push(format!(
+                        "OCR Run 2 (bypassed): Text recognized in {ocr_s:.3}s using {second_label} (total {total_ms:.0}ms, capture {:.0}ms): {preview}",
+                        trace.capture_ms
+                    ));
+                }
+            }
+        }
+    }
+
+    lines
+}
+
+fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::ResourceSampler>) {
+    resources.register_current_worker_thread();
     let (lock, wake) = &*shared;
     let mut engines: Option<(PathBuf, Engines)> = None;
     let mut last_inference = Instant::now();
@@ -287,15 +600,18 @@ fn run(app: tauri::AppHandle, shared: Shared) {
     let mut deadline = Instant::now();
     let mut last_error = String::new();
     let mut settled_frame = None;
+    let mut settled_source: Option<(u64, [u32; 2])> = None;
     let mut pending_frame: Option<PendingFrame> = None;
     let mut reader_owner = None;
-    let (mut captured_frames, mut inference_calls, mut unchanged_frames) = (0u64, 0u64, 0u64);
     let mut applied_policy: Option<ThreadPolicy> = None;
+    let mut log_state = LogState::default();
+    let mut debug_writer: Option<DebugJsonlWriter> = None;
     loop {
         let mut s = lock.lock().unwrap();
         if s.closed {
             capture.clear();
             obs_capture.clear();
+            drop(debug_writer);
             return;
         }
         if !s.running {
@@ -305,7 +621,10 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             gate = Stability::default();
             previous.clear();
             settled_frame = None;
+            settled_source = None;
             pending_frame = None;
+            log_state.reset();
+            debug_writer = None;
             s.cleaned = s.generation;
             wake.notify_all();
             drop(wake.wait(s).unwrap());
@@ -327,6 +646,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             // history, or keep its private ONNX models alive indefinitely.
             gate = Stability::default();
             settled_frame = None;
+            settled_source = None;
             pending_frame = None;
             if last_inference.elapsed() >= Duration::from_secs(60) { engines = None; }
             drop(wake.wait_timeout(s, Duration::from_secs(5)).unwrap());
@@ -341,7 +661,9 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             deadline = Instant::now();
             last_error.clear();
             settled_frame = None;
+            settled_source = None;
             pending_frame = None;
+            log_state.reset();
             let policy = ThreadPolicy::from_ocr_settings(&s.config["settings"]);
             if applied_policy.as_ref() != Some(&policy) {
                 policy.apply_to_current_thread();
@@ -373,12 +695,40 @@ fn run(app: tauri::AppHandle, shared: Shared) {
         let action = s.pending.take().unwrap_or_else(|| "auto".into());
         let automatic = action == "auto";
         let config = s.config.clone();
+        let session = s.session.clone();
         drop(s);
         let settings = &config["settings"];
+        let debug_logging = flag(settings, "advanced_debug_logging", false);
         let period = Duration::from_secs_f64(number(settings, "scanRate", 0.5).clamp(0.1, 60.));
         let start = Instant::now();
         let mut captured_at = milliseconds();
         let profile = PathBuf::from(config["profile"].as_str().unwrap_or_default());
+        if debug_logging {
+            if debug_writer.as_ref().is_none_or(|w| w.session != session) {
+                match DebugJsonlWriter::open(&profile, &session) {
+                    Ok(writer) => {
+                        let path_display = writer.path.display().to_string();
+                        debug_writer = Some(writer);
+                        crate::ocr_coordinator::on_native_ocr_event(
+                            &app,
+                            &session,
+                            "log",
+                            json!({"message": format!("Advanced OCR debug log: {path_display}")}),
+                        );
+                    }
+                    Err(err) => {
+                        crate::ocr_coordinator::on_native_ocr_event(
+                            &app,
+                            &session,
+                            "log",
+                            json!({"message": err}),
+                        );
+                    }
+                }
+            }
+        } else {
+            debug_writer = None;
+        }
         let active_policy = applied_policy
             .clone()
             .unwrap_or_else(|| ThreadPolicy::from_ocr_settings(settings));
@@ -388,7 +738,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 Engines::with_thread_policy(&profile, active_policy),
             ));
         }
-        let before_inference = inference_calls;
+        let mut trace = ScanTrace::new(start, &action);
         let mut activity = None;
         let result = (|| -> Result<Option<(Recognition, Value, Value)>, String> {
             let capture_service = app.state::<crate::obs::Obs>();
@@ -398,10 +748,12 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             if automatic && reader_owner != remote.as_ref().map(|(id, _)| *id) {
                 reader_owner = remote.as_ref().map(|(id, _)| *id);
                 settled_frame = None;
+                settled_source = None;
                 pending_frame = None;
                 gate = Stability::default();
             }
             let two = automatic && flag(settings, "twoPassOCR", true);
+            trace.two_pass = two;
             let first = settings["ocr1"].as_str().unwrap_or("screenai");
             let main = settings["ocr2"].as_str().unwrap_or("glens");
             let selected = if matches!(action.as_str(), "menu_ocr" | "area_select_ocr")
@@ -417,6 +769,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 1.
             };
             let first_engine = if two { first } else { selected };
+            trace.first_engine = Some(first_engine.to_owned());
             let preprocessing = ocr::PreprocessingPlan::new(settings, first_engine, selected);
             // The remote reader also displays the unmodified game frame.
             let transfer_gray = if remote.is_none() { preprocessing.shared.gray_mode() } else { None };
@@ -426,6 +779,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             } else if action == "area_select_ocr" {
                 let Some(image) = crate::ocr_selector::select(&shared_cancel(&shared, generation))?
                 else {
+                    trace.outcome = telemetry::ScanOutcome::Cancelled;
                     return Ok(None);
                 };
                 let space = image.origin.map(|capture_origin| CoordinateSpace::AbsoluteScreen { capture_origin });
@@ -453,25 +807,47 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             };
             let mut dimensions = image.dimensions();
             let capture_ms = start.elapsed().as_secs_f64() * 1000.;
-            captured_frames += 1;
+            trace.capture_ms = capture_ms;
+            trace.frame_size = Some([dimensions.0, dimensions.1]);
+            let is_whole = matches!(
+                action.as_str(),
+                "whole_window_ocr" | "area_select_ocr" | "clipboard_ocr"
+            );
+            let source_hash = if automatic {
+                ocr::roi_source_hash(&image, &config["areas"], action == "menu_ocr", is_whole)
+            } else {
+                None
+            };
+            if automatic && pending_frame.is_none() {
+                if let (Some(sh), Some((settled_sh, settled_crop))) = (source_hash, settled_source) {
+                    if sh == settled_sh {
+                        trace.crop_size = Some(settled_crop);
+                        trace.outcome = telemetry::ScanOutcome::Unchanged;
+                        return Ok(None);
+                    }
+                }
+            }
             let Some(mut prepared) = ocr::prepare(
                 &image,
                 &config["areas"],
                 action == "menu_ocr",
-                matches!(
-                    action.as_str(),
-                    "whole_window_ocr" | "area_select_ocr" | "clipboard_ocr"
-                ),
+                is_whole,
                 settings,
                 preprocessing.shared,
             ) else {
                 activity = Some(AutoActivity::NoCaptureArea);
+                trace.outcome = telemetry::ScanOutcome::NoArea;
                 return Ok(None);
             };
+            let crop_dims = [prepared.image.width(), prepared.image.height()];
+            trace.crop_size = Some(crop_dims);
             let engine = engines.as_mut().unwrap();
-            let mut frame_hash = image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
+            let mut frame_hash = ocr::fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
             if automatic && pending_frame.is_none() && settled_frame == Some(frame_hash) {
-                unchanged_frames += 1;
+                if let Some(sh) = source_hash {
+                    settled_source = Some((sh, crop_dims));
+                }
+                trace.outcome = telemetry::ScanOutcome::Unchanged;
                 return Ok(None);
             }
             let language = settings["language"].as_str().unwrap_or("ja");
@@ -485,22 +861,22 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             };
             engine.1.retain_for(&[configured_first, main, selected]);
             let ocr_start = Instant::now();
-            let first_input = preprocessing.first.apply(&prepared.image);
-            let scaled;
-            let first_image = if scale < 1. {
-                scaled = first_input.resize_exact(
-                    (prepared.image.width() as f64 * scale).round().max(1.) as u32,
-                    (prepared.image.height() as f64 * scale).round().max(1.) as u32,
-                    image::imageops::FilterType::Triangle,
-                );
-                &scaled
-            } else {
-                first_input.as_ref()
+            let first_image: std::borrow::Cow<'_, DynamicImage> = {
+                let first_input = preprocessing.first.apply(&prepared.image);
+                if scale < 1. {
+                    std::borrow::Cow::Owned(gsm_capture::scale_for_ocr(
+                        first_input.into_owned(),
+                        scale,
+                    ))
+                } else {
+                    first_input
+                }
             };
-            inference_calls += 1;
+            trace.ran_inference = true;
+            trace.inference_passes += 1;
             let mut recognized = engine
                 .1
-                .recognize_frame(first_image, first_engine, language)
+                .recognize_frame(first_image.as_ref(), first_engine, language)
                 .map_err(|e| e.to_string())?;
             if scale < 1. {
                 let (sx, sy) = (
@@ -509,9 +885,14 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 );
                 recognized.remap((0., 0.), (sx, sy));
             }
-            drop(first_input);
+            drop(first_image);
             let first_ms = ocr_start.elapsed().as_secs_f64() * 1000.;
+            trace.first_pass_ms = Some(first_ms);
+            trace.ocr_ms = Some(first_ms);
+            trace.first_pass_boxes = recognized.lines.len().max(recognized.detections.len());
+            trace.first_pass_text = recognized.text.clone();
             if !current(&shared, generation) {
+                trace.outcome = telemetry::ScanOutcome::Cancelled;
                 return Ok(None);
             }
             if two {
@@ -522,7 +903,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     && !stability.detections.is_empty()
                 {
                     stability.text =
-                        fingerprint(&prepared.image, &stability.detections).to_string();
+                        ocr::fast_fingerprint(&prepared.image, &stability.detections).to_string();
                 }
                 let empty = stability.text.trim().is_empty() && stability.detections.is_empty();
                 let ready = gate.observe(&stability, start, captured_at, settings);
@@ -533,7 +914,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     // subtitle can still finish its second pass.
                     let old = pending_frame.take().unwrap();
                     prepared = old.prepared;
-                    frame_hash = image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
+                    frame_hash = ocr::fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
                     reader_image = old.reader_image;
                     recognized = old.recognized;
                     captured_at = old.captured_at;
@@ -542,12 +923,18 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                     if empty {
                         activity = Some(AutoActivity::NoText);
                         settled_frame = Some(frame_hash);
+                        settled_source = source_hash.map(|sh| (sh, crop_dims));
                         if let Some(frame) = reader_image.take() { frame.publish(&app, &[], language); }
+                        trace.outcome = telemetry::ScanOutcome::NoText;
                     }
                     pending_frame = if gate.pending() {
                         activity = Some(AutoActivity::Stabilizing);
+                        trace.outcome = telemetry::ScanOutcome::Stabilizing;
                         Some(PendingFrame { prepared, recognized, captured_at, dimensions, reader_image })
                     } else {
+                        if !empty {
+                            trace.outcome = telemetry::ScanOutcome::Settled;
+                        }
                         None
                     };
                     return Ok(None);
@@ -556,6 +943,8 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 }
             }
             if two && (first != selected || scale < 1.) {
+                let second_start = Instant::now();
+                trace.second_engine = Some(selected.to_owned());
                 let crop = if flag(settings, "optimize_second_scan", true) {
                     ocr::second_pass_bounds(prepared.image.dimensions(), &recognized)
                         .map(|[x, y, w, h]| (prepared.image.crop_imm(x, y, w, h), x, y))
@@ -564,7 +953,7 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 };
                 let source = crop.as_ref().map(|c| &c.0).unwrap_or(&prepared.image);
                 let second_input = preprocessing.second.apply(source);
-                inference_calls += 1;
+                trace.inference_passes += 1;
                 recognized = engine
                     .1
                     .recognize_frame(&second_input, selected, language)
@@ -575,14 +964,16 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 if let Some((_, x, y)) = crop {
                     recognized.remap((x as f64, y as f64), (1., 1.));
                 }
+                trace.second_pass_ms = Some(second_start.elapsed().as_secs_f64() * 1000.);
             }
-            ocr::finish(
+            trace.ocr_ms = Some(ocr_start.elapsed().as_secs_f64() * 1000.);
+            let finish_outcome = ocr::finish_with_outcome(
                 &mut recognized,
                 &prepared,
                 settings,
                 &config["replacements"],
             )?;
-            let empty = recognized.text.trim().is_empty();
+            let empty = finish_outcome != FinishOutcome::Accepted;
             // finish() has mapped both lines and words back into source pixels.
             // Publish before dialogue deduplication, which is for mining only.
             if let Some(frame) = reader_image.filter(|_| current(&shared, generation)) {
@@ -590,31 +981,64 @@ fn run(app: tauri::AppHandle, shared: Shared) {
             }
             if automatic {
                 settled_frame = Some(frame_hash);
+                settled_source = source_hash.map(|sh| (sh, [prepared.image.width(), prepared.image.height()]));
                 activity = Some(if empty {
                     AutoActivity::NoText
                 } else {
                     AutoActivity::Watching
                 });
             }
+            if finish_outcome == FinishOutcome::BlackHoleSkipped {
+                trace.outcome = telemetry::ScanOutcome::BlackHole;
+                return Ok(None);
+            }
             if empty {
+                trace.outcome = telemetry::ScanOutcome::NoText;
                 return Ok(None);
             }
             let chunks: Vec<_> = recognized.lines.iter().map(|l| l.text.clone()).collect();
             if automatic && ocr::duplicate(&previous, &chunks, settings) {
+                trace.outcome = telemetry::ScanOutcome::Duplicate;
+                trace.final_text = recognized.text.clone();
                 return Ok(None);
             }
             previous = chunks;
+            trace.outcome = telemetry::ScanOutcome::Delivered;
+            trace.final_boxes = recognized.lines.len();
+            trace.final_text = recognized.text.clone();
+            let ocr_ms = trace.ocr_ms.unwrap_or(first_ms);
+            let total_ms = start.elapsed().as_secs_f64() * 1000.;
             let geometry = coordinate_space.map(|space| ocr_coordinates(&recognized.lines, dimensions, space));
             Ok(Some((
                 recognized,
                 geometry.unwrap_or(Value::Null),
-                json!({"engine":selected,"size":dimensions,"capturedAt":captured_at,"capture_ms":capture_ms,"first_pass_ms":first_ms,"ocr_ms":ocr_start.elapsed().as_secs_f64()*1000.,"total_ms":start.elapsed().as_secs_f64()*1000.}),
+                json!({
+                    "engine": selected,
+                    "first_engine": first_engine,
+                    "size": dimensions,
+                    "crop_size": trace.crop_size,
+                    "capturedAt": captured_at,
+                    "capture_ms": capture_ms,
+                    "first_pass_ms": first_ms,
+                    "second_pass_ms": trace.second_pass_ms,
+                    "ocr_ms": ocr_ms,
+                    "total_ms": total_ms,
+                }),
             )))
         })();
-        if inference_calls != before_inference {
-            last_inference = Instant::now();
+        let finished = Instant::now();
+        let total_ms = finished.duration_since(start).as_secs_f64() * 1000.;
+        if let Err(ref error) = result {
+            trace.outcome = telemetry::ScanOutcome::Error;
+            trace.error = Some(error.clone());
+        }
+        if trace.ran_inference {
+            last_inference = finished;
         } else if last_inference.elapsed() >= Duration::from_secs(180) {
             engines = None;
+        }
+        if let Some(writer) = debug_writer.as_mut() {
+            writer.write(&trace, total_ms);
         }
         // No catch-up bursts when inference takes longer than the scan interval.
         deadline = Instant::now() + period;
@@ -625,6 +1049,23 @@ fn run(app: tauri::AppHandle, shared: Shared) {
         if let Some(activity) = activity.filter(|_| automatic) {
             s.auto_activity = activity;
         }
+        s.telemetry.record_scan(telemetry::ScanRecord {
+            started: trace.started,
+            finished,
+            outcome: trace.outcome,
+            capture_ms: trace.capture_ms,
+            first_pass_ms: trace.first_pass_ms,
+            second_pass_ms: trace.second_pass_ms,
+            ocr_ms: trace.ocr_ms,
+            total_ms,
+            first_engine: trace.first_engine.clone(),
+            second_engine: trace.second_engine.clone(),
+            frame_size: trace.frame_size,
+            crop_size: trace.crop_size,
+            ran_inference: trace.ran_inference,
+            inference_passes: trace.inference_passes,
+        });
+        let scan_logs = build_scan_logs(&trace, total_ms, &mut log_state, debug_logging);
         match result {
             Ok(Some((result, geometry, metrics))) => {
                 last_error.clear();
@@ -684,14 +1125,28 @@ fn run(app: tauri::AppHandle, shared: Shared) {
                 deadline = Instant::now() + period.max(Duration::from_secs(1));
             }
         }
-        s.metrics["captured_frames"] = json!(captured_frames);
-        s.metrics["inference_calls"] = json!(inference_calls);
-        s.metrics["unchanged_frames"] = json!(unchanged_frames);
-        if flag(&s.config["settings"], "force_stable", false) {
+        s.metrics["captured_frames"] = json!(s.telemetry.captured_frames);
+        s.metrics["inference_calls"] = json!(s.telemetry.inference_calls);
+        s.metrics["unchanged_frames"] = json!(s.telemetry.unchanged_frames);
+        let force_stable_cleared = if flag(&s.config["settings"], "force_stable", false) {
             s.config["settings"]["force_stable"] = json!(false);
-            emit(
+            true
+        } else {
+            false
+        };
+        drop(s);
+        for line in scan_logs {
+            crate::ocr_coordinator::on_native_ocr_event(
                 &app,
-                &s,
+                &session,
+                "log",
+                json!({ "message": line }),
+            );
+        }
+        if force_stable_cleared {
+            crate::ocr_coordinator::on_native_ocr_event(
+                &app,
+                &session,
                 "force_stable_changed",
                 json!({"force_stable":false}),
             );
@@ -705,25 +1160,6 @@ fn current(shared: &Shared, generation: u64) -> bool {
 fn shared_cancel(shared: &Shared, generation: u64) -> impl Fn() -> bool + use<> {
     let shared = shared.clone();
     move || !current(&shared, generation)
-}
-fn fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    for b in boxes {
-        for y in (b[1].max(0.) as u32..(b[3] as u32).min(image.height())).step_by(3) {
-            for x in (b[0].max(0.) as u32..(b[2] as u32).min(image.width())).step_by(3) {
-                image.get_pixel(x, y).0.hash(&mut hash);
-            }
-        }
-    }
-    hash.finish()
-}
-fn image_hash(dimensions: (u32, u32), pixels: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    dimensions.hash(&mut hash);
-    pixels.hash(&mut hash);
-    hash.finish()
 }
 fn capture_frame(
     config: &Value,
@@ -744,9 +1180,15 @@ mod tests {
     fn config() -> Value {
         json!({"profile":"test","mode":"auto","settings":{"ocr1":"screenai","ocr2":"screenai"}})
     }
+    fn test_ocr() -> Ocr {
+        Ocr(
+            Arc::new((Mutex::new(Inner::default()), Condvar::new())),
+            Arc::new(telemetry::ResourceSampler::default()),
+        )
+    }
     #[test]
     fn renewed_capture_context_invalidates_work_from_an_expired_lease() {
-        let ocr = Ocr(Arc::new((Mutex::new(Inner::default()), Condvar::new())));
+        let ocr = test_ocr();
         let mut config = config();
         let start = ocr
             .command(json!({"action":"start","session":"one","config":config}))
@@ -769,7 +1211,7 @@ mod tests {
     }
     #[test]
     fn mailbox_is_bounded_and_obsolete_sessions_cannot_control_new_runs() {
-        let ocr = Ocr(Arc::new((Mutex::new(Inner::default()), Condvar::new())));
+        let ocr = test_ocr();
         ocr.command(json!({"action":"start","session":"one","config":config()}))
             .unwrap();
         let before = ocr.0 .0.lock().unwrap().generation;
@@ -802,5 +1244,96 @@ mod tests {
             !current(&ocr.0, before),
             "lost service cancels in-flight OCR and the picker"
         );
+    }
+
+    #[test]
+    fn build_scan_logs_emits_timings_and_suppresses_idle_spam() {
+        let mut log_state = LogState::default();
+        let mut trace = ScanTrace::new(Instant::now(), "auto");
+        trace.two_pass = true;
+        trace.first_engine = Some("screenai".into());
+        trace.capture_ms = 2.4;
+        trace.first_pass_ms = Some(35.0);
+        trace.ocr_ms = Some(35.0);
+        trace.outcome = telemetry::ScanOutcome::NoText;
+
+        let first_empty = build_scan_logs(&trace, 37.4, &mut log_state, false);
+        assert_eq!(first_empty.len(), 1);
+        assert!(first_empty[0].contains("No text detected in 0.035s using ScreenAI OCR"));
+
+        let second_empty = build_scan_logs(&trace, 37.4, &mut log_state, false);
+        assert!(second_empty.is_empty(), "consecutive empty scans must not spam");
+
+        let debug_empty = build_scan_logs(&trace, 37.4, &mut log_state, true);
+        assert_eq!(debug_empty.len(), 1);
+
+        trace.outcome = telemetry::ScanOutcome::Stabilizing;
+        trace.first_pass_text = "こんにちは".into();
+        let run1 = build_scan_logs(&trace, 38.0, &mut log_state, false);
+        assert_eq!(run1.len(), 1);
+        assert!(run1[0].starts_with("OCR Run 1: Text recognized in 0.035s using ScreenAI OCR"));
+        assert!(run1[0].contains("こんにちは"));
+
+        trace.outcome = telemetry::ScanOutcome::Delivered;
+        trace.second_engine = Some("glens".into());
+        trace.second_pass_ms = Some(140.0);
+        trace.ocr_ms = Some(175.0);
+        trace.final_text = "こんにちは世界".into();
+        let run2 = build_scan_logs(&trace, 180.0, &mut log_state, false);
+        assert_eq!(run2.len(), 1);
+        assert!(run2[0].starts_with("OCR Run 2: Text recognized in 0.140s using Google Lens"));
+        assert!(run2[0].contains("total 180ms"));
+        assert!(run2[0].contains("pass1 35ms"));
+        assert!(run2[0].contains("こんにちは世界"));
+
+        trace.outcome = telemetry::ScanOutcome::Duplicate;
+        let dup = build_scan_logs(&trace, 42.0, &mut log_state, false);
+        assert_eq!(dup.len(), 1);
+        assert!(dup[0].starts_with("Skipped duplicate OCR result"));
+
+        trace.outcome = telemetry::ScanOutcome::BlackHole;
+        let bh = build_scan_logs(&trace, 42.0, &mut log_state, false);
+        assert_eq!(
+            bh,
+            vec!["Text is inside a black hole OCR box, skipping further processing."]
+        );
+    }
+
+    #[test]
+    fn telemetry_snapshot_resets_counters_between_sessions() {
+        let ocr = test_ocr();
+        ocr.command(json!({"action":"start","session":"one","config":config()}))
+            .unwrap();
+        {
+            let mut s = ocr.0 .0.lock().unwrap();
+            let now = Instant::now();
+            s.telemetry.record_scan(telemetry::ScanRecord {
+                started: now,
+                finished: now + Duration::from_millis(45),
+                outcome: telemetry::ScanOutcome::Delivered,
+                capture_ms: 3.0,
+                first_pass_ms: Some(42.0),
+                second_pass_ms: None,
+                ocr_ms: Some(42.0),
+                total_ms: 45.0,
+                first_engine: Some("screenai".into()),
+                second_engine: None,
+                frame_size: Some([1280, 720]),
+                crop_size: Some([800, 180]),
+                ran_inference: true,
+                inference_passes: 1,
+            });
+        }
+        let snap1 = ocr.telemetry();
+        assert_eq!(snap1["running"], true);
+        assert_eq!(snap1["timings"]["avgScanMs"], 45.0);
+        assert_eq!(snap1["activity"]["capturedFrames"], 1);
+        assert_eq!(snap1["activity"]["deliveredResults"], 1);
+
+        ocr.command(json!({"action":"start","session":"two","config":config()}))
+            .unwrap();
+        let snap2 = ocr.telemetry();
+        assert_eq!(snap2["activity"]["capturedFrames"], 0);
+        assert_eq!(snap2["timings"]["avgScanMs"], Value::Null);
     }
 }

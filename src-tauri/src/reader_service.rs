@@ -527,17 +527,59 @@ async fn prepare_reader(
     unreachable!()
 }
 
+fn jiten_reader_enabled_in_settings(app: &AppHandle) -> bool {
+    let overlay_data = overlay_data_path(app);
+    let Ok(raw) = std::fs::read_to_string(overlay_data.join("settings.json")) else {
+        return true;
+    };
+    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
+        return true;
+    };
+    parsed
+        .get("enableJitenReader")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
 pub async fn attach_home_dictionary(app: &AppHandle, label: &str) -> Result<Value, String> {
     let window = app
         .get_webview_window(label)
         .ok_or("Reading window is closed.")?;
     let (_, ext) = adopt_or_load_extension(app).await?;
     let manager = app.state::<DictionaryManager>();
+    let jiten_ext = if jiten_reader_enabled_in_settings(app) {
+        manager.load_jiten_extension(app).await.ok()
+    } else {
+        None
+    };
+    let reader_already_attached =
+        manager.get_home_reader_extension(label).as_deref() == Some(ext.id.as_str());
     // Enabled on a shared profile does not mean content scripts attached to this
     // document. The manager reloads once after loading the extension and records
     // the attachment so subsequent Home mounts don't reload again.
     manager.attach_reader_window(app, &window, &ext).await?;
+    if let Some(jiten) = jiten_ext {
+        if use_windows_native_extensions() && !reader_already_attached {
+            // The reload above already brought both extensions into the new document.
+            manager.set_home_jiten_extension(label, &jiten.id);
+        } else {
+            let _ = manager.attach_jiten_window(app, &window, &jiten).await;
+        }
+    }
     Ok(Value::Null)
+}
+
+pub async fn attach_home_jiten(app: &AppHandle, label: &str) -> Result<Value, String> {
+    let window = app
+        .get_webview_window(label)
+        .ok_or("Reading window is closed.")?;
+    let manager = app.state::<DictionaryManager>();
+    let jiten = manager.load_jiten_extension(app).await?;
+    manager.attach_jiten_window(app, &window, &jiten).await?;
+    Ok(json!({
+        "attached": true,
+        "extensionId": jiten.id,
+    }))
 }
 
 pub async fn lookup_reader_dictionary(app: &AppHandle, text: &str) -> Result<Value, String> {
@@ -1136,6 +1178,7 @@ pub async fn try_invoke(
 ) -> Option<Result<Value, String>> {
     match channel {
         "reader.attachDictionary" => Some(attach_home_dictionary(app, label).await),
+        "reader.attachJiten" => Some(attach_home_jiten(app, label).await),
         "reader.dictionaryTransfers" => {
             let list = app.state::<DictionaryManager>().list_transfers();
             Some(Ok(Value::Array(list)))

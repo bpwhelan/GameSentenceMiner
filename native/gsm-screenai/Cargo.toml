@@ -1,0 +1,19 @@
+[package]
+name = "gsm-screenai"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "gsm-screenai"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+libloading = "0.8"
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

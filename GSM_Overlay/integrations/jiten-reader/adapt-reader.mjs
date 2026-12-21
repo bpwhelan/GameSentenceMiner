@@ -4,9 +4,9 @@ export function adaptReader(upstream, manifest, bridge) {
     const files = new Map(upstream);
     function replace(name, anchor, replacement, expected = 1) {
         let matches = 0;
-        const source = files.get(name)?.toString().replaceAll('\r\n', '\n').replaceAll(anchor, () => {
+        const source = files.get(name)?.toString().replaceAll('\r\n', '\n').replaceAll(anchor, (...args) => {
             matches++;
-            return replacement;
+            return typeof replacement === 'function' ? replacement(...args) : replacement;
         });
         if (matches !== expected) throw Error(`Jiten Reader hook changed in ${name}: ${anchor}`);
         files.set(name, Buffer.from(source));
@@ -28,9 +28,130 @@ export function adaptReader(upstream, manifest, bridge) {
     replace('js/ajb.js', /const show = await \(0,\w+\.getConfiguration\)\('showParseButton'\);/g, 'const show = false;', 2);
     replace('js/ajb.js', 'document.body.appendChild(this._buttonRoot);',
         '// GSM uses the parse command and hotkey without mounting a floating button.');
-    replace('js/ajb.js', 'if (!isBuiltInReader) {', [
+    replace('js/ajb.js', '    enter(element, sentence) {\n        this._currentHover = element;', [
+        '    enter(element, sentence) {',
+        "        if (document.documentElement?.dataset.gsmReaderScope === 'feed' && document.documentElement?.dataset.gsmJitenPopup === 'off') {",
+        '            return;',
+        '        }',
+        '        this._currentHover = element;',
+    ].join('\n'));
+    replace('js/ajb.js', '        document.body.appendChild(this._root);\n    }\n    async applyConfiguration()', [
+        '        if (document.documentElement?.dataset.gsmReaderScope === \'feed\' && document.documentElement?.dataset.gsmJitenStatusBar !== \'on\') {',
+        "            this._root.style.display = 'none';",
+        '        }',
+        '        document.body.appendChild(this._root);',
+        '    }',
+        '    async applyConfiguration()',
+    ].join('\n'));
+    replace('js/ajb.js', '    show() {\n        if (!this._enabled || !this._hasContent) {', [
+        '    show() {',
+        "        if (document.documentElement?.dataset.gsmReaderScope === 'feed' && document.documentElement?.dataset.gsmJitenStatusBar !== 'on') {",
+        "            if (this._root) this._root.style.display = 'none';",
+        '            return;',
+        '        }',
+        '        if (!this._enabled || !this._hasContent) {',
+    ].join('\n'));
+    replace('js/ajb.js', '    hide() {\n        this._isVisible = false;', [
+        '    hide() {',
+        "        if (document.documentElement?.dataset.gsmReaderScope === 'feed' && document.documentElement?.dataset.gsmJitenStatusBar !== 'on') {",
+        "            if (this._root) this._root.style.display = 'none';",
+        '        }',
+        '        this._isVisible = false;',
+    ].join('\n'));
+    replace('js/ajb.js', '            this._lastMetaKey = hostEvaluator.metaKey;', [
+        '            this._lastMetaKey = hostEvaluator.metaKey;',
+        "            if (document.documentElement?.dataset.gsmReaderScope === 'feed') {",
+        "                this._lastMetaKey = 'gsm-home-feed';",
+        "                if (document.documentElement?.dataset.gsmJitenFeed !== 'enabled') {",
+        '                    return;',
+        '                }',
+        '                canBeTriggered = true;',
+        '                relevantMeta = [{',
+        "                    id: 'gsm-home-feed-parser',",
+        "                    name: 'GSM Home Feed Parser',",
+        "                    description: 'Parses GSM Home textfeed lines',",
+        "                    host: '<all_urls>',",
+        '                    auto: true,',
+        '                    allFrames: false,',
+        '                    parseVisibleObserver: true,',
+        "                    parserClass: 'gsm-home-feed-parser',",
+        '                    addedObserver: {',
+        "                        observeFrom: 'body',",
+        "                        notifyFor: '[data-gsm-jiten-line]',",
+        "                        checkNested: '*',",
+        '                    },',
+        '                }];',
+        '            }',
+    ].join('\n'));
+    replace('js/ajb.js', '    handleNavigationChange() {', [
+        '    handleNavigationChange() {',
+        "        if (document.documentElement?.dataset.gsmReaderScope === 'feed') {",
+        '            return;',
+        '        }',
+    ].join('\n'));
+    replace(
+        'js/ajb.js',
+        /(_integration_registry__WEBPACK_IMPORTED_MODULE_\d+__\.Registry)\.statusBar\?\.recalculateStats\(\);\n    \}/g,
+        (_match, registry) => [
+            `${registry}.statusBar?.recalculateStats();`,
+            '    }',
+            `    _gsmStatusBar() { return ${registry}.statusBar; }`,
+            `    _gsmPopupManager() { return ${registry}.popupManager; }`,
+        ].join('\n'),
+    );
+    replace('js/ajb.js', 'if (!isBuiltInReader) {\n    new AJB();\n}', [
         'const gsmScope = document.documentElement?.dataset.gsmReaderScope;',
-        "if (!isBuiltInReader && location.href !== 'about:blank' && gsmScope !== 'disabled' && gsmScope !== 'feed') {",
+        "if (!isBuiltInReader && location.href !== 'about:blank' && gsmScope !== 'disabled') {",
+        "    if (gsmScope === 'feed') {",
+        '        let gsmAjb = null;',
+        '        let gsmFeedActive = false;',
+        '        const syncGsmFeed = () => {',
+        '            const dataset = document.documentElement?.dataset;',
+        "            const enabled = dataset?.gsmJitenFeed === 'enabled';",
+        '            if (enabled && !gsmAjb) {',
+        '                gsmAjb = new AJB();',
+        '                gsmFeedActive = true;',
+        '            } else if (enabled && !gsmFeedActive) {',
+        '                gsmFeedActive = true;',
+        '                gsmAjb.installParsers();',
+        '            } else if (!enabled && gsmFeedActive && gsmAjb) {',
+        '                gsmFeedActive = false;',
+        '                gsmAjb.destroyParsers();',
+        '            }',
+        '            if (gsmAjb) {',
+        '                const statusBar = gsmAjb._gsmStatusBar?.();',
+        '                const popupManager = gsmAjb._gsmPopupManager?.();',
+        "                if (!enabled || dataset?.gsmJitenPopup === 'off') {",
+        '                    popupManager?.leave();',
+        '                }',
+        '                if (statusBar) {',
+        "                    const showStatusBar = enabled && dataset?.gsmJitenStatusBar === 'on';",
+        "                    if (statusBar._root) statusBar._root.style.display = showStatusBar ? '' : 'none';",
+        '                    if (showStatusBar) {',
+        '                        statusBar.recalculateStats();',
+        '                        if (statusBar._hasContent) statusBar.show();',
+        '                    } else {',
+        '                        statusBar.hide();',
+        '                    }',
+        '                }',
+        '            }',
+        '        };',
+        "        window.addEventListener('gsm-jiten-feed-config', syncGsmFeed);",
+        "        window.addEventListener('gsm-reader-feed-closed', () => {",
+        '            gsmAjb?._gsmPopupManager?.()?.leave();',
+        '            const statusBar = gsmAjb?._gsmStatusBar?.();',
+        '            if (statusBar) {',
+        "                if (statusBar._root) statusBar._root.style.display = 'none';",
+        '                statusBar.hide();',
+        '            }',
+        '        });',
+        "        if (document.documentElement?.dataset.gsmJitenFeed === 'enabled') {",
+        '            syncGsmFeed();',
+        '        }',
+        '    } else {',
+        '        new AJB();',
+        '    }',
+        '}',
     ].join('\n'));
     replace('views/settings.html', `            <div>
               <div class="checkbox">

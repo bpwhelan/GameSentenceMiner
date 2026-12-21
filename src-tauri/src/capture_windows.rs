@@ -255,15 +255,23 @@ pub fn previews(requests: Vec<PreviewRequest>) -> Result<Value, String> {
     }
     let _guard = PREVIEWS.lock().unwrap();
     let windows = xcap::Window::all().map_err(|e| e.to_string())?;
+    let mut by_id: std::collections::HashMap<String, (usize, CaptureWindow)> =
+        std::collections::HashMap::with_capacity(windows.len());
+    for (idx, w) in windows.iter().enumerate() {
+        if let Some(meta) = metadata(w) {
+            by_id.insert(meta.id.clone(), (idx, meta));
+        }
+    }
     let mut capture = gsm_capture::Capture::default();
     let mut results = Vec::new();
     for request in requests {
-        let Some(window) = windows
-            .iter()
-            .find(|w| metadata(w).is_some_and(|current| same_window(&request.source, &current)))
-        else {
+        let Some(&(idx, ref current)) = by_id.get(&request.source.id) else {
             continue;
         };
+        if !same_window(&request.source, current) {
+            continue;
+        }
+        let window = &windows[idx];
         let Ok(image) = gsm_capture::window_image(window, &mut capture) else {
             continue;
         };
@@ -297,7 +305,7 @@ pub fn process_path(pid: u32) -> Option<String> {
     use windows::{
         core::PWSTR,
         Win32::{
-            Foundation::CloseHandle,
+            Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER},
             System::Threading::{
                 OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
                 PROCESS_QUERY_LIMITED_INFORMATION,
@@ -306,17 +314,36 @@ pub fn process_path(pid: u32) -> Option<String> {
     };
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buffer = vec![0u16; 32768];
-        let mut length = buffer.len() as u32;
+        let mut stack_buf = [0u16; 1024];
+        let mut length = stack_buf.len() as u32;
         let result = QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
+            PWSTR(stack_buf.as_mut_ptr()),
             &mut length,
         );
+        if result.is_ok() {
+            let _ = CloseHandle(handle);
+            return Some(String::from_utf16_lossy(&stack_buf[..length as usize]));
+        }
+        let insufficient = result
+            .err()
+            .is_some_and(|e| e.code() == ERROR_INSUFFICIENT_BUFFER.to_hresult());
+        if !insufficient {
+            let _ = CloseHandle(handle);
+            return None;
+        }
+        let mut heap_buf = vec![0u16; 32768];
+        let mut heap_len = heap_buf.len() as u32;
+        let retry = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(heap_buf.as_mut_ptr()),
+            &mut heap_len,
+        );
         let _ = CloseHandle(handle);
-        result.ok()?;
-        Some(String::from_utf16_lossy(&buffer[..length as usize]))
+        retry.ok()?;
+        Some(String::from_utf16_lossy(&heap_buf[..heap_len as usize]))
     }
 }
 

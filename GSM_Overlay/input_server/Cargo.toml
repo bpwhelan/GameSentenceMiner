@@ -8,7 +8,7 @@ members = ["language"]
 resolver = "2"
 
 [profile.release]
-codegen-units = 1
+codegen-units = 16
 lto = "thin"
 strip = true
 

@@ -153,11 +153,23 @@ impl ReaderHistoryQuery {
         let mut params: Vec<rusqlite::types::Value> = Vec::new();
 
         if let Some(game_id) = resolved_game_id {
-            where_sql.push_str(
-                " AND (game_id = ? OR (game_name = ? AND (game_id IS NULL OR game_id = '')))",
-            );
-            params.push(game_id.into());
-            params.push(scene.to_owned().into());
+            // Fast path when all lines for this scene are already linked to `game_id`:
+            // avoids a multi-index OR + temp B-tree sort on every 40-line scroll page.
+            let has_unlinked: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM game_lines WHERE game_name = ?1 AND (game_id IS NULL OR game_id = '') LIMIT 1)",
+                [scene],
+                |row| row.get(0),
+            )?;
+            if has_unlinked {
+                where_sql.push_str(
+                    " AND (game_id = ? OR (game_name = ? AND (game_id IS NULL OR game_id = '')))",
+                );
+                params.push(game_id.into());
+                params.push(scene.to_owned().into());
+            } else {
+                where_sql.push_str(" AND game_id = ?");
+                params.push(game_id.into());
+            }
         } else {
             where_sql.push_str(" AND game_name = ?");
             params.push(scene.to_owned().into());
@@ -183,7 +195,16 @@ impl ReaderHistoryQuery {
                     params.push(escape_like(hira).into());
                 }
                 if let Some(ref kata) = jp.reading_katakana {
-                    if table_exists(tx, "words")? && table_exists(tx, "word_occurrences")? {
+                    let needs_word_fallback = !has_reading_col
+                        || tx.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM game_lines WHERE line_reading IS NULL AND line_text IS NOT NULL AND line_text != '' LIMIT 1)",
+                            [],
+                            |row| row.get::<_, bool>(0),
+                        )?;
+                    if needs_word_fallback
+                        && table_exists(tx, "words")?
+                        && table_exists(tx, "word_occurrences")?
+                    {
                         let mut word_stmt = tx.prepare(
                             "SELECT id FROM words
                              WHERE reading LIKE ?1 ESCAPE '\\' OR reading LIKE ?2 ESCAPE '\\'
@@ -214,10 +235,25 @@ impl ReaderHistoryQuery {
             where_sql.push_str(&format!(" AND ({})", clauses.join(" OR ")));
         }
 
+        // Use bare `timestamp` whenever the DB has numeric timestamps with no NULLs
+        // so SQLite streams pages directly from `idx_game_lines_game_id_timestamp`
+        // or `idx_game_lines_game_name_timestamp` without a temp B-tree sort.
+        let bare_ts = crate::game_stats::timestamp_expression(tx)? == "timestamp"
+            && !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM game_lines WHERE timestamp IS NULL LIMIT 1)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )?;
+        let ts_order_expr = if bare_ts {
+            "timestamp"
+        } else {
+            "COALESCE(CAST(timestamp AS REAL), 0.0)"
+        };
+
         let anchor = if let Some(id) = before_line_id {
             let id = rusqlite::types::Value::Text(id.to_owned());
             let sql = format!(
-                "SELECT COALESCE(CAST(timestamp AS REAL), 0.0), rowid FROM game_lines {where_sql} AND id = ?"
+                "SELECT {ts_order_expr}, rowid FROM game_lines {where_sql} AND id = ?"
             );
             tx.query_row(
                 &sql,
@@ -232,23 +268,22 @@ impl ReaderHistoryQuery {
             .map(|(ts, id)| (Some(ts), Some(id)))
             .unwrap_or((self.before_timestamp.filter(|v| v.is_finite()), self.before_rowid));
         if let (Some(before_ts), Some(before_rowid)) = (before_ts, before_rowid) {
-            where_sql.push_str(
-                " AND (COALESCE(CAST(timestamp AS REAL), 0.0) < ? \
-                 OR (COALESCE(CAST(timestamp AS REAL), 0.0) = ? AND rowid < ?))",
-            );
+            where_sql.push_str(&format!(
+                " AND ({ts_order_expr} < ? OR ({ts_order_expr} = ? AND rowid < ?))"
+            ));
             params.push(before_ts.into());
             params.push(before_ts.into());
             params.push(before_rowid.into());
         } else if let Some(before_ts) = before_ts {
-            where_sql.push_str(" AND COALESCE(CAST(timestamp AS REAL), 0.0) < ?");
+            where_sql.push_str(&format!(" AND {ts_order_expr} < ?"));
             params.push(before_ts.into());
         }
 
         let reading_expr = if has_reading_col { "line_reading" } else { "''" };
         let sql = format!(
-            "SELECT rowid, id, line_text, COALESCE(CAST(timestamp AS REAL), 0.0), translation, {reading_expr} \
+            "SELECT rowid, id, line_text, {ts_order_expr}, translation, {reading_expr} \
              FROM game_lines {where_sql} \
-             ORDER BY COALESCE(CAST(timestamp AS REAL), 0.0) DESC, rowid DESC \
+             ORDER BY {ts_order_expr} DESC, rowid DESC \
              LIMIT ?"
         );
         // SQLite accepts -1 for an unlimited result. Blank searches stay paged.

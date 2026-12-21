@@ -417,10 +417,15 @@ pub(super) async fn request(app: &AppHandle, kind: &str, frame: &str) -> bool {
             let request: Value = serde_json::from_str(frame).unwrap_or(Value::Null);
             let reason = request["reason"].as_str().unwrap_or("refresh");
             let scene = app.state::<Obs>().current_scene_name();
-            let (live, mut frame) = {
+            let (live, mut frame, now_monotonic) = {
                 let mut session = intake.state.lock().unwrap();
                 let paused = session.policy.paused;
-                (session.projection.live.today(), session.projection.payload(reason, paused))
+                let now_monotonic = session.monotonic_seconds();
+                (
+                    session.projection.live.today(),
+                    session.projection.payload(reason, paused, now_monotonic),
+                    now_monotonic,
+                )
             };
             let at = chrono::Local::now();
             let game = scene.clone();
@@ -428,13 +433,22 @@ pub(super) async fn request(app: &AppHandle, kind: &str, frame: &str) -> bool {
             let result = tauri::async_runtime::spawn_blocking(move || {
                 let config = handle.state::<Arc<MiningService>>().load_snapshot()?;
                 let db = handle.state::<Settings>().paths.active.join("gsm.db");
-                live.restore(&handle.state::<Arc<gsm_history::History>>(), &db, &game, at, &config.document["stats"])
-                    .map_err(|e| e.to_string())
+                live.restore(
+                    &handle.state::<Arc<gsm_history::History>>(),
+                    &db,
+                    &game,
+                    at,
+                    Some(now_monotonic),
+                    &config.document["stats"],
+                )
+                .map_err(|e| e.to_string())
             }).await;
             match result {
                 Ok(Ok(Value::Object(daily))) => {
                     if app.state::<Obs>().current_scene_name() == scene {
-                        frame.as_object_mut().unwrap().extend(daily);
+                        let obj = frame.as_object_mut().unwrap();
+                        obj.remove("session_elapsed_seconds");
+                        obj.extend(daily);
                         intake.overlay_event(frame);
                     }
                 }

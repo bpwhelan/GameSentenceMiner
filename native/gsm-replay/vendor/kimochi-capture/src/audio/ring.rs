@@ -195,6 +195,31 @@ impl AudioRing {
         (start, samples)
     }
 
+    /// Copy up to `max_len` contiguous samples starting at absolute `index` (clamped to the
+    /// held range) into `out`, returning the absolute index of the first copied sample.
+    pub fn copy_range(&self, index: u64, max_len: usize, out: &mut Vec<f32>) -> u64 {
+        let start = index.clamp(self.first, self.end());
+        let end = start.saturating_add(max_len as u64).min(self.end());
+        let a = (start - self.first) as usize;
+        let b = (end - self.first) as usize;
+        out.extend(self.samples.range(a..b).copied());
+        start
+    }
+
+    /// Sample at absolute `index`, or `None` if it is outside the held range.
+    pub fn sample_at(&self, index: u64) -> Option<f32> {
+        let offset = index.checked_sub(self.first)? as usize;
+        self.samples.get(offset).copied()
+    }
+
+    /// The (fractional) absolute sample index that played at `wall_ms`.
+    pub fn sample_index_at(&self, wall_ms: f64) -> Option<f64> {
+        if self.samples.is_empty() || !wall_ms.is_finite() {
+            return None;
+        }
+        self.index_at(wall_ms)
+    }
+
     /// When the sample at absolute `index` played, in Unix ms.
     pub fn wall_ms_at(&self, index: u64) -> Option<f64> {
         self.wall_at(index)
@@ -345,5 +370,23 @@ mod tests {
         ring.set_seconds(1.0);
         assert_eq!(ring.start_ms(), Some(4_000.0));
         assert_eq!(ring.snapshot(4_100.0, 4_101.0).unwrap().samples, vec![4_100.0]);
+    }
+
+    #[test]
+    fn copy_range_and_sample_at_follow_absolute_indices_without_wall_reindexing() {
+        let mut ring = AudioRing::new(RATE, 0.3);
+        ring.push(1_000.0, RATE, &ramp(1_000.0, 200));
+        ring.push(1_200.5, RATE, &ramp(1_200.0, 200));
+        // Ring now holds absolute indices 100..400.
+        assert_eq!(ring.sample_at(99), None);
+        assert_eq!(ring.sample_at(100), Some(1_100.0));
+        assert_eq!(ring.sample_at(399), Some(1_399.0));
+        assert_eq!(ring.sample_at(400), None);
+        assert!((ring.sample_index_at(1_150.5).unwrap() - 150.5).abs() < 1e-9);
+
+        let mut out = Vec::new();
+        let start = ring.copy_range(198, 4, &mut out);
+        assert_eq!(start, 198);
+        assert_eq!(out, vec![1_198.0, 1_199.0, 1_200.0, 1_201.0]);
     }
 }

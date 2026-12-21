@@ -1,4 +1,5 @@
 import { mount, tick, unmount } from 'svelte';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LineType } from '../src/types';
 
@@ -236,4 +237,49 @@ describe('incoming lines during pause', () => {
 		expect(stores.lineData$.getValue().map((line) => line.id)).toEqual(['allowed-paste']);
 		expect(stores.isPaused$.getValue()).toBe(true);
 	});
+});
+
+test('header stays stacked above transcript rows, toggles settings from its button box, and keeps dialogs on top', async () => {
+	const { default: App } = await import('../src/components/App.svelte');
+	const { settingsOpen$, skipResetConfirmations$ } = await import('../src/stores/stores');
+	settingsOpen$.set(false);
+	skipResetConfirmations$.next(false);
+	const app = mount(App, { target: document.body });
+
+	await tick();
+	const header = document.querySelector('header');
+	expect(header).not.toBeNull();
+	expect(header?.classList.contains('fixed')).toBe(true);
+	expect(header?.classList.contains('z-40')).toBe(true);
+
+	const settingsButton = header?.querySelector<HTMLButtonElement>('button[aria-label="Settings"]');
+	expect(settingsButton).not.toBeNull();
+	// Clicking the button element itself (not just its inner SVG) must toggle Settings without clickOutside reopening it.
+	settingsButton!.click();
+	await tick();
+	expect(get(settingsOpen$)).toBe(true);
+
+	const resetLinesButton = [...header!.querySelectorAll<HTMLElement>('[role="button"]')].find(
+		(element) => element.textContent?.trim() === 'Reset Lines',
+	);
+	expect(resetLinesButton).toBeDefined();
+	resetLinesButton!.click();
+	await tick();
+
+	const dialogOverlay = document.querySelector<HTMLElement>('.alert')?.parentElement;
+	expect(dialogOverlay?.classList.contains('z-[80]')).toBe(true);
+	expect(dialogOverlay?.classList.contains('pointer-events-none')).toBe(true);
+
+	const cancelButton = [...document.querySelectorAll<HTMLButtonElement>('.alert button')].find(
+		(button) => button.textContent?.trim() === 'Cancel',
+	);
+	cancelButton!.click();
+	await tick();
+
+	settingsButton!.click();
+	await tick();
+	expect(get(settingsOpen$)).toBe(false);
+
+	await unmount(app);
+	settingsOpen$.set(false);
 });

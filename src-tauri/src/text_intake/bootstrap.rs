@@ -89,7 +89,7 @@ async fn maintain(app: tauri::AppHandle) {
                 let now = intake.now();
                 if s.projection
                     .live
-                    .expire(now.wall.timestamp_micros() as f64 / 1e6, s.projection.gap)
+                    .expire(now.ns as f64 / 1e9, s.projection.gap)
                 {
                     s.stats_changed("session_timeout");
                 }

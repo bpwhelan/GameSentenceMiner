@@ -1804,9 +1804,17 @@ async fn handle_socket(
     // broadcasting every keystroke.
     let mut enabled_capture_all = false;
     let feature_client_id = features.register_client();
+    let (reply_tx, mut reply_rx) = mpsc::channel::<String>(128);
 
     loop {
         tokio::select! {
+            // Async analysis/vocabulary replies to this client
+            Some(reply) = reply_rx.recv() => {
+                if ws_sink.send(Message::Text(reply)).await.is_err() {
+                    break;
+                }
+            }
+
             // Server broadcast to this client
             b = rx.recv() => {
                 match b {
@@ -1831,16 +1839,21 @@ async fn handle_socket(
                         let parsed: Result<ClientMsg, _> = serde_json::from_str(&text);
                         match parsed {
                             Ok(ClientMsg::LocalVocabulary { request_id, request }) => {
-                                let result = if browser_origin || !peer.ip().is_loopback() {
-                                    Err("Vocabulary requests require a local desktop connection".into())
-                                } else {
-                                    execute_vocabulary_request(request, language, &features).await
-                                };
-                                let response = match result {
-                                    Ok(result) => json!({"type": "local_vocabulary", "requestId": request_id, "result": result}),
-                                    Err(error) => json!({"type": "local_vocabulary", "requestId": request_id, "error": error}),
-                                };
-                                if ws_sink.send(Message::Text(response.to_string())).await.is_err() { break; }
+                                let reply_tx = reply_tx.clone();
+                                let features = features.clone();
+                                let local_ok = !browser_origin && peer.ip().is_loopback();
+                                tokio::spawn(async move {
+                                    let result = if !local_ok {
+                                        Err("Vocabulary requests require a local desktop connection".into())
+                                    } else {
+                                        execute_vocabulary_request(request, language, &features).await
+                                    };
+                                    let response = match result {
+                                        Ok(result) => json!({"type": "local_vocabulary", "requestId": request_id, "result": result}),
+                                        Err(error) => json!({"type": "local_vocabulary", "requestId": request_id, "error": error}),
+                                    };
+                                    let _ = reply_tx.send(response.to_string()).await;
+                                });
                             }
                             Ok(ClientMsg::Ping) => {
                                 let _ = ws_sink.send(Message::Text(json!({"type":"pong"}).to_string())).await;
@@ -2005,31 +2018,32 @@ async fn handle_socket(
                                     ServerTokenizerBackend::from_value(backend.as_deref());
                                 let feature_disabled =
                                     !features.is_enabled(selected_backend.service_feature());
-                                let (tokens, analysis_error) = if feature_disabled {
-                                    (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
-                                } else {
-                                    analyze_with_sudachi(language, &text, false).await
-                                };
-                                let sudachi_available = analysis_error.is_none();
+                                let reply_tx = reply_tx.clone();
+                                tokio::spawn(async move {
+                                    let (tokens, analysis_error) = if feature_disabled {
+                                        (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
+                                    } else {
+                                        analyze_with_sudachi(language, &text, false).await
+                                    };
+                                    let sudachi_available = analysis_error.is_none();
 
-                                let mut msg = json!({
-                                    "type": "tokens",
-                                    "blockIndex": block_index,
-                                    "text": text,
-                                    "tokens": tokens,
-                                    "tokenSource": selected_backend.token_source(),
-                                    "error": analysis_error,
-                                    "setupRequired": !sudachi_available,
-                                    "sudachiAvailable": sudachi_available,
-                                    "featureDisabled": feature_disabled,
-                                    "yomitanApiAvailable": false,
+                                    let mut msg = json!({
+                                        "type": "tokens",
+                                        "blockIndex": block_index,
+                                        "text": text,
+                                        "tokens": tokens,
+                                        "tokenSource": selected_backend.token_source(),
+                                        "error": analysis_error,
+                                        "setupRequired": !sudachi_available,
+                                        "sudachiAvailable": sudachi_available,
+                                        "featureDisabled": feature_disabled,
+                                        "yomitanApiAvailable": false,
+                                    });
+                                    if let Some(req_id) = request_id {
+                                        msg["requestId"] = req_id;
+                                    }
+                                    let _ = reply_tx.send(msg.to_string()).await;
                                 });
-                                if let Some(req_id) = request_id {
-                                    msg["requestId"] = req_id;
-                                }
-                                if ws_sink.send(Message::Text(msg.to_string())).await.is_err() {
-                                    break;
-                                }
                             }
                             Ok(ClientMsg::GetFurigana {
                                 text,
@@ -2042,31 +2056,32 @@ async fn handle_socket(
                                     ServerTokenizerBackend::from_value(backend.as_deref());
                                 let feature_disabled =
                                     !features.is_enabled(selected_backend.service_feature());
-                                let (segments, analysis_error) = if feature_disabled {
-                                    (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
-                                } else {
-                                    analyze_with_sudachi(language, &text, true).await
-                                };
-                                let sudachi_available = analysis_error.is_none();
+                                let reply_tx = reply_tx.clone();
+                                tokio::spawn(async move {
+                                    let (segments, analysis_error) = if feature_disabled {
+                                        (Vec::new(), Some("Sudachi is not enabled. Open Japanese dictionary setup and retry.".to_string()))
+                                    } else {
+                                        analyze_with_sudachi(language, &text, true).await
+                                    };
+                                    let sudachi_available = analysis_error.is_none();
 
-                                let mut msg = json!({
-                                    "type": "furigana",
-                                    "lineIndex": line_index,
-                                    "text": text,
-                                    "segments": segments,
-                                    "error": analysis_error,
-                                    "setupRequired": !sudachi_available,
-                                    "sudachiAvailable": sudachi_available,
-                                    "featureDisabled": feature_disabled,
-                                    "yomitanApiAvailable": false,
+                                    let mut msg = json!({
+                                        "type": "furigana",
+                                        "lineIndex": line_index,
+                                        "text": text,
+                                        "segments": segments,
+                                        "error": analysis_error,
+                                        "setupRequired": !sudachi_available,
+                                        "sudachiAvailable": sudachi_available,
+                                        "featureDisabled": feature_disabled,
+                                        "yomitanApiAvailable": false,
+                                    });
+                                    if let Some(req_id) = request_id {
+                                        msg["requestId"] = req_id;
+                                    }
+
+                                    let _ = reply_tx.send(msg.to_string()).await;
                                 });
-                                if let Some(req_id) = request_id {
-                                    msg["requestId"] = req_id;
-                                }
-
-                                if ws_sink.send(Message::Text(msg.to_string())).await.is_err() {
-                                    break;
-                                }
                             }
                             _ => {
                                 // ignore unknown messages
@@ -3168,17 +3183,13 @@ async fn main() {
             portal_rebind,
         },
     ));
-    #[cfg(not(windows))]
     let axis_changed = Arc::new(Notify::new());
     tokio::spawn(axis_repeat_loop(
         tx.clone(),
         states,
         device_blacklist.clone(),
         cfg.clone(),
-        #[cfg(not(windows))]
         Some(axis_changed.clone()),
-        #[cfg(windows)]
-        None,
     ));
     tokio::spawn(optional_feature_lifecycle_loop(
         features.clone(),
@@ -3194,7 +3205,9 @@ async fn main() {
         let device_blacklist2 = device_blacklist.clone();
         let cfg2 = cfg.clone();
         #[cfg(target_os = "windows")]
-        thread::spawn(move || gamepad_input::input_thread(tx2, states, device_blacklist2, cfg2));
+        thread::spawn(move || {
+            gamepad_input::input_thread(tx2, states, device_blacklist2, cfg2, axis_changed)
+        });
         #[cfg(not(target_os = "windows"))]
         thread::spawn(move || {
             gilrs_input_thread(tx2, states, device_blacklist2, cfg2, Some(axis_changed))

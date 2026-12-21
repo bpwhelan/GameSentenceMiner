@@ -20,7 +20,8 @@ http-body-util = "0.1"
 tower-http = { version = "0.6", features = ["fs"] }
 hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "http1", "client-legacy"] }
-ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "api-24", "download-binaries", "copy-dylibs", "tls-native"] }
+gsm-ort = { path = "../gsm-ort" }
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "api-24", "load-dynamic"] }
 rapidfuzz = "0.5"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["form", "json", "query", "rustls-no-provider", "stream"] }

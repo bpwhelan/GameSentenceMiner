@@ -448,21 +448,27 @@ pub fn set_target(app: &tauri::AppHandle, source: &str, target: Option<GamePrivi
     let Some(gp) = app.try_state::<GamePrivileges>() else {
         return;
     };
-    {
+    let normalized = target.filter(|t| {
+        t.pid.is_some_and(|p| p > 0)
+            || t.exe_name.as_deref().is_some_and(|n| !n.trim().is_empty())
+    });
+    let changed = {
         let mut guard = gp.0.lock().unwrap();
-        match target {
-            Some(t)
-                if t.pid.is_some_and(|p| p > 0)
-                    || t.exe_name.as_deref().is_some_and(|n| !n.trim().is_empty()) =>
-            {
-                guard.targets.insert(source.to_owned(), t);
+        match normalized {
+            Some(t) => {
+                if guard.targets.get(source) == Some(&t) {
+                    false
+                } else {
+                    guard.targets.insert(source.to_owned(), t);
+                    true
+                }
             }
-            _ => {
-                guard.targets.remove(source);
-            }
+            None => guard.targets.remove(source).is_some(),
         }
+    };
+    if changed {
+        trigger_check(app);
     }
-    trigger_check(app);
 }
 
 pub fn handle_foreground(app: &tauri::AppHandle, pid: Option<u32>, exe_name: Option<&str>) {

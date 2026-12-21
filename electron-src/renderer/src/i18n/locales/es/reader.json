@@ -84,5 +84,25 @@
   "audioError": "No se pudo reproducir el audio. Inténtalo de nuevo mientras la línea siga en el búfer de repetición.",
   "audioTimeout": "La preparación del audio tardó demasiado. Comprueba que la grabación del búfer de repetición de OBS esté en ejecución.",
   "actionFailed": "No se pudo completar la acción.",
-  "historyUnavailable": "No se pudo guardar el historial de lectura en este dispositivo."
+  "historyUnavailable": "No se pudo guardar el historial de lectura en este dispositivo.",
+  "jiten": {
+    "title": "Resaltado de Jiten Reader",
+    "buttonLabel": "Jiten",
+    "enable": "Activar resaltado de Jiten",
+    "statusAttaching": "Conectando con Jiten Reader…",
+    "statusMissingKey": "Añade tu clave API de Jiten en los ajustes de Jiten Reader para resaltar líneas.",
+    "statusPaused": "El análisis de Jiten Reader está en pausa.",
+    "statusUnavailable": "Jiten Reader no está disponible en esta ventana.",
+    "furiganaLabel": "Furigana",
+    "furiganaDefault": "Ajuste de Jiten Reader",
+    "furiganaOff": "Ocultar",
+    "furiganaHover": "Mostrar al pasar el cursor",
+    "hoverPopup": "Ventana emergente de Jiten",
+    "hoverPopupHint": "Muestra la ventana emergente de Jiten y los botones de repaso al pasar el cursor.",
+    "statusBar": "Barra de cobertura",
+    "statusBarHint": "Muestra la barra de cobertura y estado de palabras de Jiten en la parte inferior.",
+    "highlightHistory": "Resaltar líneas del historial",
+    "highlightHistoryHint": "Desactívalo para analizar solo las líneas de la sesión actual.",
+    "openSettings": "Ajustes de Jiten Reader…"
+  }
 }

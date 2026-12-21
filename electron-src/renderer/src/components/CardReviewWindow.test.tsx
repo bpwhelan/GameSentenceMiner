@@ -8,6 +8,10 @@ import { keepRanges } from "./cardReviewAudio";
 import * as reviewAudio from "./cardReviewAudio";
 
 const invoke = vi.fn();
+const listeners = new Map<string, Set<(event: unknown, ...args: unknown[]) => void>>();
+function emit(channel: string, ...args: unknown[]) {
+  for (const listener of [...(listeners.get(channel) ?? [])]) listener({ sender: null }, ...args);
+}
 const form = {
   expression: "読む", expressionLabel: "Expression", sentence: "本を読む", translation: "Read a book",
   picture: "", previousPicture: "", canTranslate: true, canScreenshot: false,
@@ -25,8 +29,18 @@ let root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
   window.history.replaceState(null, "", "/");
+  listeners.clear();
   Object.defineProperty(window, "ipcRenderer", {
-    configurable: true, value: { invoke, on: () => () => {} },
+    configurable: true,
+    value: {
+      invoke,
+      on: (channel: string, listener: (event: unknown, ...args: unknown[]) => void) => {
+        const set = listeners.get(channel) ?? new Set();
+        set.add(listener);
+        listeners.set(channel, set);
+        return () => set.delete(listener);
+      },
+    },
   });
   invoke.mockReset();
   container = window.document.createElement("div");
@@ -206,4 +220,64 @@ it("edits and removes automatic cuts, restores them on reset, and saves the prev
   expect(invoke).toHaveBeenCalledWith("cardDialog.save", expect.objectContaining({
     edit: expect.objectContaining({ start: 1, end: 7, cuts: [[2.25, 3], [4, 5]], filter: "reduceRumble" }),
   }));
+});
+
+it("opens the latest card on background launch and switches quietly when new cards arrive unless edited", async () => {
+  window.history.replaceState(null, "", "/?window=session-review&live=1");
+  const third = { id: "ghi", expression: "書く", sentence: "手紙を書く", scene: "Game", created: "2026-11-19T15:32:00Z" };
+  const fourth = { id: "jkl", expression: "聞く", sentence: "音楽を聞く", scene: "Game", created: "2026-11-19T15:33:00Z" };
+  let pending = [...entries];
+  const playback = vi.spyOn(reviewAudio, "useReviewAudio");
+  invoke.mockImplementation(async (channel: string, options) => {
+    if (channel === "cardDialog.list") return { entries: pending };
+    if (channel === "cardDialog.form") {
+      const entry = [...entries, third, fourth].find(item => item.id === options.entry)!;
+      return {
+        ...form,
+        expression: entry.expression,
+        sentence: entry.sentence,
+        preferences: { ...form.preferences, autoplay: true },
+      };
+    }
+    return null;
+  });
+  try {
+    await render();
+    expect(container.querySelector("h2")?.textContent).toBe("見る");
+    expect(playback.mock.lastCall?.[3]).toBe(false);
+
+    pending = [...entries, third];
+    await act(async () => emit("cardDialog.queueChanged", { selectLatest: true }));
+    expect(container.querySelector("h2")?.textContent).toBe("書く");
+    expect(playback.mock.lastCall?.[3]).toBe(false);
+
+    await type("編集した文");
+    pending = [...entries, third, fourth];
+    await act(async () => emit("cardDialog.queueChanged", { selectLatest: true }));
+    expect(container.querySelector("h2")?.textContent).toBe("書く");
+    expect(container.querySelector("textarea")?.value).toBe("編集した文");
+    expect(container.querySelectorAll(".cr-queue button")).toHaveLength(4);
+  } finally {
+    playback.mockRestore();
+  }
+});
+
+it("keeps the current card on new arrivals when background open on queue is disabled", async () => {
+  window.history.replaceState(null, "", "/?window=session-review");
+  let pending = entries.slice(0, 1);
+  invoke.mockImplementation(async (channel: string, options) => {
+    if (channel === "cardDialog.list") return { entries: pending };
+    if (channel === "cardDialog.form") {
+      const entry = entries.find(item => item.id === options.entry)!;
+      return { ...form, expression: entry.expression, sentence: entry.sentence };
+    }
+    return null;
+  });
+  await render();
+  expect(container.querySelector("h2")?.textContent).toBe("読む");
+
+  pending = [...entries];
+  await act(async () => emit("cardDialog.queueChanged", { selectLatest: false }));
+  expect(container.querySelector("h2")?.textContent).toBe("読む");
+  expect(container.querySelectorAll(".cr-queue button")).toHaveLength(2);
 });

@@ -233,13 +233,46 @@ impl LanguageService {
                 Ok(payload)
             }
             Request::Analyze { text, furigana } => {
-                let mut service = self.sudachi.lock().await;
-                let result = if furigana {
-                    service.furigana(&text).await
-                } else {
-                    service.tokenize(&text).await
+                let dictionary = {
+                    let mut service = self.sudachi.lock().await;
+                    service.last_request_at = Some(Instant::now());
+                    match service.ensure_tokenizer().await {
+                        Ok(()) => {
+                            service.last_error = None;
+                            service.dictionary.clone().ok_or_else(|| {
+                                "Sudachi dictionary unavailable. Open Japanese dictionary setup and retry."
+                                    .to_string()
+                            })?
+                        }
+                        Err(error) => {
+                            service.last_error = Some(error.clone());
+                            return Err(format!(
+                                "{error}. Open Japanese dictionary setup and retry."
+                            ));
+                        }
+                    }
                 };
-                service.last_error = result.as_ref().err().cloned();
+                // Drop `self.sudachi` before running Sudachi analysis so concurrent
+                // lines, blocks, furigana, and desktop indexers execute in parallel.
+                let result = tokio::task::spawn_blocking(move || {
+                    if furigana {
+                        furigana_with_sudachi(&dictionary, &text)
+                    } else {
+                        tokenize_with_sudachi(&dictionary, &text)
+                    }
+                })
+                .await
+                .map_err(|error| {
+                    format!(
+                        "Sudachi {} task failed: {error}. Open Japanese dictionary setup and retry.",
+                        if furigana { "furigana" } else { "tokenization" }
+                    )
+                })?;
+                {
+                    let mut service = self.sudachi.lock().await;
+                    service.last_request_at = Some(Instant::now());
+                    service.last_error = result.as_ref().err().cloned();
+                }
                 result
                     .map(Value::Array)
                     .map_err(|error| format!("{error}. Open Japanese dictionary setup and retry."))
@@ -284,6 +317,8 @@ struct SudachiService {
     dictionary_kind: SudachiDictionaryKind,
     dictionary: Option<Arc<JapaneseDictionary>>,
     loaded_signature: Option<String>,
+    user_dict_source_stamp: Option<String>,
+    user_dict_last_checked: Option<Instant>,
     storage_kind: &'static str,
     file_bytes: u64,
     verified_file: Option<(PathBuf, u64, Option<SystemTime>)>,
@@ -324,6 +359,8 @@ impl SudachiService {
             dictionary_kind,
             dictionary: None,
             loaded_signature: None,
+            user_dict_source_stamp: None,
+            user_dict_last_checked: None,
             storage_kind: "mmap",
             file_bytes: 0,
             verified_file: None,
@@ -368,6 +405,8 @@ impl SudachiService {
     fn disable(&mut self) {
         self.dictionary = None;
         self.loaded_signature = None;
+        self.user_dict_source_stamp = None;
+        self.user_dict_last_checked = None;
         self.storage_kind = "mmap";
         self.file_bytes = 0;
         self.verified_file = None;
@@ -395,6 +434,8 @@ impl SudachiService {
         }
         self.dictionary = None;
         self.loaded_signature = None;
+        self.user_dict_source_stamp = None;
+        self.user_dict_last_checked = None;
         self.storage_kind = "mmap";
         self.file_bytes = 0;
         self.last_request_at = None;
@@ -460,9 +501,31 @@ impl SudachiService {
     }
 
     async fn ensure_tokenizer(&mut self) -> Result<(), String> {
+        const USER_DICT_CHECK_COOLDOWN: Duration = Duration::from_secs(2);
+        if self.dictionary.is_some()
+            && self.user_dict_source_stamp.is_some()
+            && self
+                .user_dict_last_checked
+                .is_some_and(|checked| checked.elapsed() < USER_DICT_CHECK_COOLDOWN)
+        {
+            return Ok(());
+        }
         let dict_path = self.dictionary_path();
         if !dict_path.is_file() {
             return Err("Sudachi dictionary setup is required".to_string());
+        }
+        let user_dict_dir = self.user_dict_dir.clone();
+        let dict_path_for_stamp = dict_path.clone();
+        let source_stamp = tokio::task::spawn_blocking(move || {
+            build_user_dict_source_stamp(&dict_path_for_stamp, &user_dict_dir)
+        })
+        .await
+        .map_err(|e| format!("sudachi dictionary task failed: {e}"))??;
+        if self.dictionary.is_some()
+            && self.user_dict_source_stamp.as_deref() == Some(source_stamp.as_str())
+        {
+            self.user_dict_last_checked = Some(Instant::now());
+            return Ok(());
         }
         let user_dict_dir = self.user_dict_dir.clone();
         let dict_path_for_user_dicts = dict_path.clone();
@@ -471,6 +534,8 @@ impl SudachiService {
         })
         .await
         .map_err(|e| format!("sudachi dictionary task failed: {e}"))??;
+        self.user_dict_source_stamp = Some(source_stamp);
+        self.user_dict_last_checked = Some(Instant::now());
         if self.dictionary.is_some() && self.loaded_signature.as_deref() == Some(signature.as_str())
         {
             return Ok(());
@@ -538,6 +603,8 @@ impl SudachiService {
     }
 
     async fn prepare(&mut self, dictionary: Option<&str>) -> Result<(), String> {
+        self.user_dict_source_stamp = None;
+        self.user_dict_last_checked = None;
         if let Some(kind) = dictionary {
             if !matches!(kind, "small" | "core" | "full") {
                 return Err("Choose a valid Sudachi dictionary: small, core, or full".to_string());
@@ -699,6 +766,7 @@ impl SudachiService {
         Ok(dict_path)
     }
 
+    #[allow(dead_code)]
     async fn tokenize(&mut self, text: &str) -> Result<Vec<Value>, String> {
         self.last_request_at = Some(Instant::now());
         self.ensure_tokenizer().await?;
@@ -717,6 +785,7 @@ impl SudachiService {
         result
     }
 
+    #[allow(dead_code)]
     async fn furigana(&mut self, text: &str) -> Result<Vec<Value>, String> {
         self.last_request_at = Some(Instant::now());
         self.ensure_tokenizer().await?;
@@ -1138,6 +1207,15 @@ fn build_dictionary_signature(
     }
 
     Ok(parts.join("|"))
+}
+
+fn build_user_dict_source_stamp(
+    dict_path: &Path,
+    user_dict_dir: &Path,
+) -> Result<String, String> {
+    let csv_dir = user_dict_dir.join("csv");
+    let csv_paths = collect_sorted_paths(&csv_dir, "csv")?;
+    build_dictionary_signature(dict_path, &csv_paths)
 }
 
 fn prepare_sudachi_user_dictionaries(

@@ -13,10 +13,11 @@ use sdl2::{
 use serde_json::json;
 use std::{
     collections::HashMap,
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Notify};
 use tracing::{error, info, warn};
 
 enum Handle {
@@ -86,8 +87,9 @@ pub(super) fn input_thread(
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
+    axis_changed: Option<Arc<Notify>>,
 ) {
-    if let Err(error) = run(tx, states, blacklist, cfg, xinput_enabled) {
+    if let Err(error) = run(tx, states, blacklist, cfg, xinput_enabled, axis_changed) {
         error!("SDL gamepad input failed: {error}");
     }
 }
@@ -98,6 +100,7 @@ fn run(
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
+    axis_changed: Option<Arc<Notify>>,
 ) -> Result<(), String> {
     configure_hints(xinput_enabled);
     let sdl = sdl2::init()?;
@@ -178,6 +181,10 @@ fn run(
                     if is_device_blacklisted(&blacklist, &device.name) {
                         continue;
                     }
+                    let is_axis_event = matches!(
+                        event,
+                        Event::ControllerAxisMotion { .. } | Event::JoyAxisMotion { .. }
+                    );
                     let outgoing = {
                         let mut states = states.blocking_lock();
                         let state = states
@@ -185,13 +192,21 @@ fn run(
                             .or_insert_with(|| GamepadState::new(device.name.clone()));
                         translate_event(state, device.mapped(), &event, &cfg, Instant::now())
                     };
+                    if is_axis_event {
+                        if let Some(changed) = &axis_changed {
+                            changed.notify_one();
+                        }
+                    }
                     for payload in outgoing {
                         send_broadcast(&tx, payload, "gamepad(sdl)");
                     }
                 }
             }
         }
-        thread::sleep(Duration::from_millis(4));
+        // Back off polling when no SDL controllers are connected so idle
+        // sessions don't wake the CPU at 250 Hz.
+        let sleep_ms = if devices.is_empty() { 150 } else { 4 };
+        thread::sleep(Duration::from_millis(sleep_ms));
     }
 }
 

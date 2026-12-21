@@ -18,7 +18,7 @@
   "customCrf": "Custom (CRF {crf})",
   "captureAudio": "Record audio",
   "replayHeading": "Replay buffer",
-  "sharedReplay": "Both recorders use these replay controls. Native capture keeps up to one hour. A new buffer uses the saved length.",
+  "sharedReplay": "These settings are shared with OBS. Native capture supports up to 1 hour (3,600s), and length changes apply the next time the replay buffer starts.",
   "enableBuffer": "Enable replay buffer",
   "manageBuffer": "Start and stop the buffer automatically",
   "bufferLength": "Replay length (seconds)",
@@ -62,5 +62,7 @@
   "start": "Start capture",
   "stop": "Stop capture",
   "save": "Save replay",
-  "saved": "Saved replay to {path}"
+  "saved": "Saved replay to {path}",
+  "fpsMode": "Frame rate mode",
+  "animatedFpsFloor": "Animated screenshots require capture at {min} FPS or higher."
 }

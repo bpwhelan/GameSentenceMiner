@@ -255,18 +255,21 @@ pub fn match_card_to_clip(
     config: &ProfileConfig,
     clips_root: &Path,
 ) -> Option<(GameLine, SavedClip)> {
-    let clips = iter_clips(clips_root);
-    let mut candidates: Vec<(GameLine, usize)> = Vec::new();
+    let mut clips = iter_clips(clips_root);
+    let mut entries: Vec<(usize, usize, f64)> = Vec::new();
     for (clip_idx, clip) in clips.iter().enumerate() {
         if !clip.clip_path.is_file() {
             continue;
         }
-        for line in &clip.selected {
-            candidates.push((line.clone(), clip_idx));
+        for (line_idx, line) in clip.selected.iter().enumerate() {
+            entries.push((clip_idx, line_idx, line.time_epoch));
         }
     }
-    candidates.sort_by(|a, b| a.0.time_epoch.total_cmp(&b.0.time_epoch));
-    let lines_only: Vec<GameLine> = candidates.iter().map(|(l, _)| l.clone()).collect();
+    entries.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let lines_only: Vec<GameLine> = entries
+        .iter()
+        .map(|&(ci, li, _)| clips[ci].selected[li].clone())
+        .collect();
     let matched = find_matching_line(
         card,
         &config.anki,
@@ -276,10 +279,12 @@ pub fn match_card_to_clip(
         0.0,
         MIN_SAVED_CLIP_MATCH_SCORE,
     )?;
-    let (_, clip_idx) = candidates
+    let matched_pos = lines_only
         .iter()
-        .find(|(l, _)| l.id == matched.id && l.clip_folder == matched.clip_folder)?;
-    Some((matched.clone(), clips[*clip_idx].clone()))
+        .position(|l| l.id == matched.id && l.clip_folder == matched.clip_folder)?;
+    let matched_line = matched.clone();
+    let clip_idx = entries[matched_pos].0;
+    Some((matched_line, clips.swap_remove(clip_idx)))
 }
 
 /// Hard-link (or copy) a clip's video into `temp_dir`, set mtime to `clip.clip_end_epoch`,

@@ -80,6 +80,7 @@ fn rgb_tensor(image: &RgbaImage, width: u32, height: u32) -> Result<Tensor<f32>>
             data[channel * plane + i] = f32::from(pixel[channel]) / 255.;
         }
     }
+    gsm_ort::ensure_initialized().map_err(anyhow::Error::msg)?;
     Ok(Tensor::from_array((
         [1usize, 3, height as usize, width as usize],
         data.into_boxed_slice(),

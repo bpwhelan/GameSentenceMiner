@@ -170,3 +170,44 @@ fn exclusions_are_per_game_and_ocr_benchmark_samples_precede_filtering() {
         "accepted"
     );
 }
+
+#[test]
+fn journal_retention_uses_monotonic_time_across_wall_clock_jumps() {
+    use chrono::TimeZone;
+
+    let mut stream = Stream::default();
+    let policy = Policy::default();
+    let mut events = Vec::new();
+    let start = Clock {
+        wall: chrono::Utc.timestamp_opt(1_700_000_000, 0).unwrap(),
+        ns: 10_000_000_000,
+    };
+    let ack = stream.ingest(&json!({"source":"manual","text":"line one"}), &policy, start, &mut events);
+    assert_eq!(ack["status"], "accepted");
+
+    // Wall clock jumps forward by 2 hours while only 5 monotonic seconds pass: must not expire.
+    events.clear();
+    stream.maintain(
+        Clock {
+            wall: chrono::Utc.timestamp_opt(1_700_007_200, 0).unwrap(),
+            ns: 15_000_000_000,
+        },
+        60,
+        &mut events,
+    );
+    assert!(!events.iter().any(|e| matches!(e, gsm_intake::Event::Expire(_))));
+    assert_eq!(stream.records().len(), 1);
+
+    // Wall clock jumps backward by 2 hours while 61 monotonic seconds have elapsed: must expire.
+    events.clear();
+    stream.maintain(
+        Clock {
+            wall: chrono::Utc.timestamp_opt(1_699_992_800, 0).unwrap(),
+            ns: 71_000_000_000,
+        },
+        60,
+        &mut events,
+    );
+    assert!(events.iter().any(|e| matches!(e, gsm_intake::Event::Expire(_))));
+    assert_eq!(stream.records().len(), 0);
+}

@@ -8,7 +8,8 @@ use crate::desktop_services::paths_for;
 use crate::obs::Obs;
 use crate::ocr_coordinator::{self, OcrCoordinator, OcrRunMode, OcrStartSource};
 use crate::process_probe::{
-    find_primary_pid_by_exe, pe_bitness, process_executable_path, window_title_for_pid,
+    find_any_primary_pid_by_exes, is_pid_alive, normalize_exe_name, pe_bitness,
+    process_executable_path, window_title_for_pid,
 };
 use crate::settings_tools::{
     find_scene_launch_profile, get_game_exe_path_for_scene, prepare_agent_scripts_dir,
@@ -159,6 +160,7 @@ struct AutoLauncherInner {
     texthook_suppressed_scene: Option<String>,
     ocr_suppressed_scene: Option<String>,
     switch_emu_active: bool,
+    last_switch_emu: Option<(u32, String)>,
     no_active_game_since: Option<Instant>,
     last_overlay_desired: Option<bool>,
 }
@@ -331,14 +333,22 @@ fn read_electron_config(app: &tauri::AppHandle) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
-fn any_switch_emu_running() -> Option<(u32, String, Option<String>)> {
-    for exe in SWITCH_EMULATOR_EXES {
-        if let Some(pid) = find_primary_pid_by_exe(exe) {
-            let title = window_title_for_pid(pid);
-            return Some((pid, (*exe).to_owned(), title));
+fn detect_switch_emu(cached: Option<(u32, String)>) -> Option<(u32, String, Option<String>)> {
+    if let Some((pid, exe)) = cached {
+        if is_pid_alive(pid) {
+            let expected = normalize_exe_name(&exe);
+            let same_exe = process_executable_path(pid)
+                .and_then(|p| p.file_name().map(|n| normalize_exe_name(&n.to_string_lossy())))
+                .is_some_and(|actual| actual.eq_ignore_ascii_case(&expected));
+            if same_exe {
+                let title = window_title_for_pid(pid);
+                return Some((pid, exe, title));
+            }
         }
     }
-    None
+    let (pid, exe) = find_any_primary_pid_by_exes(SWITCH_EMULATOR_EXES)?;
+    let title = window_title_for_pid(pid);
+    Some((pid, exe, title))
 }
 
 async fn sync_overlay_native(app: &tauri::AppHandle, desired: bool) {
@@ -402,16 +412,21 @@ async fn run_automation_tick(app: &tauri::AppHandle, session: &Value) {
         None
     };
 
-    let switch_running = tauri::async_runtime::spawn_blocking(any_switch_emu_running)
-        .await
-        .ok()
-        .flatten();
+    let cached_switch_emu = al.inner.lock().unwrap().last_switch_emu.clone();
+    let switch_running =
+        tauri::async_runtime::spawn_blocking(move || detect_switch_emu(cached_switch_emu))
+            .await
+            .ok()
+            .flatten();
 
     let (inactive_for_limit, ocr_suppressed, texthook_suppressed, prev_overlay) = {
         let mut s = al.inner.lock().unwrap();
         s.last_scene_id = scene_id.clone();
         s.last_scene_name = scene_name.clone();
         s.switch_emu_active = switch_running.is_some();
+        s.last_switch_emu = switch_running
+            .as_ref()
+            .map(|(pid, exe, _)| (*pid, exe.clone()));
 
         let has_active_capture = session["active"] == true || switch_running.is_some();
         if session["connected"] == true && !has_active_capture {

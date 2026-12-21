@@ -154,6 +154,23 @@ const AGENT_RELEASES_URL = "https://github.com/0xDC00/agent/releases/latest";
 const LUNA_TRANSLATOR_RELEASES_URL = "https://github.com/HIllya51/LunaTranslator/releases";
 const TEXTRACTOR_RELEASES_URL = "https://github.com/Chenx221/Textractor/releases";
 
+function shallowEqualOverrides(
+  a?: ProcessorOverrides | null,
+  b?: ProcessorOverrides | null,
+): boolean {
+  const recA = (a ?? {}) as Record<string, unknown>;
+  const recB = (b ?? {}) as Record<string, unknown>;
+  const keysA = Object.keys(recA);
+  const keysB = Object.keys(recB);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(recB, key) || recA[key] !== recB[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function normalizeFlushDelayMs(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(parsed)) return DEFAULT_FLUSH_DELAY_MS;
@@ -243,6 +260,8 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
   const [adaptiveFlushDelay, setAdaptiveFlushDelay] = useState(true);
   const [flushDelayInput, setFlushDelayInput] = useState(String(DEFAULT_FLUSH_DELAY_MS));
   const [maxBufferSize, setMaxBufferSize] = useState(DEFAULT_TEXT_HOOK_MAX_BUFFER_SIZE);
+  const maxBufferSizeRef = useRef(maxBufferSize);
+  maxBufferSizeRef.current = maxBufferSize;
   const [maxBufferSizeInput, setMaxBufferSizeInput] = useState(
     String(DEFAULT_TEXT_HOOK_MAX_BUFFER_SIZE),
   );
@@ -445,14 +464,14 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     }
   }, [engine, syncFlushDelayState]);
 
-  // Auto-scroll text and log windows when content changes.
+  // Auto-scroll text and log windows only while visible and active.
   useEffect(() => {
-    if (textScrollRef.current) {
+    if (active && workspaceView === "live" && textScrollRef.current) {
       textScrollRef.current.scrollTop = textScrollRef.current.scrollHeight;
     }
   }, [textLines, workspaceView, consoleOpen, active]);
   useEffect(() => {
-    if (logScrollRef.current) {
+    if (active && consoleOpen && logScrollRef.current) {
       logScrollRef.current.scrollTop = logScrollRef.current.scrollHeight;
     }
   }, [logLines, consoleOpen, active]);
@@ -508,7 +527,8 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     const offText = onIpc("texthook.processed", (_e, payload: any) => {
       if (!payload || typeof payload.text !== "string") return;
       if (typeof payload.sessionId === "string" && payload.sessionId !== activeAgentSessionIdRef.current) return;
-      const text = sanitizeTextHookText(payload.text, maxBufferSize);
+      const limit = maxBufferSizeRef.current;
+      const text = sanitizeTextHookText(payload.text, limit);
       if (text === null) return;
       const id = nextLineIdRef.current++;
       setTextLines((current) => {
@@ -519,7 +539,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
             ts: typeof payload.ts === "number" ? payload.ts : Date.now(),
             text,
             originalText: typeof payload.originalText === "string"
-              ? payload.originalText.slice(0, maxBufferSize) : text,
+              ? payload.originalText.slice(0, limit) : text,
             hookId: String(payload.hookId ?? ""),
           },
         ];
@@ -577,7 +597,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
       offDownloadComplete();
       offEngineUpdate();
     };
-  }, [maxBufferSize, applyRuntimeStatus, refreshStatus, refreshEngineStatus, showNotice]);
+  }, [applyRuntimeStatus, refreshStatus, refreshEngineStatus, showNotice]);
 
   // Periodic capture refresh while tab is active.
   useEffect(() => {
@@ -939,7 +959,7 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
     !selectedHookId || (
       savedProfile.engine === engine &&
       savedProfile.hookId === selectedHookId &&
-      JSON.stringify(savedProfile.processorOverrides ?? {}) === JSON.stringify(currentOverrides ?? {}) &&
+      shallowEqualOverrides(savedProfile.processorOverrides, currentOverrides) &&
       (savedProfile.hookFunction ?? null) === (selectedHook?.function ?? null)
     )
   );

@@ -14,11 +14,62 @@ pub mod runtime_state;
 pub mod workspace;
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, OnceLock},
+    time::UNIX_EPOCH,
 };
 pub type Result<T> = std::result::Result<T, String>;
+
+type FileStamp = Option<(u64, u128)>;
+
+fn file_stamp(path: &Path) -> FileStamp {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some((meta.len(), modified))
+}
+
+fn object_cache() -> &'static Mutex<HashMap<PathBuf, (FileStamp, Arc<Value>)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (FileStamp, Arc<Value>)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn invalidate_object_cache(path: &Path) {
+    if let Ok(mut guard) = object_cache().lock() {
+        guard.remove(path);
+    }
+}
+
+/// Read a JSON object file using a lightweight `(len, mtime)` in-memory cache so
+/// frequent read-only lookups avoid re-reading and re-parsing unchanged config files.
+pub fn read_object_cached(path: &Path) -> Result<Arc<Value>> {
+    let stamp = file_stamp(path);
+    {
+        let guard = object_cache().lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((cached_stamp, value)) = guard.get(path) {
+            if *cached_stamp == stamp {
+                return Ok(Arc::clone(value));
+            }
+        }
+    }
+    let parsed = Arc::new(read_object(path)?);
+    let post_stamp = file_stamp(path);
+    if post_stamp == stamp {
+        let mut guard = object_cache().lock().unwrap_or_else(|p| p.into_inner());
+        if guard.len() >= 128 {
+            guard.clear();
+        }
+        guard.insert(path.to_path_buf(), (stamp, Arc::clone(&parsed)));
+    }
+    Ok(parsed)
+}
 
 static MINING_DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/mining-defaults.json")).expect("embedded mining defaults")
@@ -79,6 +130,7 @@ pub fn write_atomic(path: &Path, value: &Value) -> Result<()> {
         publish_flushed(&temporary, path)
     })();
     let _ = fs::remove_file(temporary);
+    invalidate_object_cache(path);
     result
 }
 

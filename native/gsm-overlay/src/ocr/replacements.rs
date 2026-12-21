@@ -1,10 +1,34 @@
 //! Bounded regex execution with Python replacement-template syntax.
-use fancy_regex::{Captures, RegexBuilder};
+use fancy_regex::{Captures, Regex, RegexBuilder};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, OnceLock},
+};
+
+const MAX_CACHED_REGEXES: usize = 512;
+
+fn compile_cached(pattern: &str) -> Result<Arc<Regex>, String> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Regex>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(existing) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(pattern) {
+        return Ok(Arc::clone(existing));
+    }
+    let compiled = Arc::new(
+        RegexBuilder::new(pattern)
+            .backtrack_limit(100_000)
+            .build()
+            .map_err(|e| e.to_string())?,
+    );
+    let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if guard.len() >= MAX_CACHED_REGEXES {
+        guard.clear();
+    }
+    guard.insert(pattern.to_owned(), Arc::clone(&compiled));
+    Ok(compiled)
+}
+
 pub fn replace(text: &str, pattern: &str, replacement: &str) -> Result<String, String> {
-    let regex = RegexBuilder::new(pattern)
-        .backtrack_limit(100_000)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let regex = compile_cached(pattern)?;
     let mut output = String::new();
     let mut previous = 0;
     for capture in regex.captures_iter(text) {

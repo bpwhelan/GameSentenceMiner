@@ -78,13 +78,13 @@
     grid: null,
     status: null,
     textIntakePaused: false,
-    intakeStateUpdatedAt: -Infinity,
+    intakeStateOrder: null,
     settings: { ...DEFAULT_SETTINGS, liveStatsFields: { ...DEFAULT_SETTINGS.liveStatsFields } },
     fieldDefinitions: DEFAULT_FIELD_DEFINITIONS.map((field) => ({ ...field })),
     payload: null,
     todayPayload: null,
     gameName: null,
-    gameChangedAt: 0,
+    gameChangedOrder: null,
     lastTodayStatsRequest: null,
     pomodoro: null,
     pomodoroEl: null,
@@ -100,6 +100,7 @@
     temporarilyVisible: false,
     hiddenForTextOverlap: false,
     pointerPosition: null,
+    widgetRect: null,
     visible: false,
     windowAvailable: true,
     windowMoving: false,
@@ -231,6 +232,37 @@
       .map((field) => ({ ...field }));
   }
 
+  function monotonicNowMs() {
+    if (typeof performance !== "undefined" && typeof performance.now === "function") {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  function finiteNumber(value) {
+    if (value === null || value === undefined || value === "") {
+      return null;
+    }
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
+  }
+
+  function payloadOrder(payload) {
+    const seq = finiteNumber(payload?.updated_seq);
+    if (seq !== null) {
+      return { kind: "seq", value: seq };
+    }
+    const updatedAt = finiteNumber(payload?.updated_at);
+    if (updatedAt !== null) {
+      return { kind: "wall", value: updatedAt };
+    }
+    return null;
+  }
+
+  function isOlderOrder(incoming, existing) {
+    return !!(incoming && existing && incoming.kind === existing.kind && incoming.value < existing.value);
+  }
+
   function normalizeStatsPayload(payload) {
     if (!payload || typeof payload !== "object") {
       return null;
@@ -240,6 +272,7 @@
       ...payload,
       values,
       session_active: payload.session_active === true,
+      _receivedAtMonoSec: monotonicNowMs() / 1000,
     };
   }
 
@@ -306,9 +339,12 @@
     if (state.settings.liveStatsScope !== "today" || !state.settings.showLiveStats || !ipcRenderer) {
       return;
     }
-    const now = Date.now();
-    if (!force && state.lastTodayStatsRequest !== null && now - state.lastTodayStatsRequest < 1000) {
-      return;
+    const now = monotonicNowMs();
+    if (!force && state.lastTodayStatsRequest !== null) {
+      const elapsed = now - state.lastTodayStatsRequest;
+      if (elapsed >= 0 && elapsed < 1000) {
+        return;
+      }
     }
     state.lastTodayStatsRequest = now;
     ipcRenderer.send("request-live-stats-today", { reason });
@@ -316,7 +352,15 @@
 
   function expireTodayPayload() {
     const payload = state.todayPayload;
-    if (!payload || payload.expired || !Number.isFinite(Number(payload.period_end)) || Date.now() / 1000 < Number(payload.period_end)) {
+    if (!payload || payload.expired) {
+      return false;
+    }
+    const nowSec = Date.now() / 1000;
+    const periodEnd = finiteNumber(payload.period_end);
+    const periodStart = finiteNumber(payload.period_start);
+    const pastEnd = periodEnd !== null && nowSec >= periodEnd;
+    const beforeStart = periodStart !== null && nowSec < periodStart;
+    if (!pastEnd && !beforeStart) {
       return false;
     }
     state.todayPayload = {
@@ -333,21 +377,53 @@
   function liveFieldValue(key, payloadValue) {
     if (key === "raw_reading_time") {
       const payload = selectedStatsPayload();
-      if (payload?.scope === "today" && payload.session_active && Number.isFinite(Number(payload.updated_at))) {
-        const expiresAt = Number(payload.session_expires_at);
-        const end = Math.min(Date.now() / 1000, Number(payload.period_end), Number.isFinite(expiresAt) ? expiresAt : Infinity);
-        const elapsed = Math.max(0, end - Number(payload.updated_at));
-        const gapLimit = Number(payload.raw_time_gap_limit_seconds);
-        const activeGap = Number(payload.raw_time_pending_active_seconds);
-        if (Number.isFinite(gapLimit) && Number.isFinite(activeGap) && Number.isFinite(Number(payload.last_line_time))) {
-          const initialGap = Math.max(0, Number(payload.updated_at) - Number(payload.last_line_time));
-          const creditedGap = (gap) => gap > gapLimit ? Math.min(gap, activeGap) : gap;
-          return Number(payloadValue || 0) - creditedGap(initialGap) + creditedGap(initialGap + elapsed);
+      if (payload?.scope === "today" && payload.session_active) {
+        const lastLineAge = finiteNumber(payload.last_line_age_seconds);
+        const receivedAt = finiteNumber(payload._receivedAtMonoSec);
+        if (lastLineAge !== null && receivedAt !== null) {
+          const sinceReceived = Math.max(0, monotonicNowMs() / 1000 - receivedAt);
+          const expiresIn = finiteNumber(payload.session_expires_in_seconds);
+          const elapsed = expiresIn !== null ? Math.min(sinceReceived, Math.max(0, expiresIn)) : sinceReceived;
+          const gapLimit = finiteNumber(payload.raw_time_gap_limit_seconds);
+          const activeGap = finiteNumber(payload.raw_time_pending_active_seconds);
+          if (gapLimit !== null && activeGap !== null) {
+            const initialGap = Math.max(0, lastLineAge);
+            const creditedGap = (gap) => gap > gapLimit ? Math.min(gap, activeGap) : gap;
+            return Number(payloadValue || 0) - creditedGap(initialGap) + creditedGap(initialGap + elapsed);
+          }
+          return Number(payloadValue || 0) + elapsed;
         }
-        return Number(payloadValue || 0) + elapsed;
+        const updatedAt = finiteNumber(payload.updated_at);
+        if (updatedAt !== null) {
+          const expiresAt = finiteNumber(payload.session_expires_at);
+          const periodEnd = finiteNumber(payload.period_end);
+          const end = Math.min(
+            Date.now() / 1000,
+            periodEnd !== null ? periodEnd : Infinity,
+            expiresAt !== null ? expiresAt : Infinity
+          );
+          const elapsed = Math.max(0, end - updatedAt);
+          const gapLimit = finiteNumber(payload.raw_time_gap_limit_seconds);
+          const activeGap = finiteNumber(payload.raw_time_pending_active_seconds);
+          const lastLineTime = finiteNumber(payload.last_line_time);
+          if (gapLimit !== null && activeGap !== null && lastLineTime !== null) {
+            const initialGap = Math.max(0, updatedAt - lastLineTime);
+            const creditedGap = (gap) => gap > gapLimit ? Math.min(gap, activeGap) : gap;
+            return Number(payloadValue || 0) - creditedGap(initialGap) + creditedGap(initialGap + elapsed);
+          }
+          return Number(payloadValue || 0) + elapsed;
+        }
       }
-      if (payload?.session_active && Number.isFinite(Number(payload.session_start_time))) {
-        return Math.max(0, Date.now() / 1000 - Number(payload.session_start_time));
+      if (payload?.scope !== "today" && payload?.session_active) {
+        const baseElapsed = finiteNumber(payload.session_elapsed_seconds);
+        const receivedAt = finiteNumber(payload._receivedAtMonoSec);
+        if (baseElapsed !== null && receivedAt !== null) {
+          return Math.max(0, baseElapsed + Math.max(0, monotonicNowMs() / 1000 - receivedAt));
+        }
+        const sessionStart = finiteNumber(payload.session_start_time);
+        if (sessionStart !== null) {
+          return Math.max(0, Date.now() / 1000 - sessionStart);
+        }
       }
     }
     return payloadValue;
@@ -360,8 +436,13 @@
       render();
       requestTodayStats("refresh", true);
     }
-    if (state.settings.liveStatsScope === "today" && (state.lastTodayStatsRequest === null || Date.now() - state.lastTodayStatsRequest >= 5000)) {
-      requestTodayStats();
+    if (state.settings.liveStatsScope === "today") {
+      const elapsedSinceRequest = state.lastTodayStatsRequest === null
+        ? Infinity
+        : monotonicNowMs() - state.lastTodayStatsRequest;
+      if (elapsedSinceRequest < 0 || elapsedSinceRequest >= 5000) {
+        requestTodayStats();
+      }
     }
     const payload = selectedStatsPayload();
     if (state.grid && payload?.session_active) {
@@ -399,10 +480,19 @@
   }
 
   function pomodoroRemainingSeconds(pomodoro) {
-    if (pomodoro.running && Number.isFinite(Number(pomodoro.endTimestamp))) {
-      return Math.max(0, (Number(pomodoro.endTimestamp) - Date.now()) / 1000);
+    const remainingMs = finiteNumber(pomodoro.remainingMs);
+    if (pomodoro.running) {
+      const receivedAt = finiteNumber(pomodoro.receivedAtMono);
+      if (remainingMs !== null && receivedAt !== null) {
+        const elapsedMs = Math.max(0, monotonicNowMs() - receivedAt);
+        return Math.max(0, (remainingMs - elapsedMs) / 1000);
+      }
+      const endTimestamp = finiteNumber(pomodoro.endTimestamp);
+      if (endTimestamp !== null) {
+        return Math.max(0, (endTimestamp - Date.now()) / 1000);
+      }
     }
-    return Math.max(0, Number(pomodoro.remainingMs || 0) / 1000);
+    return Math.max(0, (remainingMs ?? 0) / 1000);
   }
 
   function renderPomodoro() {
@@ -560,6 +650,7 @@
       running: payload.running === true,
       endTimestamp: payload.endTimestamp,
       remainingMs: payload.remainingMs,
+      receivedAtMono: monotonicNowMs(),
     };
     renderPomodoro();
     updateVisibility();
@@ -694,6 +785,7 @@
     });
 
     updatePosition();
+    state.widgetRect = null;
     updateVisibility();
   }
 
@@ -799,6 +891,7 @@
     }
 
     // The game window or widget layout can move beneath a stationary pointer.
+    state.widgetRect = null;
     updateVisibility();
     window.GSMWindowOcclusion?.refresh(root);
   }
@@ -834,7 +927,16 @@
     // The widget stays click-through, so use the shared viewport pointer feed
     // instead of DOM hover targets (including Magpie's projected cursor).
     const pointer = state.pointerPosition;
-    const rect = pointer ? root.getBoundingClientRect() : null;
+    let rect = null;
+    if (pointer) {
+      rect = state.widgetRect;
+      if (!rect) {
+        rect = root.getBoundingClientRect();
+        if (rect && (rect.width > 0 || rect.height > 0)) {
+          state.widgetRect = rect;
+        }
+      }
+    }
     const hiddenForPointerHover = !!(pointer && rect &&
       pointer.x >= rect.left && pointer.x < rect.right &&
       pointer.y >= rect.top && pointer.y < rect.bottom);
@@ -884,7 +986,9 @@
       return;
     }
 
-    const widgetRect = normalizeTargetWindowRect(ensureRoot().getBoundingClientRect());
+    const measured = ensureRoot().getBoundingClientRect();
+    state.widgetRect = measured && (measured.width > 0 || measured.height > 0) ? measured : null;
+    const widgetRect = normalizeTargetWindowRect(measured);
     if (!widgetRect) {
       return;
     }
@@ -927,14 +1031,22 @@
       return;
     }
 
+    const order = payloadOrder(normalizedPayload);
+    if (normalizedPayload.reason === "connect" && order?.kind === "seq") {
+      if (isOlderOrder(order, state.intakeStateOrder)) state.intakeStateOrder = null;
+      if (isOlderOrder(order, state.gameChangedOrder)) state.gameChangedOrder = null;
+      if (state.todayPayload && isOlderOrder(order, payloadOrder(state.todayPayload))) {
+        state.todayPayload = null;
+      }
+    }
+
     // Pause state belongs to intake, not the selected Session/Today scope.
     // A slow daily snapshot must not undo a newer pause/resume notification.
     if (typeof normalizedPayload.text_intake_paused === "boolean") {
-      const updatedAt = Number(normalizedPayload.updated_at);
-      if (!Number.isFinite(updatedAt) || updatedAt >= state.intakeStateUpdatedAt) {
+      if (!isOlderOrder(order, state.intakeStateOrder)) {
         const changed = state.textIntakePaused !== normalizedPayload.text_intake_paused;
         state.textIntakePaused = normalizedPayload.text_intake_paused;
-        if (Number.isFinite(updatedAt)) state.intakeStateUpdatedAt = updatedAt;
+        if (order) state.intakeStateOrder = order;
         if (changed) render();
       }
     }
@@ -945,12 +1057,11 @@
     );
     let gameChanged = false;
     if (hasGameName) {
-      const updatedAt = Number(normalizedPayload.updated_at);
-      if (Number.isFinite(updatedAt) && updatedAt < state.gameChangedAt) return;
+      if (isOlderOrder(order, state.gameChangedOrder)) return;
       if (normalizedPayload.game_name !== state.gameName) {
         gameChanged = state.gameName !== null;
         state.gameName = normalizedPayload.game_name;
-        state.gameChangedAt = Number.isFinite(updatedAt) ? updatedAt : Date.now() / 1000;
+        state.gameChangedOrder = order;
         if (gameChanged) {
           state.payload = null;
           state.todayPayload = null;
@@ -959,7 +1070,7 @@
     }
     const hadPayload = selectedStatsPayload() !== null;
     if (scope === "today") {
-      if (state.todayPayload && Number(normalizedPayload.updated_at) < Number(state.todayPayload.updated_at)) {
+      if (state.todayPayload && isOlderOrder(order, payloadOrder(state.todayPayload))) {
         return;
       }
       state.todayPayload = normalizedPayload;

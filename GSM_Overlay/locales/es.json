@@ -507,6 +507,8 @@
       "plainTextShowsOnlyTheCurrentInstru": "El texto sin formato muestra solo la instrucción actual, sin recuadro ni botones. Los clics pasan al juego. Usa los atajos de la guía o estos ajustes para navegar.",
       "cardWithControls": "Tarjeta con controles",
       "plainTextClickThrough": "Texto sin formato (clic a través)",
+      "showControlsOnHover": "Mostrar controles al pasar el cursor (texto sin formato)",
+      "whenUsingPlainTextHoveringOverTheG": "Al usar la apariencia de texto sin formato, pasar el cursor sobre la guía muestra controles compactos de Atrás, Siguiente y Ocultar sin mostrar la tarjeta completa.",
       "followGameWindow": "Seguir la ventana del juego",
       "anchorTheGuideInsideTheDetectedGam": "Ancla la guía dentro de la ventana del juego detectada cuando sus límites están disponibles. Desactívalo para fijarla en el monitor de la superposición.",
       "guidePosition": "Posición de la guía",

@@ -51,6 +51,8 @@ describe('ReadingPane', () => {
         return { websocketUrl: 'ws://localhost:9000', baseUrl: 'http://localhost:9000', storageKey: 'reader-test' };
       }
       if (channel === 'reader.attachDictionary') return null;
+      if (channel === 'reader.attachJiten') return { attached: true, extensionId: 'jiten-ext' };
+      if (channel === 'dictionary.openJitenSettings') return null;
       if (channel === 'reader.copy') return null;
       if (channel === 'reader.history') return { lines: [], hasMore: false, nextCursor: null };
       if (channel === 'reader.request' && arg === 'state') {
@@ -555,6 +557,8 @@ describe('ReadingPane', () => {
         return { websocketUrl: 'ws://localhost:9000', baseUrl: 'http://localhost:9000', storageKey: 'reader-test' };
       }
       if (channel === 'reader.attachDictionary') return null;
+      if (channel === 'reader.attachJiten') return { attached: true, extensionId: 'jiten-ext' };
+      if (channel === 'dictionary.openJitenSettings') return null;
       if (channel === 'reader.history') return { lines: [], hasMore: false, nextCursor: null };
       if (channel === 'reader.request' && arg === 'state') {
         return { session_id: 'live', selected_ids: [...serverSelected], timed_out_ids: [] };
@@ -1004,5 +1008,187 @@ describe('ReadingPane', () => {
     expect(wrap.style.getPropertyValue('--reading-scrollbar-width')).toBe('0px');
     expect(wrap.style.getPropertyValue('--reading-fade-top')).toBe('0');
     expect(wrap.style.getPropertyValue('--reading-fade-bottom')).toBe('0');
+  });
+
+  it('re-attaches the dictionary reader when switching completes while active', async () => {
+    const listeners = new Map<string, Set<(_event: unknown, ...args: unknown[]) => void>>();
+    const emit = (channel: string, ...args: unknown[]) => {
+      for (const listener of listeners.get(channel) ?? []) listener({}, ...args);
+    };
+    window.ipcRenderer = {
+      invoke,
+      on: (channel: string, listener: (_event: unknown, ...args: unknown[]) => void) => {
+        const set = listeners.get(channel) ?? new Set();
+        set.add(listener);
+        listeners.set(channel, set);
+        return () => set.delete(listener);
+      },
+    } as any;
+
+    await act(async () => {
+      root.render(
+        <ReadingPane active focus={false} gameName="Steins;Gate" onToggleFocus={() => {}} onOpenBrowser={() => {}} />,
+      );
+      await flush();
+    });
+
+    const attachCalls = () => invoke.mock.calls.filter(([channel]) => channel === 'reader.attachDictionary').length;
+    expect(attachCalls()).toBe(1);
+
+    await act(async () => {
+      emit('dictionary-reader-switching', true);
+      await flush();
+    });
+    expect(attachCalls()).toBe(1);
+
+    await act(async () => {
+      emit('dictionary-reader-switching', false);
+      await flush();
+    });
+    expect(attachCalls()).toBe(2);
+  });
+
+  it('attaches Jiten behind the proxy before marking Japanese lines and supports extra options', async () => {
+    let bridgeReply: Record<string, unknown> = { hasApiKey: true, parsingPaused: false };
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'gsm-jiten-settings-request') {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: window,
+            data: {
+              type: 'gsm-jiten-settings-response',
+              requestId: event.data.requestId,
+              data: bridgeReply,
+            },
+          }),
+        );
+      }
+    };
+    window.addEventListener('message', onMessage);
+    invoke.mockImplementation(async (channel: string, arg?: any) => {
+      if (channel === 'reader.connection') {
+        return { websocketUrl: 'ws://localhost:9000', baseUrl: 'http://localhost:9000', storageKey: 'reader-test' };
+      }
+      if (channel === 'reader.attachDictionary') return null;
+      if (channel === 'reader.attachJiten') return { attached: true, extensionId: 'jiten-ext' };
+      if (channel === 'dictionary.openJitenSettings') return null;
+      if (channel === 'reader.history') {
+        return {
+          lines: [
+            { id: 'h-1', text: '過去のセリフ', scene: 'Steins;Gate', capturedAt: '2026-01-01T00:00:00Z', timestamp: 1, rowid: 1 },
+          ],
+          hasMore: false,
+          nextCursor: null,
+        };
+      }
+      if (channel === 'reader.request' && arg === 'state') {
+        return { session_id: 'live', selected_ids: [], timed_out_ids: [] };
+      }
+      return {};
+    });
+
+    try {
+      await act(async () => {
+        root.render(
+          <ReadingPane active focus={false} gameName="Steins;Gate" onToggleFocus={() => {}} onOpenBrowser={() => {}} />,
+        );
+        await flush();
+      });
+      await act(async () => {
+        Socket.instances[0].onopen?.();
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'l-jp', session_id: 'live', text: '日本語のセリフ', scene: 'Steins;Gate', stream_sequence: 1, revision: 1, state: 'frozen' },
+        });
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'l-en', session_id: 'live', text: 'English only line', scene: 'Steins;Gate', stream_sequence: 2, revision: 1, state: 'frozen' },
+        });
+        await flush();
+      });
+
+      // Off by default: no lines marked, feed disabled.
+      expect(container.querySelectorAll('[data-gsm-jiten-line="true"]')).toHaveLength(0);
+      expect(document.documentElement.dataset.gsmJitenFeed).toBe('disabled');
+
+      // Open Jiten options popover and enable highlighting.
+      const trigger = container.querySelector<HTMLButtonElement>('.reading-jiten-trigger')!;
+      await act(async () => {
+        trigger.click();
+        await flush();
+      });
+      const popover = container.querySelector('.reading-jiten-popover')!;
+      const checkboxes = Array.from(popover.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+      const [enableBox, popupBox, statusBarBox, historyBox] = checkboxes;
+
+      await act(async () => {
+        enableBox.click();
+        await flush();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        await flush();
+      });
+
+      expect(invoke).toHaveBeenCalledWith('reader.attachJiten');
+      expect(document.documentElement.dataset.gsmJitenFeed).toBe('enabled');
+      expect(document.documentElement.dataset.gsmJitenPopup).toBe('off');
+      expect(document.documentElement.dataset.gsmJitenStatusBar).toBe('off');
+
+      // Both Japanese lines (history + live) are marked; English line is skipped.
+      const markedTexts = Array.from(container.querySelectorAll('[data-gsm-jiten-line="true"]')).map(el => el.textContent);
+      expect(markedTexts).toEqual(['過去のセリフ', '日本語のセリフ']);
+
+      // Extra options: furigana mode, hover popup, coverage status bar, and history filter.
+      const furiganaSelect = popover.querySelector<HTMLSelectElement>('select')!;
+      await act(async () => {
+        setSelectValue(furiganaSelect, 'hover');
+        popupBox.click();
+        statusBarBox.click();
+        historyBox.click();
+        await flush();
+      });
+
+      expect(container.querySelector('.reading-pane')?.getAttribute('data-jiten-furigana')).toBe('hover');
+      expect(document.documentElement.dataset.gsmJitenPopup).toBe('on');
+      expect(document.documentElement.dataset.gsmJitenStatusBar).toBe('on');
+      // With highlightHistory disabled, only the current session Japanese line stays marked.
+      const liveOnlyMarked = Array.from(container.querySelectorAll('[data-gsm-jiten-line="true"]')).map(el => el.textContent);
+      expect(liveOnlyMarked).toEqual(['日本語のセリフ']);
+
+      // Simulate Jiten Reader mutating the inner DOM into .jiten-word spans, then toggling off cleanly.
+      const parsedWrapper = container.querySelector<HTMLElement>('[data-gsm-jiten-line="true"] > span')!;
+      parsedWrapper.innerHTML = '<span class="jiten-word new" ajb="true">日本語</span><span class="jiten-word unparsed" ajb="true">のセリフ</span>';
+      await act(async () => {
+        enableBox.click();
+        await flush();
+      });
+      expect(document.documentElement.dataset.gsmJitenFeed).toBe('disabled');
+      expect(container.querySelectorAll('[data-gsm-jiten-line="true"]')).toHaveLength(0);
+      expect(container.textContent).toContain('日本語のセリフ');
+
+      // Missing API key shows guidance and does not activate feed parsing.
+      bridgeReply = { hasApiKey: false, parsingPaused: false };
+      await act(async () => {
+        enableBox.click();
+        await flush();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        await flush();
+      });
+      expect(document.documentElement.dataset.gsmJitenFeed).toBe('disabled');
+      expect(container.querySelectorAll('[data-gsm-jiten-line="true"]')).toHaveLength(0);
+      expect(popover.querySelector('.reading-jiten-status')).not.toBeNull();
+
+      // Open Jiten Reader settings button invokes dictionary.openJitenSettings.
+      const settingsBtn = popover.querySelector<HTMLButtonElement>('.reading-jiten-settings-btn')!;
+      await act(async () => {
+        settingsBtn.click();
+        await flush();
+      });
+      expect(invoke).toHaveBeenCalledWith('dictionary.openJitenSettings');
+    } finally {
+      window.removeEventListener('message', onMessage);
+      delete document.documentElement.dataset.gsmJitenFeed;
+      delete document.documentElement.dataset.gsmJitenPopup;
+      delete document.documentElement.dataset.gsmJitenStatusBar;
+    }
   });
 });

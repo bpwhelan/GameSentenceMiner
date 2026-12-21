@@ -24,7 +24,6 @@ GSM_Overlay/hachidori/** linguist-vendored
 GSM_Overlay/vendor/** linguist-vendored
 GSM_Overlay/third_party/** linguist-vendored
 native/gsm-replay/vendor/** linguist-vendored
-native/gsm-overlay/screenai-worker/MacPopup/** linguist-vendored
 native/game-background-hooks/third_party/** linguist-vendored
 resources/web/static/vendor/** linguist-vendored
 

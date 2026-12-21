@@ -1667,32 +1667,49 @@ pub fn file_mtime_epoch(path: &Path) -> Option<f64> {
 }
 
 fn fast_wav_duration(path: &Path) -> Option<f64> {
+    use std::io::{Read, Seek, SeekFrom};
+
     if !is_ext(path, "wav") {
         return None;
     }
-    let data = std::fs::read(path).ok()?;
-    if data.len() < 44 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+    let mut file = std::fs::File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if file_len < 44 {
         return None;
     }
-    let mut pos = 12usize;
+    let mut riff = [0u8; 12];
+    file.read_exact(&mut riff).ok()?;
+    if &riff[0..4] != b"RIFF" || &riff[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12u64;
     let mut byte_rate = 0u32;
     let mut data_size = 0u32;
-    while pos + 8 <= data.len() {
-        let id = &data[pos..pos + 4];
-        let size = u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]]);
+    let mut hdr = [0u8; 8];
+    while pos.saturating_add(8) <= file_len {
+        file.read_exact(&mut hdr).ok()?;
+        let id = &hdr[0..4];
+        let size = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
         let body = pos + 8;
-        if id == b"fmt " && body + 16 <= data.len() {
-            byte_rate = u32::from_le_bytes([
-                data[body + 8],
-                data[body + 9],
-                data[body + 10],
-                data[body + 11],
-            ]);
+        let padded = (size as u64).saturating_add((size as u64) & 1);
+        if id == b"fmt " && size >= 16 && body.saturating_add(16) <= file_len {
+            let mut fmt = [0u8; 16];
+            file.read_exact(&mut fmt).ok()?;
+            byte_rate = u32::from_le_bytes([fmt[8], fmt[9], fmt[10], fmt[11]]);
+            let skip = padded.saturating_sub(16);
+            if skip > 0 {
+                file.seek(SeekFrom::Current(i64::try_from(skip).ok()?)).ok()?;
+            }
         } else if id == b"data" {
             data_size = size;
             break;
+        } else if padded > 0 {
+            if body.saturating_add(padded) > file_len {
+                break;
+            }
+            file.seek(SeekFrom::Current(i64::try_from(padded).ok()?)).ok()?;
         }
-        pos = body.saturating_add(size as usize + (size as usize % 2));
+        pos = body.saturating_add(padded);
     }
     if byte_rate > 0 {
         Some(data_size as f64 / byte_rate as f64)
@@ -2052,5 +2069,36 @@ mod tests {
         assert_eq!(pre, vec!["-hwaccel", "cuda"]);
         assert_eq!(post, vec!["-q:v", "80"]);
         assert_eq!(extract_hwaccel_args("-hwaccel=vaapi -vf scale=1280:-1"), vec!["-hwaccel=vaapi"]);
+    }
+
+    #[test]
+    fn fast_wav_duration_streams_header_past_odd_junk_chunks() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = dir.path().join("sample.wav");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // placeholder size
+        bytes.extend_from_slice(b"WAVE");
+        // Odd-sized JUNK chunk (5 bytes + 1 pad byte)
+        bytes.extend_from_slice(b"JUNK");
+        bytes.extend_from_slice(&5u32.to_le_bytes());
+        bytes.extend_from_slice(b"12345\0");
+        // fmt chunk: 16 bytes with byte_rate = 32_000 (16 kHz mono 16-bit PCM)
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // channels
+        bytes.extend_from_slice(&16_000u32.to_le_bytes()); // sample rate
+        bytes.extend_from_slice(&32_000u32.to_le_bytes()); // byte rate
+        bytes.extend_from_slice(&2u16.to_le_bytes()); // block align
+        bytes.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        // data chunk: declare 80_000 bytes (2.5 seconds)
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&80_000u32.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 32]);
+        std::fs::write(&wav, &bytes).unwrap();
+
+        let dur = fast_wav_duration(&wav).expect("valid wav duration");
+        assert!((dur - 2.5).abs() < 1e-6, "got {dur}");
     }
 }

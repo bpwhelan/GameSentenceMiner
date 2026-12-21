@@ -746,3 +746,162 @@
     right: 9px;
   }
 }
+
+/* ---- Jiten Reader Highlighting ---- */
+.reading-jiten-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.reading-jiten-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.reading-jiten-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--gsm-warning);
+  flex-shrink: 0;
+}
+.reading-jiten-trigger.is-jiten-active .reading-jiten-dot {
+  background: var(--gsm-success);
+}
+.reading-jiten-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 280px;
+  max-width: min(280px, calc(100vw - 24px));
+  border: 1px solid var(--gsm-border-default, var(--gsm-border-subtle));
+  border-radius: 10px;
+  background: var(--gsm-surface-1);
+  color: var(--gsm-text-primary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.reading-jiten-header {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+}
+.reading-jiten-toggle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--gsm-text-primary);
+}
+.reading-jiten-toggle--master {
+  align-items: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+.reading-jiten-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--gsm-accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.reading-jiten-toggle--master input[type="checkbox"] {
+  margin-top: 0;
+}
+.reading-jiten-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.reading-jiten-toggle-copy small {
+  color: var(--gsm-text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.reading-jiten-options {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.reading-jiten-select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--gsm-text-primary);
+}
+.reading-jiten-select-row select {
+  min-width: 128px;
+  max-width: 156px;
+  height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--gsm-border-subtle);
+  border-radius: 6px;
+  background: var(--gsm-surface-0);
+  color: var(--gsm-text-primary);
+  font-size: 12px;
+}
+.reading-jiten-status {
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.reading-jiten-status.is-info {
+  background: color-mix(in srgb, var(--gsm-accent-soft) 75%, transparent);
+  color: var(--gsm-accent-text);
+}
+.reading-jiten-status.is-warning {
+  background: color-mix(in srgb, var(--gsm-warning) 16%, transparent);
+  color: var(--gsm-text-primary);
+  border: 1px solid color-mix(in srgb, var(--gsm-warning) 42%, transparent);
+}
+.reading-jiten-footer {
+  padding-top: 8px;
+  border-top: 1px solid var(--gsm-border-subtle);
+}
+.reading-jiten-settings-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px !important;
+  border: 1px solid var(--gsm-border-subtle) !important;
+  background: var(--gsm-surface-0) !important;
+  color: var(--gsm-text-primary) !important;
+  font-weight: 500;
+}
+.reading-jiten-settings-btn:hover:not(:disabled) {
+  background: var(--gsm-surface-hover, var(--gsm-surface-2)) !important;
+  border-color: var(--gsm-accent-border) !important;
+}
+
+.reading-pane .reading-text .jiten-word {
+  margin-inline: 0;
+}
+.reading-pane[data-jiten-active="true"] .reading-text {
+  line-height: 1.72;
+}
+.reading-pane[data-jiten-furigana="off"] .reading-text {
+  line-height: 1.44;
+}
+.reading-pane[data-jiten-furigana="off"] .jiten-word rt.jiten-furi {
+  display: none !important;
+}
+.reading-pane[data-jiten-furigana="hover"] .jiten-word rt.jiten-furi {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.reading-pane[data-jiten-furigana="hover"] .jiten-word:hover rt.jiten-furi {
+  opacity: 1;
+}

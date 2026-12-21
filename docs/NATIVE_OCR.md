@@ -198,7 +198,7 @@ downloaded service account key as `~/.config/google_vision.json` or as
 recognition or stability passes that referenced a retired engine use ScreenAI.
 
 On Windows x64, Linux x64 and macOS (Intel and Apple Silicon), selecting
-ScreenAI uses a bundled [MacPopup-based worker](../native/gsm-overlay/screenai-worker/UPSTREAM.md)
+ScreenAI uses a bundled pure-Rust [MacPopup-based worker](../native/gsm-screenai/UPSTREAM.md)
 with the existing Chrome ScreenAI models. It shares one process across capture
 passes and unloads when idle. A missing worker, incompatible models, a crash or
 a timeout send the current image to the original component's `PerformOCR` API

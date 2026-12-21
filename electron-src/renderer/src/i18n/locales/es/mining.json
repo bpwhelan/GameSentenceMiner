@@ -281,7 +281,8 @@
     "ai_api_key": "Clave API",
     "advanced_localhost_bind_address": "Dirección de enlace local",
     "experimental_enable_tokenization": "Activar tokenización",
-    "general_native_language": "Idioma nativo"
+    "general_native_language": "Idioma nativo",
+    "obs_fps_mode": "Modo de FPS de grabación"
   },
   "resetSources": "Restablecer fuentes",
   "feed": "Flujo de texto",
@@ -390,7 +391,10 @@
     "locked": "Las capturas animadas del perfil activo requieren que OBS grabe a {min} FPS o más.",
     "low": "Experimental: menos de 10 FPS puede afectar la sincronización y claridad del OCR y omitir líneas cortas.",
     "high": "Aviso de FPS altos: más de 30 FPS suele desperdiciar recursos salvo que también grabes partidas para crear contenido.",
-    "recommended": "Rango recomendado para captura exclusiva de GSM: 10–30 FPS (predeterminado: 15)."
+    "recommended": "Rango recomendado para captura exclusiva de GSM: 10–30 FPS (predeterminado: 15).",
+    "autoStatic": "Automático: grabando a {fps} FPS para capturas estáticas (velocidad estable mínima para OCR, detección de bandas negras y guardado de repeticiones).",
+    "autoAnimated": "Automático: grabando a {fps} FPS para coincidir con las capturas animadas.",
+    "autoVideo": "Automático: grabando a {fps} FPS para coincidir con los ajustes de clips de vídeo."
   },
   "promptBuilder": {
     "open": "Constructor de plantillas de prompt",
@@ -546,10 +550,19 @@
       "small": "Pequeño",
       "core": "Básico",
       "full": "Completo"
+    },
+    "captureFpsMode": {
+      "auto": "Automático (según capturas animadas)",
+      "custom": "Personalizado"
     }
   },
   "placeholders": {
     "zaiApiKey": "Pega la clave desde Z.ai -> API Keys",
     "linuxTargetProcess": "eldenring.exe (Proton) o nombre del binario nativo"
+  },
+  "captureScope": {
+    "label": "Ajustes de captura y OBS",
+    "global": "Global (todos los perfiles)",
+    "profile": "Por perfil"
   }
 }

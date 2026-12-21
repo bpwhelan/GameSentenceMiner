@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from '../i18n';
 import { invokeIpc, onIpc } from '../lib/ipc';
+import { startVisiblePolling } from '../lib/visiblePolling';
 import './OcrAreaSelector.css';
 
 type Point = [number, number];
@@ -193,8 +194,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     }, [host, report]);
     useEffect(() => {
         if (host || !frame || !autoRefresh) return;
-        const timer = window.setInterval(() => void refresh(false), 1000);
-        return () => window.clearInterval(timer);
+        return startVisiblePolling(() => refresh(false), 1000, 'refresh', false);
     }, [autoRefresh, frame, refresh, host]);
 
     const liveSave = useCallback(() => {

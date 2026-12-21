@@ -143,4 +143,29 @@ describe("shared tooltips", () => {
     expect(parseFloat(tooltip.style.left) + 300).toBeLessThanOrEqual(window.innerWidth - 8);
     expect(parseFloat(tooltip.style.top) + 120).toBeLessThanOrEqual(window.innerHeight - 8);
   });
+
+  it("never observes document.body with subtree:true and disconnects when idle", async () => {
+    const observeSpy = vi.spyOn(MutationObserver.prototype, "observe");
+    const disconnectSpy = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const wrapper = document.createElement("div");
+    const inner = document.createElement("button");
+    inner.dataset.tip = "Transient help";
+    wrapper.appendChild(inner);
+    container.appendChild(wrapper);
+
+    expect(observeSpy).not.toHaveBeenCalled();
+
+    await hover(inner);
+    expect(observeSpy).toHaveBeenCalled();
+    for (const [, options] of observeSpy.mock.calls) {
+      expect(options?.subtree).not.toBe(true);
+    }
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Transient help");
+
+    // Removing an ancestor still dismisses the active tooltip and disconnects.
+    disconnectSpy.mockClear();
+    await act(async () => wrapper.remove());
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(disconnectSpy).toHaveBeenCalled();
+  });
 });

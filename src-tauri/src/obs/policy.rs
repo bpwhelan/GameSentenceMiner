@@ -18,12 +18,6 @@ impl Settings {
 
     pub(super) fn from_profile(profile: &Value) -> Self {
         let obs = &profile["obs"];
-        let fps = obs["recording_fps"].as_u64().unwrap_or(15).clamp(1, 120) as u32;
-        let screenshot = &profile["screenshot"];
-        let animated = screenshot["animated_settings"]["fps"]
-            .as_u64()
-            .unwrap_or(fps.into())
-            .clamp(1, 120) as u32;
         Self {
             automatic: obs["automatically_manage_replay_buffer"] != false,
             disabled: obs["disable_recording"] == true,
@@ -31,11 +25,7 @@ impl Settings {
             capture_magpie: obs["capture_magpie_output"] == true,
             enable_replay: obs["replay_buffer_enabled"] != false,
             mute_desktop: obs["disable_desktop_audio_on_connect"] == true,
-            fps: if screenshot["animated"] == true {
-                fps.max(animated)
-            } else {
-                fps
-            },
+            fps: gsm_settings::mining_scopes::effective_obs_fps(profile),
             seconds: obs["replay_buffer_duration_seconds"]
                 .as_u64()
                 .unwrap_or(300)
@@ -519,6 +509,34 @@ impl Obs {
 mod tests {
     use super::*;
 
+    #[test]
+    fn obs_policy_resolves_auto_and_custom_fps_modes() {
+        assert_eq!(Settings::from_profile(&json!({})).fps, 5);
+        assert_eq!(
+            Settings::from_profile(&json!({
+                "obs": {"fps_mode": "auto", "recording_fps": 30},
+                "screenshot": {"animated": true, "animated_settings": {"fps": 24}}
+            }))
+            .fps,
+            24
+        );
+        assert_eq!(
+            Settings::from_profile(&json!({
+                "obs": {"fps_mode": "custom", "recording_fps": 2},
+                "screenshot": {"animated": false, "animated_settings": {"fps": 24}}
+            }))
+            .fps,
+            2
+        );
+        assert_eq!(
+            Settings::from_profile(&json!({
+                "obs": {"fps_mode": "custom", "recording_fps": 8},
+                "screenshot": {"animated": true, "animated_settings": {"fps": 20}}
+            }))
+            .fps,
+            20
+        );
+    }
     #[test]
     fn magpie_capture_is_opt_in_for_all_screenshot_backends() {
         assert!(!Settings::from_profile(&json!({})).capture_magpie);

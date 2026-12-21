@@ -179,7 +179,10 @@ unsafe fn open_process_loopback(target_pid: u32) -> Result<Opened> {
     client
         .Initialize(
             AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+            AUDCLNT_STREAMFLAGS_LOOPBACK
+                | AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+                | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
             BUFFER_100NS,
             0,
             &format,
@@ -228,7 +231,8 @@ impl Opened {
                 }
                 let (mut data, mut frames, mut flags, mut qpc) = (std::ptr::null_mut(), 0u32, 0u32, 0u64);
                 unsafe { self.capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc)) }.map_err(native)?;
-                let wall = stamp(qpc, frames, self.rate, frequency);
+                let timestamp_error = flags & (AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32) != 0;
+                let wall = stamp(if timestamp_error { 0 } else { qpc }, frames, self.rate, frequency);
                 let silent = flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) != 0 || data.is_null();
                 let bytes: &[u8] = if silent { &[] } else { unsafe { std::slice::from_raw_parts(data, frames as usize * block) } };
                 let (channels, format) = (self.channels, self.format);

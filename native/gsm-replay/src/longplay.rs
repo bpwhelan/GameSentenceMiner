@@ -1,14 +1,17 @@
 //! Optional full-session archive, independent of the bounded replay history.
-//! Spool files survive interruption and are removed only after a successful mux.
+//! Closed GOPs append sequentially to a single video stream file; spool files
+//! survive interruption and are removed only after a successful mux.
 
+use crate::audio_stream::AudioStream;
 use crate::replay::{
-    error, hidden_command, pin_segment, read_segments, video_packet_timing, wait_child_cancel,
+    error, hidden_command, video_packet_timing, wait_child_cancel, write_padded_ts,
 };
+use crate::ring::{write_gop_body, VideoFormat, VideoRing};
 use crate::session::SavedReplay;
 use kimochi_capture::audio::AudioRing;
 use kimochi_capture::Result;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -29,13 +32,20 @@ pub struct ArchiveInfo {
     pub ready: bool,
     #[serde(default)]
     pub video_seconds: f64,
+    #[serde(default)]
+    pub video_file: Option<String>,
+    #[serde(default)]
+    pub video_bytes: u64,
 }
 
 pub struct Archive {
     pub info: ArchiveInfo,
     audio: BufWriter<File>,
-    playlist: BufWriter<File>,
+    video: Option<BufWriter<File>>,
+    stream: AudioStream,
     samples: u64,
+    last_gop_id: Option<u64>,
+    video_bytes: u64,
     video_end: f64,
 }
 
@@ -59,9 +69,6 @@ impl Archive {
         let audio = BufWriter::new(
             File::create(directory.join("audio.pcm")).map_err(|e| error("longplay", e))?,
         );
-        let playlist = BufWriter::new(
-            File::create(directory.join("replay.txt")).map_err(|e| error("longplay", e))?,
-        );
         Ok(Self {
             info: ArchiveInfo {
                 capture_cropped,
@@ -72,42 +79,62 @@ impl Archive {
                 end_ms: None,
                 ready: false,
                 video_seconds: 0.0,
+                video_file: None,
+                video_bytes: 0,
             },
             audio,
-            playlist,
+            video: None,
+            stream: AudioStream::new(RATE, 1),
             samples: 0,
+            last_gop_id: None,
+            video_bytes: 0,
             video_end: 0.0,
         })
     }
 
-    pub fn checkpoint(
+    pub(crate) fn checkpoint(
         &mut self,
-        spool: &Path,
+        video_ring: &VideoRing,
         ring: &AudioRing,
         start_ms: f64,
         duration: f64,
         finalizing: bool,
     ) -> Result<()> {
-        for segment in read_segments(spool)? {
-            if segment.end <= self.video_end + 0.0001 {
+        let format = video_ring.format();
+        let new_gops = video_ring.closed_gops_after(self.last_gop_id)?;
+        for gop in new_gops {
+            if gop.end <= self.video_end + 0.0001 {
+                self.last_gop_id = Some(gop.id);
                 continue;
             }
-            if segment.start > self.video_end + 0.001 {
+            if gop.start > self.video_end + 0.001 {
                 return Err(error(
                     "longplay",
                     "Recording archive is missing a video segment",
                 ));
             }
-            let target = self.info.directory.join(&segment.name);
-            pin_segment(&spool.join(&segment.name), &target).map_err(|e| error("longplay", e))?;
-            writeln!(
-                self.playlist,
-                "file '{}'\nduration {:.9}",
-                segment.name,
-                segment.end - segment.start
-            )
-            .map_err(|e| error("longplay", e))?;
-            self.video_end = segment.end;
+            if self.video.is_none() {
+                let name = format!("video.{}", format.extension());
+                let mut writer = BufWriter::new(
+                    File::create(self.info.directory.join(&name))
+                        .map_err(|e| error("longplay", e))?,
+                );
+                if let VideoFormat::Ivf { header } = format {
+                    writer.write_all(&header).map_err(|e| error("longplay", e))?;
+                    self.video_bytes = 32;
+                }
+                self.info.video_file = Some(name);
+                self.video = Some(writer);
+            }
+            let writer = self.video.as_mut().unwrap();
+            let written =
+                write_gop_body(format, &gop, writer).map_err(|e| error("longplay", e))?;
+            self.video_bytes = self.video_bytes.saturating_add(written);
+            self.video_end = gop.end;
+            self.last_gop_id = Some(gop.id);
+        }
+        if let Some(video) = self.video.as_mut() {
+            video.flush().map_err(|e| error("longplay", e))?;
         }
         // Allow delayed device packets to arrive before committing silence.
         let end_samples = ((if finalizing {
@@ -116,37 +143,34 @@ impl Archive {
             (duration - 0.5).max(0.0)
         }) * RATE as f64)
             .round() as u64;
-        let begin = start_ms + self.samples as f64 * 1000.0 / RATE as f64;
-        let end = start_ms + end_samples as f64 * 1000.0 / RATE as f64;
-        let clip = ring.snapshot(begin, end);
-        for index in self.samples..end_samples {
-            let time = start_ms + index as f64 * 1000.0 / RATE as f64;
-            let value = clip
-                .as_ref()
-                .map(|clip| {
-                    let offset = (time - clip.start_ms) * clip.sample_rate as f64 / 1000.0;
-                    if offset < 0.0 {
-                        return 0.0;
-                    }
-                    let i = offset.floor() as usize;
-                    let left = clip.samples.get(i).copied().unwrap_or(0.0);
-                    let right = clip.samples.get(i + 1).copied().unwrap_or(left);
-                    left + (right - left) * offset.fract() as f32
-                })
-                .unwrap_or(0.0);
-            self.audio
-                .write_all(&((value.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes())
-                .map_err(|e| error("longplay", e))?;
+        let want = end_samples.saturating_sub(self.samples) as usize;
+        if want > 0 {
+            let mut pcm = Vec::with_capacity(want);
+            let got = if !finalizing
+                && ring.is_empty()
+                && duration - self.samples as f64 / RATE as f64 > 2.0
+            {
+                let commit_end = ((duration - 2.0).max(0.0) * RATE as f64).round() as u64;
+                let zeros = commit_end.saturating_sub(self.samples) as usize;
+                pcm.resize(zeros, 0.0);
+                zeros
+            } else {
+                self.stream
+                    .read(ring, start_ms, self.samples, want, finalizing, &mut pcm)
+            };
+            for &value in &pcm[..got] {
+                self.audio
+                    .write_all(&((value.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes())
+                    .map_err(|e| error("longplay", e))?;
+            }
+            self.samples += got as u64;
         }
-        self.samples = end_samples;
-        self.audio
-            .flush()
-            .and_then(|_| self.playlist.flush())
-            .map_err(|e| error("longplay", e))?;
+        self.audio.flush().map_err(|e| error("longplay", e))?;
         self.info.start_ms = Some(start_ms);
         self.info.end_ms = Some(start_ms + duration * 1000.0);
         self.info.ready = finalizing && self.video_end >= duration - 0.001 && duration > 0.0;
         self.info.video_seconds = self.video_end;
+        self.info.video_bytes = self.video_bytes;
         let manifest = self.info.directory.join("manifest.json");
         let temporary = manifest.with_extension("tmp");
         fs::write(
@@ -202,8 +226,8 @@ pub fn finish_archive(
         .end_ms
         .ok_or_else(|| error("longplay", "Missing end time"))?;
     if !info.ready {
-        // An interrupted encoder may have a partial last segment. Only the
-        // completed, linked segments recorded in the checkpoint are recoverable.
+        // An interrupted encoder may have a partial last write. Only the
+        // completed GOPs committed in the checkpoint are recoverable.
         if !info.video_seconds.is_finite() || info.video_seconds <= 0.0 {
             return Err(error(
                 "longplay",
@@ -216,6 +240,36 @@ pub fn finish_archive(
     if !duration.is_finite() || duration <= 0.0 {
         return Err(error("longplay", "Invalid recording duration"));
     }
+    if let Some(video_name) = info.video_file.as_deref() {
+        if !matches!(video_name, "video.ivf" | "video.ts") {
+            return Err(error("longplay", "Unsafe archive video filename"));
+        }
+        let video_path = directory.join(video_name);
+        if !info.ready && info.video_bytes > 0 {
+            let meta = fs::metadata(&video_path).map_err(|e| error("longplay", e))?;
+            if meta.len() > info.video_bytes {
+                OpenOptions::new()
+                    .write(true)
+                    .open(&video_path)
+                    .and_then(|file| file.set_len(info.video_bytes))
+                    .map_err(|e| error("longplay", e))?;
+            }
+        }
+        if video_name == "video.ts" {
+            let len = fs::metadata(&video_path)
+                .map_err(|e| error("longplay", e))?
+                .len();
+            if len < 4096 {
+                let bytes = fs::read(&video_path).map_err(|e| error("longplay", e))?;
+                write_padded_ts(&video_path, &bytes).map_err(|e| error("longplay", e))?;
+            }
+        }
+        fs::write(
+            directory.join("replay.txt"),
+            format!("file '{video_name}'\nduration {duration:.9}\n"),
+        )
+        .map_err(|e| error("longplay", e))?;
+    }
     let output = tempfile::Builder::new()
         .prefix(".gsm-longplay-export-")
         .suffix(".partial")
@@ -223,46 +277,44 @@ pub fn finish_archive(
         .map_err(|e| error("longplay", e))?;
     let log = File::create(directory.join("export.log")).map_err(|e| error("longplay", e))?;
     let mut command = hidden_command(ffmpeg);
-    command
-        .current_dir(directory)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "1",
-            "-i",
-            "replay.txt",
-            "-f",
-            "s16le",
-            "-ar",
-            "48000",
-            "-ac",
-            "1",
-            "-i",
-            "audio.pcm",
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0",
-            "-c:v",
-            "copy",
-            "-bsf:v",
-            &video_packet_timing(duration),
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-af",
-            &format!("apad,{}", crate::PLAYBACK_AUDIO_FILTER),
-            "-t",
-            &duration.to_string(),
-        ]);
-    let mut child = crate::replay::mp4_output(&mut command, info.capture_cropped)
+    command.current_dir(directory).args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "1",
+        "-i",
+        "replay.txt",
+        "-f",
+        "s16le",
+        "-ar",
+        "48000",
+        "-ac",
+        "1",
+        "-i",
+        "audio.pcm",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "copy",
+        "-bsf:v",
+        &video_packet_timing(duration),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-af",
+        &format!("apad,{}", crate::PLAYBACK_AUDIO_FILTER),
+        "-t",
+        &duration.to_string(),
+    ]);
+    let mut child = crate::replay::mp4_output(&mut command, info.capture_cropped, true)
         .arg(output.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())

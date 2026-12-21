@@ -202,6 +202,7 @@ pub(super) fn resize_tensor(
             }
         }
     }
+    gsm_ort::ensure_initialized().map_err(anyhow::Error::msg)?;
     Ok(Tensor::from_array((
         [1usize, 3, height as usize, width as usize],
         data.into_boxed_slice(),

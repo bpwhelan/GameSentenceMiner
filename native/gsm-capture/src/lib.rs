@@ -113,6 +113,11 @@ use std::sync::Arc;
 
 pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
     use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+    }
 
     if scale >= 1. || image.as_bytes().is_empty() {
         return image;
@@ -124,10 +129,8 @@ pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
         .use_alpha(false);
-    if Resizer::new()
-        .resize(&image, &mut scaled, &options)
-        .is_err()
-    {
+    let resized = RESIZER.with(|resizer| resizer.borrow_mut().resize(&image, &mut scaled, &options));
+    if resized.is_err() {
         return image.resize_exact(width, height, image::imageops::FilterType::Triangle);
     }
     scaled
@@ -257,19 +260,25 @@ pub fn capture_shared(
             return Ok((Arc::new(image), bounds, capture));
         }
     }
-    let monitor = monitor(config)?;
-    let err = |e: xcap::XCapError| e.to_string();
-    let bounds = [
-        monitor.x().map_err(err)? as f64,
-        monitor.y().map_err(err)? as f64,
-        monitor.width().map_err(err)? as f64,
-        monitor.height().map_err(err)? as f64,
-    ];
+    #[cfg(windows)]
+    let bounds = monitor_projection(config)?;
+    #[cfg(not(windows))]
+    let (monitor, bounds) = {
+        let monitor = monitor(config)?;
+        let err = |e: xcap::XCapError| e.to_string();
+        let bounds = [
+            monitor.x().map_err(err)? as f64,
+            monitor.y().map_err(err)? as f64,
+            monitor.width().map_err(err)? as f64,
+            monitor.height().map_err(err)? as f64,
+        ];
+        (monitor, bounds)
+    };
     let (image, capture) = if background || config["target_id"].is_null() {
         #[cfg(windows)]
         let image = state.monitor(bounds)?;
         #[cfg(not(windows))]
-        let image = Arc::new(monitor.capture_image().map_err(err)?);
+        let image = Arc::new(monitor.capture_image().map_err(|e| e.to_string())?);
         (image, bounds)
     } else {
         let id = config["target_id"]
@@ -281,6 +290,7 @@ pub fn capture_shared(
         }
         #[cfg(not(windows))]
         {
+            let err = |e: xcap::XCapError| e.to_string();
             let window = xcap::Window::all()
                 .map_err(err)?
                 .into_iter()

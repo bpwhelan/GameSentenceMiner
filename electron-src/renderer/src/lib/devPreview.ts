@@ -332,6 +332,79 @@ export function installDevPreviewBridge(): void {
   const bridge: IpcBridge = {
     invoke: async <T>(channel: string, ...args: unknown[]) => {
       if (channel === "ocr.get-ocr-config") return ocrConfig as T;
+      if (channel === "ocr.get-recent-logs") return [] as T;
+      if (channel === "ocr.get-telemetry") {
+        const running = previewMode !== null;
+        return {
+          running,
+          paused: previewPaused,
+          mode: previewMode ?? "auto",
+          twoPass: true,
+          autoActivity: running && !previewPaused ? "watching" : null,
+          intervalMs: 500,
+          overBudget: false,
+          firstEngine: "screenai",
+          secondEngine: "screenai",
+          lastEngine: running ? "screenai" : null,
+          lastOutcome: running ? "delivered" : null,
+          lastFrameSize: running ? [1920, 1080] : null,
+          lastCropSize: running ? [1240, 240] : null,
+          lastScanAtMs: running ? Date.now() : null,
+          sampleCount: running ? 8 : 0,
+          timings: {
+            lastScanMs: running ? 38.4 : null,
+            avgScanMs: running ? 41.2 : null,
+            lastCaptureMs: running ? 2.1 : null,
+            avgCaptureMs: running ? 2.4 : null,
+            lastFirstPassMs: running ? 36.3 : null,
+            avgFirstPassMs: running ? 38.8 : null,
+            lastSecondPassMs: null,
+            avgSecondPassMs: null,
+            lastOcrMs: running ? 36.3 : null,
+            avgOcrMs: running ? 38.8 : null,
+          },
+          activity: {
+            activeDutyPercent: running && !previewPaused ? 8.2 : 0,
+            scansPerSec: running && !previewPaused ? 2.0 : 0,
+            inferencesPerSec: running && !previewPaused ? 0.5 : 0,
+            capturedFrames: running ? 48 : 0,
+            unchangedFrames: running ? 36 : 0,
+            unchangedSkipPercent: running ? 75.0 : null,
+            inferenceCalls: running ? 12 : 0,
+            deliveredResults: running ? 6 : 0,
+            skippedDuplicates: 0,
+            skippedBlackHole: 0,
+          },
+          resources: {
+            cpuPercent: running && !previewPaused ? 2.1 : 0.2,
+            ocrWorkerCpuPercent: running && !previewPaused ? 1.8 : 0,
+            hostCpuPercent: running && !previewPaused ? 0.4 : 0.2,
+            screenaiCpuPercent: running && !previewPaused ? 1.7 : null,
+            hostRamBytes: 112 * 2 ** 20,
+            screenaiRamBytes: running ? 136 * 2 ** 20 : null,
+            totalRamBytes: (running ? 248 : 112) * 2 ** 20,
+            ocrModelsRamBytes: running ? 136 * 2 ** 20 : null,
+            ocrModelsFileBytes: running ? 42 * 2 ** 20 : 0,
+            logicalCores: 16,
+            models: running
+              ? [
+                  {
+                    id: "screenai_worker",
+                    category: "ocr",
+                    name: "ScreenAI",
+                    detail: "Rust · TFLite worker",
+                    instances: 1,
+                    fileBytes: 42 * 2 ** 20,
+                    estimatedRamBytes: 136 * 2 ** 20,
+                    idleSeconds: 1,
+                    unloadsOnIdle: true,
+                    storage: "ram",
+                  },
+                ]
+              : [],
+          },
+        } as T;
+      }
       if (channel === "ocr.open-quick-capture") {
         if (!quickCaptureWindow || quickCaptureWindow.closed) {
           const url = new URL(window.location.href);

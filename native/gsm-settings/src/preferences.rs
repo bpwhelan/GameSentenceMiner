@@ -1,6 +1,6 @@
 //! Desktop preferences retain electron/config.json. Defaults are a read view;
 //! opening an old installation never rewrites or prunes its saved document.
-use crate::{read_object, with_lock, write_atomic, Result};
+use crate::{read_object, read_object_cached, with_lock, write_atomic, Result};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 #[derive(Clone)]
@@ -14,11 +14,11 @@ impl Preferences {
         }
     }
     pub fn snapshot(&self) -> Result<Value> {
-        read_object(&self.file)
+        Ok((*read_object_cached(&self.file)?).clone())
     }
     pub fn get(&self, key: &str) -> Result<Option<Value>> {
-        let document = self.snapshot()?;
-        let mut current = &document;
+        let document = read_object_cached(&self.file)?;
+        let mut current = &*document;
         for part in components(key)? {
             let Some(next) = current.get(&part) else {
                 return Ok(None);
@@ -34,7 +34,7 @@ impl Preferences {
             .map(|(key, value)| Ok((components(key)?, value)))
             .collect::<Result<_>>()?;
         with_lock(&self.file, || {
-            let mut document = self.snapshot()?;
+            let mut document = read_object(&self.file)?;
             for (parts, value) in parsed {
                 insert(&mut document, &parts, value.clone())?;
             }
@@ -45,7 +45,7 @@ impl Preferences {
     pub fn delete(&self, key: &str) -> Result<()> {
         let parts = components(key)?;
         with_lock(&self.file, || {
-            let mut document = self.snapshot()?;
+            let mut document = read_object(&self.file)?;
             let mut current = &mut document;
             for part in &parts[..parts.len() - 1] {
                 let Some(next) = current.get_mut(part) else {

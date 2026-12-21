@@ -43,6 +43,7 @@ pub(crate) const NATIVE_ENGINES: &[&str] = &[
 const MAX_AREA_BACKUPS: usize = 10;
 const CONTEXT_HEARTBEAT_INTERVAL: Duration = Duration::from_millis(1500);
 const MAX_DELIVERY_QUEUE: usize = 16;
+const MAX_RECENT_OCR_LOGS: usize = 60;
 
 static OCR_FILE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -107,12 +108,28 @@ struct OcrState {
     active: Option<ActiveSession>,
     delivery_queue: VecDeque<(String, String, Value)>,
     delivery_worker_active: bool,
+    recent_logs: VecDeque<String>,
 }
 
 #[derive(Default)]
 pub struct OcrCoordinator(Arc<Mutex<OcrState>>);
 
 impl OcrCoordinator {
+    pub fn recent_logs(&self) -> Vec<String> {
+        self.0.lock().unwrap().recent_logs.iter().cloned().collect()
+    }
+
+    fn record_log(&self, line: String) {
+        let mut state = self.0.lock().unwrap();
+        if state.recent_logs.len() >= MAX_RECENT_OCR_LOGS {
+            state.recent_logs.pop_front();
+        }
+        state.recent_logs.push_back(line);
+    }
+
+    fn clear_logs(&self) {
+        self.0.lock().unwrap().recent_logs.clear();
+    }
     pub fn is_running(&self) -> bool {
         let state = self.0.lock().unwrap();
         state.active.is_some()
@@ -779,16 +796,39 @@ async fn start_native_ocr(
             quick_capture::notify(app);
             emit_to_desktop_windows(app, "ocr-ipc-started", &[]);
             let scene = config["scene"].as_str().unwrap_or("");
+            let first_engine = config["settings"]["ocr1"].as_str().unwrap_or("");
             let engine = config["settings"]["ocr2"]
                 .as_str()
                 .filter(|s| !s.is_empty())
-                .or_else(|| config["settings"]["ocr1"].as_str())
-                .unwrap_or("");
-            crate::activity_feed::ocr_started(app, mode.as_str(), engine, scene);
-            let msg = if scene.is_empty() {
-                "Started native Rust OCR session.".to_owned()
+                .unwrap_or(first_engine);
+            let two_pass = mode == OcrRunMode::Auto
+                && config["settings"]["twoPassOCR"].as_bool().unwrap_or(true);
+            let scan_rate = config["settings"]["scanRate"].as_f64().unwrap_or(0.5);
+            let engine_summary = if two_pass && !first_engine.is_empty() && first_engine != engine {
+                format!(
+                    "{} -> {}",
+                    crate::ocr::telemetry::engine_display_label(first_engine),
+                    crate::ocr::telemetry::engine_display_label(engine)
+                )
             } else {
-                format!("Started native Rust OCR session (scene: {scene}).")
+                crate::ocr::telemetry::engine_display_label(engine).to_owned()
+            };
+            crate::activity_feed::ocr_started(app, mode.as_str(), engine, scene);
+            coord.clear_logs();
+            let msg = if scene.is_empty() {
+                format!(
+                    "Started native Rust OCR session ({}, {}, {:.1}s).",
+                    mode.runtime_mode(),
+                    engine_summary,
+                    scan_rate
+                )
+            } else {
+                format!(
+                    "Started native Rust OCR session (scene: {scene}, {}, {}, {:.1}s).",
+                    mode.runtime_mode(),
+                    engine_summary,
+                    scan_rate
+                )
             };
             emit_ocr_log(app, "rust:ocr", &msg);
             crate::desktop_log::background(app, "ocr", &msg);
@@ -814,6 +854,36 @@ async fn start_native_ocr(
     }
 }
 
+fn file_stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some((meta.len(), modified))
+}
+
+#[derive(Clone, PartialEq)]
+struct HeartbeatStamp {
+    mode: OcrRunMode,
+    force_stable: bool,
+    context: Value,
+    input_url: Option<String>,
+    files: [Option<(u64, u128)>; 4],
+}
+
+fn ocr_config_file_stamps(base_dir: &Path, scene: &str) -> [Option<(u64, u128)>; 4] {
+    let (area_path, _) = ocr_config_paths(base_dir, scene);
+    [
+        file_stamp(&base_dir.join("electron/config.json")),
+        file_stamp(&area_path),
+        file_stamp(&replacements_path(base_dir)),
+        file_stamp(&base_dir.join("config.json")),
+    ]
+}
+
 fn spawn_context_heartbeat(
     app: tauri::AppHandle,
     generation: u64,
@@ -824,6 +894,7 @@ fn spawn_context_heartbeat(
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(CONTEXT_HEARTBEAT_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut last_stamp: Option<HeartbeatStamp> = None;
         loop {
             interval.tick().await;
             if stop_flag.load(Ordering::SeqCst) {
@@ -847,13 +918,100 @@ fn spawn_context_heartbeat(
             if stop_flag.load(Ordering::SeqCst) {
                 break;
             }
-            let mut ocr_config = read_ocr_config(&app);
-            if let Some(obj) = ocr_config.as_object_mut() {
-                obj.insert("force_stable".into(), json!(force_stable));
-            }
             let current_input_url = crate::input_server::url(&app).or_else(|| input_url.clone());
-            let next_config =
-                build_native_ocr_config(&app, &mode, &ocr_config, &context, &current_input_url).await;
+            let scene = context
+                .get("scene")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("Default")
+                .to_owned();
+            let base_dir = paths_for(&app).active;
+            let scene_for_stat = scene.clone();
+            let files = tokio::task::spawn_blocking(move || {
+                ocr_config_file_stamps(&base_dir, &scene_for_stat)
+            })
+            .await
+            .unwrap_or([None; 4]);
+            if stop_flag.load(Ordering::SeqCst) {
+                break;
+            }
+            let stamp = HeartbeatStamp {
+                mode: mode.clone(),
+                force_stable,
+                context: context.clone(),
+                input_url: current_input_url.clone(),
+                files,
+            };
+
+            if last_stamp.as_ref() == Some(&stamp) {
+                if let Some(ocr) = app.try_state::<Ocr>() {
+                    match ocr.command(json!({
+                        "action": "renew_lease",
+                        "session": session_id,
+                    })) {
+                        Ok(status) => publish_native_status(&app, &status, false),
+                        Err(_) => break,
+                    }
+                }
+                continue;
+            }
+
+            let app_for_build = app.clone();
+            let mode_for_build = mode.clone();
+            let context_for_build = context.clone();
+            let input_for_build = current_input_url.clone();
+            let Ok(next_config) = tokio::task::spawn_blocking(move || {
+                let mut ocr_config = read_ocr_config(&app_for_build);
+                if let Some(obj) = ocr_config.as_object_mut() {
+                    obj.insert("force_stable".into(), json!(force_stable));
+                }
+                let paths = paths_for(&app_for_build);
+                let scene = context_for_build
+                    .get("scene")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| "Default".to_owned());
+                let areas = read_scene_areas(&paths.active, &scene);
+                let mut settings = native_ocr_settings(&ocr_config);
+                if settings["ocr2"].as_str().is_none_or(str::is_empty) {
+                    settings["ocr2"] = settings["ocr1"].clone();
+                }
+                if mode_for_build != OcrRunMode::Auto {
+                    settings["ocr1"] = settings["ocr2"].clone();
+                }
+                let obs_startup = app_for_build
+                    .try_state::<Obs>()
+                    .and_then(|obs| obs.startup_config().ok())
+                    .unwrap_or_else(|| json!({}));
+                let replacements: Value = read_enabled_ocr_replacements_entries(&paths.active)
+                    .into_iter()
+                    .map(|(k, v)| json!([k, v]))
+                    .collect::<Vec<_>>()
+                    .into();
+                json!({
+                    "profile": paths.active.to_string_lossy(),
+                    "mode": mode_for_build.runtime_mode(),
+                    "screenshot_only": mode_for_build == OcrRunMode::SsOnly,
+                    "settings": settings,
+                    "input_url": input_for_build,
+                    "obs": obs_startup,
+                    "areas": areas,
+                    "replacements": replacements,
+                    "scene": scene,
+                    "source_name": context_for_build.get("source_name").cloned().unwrap_or(Value::Null),
+                    "target_id": context_for_build.get("target_id").cloned().unwrap_or(Value::Null),
+                    "target_pid": context_for_build["target_pid"],
+                    "capture_kind": context_for_build.get("capture_kind").cloned().unwrap_or(Value::Null),
+                    "capture_source": context_for_build.get("capture_source").cloned().unwrap_or(Value::Null),
+                    "process_path": context_for_build.get("process_path").cloned().unwrap_or(Value::Null),
+                    "available": context_for_build.get("available").and_then(Value::as_bool).unwrap_or(false),
+                })
+            })
+            .await
+            else {
+                break;
+            };
 
             if let Some(ocr) = app.try_state::<Ocr>() {
                 match ocr.command(json!({
@@ -862,6 +1020,7 @@ fn spawn_context_heartbeat(
                     "config": next_config,
                 })) {
                     Ok(status) => {
+                        last_stamp = Some(stamp);
                         if let Ok(mut s) = coord.0.try_lock() {
                             if let Some(active) = s.active.as_mut() {
                                 active.config = next_config;
@@ -903,6 +1062,11 @@ fn emit_ocr_log(app: &tauri::AppHandle, origin: &str, message: &str) {
     } else {
         crate::desktop_log::ensure_origin(origin, message)
     };
+    if message.trim() != "COMMAND_FINISHED" {
+        if let Some(coord) = app.try_state::<OcrCoordinator>() {
+            coord.record_log(payload.clone());
+        }
+    }
     emit_to_desktop_windows(app, "ocr-log", &[json!(payload)]);
 }
 
@@ -1047,6 +1211,20 @@ fn spawn_ocr_result_worker(app: tauri::AppHandle, shared: Arc<Mutex<OcrState>>) 
                     payload["ocr_engine"].as_str().unwrap_or(""),
                     payload["text"].as_str().unwrap_or(""),
                 );
+                let engine = crate::ocr::telemetry::engine_display_label(
+                    payload["ocr_engine"].as_str().unwrap_or(""),
+                );
+                if let Some(total_ms) = payload["metrics"]["total_ms"].as_f64() {
+                    let ocr_ms = payload["metrics"]["ocr_ms"].as_f64().unwrap_or(total_ms);
+                    let capture_ms = payload["metrics"]["capture_ms"].as_f64().unwrap_or(0.0);
+                    crate::desktop_log::background(
+                        &app,
+                        "ocr",
+                        format!(
+                            "OCR delivered via {engine} (total {total_ms:.0}ms, OCR {ocr_ms:.0}ms, capture {capture_ms:.0}ms)"
+                        ),
+                    );
+                }
             }
             let mut forwarded = payload;
             if excluded {
@@ -1158,6 +1336,11 @@ fn send_runtime_ocr_command(app: &tauri::AppHandle, action: &str, data: Value) {
                             "ocr-ipc-unpaused"
                         },
                         &[res],
+                    );
+                    emit_ocr_log(
+                        app,
+                        "rust:ocr",
+                        if paused { "OCR paused." } else { "OCR resumed." },
                     );
                     crate::activity_feed::ocr_pause_changed(app, paused);
                 }
@@ -1427,6 +1610,20 @@ pub async fn try_invoke(
             quick_capture::open(app, args.first().and_then(Value::as_str).unwrap_or("OCR")).await
         ),
         "ocr.get-cpu-info" => Some(Ok(json!(gsm_overlay::scheduling::cpu_topology_info()))),
+        "ocr.get-telemetry" => {
+            let snap = app
+                .try_state::<Ocr>()
+                .map(|ocr| ocr.telemetry())
+                .unwrap_or(Value::Null);
+            Some(Ok(snap))
+        }
+        "ocr.get-recent-logs" => {
+            let logs = app
+                .try_state::<OcrCoordinator>()
+                .map(|c| c.recent_logs())
+                .unwrap_or_default();
+            Some(Ok(json!(logs)))
+        }
         "ocr.get-running-state" => {
             let snap = app
                 .try_state::<OcrCoordinator>()
@@ -1872,5 +2069,22 @@ mod tests {
             scan_scene_engine_candidates(&cloud_without_oneocr, true),
             vec!["oneocr", "screenai"]
         );
+    }
+
+    #[test]
+    fn recent_logs_ring_buffer_is_bounded_and_clearable() {
+        let coord = OcrCoordinator::default();
+        for index in 0..(MAX_RECENT_OCR_LOGS + 10) {
+            coord.record_log(format!("[rust:ocr] line {index}"));
+        }
+        let logs = coord.recent_logs();
+        assert_eq!(logs.len(), MAX_RECENT_OCR_LOGS);
+        assert_eq!(logs.first().map(String::as_str), Some("[rust:ocr] line 10"));
+        assert_eq!(
+            logs.last().map(String::as_str),
+            Some(format!("[rust:ocr] line {}", MAX_RECENT_OCR_LOGS + 9).as_str())
+        );
+        coord.clear_logs();
+        assert!(coord.recent_logs().is_empty());
     }
 }

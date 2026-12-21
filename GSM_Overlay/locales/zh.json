@@ -507,6 +507,8 @@
       "plainTextShowsOnlyTheCurrentInstru": "纯文本模式仅显示当前指引，不显示边框和按钮，且鼠标点击直接穿透到游戏。请使用攻略快捷键或此处设置来控制进度。",
       "cardWithControls": "带控制按钮的卡片",
       "plainTextClickThrough": "纯文本（点击穿透）",
+      "showControlsOnHover": "悬停时显示控制按钮（纯文本）",
+      "whenUsingPlainTextHoveringOverTheG": "使用纯文本外观时，将鼠标悬停在攻略上会显示紧凑的“返回”“下一步”和“隐藏”按钮，而无需显示完整卡片。",
       "followGameWindow": "跟随游戏窗口",
       "anchorTheGuideInsideTheDetectedGam": "当可获取到游戏窗口边界时，将攻略锚定在游戏窗口内。关闭此项可将其固定在悬浮窗显示器上。",
       "guidePosition": "攻略位置",

@@ -110,7 +110,7 @@
 	import { describeSavedClips, fetchSavedClips, getGSMEndpoint, trashSavedClips } from '../gsm';
 
 	export let selectedLineIds: string[];
-	export let settingsElement: SVGElement;
+	export let settingsElement: HTMLElement | SVGElement;
 	export let pipAvailable: boolean;
 
 	export async function handleReset(linesOnly: boolean) {
@@ -290,8 +290,7 @@
 
 		if (
 			!$showSpinner$ &&
-			target !== settingsElement &&
-			target.parentElement !== settingsElement &&
+			!(target instanceof Node && settingsElement?.contains(target)) &&
 			target !== dataFileInput &&
 			target !== settingsFileInput &&
 			target !== presetFileInput &&

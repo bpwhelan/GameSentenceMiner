@@ -41,6 +41,7 @@ fn helper_group(name: &str) -> Option<Group> {
         "gsm-windows-audio-capture.exe"
         | "gsm-windows-speech-recognition.exe"
         | "gsm-windows-speech-recognition-sapi.exe"
+        | "gsm-screenai.exe"
         | "oneshotocr.exe" => Some(Group::Capture),
         _ => None,
     }

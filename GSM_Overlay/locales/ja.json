@@ -507,6 +507,8 @@
       "plainTextShowsOnlyTheCurrentInstru": "プレーンテキストでは枠やボタンなしで現在の指示のみを表示し、クリックはゲームに透過されます。操作にはガイドホットキーまたはこの設定を使用してください。",
       "cardWithControls": "操作ボタン付きカード",
       "plainTextClickThrough": "プレーンテキスト（クリック透過）",
+      "showControlsOnHover": "ホバー時に操作ボタンを表示（プレーンテキスト）",
+      "whenUsingPlainTextHoveringOverTheG": "プレーンテキスト外観を使用中、ガイドにカーソルを合わせると、カード全体を表示せずにコンパクトな「戻る」「次へ」「非表示」ボタンを表示します。",
       "followGameWindow": "ゲームウィンドウに追従",
       "anchorTheGuideInsideTheDetectedGam": "検出されたゲームウィンドウの座標が利用できるとき、ガイドをその内側に固定します。オフにするとオーバーレイモニターに固定されます。",
       "guidePosition": "ガイドの表示位置",

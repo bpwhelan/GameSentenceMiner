@@ -1,0 +1,14 @@
+[package]
+name = "gsm-ort"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "api-24", "load-dynamic"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -281,7 +281,8 @@
     "ai_api_key": "API 키",
     "advanced_localhost_bind_address": "로컬 바인딩 주소",
     "experimental_enable_tokenization": "토큰화 활성화",
-    "general_native_language": "모국어"
+    "general_native_language": "모국어",
+    "obs_fps_mode": "녹화 FPS 모드"
   },
   "resetSources": "소스 초기화",
   "feed": "텍스트 피드",
@@ -390,7 +391,10 @@
     "locked": "활성 프로필의 애니메이션 스크린샷을 사용하려면 OBS 녹화 속도가 {min} FPS 이상이어야 합니다.",
     "low": "실험적 설정: 10 FPS 미만에서는 OCR 타이밍이나 선명도가 저하되고 짧은 대사를 놓칠 수 있습니다.",
     "high": "높은 FPS 경고: 콘텐츠 제작용 게임플레이 녹화가 아니라면 30 FPS 초과는 대체로 리소스를 낭비합니다.",
-    "recommended": "GSM 캡처 전용 권장 범위: 10–30 FPS (기본값: 15)."
+    "recommended": "GSM 캡처 전용 권장 범위: 10–30 FPS (기본값: 15).",
+    "autoStatic": "자동: 정지 스크린샷을 위해 {fps} FPS로 녹화합니다 (OCR, 검은 여백 감지, 리플레이 저장이 안정적인 최저 속도).",
+    "autoAnimated": "자동: 애니메이션 스크린샷 설정에 맞춰 {fps} FPS로 녹화합니다.",
+    "autoVideo": "자동: 동영상 클립 설정에 맞춰 {fps} FPS로 녹화합니다."
   },
   "promptBuilder": {
     "open": "프롬프트 템플릿 빌더",
@@ -546,10 +550,19 @@
       "small": "소형 (Small)",
       "core": "핵심 (Core)",
       "full": "전체 (Full)"
+    },
+    "captureFpsMode": {
+      "auto": "자동 (애니메이션 스크린샷에 맞춤)",
+      "custom": "사용자 지정"
     }
   },
   "placeholders": {
     "zaiApiKey": "Z.ai -> API Keys에서 키 붙여넣기",
     "linuxTargetProcess": "eldenring.exe (Proton) 또는 네이티브 바이너리 이름"
+  },
+  "captureScope": {
+    "label": "캡처 및 OBS 설정",
+    "global": "전역 (모든 프로필)",
+    "profile": "프로필별 적용"
   }
 }

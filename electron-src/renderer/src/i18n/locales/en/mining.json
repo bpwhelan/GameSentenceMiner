@@ -281,7 +281,8 @@
     "ai_api_key": "API key",
     "advanced_localhost_bind_address": "Local bind address",
     "experimental_enable_tokenization": "Enable tokenization",
-    "general_native_language": "Native language"
+    "general_native_language": "Native language",
+    "obs_fps_mode": "Recording FPS mode"
   },
   "resetSources": "Reset sources",
   "feed": "Text Feed",
@@ -390,7 +391,10 @@
     "locked": "Animated screenshots in the active profile require OBS to record at {min} FPS or higher.",
     "low": "Experimental: under 10 FPS can hurt OCR timing/clarity and miss short lines.",
     "high": "High FPS warning: over 30 FPS usually wastes resources unless you also record gameplay for content creation.",
-    "recommended": "Recommended range for GSM-only capture: 10–30 FPS (default: 15)."
+    "recommended": "Recommended range for GSM-only capture: 10–30 FPS (default: 15).",
+    "autoStatic": "Automatic: recording at {fps} FPS for static screenshots (lowest stable rate for OCR, black-bar detection, and replay saves).",
+    "autoAnimated": "Automatic: recording at {fps} FPS to match animated screenshots.",
+    "autoVideo": "Automatic: recording at {fps} FPS to match video clip settings."
   },
   "promptBuilder": {
     "open": "Prompt Template Builder",
@@ -546,10 +550,19 @@
       "small": "Small",
       "core": "Core",
       "full": "Full"
+    },
+    "captureFpsMode": {
+      "auto": "Automatic (match animated screenshots)",
+      "custom": "Custom"
     }
   },
   "placeholders": {
     "zaiApiKey": "Paste key from Z.ai -> API Keys",
     "linuxTargetProcess": "eldenring.exe (Proton) or native binary name"
+  },
+  "captureScope": {
+    "label": "Capture & OBS settings",
+    "global": "Global (all profiles)",
+    "profile": "Tied to profile"
   }
 }

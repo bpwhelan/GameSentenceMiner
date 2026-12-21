@@ -71,33 +71,44 @@
   }
 
   const catalogs = {};
+  const rawCatalogs = {};
 
   function registerLocale(code, data) {
     const normalized = normalizeLocale(code);
     catalogs[normalized] = flatten(data, "", {});
+    delete rawCatalogs[normalized];
   }
 
-  function loadInitialCatalogs() {
-    const preloaded = root && root.__GSM_OVERLAY_LOCALES__;
-    if (preloaded && typeof preloaded === "object") {
-      for (const code of SUPPORTED_LOCALES) {
-        if (preloaded[code]) registerLocale(code, preloaded[code]);
-      }
-      return;
+  function ensureLocaleLoaded(code) {
+    const normalized = normalizeLocale(code);
+    if (catalogs[normalized]) return catalogs[normalized];
+    if (rawCatalogs[normalized]) {
+      catalogs[normalized] = flatten(rawCatalogs[normalized], "", {});
+      delete rawCatalogs[normalized];
+      return catalogs[normalized];
     }
     // Node/CommonJS fallback for unit tests that load modules without bundle.js
     if (typeof require === "function" && typeof __dirname === "string") {
       try {
         const fs = require("node:fs");
         const path = require("node:path");
-        for (const code of SUPPORTED_LOCALES) {
-          const filePath = path.join(__dirname, "locales", `${code}.json`);
-          if (fs.existsSync(filePath)) {
-            registerLocale(code, JSON.parse(fs.readFileSync(filePath, "utf8")));
-          }
+        const filePath = path.join(__dirname, "locales", `${normalized}.json`);
+        if (fs.existsSync(filePath)) {
+          catalogs[normalized] = flatten(JSON.parse(fs.readFileSync(filePath, "utf8")), "", {});
+          return catalogs[normalized];
         }
       } catch {
         // Ignore in sandboxed browser environments
+      }
+    }
+    return null;
+  }
+
+  function loadInitialCatalogs() {
+    const preloaded = root && root.__GSM_OVERLAY_LOCALES__;
+    if (preloaded && typeof preloaded === "object") {
+      for (const code of SUPPORTED_LOCALES) {
+        if (preloaded[code]) rawCatalogs[code] = preloaded[code];
       }
     }
   }
@@ -142,12 +153,14 @@
   }
 
   let currentLocale = readConfiguredLocale();
+  ensureLocaleLoaded("en");
+  ensureLocaleLoaded(currentLocale);
   const listeners = new Set();
 
   function resolve(key, fallback) {
-    const dict = catalogs[currentLocale];
+    const dict = ensureLocaleLoaded(currentLocale);
     if (dict && Object.prototype.hasOwnProperty.call(dict, key)) return dict[key];
-    const enDict = catalogs.en;
+    const enDict = ensureLocaleLoaded("en");
     if (enDict && Object.prototype.hasOwnProperty.call(enDict, key)) return enDict[key];
     return fallback !== undefined ? fallback : key;
   }

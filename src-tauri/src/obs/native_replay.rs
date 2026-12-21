@@ -48,6 +48,34 @@ pub(super) struct Native {
     view: Mutex<Value>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NativeRecordingParams {
+    fps: u32,
+    max_height: u64,
+    crf: u64,
+    audio: bool,
+    replay_seconds: u64,
+    longplay: bool,
+}
+
+impl NativeRecordingParams {
+    fn from_profile(profile: &Value) -> Self {
+        let settings = &profile["obs"];
+        let capture = &profile["native_capture"];
+        Self {
+            fps: gsm_settings::mining_scopes::effective_native_capture_fps(profile),
+            max_height: capture["max_height"].as_u64().unwrap_or(0),
+            crf: capture["crf"].as_u64().unwrap_or(23),
+            audio: capture["audio"] != false,
+            replay_seconds: settings["replay_buffer_duration_seconds"]
+                .as_u64()
+                .unwrap_or(300)
+                .clamp(1, 3600),
+            longplay: profile["features"]["generate_longplay"] == true,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Runtime {
     worker: Option<Worker>,
@@ -59,6 +87,7 @@ struct Runtime {
     output: Option<bool>,
     output_probe: SceneOutputProbe,
     presentation: Option<Value>,
+    recording_profile: Option<(String, NativeRecordingParams)>,
     policy: policy::ReplayPolicy,
     status: Value,
     error: Option<String>,
@@ -384,6 +413,7 @@ impl Obs {
                     .is_some_and(|id| id.starts_with("portal:")));
         // Revoke the recorder even if its worker already exited.
         rt.status = Value::Null;
+        rt.recording_profile = None;
         if reason != Stop::Manual {
             rt.policy.expect_method("StopReplayBuffer");
         }
@@ -422,13 +452,11 @@ impl Obs {
         if settings["disable_recording"] == true || settings["replay_buffer_enabled"] == false {
             return Err("Recording or the replay buffer is disabled in this profile".into());
         }
-        let longplay = (profile["features"]["generate_longplay"] == true)
+        let params = NativeRecordingParams::from_profile(&profile);
+        let longplay = params
+            .longplay
             .then(|| output_path(paths, "Longplay"));
-        let seconds = settings["replay_buffer_duration_seconds"]
-            .as_u64()
-            .unwrap_or(300)
-            .clamp(1, 3600);
-        let capture = &profile["native_capture"];
+        let seconds = params.replay_seconds;
         let session = self.game_session();
         let magpie = settings["capture_magpie_output"] == true;
         let presentation = magpie
@@ -445,10 +473,10 @@ impl Obs {
             "presentation": presentation, "presentation_canvas":canvas,
             "source_id": source["id"], "crop": game["crop"],
             "directory": paths.base.join("temp/native-replay"), "ffmpeg": ffmpeg(app),
-            "fps": capture["fps"].as_u64().or_else(|| settings["recording_fps"].as_u64()).unwrap_or(15).clamp(1, 60),
-            "max_height": capture["max_height"].as_u64().unwrap_or(0),
-            "crf": capture["crf"].as_u64().unwrap_or(23),
-            "audio": capture["audio"] != false,
+            "fps": params.fps,
+            "max_height": params.max_height,
+            "crf": params.crf,
+            "audio": params.audio,
             "replay_seconds": seconds, "longplay_path": longplay
         });
         let method = if let Some(input) = source.get("remoteInput") {
@@ -466,6 +494,13 @@ impl Obs {
         status["replay_seconds"] = json!(seconds);
         rt.status = status;
         rt.presentation = presentation;
+        rt.recording_profile = Some((
+            profile["name"]
+                .as_str()
+                .unwrap_or_else(|| text(&session, "profile"))
+                .to_owned(),
+            params,
+        ));
         rt.source = source;
         rt.policy.observe(true);
         crate::app_lifecycle::native_recording_changed(app, true);
@@ -983,6 +1018,14 @@ impl Obs {
         &self,
         private_mining: bool,
     ) -> Result<Value, String> {
+        self.native_save_with_options(private_mining, None).await
+    }
+
+    pub(crate) async fn native_save_with_options(
+        &self,
+        private_mining: bool,
+        seconds: Option<f64>,
+    ) -> Result<Value, String> {
         let _guard = self.0.lifecycle.read().await;
         if self.capture_tasks_stopping() {
             return Err("Capture is changing or shutting down".into());
@@ -993,11 +1036,12 @@ impl Obs {
         }
         let worker = rt.worker.as_ref().ok_or("No capture worker")?.clone();
         let path = output_path(&self.paths()?, "Replay");
+        let mut params = json!({"path": path, "private_mining": private_mining});
+        if let Some(seconds) = seconds.filter(|s| s.is_finite() && *s > 0.0) {
+            params["seconds"] = json!(seconds);
+        }
         // Queue the snapshot before a subsequent source change can reach the worker.
-        let reply = worker.request(
-            "save",
-            json!({"path":path, "private_mining": private_mining}),
-        )?;
+        let reply = worker.request("save", params)?;
         drop(rt);
         let saved = Worker::receive("save", reply).await?;
         Ok(json!({"savedReplayPath":saved["path"]}))
@@ -1190,6 +1234,24 @@ impl Obs {
             self.stop_native_session(app, rt, Stop::Managed).await?;
         }
         rt.policy.settings = self.publish_native(app, rt, paths);
+        let profile_restart = if rt.running() {
+            if let (Some((running_profile, running_params)), Ok(active_profile)) =
+                (rt.recording_profile.as_ref(), paths.profile())
+            {
+                let active_name = active_profile["name"].as_str().unwrap_or("");
+                let desired_params = NativeRecordingParams::from_profile(&active_profile);
+                !active_name.is_empty()
+                    && active_name != running_profile
+                    && desired_params != *running_params
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if profile_restart {
+            self.stop_native_session(app, rt, Stop::Managed).await?;
+        }
         if rt.running() {
             let presentation = self.native_presentation(rt, text(&rt.source, "id"));
             if rt.presentation != presentation {
@@ -1214,6 +1276,7 @@ impl Obs {
                 self.stop_native_session(app, rt, Stop::Managed).await?;
             } else if (continue_recording
                 || replacement
+                || profile_restart
                 || decision.is_some_and(|(start, _)| start))
                 && !rt.running()
                 && rt.source.is_object()

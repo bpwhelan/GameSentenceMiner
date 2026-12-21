@@ -75,8 +75,9 @@ impl Lines {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        // This reader makes one pass. A small private page cache covers the B-tree walk.
-        conn.pragma_update(None, "cache_size", -256)?;
+        // This reader makes one pass. A 4 MiB private page cache avoids thrashing
+        // while keeping peak memory bounded and releasing on drop.
+        conn.pragma_update(None, "cache_size", -4096)?;
         let mut result = Self::default();
         // Materialize/sort row IDs only. Fetch the potentially large text column AFTER sorting.
         let mut query = conn.prepare(if full_scene {

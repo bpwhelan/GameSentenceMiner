@@ -731,7 +731,7 @@ async fn process_card(
     } else {
         "selected dialogue"
     };
-    let mut mined_line: Option<GameLine> = find_matching_line(
+    let matched_from_pool = find_matching_line(
         &card,
         &config.anki,
         &candidate_pool,
@@ -740,22 +740,40 @@ async fn process_card(
         replay_len,
         0.0,
     )
-    .cloned()
-    .or_else(|| {
-        if let Some(scan_line) = overlay_scan_line.clone() {
-            match_source = "last overlay scan";
-            return Some(scan_line);
-        }
-        if selected_lines.is_empty() && !card_sentence_plain.is_empty() {
-            if let Some(clips_root) = get_clips_root(&config) {
-                if let Some((clip_line, clip)) = match_card_to_clip(&card, &config, &clips_root) {
-                    all_lines = clip.lines.clone();
-                    matched_clip = Some(clip);
-                    match_source = "saved clip";
-                    return Some(clip_line);
+    .cloned();
+    let mut mined_line: Option<GameLine> = match matched_from_pool {
+        Some(line) => Some(line),
+        None => {
+            if let Some(scan_line) = overlay_scan_line.clone() {
+                match_source = "last overlay scan";
+                Some(scan_line)
+            } else if selected_lines.is_empty() && !card_sentence_plain.is_empty() {
+                if let Some(clips_root) = get_clips_root(&config) {
+                    let card_c = card.clone();
+                    let cfg_c = config.clone();
+                    let found = tauri::async_runtime::spawn_blocking(move || {
+                        match_card_to_clip(&card_c, &cfg_c, &clips_root)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    if let Some((clip_line, clip)) = found {
+                        all_lines = clip.lines.clone();
+                        matched_clip = Some(clip);
+                        match_source = "saved clip";
+                        Some(clip_line)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
+            } else {
+                None
             }
         }
+    }
+    .or_else(|| {
         if overlay_tag && !card_sentence_plain.is_empty() {
             match_source = "overlay timing estimate";
             log.emit("WARNING", format_args!(
@@ -1014,7 +1032,11 @@ async fn process_card(
         assets.reused_audio, assets.reused_screenshot
     ));
 
-    let temp_dir = service.temp_dir();
+    let card_scratch = tempfile::Builder::new()
+        .prefix("card-")
+        .tempdir_in(service.temp_dir())
+        .map_err(|e| format!("Could not create per-card temp directory: {e}"))?;
+    let temp_dir = card_scratch.path().to_path_buf();
     let media_tools = MediaTools::discover(
         Some(&app.state::<crate::settings::Settings>().paths.shared),
         temp_dir.clone(),
@@ -1039,8 +1061,28 @@ async fn process_card(
             video_path = Some(clip_copy);
             remove_video_after = true;
         } else {
+            let targeted_seconds = (config.paths.remove_video
+                && !session_review
+                && !config.anki.show_update_confirmation_dialog_v2)
+                .then(|| {
+                    targeted_mining_replay_seconds(
+                        now_epoch(),
+                        card_created_epoch,
+                        &start_line,
+                        &mined_line,
+                        previous_line.as_ref(),
+                        want_prev_screenshot,
+                        &config,
+                    )
+                });
             log.emit("INFO", format_args!("Requesting the replay buffer"));
-            match super::save_mining_replay(app, config.paths.remove_video).await {
+            match super::save_mining_replay_window(
+                app,
+                config.paths.remove_video,
+                targeted_seconds,
+            )
+            .await
+            {
                 Ok(path) => {
                     video_path = Some(path);
                     remove_video_after = config.paths.remove_video;
@@ -1738,257 +1780,8 @@ async fn process_card(
         }
     }
     let encoding_started = Instant::now();
-    // 1) Encode the accepted screenshot, or the initial image for after-session review.
-    if !assets.reused_screenshot {
-        if assets.pending_animated {
-            let target_win =
-                animated_target_window(&assets).or_else(|| animated_requested_window(&assets));
-            let anim_path = if let Some((s, e)) = target_win {
-                let tools_c = media_tools.clone();
-                let vp_c = PathBuf::from(&assets.animated_video_path);
-                let gn = effective_game_name.clone();
-                let cfg_c = config.clone();
-                let settings = &config.screenshot.animated_settings;
-                log.emit(
-                    "INFO",
-                    format_args!(
-                        "Encoding {:.2}s animated screenshot ({} via {}, fps={}, max_width={}, target_size_kib={})",
-                        e - s, settings.extension, settings.codec, settings.fps,
-                        settings.max_width, settings.target_size_kb
-                    ),
-                );
-                let task = tauri::async_runtime::spawn_blocking(move || {
-                    tools_c.video_to_animation(&vp_c, s, e, false, &gn, &cfg_c)
-                });
-                log.wait_for_media("Animated screenshot encoding", task)
-                    .await
-            } else {
-                None
-            };
-            if let Some(p) = anim_path.filter(|p| p.is_file()) {
-                assets.screenshot_path = p.to_string_lossy().into_owned();
-            } else {
-                log.emit(
-                    "WARNING",
-                    format_args!(
-                        "No animated screenshot produced; keeping any available still image"
-                    ),
-                );
-            }
-        } else if let Some(ref sel) = assets.selected_screenshots {
-            let mut encoded_paths = Vec::new();
-            for item in &sel.items {
-                let src = PathBuf::from(&item.path);
-                if src.is_file() {
-                    let tools_c = media_tools.clone();
-                    let cfg_c = config.clone();
-                    let gn = effective_game_name.clone();
-                    let vp_opt = Some(PathBuf::from(&sel.source_path));
-                    let item_ts = item.start;
-                    let task = tauri::async_runtime::spawn_blocking(move || {
-                        tools_c.encode_screenshot(
-                            &src,
-                            &gn,
-                            &cfg_c,
-                            gsm_mining::ffmpeg::ScreenshotOptions {
-                                source_video_path: vp_opt.as_deref(),
-                                screenshot_timing: Some(item_ts),
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    if let Some(enc) = log
-                        .wait_for_media("Selected screenshot encoding", task)
-                        .await
-                    {
-                        encoded_paths.push(enc);
-                    }
-                }
-            }
-            for enc in &encoded_paths {
-                let fname = media_filename_for_game(&enc.to_string_lossy(), &effective_game_name);
-                if let Some(stored) = log
-                    .upload(&collection, "selected screenshot", enc, &fname)
-                    .await
-                {
-                    assets.screenshot_media_in_anki.push(stored);
-                }
-            }
-            if let Some(first) = assets.screenshot_media_in_anki.first() {
-                assets.screenshot_in_anki = first.clone();
-            }
-        } else if !assets.screenshot_path.is_empty() && Path::new(&assets.screenshot_path).is_file()
-        {
-            let tools_c = media_tools.clone();
-            let src = PathBuf::from(&assets.screenshot_path);
-            let gn = effective_game_name.clone();
-            let cfg_c = config.clone();
-            let vp_opt = video_path.clone();
-            let task = tauri::async_runtime::spawn_blocking(move || {
-                tools_c.encode_screenshot(
-                    &src,
-                    &gn,
-                    &cfg_c,
-                    gsm_mining::ffmpeg::ScreenshotOptions {
-                        source_video_path: vp_opt.as_deref(),
-                        screenshot_timing: Some(ss_time),
-                        ..Default::default()
-                    },
-                )
-            });
-            if let Some(enc) = log.wait_for_media("Screenshot encoding", task).await {
-                assets.screenshot_path = enc.to_string_lossy().into_owned();
-            }
-        }
-
-        if assets.screenshot_in_anki.is_empty()
-            && !assets.screenshot_path.is_empty()
-            && Path::new(&assets.screenshot_path).is_file()
-        {
-            let p = Path::new(&assets.screenshot_path);
-            let fname = media_filename_for_game(&assets.screenshot_path, &effective_game_name);
-            if let Some(stored) = log.upload(&collection, "screenshot", p, &fname).await {
-                assets.screenshot_in_anki = stored;
-            }
-        }
-    }
-
-    // 2) Previous screenshot encode & upload
-    if assets.prev_screenshot_in_anki.is_empty() {
-        if let Some(ref sel) = assets.selected_prev_screenshots {
-            for item in &sel.items {
-                let src = PathBuf::from(&item.path);
-                if src.is_file() {
-                    let tools_c = media_tools.clone();
-                    let cfg_c = config.clone();
-                    let gn = effective_game_name.clone();
-                    let vp_opt = Some(PathBuf::from(&sel.source_path));
-                    let item_ts = item.start;
-                    let task = tauri::async_runtime::spawn_blocking(move || {
-                        tools_c.encode_screenshot(
-                            &src,
-                            &gn,
-                            &cfg_c,
-                            gsm_mining::ffmpeg::ScreenshotOptions {
-                                source_video_path: vp_opt.as_deref(),
-                                screenshot_timing: Some(item_ts),
-                                ..Default::default()
-                            },
-                        )
-                    });
-                    if let Some(enc) = log
-                        .wait_for_media("Selected previous screenshot encoding", task)
-                        .await
-                    {
-                        let fname = format!(
-                            "prev_{}",
-                            media_filename_for_game(&enc.to_string_lossy(), &effective_game_name)
-                        );
-                        if let Some(stored) = log
-                            .upload(&collection, "selected previous screenshot", &enc, &fname)
-                            .await
-                        {
-                            assets.prev_screenshot_media_in_anki.push(stored);
-                        }
-                    }
-                }
-            }
-            if let Some(first) = assets.prev_screenshot_media_in_anki.first() {
-                assets.prev_screenshot_in_anki = first.clone();
-            }
-        } else if !assets.prev_screenshot_path.is_empty()
-            && Path::new(&assets.prev_screenshot_path).is_file()
-        {
-            let tools_c = media_tools.clone();
-            let src = PathBuf::from(&assets.prev_screenshot_path);
-            let gn = effective_game_name.clone();
-            let cfg_c = config.clone();
-            let vp_opt = video_path.clone();
-            let prev_ts = assets.prev_screenshot_timestamp;
-            let task = tauri::async_runtime::spawn_blocking(move || {
-                tools_c.encode_screenshot(
-                    &src,
-                    &gn,
-                    &cfg_c,
-                    gsm_mining::ffmpeg::ScreenshotOptions {
-                        source_video_path: vp_opt.as_deref(),
-                        screenshot_timing: Some(prev_ts),
-                        ..Default::default()
-                    },
-                )
-            });
-            if let Some(enc) = log
-                .wait_for_media("Previous screenshot encoding", task)
-                .await
-            {
-                let fname = format!(
-                    "prev_{}",
-                    media_filename_for_game(&enc.to_string_lossy(), &effective_game_name)
-                );
-                if let Some(stored) = log
-                    .upload(&collection, "previous screenshot", &enc, &fname)
-                    .await
-                {
-                    assets.prev_screenshot_in_anki = stored;
-                    assets.prev_screenshot_path = enc.to_string_lossy().into_owned();
-                }
-            }
-        }
-    }
-
-    // 3) Audio re-encode & upload
-    if use_voice && !assets.reused_audio && !assets.audio_path.is_empty() {
-        let src = PathBuf::from(&assets.audio_path);
-        if src.is_file() {
-            let tools_c = media_tools.clone();
-            let cfg_c = config.clone();
-            let gn = effective_game_name.clone();
-            let final_audio = if config.audio.ffmpeg_reencode_options_to_use.is_empty() {
-                src
-            } else {
-                let task = tauri::async_runtime::spawn_blocking(move || {
-                    let opts = cfg_c.audio.ffmpeg_reencode_options_to_use.clone();
-                    tools_c.reencode_file_with_user_config(&src, None, &opts, &gn, &cfg_c)
-                });
-                log.wait_for_media("Audio re-encoding", task)
-                    .await
-                    .unwrap_or_else(|| {
-                        log.emit("DEBUG", format_args!("Falling back to the original audio"));
-                        PathBuf::from(&assets.audio_path)
-                    })
-            };
-            assets.audio_path = final_audio.to_string_lossy().into_owned();
-            let fname = media_filename_for_game(&assets.audio_path, &effective_game_name);
-            if let Some(stored) = log.upload(&collection, "audio", &final_audio, &fname).await {
-                assets.audio_in_anki = stored;
-            }
-        } else {
-            log.emit("WARNING", format_args!("Audio file unavailable for upload"));
-        }
-    }
-
-    // 4) Optional video field clip encode & upload
-    if assets.pending_video && !assets.source_video_path.is_empty() {
-        let tools_c = media_tools.clone();
-        let vp_c = PathBuf::from(&assets.source_video_path);
-        let vs = (assets.video_start_time + assets.video_vad_start).max(0.0);
-        let ve = (assets.video_start_time + assets.video_vad_end).max(vs + 0.5);
-        let gn = effective_game_name.clone();
-        let cfg_c = config.clone();
-        let task = tauri::async_runtime::spawn_blocking(move || {
-            tools_c.video_to_animation(&vp_c, vs, ve, true, &gn, &cfg_c)
-        });
-        if let Some(seg) = log.wait_for_media("Video clip encoding", task).await {
-            let fname = media_filename_for_game(&seg.to_string_lossy(), &effective_game_name);
-            if let Some(stored) = log.upload(&collection, "video clip", &seg, &fname).await {
-                assets.video_in_anki = stored;
-                assets.video_path = seg.to_string_lossy().into_owned();
-            }
-        }
-    }
-    log.finished("Media encoding and uploads", encoding_started);
-
-    // --- Assemble Anki note fields ---
+    // Run the independent Stage-2 media encoding/upload chains and Sudachi
+    // sentence furigana concurrently instead of serially.
     let mut note_fields: HashMap<String, String> = initial_note_fields;
     let force_sentence = dialog_edited_sentence
         || (!selected_lines.is_empty()
@@ -2009,37 +1802,362 @@ async fn process_card(
         }
     }
 
-    // Sentence furigana via gsm-sudachi
-    if config.anki.sentence_furigana.is_active()
+    let need_furigana = config.anki.sentence_furigana.is_active()
         && (force_sentence
-            || field_should_write(&card, "sentence_furigana_field", &note_fields, &config.anki))
-    {
-        let language = app
-            .state::<Arc<gsm_sudachi::LanguageService>>()
-            .inner()
-            .clone();
-        let plain = remove_html_and_cloze_tags(&sentence);
-        let furigana_started = Instant::now();
-        let furigana = generate_sentence_furigana(&language, &sentence, &plain).await;
-        log.finished("Sentence furigana", furigana_started);
-        if !furigana.is_empty() {
-            if force_sentence {
-                force_set_field_value(
-                    &mut note_fields,
-                    "sentence_furigana_field",
-                    &furigana,
-                    &config.anki,
-                );
-            } else {
-                apply_field_policy(
-                    &mut note_fields,
-                    &card,
-                    "sentence_furigana_field",
-                    &furigana,
-                    &config.advanced.multi_line_line_break,
-                    &config.anki,
-                );
+            || field_should_write(&card, "sentence_furigana_field", &note_fields, &config.anki));
+
+    // 1) Current screenshot chain
+    let ss_reused = assets.reused_screenshot;
+    let ss_pending_animated = assets.pending_animated;
+    let ss_anim_window = if ss_pending_animated {
+        animated_target_window(&assets).or_else(|| animated_requested_window(&assets))
+    } else {
+        None
+    };
+    let ss_anim_video_path = assets.animated_video_path.clone();
+    let ss_selected = assets.selected_screenshots.clone();
+    let ss_initial_path = assets.screenshot_path.clone();
+    let ss_initial_in_anki = assets.screenshot_in_anki.clone();
+    let ss_initial_media_in_anki = assets.screenshot_media_in_anki.clone();
+
+    let ss_fut = async {
+        let mut out_path = ss_initial_path;
+        let mut out_in_anki = ss_initial_in_anki;
+        let mut out_media = ss_initial_media_in_anki;
+        if !ss_reused {
+            if ss_pending_animated {
+                let anim_path = if let Some((s, e)) = ss_anim_window {
+                    let tools_c = media_tools.clone();
+                    let vp_c = PathBuf::from(&ss_anim_video_path);
+                    let gn = effective_game_name.clone();
+                    let cfg_c = config.clone();
+                    let settings = &config.screenshot.animated_settings;
+                    log.emit(
+                        "INFO",
+                        format_args!(
+                            "Encoding {:.2}s animated screenshot ({} via {}, fps={}, max_width={}, target_size_kib={})",
+                            e - s, settings.extension, settings.codec, settings.fps,
+                            settings.max_width, settings.target_size_kb
+                        ),
+                    );
+                    let task = tauri::async_runtime::spawn_blocking(move || {
+                        tools_c.video_to_animation(&vp_c, s, e, false, &gn, &cfg_c)
+                    });
+                    log.wait_for_media("Animated screenshot encoding", task)
+                        .await
+                } else {
+                    None
+                };
+                if let Some(p) = anim_path.filter(|p| p.is_file()) {
+                    out_path = p.to_string_lossy().into_owned();
+                } else {
+                    log.emit(
+                        "WARNING",
+                        format_args!(
+                            "No animated screenshot produced; keeping any available still image"
+                        ),
+                    );
+                }
+            } else if let Some(ref sel) = ss_selected {
+                let mut encoded_paths = Vec::new();
+                for item in &sel.items {
+                    let src = PathBuf::from(&item.path);
+                    if src.is_file() {
+                        let tools_c = media_tools.clone();
+                        let cfg_c = config.clone();
+                        let gn = effective_game_name.clone();
+                        let vp_opt = Some(PathBuf::from(&sel.source_path));
+                        let item_ts = item.start;
+                        let task = tauri::async_runtime::spawn_blocking(move || {
+                            tools_c.encode_screenshot(
+                                &src,
+                                &gn,
+                                &cfg_c,
+                                gsm_mining::ffmpeg::ScreenshotOptions {
+                                    source_video_path: vp_opt.as_deref(),
+                                    screenshot_timing: Some(item_ts),
+                                    ..Default::default()
+                                },
+                            )
+                        });
+                        if let Some(enc) = log
+                            .wait_for_media("Selected screenshot encoding", task)
+                            .await
+                        {
+                            encoded_paths.push(enc);
+                        }
+                    }
+                }
+                for enc in &encoded_paths {
+                    let fname =
+                        media_filename_for_game(&enc.to_string_lossy(), &effective_game_name);
+                    if let Some(stored) = log
+                        .upload(&collection, "selected screenshot", enc, &fname)
+                        .await
+                    {
+                        out_media.push(stored);
+                    }
+                }
+                if let Some(first) = out_media.first() {
+                    out_in_anki = first.clone();
+                }
+            } else if !out_path.is_empty() && Path::new(&out_path).is_file() {
+                let tools_c = media_tools.clone();
+                let src = PathBuf::from(&out_path);
+                let gn = effective_game_name.clone();
+                let cfg_c = config.clone();
+                let vp_opt = video_path.clone();
+                let task = tauri::async_runtime::spawn_blocking(move || {
+                    tools_c.encode_screenshot(
+                        &src,
+                        &gn,
+                        &cfg_c,
+                        gsm_mining::ffmpeg::ScreenshotOptions {
+                            source_video_path: vp_opt.as_deref(),
+                            screenshot_timing: Some(ss_time),
+                            ..Default::default()
+                        },
+                    )
+                });
+                if let Some(enc) = log.wait_for_media("Screenshot encoding", task).await {
+                    out_path = enc.to_string_lossy().into_owned();
+                }
             }
+
+            if out_in_anki.is_empty() && !out_path.is_empty() && Path::new(&out_path).is_file() {
+                let p = Path::new(&out_path);
+                let fname = media_filename_for_game(&out_path, &effective_game_name);
+                if let Some(stored) = log.upload(&collection, "screenshot", p, &fname).await {
+                    out_in_anki = stored;
+                }
+            }
+        }
+        (out_path, out_in_anki, out_media)
+    };
+
+    // 2) Previous screenshot chain
+    let prev_initial_in_anki = assets.prev_screenshot_in_anki.clone();
+    let prev_selected = assets.selected_prev_screenshots.clone();
+    let prev_initial_path = assets.prev_screenshot_path.clone();
+    let prev_ts = assets.prev_screenshot_timestamp;
+    let prev_initial_media = assets.prev_screenshot_media_in_anki.clone();
+
+    let prev_ss_fut = async {
+        let mut out_path = prev_initial_path;
+        let mut out_in_anki = prev_initial_in_anki;
+        let mut out_media = prev_initial_media;
+        if out_in_anki.is_empty() {
+            if let Some(ref sel) = prev_selected {
+                for item in &sel.items {
+                    let src = PathBuf::from(&item.path);
+                    if src.is_file() {
+                        let tools_c = media_tools.clone();
+                        let cfg_c = config.clone();
+                        let gn = effective_game_name.clone();
+                        let vp_opt = Some(PathBuf::from(&sel.source_path));
+                        let item_ts = item.start;
+                        let task = tauri::async_runtime::spawn_blocking(move || {
+                            tools_c.encode_screenshot(
+                                &src,
+                                &gn,
+                                &cfg_c,
+                                gsm_mining::ffmpeg::ScreenshotOptions {
+                                    source_video_path: vp_opt.as_deref(),
+                                    screenshot_timing: Some(item_ts),
+                                    ..Default::default()
+                                },
+                            )
+                        });
+                        if let Some(enc) = log
+                            .wait_for_media("Selected previous screenshot encoding", task)
+                            .await
+                        {
+                            let fname = format!(
+                                "prev_{}",
+                                media_filename_for_game(
+                                    &enc.to_string_lossy(),
+                                    &effective_game_name
+                                )
+                            );
+                            if let Some(stored) = log
+                                .upload(&collection, "selected previous screenshot", &enc, &fname)
+                                .await
+                            {
+                                out_media.push(stored);
+                            }
+                        }
+                    }
+                }
+                if let Some(first) = out_media.first() {
+                    out_in_anki = first.clone();
+                }
+            } else if !out_path.is_empty() && Path::new(&out_path).is_file() {
+                let tools_c = media_tools.clone();
+                let src = PathBuf::from(&out_path);
+                let gn = effective_game_name.clone();
+                let cfg_c = config.clone();
+                let vp_opt = video_path.clone();
+                let task = tauri::async_runtime::spawn_blocking(move || {
+                    tools_c.encode_screenshot(
+                        &src,
+                        &gn,
+                        &cfg_c,
+                        gsm_mining::ffmpeg::ScreenshotOptions {
+                            source_video_path: vp_opt.as_deref(),
+                            screenshot_timing: Some(prev_ts),
+                            ..Default::default()
+                        },
+                    )
+                });
+                if let Some(enc) = log
+                    .wait_for_media("Previous screenshot encoding", task)
+                    .await
+                {
+                    let fname = format!(
+                        "prev_{}",
+                        media_filename_for_game(&enc.to_string_lossy(), &effective_game_name)
+                    );
+                    if let Some(stored) = log
+                        .upload(&collection, "previous screenshot", &enc, &fname)
+                        .await
+                    {
+                        out_in_anki = stored;
+                        out_path = enc.to_string_lossy().into_owned();
+                    }
+                }
+            }
+        }
+        (out_path, out_in_anki, out_media)
+    };
+
+    // 3) Audio re-encode & upload chain
+    let audio_reused = assets.reused_audio;
+    let audio_initial_path = assets.audio_path.clone();
+    let audio_initial_in_anki = assets.audio_in_anki.clone();
+
+    let audio_fut = async {
+        let mut out_path = audio_initial_path;
+        let mut out_in_anki = audio_initial_in_anki;
+        if use_voice && !audio_reused && !out_path.is_empty() {
+            let src = PathBuf::from(&out_path);
+            if src.is_file() {
+                let tools_c = media_tools.clone();
+                let cfg_c = config.clone();
+                let gn = effective_game_name.clone();
+                let fallback_path = out_path.clone();
+                let final_audio = if config.audio.ffmpeg_reencode_options_to_use.is_empty() {
+                    src
+                } else {
+                    let task = tauri::async_runtime::spawn_blocking(move || {
+                        let opts = cfg_c.audio.ffmpeg_reencode_options_to_use.clone();
+                        tools_c.reencode_file_with_user_config(&src, None, &opts, &gn, &cfg_c)
+                    });
+                    log.wait_for_media("Audio re-encoding", task)
+                        .await
+                        .unwrap_or_else(|| {
+                            log.emit("DEBUG", format_args!("Falling back to the original audio"));
+                            PathBuf::from(&fallback_path)
+                        })
+                };
+                out_path = final_audio.to_string_lossy().into_owned();
+                let fname = media_filename_for_game(&out_path, &effective_game_name);
+                if let Some(stored) = log.upload(&collection, "audio", &final_audio, &fname).await {
+                    out_in_anki = stored;
+                }
+            } else {
+                log.emit("WARNING", format_args!("Audio file unavailable for upload"));
+            }
+        }
+        (out_path, out_in_anki)
+    };
+
+    // 4) Optional video field clip encode & upload chain
+    let video_pending = assets.pending_video;
+    let video_src_path = assets.source_video_path.clone();
+    let video_start = assets.video_start_time;
+    let video_vad_s = assets.video_vad_start;
+    let video_vad_e = assets.video_vad_end;
+    let video_initial_path = assets.video_path.clone();
+    let video_initial_in_anki = assets.video_in_anki.clone();
+
+    let video_fut = async {
+        let mut out_path = video_initial_path;
+        let mut out_in_anki = video_initial_in_anki;
+        if video_pending && !video_src_path.is_empty() {
+            let tools_c = media_tools.clone();
+            let vp_c = PathBuf::from(&video_src_path);
+            let vs = (video_start + video_vad_s).max(0.0);
+            let ve = (video_start + video_vad_e).max(vs + 0.5);
+            let gn = effective_game_name.clone();
+            let cfg_c = config.clone();
+            let task = tauri::async_runtime::spawn_blocking(move || {
+                tools_c.video_to_animation(&vp_c, vs, ve, true, &gn, &cfg_c)
+            });
+            if let Some(seg) = log.wait_for_media("Video clip encoding", task).await {
+                let fname = media_filename_for_game(&seg.to_string_lossy(), &effective_game_name);
+                if let Some(stored) = log.upload(&collection, "video clip", &seg, &fname).await {
+                    out_in_anki = stored;
+                    out_path = seg.to_string_lossy().into_owned();
+                }
+            }
+        }
+        (out_path, out_in_anki)
+    };
+
+    // 5) Sentence furigana via gsm-sudachi
+    let furigana_fut = async {
+        if need_furigana {
+            let language = app
+                .state::<Arc<gsm_sudachi::LanguageService>>()
+                .inner()
+                .clone();
+            let plain = remove_html_and_cloze_tags(&sentence);
+            let furigana_started = Instant::now();
+            let furigana = generate_sentence_furigana(&language, &sentence, &plain).await;
+            log.finished("Sentence furigana", furigana_started);
+            furigana
+        } else {
+            String::new()
+        }
+    };
+
+    let (
+        (ss_path, ss_in_anki, ss_media),
+        (prev_path, prev_in_anki, prev_media),
+        (aud_path, aud_in_anki),
+        (vid_path, vid_in_anki),
+        furigana,
+    ) = tokio::join!(ss_fut, prev_ss_fut, audio_fut, video_fut, furigana_fut);
+
+    assets.screenshot_path = ss_path;
+    assets.screenshot_in_anki = ss_in_anki;
+    assets.screenshot_media_in_anki = ss_media;
+    assets.prev_screenshot_path = prev_path;
+    assets.prev_screenshot_in_anki = prev_in_anki;
+    assets.prev_screenshot_media_in_anki = prev_media;
+    assets.audio_path = aud_path;
+    assets.audio_in_anki = aud_in_anki;
+    assets.video_path = vid_path;
+    assets.video_in_anki = vid_in_anki;
+    log.finished("Media encoding and uploads", encoding_started);
+
+    if need_furigana && !furigana.is_empty() {
+        if force_sentence {
+            force_set_field_value(
+                &mut note_fields,
+                "sentence_furigana_field",
+                &furigana,
+                &config.anki,
+            );
+        } else {
+            apply_field_policy(
+                &mut note_fields,
+                &card,
+                "sentence_furigana_field",
+                &furigana,
+                &config.advanced.multi_line_line_break,
+                &config.anki,
+            );
         }
     }
 
@@ -2438,4 +2556,103 @@ async fn process_card(
         !assets.prev_screenshot_in_anki.is_empty(), !assets.video_in_anki.is_empty(), log.started.elapsed()
     ));
     Ok(final_note_id)
+}
+
+fn targeted_mining_replay_seconds(
+    now: f64,
+    card_created_epoch: f64,
+    start_line: &GameLine,
+    mined_line: &GameLine,
+    previous_line: Option<&GameLine>,
+    want_prev_screenshot: bool,
+    config: &ProfileConfig,
+) -> f64 {
+    let anchor_end = now.max(card_created_epoch);
+    let mut earliest = start_line.time_epoch
+        - start_line.effective_padding()
+        + config.audio.beginning_offset.min(0.0);
+    earliest = earliest.min(
+        mined_line.time_epoch + config.screenshot.seconds_after_line.min(0.0) - 1.0,
+    );
+    if want_prev_screenshot {
+        if let Some(prev) = previous_line {
+            earliest = earliest.min(
+                prev.time_epoch + config.screenshot.seconds_after_line.min(0.0) - 1.0,
+            );
+        }
+    }
+    let min_window = if mined_line.is_overlay() { 35.0 } else { 15.0 };
+    (anchor_end - earliest + 15.0).max(min_window)
+}
+
+#[cfg(test)]
+mod targeted_replay_tests {
+    use super::*;
+
+    fn line(epoch: f64, source: Option<&str>, padding: Option<f64>) -> GameLine {
+        GameLine {
+            id: format!("line-{epoch}"),
+            text: "テスト".into(),
+            time_epoch: epoch,
+            index: 0,
+            scene: "Game".into(),
+            source: source.map(str::to_owned),
+            source_padding: padding,
+            mined_time_epoch: None,
+            excluded_from_stats: false,
+            session_id: "s1".into(),
+            first_seen_time_epoch: None,
+            translation: String::new(),
+            prev_id: None,
+            next_id: None,
+            clip_folder: None,
+            clip_path: None,
+            clip_end_time_epoch: None,
+        }
+    }
+
+    #[test]
+    fn targeted_mining_window_covers_audio_offsets_and_previous_screenshot_without_dumping_full_buffer() {
+        let mut config = ProfileConfig::default();
+        config.audio.beginning_offset = -1.5;
+        config.screenshot.seconds_after_line = 0.5;
+        let mined = line(1_000.0, None, Some(0.5));
+        let prev = line(992.0, None, None);
+
+        let without_prev = targeted_mining_replay_seconds(
+            1_005.0,
+            1_004.0,
+            &mined,
+            &mined,
+            Some(&prev),
+            false,
+            &config,
+        );
+        // earliest = 1000 - 0.5 - 1.5 = 998.0 -> 1005 - 998 + 15 = 22.0s
+        assert!((without_prev - 22.0).abs() < 1e-6, "got {without_prev}");
+
+        let with_prev = targeted_mining_replay_seconds(
+            1_005.0,
+            1_004.0,
+            &mined,
+            &mined,
+            Some(&prev),
+            true,
+            &config,
+        );
+        // earliest = 992 - 1.0 = 991.0 -> 1005 - 991 + 15 = 29.0s
+        assert!((with_prev - 29.0).abs() < 1e-6, "got {with_prev}");
+
+        let overlay = line(1_004.0, Some(SOURCE_OVERLAY), Some(3.0));
+        let overlay_secs = targeted_mining_replay_seconds(
+            1_005.0,
+            1_004.0,
+            &overlay,
+            &overlay,
+            None,
+            false,
+            &config,
+        );
+        assert!(overlay_secs >= 35.0, "overlay fallback keeps >=35s: {overlay_secs}");
+    }
 }

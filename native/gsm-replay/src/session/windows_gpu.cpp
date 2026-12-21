@@ -16,8 +16,10 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 #include "nvEncodeAPI.h"
 
@@ -59,8 +61,12 @@ com_ptr<ID3DBlob> compile(char const *entry, char const *target) {
 }
 
 // Older Windows SDKs and runtimes lack the optional capture interval property.
+// Keep the WGC update ceiling at <=100ms even for low manual recording FPS so
+// live OCR snapshots sharing this D3D11 session never stall waiting for a frame.
 template <class Session> void set_interval(Session const &session, uint32_t fps) {
-    auto interval = winrt::Windows::Foundation::TimeSpan{5000000 / fps};
+    auto interval = winrt::Windows::Foundation::TimeSpan{
+        std::min<int64_t>(5000000 / std::max(fps, 1u), 1000000)
+    };
     if constexpr (requires { session.MinUpdateInterval(interval); }) {
         try {
             session.MinUpdateInterval(interval);
@@ -77,7 +83,8 @@ struct Recorder {
     NV_ENC_OUTPUT_PTR output{};
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext> context;
-    com_ptr<ID3D11Texture2D> canvas, source, staging;
+    com_ptr<ID3D11Texture2D> canvas, source, color_staging, gray_staging;
+    ID3D11Texture2D *mapped_staging{};
     com_ptr<ID3D11RenderTargetView> target;
     com_ptr<ID3D11ShaderResourceView> view;
     com_ptr<ID3D11VertexShader> vs;
@@ -91,6 +98,7 @@ struct Recorder {
     HWND window{};
     SizeInt32 pool_size{};
     uint32_t width{}, height{}, fps{};
+    int codec{};
     std::vector<uint8_t> packet;
 
     ~Recorder() {
@@ -116,7 +124,91 @@ struct Recorder {
         }
     }
 
-    void open(uint32_t w, uint32_t h, uint32_t rate, uint32_t quality) {
+    void open_session() {
+        if (encoder) {
+            api.nvEncDestroyEncoder(encoder);
+            encoder = nullptr;
+        }
+        NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session{NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER};
+        session.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
+        session.device = device.get();
+        session.apiVersion = NVENCAPI_VERSION;
+        check(api.nvEncOpenEncodeSessionEx(&session, &encoder), "open D3D11 encoder");
+    }
+
+    bool supports_guid(GUID const &wanted) {
+        uint32_t count = 0;
+        if (api.nvEncGetEncodeGUIDCount(encoder, &count) != NV_ENC_SUCCESS || count == 0)
+            return true;
+        std::vector<GUID> guids(count);
+        if (api.nvEncGetEncodeGUIDs(encoder, guids.data(), count, &count) != NV_ENC_SUCCESS)
+            return true;
+        guids.resize(count);
+        for (auto const &g : guids) {
+            if (memcmp(&g, &wanted, sizeof(GUID)) == 0)
+                return true;
+        }
+        return false;
+    }
+
+    void init_codec(GUID const &guid, bool is_av1, uint32_t w, uint32_t h, uint32_t rate,
+                    uint32_t quality) {
+        NV_ENC_PRESET_CONFIG preset{NV_ENC_PRESET_CONFIG_VER};
+        preset.presetCfg.version = NV_ENC_CONFIG_VER;
+        check(api.nvEncGetEncodePresetConfigEx(encoder, guid, NV_ENC_PRESET_P4_GUID,
+                                               NV_ENC_TUNING_INFO_LOW_LATENCY, &preset),
+              is_av1 ? "AV1 P4 preset" : "H.264 P4 preset");
+        auto &config = preset.presetCfg;
+        config.gopLength = rate * 2;
+        config.frameIntervalP = 1;
+        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
+        config.rcParams.targetQuality = static_cast<uint8_t>(quality);
+        config.rcParams.averageBitRate = 0;
+        config.rcParams.maxBitRate = 20000000;
+        config.rcParams.vbvBufferSize = 40000000;
+        config.rcParams.enableLookahead = 0;
+        if (is_av1) {
+            auto &av1 = config.encodeCodecConfig.av1Config;
+            av1.idrPeriod = rate * 2;
+            av1.repeatSeqHdr = 1;
+            // WGC supplies SDR desktop RGB. Tag NVENC's limited-range BT.709
+            // conversion so a decoder can recover the original RGB colors.
+            av1.colorPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+            av1.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SRGB;
+            av1.matrixCoefficients = NV_ENC_VUI_MATRIX_COEFFS_BT709;
+            av1.colorRange = 0;
+        } else {
+            config.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
+            auto &h264 = config.encodeCodecConfig.h264Config;
+            h264.idrPeriod = rate * 2;
+            h264.repeatSPSPPS = 1;
+            h264.outputAUD = 1;
+            h264.chromaFormatIDC = 1;
+            h264.level = NV_ENC_LEVEL_AUTOSELECT;
+            auto &vui = h264.h264VUIParameters;
+            vui.videoSignalTypePresentFlag = 1;
+            vui.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
+            vui.videoFullRangeFlag = 0;
+            vui.colourDescriptionPresentFlag = 1;
+            vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+            vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SRGB;
+            vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709;
+        }
+        NV_ENC_INITIALIZE_PARAMS init{NV_ENC_INITIALIZE_PARAMS_VER};
+        init.encodeGUID = guid;
+        init.presetGUID = NV_ENC_PRESET_P4_GUID;
+        init.tuningInfo = NV_ENC_TUNING_INFO_LOW_LATENCY;
+        init.encodeWidth = init.darWidth = w;
+        init.encodeHeight = init.darHeight = h;
+        init.frameRateNum = rate;
+        init.frameRateDen = 1;
+        init.enablePTD = 1;
+        init.encodeConfig = &config;
+        check(api.nvEncInitializeEncoder(encoder, &init),
+              is_av1 ? "initialize AV1" : "initialize H.264");
+    }
+
+    void open(uint32_t w, uint32_t h, uint32_t rate, uint32_t quality, int codec_mode) {
         apartment();
         width = w;
         height = h;
@@ -153,46 +245,35 @@ struct Recorder {
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(),
                                                            inspectable.put()));
         runtime = inspectable.as<IDirect3DDevice>();
-        NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session{NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER};
-        session.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
-        session.device = device.get();
-        session.apiVersion = NVENCAPI_VERSION;
-        check(api.nvEncOpenEncodeSessionEx(&session, &encoder), "open D3D11 encoder");
-        NV_ENC_PRESET_CONFIG preset{NV_ENC_PRESET_CONFIG_VER};
-        preset.presetCfg.version = NV_ENC_CONFIG_VER;
-        check(api.nvEncGetEncodePresetConfigEx(encoder, NV_ENC_CODEC_AV1_GUID,
-                                               NV_ENC_PRESET_P4_GUID,
-                                               NV_ENC_TUNING_INFO_LOW_LATENCY, &preset),
-              "AV1 P4 preset");
-        auto &config = preset.presetCfg;
-        config.gopLength = rate * 2;
-        config.frameIntervalP = 1;
-        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
-        config.rcParams.targetQuality = static_cast<uint8_t>(quality);
-        config.rcParams.averageBitRate = 0;
-        config.rcParams.maxBitRate = 20000000;
-        config.rcParams.vbvBufferSize = 40000000;
-        config.rcParams.enableLookahead = 0;
-        auto &av1 = config.encodeCodecConfig.av1Config;
-        av1.idrPeriod = rate * 2;
-        av1.repeatSeqHdr = 1;
-        // WGC supplies SDR desktop RGB. Tag NVENC's limited-range BT.709
-        // conversion so a decoder can recover the original RGB colors.
-        av1.colorPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-        av1.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_SRGB;
-        av1.matrixCoefficients = NV_ENC_VUI_MATRIX_COEFFS_BT709;
-        av1.colorRange = 0;
-        NV_ENC_INITIALIZE_PARAMS init{NV_ENC_INITIALIZE_PARAMS_VER};
-        init.encodeGUID = NV_ENC_CODEC_AV1_GUID;
-        init.presetGUID = NV_ENC_PRESET_P4_GUID;
-        init.tuningInfo = NV_ENC_TUNING_INFO_LOW_LATENCY;
-        init.encodeWidth = init.darWidth = w;
-        init.encodeHeight = init.darHeight = h;
-        init.frameRateNum = rate;
-        init.frameRateDen = 1;
-        init.enablePTD = 1;
-        init.encodeConfig = &config;
-        check(api.nvEncInitializeEncoder(encoder, &init), "initialize AV1");
+        open_session();
+        struct Candidate {
+            int id;
+            bool is_av1;
+            GUID guid;
+        };
+        std::vector<Candidate> candidates;
+        if (codec_mode != 2)
+            candidates.push_back({1, true, NV_ENC_CODEC_AV1_GUID});
+        if (codec_mode != 1)
+            candidates.push_back({2, false, NV_ENC_CODEC_H264_GUID});
+        std::string last_failure = "No supported NVENC codec";
+        bool tried_session = false;
+        for (auto const &cand : candidates) {
+            if (!supports_guid(cand.guid))
+                continue;
+            try {
+                if (tried_session)
+                    open_session();
+                tried_session = true;
+                init_codec(cand.guid, cand.is_av1, w, h, rate, quality);
+                codec = cand.id;
+                break;
+            } catch (std::exception const &e) {
+                last_failure = e.what();
+            }
+        }
+        if (codec == 0)
+            throw std::runtime_error(last_failure);
         D3D11_TEXTURE2D_DESC tex{};
         tex.Width = w;
         tex.Height = h;
@@ -328,6 +409,7 @@ struct Recorder {
             rect[3] > src.Height - rect[1])
             throw std::runtime_error("Snapshot is outside the current capture");
         D3D11_TEXTURE2D_DESC desc{};
+        auto &staging = gray ? gray_staging : color_staging;
         if (staging)
             staging->GetDesc(&desc);
         const auto format = gray ? DXGI_FORMAT_R8_UINT : src.Format;
@@ -372,6 +454,7 @@ struct Recorder {
         }
         D3D11_MAPPED_SUBRESOURCE mapped{};
         check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
+        mapped_staging = staging.get();
         *bytes = static_cast<uint8_t const *>(mapped.pData);
         *stride = mapped.RowPitch;
     }
@@ -428,7 +511,7 @@ struct Recorder {
         check(api.nvEncEncodePicture(encoder, &pic), "encode picture");
         NV_ENC_LOCK_BITSTREAM bits{NV_ENC_LOCK_BITSTREAM_VER};
         bits.outputBitstream = output;
-        check(api.nvEncLockBitstream(encoder, &bits), "read AV1 packet");
+        check(api.nvEncLockBitstream(encoder, &bits), "read encoded packet");
         struct Unlock {
             Recorder &r;
             ~Unlock() { r.api.nvEncUnlockBitstream(r.encoder, r.output); }
@@ -459,10 +542,12 @@ template <class F> int guarded(F operation) noexcept {
 
 extern "C" {
 char const *gsm_gpu_error() { return last_error; }
-int gsm_gpu_open(uint32_t w, uint32_t h, uint32_t fps, uint32_t cq, Recorder **out) {
+int gsm_gpu_open(uint32_t w, uint32_t h, uint32_t fps, uint32_t cq, int codec_mode,
+                 int *selected_codec, Recorder **out) {
     return guarded([&] {
         auto r = std::make_unique<Recorder>();
-        r->open(w, h, fps, cq);
+        r->open(w, h, fps, cq, codec_mode);
+        *selected_codec = r->codec;
         *out = r.release();
     });
 }
@@ -482,7 +567,12 @@ void gsm_gpu_draw(Recorder *r, uint32_t const *rect) { r->draw(rect); }
 int gsm_gpu_read(Recorder *r, uint32_t const *rect, uint32_t gray, uint8_t const **bytes, uint32_t *stride) {
     return guarded([&] { r->read(rect, gray, bytes, stride); });
 }
-void gsm_gpu_unmap(Recorder *r) { r->context->Unmap(r->staging.get(), 0); }
+void gsm_gpu_unmap(Recorder *r) {
+    if (r->mapped_staging) {
+        r->context->Unmap(r->mapped_staging, 0);
+        r->mapped_staging = nullptr;
+    }
+}
 int gsm_gpu_packet(Recorder *r, uint64_t tick, int keyframe, uint8_t const **bytes, size_t *len) {
     return guarded([&] {
         r->encode(tick, keyframe != 0);

@@ -253,9 +253,8 @@ pub(super) async fn json_report(
             .body(Full::new(Bytes::new()))
             .unwrap();
     }
-    let Ok(permit) = state.report_slots.clone().acquire_owned().await else {
-        return empty_response(StatusCode::SERVICE_UNAVAILABLE);
-    };
+    // Collect the HTTP body before acquiring a report slot so slow/large
+    // uploads cannot hold a SQLite report permit during network I/O.
     // Retain the deployed Waitress body limit for JSON imports.
     let (parts,body) = req.into_parts();
     let bytes = if bodyless { Bytes::new() } else {
@@ -263,6 +262,9 @@ pub(super) async fn json_report(
             Ok(buffer) => buffer.to_bytes(),
             Err(_) => return response.status(StatusCode::PAYLOAD_TOO_LARGE).body(Full::new(Bytes::new())).unwrap(),
         }
+    };
+    let Ok(permit) = state.report_slots.clone().acquire_owned().await else {
+        return empty_response(StatusCode::SERVICE_UNAVAILABLE);
     };
     let retained = bytes.clone();
     let maintenance = matches!(action,Action::Maintenance(_));

@@ -169,6 +169,7 @@ struct State {
     probe_enabled: bool,
     probes_clean: bool,
     devices: Option<(Instant, Value)>,
+    capture_identities: std::collections::HashMap<String, (Instant, String, String)>,
 }
 #[derive(Default)]
 struct Inner {
@@ -196,6 +197,7 @@ struct Inner {
     #[cfg(windows)]
     magpie: AsyncMutex<magpie_capture::Switch>,
     scene_switch_requested: tokio::sync::Notify,
+    maintain_wake: tokio::sync::Notify,
     suspended_clients: Mutex<bool>,
     updating: AtomicBool,
     suspended: AtomicBool,
@@ -376,12 +378,19 @@ impl Obs {
                 return;
             }
             match name {
-                "CurrentProgramSceneChanged" => controller
-                    .0
-                    .session
-                    .invalidate(Some((text(&data, "sceneName"), text(&data, "sceneUuid")))),
+                "CurrentProgramSceneChanged" => {
+                    controller.0.state.lock().unwrap().capture_identities.clear();
+                    controller
+                        .0
+                        .session
+                        .invalidate(Some((text(&data, "sceneName"), text(&data, "sceneUuid"))));
+                }
                 "CurrentSceneCollectionChanged" | "ConnectionClosed" => {
-                    controller.0.session.invalidate(Some(("", "")))
+                    controller.0.state.lock().unwrap().capture_identities.clear();
+                    controller.0.session.invalidate(Some(("", "")));
+                    if name == "ConnectionClosed" {
+                        controller.0.maintain_wake.notify_one();
+                    }
                 }
                 "SceneNameChanged"
                 | "SceneItemCreated"
@@ -393,6 +402,7 @@ impl Obs {
                             || data["oldSceneName"] == s["scene"]
                     }) =>
                 {
+                    controller.0.state.lock().unwrap().capture_identities.clear();
                     let magpie_item = name.starts_with("SceneItem") && controller.0.session.with_state(|s| {
                         magpie_capture::original_item(text(s, "scene_id"), text(&data, "sourceName")).is_some()
                             || s["capture_source"] != s["scene"]
@@ -409,7 +419,8 @@ impl Obs {
                             || data["oldInputName"] == s["source_name"]
                     }) =>
                 {
-                    controller.0.session.invalidate(None)
+                    controller.0.state.lock().unwrap().capture_identities.clear();
+                    controller.0.session.invalidate(None);
                 }
                 _ => {}
             }
@@ -548,7 +559,25 @@ impl Obs {
         let mut heartbeat = Instant::now();
         let mut render_health = RenderHealthTracker::default();
         loop {
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            if self.capture_tasks_stopping() {
+                return;
+            }
+            let wait_until = if self.0.suspended.load(Ordering::SeqCst)
+                || self.0.updating.load(Ordering::SeqCst)
+            {
+                Instant::now() + Duration::from_secs(5)
+            } else if !self.0.client.has_primary() {
+                next_connect
+            } else {
+                heartbeat + render_health.heartbeat_interval()
+            };
+            let now = Instant::now();
+            if wait_until > now {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(tokio::time::Instant::from_std(wait_until)) => {}
+                    _ = self.0.maintain_wake.notified() => {}
+                }
+            }
             if self.capture_tasks_stopping() { return; }
             if self.0.suspended.load(Ordering::SeqCst) || self.0.updating.load(Ordering::SeqCst) {
                 continue;
@@ -566,7 +595,7 @@ impl Obs {
                 backoff = 1;
                 heartbeat = Instant::now();
             }
-            if heartbeat.elapsed() > render_health.heartbeat_interval() {
+            if heartbeat.elapsed() >= render_health.heartbeat_interval() {
                 match self.probe_heartbeat(&app).await {
                     HeartbeatOutcome::Healthy => {
                         render_health.record_healthy();
@@ -829,6 +858,7 @@ impl Obs {
         }
         config::atomic_write(&paths.base.join("obs_pid.txt"), pid.to_string().as_bytes())?;
         self.0.suspended.store(false, Ordering::SeqCst);
+        self.0.maintain_wake.notify_one();
         Ok(json!({"status":"launched","pid":pid}))
     }
     async fn assert_idle(&self, app: &tauri::AppHandle) -> Result<(), String> {
@@ -843,6 +873,7 @@ impl Obs {
         let result = self.close_inner_impl(app, options).await;
         if result.is_err() {
             self.0.suspended.store(false, Ordering::SeqCst);
+            self.0.maintain_wake.notify_one();
         }
         result
     }
@@ -907,6 +938,7 @@ impl Obs {
         let result = process::close_with_options(pid, &executable, force_kill).await;
         if let Err(error) = result {
             self.0.suspended.store(false, Ordering::SeqCst);
+            self.0.maintain_wake.notify_one();
             return Err(error);
         }
         self.0
@@ -1001,6 +1033,7 @@ impl Obs {
             "obs.state" => Ok(self.state()),
             "obs.connect" => {
                 self.0.suspended.store(false, Ordering::SeqCst);
+                self.0.maintain_wake.notify_one();
                 self.ensure_connection(app).await?;
                 Ok(Value::Null)
             }
@@ -1110,6 +1143,7 @@ impl Obs {
         app: &tauri::AppHandle,
         requested_scene_id: Option<&str>,
     ) -> Option<(String, String, String)> {
+        const IDENTITY_CACHE_TTL: Duration = Duration::from_secs(30);
         let scene_id = match requested_scene_id.map(str::trim).filter(|s| !s.is_empty()) {
             Some(id) => id.to_owned(),
             None => self.current_scene(app).await.ok()?["id"]
@@ -1118,7 +1152,24 @@ impl Obs {
                 .filter(|s| !s.is_empty())?
                 .to_owned(),
         };
+        {
+            let state = self.0.state.lock().unwrap();
+            if let Some((at, title, exe)) = state.capture_identities.get(&scene_id) {
+                if at.elapsed() < IDENTITY_CACHE_TTL {
+                    return Some((scene_id, title.clone(), exe.clone()));
+                }
+            }
+        }
         let (title, exe) = self.source_identity(app, &scene_id).await.ok()?;
+        {
+            let mut state = self.0.state.lock().unwrap();
+            if state.capture_identities.len() >= 32 {
+                state.capture_identities.clear();
+            }
+            state
+                .capture_identities
+                .insert(scene_id.clone(), (Instant::now(), title.clone(), exe.clone()));
+        }
         Some((scene_id, title, exe))
     }
 }

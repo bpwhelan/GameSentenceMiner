@@ -3,7 +3,7 @@ import { useOCRPreview } from "./tabs/useOCRPreview";
 import { InlineAreaSelector } from "./tabs/InlineAreaSelector";
 import type { OcrPreviewFrame } from "../../../shared/ocr_preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { startVisiblePolling } from '../lib/visiblePolling';
+import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
 import { invokeIpc, onIpc, sendIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
 import { CaptureWizardPreviewStep } from "./CaptureWizardPreviewStep";
@@ -445,8 +445,10 @@ export function TextCaptureWizard({
         invokeIpc<{ hooks: HookEntry[]; selectedHookId: string | null }>("texthook.listHooks")
       ]);
       if (loadedSceneRef.current !== contextKey) return;
-      setHookStatus(status ?? { running: false });
-      setHooks(Array.isArray(hookList?.hooks) ? hookList.hooks : []);
+      const nextStatus: RuntimeStatus = status ?? { running: false };
+      const nextHooks: HookEntry[] = Array.isArray(hookList?.hooks) ? hookList.hooks : [];
+      setHookStatus((prev) => retainEqual(prev, nextStatus));
+      setHooks((prev) => retainEqual(prev, nextHooks));
       setSelectedHookId(hookList?.selectedHookId ?? (status?.running ? status.selectedHookId : null));
       if (status?.running && (status.engine === "luna" || status.engine === "textractor")) {
         setHookEngine(status.engine);

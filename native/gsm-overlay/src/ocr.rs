@@ -267,6 +267,197 @@ impl Stability {
     }
 }
 
+#[inline]
+fn mix64(mut h: u64, v: u64) -> u64 {
+    h ^= v.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    h = h.rotate_left(27).wrapping_mul(0x517c_c1b7_2722_0a95);
+    h
+}
+
+#[inline]
+fn hash_bytes_fast(mut h: u64, bytes: &[u8]) -> u64 {
+    h = mix64(h, bytes.len() as u64);
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        h = mix64(h, u64::from_le_bytes(chunk.try_into().unwrap()));
+    }
+    let rem = chunks.remainder();
+    if !rem.is_empty() {
+        let mut tail = [0u8; 8];
+        tail[..rem.len()].copy_from_slice(rem);
+        h = mix64(h, u64::from_le_bytes(tail));
+    }
+    h
+}
+
+/// Fast non-cryptographic frame hash compiled at opt-level 3 in `gsm-overlay`.
+pub fn fast_image_hash(dimensions: (u32, u32), pixels: &[u8]) -> u64 {
+    let h = mix64(
+        0xcbf2_9ce4_8422_2325,
+        ((dimensions.0 as u64) << 32) | (dimensions.1 as u64),
+    );
+    let h = hash_bytes_fast(h, pixels);
+    h ^ (h >> 33)
+}
+
+/// Fast pixel fingerprint over detected text regions (step 3x3).
+pub fn fast_fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
+    let (w, h_img) = image.dimensions();
+    let (raw, bpp) = match image {
+        DynamicImage::ImageLuma8(g) => (g.as_raw().as_slice(), 1usize),
+        DynamicImage::ImageRgba8(c) => (c.as_raw().as_slice(), 4usize),
+        _ => {
+            let mut h = 0xcbf2_9ce4_8422_2325u64;
+            for b in boxes {
+                for y in (b[1].max(0.) as u32..(b[3] as u32).min(h_img)).step_by(3) {
+                    for x in (b[0].max(0.) as u32..(b[2] as u32).min(w)).step_by(3) {
+                        let px = image.get_pixel(x, y).0;
+                        h = mix64(h, u32::from_le_bytes(px) as u64);
+                    }
+                }
+            }
+            return h ^ (h >> 33);
+        }
+    };
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    let row_bytes = w as usize * bpp;
+    for b in boxes {
+        let y0 = b[1].max(0.) as u32;
+        let y1 = (b[3] as u32).min(h_img);
+        let x0 = b[0].max(0.) as u32;
+        let x1 = (b[2] as u32).min(w);
+        for y in (y0..y1).step_by(3) {
+            let row_off = y as usize * row_bytes;
+            for x in (x0..x1).step_by(3) {
+                let off = row_off + x as usize * bpp;
+                let v = if bpp == 1 {
+                    raw[off] as u64
+                } else {
+                    u32::from_le_bytes(raw[off..off + 4].try_into().unwrap()) as u64
+                };
+                hash = mix64(hash, v);
+            }
+        }
+    }
+    hash ^ (hash >> 33)
+}
+
+/// Hash only the included (and non-excluded) source ROI pixels before `prepare`
+/// allocates, copies, converts, or unsharpens unchanged frames.
+pub fn roi_source_hash(
+    image: &DynamicImage,
+    areas: &Value,
+    secondary: bool,
+    whole: bool,
+) -> Option<u64> {
+    let (w, h) = image.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let stride = match image {
+        DynamicImage::ImageLuma8(_) => 1usize,
+        DynamicImage::ImageRgba8(_) => 4usize,
+        _ => return None,
+    };
+    let mut includes = Vec::new();
+    let mut excludes = Vec::new();
+    let mut configured = false;
+    if !whole {
+        for area in areas["rectangles"].as_array().into_iter().flatten() {
+            if area["is_excluded"] != true && flag(area, "is_secondary", false) != secondary {
+                continue;
+            }
+            if area["is_excluded"] != true {
+                configured = true;
+            }
+            let Some(c) = area["coordinates"].as_array().filter(|v| v.len() == 4) else {
+                continue;
+            };
+            let vals: Option<Vec<f64>> = c
+                .iter()
+                .map(|v| v.as_f64().filter(|v| v.is_finite()))
+                .collect();
+            let Some(c) = vals else {
+                continue;
+            };
+            let (sx, sy) = if areas["coordinate_system"] == "percentage" {
+                (w as f64, h as f64)
+            } else {
+                (1., 1.)
+            };
+            let r = [
+                (c[0] * sx).floor().clamp(0., w as f64) as u32,
+                (c[1] * sy).floor().clamp(0., h as f64) as u32,
+                ((c[0] + c[2]) * sx).ceil().clamp(0., w as f64) as u32,
+                ((c[1] + c[3]) * sy).ceil().clamp(0., h as f64) as u32,
+            ];
+            if r[2] <= r[0] || r[3] <= r[1] {
+                continue;
+            }
+            if area["is_excluded"] == true {
+                excludes.push(r);
+            } else {
+                includes.push(r);
+            }
+        }
+    }
+    if includes.is_empty() {
+        if !whole && (configured || secondary) {
+            return None;
+        }
+        includes.push([0, 0, w, h]);
+    }
+    let src = image.as_bytes();
+    let mut hash = mix64(
+        0xcbf2_9ce4_8422_2325,
+        ((w as u64) << 32) | (h as u64) ^ ((stride as u64) << 60),
+    );
+    let mut spans: Vec<(u32, u32)> = Vec::new();
+    for &[x, y, right, bottom] in &includes {
+        hash = mix64(hash, ((x as u64) << 32) | (y as u64));
+        hash = mix64(hash, ((right as u64) << 32) | (bottom as u64));
+        for row in y..bottom {
+            let row_base = row as usize * w as usize;
+            if excludes.is_empty() {
+                let start = (row_base + x as usize) * stride;
+                let end = (row_base + right as usize) * stride;
+                hash = hash_bytes_fast(hash, &src[start..end]);
+            } else {
+                spans.clear();
+                for &[ex0, ey0, ex1, ey1] in &excludes {
+                    if row >= ey0 && row < ey1 && ex1 > x && ex0 < right {
+                        spans.push((ex0.max(x), ex1.min(right)));
+                    }
+                }
+                if spans.is_empty() {
+                    let start = (row_base + x as usize) * stride;
+                    let end = (row_base + right as usize) * stride;
+                    hash = hash_bytes_fast(hash, &src[start..end]);
+                } else {
+                    spans.sort_unstable_by_key(|&(a, _)| a);
+                    let mut cursor = x;
+                    for &(ex0, ex1) in &spans {
+                        if ex0 > cursor {
+                            let start = (row_base + cursor as usize) * stride;
+                            let end = (row_base + ex0 as usize) * stride;
+                            hash = hash_bytes_fast(hash, &src[start..end]);
+                        }
+                        if ex1 > cursor {
+                            cursor = ex1;
+                        }
+                    }
+                    if right > cursor {
+                        let start = (row_base + cursor as usize) * stride;
+                        let end = (row_base + right as usize) * stride;
+                        hash = hash_bytes_fast(hash, &src[start..end]);
+                    }
+                }
+            }
+        }
+    }
+    Some(hash ^ (hash >> 33))
+}
+
 #[derive(Clone)]
 pub struct Prepared {
     pub image: DynamicImage,
@@ -459,12 +650,28 @@ pub fn prepare(
         black_holes,
     })
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FinishOutcome {
+    Accepted,
+    BlackHoleSkipped,
+    Empty,
+}
+
 pub fn finish(
     result: &mut Recognition,
     prepared: &Prepared,
     settings: &Value,
     replacements: &Value,
 ) -> Result<(), String> {
+    finish_with_outcome(result, prepared, settings, replacements).map(|_| ())
+}
+
+pub fn finish_with_outcome(
+    result: &mut Recognition,
+    prepared: &Prepared,
+    settings: &Value,
+    replacements: &Value,
+) -> Result<FinishOutcome, String> {
     let language = settings["language"]
         .as_str()
         .unwrap_or("ja")
@@ -486,7 +693,7 @@ pub fn finish(
             && prepared.black_holes.iter().any(|r| overlaps(l.bounds, r))
     }) {
         *result = Recognition::default();
-        return Ok(());
+        return Ok(FinishOutcome::BlackHoleSkipped);
     }
     let in_exclusive = |b: [f64; 4]| {
         prepared.exclusive.iter().any(|r| {
@@ -555,7 +762,11 @@ pub fn finish(
         .map(|l| l.text.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(())
+    if result.text.trim().is_empty() {
+        Ok(FinishOutcome::Empty)
+    } else {
+        Ok(FinishOutcome::Accepted)
+    }
 }
 fn replace_literal(text: &str, from: &str, to: &str) -> String {
     if from.is_empty() {
@@ -895,10 +1106,16 @@ mod tests {
         let image = RgbaImage::new(100, 100);
         let p=prepare(&image,&json!({"rectangles":[{"coordinates":[0,0,100,100]},{"coordinates":[40,0,50,30],"is_black_hole":true}]}),false,false,&json!({})).unwrap();
         let mut r = line("日本語");
-        finish(&mut r, &p, &json!({}), &json!([])).unwrap();
+        assert_eq!(
+            finish_with_outcome(&mut r, &p, &json!({}), &json!([])).unwrap(),
+            FinishOutcome::BlackHoleSkipped
+        );
         assert!(r.text.is_empty());
         let mut r = line("English");
-        finish(&mut r, &p, &json!({"language":"ja"}), &json!([])).unwrap();
+        assert_eq!(
+            finish_with_outcome(&mut r, &p, &json!({"language":"ja"}), &json!([])).unwrap(),
+            FinishOutcome::Empty
+        );
         assert!(r.text.is_empty());
     }
 }

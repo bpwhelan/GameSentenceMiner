@@ -332,6 +332,16 @@ struct VnGuideDragOrigin {
     hud_scale: f64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct AppliedIgnoreMouseState {
+    ignore: bool,
+    focusable: bool,
+    forward: bool,
+    clickthrough: bool,
+    lookup_polling: bool,
+    regions: Option<Vec<[f64; 4]>>,
+}
+
 struct OverlayInner {
     running: bool,
     dictionary_ready: bool,
@@ -376,6 +386,7 @@ struct OverlayInner {
     startup_hidden: bool,
     pinned: bool,
     text_hover_ignoring: Option<bool>,
+    last_ignore_mouse: Option<AppliedIgnoreMouseState>,
     linux_input_regions: Vec<[f64; 4]>,
     linux_game_focused: Option<bool>,
     lookup_polling: bool,
@@ -397,9 +408,12 @@ struct OverlayInner {
     last_settled_geometry: Option<(Value, Value, Value)>,
     vn_guide_available: bool,
     vn_guide_choice_click_through: bool,
+    vn_guide_hovering: bool,
     vn_guide_scene: Option<String>,
     pending_vn_guide_payload: Option<Value>,
     last_vn_guide_bounds: Option<(i32, i32, u32, u32, u32)>,
+    last_vn_guide_hud_snap: Option<Value>,
+    last_vn_guide_ignore: Option<Value>,
     vn_guide_drag_origin: Option<VnGuideDragOrigin>,
     custom_page_saved_urls: HashMap<String, String>,
     main_box_shown: bool,
@@ -459,6 +473,7 @@ impl Default for OverlayInner {
             startup_hidden: false,
             pinned: false,
             text_hover_ignoring: None,
+            last_ignore_mouse: None,
             linux_input_regions: Vec::new(),
             linux_game_focused: None,
             lookup_polling: false,
@@ -489,9 +504,12 @@ impl Default for OverlayInner {
             last_settled_geometry: None,
             vn_guide_available: false,
             vn_guide_choice_click_through: false,
+            vn_guide_hovering: false,
             vn_guide_scene: None,
             pending_vn_guide_payload: None,
             last_vn_guide_bounds: None,
+            last_vn_guide_hud_snap: None,
+            last_vn_guide_ignore: None,
             vn_guide_drag_origin: None,
             custom_page_saved_urls: HashMap::new(),
             main_box_shown: false,
@@ -1605,6 +1623,7 @@ impl OverlayHost {
             inner.capture_available = None;
             inner.vn_guide_available = false;
             inner.vn_guide_choice_click_through = false;
+            inner.vn_guide_hovering = false;
             inner.pending_vn_guide_payload = None;
             inner.last_vn_guide_bounds = None;
             inner.vn_guide_drag_origin = None;
@@ -1830,17 +1849,24 @@ impl OverlayHost {
         let win = builder
             .build()
             .map_err(|e| format!("Failed creating overlay window: {e}"))?;
+        self.inner.lock().unwrap().last_ignore_mouse = None;
         let host = self.clone();
         #[cfg(target_os = "macos")]
         let win_for_focus = win.clone();
         win.on_window_event(move |event| {
-            if let tauri::WindowEvent::Focused(focused) = event {
-                host.inner.lock().unwrap().overlay_focused = *focused;
-                #[cfg(target_os = "macos")]
-                if *focused {
-                    let webview: &tauri::Webview = win_for_focus.as_ref();
-                    let _ = webview.set_focus();
+            match event {
+                tauri::WindowEvent::Focused(focused) => {
+                    host.inner.lock().unwrap().overlay_focused = *focused;
+                    #[cfg(target_os = "macos")]
+                    if *focused {
+                        let webview: &tauri::Webview = win_for_focus.as_ref();
+                        let _ = webview.set_focus();
+                    }
                 }
+                tauri::WindowEvent::Destroyed => {
+                    host.inner.lock().unwrap().last_ignore_mouse = None;
+                }
+                _ => {}
             }
         });
 
@@ -2550,19 +2576,59 @@ impl OverlayHost {
     }
 
     fn persist_user_settings_locked(inner: &OverlayInner) {
-        if !inner.overlay_data_dir.as_os_str().is_empty() {
-            let mut settings = inner.user_settings.clone();
-            settings.insert(
-                "pendingGsmOverlayConfig".into(),
-                Value::Object(inner.pending_config.clone()),
-            );
-            if let Err(error) = save_settings_atomic(&inner.overlay_data_dir, &settings) {
+        if inner.overlay_data_dir.as_os_str().is_empty() {
+            return;
+        }
+        let mut settings = inner.user_settings.clone();
+        settings.insert(
+            "pendingGsmOverlayConfig".into(),
+            Value::Object(inner.pending_config.clone()),
+        );
+        let dir = inner.overlay_data_dir.clone();
+        #[cfg(test)]
+        {
+            if let Err(error) = save_settings_atomic(&dir, &settings) {
                 crate::desktop_log::stderr_only(
                     "overlay",
                     "WARNING",
                     format!("Could not save overlay settings: {error}"),
                 );
             }
+        }
+        #[cfg(not(test))]
+        {
+            use std::sync::OnceLock;
+            static WRITER: OnceLock<std::sync::mpsc::Sender<(PathBuf, Map<String, Value>)>> =
+                OnceLock::new();
+            let tx = WRITER.get_or_init(|| {
+                let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, Map<String, Value>)>();
+                let _ = std::thread::Builder::new()
+                    .name("overlay-settings-writer".into())
+                    .spawn(move || {
+                        while let Ok(first) = rx.recv() {
+                            // Coalesce rapid back-to-back updates per data directory while preserving order.
+                            let mut pending: Vec<(PathBuf, Map<String, Value>)> = vec![first];
+                            while let Ok(next) = rx.try_recv() {
+                                if let Some(slot) = pending.iter_mut().find(|(d, _)| *d == next.0) {
+                                    slot.1 = next.1;
+                                } else {
+                                    pending.push(next);
+                                }
+                            }
+                            for (dir, snapshot) in pending {
+                                if let Err(error) = save_settings_atomic(&dir, &snapshot) {
+                                    crate::desktop_log::stderr_only(
+                                        "overlay",
+                                        "WARNING",
+                                        format!("Could not save overlay settings: {error}"),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                tx
+            });
+            let _ = tx.send((dir, settings));
         }
     }
 
@@ -2967,8 +3033,8 @@ impl OverlayHost {
         let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
             return;
         };
-        let (ignore, focusable, forward, clickthrough, lookup_polling, regions) = {
-            let inner = self.inner.lock().unwrap();
+        let next = {
+            let mut inner = self.inner.lock().unwrap();
             let (ignore, focusable) = if inner.running {
                 Self::mouse_policy(&inner)
             } else {
@@ -2984,14 +3050,26 @@ impl OverlayHost {
             let regions = (Self::linux_automatic(&inner) && !ignore && !inner.yomitan_showing
                 && !inner.navigation_active && !inner.resize_mode)
                 .then(|| inner.linux_input_regions.clone());
-            (ignore, focusable, forward, clickthrough, clickthrough && inner.lookup_polling, regions)
+            let next = AppliedIgnoreMouseState {
+                ignore,
+                focusable,
+                forward,
+                clickthrough,
+                lookup_polling: clickthrough && inner.lookup_polling,
+                regions,
+            };
+            if inner.last_ignore_mouse.as_ref() == Some(&next) {
+                return;
+            }
+            inner.last_ignore_mouse = Some(next.clone());
+            next
         };
-        let _ = win.set_focusable(focusable);
+        let _ = win.set_focusable(next.focusable);
         let _ = window_platform::apply(
             &win,
             "ignoreCursor",
-            &json!({ "ignore": ignore, "forward": forward, "lookupPolling": lookup_polling,
-                "pollAfterText": clickthrough, "inputRegions": regions }),
+            &json!({ "ignore": next.ignore, "forward": next.forward, "lookupPolling": next.lookup_polling,
+                "pollAfterText": next.clickthrough, "inputRegions": next.regions }),
         );
     }
 
@@ -3038,6 +3116,7 @@ impl OverlayHost {
             // Losing the game stops forwarding. Showing the retained HWND does
             // not restore that flag, so every capture/visibility transition must
             // reconcile input too (including returning from Overlay Settings).
+            self.inner.lock().unwrap().last_ignore_mouse = None;
             self.sync_window_ignore_mouse(app);
         }
         self.sync_vn_guide_availability(app, available, main_revealed);
@@ -3518,17 +3597,29 @@ impl OverlayHost {
                 });
             }
             "texthookerHotkey" => {
-                if app
-                    .get_webview_window(OVERLAY_TEXTHOOKER_LABEL)
-                    .is_some_and(|w| w.is_visible().unwrap_or(false))
-                {
-                    self.hide_aux_window(app, OVERLAY_TEXTHOOKER_LABEL);
-                } else {
-                    let _ = self.open_texthooker(app);
-                }
+                let app_c = app.clone();
+                let this_c = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    if app_c
+                        .get_webview_window(OVERLAY_TEXTHOOKER_LABEL)
+                        .is_some_and(|w| w.is_visible().unwrap_or(false))
+                    {
+                        this_c.hide_aux_window(&app_c, OVERLAY_TEXTHOOKER_LABEL);
+                    } else if let Err(error) = this_c.open_texthooker(&app_c) {
+                        crate::desktop_log::warn(
+                            &app_c,
+                            "overlay",
+                            format!("Failed opening texthooker window: {error}"),
+                        );
+                    }
+                });
             }
             "customPageHotkey" => {
-                self.toggle_custom_page(app);
+                let app_c = app.clone();
+                let this_c = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    this_c.toggle_custom_page(&app_c);
+                });
             }
             "vnGuideToggleHotkey" | "vnGuideNextHotkey" | "vnGuideBackHotkey" => {
                 let action = match action_key {
@@ -3791,7 +3882,11 @@ impl OverlayHost {
                     let _ = guide_win.hide();
                 }
             }
-            self.inner.lock().unwrap().last_vn_guide_bounds = None;
+            let mut inner = self.inner.lock().unwrap();
+            inner.last_vn_guide_bounds = None;
+            inner.last_vn_guide_hud_snap = None;
+            inner.last_vn_guide_ignore = None;
+            inner.vn_guide_hovering = false;
         }
         let Ok(mut guard) = self.vn_guide.try_lock() else {
             return;
@@ -4179,10 +4274,64 @@ impl OverlayHost {
         }
     }
 
+    fn vn_guide_ignore_cursor_payload(snap: &Value, hovering: bool) -> Value {
+        let is_text = snap["displayStyle"] == "text";
+        let hover_controls = is_text && snap["hoverControls"] == true;
+        let ignore = is_text && !(hover_controls && hovering);
+        json!({
+            "ignore": ignore,
+            "forward": hover_controls,
+        })
+    }
+
+    fn handle_vn_guide_hover(&self, app: &AppHandle, hovering: bool) {
+        let (is_text, hover_controls_enabled, next_hovering, changed, magpie_active) = {
+            let mut inner = self.inner.lock().unwrap();
+            let is_text = inner
+                .user_settings
+                .get("vnGuideDisplayStyle")
+                .and_then(Value::as_str)
+                == Some("text");
+            let hover_controls_enabled = inner.running
+                && Self::capture_available(&inner)
+                && is_text
+                && inner
+                    .user_settings
+                    .get("vnGuideHoverControls")
+                    .and_then(Value::as_bool)
+                    == Some(true);
+            let next_hovering = hover_controls_enabled && hovering;
+            let changed = inner.vn_guide_hovering != next_hovering;
+            inner.vn_guide_hovering = next_hovering;
+            (
+                is_text,
+                hover_controls_enabled,
+                next_hovering,
+                changed,
+                inner.magpie_info.is_some(),
+            )
+        };
+        if !changed {
+            return;
+        }
+        if let Some(win) = app.get_webview_window(OVERLAY_VN_GUIDE_LABEL) {
+            let payload = json!({
+                "ignore": is_text && !(hover_controls_enabled && next_hovering),
+                "forward": hover_controls_enabled,
+            });
+            self.inner.lock().unwrap().last_vn_guide_ignore = Some(payload.clone());
+            let _ = window_platform::apply(&win, "ignoreCursor", &payload);
+            if next_hovering && magpie_active {
+                let _ = win.set_always_on_top(true);
+                let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+            }
+        }
+    }
+
     fn sync_vn_guide_windows(&self, app: &AppHandle, snap: &Value) -> Value {
         let guide_win = app.get_webview_window(OVERLAY_VN_GUIDE_LABEL);
         let self_hwnd = Self::window_hwnd_u64(guide_win.as_ref());
-        let (placement_and_changed, click_through_change) = {
+        let (placement_and_changed, click_through_change, hovering) = {
             let mut inner = self.inner.lock().unwrap();
             let capture_ok = inner.running && Self::capture_available(&inner);
             let active = capture_ok && snap["choiceClickThrough"] == true;
@@ -4191,12 +4340,17 @@ impl OverlayHost {
                 inner.vn_guide_choice_click_through = active;
                 inner.magpie_pointer_pending = None;
             }
+            let hover_controls_enabled =
+                snap["displayStyle"] == "text" && snap["hoverControls"] == true;
             let placement = if capture_ok && snap["visible"] == true {
                 Self::resolve_vn_guide_state(&inner, snap, self_hwnd)
             } else {
                 None
             };
             let result = if let Some(placement) = placement {
+                if !hover_controls_enabled {
+                    inner.vn_guide_hovering = false;
+                }
                 let next_bounds = Some((
                     placement.0,
                     placement.1,
@@ -4209,10 +4363,13 @@ impl OverlayHost {
                 Some((placement, bounds_changed))
             } else {
                 inner.last_vn_guide_bounds = None;
+                inner.last_vn_guide_hud_snap = None;
+                inner.last_vn_guide_ignore = None;
                 inner.vn_guide_drag_origin = None;
+                inner.vn_guide_hovering = false;
                 None
             };
-            (result, changed.then_some(active))
+            (result, changed.then_some(active), inner.vn_guide_hovering)
         };
         if let Some(active) = click_through_change {
             self.sync_window_ignore_mouse(app);
@@ -4227,32 +4384,61 @@ impl OverlayHost {
             placement_and_changed
         else {
             if let Some(win) = guide_win {
+                if win.is_visible().unwrap_or(false) {
+                    let mut hidden_snap = snap.clone();
+                    if let Some(obj) = hidden_snap.as_object_mut() {
+                        obj.insert("visible".into(), json!(false));
+                    }
+                    desktop_state::emit_to_window(
+                        app,
+                        OVERLAY_VN_GUIDE_LABEL,
+                        "vn-guide-state",
+                        &[hidden_snap],
+                    );
+                }
                 let _ = win.hide();
             }
             return snap.clone();
         };
         let hud_snap = with_vn_guide_hud_scale(snap, hud_scale);
+        let ignore_payload = Self::vn_guide_ignore_cursor_payload(snap, hovering);
 
         if let Some(win) = guide_win {
             let was_visible = win.is_visible().unwrap_or(false);
+            let (ignore_changed, snap_changed, yomitan_showing) = {
+                let mut inner = self.inner.lock().unwrap();
+                let ignore_changed = inner.last_vn_guide_ignore.as_ref() != Some(&ignore_payload);
+                let snap_changed = inner.last_vn_guide_hud_snap.as_ref() != Some(&hud_snap);
+                if ignore_changed || !was_visible {
+                    inner.last_vn_guide_ignore = Some(ignore_payload.clone());
+                }
+                if snap_changed || !was_visible {
+                    inner.last_vn_guide_hud_snap = Some(hud_snap.clone());
+                }
+                (ignore_changed, snap_changed, inner.yomitan_showing)
+            };
             // Preserve the transparent Windows surface when toggling click-through.
-            let _ = window_platform::apply(
-                &win,
-                "ignoreCursor",
-                &json!({"ignore": snap["displayStyle"] == "text", "forward": false}),
-            );
+            if !was_visible || ignore_changed {
+                let _ = window_platform::apply(&win, "ignoreCursor", &ignore_payload);
+            }
             if !was_visible || bounds_changed {
                 let _ = win.set_position(PhysicalPosition::new(phys_x, phys_y));
                 let _ = win.set_size(PhysicalSize::new(phys_w, phys_h));
             }
-            desktop_state::emit_to_window(
-                app,
-                OVERLAY_VN_GUIDE_LABEL,
-                "vn-guide-state",
-                std::slice::from_ref(&hud_snap),
-            );
-            let _ = win.show();
-            let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+            if !was_visible || snap_changed {
+                desktop_state::emit_to_window(
+                    app,
+                    OVERLAY_VN_GUIDE_LABEL,
+                    "vn-guide-state",
+                    std::slice::from_ref(&hud_snap),
+                );
+            }
+            if !was_visible {
+                let _ = win.show();
+            }
+            if !was_visible || bounds_changed || snap_changed || yomitan_showing {
+                let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+            }
             return hud_snap;
         }
 
@@ -4286,11 +4472,7 @@ impl OverlayHost {
         if let Ok(builder) = dictionary_host::apply_profile_data_directory(builder, &overlay_data) {
             if let Ok(win) = builder.build() {
                 let _ = window_platform::apply(&win, "frameless", &Value::Null);
-                let _ = window_platform::apply(
-                    &win,
-                    "ignoreCursor",
-                    &json!({"ignore": snap["displayStyle"] == "text", "forward": false}),
-                );
+                let _ = window_platform::apply(&win, "ignoreCursor", &ignore_payload);
                 let _ = win.set_position(PhysicalPosition::new(phys_x, phys_y));
                 let _ = win.set_size(PhysicalSize::new(phys_w, phys_h));
                 desktop_state::emit_to_window(
@@ -4306,7 +4488,90 @@ impl OverlayHost {
 
     // ---------- Magpie & Pointer Projection ----------
 
+    fn project_vn_guide_pointer(
+        point: &Value,
+        magpie: Option<&MagpieInfo>,
+        captured: bool,
+        window_origin_phys: Option<(i32, i32)>,
+        scale_factor: f64,
+    ) -> Value {
+        let Some(info) = magpie else {
+            return point.clone();
+        };
+        let (Some(screen_x), Some(screen_y), Some((wx, wy))) = (
+            point.get("screenX").and_then(Value::as_f64),
+            point.get("screenY").and_then(Value::as_f64),
+            window_origin_phys,
+        ) else {
+            return point.clone();
+        };
+        let (mx, my) = if captured {
+            project_magpie_cursor(screen_x, screen_y, info).unwrap_or((-1.0e12, -1.0e12))
+        } else {
+            (screen_x, screen_y)
+        };
+        let safe_scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+            scale_factor
+        } else {
+            1.0
+        };
+        let mut projected = point.clone();
+        if let Some(obj) = projected.as_object_mut() {
+            obj.insert("x".into(), json!((mx - wx as f64) / safe_scale));
+            obj.insert("y".into(), json!((my - wy as f64) / safe_scale));
+        }
+        projected
+    }
+
     pub fn handle_window_pointer(&self, app: &AppHandle, label: &str, point: &Value) {
+        if label == OVERLAY_VN_GUIDE_LABEL {
+            let (forward_guide, magpie, fallback_origin) = {
+                let inner = self.inner.lock().unwrap();
+                let enabled = inner.running
+                    && Self::capture_available(&inner)
+                    && inner
+                        .user_settings
+                        .get("vnGuideDisplayStyle")
+                        .and_then(Value::as_str)
+                        == Some("text")
+                    && inner
+                        .user_settings
+                        .get("vnGuideHoverControls")
+                        .and_then(Value::as_bool)
+                        == Some(true);
+                (
+                    enabled,
+                    inner.magpie_info.clone(),
+                    inner.last_vn_guide_bounds.map(|(x, y, _, _, _)| (x, y)),
+                )
+            };
+            if forward_guide {
+                let emitted = if let Some(info) = magpie.as_ref() {
+                    let captured = cursor_captured(info);
+                    let origin = point
+                        .get("originX")
+                        .and_then(Value::as_i64)
+                        .zip(point.get("originY").and_then(Value::as_i64))
+                        .map(|(x, y)| (x as i32, y as i32))
+                        .or(fallback_origin);
+                    let scale = point
+                        .get("scale")
+                        .and_then(Value::as_f64)
+                        .filter(|s| s.is_finite() && *s > 0.0)
+                        .unwrap_or(1.0);
+                    Self::project_vn_guide_pointer(point, Some(info), captured, origin, scale)
+                } else {
+                    point.clone()
+                };
+                desktop_state::emit_to_window(
+                    app,
+                    OVERLAY_VN_GUIDE_LABEL,
+                    "vn-guide-pointer",
+                    std::slice::from_ref(&emitted),
+                );
+            }
+            return;
+        }
         let forward = {
             let inner = self.inner.lock().unwrap();
             inner.running
@@ -4401,6 +4666,21 @@ impl OverlayHost {
                 let _ = win.show();
                 let _ = win.set_always_on_top(true);
                 let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+            }
+        }
+        if let (Some(info), Some(guide_win)) = (
+            native_info.as_ref(),
+            app.get_webview_window(OVERLAY_VN_GUIDE_LABEL),
+        ) {
+            #[cfg(windows)]
+            if guide_win.is_visible().unwrap_or(false)
+                && source_focused(info)
+                && guide_win
+                    .hwnd()
+                    .is_ok_and(|hwnd| is_window_above(info.hwnd, hwnd.0 as isize))
+            {
+                let _ = guide_win.set_always_on_top(true);
+                let _ = window_platform::apply(&guide_win, "moveTop", &Value::Null);
             }
         }
         let mut inner = self.inner.lock().unwrap();
@@ -5568,6 +5848,8 @@ impl OverlayHost {
             let mut pointer = PointerPacer::default();
             let mut recent_text = host.recent_text_until.subscribe();
             let mut next_probe = Instant::now();
+            let mut cached_sig: Option<(MagpieInfo, String)> = None;
+            let mut cached_magpie_above: Option<(u64, isize, bool)> = None;
             loop {
                 let (still, compat, can_track, clickthrough, over_text) = {
                     let inner = host.inner.lock().unwrap();
@@ -5588,12 +5870,15 @@ impl OverlayHost {
                 }
                 if !compat {
                     pointer = PointerPacer::default();
+                    cached_sig = None;
+                    cached_magpie_above = None;
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     continue;
                 }
 
                 // Discovery is independent of the adaptive pointer cadence.
-                if Instant::now() >= next_probe {
+                let probed_now = Instant::now() >= next_probe;
+                if probed_now {
                     host.refresh_magpie_state(&app);
                     next_probe = Instant::now() + Duration::from_millis(250);
                 }
@@ -5601,6 +5886,8 @@ impl OverlayHost {
                 let magpie_opt = host.inner.lock().unwrap().magpie_info.clone();
                 let Some(magpie) = magpie_opt else {
                     last_captured = None;
+                    cached_sig = None;
+                    cached_magpie_above = None;
                     pointer = PointerPacer::default();
                     tokio::time::sleep(Duration::from_millis(250)).await;
                     continue;
@@ -5614,6 +5901,7 @@ impl OverlayHost {
                     host.inner.lock().unwrap().magpie_pointer_pending = None;
                     pointer = PointerPacer::default();
                     last_captured = None;
+                    cached_magpie_above = None;
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }
@@ -5651,7 +5939,19 @@ impl OverlayHost {
                                 .unwrap_or(0);
                             #[cfg(not(windows))]
                             let overlay_hwnd = 0;
-                            if !is_window_above(magpie.hwnd, overlay_hwnd) {
+                            let magpie_above = match cached_magpie_above {
+                                Some((mh, oh, above))
+                                    if !probed_now && mh == magpie.hwnd && oh == overlay_hwnd =>
+                                {
+                                    above
+                                }
+                                _ => {
+                                    let above = is_window_above(magpie.hwnd, overlay_hwnd);
+                                    cached_magpie_above = Some((magpie.hwnd, overlay_hwnd, above));
+                                    above
+                                }
+                            };
+                            if !magpie_above {
                                 let seq = {
                                     let mut inner = host.inner.lock().unwrap();
                                     inner.magpie_pointer_seq =
@@ -5660,7 +5960,14 @@ impl OverlayHost {
                                         Some((inner.magpie_pointer_seq, Instant::now()));
                                     inner.magpie_pointer_seq
                                 };
-                                let sig = renderer_signature(&magpie);
+                                let sig = match &cached_sig {
+                                    Some((prev, s)) if prev == &magpie => s.as_str(),
+                                    _ => {
+                                        let s = renderer_signature(&magpie);
+                                        cached_sig = Some((magpie.clone(), s));
+                                        cached_sig.as_ref().unwrap().1.as_str()
+                                    }
+                                };
                                 desktop_state::emit_to_window(
                                     &app,
                                     OVERLAY_MAIN_LABEL,
@@ -5854,6 +6161,9 @@ impl OverlayHost {
                     {
                         return true;
                     }
+                    if inner.text_hover_ignoring == Some(ignore) {
+                        return true;
+                    }
                     inner.text_hover_ignoring = Some(ignore);
                 }
                 self.sync_window_ignore_mouse(app);
@@ -5874,6 +6184,9 @@ impl OverlayHost {
                             "text-hover-refresh",
                             &[],
                         );
+                        return true;
+                    }
+                    if inner.text_hover_ignoring == Some(ignore) {
                         return true;
                     }
                     inner.text_hover_ignoring = Some(ignore);
@@ -6594,12 +6907,21 @@ impl OverlayHost {
             "vn-guide-command" => {
                 let action = first.get("action").and_then(Value::as_str).unwrap_or("");
                 if label == OVERLAY_VN_GUIDE_LABEL
-                    && (!matches!(action, "next" | "back" | "hide" | "drag-move" | "drag-end")
-                        || !self.inner.lock().unwrap().vn_guide_available)
+                    && (!matches!(
+                        action,
+                        "next" | "back" | "hide" | "drag-move" | "drag-end" | "hover-controls"
+                    ) || !self.inner.lock().unwrap().vn_guide_available)
                 {
                     return Some(Ok(Value::Null));
                 }
                 let val = first.get("value");
+                if action == "hover-controls" {
+                    self.handle_vn_guide_hover(
+                        app,
+                        val.and_then(Value::as_bool).unwrap_or(false),
+                    );
+                    return Some(Ok(Value::Null));
+                }
                 if matches!(action, "drag-move" | "drag-end") {
                     return Some(Ok(self.handle_vn_guide_drag(app, action, val).await));
                 }
@@ -7905,6 +8227,130 @@ mod tests {
         assert!(host.vn_guide_capture_available());
         assert!(host.reconcile_vn_guide_ctrl_available(&mut ctrl, None));
         assert_eq!(ctrl.snapshot()["visible"], true);
+    }
+
+    #[test]
+    fn vn_guide_ignore_cursor_payload_toggles_forwarding_and_hover_passthrough() {
+        let card = json!({"displayStyle": "card", "hoverControls": true});
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&card, false),
+            json!({"ignore": false, "forward": false})
+        );
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&card, true),
+            json!({"ignore": false, "forward": false})
+        );
+
+        let text_off = json!({"displayStyle": "text", "hoverControls": false});
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&text_off, false),
+            json!({"ignore": true, "forward": false})
+        );
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&text_off, true),
+            json!({"ignore": true, "forward": false})
+        );
+
+        let text_on = json!({"displayStyle": "text", "hoverControls": true});
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&text_on, false),
+            json!({"ignore": true, "forward": true})
+        );
+        assert_eq!(
+            OverlayHost::vn_guide_ignore_cursor_payload(&text_on, true),
+            json!({"ignore": false, "forward": true})
+        );
+    }
+
+    #[test]
+    fn vn_guide_pointer_projects_magpie_captured_cursor_into_hud_viewport() {
+        let magpie = MagpieInfo {
+            hwnd: 123,
+            source_hwnd: 456,
+            window_bounds: EdgeRect {
+                left: 0.0,
+                top: 0.0,
+                right: 2560.0,
+                bottom: 1440.0,
+            },
+            source_window_bounds: EdgeRect {
+                left: 100.0,
+                top: 200.0,
+                right: 1380.0,
+                bottom: 920.0,
+            },
+            ..MagpieInfo::default()
+        };
+        let raw = json!({
+            "x": 999.0,
+            "y": 999.0,
+            "screenX": 120,
+            "screenY": 215,
+            "originX": 18,
+            "originY": 18,
+            "scale": 1.0,
+            "buttons": 0
+        });
+
+        // Without Magpie, the pre-computed ScreenToClient viewport coords pass straight through.
+        let direct = OverlayHost::project_vn_guide_pointer(&raw, None, false, Some((18, 18)), 1.0);
+        assert_eq!(direct["x"], json!(999.0));
+        assert_eq!(direct["y"], json!(999.0));
+
+        // With Magpie cursor capture active, source coords (120, 215) project to ~(40, 30) on the
+        // 2560x1440 destination, then subtract the VN guide window origin (18, 18).
+        let captured =
+            OverlayHost::project_vn_guide_pointer(&raw, Some(&magpie), true, Some((18, 18)), 1.0);
+        assert_eq!(captured["x"], json!(22.0));
+        assert_eq!(captured["y"], json!(12.0));
+
+        // On 150% DPI scaling, logical coordinates divide by scale factor.
+        let hidpi =
+            OverlayHost::project_vn_guide_pointer(&raw, Some(&magpie), true, Some((18, 18)), 1.5);
+        assert!((hidpi["x"].as_f64().unwrap() - (22.0 / 1.5)).abs() < 1e-6);
+        assert!((hidpi["y"].as_f64().unwrap() - (12.0 / 1.5)).abs() < 1e-6);
+
+        // Once Magpie releases the cursor to the hovered HUD, raw physical screen coords are used.
+        let released_raw = json!({
+            "x": 50.0,
+            "y": 30.0,
+            "screenX": 68,
+            "screenY": 48,
+            "originX": 18,
+            "originY": 18,
+            "scale": 1.0,
+            "buttons": 0
+        });
+        let released = OverlayHost::project_vn_guide_pointer(
+            &released_raw,
+            Some(&magpie),
+            false,
+            Some((18, 18)),
+            1.0,
+        );
+        assert_eq!(released["x"], json!(50.0));
+        assert_eq!(released["y"], json!(30.0));
+
+        // Cursor outside source bounds while captured projects off-screen so hover closes cleanly.
+        let outside_raw = json!({
+            "x": 10.0,
+            "y": 10.0,
+            "screenX": 10,
+            "screenY": 10,
+            "originX": 18,
+            "originY": 18,
+            "scale": 1.0,
+            "buttons": 0
+        });
+        let outside = OverlayHost::project_vn_guide_pointer(
+            &outside_raw,
+            Some(&magpie),
+            true,
+            Some((18, 18)),
+            1.0,
+        );
+        assert!(outside["x"].as_f64().unwrap() < -1.0e9);
+        assert!(outside["y"].as_f64().unwrap() < -1.0e9);
     }
 
     #[test]

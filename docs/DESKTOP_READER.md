@@ -87,13 +87,18 @@ profiles can take time on the first lookup; progress is recorded in GSM's logs.
 
 ## Installers and updates
 
-`native_desktop.yml` builds and tests all four targets before publication.
+`native_desktop.yml` builds and verifies the desktop packages before publication.
 Stable and prerelease workflows call that same pipeline. Windows produces NSIS
 and portable ZIPs, Linux AppImage and DEB, and macOS DMG and app archives.
 Pushes to `main` (or a manual run of **Publish desktop dev release**) publish
-a GitHub prerelease tagged `vX.Y.Z-beta.N` after validating the signed
-installers and Windows upgrade handoff. Choose **portable_only** on manual
-dispatch for standalone test ZIPs instead. Existing portable previews have
+a GitHub prerelease tagged `vX.Y.Z-beta.N` as soon as Windows, Linux, and Apple
+Silicon finish (including the Windows upgrade handoff check), then dispatch
+**Attach Intel macOS dev build** (`dev_release_intel_mac.yml`) to build and
+attach `darwin-x64` asynchronously to the same prerelease. Choose
+**include_intel_mac** on manual dispatch to wait for all four platforms before
+publishing, or **portable_only** for standalone test ZIPs instead. Stable
+releases (`release_exe.yml`) always wait for all four platforms and full unit
+checks before publishing. Existing portable previews have
 their updater disabled and need a one-time manual install from the release
 page to join the update channel.
 

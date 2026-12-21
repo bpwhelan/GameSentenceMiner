@@ -5,6 +5,7 @@ import {signingEnvironment} from './native-signing.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
 import {macSidecarDir, macSidecars, nativeTargetDirectory} from './native-paths.mjs';
 import {macScreenAILibrary} from './build-screenai.mjs';
+import {macOnnxRuntimeLibrary} from './prepare-onnxruntime.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2),signed=args.includes('--signed');
@@ -20,7 +21,6 @@ if (process.platform === 'win32' && !portablePreview && !args.includes('--no-bun
   environment.GSM_HANDOFF_HELPER = path.join(await nativeTargetDirectory({env: environment}), 'release/gsm-handoff.exe');
 }
 const desktopConfig = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
-const publishedPrerelease = /-(?:beta|preview)\./.test(desktopConfig.version);
 const stagedApp = path.join(root, 'build/native-desktop/app');
 await auditNativePackage(stagedApp);
 if (portablePreview) await fs.access(path.join(stagedApp, 'native/agent-runtime.zip'));
@@ -43,16 +43,7 @@ if (process.platform === 'darwin') {
     config.bundle.macOS = {signingIdentity: '-'};
   }
   config.bundle.macOS ??= {};
-  config.bundle.macOS.frameworks = [macScreenAILibrary];
-}
-const macOrt = process.platform === 'darwin' && process.arch === 'x64' && environment.GSM_MACOS_ORT_DIR;
-if (macOrt) {
-  const library = path.join(macOrt, 'libonnxruntime.1.24.2.dylib');
-  config.bundle.macOS.frameworks.push(library);
-  config.bundle.resources = {
-    [path.join(macOrt, 'LICENSE')]: 'onnxruntime/LICENSE',
-    [path.join(macOrt, 'ThirdPartyNotices.txt')]: 'onnxruntime/ThirdPartyNotices.txt',
-  };
+  config.bundle.macOS.frameworks = [macScreenAILibrary, macOnnxRuntimeLibrary];
 }
 const cli=['node_modules/@tauri-apps/cli/tauri.js','build','--ci','--config','src-tauri/tauri.bundle.conf.json','--config',JSON.stringify(config)];
 if (portablePreview) {
@@ -71,9 +62,9 @@ await new Promise((resolve,reject)=>{
 if(process.platform==='win32'&&!args.includes('--debug')&&!portablePreview) {
   const target=await nativeTargetDirectory({env:environment});
   const executable=path.join(target,'release/gsm-desktop.exe');
-  const executableLimitMiB = publishedPrerelease ? 88 : 50;
+  const executableLimitMiB = 75;
   if ((await fs.stat(executable)).size > executableLimitMiB * 1024 ** 2) {
-    throw Error(`Desktop executable exceeds the ${executableLimitMiB} MiB budget. Check for duplicated embedded resources.`);
+    throw Error(`Desktop executable exceeds the ${executableLimitMiB} MiB budget. Check for duplicated embedded resources or statically linked runtimes.`);
   }
   if(!args.includes('--no-bundle')) {
     const installer=path.join(target,'release/bundle/nsis',`${desktopConfig.productName}_${desktopConfig.version}_${process.arch}-setup.exe`);

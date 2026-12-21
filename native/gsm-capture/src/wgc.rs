@@ -290,15 +290,25 @@ impl Capture {
     ) -> Result<Pixels, String> {
         if self.session.as_ref().is_none_or(|(t, _)| *t != target) {
             self.clear();
-            let mut registry = registry().lock().unwrap();
-            registry.retain(|_, s| s.strong_count() > 0);
-            let shared = if let Some(shared) = registry.get(&target).and_then(|s| s.upgrade()) {
+            let existing = {
+                let mut registry = registry().lock().unwrap();
+                registry.retain(|_, s| s.strong_count() > 0);
+                registry.get(&target).and_then(|s| s.upgrade())
+            };
+            let shared = if let Some(shared) = existing {
                 shared
             } else {
-                let shared = Arc::new(Mutex::new(Session::new(target)?));
-                registry.insert(target, Arc::downgrade(&shared));
-                CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                shared
+                // Build D3D11 + WinRT capture session outside the global registry lock
+                // so unrelated window/monitor consumers are never blocked.
+                let fresh = Arc::new(Mutex::new(Session::new(target)?));
+                let mut registry = registry().lock().unwrap();
+                if let Some(winner) = registry.get(&target).and_then(|s| s.upgrade()) {
+                    winner
+                } else {
+                    registry.insert(target, Arc::downgrade(&fresh));
+                    CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    fresh
+                }
             };
             {
                 let mut session = shared.lock().unwrap();
@@ -360,7 +370,8 @@ struct Session {
     staging: Option<(u32, u32, ID3D11Texture2D)>,
     #[cfg(wgc_gray_shader)]
     gray_reader: gray::Reader,
-    cached: Option<(u64, [u32; 4], Option<GrayRequest>, Pixels)>,
+    cached_color: Option<(u64, [u32; 4], Arc<RgbaImage>)>,
+    cached_gray: Option<(u64, [u32; 4], GrayRequest, Arc<GrayImage>)>,
     consumers: std::collections::HashMap<u64, Duration>,
 }
 // D3D11 device is multithread-capable; immediate context access is exclusively
@@ -450,7 +461,8 @@ impl Session {
             staging: None,
             #[cfg(wgc_gray_shader)]
             gray_reader: gray::Reader::default(),
-            cached: None,
+            cached_color: None,
+            cached_gray: None,
             consumers: Default::default(),
         };
         let frame_size = Mutex::new(size);
@@ -531,7 +543,7 @@ impl Session {
             let size = frame.ContentSize().ok()?;
             region(size.Width as u32, size.Height as u32)
         };
-        let (state, _) = wake
+        let (mut state, _) = wake
             .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(2), |s| {
                 !s.closed && s.frame.as_ref().and_then(locate).is_none()
             })
@@ -539,19 +551,34 @@ impl Session {
         if state.closed {
             return Err("Windows Graphics Capture target closed".into());
         }
-        let frame = state
-            .frame
-            .as_ref()
-            .ok_or("Timed out waiting for a WGC frame")?;
-        let region = locate(frame).ok_or("WGC target geometry changed during capture")?;
-        if let Some((sequence, cached_region, format, image)) = &self.cached {
-            if *sequence == state.sequence && *cached_region == region && *format == gray {
-                REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                return Ok(image.clone());
+        let Some(frame_ref) = state.frame.as_ref() else {
+            return Err("Timed out waiting for a WGC frame".into());
+        };
+        let region = locate(frame_ref).ok_or("WGC target geometry changed during capture")?;
+        let sequence = state.sequence;
+        match gray {
+            None => {
+                if let Some((seq, cached_region, image)) = &self.cached_color {
+                    if *seq == sequence && *cached_region == region {
+                        REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return Ok(Pixels::Color(image.clone()));
+                    }
+                }
+            }
+            Some(req) => {
+                if let Some((seq, cached_region, cached_req, image)) = &self.cached_gray {
+                    if *seq == sequence && *cached_region == region && *cached_req == req {
+                        REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        return Ok(Pixels::Gray(image.clone()));
+                    }
+                }
             }
         }
-        // Keep the frame locked until the readback is finished: a cloned WinRT
-        // reference alone would not prevent the callback from calling Close().
+        // Take exclusive ownership of the WinRT frame and drop the callback lock
+        // before running D3D11 staging copy/Map/pixel conversion so FrameArrived
+        // never stalls behind CPU readback.
+        let frame = state.frame.take().unwrap();
+        drop(state);
         let mut read = || -> windows::core::Result<Pixels> {
             let [x, y, width, height] = region;
             let source: ID3D11Texture2D = unsafe {
@@ -629,9 +656,29 @@ impl Session {
                 None => Pixels::Color(Arc::new(image)),
             })
         };
-        let image = read().map_err(|e| format!("WGC readback failed: {e}"))?;
+        let result = read();
+        // Return the frame if no newer frame arrived and session is still open;
+        // otherwise close our taken frame safely outside the callback.
+        {
+            let mut state = lock.lock().unwrap();
+            if !state.closed && state.frame.is_none() && state.sequence == sequence {
+                state.frame = Some(frame);
+            } else {
+                drop(state);
+                let _ = frame.Close();
+            }
+        }
+        let image = result.map_err(|e| format!("WGC readback failed: {e}"))?;
         READBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.cached = Some((state.sequence, region, gray, image.clone()));
+        match (&gray, &image) {
+            (None, Pixels::Color(img)) => {
+                self.cached_color = Some((sequence, region, img.clone()));
+            }
+            (Some(req), Pixels::Gray(img)) => {
+                self.cached_gray = Some((sequence, region, *req, img.clone()));
+            }
+            _ => {}
+        }
         Ok(image)
     }
 }

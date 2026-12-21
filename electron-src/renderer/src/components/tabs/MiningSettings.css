@@ -1518,6 +1518,29 @@
 
 /* --- Embedded OBS Settings Mode --- */
 
+.mining-capture-scope-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-bottom: 12px;
+}
+
+.mining-capture-scope-controls,
+.mining-capture-profile-controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.mining-capture-scope-controls label,
+.mining-capture-profile-controls label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--gsm-text-secondary);
+}
+
 .mining-obs .mining-body {
     display: block;
 }
@@ -1552,6 +1575,22 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
     align-items: center;
     gap: 12px;
+}
+
+.native-capture-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.native-capture-control > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.native-capture-control > input[type='checkbox'] {
+    flex: 0 0 auto;
 }
 
 /* --- Responsive Breakpoints --- */

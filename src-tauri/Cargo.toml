@@ -1,6 +1,6 @@
 [package]
 name = "gsm-desktop"
-version = "2026.11.0"
+version = "2026.12.0"
 description = "GSM desktop workspace"
 edition = "2021"
 license = "LGPL-3.0-only"
@@ -19,6 +19,7 @@ gsm-settings = { path = "../native/gsm-settings", features = ["profile-upgrade"]
 gsm-history = { path = "../native/gsm-history" }
 gsm-process = { path = "../native/gsm-process" }
 gsm-mining = { path = "../native/gsm-mining" }
+gsm-ort = { path = "../native/gsm-ort" }
 gsm-packages = { path = "../native/gsm-packages" }
 gsm-runtime = { path = "../native/gsm-runtime" }
 gsm-agent = { path = "../native/gsm-agent", default-features = false }

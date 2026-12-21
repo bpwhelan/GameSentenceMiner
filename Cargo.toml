@@ -12,10 +12,12 @@ members = [
     "native/gsm-intake",
     "native/gsm-mining",
     "native/gsm-ocr-frame",
+    "native/gsm-ort",
     "native/gsm-overlay",
     "native/gsm-packages",
     "native/gsm-process",
     "native/gsm-runtime",
+    "native/gsm-screenai",
     "native/gsm-settings",
     "native/gsm-text-preview",
     "native/gsm-texthook",
@@ -31,7 +33,9 @@ exclude = [
 ]
 
 [profile.release]
-codegen-units = 1
+# ThinLTO optimizes across all codegen units in parallel; keeping the default
+# codegen-units=16 avoids single-threaded LLVM bottlenecks on gsm-desktop.
+codegen-units = 16
 lto = "thin"
 strip = true
 # Keep OCR and capture optimized for throughput; LTO removes unused code.
@@ -60,6 +64,8 @@ opt-level = 3
 [profile.dev.package.regex-automata]
 opt-level = 3
 [profile.dev.package.gsm-overlay]
+opt-level = 3
+[profile.dev.package.gsm-screenai]
 opt-level = 3
 [profile.dev.package.gsm-ocr-frame]
 opt-level = 3

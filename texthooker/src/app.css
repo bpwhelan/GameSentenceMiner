@@ -4,6 +4,13 @@
 }
 @source "./components/**/*.{svelte,js,ts}";
 
+@layer base {
+	button:not(:disabled):not([aria-disabled='true']),
+	[role='button']:not([aria-disabled='true']) {
+		cursor: pointer;
+	}
+}
+
 @font-face {
   font-family: 'Ackaisyo';
   src: local(''), url('https://r2.gamesentenceminer.com/ackaisyo.ttf') format('truetype');

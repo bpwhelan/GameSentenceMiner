@@ -20,12 +20,16 @@ pub fn error(code: &'static str, message: impl ToString) -> CaptureError {
 }
 
 /// Keep the user's capture rectangle authoritative when this file is mined later.
-pub(crate) fn mp4_output(command: &mut Command, cropped: bool) -> &mut Command {
+/// Skip `+faststart` for temporary local mining files to avoid rewriting the whole MP4 twice.
+pub(crate) fn mp4_output(command: &mut Command, cropped: bool, faststart: bool) -> &mut Command {
     if cropped {
         // A standard MP4 tag survives FFmpeg's normal remux of a mining clip.
         command.args(["-metadata", "comment=GSM capture crop applied"]);
     }
-    command.args(["-movflags", "+faststart", "-f", "mp4"])
+    if faststart {
+        command.args(["-movflags", "+faststart"]);
+    }
+    command.args(["-f", "mp4"])
 }
 
 pub fn parse_segments(csv: &str) -> Result<Vec<Segment>> {
@@ -171,6 +175,11 @@ pub(crate) fn write_padded_ts(to: &Path, bytes: &[u8]) -> std::io::Result<()> {
         file.write_all(&null_packet)?;
     }
     Ok(())
+}
+
+/// Convert a capture frame tick to the 90 kHz timescale used by IVF and MPEG-TS.
+pub(crate) fn tick_pts(tick: u64, fps: u32) -> u64 {
+    (tick * 90_000 + u64::from(fps) / 2) / u64::from(fps)
 }
 
 /// The recorder disables B-frames, so picture order is also decode order.

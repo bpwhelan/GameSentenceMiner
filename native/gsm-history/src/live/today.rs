@@ -16,6 +16,7 @@ const RAW_GAP_LIMIT: f64 = 1800.;
 pub struct Today {
     scene: Arc<str>,
     lines: Vec<(Arc<str>, Arc<str>, f64)>,
+    last_monotonic: Option<f64>,
 }
 
 impl Live {
@@ -27,6 +28,7 @@ impl Live {
                 .iter()
                 .map(|e| (e.id.clone(), e.text.clone(), e.time))
                 .collect(),
+            last_monotonic: self.entries.last().map(|e| e.monotonic),
         }
     }
 }
@@ -127,6 +129,7 @@ impl Today {
         path: &Path,
         scene: &str,
         at: DateTime<Local>,
+        now_monotonic: Option<f64>,
         settings: &Value,
     ) -> Result<Value> {
         let now = at.timestamp_micros() as f64 / 1e6;
@@ -149,7 +152,7 @@ impl Today {
         );
         history.with_reader(path, |conn| {
             let tx = conn.transaction()?;
-            let mut payload = self.read(&tx, scene, start, now, gap, &cleaner)?;
+            let mut payload = self.read(&tx, scene, start, now, now_monotonic, gap, &cleaner)?;
             payload["period_start"] = json!(start);
             payload["period_end"] = json!(end);
             Ok(payload)
@@ -162,6 +165,7 @@ impl Today {
         scene: &str,
         start: f64,
         now: f64,
+        now_monotonic: Option<f64>,
         gap: f64,
         cleaner: &ReportCleaner,
     ) -> Result<Value> {
@@ -255,7 +259,13 @@ impl Today {
         let interrupted = |a, b| breaks.interrupted(a, b);
         let current_game = matches_name(&self.scene);
         let last = self.lines.last().filter(|_| current_game).map(|l| l.2);
-        let active = last.is_some_and(|t| (start..=now).contains(&t) && now - t <= gap);
+        let last_age = last.map(|t| match (self.last_monotonic, now_monotonic) {
+            (Some(last_mono), Some(now_mono)) => (now_mono - last_mono).max(0.),
+            _ => (now - t).max(0.),
+        });
+        let active = last
+            .zip(last_age)
+            .is_some_and(|(t, age)| (start..=now).contains(&t) && age <= gap);
         let totals = totals_for_game(&timeline, matches, interrupted, gap, last, now);
         let Totals {
             chars,
@@ -265,8 +275,7 @@ impl Today {
             pending,
             cph,
         } = totals;
-        if let Some(t) = last.filter(|_| active) {
-            let dt = now - t;
+        if let Some(dt) = last_age.filter(|_| active) {
             raw_time += if dt <= RAW_GAP_LIMIT {
                 dt
             } else {
@@ -278,6 +287,8 @@ impl Today {
             json!({"scope":"today","updated_at":now,"game_name":scene,"game_id":id,"session_active":active,
             "session_start_time":self.lines.first().filter(|_| current_game).map(|l| l.2),
             "last_line_time":last,"session_expires_at":last.filter(|_|active).map(|t|t+gap),
+            "last_line_age_seconds":last_age.filter(|_|active),
+            "session_expires_in_seconds":last_age.filter(|_|active).map(|dt|(gap-dt).max(0.)),
             "raw_time_gap_limit_seconds":RAW_GAP_LIMIT,"raw_time_pending_active_seconds":pending,
             "values":{"chars_per_hour":cph,
             "total_characters":chars,"active_reading_time":round(seconds),"raw_reading_time":round(raw_time),"cards_mined":cards}}),
@@ -314,6 +325,7 @@ mod tests {
                 ("3".into(), "山と川".into(), 150.),
                 ("4".into(), "空".into(), 155.),
             ],
+            last_monotonic: None,
         };
         let payload = snapshot
             .read(
@@ -321,6 +333,7 @@ mod tests {
                 "Scene A",
                 100.,
                 160.,
+                None,
                 1800.,
                 &ReportCleaner::from_saved("", false),
             )
@@ -338,11 +351,50 @@ mod tests {
                 "B",
                 100.,
                 160.,
+                None,
                 1800.,
                 &ReportCleaner::from_saved("", false),
             )
             .unwrap();
         assert_eq!(other["session_active"], false);
         assert_eq!(other["values"]["raw_reading_time"], 0.);
+    }
+
+    #[test]
+    fn daily_active_tail_uses_monotonic_age_when_wall_clock_jumps_forward() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "
+            CREATE TABLE games(id TEXT, obs_scene_name TEXT, title_original TEXT);
+            CREATE TABLE game_lines(id TEXT, timestamp REAL, game_name TEXT, game_id TEXT,
+                line_text TEXT, note_ids TEXT, audio_in_anki TEXT, screenshot_in_anki TEXT);
+            CREATE TABLE stats_reading_breaks(timestamp REAL);",
+        )
+        .unwrap();
+        let snapshot = Today {
+            scene: "Scene A".into(),
+            lines: vec![
+                ("1".into(), "学校です".into(), 100.),
+                ("2".into(), "猫です".into(), 110.),
+            ],
+            last_monotonic: Some(500.),
+        };
+        // Wall clock jumped forward 1 hour (3600s > 1800s session gap), while only 8 monotonic seconds elapsed.
+        let payload = snapshot
+            .read(
+                &db,
+                "Scene A",
+                0.,
+                3710.,
+                Some(508.),
+                1800.,
+                &ReportCleaner::from_saved("", false),
+            )
+            .unwrap();
+        assert_eq!(payload["session_active"], true);
+        assert_eq!(payload["values"]["total_characters"], 7);
+        assert_eq!(payload["values"]["raw_reading_time"], 18.);
+        assert_eq!(payload["last_line_age_seconds"], 8.);
+        assert_eq!(payload["session_expires_in_seconds"], 1792.);
     }
 }

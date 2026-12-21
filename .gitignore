@@ -157,6 +157,7 @@ electron-src/assets/prerelease.json
 /native/gsm-native/target
 /native/gsm-overlay/target
 /native/screenai/
+/native/onnxruntime/
 /GameSentenceMiner/_native*.pyd
 /GameSentenceMiner/_native*.pyd~
 /GameSentenceMiner/_native*.so
@@ -196,3 +197,4 @@ electron-src/assets/prerelease.json
 /clients/steam-deck/capture/target/
 /clients/steam-deck/dist/
 /GSM_Overlay/owotan/
+/.ci-helpers/

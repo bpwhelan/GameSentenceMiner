@@ -109,8 +109,15 @@
 		class:text-green-700={$socketState === 1}
 		title={connectedWithLabel}
 	>
-		<Icon path={mdiConnection} class="cursor-pointer mx-2" on:click={toggleSocket} />
+		<button
+			type="button"
+			class="inline-flex items-center justify-center rounded p-1 mx-1"
+			aria-label={connectedWithLabel}
+			on:click={toggleSocket}
+		>
+			<Icon path={mdiConnection} />
+		</button>
 	</div>
 {:else}
-	<span class="animate-ping relative inline-flex rounded-full h-3 w-3 mx-3 bg-primary" />
+	<span class="animate-ping relative inline-flex rounded-full h-3 w-3 mx-3 bg-primary"></span>
 {/if}

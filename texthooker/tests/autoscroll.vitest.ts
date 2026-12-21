@@ -412,9 +412,7 @@ test.each([false, true])(
 		document.body.appendChild(frame);
 		const pipWindow = frame.contentWindow!;
 		vi.mocked(window.documentPictureInPicture.requestWindow).mockResolvedValue(pipWindow);
-		(document.querySelector('[title="Open Floating Window"]') as HTMLElement)
-			.querySelector('svg')!
-			.dispatchEvent(new MouseEvent('click'));
+		(document.querySelector('[title="Open Floating Window"]') as HTMLButtonElement).click();
 		await settleLayout();
 		const pipContainer = pipWindow.document.getElementById('pip-container')!;
 		expect(pipContainer).not.toBeNull();

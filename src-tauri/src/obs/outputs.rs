@@ -60,6 +60,7 @@ struct Request {
 impl Obs {
     pub(crate) async fn shutdown_mining(&self, app: &tauri::AppHandle) -> Result<(), String> {
         self.0.shutting_down.store(true, Ordering::Release);
+        self.0.maintain_wake.notify_waiters();
         #[cfg(windows)]
         window_events::stop(&self.0.session);
         self.stop_remote().await;

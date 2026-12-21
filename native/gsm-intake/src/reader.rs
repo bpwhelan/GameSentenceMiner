@@ -278,13 +278,7 @@ impl Reader {
             "selected_ids":self.selected_ids(),"timed_out_ids":self.rows().filter(|(_,r)|r.state=="expired").map(|(_,r)|&r.id).collect::<Vec<_>>(),
             "text_intake_paused":paused})
     }
-    pub fn sync(&self, session: &str, request: &Value) -> Value {
-        let known: HashSet<_> = request["sessions"][session]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
+    pub fn sync_snapshot(&self, session: &str, request: &Value) -> SyncSnapshot {
         let count = if request["max_lines"]
             .as_i64()
             .or_else(|| request["max_lines"].as_str()?.parse().ok())
@@ -294,11 +288,39 @@ impl Reader {
         } else {
             snapshot_limit(request)
         };
-        let mut ordered = vec![];
-        let mut active = vec![];
-        let mut expired = vec![];
-        let mut missing = vec![];
-        for (i, r) in self.rows().skip(self.rows.len().saturating_sub(count)) {
+        let rows = self
+            .rows()
+            .skip(self.rows.len().saturating_sub(count))
+            .map(|(i, r)| (r.clone(), self.checked(i)))
+            .collect();
+        SyncSnapshot {
+            session: session.to_owned(),
+            rows,
+        }
+    }
+    pub fn sync(&self, session: &str, request: &Value) -> Value {
+        self.sync_snapshot(session, request).into_value(request)
+    }
+}
+
+pub struct SyncSnapshot {
+    session: String,
+    rows: Vec<(Line, bool)>,
+}
+
+impl SyncSnapshot {
+    pub fn into_value(self, request: &Value) -> Value {
+        let known: HashSet<_> = request["sessions"][&self.session]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let mut ordered = Vec::with_capacity(self.rows.len());
+        let mut active = Vec::with_capacity(self.rows.len());
+        let mut expired = Vec::new();
+        let mut missing = Vec::new();
+        for (r, checked) in &self.rows {
             ordered.push(&r.id);
             if r.state == "expired" {
                 expired.push(&r.id);
@@ -306,10 +328,10 @@ impl Reader {
                 active.push(&r.id);
             }
             if !known.contains(r.id.as_ref()) {
-                missing.push(json!({"sentence":r.text,"data":r.legacy(self.checked(i))}));
+                missing.push(json!({"sentence":r.text,"data":r.legacy(*checked)}));
             }
         }
-        json!({"event":"textfeed_session_sync","session_id":session,"ordered_ids":ordered,"active_ids":active,"timed_out_ids":expired,"lines":missing})
+        json!({"event":"textfeed_session_sync","session_id":self.session,"ordered_ids":ordered,"active_ids":active,"timed_out_ids":expired,"lines":missing})
     }
 }
 

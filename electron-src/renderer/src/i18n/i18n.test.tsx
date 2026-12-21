@@ -3,11 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   I18nProvider,
   LOCALE_CODES,
   SUPPORTED_LOCALES,
+  ensureLocaleLoaded,
   getLocaleCatalog,
   hasTranslation,
   intlLocale,
@@ -63,6 +64,10 @@ function assertLocaleParity(
 }
 
 describe("localization parity across all 6 supported locales", () => {
+  beforeAll(async () => {
+    await Promise.all(LOCALE_CODES.map((code) => ensureLocaleLoaded(code)));
+  });
+
   it("keeps all 6 renderer locales aligned across every namespace", () => {
     const enCatalog = getLocaleCatalog("en");
     const enNamespaces = Object.keys(enCatalog).sort();

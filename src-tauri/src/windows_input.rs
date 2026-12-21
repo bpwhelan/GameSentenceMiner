@@ -282,6 +282,8 @@ unsafe fn forward_pointer(hwnd: HWND) {
         return;
     }
     let scale = GetDpiForWindow(hwnd).max(96) as f64 / 96.0;
+    let origin_x = sample.x - position.x;
+    let origin_y = sample.y - position.y;
     let point = ViewportPointer {
         sample,
         x: position.x as f64 / scale,
@@ -304,7 +306,11 @@ unsafe fn forward_pointer(hwnd: HWND) {
                 &app,
                 &label,
                 &json!({
-                    "x": point.x, "y": point.y, "buttons": point.sample.buttons,
+                    "x": point.x, "y": point.y,
+                    "screenX": point.sample.x, "screenY": point.sample.y,
+                    "originX": origin_x, "originY": origin_y,
+                    "scale": scale,
+                    "buttons": point.sample.buttons,
                     "shiftKey": point.sample.shift, "ctrlKey": point.sample.ctrl,
                     "altKey": point.sample.alt, "metaKey": point.sample.meta,
                 }),

@@ -349,6 +349,208 @@ describe('live stats Session/Today scope', () => {
   });
 });
 
+describe('live stats resilience to system clock changes', () => {
+  const baseWallMs = new Date('2026-10-05T12:00:00Z').getTime();
+
+  function value(dom: JSDOM, key: string) {
+    return dom.window.document.querySelector(`[data-field-key="${key}"]`)?.getAttribute('data-text');
+  }
+
+  it('keeps counting session stats, pause state, and raw time when the system clock jumps backward or forward', () => {
+    vi.useFakeTimers();
+    const { dom, widget } = loadWidget();
+    let wallMs = baseWallMs;
+    let monoMs = 10_000;
+    vi.spyOn(dom.window.Date, 'now').mockImplementation(() => wallMs);
+    vi.spyOn(dom.window.performance, 'now').mockImplementation(() => monoMs);
+
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      reason: 'line',
+      updated_seq: 1,
+      updated_at: wallMs / 1000,
+      game_name: 'Game A',
+      text_intake_paused: false,
+      session_active: true,
+      session_start_time: wallMs / 1000 - 30,
+      session_elapsed_seconds: 30,
+      values: { total_characters: 100, active_reading_time: 25, raw_reading_time: 30, chars_per_hour: 14400, cards_mined: 0 },
+    });
+    expect(value(dom, 'total_characters')).toBe('100');
+    expect(value(dom, 'raw_reading_time')).toBe('0:30');
+
+    // System clock jumps backward 5 hours while 5 real seconds pass.
+    wallMs -= 5 * 3600 * 1000;
+    monoMs += 5000;
+    vi.advanceTimersByTime(1000);
+    expect(value(dom, 'raw_reading_time')).toBe('0:35');
+
+    // Subsequent line updates and pause toggles must not be dropped by the earlier wall-clock timestamp.
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      reason: 'line',
+      updated_seq: 2,
+      updated_at: wallMs / 1000,
+      game_name: 'Game A',
+      text_intake_paused: true,
+      session_active: true,
+      session_start_time: baseWallMs / 1000 - 30,
+      session_elapsed_seconds: 35,
+      values: { total_characters: 150, active_reading_time: 30, raw_reading_time: 35, chars_per_hour: 18000, cards_mined: 1 },
+    });
+    expect(value(dom, 'total_characters')).toBe('150');
+    expect(value(dom, 'cards_mined')).toBe('1');
+    expect(dom.window.document.querySelector('#gsm-live-stats')?.classList.contains('gsm-live-stats-intake-paused')).toBe(true);
+
+    // System clock jumps forward 3 hours while 10 real seconds pass: raw time must not jump ahead.
+    wallMs += 3 * 3600 * 1000;
+    monoMs += 10_000;
+    vi.advanceTimersByTime(1000);
+    expect(value(dom, 'raw_reading_time')).toBe('0:45');
+
+    // A stale out-of-order snapshot with a lower sequence is still ignored.
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      scope: 'today',
+      reason: 'refresh',
+      updated_seq: 1,
+      updated_at: baseWallMs / 1000,
+      game_name: 'Game A',
+      text_intake_paused: false,
+      session_active: true,
+      values: { total_characters: 999 },
+    });
+    expect(dom.window.document.querySelector('#gsm-live-stats')?.classList.contains('gsm-live-stats-intake-paused')).toBe(true);
+    dom.window.close();
+  });
+
+  it('keeps updating and polling Today stats after a backward system clock jump and resets on prior-day rollover', () => {
+    vi.useFakeTimers();
+    const { dom, ipcSend, widget } = loadWidget();
+    let wallMs = baseWallMs;
+    let monoMs = 10_000;
+    vi.spyOn(dom.window.Date, 'now').mockImplementation(() => wallMs);
+    vi.spyOn(dom.window.performance, 'now').mockImplementation(() => monoMs);
+
+    widget.applySettings({ liveStatsScope: 'today' });
+    ipcSend.mockClear();
+
+    const dayStart = wallMs / 1000 - 8 * 3600;
+    const dayEnd = dayStart + 24 * 3600;
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      scope: 'today',
+      reason: 'refresh',
+      updated_seq: 10,
+      updated_at: wallMs / 1000,
+      period_start: dayStart,
+      period_end: dayEnd,
+      game_name: 'Game A',
+      session_active: true,
+      last_line_age_seconds: 10,
+      session_expires_in_seconds: 1790,
+      raw_time_gap_limit_seconds: 1800,
+      raw_time_pending_active_seconds: 25,
+      values: { total_characters: 500, active_reading_time: 100, raw_reading_time: 120, chars_per_hour: 18000, cards_mined: 2 },
+    });
+    expect(value(dom, 'total_characters')).toBe('500');
+    expect(value(dom, 'raw_reading_time')).toBe('2:00');
+
+    // Jump wall clock backward 2 hours within the same stats day while 6 real seconds pass.
+    wallMs -= 2 * 3600 * 1000;
+    monoMs += 6000;
+    vi.advanceTimersByTime(1000);
+    expect(value(dom, 'raw_reading_time')).toBe('2:06');
+    expect(ipcSend).toHaveBeenCalledWith('request-live-stats-today', { reason: 'refresh' });
+
+    // Newer Today snapshot with lower wall-clock updated_at must be accepted via updated_seq.
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      scope: 'today',
+      reason: 'line',
+      updated_seq: 11,
+      updated_at: wallMs / 1000,
+      period_start: dayStart,
+      period_end: dayEnd,
+      game_name: 'Game A',
+      session_active: true,
+      last_line_age_seconds: 0,
+      session_expires_in_seconds: 1800,
+      raw_time_gap_limit_seconds: 1800,
+      raw_time_pending_active_seconds: 25,
+      values: { total_characters: 540, active_reading_time: 106, raw_reading_time: 126, chars_per_hour: 18339, cards_mined: 2 },
+    });
+    expect(value(dom, 'total_characters')).toBe('540');
+
+    // Jumping wall clock backward before period_start clears stale day totals and requests the new day.
+    ipcSend.mockClear();
+    wallMs = (dayStart - 60) * 1000;
+    monoMs += 1000;
+    vi.advanceTimersByTime(1000);
+    expect(value(dom, 'total_characters')).toBe('0');
+    expect(ipcSend).toHaveBeenCalledWith('request-live-stats-today', { reason: 'refresh' });
+    dom.window.close();
+  });
+
+  it('resets sequence watermarks on reconnect when a restarted backend resumes from sequence 1', () => {
+    const { dom, widget } = loadWidget();
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      reason: 'line',
+      updated_seq: 50,
+      game_name: 'Game A',
+      text_intake_paused: true,
+      session_active: true,
+      values: { total_characters: 200 },
+    });
+    expect(value(dom, 'total_characters')).toBe('200');
+
+    widget.handleStatsUpdate({
+      type: 'live_stats_update',
+      reason: 'connect',
+      updated_seq: 1,
+      game_name: 'Game A',
+      text_intake_paused: false,
+      session_active: true,
+      values: { total_characters: 25 },
+    });
+    expect(value(dom, 'total_characters')).toBe('25');
+    expect(dom.window.document.querySelector('#gsm-live-stats')?.classList.contains('gsm-live-stats-intake-paused')).toBe(false);
+    dom.window.close();
+  });
+
+  it('keeps Pomodoro countdown monotonic across wall-clock jumps', () => {
+    vi.useFakeTimers();
+    const { dom, widget } = loadWidget();
+    let wallMs = baseWallMs;
+    let monoMs = 10_000;
+    vi.spyOn(dom.window.Date, 'now').mockImplementation(() => wallMs);
+    vi.spyOn(dom.window.performance, 'now').mockImplementation(() => monoMs);
+
+    widget.handlePomodoroUpdate({
+      enabled: true,
+      phase: 'work',
+      running: true,
+      remainingMs: 60_000,
+      endTimestamp: wallMs + 60_000,
+    });
+    expect(dom.window.document.querySelector('.gsm-live-stats-pomodoro')?.getAttribute('data-text')).toBe('🍅 1:00');
+
+    // Jump wall clock backward by 1 hour while 10 real seconds pass.
+    wallMs -= 3600 * 1000;
+    monoMs += 10_000;
+    vi.advanceTimersByTime(1000);
+    expect(dom.window.document.querySelector('.gsm-live-stats-pomodoro')?.getAttribute('data-text')).toBe('🍅 0:50');
+
+    // Jump wall clock forward by 2 hours while 5 more real seconds pass.
+    wallMs += 2 * 3600 * 1000;
+    monoMs += 5000;
+    vi.advanceTimersByTime(1000);
+    expect(dom.window.document.querySelector('.gsm-live-stats-pomodoro')?.getAttribute('data-text')).toBe('🍅 0:45');
+    dom.window.close();
+  });
+});
+
 describe('live stats idle work', () => {
   it('has no heartbeat with disabled or inactive session stats, and restarts for live time', () => {
     vi.useFakeTimers();

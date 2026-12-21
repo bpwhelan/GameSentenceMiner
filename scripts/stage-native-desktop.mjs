@@ -6,6 +6,7 @@ import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {includeSource, stageChangelog, auditNativePackage} from './native-package-policy.mjs';
 import {packageAgentRuntime} from './package-agent-runtime.mjs';
 import {buildScreenAI} from './build-screenai.mjs';
+import {prepareOnnxRuntime} from './prepare-onnxruntime.mjs';
 import {buildYomitan} from './yomitan-integration.mjs';
 import {buildOwotan} from './owotan-integration.mjs';
 import {buildJitenReader} from './jiten-reader-integration.mjs';
@@ -47,30 +48,50 @@ export async function stageNativeDesktop({portablePreview = false} = {}) {
   await fs.writeFile(path.join(destination,'GSM_Overlay/package.json'),JSON.stringify({name:overlayPackage.name,version:overlayPackage.version}));
   await copy(path.join(root,'LICENSE'),path.join(destination,'LICENSE'));
   await buildScreenAI({destination: path.join(destination,'native/screenai')});
-  const agentTarget=await nativeTargetDirectory({manifest:'native/gsm-agent/Cargo.toml'});
-  const inputTarget=await nativeTargetDirectory({manifest:'GSM_Overlay/input_server/Cargo.toml'});
-  await run('cargo',['build','--locked','--release','--manifest-path','native/gsm-agent/Cargo.toml','--bin','gsm-agent-host','--target-dir',agentTarget]);
+  await prepareOnnxRuntime({destination: path.join(destination,'native/onnxruntime')});
   const replayName=process.platform==='win32'?'gsm-replay.exe':'gsm-replay';
-  await run('cargo',['build','--locked','--release','-p','gsm-replay','--target-dir',agentTarget]);
+  const agentName=process.platform==='win32'?'gsm-agent-host.exe':'gsm-agent-host';
+  let agentExecutable=process.env.GSM_PREBUILT_AGENT_HOST?path.resolve(process.env.GSM_PREBUILT_AGENT_HOST):null;
+  let replayExecutable=process.env.GSM_PREBUILT_REPLAY?path.resolve(process.env.GSM_PREBUILT_REPLAY):null;
+  if(agentExecutable) {
+    await fs.access(agentExecutable);
+  } else {
+    const agentTarget=await nativeTargetDirectory({manifest:'native/gsm-agent/Cargo.toml'});
+    await run('cargo',['build','--locked','--release','--manifest-path','native/gsm-agent/Cargo.toml','--bin','gsm-agent-host','--target-dir',agentTarget]);
+    agentExecutable=path.join(agentTarget,'release',agentName);
+  }
+  if(replayExecutable) {
+    await fs.access(replayExecutable);
+  } else {
+    const replayTargetDir=await nativeTargetDirectory({manifest:'native/gsm-replay/Cargo.toml'});
+    await run('cargo',['build','--locked','--release','-p','gsm-replay','--target-dir',replayTargetDir]);
+    replayExecutable=path.join(replayTargetDir,'release',replayName);
+  }
   const replayTarget = process.platform === 'darwin' ? macSidecarSource(replayName) : path.join(destination,'native',replayName);
-  await copy(path.join(agentTarget,'release',replayName), replayTarget);
+  await copy(replayExecutable, replayTarget);
+  if(process.platform!=='win32')await fs.chmod(replayTarget,0o755);
   for (const name of ['LICENSE','UPSTREAM.md']) {
     await copy(path.join(root,'native/gsm-replay/vendor/kimochi-capture',name),path.join(destination,'native/kimochi-capture',name));
   }
-  const agentName=process.platform==='win32'?'gsm-agent-host.exe':'gsm-agent-host';
   const {manifest, archive} = await packageAgentRuntime({
-    executable: path.join(agentTarget,'release',agentName),
+    executable: agentExecutable,
     output: path.join(parent,'agent-runtime'), version: packageInfo.version,
   });
   await fs.mkdir(path.join(destination,'native'),{recursive:true});
   await fs.writeFile(path.join(destination,'native/agent-runtime.json'),JSON.stringify(manifest,null,2));
   if (portablePreview) await copy(archive, path.join(destination, 'native/agent-runtime.zip'));
   const server=process.platform==='win32'?'gsm_overlay_server.exe':'gsm_overlay_server';
-  const serverCandidates=[
-    path.join(inputTarget,'release',server),
-    ...['target/release','bin/'+process.platform,'bin'].map(directory=>path.join(root,'GSM_Overlay/input_server',directory,server)),
-  ];
-  const serverSource=(await Promise.all(serverCandidates.map(async filename=>await exists(filename)?filename:null))).find(Boolean);
+  let serverSource=process.env.GSM_PREBUILT_INPUT_SERVER?path.resolve(process.env.GSM_PREBUILT_INPUT_SERVER):null;
+  if(serverSource) {
+    await fs.access(serverSource);
+  } else {
+    const inputTarget=await nativeTargetDirectory({manifest:'GSM_Overlay/input_server/Cargo.toml'});
+    const serverCandidates=[
+      path.join(inputTarget,'release',server),
+      ...['target/release','bin/'+process.platform,'bin'].map(directory=>path.join(root,'GSM_Overlay/input_server',directory,server)),
+    ];
+    serverSource=(await Promise.all(serverCandidates.map(async filename=>await exists(filename)?filename:null))).find(Boolean);
+  }
   if(!serverSource)throw Error('Build the native input server before staging the application');
   const serverTarget = process.platform === 'darwin' ? macSidecarSource(server) : path.join(destination,'GSM_Overlay',server);
   await copy(serverSource,serverTarget);

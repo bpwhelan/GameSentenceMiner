@@ -176,6 +176,45 @@ describe("SettingsTab data folder controls", () => {
     expect(preset().value).toBe("custom");
   });
 
+  it("supports automatic and custom FPS modes in native capture settings", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    const values: Record<string, unknown> = {
+      "native_capture.fps_mode": "auto", "native_capture.fps": 15, "native_capture.max_height": 0, "native_capture.crf": 23, "native_capture.audio": true,
+      "obs.capture_magpie_output": false, "obs.replay_buffer_duration_seconds": 300,
+      "obs.automatically_manage_replay_buffer": true, "obs.replay_buffer_enabled": true, "obs.disable_recording": false,
+    };
+    const snapshot = () => ({
+      active: "Default", target: null, captureSettingsScope: "global",
+      autoCaptureFps: 5, autoCaptureReason: "static", animatedLockFps: null,
+      profiles: [{ name: "Default", parent: null, scenes: [] }],
+      fields: Object.entries(values).map(([path, value]) => ({ path, value, global: true, pinned: false })),
+    });
+    invokeMock.mockImplementation(async (channel, arg) => {
+      if (channel === "obs.native.preference") return { active: true, enabled: true };
+      if (channel === "settings.mining.read") return snapshot();
+      if (channel === "settings.mining.apply") {
+        for (const edit of arg.changes ?? []) values[edit.path] = edit.value;
+        return snapshot();
+      }
+      return fallback(channel);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => container.querySelector<HTMLButtonElement>("#settings-nav-obs")!.click());
+    const page = container.querySelector("#settings-view-obs")!;
+    const modeSelect = page.querySelector<HTMLSelectElement>("#native-capture-fps-mode")!;
+    const fpsInput = () => page.querySelector<HTMLInputElement>('.native-capture-fields input[type="number"]')!;
+    expect(modeSelect.value).toBe("auto");
+    expect(fpsInput().disabled).toBe(true);
+    expect(page.textContent).toContain("recording at 5 FPS for static screenshots");
+
+    await act(async () => {
+      modeSelect.value = "custom";
+      modeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(fpsInput().disabled).toBe(false);
+  });
+
   it("opens mining in the hub and keeps the selected editor mounted across categories", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const fallback = invokeMock.getMockImplementation()!;

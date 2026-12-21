@@ -173,6 +173,7 @@ const leadingFields: Record<string, string[]> = {
     ],
     'obs.recording': [
         'obs.disable_recording',
+        'obs.fps_mode',
         'obs.recording_fps',
         'obs.replay_buffer_enabled',
         'obs.automatically_manage_replay_buffer',

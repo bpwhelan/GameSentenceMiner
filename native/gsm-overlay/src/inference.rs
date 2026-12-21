@@ -77,6 +77,7 @@ impl Model {
         memory_pattern: bool,
         policy: &ThreadPolicy,
     ) -> Result<Self> {
+        gsm_ort::ensure_initialized().map_err(anyhow::Error::msg)?;
         let threads = policy.resolve_onnx_threads(default_threads);
         Ok(Self(
             builder(threads, memory_pattern, policy)?.commit_from_file(path)?,

@@ -30,6 +30,7 @@ pub struct ObservedLine<'a> {
     pub text: &'a Arc<str>,
     pub scene: &'a str,
     pub time: f64,
+    pub monotonic: f64,
     pub revision: u64,
 }
 
@@ -37,6 +38,7 @@ struct Entry {
     id: Arc<str>,
     text: Arc<str>,
     time: f64,
+    monotonic: f64,
     count: usize,
     revision: u64,
     gap: Option<(f64, bool)>,
@@ -63,8 +65,12 @@ impl Live {
         };
         true
     }
-    pub fn expire(&mut self, now: f64, timeout: f64) -> bool {
-        if self.entries.last().is_some_and(|e| now - e.time > timeout) {
+    pub fn expire(&mut self, now_monotonic: f64, timeout: f64) -> bool {
+        if self
+            .entries
+            .last()
+            .is_some_and(|e| now_monotonic - e.monotonic > timeout)
+        {
             *self = Self {
                 scene: self.scene.clone(),
                 ..Default::default()
@@ -74,9 +80,9 @@ impl Live {
             false
         }
     }
-    pub fn interrupt(&mut self, time: f64) {
-        let i = self.breaks.partition_point(|v| *v <= time);
-        self.breaks.insert(i, time);
+    pub fn interrupt(&mut self, monotonic: f64) {
+        let i = self.breaks.partition_point(|v| *v <= monotonic);
+        self.breaks.insert(i, monotonic);
     }
     pub fn mined(&mut self, scene: &str) {
         if scene.trim() == self.scene.as_ref() {
@@ -94,6 +100,7 @@ impl Live {
             text,
             scene,
             time,
+            monotonic,
             revision,
         } = line;
         self.set_scene(scene);
@@ -112,11 +119,11 @@ impl Live {
             e.text = text.clone();
             return Some("line_revision");
         }
-        self.expire(time, timeout);
+        self.expire(monotonic, timeout);
         if let Some(prev) = self.entries.last_mut() {
-            let j = self.breaks.partition_point(|b| *b < prev.time);
-            let interrupted = self.breaks.get(j).is_some_and(|b| *b < time);
-            prev.gap = Some(((time - prev.time).max(0.), interrupted));
+            let j = self.breaks.partition_point(|b| *b < prev.monotonic);
+            let interrupted = self.breaks.get(j).is_some_and(|b| *b < monotonic);
+            prev.gap = Some(((monotonic - prev.monotonic).max(0.), interrupted));
             self.total += prev.count;
         }
         self.seconds = None;
@@ -126,11 +133,17 @@ impl Live {
             id,
             text: text.clone(),
             time,
+            monotonic,
             count: clean.count(text),
             revision,
             gap: None,
         });
         Some("line")
+    }
+    pub fn session_elapsed(&self, now_monotonic: f64) -> Option<f64> {
+        self.entries
+            .first()
+            .map(|e| (now_monotonic - e.monotonic).max(0.))
     }
     pub fn lines(&self) -> Value {
         Value::Array(
@@ -150,10 +163,12 @@ impl Live {
         });
         let start = self.entries.first().map(|e| e.time);
         let last = self.entries.last().map(|e| e.time);
+        let start_mono = self.entries.first().map(|e| e.monotonic);
+        let last_mono = self.entries.last().map(|e| e.monotonic);
         json!({"game_name":self.scene.as_ref(),"session_active":last.is_some(),"session_start_time":start,"last_line_time":last,
             "values":{"total_characters":self.total,"cards_mined":self.cards,
             "active_reading_time":(seconds*10.).round_ties_even()/10.,
-            "raw_reading_time":((last.unwrap_or(0.)-start.unwrap_or(0.)).max(0.)*10.).round_ties_even()/10.,
+            "raw_reading_time":((last_mono.unwrap_or(0.)-start_mono.unwrap_or(0.)).max(0.)*10.).round_ties_even()/10.,
             "chars_per_hour":if seconds>5. && self.entries.len()>=5{(self.total as f64*3600./seconds) as u64}else{0}}})
     }
 }
@@ -172,6 +187,7 @@ mod tests {
                     text: &text.into(),
                     scene: "Game",
                     time,
+                    monotonic: time,
                     revision: rev,
                 },
                 &clean,
@@ -192,5 +208,41 @@ mod tests {
         assert!(!live.expire(81., 60.));
         assert!(live.expire(82., 60.));
         assert_eq!(live.values()["values"]["cards_mined"], 0);
+    }
+
+    #[test]
+    fn monotonic_timing_survives_wall_clock_jumps_backward_and_forward() {
+        let mut live = Live::default();
+        let clean = Cleaner::default();
+        let add = |live: &mut Live, id: &str, text: &str, wall: f64, mono: f64| {
+            live.observe(
+                ObservedLine {
+                    id,
+                    text: &text.into(),
+                    scene: "Game",
+                    time: wall,
+                    monotonic: mono,
+                    revision: 1,
+                },
+                &clean,
+                60.,
+            )
+        };
+        add(&mut live, "1", "一二三四五", 10_000., 100.);
+        // Wall clock jumps backward by 2 hours while 10 real seconds pass.
+        add(&mut live, "2", "六七八九十", 2_800., 110.);
+        // Wall clock jumps forward by 3 hours while 10 more real seconds pass.
+        add(&mut live, "3", "あいうえお", 13_600., 120.);
+
+        assert!(!live.expire(150., 60.));
+        let values = live.values();
+        assert_eq!(values["session_active"], true);
+        assert_eq!(values["values"]["total_characters"], 10);
+        assert_eq!(values["values"]["active_reading_time"], 20.);
+        assert_eq!(values["values"]["raw_reading_time"], 20.);
+        assert_eq!(live.session_elapsed(135.), Some(35.));
+
+        assert!(live.expire(181., 60.));
+        assert_eq!(live.session_elapsed(181.), None);
     }
 }

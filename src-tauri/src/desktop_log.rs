@@ -172,6 +172,89 @@ fn append_file_line(log_file: &Path, line: &str) {
     }
 }
 
+fn enqueue_file_line(log_file: PathBuf, line: String) {
+    #[cfg(test)]
+    {
+        append_file_line(&log_file, &line);
+    }
+    #[cfg(not(test))]
+    {
+        static LOG_WRITER: OnceLock<std::sync::mpsc::SyncSender<(PathBuf, String)>> =
+            OnceLock::new();
+        let tx = LOG_WRITER.get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<(PathBuf, String)>(4096);
+            let _ = std::thread::Builder::new()
+                .name("desktop-log-writer".into())
+                .spawn(move || {
+                    use std::io::BufWriter;
+                    fn flush_entry(
+                        path: PathBuf,
+                        raw: String,
+                        current_path: &mut Option<PathBuf>,
+                        writer: &mut Option<BufWriter<fs::File>>,
+                        approx_size: &mut u64,
+                    ) {
+                        let clean = strip_ansi(&raw);
+                        if current_path.as_ref() != Some(&path) || *approx_size >= MAX_LOG_BYTES {
+                            if let Some(mut w) = writer.take() {
+                                let _ = w.flush();
+                            }
+                            if let Ok(meta) = fs::metadata(&path) {
+                                if meta.len() >= MAX_LOG_BYTES {
+                                    rotate_log_file(&path, LOG_BACKUPS);
+                                    *approx_size = 0;
+                                } else {
+                                    *approx_size = meta.len();
+                                }
+                            } else {
+                                *approx_size = 0;
+                            }
+                            if let Some(parent) = path.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            if let Ok(file) =
+                                OpenOptions::new().create(true).append(true).open(&path)
+                            {
+                                *writer = Some(BufWriter::new(file));
+                                *current_path = Some(path);
+                            } else {
+                                *current_path = None;
+                                return;
+                            }
+                        }
+                        if let Some(w) = writer.as_mut() {
+                            if writeln!(w, "{clean}").is_ok() {
+                                *approx_size =
+                                    approx_size.saturating_add(clean.len() as u64 + 1);
+                            }
+                        }
+                    }
+
+                    let mut current_path: Option<PathBuf> = None;
+                    let mut writer: Option<BufWriter<fs::File>> = None;
+                    let mut approx_size: u64 = 0;
+                    while let Ok((path, line)) = rx.recv() {
+                        flush_entry(path, line, &mut current_path, &mut writer, &mut approx_size);
+                        while let Ok((path, line)) = rx.try_recv() {
+                            flush_entry(
+                                path,
+                                line,
+                                &mut current_path,
+                                &mut writer,
+                                &mut approx_size,
+                            );
+                        }
+                        if let Some(w) = writer.as_mut() {
+                            let _ = w.flush();
+                        }
+                    }
+                });
+            tx
+        });
+        let _ = tx.try_send((log_file, line));
+    }
+}
+
 fn truncate_message(message: &str) -> String {
     let trimmed = message.trim_end_matches(['\r', '\n']);
     if trimmed.chars().count() <= MAX_LINE_CHARS {
@@ -240,11 +323,8 @@ pub fn emit_rust_with_summary(
         payload["simpleMessage"] = json!(format!("{header} {}", truncate_message(summary)));
     }
 
-    {
+    let log_file = {
         let mut guard = state().lock().unwrap();
-        if let Some(log_file) = guard.log_file.clone() {
-            append_file_line(&log_file, &file_line);
-        }
         let seq = guard.next_seq;
         guard.next_seq = guard.next_seq.wrapping_add(1);
         payload["seq"] = json!(seq);
@@ -252,6 +332,10 @@ pub fn emit_rust_with_summary(
             guard.recent.pop_front();
         }
         guard.recent.push_back(payload.clone());
+        guard.log_file.clone()
+    };
+    if let Some(log_file) = log_file {
+        enqueue_file_line(log_file, file_line);
     }
 
     if let Some(app) = app {
@@ -307,7 +391,7 @@ pub fn renderer(window_label: &str, level: &str, message: impl AsRef<str>) {
     eprintln!("{console_line}");
     let log_file = state().lock().unwrap().log_file.clone();
     if let Some(log_file) = log_file {
-        append_file_line(&log_file, &file_line);
+        enqueue_file_line(log_file, file_line);
     }
 }
 

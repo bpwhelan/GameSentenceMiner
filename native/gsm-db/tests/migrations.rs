@@ -201,3 +201,74 @@ fn adds_line_reading_column_and_missing_reading_index_on_upgrade() {
         .unwrap();
     assert!(has_idx);
 }
+
+#[test]
+fn performance_indexes_and_sync_trigger_guard_skip_background_indexing_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gsm.db");
+    let mut conn = gsm_db::open_profile(&path, "ja").unwrap();
+    gsm_db::vocabulary::configure(&mut conn, true).unwrap();
+
+    for idx in [
+        "idx_game_lines_game_name_timestamp",
+        "idx_game_lines_game_id_timestamp",
+        "idx_game_lines_untokenized_ts_id",
+        "idx_game_lines_mined_ts",
+        "idx_words_reading",
+    ] {
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?1)",
+                [idx],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(present, "expected index {idx}");
+    }
+    for redundant in [
+        "idx_word_occ_word_id",
+        "idx_kanji_occ_kanji_id",
+        "idx_word_anki_links_word_id",
+        "idx_card_kanji_links_card_id",
+    ] {
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?1)",
+                [redundant],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!present, "redundant index {redundant} should not exist");
+    }
+
+    conn.execute(
+        "INSERT INTO game_lines (id, game_name, line_text, timestamp, language, tokenized)
+         VALUES ('l1', 'Game', 'テスト', 100.0, 'ja', 0)",
+        [],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM sync_game_line_changes", [])
+        .unwrap();
+
+    // Background indexing updates should not churn sync_game_line_changes.
+    conn.execute(
+        "UPDATE game_lines SET tokenized = 1, line_reading = 'てすと' WHERE id = 'l1'",
+        [],
+    )
+    .unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sync_game_line_changes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 0);
+
+    // Real text edits still record a sync change.
+    conn.execute(
+        "UPDATE game_lines SET line_text = 'テスト2' WHERE id = 'l1'",
+        [],
+    )
+    .unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM sync_game_line_changes", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1);
+}

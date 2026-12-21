@@ -19,7 +19,15 @@ fn writer(path: &Path, flags: OpenFlags) -> Result<Connection> {
     let conn = Connection::open_with_flags(path, flags)?;
     conn.busy_timeout(Duration::from_secs(30))?;
     conn.pragma_update(None, "foreign_keys", true)?;
-    conn.pragma_update(None, "synchronous", "FULL")?;
+    let journal: String = conn
+        .pragma_query_value(None, "journal_mode", |r| r.get(0))
+        .unwrap_or_default();
+    let sync_mode = if journal.eq_ignore_ascii_case("wal") {
+        "NORMAL"
+    } else {
+        "FULL"
+    };
+    conn.pragma_update(None, "synchronous", sync_mode)?;
     Ok(conn)
 }
 
@@ -33,6 +41,7 @@ const MIGRATIONS: &[Migration] = &[
     |tx| Ok(tx.execute_batch(include_str!("../migrations/004_goal_dates.sql"))?),
     |tx| Ok(tx.execute_batch(include_str!("../migrations/005_failed_character_summaries.sql"))?),
     add_line_reading,
+    add_performance_indexes,
 ];
 
 pub fn migrate_file(path: &Path, language: &str) -> Result<()> {
@@ -44,7 +53,9 @@ pub fn open_profile(path: &Path, language: &str) -> Result<Connection> {
     let mut conn = writer(path, OpenFlags::default())?;
     version(&conn)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
     migrate(&mut conn, language)?;
+    let _ = conn.execute_batch("PRAGMA optimize;");
     Ok(conn)
 }
 
@@ -144,6 +155,109 @@ fn add_line_reading(tx: &Transaction<'_>) -> Result<()> {
          ON game_lines(line_reading)
          WHERE line_reading IS NULL AND line_text IS NOT NULL AND line_text != '';",
     )?;
+    Ok(())
+}
+
+fn add_performance_indexes(tx: &Transaction<'_>) -> Result<()> {
+    let gl_cols: std::collections::HashSet<String> = columns(tx, "game_lines")?
+        .into_iter()
+        .map(|c| c.name.to_ascii_lowercase())
+        .collect();
+    let has = |name: &str| gl_cols.contains(name);
+
+    if has("game_name") && has("timestamp") {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_game_lines_game_name_timestamp
+             ON game_lines(game_name, timestamp DESC);",
+        )?;
+    }
+    if has("game_id") && has("timestamp") {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_game_lines_game_id_timestamp
+             ON game_lines(game_id, timestamp DESC);",
+        )?;
+    }
+    if has("tokenized") && has("timestamp") && has("id") {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_game_lines_untokenized_ts_id
+             ON game_lines(timestamp, id) WHERE tokenized = 0;",
+        )?;
+    }
+    if has("timestamp") && has("audio_in_anki") && has("screenshot_in_anki") && has("note_ids") {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_game_lines_mined_ts
+             ON game_lines(timestamp)
+             WHERE audio_in_anki != '' OR screenshot_in_anki != ''
+                OR (note_ids IS NOT NULL AND note_ids NOT IN ('', '[]', 'null'));",
+        )?;
+    }
+
+    let words_has_reading = columns(tx, "words")?
+        .iter()
+        .any(|c| c.name.eq_ignore_ascii_case("reading"));
+    if words_has_reading {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_words_reading ON words(reading);",
+        )?;
+    }
+
+    // Drop redundant leftmost-prefix indexes covered by their *_unique(col1, col2) indexes.
+    tx.execute_batch(
+        "DROP INDEX IF EXISTS idx_word_occ_word_id;
+         DROP INDEX IF EXISTS idx_kanji_occ_kanji_id;
+         DROP INDEX IF EXISTS idx_word_anki_links_word_id;
+         DROP INDEX IF EXISTS idx_card_kanji_links_card_id;",
+    )?;
+
+    // Recreate trg_game_lines_sync_update with a WHEN guard so background updates
+    // to `tokenized` and `line_reading` do not churn `sync_game_line_changes`.
+    let has_sync_table: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='sync_game_line_changes')",
+        [],
+        |r| r.get(0),
+    )?;
+    let guarded_cols = [
+        "game_name",
+        "line_text",
+        "screenshot_in_anki",
+        "audio_in_anki",
+        "screenshot_path",
+        "audio_path",
+        "replay_path",
+        "translation",
+        "language",
+        "timestamp",
+        "original_game_name",
+        "game_id",
+        "note_ids",
+        "last_modified",
+        "created_at",
+    ];
+    if has_sync_table && guarded_cols.iter().all(|c| has(c)) {
+        tx.execute_batch(
+            "DROP TRIGGER IF EXISTS trg_game_lines_sync_update;
+             CREATE TRIGGER trg_game_lines_sync_update AFTER UPDATE ON game_lines
+             WHEN OLD.game_name IS NOT NEW.game_name
+                 OR OLD.line_text IS NOT NEW.line_text
+                 OR OLD.screenshot_in_anki IS NOT NEW.screenshot_in_anki
+                 OR OLD.audio_in_anki IS NOT NEW.audio_in_anki
+                 OR OLD.screenshot_path IS NOT NEW.screenshot_path
+                 OR OLD.audio_path IS NOT NEW.audio_path
+                 OR OLD.replay_path IS NOT NEW.replay_path
+                 OR OLD.translation IS NOT NEW.translation
+                 OR OLD.language IS NOT NEW.language
+                 OR OLD.timestamp IS NOT NEW.timestamp
+                 OR OLD.original_game_name IS NOT NEW.original_game_name
+                 OR OLD.game_id IS NOT NEW.game_id
+                 OR OLD.note_ids IS NOT NEW.note_ids
+                 OR OLD.last_modified IS NOT NEW.last_modified
+                 OR OLD.created_at IS NOT NEW.created_at
+             BEGIN
+                 INSERT INTO sync_game_line_changes VALUES(NEW.id,'upsert',coalesce(NEW.last_modified,cast(strftime('%s','now') AS REAL)))
+                 ON CONFLICT(line_id) DO UPDATE SET change_type='upsert', changed_at=excluded.changed_at;
+             END;",
+        )?;
+    }
     Ok(())
 }
 

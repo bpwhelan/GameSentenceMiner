@@ -241,12 +241,12 @@ fn emit(app: &tauri::AppHandle, label: &str, payload: Value) {
     if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
         host.observe_native_payload(app, &payload);
     }
-    if let Some(window) = app.get_webview_window(label) {
-        let _ = window.eval(format!(
-            "window.__GSM_DESKTOP_DISPATCH__?.('overlay-websocket-data',[{}])",
-            json!({"type":"ws2","data":payload.to_string()})
-        ));
-    }
+    crate::desktop_state::emit_to_window(
+        app,
+        label,
+        "overlay-websocket-data",
+        &[json!({"type":"ws2","data":payload.to_string()})],
+    );
 }
 pub fn clear(app: &tauri::AppHandle, label: &str) {
     emit(
@@ -1457,6 +1457,38 @@ fn cursor() -> Option<(i32, i32)> {
 fn cursor() -> Option<(i32, i32)> {
     None
 }
+#[cfg(windows)]
+fn cursor_over_target(config: &Value, point: (i32, i32)) -> bool {
+    use windows::Win32::{
+        Foundation::{HWND, RECT},
+        UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindow, IsWindowVisible},
+    };
+    let Some(id) = config["target_id"].as_u64() else {
+        return false;
+    };
+    if id == 0 {
+        return false;
+    }
+    let hwnd = HWND(id as usize as *mut _);
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool()
+            || !IsWindowVisible(hwnd).as_bool()
+            || IsIconic(hwnd).as_bool()
+        {
+            return false;
+        }
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return false;
+        }
+        point.0 >= rect.left
+            && point.1 >= rect.top
+            && point.0 < rect.right
+            && point.1 < rect.bottom
+    }
+}
+
+#[cfg(not(windows))]
 fn cursor_over_target(config: &Value, point: (i32, i32)) -> bool {
     let Some(id) = config["target_id"].as_u64() else {
         return false;

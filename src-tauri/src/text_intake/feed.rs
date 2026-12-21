@@ -518,9 +518,10 @@ async fn overlay_socket(
     let (mut rx, initial) = {
         let mut s = intake.state.lock().unwrap();
         let paused = s.policy.paused;
+        let now_monotonic = s.monotonic_seconds();
         (
             s.feed.overlay.subscribe(),
-            s.projection.payload("connect", paused),
+            s.projection.payload("connect", paused, now_monotonic),
         )
     };
     write_client(&mut socket, Message::text(initial.to_string())).await?;
@@ -687,8 +688,11 @@ async fn serve(
                         match input["event"].as_str(){
                             Some("text_v2_snapshot_request")=>snapshot(app,&intake,&input,&mut rx),
                             Some("textfeed_session_sync_request")=>{
-                                let s=intake.state.lock().unwrap();
-                                s.reader.sync(s.stream.session_id(),&input).to_string()
+                                let snap = {
+                                    let s = intake.state.lock().unwrap();
+                                    s.reader.sync_snapshot(s.stream.session_id(), &input)
+                                };
+                                snap.into_value(&input).to_string()
                             }
                             _=>{
                                 let base=upstream.borrow().clone();
@@ -751,6 +755,7 @@ mod tests {
                     text: &owned,
                     scene: "Steins;Gate",
                     time,
+                    monotonic: time,
                     revision: 1,
                 },
                 &clean,
@@ -773,5 +778,12 @@ mod tests {
         assert_eq!(stats["values"]["raw_reading_time"], 20.0);
         assert_eq!(stats["values"]["chars_per_hour"], 3600);
         assert_eq!(stats["values"]["cards_mined"], 1);
+
+        let first = s.projection.payload("line", false, 35.0);
+        let second = s.projection.payload("refresh", true, 40.0);
+        assert_eq!(first["updated_seq"], 1);
+        assert_eq!(second["updated_seq"], 2);
+        assert_eq!(first["session_elapsed_seconds"], 25.0);
+        assert_eq!(second["session_elapsed_seconds"], 30.0);
     }
 }

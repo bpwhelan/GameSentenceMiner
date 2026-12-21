@@ -22,18 +22,37 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
   resources also run the Rust workspace tests on Linux, Windows and Apple Silicon.
   A new commit cancels the superseded development run.
 - **Preview and release builds** share the same renderer artifact across Windows
-  x64, Linux x64, Apple Silicon and Intel macOS. Each platform stages its native
-  helpers and builds the shipping desktop once. Unsigned previews can target one
-  platform or all four. Published releases also run workspace unit tests on
-  the three operating systems. Cargo tests the standalone Agent separately so its Frida build cannot
-  supply SQLite to the desktop test binary. Publication waits for the tests and
-  all four packages. Published releases also verify the Windows installer
-  against the shipping Electron client in the Windows migration workflow after
-  the build uploads it.
-- **Rust caching** uses a pinned toolchain and `sccache` with GitHub Actions
-  storage. Each OS, architecture and Cargo profile restores a disk cache capped
-  at 1 GiB. Build and test jobs save the archive after compilation.
-  The post-job statistics report actual compiler hits, misses and uncached work.
+  x64, Linux x64, Apple Silicon and Intel macOS. The `version` job builds and
+  uploads the renderer first so platform runners start immediately, while
+  frontend contract checks run in parallel with native builds when enabled.
+  Each platform stages its native helpers (reusing content-hashed caches for
+  ScreenAI, `gsm_overlay_server`, `gsm-agent-host`, `gsm-replay`, and Windows
+  C++/Rust helpers) and builds the shipping desktop once. Unsigned previews can
+  target one platform or all four.
+  - **Dev beta releases (`dev_release_exe.yml`)** on pushes to `main` cancel
+    superseded in-progress pushes, skip duplicate Rust/frontend unit checks
+    already run by **Desktop development checks**, and publish Windows, Linux,
+    and Apple Silicon immediately without waiting for `darwin-x64`. Once
+    published, it dispatches **Attach Intel macOS dev build**
+    (`dev_release_intel_mac.yml`), which builds `darwin-x64` against the exact
+    published tag and atomically uploads the Intel macOS assets, mirrors them,
+    and updates `tauri-latest.json` and the release notes. Manual dispatches
+    can opt into `include_intel_mac` to wait for all four platforms before
+    publishing, or `portable_only` for artifact-only ZIPs.
+  - **Stable releases (`release_exe.yml`)** always run full frontend and
+    three-OS Rust workspace unit tests and require all four platforms before
+    publication. Cargo tests the standalone Agent separately so its Frida build
+    cannot supply SQLite to the desktop test binary.
+  - **Windows upgrade verification** runs directly on the `win32-x64` build job
+    immediately after uploading the final signed installer, exercising the
+    Electron-to-Tauri handoff in parallel with Linux and macOS instead of
+    blocking publication serially.
+- **Rust caching** uses a pinned toolchain and `Swatinem/rust-cache@v2` scoped
+  by OS, architecture, and Cargo profile (`test` or `release`), preserving
+  compiled dependencies, proc-macros, and build-script outputs while stripping
+  workspace binaries and Tauri bundle directories before saving. Release builds
+  use `codegen-units = 16` with `lto = "thin"` so LLVM optimizes `gsm-desktop`
+  in parallel across runner cores.
 - **Desktop GUI smoke tests** run on demand from Actions. Select “Desktop GUI smoke tests”,
   enter the numeric run ID of a preview or release with `native-release-*` artifacts,
   and choose one platform or all four. The runner extracts the uploaded package and

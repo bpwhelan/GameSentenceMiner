@@ -27,11 +27,55 @@ test('the assembled Reader keeps its extension identity and parser page scope', 
   ]) {
     let starts = 0;
     vm.runInNewContext(source.slice(start, end), {
+      window: { addEventListener() {} },
       document: { documentElement: { dataset: { gsmReaderScope: scope } }, querySelector: () => builtIn },
       location: { href: url }, AJB: class { constructor() { starts++; } },
     });
     assert.equal(starts, expected, url);
   }
+
+  // Feed scope activates lazily when opted in via gsmJitenFeed and reacts to config events.
+  const listeners = new Map();
+  const dataset = { gsmReaderScope: 'feed', gsmJitenFeed: 'disabled', gsmJitenPopup: 'off', gsmJitenStatusBar: 'off' };
+  const statusBar = { _root: { style: { display: '' } }, _hasContent: true, showCalls: 0, hideCalls: 0, recalcCalls: 0, show() { this.showCalls++; }, hide() { this.hideCalls++; }, recalculateStats() { this.recalcCalls++; } };
+  const popupManager = { leaveCalls: 0, leave() { this.leaveCalls++; } };
+  const lifecycle = { starts: 0, installs: 0, destroys: 0 };
+  vm.runInNewContext(source.slice(start, end), {
+    window: { addEventListener(type, fn) { listeners.set(type, fn); } },
+    document: { documentElement: { dataset }, querySelector: () => false },
+    location: { href: 'http://gsm.localhost/' },
+    AJB: class {
+      constructor() { lifecycle.starts++; }
+      installParsers() { lifecycle.installs++; }
+      destroyParsers() { lifecycle.destroys++; }
+      _gsmStatusBar() { return statusBar; }
+      _gsmPopupManager() { return popupManager; }
+    },
+  });
+  assert.equal(lifecycle.starts, 0);
+  dataset.gsmJitenFeed = 'enabled';
+  listeners.get('gsm-jiten-feed-config')();
+  assert.equal(lifecycle.starts, 1);
+  assert.equal(statusBar._root.style.display, 'none');
+  assert.equal(popupManager.leaveCalls, 1);
+
+  dataset.gsmJitenStatusBar = 'on';
+  listeners.get('gsm-jiten-feed-config')();
+  assert.equal(statusBar._root.style.display, '');
+  assert.equal(statusBar.showCalls, 1);
+
+  dataset.gsmJitenFeed = 'disabled';
+  listeners.get('gsm-jiten-feed-config')();
+  assert.equal(lifecycle.destroys, 1);
+  assert.equal(statusBar._root.style.display, 'none');
+
+  dataset.gsmJitenFeed = 'enabled';
+  listeners.get('gsm-jiten-feed-config')();
+  assert.equal(lifecycle.starts, 1);
+  assert.equal(lifecycle.installs, 1);
+
+  listeners.get('gsm-reader-feed-closed')();
+  assert.equal(statusBar._root.style.display, 'none');
 });
 
 test('shipped Reader bundles reuse one request ID across retries', async () => {

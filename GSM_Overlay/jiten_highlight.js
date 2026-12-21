@@ -383,6 +383,11 @@
       return;
     }
 
+    // Index visible glyph boxes by lineIndex in one DOM pass instead of
+    // re-querying the document for every token segment.
+    const visibleBoxesByLine = buildVisibleBoxesByLine();
+    const rectCache = new Map();
+
     // Collect a flat list of { rect, classes } highlight segments. A token may
     // produce more than one rect if its glyph boxes wrap across visual lines.
     const segments = [];
@@ -396,13 +401,13 @@
         if (!classes) continue;
 
         for (const { lineIndex, start, end } of getLineRangesForSpan(p, range)) {
-          const boxes = getTextBoxesForRange(lineIndex, start, end);
+          const boxes = getTextBoxesForRange(lineIndex, start, end, visibleBoxesByLine);
           // Use the OCR line's orientation, including OneOCR's inferred layout.
           // A single-glyph token's aspect ratio cannot determine its direction.
           const vertical = typeof root.isOverlayLineVertical === 'function'
             ? root.isOverlayLineVertical(currentLines[lineIndex])
             : currentLines[lineIndex]?.isVertical;
-          for (const rect of getTokenRunRects(boxes, vertical)) {
+          for (const rect of getTokenRunRects(boxes, vertical, rectCache)) {
             segments.push({ rect, classes });
           }
         }
@@ -558,26 +563,74 @@
     }
   }
 
-  function getTextBoxesForRange(lineIndex, start, end) {
-    let boxes;
+  function buildVisibleBoxesByLine() {
+    const byLine = new Map();
     const containers = document.querySelectorAll('.text-block-container');
-    for (const container of containers) {
-      const found = container.querySelectorAll(`.text-box[data-line-index="${lineIndex}"]`);
-      if (found.length > 0) {
-        boxes = found;
-        break;
+    const appendBox = (box) => {
+      const text = (box.textContent || '').replace(/\s/g, '');
+      if (text.length === 0) return;
+      const lineIndex = Number(box.dataset?.lineIndex ?? box.getAttribute('data-line-index'));
+      if (!Number.isFinite(lineIndex)) return;
+      let list = byLine.get(lineIndex);
+      if (!list) {
+        list = [];
+        byLine.set(lineIndex, list);
+      }
+      list.push(box);
+    };
+    if (containers.length > 0) {
+      // Preserve first-container-wins precedence per lineIndex when matching
+      // legacy getTextBoxesForRange container lookup order.
+      for (const container of containers) {
+        const lineBuckets = new Map();
+        for (const box of container.querySelectorAll('.text-box[data-line-index]')) {
+          const lineIndex = Number(box.dataset?.lineIndex ?? box.getAttribute('data-line-index'));
+          if (!Number.isFinite(lineIndex) || byLine.has(lineIndex)) continue;
+          const text = (box.textContent || '').replace(/\s/g, '');
+          if (text.length === 0) continue;
+          let list = lineBuckets.get(lineIndex);
+          if (!list) {
+            list = [];
+            lineBuckets.set(lineIndex, list);
+          }
+          list.push(box);
+        }
+        for (const [lineIndex, list] of lineBuckets) {
+          byLine.set(lineIndex, list);
+        }
       }
     }
-    if (!boxes || boxes.length === 0) {
-      boxes = document.querySelectorAll(`.text-box[data-line-index="${lineIndex}"]`);
+    if (byLine.size === 0) {
+      for (const box of document.querySelectorAll('.text-box[data-line-index]')) {
+        appendBox(box);
+      }
     }
+    return byLine;
+  }
 
-    // The renderer has one box per visible code point; Reader offsets count
-    // UTF-16 code units, including whitespace that has no visible glyph box.
-    const visibleBoxes = Array.from(boxes).filter(box => {
-      const text = (box.textContent || '').replace(/\s/g, '');
-      return text.length > 0;
-    });
+  function getTextBoxesForRange(lineIndex, start, end, visibleBoxesByLine = null) {
+    let visibleBoxes = visibleBoxesByLine?.get(lineIndex);
+    if (!visibleBoxes) {
+      let boxes;
+      const containers = document.querySelectorAll('.text-block-container');
+      for (const container of containers) {
+        const found = container.querySelectorAll(`.text-box[data-line-index="${lineIndex}"]`);
+        if (found.length > 0) {
+          boxes = found;
+          break;
+        }
+      }
+      if (!boxes || boxes.length === 0) {
+        boxes = document.querySelectorAll(`.text-box[data-line-index="${lineIndex}"]`);
+      }
+
+      // The renderer has one box per visible code point; Reader offsets count
+      // UTF-16 code units, including whitespace that has no visible glyph box.
+      visibleBoxes = Array.from(boxes).filter(box => {
+        const text = (box.textContent || '').replace(/\s/g, '');
+        return text.length > 0;
+      });
+    }
 
     const matched = [];
     let offset = 0;
@@ -596,11 +649,15 @@
   // Group a token's character boxes into one union rect per visual run (row for
   // horizontal text, column for vertical). Almost always a single rect; splits only
   // when a token wraps. Mirrors gamepad.js getTokenLineRects.
-  function getTokenRunRects(boxes, vertical) {
+  function getTokenRunRects(boxes, vertical, rectCache = null) {
     const rects = [];
     for (const box of boxes) {
       if (!box || !box.isConnected) continue;
-      const r = box.getBoundingClientRect();
+      let r = rectCache ? rectCache.get(box) : undefined;
+      if (r === undefined) {
+        r = box.getBoundingClientRect();
+        if (rectCache) rectCache.set(box, r);
+      }
       if (r.width <= 0 && r.height <= 0) continue;
       rects.push(r);
     }

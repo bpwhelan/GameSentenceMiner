@@ -60,15 +60,16 @@ export function useOCRPreview({
       return;
     }
     let cancelled = false;
-    let focused = document.hasFocus();
+    let visible = isDocumentVisible();
+    let focused = visible && document.hasFocus();
     const automatic = refreshMode !== "manual";
-    const interval = () => refreshMode === "focus-aware" && !(focused && isDocumentVisible())
+    const interval = () => refreshMode === "focus-aware" && !focused
       ? BACKGROUND_INTERVAL_MS
       : LIVE_INTERVAL_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = (delay = interval()) => {
       clearTimeout(timer);
-      if (!automatic) return;
+      if (!automatic || !visible) return;
       timer = setTimeout(() => void capture(), delay);
     };
     const updateUnavailable = (value: boolean) => {
@@ -78,7 +79,7 @@ export function useOCRPreview({
       }
     };
     const capture = async (manual = false) => {
-      if (cancelled) return;
+      if (cancelled || (!manual && !visible)) return;
       if (inFlight.current) { schedule(); return; }
       inFlight.current = true;
       const started = performance.now();
@@ -106,8 +107,10 @@ export function useOCRPreview({
         inFlight.current = false;
         if (!cancelled) {
           if (manual) setRefreshing(false);
-          const remaining = interval() - (performance.now() - started);
-          schedule(remaining > 0 ? remaining : interval());
+          if (visible) {
+            const remaining = interval() - (performance.now() - started);
+            schedule(remaining > 0 ? remaining : interval());
+          }
         }
       }
     };
@@ -120,17 +123,35 @@ export function useOCRPreview({
       if (refreshMode !== "focus-aware" || focused === next) return;
       focused = next;
       clearTimeout(timer);
+      if (!visible) return;
       if (automatic && !inFlight.current && next) void capture();
       else schedule();
     };
-    const onFocus = () => changeFocus(isDocumentVisible());
+    const onFocus = () => changeFocus(visible);
     const onBlur = () => changeFocus(false);
-    const onVisibility = () => changeFocus(document.hasFocus() && isDocumentVisible());
+    const onVisibility = () => {
+      const nextVisible = isDocumentVisible();
+      const nextFocused = nextVisible && document.hasFocus();
+      if (!nextVisible) {
+        visible = false;
+        focused = false;
+        clearTimeout(timer);
+        return;
+      }
+      if (!visible) {
+        visible = true;
+        focused = nextFocused;
+        clearTimeout(timer);
+        if (automatic && !inFlight.current) void capture();
+        return;
+      }
+      changeFocus(nextFocused);
+    };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(NATIVE_VISIBILITY_EVENT, onVisibility);
-    if (automatic) void capture();
+    if (automatic && visible) void capture();
     return () => {
       cancelled = true;
       refreshNow.current = () => {};

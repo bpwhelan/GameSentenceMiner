@@ -1,0 +1,31 @@
+name: Attach Intel macOS dev build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published prerelease version without leading v (e.g. 2026.11.2-beta.13)
+        type: string
+        required: true
+
+concurrency:
+  group: native-preview-intel-mac
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+
+jobs:
+  intel-mac:
+    if: github.repository == 'bpwhelan/GameSentenceMiner'
+    uses: ./.github/workflows/native_desktop.yml
+    with:
+      platform: darwin-x64
+      prerelease: true
+      publish: false
+      attach_to_release: true
+      release_version: ${{ inputs.version }}
+      checkout_ref: v${{ inputs.version }}
+    secrets: inherit

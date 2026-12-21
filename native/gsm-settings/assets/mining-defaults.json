@@ -268,6 +268,7 @@
         "custom_encode_settings": ""
       },
       "native_capture": {
+        "fps_mode": "auto",
         "fps": 15,
         "max_height": 0,
         "crf": 23,
@@ -286,6 +287,7 @@
         "password": "your_password",
         "get_game_from_scene": true,
         "capture_magpie_output": false,
+        "fps_mode": "auto",
         "recording_fps": 15,
         "disable_desktop_audio_on_connect": false
       },
@@ -437,6 +439,7 @@
   },
   "current_profile": "Default",
   "switch_to_default_if_not_found": true,
+  "capture_settings_scope": "global",
   "locale": "en_us",
   "stats": {
     "session_gap_seconds": 1800,

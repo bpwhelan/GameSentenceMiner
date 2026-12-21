@@ -66,7 +66,7 @@
     hotkeys: "shortcut keybind keyboard hotkey",
     textfeed: "texthooker feed history lines re-read clipboard window",
     "custom page": "vn-guide vnguide kanjieater walkthrough route guide website url browser shortcut",
-    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler follow window position corner anchor drag custom scale size resize compact small",
+    "vn guide": "vn-guide kanjieater catalogue catalog search github fork local folder directory walkthrough route choice choices save load step advance undo spoiler follow window position corner anchor drag custom scale size resize compact small hover controls buttons",
     translation: "translate ai deepl machine translation",
     "text offset": "position align nudge calibrate",
     profiles: "per-game scene per profile",

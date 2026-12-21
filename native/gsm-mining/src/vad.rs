@@ -928,6 +928,7 @@ impl VadSystem {
         }
         let model_path = self.find_asset("fireredvad/fireredvad_vad.onnx")?;
         let cmvn_path = self.find_asset("fireredvad/cmvn.ark")?;
+        gsm_ort::ensure_initialized()?;
         let file_bytes = std::fs::metadata(&model_path)
             .map(|m| m.len())
             .unwrap_or(0)
@@ -978,6 +979,7 @@ impl VadSystem {
             return Ok(());
         }
         let model_path = self.find_asset("silero/silero_vad_v6.onnx")?;
+        gsm_ort::ensure_initialized()?;
         let file_bytes = std::fs::metadata(&model_path).map(|m| m.len()).unwrap_or(0);
         let before = self.memory_probe.and_then(|probe| probe());
         let session = Session::builder()

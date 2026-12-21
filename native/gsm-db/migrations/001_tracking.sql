@@ -14,7 +14,23 @@ CREATE TRIGGER IF NOT EXISTS trg_game_lines_sync_insert AFTER INSERT ON game_lin
     INSERT INTO sync_game_line_changes VALUES(NEW.id,'upsert',coalesce(NEW.last_modified,cast(strftime('%s','now') AS REAL)))
     ON CONFLICT(line_id) DO UPDATE SET change_type='upsert', changed_at=excluded.changed_at;
 END;
-CREATE TRIGGER IF NOT EXISTS trg_game_lines_sync_update AFTER UPDATE ON game_lines BEGIN
+CREATE TRIGGER IF NOT EXISTS trg_game_lines_sync_update AFTER UPDATE ON game_lines
+WHEN OLD.game_name IS NOT NEW.game_name
+    OR OLD.line_text IS NOT NEW.line_text
+    OR OLD.screenshot_in_anki IS NOT NEW.screenshot_in_anki
+    OR OLD.audio_in_anki IS NOT NEW.audio_in_anki
+    OR OLD.screenshot_path IS NOT NEW.screenshot_path
+    OR OLD.audio_path IS NOT NEW.audio_path
+    OR OLD.replay_path IS NOT NEW.replay_path
+    OR OLD.translation IS NOT NEW.translation
+    OR OLD.language IS NOT NEW.language
+    OR OLD.timestamp IS NOT NEW.timestamp
+    OR OLD.original_game_name IS NOT NEW.original_game_name
+    OR OLD.game_id IS NOT NEW.game_id
+    OR OLD.note_ids IS NOT NEW.note_ids
+    OR OLD.last_modified IS NOT NEW.last_modified
+    OR OLD.created_at IS NOT NEW.created_at
+BEGIN
     INSERT INTO sync_game_line_changes VALUES(NEW.id,'upsert',coalesce(NEW.last_modified,cast(strftime('%s','now') AS REAL)))
     ON CONFLICT(line_id) DO UPDATE SET change_type='upsert', changed_at=excluded.changed_at;
 END;

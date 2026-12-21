@@ -2230,8 +2230,54 @@
   border-left: 1px solid var(--gsm-border-subtle);
 }
 .home-reading-desk .home-tools > section + section {
-  padding-left: 16px;
+  padding-left: 12px;
   border-left: 1px solid var(--gsm-border-subtle);
+}
+.home-reading-desk .home-dictionary-card__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.home-reading-desk .home-dictionary-card .home-select {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+  background-color: var(--gsm-surface-0);
+  font-size: 12px;
+}
+.home-reading-desk .home-dictionary-settings-btn {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 7px;
+  background: var(--gsm-surface-0);
+  color: var(--gsm-text-secondary);
+}
+.home-reading-desk .home-dictionary-settings-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.home-reading-desk .home-dictionary-settings-btn:hover:not(:disabled) {
+  border-color: var(--gsm-accent-border);
+  background: var(--gsm-surface-hover);
+  color: var(--gsm-text-primary);
+}
+.home-reading-desk .home-dictionary-card__status {
+  color: var(--gsm-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.home-reading-desk .home-dictionary-card__error {
+  overflow-wrap: anywhere;
 }
 .home-reading-desk .home-overlay-card__title {
   display: flex;
@@ -2542,6 +2588,9 @@
   }
   .home-reading-desk .home-card {
     padding: 9px 10px;
+  }
+  .home-reading-desk .home-tools > section + section {
+    padding-left: 10px;
   }
   .home-reading-desk .home-game-launch__options .home-row {
     grid-template-columns: minmax(0, 1fr);

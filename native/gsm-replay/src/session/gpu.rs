@@ -1,17 +1,31 @@
-//! Windows WGC → D3D11 canvas → NVENC. The replay clock assigns timestamps,
-//! including when a visible game holds its picture or its window is hidden.
+//! Windows WGC → D3D11 canvas → NVENC (AV1 preferred, H.264 automatic fallback).
+//! Compressed packets go directly into the in-memory `VideoRing` with zero disk
+//! writes during normal sessions.
 use super::*;
+use crate::replay::tick_pts;
+use crate::ring::{VideoFormat, VideoRing};
+use crate::ts_mux::TsMuxer;
 use gsm_window_geometry::WindowGeometry;
 use kimochi_capture::{FrameInfo, Rect};
-use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CStr};
-use std::fs::File;
 use std::ptr::NonNull;
 use windows::Win32::Foundation::HWND;
 
+const CODEC_AUTO: i32 = 0;
+const CODEC_AV1: i32 = 1;
+const CODEC_H264: i32 = 2;
+
 extern "C" {
     fn gsm_gpu_error() -> *const c_char;
-    fn gsm_gpu_open(w: u32, h: u32, fps: u32, cq: u32, out: *mut *mut c_void) -> i32;
+    fn gsm_gpu_open(
+        w: u32,
+        h: u32,
+        fps: u32,
+        cq: u32,
+        codec_mode: i32,
+        selected_codec: *mut i32,
+        out: *mut *mut c_void,
+    ) -> i32;
     fn gsm_gpu_drop(handle: *mut c_void);
     fn gsm_gpu_poll(
         handle: *mut c_void,
@@ -47,6 +61,19 @@ fn checked(code: i32) -> Result<()> {
     Err(error("gpu_recorder", detail))
 }
 
+fn configured_codec_mode() -> i32 {
+    match std::env::var("GSM_REPLAY_GPU_CODEC")
+        .ok()
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("av1") => CODEC_AV1,
+        Some("h264") => CODEC_H264,
+        _ => CODEC_AUTO,
+    }
+}
+
 struct Native(NonNull<c_void>);
 // The free-threaded frame pool and D3D device move from startup to one writer
 // thread. All calls, including destruction, require exclusive ownership.
@@ -57,73 +84,12 @@ impl Drop for Native {
     }
 }
 
-struct Spool {
-    root: PathBuf,
-    header: [u8; 32],
-    file: Option<File>,
-    index: u64,
-    history: VecDeque<String>,
-    limit: usize,
-    fps: u32,
-}
-
-impl Spool {
-    fn new(root: &Path, width: u32, height: u32, fps: u32, seconds: u32) -> Result<Self> {
-        let mut header = video_header(width, height, 90_000)?;
-        header[8..12].copy_from_slice(b"AV01");
-        Ok(Self {
-            root: root.into(),
-            header,
-            file: None,
-            index: 0,
-            history: VecDeque::new(),
-            limit: seconds.div_ceil(2) as usize + 8,
-            fps,
-        })
-    }
-
-    fn close(&mut self, end_tick: u64) -> std::io::Result<()> {
-        if self.file.take().is_none() {
-            return Ok(());
-        }
-        let start = self.index * 2;
-        let end = end_tick as f64 / f64::from(self.fps);
-        self.history
-            .push_back(format!("segment-{:06}.ivf,{start},{end:.9}\n", self.index));
-        if self.history.len() > self.limit {
-            self.history.pop_front();
-        }
-        // Readers see a complete index, including during rollover and shutdown.
-        let mut index = tempfile::NamedTempFile::new_in(&self.root)?;
-        for line in &self.history {
-            index.write_all(line.as_bytes())?;
-        }
-        index.persist(self.root.join("segments.csv"))?;
-        Ok(())
-    }
-
-    fn write(&mut self, tick: u64, bytes: &[u8]) -> std::io::Result<()> {
-        let index = tick / (u64::from(self.fps) * 2);
-        if self.file.is_none() || self.index != index {
-            self.close(tick)?;
-            self.index = index;
-            let mut file = File::create(self.root.join(format!("segment-{index:06}.ivf")))?;
-            file.write_all(&self.header)?;
-            self.file = Some(file);
-        }
-        let pts = (tick * 90_000 + u64::from(self.fps) / 2) / u64::from(self.fps);
-        let mut packet = [0; 12];
-        packet[..4].copy_from_slice(&(bytes.len() as u32).to_le_bytes());
-        packet[4..].copy_from_slice(&pts.to_le_bytes());
-        let file = self.file.as_mut().unwrap();
-        file.write_all(&packet)?;
-        file.write_all(bytes)
-    }
-}
-
 pub(super) struct Writer {
     native: Native,
-    spool: Spool,
+    ring: Arc<VideoRing>,
+    fps: u32,
+    is_av1: bool,
+    ts_mux: TsMuxer,
     game: CaptureRequest,
     geometry: Option<(usize, [u32; 4])>,
     client: [i32; 4],
@@ -142,32 +108,52 @@ impl Writer {
         width: u32,
         height: u32,
         snapshots: std::sync::mpsc::Receiver<SnapshotRequest>,
-    ) -> Result<(Self, TempDir)> {
+    ) -> Result<(Self, video::VideoEncoder, Arc<VideoRing>)> {
         let mut ptr = std::ptr::null_mut();
+        let mut selected_codec = 0i32;
+        let codec_mode = configured_codec_mode();
         unsafe {
             checked(gsm_gpu_open(
                 width,
                 height,
                 options.fps,
                 options.crf,
+                codec_mode,
+                &mut selected_codec,
                 &mut ptr,
             ))?;
         }
         let native =
             Native(NonNull::new(ptr).ok_or_else(|| error("gpu_recorder", "Missing GPU device"))?);
-        let dir = tempfile::Builder::new()
-            .prefix("gsm-capture-")
-            .tempdir_in(&options.directory)
-            .map_err(|e| error("storage", e))?;
+        let (encoder, is_av1, format) = match selected_codec {
+            CODEC_AV1 => {
+                let mut header = video_header(width, height, 90_000)?;
+                header[8..12].copy_from_slice(b"AV01");
+                (
+                    video::VideoEncoder("av1_nvenc"),
+                    true,
+                    VideoFormat::Ivf { header },
+                )
+            }
+            CODEC_H264 => (video::VideoEncoder("h264_nvenc"), false, VideoFormat::MpegTs),
+            other => {
+                return Err(error(
+                    "gpu_recorder",
+                    format!("Unknown GPU codec selection: {other}"),
+                ));
+            }
+        };
+        let ring = Arc::new(VideoRing::new(
+            format,
+            options.replay_seconds,
+            options.directory.clone(),
+        ));
         let mut writer = Self {
             native,
-            spool: Spool::new(
-                dir.path(),
-                width,
-                height,
-                options.fps,
-                options.replay_seconds,
-            )?,
+            ring: Arc::clone(&ring),
+            fps: options.fps,
+            is_av1,
+            ts_mux: TsMuxer::default(),
             game: CaptureRequest {
                 source_id: options.source_id.clone(),
                 crop: options.crop,
@@ -197,7 +183,7 @@ impl Writer {
         // An actual encoded picture proves capture, scaling, the driver and the
         // output format work before committing to this route.
         writer.packet(0)?;
-        Ok((writer, dir))
+        Ok((writer, encoder, ring))
     }
 
     fn capture(&mut self, presentation: Option<&CaptureRequest>) -> Result<bool> {
@@ -463,13 +449,16 @@ impl Writer {
             self.packet(tick)?;
             return Ok(true);
         }
+        // Advance the ring's confirmed clock so live saves complete immediately
+        // without forcing extra pictures during idle scenes.
+        self.ring.confirm_through(tick_pts(tick + 1, self.fps));
         Ok(false)
     }
 
     pub fn packet(&mut self, tick: u64) -> Result<()> {
-        let key = tick.is_multiple_of(u64::from(self.spool.fps) * 2);
+        let key = tick.is_multiple_of(u64::from(self.fps) * 2);
         let (mut data, mut len) = (std::ptr::null(), 0);
-        unsafe {
+        let payload = unsafe {
             checked(gsm_gpu_packet(
                 self.native.0.as_ptr(),
                 tick,
@@ -478,14 +467,27 @@ impl Writer {
                 &mut len,
             ))?;
             // Owned by Native until its next encode call.
-            self.spool
-                .write(tick, std::slice::from_raw_parts(data, len))
-                .map_err(|e| error("storage", e))
-        }
+            let raw = std::slice::from_raw_parts(data, len);
+            if self.is_av1 {
+                raw.to_vec()
+            } else {
+                self.ts_mux.packetize(tick_pts(tick, self.fps), key, raw)
+            }
+        };
+        let pts = tick_pts(tick, self.fps);
+        let time_sec = tick as f64 / f64::from(self.fps);
+        self.ring.push_frame(
+            pts,
+            time_sec,
+            key,
+            payload,
+            Some(tick_pts(tick + 1, self.fps)),
+        )
     }
 
     pub fn finish(&mut self, end: u64) -> Result<()> {
-        self.spool.close(end).map_err(|e| error("storage", e))
+        self.ring.close(end as f64 / f64::from(self.fps));
+        Ok(())
     }
 }
 
@@ -494,28 +496,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gpu_segments_keep_global_packet_times_and_publish_only_closed_files() {
+    fn gpu_ring_keeps_global_packet_times_and_supports_both_av1_and_h264_ts() {
         let dir = tempfile::tempdir().unwrap();
-        let mut spool = Spool::new(dir.path(), 2560, 1440, 29, 2).unwrap();
-        for tick in [0, 57, 58, 74] {
-            spool.write(tick, &[tick as u8]).unwrap();
-        }
-        let closed = read_segments(dir.path()).unwrap();
-        assert_eq!(closed.len(), 1);
-        assert_eq!((closed[0].start, closed[0].end), (0., 2.));
-        let snapshot = tempfile::tempdir().unwrap();
-        let current = crate::live_tail::LiveTail::default()
-            .snapshot(
-                dir.path(),
-                snapshot.path(),
-                &closed,
-                75,
-                29,
-                video::VideoEncoder("av1_nvenc"),
+        let mut header = video_header(2560, 1440, 90_000).unwrap();
+        header[8..12].copy_from_slice(b"AV01");
+        let ring = VideoRing::new(VideoFormat::Ivf { header }, 2, dir.path().into());
+        for tick in [0u64, 57, 58, 74] {
+            let key = tick.is_multiple_of(58);
+            ring.push_frame(
+                tick_pts(tick, 29),
+                tick as f64 / 29.0,
+                key,
+                vec![tick as u8],
+                Some(tick_pts(tick + 1, 29)),
             )
-            .unwrap()
             .unwrap();
-        let bytes = fs::read(snapshot.path().join(current.name)).unwrap();
+        }
+        assert!(!ring.has_spilled());
+        let closed = ring.closed_gops_after(None).unwrap();
+        assert_eq!(closed.len(), 1);
+        assert_eq!((closed[0].start, closed[0].end), (0.0, 2.0));
+
+        let snap = ring
+            .snapshot(
+                75.0 / 29.0,
+                tick_pts(75, 29),
+                75.0 / 29.0 - 2.0,
+                Instant::now() + Duration::from_secs(1),
+                || Ok(()),
+            )
+            .unwrap();
+        let out = dir.path().join("tail.ivf");
+        snap.write_range(0..snap.gops.len(), &out).unwrap();
+        let bytes = fs::read(&out).unwrap();
         assert_eq!(&bytes[8..12], b"AV01");
         assert_eq!(
             u64::from_le_bytes(bytes[36..44].try_into().unwrap()),
@@ -525,9 +538,9 @@ mod tests {
             u64::from_le_bytes(bytes[49..57].try_into().unwrap()),
             (74 * 90_000 + 14) / 29
         );
-        spool.close(75).unwrap();
-        let closed = read_segments(dir.path()).unwrap();
+        ring.close(75.0 / 29.0);
+        let closed = ring.closed_gops_after(None).unwrap();
         assert_eq!(closed.len(), 2);
-        assert!((closed[1].end - 75. / 29.).abs() < 1e-8);
+        assert!((closed[1].end - 75.0 / 29.0).abs() < 1e-8);
     }
 }

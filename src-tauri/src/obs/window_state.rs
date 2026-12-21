@@ -205,14 +205,52 @@ struct CoveringWindow {
 }
 
 fn is_ignored_window_class(class: &str) -> bool {
-    // Taskbar hover thumbnail flyouts can span the monitor width above the taskbar without
-    // representing a normal covering app window; exclude the class rather than explorer.exe.
+    // Taskbar hover thumbnail flyouts and native Win32 tooltips should never count as covering app windows.
     class.eq_ignore_ascii_case("TaskListThumbnailWnd")
+        || class.eq_ignore_ascii_case("tooltips_class32")
         || class.starts_with("Window_Magpie_")
         || class.starts_with("Magpie_")
         || (class.contains("Qt5") && class.contains("QWindowIcon"))
         || class.contains("CEF-OSC-WIDGET")
         || (class.contains("HwndWrapper") && class.contains("[JL;"))
+}
+
+fn is_webview_popup_window(class: &str, title: &str, image: &std::path::Path) -> bool {
+    title.is_empty()
+        && class.contains("Chrome")
+        && image
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|exe| exe.eq_ignore_ascii_case("msedgewebview2.exe"))
+}
+
+fn cached_image_path(pid: u32) -> Option<std::path::PathBuf> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    const CACHE_TTL: Duration = Duration::from_secs(5);
+    const MAX_ENTRIES: usize = 256;
+    static CACHE: OnceLock<Mutex<HashMap<u32, (Instant, Option<std::path::PathBuf>)>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let now = Instant::now();
+    {
+        let guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((checked, path)) = guard.get(&pid) {
+            if now.saturating_duration_since(*checked) < CACHE_TTL {
+                return path.clone();
+            }
+        }
+    }
+    let resolved = super::process::image_path(pid);
+    let mut guard = cache.lock().unwrap_or_else(|p| p.into_inner());
+    if guard.len() >= MAX_ENTRIES {
+        guard.retain(|_, (checked, _)| now.saturating_duration_since(*checked) < CACHE_TTL);
+        if guard.len() >= MAX_ENTRIES {
+            guard.clear();
+        }
+    }
+    guard.insert(pid, (now, resolved.clone()));
+    resolved
 }
 
 fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<CoveringWindow> {
@@ -256,9 +294,11 @@ fn covering_window(hwnd: HWND, exclusions: &CoverageExclusions) -> Option<Coveri
     {
         return None;
     }
-    let image = super::process::image_path(pid);
+    let image = cached_image_path(pid);
     if image.as_ref().is_some_and(|p| {
-        exclusions.ignores_image(p) || (!settings && is_overlay_process(&class, p))
+        exclusions.ignores_image(p)
+            || (!settings
+                && (is_overlay_process(&class, p) || is_webview_popup_window(&class, &title, p)))
     }) {
         return None;
     }
@@ -1028,10 +1068,23 @@ mod tests {
     fn taskbar_thumbnail_window_class_is_excluded_without_ignoring_explorer() {
         assert!(super::is_ignored_window_class("TaskListThumbnailWnd"));
         assert!(super::is_ignored_window_class("tasklistthumbnailwnd"));
+        assert!(super::is_ignored_window_class("tooltips_class32"));
         assert!(!super::is_ignored_window_class("CabinetWClass"));
         assert!(!is_overlay_process(
             "CabinetWClass",
             Path::new(r"C:\Windows\explorer.exe")
+        ));
+    }
+
+    #[test]
+    fn webview_tooltip_popups_do_not_occlude_overlay_windows() {
+        let webview = Path::new(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe");
+        assert!(super::is_webview_popup_window("Chrome_WidgetWin_1", "", webview));
+        assert!(!super::is_webview_popup_window("Chrome_WidgetWin_1", "Some App", webview));
+        assert!(!super::is_webview_popup_window(
+            "Chrome_WidgetWin_1",
+            "",
+            Path::new(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
         ));
     }
 

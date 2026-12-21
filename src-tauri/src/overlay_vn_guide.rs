@@ -3123,6 +3123,7 @@ pub struct VnGuideController {
     route_pref: String,
     mode: String,
     display_style: String,
+    hover_controls: bool,
     follow_window: bool,
     scale_with_window: bool,
     anchor: String,
@@ -3166,6 +3167,7 @@ impl VnGuideController {
             route_pref: String::new(),
             mode: "auto".into(),
             display_style: "card".into(),
+            hover_controls: false,
             follow_window: true,
             scale_with_window: true,
             anchor: "top-left".into(),
@@ -3329,6 +3331,7 @@ impl VnGuideController {
             "error": self.error,
             "mode": self.mode,
             "displayStyle": self.display_style,
+            "hoverControls": self.hover_controls,
             "followWindow": self.follow_window,
             "scaleWithWindow": self.scale_with_window,
             "anchor": self.anchor,
@@ -3395,6 +3398,8 @@ impl VnGuideController {
             .filter(|style| matches!(*style, "card" | "text"))
             .unwrap_or("card")
             .to_string();
+        self.hover_controls =
+            settings.get("vnGuideHoverControls").and_then(Value::as_bool) == Some(true);
         self.follow_window =
             settings.get("vnGuideFollowWindow").and_then(Value::as_bool) != Some(false);
         self.scale_with_window =
@@ -3968,6 +3973,8 @@ pub fn compute_vn_guide_hud_layout(
     let margin = (18.0 * scale).round() as i32;
     let logged = state.get("loggedChoice").is_some_and(Value::is_string);
     let plain = state.get("displayStyle").and_then(Value::as_str) == Some("text") && !logged;
+    let hover_controls =
+        plain && state.get("hoverControls").and_then(Value::as_bool) == Some(true);
     let save_notice = state.get("saveNotice").and_then(Value::as_bool) == Some(true);
     let has_saves = state
         .get("saveInstructions")
@@ -3995,7 +4002,15 @@ pub fn compute_vn_guide_hud_layout(
             .map(|line| line.chars().count().div_ceil(chars_per_line).max(1))
             .sum();
         let chrome_base = if plain {
-            6.0
+            if hover_controls {
+                if has_saves {
+                    148.0
+                } else {
+                    96.0
+                }
+            } else {
+                6.0
+            }
         } else if has_saves {
             208.0
         } else {
@@ -4004,7 +4019,11 @@ pub fn compute_vn_guide_hud_layout(
         let chrome = (chrome_base * scale).round() as i32;
         let line_h = (32.0 * scale).round().max(18.0) as i32;
         let min_chain_h = if plain {
-            (40.0 * scale).round() as i32
+            if hover_controls {
+                ((118.0 * scale).round() as i32).max(86)
+            } else {
+                (40.0 * scale).round() as i32
+            }
         } else {
             ((216.0 * scale).round() as i32).max(134)
         };

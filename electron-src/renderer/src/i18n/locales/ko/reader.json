@@ -84,5 +84,25 @@
   "audioError": "오디오를 재생할 수 없습니다. 해당 줄이 리플레이 버퍼에 남아 있는 동안 다시 시도하세요.",
   "audioTimeout": "오디오 준비 시간이 너무 오래 걸립니다. OBS 리플레이 녹화가 실행 중인지 확인하세요.",
   "actionFailed": "작업을 완료하지 못했습니다.",
-  "historyUnavailable": "이 기기에서는 읽기 기록을 저장할 수 없습니다."
+  "historyUnavailable": "이 기기에서는 읽기 기록을 저장할 수 없습니다.",
+  "jiten": {
+    "title": "Jiten Reader 강조 표시",
+    "buttonLabel": "Jiten",
+    "enable": "Jiten 강조 표시 사용",
+    "statusAttaching": "Jiten Reader에 연결하는 중…",
+    "statusMissingKey": "문장을 강조 표시하려면 Jiten Reader 설정에서 Jiten API 키를 입력하세요.",
+    "statusPaused": "Jiten Reader 분석이 현재 일시 중지되었습니다.",
+    "statusUnavailable": "이 창에서는 Jiten Reader를 사용할 수 없습니다.",
+    "furiganaLabel": "후리가나",
+    "furiganaDefault": "Jiten Reader 기본 설정",
+    "furiganaOff": "숨기기",
+    "furiganaHover": "마우스 올릴 때 표시",
+    "hoverPopup": "Jiten 호버 팝업",
+    "hoverPopupHint": "단어에 마우스를 올리면 Jiten 팝업과 평가 버튼을 표시합니다.",
+    "statusBar": "이해도 상태 표시줄",
+    "statusBarHint": "하단에 Jiten 단어 이해도 및 상태 표시줄을 표시합니다.",
+    "highlightHistory": "이전 기록 문장 강조",
+    "highlightHistoryHint": "끄면 현재 세션의 문장만 분석합니다.",
+    "openSettings": "Jiten Reader 설정…"
+  }
 }

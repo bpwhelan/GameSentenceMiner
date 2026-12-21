@@ -486,16 +486,24 @@ impl SentenceQuery {
         };
         let mut params: Vec<rusqlite::types::Value> =
             word_rows.into_iter().map(|(id, _)| id.into()).collect();
+        let gl_ts = if crate::game_stats::timestamp_expression(tx)
+            .map_err(TokenizedError::Other)?
+            == "timestamp"
+        {
+            "gl.timestamp"
+        } else {
+            "CAST(gl.timestamp AS REAL)"
+        };
         if let Some(g) = game {
             where_sql.push_str(" AND gl.game_name = ?");
             params.push(g.to_owned().into());
         }
         if let Some(start) = self.start {
-            where_sql.push_str(" AND CAST(gl.timestamp AS REAL) >= ?");
+            where_sql.push_str(&format!(" AND {gl_ts} >= ?"));
             params.push(start.into());
         }
         if let Some(end) = self.end {
-            where_sql.push_str(" AND CAST(gl.timestamp AS REAL) <= ?");
+            where_sql.push_str(&format!(" AND {gl_ts} <= ?"));
             params.push(end.into());
         }
 
@@ -662,22 +670,23 @@ impl SentenceQuery {
     {
         let mut where_sql = String::from("WHERE line_text IS NOT NULL AND line_text != ''");
         let mut params: Vec<rusqlite::types::Value> = Vec::new();
+        let ts_expr = crate::game_stats::timestamp_expression(tx)?;
         if let Some(g) = game {
             where_sql.push_str(" AND game_name = ?");
             params.push(g.to_owned().into());
         }
         if self.start.is_some() || self.end.is_some() {
             if skip_zero_ts_on_date_filter {
-                where_sql.push_str(
-                    " AND timestamp IS NOT NULL AND timestamp != '' AND CAST(timestamp AS REAL) != 0.0",
-                );
+                where_sql.push_str(&format!(
+                    " AND timestamp IS NOT NULL AND timestamp != '' AND {ts_expr} != 0.0"
+                ));
             }
             if let Some(start) = self.start {
-                where_sql.push_str(" AND CAST(timestamp AS REAL) >= ?");
+                where_sql.push_str(&format!(" AND {ts_expr} >= ?"));
                 params.push(start.into());
             }
             if let Some(end) = self.end {
-                where_sql.push_str(" AND CAST(timestamp AS REAL) <= ?");
+                where_sql.push_str(&format!(" AND {ts_expr} <= ?"));
                 params.push(end.into());
             }
         }
@@ -862,7 +871,14 @@ impl SentenceQuery {
             let jp = JapaneseSearchQuery::new(query);
             let select_reading =
                 jp.reading_hiragana.is_some() && has_line_reading_column(tx);
-            let mut fallback_words = load_word_reading_fallback_words(tx, &jp, select_reading)?;
+            let mut fallback_words = load_word_reading_fallback_words(
+                tx,
+                &jp,
+                select_reading,
+                game,
+                self.start,
+                self.end,
+            )?;
             let select_id = !fallback_words.is_empty();
             let mut result_page = self.run_streaming_filter(
                 tx,
@@ -1073,6 +1089,9 @@ fn load_word_reading_fallback_words(
     tx: &Transaction<'_>,
     jp: &JapaneseSearchQuery,
     has_reading_col: bool,
+    game: Option<&str>,
+    start: Option<f64>,
+    end: Option<f64>,
 ) -> Result<HashMap<String, Vec<String>>> {
     let (Some(ref hira), Some(ref kata)) = (&jp.reading_hiragana, &jp.reading_katakana) else {
         return Ok(HashMap::new());
@@ -1107,11 +1126,37 @@ fn load_word_reading_fallback_words(
         .map(|(id, word)| (*id, word.clone()))
         .collect();
     let ph = vec!["?"; word_rows.len()].join(",");
+    let gl_ts = if crate::game_stats::timestamp_expression(tx)? == "timestamp" {
+        "gl.timestamp"
+    } else {
+        "CAST(gl.timestamp AS REAL)"
+    };
+    let mut occ_where = format!("WHERE wo.word_id IN ({ph})");
+    let mut occ_params: Vec<rusqlite::types::Value> =
+        word_rows.iter().map(|(id, _)| (*id).into()).collect();
+    if has_reading_col {
+        occ_where.push_str(" AND gl.line_reading IS NULL");
+    }
+    if let Some(g) = game {
+        occ_where.push_str(" AND gl.game_name = ?");
+        occ_params.push(g.to_owned().into());
+    }
+    if let Some(s) = start {
+        occ_where.push_str(&format!(" AND {gl_ts} >= ?"));
+        occ_params.push(s.into());
+    }
+    if let Some(e) = end {
+        occ_where.push_str(&format!(" AND {gl_ts} <= ?"));
+        occ_params.push(e.into());
+    }
     let sql = format!(
-        "SELECT DISTINCT line_id, word_id FROM word_occurrences WHERE word_id IN ({ph})"
+        "SELECT DISTINCT wo.line_id, wo.word_id \
+         FROM word_occurrences wo \
+         INNER JOIN game_lines gl ON gl.id = wo.line_id \
+         {occ_where}"
     );
     let mut occ_stmt = tx.prepare(&sql)?;
-    let mut rows = occ_stmt.query(params_from_iter(word_rows.iter().map(|(id, _)| *id)))?;
+    let mut rows = occ_stmt.query(params_from_iter(occ_params.iter()))?;
     let mut by_line: HashMap<String, Vec<String>> = HashMap::new();
     while let Some(row) = rows.next()? {
         let line_id = value_to_string(row.get_ref(0)?);

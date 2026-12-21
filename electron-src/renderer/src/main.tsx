@@ -1,10 +1,12 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { I18nProvider } from "./i18n";
+import { I18nProvider, ensureLocaleLoaded, normalizeLocale } from "./i18n";
 import { TooltipLayer } from "./components/Tooltip";
 import { installDevPreviewBridge } from "./lib/devPreview";
+import { setInitialDesktopSettings } from "./lib/initialSettings";
 import { startThemeSync } from "./lib/theme";
 import { startSeasonalEffects } from "./lib/seasonal";
+import type { AppSettings } from "./types/models";
 import "./styles.css";
 import "./seasonal.css";
 import "@xterm/xterm/css/xterm.css";
@@ -36,14 +38,14 @@ async function getInitialSettings(): Promise<{
   seasonalEffectsDisabled?: boolean;
 }> {
   try {
-    const settings = await window.ipcRenderer.invoke<{
-      locale?: string;
-      theme?: string;
-      showTitlebarThemeButton?: boolean;
-      seasonalEffectsDisabled?: boolean;
-    }>("settings.getSettings");
+    const settings = await window.ipcRenderer.invoke<
+      Partial<AppSettings> & { hasCompletedSetup?: boolean }
+    >("settings.getSettings");
+    setInitialDesktopSettings(settings ?? null);
+    const locale = settings?.locale || "en";
+    await ensureLocaleLoaded(normalizeLocale(locale));
     return {
-      locale: settings?.locale || "en",
+      locale,
       theme: settings?.theme,
       showTitlebarThemeButton: settings?.showTitlebarThemeButton,
       seasonalEffectsDisabled: settings?.seasonalEffectsDisabled,

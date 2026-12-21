@@ -2424,21 +2424,54 @@ impl DashboardStatsQuery {
             } else {
                 format!("WHERE {}", conds.join(" AND "))
             };
-            conn.query_row(
-                &format!(
-                    "SELECT game_id, game_name, CAST(timestamp AS REAL) FROM game_lines \
-                     {where_sql} ORDER BY {timestamp} DESC, rowid ASC LIMIT 1"
-                ),
-                rusqlite::params_from_iter(p.iter()),
-                |r| {
-                    Ok((
-                        val_str(r.get_ref(0)?),
-                        val_str(r.get_ref(1)?),
-                        val_opt_f64(r.get_ref(2)?).unwrap_or(0.0),
-                    ))
-                },
-            )
-            .ok()
+            // Resolve the maximum timestamp with a reverse index seek, then pick
+            // the smallest `rowid` at that timestamp (also an O(log N) seek on
+            // `idx_game_lines_timestamp`) to avoid a full-table scan + sort while
+            // preserving `rowid ASC` tie-breaking.
+            let max_ts: Option<rusqlite::types::Value> = conn
+                .query_row(
+                    &format!(
+                        "SELECT {timestamp} FROM game_lines {where_sql} ORDER BY {timestamp} DESC LIMIT 1"
+                    ),
+                    rusqlite::params_from_iter(p.iter()),
+                    |r| r.get(0),
+                )
+                .ok();
+            match max_ts {
+                Some(rusqlite::types::Value::Null) => conn
+                    .query_row(
+                        &format!(
+                            "SELECT game_id, game_name, CAST(timestamp AS REAL) FROM game_lines \
+                             {where_sql} ORDER BY rowid ASC LIMIT 1"
+                        ),
+                        rusqlite::params_from_iter(p.iter()),
+                        |r| {
+                            Ok((
+                                val_str(r.get_ref(0)?),
+                                val_str(r.get_ref(1)?),
+                                val_opt_f64(r.get_ref(2)?).unwrap_or(0.0),
+                            ))
+                        },
+                    )
+                    .ok(),
+                Some(ts_val) => conn
+                    .query_row(
+                        &format!(
+                            "SELECT game_id, game_name, CAST(timestamp AS REAL) FROM game_lines \
+                             WHERE {timestamp} = ?1 ORDER BY rowid ASC LIMIT 1"
+                        ),
+                        [ts_val],
+                        |r| {
+                            Ok((
+                                val_str(r.get_ref(0)?),
+                                val_str(r.get_ref(1)?),
+                                val_opt_f64(r.get_ref(2)?).unwrap_or(0.0),
+                            ))
+                        },
+                    )
+                    .ok(),
+                None => None,
+            }
         };
 
         let Some((current_gid, current_gname, latest_ts)) = latest else {

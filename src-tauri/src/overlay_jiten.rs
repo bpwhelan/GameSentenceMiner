@@ -30,6 +30,38 @@ const MAX_BATCH_TEXTS: usize = 24;
 const MAX_BATCH_CHARS: usize = 3000;
 const WRITE_RECEIPT_TTL: Duration = Duration::from_secs(300);
 const STATE_TTL: Duration = Duration::from_secs(300);
+const STUDY_DECKS_TTL: Duration = Duration::from_secs(300);
+const PING_TTL: Duration = Duration::from_secs(60);
+
+pub(crate) fn contains_japanese_script(text: &str) -> bool {
+    text.chars().any(|ch| {
+        matches!(
+            ch as u32,
+            0x2E80..=0x2FDF
+                | 0x3005
+                | 0x3007
+                | 0x3021..=0x3029
+                | 0x3038..=0x303B
+                | 0x3041..=0x3096
+                | 0x309D..=0x309F
+                | 0x30A1..=0x30FA
+                | 0x30FD..=0x30FF
+                | 0x31F0..=0x31FF
+                | 0x3400..=0x4DBF
+                | 0x4E00..=0x9FFF
+                | 0xF900..=0xFAFF
+                | 0xFF66..=0xFF6F
+                | 0xFF71..=0xFF9D
+                | 0x1B000..=0x1B122
+                | 0x1B132
+                | 0x1B150..=0x1B152
+                | 0x1B155
+                | 0x1B164..=0x1B167
+                | 0x1F200
+                | 0x20000..=0x323AF
+        )
+    })
+}
 
 pub(crate) fn browser_error_status(error: &str) -> u16 {
     if let Some((_, tail)) = error.split_once("HTTP ") {
@@ -169,6 +201,7 @@ struct CacheInner {
     // Pending write receipts keyed by (scope, op, request_id) -> (inserted_at, result)
     write_receipts: HashMap<String, (Instant, Value)>,
     vocabulary_states: HashMap<String, (Instant, Value, Value)>,
+    read_cache: HashMap<String, (Instant, Value)>,
     cooldowns: HashMap<String, Instant>,
     stats: JitenStats,
 }
@@ -345,6 +378,24 @@ impl JitenParseCache {
                 .await;
         }
         let _queue = self.requests.lock().await;
+        let cache_ttl = match action.as_str() {
+            "srs/reader-study-decks" => Some(STUDY_DECKS_TTL),
+            "reader/ping" => Some(PING_TTL),
+            _ => None,
+        };
+        let read_cache_key = cache_ttl.map(|_| format!("{}|{method}|{url}", api_key_fingerprint(key)));
+        if let (Some(ttl), Some(ref cache_key)) = (cache_ttl, &read_cache_key) {
+            let mut guard = self.inner.lock().unwrap();
+            let cached = guard
+                .read_cache
+                .get(cache_key)
+                .filter(|(at, _)| at.elapsed() < ttl)
+                .map(|(_, value)| value.clone());
+            if let Some(value) = cached {
+                guard.stats.cache_hits += 1;
+                return Ok(value);
+            }
+        }
         let mut request = self
             .http
             .request(
@@ -361,10 +412,20 @@ impl JitenParseCache {
         if !response.status().is_success() {
             return Err(format!("Jiten API HTTP {}", response.status().as_u16()));
         }
-        response
+        let value: Value = response
             .json()
             .await
-            .map_err(|_| "Invalid Jiten response".into())
+            .map_err(|_| "Invalid Jiten response".to_string())?;
+        if let Some(cache_key) = read_cache_key {
+            let mut guard = self.inner.lock().unwrap();
+            if guard.read_cache.len() >= 128 {
+                guard
+                    .read_cache
+                    .retain(|_, (at, _)| at.elapsed() < STUDY_DECKS_TTL);
+            }
+            guard.read_cache.insert(cache_key, (Instant::now(), value.clone()));
+        }
+        Ok(value)
     }
 
     pub fn new(http: reqwest::Client) -> Self {
@@ -576,23 +637,31 @@ impl JitenParseCache {
         let parse_url = derive_parse_url(endpoint);
         let scope = format!("{}|{}", api_key_fingerprint(clean_key), parse_url);
         let mut results = vec![None; texts.len()];
-        let mut missing = Vec::new();
+        let mut missing_texts: Vec<String> = Vec::new();
+        let mut missing_indices: Vec<Vec<usize>> = Vec::new();
+        let mut missing_by_text: HashMap<String, usize> = HashMap::new();
         {
             let mut cache = self.inner.lock().unwrap();
             for (i, text) in texts.iter().enumerate() {
-                if text.trim().is_empty() {
+                if text.trim().is_empty() || !contains_japanese_script(text) {
                     results[i] = Some(json!({"tokens":[[]],"vocabulary":[]}));
                 } else if let Some(hit) =
                     Self::lookup_cached_locked(&mut cache, &scope, text, Instant::now())
                 {
                     results[i] = Some(hit);
+                } else if let Some(&slot) = missing_by_text.get(text) {
+                    missing_indices[slot].push(i);
+                    cache.stats.coalesce_hits += 1;
                 } else {
-                    missing.push(i);
+                    let slot = missing_texts.len();
+                    missing_by_text.insert(text.clone(), slot);
+                    missing_texts.push(text.clone());
+                    missing_indices.push(vec![i]);
                 }
             }
         }
         let mut offset = 0;
-        while offset < missing.len() {
+        while offset < missing_texts.len() {
             if !current() {
                 return Err("Jiten request superseded".into());
             }
@@ -608,8 +677,8 @@ impl JitenParseCache {
             }
             let mut end = offset;
             let mut chars = 0;
-            while end < missing.len() && end - offset < MAX_BATCH_TEXTS {
-                let count = texts[missing[end]].encode_utf16().count();
+            while end < missing_texts.len() && end - offset < MAX_BATCH_TEXTS {
+                let count = missing_texts[end].encode_utf16().count();
                 if count > CHAR_BUDGET_LIMIT {
                     return Err("Jiten paragraph exceeds the character budget".into());
                 }
@@ -644,9 +713,9 @@ impl JitenParseCache {
                 cache.last_upstream_at = Some(Instant::now());
                 cache.stats.upstream_requests += 1;
             }
-            let batch: Vec<&str> = missing[offset..end]
+            let batch: Vec<&str> = missing_texts[offset..end]
                 .iter()
-                .map(|&i| texts[i].as_str())
+                .map(String::as_str)
                 .collect();
             let response = self
                 .http
@@ -716,15 +785,17 @@ impl JitenParseCache {
                 split.push(json!({"tokens":[row],"vocabulary":vocabulary}));
             }
             let mut cache = self.inner.lock().unwrap();
-            for (&i, payload) in missing[offset..end].iter().zip(split) {
+            for (slot, payload) in (offset..end).zip(split) {
                 Self::insert_cached_locked(
                     &mut cache,
                     &scope,
-                    &texts[i],
+                    &missing_texts[slot],
                     payload.clone(),
                     Instant::now(),
                 );
-                results[i] = Some(payload);
+                for &i in &missing_indices[slot] {
+                    results[i] = Some(payload.clone());
+                }
             }
             offset = end;
         }
@@ -929,15 +1000,17 @@ impl JitenParseCache {
         }
 
         {
+            // Keep parsed syntax cached across grades; invalidate cached word states
+            // and deck metadata so the next lookup refreshes authoritative state via
+            // reader/lookup-vocabulary without re-parsing the same paragraphs.
             let prefix = format!("{}|", api_key_fingerprint(clean_key));
             let mut cache = self.inner.lock().unwrap();
             cache
-                .entries
-                .retain(|_, entry| !entry.scope.starts_with(&prefix));
-            cache
                 .vocabulary_states
                 .retain(|key, _| !key.starts_with(&prefix));
-            cache.total_bytes = cache.entries.values().map(|entry| entry.approx_bytes).sum();
+            cache
+                .read_cache
+                .retain(|key, _| !key.starts_with(&prefix));
         }
         if let Some(rk) = receipt_key {
             let mut cache = self.inner.lock().unwrap();
@@ -1240,6 +1313,162 @@ mod tests {
             "An uncertain anonymous grade was sent twice"
         );
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn deduplicates_in_batch_filters_non_japanese_and_keeps_syntax_after_grade() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/api", listener.local_addr().unwrap());
+        let endpoint = format!("{base}/reader/parse");
+        let parse_batches: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let lookup_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let deck_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let batches_ref = parse_batches.clone();
+        let lookup_ref = lookup_count.clone();
+        let deck_ref = deck_count.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                let (head_end, length) = loop {
+                    let mut buffer = [0u8; 4096];
+                    let n = socket.read(&mut buffer).await.unwrap();
+                    assert!(n > 0);
+                    bytes.extend_from_slice(&buffer[..n]);
+                    if let Some(index) = bytes.windows(4).position(|b| b == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&bytes[..index]).to_ascii_lowercase();
+                        let length = headers
+                            .lines()
+                            .find_map(|line| {
+                                line.strip_prefix("content-length:")
+                                    .and_then(|v| v.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        if bytes.len() >= index + 4 + length {
+                            break (index + 4, length);
+                        }
+                    }
+                };
+                let head = String::from_utf8_lossy(&bytes[..head_end]).to_string();
+                let body: Value = if length > 0 {
+                    serde_json::from_slice(&bytes[head_end..head_end + length]).unwrap()
+                } else {
+                    Value::Null
+                };
+                let reply = if head.contains("/srs/reader-study-decks") {
+                    deck_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    json!([{"id": 1, "name": "Deck"}]).to_string()
+                } else if head.contains("/reader/lookup-vocabulary") {
+                    lookup_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let count = body["words"].as_array().map(Vec::len).unwrap_or(0);
+                    json!({"result": vec![json!([2]); count], "decks": vec![json!([]); count]}).to_string()
+                } else if head.contains("/srs/review") {
+                    json!({"ok": true}).to_string()
+                } else {
+                    let texts: Vec<String> = body["text"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap().to_string())
+                        .collect();
+                    batches_ref.lock().unwrap().push(texts.clone());
+                    let tokens: Vec<Value> = texts
+                        .iter()
+                        .map(|t| {
+                            json!([{
+                                "wordId": 7,
+                                "readingIndex": 0,
+                                "start": 0,
+                                "length": t.encode_utf16().count()
+                            }])
+                        })
+                        .collect();
+                    json!({
+                        "tokens": tokens,
+                        "vocabulary": [{"wordId": 7, "readingIndex": 0, "knownState": [0]}]
+                    })
+                    .to_string()
+                };
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                            reply.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+
+        let cache = JitenParseCache::new(crate::test_http_client());
+        let batch = vec![
+            "今日は晴れ".to_string(),
+            "English — text".to_string(),
+            "……".to_string(),
+            "今日は晴れ".to_string(),
+            "明日も晴れ".to_string(),
+        ];
+        let parsed = cache
+            .browser_request(
+                &endpoint,
+                "POST",
+                "dedup-key",
+                None,
+                &serde_json::to_vec(&json!({"text": batch})).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(parsed["tokens"].as_array().map(Vec::len), Some(5));
+        assert_eq!(parsed["tokens"][0], parsed["tokens"][3]);
+        assert_eq!(parsed["tokens"][1], json!([]));
+        assert_eq!(parsed["tokens"][2], json!([]));
+        assert_eq!(
+            *parse_batches.lock().unwrap(),
+            vec![vec!["今日は晴れ".to_string(), "明日も晴れ".to_string()]],
+            "Duplicate and non-Japanese lines must not be sent upstream"
+        );
+
+        // Study decks are cached across repeated reads.
+        let decks_url = format!("{base}/srs/reader-study-decks");
+        cache.browser_request(&decks_url, "GET", "dedup-key", None, b"").await.unwrap();
+        cache.browser_request(&decks_url, "GET", "dedup-key", None, b"").await.unwrap();
+        assert_eq!(deck_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // Grading invalidates word states and study decks, but keeps parsed syntax cached.
+        cache
+            .review_card(7, 0, json!(3), "dedup-key", &endpoint, Some("g-1"))
+            .await
+            .unwrap();
+        let after_grade = cache
+            .browser_request(
+                &endpoint,
+                "POST",
+                "dedup-key",
+                None,
+                &serde_json::to_vec(&json!({"text": ["今日は晴れ"]})).unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_grade["vocabulary"][0]["knownState"], json!([2]));
+        assert_eq!(parse_batches.lock().unwrap().len(), 1, "Line must not be re-parsed after grade");
+        assert_eq!(lookup_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        cache.browser_request(&decks_url, "GET", "dedup-key", None, b"").await.unwrap();
+        assert_eq!(deck_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        server.abort();
+    }
+
+    #[test]
+    fn japanese_script_detection_matches_overlay_filter() {
+        for text in ["ひらがな", "カタカナ", "ｶﾅ", "𠮷", "猫"] {
+            assert!(contains_japanese_script(text), "expected Japanese: {text}");
+        }
+        for text in ["café", "English — text", "ＡＢＣ", "Привет", "한국어", "…", "123"] {
+            assert!(!contains_japanese_script(text), "expected non-Japanese: {text}");
+        }
     }
 
     #[test]

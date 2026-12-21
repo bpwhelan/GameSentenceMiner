@@ -12,7 +12,11 @@ use gsm_sudachi::{
     mining::{contains_kanji, non_kanji_reading, MiningDictionary},
     LanguageService,
 };
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, SystemTime},
+};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot, Notify};
 
@@ -32,12 +36,34 @@ pub struct ReadingIndex {
     backfill_notify: Arc<Notify>,
 }
 
+type CachedEdition = (PathBuf, u64, SystemTime, String);
+
 fn read_configured_edition(db_path: &std::path::Path) -> String {
+    static CACHE: OnceLock<Mutex<Option<CachedEdition>>> = OnceLock::new();
     let config_path = db_path.with_file_name("config.json");
-    gsm_settings::read_object(&config_path)
+    let meta = std::fs::metadata(&config_path)
+        .ok()
+        .and_then(|m| Some((m.len(), m.modified().ok()?)));
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Some((len, modified)) = meta {
+        if let Ok(guard) = cache.lock() {
+            if let Some((cached_path, cached_len, cached_mod, edition)) = guard.as_ref() {
+                if cached_path == &config_path && *cached_len == len && *cached_mod == modified {
+                    return edition.clone();
+                }
+            }
+        }
+    }
+    let edition = gsm_settings::read_object(&config_path)
         .ok()
         .map(|doc| dictionary_edition(&doc).to_owned())
-        .unwrap_or_else(|| "small".to_owned())
+        .unwrap_or_else(|| "small".to_owned());
+    if let Some((len, modified)) = meta {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((config_path, len, modified, edition.clone()));
+        }
+    }
+    edition
 }
 
 fn should_auto_install_sudachi(db_path: &std::path::Path) -> (bool, String) {

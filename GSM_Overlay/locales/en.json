@@ -507,6 +507,8 @@
       "plainTextShowsOnlyTheCurrentInstru": "Plain text shows only the current instruction, with no box or buttons. Clicks pass through to the game. Use the guide hotkeys or these settings to navigate.",
       "cardWithControls": "Card with controls",
       "plainTextClickThrough": "Plain text (click-through)",
+      "showControlsOnHover": "Show controls on hover (plain text)",
+      "whenUsingPlainTextHoveringOverTheG": "When using plain text appearance, hovering over the guide reveals compact Back, Next, and Hide controls without showing the full card.",
       "followGameWindow": "Follow game window",
       "anchorTheGuideInsideTheDetectedGam": "Anchor the guide inside the detected game window when its bounds are available. Turn off to pin it to the overlay monitor.",
       "guidePosition": "Guide position",

@@ -18,7 +18,7 @@
   "customCrf": "Personalizada (CRF {crf})",
   "captureAudio": "Grabar audio",
   "replayHeading": "Búfer de repetición",
-  "sharedReplay": "Ambas grabadoras comparten estos ajustes. La captura nativa conserva hasta una hora. La duración guardada se aplica al iniciar el siguiente búfer.",
+  "sharedReplay": "Estos ajustes se comparten con OBS. La captura nativa admite hasta 1 hora (3600 s) y los cambios de duración se aplican la próxima vez que se inicie el búfer de repetición.",
   "enableBuffer": "Activar el búfer de repetición",
   "manageBuffer": "Iniciar y detener el búfer automáticamente",
   "bufferLength": "Duración de la repetición (segundos)",
@@ -62,5 +62,7 @@
   "start": "Iniciar captura",
   "stop": "Detener captura",
   "save": "Guardar repetición",
-  "saved": "Repetición guardada en {path}"
+  "saved": "Repetición guardada en {path}",
+  "fpsMode": "Modo de fotogramas",
+  "animatedFpsFloor": "Las capturas animadas requieren grabar a {min} FPS o más."
 }

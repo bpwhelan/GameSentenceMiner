@@ -860,6 +860,17 @@ pub fn create_hub_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         e.to_string()
     })?;
 
+    #[cfg(windows)]
+    if crate::dictionary_host::use_windows_native_extensions() {
+        if let Err(error) = crate::jiten_webview::install(app, &window, false) {
+            crate::desktop_log::warn(
+                app,
+                "jiten",
+                format!("Could not install hub Jiten broker hook: {error}"),
+            );
+        }
+    }
+
     let hub_hwnd_key = window_hwnd_key(&window);
     if icon_path.is_file() {
         apply_window_icon(app, &window, &icon_path, true);

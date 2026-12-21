@@ -1,7 +1,7 @@
 {
   "name": "gamesentenceminer",
   "productName": "GameSentenceMiner",
-  "version": "2026.11.0",
+  "version": "2026.12.0",
   "description": "GameSentenceMiner",
   "desktopName": "com.beangate.gamesentenceminer.desktop",
   "scripts": {
@@ -12,7 +12,7 @@
     "prepare": "npm run build:readers",
     "prebuild": "npm run build:readers",
     "predev:prepare": "npm run build:readers",
-    "pretest:desktop": "npm run build:readers",
+    "pretest:desktop": "npm run build:readers && npm run prepare:onnxruntime",
     "pretest:ts": "npm run build:readers",
     "start": "npm run build:tauri && node scripts/start-tauri.mjs",
     "start:optimized": "npm run build:tauri:optimized && node scripts/start-tauri.mjs",
@@ -43,6 +43,7 @@
     "verify:vocr-package": "node scripts/verify-vocr-package.mjs",
     "app:dist": "npm run app:prepare && node scripts/build-native-desktop.mjs && node scripts/collect-native-assets.mjs",
     "stage:native": "node scripts/stage-native-desktop.mjs",
+    "prepare:onnxruntime": "node scripts/prepare-onnxruntime.mjs",
     "build:input-server": "cargo build --locked --release --manifest-path GSM_Overlay/input_server/Cargo.toml",
     "clean:rust": "node scripts/clean-rust-cache.mjs",
     "test:native": "node scripts/check-native-desktop.mjs",

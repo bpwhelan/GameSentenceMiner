@@ -11,9 +11,8 @@ use gsm_ocr_frame::GrayMode;
 pub use crate::export::ExportJob;
 use crate::export::ReplayAudio;
 use crate::longplay::{Archive, ArchiveInfo};
-use crate::replay::{
-    error, hidden_command, prepare_media_processes, read_segments, wait_child, ExportPlan,
-};
+use crate::replay::{error, hidden_command, prepare_media_processes, tick_pts, wait_child};
+use crate::ring::VideoRing;
 use kimochi_capture::audio::{now_ms, AudioRing, SystemAudio};
 use kimochi_capture::{
     crop_rect, CaptureBackend, CaptureError, CaptureRequest, Crop, Frame, Result,
@@ -27,7 +26,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tempfile::TempDir;
 
 pub type Backend = Arc<Mutex<Box<dyn CaptureBackend>>>;
 
@@ -132,7 +130,6 @@ struct Shared {
     frames: AtomicU64,
     flush_through: AtomicU64,
     start_ms: Mutex<Option<f64>>,
-    file_gate: Mutex<()>,
     writer_progress: Mutex<Instant>,
     archive: Mutex<Option<Archive>>,
 }
@@ -227,8 +224,11 @@ pub struct Session {
     options: SessionOptions,
     output_size: (u32, u32),
     shared: Arc<Shared>,
-    directory: TempDir,
+    video_ring: Arc<VideoRing>,
     child: Option<Child>,
+    video_reader: Option<JoinHandle<()>>,
+    stderr_thread: Option<JoinHandle<()>>,
+    stderr_log: Option<Arc<Mutex<String>>>,
     snapshots: Option<SnapshotRequests>,
     encoder: video::VideoEncoder,
     audio_encoder: Option<aac::Encoder>,
@@ -279,6 +279,15 @@ impl Session {
         let (width, height) = canvas_size(&first, &options);
 
         let audio_source = audio.as_ref().map(SystemAudio::source);
+        // Live 48 kHz AAC encoding stores the full replay window in compressed
+        // ADTS packets (~7.5 MB for 300s). Keep the raw PCM ring compact unless
+        // live AAC encoding is unavailable or the audio device is non-48 kHz.
+        const LIVE_AAC_RING_SECONDS: f64 = 20.0;
+        let initial_audio_seconds = if options.audio {
+            (options.replay_seconds as f64 + 12.0).min(LIVE_AAC_RING_SECONDS)
+        } else {
+            1.0
+        };
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             failure: Mutex::new(None),
@@ -287,22 +296,32 @@ impl Session {
                 frame: first.clone(),
                 signal: VideoSignal::Visible,
             }),
-            audio: Mutex::new(AudioRing::new(48_000, options.replay_seconds as f64 + 12.0)),
+            audio: Mutex::new(AudioRing::new(48_000, initial_audio_seconds)),
             frames: AtomicU64::new(0),
             flush_through: AtomicU64::new(0),
             start_ms: Mutex::new(None),
-            file_gate: Mutex::new(()),
             writer_progress: Mutex::new(Instant::now()),
             archive: Mutex::new(None),
         });
-        let StartedVideo { encoder, directory, child, writer, snapshots } =
-            FrameWriter::start(&input_source, &options, first, width, height)?;
+        let StartedVideo {
+            encoder,
+            ring: video_ring,
+            child,
+            video_reader,
+            stderr_thread,
+            stderr_log,
+            writer,
+            snapshots,
+        } = FrameWriter::start(&input_source, &options, first, width, height)?;
         let mut session = Self {
             options,
             output_size: (width, height),
             shared,
-            directory,
+            video_ring,
             child,
+            video_reader,
+            stderr_thread,
+            stderr_log,
             snapshots,
             encoder,
             audio_encoder: None,
@@ -399,10 +418,10 @@ impl Session {
             }));
         }
         let state = session.shared.clone();
-        let root = session.directory.path().to_path_buf();
+        let ring = Arc::clone(&session.video_ring);
         let seconds = session.options.replay_seconds;
         session.threads.push(thread::spawn(move || {
-            if let Err(e) = write_frames(writer, &state, &root, fps, seconds) {
+            if let Err(e) = write_frames(writer, &state, &ring, fps) {
                 state.fail(e);
             }
         }));
@@ -414,6 +433,9 @@ impl Session {
                 seconds,
             )
             .ok();
+            if session.audio_encoder.is_none() {
+                lock(&session.shared.audio).set_seconds(seconds as f64 + 12.0);
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         while session.shared.frames.load(Ordering::SeqCst) == 0
@@ -475,8 +497,11 @@ impl Session {
     }
 
     fn encoder_error(&self) -> String {
-        let text =
-            fs::read_to_string(self.directory.path().join("encoder.log")).unwrap_or_default();
+        let text = self
+            .stderr_log
+            .as_ref()
+            .map(|log| lock(log).clone())
+            .unwrap_or_default();
         text.chars()
             .rev()
             .take(2000)
@@ -563,12 +588,19 @@ impl Session {
                 self.shared.fail(e);
             }
         }
+        if let Some(reader) = self.video_reader.take() {
+            let _ = reader.join();
+        }
+        if let Some(stderr) = self.stderr_thread.take() {
+            let _ = stderr.join();
+        }
+        let duration =
+            self.shared.frames.load(Ordering::SeqCst) as f64 / self.options.fps as f64;
+        self.video_ring.close(duration);
         if let Some(mut archive) = lock(&self.shared.archive).take() {
             if let Some(start) = *lock(&self.shared.start_ms) {
-                let duration =
-                    self.shared.frames.load(Ordering::SeqCst) as f64 / self.options.fps as f64;
                 if let Err(e) = archive.checkpoint(
-                    self.directory.path(),
+                    &self.video_ring,
                     &lock(&self.shared.audio),
                     start,
                     duration,
@@ -592,21 +624,27 @@ impl Session {
         }
         let end_tick = self.shared.frames.load(Ordering::SeqCst);
         let end = end_tick as f64 / self.options.fps as f64;
-        self.shared
-            .flush_through
-            .store(end_tick + 2, Ordering::Release);
+        let end_pts = tick_pts(end_tick, self.options.fps);
+        if !self.uses_direct_gpu() {
+            self.shared
+                .flush_through
+                .store(end_tick + 2, Ordering::Release);
+        }
         let seconds = seconds
             .unwrap_or(self.options.replay_seconds as f64)
             .min(self.options.replay_seconds as f64);
         let started = (*lock(&self.shared.start_ms))
             .ok_or_else(|| error("empty_buffer", "The replay buffer is starting"))?;
-        let snapshot = tempfile::Builder::new()
-            .prefix("gsm-export-")
-            .tempdir_in(&self.options.directory)
-            .map_err(|e| error("storage", e))?;
+        let status = self.status();
+        if let Some(failure) = status.error {
+            return Err(failure);
+        }
+        if !status.running {
+            self.stop();
+        }
         let deadline = Instant::now() + Duration::from_secs(8);
-        let mut tail = crate::live_tail::LiveTail::default();
-        let plan = loop {
+        let ring = Arc::clone(&self.video_ring);
+        let video = ring.snapshot(end, end_pts, seconds, deadline, || {
             let status = self.status();
             if let Some(failure) = status.error {
                 return Err(failure);
@@ -614,38 +652,34 @@ impl Session {
             if !status.running {
                 self.stop();
             }
-            let _gate = lock(&self.shared.file_gate);
-            let mut segments = read_segments(self.directory.path())?;
-            let open = tail.snapshot(
-                self.directory.path(), snapshot.path(), &segments, end_tick, self.options.fps, self.encoder,
-            )?;
-            let open_name = open.as_ref().map(|s| s.name.clone());
-            segments.extend(open);
-            match ExportPlan::new(&segments, end, seconds) {
-                Ok(plan) => {
-                    plan.pin_closed(self.directory.path(), snapshot.path(), open_name.as_deref())?;
-                    break plan;
-                }
-                Err(e)
-                    if ["segment_pending", "empty_buffer"].contains(&e.code)
-                        && Instant::now() < deadline
-                        && end > 0.0 => {}
-                Err(e) => return Err(e),
+            Ok(())
+        })?;
+        let start_ms = started + video.start * 1000.0;
+        let end_ms = started + video.end * 1000.0;
+        // Prefer the already-encoded live AAC packet cache before touching the
+        // raw PCM AudioRing mutex so saves avoid copying 58-691 MB of f32 PCM
+        // and blocking the 20 ms WASAPI drain thread.
+        let encoded_audio = self
+            .audio_encoder
+            .as_ref()
+            .and_then(|e| e.cache.snapshot(video.start, video.end));
+        let audio = if encoded_audio.is_some() {
+            ReplayAudio::silence(48_000, start_ms, end_ms)
+        } else {
+            let audio_ring = lock(&self.shared.audio);
+            if audio_ring.is_empty() {
+                ReplayAudio::silence(audio_ring.sample_rate(), start_ms, end_ms)
+            } else {
+                ReplayAudio::snapshot(&audio_ring, start_ms, end_ms)
             }
-            drop(_gate);
-            thread::sleep(Duration::from_millis(8));
         };
-        let start_ms = started + plan.start * 1000.0;
-        let end_ms = started + plan.end * 1000.0;
-        let audio = ReplayAudio::snapshot(&lock(&self.shared.audio), start_ms, end_ms);
         Ok(ExportJob {
             encoder: self.encoder,
             audio,
+            encoded_audio,
             video_preroll: false,
-            cached_audio: self.audio_encoder.as_ref().map(|e| e.cache.clone()),
             options: self.options.clone(),
-            snapshot,
-            plan,
+            video,
             destination: destination.into(),
             start_ms,
             end_ms,
@@ -688,7 +722,9 @@ enum FrameWriter {
     Pipe {
         input: ChildStdin,
         source: Arc<Frame>,
-        output: Arc<Frame>,
+        output_size: (u32, u32),
+        canvas_buf: Vec<u8>,
+        columns_cache: (u32, u32, Vec<usize>),
     },
     #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
     Gpu(Box<gpu::Writer>),
@@ -696,13 +732,24 @@ enum FrameWriter {
 
 struct StartedVideo {
     encoder: video::VideoEncoder,
-    directory: TempDir,
+    ring: Arc<VideoRing>,
     child: Option<Child>,
+    video_reader: Option<JoinHandle<()>>,
+    stderr_thread: Option<JoinHandle<()>>,
+    stderr_log: Option<Arc<Mutex<String>>>,
     writer: FrameWriter,
     snapshots: Option<SnapshotRequests>,
 }
 
 impl FrameWriter {
+    fn is_gpu(&self) -> bool {
+        #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
+        if matches!(self, Self::Gpu(_)) {
+            return true;
+        }
+        false
+    }
+
     fn start(
         _source: &Input,
         options: &SessionOptions,
@@ -718,12 +765,15 @@ impl FrameWriter {
             {
                 let (requests, snapshots) = std::sync::mpsc::channel();
                 match gpu::Writer::start(options, width, height, snapshots) {
-                    Ok((writer, dir)) => {
+                    Ok((writer, encoder, ring)) => {
                         lock(backend).close();
                         return Ok(StartedVideo {
-                            encoder: video::VideoEncoder("av1_nvenc"),
-                            directory: dir,
+                            encoder,
+                            ring,
                             child: None,
+                            video_reader: None,
+                            stderr_thread: None,
+                            stderr_log: None,
                             writer: Self::Gpu(Box::new(writer)),
                             snapshots: Some(requests),
                         });
@@ -737,14 +787,24 @@ impl FrameWriter {
         }
         let output = on_canvas(first.clone(), width, height);
         let started = video::start(options, &output)?;
+        let canvas_buf = if (first.info.width, first.info.height) == (width, height) {
+            Vec::new()
+        } else {
+            output.pixels.clone()
+        };
         Ok(StartedVideo {
             encoder: started.encoder,
-            directory: started.spool,
+            ring: started.ring,
             child: Some(started.child),
+            video_reader: Some(started.reader),
+            stderr_thread: Some(started.stderr_thread),
+            stderr_log: Some(started.stderr_log),
             writer: Self::Pipe {
                 input: started.input,
                 source: first,
-                output,
+                output_size: (width, height),
+                canvas_buf,
+                columns_cache: (0, 0, Vec::new()),
             },
             snapshots: None,
         })
@@ -755,19 +815,30 @@ impl FrameWriter {
             Self::Pipe {
                 input,
                 source,
-                output,
+                output_size: (width, height),
+                canvas_buf,
+                columns_cache,
             } => {
                 let frame = lock(&state.latest).frame.clone();
                 let unchanged = Arc::ptr_eq(source, &frame)
                     || (source.info.width == frame.info.width
                         && source.info.height == frame.info.height
                         && source.pixels == frame.pixels);
-                if !unchanged {
-                    *output = on_canvas(frame.clone(), output.info.width, output.info.height);
+                let direct_match = (frame.info.width, frame.info.height) == (*width, *height);
+                if !unchanged && !direct_match {
+                    scale_into_canvas(&frame, *width, *height, canvas_buf, columns_cache);
                 }
                 *source = frame;
                 if required || !unchanged {
-                    write_packet(input, tick, &output.pixels)?;
+                    let pixels: &[u8] = if direct_match {
+                        &source.pixels
+                    } else {
+                        if canvas_buf.is_empty() {
+                            scale_into_canvas(source, *width, *height, canvas_buf, columns_cache);
+                        }
+                        canvas_buf.as_slice()
+                    };
+                    write_packet(input, tick, pixels)?;
                     return Ok(true);
                 }
                 Ok(false)
@@ -788,19 +859,28 @@ impl FrameWriter {
 
     fn finish(&mut self, count: u64, skipped: bool) -> Result<()> {
         match self {
-            Self::Pipe { input, output, .. } => {
+            Self::Pipe {
+                input,
+                source,
+                output_size: (width, height),
+                canvas_buf,
+                columns_cache,
+            } => {
                 if skipped {
-                    write_packet(input, count - 1, &output.pixels)?;
+                    let pixels: &[u8] = if (source.info.width, source.info.height) == (*width, *height) {
+                        &source.pixels
+                    } else {
+                        if canvas_buf.is_empty() {
+                            scale_into_canvas(source, *width, *height, canvas_buf, columns_cache);
+                        }
+                        canvas_buf.as_slice()
+                    };
+                    write_packet(input, count - 1, pixels)?;
                 }
                 Ok(())
             }
             #[cfg(all(windows, target_env = "msvc", target_pointer_width = "64"))]
-            Self::Gpu(writer) => {
-                if skipped {
-                    writer.packet(count - 1)?;
-                }
-                writer.finish(count)
-            }
+            Self::Gpu(writer) => writer.finish(count),
         }
     }
 }
@@ -808,40 +888,40 @@ impl FrameWriter {
 fn write_frames(
     mut writer: FrameWriter,
     state: &Shared,
-    directory: &Path,
+    ring: &VideoRing,
     fps: u32,
-    seconds: u32,
 ) -> Result<()> {
     let origin = Instant::now();
     *lock(&state.start_ms) = Some(now_ms());
     *lock(&state.writer_progress) = origin;
     let interval = Duration::from_secs_f64(1.0 / fps as f64);
     let segment_ticks = u64::from(fps) * 2;
+    let direct_gpu = writer.is_gpu();
     let mut skipped = false;
     // The startup handshake committed tick zero to the live encoder.
     let mut count = 1u64;
     state.frames.store(count, Ordering::SeqCst);
     writer.wait_until(state, origin + interval)?;
     while !state.stop.load(Ordering::SeqCst) {
+        let bookend = !direct_gpu && (count + 1).is_multiple_of(segment_ticks);
         let required = count <= state.flush_through.load(Ordering::Acquire)
-            || count.is_multiple_of(segment_ticks) || (count + 1).is_multiple_of(segment_ticks);
+            || count.is_multiple_of(segment_ticks)
+            || bookend;
         skipped = !writer.tick(state, count, required)?;
         count += 1;
         state.frames.store(count, Ordering::SeqCst);
         *lock(&state.writer_progress) = Instant::now();
         if count.is_multiple_of(fps as u64) {
-            let _gate = lock(&state.file_gate);
             if let Some(archive) = lock(&state.archive).as_mut() {
                 let start = lock(&state.start_ms).unwrap_or_else(now_ms);
                 archive.checkpoint(
-                    directory,
+                    ring,
                     &lock(&state.audio),
                     start,
                     count as f64 / fps as f64,
                     false,
                 )?;
             }
-            prune(directory, seconds)?;
         }
         let deadline = origin + interval.mul_f64(count as f64);
         if Instant::now().saturating_duration_since(deadline) > Duration::from_secs(2) {
@@ -853,32 +933,6 @@ fn write_frames(
         writer.wait_until(state, deadline)?;
     }
     writer.finish(count, skipped)
-}
-
-fn prune(directory: &Path, seconds: u32) -> Result<()> {
-    let segments = read_segments(directory)?;
-    let Some(last) = segments.last() else {
-        return Ok(());
-    };
-    let cutoff = last.end - seconds as f64 - 10.0;
-    let Some(first) = segments.iter().find(|s| s.end >= cutoff) else {
-        return Ok(());
-    };
-    for entry in fs::read_dir(directory).map_err(|e| error("storage", e))? {
-        let entry = entry.map_err(|e| error("storage", e))?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("segment-")
-            && (name.ends_with(".ts") || name.ends_with(".ivf"))
-            && name < first.name
-            && entry
-                .file_type()
-                .map_err(|e| error("storage", e))?
-                .is_file()
-        {
-            fs::remove_file(entry.path()).map_err(|e| error("storage", e))?;
-        }
-    }
-    Ok(())
 }
 
 // The scaler can close between the desktop sample and this frame. Only a
@@ -937,21 +991,35 @@ pub fn recording_preview(frame: Frame, max_height: u32) -> Arc<Frame> {
     on_canvas(Arc::new(frame), width, height)
 }
 
-/// Resizing a live window never changes the encoder's input size or distorts it.
-fn on_canvas(frame: Arc<Frame>, width: u32, height: u32) -> Arc<Frame> {
-    if (frame.info.width, frame.info.height) == (width, height) {
-        return frame;
-    }
+fn scale_into_canvas(
+    frame: &Frame,
+    width: u32,
+    height: u32,
+    pixels: &mut Vec<u8>,
+    columns_cache: &mut (u32, u32, Vec<usize>),
+) {
     let scale =
         (width as f64 / frame.info.width as f64).min(height as f64 / frame.info.height as f64);
     let w = (frame.info.width as f64 * scale).floor().max(1.0) as u32;
     let h = (frame.info.height as f64 * scale).floor().max(1.0) as u32;
     let left = (width - w) / 2;
     let top = (height - h) / 2;
-    let mut pixels = vec![0; width as usize * height as usize * 4];
-    let columns: Vec<_> = (0..w)
-        .map(|x| (u64::from(x) * u64::from(frame.info.width) / u64::from(w)) as usize)
-        .collect();
+    let needed = width as usize * height as usize * 4;
+    if pixels.len() != needed {
+        pixels.resize(needed, 0);
+    }
+    if w != width || h != height {
+        pixels.fill(0);
+    }
+    if columns_cache.0 != frame.info.width || columns_cache.1 != w {
+        columns_cache.0 = frame.info.width;
+        columns_cache.1 = w;
+        columns_cache.2.clear();
+        columns_cache.2.extend(
+            (0..w).map(|x| (u64::from(x) * u64::from(frame.info.width) / u64::from(w)) as usize),
+        );
+    }
+    let columns = &columns_cache.2;
     let source_pixels = frame.pixels.as_chunks::<4>().0;
     let dest_pixels = pixels.as_chunks_mut::<4>().0;
     let mut previous_y = None;
@@ -964,12 +1032,22 @@ fn on_canvas(frame: Arc<Frame>, width: u32, height: u32) -> Arc<Frame> {
         } else {
             let row_start = source_y * frame.info.width as usize;
             let row = &source_pixels[row_start..row_start + frame.info.width as usize];
-            for (target, &x) in dest_pixels[start..end].iter_mut().zip(&columns) {
+            for (target, &x) in dest_pixels[start..end].iter_mut().zip(columns) {
                 *target = row[x];
             }
         }
         previous_y = Some(source_y);
     }
+}
+
+/// Resizing a live window never changes the encoder's input size or distorts it.
+fn on_canvas(frame: Arc<Frame>, width: u32, height: u32) -> Arc<Frame> {
+    if (frame.info.width, frame.info.height) == (width, height) {
+        return frame;
+    }
+    let mut pixels = Vec::new();
+    let mut columns_cache = (0, 0, Vec::new());
+    scale_into_canvas(&frame, width, height, &mut pixels, &mut columns_cache);
     let mut info = frame.info.clone();
     info.width = width;
     info.height = height;
@@ -1187,14 +1265,18 @@ mod tests {
         let mut job = session
             .prepare_save(&dir.path().join("clip.mp4"), None)
             .unwrap();
-        let closed = read_segments(session.directory.path()).unwrap();
+        let closed = session.video_ring.closed_gops_after(None).unwrap();
         assert!(
-            closed.last().is_none_or(|s| s.end < job.plan.end),
+            closed.last().is_none_or(|s| s.end < job.video.end),
             "Waited for the next segment boundary"
         );
+        assert!(
+            job.encoded_audio.is_some(),
+            "Live AAC cache should supply audio directly without touching raw PCM"
+        );
         // Silence the fallback so only the normal cached route can produce the pulse.
-        job.audio = ReplayAudio::snapshot(&AudioRing::new(48_000, 2.), job.start_ms, job.end_ms);
-        let audible_at = ((2.1 - job.plan.start) * 48_000.).round() as usize;
+        job.audio = ReplayAudio::silence(48_000, job.start_ms, job.end_ms);
+        let audible_at = ((2.1 - job.video.start) * 48_000.).round() as usize;
         let saved = job.finish(&AtomicBool::new(false)).unwrap();
         let decoded = hidden_command(&ffmpeg)
             .args(["-v", "error", "-i"])
@@ -1260,6 +1342,87 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires GSM_CAPTURE_TEST_FFMPEG; verifies live AAC cache has no 1024-boundary pops"]
+    fn live_cached_aac_has_no_1024_boundary_pops_under_half_sample_phase_and_jitter() {
+        let ffmpeg = PathBuf::from(std::env::var_os("GSM_CAPTURE_TEST_FFMPEG").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let mut backend = Synthetic::default();
+        let request = CaptureRequest {
+            source_id: "fixture".into(),
+            crop: None,
+        };
+        let first = backend.capture_shared(&request).unwrap();
+        let options = SessionOptions {
+            presentation: None,
+            presentation_canvas: None,
+            source_id: request.source_id,
+            crop: None,
+            ffmpeg: ffmpeg.clone(),
+            directory: dir.path().into(),
+            fps: 30,
+            max_height: 0,
+            crf: 23,
+            replay_seconds: 3,
+            audio: true,
+            longplay_path: None,
+        };
+        let mut session = Session::start_inner(
+            Input::Local(Arc::new(Mutex::new(Box::new(backend)))),
+            options,
+            first,
+            None,
+        )
+        .unwrap();
+        let start = lock(&session.shared.start_ms).unwrap();
+        // Push 10 ms packets like WASAPI with a half-sample phase offset and +/-0.25 ms jitter.
+        let t0 = start - 50.5 / 48.0;
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for packet in 0..450 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let jitter_ms = (((seed >> 33) as f64 / (1u64 << 31) as f64) * 2.0 - 1.0) * 0.25;
+            let idx0 = packet * 480;
+            let chunk: Vec<f32> = (idx0..idx0 + 480)
+                .map(|i| (0.5 * (std::f64::consts::TAU * 440.0 * i as f64 / 48_000.0).sin()) as f32)
+                .collect();
+            let wall = t0 + idx0 as f64 / 48.0 + jitter_ms;
+            lock(&session.shared.audio).push(wall, 48_000, &chunk);
+        }
+        thread::sleep(Duration::from_millis(2400));
+        let mut job = session
+            .prepare_save(&dir.path().join("smooth.mp4"), Some(2.0))
+            .unwrap();
+        assert!(job.encoded_audio.is_some());
+        // Silence the fallback so only the live AAC PacketCache can supply the tone.
+        job.audio = ReplayAudio::silence(48_000, job.start_ms, job.end_ms);
+        let saved = job.finish(&AtomicBool::new(false)).unwrap();
+        let decoded = hidden_command(&ffmpeg)
+            .args(["-v", "error", "-i"])
+            .arg(&saved.path)
+            .args(["-map", "0:a:0", "-ac", "1", "-f", "f32le", "-"])
+            .output()
+            .unwrap();
+        assert!(decoded.status.success());
+        let samples: Vec<f32> = decoded
+            .stdout
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        // Skip first/last 200 samples of codec edge transient; check the full middle for pops.
+        let inner = &samples[200..samples.len() - 200];
+        let max_imp = inner
+            .windows(3)
+            .map(|w| (w[1] - 0.5 * (w[0] + w[2])).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_imp < 0.01,
+            "Decoded live-cached AAC replay contained a pop (max impulse={max_imp})"
+        );
+    }
+
+    #[test]
     #[ignore = "requires GSM_CAPTURE_TEST_FFMPEG; records synthetic frames only"]
     fn minimized_window_keeps_replay_time_and_exports_until_and_after_restore() {
         let ffmpeg = PathBuf::from(std::env::var_os("GSM_CAPTURE_TEST_FFMPEG").unwrap());
@@ -1320,7 +1483,11 @@ mod tests {
         let tone = (0..48_000 * 7)
             .map(|i| (i as f32 * std::f32::consts::TAU * 440.0 / 48_000.).sin() * 0.25)
             .collect::<Vec<_>>();
-        lock(&session.shared.audio).push(now_ms(), 48_000, &tone);
+        {
+            let mut ring = lock(&session.shared.audio);
+            ring.set_seconds(15.0);
+            ring.push(now_ms(), 48_000, &tone);
+        }
         thread::sleep(Duration::from_secs(6));
         let status = session.status();
         assert!(
@@ -1351,10 +1518,9 @@ mod tests {
                     .any(|&v| i16::from_le_bytes(v) > 4000),
             "Game audio continues during black video"
         );
-        let segment = session.directory.path().join(format!("segment-000001.{}", session.encoder.extension()));
         assert_eq!(
-            decode(&segment, false),
-            vec![0; 2],
+            session.video_ring.gop_frame_counts().get(1).copied(),
+            Some(2),
             "Only two pictures for two seconds of idle video"
         );
 
@@ -1419,25 +1585,25 @@ mod tests {
         let tone = (0..48_000 * 12)
             .map(|i| (i as f32 * std::f32::consts::TAU * 440.0 / 48_000.0).sin() * 0.25)
             .collect::<Vec<_>>();
-        lock(&session.shared.audio).push(audio_start, 48_000, &tone);
+        {
+            let mut ring = lock(&session.shared.audio);
+            ring.set_seconds(15.0);
+            ring.push(audio_start, 48_000, &tone);
+        }
         thread::sleep(Duration::from_millis(3300));
-        let closed = read_segments(session.directory.path()).unwrap();
-        let format = if session.encoder.is_av1() { "ivf" } else { "mpegts" };
-        let packets = hidden_command(&ffmpeg)
-            .args(["-v", "error", "-f", format, "-i"])
-            .arg(session.directory.path().join(&closed[0].name))
-            .args(["-map", "0:v", "-c", "copy", "-f", "framecrc", "-"])
-            .output()
-            .unwrap();
-        assert!(packets.status.success());
-        let count = String::from_utf8(packets.stdout)
-            .unwrap()
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .count();
+        let count = session
+            .video_ring
+            .gop_frame_counts()
+            .first()
+            .copied()
+            .unwrap_or(0);
         assert!(
             (2..=3).contains(&count),
             "Expected segment bookends and at most one resize, got {count} pictures"
+        );
+        assert!(
+            !session.video_ring.has_spilled(),
+            "Normal replay buffers stay completely in RAM without disk spooling"
         );
         let first = session
             .save(&dir.path().join("first.mp4"), Some(2.0))
@@ -1581,8 +1747,10 @@ mod tests {
             session.save(&first.path, Some(1.0)).is_err(),
             "Exports cannot overwrite an existing replay"
         );
-        let spool = session.directory.path().to_path_buf();
+        assert!(
+            !session.video_ring.has_spilled(),
+            "No disk spill directory should exist for small buffers"
+        );
         drop(session);
-        assert!(!spool.exists(), "Session storage is released on shutdown");
     }
 }

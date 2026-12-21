@@ -11,9 +11,11 @@ import {
 import {
   LOCALE_CODES,
   SUPPORTED_LOCALES,
+  ensureLocaleLoaded,
   getLocaleCatalog,
   hasMessage,
   intlLocale,
+  isLocaleLoaded,
   normalizeLocale,
   resolveMessage,
   type SupportedLocale,
@@ -32,6 +34,7 @@ import type {
 export {
   LOCALE_CODES,
   SUPPORTED_LOCALES,
+  ensureLocaleLoaded,
   getLocaleCatalog,
   intlLocale,
   normalizeLocale,
@@ -74,6 +77,7 @@ export function I18nProvider({
   const [locale, setLocaleState] = useState<SupportedLocale>(() =>
     normalizeLocale(initialLocale),
   );
+  const [catalogRevision, setCatalogRevision] = useState(0);
 
   const setLocale = useCallback((next: string) => {
     const normalized = normalizeLocale(next);
@@ -86,6 +90,14 @@ export function I18nProvider({
     if (typeof document !== "undefined") {
       document.documentElement.lang = intlLocale(locale);
     }
+    if (isLocaleLoaded(locale)) return;
+    let cancelled = false;
+    void ensureLocaleLoaded(locale).then(() => {
+      if (!cancelled) setCatalogRevision((rev) => rev + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [locale]);
 
   useEffect(() => {
@@ -102,7 +114,8 @@ export function I18nProvider({
 
   const tFn: TranslateFn = useCallback(
     (key, vars) => interpolate(resolveMessage(locale, key), vars),
-    [locale],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale, catalogRevision],
   );
 
   const value = useMemo(

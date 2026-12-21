@@ -121,6 +121,7 @@ fn session(filename: &str, kind: &str, source: &str) -> Result<(Session, Value, 
     // modified resources cannot silently change the model, without keeping a
     // second copy of the file in heap memory.
     let path = verified_model_path(&asset_directory()?, filename)?;
+    gsm_ort::ensure_initialized().map_err(anyhow::Error::msg)?;
     let file_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let load = || -> ort::Result<Session> {
         Session::builder()?
@@ -314,19 +315,23 @@ impl Recognizer {
         })
     }
     fn recognize(&mut self, image: &RgbaImage, dark: Option<bool>) -> Result<TextBox> {
-        self.reg.touch();
         let grey = pixels::grey(image);
+        self.recognize_gray(&grey, dark)
+    }
+    fn recognize_gray(&mut self, grey: &image::GrayImage, dark: Option<bool>) -> Result<TextBox> {
+        self.reg.touch();
+        pixels::dimensions(grey.width(), grey.height())?;
         let dark = dark.unwrap_or_else(|| {
             decode::dark(
-                &grey,
+                grey,
                 &LineBox {
-                    w: image.width() as i64,
-                    h: image.height() as i64,
+                    w: grey.width() as i64,
+                    h: grey.height() as i64,
                     ..Default::default()
                 },
             ) != 0
         });
-        let (input, width) = pixels::prepare(&grey, dark);
+        let (input, width) = pixels::prepare(grey, dark);
         let input = Tensor::from_array((
             [1usize, 1, 32, width.div_ceil(8) as usize * 8],
             input.into_boxed_slice(),
@@ -342,10 +347,10 @@ impl Recognizer {
         );
         let boxes = charbox::positions(
             best,
-            image.width() as i64,
-            image.height() as i64,
+            grey.width() as i64,
+            grey.height() as i64,
             width as i64,
-            &pixels::ink_profile(&grey),
+            &pixels::ink_profile(grey),
             self.fast.then_some(self.vocab.as_slice()),
         );
         let words: Vec<_> = boxes
@@ -356,14 +361,14 @@ impl Recognizer {
                     b.x0 as f64 / 16.,
                     0.,
                     b.x1 as f64 / 16.,
-                    image.height() as f64,
+                    grey.height() as f64,
                 ],
                 ..Default::default()
             })
             .collect();
         Ok(TextBox {
             text: words.iter().map(|c| c.text.as_str()).collect(),
-            bounds: [0., 0., image.width() as f64, image.height() as f64],
+            bounds: [0., 0., grey.width() as f64, grey.height() as f64],
             words,
             vertical: false,
         })
@@ -408,6 +413,21 @@ impl Vocr {
             cache: LineCache::default(),
             recognizer: Some(Recognizer::new(Tier::Large, true)?),
         })
+    }
+    pub(super) fn normal_recognizer() -> Result<Self> {
+        Ok(Self {
+            model: Tier::Normal,
+            finder: None,
+            cache: LineCache::default(),
+            recognizer: Some(Recognizer::new(Tier::Normal, false)?),
+        })
+    }
+    pub(super) fn recognize_gray_crop(&mut self, grey: &image::GrayImage) -> Result<TextBox> {
+        self.validate()?;
+        self.recognizer
+            .as_mut()
+            .unwrap()
+            .recognize_gray(grey, None)
     }
     pub fn validate(&mut self) -> Result<()> {
         if self.recognizer.is_none() {

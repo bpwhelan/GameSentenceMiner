@@ -103,7 +103,9 @@ pub struct GatewayState {
     pub external_port: u16,
     reader: Option<Arc<dyn ReaderEndpoint>>,
     reports: Option<Arc<Reports>>,
+    light_slots: Arc<tokio::sync::Semaphore>,
     report_slots: Arc<tokio::sync::Semaphore>,
+    export_slots: Arc<tokio::sync::Semaphore>,
     maintenance_jobs: Arc<maintenance_jobs::Jobs>,
     export_jobs: Arc<stats_export::Jobs>,
     tadoku_jobs: Arc<tadoku::Jobs>,
@@ -233,7 +235,9 @@ pub async fn start_with_services(
         maintenance_jobs: Default::default(),
         export_jobs: Default::default(),
         tadoku_jobs: Default::default(),
-        report_slots: Arc::new(tokio::sync::Semaphore::new(2)),
+        light_slots: Arc::new(tokio::sync::Semaphore::new(12)),
+        report_slots: Arc::new(tokio::sync::Semaphore::new(4)),
+        export_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         ai_slots: Arc::new(tokio::sync::Semaphore::new(8)),
         setup_slots: Arc::new(tokio::sync::Semaphore::new(2)),
         media_slots: Arc::new(tokio::sync::Semaphore::new(16)),
@@ -432,7 +436,7 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
             return report_http::json_report(reports.clone(), &state, req, report_http::Action::DatabaseSettings).await;
         }
         if let Some(id) = gsm_web::game_cover_route(path) {
-            return report_http::game_cover(reports.clone(), &state.report_slots, &req, id).await;
+            return report_http::game_cover(reports.clone(), &state.light_slots, &req, id).await;
         }
         if let Some(edit) = gsm_web::game_edit_route(path, req.method().as_str()) {
             return report_http::json_report(reports.clone(), &state, req, report_http::Action::Game(edit)).await;
@@ -444,7 +448,7 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
             return report_http::json_report(reports.clone(), &state, req, report_http::Action::StatsSettings).await;
         }
         if path == "/api/anki_sync_status" {
-            return report_http::anki_status(reports.clone(), &state.report_slots, &state.http_client, &req).await;
+            return report_http::anki_status(reports.clone(), &state.light_slots, &state.http_client, &req).await;
         }
         if matches!(path,"/api/goals/progress"|"/api/goals/today-progress"|"/api/goals/projection"){
             use gsm_web::goal_progress::View;
@@ -472,9 +476,14 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
         }
         if matches!(path, "/api/yomitan-freq-dict" | "/api/yomitan-freq-index" | "/api/yomitan-index" | "/api/yomitan-dict") {
             if matches!(*req.method(), Method::GET | Method::HEAD) {
+                let slots = if matches!(path, "/api/yomitan-dict" | "/api/yomitan-freq-dict") {
+                    &state.export_slots
+                } else {
+                    &state.light_slots
+                };
                 return report_http::yomitan_dictionary(
                     reports.clone(),
-                    &state.report_slots,
+                    slots,
                     &req,
                 )
                 .await;
@@ -501,7 +510,12 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
             _ => None,
         };
         if let Some((reports, route)) = state.reports.as_ref().zip(route) {
-            return report_http::serve(reports.clone(), &state.report_slots, &state.http_client, route, &req)
+            let slots = if route == Route::DatabaseBackup {
+                &state.export_slots
+            } else {
+                &state.report_slots
+            };
+            return report_http::serve(reports.clone(), slots, &state.http_client, route, &req)
                 .await.unwrap_or_else(|| json_response(StatusCode::INTERNAL_SERVER_ERROR, &json!({"success":false,"error":"Database operation failed"})));
         }
     }
@@ -534,12 +548,17 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
 
     if matches!(*req.method(), Method::GET | Method::HEAD) && !is_websocket_upgrade(req.headers()) {
         if let Some(reports) = &state.reports {
-            if let Some(response) = report_http::page(reports, &state.report_slots, &req).await {
+            if let Some(response) = report_http::page(reports, &state.light_slots, &req).await {
                 return response;
             }
         }
         if let Some((reports, route)) = state.reports.as_ref().zip(Route::parse(path)) {
-            if let Some(response) = report_http::serve(reports.clone(), &state.report_slots, &state.http_client, route, &req).await {
+            let slots = if route == Route::ExportMissingWords {
+                &state.export_slots
+            } else {
+                &state.report_slots
+            };
+            if let Some(response) = report_http::serve(reports.clone(), slots, &state.http_client, route, &req).await {
                 return response;
             }
         }
@@ -553,7 +572,7 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
             return media_search::serve(&state,reader,req).await;
         }
         if let Some(route) = area_selector::Route::parse(path) {
-            return route.serve(reader, &state.report_slots, req).await;
+            return route.serve(reader, &state.light_slots, req).await;
         }
         if let Some(route) = onboarding::Route::parse(path) {
             return route.serve(reader, &state.setup_slots, req).await;
@@ -675,7 +694,7 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
             };
             let endpoint = reader.clone();
             let permit = if clip_route || model_settings || textfeed_history {
-                let Ok(permit) = state.report_slots.clone().acquire_owned().await else {
+                let Ok(permit) = state.light_slots.clone().acquire_owned().await else {
                     return empty_response(StatusCode::SERVICE_UNAVAILABLE);
                 };
                 Some(permit)

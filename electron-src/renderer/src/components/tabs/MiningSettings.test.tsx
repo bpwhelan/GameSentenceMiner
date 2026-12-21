@@ -367,3 +367,82 @@ it('offers AnkiConnect note types and the fields for the selected model on Key S
     expect(invoke).toHaveBeenCalledWith('settings.mining.ankiChoices', {model:'Mining'});
     expect(document.getElementById('mining-field-anki.sentence.name')?.querySelector<HTMLOptionElement>('option[value="Expression"]')?.value).toBe('Expression');
 });
+
+it('switches Capture/OBS settings between global and per-profile and toggles auto FPS mode', async () => {
+    active = 'Default';
+    let scope: 'global' | 'profile' = 'global';
+    const fpsModeByProfile: Record<string, string> = { Default: 'auto', VN: 'custom' };
+    const fpsByProfile: Record<string, number> = { Default: 15, VN: 8 };
+    const makeObsSnapshot = (requestedTarget: string | null | undefined) => {
+        const currentTarget = scope === 'profile' ? (requestedTarget || active) : null;
+        const p = currentTarget ?? active;
+        return {
+            active,
+            target: currentTarget,
+            captureSettingsScope: scope,
+            autoCaptureFps: p === 'VN' ? 20 : 5,
+            autoCaptureReason: p === 'VN' ? 'animated' : 'static',
+            animatedLockFps: p === 'VN' ? 20 : null,
+            profiles: [
+                { name: 'Default', parent: null, scenes: [] },
+                { name: 'VN', parent: null, scenes: ['Game'] },
+            ],
+            fields: [
+                { path: 'obs.host', value: '127.0.0.1', global: true, options: [], range: null, pinned: false },
+                { path: 'obs.fps_mode', value: fpsModeByProfile[p], global: scope !== 'profile', options: ['auto', 'custom'], range: null, pinned: false },
+                { path: 'obs.recording_fps', value: fpsByProfile[p], global: scope !== 'profile', options: [], range: [1, 120], pinned: false },
+            ],
+            migrationBackup: null,
+            migrationProfile: null,
+        };
+    };
+    invoke.mockImplementation(async (channel: string, payload?: any) => {
+        if (channel === 'settings.mining.read') return makeObsSnapshot(payload?.target);
+        if (channel === 'settings.mining.apply') {
+            if (payload?.op === 'setCaptureScope') {
+                scope = payload.scope;
+                return makeObsSnapshot(payload.target);
+            }
+            const p = payload?.target ?? active;
+            for (const c of payload?.changes ?? []) {
+                if (c.path === 'obs.fps_mode') fpsModeByProfile[p] = c.value;
+                if (c.path === 'obs.recording_fps') fpsByProfile[p] = c.value;
+            }
+            return makeObsSnapshot(payload?.target);
+        }
+        return [];
+    });
+
+    await act(async () =>
+        root.render(
+            <I18nProvider>
+                <MiningSettings obsOnly />
+            </I18nProvider>,
+        ),
+    );
+    await click('Recording');
+    const fpsInput = () => document.getElementById('mining-field-obs.recording_fps') as HTMLInputElement;
+    expect(fpsInput().disabled).toBe(true);
+    expect(node.textContent).toContain('recording at 5 FPS for static screenshots');
+
+    const scopeSelect = document.getElementById('mining-capture-scope') as HTMLSelectElement;
+    await act(async () => {
+        scopeSelect.value = 'profile';
+        scopeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(invoke).toHaveBeenCalledWith('settings.mining.apply', {
+        op: 'setCaptureScope',
+        scope: 'profile',
+        target: null,
+        view: 'obs',
+    });
+
+    const profileSelect = document.getElementById('mining-capture-target') as HTMLSelectElement;
+    expect(profileSelect.value).toBe('Default');
+    await act(async () => {
+        profileSelect.value = 'VN';
+        profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(fpsInput().disabled).toBe(false);
+    expect(fpsInput().value).toBe('8');
+});

@@ -4,7 +4,9 @@ use super::{gilrs_input_thread, sdl_gamepad, Config, SharedDeviceBlacklist, Shar
 use serde_json::Value;
 use std::{fs, path::PathBuf};
 #[cfg(target_os = "windows")]
-use tokio::sync::broadcast;
+use std::sync::Arc;
+#[cfg(target_os = "windows")]
+use tokio::sync::{broadcast, Notify};
 #[cfg(target_os = "windows")]
 use tracing::info;
 use tracing::warn;
@@ -93,6 +95,7 @@ pub(super) fn input_thread(
     states: &'static SharedStates,
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
+    axis_changed: Arc<Notify>,
 ) {
     let backend = InputSettings::load().windows_backend();
     info!("Windows gamepad listener: {backend:?}");
@@ -101,9 +104,11 @@ pub(super) fn input_thread(
     // to actually stop listening and avoid accumulating background pollers.
     match backend {
         WindowsBackend::Disabled => {}
-        WindowsBackend::XInput => gilrs_input_thread(tx, states, blacklist, cfg, None),
+        WindowsBackend::XInput => {
+            gilrs_input_thread(tx, states, blacklist, cfg, Some(axis_changed))
+        }
         WindowsBackend::Sdl { xinput } => {
-            sdl_gamepad::input_thread(tx, states, blacklist, cfg, xinput)
+            sdl_gamepad::input_thread(tx, states, blacklist, cfg, xinput, Some(axis_changed))
         }
     }
 }

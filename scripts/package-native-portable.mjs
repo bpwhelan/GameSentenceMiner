@@ -13,7 +13,15 @@ export async function zipDirectory(source, filename) {
   });
 }
 export async function packagePortable(source,filename,executable='GameSentenceMiner.exe') {
-  for (const relative of [executable, 'app/dist/renderer/index.html', 'app/LICENSE', 'app/native/agent-runtime.json']) {
+  for (const relative of [
+    executable,
+    'app/dist/renderer/index.html',
+    'app/LICENSE',
+    'app/native/agent-runtime.json',
+    'app/native/onnxruntime/gsm_onnxruntime.dll',
+    'app/native/onnxruntime/LICENSE',
+    'app/native/onnxruntime/ThirdPartyNotices.txt',
+  ]) {
     await fs.access(path.join(source,relative));
   }
   await zipDirectory(source, filename);

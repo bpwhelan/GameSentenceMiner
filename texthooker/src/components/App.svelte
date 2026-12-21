@@ -324,7 +324,7 @@
 	let settingsComponent: Settings;
 	let selectedLineIds: string[] = [];
 	let settingsContainer: HTMLElement;
-	let settingsElement: SVGElement;
+	let settingsElement: HTMLElement | SVGElement;
 	let lineContainer: HTMLElement;
 	let lineElements: Line[] = [];
 	const feedPageSize = 40;
@@ -1968,17 +1968,17 @@
 
 <DialogManager />
 
-<header class="fixed top-0 right-0 flex justify-end items-center p-2 bg-base-100" bind:this={settingsContainer}>
+<header class="fixed top-0 right-0 z-40 flex justify-end items-center px-2 py-1 bg-base-100" bind:this={settingsContainer}>
 	{#if !clipsViewOpen}
-		<button type="button" class="mr-2 hover:text-primary" aria-label="Search transcript"
+		<button type="button" class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5" aria-label="Search transcript"
 			title="Search transcript (Ctrl+F)" aria-expanded={searchOpen} on:click={() => toggleSearch(!searchOpen)}>
 			<Icon path={mdiMagnify} width={iconSize} height={iconSize} />
 		</button>
 		{#if searchOpen}
-			<div class="absolute right-2 top-full flex items-center gap-2 rounded bg-base-100 p-2 shadow">
+			<div class="absolute right-2 top-full z-40 flex items-center gap-2 rounded bg-base-100 p-2 shadow">
 				<input class="input input-sm w-48" type="search" aria-label="Transcript search" placeholder="Search transcript"
 					bind:this={searchInput} bind:value={searchText} />
-				<button type="button" aria-label="Close search" on:click={() => toggleSearch(false)}>✕</button>
+				<button type="button" class="inline-flex items-center justify-center rounded p-1 hover:text-primary" aria-label="Close search" on:click={() => toggleSearch(false)}>✕</button>
 			</div>
 		{/if}
 	{/if}
@@ -1990,118 +1990,168 @@
 		<SocketConnector isPrimary={false} />
 	{/if}
 	{#if $isPaused$}
-		<div
-			role="button"
+		<button
+			type="button"
 			title="Continue"
-			class="mr-1 animate-[pulse_1.25s_cubic-bezier(0.4,0,0.6,1)_infinite] hover:text-primary sm:mr-2"
+			aria-label="Continue"
+			class="inline-flex items-center justify-center rounded p-1 animate-[pulse_1.25s_cubic-bezier(0.4,0,0.6,1)_infinite] hover:text-primary sm:mr-0.5"
+			on:click={() => void handleTextFeedTimerToggle()}
 		>
-			<Icon path={mdiPlay} width={iconSize} height={iconSize} on:click={() => void handleTextFeedTimerToggle()} />
-		</div>
+			<Icon path={mdiPlay} width={iconSize} height={iconSize} />
+		</button>
 	{:else}
-		<div role="button" title="Pause" class="mr-1 hover:text-primary sm:mr-2">
-			<Icon path={mdiPause} width={iconSize} height={iconSize} on:click={() => void handleTextFeedTimerToggle()} />
-		</div>
+		<button
+			type="button"
+			title="Pause"
+			aria-label="Pause"
+			class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
+			on:click={() => void handleTextFeedTimerToggle()}
+		>
+			<Icon path={mdiPause} width={iconSize} height={iconSize} />
+		</button>
 	{/if}
-	<div
-		role="button"
+	<button
+		type="button"
 		title={gsmTextIntakePaused === undefined
 			? 'Checking GSM stats collection status…'
 			: gsmTextIntakePaused
 				? 'Resume GSM stats collection'
 				: 'Pause GSM stats collection'}
-		class="mr-1 hover:text-primary sm:mr-2"
+		aria-label={gsmTextIntakePaused === undefined
+			? 'Checking GSM stats collection status…'
+			: gsmTextIntakePaused
+				? 'Resume GSM stats collection'
+				: 'Pause GSM stats collection'}
+		aria-disabled={gsmTextIntakePaused === undefined || gsmTextIntakeStateRequestPending}
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
 		class:animate-[pulse_1.25s_cubic-bezier(0.4,0,0.6,1)_infinite]={gsmTextIntakePaused === true}
 		class:opacity-50={gsmTextIntakePaused === undefined || gsmTextIntakeStateRequestPending}
 		class:cursor-not-allowed={gsmTextIntakePaused === undefined || gsmTextIntakeStateRequestPending}
+		on:click={handleGSMTextIntakeToggle}
 	>
 		<Icon
 			path={gsmTextIntakePaused ? mdiDatabaseOff : mdiDatabase}
 			width={iconSize}
 			height={iconSize}
-			on:click={handleGSMTextIntakeToggle}
 		/>
-	</div>
-	<div
-		role="button"
+	</button>
+	<button
+		type="button"
 		title="Delete last Line"
-		class="mr-1 hover:text-primary sm:mr-2"
+		aria-label="Delete last Line"
+		aria-disabled={!$lineData$.length}
+		class="inline-flex items-center justify-center rounded p-1 sm:mr-0.5"
 		class:opacity-50={!$lineData$.length}
 		class:cursor-not-allowed={!$lineData$.length}
 		class:hover:text-primary={$lineData$.length}
+		on:click={removeLastLine}
 	>
-		<Icon path={mdiDeleteForever} width={iconSize} height={iconSize} on:click={removeLastLine} />
-	</div>
-	<div
-		role="button"
+		<Icon path={mdiDeleteForever} width={iconSize} height={iconSize} />
+	</button>
+	<button
+		type="button"
 		title="Undo last Action"
-		class="mr-1 hover:text-primary sm:mr-2"
+		aria-label="Undo last Action"
+		aria-disabled={!$actionHistory$.length}
+		class="inline-flex items-center justify-center rounded p-1 sm:mr-0.5"
 		class:opacity-50={!$actionHistory$.length}
 		class:cursor-not-allowed={!$actionHistory$.length}
 		class:hover:text-primary={$actionHistory$.length}
+		on:click={undoLastAction}
 	>
-		<Icon path={mdiArrowULeftTop} width={iconSize} height={iconSize} on:click={undoLastAction} />
-	</div>
+		<Icon path={mdiArrowULeftTop} width={iconSize} height={iconSize} />
+	</button>
 	{#if selectedLineIds.length}
-		<div role="button" title="Remove selected Lines" class="mr-1 hover:text-primary sm:mr-2">
-			<Icon path={mdiDelete} width={iconSize} height={iconSize} on:click={removeLines} />
-		</div>
-		<div role="button" title="Deselect Lines" class="mr-1 hover:text-primary sm:mr-2">
-			<Icon path={mdiCancel} width={iconSize} height={iconSize} on:click={deselectLines} />
-		</div>
+		<button
+			type="button"
+			title="Remove selected Lines"
+			aria-label="Remove selected Lines"
+			class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
+			on:click={removeLines}
+		>
+			<Icon path={mdiDelete} width={iconSize} height={iconSize} />
+		</button>
+		<button
+			type="button"
+			title="Deselect Lines"
+			aria-label="Deselect Lines"
+			class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
+			on:click={deselectLines}
+		>
+			<Icon path={mdiCancel} width={iconSize} height={iconSize} />
+		</button>
 	{/if}
-	<div role="button" title="Open Notes" class="mr-1 hover:text-primary sm:mr-2">
-		<Icon path={mdiNoteEdit} width={iconSize} height={iconSize} on:click={() => ($notesOpen$ = true)} />
-	</div>
-	<div
-		role="button"
-		title="Create media folder (no Anki card) for selected or last line"
-		class="mr-1 hover:text-primary sm:mr-2"
+	<button
+		type="button"
+		title="Open Notes"
+		aria-label="Open Notes"
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
+		on:click={() => ($notesOpen$ = true)}
 	>
-		<Icon path={mdiFolderMultipleImage} width={iconSize} height={iconSize} on:click={handleCreateMedia} />
-	</div>
+		<Icon path={mdiNoteEdit} width={iconSize} height={iconSize} />
+	</button>
+	<button
+		type="button"
+		title="Create media folder (no Anki card) for selected or last line"
+		aria-label="Create media folder (no Anki card) for selected or last line"
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
+		on:click={handleCreateMedia}
+	>
+		<Icon path={mdiFolderMultipleImage} width={iconSize} height={iconSize} />
+	</button>
 	{#if pipAvailable}
-		<div
-			role="button"
-			class="mr-1 hover:text-primary sm:mr-2"
+		<button
+			type="button"
+			class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
 			title={pipWindow ? 'Close Floating Window' : 'Open Floating Window'}
+			aria-label={pipWindow ? 'Close Floating Window' : 'Open Floating Window'}
+			on:click={handlePipAction}
 		>
 			<Icon
 				width={iconSize}
 				height={iconSize}
 				path={pipWindow ? mdiWindowMaximize : mdiWindowRestore}
-				on:click={handlePipAction}
 			/>
-		</div>
+		</button>
 	{/if}
-	<div
-		role="button"
-		class="mr-1 hover:text-primary sm:mr-2"
+	<button
+		type="button"
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
 		class:text-primary={clipsViewOpen}
 		title={clipsViewOpen ? 'Back to TextFeed' : 'Show Saved Clips'}
+		aria-label={clipsViewOpen ? 'Back to TextFeed' : 'Show Saved Clips'}
+		on:click={toggleClipsView}
 	>
-		<Icon path={mdiContentSaveAll} width={iconSize} height={iconSize} on:click={toggleClipsView} />
-	</div>
-	<div
-		role="button"
-		class="mr-1 hover:text-primary sm:mr-2"
+		<Icon path={mdiContentSaveAll} width={iconSize} height={iconSize} />
+	</button>
+	<button
+		type="button"
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary sm:mr-0.5"
 		title="Open Statistics Page"
+		aria-label="Open Statistics Page"
+		on:click={() => window.open('/overview', '_blank')}
 	>
 		<Icon
-		path={mdiChartBar}
-		width={iconSize}
-		height={iconSize}
-		on:click={() => window.open('/overview', '_blank')}
+			path={mdiChartBar}
+			width={iconSize}
+			height={iconSize}
 		/>
-	</div>
+	</button>
 	
-	<Icon
-		class="cursor-pointer mr-1 hover:text-primary md:mr-2"
-		path={mdiCog}
-		width={iconSize}
-		height={iconSize}
-		bind:element={settingsElement}
+	<button
+		type="button"
+		class="inline-flex items-center justify-center rounded p-1 hover:text-primary md:mr-1"
+		aria-label="Settings"
+		aria-expanded={$settingsOpen$}
+		bind:this={settingsElement}
 		on:click={() => ($settingsOpen$ = !$settingsOpen$)}
-	/>
+	>
+		<Icon
+			path={mdiCog}
+			width={iconSize}
+			height={iconSize}
+		/>
+	</button>
 	<Settings
 		{settingsElement}
 		{pipAvailable}
@@ -2118,7 +2168,8 @@
 <main
 	class="flex flex-col flex-1 break-all px-4 w-full h-full overflow-auto"
 	class:py-16={!$displayVertical$}
-	class:py-8={$displayVertical$}
+	class:pt-12={$displayVertical$}
+	class:pb-8={$displayVertical$}
 	class:opacity-50={$notesOpen$}
 	class:selection-dragging={!!miningDrag}
 	class:flex-col-reverse={$reverseLineOrder$}
@@ -2232,7 +2283,7 @@
 
 </div>
 <!-- Small translate textbox positioned at bottom right -->
-<div class="fixed bottom-2 right-2 z-50">
+<div class="fixed bottom-2 right-2 z-30">
 	<input
 		type="text"
 		bind:value={numberOfLinesToTranslate}
@@ -2244,7 +2295,7 @@
 </div>
 
 {#if audioWidgetVisible}
-	<div class="fixed bottom-2 left-2 z-50 min-w-[240px] max-w-[360px] rounded-md border border-base-content/20 bg-base-100/95 px-3 py-2 shadow-lg">
+	<div class="fixed bottom-2 left-2 z-30 min-w-[240px] max-w-[360px] rounded-md border border-base-content/20 bg-base-100/95 px-3 py-2 shadow-lg">
 		<div class="flex items-center gap-2">
 			<Icon path={mdiVolumeHigh} width="1rem" height="1rem" />
 			<div class="truncate text-xs" title={audioWidgetText || 'Audio playback'}>
@@ -2310,7 +2361,7 @@
 <style>
 	.reader-footer {
 		position: fixed;
-		z-index: 50;
+		z-index: 30;
 		bottom: 18px;
 		left: 50%;
 		transform: translateX(-50%);

@@ -6,7 +6,7 @@
 pub mod furigana;
 pub(crate) mod clip_library;
 mod clip_capture;
-pub(crate) use clip_capture::save_mining_replay;
+pub(crate) use clip_capture::{save_mining_replay, save_mining_replay_window};
 pub(crate) mod reader_media;
 pub(crate) mod media_folder;
 pub(crate) mod reader_audio;
@@ -221,6 +221,7 @@ impl MiningService {
             guard.stamp = None;
             guard.config = None;
         }
+        self.wake_monitor.notify_one();
     }
 
     pub fn set_obs_replay_active(&self, active: bool) {
@@ -343,6 +344,11 @@ impl MiningService {
             }
         }
 
+        let temp_dir = self.temp_dir.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            cleanup_stale_temp_entries(&temp_dir, Duration::from_secs(24 * 60 * 60));
+        });
+
         if let Some(rx) = self.beacon_rx.lock().unwrap().take() {
             let service = Arc::clone(self);
             let monitor_app = app.clone();
@@ -369,6 +375,7 @@ impl MiningService {
     ) {
         let beacon_wake = self.beacon.wake_notifier();
         let mut last_availability_probe = Instant::now() - Duration::from_secs(60);
+        let mut consecutive_anki_failures: u32 = 0;
         let mut config_error = None;
         let mut monitor_mode = None;
 
@@ -402,6 +409,7 @@ impl MiningService {
             self.anki_beacon_connected
                 .store(beacon_active, Ordering::SeqCst);
 
+            let mut polled_notes = false;
             if config.anki.enabled {
                 while let Ok(evt) = beacon_rx.try_recv() {
                     self.handle_beacon_event(&app, evt);
@@ -410,6 +418,7 @@ impl MiningService {
                     let api_key = config.anki.api_key();
                     let http = app.state::<crate::desktop_state::DesktopState>().http.clone();
                     if beacon_active {
+                        consecutive_anki_failures = 0;
                         self.anki_connected.store(true, Ordering::SeqCst);
                         // Seed the polling baseline without claiming notes from Beacon.
                         if !self.seeded.load(Ordering::SeqCst) {
@@ -425,8 +434,10 @@ impl MiningService {
                             || config.obs.disable_recording
                             || !self.seeded.load(Ordering::SeqCst);
                         if should_poll_notes {
+                            polled_notes = true;
                             match fetch_recent_note_ids(&http, &url, api_key).await {
                                 Ok(ids) => {
+                                    consecutive_anki_failures = 0;
                                     self.anki_connected.store(true, Ordering::SeqCst);
                                     let new_ids = {
                                         let mut notes = self.note_claims.lock().unwrap();
@@ -467,31 +478,45 @@ impl MiningService {
                                     }
                                 }
                                 Err(_) => {
+                                    consecutive_anki_failures =
+                                        consecutive_anki_failures.saturating_add(1);
                                     self.anki_connected.store(false, Ordering::SeqCst);
                                 }
                             }
                         } else if last_availability_probe.elapsed() >= Duration::from_secs(5) {
                             last_availability_probe = Instant::now();
                             let ok = probe_anki_version(&http, &url, api_key).await;
+                            if ok {
+                                consecutive_anki_failures = 0;
+                            }
                             self.anki_connected.store(ok, Ordering::SeqCst);
                         }
                     }
                 }
+            } else {
+                consecutive_anki_failures = 0;
             }
 
             let anki_ok = self.anki_connected.load(Ordering::SeqCst);
             crate::activity_feed::anki_connection_changed(&app, anki_ok, beacon_active);
 
-            let sleep_dur = if beacon_active {
-                Duration::from_secs(5)
-            } else {
-                Duration::from_millis(poll_ms)
-            };
+            let sleep_dur = compute_monitor_sleep(
+                config.anki.enabled,
+                beacon_active,
+                polled_notes,
+                poll_ms,
+                consecutive_anki_failures,
+                last_availability_probe.elapsed(),
+            );
 
             tokio::select! {
                 _ = tokio::time::sleep(sleep_dur) => {}
-                _ = self.wake_monitor.notified() => {}
-                _ = beacon_wake.notified() => {}
+                _ = self.wake_monitor.notified() => {
+                    consecutive_anki_failures = 0;
+                }
+                _ = beacon_wake.notified() => {
+                    consecutive_anki_failures = 0;
+                }
                 maybe_evt = beacon_rx.recv(), if config.anki.enabled => {
                     if let Some(evt) = maybe_evt {
                         self.handle_beacon_event(&app, evt);
@@ -759,4 +784,120 @@ fn current_process_private_working_set() -> Option<u64> {
 #[cfg(not(windows))]
 fn current_process_private_working_set() -> Option<u64> {
     None
+}
+
+fn compute_monitor_sleep(
+    anki_enabled: bool,
+    beacon_active: bool,
+    polled_notes: bool,
+    poll_ms: u64,
+    consecutive_anki_failures: u32,
+    since_availability_probe: Duration,
+) -> Duration {
+    const AVAILABILITY_PROBE_INTERVAL: Duration = Duration::from_secs(5);
+    const MAX_FAILURE_BACKOFF: Duration = Duration::from_secs(5);
+    const DISABLED_IDLE_POLL: Duration = Duration::from_secs(30);
+
+    if !anki_enabled {
+        return DISABLED_IDLE_POLL;
+    }
+    if beacon_active {
+        return AVAILABILITY_PROBE_INTERVAL;
+    }
+    let base = Duration::from_millis(poll_ms);
+    if polled_notes {
+        if consecutive_anki_failures == 0 {
+            base
+        } else {
+            let factor = 1u32 << consecutive_anki_failures.min(4);
+            base.saturating_mul(factor).min(MAX_FAILURE_BACKOFF)
+        }
+    } else {
+        AVAILABILITY_PROBE_INTERVAL
+            .saturating_sub(since_availability_probe)
+            .max(base)
+    }
+}
+
+fn cleanup_stale_temp_entries(temp_dir: &Path, max_age: Duration) {
+    let Ok(entries) = std::fs::read_dir(temp_dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        let Ok(age) = now.duration_since(modified) else {
+            continue;
+        };
+        if age < max_age {
+            continue;
+        }
+        if meta.is_dir() {
+            let _ = std::fs::remove_dir_all(&path);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_sleep_backs_off_on_failures_and_idles_when_disabled() {
+        assert_eq!(
+            compute_monitor_sleep(false, false, false, 1000, 0, Duration::ZERO),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, true, false, 250, 0, Duration::ZERO),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, false, true, 500, 0, Duration::ZERO),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, false, true, 500, 1, Duration::ZERO),
+            Duration::from_millis(1000)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, false, true, 500, 3, Duration::ZERO),
+            Duration::from_millis(4000)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, false, true, 500, 5, Duration::ZERO),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            compute_monitor_sleep(true, false, false, 500, 0, Duration::from_secs(1)),
+            Duration::from_secs(4)
+        );
+    }
+
+    #[test]
+    fn cleanup_stale_temp_entries_removes_only_expired_items() {
+        let root = tempfile::tempdir().unwrap();
+        let fresh = root.path().join("fresh.png");
+        let stale_dir = root.path().join("card-stale");
+        std::fs::write(&fresh, b"keep").unwrap();
+        std::fs::create_dir(&stale_dir).unwrap();
+        std::fs::write(stale_dir.join("raw.png"), b"old").unwrap();
+
+        cleanup_stale_temp_entries(root.path(), Duration::from_secs(60));
+        assert!(fresh.is_file());
+        assert!(stale_dir.is_dir());
+
+        cleanup_stale_temp_entries(root.path(), Duration::ZERO);
+        assert!(!fresh.exists());
+        assert!(!stale_dir.exists());
+        assert!(root.path().is_dir());
+    }
 }
