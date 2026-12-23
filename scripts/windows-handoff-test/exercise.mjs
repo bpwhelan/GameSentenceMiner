@@ -28,6 +28,7 @@ const prefs = {pullPreReleases: version.includes('-'), handoffFixture: 'retain'}
 const channelFile = prefs.pullPreReleases ? 'beta.yml' : 'latest.yml';
 await fs.writeFile(path.join(active, 'electron/config.json'), JSON.stringify(prefs));
 const backup = path.join(active, 'backup/electron-handoff');
+const migrationLog = path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/logs/electron-migration.log');
 const databasePath = path.join(active, 'gsm.db');
 const lineId = 'a925a826-6ce5-437a-954e-7e13c761f7d4';
 const text = 'この文章は移行後も読める。';
@@ -39,23 +40,23 @@ async function exited(child) {
   const [code, signal] = await once(child, 'exit');
   return {code, signal};
 }
-function consent(choice, installerPid = 0) {
+function watchInstaller(choice, installerPid = 0) {
   return exited(spawn('pwsh', ['-NoProfile', '-File', path.join(import.meta.dirname, 'consent.ps1'), choice, String(installerPid)],
     {stdio: 'inherit', windowsHide: true, env: {...process.env, GSM_E2E_EXPECTED_DB: databasePath}}))
     .then(({code}) => assert.equal(code, 0));
 }
-const declined = await Promise.all([
-  exited(spawn(installer, ['/S'], {windowsHide: true})),
-  consent('No'),
-]);
-assert.notEqual(declined[0].code, 0);
+// A manually started installer has no prior acceptance from the Electron Hub.
+const manualSetup = spawn(installer, ['/S'], {windowsHide: true});
+const [declined] = await Promise.all([exited(manualSetup), watchInstaller('No', manualSetup.pid)]);
+assert.notEqual(declined.code, 0);
 assert.equal(await fs.stat(backup).catch(() => null), null);
+assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/gsm-desktop.exe')).catch(() => null), null);
 await fs.access(electron);
 await fs.writeFile(databasePath, 'damaged fixture');
 const failureProcess = spawn(installer, ['/S'], {windowsHide: true});
 const failedSetup = exited(failureProcess);
-await consent('Yes', failureProcess.pid);
-await consent('OK', failureProcess.pid);
+await watchInstaller('Yes', failureProcess.pid);
+await watchInstaller('OK', failureProcess.pid);
 assert.notEqual((await failedSetup).code, 0, 'Corrupt data must stop installation');
 assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/gsm-desktop.exe')).catch(() => null), null);
 await fs.access(electron);
@@ -101,10 +102,34 @@ async function waitFor(label, check, timeout = 180000) {
   }
   throw Error('Timed out waiting for ' + label);
 }
+async function requestUpgrade(hub) {
+  // Same command as the Install button. The installed manager checks the version,
+  // verifies the downloaded bytes, closes its services and hands off to NSIS.
+  await hub.evaluate(v => {
+    window.handoffError = '';
+    void window.ipcRenderer.invoke('settings.installAppUpdate', v)
+      .catch(error => { window.handoffError = String(error); });
+  }, version);
+  await waitFor('Electron download from loopback', async () => {
+    const error = await hub.evaluate(() => window.handoffError).catch(() => '');
+    if (error) throw Error(error);
+    return requests.has(filename);
+  });
+}
+
+function verifyMigrationLog(log) {
+  let offset = 0;
+  for (const step of ['Backing up your database and settings', 'Installing the new desktop',
+    'Removing the Electron app', 'Updating shortcuts', 'Migration complete']) {
+    const position = log.indexOf(step, offset);
+    assert.notEqual(position, -1, `Missing or out-of-order migration log step: ${step}`);
+    offset = position + step.length;
+  }
+}
+
 async function exerciseInstalledClient() {
   const app = await _electron.launch({executablePath: electron, args: [], timeout: 90000});
-  const originalProcess = app.process();
-  const appClosed = once(originalProcess, 'exit');
+  const appClosed = once(app.process(), 'exit');
   console.log('Opened the installed Electron client');
   // The shipping client hardcodes GitHub in setFeedURL on every check. Redirect only
   // that provider in this process. Preserve the signed application files on disk.
@@ -130,39 +155,26 @@ async function exerciseInstalledClient() {
   }, version);
   assert.match(rejected, /checksum|sha512/i);
   assert.deepEqual(await fs.readdir(backup), []);
-  corruptDownload = false;
-  requests.clear();
-  // Same command as the Install button. The installed manager checks the version,
-  // verifies the downloaded bytes, closes its services and hands off to NSIS.
-  await hub.evaluate(v => {
-    window.handoffError = '';
-    void window.ipcRenderer.invoke('settings.installAppUpdate', v)
-      .catch(error => { window.handoffError = String(error); });
-  }, version);
-  await waitFor('Electron download from loopback', async () => {
-    const error = await hub.evaluate(() => window.handoffError).catch(() => '');
-    if (error) throw Error(error);
-    return requests.has(filename);
-  });
-  await Promise.all([appClosed, consent(stayOnElectron ? 'No' : 'Yes')]);
-  assert(requests.has(channelFile), `Expected Electron to check ${channelFile}`);
   if (stayOnElectron) {
-    await waitFor('original Electron application to reopen', () => {
-      const pid = execFileSync('pwsh', ['-NoProfile', '-Command', `
-        Get-Process GameSentenceMiner -ErrorAction SilentlyContinue |
-          Where-Object { $_.Path -eq $env:GSM_E2E_ELECTRON -and $_.MainWindowHandle -ne 0 } |
-          Select-Object -First 1 -ExpandProperty Id
-        exit 0
-      `], {encoding: 'utf8', windowsHide: true}).trim();
-      return Number(pid) > 0 && Number(pid) !== originalProcess.pid;
-    });
-    assert.deepEqual(await fs.readdir(backup), []);
-    assert.equal(await fs.stat(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner/gsm-desktop.exe')).catch(() => null), null);
+    // Declining the manual installer must leave a working Electron
+    // client, including the user's default data folder and upgrade capability.
+    assert(requests.has(channelFile) && requests.has(filename));
     assert.equal(db.prepare('SELECT line_text FROM game_lines WHERE id=?').get(lineId).line_text, text);
-    console.log('Verified declining the downloaded update reopened the installed Electron client on its default profile.');
+    await app.close();
+    await fs.access(electron);
+    console.log('Verified the installed Electron client still works after a declined manual upgrade.');
     return;
   }
-  console.log('Electron closed and the user accepted installation');
+  // Isolate the earlier failed backup so its log can't satisfy the update assertions.
+  await fs.rename(migrationLog, migrationLog + '.manual').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  corruptDownload = false;
+  requests.clear();
+  await Promise.all([watchInstaller('Progress'), requestUpgrade(hub), appClosed]);
+  assert(requests.has(channelFile), `Expected Electron to check ${channelFile}`);
+  console.log('Electron closed and the installer displayed migration progress without requesting consent again.');
+  verifyMigrationLog(await fs.readFile(migrationLog, 'utf16le'));
   await waitFor('completed pre-upgrade SQLite snapshot', async () =>
     (await fs.readdir(backup)).some(name => !name.startsWith('.pending-')), 60000);
   console.log('The installer completed the pre-upgrade snapshot');
@@ -217,12 +229,12 @@ async function exerciseInstalledClient() {
   assert.equal(await fs.readFile(dictionary, 'utf8'), 'original profile');
   assert.equal(await fs.stat(electron).catch(() => null), null, 'Electron executable should be uninstalled');
   console.log('Verified installed Electron', installedVersion, '→ Tauri', version, 'with Electron removed and desktop-owned intake/gateway.');
-  console.log('Verified consent, cancellation, replacement cleanup, shortcuts, committed WAL, relocated settings and profile sentinel.');
+  console.log('Verified manual cancellation, migration log, replacement cleanup, shortcuts, committed WAL, relocated settings and profile sentinel.');
 }
 try {
   await exerciseInstalledClient();
 } catch (error) {
-  await consent('Inspect');
+  await watchInstaller('Inspect');
   console.error('Snapshots:', await fs.readdir(backup).catch(() => []));
   console.error('Native installation:', await fs.readdir(path.join(process.env.LOCALAPPDATA, 'GameSentenceMiner')).catch(() => []));
   const logDirectory = path.join(active, 'logs');

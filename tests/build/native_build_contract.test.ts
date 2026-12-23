@@ -37,12 +37,15 @@ describe('native desktop distribution contract', () => {
         expect(release).toContain('scripts/sign-native-assets.mjs');
     });
 
-    it('provides the upgrade decision and recovery instructions in every installer language', () => {
+    it('localizes migration progress, manual confirmation and recovery in every installer language', () => {
         const script = fs.readFileSync('src-tauri/windows-installer.nsh', 'utf8');
         const languages = ['English', 'Japanese', 'Ukrainian', 'SimpChinese', 'Korean', 'Spanish'];
         expect(bundle.bundle.windows.nsis.languages).toEqual(languages);
         const select = script.split('${Select} $LANGUAGE')[1].split('${EndSelect}')[0];
-        const strings = ['GsmSwitch', 'GsmMigrationFailed', 'GsmUpdateFailed', 'GsmRemovalFailed'];
+        const strings = [
+            'GsmSwitch', 'GsmMigrationFailed', 'GsmUpdateFailed', 'GsmRemovalFailed',
+            'GsmBackup', 'GsmInstall', 'GsmCleanup', 'GsmShortcuts', 'GsmComplete', 'GsmInterrupted',
+        ];
         for (const language of languages) {
             const marker = language === 'English' ? '${CaseElse}' : '${Case} ${LANG_' + language.toUpperCase() + '}';
             const branch = select.split(marker)[1].split('${Case')[0];

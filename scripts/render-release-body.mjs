@@ -4,7 +4,7 @@ import path from "node:path";
 
 const DEFAULT_REPO = "bpwhelan/GameSentenceMiner";
 
-export const windowsMigrationNotice = "Upgrading from Electron? GSM now uses Tauri. This is a major rewrite maintained by one developer, and some workflows may still have rough edges. If you are not ready to switch yet, skip this update for now. On Windows, choosing Yes after the download backs up your database and settings and replaces the Electron app with the new Tauri desktop while keeping your existing data folder; choosing No cancels and keeps you on Electron.";
+export const windowsMigrationNotice = "Upgrading from Electron? GSM now uses Tauri. This is a major rewrite maintained by one developer, and some workflows may still have rough edges. If you are not ready to switch yet, skip this update for now. On Windows, accepting the update starts the migration after download. A progress window shows GSM backing up your database and settings, installing the new desktop, removing Electron and updating shortcuts. GSM keeps your existing data folder.";
 
 function parseArgs(argv) {
   const args = {
