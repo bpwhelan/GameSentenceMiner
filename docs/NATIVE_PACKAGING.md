@@ -39,6 +39,11 @@ per run. The portable ZIP shares the installer's signed binaries.
    before approving. The second request appears after the verified components
    have been repackaged. A separate publication run requests two fresh approvals.
 
+Each request has a 30-minute wait configured. The SignPath action checks less
+often as time passes, so GitHub can take several minutes to reflect approval.
+If a job times out, leave its request unapproved. Start a new trial and match
+the commit and GitHub run to the new request before approving.
+
 | Order | SignPath configuration | GitHub Actions input | Contents |
 | --- | --- | --- | --- |
 | 1 | `Sign_Tauri_Components` | `native-unsigned-components` | Desktop, replay, ScreenAI, audio, two speech workers, x64 and x86 hook pairs, Agent host, migration helper and NSIS uninstaller |

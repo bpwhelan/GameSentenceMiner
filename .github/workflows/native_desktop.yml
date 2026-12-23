@@ -215,7 +215,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    # Both approval waits share this job. SignPath backs off between status
+    # checks, so allow time for the next poll, packaging and the upgrade test.
+    timeout-minutes: ${{ matrix.platform == 'win32-x64' && !inputs.prerelease && (inputs.publish || inputs.signed_trial) && 130 || 100 }}
     permissions:
       contents: read
       actions: read
@@ -415,6 +417,7 @@ jobs:
             version: "${{ needs.version.outputs.version }}"
           github-artifact-id: ${{ steps.windows-components.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: build/native-desktop/signpath/signed
       - name: Verify components and bundle Windows without recompiling
         if: env.STAGE_SIGNPATH == 'true'
@@ -455,6 +458,7 @@ jobs:
           artifact-configuration-slug: Sign_Tauri_Exe
           github-artifact-id: ${{ steps.windows-installer.outputs.artifact-id }}
           wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: build/native-desktop/signpath/installer
       - name: Verify the signed setup and recheck embedded components
         if: env.SIGN_WINDOWS == 'true'

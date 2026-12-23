@@ -238,6 +238,7 @@ describe('coordinated native release',()=>{
                 'artifact-configuration-slug': slug,
                 'github-artifact-id': '${{ steps.' + id + '.outputs.artifact-id }}',
                 'wait-for-completion': true,
+                'wait-for-completion-timeout-in-seconds': 1800,
             });
             const upload = steps.findIndex(step => step.id === id);
             expect(steps[upload].if).toBe("env.STAGE_SIGNPATH == 'true'");
