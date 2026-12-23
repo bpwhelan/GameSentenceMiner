@@ -47,6 +47,30 @@ export async function windowsInstallerFile(bundle, {productName, version, arch =
   return relative;
 }
 
+// The SignPath ZIP has stable names. Only the staged application uses the
+// build-specific hook directories, which must stay unchanged between NSIS passes.
+export async function windowsHelpers(app, arch = process.arch) {
+  const helpers = {
+    'gsm-replay.exe': 'native/gsm-replay.exe',
+    'gsm-windows-audio-capture.exe': `native/windows-audio-capture/bin/${arch}/gsm-windows-audio-capture.exe`,
+  };
+  if (arch === 'x64') {
+    helpers['gsm-screenai.exe'] = 'native/screenai/gsm-screenai.exe';
+    for (const name of ['gsm-windows-speech-recognition.exe', 'gsm-windows-speech-recognition-sapi.exe']) {
+      helpers[name] = `native/windows-speech-recognition/bin/x64/${name}`;
+    }
+  }
+  for (const cpu of ['x64', 'x86']) {
+    const dir = `native/game-background-hooks/bin/${cpu}`;
+    const {buildId} = JSON.parse(await fs.promises.readFile(path.join(app, dir, 'current.json'), 'utf8'));
+    if (typeof buildId !== 'string' || !/^[0-9a-f]{16}$/.test(buildId)) throw Error(`Invalid background hook buildId in ${dir}`);
+    for (const name of ['gsm-game-background-helper.exe', 'gsm-game-background.dll']) {
+      helpers[`${cpu}/${name}`] = `${dir}/${buildId}/${name}`;
+    }
+  }
+  return helpers;
+}
+
 export function nativeExecutable() {
   if (process.env.GSM_NATIVE_TEST_EXECUTABLE) return path.resolve(process.env.GSM_NATIVE_TEST_EXECUTABLE);
   const record = JSON.parse(fs.readFileSync(launchPointer, 'utf8'));

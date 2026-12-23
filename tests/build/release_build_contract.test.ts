@@ -223,13 +223,14 @@ describe('coordinated native release',()=>{
     });
 
     it('signs previews and async attachments on every OS and signs stable Windows updates after SignPath',()=>{
-        const steps=native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string;with?:Record<string,string>}>;
+        const steps=native.jobs.build.steps as Array<{id?:string;uses?:string;run?:string;if?:string;with?:Record<string,string>}>;
         const previewSigning = steps.find(step => step.run === 'node scripts/build-native-desktop.mjs --signed');
         expect(previewSigning?.if).toBe("(inputs.publish || inputs.signed_trial || inputs.attach_to_release) && (runner.os != 'Windows' || inputs.prerelease)");
         expect(native.jobs.build.env.SIGN_WINDOWS).toBe("${{ matrix.platform == 'win32-x64' && !inputs.prerelease && (inputs.publish || inputs.signed_trial) }}");
         const signPath = steps.filter(step => step.uses?.startsWith('signpath/'));
         expect(signPath).toHaveLength(2);
-        for (const [index, id, slug] of [[0,'windows-installer','Sign_Tauri_Exe'],[1,'windows-portable','Sign_Tauri_Unpacked']] as const) {
+        expect(native.jobs.build.env.STAGE_SIGNPATH).toContain('!inputs.prerelease && !inputs.portable_preview && (inputs.publish || inputs.signed_trial || inputs.upload_signpath_inputs)');
+        for (const [index, id, slug] of [[0,'windows-components','Sign_Tauri_Components'],[1,'windows-installer','Sign_Tauri_Exe']] as const) {
             const step = signPath[index];
             expect(step.if).toBe("env.SIGN_WINDOWS == 'true'");
             expect(step.with).toMatchObject({
@@ -238,23 +239,28 @@ describe('coordinated native release',()=>{
                 'github-artifact-id': '${{ steps.' + id + '.outputs.artifact-id }}',
                 'wait-for-completion': true,
             });
+            const upload = steps.findIndex(step => step.id === id);
+            expect(steps[upload].if).toBe("env.STAGE_SIGNPATH == 'true'");
+            expect(upload).toBeLessThan(steps.indexOf(step));
         }
-        for (const uploadId of ['windows-installer', 'windows-portable']) {
-            const uploadStep = steps.find(step => (step as {id?:string}).id === uploadId);
-            expect(uploadStep?.if).toContain('inputs.upload_signpath_inputs');
+        expect(signPath[0].with?.parameters.trim()).toBe('version: "${{ needs.version.outputs.version }}"');
+        expect(signPath[1].with?.parameters).toBeUndefined();
+        const command = (text:string) => steps.findIndex(step => step.run?.includes(text));
+        const order = [
+            command('--prepare-signpath'), steps.findIndex(step => step.id === 'windows-components'),
+            steps.indexOf(signPath[0]), command('--bundle-signpath'), command('collect-native-assets.mjs'),
+            command("'preflight'"), steps.findIndex(step => step.id === 'windows-installer'), steps.indexOf(signPath[1]),
+            command('windows-signing.mjs verify'), command('sign-native-assets.mjs'),
+            command('windows-handoff-test/exercise.mjs'), command('windows-signing.mjs installed'),
+        ];
+        expect(order[0]).toBeGreaterThan(-1);
+        for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i-1]);
+        expect(steps[command('--bundle-signpath')].run).toContain("env.SIGN_WINDOWS != 'true' && '--unsigned-sample'");
+        expect(steps[command('collect-native-assets.mjs')].run).toContain("env.STAGE_SIGNPATH == 'true' && '--signpath'");
+        expect(steps[command("'preflight'")].if).toBe("env.STAGE_SIGNPATH == 'true'");
+        expect(steps[command("'preflight'")].run).toContain("env.SIGN_WINDOWS == 'true' && 'preflight' || 'sample'");
+        for (const script of ['windows-signing.mjs verify','sign-native-assets.mjs','windows-signing.mjs installed']) {
+            expect(steps[command(script)].if).toBe(signPath[0].if);
         }
-        const signing=steps.findLastIndex(step=>step.uses?.startsWith('signpath/'));
-        const collect=steps.find(step=>step.run?.includes('collect-native-assets.mjs'));
-        expect(collect?.run).toContain("env.SIGN_WINDOWS == 'true' && '--defer-portable-zip'");
-        const verify=steps.findIndex(step=>step.run?.includes('Get-AuthenticodeSignature'));
-        const manifest=steps.findIndex(step=>step.run?.includes('sign-native-assets.mjs'));
-        expect(verify).toBeGreaterThan(signing);
-        expect(manifest).toBeGreaterThan(verify);
-        const signedTree = steps[verify].run!;
-        expect(signedTree).toContain("app/native/onnxruntime/gsm_onnxruntime.dll");
-        expect(signedTree).toContain('Copy-Item -LiteralPath "build/native-desktop/portable/$onnx" -Destination "dist/native-signed-portable/$onnx"');
-        expect(signedTree.indexOf('verify-native-package.mjs dist/native-signed-portable/app')).toBeGreaterThan(signedTree.indexOf('build/native-desktop/portable/$onnx'));
-        expect(steps[verify].if).toBe(signPath[0].if);
-        expect(steps[manifest].if).toBe(signPath[0].if);
     });
 });

@@ -62,7 +62,8 @@ test("published preview notes explain the first install and link to the matching
   const notes = renderPrereleaseBody({ version });
   assert.match(notes, /receive future previews through GSM’s beta update setting/);
   assert.match(notes, /portable preview ZIPs require this manual step/);
-  assert.match(notes, /replaces the Electron app with the new Tauri desktop/);
+  assert.match(notes, /GSM now uses Tauri/);
+  assert.match(notes, /installing the new desktop, removing Electron/);
   assert.doesNotMatch(notes, /alongside Electron/i);
   assert.ok(notes.includes(`/releases/download/v${version}/GameSentenceMiner-Setup-${version}.exe`));
 });

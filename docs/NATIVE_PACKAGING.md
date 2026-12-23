@@ -14,6 +14,56 @@ Build reporting, asset collection and local package smoke tests resolve Cargo's
 overrides. Bundles are under `<target_directory>/release/bundle`. Collected
 installers and portable ZIPs are written to `dist/native-release/<platform>-<arch>`.
 
+## Configure Windows signing
+
+Stable Windows releases and signed trials use **two sequential SignPath requests**
+per run. The portable ZIP shares the installer's signed binaries.
+
+1. In the **GameSentenceMiner** project in SignPath, add an artifact configuration
+   with the exact slug `Sign_Tauri_Components`. Paste
+   [Sign_Tauri_Components.xml](../.github/signpath/Sign_Tauri_Components.xml).
+   Keep `${version}` as written. The workflow passes the stable release version
+   to the required `version` parameter. The configuration restricts signing to
+   13 paths with that product version and the product name `GameSentenceMiner`.
+2. Allow the new configuration under the existing `release-signing` policy
+   and GitHub trusted build if your SignPath permissions restrict configurations.
+   Keep the same certificate, approval rules, submitter and `SIGNPATH_APITOKEN`.
+   Keep `Sign_Tauri_Exe` unchanged for setup. Leave `Sign_Tauri_Unpacked`
+   available for older workflow revisions.
+3. Run **Release native desktop (artifacts only)** with **win32-x64** for an
+   unsigned rehearsal. The two GitHub artifacts below can be downloaded as
+   samples. This run requires no signing credentials and submits no requests.
+   Check that no build tools or security software have removed or flagged a
+   component. Investigate any detections before approving a release.
+4. Run a signed trial. Check the commit, version and files for each request
+   before approving. The second request appears after the verified components
+   have been repackaged. A separate publication run requests two fresh approvals.
+
+| Order | SignPath configuration | GitHub Actions input | Contents |
+| --- | --- | --- | --- |
+| 1 | `Sign_Tauri_Components` | `native-unsigned-components` | Desktop, replay, ScreenAI, audio, two speech workers, x64 and x86 hook pairs, Agent host, migration helper and NSIS uninstaller |
+| 2 | `Sign_Tauri_Exe` | `native-unsigned-installer` | `GameSentenceMiner-Setup-<version>.exe` |
+
+The first NSIS pass uses [`!uninstfinalize`](https://nsis.sourceforge.io/Signing_an_Uninstaller_externally)
+to capture `uninstall.exe`. Only the component copies receive Windows SDK
+version resources. The desktop and uninstaller already carry their metadata.
+The Microsoft-signed ONNX DLL stays pinned to its original SHA-256 and is
+excluded from SignPath, as are third-party NSIS plugins.
+
+After approval, the Windows runner verifies each returned file's product,
+version, Authenticode signature, publisher and timestamp. It creates the
+downloadable Agent ZIP and manifest again from the signed host. The second
+pass uses a separate target directory and [`tauri bundle --no-binary-patching`](https://v2.tauri.app/release/tauri-bundler/v2.10.0/)
+with `--no-sign` to preserve the signed executable. Windows uses only NSIS
+and the generic `windows-x86_64` updater target. Revisit this flag if adding MSI.
+
+Before requesting the second approval, CI extracts setup, the portable ZIP and
+the Agent archive with 7-Zip and compares the packaged files byte for byte with
+their verified inputs. It repeats the setup check after signing, then signs
+the final bytes for the Tauri updater. The migration test checks the installed files,
+including `uninstall.exe`. The artifacts-only rehearsal runs the same packaging
+and extraction checks with unsigned components.
+
 ## Run a signed release trial
 
 In **Actions → Release native desktop → Run workflow**, select the candidate
@@ -23,17 +73,11 @@ before merging them, run the trial on a branch other than `main`. A push to
 
 The trial uses the stable version from `package.json`, all four platforms and
 the full release checks. It submits **real signing requests** under the
-`release-signing` policy. Approve them in SignPath if the policy requires it.
+`release-signing` policy. Follow the [Windows signing steps](#configure-windows-signing).
 Apple signing and notarization run when configured. An ad-hoc macOS build
 does not demonstrate that notarization works.
 
-| SignPath configuration | GitHub Actions input | Verified output |
-| --- | --- | --- |
-| `Sign_Tauri_Exe` | `native-unsigned-installer` | `GameSentenceMiner-Setup-<version>.exe` |
-| `Sign_Tauri_Unpacked` | `native-unsigned-portable` | `GameSentenceMiner.exe` and its application tree |
-
-Windows verifies both Authenticode signatures, builds the portable ZIP and
-signs the final installer for the Tauri updater. The installed Electron 2026.11.0
+Windows signs the final installer for the Tauri updater. The installed Electron 2026.11.0
 client tests this installer against a local update feed. A final read-only job
 validates the merged manifests and previews the GitHub and R2 changes. It also
 checks the hashes of existing downloads and fetches missing sources. This job
