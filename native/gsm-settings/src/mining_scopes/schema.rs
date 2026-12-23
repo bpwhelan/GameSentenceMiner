@@ -189,12 +189,9 @@ pub(super) fn options(key: &str) -> &'static [&'static str] {
         "experimental.tokenization_sudachi_dictionary" => &["small", "core", "full"],
         "overlay.engine_v2" => &[
             "oneocr",
-            "lens",
             "meikiocr",
             "screenai",
-            "vitaocr",
             "mida_vocr",
-            "vocr_lens",
         ],
         "overlay.manual_mode_desktop_background" => &["off", "on_demand"],
         "obs.fps_mode" | "native_capture.fps_mode" => &["auto", "custom"],

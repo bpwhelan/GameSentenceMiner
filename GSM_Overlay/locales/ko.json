@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "OCR 탭의 캡처 영역에서 찾은 텍스트를 표시합니다. 추가 텍스트를 스캔하려면 이 옵션을 끄세요. 오버레이 OCR 영역은 여전히 텍스트가 표시될 위치를 제한합니다.",
       "overlayScanEngine": "오버레이 스캔 엔진",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR (일본어 전용, 실험적)",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR (가로쓰기 일본어)",
-      "vocrLineDetectorGoogleLens": "VOCR 줄 감지기 → Google Lens",
-      "vocrModelSize": "VOCR 모델 크기",
-      "small082Mb": "소형 · 0.82 MB",
-      "normal119MbDefault": "보통 · 1.19 MB (기본값)",
-      "large248Mb": "대형 · 2.48 MB",
-      "sharedByMainAndOverlayOcrAcrossAll": "모든 프로필의 메인 OCR과 오버레이 OCR에서 공유됩니다. 필요 시 한 번만 다운로드되며 다음 스캔부터 적용됩니다.",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR은 처음 사용할 때 런타임과 모델을 자동으로 다운로드합니다. 별도의 빌드 도구가 필요하지 않습니다. 모델 가중치는 비상업적 용도로만 사용할 수 있습니다.",
+      "midaVocrJapaneseFast": "MIDA + VOCR (일본어, 빠름)",
       "meikiocrDetectorModel": "MeikiOCR 감지기 모델",
       "small320192Faster": "소형 · 320×192 (더 빠름)",
       "large960544Default": "대형 · 960×544 (기본값)",
       "smallScansFasterButMayMissSmallTex": "소형 모델은 더 빠르게 스캔하지만 작은 텍스트를 놓칠 수 있습니다. 인식 모델은 동일합니다. 모든 프로필의 메인 OCR과 오버레이 OCR에서 공유되며 다음 스캔부터 적용됩니다.",
-      "findsTextLinesLocallyWithThe52KbVo": "52 KB VOCR 감지기로 로컬에서 텍스트 줄을 찾은 뒤 해당 영역을 Google Lens로 전송합니다. 텍스트가 없는 화면은 Google Lens 요청을 건너뜁니다. 감지기를 실행할 수 없으면 GRAD를 대체 수단으로 사용합니다.",
       "monitorToCapture": "캡처할 모니터",
       "monitor1": "모니터 1",
       "overlayOcrCaptureScale": "오버레이 OCR 캡처 배율 (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "모델 다운로드 및 확인 중…",
       "unavailable": "MeikiOCR을 사용할 수 없습니다. 백엔드와 로컬 설치 상태를 확인하세요."
-    },
-    "vita": {
-      "busy": "VOCR 런타임 및 모델 다운로드 및 확인 중…",
-      "autoSetup": "VOCR은 런타임과 모델을 자동으로 다운로드합니다. 최초 설정 시 인터넷 연결이 필요합니다."
     }
   },
   "settingsWindow": {

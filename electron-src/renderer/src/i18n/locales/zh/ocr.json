@@ -101,38 +101,25 @@
     "error": "模型设置：{error}",
     "refresh": "重试"
   },
-  "vitaModel": {
-    "label": "VOCR 模型大小",
-    "small": "小型 · 2.98 MB",
-    "normal": "常规 · 4.39 MB（默认）",
-    "large": "大型 · 9.40 MB",
-    "help": "由所有配置文件中的主 OCR 和叠加层 OCR 共享。所有尺寸的模型均已内置于 GSM 且可离线使用。模型权重仅供非商业用途。",
-    "preparing": "正在检查 VOCR 模型…",
-    "active": "已选择模型：{model}。已就绪，可用于下次扫描。",
-    "unavailable": "VOCR 尚未就绪。如果内置模型文件缺失或损坏，请重新安装或更新 GSM。",
-    "error": "模型设置：{error}",
-    "refresh": "重试"
-  },
   "basicEngines": {
     "screenai": "ScreenAI（默认）",
     "glens": "Google Lens（在线，高精度）",
     "oneocr": "OneOCR",
     "meikiocr": "MeikiOCR",
-    "mida_vocr": "MIDA+VOCR"
+    "mida_vocr": "MIDA + VOCR（日语，快速）"
   },
   "basicEngineHints": {
     "screenai": "在您的电脑上离线运行。速度快且稳定，适合大多数游戏的默认选择。",
     "glens": "将文本发送到在线服务以获得更高的识别准确率。需要网络连接。",
     "oneocr": "快速的离线 Windows OCR。在清晰、标准的字体上效果最佳。",
     "meikiocr": "专为日语游戏打造的快速离线 OCR。",
-    "mida_vocr": "适合横向日语对话的离线 OCR。首次使用时自动下载。"
+    "mida_vocr": "适用于日语文本的快速离线 OCR。首次使用时自动下载。"
   },
   "pipeline": {
-    "midaHint": "首次使用时自动下载 MIDA 检测器。VOCR6-L 在本地识别横向日语文本。",
+    "midaHint": "首次使用时自动下载 MIDA 检测器。VOCR 在本地识别日语文本。",
     "portableOneOcrHint": "请将您副本中的 Windows 截图工具（Snipping Tool）的 OneOCR 模型放入 {path}。",
     "portableOneOcrGuide": "模型导入说明",
     "vocrDetectorHint": "仅检测文本行位置而不进行识别。可搭配 Google Lens 或其他主 OCR 使用；空画面将跳过识别。",
-    "vitaOcrHint": "适用于日语横向对话的实验性本地 OCR。框选紧凑的对话区域可获得最佳效果。",
     "title": "识别管线",
     "twoPassFlow": "两遍流程：",
     "singlePassFlow": "单遍流程：",
@@ -453,10 +440,8 @@
     "oneocr": "OneOCR",
     "screenai": "ScreenAI OCR",
     "meikiocr": "Meiki OCR",
-    "vitaocr": "VOCR（仅限日语，实验性）",
-    "mida_vocr": "MIDA + VOCR6-L（横向日语）",
-    "mida_detector": "MIDA 横向文本行检测器",
-    "vocr_detector": "VOCR 文本行检测器（实验性）",
+    "mida_vocr": "MIDA + VOCR（日语，快速）",
+    "mida_detector": "MIDA 文本行检测器",
     "gvision": "Google Vision（需要服务账号密钥）",
     "alivetext": "Apple Live Text",
     "meiki_text_detector": "Meiki 文本检测器"

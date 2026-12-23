@@ -920,7 +920,7 @@
           },
           "overlay_engine": {
             "label": "오버레이 엔진:",
-            "tooltip": "오버레이에 사용할 OCR 엔진을 선택합니다. 렌즈를 사용하고 Windows를 사용하는 경우 OneOCR을 사용해 스캔을 최적화합니다."
+            "tooltip": "오버레이에 사용할 OCR 엔진을 선택합니다."
           },
           "periodic": {
             "label": "주기적 캡처:",

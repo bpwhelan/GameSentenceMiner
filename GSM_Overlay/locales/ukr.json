@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "Показувати текст, знайдений в областях захоплення вкладки OCR. Вимкніть це, щоб сканувати додатковий текст. Області OCR оверлею все одно обмежують місця появи тексту.",
       "overlayScanEngine": "Рушій сканування оверлею",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR (лише японська, експериментально)",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR (горизонтальна японська)",
-      "vocrLineDetectorGoogleLens": "Детектор рядків VOCR → Google Lens",
-      "vocrModelSize": "Розмір моделі VOCR",
-      "small082Mb": "Small · 0,82 МБ",
-      "normal119MbDefault": "Normal · 1,19 МБ (стандартно)",
-      "large248Mb": "Large · 2,48 МБ",
-      "sharedByMainAndOverlayOcrAcrossAll": "Спільний для основного й оверлейного OCR у всіх профілях. Завантажується один раз за потреби; застосовується під час наступного сканування.",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR автоматично завантажує своє середовище виконання та модель під час першого використання. Інструменти збірки не потрібні. Ваги моделі призначені для некомерційного використання.",
+      "midaVocrJapaneseFast": "MIDA + VOCR (японська, швидкий)",
       "meikiocrDetectorModel": "Модель детектора MeikiOCR",
       "small320192Faster": "Small · 320×192 (швидше)",
       "large960544Default": "Large · 960×544 (стандартно)",
       "smallScansFasterButMayMissSmallTex": "Small сканує швидше, але може пропускати дрібний текст. Моделі розпізнавання однакові. Спільна для основного й оверлейного OCR у всіх профілях; застосовується під час наступного сканування.",
-      "findsTextLinesLocallyWithThe52KbVo": "Локально знаходить рядки тексту за допомогою детектора VOCR розміром 52 КБ, а потім надсилає ці області до Google Lens. Порожні сцени пропускають Lens. Якщо детектор не може запуститися, використовується запасний варіант GRAD.",
       "monitorToCapture": "Монітор для захоплення",
       "monitor1": "Монітор 1",
       "overlayOcrCaptureScale": "Масштаб захоплення OCR оверлею (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "Завантаження й перевірка моделі…",
       "unavailable": "MeikiOCR недоступний. Перевірте бекенд і локальне встановлення."
-    },
-    "vita": {
-      "busy": "Завантаження й перевірка середовища виконання та моделі VOCR…",
-      "autoSetup": "VOCR автоматично завантажить своє середовище виконання та модель. Для першого налаштування потрібне підключення до інтернету."
     }
   },
   "settingsWindow": {

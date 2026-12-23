@@ -101,38 +101,25 @@
     "error": "モデル設定：{error}",
     "refresh": "再試行"
   },
-  "vitaModel": {
-    "label": "VOCRのモデルサイズ",
-    "small": "Small（小） · 2.98 MB",
-    "normal": "Normal · 4.39 MB（既定）",
-    "large": "Large（大） · 9.40 MB",
-    "help": "すべてのプロファイルのメインOCRとオーバーレイOCRで共有されます。すべてのモデルサイズがGSMに同梱されており、オフラインで使用できます。モデルの重みは非商用利用限定です。",
-    "preparing": "VOCRのモデルを確認中…",
-    "active": "選択中のモデル：{model}。次のスキャンから使用します。",
-    "unavailable": "VOCRの準備ができていません。同梱のモデルファイルが見つからないか破損している場合は、GSMを再インストールまたは更新してください。",
-    "error": "モデル設定：{error}",
-    "refresh": "再試行"
-  },
   "basicEngines": {
     "screenai": "ScreenAI（既定）",
     "glens": "Google Lens（オンライン・高精度）",
     "oneocr": "OneOCR",
     "meikiocr": "MeikiOCR",
-    "mida_vocr": "MIDA+VOCR"
+    "mida_vocr": "MIDA + VOCR（日本語・高速）"
   },
   "basicEngineHints": {
     "screenai": "PC上でオフライン動作します。多くのゲームに適した高速で安定した既定のエンジンです。",
     "glens": "テキストをオンラインで送信してより高精度に認識します。インターネット接続が必要です。",
     "oneocr": "高速なオフラインのWindows OCRです。くっきりした標準的なフォントで最も効果を発揮します。",
     "meikiocr": "日本語ゲーム向けに作られた高速なオフラインOCRです。",
-    "mida_vocr": "日本語の横書き会話文に優れたオフラインOCRです。初回使用時に自動ダウンロードされます。"
+    "mida_vocr": "日本語向けの高速なオフラインOCRです。初回使用時に自動ダウンロードされます。"
   },
   "pipeline": {
-    "midaHint": "初回使用時にMIDA検出モデルをダウンロードします。VOCR6-Lで日本語の横書きをローカル認識します。",
+    "midaHint": "初回使用時にMIDA検出モデルをダウンロードします。VOCRで日本語テキストをローカル認識します。",
     "portableOneOcrHint": "お手持ちの Snipping Tool から取得した OneOCR モデルを {path} に配置してください。",
     "portableOneOcrGuide": "モデルのインポート手順",
     "vocrDetectorHint": "文字を認識せずにテキスト行を検出します。メインOCRにGoogle Lensなどを選択してください。テキストがない場面では認識を省略します。",
-    "vitaOcrHint": "日本語の横書き会話文に対応した試験的なローカルOCRです。会話文の周囲を狭く選択すると、認識精度が向上します。",
     "title": "認識パイプライン",
     "twoPassFlow": "2パスフロー:",
     "singlePassFlow": "1パスフロー:",
@@ -453,10 +440,8 @@
     "oneocr": "OneOCR",
     "screenai": "ScreenAI OCR",
     "meikiocr": "Meiki OCR",
-    "vitaocr": "VOCR（日本語専用・試験的）",
-    "mida_vocr": "MIDA + VOCR6-L（日本語横書き）",
-    "mida_detector": "MIDA 横書き行検出",
-    "vocr_detector": "VOCR行検出（実験的）",
+    "mida_vocr": "MIDA + VOCR（日本語・高速）",
+    "mida_detector": "MIDA 行検出",
     "gvision": "Google Vision（サービス アカウント キーが必要）",
     "alivetext": "Apple Live Text",
     "meiki_text_detector": "Meiki Text Detector"

@@ -1278,4 +1278,41 @@ describe("overlay settings keyboard binding capture", () => {
       }
     } finally { page.dom.window.close(); }
   });
+
+  it("offers only supported overlay OCR engines and normalizes retired selections", async () => {
+    const page = loadOverlaySettingsPage();
+    try {
+      await page.ready;
+      const doc = page.dom.window.document;
+      const select = doc.getElementById("engine_v2") as HTMLSelectElement;
+      expect(Array.from(select.options, (option) => option.value)).toEqual([
+        "oneocr",
+        "meikiocr",
+        "screenai",
+        "mida_vocr",
+      ]);
+      expect(select.querySelector('option[value="mida_vocr"]')?.textContent).toBe(
+        "MIDA + VOCR (Japanese, Fast)"
+      );
+      expect(doc.getElementById("vita-ocr-model-row")).toBeNull();
+      expect(doc.getElementById("vocr-detector-help")).toBeNull();
+
+      page.listeners.get("preload-settings")?.(null, {
+        userSettings: { engine_v2: "vitaocr" },
+        defaultSettings: { engine_v2: "oneocr" },
+        websocketStates: { ws1: false, ws2: false },
+        runtimeSettings: {},
+      });
+      await nextTick();
+      expect(select.value).toBe("mida_vocr");
+
+      for (const retired of ["lens", "vocr_lens"]) {
+        page.listeners.get("settings-updated")?.(null, { engine_v2: retired });
+        await nextTick();
+        expect(select.value).toBe("oneocr");
+      }
+    } finally {
+      page.dom.window.close();
+    }
+  });
 });

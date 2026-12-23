@@ -100,6 +100,7 @@ export interface Settings {
 	showTrimmedVideoInExplorer$: boolean;
 	showMenuButton$: boolean;
 	showExpiredIcon$: boolean;
+	migakuIntegration$: boolean;
 }
 
 export interface ExportedData {

@@ -101,38 +101,25 @@
     "error": "Configuración del modelo: {error}",
     "refresh": "Reintentar"
   },
-  "vitaModel": {
-    "label": "Tamaño del modelo VOCR",
-    "small": "Pequeño · 2.98 MB",
-    "normal": "Normal · 4.39 MB (predeterminado)",
-    "large": "Grande · 9.40 MB",
-    "help": "Compartido por el OCR principal y el de la superposición en todos los perfiles. Todos los tamaños de modelo están incluidos en GSM y funcionan sin conexión. Los pesos del modelo son para uso no comercial.",
-    "preparing": "Comprobando el modelo VOCR…",
-    "active": "Modelo seleccionado: {model}. Listo para el siguiente escaneo.",
-    "unavailable": "VOCR no está listo. Si los archivos de modelo incluidos faltan o están dañados, reinstala o actualiza GSM.",
-    "error": "Ajustes del modelo: {error}",
-    "refresh": "Reintentar"
-  },
   "basicEngines": {
     "screenai": "Screen AI (Predeterminado)",
     "glens": "Google Lens (En línea, preciso)",
     "oneocr": "OneOCR",
     "meikiocr": "MeikiOCR",
-    "mida_vocr": "Mida+VOCR"
+    "mida_vocr": "MIDA + VOCR (japonés, rápido)"
   },
   "basicEngineHints": {
     "screenai": "Funciona sin conexión en tu PC. Predeterminado rápido y fiable para la mayoría de los juegos.",
     "glens": "Envía el texto en línea para mayor precisión. Requiere conexión a internet.",
     "oneocr": "OCR rápido sin conexión de Windows. Funciona mejor con fuentes limpias y estándar.",
     "meikiocr": "OCR rápido sin conexión diseñado para juegos japoneses.",
-    "mida_vocr": "OCR sin conexión excelente para diálogos horizontales en japonés. Se descarga automáticamente en el primer uso."
+    "mida_vocr": "OCR rápido sin conexión para texto japonés. Se descarga automáticamente en el primer uso."
   },
   "pipeline": {
-    "midaHint": "Descarga el detector MIDA en el primer uso. VOCR6-L lee texto japonés horizontal localmente.",
+    "midaHint": "Descarga el detector MIDA en el primer uso. VOCR lee texto japonés localmente.",
     "portableOneOcrHint": "Coloca los modelos de OneOCR de tu copia de Snipping Tool en {path}.",
     "portableOneOcrGuide": "Instrucciones para importar modelos",
     "vocrDetectorHint": "Detecta líneas de texto sin reconocerlas. Combínalo con Google Lens u otro OCR principal; las escenas vacías omiten el reconocimiento.",
-    "vitaOcrHint": "OCR local experimental para diálogos horizontales en japonés. Selecciona un área de diálogo ajustada para obtener mejores resultados.",
     "title": "Pipeline de reconocimiento",
     "twoPassFlow": "Flujo de dos pasadas:",
     "singlePassFlow": "Flujo de una pasada:",
@@ -453,10 +440,8 @@
     "oneocr": "OneOCR",
     "screenai": "ScreenAI OCR",
     "meikiocr": "Meiki OCR",
-    "vitaocr": "VOCR (solo japonés, experimental)",
-    "mida_vocr": "MIDA + VOCR6-L (japonés horizontal)",
-    "mida_detector": "Detector de líneas horizontales MIDA",
-    "vocr_detector": "Detector de líneas VOCR (experimental)",
+    "mida_vocr": "MIDA + VOCR (japonés, rápido)",
+    "mida_detector": "Detector de líneas MIDA",
     "gvision": "Google Vision (requiere clave de cuenta de servicio)",
     "alivetext": "Apple Live Text",
     "meiki_text_detector": "Meiki Detector de Texto"

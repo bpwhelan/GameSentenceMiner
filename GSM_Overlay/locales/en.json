@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "Show text found in the OCR tab’s capture areas. Turn this off to scan for additional text. Overlay OCR areas still limit where text can appear.",
       "overlayScanEngine": "Overlay scan engine",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR (Japanese only, experimental)",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR (horizontal Japanese)",
-      "vocrLineDetectorGoogleLens": "VOCR line detector → Google Lens",
-      "vocrModelSize": "VOCR model size",
-      "small082Mb": "Small · 0.82 MB",
-      "normal119MbDefault": "Normal · 1.19 MB (default)",
-      "large248Mb": "Large · 2.48 MB",
-      "sharedByMainAndOverlayOcrAcrossAll": "Shared by main and overlay OCR across all profiles. Downloads once if needed; applies on the next scan.",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR downloads its runtime and model automatically on first use. No build tools are needed. Model weights are for non-commercial use.",
+      "midaVocrJapaneseFast": "MIDA + VOCR (Japanese, Fast)",
       "meikiocrDetectorModel": "MeikiOCR detector model",
       "small320192Faster": "Small · 320×192 (faster)",
       "large960544Default": "Large · 960×544 (default)",
       "smallScansFasterButMayMissSmallTex": "Small scans faster but may miss small text. Recognition models are the same. Shared by main and overlay OCR across profiles; applies on the next scan.",
-      "findsTextLinesLocallyWithThe52KbVo": "Finds text lines locally with the 52 KB VOCR detector, then sends those areas to Google Lens. Empty scenes skip Lens. GRAD is the fallback if the detector cannot run.",
       "monitorToCapture": "Monitor to Capture",
       "monitor1": "Monitor 1",
       "overlayOcrCaptureScale": "Overlay OCR capture scale (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "Downloading and checking model…",
       "unavailable": "MeikiOCR is unavailable. Check the backend and local installation."
-    },
-    "vita": {
-      "busy": "Downloading and checking VOCR runtime and model…",
-      "autoSetup": "VOCR will download its runtime and model automatically. An internet connection is needed for the first setup."
     }
   },
   "settingsWindow": {

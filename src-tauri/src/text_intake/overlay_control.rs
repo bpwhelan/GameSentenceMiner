@@ -82,7 +82,14 @@ fn coerce(field: &str, raw: &Value) -> Option<Value> {
                 .filter(|v| v.is_finite())?;
             json!(value)
         }
-        "monitor_to_capture_id" | "engine_v2" | "manual_mode_desktop_background" => {
+        "engine_v2" => match string.to_ascii_lowercase().as_str() {
+            "oneocr" => json!("oneocr"),
+            "meikiocr" => json!("meikiocr"),
+            "screenai" => json!("screenai"),
+            "mida_vocr" | "vitaocr" => json!("mida_vocr"),
+            _ => return None,
+        },
+        "monitor_to_capture_id" | "manual_mode_desktop_background" => {
             json!(raw.as_str().or_else(|| raw.is_null().then_some(""))?)
         }
         _ => json!(match raw {

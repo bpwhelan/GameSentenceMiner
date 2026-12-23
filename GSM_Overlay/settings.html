@@ -414,29 +414,11 @@
                     <span class="label-text" data-i18n="settingsHtml.captureSource.overlayScanEngine">Overlay scan engine</span>
                     <select id="engine_v2">
                       <option value="oneocr" data-i18n="settingsHtml.captureSource.oneocr">OneOCR</option>
-                      <option value="lens" data-i18n="settingsHtml.captureSource.googleLens">Google Lens</option>
                       <option value="meikiocr" data-i18n="settingsHtml.captureSource.meikiocr">MeikiOCR</option>
                       <option value="screenai" data-i18n="settingsHtml.captureSource.screenai">ScreenAI</option>
-                      <option value="vitaocr" data-i18n="settingsHtml.captureSource.vocrJapaneseOnlyExperimental">VOCR (Japanese only, experimental)</option>
-                      <option value="mida_vocr" data-i18n="settingsHtml.captureSource.midaVocrHorizontalJapanese">MIDA + VOCR (horizontal Japanese)</option>
-                      <option value="vocr_lens" data-i18n="settingsHtml.captureSource.vocrLineDetectorGoogleLens">VOCR line detector → Google Lens</option>
+                      <option value="mida_vocr" data-i18n="settingsHtml.captureSource.midaVocrJapaneseFast">MIDA + VOCR (Japanese, Fast)</option>
                     </select>
                   </label>
-                  <div id="vita-ocr-model-row" hidden>
-                    <label>
-                      <span class="label-text" data-i18n="settingsHtml.captureSource.vocrModelSize">VOCR model size</span>
-                      <select id="vita-ocr-model" disabled>
-                        <option value="small" data-i18n="settingsHtml.captureSource.small082Mb">Small · 0.82 MB</option>
-                        <option value="normal" data-i18n="settingsHtml.captureSource.normal119MbDefault">Normal · 1.19 MB (default)</option>
-                        <option value="large" data-i18n="settingsHtml.captureSource.large248Mb">Large · 2.48 MB</option>
-                      </select>
-                    </label>
-                    <p class="hotkey-info" data-i18n="settingsHtml.captureSource.sharedByMainAndOverlayOcrAcrossAll">Shared by main and overlay OCR across all profiles. Downloads once if needed; applies on the next scan.</p>
-                    <p class="hotkey-info" data-i18n="settingsHtml.captureSource.vocrDownloadsItsRuntimeAndModelAut">VOCR downloads its runtime and model automatically on first use. No build tools are needed. Model weights are for non-commercial use.</p>
-                    <p id="vita-ocr-model-status" class="hotkey-info" role="status"></p>
-                    <p id="vita-ocr-model-error" class="hotkey-info" role="alert" hidden></p>
-                    <button type="button" id="vita-ocr-model-refresh" class="secondary" hidden data-i18n="settingsHtml.common.retry">Retry</button>
-                  </div>
                   <div id="meiki-ocr-model-row" hidden>
                     <label>
                       <span class="label-text" data-i18n="settingsHtml.captureSource.meikiocrDetectorModel">MeikiOCR detector model</span>
@@ -450,9 +432,6 @@
                     <p id="meiki-ocr-model-error" class="hotkey-info" role="alert" hidden></p>
                     <button type="button" id="meiki-ocr-model-refresh" class="secondary" hidden data-i18n="settingsHtml.common.retry">Retry</button>
                   </div>
-                  <p id="vocr-detector-help" class="hotkey-info" hidden data-i18n="settingsHtml.captureSource.findsTextLinesLocallyWithThe52KbVo">
-                    Finds text lines locally with the 52 KB VOCR detector, then sends those areas to Google Lens. Empty scenes skip Lens. GRAD is the fallback if the detector cannot run.
-                  </p>
                   <label>
                     <span class="label-text" data-i18n="settingsHtml.captureSource.monitorToCapture">Monitor to Capture</span>
                     <select id="monitor_to_capture">
@@ -2563,8 +2542,6 @@
     <script src="./settings/presets.js"></script>
     <script src="./settings/home.js"></script>
     <script src="./settings/bootstrap.js"></script>
-    <script src="./settings/vita-ocr.js"></script>
-    <script>GSMVitaModelSettings.sync();</script>
     <script src="./settings/meiki-ocr.js"></script>
     <script>GSMMeikiModelSettings.sync();</script>
     <script src="./components/settings-metadata.js"></script>

@@ -920,7 +920,7 @@
           },
           "overlay_engine": {
             "label": "オーバーレイエンジン:",
-            "tooltip": "オーバーレイのOCRエンジンを選択します。Lensを使用していてWindowsの場合、スキャンを最適化するためにOneOCRを使用します。"
+            "tooltip": "オーバーレイのOCRエンジンを選択します。"
           },
           "periodic": {
             "label": "定期キャプチャ:",

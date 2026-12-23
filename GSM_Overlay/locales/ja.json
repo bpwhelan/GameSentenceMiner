@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "OCR タブのキャプチャ範囲で見つかったテキストを表示します。追加のテキストをスキャンしたい場合はオフにしてください。表示可能な範囲は引き続きオーバーレイ OCR 範囲で制限されます。",
       "overlayScanEngine": "オーバーレイスキャンエンジン",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR（日本語のみ・実験的）",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR（横書き日本語）",
-      "vocrLineDetectorGoogleLens": "VOCR 行検出 → Google Lens",
-      "vocrModelSize": "VOCR モデルサイズ",
-      "small082Mb": "Small · 0.82 MB",
-      "normal119MbDefault": "Normal · 1.19 MB（既定）",
-      "large248Mb": "Large · 2.48 MB",
-      "sharedByMainAndOverlayOcrAcrossAll": "すべてのプロファイルのメイン OCR とオーバーレイ OCR で共有されます。必要に応じて一度だけダウンロードされ、次のスキャンから適用されます。",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR は初回使用時にランタイムとモデルを自動ダウンロードします。ビルドツールは不要です。モデルの重みは非商用利用限定です。",
+      "midaVocrJapaneseFast": "MIDA + VOCR（日本語・高速）",
       "meikiocrDetectorModel": "MeikiOCR 検出モデル",
       "small320192Faster": "Small · 320×192（高速）",
       "large960544Default": "Large · 960×544（既定）",
       "smallScansFasterButMayMissSmallTex": "Small はスキャンが高速ですが、小さい文字を見逃す場合があります。認識モデルは共通です。プロファイル間でメイン OCR とオーバーレイ OCR に共有され、次のスキャンから適用されます。",
-      "findsTextLinesLocallyWithThe52KbVo": "52 KB の VOCR 検出器でローカルに行を検出し、その領域だけを Google Lens に送信します。テキストのない画面では Lens をスキップします。検出器を実行できない場合は GRAD にフォールバックします。",
       "monitorToCapture": "キャプチャ対象モニター",
       "monitor1": "モニター 1",
       "overlayOcrCaptureScale": "オーバーレイ OCR キャプチャ倍率 (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "モデルをダウンロードして確認中…",
       "unavailable": "MeikiOCR を利用できません。バックエンドとローカル環境を確認してください。"
-    },
-    "vita": {
-      "busy": "VOCR ランタイムとモデルをダウンロードして確認中…",
-      "autoSetup": "VOCR はランタイムとモデルを自動でダウンロードします。初回セットアップにはインターネット接続が必要です。"
     }
   },
   "settingsWindow": {

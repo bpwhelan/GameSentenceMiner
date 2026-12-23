@@ -65,7 +65,7 @@ fn create_window(
             "session_review",
             "Review Anki cards after session",
             (1180., 790.),
-            (810., 550.),
+            (460., 380.),
         )
     } else {
         (
@@ -74,7 +74,7 @@ fn create_window(
             "anki_confirmation_split",
             "Confirm Anki Card Details",
             (820., 600.),
-            (620., 450.),
+            (380., 340.),
         )
     };
     let mut url = crate::app_lifecycle::desktop_renderer_url(app)?;

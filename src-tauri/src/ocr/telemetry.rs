@@ -325,7 +325,7 @@ pub(crate) fn engine_display_label(engine: &str) -> &str {
         "vitaocr" => "VOCR",
         "vocr_detector" => "VOCR Line Detector",
         "mida_detector" => "MIDA",
-        "mida_vocr" => "MIDA + VOCR6-L",
+        "mida_vocr" => "MIDA + VOCR",
         "gvision" => "Google Vision",
         "alivetext" => "Apple Live Text",
         other => other,

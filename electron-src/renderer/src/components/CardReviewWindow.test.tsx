@@ -281,3 +281,38 @@ it("keeps the current card on new arrivals when background open on queue is disa
   expect(container.querySelector("h2")?.textContent).toBe("読む");
   expect(container.querySelectorAll(".cr-queue button")).toHaveLength(2);
 });
+
+it("keeps scrollable editor fields separate from the pinned footer and clamps queue resizing", async () => {
+  window.history.replaceState(null, "", "/?window=session-review");
+  const originalWidth = window.innerWidth;
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: 600 });
+  invoke.mockImplementation(async (channel: string) => {
+    if (channel === "cardDialog.list") return { entries };
+    if (channel === "cardDialog.form") return { ...form, overlayOnly: true };
+    return null;
+  });
+  try {
+    await render();
+    const editor = container.querySelector(".cr-editor");
+    const body = container.querySelector(".cr-editor-body");
+    const footer = container.querySelector(".cr-editor-footer");
+    expect(editor).not.toBeNull();
+    expect(body?.querySelector("textarea")).not.toBeNull();
+    expect(body?.querySelector(".cr-warning")).not.toBeNull();
+    expect(footer?.querySelector(".cr-actions")).not.toBeNull();
+    expect(body?.contains(footer!)).toBe(false);
+
+    const sessionBody = container.querySelector<HTMLElement>(".cr-session-body")!;
+    expect(sessionBody.style.getPropertyValue("--cr-sidebar")).toBe("255px");
+    expect(sessionBody.style.gridTemplateColumns).toBe("");
+
+    const resize = container.querySelector<HTMLElement>(".cr-resize")!;
+    await act(async () => {
+      resize.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    // Capped to 36% of 600px (216px) so the queue cannot crowd out the editor.
+    expect(sessionBody.style.getPropertyValue("--cr-sidebar")).toBe("216px");
+  } finally {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+  }
+});

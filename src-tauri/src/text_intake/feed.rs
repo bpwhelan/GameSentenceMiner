@@ -286,6 +286,9 @@ impl ReaderEndpoint for Endpoint {
         if path == "/create-media" {
             return crate::mining::media_folder::queue(&self.0,&body);
         }
+        if path == "/api/migaku/media" || path.starts_with("/api/migaku/media/") {
+            return crate::mining::migaku::request(&self.0, path, &body);
+        }
         if path == "/play-audio" {
             return crate::mining::reader_audio::queue(&self.0, &body);
         }

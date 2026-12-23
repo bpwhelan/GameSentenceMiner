@@ -9,6 +9,8 @@ mod clip_capture;
 pub(crate) use clip_capture::{save_mining_replay, save_mining_replay_window};
 pub(crate) mod reader_media;
 pub(crate) mod media_folder;
+pub(crate) mod migaku;
+mod migaku_delivery;
 pub(crate) mod reader_audio;
 pub(crate) mod reader_ai;
 pub(crate) mod overlay_ai;
@@ -78,6 +80,7 @@ pub struct MiningService {
     overlay_translations: Mutex<overlay_ai::Queue>,
     clip_saves: clip_capture::Saves,
     exports: reader_media::Exports,
+    migaku: migaku::MigakuJobs,
     audio_playback: reader_audio::Playback,
     enabled: bool,
     data_dir: PathBuf,
@@ -121,6 +124,7 @@ impl MiningService {
             overlay_translations: Default::default(),
             clip_saves: Default::default(),
             exports: Default::default(),
+            migaku: Default::default(),
             audio_playback: Default::default(),
             enabled,
             data_dir: data_dir.clone(),

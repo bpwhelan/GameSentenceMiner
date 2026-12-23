@@ -696,6 +696,24 @@ pub fn normalize_user_settings(settings: &mut Map<String, Value>, single_port: u
             "hide-overlay"
         )),
     );
+    let default_engine = if cfg!(windows) { "oneocr" } else { "meikiocr" };
+    let normalized_engine = match settings
+        .get("engine_v2")
+        .and_then(Value::as_str)
+        .unwrap_or(default_engine)
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "vitaocr" => "mida_vocr",
+        "oneocr" => "oneocr",
+        "meikiocr" => "meikiocr",
+        "screenai" => "screenai",
+        "mida_vocr" => "mida_vocr",
+        _ => default_engine,
+    };
+    settings.insert("engine_v2".into(), json!(normalized_engine));
+
     settings.insert(
         "readingLanguage".into(),
         json!(norm_enum(
@@ -1694,5 +1712,22 @@ mod tests {
             elapsed.as_secs_f64() * 1000.0,
             elapsed.as_secs_f64() * 1_000_000.0 / 100.0
         );
+    }
+
+    #[test]
+    fn normalize_migrates_retired_overlay_engines() {
+        let fallback = if cfg!(windows) { "oneocr" } else { "meikiocr" };
+        for (input, expected) in [
+            ("vitaocr", "mida_vocr"),
+            ("lens", fallback),
+            ("vocr_lens", fallback),
+            ("mida_vocr", "mida_vocr"),
+            ("screenai", "screenai"),
+        ] {
+            let mut map = default_user_settings_map();
+            map.insert("engine_v2".into(), json!(input));
+            normalize_user_settings(&mut map, 7275);
+            assert_eq!(map["engine_v2"], expected, "input={input}");
+        }
     }
 }

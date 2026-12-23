@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { intlLocale, useLocale, useTranslation } from "../i18n";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { startVisiblePolling } from "../lib/visiblePolling";
@@ -321,9 +321,15 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
           if (e.pointerType !== "mouse") return;
           const rect = e.currentTarget.getBoundingClientRect();
           const width = Math.min(560, Math.max(0, rect.left - 20));
-          if (width > 220) setHoverPreview({
-            url: selection.url, width, left: rect.left - width - 12, top: Math.min(rect.top, window.innerHeight - width * 9 / 16 - 10),
-          });
+          if (width > 220) {
+            const previewHeight = Math.min(width * 9 / 16, window.innerHeight * 0.65);
+            setHoverPreview({
+              url: selection.url,
+              width,
+              left: rect.left - width - 12,
+              top: Math.max(8, Math.min(rect.top, window.innerHeight - previewHeight - 10)),
+            });
+          }
         }}
         onPointerLeave={() => setHoverPreview(undefined)}
         aria-label={t("cardReview.previewScreenshot")}>
@@ -332,12 +338,13 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
     </section>;
   };
   return <section className="cr-editor" ref={panel} aria-busy={busy}>
-    {form.overlayOnly && <div className="cr-warning">{t("cardReview.overlayWarning")}</div>}
     <header className="cr-expression">
       <div><small>{form.expressionLabel || t("cardReview.expression")}</small><h2>{form.expression}</h2></div>
       {countdown && <strong>{countdown}</strong>}
     </header>
-    <fieldset disabled={busy}>
+    <div className="cr-editor-body">
+      {form.overlayOnly && <div className="cr-warning">{t("cardReview.overlayWarning")}</div>}
+      <fieldset disabled={busy}>
       <div className="cr-split">
         <section className="cr-panel cr-fields">
           <label>{t("cardReview.sentence")}
@@ -406,7 +413,8 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
           </button>}
         </div>
       </section>
-    </fieldset>
+      </fieldset>
+    </div>
     {hoverPreview && !expanded && <div className="cr-hover-picture"
       style={{ top: Math.max(8, hoverPreview.top), left: hoverPreview.left, width: hoverPreview.width }} aria-hidden="true">
       <img src={hoverPreview.url} alt="" />
@@ -791,7 +799,7 @@ export function CardReviewWindow() {
     {error && <div className="cr-error" role="alert">{t("cardReview.error", { error })}</div>}
     {status && <div className="cr-status" role="status">{status}</div>}
     {review ? <>
-      <div className="cr-session-body" style={{ gridTemplateColumns: `${sidebar}px 7px minmax(0,1fr)` }}>
+      <div className="cr-session-body" style={{ "--cr-sidebar": `${sidebar}px` } as CSSProperties}>
         <aside aria-label={t("cardReview.queue")}>
           <input type="search" autoFocus={!backgroundLaunch} value={filter} placeholder={t("cardReview.filter")} aria-label={t("cardReview.filter")}
             onChange={e => setFilter(e.currentTarget.value)}/>
@@ -809,7 +817,7 @@ export function CardReviewWindow() {
               {entry.expression}{saving.includes(entry.id) ? t("cardReview.savingSuffix") : failed.includes(entry.id) ? t("cardReview.retrySuffix") : ""}
             </button>)}
           </div>
-          <div>{t("cardReview.awaiting", { count: queue.entries.filter(entry => !saving.includes(entry.id)).length })}
+          <div className="cr-queue-summary">{t("cardReview.awaiting", { count: queue.entries.filter(entry => !saving.includes(entry.id)).length })}
             {saveCount > 0 && t("cardReview.savingCount", { count: saveCount })}
             {failed.length > 0 && t("cardReview.retryCount", { count: failed.length })}
           </div>
@@ -817,10 +825,16 @@ export function CardReviewWindow() {
         <div className="cr-resize" role="separator" aria-label={t("cardReview.resizeQueue")} aria-orientation="vertical" tabIndex={0}
           onKeyDown={e => {
             if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-            e.preventDefault(); setSidebar(size => Math.min(400, Math.max(215, size + (e.key === "ArrowRight" ? 10 : -10))));
+            e.preventDefault();
+            const maxSidebar = Math.min(400, Math.max(160, Math.floor(window.innerWidth * 0.36)));
+            setSidebar(size => Math.min(maxSidebar, Math.max(160, size + (e.key === "ArrowRight" ? 10 : -10))));
           }}
           onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
-          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) setSidebar(Math.min(400, Math.max(215, e.clientX - 10))); }} />
+          onPointerMove={e => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const maxSidebar = Math.min(400, Math.max(160, Math.floor(window.innerWidth * 0.36)));
+            setSidebar(Math.min(maxSidebar, Math.max(160, e.clientX - 10)));
+          }} />
         <div className="cr-session-editor" aria-busy={loading}>{editing ?? (loading ? t("cardReview.loading") : null)}</div>
       </div>
       <footer className="cr-session-footer">

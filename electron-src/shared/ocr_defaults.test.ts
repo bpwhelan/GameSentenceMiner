@@ -3,12 +3,42 @@ import { describe, expect, it } from 'vitest';
 import {
     getBasicStabilityOcr,
     getDefaultStabilityOcr,
+    replaceRetiredOcrEngine,
     withBasicOcrPlatformDefaults,
 } from './ocr_defaults.js';
 
 describe('OCR platform defaults', () => {
     it.each(['win32', 'darwin', 'linux'])('uses local ScreenAI on %s', (platform) => {
         expect(getDefaultStabilityOcr(platform)).toBe('screenai');
+    });
+
+    it('migrates retired VOCR engines to MIDA equivalents', () => {
+        expect(replaceRetiredOcrEngine('vitaocr', 'main')).toBe('mida_vocr');
+        expect(replaceRetiredOcrEngine('vitaocr', 'stability')).toBe('mida_vocr');
+        expect(replaceRetiredOcrEngine('vocr_detector', 'stability')).toBe('mida_detector');
+        expect(replaceRetiredOcrEngine('vocr_detector', 'main')).toBe('mida_vocr');
+        expect(replaceRetiredOcrEngine('vocr_lens', 'main')).toBe('screenai');
+        expect(
+            withBasicOcrPlatformDefaults(
+                { advancedMode: true, ocr1: 'vocr_detector', ocr2: 'vitaocr' },
+                'win32'
+            )
+        ).toEqual({
+            advancedMode: true,
+            ocr1: 'mida_detector',
+            ocr2: 'mida_vocr',
+        });
+        expect(
+            withBasicOcrPlatformDefaults(
+                { advancedMode: false, basicOcrEngine: 'vitaocr', ocr1: 'vitaocr', ocr2: 'vitaocr' },
+                'win32'
+            )
+        ).toEqual({
+            advancedMode: false,
+            basicOcrEngine: 'vitaocr',
+            ocr1: 'mida_vocr',
+            ocr2: 'mida_vocr',
+        });
     });
 
     it('overrides stored engines in basic mode', () => {

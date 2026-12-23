@@ -18,6 +18,7 @@ pub mod encounters;
 pub mod ffmpeg;
 pub mod gateway;
 pub mod longplay;
+pub mod migaku;
 pub mod pause_gaps;
 pub mod policy;
 pub mod reuse;

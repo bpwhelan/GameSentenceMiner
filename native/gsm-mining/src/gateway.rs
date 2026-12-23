@@ -10,6 +10,7 @@ mod onboarding;
 mod area_selector;
 mod file_import;
 mod media_search;
+mod migaku;
 mod stats_export;
 mod tadoku;
 pub use media_search::{CastProvider, MetadataAction, MediaSearch};
@@ -576,6 +577,9 @@ async fn handle_request(state: GatewayState, mut req: Request<Incoming>) -> Resp
         }
         if let Some(route) = onboarding::Route::parse(path) {
             return route.serve(reader, &state.setup_slots, req).await;
+        }
+        if let Some(route) = migaku::Route::parse(path) {
+            return route.serve(&state, reader, req).await;
         }
         if path == "/api/anki_sync_now" {
             let builder = report_http::cors(Response::builder(), req.headers())
@@ -1428,6 +1432,150 @@ mod tests {
         assert_eq!(ws_info["gateway_active"], true);
         assert_eq!(ws_info["port"], gw.bound_addr.port());
         assert_eq!(ws_info["direct_port"], 7299);
+
+        gw.shutdown();
+    }
+
+    #[tokio::test]
+    async fn migaku_routes_enforce_local_origin_and_dispatch_to_reader() {
+        struct StubReader;
+        impl ReaderEndpoint for StubReader {
+            fn native_only(&self) -> bool {
+                true
+            }
+            fn submit_text(&self, _text: String) -> futures_util::future::BoxFuture<'_, Result<Value, String>> {
+                Box::pin(async { Ok(json!({})) })
+            }
+            fn update_metadata(&self, _action: MetadataAction, _body: Value) -> futures_util::future::BoxFuture<'_, (StatusCode, Value)> {
+                Box::pin(async { (StatusCode::OK, json!({})) })
+            }
+            fn search_media(&self, _search: MediaSearch) -> futures_util::future::BoxFuture<'_, (StatusCode, Vec<u8>)> {
+                Box::pin(async { (StatusCode::OK, vec![]) })
+            }
+            fn area_selector(&self, _request: AreaRequest) -> futures_util::future::BoxFuture<'_, AreaResponse> {
+                Box::pin(async { AreaResponse::Json(StatusCode::OK, json!({})) })
+            }
+            fn reading_stats_changed(&self) -> futures_util::future::BoxFuture<'_, ()> {
+                Box::pin(async {})
+            }
+            fn queue_game_metadata(&self) -> bool {
+                false
+            }
+            fn imported_lines(&self, _dictionary: &'static str, _ids: Vec<String>, _generation: u64) -> futures_util::future::BoxFuture<'_, bool> {
+                Box::pin(async { false })
+            }
+            fn audio_asset(&self, _token: &str) -> Option<Arc<tempfile::TempPath>> {
+                None
+            }
+            fn ai(&self, _action: AiAction, _input: Value) -> futures_util::future::BoxFuture<'_, (StatusCode, Value)> {
+                Box::pin(async { (StatusCode::OK, json!({})) })
+            }
+            fn onboarding(&self, _request: Setup) -> futures_util::future::BoxFuture<'_, (StatusCode, Value)> {
+                Box::pin(async { (StatusCode::OK, json!({})) })
+            }
+            fn connect(&self, _channel: Channel, _socket: ReaderSocket, _upstream: watch::Receiver<Option<String>>) -> futures_util::future::BoxFuture<'static, ()> {
+                Box::pin(async {})
+            }
+            fn query(&self, path: &str, input: Value) -> (StatusCode, Value) {
+                (StatusCode::ACCEPTED, json!({"path": path, "input": input}))
+            }
+        }
+
+        let (beacon, _rx) = BeaconReceiver::new(4);
+        let gw = start_with_reader("127.0.0.1", 0, beacon, Some(Arc::new(StubReader)), 0)
+            .await
+            .unwrap();
+        let port = gw.bound_addr.port();
+        let origin = format!("http://127.0.0.1:{port}");
+        let base = origin.clone();
+        crate::ensure_tls_provider();
+        let client = reqwest::Client::new();
+
+        // Missing Origin on POST -> 403
+        let resp = client
+            .post(format!("{base}/api/migaku/media"))
+            .json(&json!({"ids": ["line-1"]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // Untrusted Origin -> 403
+        let resp = client
+            .post(format!("{base}/api/migaku/media"))
+            .header("Origin", "https://evil.example")
+            .header("Sec-Fetch-Site", "cross-site")
+            .json(&json!({"ids": ["line-1"]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        // Non-JSON POST with valid origin -> 415
+        let resp = client
+            .post(format!("{base}/api/migaku/media"))
+            .header("Origin", &origin)
+            .header("Sec-Fetch-Site", "same-origin")
+            .header("Content-Type", "text/plain")
+            .body("ids=1")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        // Wrong method on create route -> 405
+        let resp = client
+            .get(format!("{base}/api/migaku/media"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        // Valid same-origin POST -> dispatched to ReaderEndpoint::query
+        let resp = client
+            .post(format!("{base}/api/migaku/media"))
+            .header("Origin", &origin)
+            .header("Sec-Fetch-Site", "same-origin")
+            .json(&json!({"ids": ["line-1"]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["path"], "/api/migaku/media");
+        assert_eq!(body["input"]["ids"], json!(["line-1"]));
+
+        // Status GET with cross-site -> 403; same-origin -> dispatched
+        let resp = client
+            .get(format!("{base}/api/migaku/media/job123"))
+            .header("Sec-Fetch-Site", "cross-site")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        let resp = client
+            .get(format!("{base}/api/migaku/media/job123"))
+            .header("Sec-Fetch-Site", "same-origin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::ACCEPTED);
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["path"], "/api/migaku/media/job123");
+
+        // Cancel & Open routes
+        for suffix in ["cancel", "open"] {
+            let resp = client
+                .post(format!("{base}/api/migaku/media/job123/{suffix}"))
+                .header("Origin", &origin)
+                .header("Sec-Fetch-Site", "same-origin")
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::ACCEPTED, "{suffix}");
+        }
 
         gw.shutdown();
     }

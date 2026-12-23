@@ -240,11 +240,11 @@ describe("OCRTab", () => {
     }));
   });
 
-  it("offers VOCR and persists it as the main engine", async () => {
+  it("offers MIDA + VOCR, omits standalone VOCR, and migrates saved VOCR selections", async () => {
     invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
       advancedMode: true, twoPassOCR: true,
-      ocr1: "screenai", ocr2: "screenai",
-      ocr1_advanced: "screenai", ocr2_advanced: "screenai"
+      ocr1: "vitaocr", ocr2: "vitaocr",
+      ocr1_advanced: "vitaocr", ocr2_advanced: "vitaocr"
     } : null);
     await act(async () => {
       root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
@@ -252,18 +252,23 @@ describe("OCRTab", () => {
     });
     const main = container.querySelector<HTMLSelectElement>("#ocr-main-engine")!;
     const stability = container.querySelector<HTMLSelectElement>("#ocr-stability-engine")!;
-    expect(main.querySelector('option[value="vitaocr"]')?.textContent).toBe("VOCR (Japanese only, experimental)");
-    expect(stability.querySelector('option[value="vitaocr"]')).not.toBeNull();
+    expect(main.querySelector('option[value="vitaocr"]')).toBeNull();
+    expect(stability.querySelector('option[value="vitaocr"]')).toBeNull();
+    expect(main.querySelector('option[value="mida_vocr"]')?.textContent).toBe("MIDA + VOCR (Japanese, Fast)");
+    expect(stability.querySelector('option[value="mida_vocr"]')?.textContent).toBe("MIDA + VOCR (Japanese, Fast)");
+    expect(main.value).toBe("mida_vocr");
+    expect(stability.value).toBe("mida_vocr");
+    expect(container.querySelector("#ocr-vita-model")).toBeNull();
+    expect(container.textContent).toContain("VOCR reads Japanese text locally");
     await act(async () => {
-      main.value = "vitaocr";
+      main.value = "mida_vocr";
       main.dispatchEvent(new Event("change", { bubbles: true }));
       await flushAsyncWork();
       vi.advanceTimersByTime(200);
       await flushAsyncWork();
     });
-    expect(container.textContent).toContain("Japanese horizontal dialogue");
     expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
-      ocr2: "vitaocr", ocr2_advanced: "vitaocr"
+      ocr1: "mida_vocr", ocr1_advanced: "mida_vocr", ocr2: "mida_vocr", ocr2_advanced: "mida_vocr"
     }));
   });
 
@@ -308,28 +313,30 @@ describe("OCRTab", () => {
     expect(container.querySelector("#ocr-meiki-model")).toBeNull();
   });
 
-  it("offers detector-only VOCR before Lens and saves that pipeline", async () => {
+  it("offers MIDA Line Detector before Lens and migrates saved VOCR Line Detector", async () => {
     invokeMock.mockImplementation(async (channel: string) => channel === "ocr.get-ocr-config" ? {
       advancedMode: true, twoPassOCR: true,
-      ocr1: "oneocr", ocr2: "glens", ocr1_advanced: "oneocr", ocr2_advanced: "glens"
+      ocr1: "vocr_detector", ocr2: "glens", ocr1_advanced: "vocr_detector", ocr2_advanced: "glens"
     } : null);
     await act(async () => {
       root.render(<I18nProvider><OCRTab active={false} /></I18nProvider>);
       await flushAsyncWork();
     });
     const stability = container.querySelector<HTMLSelectElement>("#ocr-stability-engine")!;
-    expect(stability.querySelector('option[value="vocr_detector"]')?.textContent).toContain("VOCR Line Detector");
+    expect(stability.querySelector('option[value="vocr_detector"]')).toBeNull();
+    expect(stability.querySelector('option[value="mida_detector"]')?.textContent).toBe("MIDA Line Detector");
+    expect(stability.value).toBe("mida_detector");
+    expect(container.textContent).toContain("without recognizing");
+    expect(container.querySelector("#ocr-vita-model")).toBeNull();
     await act(async () => {
-      stability.value = "vocr_detector";
+      stability.value = "mida_detector";
       stability.dispatchEvent(new Event("change", { bubbles: true }));
       await flushAsyncWork();
       vi.advanceTimersByTime(200);
       await flushAsyncWork();
     });
-    expect(container.textContent).toContain("without recognizing");
-    expect(container.querySelector("#ocr-vita-model")).toBeNull();
     expect(sendMock).toHaveBeenLastCalledWith("ocr.save-ocr-config", expect.objectContaining({
-      ocr1: "vocr_detector", ocr1_advanced: "vocr_detector", ocr2: "glens"
+      ocr1: "mida_detector", ocr1_advanced: "mida_detector", ocr2: "glens"
     }));
   });
 
@@ -1149,7 +1156,7 @@ describe("OCRTab", () => {
       "Google Lens (Online, Accurate)",
       "OneOCR",
       "MeikiOCR",
-      "Mida+VOCR"
+      "MIDA + VOCR (Japanese, Fast)"
     ]);
 
     for (const [engine, expectedStability] of [

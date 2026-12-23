@@ -12,7 +12,6 @@ import {
   formatPercent,
   type OcrTelemetrySnapshot
 } from "./OCRPerformancePanel";
-import { VitaOcrModel } from "./VitaOcrModel";
 import { MeikiOcrModel } from "./MeikiOcrModel";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -266,25 +265,23 @@ interface OcrScanTiming {
 }
 
 const MAIN_OCR_OPTIONS: Option[] = [
-  { value: "mida_vocr", labelKey: "ocr.engines.mida_vocr", label: "MIDA + VOCR6-L" },
+  { value: "mida_vocr", labelKey: "ocr.engines.mida_vocr", label: "MIDA + VOCR" },
   { value: "glens", label: "Google Lens" },
   { value: "bing", label: "Bing" },
   { value: "oneocr", label: "OneOCR" },
   { value: "screenai", label: "ScreenAI OCR" },
   { value: "meikiocr", label: "Meiki OCR" },
-  { value: "vitaocr", label: "VOCR", labelKey: "ocr.engines.vitaocr" },
   { value: "gvision", label: "Google Vision" },
   { value: "alivetext", label: "Apple Live Text" }
 ];
 
 const STABILITY_OCR_OPTIONS: Option[] = [
   { value: "mida_detector", labelKey: "ocr.engines.mida_detector", label: "MIDA" },
-  { value: "vocr_detector", label: "VOCR Line Detector", labelKey: "ocr.engines.vocr_detector" },
   { value: "oneocr", label: "OneOCR" },
   { value: "screenai", label: "ScreenAI OCR" },
   { value: "meiki_text_detector", label: "Meiki Text Detector" },
   { value: "meikiocr", label: "Meiki OCR" },
-  { value: "vitaocr", label: "VOCR", labelKey: "ocr.engines.vitaocr" },
+  { value: "mida_vocr", labelKey: "ocr.engines.mida_vocr", label: "MIDA + VOCR" },
   { value: "alivetext", label: "Apple Live Text" }
 ];
 
@@ -857,14 +854,16 @@ function normalizeOcrConfig(
         ? value.ocr2_advanced
         : value?.advancedMode && typeof value.ocr2 === "string"
           ? value.ocr2
-          : DEFAULT_ADVANCED_MAIN_OCR
+          : DEFAULT_ADVANCED_MAIN_OCR,
+      "main"
     ),
     stabilityOcr: replaceRetiredOcrEngine(
       typeof value?.ocr1_advanced === "string"
         ? value.ocr1_advanced
         : value?.advancedMode && typeof value.ocr1 === "string"
           ? value.ocr1
-          : defaultStability
+          : defaultStability,
+      "stability"
     ),
     twoPassOCR: value?.twoPassOCR ?? true,
     optimizeSecondScan:
@@ -2772,7 +2771,7 @@ export function OCRTab({ active }: OcrTabProps) {
                                   </option>
                                 ))}
                               </select>
-                              {["vocr_detector", "mida_detector"].includes(config.stabilityOcr) ? (
+                              {config.stabilityOcr === "mida_detector" ? (
                                 <small className="desk-field-hint">{t("ocr.pipeline.vocrDetectorHint")}</small>
                               ) : null}
                             </div>
@@ -2810,9 +2809,6 @@ export function OCRTab({ active }: OcrTabProps) {
                                 </option>
                               ))}
                             </select>
-                            {config.mainOcr === "vitaocr" ? (
-                              <small className="desk-field-hint">{t("ocr.pipeline.vitaOcrHint")}</small>
-                            ) : null}
                             {config.mainOcr === "mida_vocr" && (
                               <small className="desk-field-hint">{t("ocr.pipeline.midaHint")}</small>
                             )}
@@ -2830,8 +2826,6 @@ export function OCRTab({ active }: OcrTabProps) {
                             )}
                           </div>
 
-                          {config.mainOcr === "vitaocr" || (config.twoPassOCR && config.stabilityOcr === "vitaocr")
-                            ? <VitaOcrModel active={active && workspaceView === "capture"} /> : null}
                           {config.mainOcr === "meikiocr" || (config.twoPassOCR && ["meikiocr", "meiki_text_detector"].includes(config.stabilityOcr))
                             ? <MeikiOcrModel active={active && workspaceView === "capture"} /> : null}
                         </div>

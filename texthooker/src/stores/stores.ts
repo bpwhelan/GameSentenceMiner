@@ -80,6 +80,7 @@ export const defaultSettings: Settings = {
 	showTrimmedVideoInExplorer$: false,
 	showMenuButton$: true,
 	showExpiredIcon$: true,
+	migakuIntegration$: false,
 };
 
 export const theme$ = writableStringSubject()('bannou-texthooker-theme', defaultSettings.theme$);
@@ -355,6 +356,9 @@ export const showTrimmedVideoInExplorer$ = writableBooleanSubject()(
 
 export const showMenuButton$ = writableBooleanSubject()('bannou-texthooker-showMenuButton', defaultSettings.showMenuButton$);
 export const showExpiredIcon$ = writableBooleanSubject()('bannou-texthooker-showExpiredIcon', defaultSettings.showExpiredIcon$);
+export const migakuIntegration$ = writableBooleanSubject()('bannou-texthooker-migakuIntegration', defaultSettings.migakuIntegration$);
+
+export const migakuPromptDismissed$ = writableBooleanSubject()('bannou-texthooker-migakuPromptDismissed', false);
 
 export const lastPipHeight$ = writableNumberSubject()('bannou-texthooker-lastPipHeight', 0);
 
@@ -450,5 +454,8 @@ export async function resetAllData(savedClipsNote = '') {
 	showTrimmedVideoInExplorer$.next(defaultSettings.showTrimmedVideoInExplorer$);
 	showMenuButton$.next(defaultSettings.showMenuButton$);
 	showExpiredIcon$.next(defaultSettings.showExpiredIcon$);
+	migakuIntegration$.next(defaultSettings.migakuIntegration$);
+	migakuPromptDismissed$.next(false);
+	window.localStorage.removeItem('bannou-texthooker-migakuPromptDismissed');
 	return true;
 }

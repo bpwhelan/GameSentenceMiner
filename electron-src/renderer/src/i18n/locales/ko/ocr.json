@@ -101,38 +101,25 @@
     "error": "모델 설정: {error}",
     "refresh": "다시 시도"
   },
-  "vitaModel": {
-    "label": "VOCR 모델 크기",
-    "small": "소형 · 2.98 MB",
-    "normal": "보통 · 4.39 MB (기본값)",
-    "large": "대형 · 9.40 MB",
-    "help": "모든 프로필의 메인 OCR과 오버레이 OCR에서 공유됩니다. 모든 모델 크기가 GSM에 포함되어 있으며 오프라인으로 작동합니다. 모델 가중치는 비상업적 용도입니다.",
-    "preparing": "VOCR 모델 확인 중…",
-    "active": "선택한 모델: {model}. 다음 스캔에 사용할 준비가 되었습니다.",
-    "unavailable": "VOCR이 준비되지 않았습니다. 포함된 모델 파일이 누락되었거나 손상되었다면 GSM을 다시 설치하거나 업데이트하세요.",
-    "error": "모델 설정: {error}",
-    "refresh": "다시 시도"
-  },
   "basicEngines": {
     "screenai": "Screen AI (기본값)",
     "glens": "Google Lens (온라인, 고정확도)",
     "oneocr": "OneOCR",
     "meikiocr": "MeikiOCR",
-    "mida_vocr": "Mida+VOCR"
+    "mida_vocr": "MIDA + VOCR (일본어, 빠름)"
   },
   "basicEngineHints": {
     "screenai": "PC에서 오프라인으로 실행됩니다. 대부분의 게임에 빠르고 안정적인 기본 엔진입니다.",
     "glens": "더 높은 정확도를 위해 텍스트를 온라인으로 전송합니다. 인터넷 연결이 필요합니다.",
     "oneocr": "빠른 오프라인 Windows OCR입니다. 깔끔한 표준 글꼴에서 가장 잘 작동합니다.",
     "meikiocr": "일본어 게임용으로 제작된 빠른 오프라인 OCR입니다.",
-    "mida_vocr": "가로쓰기 일본어 대사에 뛰어난 오프라인 OCR입니다. 처음 사용할 때 자동으로 다운로드됩니다."
+    "mida_vocr": "일본어 텍스트를 위한 빠른 오프라인 OCR입니다. 처음 사용할 때 자동으로 다운로드됩니다."
   },
   "pipeline": {
-    "midaHint": "처음 사용할 때 MIDA 감지기를 다운로드합니다. VOCR6-L이 로컬에서 가로쓰기 일본어 텍스트를 읽습니다.",
+    "midaHint": "처음 사용할 때 MIDA 감지기를 다운로드합니다. VOCR이 로컬에서 일본어 텍스트를 읽습니다.",
     "portableOneOcrHint": "캡처 도구(Snipping Tool)에서 가져온 OneOCR 모델 파일을 {path}에 배치하세요.",
     "portableOneOcrGuide": "모델 가져오기 안내",
     "vocrDetectorHint": "인식 없이 텍스트 줄만 찾습니다. Google Lens 또는 다른 메인 OCR과 함께 사용하세요. 빈 장면에서는 인식을 건너뜁니다.",
-    "vitaOcrHint": "일본어 가로쓰기 대사용 실험적 로컬 OCR입니다. 최상의 결과를 위해 대사 영역을 타이트하게 지정하세요.",
     "title": "인식 파이프라인",
     "twoPassFlow": "2패스 흐름:",
     "singlePassFlow": "1패스 흐름:",
@@ -453,10 +440,8 @@
     "oneocr": "OneOCR",
     "screenai": "ScreenAI OCR",
     "meikiocr": "Meiki OCR",
-    "vitaocr": "VOCR (일본어 전용, 실험적)",
-    "mida_vocr": "MIDA + VOCR6-L (가로쓰기 일본어)",
-    "mida_detector": "MIDA 가로줄 감지기",
-    "vocr_detector": "VOCR 줄 감지기 (실험적)",
+    "mida_vocr": "MIDA + VOCR (일본어, 빠름)",
+    "mida_detector": "MIDA 줄 감지기",
     "gvision": "Google Vision (서비스 계정 키 필요)",
     "alivetext": "Apple Live Text",
     "meiki_text_detector": "Meiki 텍스트 감지기"

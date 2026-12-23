@@ -16,6 +16,7 @@
 		unblurTLTimer$,
 		showMenuButton$,
 		showExpiredIcon$,
+		migakuIntegration$,
 		showScreenshotButton$,
 		showAudioButton$,
 		showTrimVideoButton$,
@@ -35,6 +36,7 @@
 		unblurTLTimer: unblurTLTimer$,
 		showMenuButton: showMenuButton$,
 		showExpiredIcon: showExpiredIcon$,
+		migakuIntegration: migakuIntegration$,
 		showScreenshotButton: showScreenshotButton$,
 		showAudioButton: showAudioButton$,
 		showTrimVideoButton: showTrimVideoButton$,
@@ -57,6 +59,7 @@
 <script lang="ts">
 	import {
 		mdiCreationOutline,
+		mdiFolderMultipleImage,
 		mdiTrophy,
 	} from '@mdi/js';
 	import { createEventDispatcher, onDestroy, onMount, tick } from 'svelte';
@@ -114,6 +117,7 @@
 		saveClip: { lineId: string };
 		deleteClip: { lineId: string };
 		openClipFolder: { lineId: string };
+		migakuMedia: { lineId: string };
 		miningStart: MiningStartDetail;
 		miningToggle: { id: string; checked: boolean; shiftKey: boolean };
 		miningClick: MiningClickDetail;
@@ -408,6 +412,11 @@
 	function handleSaveClip() {
 		closeActionsMenu();
 		dispatch('saveClip', { lineId: line.id });
+	}
+
+	function handleMigakuMedia() {
+		closeActionsMenu();
+		dispatch('migakuMedia', { lineId: line.id });
 	}
 
 	function handleOpenClipFolder() {
@@ -781,6 +790,12 @@
 								/>
 								<span>{audioButtonTitle}</span>
 							</button>
+							{#if $lineSettings.migakuIntegration}
+								<button on:click={handleMigakuMedia}>
+									<Icon path={mdiFolderMultipleImage} width="16px" height="16px" />
+									<span>Send media to Migaku</span>
+								</button>
+							{/if}
 						{/if}
 						<button on:click={() => handleAction(line.id, 'TL')} title="Translate">
 							<span aria-hidden="true">🌐</span>

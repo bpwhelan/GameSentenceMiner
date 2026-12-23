@@ -900,11 +900,13 @@ fn default_local_engine() -> &'static str {
 }
 
 fn overlay_engine(config: &Value) -> &str {
-    let selected = config["settings"]["engine_v2"].as_str().unwrap_or(default_local_engine());
-    if !cfg!(windows) && selected == "lens" {
-        "meikiocr"
-    } else {
-        selected
+    match config["settings"]["engine_v2"]
+        .as_str()
+        .unwrap_or(default_local_engine())
+    {
+        "vitaocr" => "mida_vocr",
+        "lens" | "vocr_lens" => default_local_engine(),
+        selected => selected,
     }
 }
 
@@ -2304,6 +2306,26 @@ mod tests {
         assert_eq!(
             state.config["settings"]["monitor_to_capture_bounds"],
             next_bounds
+        );
+    }
+
+    #[test]
+    fn overlay_engine_migrates_retired_engines() {
+        assert_eq!(
+            overlay_engine(&json!({"settings": {"engine_v2": "vitaocr"}})),
+            "mida_vocr"
+        );
+        assert_eq!(
+            overlay_engine(&json!({"settings": {"engine_v2": "lens"}})),
+            default_local_engine()
+        );
+        assert_eq!(
+            overlay_engine(&json!({"settings": {"engine_v2": "vocr_lens"}})),
+            default_local_engine()
+        );
+        assert_eq!(
+            overlay_engine(&json!({"settings": {"engine_v2": "mida_vocr"}})),
+            "mida_vocr"
         );
     }
 }

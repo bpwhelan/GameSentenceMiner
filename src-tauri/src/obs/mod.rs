@@ -12,7 +12,7 @@ pub(crate) mod game_audio;
 mod config;
 mod outputs;
 mod policy;
-mod process;
+pub(crate) mod process;
 mod remote;
 pub(crate) mod game_pause;
 mod runtime;

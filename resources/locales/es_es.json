@@ -920,7 +920,7 @@
           },
           "overlay_engine": {
             "label": "Motor de Superposición:",
-            "tooltip": "Seleccione el motor OCR para la superposición. Si usa lens y está en Windows, usará OneOCR para optimizar el escaneo."
+            "tooltip": "Seleccione el motor OCR para la superposición."
           },
           "periodic": {
             "label": "Captura Periódica:",

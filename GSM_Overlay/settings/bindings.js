@@ -87,6 +87,7 @@ const VALID_LIVE_STATS_POSITION_MODES = new Set(["active-window", "overlay"]);
 const VALID_LIVE_STATS_ANCHORS = new Set(["top-left", "top-right", "bottom-left", "bottom-right"]);
 const VALID_VN_GUIDE_ANCHORS = new Set(["top-left", "top-right", "bottom-left", "bottom-right", "custom"]);
 const VALID_FURIGANA_WORD_FILTERS = new Set(["all", "not-known", "new-and-due", "new", "highlighted"]);
+const VALID_OVERLAY_ENGINES = new Set(["oneocr", "meikiocr", "screenai", "mida_vocr"]);
 const LIVE_STATS_FIELD_DEFINITIONS = [
   { key: "chars_per_hour", controlId: "liveStatsFieldCharsPerHour" },
   { key: "total_characters", controlId: "liveStatsFieldTotalCharacters" },
@@ -236,6 +237,18 @@ function normalizeFuriganaWordFilterValue(value) {
     .trim()
     .toLowerCase();
   return VALID_FURIGANA_WORD_FILTERS.has(normalized) ? normalized : "all";
+}
+
+function normalizeOverlayEngineValue(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (normalized === "vitaocr") return "mida_vocr";
+  if (VALID_OVERLAY_ENGINES.has(normalized)) return normalized;
+  const fallback = String(overlaySettingDefaults?.engine_v2 || "")
+    .trim()
+    .toLowerCase();
+  return VALID_OVERLAY_ENGINES.has(fallback) ? fallback : "oneocr";
 }
 
 function normalizeLiveStatsFieldsValue(value = {}) {
@@ -737,8 +750,8 @@ const SETTING_BINDING_DEFINITIONS = [
   createCheckboxBinding("reuse_ocr_positions", "#reuse_ocr_positions"),
   createCheckboxBinding("use_overlay_area_config", "#use_overlay_area_config"),
   createSelectBinding("engine_v2", "#engine_v2", {
+    normalize: normalizeOverlayEngineValue,
     afterApply: () => {
-      window.GSMVitaModelSettings?.sync();
       window.GSMMeikiModelSettings?.sync();
     },
   }),

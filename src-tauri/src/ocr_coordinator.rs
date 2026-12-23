@@ -286,32 +286,43 @@ fn normalize_ocr_config(config: &mut Value) {
         obj.remove("obs_capture_preprocess");
         obj.insert("preprocessImages".into(), json!(enabled));
     }
-    for (key, fallback) in [
-        ("ocr1", "screenai"),
-        ("ocr2", "screenai"),
-        ("ocr1_advanced", "screenai"),
-        ("ocr2_advanced", "screenai"),
-        ("menuAreaOcrEngine", "main"),
+    if config["basicOcrEngine"]
+        .as_str()
+        .is_some_and(|engine| engine.trim().eq_ignore_ascii_case("vitaocr"))
+    {
+        config["basicOcrEngine"] = json!("mida_vocr");
+    }
+    for (key, fallback, vocr_detector_replacement) in [
+        ("ocr1", "screenai", "mida_detector"),
+        ("ocr2", "screenai", "mida_vocr"),
+        ("ocr1_advanced", "screenai", "mida_detector"),
+        ("ocr2_advanced", "screenai", "mida_vocr"),
+        ("menuAreaOcrEngine", "main", "main"),
     ] {
-        if config[key].as_str().is_some_and(|engine| {
-            matches!(
-                engine.trim().to_ascii_lowercase().as_str(),
+        if let Some(engine) = config[key].as_str() {
+            let normalized = engine.trim().to_ascii_lowercase();
+            let replacement = match normalized.as_str() {
+                "vitaocr" => Some(if key == "menuAreaOcrEngine" { "main" } else { "mida_vocr" }),
+                "vocr_detector" => Some(vocr_detector_replacement),
                 "mlkitocr"
-                    | "local_llm_ocr"
-                    | "gemini"
-                    | "ocrspace"
-                    | "azure"
-                    | "easyocr"
-                    | "rapidocr"
-                    | "groq"
-                    | "paddleocr"
-                    | "paddle_text_detector"
-                    | "opencv_east_text_detector"
-                    | "mangaocr"
-                    | "mangaocrs"
-            )
-        }) {
-            config[key] = json!(fallback);
+                | "local_llm_ocr"
+                | "gemini"
+                | "ocrspace"
+                | "azure"
+                | "easyocr"
+                | "rapidocr"
+                | "groq"
+                | "paddleocr"
+                | "paddle_text_detector"
+                | "opencv_east_text_detector"
+                | "mangaocr"
+                | "mangaocrs"
+                | "vocr_lens" => Some(fallback),
+                _ => None,
+            };
+            if let Some(next) = replacement {
+                config[key] = json!(next);
+            }
         }
     }
 }
@@ -628,6 +639,9 @@ const BASIC_OCR_ENGINES: &[&str] = &["screenai", "glens", "oneocr", "meikiocr", 
 fn resolve_basic_main_ocr(settings: &Value) -> &'static str {
     if let Some(engine) = settings.get("basicOcrEngine").and_then(Value::as_str) {
         let normalized = engine.trim().to_ascii_lowercase();
+        if normalized == "vitaocr" {
+            return "mida_vocr";
+        }
         for &candidate in BASIC_OCR_ENGINES {
             if candidate == normalized {
                 return candidate;
@@ -1384,7 +1398,7 @@ fn scan_scene_engine_candidates(config: &Value, oneocr_available: bool) -> Vec<&
             let releasable = match engine {
                 "oneocr" => Some("oneocr"),
                 "meikiocr" => Some("meikiocr"),
-                "vitaocr" => Some("vitaocr"),
+                "vitaocr" | "mida_vocr" => Some("mida_vocr"),
                 _ => None,
             };
             if let Some(name) = releasable {
@@ -1912,6 +1926,22 @@ mod tests {
         assert_eq!(config["ocr1_advanced"], "oneocr");
         assert_eq!(config["ocr2_advanced"], "screenai");
         assert_eq!(config["menuAreaOcrEngine"], "main");
+
+        let mut vocr = json!({
+            "basicOcrEngine": "vitaocr",
+            "ocr1": "vocr_detector",
+            "ocr2": "vitaocr",
+            "ocr1_advanced": "vitaocr",
+            "ocr2_advanced": "vocr_detector",
+            "menuAreaOcrEngine": "vitaocr",
+        });
+        normalize_ocr_config(&mut vocr);
+        assert_eq!(vocr["basicOcrEngine"], "mida_vocr");
+        assert_eq!(vocr["ocr1"], "mida_detector");
+        assert_eq!(vocr["ocr2"], "mida_vocr");
+        assert_eq!(vocr["ocr1_advanced"], "mida_vocr");
+        assert_eq!(vocr["ocr2_advanced"], "mida_vocr");
+        assert_eq!(vocr["menuAreaOcrEngine"], "main");
     }
 
     #[test]
@@ -2052,6 +2082,12 @@ mod tests {
         assert_eq!(
             scan_scene_engine_candidates(&meiki, true),
             vec!["meikiocr", "oneocr", "screenai"]
+        );
+
+        let mida = json!({ "ocr1": "mida_detector", "ocr2": "mida_vocr" });
+        assert_eq!(
+            scan_scene_engine_candidates(&mida, true),
+            vec!["mida_vocr", "oneocr", "screenai"]
         );
 
         let cloud_with_oneocr = json!({ "ocr1": "oneocr", "ocr2": "glens" });

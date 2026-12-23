@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "显示在 OCR 选项卡捕获区域中识别到的文本。关闭此项可扫描更多文本。悬浮窗 OCR 区域仍会限制文本可显示的范围。",
       "overlayScanEngine": "悬浮窗扫描引擎",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR（仅限日语，实验性）",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR（横排日语）",
-      "vocrLineDetectorGoogleLens": "VOCR 文本行检测器 → Google Lens",
-      "vocrModelSize": "VOCR 模型大小",
-      "small082Mb": "小模型 · 0.82 MB",
-      "normal119MbDefault": "标准模型 · 1.19 MB（默认）",
-      "large248Mb": "大模型 · 2.48 MB",
-      "sharedByMainAndOverlayOcrAcrossAll": "由所有配置文件的主 OCR 与悬浮窗 OCR 共享。需要时仅下载一次，下次扫描即生效。",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR 会在首次使用时自动下载运行时和模型，无需构建工具。模型权重仅限非商业用途。",
+      "midaVocrJapaneseFast": "MIDA + VOCR（日语，快速）",
       "meikiocrDetectorModel": "MeikiOCR 检测器模型",
       "small320192Faster": "小模型 · 320×192（更快）",
       "large960544Default": "大模型 · 960×544（默认）",
       "smallScansFasterButMayMissSmallTex": "小模型扫描更快，但可能漏掉较小的文字。识别模型完全相同。由所有配置文件的主 OCR 与悬浮窗 OCR 共享，下次扫描即生效。",
-      "findsTextLinesLocallyWithThe52KbVo": "先在本地使用 52 KB 的 VOCR 检测器查找文本行，再将这些区域发送给 Google Lens。空画面会跳过 Lens。若检测器无法运行，则回退使用 GRAD。",
       "monitorToCapture": "捕获显示器",
       "monitor1": "显示器 1",
       "overlayOcrCaptureScale": "悬浮窗 OCR 捕获缩放 (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "正在下载并校验模型…",
       "unavailable": "MeikiOCR 不可用。请检查后端与本地安装状态。"
-    },
-    "vita": {
-      "busy": "正在下载并校验 VOCR 运行时和模型…",
-      "autoSetup": "VOCR 将自动下载运行时和模型。首次配置需要联网。"
     }
   },
   "settingsWindow": {

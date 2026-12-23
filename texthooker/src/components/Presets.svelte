@@ -71,6 +71,7 @@
 		showAudioButton$,
 		showMenuButton$,
 		showExpiredIcon$,
+		migakuIntegration$,
 	} from '../stores/stores';
 	import type { DialogResult, SettingPreset, Settings } from '../types';
 	import { dummyFn } from '../util';
@@ -135,6 +136,7 @@
 			showAudioButton$: $showAudioButton$,
 			showMenuButton$: $showMenuButton$,
 			showExpiredIcon$: $showExpiredIcon$,
+			migakuIntegration$: $migakuIntegration$,
 			trimAudioWithVAD$: $trimAudioWithVAD$,
 			showTrimVideoButton$: $showTrimVideoButton$,
 			showSaveClipButton$: $showSaveClipButton$,
@@ -215,6 +217,7 @@
 		showAudioButton$.next(preset.settings.showAudioButton$ ?? defaultSettings.showAudioButton$);
 		showMenuButton$.next(preset.settings.showMenuButton$ ?? defaultSettings.showMenuButton$);
 		showExpiredIcon$.next(preset.settings.showExpiredIcon$ ?? defaultSettings.showExpiredIcon$);
+		migakuIntegration$.next(preset.settings.migakuIntegration$ ?? defaultSettings.migakuIntegration$);
 		trimAudioWithVAD$.next(preset.settings.trimAudioWithVAD$ ?? defaultSettings.trimAudioWithVAD$);
 		showTrimVideoButton$.next(preset.settings.showTrimVideoButton$ ?? defaultSettings.showTrimVideoButton$);
 		showSaveClipButton$.next(preset.settings.showSaveClipButton$ ?? defaultSettings.showSaveClipButton$);

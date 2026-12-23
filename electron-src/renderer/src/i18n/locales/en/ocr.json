@@ -101,38 +101,25 @@
     "error": "Model settings: {error}",
     "refresh": "Retry"
   },
-  "vitaModel": {
-    "label": "VOCR model size",
-    "small": "Small · 2.98 MB",
-    "normal": "Normal · 4.39 MB (default)",
-    "large": "Large · 9.40 MB",
-    "help": "Shared by main and overlay OCR across all profiles. All model sizes are included with GSM and work offline. Model weights are for non-commercial use.",
-    "preparing": "Checking VOCR model…",
-    "active": "Selected model: {model}. Ready for the next scan.",
-    "unavailable": "VOCR is not ready. If the bundled model files are missing or damaged, reinstall or update GSM.",
-    "error": "Model settings: {error}",
-    "refresh": "Retry"
-  },
   "basicEngines": {
     "screenai": "Screen AI (Default)",
     "glens": "Google Lens (Online, Accurate)",
     "oneocr": "OneOCR",
     "meikiocr": "MeikiOCR",
-    "mida_vocr": "Mida+VOCR"
+    "mida_vocr": "MIDA + VOCR (Japanese, Fast)"
   },
   "basicEngineHints": {
     "screenai": "Runs offline on your PC. Fast, reliable default for most games.",
     "glens": "Sends text online for higher accuracy. Requires an internet connection.",
     "oneocr": "Fast offline Windows OCR. Works best on clean, standard fonts.",
     "meikiocr": "Fast offline OCR built for Japanese games.",
-    "mida_vocr": "Offline OCR great for horizontal Japanese dialogue. Downloads automatically on first use."
+    "mida_vocr": "Fast offline OCR for Japanese text. Downloads automatically on first use."
   },
   "pipeline": {
-    "midaHint": "Downloads the MIDA detector on first use. VOCR6-L reads horizontal Japanese text locally.",
+    "midaHint": "Downloads the MIDA detector on first use. VOCR reads Japanese text locally.",
     "portableOneOcrHint": "Place the OneOCR models from your copy of Snipping Tool in {path}.",
     "portableOneOcrGuide": "Model import instructions",
     "vocrDetectorHint": "Finds text lines without recognizing them. Pair with Google Lens or another Main OCR; empty scenes skip recognition.",
-    "vitaOcrHint": "Experimental local OCR for Japanese horizontal dialogue. Select a tight dialogue area for best results.",
     "title": "Engine Setup",
     "twoPassFlow": "Two-pass flow:",
     "singlePassFlow": "Single-pass flow:",
@@ -453,10 +440,8 @@
     "oneocr": "OneOCR",
     "screenai": "ScreenAI OCR",
     "meikiocr": "Meiki OCR",
-    "vitaocr": "VOCR (Japanese only, experimental)",
-    "mida_vocr": "MIDA + VOCR6-L (horizontal Japanese)",
-    "mida_detector": "MIDA horizontal line detector",
-    "vocr_detector": "VOCR Line Detector (experimental)",
+    "mida_vocr": "MIDA + VOCR (Japanese, Fast)",
+    "mida_detector": "MIDA Line Detector",
     "gvision": "Google Vision (service account key required)",
     "alivetext": "Apple Live Text",
     "meiki_text_detector": "Meiki Text Detector"

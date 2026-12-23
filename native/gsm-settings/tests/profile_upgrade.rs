@@ -257,3 +257,59 @@ fn retires_settings_and_merges_translation_flags_before_resolving_scenes() {
         false
     );
 }
+
+#[test]
+fn retires_removed_overlay_ocr_engines_across_profiles_and_scopes() {
+    use gsm_settings::mining_scopes;
+    let temp = tempdir().unwrap();
+    let paths = Paths {
+        active: temp.path().into(),
+        shared: temp.path().into(),
+        has_profile: true,
+    };
+    let file = temp.path().join("config.json");
+    let default_engine = if cfg!(windows) { "oneocr" } else { "meikiocr" };
+    let legacy = json!({
+        "current_profile": "Default",
+        "overlay": { "engine_v2": "vocr_lens" },
+        "configs": {
+            "Default": { "overlay": { "engine_v2": "vocr_lens" } },
+            "Vita": { "overlay": { "engine_v2": "vitaocr" } },
+            "Lens": { "overlay": { "engine_v2": "lens" } },
+            "Mida": { "overlay": { "engine_v2": "mida_vocr" } }
+        },
+        "profile_layers": {
+            "version": 1,
+            "global": { "overlay.engine_v2": "lens" },
+            "scenes": {
+                "Vita": { "parent": "Default", "overrides": { "overlay.engine_v2": "vitaocr" } }
+            }
+        }
+    });
+    fs::write(&file, legacy.to_string()).unwrap();
+    profile_config::prepare(&paths, temp.path(), "2026.12.0").unwrap();
+
+    let doc = read_object(&file).unwrap();
+    assert_eq!(doc["overlay"]["engine_v2"], default_engine);
+    assert_eq!(doc["configs"]["Default"]["overlay"]["engine_v2"], default_engine);
+    assert_eq!(doc["configs"]["Vita"]["overlay"]["engine_v2"], "mida_vocr");
+    assert_eq!(doc["configs"]["Lens"]["overlay"]["engine_v2"], default_engine);
+    assert_eq!(doc["configs"]["Mida"]["overlay"]["engine_v2"], "mida_vocr");
+    assert_eq!(doc["profile_layers"]["global"]["overlay.engine_v2"], default_engine);
+    assert_eq!(
+        doc["profile_layers"]["scenes"]["Vita"]["overrides"]["overlay.engine_v2"],
+        "mida_vocr"
+    );
+
+    let snapshot = mining_scopes::read(&file, &json!({})).unwrap();
+    let engine_field = snapshot["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == "overlay.engine_v2")
+        .unwrap();
+    assert_eq!(
+        engine_field["options"],
+        json!(["oneocr", "meikiocr", "screenai", "mida_vocr"])
+    );
+}

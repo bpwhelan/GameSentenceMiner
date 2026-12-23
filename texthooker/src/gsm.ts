@@ -1,4 +1,5 @@
 import type { LineItem, SavedClip, TextFeedHistoryCursor, TextFeedHistoryPage } from './types';
+import type { MigakuJobStatus } from './migaku';
 
 export function getGSMEndpoint(endpoint: string) {
 	if (window.location.port === '4173' || window.location.port === '5174') {
@@ -42,6 +43,55 @@ export async function trashSavedClips(clips: SavedClip[]) {
 	if (!response.ok || data.failed?.length) {
 		throw new Error(data.failed?.[0]?.error || data.error || `HTTP error: ${response.status}`);
 	}
+}
+
+async function parseMigakuResponse<T>(response: Response, fallback: string): Promise<T> {
+	const data = await response.json().catch(() => ({}));
+	if (!response.ok) {
+		const message = typeof data?.error === 'string' && data.error ? data.error : fallback;
+		throw new Error(message);
+	}
+	return data as T;
+}
+
+export async function startMigakuMediaJob(ids: string[], replace = true): Promise<MigakuJobStatus> {
+	const response = await fetch(getGSMEndpoint('/api/migaku/media'), {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ ids, replace }),
+	});
+	return parseMigakuResponse<MigakuJobStatus>(
+		response,
+		`Could not start Migaku media capture (HTTP ${response.status}).`,
+	);
+}
+
+export async function fetchMigakuMediaJob(jobId: string): Promise<MigakuJobStatus> {
+	const response = await fetch(getGSMEndpoint(`/api/migaku/media/${encodeURIComponent(jobId)}`), {
+		cache: 'no-store',
+	});
+	return parseMigakuResponse<MigakuJobStatus>(
+		response,
+		`Could not read Migaku media status (HTTP ${response.status}).`,
+	);
+}
+
+export async function cancelMigakuMediaJob(jobId: string): Promise<void> {
+	const response = await fetch(getGSMEndpoint(`/api/migaku/media/${encodeURIComponent(jobId)}/cancel`), {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: '{}',
+	});
+	await parseMigakuResponse(response, `Could not cancel Migaku media job (HTTP ${response.status}).`);
+}
+
+export async function openMigakuMediaFolder(jobId: string): Promise<void> {
+	const response = await fetch(getGSMEndpoint(`/api/migaku/media/${encodeURIComponent(jobId)}/open`), {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: '{}',
+	});
+	await parseMigakuResponse(response, `Could not open Migaku media folder (HTTP ${response.status}).`);
 }
 
 export function formatMegabytes(bytes: number) {

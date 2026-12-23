@@ -145,23 +145,13 @@
       "showTextFoundInTheOcrTabsCaptureAr": "Muestra el texto encontrado en las áreas de captura de la pestaña OCR. Desactívalo para escanear texto adicional. Las áreas de OCR de la superposición siguen limitando dónde puede aparecer el texto.",
       "overlayScanEngine": "Motor de escaneo de la superposición",
       "oneocr": "OneOCR",
-      "googleLens": "Google Lens",
       "meikiocr": "MeikiOCR",
       "screenai": "ScreenAI",
-      "vocrJapaneseOnlyExperimental": "VOCR (solo japonés, experimental)",
-      "midaVocrHorizontalJapanese": "MIDA + VOCR (japonés horizontal)",
-      "vocrLineDetectorGoogleLens": "Detector de líneas VOCR → Google Lens",
-      "vocrModelSize": "Tamaño del modelo VOCR",
-      "small082Mb": "Pequeño · 0.82 MB",
-      "normal119MbDefault": "Normal · 1.19 MB (predeterminado)",
-      "large248Mb": "Grande · 2.48 MB",
-      "sharedByMainAndOverlayOcrAcrossAll": "Compartido entre el OCR principal y el de la superposición en todos los perfiles. Se descarga una vez si hace falta y se aplica en el siguiente escaneo.",
-      "vocrDownloadsItsRuntimeAndModelAut": "VOCR descarga su entorno de ejecución y modelo automáticamente en el primer uso. No requiere herramientas de compilación. Los pesos del modelo son solo para uso no comercial.",
+      "midaVocrJapaneseFast": "MIDA + VOCR (japonés, rápido)",
       "meikiocrDetectorModel": "Modelo detector de MeikiOCR",
       "small320192Faster": "Pequeño · 320×192 (más rápido)",
       "large960544Default": "Grande · 960×544 (predeterminado)",
       "smallScansFasterButMayMissSmallTex": "El modelo pequeño escanea más rápido pero puede pasar por alto texto pequeño. Los modelos de reconocimiento son los mismos. Se comparte entre el OCR principal y el de la superposición en todos los perfiles; se aplica en el siguiente escaneo.",
-      "findsTextLinesLocallyWithThe52KbVo": "Encuentra líneas de texto localmente con el detector VOCR de 52 KB y luego envía esas áreas a Google Lens. Las escenas vacías omiten Lens. GRAD actúa como respaldo si el detector no puede ejecutarse.",
       "monitorToCapture": "Monitor a capturar",
       "monitor1": "Monitor 1",
       "overlayOcrCaptureScale": "Escala de captura de OCR de la superposición (%)",
@@ -1126,10 +1116,6 @@
     "meiki": {
       "busy": "Descargando y verificando el modelo…",
       "unavailable": "MeikiOCR no está disponible. Comprueba el motor y la instalación local."
-    },
-    "vita": {
-      "busy": "Descargando y verificando el entorno de ejecución y modelo de VOCR…",
-      "autoSetup": "VOCR descargará su entorno de ejecución y modelo automáticamente. Se necesita conexión a internet para la primera configuración."
     }
   },
   "settingsWindow": {

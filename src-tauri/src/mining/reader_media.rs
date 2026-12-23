@@ -82,7 +82,7 @@ impl Exports {
 pub(crate) struct Selection {
     pub(super) line: GameLine,
     pub(super) next: Option<f64>,
-    saved: Option<(PathBuf, f64)>,
+    pub(super) saved: Option<(PathBuf, f64)>,
 }
 
 pub(super) fn select(

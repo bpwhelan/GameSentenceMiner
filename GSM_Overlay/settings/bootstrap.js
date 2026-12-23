@@ -30,7 +30,6 @@ function refreshOverlaySettingsLocale() {
   window.GSMQuickActionsSettings?.refresh?.();
   if (typeof refreshSettingsFeaturesLocale === "function") refreshSettingsFeaturesLocale();
   if (typeof refreshSettingsInputsLocale === "function") refreshSettingsInputsLocale();
-  window.GSMVitaModelSettings?.refreshLocale?.();
   window.GSMMeikiModelSettings?.refreshLocale?.();
   window.GSMVnGuideSettings?.refreshLocale?.();
   window.GSMSettingsEnhancer?.refreshLocale?.();

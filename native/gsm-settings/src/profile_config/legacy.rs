@@ -66,6 +66,26 @@ fn remove_path(root: &mut Value, path: &str) {
     }
 }
 
+fn default_overlay_engine() -> &'static str {
+    if cfg!(windows) {
+        "oneocr"
+    } else {
+        "meikiocr"
+    }
+}
+
+fn migrate_overlay_engine(value: Option<&mut Value>) {
+    if let Some(value) = value {
+        if let Some(engine) = value.as_str() {
+            match engine.trim().to_ascii_lowercase().as_str() {
+                "vitaocr" => *value = json!("mida_vocr"),
+                "lens" | "vocr_lens" => *value = json!(default_overlay_engine()),
+                _ => {}
+            }
+        }
+    }
+}
+
 fn clear_encoder_placeholder(value: Option<&mut Value>) {
     if let Some(value) = value {
         if value.as_str().is_some_and(|s| s.trim().eq_ignore_ascii_case("custom ffmpeg settings")) {
@@ -109,6 +129,7 @@ pub(super) fn retire_mining_settings(doc: &mut Value) {
                         pins.insert(key.into(), json!(fallback));
                     }
                 }
+                migrate_overlay_engine(pins.get_mut("overlay.engine_v2"));
             }
         }
     }
@@ -119,6 +140,7 @@ pub(super) fn retire_mining_settings(doc: &mut Value) {
         for &key in RETIRED {
             shared.remove(key);
         }
+        migrate_overlay_engine(shared.get_mut("overlay.engine_v2"));
     }
     if let Some(profiles) = doc["configs"].as_object_mut() {
         for profile in profiles.values_mut() {
@@ -127,6 +149,7 @@ pub(super) fn retire_mining_settings(doc: &mut Value) {
                     clear_encoder_placeholder(audio.get_mut(key));
                 }
             }
+            migrate_overlay_engine(profile.pointer_mut("/overlay/engine_v2"));
             if profile["ai"]["add_to_anki"] == true {
                 profile["ai"]["enabled"] = json!(true);
             }
@@ -135,6 +158,7 @@ pub(super) fn retire_mining_settings(doc: &mut Value) {
             }
         }
     }
+    migrate_overlay_engine(doc.pointer_mut("/overlay/engine_v2"));
     for &key in RETIRED {
         remove_path(doc, key);
     }

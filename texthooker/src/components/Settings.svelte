@@ -87,6 +87,7 @@
 		trimVideoWithVAD$,
 		showMenuButton$,
 		showExpiredIcon$,
+		migakuIntegration$,
 		unblurTLTimer$,
 		settingsOpen$,
 	} from '../stores/stores';
@@ -1194,6 +1195,25 @@
 			<input type="checkbox" class="checkbox checkbox-primary ml-2 col-span-2" bind:checked={$trimAudioWithVAD$} />
 			<span class="label-text col-span-2">Trim Video With VAD</span>
 			<input type="checkbox" class="checkbox checkbox-primary ml-2 col-span-2" bind:checked={$trimVideoWithVAD$} />
+		</div>
+
+		<div class="col-span-4 mt-2 mb-1">
+			<h3 class="font-semibold text-base tracking-wide">Migaku</h3>
+		</div>
+		<div class="col-span-4 grid grid-cols-4 gap-x-2 gap-y-1 mb-2">
+			<label
+				class="label-text col-span-2"
+				for="migaku-integration"
+				title="Capture screenshot and voiced sentence audio when you click Migaku's Send to Card Creator button, and show manual Send to Migaku actions. On Windows, auto-paste briefly uses the clipboard and automatically restores your previous clipboard afterward."
+			>
+				Migaku Card Creator integration
+			</label>
+			<input
+				id="migaku-integration"
+				type="checkbox"
+				class="checkbox checkbox-primary ml-2 col-span-2"
+				bind:checked={$migakuIntegration$}
+			/>
 		</div>
 
 		<div class="col-span-4 mt-6 mb-2 flex items-center gap-2">

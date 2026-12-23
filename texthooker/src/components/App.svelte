@@ -78,6 +78,8 @@
 		trimAudioWithVAD$,
 		trimVideoWithVAD$,
 		texthookerAudioEvents$,
+		migakuIntegration$,
+		migakuPromptDismissed$,
 	} from '../stores/stores';
 	import {
 		type LineItem,
@@ -120,10 +122,27 @@
 	import SocketConnector from './SocketConnector.svelte';
 	import Spinner from './Spinner.svelte';
 	import Stats from './Stats.svelte';
-	import { describeSavedClips, fetchSavedClips, fetchTextFeedHistory, getGSMEndpoint, trashSavedClips } from '../gsm';
+	import {
+		cancelMigakuMediaJob,
+		describeSavedClips,
+		fetchMigakuMediaJob,
+		fetchSavedClips,
+		fetchTextFeedHistory,
+		getGSMEndpoint,
+		openMigakuMediaFolder,
+		startMigakuMediaJob,
+		trashSavedClips,
+	} from '../gsm';
 	import {
 		selectMiningRange, miningSelectionChanges, type MiningUpdate, type MiningStartDetail, type MiningClickDetail,
 	} from '../mining-selection';
+	import {
+		findMigakuTargetLineIds,
+		isMigakuJobActive,
+		isMigakuSendClick,
+		observeMigakuExtension,
+		type MigakuJobStatus,
+	} from '../migaku';
 
 	let miningSelectedIds = new Set<string>();
 	let miningAnchor = '';
@@ -378,6 +397,252 @@
 	const AUDIO_PLAY_START_GUARD_MS = 350;
 	const TIMER_PAUSE_CLARIFICATION_KEY = 'gsm-texthooker-timer-pause-clarification-shown';
 
+	let migakuStatus:
+		| {
+				message: string;
+				tone: 'info' | 'success' | 'error';
+				jobId?: string;
+				active: boolean;
+				folderReady: boolean;
+		  }
+		| undefined;
+	let migakuRunToken = 0;
+	let migakuDismissTimer: number | undefined;
+	let migakuListenerAttachedWindow = false;
+	let migakuListenerPipWindow: Window | undefined;
+	let migakuExtensionDetected = false;
+	let migakuPromptDeferred = false;
+	let stopMigakuObserver: (() => void) | undefined;
+
+	function syncMigakuDetectionObserver(enabled: boolean, dismissed: boolean, deferred: boolean, detected: boolean) {
+		if (enabled || dismissed || deferred || detected) {
+			stopMigakuObserver?.();
+			stopMigakuObserver = undefined;
+			return;
+		}
+		if (!stopMigakuObserver && typeof document !== 'undefined') {
+			stopMigakuObserver = observeMigakuExtension(document, () => {
+				migakuExtensionDetected = true;
+				stopMigakuObserver = undefined;
+			});
+		}
+	}
+
+	function enableMigakuFromPrompt() {
+		$migakuIntegration$ = true;
+		setMigakuNotice(
+			'Migaku Card Creator integration enabled. Click Migaku’s Send button to attach game media.',
+			'success',
+			{ dismissMs: 5000 },
+		);
+	}
+
+	function deferMigakuPrompt() {
+		migakuPromptDeferred = true;
+	}
+
+	function neverAskMigakuPrompt() {
+		$migakuPromptDismissed$ = true;
+	}
+
+	function clearMigakuDismissTimer() {
+		if (migakuDismissTimer !== undefined) {
+			window.clearTimeout(migakuDismissTimer);
+			migakuDismissTimer = undefined;
+		}
+	}
+
+	function dismissMigakuStatus() {
+		clearMigakuDismissTimer();
+		migakuStatus = undefined;
+	}
+
+	function setMigakuNotice(
+		message: string,
+		tone: 'info' | 'success' | 'error',
+		options?: { jobId?: string; active?: boolean; folderReady?: boolean; dismissMs?: number },
+	) {
+		clearMigakuDismissTimer();
+		migakuStatus = {
+			message,
+			tone,
+			jobId: options?.jobId,
+			active: options?.active ?? false,
+			folderReady: options?.folderReady ?? false,
+		};
+		if (options?.dismissMs && options.dismissMs > 0) {
+			migakuDismissTimer = window.setTimeout(() => {
+				migakuStatus = undefined;
+				migakuDismissTimer = undefined;
+			}, options.dismissMs);
+		}
+	}
+
+	function isMigakuCapturable(id: string) {
+		if (clipByLine.has(id)) return true;
+		const line = $lineData$.find((entry) => entry.id === id);
+		if (!line) return false;
+		return line.gsmStatus === 'active' || (!line.gsmStatus && $lineIDs$.includes(id));
+	}
+
+	function syncMigakuListeners(enabled: boolean, activePip: Window | undefined) {
+		if (enabled && !migakuListenerAttachedWindow) {
+			window.addEventListener('click', handleMigakuWindowClick, true);
+			migakuListenerAttachedWindow = true;
+		} else if (!enabled && migakuListenerAttachedWindow) {
+			window.removeEventListener('click', handleMigakuWindowClick, true);
+			migakuListenerAttachedWindow = false;
+		}
+
+		if (migakuListenerPipWindow && (!enabled || migakuListenerPipWindow !== activePip)) {
+			migakuListenerPipWindow.removeEventListener('click', handleMigakuWindowClick, true);
+			migakuListenerPipWindow = undefined;
+		}
+		if (enabled && activePip && migakuListenerPipWindow !== activePip) {
+			activePip.addEventListener('click', handleMigakuWindowClick, true);
+			migakuListenerPipWindow = activePip;
+		}
+
+		if (!enabled && migakuStatus) {
+			if (migakuStatus.active && migakuStatus.jobId) {
+				void cancelMigakuMediaJob(migakuStatus.jobId).catch(() => {});
+			}
+			migakuRunToken += 1;
+			dismissMigakuStatus();
+		}
+	}
+
+	function handleMigakuWindowClick(event: MouseEvent) {
+		if (!$migakuIntegration$ || !isMigakuSendClick(event)) return;
+		const view = event.currentTarget === pipWindow && pipWindow ? pipWindow : window;
+		const root = view === pipWindow ? pipContainer : lineContainer;
+		const { ids, ambiguous } = findMigakuTargetLineIds(
+			root,
+			miningSelectedIds,
+			miningOrder(),
+			view.getSelection?.(),
+		);
+		if (ambiguous) {
+			setMigakuNotice(
+				'Multiple highlighted lines matched. Use a line’s menu to send media to Migaku.',
+				'error',
+				{ dismissMs: 8000 },
+			);
+			return;
+		}
+		if (!ids.length) {
+			setMigakuNotice(
+				'Could not identify the looked-up line. Use a line’s menu to send media to Migaku.',
+				'error',
+				{ dismissMs: 8000 },
+			);
+			return;
+		}
+		const capturable = ids.filter(isMigakuCapturable);
+		if (!capturable.length) {
+			setMigakuNotice('This line is outside the replay buffer and has no saved clip.', 'error', {
+				dismissMs: 8000,
+			});
+			return;
+		}
+		void runMigakuMedia(capturable);
+	}
+
+	async function runMigakuMedia(ids: string[]) {
+		const capturable = ids.filter(isMigakuCapturable);
+		if (!capturable.length) {
+			setMigakuNotice('Selected line is outside the replay buffer and has no saved clip.', 'error', {
+				dismissMs: 8000,
+			});
+			return;
+		}
+		const token = ++migakuRunToken;
+		setMigakuNotice('Requesting media for Migaku Card Creator…', 'info', { active: true });
+		try {
+			let job: MigakuJobStatus = await startMigakuMediaJob(capturable, true);
+			if (token !== migakuRunToken) return;
+			applyMigakuJobStatus(job);
+			const deadline = Date.now() + 100_000;
+			while (isMigakuJobActive(job.state) && Date.now() < deadline) {
+				await new Promise((resolve) => window.setTimeout(resolve, 500));
+				if (token !== migakuRunToken) return;
+				job = await fetchMigakuMediaJob(job.job_id);
+				if (token !== migakuRunToken) return;
+				applyMigakuJobStatus(job);
+			}
+			if (isMigakuJobActive(job.state) && token === migakuRunToken) {
+				setMigakuNotice('Migaku media request timed out.', 'error', {
+					jobId: job.job_id,
+					folderReady: Boolean(job.folder_ready),
+					dismissMs: 10_000,
+				});
+			}
+		} catch (error) {
+			if (token !== migakuRunToken) return;
+			setMigakuNotice(getErrorMessage(error), 'error', { dismissMs: 8000 });
+		}
+	}
+
+	function applyMigakuJobStatus(job: MigakuJobStatus) {
+		const active = isMigakuJobActive(job.state);
+		const folderReady = Boolean(job.folder_ready);
+		if (active) {
+			setMigakuNotice(job.message, 'info', { jobId: job.job_id, active: true, folderReady });
+		} else if (job.state === 'delivered') {
+			setMigakuNotice(job.message, 'success', {
+				jobId: job.job_id,
+				folderReady,
+				dismissMs: 6000,
+			});
+		} else if (job.state === 'manual_ready') {
+			setMigakuNotice(job.message, 'info', {
+				jobId: job.job_id,
+				folderReady,
+				dismissMs: 15_000,
+			});
+		} else if (job.state === 'cancelled') {
+			setMigakuNotice(job.message, 'info', { jobId: job.job_id, dismissMs: 3000 });
+		} else {
+			setMigakuNotice(job.message, 'error', {
+				jobId: job.job_id,
+				folderReady,
+				dismissMs: 10_000,
+			});
+		}
+	}
+
+	async function handleCancelMigakuJob() {
+		const jobId = migakuStatus?.jobId;
+		migakuRunToken += 1;
+		if (!jobId) {
+			dismissMigakuStatus();
+			return;
+		}
+		try {
+			await cancelMigakuMediaJob(jobId);
+			setMigakuNotice('Migaku media request cancelled.', 'info', { dismissMs: 3000 });
+		} catch (error) {
+			setMigakuNotice(getErrorMessage(error), 'error', { dismissMs: 6000 });
+		}
+	}
+
+	async function handleOpenMigakuFolder() {
+		const jobId = migakuStatus?.jobId;
+		if (!jobId) return;
+		try {
+			await openMigakuMediaFolder(jobId);
+		} catch (error) {
+			setMigakuNotice(getErrorMessage(error), 'error', { dismissMs: 6000 });
+		}
+	}
+
+	function handleMigakuSelected() {
+		const ordered = miningOrder().filter((id) => miningSelectedIds.has(id));
+		if (ordered.length) {
+			void runMigakuMedia(ordered);
+		}
+	}
+
 	const cjkCharacters = /[\p{scx=Hira}\p{scx=Kana}\p{scx=Han}]/imu;
 	const initialLineData = lineData$.getValue();
 	const deduplicatedInitialLineData = deduplicateLineData(initialLineData);
@@ -604,6 +869,10 @@
 		applyCustomCSS(pipWindow.document, $customCSS$, $remoteCSS$);
 	}
 
+	$: syncMigakuListeners($migakuIntegration$, pipWindow);
+	$: syncMigakuDetectionObserver($migakuIntegration$, $migakuPromptDismissed$, migakuPromptDeferred, migakuExtensionDetected);
+	$: showMigakuPrompt = migakuExtensionDetected && !$migakuIntegration$ && !$migakuPromptDismissed$ && !migakuPromptDeferred;
+
 	onMount(() => {
 		syncNativeFeedVisibility();
 		window.addEventListener('gsm-native-visibilitychange', syncNativeFeedVisibility);
@@ -622,6 +891,10 @@
 			window.clearTimeout(searchTimer);
 			audioEventsSub?.unsubscribe();
 			finishMiningSelection(false);
+			syncMigakuListeners(false, undefined);
+			stopMigakuObserver?.();
+			stopMigakuObserver = undefined;
+			clearMigakuDismissTimer();
 			window.removeEventListener('focus', loadSavedClips);
 			if (audioElement) {
 				audioElement.pause();
@@ -863,7 +1136,10 @@
 			return;
 		}
 		if (event.target === searchInput) return;
-		if ($notesOpen$ || $dialogOpen$ || $settingsOpen$ || lineInEdit) {
+		if ($notesOpen$ || $dialogOpen$ || $settingsOpen$ || showMigakuPrompt || lineInEdit) {
+			if (showMigakuPrompt && event.key === 'Escape') {
+				deferMigakuPrompt();
+			}
 			return;
 		}
 
@@ -1949,7 +2225,7 @@
 </script>
 
 <svelte:window on:keyup={handleKeyPress} on:keydown={event => {
-	if (!clipsViewOpen && !$settingsOpen$ && !$dialogOpen$ && !$notesOpen$ &&
+	if (!clipsViewOpen && !$settingsOpen$ && !$dialogOpen$ && !$notesOpen$ && !showMigakuPrompt &&
 		(event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
 		event.preventDefault();
 		void toggleSearch(true);
@@ -1967,6 +2243,56 @@
 {/if}
 
 <DialogManager />
+
+{#if showMigakuPrompt}
+	<div
+		class="migaku-modal-backdrop"
+		lang="en"
+		translate="no"
+		data-migaku-ignore="true"
+		role="presentation"
+	>
+		<div
+			class="migaku-modal"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="migaku-modal-title"
+			aria-describedby="migaku-modal-desc"
+		>
+			<div class="migaku-modal-header">
+				<span class="migaku-modal-badge">Migaku detected</span>
+				<h2 id="migaku-modal-title" class="migaku-modal-title">Enable Migaku Card Creator integration?</h2>
+			</div>
+			<p id="migaku-modal-desc" class="migaku-modal-lead">
+				GSM can automatically capture game media when you mine from Text Feed with Migaku:
+			</p>
+			<ul class="migaku-modal-list">
+				<li>Captures the game screenshot and confirmed voice audio when you click Migaku’s <strong>Send</strong> button.</li>
+				<li>Automatically pastes media into Migaku Card Creator on Windows (with a manual folder fallback).</li>
+				<li>Adds manual <strong>Send to Migaku</strong> actions to each line menu and multi-line selection bar.</li>
+			</ul>
+			<p class="migaku-modal-note">
+				<strong>Clipboard note:</strong> Auto-paste on Windows briefly uses the clipboard to send media to Migaku, then automatically clears and restores your previous clipboard (text, images, or files).
+			</p>
+			<p class="migaku-modal-footnote">
+				You can turn this on or off anytime in Text Feed Settings under <strong>GSM Specific Settings → Migaku</strong>.
+			</p>
+			<div class="migaku-modal-actions">
+				<button type="button" class="migaku-modal-btn migaku-modal-btn-never" on:click={neverAskMigakuPrompt}>
+					Never ask
+				</button>
+				<div class="migaku-modal-actions-right">
+					<button type="button" class="migaku-modal-btn migaku-modal-btn-secondary" on:click={deferMigakuPrompt}>
+						Not now
+					</button>
+					<button type="button" class="migaku-modal-btn migaku-modal-btn-primary" on:click={enableMigakuFromPrompt}>
+						Turn on
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}
 
 <header class="fixed top-0 right-0 z-40 flex justify-end items-center px-2 py-1 bg-base-100" bind:this={settingsContainer}>
 	{#if !clipsViewOpen}
@@ -2200,6 +2526,7 @@
 				on:videoTrim={handleVideoTrim}
 				on:deleteClip={handleDeleteClip}
 				on:openClipFolder={handleOpenClipFolder}
+				on:migakuMedia={({ detail }) => void runMigakuMedia([detail.lineId])}
 				isClipSaved
 				clipSizeBytes={clipByLine.get(line.id)?.size_bytes}
 			/>
@@ -2242,6 +2569,7 @@
 					on:saveClip={handleSaveClip}
 					on:deleteClip={handleDeleteClip}
 					on:openClipFolder={handleOpenClipFolder}
+					on:migakuMedia={({ detail }) => void runMigakuMedia([detail.lineId])}
 					isSavingClip={savingClipIds.includes(line.id)}
 					isClipSaved={clipByLine.has(line.id)}
 					clipSizeBytes={clipByLine.get(line.id)?.size_bytes}
@@ -2254,6 +2582,28 @@
 </main>
 
 <div class="reader-footer">
+{#if $migakuIntegration$ && migakuStatus}
+	<aside
+		class="mining-toolbar migaku-toast"
+		class:migaku-toast-error={migakuStatus.tone === 'error'}
+		class:migaku-toast-success={migakuStatus.tone === 'success'}
+		lang="en"
+		translate="no"
+		data-migaku-ignore="true"
+		aria-label="Migaku media status"
+		aria-live="polite"
+	>
+		<span class="migaku-toast-message" role="status">{migakuStatus.message}</span>
+		{#if migakuStatus.active}
+			<button type="button" on:click={handleCancelMigakuJob}>Cancel</button>
+		{:else}
+			{#if migakuStatus.folderReady}
+				<button type="button" on:click={handleOpenMigakuFolder}>Open folder</button>
+			{/if}
+			<button type="button" aria-label="Dismiss Migaku status" on:click={dismissMigakuStatus}>✕</button>
+		{/if}
+	</aside>
+{/if}
 {#if miningSelectedIds.size || miningSaving || miningError}
 	<aside class="mining-toolbar" aria-label="Mining selection" aria-busy={miningSaving}>
 		<span class="mining-summary" role="status">
@@ -2264,6 +2614,9 @@
 			{/if}
 		</span>
 		{#if miningError}<span class="mining-error" role="alert">{miningError}</span><button type="button" on:click={saveMiningSelection}>Retry</button>{/if}
+		{#if $migakuIntegration$ && miningSelectedIds.size}
+			<button type="button" on:click={handleMigakuSelected}>Send to Migaku</button>
+		{/if}
 		<button type="button" class="mining-clear" title="Clear selection (Esc)" on:click={clearMiningSelection}>Clear</button>
 	</aside>
 {/if}
@@ -2351,6 +2704,7 @@
 				on:saveClip={handleSaveClip}
 				on:deleteClip={handleDeleteClip}
 				on:openClipFolder={handleOpenClipFolder}
+				on:migakuMedia={({ detail }) => void runMigakuMedia([detail.lineId])}
 				isSavingClip={savingClipIds.includes(line.id)}
 				isClipSaved={clipByLine.has(line.id)}
 				clipSizeBytes={clipByLine.get(line.id)?.size_bytes}
@@ -2392,6 +2746,163 @@
 	.mining-toolbar button:hover { background: color-mix(in srgb, var(--color-primary) 9%, transparent); }
 	.mining-toolbar button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 	.mining-error { color: var(--color-error); }
+	.migaku-toast-message {
+		max-width: min(36em, 72vw);
+		text-align: left;
+		line-height: 1.45;
+	}
+	.migaku-toast-error { border-color: color-mix(in srgb, var(--color-error) 45%, transparent); }
+	.migaku-toast-error .migaku-toast-message { color: var(--color-error); }
+	.migaku-toast-success { border-color: color-mix(in srgb, var(--color-success) 45%, transparent); }
+	.migaku-modal-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 90;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 20px;
+		background: rgb(0 0 0 / 64%);
+		backdrop-filter: blur(4px);
+		writing-mode: horizontal-tb;
+	}
+	.migaku-modal {
+		width: 100%;
+		max-width: 500px;
+		padding: 24px 26px 22px;
+		border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-base-content) 15%);
+		border-radius: 14px;
+		background: var(--color-base-100);
+		color: var(--color-base-content);
+		box-shadow: 0 24px 64px rgb(0 0 0 / 48%);
+		font: 14px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		text-align: left;
+	}
+	.migaku-modal-header {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		margin-bottom: 12px;
+	}
+	.migaku-modal-badge {
+		display: inline-block;
+		padding: 2px 9px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+		color: var(--color-primary);
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+	}
+	.migaku-modal-title {
+		margin: 0;
+		font-size: 19px;
+		font-weight: 700;
+		line-height: 1.3;
+	}
+	.migaku-modal-lead {
+		margin: 0 0 12px;
+		opacity: 0.9;
+	}
+	.migaku-modal-list {
+		margin: 0 0 14px;
+		padding-left: 18px;
+		list-style: disc;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		opacity: 0.88;
+	}
+	.migaku-modal-note {
+		margin: 0 0 12px;
+		padding: 9px 12px;
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--color-base-content) 7%, transparent);
+		font-size: 12.5px;
+		line-height: 1.45;
+		opacity: 0.86;
+	}
+	.migaku-modal-footnote {
+		margin: 0 0 20px;
+		font-size: 12.5px;
+		opacity: 0.68;
+	}
+	.migaku-modal-actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding-top: 14px;
+		border-top: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent);
+		flex-wrap: wrap;
+	}
+	.migaku-modal-actions-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.migaku-modal-btn {
+		padding: 8px 16px;
+		border-radius: 8px;
+		border: 1px solid transparent;
+		font: 600 13.5px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+		cursor: pointer;
+		transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease, opacity 120ms ease;
+	}
+	.migaku-modal-btn:focus-visible {
+		outline: 2px solid var(--color-primary);
+		outline-offset: 2px;
+	}
+	.migaku-modal-btn-primary {
+		background: var(--color-primary);
+		color: var(--color-primary-content);
+	}
+	.migaku-modal-btn-primary:hover {
+		filter: brightness(1.08);
+	}
+	.migaku-modal-btn-secondary {
+		background: var(--color-base-200);
+		border-color: color-mix(in srgb, var(--color-base-content) 18%, transparent);
+		color: var(--color-base-content);
+	}
+	.migaku-modal-btn-secondary:hover {
+		background: var(--color-base-300);
+	}
+	.migaku-modal-btn-never {
+		padding-left: 8px;
+		padding-right: 8px;
+		background: transparent;
+		color: var(--color-base-content);
+		opacity: 0.65;
+		font-weight: 500;
+	}
+	.migaku-modal-btn-never:hover {
+		opacity: 1;
+		background: color-mix(in srgb, var(--color-base-content) 8%, transparent);
+	}
+	/* Neutralize Migaku's ruby/token wrapper CSS if Migaku parses English UI copy,
+	   without overriding block/list-item layout on headings, paragraphs, or list items. */
+	:global(.migaku-modal span.migaku-token),
+	:global(.migaku-modal span.migaku-fragment),
+	:global(.migaku-modal span.migaku-surface),
+	:global(.migaku-modal :is(h2, p, li, span, strong, button) div.migaku-sentence),
+	:global(.migaku-toast span.migaku-token),
+	:global(.migaku-toast span.migaku-fragment),
+	:global(.migaku-toast span.migaku-surface),
+	:global(.migaku-toast :is(span, button) div.migaku-sentence) {
+		display: inline !important;
+		text-align: inherit !important;
+		vertical-align: baseline !important;
+		line-height: inherit !important;
+		margin: 0 !important;
+		padding: 0 !important;
+	}
+	:global(.migaku-modal span.migaku-spacer),
+	:global(.migaku-toast span.migaku-spacer) {
+		display: none !important;
+	}
 	:global(.selection-dragging .line-body) { user-select: none; }
 	@media (max-width: 640px) {
 		.reader-footer { bottom: 10px; }
