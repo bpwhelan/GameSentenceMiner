@@ -383,6 +383,25 @@ jobs:
           name: native-unsigned-components
           path: build/native-desktop/signpath/unsigned
           if-no-files-found: error
+      # GitHub can finalize a ZIP before the run's artifact list includes it.
+      # Retry only the read, never the signing request (which needs approval).
+      - name: Wait for GitHub to list the component ZIP
+        if: env.SIGN_WINDOWS == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.windows-components.outputs.artifact-id }}
+        run: &wait-for-signpath-input |
+          for attempt in {1..12}; do
+            sleep 5
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | select(.expired == false) | .id' | grep -Fx -- "$ARTIFACT_ID"; then
+              exit 0
+            fi
+            echo "Waiting for artifact $ARTIFACT_ID (attempt $attempt/12)"
+          done
+          echo "::error::GitHub did not list artifact $ARTIFACT_ID for run $GITHUB_RUN_ID."
+          exit 1
       - name: Sign the Windows application, helpers and uninstaller
         if: env.SIGN_WINDOWS == 'true'
         uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
@@ -418,6 +437,13 @@ jobs:
           path: dist/native-release/win32-x64/GameSentenceMiner-Setup-${{ needs.version.outputs.version }}.exe
           compression-level: 0
           if-no-files-found: error
+      - name: Wait for GitHub to list the installer ZIP
+        if: env.SIGN_WINDOWS == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.windows-installer.outputs.artifact-id }}
+        run: *wait-for-signpath-input
       - name: Sign the Windows installer
         if: env.SIGN_WINDOWS == 'true'
         uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd

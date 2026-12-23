@@ -241,7 +241,14 @@ describe('coordinated native release',()=>{
             });
             const upload = steps.findIndex(step => step.id === id);
             expect(steps[upload].if).toBe("env.STAGE_SIGNPATH == 'true'");
-            expect(upload).toBeLessThan(steps.indexOf(step));
+            const wait = steps.indexOf(step) - 1;
+            expect(upload).toBeLessThan(wait);
+            expect(steps[wait]).toMatchObject({
+                if: step.if,
+                env: {GH_TOKEN: '${{ github.token }}', ARTIFACT_ID: step.with?.['github-artifact-id']},
+                run: expect.stringContaining('actions/runs/$GITHUB_RUN_ID/artifacts'),
+            });
+            expect(steps[wait].run).toContain('grep -Fx -- "$ARTIFACT_ID"');
         }
         expect(signPath[0].with?.parameters.trim()).toBe('version: "${{ needs.version.outputs.version }}"');
         expect(signPath[1].with?.parameters).toBeUndefined();
