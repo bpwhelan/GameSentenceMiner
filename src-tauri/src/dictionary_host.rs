@@ -2795,9 +2795,6 @@ impl DictionaryManager {
                     }
                 }
                 initial_registrations = Some(installed);
-            } else if kind == "jiten" && std::env::var_os("GSM_SMOKE_TEST").is_some() {
-                active_dir =
-                    crate::smoke_test::stage_jiten_extension(&canonical_source, &overlay_data)?;
             } else if legacy.as_ref().is_some_and(|source| source.id != expected) {
                 let folder_name = canonical_source
                     .file_name()

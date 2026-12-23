@@ -287,7 +287,7 @@
     "iconRandomTray": "Aleatorio (icono de bandeja también)",
     "theme": "Tema:",
     "showTitlebarThemeButton": "Mostrar botón rápido de tema en la barra de título",
-    "showTitlebarThemeButtonHelp": "Muestra un botón en la barra superior para alternar entre los temas. También puedes elegir cualquier tema directamente de la lista de arriba.",
+    "showTitlebarThemeButtonHelp": "Haz clic en el botón de la barra de título para pasar al tema siguiente, Mayús + clic para volver al anterior o clic derecho para elegir entre todos los temas.",
     "disableSeasonalEffects": "Desactivar efectos de temporada",
     "seasonalEffectsHelp": "Desactiva los iconos, los acentos del tema y las decoraciones de todas las festividades. El tema elegido se conserva.",
     "themeGroupDark": "Oscuro",

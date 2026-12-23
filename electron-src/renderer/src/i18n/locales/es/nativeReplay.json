@@ -53,6 +53,8 @@
   "unavailable": "Esperando la ventana del juego. Ábrela o restáurala para ver la captura.",
   "loading": "Cargando la vista previa…",
   "optIn": "Usar la captura nativa de repeticiones (experimental)",
+  "useObs": "Usar OBS Studio para la captura",
+  "windowsHelp": "En Windows, la captura nativa está activada por defecto y graba el audio del juego seleccionado y sus procesos secundarios. Activa esta opción para usar OBS Studio. GSM descargará OBS si hace falta. Al cambiar de grabador se vacía el búfer de repetición.",
   "help": "Al cambiar de grabador se inicia un nuevo búfer de repetición. Elige una ventana de juego en Inicio. Windows graba el audio del proceso seleccionado y sus procesos secundarios. Linux y macOS usan el audio del sistema.",
   "switching": "Cambiando el método de captura…",
   "title": "Captura nativa de repeticiones",

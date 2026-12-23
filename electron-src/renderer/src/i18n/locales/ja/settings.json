@@ -287,7 +287,7 @@
     "iconRandomTray": "ランダム（トレイアイコンも）",
     "theme": "テーマ:",
     "showTitlebarThemeButton": "タイトルバーにクイックテーマ切替ボタンを表示",
-    "showTitlebarThemeButtonHelp": "トップバーにテーマを切り替えるボタンを表示します。上のリストから直接テーマを選択することもできます。",
+    "showTitlebarThemeButtonHelp": "タイトルバーのボタンをクリックすると次のテーマに、Shift キーを押しながらクリックすると前のテーマに切り替わります。右クリックすると、すべてのテーマから選べます。",
     "disableSeasonalEffects": "季節の演出を無効にする",
     "seasonalEffectsHelp": "すべての季節・祝日のアイコン、テーマのアクセント、装飾を無効にします。選択したテーマは保存されたままです。",
     "themeGroupDark": "ダーク",

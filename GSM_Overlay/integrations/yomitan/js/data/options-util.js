@@ -20,6 +20,24 @@ import {OptionsUtil as UpstreamOptionsUtil} from './options-util.upstream.js';
 import {getGsmOverlayRecommendationPackIdsSuppressedOnFreshInstall} from './gsm-overlay-recommended-settings.js';
 
 export class OptionsUtil extends UpstreamOptionsUtil {
+    async update(input, targetVersion) {
+        // Older profiles persisted the browser's showGuide=true default. Check
+        // before schema validation fills in the marker, so later opt-ins stick.
+        const migrateGuide = typeof input?.global?.gsmStartupGuideMigrated === 'undefined';
+        const options = await super.update(input, targetVersion);
+        if (migrateGuide) {
+            for (const {options: profile} of options.profiles) {
+                profile.general.showGuide = false;
+            }
+        }
+        return options;
+    }
+
+    async _createTab(url) {
+        // The v21 template migration opens the guide independently of showGuide.
+        if (url !== chrome.runtime.getURL('/welcome.html')) return super._createTab(url);
+    }
+
     getDefault() {
         const options = super.getDefault();
         const recommendations = options.global.gsmOverlayRecommendations;

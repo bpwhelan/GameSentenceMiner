@@ -7,7 +7,7 @@ on:
         description: Platform to build
         type: choice
         default: all
-        options: [all, win32-x64, linux-x64, darwin-arm64, darwin-x64]
+        options: [all, win32-x64, linux-x64, darwin-arm64]
 
 concurrency:
   group: native-stable-artifacts-${{ github.ref }}

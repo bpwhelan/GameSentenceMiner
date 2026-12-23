@@ -43,10 +43,6 @@ on:
         description: Skip duplicate unit/frontend checks when already run by Desktop development checks
         type: boolean
         default: false
-      exclude_intel_mac:
-        description: Publish prereleases without waiting for darwin-x64 (attached asynchronously)
-        type: boolean
-        default: false
       release_version:
         description: Explicit prerelease version for async platform attachment
         type: string
@@ -60,7 +56,7 @@ on:
         type: string
         default: ''
       upload_signpath_inputs:
-        description: Upload unsigned Windows installer and portable SignPath input artifacts without submitting to SignPath or publishing
+        description: Rehearse both Windows packaging passes and upload unsigned component and installer inputs without signing or publishing
         type: boolean
         default: false
     outputs:
@@ -90,10 +86,9 @@ jobs:
       - name: Select packaging platforms
         id: platforms
         env:
-          PLATFORM: ${{ inputs.publish && (inputs.prerelease && inputs.exclude_intel_mac && 'fast' || 'all') || inputs.platform || 'all' }}
+          PLATFORM: ${{ inputs.publish && 'all' || inputs.platform || 'all' }}
           PUBLISH: ${{ inputs.publish }}
           PRERELEASE: ${{ inputs.prerelease }}
-          EXCLUDE_INTEL_MAC: ${{ inputs.exclude_intel_mac }}
           ATTACH: ${{ inputs.attach_to_release }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           SKIP_UNITS: ${{ inputs.skip_units }}
@@ -104,10 +99,6 @@ jobs:
             echo "::error::A signed trial requires all platforms, stable checks and publication disabled."
             exit 1
           fi
-          if [ "$EXCLUDE_INTEL_MAC" = true ] && [ "$PRERELEASE" != true ]; then
-            echo "::error::Stable releases must include all four platforms."
-            exit 1
-          fi
           if [ "$PUBLISH" = true ] && [ "$PRERELEASE" != true ] && [ "$SKIP_UNITS" = true ]; then
             echo "::error::Stable releases must run unit checks."
             exit 1
@@ -116,9 +107,9 @@ jobs:
             echo "::error::attach_to_release requires prerelease=true, release_version, and publish=false."
             exit 1
           fi
+          # Intel Macs stay out of desktop-platforms.json until explicitly requested.
           matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select(
             $platform == "all"
-            or ($platform == "fast" and .platform != "darwin-x64")
             or .platform == $platform
             or ($platform == "macos" and (.platform | startswith("darwin-")))
           )) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
@@ -215,7 +206,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    # Both approval waits share this job. SignPath backs off between status
+    # checks, so allow time for the next poll, packaging and the upgrade test.
+    timeout-minutes: ${{ matrix.platform == 'win32-x64' && !inputs.prerelease && (inputs.publish || inputs.signed_trial) && 130 || 100 }}
     permissions:
       contents: read
       actions: read
@@ -223,6 +216,7 @@ jobs:
     env:
       GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
       SIGN_WINDOWS: ${{ matrix.platform == 'win32-x64' && !inputs.prerelease && (inputs.publish || inputs.signed_trial) }}
+      STAGE_SIGNPATH: ${{ matrix.platform == 'win32-x64' && !inputs.prerelease && !inputs.portable_preview && (inputs.publish || inputs.signed_trial || inputs.upload_signpath_inputs) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -319,7 +313,7 @@ jobs:
           GSM_SCREENAI_TEST_DIR: ${{ github.workspace }}/build/native-desktop/app/native/screenai
         run: cargo test --locked --release -p gsm-overlay --lib real_worker_reads -- --ignored
       - name: Build native bundles
-        if: ${{ !inputs.portable_preview && (!(inputs.publish || inputs.signed_trial || inputs.attach_to_release) || (runner.os == 'Windows' && !inputs.prerelease)) }}
+        if: ${{ !inputs.portable_preview && !(inputs.publish || inputs.signed_trial || inputs.attach_to_release) && env.STAGE_SIGNPATH != 'true' }}
         run: node scripts/build-native-desktop.mjs
         env:
           APPLE_SIGNING_IDENTITY: ${{ inputs.macos_developer_id && secrets.APPLE_SIGNING_IDENTITY || '' }}
@@ -369,18 +363,81 @@ jobs:
           path: dist/native-preview/*.zip
           compression-level: 0
           if-no-files-found: error
+      - name: Compile Windows components and capture the NSIS uninstaller
+        if: env.STAGE_SIGNPATH == 'true'
+        env:
+          GSM_PREBUILT_AGENT_HOST: ${{ github.workspace }}/.ci-helpers/agent-host/gsm-agent-host.exe
+        run: node scripts/build-native-desktop.mjs --prepare-signpath
+      - name: Upload Windows components for code signing
+        id: windows-components
+        if: env.STAGE_SIGNPATH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-unsigned-components
+          path: build/native-desktop/signpath/unsigned
+          if-no-files-found: error
+      # GitHub can finalize a ZIP before the run's artifact list includes it.
+      # Retry only the read, never the signing request (which needs approval).
+      - name: Wait for GitHub to list the component ZIP
+        if: env.SIGN_WINDOWS == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.windows-components.outputs.artifact-id }}
+        run: &wait-for-signpath-input |
+          for attempt in {1..12}; do
+            sleep 5
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              --jq '.artifacts[] | select(.expired == false) | .id' | grep -Fx -- "$ARTIFACT_ID"; then
+              exit 0
+            fi
+            echo "Waiting for artifact $ARTIFACT_ID (attempt $attempt/12)"
+          done
+          echo "::error::GitHub did not list artifact $ARTIFACT_ID for run $GITHUB_RUN_ID."
+          exit 1
+      - name: Sign the Windows application, helpers and uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
+        with:
+          api-token: ${{ secrets.SIGNPATH_APITOKEN }}
+          organization-id: c677c167-9f3e-4577-b967-5d7730bf742d
+          project-slug: GameSentenceMiner
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: Sign_Tauri_Components
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          github-artifact-id: ${{ steps.windows-components.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: build/native-desktop/signpath/signed
+      - name: Verify components and bundle Windows without recompiling
+        if: env.STAGE_SIGNPATH == 'true'
+        shell: bash
+        run: |
+          node scripts/build-native-desktop.mjs --bundle-signpath ${{ env.SIGN_WINDOWS != 'true' && '--unsigned-sample' || '' }}
+          node scripts/verify-native-package.mjs
       - name: Collect installers and portable builds
         if: ${{ !inputs.portable_preview }}
-        run: node scripts/collect-native-assets.mjs ${{ env.SIGN_WINDOWS == 'true' && '--defer-portable-zip' || '' }}
+        run: node scripts/collect-native-assets.mjs ${{ env.STAGE_SIGNPATH == 'true' && '--signpath' || '' }}
+      - name: Check embedded files, portable ZIP and Agent before requesting setup signing
+        if: env.STAGE_SIGNPATH == 'true'
+        run: node scripts/windows-signing.mjs ${{ env.SIGN_WINDOWS == 'true' && 'preflight' || 'sample' }}
       - name: Upload Windows installer for code signing
         id: windows-installer
-        if: env.SIGN_WINDOWS == 'true' || (inputs.upload_signpath_inputs && !inputs.prerelease && runner.os == 'Windows')
+        if: env.STAGE_SIGNPATH == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: native-unsigned-installer
-          path: dist/native-release/win32-x64/*Setup*.exe
+          path: dist/native-release/win32-x64/GameSentenceMiner-Setup-${{ needs.version.outputs.version }}.exe
           compression-level: 0
           if-no-files-found: error
+      - name: Wait for GitHub to list the installer ZIP
+        if: env.SIGN_WINDOWS == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.windows-installer.outputs.artifact-id }}
+        run: *wait-for-signpath-input
       - name: Sign the Windows installer
         if: env.SIGN_WINDOWS == 'true'
         uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
@@ -392,51 +449,14 @@ jobs:
           artifact-configuration-slug: Sign_Tauri_Exe
           github-artifact-id: ${{ steps.windows-installer.outputs.artifact-id }}
           wait-for-completion: true
-          output-artifact-directory: dist/native-signed-installer
-      - name: Upload Windows portable files for code signing
-        id: windows-portable
-        if: env.SIGN_WINDOWS == 'true' || (inputs.upload_signpath_inputs && !inputs.prerelease && runner.os == 'Windows')
-        uses: actions/upload-artifact@v7
-        with:
-          name: native-unsigned-portable
-          path: build/native-desktop/portable
-          if-no-files-found: error
-      - name: Sign the Windows portable application
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: build/native-desktop/signpath/installer
+      - name: Verify the signed setup and recheck embedded components
         if: env.SIGN_WINDOWS == 'true'
-        uses: signpath/github-action-submit-signing-request@b9d91eadd323de506c0c81cf0c7fe7438f3360fd
-        with:
-          api-token: ${{ secrets.SIGNPATH_APITOKEN }}
-          organization-id: c677c167-9f3e-4577-b967-5d7730bf742d
-          project-slug: GameSentenceMiner
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: Sign_Tauri_Unpacked
-          github-artifact-id: ${{ steps.windows-portable.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: dist/native-signed-portable
-      - name: Verify both SignPath outputs before replacing unsigned files
+        run: node scripts/windows-signing.mjs verify
+      - name: Sign the final Windows updater bytes
         if: env.SIGN_WINDOWS == 'true'
-        shell: pwsh
-        run: |
-          $setup = "dist/native-signed-installer/GameSentenceMiner-Setup-$env:GSM_RELEASE_VERSION.exe"
-          foreach ($file in @($setup, 'dist/native-signed-portable/GameSentenceMiner.exe')) {
-            $signature = Get-AuthenticodeSignature -LiteralPath $file -ErrorAction Stop
-            if ($signature.Status -ne 'Valid') {
-              throw "Invalid Authenticode signature on $file ($($signature.StatusMessage))"
-            }
-            Write-Host "Verified $file signed by $($signature.SignerCertificate.Subject)"
-          }
-          Copy-Item -LiteralPath $setup -Destination 'dist/native-release/win32-x64/' -Force
-          # SignPath can re-sign DLLs in the submitted tree. Ship the same pinned,
-          # Microsoft-signed ONNX redistributable as the NSIS installer.
-          $onnx = 'app/native/onnxruntime/gsm_onnxruntime.dll'
-          Copy-Item -LiteralPath "build/native-desktop/portable/$onnx" -Destination "dist/native-signed-portable/$onnx" -Force
-          node scripts/verify-native-package.mjs dist/native-signed-portable/app
-      - name: Package signed portable files and sign the final updater bytes
-        if: env.SIGN_WINDOWS == 'true'
-        run: |
-          node scripts/package-native-portable.mjs dist/native-signed-portable "dist/native-release/win32-x64/GameSentenceMiner-${{ needs.version.outputs.version }}-win-unpacked.zip"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/sign-native-assets.mjs dist/native-release/win32-x64
+        run: node scripts/sign-native-assets.mjs dist/native-release/win32-x64
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -466,6 +486,9 @@ jobs:
           } finally {
             Get-Process gsm-desktop -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           }
+      - name: Check the installed app and uninstaller against the signed components
+        if: env.SIGN_WINDOWS == 'true'
+        run: node scripts/windows-signing.mjs installed
       - name: Clean bundle outputs before caching
         if: always()
         shell: bash
@@ -499,27 +522,17 @@ jobs:
       - &merge-updates
         name: Validate and merge native update manifests
         shell: bash
-        env:
-          ASYNC_INTEL_MAC: ${{ inputs.prerelease && inputs.exclude_intel_mac }}
-        run: |
-          if [ "$ASYNC_INTEL_MAC" = true ]; then
-            node scripts/merge-native-updates.mjs --allow-missing darwin-x64
-          else
-            node scripts/merge-native-updates.mjs
-          fi
+        run: node scripts/merge-native-updates.mjs
       - &prepare-notes
         name: Prepare release notes and in-app changelog
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
-          ASYNC_INTEL_MAC: ${{ inputs.prerelease && inputs.exclude_intel_mac }}
         run: |
           mode=stable
-          extra=()
           if [ "$PRERELEASE" = true ]; then mode=prerelease; fi
-          if [ "$ASYNC_INTEL_MAC" = true ]; then extra+=(--pending-intel-mac); fi
-          node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" "${extra[@]}" > dist/native-release/release-notes.md
+          node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" > dist/native-release/release-notes.md
           node scripts/export-changelog-release-asset.mjs --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --out "dist/native-release/changelog-v${RELEASE_VERSION}.json"
       - uses: ./.github/actions/setup-rclone
       - name: Stage verified runtime and updater downloads on both mirrors
@@ -645,7 +658,7 @@ jobs:
           pattern: native-release-*
           path: dist/native-release
       - uses: ./.github/actions/setup-rclone
-      - name: Stage Intel macOS updater and Agent downloads
+      - name: Stage platform updater and Agent downloads
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

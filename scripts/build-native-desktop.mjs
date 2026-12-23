@@ -7,6 +7,7 @@ import {auditNativePackage, packageLimitsMiB} from './native-package-policy.mjs'
 import {macSidecarDir, macSidecars, nativeTargetDirectory, windowsInstallerFile} from './native-paths.mjs';
 import {macScreenAILibrary} from './build-screenai.mjs';
 import {macOnnxRuntimeLibrary} from './prepare-onnxruntime.mjs';
+import {checkPreparedComponents, prepareComponents, restoreComponents, uninstallerHook} from './windows-signing.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const args=process.argv.slice(2),signed=args.includes('--signed');
@@ -16,13 +17,22 @@ if (portablePreview && (signed || args.includes('--debug'))) {
 }
 const environment=signed?await signingEnvironment():{...process.env};
 const windowsInstaller = process.platform === 'win32' && !portablePreview && !args.includes('--no-bundle');
-if (windowsInstaller) {
+const prepareSignPath = args.includes('--prepare-signpath');
+const bundleSignPath = args.includes('--bundle-signpath');
+const sample = args.includes('--unsigned-sample');
+if ((prepareSignPath || bundleSignPath || sample) && (
+  !windowsInstaller || process.arch !== 'x64' || signed || args.includes('--debug') ||
+  prepareSignPath === bundleSignPath || (sample && (!bundleSignPath || environment.SIGN_WINDOWS === 'true'))
+)) throw Error('SignPath requires a Windows x64 release and separate preparation and bundling steps.');
+const desktopConfig = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
+if (bundleSignPath) {
+  Object.assign(environment, await restoreComponents(desktopConfig.version, sample));
+} else if (windowsInstaller) {
   execFileSync('cargo', ['build', '--locked', '--release', '-p', 'gsm-db', '--bin', 'gsm-handoff'], {
     cwd: root, env: environment, stdio: 'inherit', windowsHide: true,
   });
   environment.GSM_HANDOFF_HELPER = path.join(await nativeTargetDirectory({env: environment}), 'release/gsm-handoff.exe');
 }
-const desktopConfig = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
 const stagedApp = path.join(root, 'build/native-desktop/app');
 const audit = await auditNativePackage(stagedApp, {portablePreview});
 for (const name of ['APPLE_SIGNING_IDENTITY','APPLE_CERTIFICATE','APPLE_CERTIFICATE_PASSWORD','APPLE_ID','APPLE_PASSWORD','APPLE_TEAM_ID']) {
@@ -63,13 +73,24 @@ function runTauri(command, env) {
   });
 }
 if (windowsInstaller) {
-  await runTauri([...cli, '--no-bundle'], environment);
+  if (!bundleSignPath) await runTauri([...cli, '--no-bundle'], environment);
+  if (prepareSignPath) {
+    const release = path.join(await nativeTargetDirectory({env: environment}), 'release');
+    environment.GSM_UNINSTALLER = await prepareComponents(release, desktopConfig.version);
+  }
   // Tauri sets NSISCONFDIR itself. Scope the additional nsisconf.nsh to the
   // bundler process so neither Cargo nor the user's NSIS settings are changed.
   const appData = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-nsis-'));
   try {
-    await fs.copyFile(path.join(root, 'src-tauri/nsis/nsisconf.nsh'), path.join(appData, 'nsisconf.nsh'));
+    const nsisConfig = path.join(appData, 'nsisconf.nsh');
+    await fs.copyFile(path.join(root, 'src-tauri/nsis/nsisconf.nsh'), nsisConfig);
+    if (prepareSignPath || bundleSignPath) {
+      // Tauri's normal bundle-type patch invalidates an existing Authenticode signature.
+      cli.push('--no-binary-patching', '--no-sign');
+      await fs.appendFile(nsisConfig, `\n${uninstallerHook(prepareSignPath)}\n`);
+    }
     await runTauri([cli[0], 'bundle', ...cli.slice(2)], {...environment, APPDATA: appData});
+    if (prepareSignPath) await checkPreparedComponents(desktopConfig.version);
   } finally {
     await fs.rm(appData, {recursive: true, force: true});
   }
@@ -90,7 +111,7 @@ if(process.platform==='win32'&&!args.includes('--debug')&&!portablePreview) {
     if(!signed)await fs.rm(installer+'.sig',{force:true}); // Never reuse a signature from an earlier build.
     const bytes=(await fs.stat(installer)).size;
     const installerLimitMiB = packageLimitsMiB.windowsInstaller;
-    if (process.env.GITHUB_STEP_SUMMARY) {
+    if (process.env.GITHUB_STEP_SUMMARY && !prepareSignPath) {
       const mib = value => (value / 1024 ** 2).toFixed(2);
       await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, [
         '### Windows package size',

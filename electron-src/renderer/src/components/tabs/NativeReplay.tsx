@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ObsRuntimeStatus } from "../../../../shared/obs_runtime";
 import { useTranslation } from "../../i18n";
-import { invokeIpc } from "../../lib/ipc";
+import { invokeIpc, onIpc, platformFromEnv } from "../../lib/ipc";
 import { retainEqual, startVisiblePolling } from "../../lib/visiblePolling";
 import type { ObsScene } from "../../types/models";
 import { WorkspaceIcon } from "../Workspace";
 import { NativeCapturePreview } from "./NativeCapturePreview";
+import { ObsRuntimeProgress } from "./ObsUpdates";
 
 interface Preference { active: boolean; enabled: boolean }
 interface ReplayState {
@@ -18,8 +20,11 @@ export function NativeReplaySetting({ active, children }: {
   children?: (preference: Preference) => ReactNode;
 }) {
   const t = useTranslation();
+  const isWindows = platformFromEnv() === "win32";
+  const toggleId = isWindows ? "obs-capture-enabled" : "native-replay-enabled";
   const [value, setValue] = useState<Preference>();
   const [busy, setBusy] = useState(false);
+  const [install, setInstall] = useState<ObsRuntimeStatus>();
   const [error, setError] = useState("");
   const revision = useRef(0);
   useEffect(() => {
@@ -31,6 +36,14 @@ export function NativeReplaySetting({ active, children }: {
     return () => { ++revision.current; };
   }, [active]);
 
+  useEffect(() => {
+    if (!isWindows || !busy || !value?.active) return;
+    return onIpc("obs.runtime.progress", (_event, payload) => {
+      const status = payload as ObsRuntimeStatus;
+      setInstall(status.phase === "idle" || status.phase === "error" ? undefined : status);
+    });
+  }, [isWindows, busy, value?.active]);
+
   async function change(enabled: boolean) {
     ++revision.current;
     setBusy(true);
@@ -40,17 +53,18 @@ export function NativeReplaySetting({ active, children }: {
       setError(String(e));
       try { setValue(await invokeIpc<Preference>("obs.native.preference")); } catch { /* Keep the last confirmed selection. */ }
     }
-    finally { setBusy(false); }
+    finally { setBusy(false); setInstall(undefined); }
   }
 
   return <><div className="settings-update-panel">
     <div className="input-group">
-      <label htmlFor="native-replay-enabled">{t("nativeReplay.optIn")}</label>
-      <input id="native-replay-enabled" type="checkbox" disabled={!value || busy}
-        checked={value?.active === true} onChange={e => void change(e.target.checked)} />
+      <label htmlFor={toggleId}>{t(isWindows ? "nativeReplay.useObs" : "nativeReplay.optIn")}</label>
+      <input id={toggleId} type="checkbox" disabled={!value || busy}
+        checked={isWindows ? value?.active === false : value?.active === true}
+        onChange={e => void change(isWindows ? !e.target.checked : e.target.checked)} />
     </div>
-    <p className="muted">{t("nativeReplay.help")}</p>
-    {busy && <p role="status">{t("nativeReplay.switching")}</p>}
+    <p className="muted">{t(isWindows ? "nativeReplay.windowsHelp" : "nativeReplay.help")}</p>
+    {busy && (install ? <ObsRuntimeProgress status={install} /> : <p role="status">{t("nativeReplay.switching")}</p>)}
     {error && <p role="alert">{error}</p>}
   </div>
     {value && children?.(value)}

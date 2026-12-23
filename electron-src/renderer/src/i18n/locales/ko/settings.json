@@ -287,7 +287,7 @@
     "iconRandomTray": "랜덤 (트레이 아이콘 포함)",
     "theme": "테마:",
     "showTitlebarThemeButton": "제목 표시줄에 빠른 테마 전환 버튼 표시",
-    "showTitlebarThemeButtonHelp": "상단 바에 테마를 순환 전환하는 버튼을 표시합니다. 위 목록에서 원하는 테마를 직접 선택할 수도 있습니다.",
+    "showTitlebarThemeButtonHelp": "제목 표시줄의 버튼을 클릭하면 다음 테마로, Shift 키를 누른 채 클릭하면 이전 테마로 전환합니다. 마우스 오른쪽 버튼을 클릭하면 전체 목록에서 테마를 선택할 수 있습니다.",
     "disableSeasonalEffects": "시즌 효과 비활성화",
     "seasonalEffectsHelp": "모든 기념일의 시즌 아이콘, 테마 강조색, 장식을 끕니다. 선택한 테마는 그대로 저장됩니다.",
     "themeGroupDark": "다크",

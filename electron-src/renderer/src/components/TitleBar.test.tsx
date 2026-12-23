@@ -4,7 +4,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
-import { applyTheme, CYCLE_THEMES, DEFAULT_THEME, setShowTitlebarThemeButton } from "../lib/theme";
+import { applyTheme, CYCLE_THEMES, DEFAULT_THEME, setShowTitlebarThemeButton, THEMES } from "../lib/theme";
 import { TitleBar } from "./TitleBar";
 
 describe("TitleBar", () => {
@@ -318,7 +318,7 @@ describe("TitleBar", () => {
     expect(closeButton.getAttribute("data-tip")).toBeNull();
   });
 
-  it("cycles through all themes from the titlebar button and hides when disabled", async () => {
+  it("cycles forward and Shift-clicks backward around the titlebar theme cycle", async () => {
     vi.useFakeTimers();
     try {
       await act(async () => {
@@ -347,6 +347,14 @@ describe("TitleBar", () => {
         expect(container.querySelector(".app-titlebar__theme-badge")?.textContent?.length).toBeGreaterThan(0);
       }
 
+      for (const expectedTheme of [...CYCLE_THEMES].reverse()) {
+        await act(async () => {
+          themeButton.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+        });
+        expect(document.documentElement.dataset.theme).toBe(expectedTheme);
+        expect(invokeMock).toHaveBeenLastCalledWith("settings.saveSettings", { theme: expectedTheme });
+      }
+
       // Badge clears after timeout.
       await act(async () => {
         vi.advanceTimersByTime(1700);
@@ -366,5 +374,68 @@ describe("TitleBar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("opens all themes on right-click and saves only the selected theme", async () => {
+    await act(async () => {
+      root.render(<I18nProvider><TitleBar /></I18nProvider>);
+    });
+    const trigger = container.querySelector<HTMLButtonElement>(".app-titlebar__theme-btn")!;
+    const rightClick = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    await act(async () => {
+      trigger.dispatchEvent(rightClick);
+    });
+    expect(rightClick.defaultPrevented).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(document.documentElement.dataset.theme).toBe(DEFAULT_THEME);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
+
+    const menu = document.querySelector("#app-titlebar-themes")!;
+    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+    expect(items).toHaveLength(THEMES.length);
+    expect(items.map((item) => item.querySelector<HTMLElement>("[data-theme]")?.dataset.theme).sort())
+      .toEqual(THEMES.map(({ id }) => id).sort());
+    expect(document.activeElement).toBe(menu.querySelector('[aria-checked="true"]'));
+    expect(document.activeElement?.textContent).toBe("GSM Dark (Default)");
+
+    await act(async () => {
+      items.find((item) => item.textContent === "Nord")!.click();
+    });
+    expect(document.documentElement.dataset.theme).toBe("nord");
+    expect(invokeMock).toHaveBeenLastCalledWith("settings.saveSettings", { theme: "nord" });
+    expect(container.querySelector(".app-titlebar__theme-badge")?.textContent).toBe("Nord");
+    expect(document.querySelector("#app-titlebar-themes")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("navigates the theme menu without applying a theme and dismisses it on Escape or outside clicks", async () => {
+    await act(async () => {
+      root.render(<I18nProvider><TitleBar /></I18nProvider>);
+    });
+    const trigger = container.querySelector<HTMLButtonElement>(".app-titlebar__theme-btn")!;
+    const press = (key: string) => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+    await act(async () => {
+      applyTheme("dracula");
+      trigger.focus();
+    });
+    await press("ArrowDown");
+    expect(document.activeElement?.textContent).toBe("Dracula");
+    await press("Home");
+    expect(document.activeElement?.textContent).toBe("GSM Dark (Default)");
+    await press("ArrowUp");
+    expect(document.activeElement?.textContent).toBe("High Contrast");
+    await press("Escape");
+    expect(document.activeElement).toBe(trigger);
+    expect(document.querySelector("#app-titlebar-themes")).toBeNull();
+    await press("ArrowDown");
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    expect(document.querySelector("#app-titlebar-themes")).toBeNull();
+    expect(document.documentElement.dataset.theme).toBe("dracula");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
   });
 });

@@ -17,6 +17,7 @@ import {
   loadAllManifestEntries,
   mirrorObjectKey,
   mirrorSources,
+  obsMirrorEntries,
   r2OriginObjectPath,
   resolveR2Credentials,
   runMirrorSync,
@@ -342,6 +343,41 @@ test('loads real repository manifests cleanly with zero collisions', async () =>
   assert.equal(new Set(entries.map(e => e.key)).size, entries.length);
 });
 
+test('OBS mirrors only official, digest-verified Windows archives and follows the release policy', async t => {
+  const tag = '33.0.3';
+  const files = {};
+  const assets = ['x64', 'arm64'].map(arch => {
+    const name = `OBS-Studio-${tag}-Windows-${arch}.zip`;
+    const url = `https://github.com/obsproject/obs-studio/releases/download/${tag}/${name}`;
+    const bytes = Buffer.from(arch);
+    files[url] = bytes;
+    return {name, browser_download_url: url, size: bytes.length, state: 'uploaded', digest: 'sha256:' + sha256Hex(bytes)};
+  });
+  const release = {tag_name: tag, draft: false, prerelease: false, assets};
+  const entries = obsMirrorEntries(release, null);
+  assert.deepEqual(entries.map(x => x.key), assets.map(a => mirrorObjectKey(a.browser_download_url, a.digest.slice(7))));
+  assert.throws(() => obsMirrorEntries(release, '33.0.2'), /Unexpected OBS/);
+  for (const field of ['draft', 'prerelease']) {
+    assert.throws(() => obsMirrorEntries({...release, [field]: true}, null), /Unexpected OBS/);
+  }
+  for (const change of [{browser_download_url: 'https://example.org/obs.zip'}, {digest: null}, {size: 0}, {state: 'starter'}]) {
+    assert.throws(() => obsMirrorEntries({...release, assets: [{...assets[0], ...change}, assets[1]]}, null), /invalid official OBS/);
+  }
+  const repoRoot = await createMiniRepo(t, {files: {
+    'resources/assets/obs-release-policy.json': JSON.stringify({version: tag}),
+  }});
+  const github = createInMemoryGitHub();
+  github.getObsRelease = async pin => {
+    assert.equal(pin, tag);
+    return release;
+  };
+  const options = {repoRoot, github, r2: createInMemoryR2(), syncObs: true, publish: true, fetchFn: createFakeFetch(files)};
+  const {contentAddressed} = await runMirrorSync(options);
+  assert.deepEqual(contentAddressed.uploadedR2, entries.map(x => x.key));
+  assert.deepEqual(contentAddressed.uploadedGitHub, entries.map(x => x.key));
+  assert.equal((await runMirrorSync(options)).contentAddressed.alreadySynced.length, 2);
+});
+
 test('parseCliArgs parses all mirroring options and rejects invalid arguments', () => {
   const opts = parseCliArgs([
     '--publish',
@@ -354,6 +390,7 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
     'v2026.12.0',
     '--stable',
     '--downloads-only',
+    '--sync-obs',
     '--sync-release',
     'v2026.11.0',
     '--sync-releases',
@@ -369,6 +406,7 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
   assert.equal(opts.releaseDirs[0].releaseTag, 'v2026.12.0');
   assert.equal(opts.releaseDirs[0].isStable, true);
   assert.equal(opts.downloadsOnly, true);
+  assert.equal(opts.syncObs, true);
   assert.deepEqual(opts.syncReleaseTags, ['v2026.11.0']);
   assert.equal(opts.syncRecentReleases, 5);
   assert.equal(opts.verifyHashes, true);

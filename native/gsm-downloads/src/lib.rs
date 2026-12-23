@@ -15,6 +15,7 @@ const R2: &str = "https://r2.gamesentenceminer.com/downloads/v1";
 const GITHUB: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/download/gsm-assets-v1";
 pub const MAX_BYTES: u64 = 1024 * 1024 * 1024;
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
 type Result<T> = std::result::Result<T, String>;
 
 pub fn ensure_tls_provider() {
@@ -176,7 +177,14 @@ pub fn ensure_asset(cache: &Path, id: &str, bundled: Option<&Path>) -> Result<Pa
     if !valid(&path) {
         let mut urls = mirror_urls(&format!("{}-{name}", asset.sha256)).to_vec();
         urls.extend(asset.origin.iter().cloned());
-        transfer(&urls, &path, Some(&asset.sha256), asset.bytes, &|_, _| {})?;
+        transfer(
+            &urls,
+            &path,
+            Some(&asset.sha256),
+            asset.bytes,
+            DEFAULT_TIMEOUT,
+            &|_, _| {},
+        )?;
     }
     Ok(path)
 }
@@ -188,7 +196,26 @@ pub fn download(
     limit: u64,
     progress: &dyn Fn(u64, Option<u64>),
 ) -> Result<()> {
-    transfer(&sources(origin, expected), path, expected, limit, progress)
+    download_with_timeout(origin, path, expected, limit, DEFAULT_TIMEOUT, progress)
+}
+
+/// Use a longer per-request deadline for large portable runtimes.
+pub fn download_with_timeout(
+    origin: &str,
+    path: &Path,
+    expected: Option<&str>,
+    limit: u64,
+    timeout: Duration,
+    progress: &dyn Fn(u64, Option<u64>),
+) -> Result<()> {
+    transfer(
+        &sources(origin, expected),
+        path,
+        expected,
+        limit,
+        timeout,
+        progress,
+    )
 }
 
 fn transfer(
@@ -196,6 +223,7 @@ fn transfer(
     path: &Path,
     expected: Option<&str>,
     limit: u64,
+    timeout: Duration,
     progress: &dyn Fn(u64, Option<u64>),
 ) -> Result<()> {
     let parent = path
@@ -207,7 +235,7 @@ fn transfer(
     let client = Client::builder()
         .user_agent("GameSentenceMiner")
         .connect_timeout(Duration::from_secs(6))
-        .timeout(Duration::from_secs(120))
+        .timeout(timeout)
         .build()
         .map_err(|e| e.to_string())?;
     let mut errors = Vec::new();
@@ -341,6 +369,7 @@ mod tests {
             &target,
             Some(&revision("correct")),
             32,
+            DEFAULT_TIMEOUT,
             &|_, _| {},
         )
         .unwrap();
@@ -419,7 +448,10 @@ mod tests {
         for (id, asset) in catalog() {
             let name = id.rsplit('/').next().unwrap();
             let key = format!("{}-{name}", asset.sha256);
-            assert!(seen_keys.insert(key), "Duplicate catalog mirror key for {id}");
+            assert!(
+                seen_keys.insert(key),
+                "Duplicate catalog mirror key for {id}"
+            );
         }
 
         for entry in &manifest.assets {
@@ -459,7 +491,11 @@ mod tests {
 
             let r2_key = resolved[0].strip_prefix(&format!("{R2}/")).unwrap();
             let gh_key = resolved[1].strip_prefix(&format!("{GITHUB}/")).unwrap();
-            assert_eq!(r2_key, gh_key, "R2 and GitHub keys diverged for {}", entry.id);
+            assert_eq!(
+                r2_key, gh_key,
+                "R2 and GitHub keys diverged for {}",
+                entry.id
+            );
             assert!(
                 seen_keys.insert(r2_key.to_owned()),
                 "Mirror key collision for {}: {r2_key}",

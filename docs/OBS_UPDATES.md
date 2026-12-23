@@ -1,7 +1,13 @@
 # Managed OBS updates
 
-On Windows, **Settings → Updates → OBS Studio** manages GSM's portable OBS.
-Manual updates are the default. Checking shows the available version; updating
+GSM uses native capture by default on Windows and respects saved recorder choices.
+To switch, turn on **Settings → Capture/OBS → Use OBS Studio for capture**.
+If GSM manages and launches OBS, it downloads the portable copy on the first
+switch when needed. Native capture skips OBS setup and updates. Switching
+recorders keeps your games and starts a fresh replay buffer.
+
+With OBS selected, manage updates under **Settings → Capture/OBS → OBS Studio**.
+Manual updates are the default. Checking shows the available version. Updating
 downloads and verifies the official architecture-specific ZIP, prepares it in a
 separate directory, then closes OBS cleanly and swaps installations. The full
 portable configuration and third-party plugins are preserved. Active recording
@@ -23,8 +29,8 @@ check. GSM waits for its OBS update to finish before quitting or relocating data
 
 ## Choosing the release
 
-`GameSentenceMiner/assets/obs-release-policy.json` is shared by the Electron
-installer/updater and the standalone Python installer:
+The desktop app reads `resources/assets/obs-release-policy.json` for both
+the first download and managed updates.
 
 ```json
 { "version": null }
@@ -36,11 +42,21 @@ new installs and managed updates, set `version` to an exact tag such as
 automatically downgrade an already newer installation. The policy currently
 remains unpinned so OBS 33 can be tried before choosing a baseline.
 
+GSM verifies the official Windows x64 or ARM64 ZIP against the SHA-256 from
+the OBS release. It tries the same archive on R2, the GSM GitHub asset
+release, then the official OBS download. If the GitHub API is unreachable
+during first installation, GSM can use the [OBS Studio 33.0.3](https://github.com/obsproject/obs-studio/releases/tag/33.0.3)
+checksums bundled in [the download catalog](../native/gsm-downloads/external-assets.json).
+This fallback respects a fixed version and never replaces a live update check
+for an existing installation. The [OBS source](https://github.com/obsproject/obs-studio/tree/33.0.3)
+and [license](https://github.com/obsproject/obs-studio/blob/33.0.3/COPYING)
+are available from the OBS Project.
+
 OBS's own **Allow OBS to Update Itself (Advanced)** option remains separate and
 off by default. GSM-managed updates do not enable OBS's own update prompts.
 
-OBS 33's bundled plugins live under `core`. Both download paths preserve that
-required runtime, including the browser module: OBS 33 stops loading subsequent
+OBS 33's bundled plugins live under `core`. GSM preserves that
+required runtime, including the browser module. OBS 33 stops loading subsequent
 core modules if the browser module is missing. Only the older shared CEF files
 are pruned. Managed updates verify the browser and WebSocket core modules before
 closing the installed OBS.
@@ -48,6 +64,6 @@ closing the installed OBS.
 ## Checks
 
 ```powershell
-npm run test:ts -- electron-src/main/services/obs_runtime.test.ts electron-src/main/ui/obs.test.ts electron-src/renderer/src/components/tabs/ObsUpdates.test.tsx
-.venv/Scripts/python.exe -m pytest tests/util/downloader -q
+npm run test:desktop
+npm run test:ts -- NativeReplay.test.tsx SettingsTab.test.tsx ObsUpdates.test.tsx
 ```

@@ -4,12 +4,13 @@ import {spawn} from 'node:child_process';
 import {packagePortable} from './package-native-portable.mjs';
 import {verifyAgentRuntimeArchive} from './package-agent-runtime.mjs';
 import {nativeTargetDirectory, windowsInstallerFile} from './native-paths.mjs';
+import {signPathTarget} from './windows-signing.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const packageInfo=JSON.parse(await fs.readFile(path.join(root,'package.json')));
 const version=packageInfo.version;
 const profile=process.argv.includes('--debug')?'debug':'release';
-const target=await nativeTargetDirectory();
+const target=process.argv.includes('--signpath') ? signPathTarget : await nativeTargetDirectory();
 const binaryRoot=path.join(target,profile),bundle=path.join(binaryRoot,'bundle');
 const output=path.join(root,'dist/native-release',process.platform+'-'+process.arch);
 const oldManifest=await fs.readFile(path.join(output,'tauri-platform.json'),'utf8').then(JSON.parse,error=>{
@@ -71,11 +72,9 @@ if(process.platform==='win32') {
   await fs.mkdir(portable,{recursive:true});
   await fs.copyFile(path.join(binaryRoot,'gsm-desktop.exe'),path.join(portable,'GameSentenceMiner.exe'));
   await fs.cp(path.join(root,'build/native-desktop/app'),path.join(portable,'app'),{recursive:true});
-  // Stable CI sends the staged files to SignPath and zips its signed output.
-  if(!process.argv.includes('--defer-portable-zip')) {
-    const filename=path.join(output,`GameSentenceMiner-${version}-win-unpacked.zip`);
-    await packagePortable(portable,filename);
-  }
+  // The installer and portable ZIP use the same verified application files.
+  const filename=path.join(output,`GameSentenceMiner-${version}-win-unpacked.zip`);
+  await packagePortable(portable,filename);
 } else if(process.platform==='darwin' && !version.includes('-preview.')) {
   // A portable preview may still exist next to the installed app in a local build tree.
   const app = productName + '.app';

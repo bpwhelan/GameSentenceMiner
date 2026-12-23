@@ -1,3 +1,4 @@
+# Keep this outside workflows/ until someone explicitly requests Intel Mac builds.
 name: Attach Intel macOS dev build
 
 on:

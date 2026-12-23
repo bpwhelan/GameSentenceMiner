@@ -23,17 +23,17 @@ Use `--publish` to mirror to both R2 (requires `R2_STORAGE` and `rclone`) and Gi
 
 Supported workflows:
 - **Shared & external assets**: `node scripts/publish-download-assets.mjs --publish --require-both --reconcile` mirrors all `assets.json` + `external-assets.json` entries to both R2 `downloads/v1/` and GitHub `gsm-assets-v1`, and reconciles drift in both directions.
+- **Managed OBS**: The mirror workflow adds `--sync-obs` when syncing external assets. This checks the [OBS policy](../../resources/assets/obs-release-policy.json) and mirrors both official Windows ZIPs with their upstream SHA-256 digests. The catalog also keeps a pinned [first-install fallback](../../docs/OBS_UPDATES.md#choosing-the-release) available. Update both `obs/windows-*` entries together when changing the fallback.
 - **Release directory (`--release-dir`)**: mirrors every release asset to R2 `releases/v<version>/` (plus `releases/latest/` for stable releases) and mirrors content-addressed updater & Agent runtime objects to R2 `downloads/v1/` and GitHub `gsm-assets-v1`.
 - **Existing GitHub releases (`--sync-release <tag>` / `--sync-releases [limit]`)**: backfills or reconciles every asset of published GitHub releases to R2 and content-addressed mirrors.
 - **Custom asset (`--asset URL LOCAL_FILE SHA256|-`)**: stages an explicit upstream asset using `-` only for an unpinned legacy caller.
 
 ## Release order and recovery
 
-The mirror workflow runs on relevant pushes to `main`, publication events, weekly reconciliation of ten recent releases, and manual dispatch. It shares the `mirror-artifacts` queue with the native publish and Intel attachment jobs.
+The mirror workflow runs on relevant pushes to `main`, publication events, weekly reconciliation of ten recent releases, and manual dispatch. It shares the `mirror-artifacts` queue with the native publish job.
 
 1. The release job checks both mirrors are configured. It uses `--downloads-only` to stage the shared files, Agent runtime and signed update downloads before publishing GitHub assets. An abandoned draft leaves no versioned R2 files that can conflict with a rebuilt candidate.
 2. After publication, the job copies the named release files to R2. Only the confirmed GitHub latest stable version advances `releases/latest/`. The uploader sends payloads before the update feeds.
 3. If the second step fails, GitHub can already be live. Run **Mirror GitHub and R2 artifacts** with `sync_release_tag` set to the published tag. Start with `dry_run` enabled to see which objects need backfilling. Use the original tag without rebuilding or re-signing the release.
-4. If a beta stopped after publication and still lacks Intel macOS, run **Attach Intel macOS dev build** with the published version without the leading `v`. The automatic dispatch waits for the mirror step to succeed.
 
 The shared GitHub release has a 950-asset safety cap. At capacity, new releases stop before publication if any required download or updater copy is missing. Backfills can skip optional updater copies with a warning. Review the mirror summary for skipped objects and plan a new catalog before the cap is reached.

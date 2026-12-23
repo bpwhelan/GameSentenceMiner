@@ -25,6 +25,7 @@ export function parseCliArgs(argv) {
     isStable: undefined,
     syncReleaseTags: [],
     syncRecentReleases: 0,
+    syncObs: false,
     includePrereleases: true,
     reconcile: true,
     verifyHashes: false,
@@ -94,6 +95,9 @@ export function parseCliArgs(argv) {
         options.syncReleaseTags.push(tag);
         break;
       }
+      case '--sync-obs':
+        options.syncObs = true;
+        break;
       case '--sync-releases': {
         const next = argv[i + 1];
         if (next && /^\d+$/.test(next)) {
@@ -166,6 +170,7 @@ async function main() {
   const needsRemoteInspection =
     options.publish ||
     options.requireBoth ||
+    options.syncObs ||
     options.syncReleaseTags.length > 0 ||
     options.syncRecentReleases > 0 ||
     Boolean(r2Token);
@@ -199,6 +204,7 @@ async function main() {
     releaseDirs: options.releaseDirs,
     syncReleaseTags: options.syncReleaseTags,
     syncRecentReleases: options.syncRecentReleases,
+    syncObs: options.syncObs,
     includePrereleases: options.includePrereleases,
     reconcile: options.reconcile,
     verifyHashes: options.verifyHashes,

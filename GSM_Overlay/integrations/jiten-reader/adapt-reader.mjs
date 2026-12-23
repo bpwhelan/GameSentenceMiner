@@ -21,6 +21,15 @@ export function adaptReader(upstream, manifest, bridge) {
     files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
     files.set(bridgePath, bridge);
 
+    // WebView2 opens a separate window for openOptionsPage. Keep the profile
+    // migration and missing-key toast, and leave OpenSettingsCommand intact.
+    replace('js/background-worker.js',
+        /(await \(0,\w+\.migrateToProfiles\)\(\);)\n +await \(0,\w+\.openOptionsPage\)\(\);/g,
+        (_match, migrate) => migrate);
+    replace('js/background-worker.js',
+        /(await this\._failToast\.call\(sender\.tab\.id\);)\n +await \(0,\w+\.openOptionsPage\)\(\);/g,
+        (_match, toast) => toast);
+
     // Each entry point bundles its own copy of the default configuration.
     for (const name of ['ajb', 'background-worker', 'clipboard-reader', 'pdf-reader', 'settings', 'widget']) {
         replace('js/' + name + '.js', 'showParseButton: true,', 'showParseButton: false,');

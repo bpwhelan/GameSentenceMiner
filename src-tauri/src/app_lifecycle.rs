@@ -446,6 +446,14 @@ pub(crate) async fn start_native_services(app: &AppHandle, lease: Option<gsm_pac
             Ok::<(), String>(())
         };
         let start_obs = async {
+            let obs = app.state::<crate::obs::Obs>();
+            if obs.native_enabled() {
+                if let Some(ref lease) = lease {
+                    let _ = sessions.model.update(lease, &json!({"stageId":"obs","status":"skipped"}));
+                    sessions.notify();
+                }
+                return None;
+            }
             if std::env::var_os("GSM_SMOKE_TEST").is_some()
                 || app.state::<DesktopState>().quitting.load(Ordering::SeqCst)
             {
@@ -455,7 +463,7 @@ pub(crate) async fn start_native_services(app: &AppHandle, lease: Option<gsm_pac
                 let _ = sessions.model.update(lease, &json!({"stageId":"obs","status":"running"}));
                 sessions.notify();
             }
-            let launched = app.state::<crate::obs::Obs>().launch_on_startup(app).await;
+            let launched = obs.launch_on_startup(app).await;
             if let Err(error) = &launched {
                 crate::desktop_log::warn(app, "obs", format!("Could not start OBS: {error}"));
             }
@@ -469,8 +477,7 @@ pub(crate) async fn start_native_services(app: &AppHandle, lease: Option<gsm_pac
             }
             launched.err()
         };
-        // Adding a game only needs OBS. Let it start while the independent OCR
-        // and media tools are downloading.
+        // When selected, OBS can start alongside the independent OCR and media tools.
         let (tools, obs_error) = tokio::join!(prepare_tools, start_obs);
         tools?;
         if app.state::<DesktopState>().quitting.load(Ordering::SeqCst) { return Err("Desktop is shutting down".into()); }

@@ -86,7 +86,7 @@ async function writePlatformFixture(rootDir, {platform, version, signBuffer}) {
   await fs.writeFile(path.join(dir, 'tauri-platform.json'), JSON.stringify({version, platforms}, null, 2));
 }
 
-test('mergeNativeUpdates supports fast three-platform prereleases and then merges Intel macOS cleanly', async () => {
+test('prereleases require the three supported platforms and retain legacy attachment compatibility', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-merge-attach-'));
   try {
     const version = '2026.11.2-beta.13';
@@ -96,15 +96,8 @@ test('mergeNativeUpdates supports fast three-platform prereleases and then merge
       await writePlatformFixture(fastDir, {platform, version, signBuffer});
     }
 
-    // Strict mode still rejects missing darwin-x64.
-    await assert.rejects(
-      mergeNativeUpdates({directory: fastDir, publicKey: encodedPublicKey}),
-      /Missing native release platform: darwin-x86_64/,
-    );
-
     const fastManifest = await mergeNativeUpdates({
       directory: fastDir,
-      allowMissing: ['darwin-x64'],
       publicKey: encodedPublicKey,
     });
     assert.deepEqual(Object.keys(fastManifest.platforms).sort(), [
@@ -117,7 +110,7 @@ test('mergeNativeUpdates supports fast three-platform prereleases and then merge
     assert.equal(initialMacYml.files.length, 1);
     assert.equal(initialMacYml.files[0].url, `GameSentenceMiner-${version}-arm64.zip`);
 
-    // Validate and merge async darwin-x64 attachment.
+    // The archived Intel workflow has a separate attachment helper.
     const intelDir = path.join(tmp, 'intel');
     await writePlatformFixture(intelDir, {platform: 'darwin-x64', version, signBuffer});
     const validated = await validatePlatformArtifacts({
@@ -172,17 +165,29 @@ test('mergeNativeUpdates supports fast three-platform prereleases and then merge
   }
 });
 
-test('stable releases cannot skip Intel macOS or use async platform attachment', async () => {
+test('stable updates require Apple silicon and reject unexpected Intel Mac builds', async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-stable-guard-'));
   try {
     const version = '2026.11.2';
     const {encodedPublicKey, signBuffer} = makeMinisignKeypair();
-    for (const platform of ['win32-x64', 'linux-x64', 'darwin-arm64']) {
+    for (const platform of ['win32-x64', 'linux-x64']) {
       await writePlatformFixture(tmp, {platform, version, signBuffer});
     }
     await assert.rejects(
-      mergeNativeUpdates({directory: tmp, allowMissing: ['darwin-x64'], publicKey: encodedPublicKey}),
-      /Stable releases must include every supported platform/,
+      mergeNativeUpdates({directory: tmp, publicKey: encodedPublicKey}),
+      /Missing native release platform: darwin-aarch64/,
+    );
+    await writePlatformFixture(tmp, {platform: 'darwin-arm64', version, signBuffer});
+    const manifest = await mergeNativeUpdates({directory: tmp, publicKey: encodedPublicKey});
+    assert.deepEqual(Object.keys(manifest.platforms).sort(), [
+      'darwin-aarch64', 'linux-x86_64', 'linux-x86_64-deb', 'windows-x86_64',
+    ]);
+    const mac = JSON.parse(await fs.readFile(path.join(tmp, 'latest-mac.yml'), 'utf8'));
+    assert.deepEqual(mac.files.map(file => file.url), [`GameSentenceMiner-${version}-arm64.zip`]);
+    await writePlatformFixture(tmp, {platform: 'darwin-x64', version, signBuffer});
+    await assert.rejects(
+      mergeNativeUpdates({directory: tmp, publicKey: encodedPublicKey}),
+      /Unexpected native release platform: darwin-x86_64/,
     );
     await assert.rejects(
       validatePlatformArtifacts({

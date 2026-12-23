@@ -221,6 +221,10 @@ struct SnapshotRequest {
 }
 type SnapshotRequests = std::sync::mpsc::Sender<SnapshotRequest>;
 
+struct LocalAudio {
+    target_pid: Option<u32>,
+}
+
 pub struct Session {
     options: SessionOptions,
     output_size: (u32, u32),
@@ -248,10 +252,9 @@ impl Session {
         };
         let first = capture_video(&backend, &request, options.presentation.as_ref())?;
         let audio = if options.audio {
-            Some(SystemAudio::start(audio_target(
-                &options.source_id,
-                cfg!(windows),
-            )?)?)
+            Some(LocalAudio {
+                target_pid: audio_target(&options.source_id, cfg!(windows))?,
+            })
         } else {
             None
         };
@@ -270,7 +273,7 @@ impl Session {
         input_source: Input,
         options: SessionOptions,
         first: Arc<Frame>,
-        audio: Option<SystemAudio>,
+        audio: Option<LocalAudio>,
     ) -> Result<Self> {
         prepare_media_processes()?;
         fs::create_dir_all(&options.directory).map_err(|e| error("storage", e))?;
@@ -279,7 +282,6 @@ impl Session {
         }
         let (width, height) = canvas_size(&first, &options);
 
-        let audio_source = audio.as_ref().map(SystemAudio::source);
         // Live 48 kHz AAC encoding stores the full replay window in compressed
         // ADTS packets (~7.5 MB for 300s). Keep the raw PCM ring compact unless
         // live AAC encoding is unavailable or the audio device is non-48 kHz.
@@ -328,9 +330,19 @@ impl Session {
             audio_encoder: None,
             decoder: None,
             threads: Vec::new(),
-            audio_source,
+            audio_source: None,
             longplay_info: None,
         };
+        // Trying multiple video encoders can outlast the audio queue. Start
+        // capturing only once the video writer is ready to run.
+        let audio = match audio.map(|target| SystemAudio::start(target.target_pid)).transpose() {
+            Ok(audio) => audio,
+            Err(error) => {
+                drop(writer);
+                return Err(error);
+            }
+        };
+        session.audio_source = audio.as_ref().map(SystemAudio::source);
         if let Some(path) = &session.options.longplay_path {
             match Archive::new(path, &session.options.source_id, session.options.crop.is_some()) {
                 Ok(archive) => *lock(&session.shared.archive) = Some(archive),

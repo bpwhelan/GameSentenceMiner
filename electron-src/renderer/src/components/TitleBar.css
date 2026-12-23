@@ -216,7 +216,7 @@
   font-size: 12px;
 }
 
-.app-titlebar-menu > button {
+.app-titlebar-menu button {
   display: flex;
   align-items: center;
   width: 100%;
@@ -232,12 +232,12 @@
   transition: background-color 100ms ease, color 100ms ease;
 }
 
-.app-titlebar-menu > button:is(:hover, :focus-visible) {
+.app-titlebar-menu button:is(:hover, :focus-visible) {
   background: var(--gsm-surface-hover);
   color: var(--gsm-text-primary);
 }
 
-.app-titlebar-menu > button:focus-visible {
+.app-titlebar-menu button:focus-visible {
   outline: 2px solid var(--gsm-accent);
   outline-offset: -2px;
 }
@@ -254,6 +254,47 @@
 .app-titlebar-menu__separator {
   margin: 4px 6px;
   border-top: 1px solid var(--gsm-border-subtle);
+}
+
+.app-titlebar-themes {
+  min-width: 224px;
+  max-height: min(440px, calc(100vh - 48px));
+  overscroll-behavior: contain;
+}
+
+.app-titlebar-themes__heading {
+  padding: 5px 10px;
+  color: var(--gsm-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.app-titlebar-themes button {
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.app-titlebar-themes button[aria-checked="true"] {
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+  font-weight: 600;
+}
+
+.app-titlebar-themes svg {
+  margin-left: auto;
+}
+
+.app-titlebar-themes__swatch {
+  flex: 0 0 27px;
+  height: 14px;
+  border-radius: 4px;
+  background: linear-gradient(
+    to right,
+    var(--color-base-100) 33%,
+    var(--color-primary) 33% 66%,
+    var(--color-accent) 66%
+  );
+  box-shadow: inset 0 0 0 1px var(--gsm-border-default);
 }
 
 .app-titlebar-support-popover__header {

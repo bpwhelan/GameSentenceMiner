@@ -1,8 +1,7 @@
 use super::*;
-use sha2::{Digest, Sha256};
 use std::{
+    cell::Cell,
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 #[derive(Default)]
@@ -287,25 +286,70 @@ fn extract(archive: &Path, target: &Path) -> Result<(), String> {
 }
 fn validate_release(release: &Value, pin: Option<&str>) -> Result<(), String> {
     let tag = text(release, "tag_name");
-    if version(tag).is_none() || release["prerelease"] == true || pin.is_some_and(|p| p != tag) {
+    if version(tag).is_none()
+        || release["draft"] == true
+        || release["prerelease"] == true
+        || pin.is_some_and(|p| p != tag)
+    {
         return Err("OBS returned an unexpected stable release".into());
     }
     Ok(())
 }
-fn download_asset(release: &Value) -> Result<(String, String), String> {
-    let suffix = if cfg!(target_arch = "aarch64") {
-        "Windows-arm64.zip"
-    } else {
-        "Windows-x64.zip"
-    };
+const ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "arm64"
+} else {
+    "x64"
+};
+
+// Only bootstrap a missing installation. Never substitute an older release for
+// a live update check or override an explicit version policy.
+fn bootstrap_release(arch: &str, pin: Option<&str>) -> Option<Value> {
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../native/gsm-downloads/external-assets.json"
+    ))
+    .ok()?;
+    let id = format!("obs/windows-{arch}");
+    let entry = catalog["assets"]
+        .as_array()?
+        .iter()
+        .find(|e| e["id"] == id)?;
+    let origin = entry["origin"].as_str()?;
+    let (base, name) = origin.rsplit_once('/')?;
+    let tag = base.rsplit('/').next()?;
+    let release = json!({
+        "tag_name": tag, "prerelease": false,
+        "assets": [{"name": name, "browser_download_url": origin,
+            "digest": format!("sha256:{}", entry["sha256"].as_str()?)}]
+    });
+    validate_release(&release, pin).ok()?;
+    Some(release)
+}
+
+async fn fetch_release(endpoint: &str) -> Result<Value, reqwest::Error> {
+    gsm_packages::downloads::ensure_tls_provider();
+    reqwest::Client::new()
+        .get(format!(
+            "https://api.github.com/repos/obsproject/obs-studio/releases/{endpoint}"
+        ))
+        .header("User-Agent", "GameSentenceMiner")
+        .header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await
+}
+
+fn download_asset(release: &Value, arch: &str) -> Result<(String, String), String> {
+    let tag = text(release, "tag_name");
+    let name = format!("OBS-Studio-{tag}-Windows-{arch}.zip");
     let asset = release["assets"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|a| text(a, "name").ends_with(suffix))
+        .find(|a| text(a, "name") == name)
         .ok_or("OBS Windows download is missing")?;
-    let name = text(asset, "name");
-    let tag = text(release, "tag_name");
     let expected =
         format!("https://github.com/obsproject/obs-studio/releases/download/{tag}/{name}");
     let digest = text(asset, "digest").to_ascii_lowercase();
@@ -371,22 +415,22 @@ impl Obs {
             .as_ref()
             .map(|v| format!("tags/{v}"))
             .unwrap_or("latest".into());
-        gsm_packages::downloads::ensure_tls_provider();
-        let response: Value = reqwest::Client::new()
-            .get(format!(
-                "https://api.github.com/repos/obsproject/obs-studio/releases/{endpoint}"
-            ))
-            .header("User-Agent", "GameSentenceMiner")
-            .header("Accept", "application/vnd.github+json")
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await
-            .map_err(err)?
-            .error_for_status()
-            .map_err(err)?
-            .json()
-            .await
-            .map_err(err)?;
+        let response = match fetch_release(&endpoint).await {
+            Ok(release) => release,
+            Err(error) if !paths.executable().is_file() && !error.is_decode() => {
+                let release = bootstrap_release(ARCH, pin.as_deref()).ok_or_else(|| err(error))?;
+                crate::desktop_log::warn(
+                    app,
+                    "obs",
+                    format!(
+                        "OBS release lookup failed, using the bundled checksum for {}",
+                        text(&release, "tag_name")
+                    ),
+                );
+                release
+            }
+            Err(error) => return Err(err(error)),
+        };
         validate_release(&response, pin.as_deref())?;
         {
             let mut s = self.0.state.lock().unwrap();
@@ -573,47 +617,36 @@ impl Obs {
                 if self.running_pid(&paths)?.is_some() {
                     self.assert_idle(app).await?;
                 }
-                let (url, expected) = download_asset(&release)?;
+                let (url, expected) = download_asset(&release, ARCH)?;
                 self.phase(app, "downloading", Some(0.0));
-                gsm_packages::downloads::ensure_tls_provider();
-                let mut response = reqwest::Client::new()
-                    .get(url)
-                    .timeout(Duration::from_secs(600))
-                    .send()
-                    .await
-                    .map_err(err)?
-                    .error_for_status()
-                    .map_err(err)?;
-                let total = response.content_length();
-                let mut received = 0u64;
-                let mut hash = Sha256::new();
-                let mut report = Instant::now();
-                fs::create_dir_all(&paths.base).map_err(err)?;
-                let mut file = fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&archive)
-                    .map_err(err)?;
-                while let Some(chunk) = response.chunk().await.map_err(err)? {
-                    file.write_all(&chunk).map_err(err)?;
-                    hash.update(&chunk);
-                    received += chunk.len() as u64;
-                    if report.elapsed() > Duration::from_millis(250) {
-                        self.phase(
-                            app,
-                            "downloading",
-                            total
-                                .filter(|t| *t > 0)
-                                .map(|t| (received as f64 / t as f64).min(1.0)),
-                        );
-                        report = Instant::now();
-                    }
-                }
-                file.sync_all().map_err(err)?;
-                drop(file);
-                if format!("{:x}", hash.finalize()) != expected {
-                    return Err("OBS archive checksum did not match".into());
-                }
+                let obs = self.clone();
+                let handle = app.clone();
+                let destination = archive.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let report = Cell::new(Instant::now());
+                    gsm_packages::downloads::download_with_timeout(
+                        &url,
+                        &destination,
+                        Some(&expected),
+                        gsm_packages::downloads::MAX_BYTES,
+                        Duration::from_secs(600),
+                        &|received, total| {
+                            if received == 0 || report.get().elapsed() > Duration::from_millis(250)
+                            {
+                                obs.phase(
+                                    &handle,
+                                    "downloading",
+                                    total
+                                        .filter(|t| *t > 0)
+                                        .map(|t| (received as f64 / t as f64).min(1.0)),
+                                );
+                                report.set(Instant::now());
+                            }
+                        },
+                    )
+                })
+                .await
+                .map_err(err)??;
                 self.phase(app, "extracting", None);
                 let archive_copy = archive.clone();
                 let stage_copy = staging.clone();
@@ -759,6 +792,7 @@ fn swap_installations(paths: &config::Paths) -> Result<(), String> {
 mod tests {
     use super::super::config::tests::Fixture;
     use super::*;
+    use std::io::Write;
     #[test]
     fn stable_release_and_numeric_version_policy() {
         assert!(version("33.0.10").unwrap() > version("33.0.2").unwrap());
@@ -780,9 +814,24 @@ mod tests {
         };
         let name = format!("OBS-Studio-33.0.2-{suffix}");
         let mut release = json!({"tag_name":"33.0.2","assets":[{"name":name,"browser_download_url":format!("https://github.com/obsproject/obs-studio/releases/download/33.0.2/{name}"),"digest":format!("sha256:{}","a".repeat(64))}]});
-        assert!(download_asset(&release).is_ok());
+        assert!(download_asset(&release, ARCH).is_ok());
         release["assets"][0]["browser_download_url"] = json!("https://elsewhere.invalid/OBS.zip");
-        assert!(download_asset(&release).is_err());
+        assert!(download_asset(&release, ARCH).is_err());
+    }
+    #[test]
+    fn first_install_fallback_is_arch_specific_and_respects_the_policy() {
+        for arch in ["x64", "arm64"] {
+            let release = bootstrap_release(arch, None).unwrap();
+            let (origin, digest) = download_asset(&release, arch).unwrap();
+            assert!(bootstrap_release(arch, Some("0.0.0")).is_none());
+            assert!(bootstrap_release(arch, Some(text(&release, "tag_name"))).is_some());
+            let sources = gsm_packages::downloads::sources(&origin, Some(&digest));
+            let key = format!("{}-{}", digest, text(&release["assets"][0], "name"));
+            assert_eq!(sources.len(), 3);
+            assert!(sources[0].ends_with(&format!("/downloads/v1/{key}")));
+            assert!(sources[1].ends_with(&format!("/gsm-assets-v1/{key}")));
+            assert_eq!(sources[2], origin);
+        }
     }
     #[test]
     fn crash_recovery_keeps_last_known_installation() {

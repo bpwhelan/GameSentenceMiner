@@ -3,11 +3,6 @@ name: Build and test macOS installers
 on:
   workflow_dispatch:
     inputs:
-      platform:
-        description: Mac architecture to exercise
-        type: choice
-        options: [macos, darwin-arm64, darwin-x64]
-        default: macos
       developer_id:
         description: Sign with Developer ID and verify Apple notarization
         type: boolean
@@ -22,7 +17,7 @@ jobs:
   build:
     uses: ./.github/workflows/native_desktop.yml
     with:
-      platform: ${{ inputs.platform }}
+      platform: darwin-arm64
       macos_developer_id: ${{ inputs.developer_id }}
     secrets:
       APPLE_SIGNING_IDENTITY: ${{ inputs.developer_id && secrets.APPLE_SIGNING_IDENTITY || '' }}
@@ -35,6 +30,6 @@ jobs:
     needs: build
     uses: ./.github/workflows/desktop_smoke.yml
     with:
-      platform: ${{ inputs.platform }}
+      platform: darwin-arm64
       macos_developer_id: ${{ inputs.developer_id }}
       run_id: ${{ format('{0}', github.run_id) }}

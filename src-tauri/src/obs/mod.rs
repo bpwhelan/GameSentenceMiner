@@ -276,9 +276,9 @@ impl Obs {
                     return Err("OBS data directory cannot change while running".into());
                 }
             } else {
-                let enabled = native_replay::opted_in(&paths.base).unwrap_or_else(|error| {
+                let enabled = native_replay::preference(&paths.base).unwrap_or_else(|error| {
                     crate::desktop_log::warn(app, "capture", error);
-                    false
+                    native_replay::DEFAULT_ENABLED
                 });
                 paths.import_settings()?;
                 self.0.native_enabled.store(enabled, Ordering::Release);

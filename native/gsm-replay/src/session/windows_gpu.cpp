@@ -259,11 +259,13 @@ struct Recorder {
         std::string last_failure = "No supported NVENC codec";
         bool tried_session = false;
         for (auto const &cand : candidates) {
-            if (!supports_guid(cand.guid))
-                continue;
             try {
+                // A failed initialization (e.g. a tiny crop) can leave the
+                // driver session unusable even for capability queries.
                 if (tried_session)
                     open_session();
+                if (!supports_guid(cand.guid))
+                    continue;
                 tried_session = true;
                 init_codec(cand.guid, cand.is_av1, w, h, rate, quality);
                 codec = cand.id;

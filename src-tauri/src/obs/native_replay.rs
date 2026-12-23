@@ -13,7 +13,9 @@ use std::{
 use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex as AsyncMutex;
 
-const OPT_IN: &str = "experimentalNativeReplay";
+// Keep the original preference key so existing recorder selections survive upgrades.
+const PREFERENCE: &str = "experimentalNativeReplay";
+pub(super) const DEFAULT_ENABLED: bool = cfg!(windows);
 
 #[cfg(windows)]
 fn direct_wgc_for_ocr(source: &str, status: &Value, presentation: Option<&Value>) -> bool {
@@ -32,12 +34,15 @@ pub(super) enum Stop {
     Switch,
 }
 
-pub(super) fn opted_in(base: &Path) -> Result<bool, String> {
-    Ok(Preferences::new(base).get(OPT_IN)? == Some(json!(true)))
+pub(super) fn preference(base: &Path) -> Result<bool, String> {
+    Ok(Preferences::new(base)
+        .get(PREFERENCE)?
+        .and_then(|value| value.as_bool())
+        .unwrap_or(DEFAULT_ENABLED))
 }
 
 pub(super) fn save_preference(base: &Path, enabled: bool) -> Result<(), String> {
-    Preferences::new(base).patch(&json!({(OPT_IN):enabled}))?;
+    Preferences::new(base).patch(&json!({(PREFERENCE):enabled}))?;
     Ok(())
 }
 
@@ -1394,18 +1399,24 @@ mod tests {
     }
 
     #[test]
-    fn native_capture_requires_a_literal_opt_in_and_never_uses_old_trial_artifacts() {
+    fn native_capture_defaults_to_windows_without_a_boolean_preference() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("capture.json"), "{}").unwrap();
-        assert!(!opted_in(dir.path()).unwrap());
+        assert_eq!(preference(dir.path()).unwrap(), cfg!(windows));
         let prefs = Preferences::new(dir.path());
-        for value in [json!("true"), json!(1), Value::Null] {
-            prefs.patch(&json!({(OPT_IN):value})).unwrap();
-            assert!(!opted_in(dir.path()).unwrap());
+        assert!(!prefs.file.exists());
+        std::fs::write(dir.path().join("capture.json"), "{}").unwrap();
+        for value in [json!("true"), json!("false"), json!(1), Value::Null] {
+            prefs.patch(&json!({(PREFERENCE):value})).unwrap();
+            assert_eq!(preference(dir.path()).unwrap(), cfg!(windows));
         }
-        save_preference(dir.path(), true).unwrap();
-        assert!(opted_in(dir.path()).unwrap());
+    }
+
+    #[test]
+    fn saved_recorder_overrides_the_platform_default() {
+        let dir = tempfile::tempdir().unwrap();
         save_preference(dir.path(), false).unwrap();
-        assert!(!opted_in(dir.path()).unwrap());
+        assert!(!preference(dir.path()).unwrap());
+        save_preference(dir.path(), true).unwrap();
+        assert!(preference(dir.path()).unwrap());
     }
 }

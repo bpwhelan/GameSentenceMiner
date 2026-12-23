@@ -287,7 +287,7 @@
     "iconRandomTray": "随机（含托盘图标）",
     "theme": "主题：",
     "showTitlebarThemeButton": "在标题栏显示快速主题切换按钮",
-    "showTitlebarThemeButtonHelp": "在顶部栏显示用于循环切换主题的按钮。您也可以直接从上方列表中选择任意主题。",
+    "showTitlebarThemeButtonHelp": "单击标题栏按钮切换到下一个主题，按住 Shift 键单击切换到上一个主题，右键单击可从所有主题中选择。",
     "disableSeasonalEffects": "禁用季节效果",
     "seasonalEffectsHelp": "关闭所有节日的季节图标、主题点缀和装饰。您选择的主题会保留。",
     "themeGroupDark": "深色",

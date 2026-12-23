@@ -11,6 +11,7 @@ import {
   setShowTitlebarThemeButton,
   THEME_BUTTON_VISIBILITY_EVENT,
   THEME_CHANGED_EVENT,
+  THEME_GROUPS,
 } from "../lib/theme";
 import type { WindowCloseAction } from "../types/models";
 import { AppUpdateNotice } from "./AppUpdateNotice";
@@ -85,14 +86,13 @@ export function TitleBar({
     customTitlebar: isTauri,
     iconUrl: null,
   });
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState({ right: 8, top: 34 });
+  const [popup, setPopup] = useState<"app" | "support" | "theme" | null>(null);
+  const [popupPosition, setPopupPosition] = useState({ right: 8, top: 34 });
+  const popupRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [supportOpen, setSupportOpen] = useState(false);
-  const [supportPosition, setSupportPosition] = useState({ right: 8, top: 34 });
   const supportTriggerRef = useRef<HTMLButtonElement>(null);
-  const supportRef = useRef<HTMLDivElement>(null);
+  const themeTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = popup === "theme" ? themeTriggerRef : popup === "support" ? supportTriggerRef : menuTriggerRef;
   const [currentTheme, setCurrentTheme] = useState<string>(() => getActiveTheme());
   const [showThemeButton, setShowThemeButton] = useState<boolean>(() =>
     getShowTitlebarThemeButton()
@@ -111,7 +111,10 @@ export function TitleBar({
       const detail = (event as CustomEvent<boolean>).detail;
       if (typeof detail === "boolean") {
         setShowThemeButton(detail);
-        if (!detail) setThemeBadge(null);
+        if (!detail) {
+          setThemeBadge(null);
+          setPopup((open) => open === "theme" ? null : open);
+        }
       }
     };
     window.addEventListener(THEME_CHANGED_EVENT, onThemeEvent);
@@ -196,50 +199,36 @@ export function TitleBar({
     };
   }, [isTauri, onMaximizedChange]);
 
-  const closeMenu = useCallback((restoreFocus = false) => {
-    setMenuOpen(false);
-    if (restoreFocus && menuTriggerRef.current?.isConnected) {
-      menuTriggerRef.current.focus();
+  const closePopup = useCallback((restoreFocus = false) => {
+    setPopup(null);
+    if (restoreFocus && triggerRef.current?.isConnected) {
+      triggerRef.current.focus();
     }
-  }, []);
-
-  const closeSupport = useCallback((restoreFocus = false) => {
-    setSupportOpen(false);
-    if (restoreFocus && supportTriggerRef.current?.isConnected) {
-      supportTriggerRef.current.focus();
-    }
-  }, []);
+  }, [triggerRef]);
 
   useLayoutEffect(() => {
-    if (!menuOpen || !menuTriggerRef.current) return;
-    const rect = menuTriggerRef.current.getBoundingClientRect();
-    setMenuPosition({
+    if (!popup || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    setPopupPosition({
       right: Math.max(8, window.innerWidth - rect.right),
       top: Math.round(rect.bottom + 4),
     });
-  }, [menuOpen]);
-
-  useLayoutEffect(() => {
-    if (!supportOpen || !supportTriggerRef.current) return;
-    const rect = supportTriggerRef.current.getBoundingClientRect();
-    setSupportPosition({
-      right: Math.max(8, window.innerWidth - rect.right),
-      top: Math.round(rect.bottom + 4),
-    });
-  }, [supportOpen]);
+  }, [popup, triggerRef]);
 
   useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    if (!popup) return;
+    popupRef.current?.querySelector<HTMLButtonElement>(
+      popup === "theme" ? '[aria-checked="true"]' : "button"
+    )?.focus();
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
-      if (menuRef.current?.contains(target) || menuTriggerRef.current?.contains(target)) {
+      if (popupRef.current?.contains(target) || triggerRef.current?.contains(target)) {
         return;
       }
-      closeMenu(false);
+      closePopup();
     };
-    const handleBlurOrResize = () => closeMenu(false);
+    const handleBlurOrResize = () => closePopup();
     document.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("resize", handleBlurOrResize);
     window.addEventListener("blur", handleBlurOrResize);
@@ -248,29 +237,37 @@ export function TitleBar({
       window.removeEventListener("resize", handleBlurOrResize);
       window.removeEventListener("blur", handleBlurOrResize);
     };
-  }, [menuOpen, closeMenu]);
+  }, [popup, triggerRef, closePopup]);
 
-  useEffect(() => {
-    if (!supportOpen) return;
-    supportRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (supportRef.current?.contains(target) || supportTriggerRef.current?.contains(target)) {
-        return;
+  const handlePopupKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closePopup(true);
+      return;
+    }
+    if (!["Tab", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")
+    );
+    if (event.key === "Tab") {
+      const boundary = event.shiftKey ? items[0] : items[items.length - 1];
+      if (popup !== "support" || document.activeElement === boundary) {
+        closePopup();
       }
-      closeSupport(false);
-    };
-    const handleBlurOrResize = () => closeSupport(false);
-    document.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("resize", handleBlurOrResize);
-    window.addEventListener("blur", handleBlurOrResize);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("resize", handleBlurOrResize);
-      window.removeEventListener("blur", handleBlurOrResize);
-    };
-  }, [supportOpen, closeSupport]);
+      return;
+    }
+    event.preventDefault();
+    if (!items.length) return;
+    const index = items.findIndex((item) => item === document.activeElement);
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+  };
 
   const toggleMaximize = useCallback(() => {
     if (!isTauri) return;
@@ -313,24 +310,23 @@ export function TitleBar({
 
   const runMenuAction = useCallback(
     (id: string) => {
-      closeMenu(false);
+      closePopup();
       void window.ipcRenderer.invoke("window.runMenuAction", id).catch(() => {});
     },
-    [closeMenu]
+    [closePopup]
   );
 
   const openSupportLink = useCallback(
     (url: string) => {
-      closeSupport(false);
+      closePopup();
       void window.ipcRenderer.invoke("open-external", url).catch(() => {});
     },
-    [closeSupport]
+    [closePopup]
   );
 
-  const handleCycleTheme = useCallback(() => {
-    setMenuOpen(false);
-    setSupportOpen(false);
-    const next = getNextQuickTheme(currentTheme);
+  const selectTheme = (next: string) => {
+    closePopup(popup === "theme");
+    if (next === currentTheme) return;
     setCurrentTheme(next);
     applyTheme(next);
     setThemeBadge(getThemeLabel(next, t));
@@ -342,7 +338,7 @@ export function TitleBar({
       themeBadgeTimerRef.current = null;
     }, 1600);
     void window.ipcRenderer.invoke("settings.saveSettings", { theme: next }).catch(() => {});
-  }, [currentTheme, t]);
+  };
 
   const menuEntries: MenuEntry[] = [
     { id: "app-menu::update-gsm", labelKey: "app.titlebar.updateGsm" },
@@ -373,6 +369,9 @@ export function TitleBar({
 
   const versionLabel = state.version ? `v${state.version}` : "";
   const nextThemeLabel = getThemeLabel(getNextQuickTheme(currentTheme), t);
+  const themeOpen = popup === "theme";
+  const supportOpen = popup === "support";
+  const menuOpen = popup === "app";
   const closeButtonLabel =
     state.windowCloseAction === "tray"
       ? t("app.titlebar.minimizeToTray")
@@ -413,10 +412,25 @@ export function TitleBar({
               </span>
             ) : null}
             <button
+              ref={themeTriggerRef}
               type="button"
-              className="app-titlebar__icon-btn app-titlebar__theme-btn"
+              className={`app-titlebar__icon-btn app-titlebar__theme-btn ${themeOpen ? "is-open" : ""}`}
               aria-label={t("app.titlebar.cycleTheme", { theme: nextThemeLabel })}
-              onClick={handleCycleTheme}
+              aria-description={t("settings.desktop.showTitlebarThemeButtonHelp")}
+              aria-haspopup="menu"
+              aria-expanded={themeOpen}
+              aria-controls={themeOpen ? "app-titlebar-themes" : undefined}
+              onClick={(event) => selectTheme(getNextQuickTheme(currentTheme, event.shiftKey ? -1 : 1))}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setPopup("theme");
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setPopup("theme");
+                }
+              }}
             >
               <svg
                 width="15"
@@ -478,10 +492,7 @@ export function TitleBar({
           aria-haspopup="dialog"
           aria-expanded={supportOpen}
           aria-controls={supportOpen ? "app-titlebar-support" : undefined}
-          onClick={() => {
-            setMenuOpen(false);
-            setSupportOpen((open) => !open);
-          }}
+          onClick={() => setPopup(supportOpen ? null : "support")}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
             <path d={HEART_ICON_PATH} />
@@ -495,10 +506,7 @@ export function TitleBar({
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? "app-titlebar-menu" : undefined}
-          onClick={() => {
-            setSupportOpen(false);
-            setMenuOpen((open) => !open);
-          }}
+          onClick={() => setPopup(menuOpen ? null : "app")}
         >
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
             <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" />
@@ -551,47 +559,57 @@ export function TitleBar({
         )}
       </div>
 
+      {themeOpen
+        ? createPortal(
+            <div
+              ref={popupRef}
+              id="app-titlebar-themes"
+              className="app-titlebar-menu app-titlebar-themes"
+              role="menu"
+              aria-label={t("settings.desktop.theme")}
+              style={popupPosition}
+              onKeyDown={handlePopupKeyDown}
+            >
+              {THEME_GROUPS.map((group) => (
+                <div key={group.category} role="group" aria-label={t(group.labelKey)}>
+                  <div className="app-titlebar-themes__heading" aria-hidden="true">
+                    {t(group.labelKey)}
+                  </div>
+                  {group.themes.map(({ id }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={id === currentTheme}
+                      tabIndex={-1}
+                      onClick={() => selectTheme(id)}
+                    >
+                      <span className="app-titlebar-themes__swatch" data-theme={id} aria-hidden="true" />
+                      {getThemeLabel(id, t)}
+                      {id === currentTheme && (
+                        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                          <path d="m3 8 3.5 3.5L13 5" fill="none" stroke="currentColor" strokeWidth="2" />
+                        </svg>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>,
+            document.body
+          )
+        : null}
+
       {supportOpen
         ? createPortal(
             <div
-              ref={supportRef}
+              ref={popupRef}
               id="app-titlebar-support"
               className="app-titlebar-menu app-titlebar-support-popover"
               role="dialog"
               aria-labelledby="app-titlebar-support-title"
-              style={{ right: supportPosition.right, top: supportPosition.top }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeSupport(true);
-                } else if (event.key === "Tab") {
-                  const items = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")
-                  );
-                  if (
-                    !items.length ||
-                    (event.shiftKey && document.activeElement === items[0]) ||
-                    (!event.shiftKey && document.activeElement === items[items.length - 1])
-                  ) {
-                    closeSupport(false);
-                  }
-                } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-                  event.preventDefault();
-                  const items = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")
-                  );
-                  if (!items.length) return;
-                  const index = items.findIndex((item) => item === document.activeElement);
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-                  items[next].focus();
-                }
-              }}
+              style={popupPosition}
+              onKeyDown={handlePopupKeyDown}
             >
               <div id="app-titlebar-support-title" className="app-titlebar-support-popover__header">
                 <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
@@ -632,35 +650,13 @@ export function TitleBar({
       {menuOpen
         ? createPortal(
             <div
-              ref={menuRef}
+              ref={popupRef}
               id="app-titlebar-menu"
               className="app-titlebar-menu"
               role="menu"
               aria-label={t("app.titlebar.menu")}
-              style={{ right: menuPosition.right, top: menuPosition.top }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeMenu(true);
-                } else if (event.key === "Tab") {
-                  closeMenu(false);
-                } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-                  event.preventDefault();
-                  const items = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-                  );
-                  if (!items.length) return;
-                  const index = items.findIndex((item) => item === document.activeElement);
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-                  items[next].focus();
-                }
-              }}
+              style={popupPosition}
+              onKeyDown={handlePopupKeyDown}
             >
               {menuEntries.map((entry, idx) =>
                 "separator" in entry ? (

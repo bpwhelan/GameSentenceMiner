@@ -1,40 +1,63 @@
 use super::*;
 
+async fn wait_for_fixture(app: &AppHandle, title: &str) -> Result<Value, String> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let catalog = service_call(app, "obs.native.sources", &[]).await?;
+        if let Some(source) = catalog["sources"]
+            .as_array()
+            .and_then(|s| s.iter().find(|v| v["name"] == title && v["on_screen"] == true))
+        {
+            return Ok(source.clone());
+        }
+        if Instant::now() > deadline {
+            return Err("Fixture window missing from native sources".into());
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
 /// Exercise live handoffs and verify that each selection survives a later launch.
 pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     let phase = std::env::var("GSM_SMOKE_PHASE").unwrap_or_default();
     let prefs = service_call(app, "obs.native.preference", &[]).await?;
-    let active = phase == "native";
+    let active = phase != "restored";
     if prefs != json!({"enabled":active,"active":active}) {
         return Err(format!("Unexpected capture preference: {prefs}"));
     }
-    if !active {
-        if service_call(app, "obs.native.sources", &[]).await.is_ok() {
-            return Err("Capture worker was accessible without opting in".into());
+    if phase == "default" {
+        let obs = app.state::<crate::obs::Obs>();
+        obs.launch_on_startup(app).await?;
+        if !obs.startup_config()?.is_null()
+            || service_call(app, "obs.ensureInstalledAndLaunch", &[]).await?["status"] != "skipped"
+        {
+            return Err("Native capture did not skip OBS setup".into());
         }
-        if phase == "default" {
-            for enabled in [true, false, true] {
-                let next = service_call(app, "obs.native.setEnabled", &[json!(enabled)]).await?;
-                if next != json!({"active": enabled, "enabled": enabled})
-                    || service_call(app, "obs.native.sources", &[]).await.is_ok() != enabled
-                {
-                    return Err(format!("Live recorder switch failed: {next}"));
-                }
-            }
-        }
-        if phase == "restored" {
-            let scenes = crate::desktop_services::paths_for(app)
-                .active
-                .join("obs-studio/config/obs-studio/basic/scenes/Untitled.json");
-            let saved = gsm_settings::read_object(&scenes)?;
-            if saved["current_program_scene"] != "Renamed fixture"
-                || !saved["sources"].as_array().is_some_and(|v| {
-                    v.iter()
-                        .any(|s| s["id"] == "scene" && s["name"] == "Renamed fixture")
-                })
+        for enabled in [false, true] {
+            let next = service_call(app, "obs.native.setEnabled", &[json!(enabled)]).await?;
+            if next != json!({"active": enabled, "enabled": enabled})
+                || service_call(app, "obs.native.sources", &[]).await.is_ok() != enabled
             {
-                return Err("The game was missing from the restored OBS collection".into());
+                return Err(format!("Live recorder switch failed: {next}"));
             }
+        }
+        return Ok(prefs);
+    }
+    if phase == "restored" {
+        if service_call(app, "obs.native.sources", &[]).await.is_ok() {
+            return Err("Capture worker was accessible with OBS selected".into());
+        }
+        let scenes = crate::desktop_services::paths_for(app)
+            .active
+            .join("obs-studio/config/obs-studio/basic/scenes/Untitled.json");
+        let saved = gsm_settings::read_object(&scenes)?;
+        if saved["current_program_scene"] != "Renamed fixture"
+            || !saved["sources"].as_array().is_some_and(|v| {
+                v.iter()
+                    .any(|s| s["id"] == "scene" && s["name"] == "Renamed fixture")
+            })
+        {
+            return Err("The game was missing from the restored OBS collection".into());
         }
         return Ok(prefs);
     }
@@ -61,20 +84,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
         Ok::<_, String>(win)
     };
     let win = open_fixture("gsm-replay-fixture")?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let fixture = loop {
-        let catalog = service_call(app, "obs.native.sources", &[]).await?;
-        if let Some(source) = catalog["sources"]
-            .as_array()
-            .and_then(|s| s.iter().find(|v| v["name"] == title))
-        {
-            break source.clone();
-        }
-        if Instant::now() > deadline {
-            return Err("Fixture window missing from native sources".into());
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    };
+    let fixture = wait_for_fixture(app, &title).await?;
     let source = &fixture["id"];
     let id = source.as_str().ok_or("Missing fixture identity")?;
     let handle = id
@@ -155,17 +165,31 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
             win.unminimize().map_err(|e| e.to_string())?;
             win.set_focus().map_err(|e| e.to_string())?;
         }
-        let expected = if minimized { "minimized" } else { "active" };
+        // Windows can restore the fixture without granting it foreground focus.
+        let expected = || {
+            if minimized {
+                "minimized"
+            } else if crate::window_platform::is_capture_target_focused(hwnd) {
+                "active"
+            } else {
+                "background"
+            }
+        };
         let observed = matches!(tokio::time::timeout(Duration::from_millis(500), sessions.wait_for(|state| {
-            state["target_id"] == hwnd && state["window_state"]["data"] == expected
+            state["target_id"] == hwnd && state["window_state"]["data"] == expected()
                 && state["available"] == !minimized
         })).await, Ok(Ok(_)));
+        let expected = expected();
         if !observed {
             let catalog = service_call(app, "obs.native.sources", &[]).await?;
             let fixture = catalog["sources"].as_array().and_then(|s| s.iter().find(|s| s["id"] == *source));
             return Err(format!("Did not publish {expected} promptly for {fixture:?}: {}", obs.game_session()));
         }
         eprintln!("[smoke] Window hook published {expected} in {:?}", start.elapsed());
+    }
+    // The hook fires before the restored window necessarily reappears in EnumWindows.
+    if &wait_for_fixture(app, &title).await?["id"] != source {
+        return Err("Restoring the fixture changed its window identity".into());
     }
     service_call(app, "obs.native.start", &[]).await?;
     let preview = |full| json!({"game":game,"fullSource":full});

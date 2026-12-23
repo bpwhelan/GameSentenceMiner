@@ -288,6 +288,33 @@ export async function loadExternalAssetEntries(repoRoot, {categories} = {}) {
   return entries;
 }
 
+// OBS follows its own release schedule. Mirror the policy-selected ZIPs in
+// addition to the pinned first-install copies in external-assets.json.
+export function obsMirrorEntries(release, pin) {
+  const tag = release?.tag_name;
+  if (!/^\d+\.\d+\.\d+$/.test(tag) || release.draft !== false || release.prerelease !== false ||
+      (pin !== null && tag !== pin)) {
+    throw Error('Unexpected OBS Studio release');
+  }
+  return ['x64', 'arm64'].map(arch => {
+    const name = `OBS-Studio-${tag}-Windows-${arch}.zip`;
+    const origin = `https://github.com/obsproject/obs-studio/releases/download/${tag}/${name}`;
+    const asset = release.assets.find(item => item.name === name);
+    if (asset?.state !== 'uploaded' || asset.browser_download_url !== origin ||
+        !/^sha256:[a-f0-9]{64}$/.test(asset.digest) ||
+        !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > 1024 ** 3) {
+      throw Error(`Missing or invalid official OBS archive: ${name}`);
+    }
+    const expectedSha256 = asset.digest.slice(7);
+    return {
+      id: `obs/${tag}/windows-${arch}`, key: mirrorObjectKey(origin, expectedSha256),
+      kind: 'external', category: 'runtime', priority: 'required', origin,
+      localFile: null, expectedSha256, expectedBytes: asset.size,
+      sourceFile: 'src-tauri/src/obs/runtime.rs',
+    };
+  });
+}
+
 export async function loadAllManifestEntries(
   repoRoot,
   {includeShared = true, includeExternal = true, categories} = {},
@@ -912,6 +939,10 @@ export function createGitHubBackend({
     async getRelease(tag) {
       return fetchReleaseByTag(tag);
     },
+    async getObsRelease(pin) {
+      const endpoint = pin === null ? 'latest' : `tags/${pin}`;
+      return JSON.parse(gh(['api', `repos/obsproject/obs-studio/releases/${endpoint}`]));
+    },
     async getLatestStableTag() {
       const raw = gh(['api', `repos/${repository}/releases/latest`], {allowError: true});
       if (!raw) return null;
@@ -1027,6 +1058,7 @@ export async function runMirrorSync({
   releaseDirs = [],
   syncReleaseTags = [],
   syncRecentReleases = 0,
+  syncObs = false,
   includePrereleases = true,
   reconcile = true,
   verifyHashes = false,
@@ -1082,6 +1114,13 @@ export async function runMirrorSync({
       includeExternal,
       categories,
     });
+    if (syncObs) {
+      if (!github) throw Error('--sync-obs requires GitHub access');
+      const policy = path.join(repoRoot, 'resources/assets/obs-release-policy.json');
+      const {version} = JSON.parse(await fs.readFile(policy, 'utf8'));
+      if (version !== null && !/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid OBS release policy');
+      desired.push(...obsMirrorEntries(await github.getObsRelease(version), version));
+    }
 
     for (const explicit of explicitAssets) {
       const expected = explicit.sha256 === '-' ? null : explicit.sha256;

@@ -206,6 +206,9 @@ impl Session {
                 "game":name,"target_hwnd":next["target_id"],"obs_output_active":next["available"]});
         }
         let mut control = self.control.lock().unwrap();
+        if control.smoke_fixture {
+            return None;
+        }
         #[cfg(windows)]
         {
             control.native_output = output;

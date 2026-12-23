@@ -5,26 +5,30 @@ import { expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n";
 import { NativeReplayStatus, NativeReplaySetting } from "./NativeReplay";
 
-it("switches the active recorder both ways on an explicit click", async () => {
+it.each(["win32", "linux", "darwin"])("switches recorders only on an explicit click on %s", async platform => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const invoke = vi.fn(async (channel: string, enabled = false) => {
+  vi.stubGlobal("gsmEnv", { platform });
+  const nativeDefault = platform === "win32";
+  const invoke = vi.fn(async (channel: string, enabled = nativeDefault) => {
     if (channel !== "obs.native.preference" && channel !== "obs.native.setEnabled") throw Error(channel);
     return { active: enabled, enabled };
   });
+  const on = vi.fn(() => () => {});
   const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
-  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
+  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke, on } });
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
     await act(async () => root.render(<I18nProvider><NativeReplaySetting active /></I18nProvider>));
     const toggle = host.querySelector("input")!;
     expect(invoke).toHaveBeenCalledExactlyOnceWith("obs.native.preference");
+    expect(host.querySelector("label")?.textContent).toContain(nativeDefault ? "OBS Studio" : "native replay");
     expect(toggle.checked).toBe(false);
     await act(async () => toggle.click());
-    expect(invoke).toHaveBeenLastCalledWith("obs.native.setEnabled", true);
+    expect(invoke).toHaveBeenLastCalledWith("obs.native.setEnabled", !nativeDefault);
     expect(toggle.checked).toBe(true);
     await act(async () => toggle.click());
-    expect(invoke).toHaveBeenLastCalledWith("obs.native.setEnabled", false);
+    expect(invoke).toHaveBeenLastCalledWith("obs.native.setEnabled", nativeDefault);
     expect(toggle.checked).toBe(false);
     expect(host.querySelector('[role="status"]')).toBeNull();
     invoke.mockRejectedValueOnce(new Error("Recorder unavailable"));

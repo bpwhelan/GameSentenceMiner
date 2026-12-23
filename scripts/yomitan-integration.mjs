@@ -62,6 +62,7 @@ export async function compose(upstream, release, {name = 'Yomitan', overrides, s
     const profile = schema.properties.profiles.items.properties.options.properties;
     const general = profile.general.properties;
     const scanning = profile.scanning.properties;
+    general.showGuide.default = false;
     for (const name of ['usePopupShadowDom', 'useSecurePopupFrameUrl']) Object.assign(general[name], {default: false, const: false});
     for (const name of ['popupTheme', 'popupOuterTheme']) general[name].default = 'dark';
     general.customPopupCss.default = defaultCustomPopupCss;
@@ -70,7 +71,8 @@ export async function compose(upstream, release, {name = 'Yomitan', overrides, s
         hidePopupOnCursorExit: true, hidePopupOnCursorExitDelay: 50}).forEach(([key, value]) => { scanning[key].default = value; });
     scanning.inputs.default[0].include = '';
     scanning.inputs.items.properties.include.default = '';
-    schema.properties.global.required.push('gsmOverlayRecommendations');
+    schema.properties.global.required.push('gsmOverlayRecommendations', 'gsmStartupGuideMigrated');
+    schema.properties.global.properties.gsmStartupGuideMigrated = {type: 'boolean', default: true};
     schema.properties.global.properties.gsmOverlayRecommendations = JSON.parse(fragment('recommendations-schema.json'));
     setJson(schemaFile, schema);
 

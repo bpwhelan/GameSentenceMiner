@@ -3,6 +3,14 @@ import { invokeIpc, onIpc } from '../../lib/ipc';
 import { useTranslation } from '../../i18n';
 import type { ObsRuntimeStatus } from '../../../../shared/obs_runtime';
 
+export function ObsRuntimeProgress({ status }: { status: ObsRuntimeStatus | null }) {
+  const t = useTranslation();
+  return <div role="status">
+    <p>{t(`obsUpdates.phase.${status?.phase && status.phase !== 'idle' ? status.phase : 'checking'}`)}</p>
+    {status?.progress != null ? <progress max={1} value={status.progress} aria-label={t('obsUpdates.progress')} /> : null}
+  </div>;
+}
+
 export function ObsUpdates({ active }: { active: boolean }) {
   const t = useTranslation();
   const [status, setStatus] = useState<ObsRuntimeStatus | null>(null);
@@ -67,10 +75,7 @@ export function ObsUpdates({ active }: { active: boolean }) {
       </div>
       <p className="update-version-meta">{t('obsUpdates.backupHelp')}</p>
     </>}
-    {busy ? <div role="status">
-      <p>{t(`obsUpdates.phase.${status?.phase && status.phase !== 'idle' ? status.phase : 'checking'}`)}</p>
-      {status?.progress != null ? <progress max={1} value={status.progress} aria-label={t('obsUpdates.progress')} /> : null}
-    </div> : null}
+    {busy && <ObsRuntimeProgress status={status} />}
     {error || status?.error ? <p className="update-error-text" role="alert">{error || status?.error}</p> : null}
   </div>;
 }

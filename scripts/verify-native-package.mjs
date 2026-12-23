@@ -3,7 +3,7 @@ import path from 'node:path';
 import {validateReleaseMetadata} from './sync-hachidori.mjs';
 import {verifyVocrBundle} from './verify-vocr-package.mjs';
 import {auditNativePackage} from './native-package-policy.mjs';
-import {macSidecars, macSidecarSource} from './native-paths.mjs';
+import {macSidecars, macSidecarSource, windowsHelpers} from './native-paths.mjs';
 import {supportsScreenAIWorker, verifyScreenAIWorker} from './build-screenai.mjs';
 import {verifyOnnxRuntime} from './prepare-onnxruntime.mjs';
 
@@ -28,29 +28,13 @@ for(const relative of [
 }
 if (process.platform === 'darwin') {
   for (const name of macSidecars) await fs.access(macSidecarSource(name), fs.constants.X_OK);
-} else {
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  for (const file of ['native/gsm-replay']) {
-    await fs.access(path.join(root, file + suffix), fs.constants.X_OK);
-  }
-}
-if (process.platform === 'win32') {
-  const helpers = [`windows-audio-capture/bin/${process.arch}/gsm-windows-audio-capture.exe`];
-  // The embedded speech SDK currently builds for x64 only.
-  if (process.arch === 'x64') helpers.push(
-    'windows-speech-recognition/bin/x64/gsm-windows-speech-recognition.exe',
-    'windows-speech-recognition/bin/x64/gsm-windows-speech-recognition-sapi.exe',
-  );
-  for (const arch of ['x64', 'x86']) {
-    const dir = `game-background-hooks/bin/${arch}`;
-    const {buildId} = JSON.parse(await fs.readFile(path.join(root, 'native', dir, 'current.json'), 'utf8'));
-    if (typeof buildId !== 'string' || !/^[0-9a-f]{16}$/.test(buildId)) throw Error(`Invalid background hook buildId in ${dir}`);
-    helpers.push(`${dir}/${buildId}/gsm-game-background-helper.exe`, `${dir}/${buildId}/gsm-game-background.dll`);
-  }
-  for (const helper of helpers) {
-    const stat = await fs.stat(path.join(root, 'native', helper));
+} else if (process.platform === 'win32') {
+  for (const helper of Object.values(await windowsHelpers(root))) {
+    const stat = await fs.stat(path.join(root, helper));
     if (!stat.isFile() || !stat.size) throw Error(`Invalid Windows helper: ${helper}`);
   }
+} else {
+  await fs.access(path.join(root, 'native/gsm-replay'), fs.constants.X_OK);
 }
 const agentRuntime=JSON.parse(await fs.readFile(path.join(root,'native/agent-runtime.json'),'utf8'));
 if(agentRuntime.schemaVersion!==1 || agentRuntime.platform!==`${process.platform}-${process.arch}` || !/^[a-f0-9]{64}$/.test(agentRuntime.archive?.sha256))throw Error('Missing pinned Agent runtime metadata');

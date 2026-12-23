@@ -196,7 +196,7 @@ describe('download mirror manifest and drift contract', () => {
     ]);
 
     const downloadCallPattern =
-      /\b(?:gsm_downloads::download|downloads::download|gsm_packages::download|crate::download|models::download|models::model|models::pinned_model)\s*\(/;
+      /\b(?:gsm_downloads::download|downloads::download(?:_with_timeout)?|gsm_packages::download|crate::download|models::download|models::model|models::pinned_model)\s*\(/;
 
     const unaccounted: string[] = [];
     for (const file of [...walkRustFiles('native'), ...walkRustFiles('src-tauri')]) {
@@ -223,6 +223,7 @@ describe('download mirror manifest and drift contract', () => {
     ]);
     expect(mirrorWf.on.push.branches).toEqual(['main']);
     expect(mirrorWf.on.push.paths).toContain('native/gsm-downloads/**');
+    expect(mirrorWf.on.push.paths).toContain('resources/assets/obs-release-policy.json');
     expect(mirrorWf.on.push.paths).toContain('scripts/publish-download-assets.mjs');
     expect(mirrorWf.on.push.paths).toContain('scripts/download-mirror.mjs');
     expect(mirrorWf.on.release.types).toEqual(['published']);
@@ -246,6 +247,7 @@ describe('download mirror manifest and drift contract', () => {
     expect(mirrorRun).toContain('scripts/publish-download-assets.mjs');
     expect(mirrorRun).toContain('--verify-hashes');
     expect(mirrorRun).toContain('--sync-release');
+    expect(mirrorRun).toContain('--sync-obs');
 
     const nativeWf = load(read('.github/workflows/native_desktop.yml'));
     for (const job of [nativeWf.jobs.publish, nativeWf.jobs.attach]) {

@@ -207,7 +207,7 @@ export class Backend extends UpstreamBackend {
     }
 
     async _openWelcomeGuidePageOnFirstStart() {
-        if (typeof chrome.tabs?.create === 'function') await super._openWelcomeGuidePageOnFirstStart();
+        // OwOtan opens the guide unconditionally on first run, ignoring showGuide.
     }
 
     async _getScreenshot(...args) {

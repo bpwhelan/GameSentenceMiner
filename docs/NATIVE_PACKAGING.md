@@ -14,6 +14,61 @@ Build reporting, asset collection and local package smoke tests resolve Cargo's
 overrides. Bundles are under `<target_directory>/release/bundle`. Collected
 installers and portable ZIPs are written to `dist/native-release/<platform>-<arch>`.
 
+## Configure Windows signing
+
+Stable Windows releases and signed trials use **two sequential SignPath requests**
+per run. The portable ZIP shares the installer's signed binaries.
+
+1. In the **GameSentenceMiner** project in SignPath, add an artifact configuration
+   with the exact slug `Sign_Tauri_Components`. Paste
+   [Sign_Tauri_Components.xml](../.github/signpath/Sign_Tauri_Components.xml).
+   Keep `${version}` as written. The workflow passes the stable release version
+   to the required `version` parameter. The configuration restricts signing to
+   13 paths with that product version and the product name `GameSentenceMiner`.
+2. Allow the new configuration under the existing `release-signing` policy
+   and GitHub trusted build if your SignPath permissions restrict configurations.
+   Keep the same certificate, approval rules, submitter and `SIGNPATH_APITOKEN`.
+   Keep `Sign_Tauri_Exe` unchanged for setup. Leave `Sign_Tauri_Unpacked`
+   available for older workflow revisions.
+3. Run **Release native desktop (artifacts only)** with **win32-x64** for an
+   unsigned rehearsal. The two GitHub artifacts below can be downloaded as
+   samples. This run requires no signing credentials and submits no requests.
+   Check that no build tools or security software have removed or flagged a
+   component. Investigate any detections before approving a release.
+4. Run a signed trial. Check the commit, version and files for each request
+   before approving. The second request appears after the verified components
+   have been repackaged. A separate publication run requests two fresh approvals.
+
+Each request has a 30-minute wait configured. The SignPath action checks less
+often as time passes, so GitHub can take several minutes to reflect approval.
+If a job times out, leave its request unapproved. Start a new trial and match
+the commit and GitHub run to the new request before approving.
+
+| Order | SignPath configuration | GitHub Actions input | Contents |
+| --- | --- | --- | --- |
+| 1 | `Sign_Tauri_Components` | `native-unsigned-components` | Desktop, replay, ScreenAI, audio, two speech workers, x64 and x86 hook pairs, Agent host, migration helper and NSIS uninstaller |
+| 2 | `Sign_Tauri_Exe` | `native-unsigned-installer` | `GameSentenceMiner-Setup-<version>.exe` |
+
+The first NSIS pass uses [`!uninstfinalize`](https://nsis.sourceforge.io/Signing_an_Uninstaller_externally)
+to capture `uninstall.exe`. Only the component copies receive Windows SDK
+version resources. The desktop and uninstaller already carry their metadata.
+The Microsoft-signed ONNX DLL stays pinned to its original SHA-256 and is
+excluded from SignPath, as are third-party NSIS plugins.
+
+After approval, the Windows runner verifies each returned file's product,
+version, Authenticode signature, publisher and timestamp. It creates the
+downloadable Agent ZIP and manifest again from the signed host. The second
+pass uses a separate target directory and [`tauri bundle --no-binary-patching`](https://v2.tauri.app/release/tauri-bundler/v2.10.0/)
+with `--no-sign` to preserve the signed executable. Windows uses only NSIS
+and the generic `windows-x86_64` updater target. Revisit this flag if adding MSI.
+
+Before requesting the second approval, CI extracts setup, the portable ZIP and
+the Agent archive with 7-Zip and compares the packaged files byte for byte with
+their verified inputs. It repeats the setup check after signing, then signs
+the final bytes for the Tauri updater. The migration test checks the installed files,
+including `uninstall.exe`. The artifacts-only rehearsal runs the same packaging
+and extraction checks with unsigned components.
+
 ## Run a signed release trial
 
 In **Actions → Release native desktop → Run workflow**, select the candidate
@@ -21,19 +76,13 @@ branch and leave **mode** on **trial**. To exercise unpublished workflow changes
 before merging them, run the trial on a branch other than `main`. A push to
 `main` can separately trigger beta publication and automatic mirror updates.
 
-The trial uses the stable version from `package.json`, all four platforms and
+The trial uses the stable version from `package.json`, all three platforms and
 the full release checks. It submits **real signing requests** under the
-`release-signing` policy. Approve them in SignPath if the policy requires it.
+`release-signing` policy. Follow the [Windows signing steps](#configure-windows-signing).
 Apple signing and notarization run when configured. An ad-hoc macOS build
 does not demonstrate that notarization works.
 
-| SignPath configuration | GitHub Actions input | Verified output |
-| --- | --- | --- |
-| `Sign_Tauri_Exe` | `native-unsigned-installer` | `GameSentenceMiner-Setup-<version>.exe` |
-| `Sign_Tauri_Unpacked` | `native-unsigned-portable` | `GameSentenceMiner.exe` and its application tree |
-
-Windows verifies both Authenticode signatures, builds the portable ZIP and
-signs the final installer for the Tauri updater. The installed Electron 2026.11.0
+Windows signs the final installer for the Tauri updater. The installed Electron 2026.11.0
 client tests this installer against a local update feed. A final read-only job
 validates the merged manifests and previews the GitHub and R2 changes. It also
 checks the hashes of existing downloads and fetches missing sources. This job
@@ -55,27 +104,24 @@ unsigned SignPath inputs without submitting signing requests.
   resources also run the Rust workspace tests on Linux, Windows and Apple Silicon.
   A new commit cancels the superseded development run.
 - **Preview and release builds** share the same renderer artifact across Windows
-  x64, Linux x64, Apple Silicon and Intel macOS. The `version` job uses a shallow
+  x64, Linux x64 and macOS on Apple silicon. Intel Mac builds are disabled
+  until explicitly requested. The former attachment workflow is archived in
+  [`.github/disabled/`](../.github/disabled/dev_release_intel_mac.yml).
+  The `version` job uses a shallow
   checkout and reads remote tag names when calculating a prerelease version.
   The frontend checks reuse the uploaded renderer and run alongside native builds.
   Each platform stages its native helpers (reusing content-hashed caches for
   ScreenAI, `gsm-agent-host`, `gsm-replay`, and Windows C++/Rust helpers; the
   input/Sudachi server runs in-process inside `gsm-desktop`) and builds the
   shipping desktop once. Unsigned previews can
-  target one platform or all four.
+  target one platform or all three.
   - **Dev beta releases (`dev_release_exe.yml`)** skip pushes confined to
     `docs/` and top-level Markdown. Other pushes to `main` cancel
     superseded in-progress pushes, skip duplicate Rust/frontend unit checks
-    already run by **Desktop development checks**, and publish Windows, Linux,
-    and Apple Silicon immediately without waiting for `darwin-x64`. Once
-    published, it dispatches **Attach Intel macOS dev build**
-    (`dev_release_intel_mac.yml`), which builds `darwin-x64` against the exact
-    published tag and uploads the Intel macOS assets, mirrors them,
-    and updates `tauri-latest.json` and the release notes. Manual dispatches
-    can opt into `include_intel_mac` to wait for all four platforms before
-    publishing, or `portable_only` for artifact-only ZIPs.
+    already run by **Desktop development checks**, and publish after all three
+    packages pass. Manual dispatches can use `portable_only` for artifact-only ZIPs.
   - **Stable releases (`release_exe.yml`)** always run full frontend and
-    three-OS Rust workspace unit tests and require all four platforms before
+    three-OS Rust workspace unit tests and require all three platforms before
     publication. Cargo tests the standalone Agent separately so its Frida build
     cannot supply SQLite to the desktop test binary.
   - **Windows upgrade verification** runs directly on the `win32-x64` build job
@@ -93,11 +139,11 @@ unsigned SignPath inputs without submitting signing requests.
   in parallel across runner cores.
 - **Desktop GUI smoke tests** run on demand from Actions. Select “Desktop GUI smoke tests”,
   enter the numeric run ID of a preview or release with `native-release-*` artifacts,
-  and choose one platform or all four. The runner extracts the uploaded package and
+  and choose one platform or all three. The runner extracts the uploaded package and
   uses the tests from its source commit. Reruns reuse the same artifact during its
   14-day retention period. Development checks and releases run independently.
-  **Build and test macOS installers** builds fresh DMGs for Intel and Apple
-  silicon and runs those checks in one workflow. It can also verify a notarized
+  **Build and test macOS installers** builds a fresh DMG for Apple silicon
+  and runs those checks in one workflow. It can also verify a notarized
   candidate. See the [Mac release checklist](DESKTOP_READER.md#checking-a-mac-release-from-another-os).
 - **Overlay latency** is recorded during the dictionary reopen smoke test.
   To check the five-sample median against the 500 ms budget on a controlled
@@ -134,7 +180,7 @@ Current installers do not contain Frida or `gsm-agent-host`. Staging builds a
 separate `gsm-agent-runtime-<platform>-<SHA-256>.zip` with the native helper and
 its license notices, then includes only `native/agent-runtime.json` in the app.
 Asset collection publishes that ZIP with the matching desktop release. Release
-validation requires all four platform ZIPs and checks their hashes before the
+validation requires all three platform ZIPs and checks their hashes before the
 release can be published. These changes supersede the historical Frida/Node
 payload measurements below.
 

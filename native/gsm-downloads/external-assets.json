@@ -98,6 +98,24 @@
       "notes": "Pinned Windows ARM64 FFmpeg shared bundle"
     },
     {
+      "id": "obs/windows-x64",
+      "category": "runtime",
+      "origin": "https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip",
+      "sha256": "18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107",
+      "bytes": 235774237,
+      "sourceFile": "src-tauri/src/obs/runtime.rs",
+      "notes": "Portable OBS Studio for initial installation when GitHub release discovery is unavailable"
+    },
+    {
+      "id": "obs/windows-arm64",
+      "category": "runtime",
+      "origin": "https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-arm64.zip",
+      "sha256": "be4796536a182f2c04c719b6edd7aa704ea4c083d5e511913d380ccfea00facf",
+      "bytes": 210119591,
+      "sourceFile": "src-tauri/src/obs/runtime.rs",
+      "notes": "Portable OBS Studio for initial installation when GitHub release discovery is unavailable"
+    },
+    {
       "id": "speech/direct-live-captions",
       "category": "runtime",
       "origin": "https://r2.gamesentenceminer.com/DirectLiveCaptions.zip",

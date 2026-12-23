@@ -287,7 +287,7 @@
     "iconRandomTray": "Random (Tray Icon Also)",
     "theme": "Theme:",
     "showTitlebarThemeButton": "Show quick theme button in title bar",
-    "showTitlebarThemeButtonHelp": "Show a button in the top bar to cycle through themes. You can also pick any theme directly from the list above.",
+    "showTitlebarThemeButtonHelp": "Click the title bar button for the next theme, Shift-click for the previous theme, or right-click to choose from all themes.",
     "disableSeasonalEffects": "Disable seasonal effects",
     "seasonalEffectsHelp": "Turn off seasonal icons, theme accents, and decorations for all holidays. Your chosen theme stays saved.",
     "themeGroupDark": "Dark",

@@ -115,6 +115,8 @@ describe("SettingsTab data folder controls", () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const fallback = invokeMock.getMockImplementation()!;
     let enabled = true;
+    let finishInstall!: () => void;
+    const installing = new Promise<void>(resolve => { finishInstall = resolve; });
     const values: Record<string, unknown> = {
       "native_capture.fps": 15, "native_capture.max_height": 0, "native_capture.crf": 23, "native_capture.audio": true,
       "obs.capture_magpie_output": false, "obs.host": "localhost", "obs.recording_fps": 24, "obs.replay_buffer_duration_seconds": 90,
@@ -123,7 +125,10 @@ describe("SettingsTab data folder controls", () => {
     const snapshot = () => ({ active: "Default", target: null, profiles: [],
       fields: Object.entries(values).map(([path, value]) => ({ path, value, global: true, pinned: false })) });
     invokeMock.mockImplementation(async (channel, arg) => {
-      if (channel === "obs.native.setEnabled") enabled = arg;
+      if (channel === "obs.native.setEnabled") {
+        if (!arg) await installing;
+        enabled = arg;
+      }
       if (channel === "obs.native.preference" || channel === "obs.native.setEnabled") return { active: enabled, enabled };
       if (channel === "settings.mining.read") return snapshot();
       if (channel === "settings.mining.apply") {
@@ -137,7 +142,9 @@ describe("SettingsTab data folder controls", () => {
     expect(tab.textContent).toBe("Capture/OBS");
     await act(async () => tab.click());
     const page = container.querySelector("#settings-view-obs")!;
-    const toggle = page.querySelector<HTMLInputElement>("#native-replay-enabled")!;
+    const toggle = page.querySelector<HTMLInputElement>("#obs-capture-enabled")!;
+    expect(toggle.checked).toBe(false);
+    expect(page.textContent).toContain("GSM downloads OBS if needed");
     const preset = () => page.querySelector<HTMLSelectElement>(".native-capture-fields select")!;
     expect(preset().value).toBe("balanced");
     const magpie = Array.from(page.querySelectorAll("label")).find(label => label.textContent?.includes("Magpie"))!
@@ -152,6 +159,17 @@ describe("SettingsTab data folder controls", () => {
     });
     // Switching pages during the debounce must preserve the draft.
     await act(async () => toggle.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.setEnabled", false);
+    expect(toggle.disabled).toBe(true);
+    await act(async () => {
+      for (const listener of listeners.get("obs.runtime.progress") ?? []) {
+        listener({}, { phase: "downloading", progress: 0.4 });
+      }
+    });
+    expect(page.querySelector("progress")?.value).toBe(0.4);
+    await act(async () => finishInstall());
+    expect(page.querySelector("progress")).toBeNull();
+    expect(toggle.checked).toBe(true);
     expect(preset()).toBeNull();
     expect(page.querySelector('[id="mining-field-obs.host"]')).toBeTruthy();
     expect(invokeMock).toHaveBeenCalledWith("obs.runtime.status");
@@ -167,6 +185,7 @@ describe("SettingsTab data folder controls", () => {
     expect(values["obs.recording_fps"]).toBe(24);
     expect(values["obs.replay_buffer_duration_seconds"]).toBe(90);
     await act(async () => toggle.click());
+    expect(toggle.checked).toBe(false);
     expect(preset().value).toBe("animated");
     const resolution = page.querySelectorAll<HTMLSelectElement>(".native-capture-fields select")[1];
     await act(async () => {

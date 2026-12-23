@@ -74,26 +74,6 @@ pub fn own_process_tree() -> windows::core::Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-pub fn stage_jiten_extension(source: &Path, profile: &Path) -> Result<PathBuf, String> {
-    let fixture = profile.join("test-extensions").join("jiten.reader");
-    crate::dictionary_host::copy_dir_recursive(source, &fixture)?;
-    let manifest = crate::dictionary_host::read_manifest(&fixture)?;
-    let worker = manifest["background"]["service_worker"]
-        .as_str()
-        .ok_or("Jiten smoke fixture is missing its service worker")?;
-    let worker = fixture.join(worker);
-    let source = std::fs::read_to_string(&worker).map_err(|e| e.to_string())?;
-    // An extension's first-install handler opens an unmanaged WebView2 window.
-    // Keep its startup logic active while the smoke check opens its own page.
-    std::fs::write(
-        worker,
-        format!("'use strict';\nchrome.runtime.openOptionsPage = async () => {{}};\n{source}"),
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(fixture)
-}
-
 pub fn spawn_if_requested(app: AppHandle) {
     let Some(result_path) = std::env::var_os("GSM_TEST_RESULT").map(PathBuf::from) else {
         return;
@@ -939,13 +919,13 @@ async fn run_dictionary_smoke(app: &AppHandle, reader: &str) -> Result<Value, St
         let archive_b64 = STANDARD.encode(&zip_bytes);
 
         if reader != "hachidori" {
-            // Close any onboarding/welcome popups so the import owns settings changes cleanly.
+            // The extension must wait for an explicit request to open its UI.
             for (lbl, w) in app.webview_windows() {
                 if lbl != LOOKUP_PAGE_LABEL {
                     if let Ok(u) = w.url() {
                         let s = u.as_str();
                         if s.ends_with("/settings.html") || s.ends_with("/welcome.html") {
-                            let _ = w.destroy();
+                            return Err(format!("{reader} opened {s} during dictionary warmup"));
                         }
                     }
                 }

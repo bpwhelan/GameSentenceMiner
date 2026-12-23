@@ -55,16 +55,17 @@ FunctionEnd
     !insertmacro GSM_LOG "[${number}/4] ${message}"
     ${If} ${Silent}
       ${If} $GsmBanner == ""
-        Banner::show /set 76 "${PRODUCTNAME} ${VERSION}    ·    ${number} / 4" /set 1030 "${message}" "${PRODUCTNAME} ${VERSION}"
+        ; Resizing can leave part of the original centered text on screen.
+        ; Populate both labels only after the banner reaches its final width.
+        Banner::show /set 76 "" /set 1030 "" "${PRODUCTNAME} ${VERSION}"
         Banner::getWindow
         Pop $GsmBanner
         Call GsmLayoutBanner
-      ${Else}
-        GetDlgItem $R6 $GsmBanner 76
-        SendMessage $R6 ${WM_SETTEXT} 0 "STR:${PRODUCTNAME} ${VERSION}    ·    ${number} / 4"
-        GetDlgItem $R6 $GsmBanner 1030
-        SendMessage $R6 ${WM_SETTEXT} 0 "STR:${message}"
       ${EndIf}
+      GetDlgItem $R6 $GsmBanner 76
+      SendMessage $R6 ${WM_SETTEXT} 0 "STR:${PRODUCTNAME} ${VERSION}    ·    ${number} / 4"
+      GetDlgItem $R6 $GsmBanner 1030
+      SendMessage $R6 ${WM_SETTEXT} 0 "STR:${message}"
     ${Else}
       !insertmacro MUI_HEADER_TEXT "${PRODUCTNAME} ${VERSION}    ·    ${number} / 4" "${message}"
       SetDetailsView show

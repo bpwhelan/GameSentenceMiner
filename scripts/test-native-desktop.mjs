@@ -282,7 +282,11 @@ for(const mode of targets) {
       await fs.writeFile(path.join(profile,'gsm.db'), 'damaged profile');
     }
     await fs.mkdir(path.join(profile,'electron'), {recursive:true});
-    await fs.writeFile(path.join(profile,'electron/config.json'), JSON.stringify({databaseBackupEnabled:true, ...(pythonless ? {autoUpdateGSMApp:false} : {})}));
+    await fs.writeFile(path.join(profile,'electron/config.json'), JSON.stringify({
+      databaseBackupEnabled:true,
+      ...(pythonless ? {autoUpdateGSMApp:false} : {}),
+      ...(capture || longplay || miningSettings ? {experimentalNativeReplay:false} : {}),
+    }));
     await fs.writeFile(path.join(profile,'config.json'), JSON.stringify({
       current_profile:'Default', discord:{enabled:false},
       ...(mode==='vocabulary' ? {experimental:{enable_experimental_features:true,enable_tokenization:true}} : {}),
@@ -315,7 +319,6 @@ for(const mode of targets) {
   if (nativeReplay) {
     if (process.platform !== 'win32' || !process.env.GSM_SMOKE_FFMPEG_DIR) throw Error('Native replay smoke requires Windows and GSM_SMOKE_FFMPEG_DIR.');
     await fs.symlink(process.env.GSM_SMOKE_FFMPEG_DIR, path.join(profile, 'ffmpeg'), 'junction');
-    await fs.mkdir(path.join(profile,'obs-studio/config/obs-studio/basic/scenes'), {recursive: true});
     await fs.writeFile(path.join(profile,'config.json'),JSON.stringify({current_profile:'Default',configs:{Default:{obs:{open_obs:false,replay_buffer_duration_seconds:5}}}}));
   }
   const phases=nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : dictionaryMode?['import','reopen']:['run'];

@@ -107,14 +107,17 @@ export function getThemeLabel(
   return option.labelKey ? translate(option.labelKey) : option.label ?? option.id;
 }
 
-/** Return the next theme in the titlebar cycle order across all available themes. */
-export function getNextQuickTheme(currentTheme: string | undefined | null): string {
+/** Step forward or backward through the titlebar theme cycle. */
+export function getNextQuickTheme(
+  currentTheme: string | undefined | null,
+  direction: 1 | -1 = 1
+): string {
   const current = normalizeTheme(currentTheme);
   const index = CYCLE_THEMES.indexOf(current);
   if (index === -1) {
     return CYCLE_THEMES[0];
   }
-  return CYCLE_THEMES[(index + 1) % CYCLE_THEMES.length];
+  return CYCLE_THEMES[(index + direction + CYCLE_THEMES.length) % CYCLE_THEMES.length];
 }
 
 export function getShowTitlebarThemeButton(): boolean {
