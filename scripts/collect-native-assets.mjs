@@ -3,7 +3,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {packagePortable} from './package-native-portable.mjs';
 import {verifyAgentRuntimeArchive} from './package-agent-runtime.mjs';
-import {nativeTargetDirectory} from './native-paths.mjs';
+import {nativeTargetDirectory, windowsInstallerFile} from './native-paths.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const packageInfo=JSON.parse(await fs.readFile(path.join(root,'package.json')));
@@ -11,19 +11,22 @@ const version=packageInfo.version;
 const profile=process.argv.includes('--debug')?'debug':'release';
 const target=await nativeTargetDirectory();
 const binaryRoot=path.join(target,profile),bundle=path.join(binaryRoot,'bundle');
-const output=path.join(root,'dist/native-release',process.platform+'-'+process.arch);await fs.mkdir(output,{recursive:true});
+const output=path.join(root,'dist/native-release',process.platform+'-'+process.arch);
+const oldManifest=await fs.readFile(path.join(output,'tauri-platform.json'),'utf8').then(JSON.parse,error=>{
+  if(error.code!=='ENOENT')throw error;
+  return null;
+});
+if(oldManifest&&oldManifest.version!==version)throw Error('The native release output contains a different version. Select a clean output folder before collecting this build.');
 const agentRuntime=JSON.parse(await fs.readFile(path.join(root,'build/native-desktop/app/native/agent-runtime.json'),'utf8'));
 const runtimeAsset=new URL(agentRuntime.archive.url).pathname.split('/').at(-1);
 if(!agentRuntime.archive.url.includes(`/releases/download/v${version}/`))throw Error('Agent runtime release version does not match the desktop');
 const runtimeSource=path.join(root,'build/native-desktop/agent-runtime',runtimeAsset);
 await verifyAgentRuntimeArchive(agentRuntime,runtimeSource);
-await fs.copyFile(runtimeSource,path.join(output,runtimeAsset));
-await fs.writeFile(path.join(output,`agent-runtime-${process.platform}-${process.arch}.json`),JSON.stringify(agentRuntime,null,2));
-const oldManifest=await fs.readFile(path.join(output,'tauri-platform.json'),'utf8').then(JSON.parse,()=>null);
-if(oldManifest&&oldManifest.version!==version)throw Error('The native release output contains a different version. Select a clean output folder before collecting this build.');
 const {productName} = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
 let files;
-if (process.platform === 'darwin') {
+if (process.platform === 'win32') {
+  files = [await windowsInstallerFile(bundle, {productName, version})];
+} else if (process.platform === 'darwin') {
   const arch = {arm64: 'aarch64', x64: 'x64'}[process.arch];
   if (!arch) throw Error(`Unsupported macOS architecture: ${process.arch}`);
   const dmg = path.join('dmg', `${productName}_${version}_${arch}.dmg`);
@@ -34,6 +37,9 @@ if (process.platform === 'darwin') {
 } else {
   files = await fs.readdir(bundle, {recursive: true});
 }
+await fs.mkdir(output,{recursive:true});
+await fs.copyFile(runtimeSource,path.join(output,runtimeAsset));
+await fs.writeFile(path.join(output,`agent-runtime-${process.platform}-${process.arch}.json`),JSON.stringify(agentRuntime,null,2));
 const platforms={};
 for(const relative of files) {
   // Bundlers also leave staging trees here, including helper executables inside .app/.
@@ -65,8 +71,11 @@ if(process.platform==='win32') {
   await fs.mkdir(portable,{recursive:true});
   await fs.copyFile(path.join(binaryRoot,'gsm-desktop.exe'),path.join(portable,'GameSentenceMiner.exe'));
   await fs.cp(path.join(root,'build/native-desktop/app'),path.join(portable,'app'),{recursive:true});
-  const filename=path.join(output,`GameSentenceMiner-${version}-win-unpacked.zip`);
-  await packagePortable(portable,filename);
+  // Stable CI sends the staged files to SignPath and zips its signed output.
+  if(!process.argv.includes('--defer-portable-zip')) {
+    const filename=path.join(output,`GameSentenceMiner-${version}-win-unpacked.zip`);
+    await packagePortable(portable,filename);
+  }
 } else if(process.platform==='darwin' && !version.includes('-preview.')) {
   // A portable preview may still exist next to the installed app in a local build tree.
   const app = productName + '.app';

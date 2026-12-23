@@ -131,27 +131,27 @@
     },
     {
       "id": "sudachi/20260116-small",
-      "category": "runtime-direct",
+      "category": "runtime",
       "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-small.zip",
       "sha256": "0ac281c48fd9273e5cdfbb7d49d1457579998b5540da711767c6f733c95a6aa9",
       "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
-      "notes": "Pinned Sudachi V0 small dictionary (pre-mirrored for gsm_downloads parity)"
+      "notes": "Pinned Sudachi V0 small dictionary"
     },
     {
       "id": "sudachi/20260116-core",
-      "category": "runtime-direct",
+      "category": "runtime",
       "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-core.zip",
       "sha256": "e80e68c8e7b17e2082341284cffefbc11fb7838b2c318ae280c1690fc1ee1e2f",
       "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
-      "notes": "Pinned Sudachi V0 core dictionary (pre-mirrored for gsm_downloads parity)"
+      "notes": "Pinned Sudachi V0 core dictionary"
     },
     {
       "id": "sudachi/20260116-full",
-      "category": "runtime-direct",
+      "category": "runtime",
       "origin": "https://github.com/WorksApplications/SudachiDict/releases/download/v20260116/sudachi-dictionary-20260116-full.zip",
       "sha256": "2a1eda5a0240a42f45daf8003d97df5565c5d252bb2d58e71807bbbd082f7eea",
       "sourceFile": "GSM_Overlay/input_server/language/src/sudachi.rs",
-      "notes": "Pinned Sudachi V0 full dictionary (pre-mirrored for gsm_downloads parity)"
+      "notes": "Pinned Sudachi V0 full dictionary"
     },
     {
       "id": "frida/wine-server-windows-x86",

@@ -13,7 +13,7 @@ if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.platform !== '
   throw Error('This exercise needs an isolated, disposable Windows runner.');
 }
 const {RUNNER_TEMP, APPDATA, USERPROFILE, GSM_E2E_INSTALLER: installer, GSM_E2E_VERSION: version,
-  GSM_E2E_ELECTRON: electron} = process.env;
+  GSM_E2E_ELECTRON: electron, GSM_E2E_ELECTRON_VERSION: electronVersion} = process.env;
 const fixture = path.join(RUNNER_TEMP, 'gsm-handoff');
 const {_electron} = createRequire(path.join(fixture, 'tools/package.json'))('playwright-core');
 const stayOnElectron = process.argv.includes('--stay-on-electron');
@@ -24,7 +24,8 @@ if (!stayOnElectron) {
   await fs.writeFile(pointer, JSON.stringify({version: 2, dataDir: active}), {flag: 'wx'});
 }
 await fs.mkdir(path.join(active, 'electron'), {recursive: true});
-const prefs = {pullPreReleases: true, handoffFixture: 'retain'};
+const prefs = {pullPreReleases: version.includes('-'), handoffFixture: 'retain'};
+const channelFile = prefs.pullPreReleases ? 'beta.yml' : 'latest.yml';
 await fs.writeFile(path.join(active, 'electron/config.json'), JSON.stringify(prefs));
 const backup = path.join(active, 'backup/electron-handoff');
 const databasePath = path.join(active, 'gsm.db');
@@ -78,7 +79,7 @@ const requests = new Set();
 const server = createServer((req, res) => {
   const resource = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.slice(1));
   requests.add(resource);
-  if (['latest.yml', 'beta.yml'].includes(resource)) {
+  if (resource === channelFile) {
     res.end(JSON.stringify(metadata));
   } else if (resource === filename) {
     res.writeHead(200, {'content-length': bytes.length});
@@ -115,7 +116,7 @@ async function exerciseInstalledClient() {
     updater.setFeedURL();
     return app.getVersion();
   }, feed);
-  assert.equal(installedVersion, '2026.10.2');
+  assert.equal(installedVersion, electronVersion);
   const hub = await waitFor('Electron Hub', () => app.windows().find(w => /renderer[\\/]index\.html/i.test(w.url())));
   await hub.waitForFunction(() => typeof window.ipcRenderer?.invoke === 'function');
   console.log('Requesting the update through the Electron Hub');
@@ -144,7 +145,7 @@ async function exerciseInstalledClient() {
     return requests.has(filename);
   });
   await Promise.all([appClosed, consent(stayOnElectron ? 'No' : 'Yes')]);
-  assert(requests.has('beta.yml') || requests.has('latest.yml'));
+  assert(requests.has(channelFile), `Expected Electron to check ${channelFile}`);
   if (stayOnElectron) {
     await waitFor('original Electron application to reopen', () => {
       const pid = execFileSync('pwsh', ['-NoProfile', '-Command', `

@@ -75,9 +75,40 @@ describe('coordinated native release',()=>{
             uses: 'actions/upload-artifact@v7',
             with: expect.objectContaining({path: 'dist/native-preview/*.zip'}),
         }));
-        expect(native.jobs.units.if).toBe('inputs.publish && !inputs.skip_units');
+        expect(native.jobs.units.if).toBe('(inputs.publish || inputs.signed_trial) && !inputs.skip_units');
         expect(native.jobs.units.uses).toBe('./.github/workflows/desktop_verify.yml');
-        expect(native.jobs.frontend_checks.if).toBe('inputs.publish && !inputs.skip_units');
+        expect(native.jobs.frontend_checks.if).toBe(native.jobs.units.if);
+    });
+
+    it('defaults to a signed, read-only stable trial with the real merge and a dry-run mirror plan', () => {
+        const workflowFile = workflow('release_exe.yml');
+        expect(workflowFile.on.workflow_dispatch.inputs.mode).toMatchObject({
+            type: 'choice', default: 'trial', options: ['trial', 'publish'],
+        });
+        expect(workflowFile.jobs.release.if).toBe("inputs.mode == 'publish'");
+        expect(workflowFile.jobs.trial).toMatchObject({
+            if: "inputs.mode == 'trial'",
+            uses: workflowFile.jobs.release.uses,
+            permissions: {contents: 'read', actions: 'read', 'id-token': 'write'},
+            with: {signed_trial: true, publish: false},
+            secrets: 'inherit',
+        });
+        expect(workflowFile.jobs.trial.with.force_rebuild).toBeUndefined();
+        const trial = native.jobs.trial;
+        expect(trial.permissions.contents).toBe('read');
+        expect(trial.needs).toEqual(['version', 'frontend_checks', 'units', 'build']);
+        expect(trial.if).toBe('inputs.signed_trial && !inputs.publish && !inputs.attach_to_release');
+        for (const job of [native.jobs.publish, native.jobs.attach]) expect(job.if).toContain('!inputs.signed_trial');
+        const commands = trial.steps.map((step:{run?:string}) => step.run || '').join('\n');
+        expect(commands).not.toMatch(/--publish|publish-native-assets|attach-native-platform|gh release|git push/);
+        expect(commands).toContain('--dry-run --require-both --verify-hashes');
+        for (const script of ['merge-native-updates.mjs', 'render-release-body.mjs']) {
+            const production = native.jobs.publish.steps.find((step:{run?:string}) => step.run?.includes(script));
+            expect(trial.steps).toContainEqual(production);
+        }
+        expect(trial.steps).toContainEqual(expect.objectContaining({
+            uses: 'actions/upload-artifact@v7', with: expect.objectContaining({name: 'signed-trial-metadata'}),
+        }));
     });
 
     it('shares one renderer, runs frontend tests off the build critical path, and keeps GUI smoke tests out of builds', () => {
@@ -90,7 +121,7 @@ describe('coordinated native release',()=>{
         }));
         expect(native.jobs.frontend_checks.steps).toContainEqual(expect.objectContaining({
             uses: './.github/actions/desktop-frontend',
-            with: expect.objectContaining({upload: false, 'run-tests': 'true'}),
+            with: expect.objectContaining({upload: false, 'run-tests': 'true', 'reuse-renderer': 'true'}),
         }));
         expect(steps.find(step => step.uses?.startsWith('actions/download-artifact@'))?.with?.name).toBe('desktop-web-resources');
         expect(commands).not.toMatch(/build:tauri|build-native-dev|npm run build(?:\s|$)/m);
@@ -147,13 +178,15 @@ describe('coordinated native release',()=>{
         expect(uploadIdx).toBeGreaterThan(-1);
         expect(prepareIdx).toBeGreaterThan(uploadIdx);
         expect(exerciseIdx).toBeGreaterThan(prepareIdx);
-        expect(steps[prepareIdx].if).toBe("inputs.publish && runner.os == 'Windows'");
-        expect(steps[exerciseIdx].if).toBe("inputs.publish && runner.os == 'Windows'");
+        expect(steps[prepareIdx].if).toBe("(inputs.publish || inputs.signed_trial) && runner.os == 'Windows'");
+        expect(steps[exerciseIdx].if).toBe(steps[prepareIdx].if);
     });
 
     it('publishes beta prereleases after existing tags and exports notes under the name the app reads',()=>{
         const versionRun = native.jobs.version.steps.find((step:{id?:string})=>step.id === 'version').run;
         expect(versionRun).toContain('--preid beta --after-published');
+        expect(versionRun).toContain('--remote-tags');
+        expect(native.jobs.version.steps[0].with['fetch-depth']).not.toBe(0);
         expect(versionRun).not.toContain('--preid preview');
         const notes = native.jobs.publish.steps.find((step:{run?:string})=>step.run?.includes('export-changelog-release-asset'));
         expect(notes.run).toContain('changelog-v${RELEASE_VERSION}.json');
@@ -190,20 +223,34 @@ describe('coordinated native release',()=>{
     });
 
     it('signs previews and async attachments on every OS and signs stable Windows updates after SignPath',()=>{
-        const steps=native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string}>;
+        const steps=native.jobs.build.steps as Array<{uses?:string;run?:string;if?:string;with?:Record<string,string>}>;
         const previewSigning = steps.find(step => step.run === 'node scripts/build-native-desktop.mjs --signed');
-        expect(previewSigning?.if).toBe("(inputs.publish || inputs.attach_to_release) && (runner.os != 'Windows' || inputs.prerelease)");
-        for (const step of steps.filter(step => step.uses?.startsWith('signpath/'))) {
-            expect(step.if).toContain('inputs.publish');
-            expect(step.if).toContain('!inputs.prerelease');
-            expect(step.if).not.toContain('upload_signpath_inputs');
+        expect(previewSigning?.if).toBe("(inputs.publish || inputs.signed_trial || inputs.attach_to_release) && (runner.os != 'Windows' || inputs.prerelease)");
+        expect(native.jobs.build.env.SIGN_WINDOWS).toBe("${{ matrix.platform == 'win32-x64' && !inputs.prerelease && (inputs.publish || inputs.signed_trial) }}");
+        const signPath = steps.filter(step => step.uses?.startsWith('signpath/'));
+        expect(signPath).toHaveLength(2);
+        for (const [index, id, slug] of [[0,'windows-installer','Sign_Tauri_Exe'],[1,'windows-portable','Sign_Tauri_Unpacked']] as const) {
+            const step = signPath[index];
+            expect(step.if).toBe("env.SIGN_WINDOWS == 'true'");
+            expect(step.with).toMatchObject({
+                'signing-policy-slug': 'release-signing',
+                'artifact-configuration-slug': slug,
+                'github-artifact-id': '${{ steps.' + id + '.outputs.artifact-id }}',
+                'wait-for-completion': true,
+            });
         }
         for (const uploadId of ['windows-installer', 'windows-portable']) {
             const uploadStep = steps.find(step => (step as {id?:string}).id === uploadId);
             expect(uploadStep?.if).toContain('inputs.upload_signpath_inputs');
         }
         const signing=steps.findLastIndex(step=>step.uses?.startsWith('signpath/'));
+        const collect=steps.find(step=>step.run?.includes('collect-native-assets.mjs'));
+        expect(collect?.run).toContain("env.SIGN_WINDOWS == 'true' && '--defer-portable-zip'");
+        const verify=steps.findIndex(step=>step.run?.includes('Get-AuthenticodeSignature'));
         const manifest=steps.findIndex(step=>step.run?.includes('sign-native-assets.mjs'));
-        expect(signing).toBeGreaterThan(-1);expect(manifest).toBeGreaterThan(signing);
+        expect(verify).toBeGreaterThan(signing);
+        expect(manifest).toBeGreaterThan(verify);
+        expect(steps[verify].if).toBe(signPath[0].if);
+        expect(steps[manifest].if).toBe(signPath[0].if);
     });
 });

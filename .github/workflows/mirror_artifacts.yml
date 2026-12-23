@@ -21,6 +21,8 @@ on:
       - 'scripts/prepare-onnxruntime.mjs'
       - 'scripts/build-screenai.mjs'
       - 'scripts/download-mirror.mjs'
+      - 'scripts/download-mirror.test.mjs'
+      - '.github/actions/setup-rclone/**'
       - 'scripts/publish-download-assets.mjs'
       - '.github/workflows/mirror_artifacts.yml'
   release:
@@ -57,6 +59,7 @@ on:
 
 concurrency:
   group: mirror-artifacts
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -75,17 +78,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.1'
-      - name: Install rclone
-        shell: bash
-        run: |
-          set -euo pipefail
-          rclone_deb="$RUNNER_TEMP/rclone-v1.76.1-linux-amd64.deb"
-          curl --fail --silent --show-error --location --retry 3 -o "$rclone_deb" \
-            https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.deb
-          echo "4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108  $rclone_deb" | sha256sum -c -
-          sudo dpkg -i "$rclone_deb"
-          rm -f "$rclone_deb"
-          rclone version
+      - uses: ./.github/actions/setup-rclone
       - name: Mirror and reconcile artifacts across GitHub and Cloudflare R2
         shell: bash
         env:

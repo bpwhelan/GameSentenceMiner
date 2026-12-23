@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {localBuildProfile, nativeTargetDirectory, pruneAgentRuntimeArchives, pruneDesktopRuns} from './native-paths.mjs';
+import {localBuildProfile, nativeTargetDirectory, pruneAgentRuntimeArchives, pruneDesktopRuns, windowsInstallerFile} from './native-paths.mjs';
 
 async function fixture(t, configured = true) {
   // Cargo uses the physical working directory, including when macOS TMPDIR is under /var.
@@ -27,6 +27,20 @@ test('finds the configured Cargo output instead of an older default directory', 
   await fs.mkdir(path.join(options.projectRoot, 'src-tauri/target/release/bundle/nsis'), {recursive: true});
   await fs.writeFile(path.join(options.projectRoot, 'src-tauri/target/release/bundle/nsis/old.exe'), 'stale');
   assert.equal(await nativeTargetDirectory(options), path.join(options.projectRoot, 'src-tauri/target/native-dev'));
+});
+
+test('selects only the requested Windows installer in a shared Cargo bundle directory', async t => {
+  const {projectRoot} = await fixture(t, false);
+  const bundle = path.join(projectRoot, 'release', 'bundle');
+  await fs.mkdir(path.join(bundle, 'nsis'), {recursive: true});
+  const current = {productName: 'GameSentenceMiner', version: '2026.12.0-beta.1', arch: 'x64'};
+  for (const other of ['GSM_2026.12.0-beta.1_x64', 'GameSentenceMiner_2026.12.0-beta.10_x64', 'GameSentenceMiner_2026.12.0-beta.1_arm64']) {
+    await fs.writeFile(path.join(bundle, 'nsis', other + '-setup.exe'), 'stale');
+  }
+  await assert.rejects(windowsInstallerFile(bundle, current), {code: 'ENOENT'});
+  const expected = path.join('nsis', 'GameSentenceMiner_2026.12.0-beta.1_x64-setup.exe');
+  await fs.writeFile(path.join(bundle, expected), 'current');
+  assert.equal(await windowsInstallerFile(bundle, current), expected);
 });
 
 test('honors absolute and relative CARGO_TARGET_DIR overrides', async t => {

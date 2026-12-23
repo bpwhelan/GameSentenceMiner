@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {createServer} from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {gzipSync} from 'node:zlib';
 import {
   ASSETS_RELEASE_TAG,
   GITHUB_UPLOAD_CHUNK_SIZE,
@@ -11,6 +13,7 @@ import {
   catalogObjectKey,
   collectReleaseDirPlan,
   createR2Backend,
+  fetchToFile,
   loadAllManifestEntries,
   mirrorObjectKey,
   mirrorSources,
@@ -250,6 +253,44 @@ async function createMiniRepo(t, {catalog = {}, externalAssets = [], files = {}}
   return dir;
 }
 
+test('fetchToFile verifies decoded bytes when a server returns gzip despite requesting identity', async t => {
+  const dir = await createMiniRepo(t);
+  const dest = path.join(dir, 'LICENSE');
+  const payload = Buffer.from('license text\n'.repeat(100));
+  const encoded = gzipSync(payload);
+  let acceptEncoding;
+  const server = createServer((request, response) => {
+    acceptEncoding = request.headers['accept-encoding'];
+    response.writeHead(200, {'Content-Encoding': 'gzip', 'Content-Length': encoded.length});
+    response.end(encoded);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}/LICENSE`;
+  const stats = await fetchToFile(url, dest, {retries: 1});
+  assert.equal(acceptEncoding, 'identity');
+  assert.deepEqual(stats, {bytes: payload.length, sha256: sha256Hex(payload)});
+  assert.deepEqual(await fs.readFile(dest), payload);
+
+  const oversized = path.join(dir, 'oversized');
+  await assert.rejects(fetchToFile(url, oversized, {maxBytes: payload.length - 1, retries: 1}), /exceeds/);
+  await assert.rejects(fs.stat(oversized), {code: 'ENOENT'});
+});
+
+test('fetchToFile still rejects an incomplete unencoded body', async t => {
+  const dir = await createMiniRepo(t);
+  const dest = path.join(dir, 'LICENSE');
+  const fetchFn = async () => new Response('short', {headers: {'Content-Length': '10'}});
+  await assert.rejects(
+    fetchToFile('https://example.com/LICENSE', dest, {fetchFn, retries: 1}),
+    /Incomplete download .* got 5 of 10 bytes/,
+  );
+  await assert.rejects(fs.stat(dest), {code: 'ENOENT'});
+});
+
 test('mirrorObjectKey matches native/gsm-downloads/src/lib.rs rules exactly', () => {
   const digest = sha256Hex('model');
   const ghOrigin = 'https://github.com/bpwhelan/GameSentenceMiner/releases/download/v1.2.3/model.onnx';
@@ -312,6 +353,7 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
     '--release-tag',
     'v2026.12.0',
     '--stable',
+    '--downloads-only',
     '--sync-release',
     'v2026.11.0',
     '--sync-releases',
@@ -326,6 +368,7 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
   assert.equal(opts.releaseDirs.length, 1);
   assert.equal(opts.releaseDirs[0].releaseTag, 'v2026.12.0');
   assert.equal(opts.releaseDirs[0].isStable, true);
+  assert.equal(opts.downloadsOnly, true);
   assert.deepEqual(opts.syncReleaseTags, ['v2026.11.0']);
   assert.equal(opts.syncRecentReleases, 5);
   assert.equal(opts.verifyHashes, true);
@@ -393,6 +436,19 @@ test('populates catalog + external assets to BOTH R2 and GitHub idempotently and
   assert.equal(github.uploadBatches.length, 0);
   assert.equal(fetchFn.calls.length, 0);
 
+  const trial = {repoRoot, dryRun: true, requireBoth: true, verifyHashes: true, r2, github, fetchFn};
+  const checked = await runMirrorSync(trial);
+  assert.equal(checked.contentAddressed.verifiedHashes.length, 3);
+  assert.equal(fetchFn.calls.length, 2);
+  await assert.rejects(runMirrorSync({...trial, maxGithubAssets: 2}), /safety cap/);
+  await assert.rejects(runMirrorSync({
+    ...trial,
+    fetchFn: createFakeFetch({[pinnedOrigin]: Buffer.alloc(pinnedExtBytes.length), [unpinnedOrigin]: unpinnedExtBytes}),
+  }), /SHA-256 mismatch/);
+  assert.equal(r2.uploads.length, 0);
+  assert.equal(github.uploadBatches.length, 0);
+  assert.equal(github.finalized, 0);
+
   // Publish populates BOTH R2 and GitHub.
   const pubReport = await runMirrorSync({
     repoRoot,
@@ -436,6 +492,11 @@ test('populates catalog + external assets to BOTH R2 and GitHub idempotently and
   assert.equal(secondReport.contentAddressed.uploadedR2.length, 0);
   assert.equal(secondReport.contentAddressed.uploadedGitHub.length, 0);
   assert.equal(fetchFn.calls.length, 0);
+
+  const verified = await runMirrorSync({repoRoot, r2, github, dryRun: true, verifyHashes: true});
+  assert.equal(verified.contentAddressed.verifiedHashes.length, 3);
+  assert.equal(r2.uploads.length, 0);
+  assert.equal(github.uploadBatches.length, 0);
 });
 
 test('reconciles bidirectional drift (R2-only -> GitHub and GitHub-only -> R2) and fails loudly on mismatches', async t => {
@@ -657,7 +718,7 @@ test('mirrors EVERY release asset from --release-dir to R2 releases/v<ver>/, rel
 
   const r2 = createInMemoryR2();
   const github = createInMemoryGitHub();
-  const report = await runMirrorSync({
+  const stagedRelease = {
     repoRoot,
     publish: true,
     requireBoth: true,
@@ -666,11 +727,24 @@ test('mirrors EVERY release asset from --release-dir to R2 releases/v<ver>/, rel
     releaseDirs: [{directory: releaseDir}],
     r2,
     github,
-  });
+  };
 
+  const draft = await runMirrorSync({...stagedRelease, downloadsOnly: true});
+  assert.equal(draft.contentAddressed.uploadedR2.length, 2);
+  assert.equal(draft.contentAddressed.uploadedGitHub.length, 2);
+  assert.deepEqual(draft.releases, []);
+  assert.equal((await r2.listObjects(`releases/v${version}`)).size, 0);
+  assert.equal((await r2.listObjects('releases/latest')).size, 0);
+
+  const report = await runMirrorSync(stagedRelease);
   assert.equal(report.releases.length, 1);
   assert.equal(report.releases[0].uploadedVersioned.length, 8);
   assert.equal(report.releases[0].uploadedLatest.length, 8);
+  for (const feed of ['tauri-latest.json', 'latest.yml']) {
+    const uploads = report.releases[0].uploadedLatest;
+    assert.ok(uploads.indexOf(feed) > uploads.indexOf(installerName));
+    assert.ok(uploads.indexOf(feed) > uploads.indexOf(runtimeName));
+  }
 
   // Versioned & latest R2 release paths contain EVERY release file (including portable ZIP, .sig, changelog, latest.yml).
   for (const name of [
@@ -829,7 +903,7 @@ test('syncs existing GitHub releases (--sync-release / --sync-releases) and hand
       },
     },
   });
-  const cappedReport = await runMirrorSync({
+  const cappedSync = {
     repoRoot,
     publish: true,
     includeShared: false,
@@ -839,10 +913,17 @@ test('syncs existing GitHub releases (--sync-release / --sync-releases) and hand
     maxGithubAssets: 2,
     r2: cappedR2,
     github: cappedGh,
-  });
+  };
+  const cappedReport = await runMirrorSync(cappedSync);
   assert.equal(cappedReport.contentAddressed.skippedGitHubCap.length, 1);
   assert.equal(cappedReport.contentAddressed.uploadedR2.length, 1);
   assert.ok(cappedReport.warnings.some(w => w.includes('safety cap')));
+  const prepublish = {...cappedSync, downloadsOnly: true, requireBoth: true};
+  await assert.rejects(runMirrorSync(prepublish), /safety cap/);
+
+  const [updaterKey] = cappedReport.contentAddressed.uploadedR2;
+  cappedR2.store.set(`${R2_DOWNLOADS_SUBPATH}/${updaterKey}`, Buffer.from('bad-bytes'));
+  await assert.rejects(runMirrorSync(prepublish), /SHA-256 mismatch/);
 });
 
 test('chunks large GitHub upload batches cleanly according to GITHUB_UPLOAD_CHUNK_SIZE', async t => {

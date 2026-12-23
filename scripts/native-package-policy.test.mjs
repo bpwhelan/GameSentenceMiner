@@ -70,6 +70,8 @@ test('excludes unused legacy resources, duplicate icon copies, and overlay devel
     'GSM_Overlay/yomitan_update_instructions.md',
     'GSM_Overlay/yomitan_update_prompt.md',
     'GSM_Overlay/Node.gitignore',
+    'GSM_Overlay/.gitignore',
+    'GSM_Overlay/.npmrc',
     'GSM_Overlay/integrations/hachidori',
     'GSM_Overlay/integrations/hachidori/bridge.js',
     'GSM_Overlay/locales/en.json',
@@ -141,6 +143,22 @@ test('Agent / Frida runtime is downloaded, while its pinned metadata is packaged
   for (const name of ['native/gsm-agent/gsm-agent-host.exe', 'native/gsm-agent/gsm-agent-host', 'assets/gsm-agent-runtime-win32-x64.zip']) {
     assert.equal(includeSource(name), false, name);
   }
+});
+
+test('requires the offline runtime only for previews and limits Windows resources independently', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-resource-budget-'));
+  t.after(() => fs.rm(root, {recursive: true, force: true}));
+  const preview = {platform: 'win32', portablePreview: true};
+  const shipping = {platform: 'win32', portablePreview: false};
+  await fs.mkdir(path.join(root, 'native'));
+  await assert.rejects(auditNativePackage(root, preview), /Missing offline Agent/);
+  await fs.writeFile(path.join(root, 'native/agent-runtime.zip'), 'preview payload');
+  await assert.rejects(auditNativePackage(root, shipping), /shipping build/);
+  await auditNativePackage(root, preview);
+  const extra = path.join(root, 'extra.bin');
+  await fs.writeFile(extra, '');
+  await fs.truncate(extra, 112 * 1024 ** 2 + 1);
+  await assert.rejects(auditNativePackage(root, preview), /112 MiB budget/);
 });
 
 test('pruneDependencies removes any lingering Node or JS runtime directories and auditNativePackage enforces pure-Rust packaging', async () => {

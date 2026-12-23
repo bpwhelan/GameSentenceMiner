@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '..');
 const localesDir = path.join(root, 'GSM_Overlay', 'locales');
@@ -22,6 +23,6 @@ export async function syncOverlayI18n() {
   console.log(`Synced GSM_Overlay/locales/bundle.js (${locales.length} locales)`);
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await syncOverlayI18n();
 }

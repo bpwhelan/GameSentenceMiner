@@ -17,8 +17,45 @@ Var InteractiveMigration
 Var HadDesktopShortcut
 Var HandoffExtracted
 Var RemovedOldApp
+Var GsmSwitch
+Var GsmMigrationFailed
+Var GsmUpdateFailed
+Var GsmRemovalFailed
 
 !macro NSIS_HOOK_PREINSTALL
+  ${Select} $LANGUAGE
+    ${Case} ${LANG_JAPANESE}
+      StrCpy $GsmSwitch "新しい GSM デスクトップに切り替えますか？$\r$\n$\r$\nバージョン ${VERSION} では Electron から Tauri に移行します。開発者が一人で全面的に書き直したため、一部の機能は動作が変わったり、不具合が残っていたりする場合があります。$\r$\n$\r$\n「はい」を選ぶと、GSM のデータベースと設定をバックアップしてから、既存のデータフォルダーを保持したまま Electron 版を新しい GSM に置き換えます。「いいえ」を選ぶと、移行を中止して Electron 版を使い続けます。"
+      StrCpy $GsmMigrationFailed "移行の準備ができませんでした。GSM を終了し、データフォルダーとディスクの空き容量を確認してから、もう一度お試しください。"
+      StrCpy $GsmUpdateFailed "GSM の更新を準備できませんでした。GSM を終了してから、もう一度お試しください。"
+      StrCpy $GsmRemovalFailed "GameSentenceMiner ${VERSION} をインストールしました。旧版を自動で削除できませんでした。Windows の設定から旧版を削除する前に、旧版のインストール先にある GSM のデータをバックアップしてください。"
+    ${Case} ${LANG_UKRAINIAN}
+      StrCpy $GsmSwitch "Перейти на нову настільну версію GSM?$\r$\n$\r$\nУ версії ${VERSION} замість Electron використовується Tauri. Один розробник переписав програму з нуля. Деякі функції можуть працювати інакше або мати недоліки.$\r$\n$\r$\nНатисніть «Так», щоб створити резервну копію бази даних і налаштувань GSM та замінити версію Electron на нову, зберігши поточну теку даних. Натисніть «Ні», щоб скасувати перехід і залишитися на Electron."
+      StrCpy $GsmMigrationFailed "Не вдалося підготувати перехід. Закрийте GSM, перевірте теку даних і вільне місце на диску та повторіть спробу."
+      StrCpy $GsmUpdateFailed "Не вдалося підготувати оновлення GSM. Закрийте GSM та повторіть спробу."
+      StrCpy $GsmRemovalFailed "GameSentenceMiner ${VERSION} встановлено. Не вдалося автоматично видалити стару версію. Перш ніж видаляти її в параметрах Windows, створіть резервну копію всіх даних GSM з теки встановлення старої версії."
+    ${Case} ${LANG_SIMPCHINESE}
+      StrCpy $GsmSwitch "要切换到新版 GSM 桌面应用吗？$\r$\n$\r$\n版本 ${VERSION} 将从 Electron 迁移到 Tauri。此次重写由一名开发者独立完成，部分功能的表现可能有所变化，或仍有待完善。$\r$\n$\r$\n选择“是”将备份 GSM 数据库和设置，用新版 GSM 替换 Electron 版，并保留现有数据文件夹。选择“否”将取消更新，继续使用 Electron 版。"
+      StrCpy $GsmMigrationFailed "无法准备迁移。请关闭 GSM，检查数据文件夹和磁盘可用空间，然后重试。"
+      StrCpy $GsmUpdateFailed "无法准备 GSM 更新。请关闭 GSM 后重试。"
+      StrCpy $GsmRemovalFailed "已安装 GameSentenceMiner ${VERSION}。无法自动卸载旧版应用。通过 Windows 设置卸载旧版之前，请先备份其安装文件夹中的所有 GSM 数据。"
+    ${Case} ${LANG_KOREAN}
+      StrCpy $GsmSwitch "새 GSM 데스크톱으로 전환하시겠습니까?$\r$\n$\r$\n${VERSION} 버전에서는 Electron에서 Tauri로 전환합니다. 개발자 한 명이 전면적으로 다시 작성한 만큼 일부 기능의 동작이 달라지거나 미흡한 부분이 있을 수 있습니다.$\r$\n$\r$\n‘예’를 선택하면 GSM 데이터베이스와 설정을 백업한 뒤 기존 데이터 폴더를 유지하면서 Electron 버전을 새 GSM으로 교체합니다. ‘아니요’를 선택하면 전환을 취소하고 Electron 버전을 계속 사용합니다."
+      StrCpy $GsmMigrationFailed "이전 준비에 실패했습니다. GSM을 종료하고 데이터 폴더와 디스크 여유 공간을 확인한 뒤 다시 시도하세요."
+      StrCpy $GsmUpdateFailed "GSM 업데이트를 준비하지 못했습니다. GSM을 종료한 뒤 다시 시도하세요."
+      StrCpy $GsmRemovalFailed "GameSentenceMiner ${VERSION} 설치를 완료했지만 이전 앱을 자동으로 제거하지 못했습니다. Windows 설정에서 이전 앱을 제거하기 전에 해당 설치 폴더에 있는 모든 GSM 데이터를 백업하세요."
+    ${Case} ${LANG_SPANISH}
+      StrCpy $GsmSwitch "¿Quieres cambiar a la nueva aplicación de escritorio de GSM?$\r$\n$\r$\nLa versión ${VERSION} pasa de Electron a Tauri. Un solo desarrollador ha reescrito la aplicación. Algunas funciones pueden comportarse de otra manera o necesitar ajustes.$\r$\n$\r$\nElige «Sí» para crear una copia de seguridad de la base de datos y la configuración de GSM y sustituir la versión de Electron por la nueva, conservando la carpeta de datos actual. Elige «No» para cancelar y seguir usando Electron."
+      StrCpy $GsmMigrationFailed "No se pudo preparar la migración. Cierra GSM, comprueba la carpeta de datos y el espacio libre en el disco y vuelve a intentarlo."
+      StrCpy $GsmUpdateFailed "No se pudo preparar la actualización de GSM. Cierra GSM y vuelve a intentarlo."
+      StrCpy $GsmRemovalFailed "Se instaló GameSentenceMiner ${VERSION}. No se pudo desinstalar automáticamente la versión anterior. Antes de quitarla desde la configuración de Windows, haz una copia de seguridad de todos los datos de GSM que haya en su carpeta de instalación."
+    ${CaseElse}
+      StrCpy $GsmSwitch "Switch to the new GSM desktop?$\r$\n$\r$\nVersion ${VERSION} replaces the Electron desktop with Tauri. This is a major rewrite by one developer. Some features may behave differently or still have rough edges.$\r$\n$\r$\nYes backs up your GSM database and settings, replaces Electron with the new GSM, and keeps your existing data folder. Choose No to cancel and stay on Electron."
+      StrCpy $GsmMigrationFailed "GSM could not prepare the migration. Close GSM, check the data folder and available disk space, then retry."
+      StrCpy $GsmUpdateFailed "Could not prepare the GSM update. Close GSM and retry."
+      StrCpy $GsmRemovalFailed "GameSentenceMiner ${VERSION} was installed. The older app could not be removed automatically. Before removing it in Windows Settings, back up any GSM data inside its installation folder."
+  ${EndSelect}
+
   StrCpy $ElectronVersion ""
   StrCpy $ElectronLaunch ""
   StrCpy $ElectronUpdate 0
@@ -123,7 +160,7 @@ Var RemovedOldApp
   ${OrIf} $HasElectron == 1
     ${If} $ElectronUpdate == 1
     ${OrIf} $R5 == 0
-      MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION|MB_SETFOREGROUND "Switch to the new GSM desktop?$\r$\n$\r$\nVersion ${VERSION} replaces the Electron desktop with Tauri. This is a major rewrite by one developer. Some features may behave differently or still have rough edges.$\r$\n$\r$\nYes backs up your GSM database and settings, replaces Electron with the new GSM, and keeps your existing data folder. Choose No to cancel and stay on Electron." IDYES gsm_handoff_accepted
+      MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION|MB_SETFOREGROUND "$GsmSwitch" IDYES gsm_handoff_accepted
       ${If} $ElectronUpdate == 1
       ${AndIf} ${FileExists} "$ElectronLaunch"
         nsis_tauri_utils::RunAsUser "$ElectronLaunch" ""
@@ -152,7 +189,7 @@ Var RemovedOldApp
       Pop $R1
       SetOutPath "$INSTDIR"
       ${If} $R0 != "0"
-        MessageBox MB_OK|MB_ICONSTOP "GSM could not prepare the migration. Close GSM, check the data folder and available disk space, then retry.$\r$\n$\r$\n$R1"
+        MessageBox MB_OK|MB_ICONSTOP "$GsmMigrationFailed$\r$\n$\r$\n$R1"
         SetOutPath "$TEMP"
         RMDir "$INSTDIR"
         SetErrorLevel 1
@@ -164,7 +201,7 @@ Var RemovedOldApp
       Pop $R1
       SetOutPath "$INSTDIR"
       ${If} $R0 != "0"
-        MessageBox MB_OK|MB_ICONSTOP "Could not prepare the GSM update. Close GSM and retry.$\r$\n$\r$\n$R1"
+        MessageBox MB_OK|MB_ICONSTOP "$GsmUpdateFailed$\r$\n$\r$\n$R1"
         SetOutPath "$TEMP"
         RMDir "$INSTDIR"
         SetErrorLevel 1
@@ -183,25 +220,29 @@ Var RemovedOldApp
   ${EndIf}
 !macroend
 
+!macro GSM_CHECK_REMOVAL oldApp
+  Pop $R0
+  Pop $R1
+  StrCpy $RemovedOldApp 1
+  ${If} $R0 != "0"
+    ${If} $InteractiveMigration == 1
+    ${OrIfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "$GsmRemovalFailed$\r$\n$\r$\n${oldApp}$\r$\n$R1"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ${If} $NeedElectronRemoval == 1
   ${AndIf} $HandoffExtracted == 1
     nsExec::ExecToStack '"$PLUGINSDIR\gsm-handoff.exe" remove-electron "$INSTDIR"'
-    Pop $R0
-    Pop $R1
-    StrCpy $RemovedOldApp 1
-    ${If} $R0 != "0"
-    ${AndIf} $InteractiveMigration == 1
-      MessageBox MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND "${PRODUCTNAME} ${VERSION} was installed, but the old Electron app could not be removed automatically.$\r$\n$\r$\n$R1$\r$\n$\r$\nUninstall the old GameSentenceMiner entry from Windows Settings > Apps to avoid opening the old version."
-    ${EndIf}
+    !insertmacro GSM_CHECK_REMOVAL "Electron"
   ${EndIf}
 
   ${If} $NeedLegacyBetaRemoval == 1
   ${AndIf} $HandoffExtracted == 1
     nsExec::ExecToStack '"$PLUGINSDIR\gsm-handoff.exe" remove-legacy-beta "$INSTDIR"'
-    Pop $R0
-    Pop $R1
-    StrCpy $RemovedOldApp 1
+    !insertmacro GSM_CHECK_REMOVAL "GSM Beta"
   ${EndIf}
 
   ; Removing Electron deletes $DESKTOP\GameSentenceMiner.lnk, and /UPDATE skips

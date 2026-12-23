@@ -7,12 +7,45 @@ desktop resources and leave publication to the release workflow.
 
 Tauri packages exclude the Qt host wheel, `pyproject.toml`, `uv.lock` and
 `.python-version`. See [Electron to Tauri first install](ELECTRON_TO_TAURI.md)
-for the legacy environment marker and Windows installer handoff.
+for the Windows installer handoff and data recovery steps.
 
 Build reporting, asset collection and local package smoke tests resolve Cargo's
 `target_directory`, including `.cargo/config.toml` and `CARGO_TARGET_DIR`
 overrides. Bundles are under `<target_directory>/release/bundle`. Collected
 installers and portable ZIPs are written to `dist/native-release/<platform>-<arch>`.
+
+## Run a signed release trial
+
+In **Actions → Release native desktop → Run workflow**, select the candidate
+branch and leave **mode** on **trial**. To exercise unpublished workflow changes
+before merging them, run the trial on a branch other than `main`. A push to
+`main` can separately trigger beta publication and automatic mirror updates.
+
+The trial uses the stable version from `package.json`, all four platforms and
+the full release checks. It submits **real signing requests** under the
+`release-signing` policy. Approve them in SignPath if the policy requires it.
+Apple signing and notarization run when configured. An ad-hoc macOS build
+does not demonstrate that notarization works.
+
+| SignPath configuration | GitHub Actions input | Verified output |
+| --- | --- | --- |
+| `Sign_Tauri_Exe` | `native-unsigned-installer` | `GameSentenceMiner-Setup-<version>.exe` |
+| `Sign_Tauri_Unpacked` | `native-unsigned-portable` | `GameSentenceMiner.exe` and its application tree |
+
+Windows verifies both Authenticode signatures, builds the portable ZIP and
+signs the final installer for the Tauri updater. The installed Electron 2026.11.0
+client tests this installer against a local update feed. A final read-only job
+validates the merged manifests and previews the GitHub and R2 changes. It also
+checks the hashes of existing downloads and fetches missing sources. This job
+cannot confirm write access or public update discovery.
+
+Download `native-release-<platform>` and `signed-trial-metadata` from the run
+for 14 days. No tag, draft, public release or mirror object is created. The trial
+feeds reference future release URLs, so first-use downloads specific to the
+candidate, such as Agent, may still be unavailable. Run **publish** explicitly
+to rebuild, sign, verify and publish. The **force_rebuild** flag applies only
+to publication. **Release native desktop (artifacts only)** still provides
+unsigned SignPath inputs without submitting signing requests.
 
 ## Desktop CI
 
@@ -22,21 +55,22 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
   resources also run the Rust workspace tests on Linux, Windows and Apple Silicon.
   A new commit cancels the superseded development run.
 - **Preview and release builds** share the same renderer artifact across Windows
-  x64, Linux x64, Apple Silicon and Intel macOS. The `version` job builds and
-  uploads the renderer first so platform runners start immediately, while
-  frontend contract checks run in parallel with native builds when enabled.
+  x64, Linux x64, Apple Silicon and Intel macOS. The `version` job uses a shallow
+  checkout and reads remote tag names when calculating a prerelease version.
+  The frontend checks reuse the uploaded renderer and run alongside native builds.
   Each platform stages its native helpers (reusing content-hashed caches for
   ScreenAI, `gsm-agent-host`, `gsm-replay`, and Windows C++/Rust helpers; the
   input/Sudachi server runs in-process inside `gsm-desktop`) and builds the
   shipping desktop once. Unsigned previews can
   target one platform or all four.
-  - **Dev beta releases (`dev_release_exe.yml`)** on pushes to `main` cancel
+  - **Dev beta releases (`dev_release_exe.yml`)** skip pushes confined to
+    `docs/` and top-level Markdown. Other pushes to `main` cancel
     superseded in-progress pushes, skip duplicate Rust/frontend unit checks
     already run by **Desktop development checks**, and publish Windows, Linux,
     and Apple Silicon immediately without waiting for `darwin-x64`. Once
     published, it dispatches **Attach Intel macOS dev build**
     (`dev_release_intel_mac.yml`), which builds `darwin-x64` against the exact
-    published tag and atomically uploads the Intel macOS assets, mirrors them,
+    published tag and uploads the Intel macOS assets, mirrors them,
     and updates `tauri-latest.json` and the release notes. Manual dispatches
     can opt into `include_intel_mac` to wait for all four platforms before
     publishing, or `portable_only` for artifact-only ZIPs.
@@ -46,8 +80,11 @@ installers and portable ZIPs are written to `dist/native-release/<platform>-<arc
     cannot supply SQLite to the desktop test binary.
   - **Windows upgrade verification** runs directly on the `win32-x64` build job
     immediately after uploading the final signed installer, exercising the
-    Electron-to-Tauri handoff in parallel with Linux and macOS instead of
-    blocking publication serially.
+    Electron 2026.11.0 handoff in parallel with Linux and macOS. Stable builds
+    compress the portable ZIP once, after SignPath returns the signed files.
+  - **Download mirrors** share a single writer queue. The workflow stages the
+    [runtime and updater downloads](../native/gsm-downloads/README.md) on both
+    targets before publication and then mirrors the published release to R2.
 - **Rust caching** uses a pinned toolchain and `Swatinem/rust-cache@v2` scoped
   by OS, architecture, and Cargo profile (`test` or `release`), preserving
   compiled dependencies, proc-macros, and build-script outputs while stripping
@@ -124,7 +161,29 @@ node --test scripts/package-agent-runtime.test.mjs scripts/native-package-policy
 cargo test --locked --manifest-path native/gsm-packages/Cargo.toml agent_runtime
 ```
 
-## Windows x64 measurements, 2026-11-12
+## Windows x64 installer size, 2026-12-23
+
+The local unsigned 2026.12.0 NSIS installer measured 35.09 MiB with 89.40 MiB
+of staged resources. The published Electron 2026.11.0 installer was 312.34 MiB.
+The Windows CI summary tracks the installer, executable, resources and renderer
+against separate limits. Signing, toolchain versions and build inputs affect
+the final size.
+
+| Solid LZMA dictionary | Installer on the same test payload | Local packaging time |
+| ---: | ---: | ---: |
+| 8 MiB | 36.98 MiB | 59.5 s |
+| 32 MiB | 35.77 MiB | 64.3 s |
+| 64 MiB | 35.07 MiB | 65.9 s |
+
+The three runs used the same staged files in parallel on one machine. The
+64 MiB setting saves about 1.9 MiB at the cost of a larger decompression
+buffer during installation. The build gives only the Tauri bundling process
+a temporary `APPDATA` containing `src-tauri/nsis/nsisconf.nsh`. This loads the
+setting before the first plugin is compressed and keeps the user's settings
+intact. To check the resulting file, run `7z l <installer>` and look for solid
+`LZMA:26`. The installed desktop's memory use is independent of this setting.
+
+## Historical Windows x64 measurements, 2026-11-12
 
 Measured against the original `GSM_2026.11.0_x64-setup.exe` in this checkout:
 
@@ -157,45 +216,39 @@ under `build/size-audit/`; those generated files are not committed or packaged.
 - Tauri owns windows, capture, native OCR, menus, clipboard and updates. Capture
   source identities include executable paths from Rust; game detection and
   preview matching no longer load `node-window-manager` or `extract-file-icon`.
-- The ordinary Node sidecar still runs GSM's existing services. Frida is retained
-  for text hooking, along with the Node libraries those services actually use.
-  Electron packages remain development dependencies for legacy migration tests;
-  none are installed into the application resource directory.
-- React, Markdown rendering and xterm dependencies are build dependencies. Their
-  production output is already in the renderer, so their npm packages are not
-  installed a second time for the Node sidecar.
+- Rust runs the desktop services. The installer excludes Node, Electron, Python,
+  Frida and npm dependency trees. React, Markdown rendering and xterm ship as
+  part of the compiled renderer.
 - The renderer is served through the `gsm:` resource protocol. Tauri's
   `frontendDist` points at a minimal host document so it does not embed a duplicate
   renderer and legacy asset tree in the executable. The remaining legacy OCR
   replacement editor is copied with only its stylesheet and shared script.
-- VOCR's four verified models are shared files under
-  `GameSentenceMiner/assets/vocr`, used by Rust and Python. MeCab data, both
-  dictionary readers, their fonts, model notices and license files remain
-  available offline. Only MeCab executables for the target OS are shipped.
+- The package includes the readers, ONNX Runtime, VAD models, default word
+  frequency data and model notices. The five VOCR graphs, large Yomitan fonts,
+  Sudachi dictionaries and optional icons download on demand.
 - Only the installed release's notes and referenced images/animations are bundled
   for offline use. The packaged manifest contains only that release; historical
   notes and media stay in the source repository and published GitHub releases.
   Prerelease builds prefer exact-version notes, falling back to the matching base
   release. If neither exists, an empty manifest allows the viewer's online fallback.
 
-The abandoned `native/gsm-runtime` directory is never staged. It contained an
-unused executable, FFmpeg distribution and DirectML DLL totaling about 449 MiB
-in the audited checkout. Build objects, symbols, source maps, package tests and
-fixtures are excluded as well, along with the hardcoded overlay window diagnostic.
-
 ## Checks and size limits
 
 Staging writes `build/native-desktop/size-report.json` with totals and the largest
 files. `scripts/native-package-policy.mjs` governs resource filtering and audits
-the staged tree. Current limits are 6 MiB for renderer resources, 300 MiB for
-Windows resources, 50 MiB for the stable Windows desktop executable, and 160 MiB for
-the Windows installer. Published Tauri previews allow 88 MiB for the executable.
-The November preview binary measured 73 MiB, including 49 MiB of native code.
-A failed check
-stops the build. Change a limit only after reviewing the added payload.
+the staged tree. The Windows build summary reports the four size limits and
+measured values. The renderer is part of the resource total. Only portable
+test builds carry the Agent ZIP, which is measured separately from that budget.
+
+| Payload | Limit |
+| --- | ---: |
+| Renderer | 6 MiB |
+| Windows resources | 112 MiB |
+| Windows executable | 75 MiB |
+| Windows NSIS installer before signing | 48 MiB |
 
 ```powershell
-node --test scripts/build-native.test.mjs scripts/native-package-policy.test.mjs
+node --test scripts/native-paths.test.mjs scripts/native-package-policy.test.mjs scripts/download-mirror.test.mjs
 node scripts/verify-native-package.mjs
 node scripts/test-native-package.mjs
 ```

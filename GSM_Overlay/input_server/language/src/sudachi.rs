@@ -70,6 +70,10 @@ impl SudachiDictionaryKind {
             self.as_str()
         )
     }
+
+    fn download_sources(self) -> Vec<String> {
+        gsm_downloads::sources(&self.download_url(), Some(self.zip_sha256()))
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -649,110 +653,22 @@ impl SudachiService {
             SUDACHI_DICT_RELEASE,
             self.dictionary_kind.as_str()
         );
-        emit_sudachi_progress("downloading", 0, None, None);
-
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = HttpClient::builder()
-            .user_agent("gsm-overlay-server/0.1.0")
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(15 * 60))
-            .build()
-            .map_err(|e| {
-                let msg = format!("failed to build Sudachi HTTP client: {e}");
-                emit_sudachi_progress("error", 0, None, Some(&msg));
-                msg
-            })?;
-        let mut response = client
-            .get(self.dictionary_kind.download_url())
-            .send()
-            .await
-            .map_err(|e| {
-                let msg = format!("failed to download Sudachi dictionary: {e}");
-                emit_sudachi_progress("error", 0, None, Some(&msg));
-                msg
-            })?;
-        let status = response.status();
-        if !status.is_success() {
-            let msg = format!("failed to download Sudachi dictionary: HTTP {}", status);
-            emit_sudachi_progress("error", 0, None, Some(&msg));
-            return Err(msg);
-        }
-
-        let total_size = response.content_length();
-        let mut downloaded: u64 = 0;
-        let archive_part_path =
-            version_dir.join(format!("download-{}.zip.part", std::process::id()));
-        if archive_part_path.exists() {
-            let _ = fs::remove_file(&archive_part_path);
-        }
-        struct TempArchiveGuard(PathBuf);
-        impl Drop for TempArchiveGuard {
-            fn drop(&mut self) {
-                let _ = fs::remove_file(&self.0);
-            }
-        }
-        let _archive_guard = TempArchiveGuard(archive_part_path.clone());
-        let archive_file = File::create(&archive_part_path).map_err(|e| {
-            let msg = format!("failed to create Sudachi download file: {e}");
-            emit_sudachi_progress("error", 0, total_size, Some(&msg));
-            msg
-        })?;
-        let mut archive_writer = BufWriter::with_capacity(64 * 1024, archive_file);
-        let mut hasher = Sha256::new();
-        let mut last_progress_pct: u64 = 0;
-
-        // Stream download to disk with incremental hashing to avoid buffering 50-150 MB in RAM.
-        loop {
-            match response.chunk().await {
-                Ok(Some(chunk)) => {
-                    downloaded += chunk.len() as u64;
-                    hasher.update(&chunk);
-                    if let Err(e) = archive_writer.write_all(&chunk) {
-                        let msg = format!("failed to write Sudachi dictionary archive: {e}");
-                        emit_sudachi_progress("error", 0, total_size, Some(&msg));
-                        return Err(msg);
-                    }
-                    if let Some(pct) =
-                        total_size.and_then(|total| (downloaded * 100).checked_div(total))
-                    {
-                        // Emit at most every 2% to avoid flooding
-                        if pct >= last_progress_pct + 2 || pct == 100 {
-                            emit_sudachi_progress("downloading", pct, total_size, None);
-                            last_progress_pct = pct;
-                        }
-                    }
-                }
-                Ok(None) => break,
-                Err(e) => {
-                    let msg = format!("failed to read Sudachi dictionary archive: {e}");
-                    emit_sudachi_progress("error", 0, total_size, Some(&msg));
-                    return Err(msg);
-                }
-            }
-        }
-        archive_writer.flush().map_err(|e| {
-            let msg = format!("failed to flush Sudachi dictionary archive: {e}");
-            emit_sudachi_progress("error", 0, total_size, Some(&msg));
-            msg
-        })?;
-        drop(archive_writer);
-
-        emit_sudachi_progress("verifying", 100, total_size, None);
-        let digest = format_sha256_hex(&hasher.finalize());
-        if digest != self.dictionary_kind.zip_sha256() {
-            let msg = format!(
-                "Sudachi dictionary checksum mismatch: expected {}, got {digest}",
-                self.dictionary_kind.zip_sha256()
-            );
-            emit_sudachi_progress("error", 0, total_size, Some(&msg));
-            return Err(msg);
-        }
+        let (archive, total_size) = time::timeout(
+            Duration::from_secs(15 * 60),
+            download_sudachi_archive(
+                version_dir,
+                &self.dictionary_kind.download_sources(),
+                self.dictionary_kind.zip_sha256(),
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err("Sudachi dictionary download timed out".to_owned()))
+        .inspect_err(|msg| emit_sudachi_progress("error", 0, None, Some(msg)))?;
 
         emit_sudachi_progress("extracting", 100, total_size, None);
         let dict_path_for_extract = dict_path.clone();
-        let archive_path_for_extract = archive_part_path.clone();
         tokio::task::spawn_blocking(move || {
-            extract_sudachi_dictionary_from_file(&archive_path_for_extract, &dict_path_for_extract)
+            extract_sudachi_dictionary_from_file(&archive, &dict_path_for_extract)
         })
         .await
         .map_err(|e| {
@@ -803,6 +719,87 @@ impl SudachiService {
         self.last_request_at = Some(Instant::now());
         result
     }
+}
+
+// Keep the transfer async so cancelling setup drops the request and temporary file.
+async fn download_sudachi_archive(
+    version_dir: &Path,
+    sources: &[String],
+    expected: &str,
+) -> Result<(tempfile::TempPath, Option<u64>), String> {
+    gsm_downloads::ensure_tls_provider();
+    let client = HttpClient::builder()
+        .user_agent("gsm-overlay-server/0.1.0")
+        .connect_timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("failed to build Sudachi HTTP client: {e}"))?;
+    let mut errors = Vec::new();
+    'sources: for url in sources {
+        emit_sudachi_progress("downloading", 0, None, None);
+        let mut response = match client.get(url).send().await {
+            Ok(response) if response.status() == reqwest::StatusCode::OK => response,
+            Ok(response) => {
+                errors.push(format!("HTTP {}", response.status()));
+                continue;
+            }
+            Err(e) => {
+                errors.push(e.to_string());
+                continue;
+            }
+        };
+        let total_size = response.content_length();
+        if total_size.is_some_and(|size| size > gsm_downloads::MAX_BYTES) {
+            errors.push("Sudachi dictionary archive exceeds the size limit".to_owned());
+            continue;
+        }
+        let archive = tempfile::NamedTempFile::new_in(version_dir)
+            .map_err(|e| format!("failed to create Sudachi download file: {e}"))?;
+        let mut writer = BufWriter::with_capacity(64 * 1024, archive.as_file());
+        let mut hasher = Sha256::new();
+        let mut downloaded = 0u64;
+        let mut last_progress_pct = 0;
+        loop {
+            let chunk = match response.chunk().await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(e) => {
+                    errors.push(e.to_string());
+                    continue 'sources;
+                }
+            };
+            downloaded += chunk.len() as u64;
+            if downloaded > gsm_downloads::MAX_BYTES {
+                errors.push("Sudachi dictionary archive exceeds the size limit".to_owned());
+                continue 'sources;
+            }
+            hasher.update(&chunk);
+            writer
+                .write_all(&chunk)
+                .map_err(|e| format!("failed to write Sudachi dictionary archive: {e}"))?;
+            if let Some(pct) = total_size.and_then(|total| (downloaded * 100).checked_div(total)) {
+                if pct >= last_progress_pct + 2 || pct == 100 {
+                    emit_sudachi_progress("downloading", pct, total_size, None);
+                    last_progress_pct = pct;
+                }
+            }
+        }
+        writer
+            .flush()
+            .map_err(|e| format!("failed to flush Sudachi dictionary archive: {e}"))?;
+        drop(writer);
+        emit_sudachi_progress("verifying", 100, total_size, None);
+        let digest = format_sha256_hex(&hasher.finalize());
+        if digest == expected {
+            return Ok((archive.into_temp_path(), total_size));
+        }
+        errors.push(format!(
+            "Sudachi dictionary checksum mismatch: expected {expected}, got {digest}"
+        ));
+    }
+    Err(format!(
+        "failed to download Sudachi dictionary: {}",
+        errors.join("; ")
+    ))
 }
 
 fn sudachi_dictionary_kind_from_env() -> SudachiDictionaryKind {
@@ -1770,7 +1767,70 @@ mod tests {
             assert!(edition
                 .download_url()
                 .ends_with(&format!("-{}.zip", edition.as_str())));
+            let sources = edition.download_sources();
+            assert_eq!(sources.len(), 3);
+            assert!(sources[0].starts_with("https://r2.gamesentenceminer.com/downloads/v1/"));
+            assert!(sources[1].contains("/releases/download/gsm-assets-v1/"));
+            let filename = format!(
+                "/{}-sudachi-dictionary-{}-{}.zip",
+                edition.zip_sha256(),
+                SUDACHI_DICT_RELEASE,
+                edition.as_str()
+            );
+            assert!(sources[..2].iter().all(|url| url.ends_with(&filename)));
+            assert_eq!(sources[2], edition.download_url());
         }
+    }
+
+    fn dictionary_source(status: u16, body: &'static str) -> String {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/dictionary.zip", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            for line in BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn dictionary_download_retries_http_and_checksum_errors_before_extracting() {
+        let root = tempfile::tempdir().unwrap();
+        let sources = [
+            dictionary_source(503, "unavailable"),
+            dictionary_source(200, "wrong"),
+            dictionary_source(200, "valid"),
+        ];
+        let (archive, total) =
+            download_sudachi_archive(root.path(), &sources, &sha256_hex(b"valid"))
+                .await
+                .unwrap();
+        assert_eq!(total, Some(5));
+        assert_eq!(fs::read(&archive).unwrap(), b"valid");
+        drop(archive);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn dictionary_download_discards_invalid_archives_when_all_sources_fail() {
+        let root = tempfile::tempdir().unwrap();
+        let sources = [dictionary_source(200, "wrong"), dictionary_source(404, "")];
+        let error = download_sudachi_archive(root.path(), &sources, &sha256_hex(b"valid"))
+            .await
+            .unwrap_err();
+        assert!(error.contains("checksum mismatch"));
+        assert!(error.contains("HTTP 404"));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
     }
 
     #[test]

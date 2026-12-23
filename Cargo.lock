@@ -2845,15 +2845,16 @@ dependencies = [
 name = "gsm-sudachi"
 version = "0.1.0"
 dependencies = [
+ "gsm-downloads",
  "memmap2",
  "regex",
  "reqwest",
  "rusqlite",
- "rustls",
  "serde",
  "serde_json",
  "sha2",
  "sudachi",
+ "tempfile",
  "tokio",
  "tracing",
  "unicode-normalization",

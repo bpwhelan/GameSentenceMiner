@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    # Keep bundled changelogs and notices eligible for packaging.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   workflow_dispatch:
     inputs:
       portable_only:

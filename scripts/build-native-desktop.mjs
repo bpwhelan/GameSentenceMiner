@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {execFileSync, spawn} from 'node:child_process';
 import {signingEnvironment} from './native-signing.mjs';
-import {auditNativePackage} from './native-package-policy.mjs';
-import {macSidecarDir, macSidecars, nativeTargetDirectory} from './native-paths.mjs';
+import {auditNativePackage, packageLimitsMiB} from './native-package-policy.mjs';
+import {macSidecarDir, macSidecars, nativeTargetDirectory, windowsInstallerFile} from './native-paths.mjs';
 import {macScreenAILibrary} from './build-screenai.mjs';
 import {macOnnxRuntimeLibrary} from './prepare-onnxruntime.mjs';
 
@@ -14,7 +15,8 @@ if (portablePreview && (signed || args.includes('--debug'))) {
   throw Error('Build the portable preview as an unsigned release-profile application.');
 }
 const environment=signed?await signingEnvironment():{...process.env};
-if (process.platform === 'win32' && !portablePreview && !args.includes('--no-bundle')) {
+const windowsInstaller = process.platform === 'win32' && !portablePreview && !args.includes('--no-bundle');
+if (windowsInstaller) {
   execFileSync('cargo', ['build', '--locked', '--release', '-p', 'gsm-db', '--bin', 'gsm-handoff'], {
     cwd: root, env: environment, stdio: 'inherit', windowsHide: true,
   });
@@ -22,8 +24,7 @@ if (process.platform === 'win32' && !portablePreview && !args.includes('--no-bun
 }
 const desktopConfig = JSON.parse(await fs.readFile(path.join(root, 'src-tauri/tauri.conf.json')));
 const stagedApp = path.join(root, 'build/native-desktop/app');
-await auditNativePackage(stagedApp);
-if (portablePreview) await fs.access(path.join(stagedApp, 'native/agent-runtime.zip'));
+const audit = await auditNativePackage(stagedApp, {portablePreview});
 for (const name of ['APPLE_SIGNING_IDENTITY','APPLE_CERTIFICATE','APPLE_CERTIFICATE_PASSWORD','APPLE_ID','APPLE_PASSWORD','APPLE_TEAM_ID']) {
   if (!environment[name]) delete environment[name];
 }
@@ -55,22 +56,54 @@ if (portablePreview) {
 }
 if(args.includes('--debug'))cli.push('--debug');
 if(args.includes('--no-bundle'))cli.push('--no-bundle');
-await new Promise((resolve,reject)=>{
-  const child=spawn(process.execPath,cli,{cwd:root,env:environment,stdio:'inherit',windowsHide:true});
-  child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(`Native application build failed (${code})`)));
-});
+function runTauri(command, env) {
+  return new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,command,{cwd:root,env,stdio:'inherit',windowsHide:true});
+    child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error(`Native application ${command[1]} failed (${code})`)));
+  });
+}
+if (windowsInstaller) {
+  await runTauri([...cli, '--no-bundle'], environment);
+  // Tauri sets NSISCONFDIR itself. Scope the additional nsisconf.nsh to the
+  // bundler process so neither Cargo nor the user's NSIS settings are changed.
+  const appData = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-nsis-'));
+  try {
+    await fs.copyFile(path.join(root, 'src-tauri/nsis/nsisconf.nsh'), path.join(appData, 'nsisconf.nsh'));
+    await runTauri([cli[0], 'bundle', ...cli.slice(2)], {...environment, APPDATA: appData});
+  } finally {
+    await fs.rm(appData, {recursive: true, force: true});
+  }
+} else {
+  await runTauri(cli, environment);
+}
 if(process.platform==='win32'&&!args.includes('--debug')&&!portablePreview) {
   const target=await nativeTargetDirectory({env:environment});
   const executable=path.join(target,'release/gsm-desktop.exe');
-  const executableLimitMiB = 75;
-  if ((await fs.stat(executable)).size > executableLimitMiB * 1024 ** 2) {
+  const executableLimitMiB = packageLimitsMiB.windowsExecutable;
+  const executableBytes = (await fs.stat(executable)).size;
+  if (executableBytes > executableLimitMiB * 1024 ** 2) {
     throw Error(`Desktop executable exceeds the ${executableLimitMiB} MiB budget. Check for duplicated embedded resources or statically linked runtimes.`);
   }
   if(!args.includes('--no-bundle')) {
-    const installer=path.join(target,'release/bundle/nsis',`${desktopConfig.productName}_${desktopConfig.version}_${process.arch}-setup.exe`);
+    const bundleDir = path.join(target, 'release/bundle');
+    const installer = path.join(bundleDir, await windowsInstallerFile(bundleDir, desktopConfig));
     if(!signed)await fs.rm(installer+'.sig',{force:true}); // Never reuse a signature from an earlier build.
     const bytes=(await fs.stat(installer)).size;
-    if(bytes>160*1024**2)throw Error('Windows installer exceeds the 160 MiB budget; inspect the package size report.');
+    const installerLimitMiB = packageLimitsMiB.windowsInstaller;
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const mib = value => (value / 1024 ** 2).toFixed(2);
+      await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, [
+        '### Windows package size',
+        '| File set | MiB | Budget (MiB) |',
+        '| --- | ---: | ---: |',
+        `| NSIS installer before signing | ${mib(bytes)} | ${installerLimitMiB} |`,
+        `| Desktop executable | ${mib(executableBytes)} | ${executableLimitMiB} |`,
+        `| Staged resources | ${mib(audit.total)} | ${packageLimitsMiB.windowsResources} |`,
+        `| Renderer within resources | ${mib(audit.renderer)} | ${packageLimitsMiB.renderer} |`,
+        '',
+      ].join('\n'));
+    }
+    if (bytes > installerLimitMiB * 1024 ** 2) throw Error(`Windows installer exceeds the ${installerLimitMiB} MiB budget. Inspect the package size report.`);
     console.log(`Windows installer: ${(bytes/1024**2).toFixed(1)} MiB`);
     console.log('Installer file:',installer);
   }

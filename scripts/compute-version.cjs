@@ -9,6 +9,7 @@
 //   node scripts/compute-version.cjs --pre-release
 //   node scripts/compute-version.cjs --pre-release --preid beta
 //   node scripts/compute-version.cjs --pre-release --preid rc
+//   node scripts/compute-version.cjs --pre-release --after-published --remote-tags
 //
 // Output:
 //   Stable:      <latest stable release with its last numeric segment incremented>
@@ -22,7 +23,7 @@
 
 'use strict';
 
-const { execSync } = require('child_process');
+const childProcess = require('node:child_process');
 
 const STABLE_TAG_PATTERN = /^v(\d+(?:\.\d+)*)$/;
 const PRE_RELEASE_TAG_PATTERN = /^v(\d+(?:\.\d+)*)-([0-9a-z-]+)\.(\d+)$/;
@@ -198,19 +199,33 @@ function computePreReleaseVersion({ preReleaseId = 'beta', tags = [], afterPubli
 
 function fetchVersionTags() {
     try {
-        execSync('git fetch --tags --force 2>&1', { encoding: 'utf8', stdio: 'pipe' });
+        childProcess.execSync('git fetch --tags --force 2>&1', { encoding: 'utf8', stdio: 'pipe' });
     } catch {
         // Shallow or detached CI contexts may already have enough tags locally.
     }
 
-    const rawTags = execSync('git tag -l "v*"', { encoding: 'utf8' }).trim();
+    const rawTags = childProcess.execSync('git tag -l "v*"', { encoding: 'utf8' }).trim();
     return rawTags ? rawTags.split('\n').filter(Boolean) : [];
+}
+
+function remoteVersionTags() {
+    // A shallow CI checkout needs only the names. Never fall back to incomplete
+    // local tags if the remote lookup fails, or we could reuse a published beta.
+    const refs = childProcess.execFileSync('git', ['ls-remote', '--refs', '--tags', 'origin', 'v*'], {
+        encoding: 'utf8',
+        windowsHide: true,
+    });
+    const tags = refs.split(/\r?\n/)
+        .map(line => line.split('\trefs/tags/')[1])
+        .filter(tag => tag && (parseStableTag(tag) || parsePreReleaseTag(tag)));
+    if (!tags.length) throw new Error('No release version tags found on origin.');
+    return tags;
 }
 
 function runCli(argv = process.argv.slice(2)) {
     const isPreRelease = argv.includes('--pre-release');
     const preReleaseId = (getArgValue(argv, '--preid') || 'beta').toLowerCase();
-    const tags = fetchVersionTags();
+    const tags = argv.includes('--remote-tags') ? remoteVersionTags() : fetchVersionTags();
 
     if (!isPreRelease) {
         process.stdout.write(computeStableVersion({ tags }));

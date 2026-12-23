@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 
 const downloadCatalog = JSON.parse(readFileSync(new URL('../native/gsm-downloads/assets.json', import.meta.url)));
+export const packageLimitsMiB = {renderer: 6, windowsResources: 112, windowsExecutable: 75, windowsInstaller: 48};
 const downloadableFiles = new Set(Object.values(downloadCatalog).map(asset => asset.source));
 for (const id of Object.keys(downloadCatalog)) {
   if (id.startsWith('icons/')) downloadableFiles.add('assets/' + id.slice('icons/'.length));
@@ -72,7 +73,7 @@ export function includeSource(relative, platform = process.platform) {
   if (name === 'assets/scripts/legacy_dictionary_export.py' || name.startsWith('assets/scripts/vendor/chromium-reader') || name.startsWith('assets/scripts/vendor/simple-snappy')) return false;
   if (name === 'GSM_Overlay/window.js') return false;
   if (/^GSM_Overlay\/integrations\/(?:yomitan|owotan|jiten-reader|hachidori)(?:\/|$)/.test(name)) return false;
-  if (/^GSM_Overlay\/(?:[^/]+\.md|Node\.gitignore|locales\/[^/]+\.json)$/i.test(name)) return false;
+  if (/^GSM_Overlay\/(?:[^/]+\.md|(?:Node)?\.gitignore|\.npmrc|locales\/[^/]+\.json)$/i.test(name)) return false;
   if (name.endsWith('/mecab_bridge.py') || /(?:^|\/)system_(?:small|core|full)\.dic$/.test(name)) return false;
   return true;
 }
@@ -121,8 +122,16 @@ export async function auditNativePackage(directory, options = process.platform) 
   await visit(root);
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
   const renderer = files.filter(file => file.path.startsWith('dist/renderer/')).reduce((sum, file) => sum + file.bytes, 0);
-  if (renderer > 6 * 1024 ** 2) throw Error(`Renderer resources exceed the 6 MiB budget: ${renderer} bytes`);
-  if (platform === 'win32' && total > 300 * 1024 ** 2) throw Error(`Windows resources exceed the 300 MiB budget: ${total} bytes`);
+  const {renderer: rendererLimit, windowsResources} = packageLimitsMiB;
+  if (renderer > rendererLimit * 1024 ** 2) throw Error(`Renderer resources exceed the ${rendererLimit} MiB budget: ${renderer} bytes`);
+  // Portable test ZIPs also carry the standalone Agent archive for offline testing.
+  const previewArchive = files.find(file => file.path === 'native/agent-runtime.zip');
+  if (options?.portablePreview === false && previewArchive) throw Error('Offline Agent archive found in a shipping build. Restage without --portable-preview.');
+  if (options?.portablePreview === true && !previewArchive?.bytes) throw Error('Missing offline Agent archive in portable preview.');
+  const resources = total - (previewArchive?.bytes ?? 0);
+  if (platform === 'win32' && resources > windowsResources * 1024 ** 2) {
+    throw Error(`Windows resources exceed the ${windowsResources} MiB budget: ${resources} bytes`);
+  }
   return {
     total,
     count: files.length,

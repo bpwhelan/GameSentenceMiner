@@ -8,6 +8,8 @@ on:
       - 'scripts/electron-update-metadata.mjs'
       - 'scripts/merge-native-updates.mjs'
       - 'src-tauri/windows-installer.nsh'
+      - 'src-tauri/nsis/**'
+      - 'src-tauri/tauri.bundle.conf.json'
       - 'native/gsm-db/src/bin/gsm-handoff.rs'
 permissions:
   contents: read
@@ -18,7 +20,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        electron: ['2026.11.0']
         choice: [upgrade, stay-on-electron]
+        include:
+          - electron: '2026.10.2'
+            choice: upgrade
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -27,9 +33,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Check backup failures, retries and committed WAL data
+        if: matrix.choice == 'stay-on-electron'
         run: cargo test --locked -p gsm-db --bin gsm-handoff
-      - name: Install the shipping Electron client and bundle the released Tauri desktop
-        run: ./scripts/windows-handoff-test/prepare.ps1
+      - name: Install Electron and bundle the released Tauri desktop
+        run: ./scripts/windows-handoff-test/prepare.ps1 -ElectronVersion '${{ matrix.electron }}'
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Exercise the installed client's migration decision

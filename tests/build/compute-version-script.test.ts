@@ -1,11 +1,13 @@
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const {
     computeStableVersion,
     computePreReleaseVersion,
+    runCli,
 } = require('../../scripts/compute-version.cjs') as {
+    runCli: (argv: string[]) => void;
     computeStableVersion: (options?: { tags?: string[] }) => string;
     computePreReleaseVersion: (options: {
         preReleaseId?: string;
@@ -15,6 +17,27 @@ const {
 };
 
 describe('compute-version script', () => {
+    it('computes a beta from remote tag names without fetching history', () => {
+        const remote = vi.spyOn(require('node:child_process'), 'execFileSync').mockReturnValue(
+            'aabb\trefs/tags/v2026.12.0\r\nccdd\trefs/tags/v2026.12.1-beta.7\r\n',
+        );
+        const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+        runCli(['--pre-release', '--after-published', '--remote-tags']);
+        expect(remote).toHaveBeenCalledWith('git', ['ls-remote', '--refs', '--tags', 'origin', 'v*'], expect.anything());
+        expect(output).toHaveBeenCalledWith('2026.12.1-beta.8');
+    });
+
+    it('never falls back to incomplete local tags when remote version tags are unavailable', () => {
+        const git = require('node:child_process');
+        const local = vi.spyOn(git, 'execSync').mockReturnValue('v2026.12.0');
+        vi.spyOn(git, 'execFileSync')
+            .mockReturnValueOnce('abcd\trefs/tags/vendor-assets\n')
+            .mockImplementationOnce(() => { throw new Error('remote unavailable'); });
+        expect(() => runCli(['--remote-tags'])).toThrow('No release version tags found');
+        expect(() => runCli(['--remote-tags'])).toThrow('remote unavailable');
+        expect(local).not.toHaveBeenCalled();
+    });
+
     it('publishes a beta newer than the native preview and continues that beta sequence', () => {
         const tags = ['v2026.11.0', 'v2026.11.1-preview.1'];
         const beta = computePreReleaseVersion({tags, afterPublished: true});

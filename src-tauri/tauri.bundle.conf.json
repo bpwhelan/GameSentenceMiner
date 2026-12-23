@@ -9,7 +9,7 @@
     "copyright": "GameSentenceMiner contributors",
     "category": "Education",
     "shortDescription": "Read, capture, and learn from your games",
-    "windows": { "nsis": { "installMode": "currentUser", "displayLanguageSelector": true, "languages": ["English", "Japanese", "Ukrainian"], "installerHooks": "windows-installer.nsh" }, "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true } },
+    "windows": { "nsis": { "installMode": "currentUser", "displayLanguageSelector": true, "languages": ["English", "Japanese", "Ukrainian", "SimpChinese", "Korean", "Spanish"], "installerHooks": "windows-installer.nsh" }, "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true } },
     "macOS": { "minimumSystemVersion": "14.0", "entitlements": "Entitlements.plist", "infoPlist": "Info.plist" },
     "linux": {
       "appimage": { "bundleMediaFramework": true },

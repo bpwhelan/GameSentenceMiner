@@ -37,6 +37,23 @@ describe('native desktop distribution contract', () => {
         expect(release).toContain('scripts/sign-native-assets.mjs');
     });
 
+    it('provides the upgrade decision and recovery instructions in every installer language', () => {
+        const script = fs.readFileSync('src-tauri/windows-installer.nsh', 'utf8');
+        const languages = ['English', 'Japanese', 'Ukrainian', 'SimpChinese', 'Korean', 'Spanish'];
+        expect(bundle.bundle.windows.nsis.languages).toEqual(languages);
+        const select = script.split('${Select} $LANGUAGE')[1].split('${EndSelect}')[0];
+        const strings = ['GsmSwitch', 'GsmMigrationFailed', 'GsmUpdateFailed', 'GsmRemovalFailed'];
+        for (const language of languages) {
+            const marker = language === 'English' ? '${CaseElse}' : '${Case} ${LANG_' + language.toUpperCase() + '}';
+            const branch = select.split(marker)[1].split('${Case')[0];
+            for (const name of strings) {
+                const prompt = branch.split('StrCpy $' + name + ' "')[1].split('"')[0];
+                expect(prompt).toBeTruthy();
+                expect(prompt.includes('${VERSION}')).toBe(['GsmSwitch', 'GsmRemovalFailed'].includes(name));
+            }
+        }
+    });
+
     it('lets CMake select the installed Visual Studio generator for Windows speech helpers', () => {
         const source = fs.readFileSync('scripts/build-windows-speech-helper.mjs', 'utf8');
         expect(source).not.toContain('Visual Studio 17 2022');

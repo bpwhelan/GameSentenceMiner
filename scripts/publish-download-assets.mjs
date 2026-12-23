@@ -29,6 +29,7 @@ export function parseCliArgs(argv) {
     reconcile: true,
     verifyHashes: false,
     forceReleaseOverwrite: false,
+    downloadsOnly: false,
     json: false,
   };
 
@@ -129,6 +130,9 @@ export function parseCliArgs(argv) {
       case '--force-release-overwrite':
         options.forceReleaseOverwrite = true;
         break;
+      case '--downloads-only':
+        options.downloadsOnly = true;
+        break;
       case '--json':
         options.json = true;
         break;
@@ -199,6 +203,7 @@ async function main() {
     reconcile: options.reconcile,
     verifyHashes: options.verifyHashes,
     forceReleaseOverwrite: options.forceReleaseOverwrite,
+    downloadsOnly: options.downloadsOnly,
     r2,
     github,
   });

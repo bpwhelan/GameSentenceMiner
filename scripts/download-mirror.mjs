@@ -542,7 +542,7 @@ export async function collectGitHubReleasePlan({
           priority: 'release',
           localFile: null,
           origin: asset.url,
-          expectedSha256: null,
+          expectedSha256: ghAsset.digest ?? null,
           expectedBytes: ghAsset.size ?? null,
           releaseTag: release.tagName,
           releaseAssetName: filename,
@@ -600,7 +600,7 @@ export async function fetchToFile(
   for (let attempt = 1; attempt <= retries; attempt += 1) {
     try {
       const response = await fetchFn(url, {
-        headers: {'User-Agent': 'GameSentenceMiner-Mirror/1.0'},
+        headers: {'User-Agent': 'GameSentenceMiner-Mirror/1.0', 'Accept-Encoding': 'identity'},
         redirect: 'follow',
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -612,7 +612,11 @@ export async function fetchToFile(
         await new Promise(resolve => setTimeout(resolve, attempt * 1000));
         continue;
       }
-      const headerLength = Number(response.headers?.get?.('content-length'));
+      // Fetch decodes compressed bodies but Content-Length still describes the wire bytes.
+      const encoding = response.headers?.get?.('content-encoding')?.trim().toLowerCase();
+      const headerLength = !encoding || encoding === 'identity'
+        ? Number(response.headers?.get?.('content-length'))
+        : NaN;
       if (Number.isFinite(headerLength) && headerLength > maxBytes) {
         throw Error(`Download exceeds ${maxBytes}-byte limit: ${url}`);
       }
@@ -1027,6 +1031,7 @@ export async function runMirrorSync({
   reconcile = true,
   verifyHashes = false,
   forceReleaseOverwrite = false,
+  downloadsOnly = false,
   r2 = null,
   github = null,
   fetchFn = fetch,
@@ -1381,7 +1386,7 @@ export async function runMirrorSync({
         );
       }
 
-      if (!verifyHashes || effectiveDryRun) {
+      if (!verifyHashes || (!r2Obj && !ghObj)) {
         return;
       }
 
@@ -1442,6 +1447,21 @@ export async function runMirrorSync({
       }
 
       if (effectiveDryRun) {
+        // Test the same source as publication before declaring an absent
+        // object recoverable. An inventory-only dry run stays inexpensive.
+        let bytes = localStats?.bytes ?? r2Obj?.size ?? item.expectedBytes;
+        if (verifyHashes && !r2Obj && !ghObj) {
+          const staged = await stageVerifiedBytes(item, {hasR2: false, hasGh: false});
+          bytes = staged.stats.bytes;
+          if (staged.tempCreated) await fs.rm(staged.filePath, {force: true});
+          report.contentAddressed.verifiedHashes.push(item.key);
+        }
+        if (needsGh && requireBoth && (item.priority === 'required' || releaseDirs.length || downloadsOnly)) {
+          if (ghInventory.size + report.contentAddressed.plannedGitHub.length >= maxGithubAssets) {
+            throw Error(`GitHub ${ASSETS_RELEASE_TAG} would exceed its safety cap (${maxGithubAssets} assets) at ${item.key}`);
+          }
+          if (bytes > maxGithubAssetBytes) throw Error(`GitHub upload too large for ${item.key} (${bytes} bytes)`);
+        }
         if (needsR2) report.contentAddressed.plannedR2.push(item.key);
         if (needsGh) report.contentAddressed.plannedGitHub.push(item.key);
         continue;
@@ -1503,7 +1523,9 @@ export async function runMirrorSync({
             filePath: staged.filePath,
             bytes: staged.stats.bytes,
             sha256: staged.stats.sha256,
-            priority: item.priority,
+            // A new release must have both download targets before going live.
+            // Backfills can still skip optional copies when the catalog is full.
+            priority: downloadsOnly && requireBoth ? 'required' : item.priority,
           });
         }
       } finally {
@@ -1527,7 +1549,7 @@ export async function runMirrorSync({
               `Drift mismatch for ${key}: R2 has ${r2Obj.size} bytes, GitHub has ${ghObj.size} bytes`,
             );
           }
-          if (verifyHashes && !effectiveDryRun) {
+          if (verifyHashes) {
             const r2Tmp = path.join(stageDir, `reconcile-r2-${key}`);
             const ghTmp = path.join(stageDir, `reconcile-gh-${key}`);
             try {
@@ -1611,6 +1633,10 @@ export async function runMirrorSync({
       await github.finalizeAssetsRelease();
     }
 
+    // A cancelled draft may reuse its version with different signed bytes. Only
+    // the content-addressed objects can safely be staged before publication.
+    if (downloadsOnly) return report;
+
     // 7. Phase 3: Mirror EVERY release artifact to R2 `releases/<tag>/` (+ `releases/latest/` for stable).
     for (const plan of releasePlans) {
       const releaseSummary = {
@@ -1626,10 +1652,12 @@ export async function runMirrorSync({
 
       const versionedPrefix = `${R2_RELEASES_SUBPATH}/${plan.tag}`;
       const existingVersioned = r2 ? await r2.listObjects(versionedPrefix) : new Map();
+      const needsLatestUpload = Boolean(r2 && plan.isStable);
       const existingLatest =
-        r2 && plan.isStable ? await r2.listObjects(`${R2_RELEASES_SUBPATH}/latest`) : new Map();
+        needsLatestUpload ? await r2.listObjects(`${R2_RELEASES_SUBPATH}/latest`) : new Map();
 
-      for (const file of plan.releaseFiles) {
+      // Publish the feeds only once all of their referenced files are available.
+      for (const file of plan.releaseFiles.toSorted((a, b) => Number(a.mutable) - Number(b.mutable))) {
         const remoteVersioned = existingVersioned.get(file.name);
         const localSize =
           file.localFile && (await fileExists(file.localFile))
@@ -1648,8 +1676,6 @@ export async function runMirrorSync({
             );
           }
         }
-
-        const needsLatestUpload = Boolean(r2 && plan.isStable);
 
         if (!needsVersionedUpload && !needsLatestUpload) {
           releaseSummary.alreadySynced.push(file.name);

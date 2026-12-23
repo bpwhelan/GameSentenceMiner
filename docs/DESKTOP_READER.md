@@ -96,9 +96,10 @@ Silicon finish (including the Windows upgrade handoff check), then dispatch
 **Attach Intel macOS dev build** (`dev_release_intel_mac.yml`) to build and
 attach `darwin-x64` asynchronously to the same prerelease. Choose
 **include_intel_mac** on manual dispatch to wait for all four platforms before
-publishing, or **portable_only** for standalone test ZIPs instead. Stable
-releases (`release_exe.yml`) always wait for all four platforms and full unit
-checks before publishing. Existing portable previews have
+publishing, or **portable_only** for standalone test ZIPs instead. The stable
+workflow (`release_exe.yml`) defaults to a [signed trial](NATIVE_PACKAGING.md#run-a-signed-release-trial)
+without publication. Select **publish** to release after all four platforms
+and full unit checks pass. Existing portable previews have
 their updater disabled and need a one-time manual install from the release
 page to join the update channel.
 

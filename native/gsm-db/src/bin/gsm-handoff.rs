@@ -2,7 +2,8 @@
 //! migration and remove retired Electron / legacy beta installations.
 use gsm_db::{backup, Result};
 use gsm_settings::paths::{
-    default_base_dir, installed, normalize_data_dir, pointer_file_path, same_directory,
+    default_base_dir, installed, normalize_data_dir, owocr_config_path, pointer_file_path,
+    same_directory,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -81,7 +82,31 @@ fn save_database(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare(pointer: &Path, default: &Path, from: &str, to: &str) -> Result<PathBuf> {
+fn stage_data(data: &Path) -> Result<tempfile::TempDir> {
+    let parent = data.join("backup/electron-handoff");
+    fs::create_dir_all(&parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".pending-")
+        .tempdir_in(&parent)?;
+    for name in [
+        "config.json",
+        "electron/config.json",
+        "owocr_config_gsm.ini",
+    ] {
+        save_file(&data.join(name), &staging.path().join(name))?;
+    }
+    save_database(&data.join("gsm.db"), &staging.path().join("gsm.db"))?;
+    Ok(staging)
+}
+
+fn prepare(
+    pointer: &Path,
+    default: &Path,
+    installed_ocr: &Path,
+    profile: Option<&Path>,
+    from: &str,
+    to: &str,
+) -> Result<PathBuf> {
     // Read both generations of pointer without performing the normal first-launch repair.
     let legacy = default.join("data_dir.json");
     let effective = if pointer.try_exists()? {
@@ -98,22 +123,11 @@ fn prepare(pointer: &Path, default: &Path, from: &str, to: &str) -> Result<PathB
         )?;
     }
     let active = installed(pointer, default, false)?;
-    let parent = active.join("backup/electron-handoff");
-    fs::create_dir_all(&parent)?;
-    let staging = tempfile::Builder::new()
-        .prefix(".pending-")
-        .tempdir_in(&parent)?;
+    let staging = stage_data(&active)?;
     let stage = staging.path();
     save_file(pointer, &stage.join("bootstrap/data_dir.json"))?;
     save_file(&legacy, &stage.join("legacy/data_dir.json"))?;
-    for name in [
-        "config.json",
-        "electron/config.json",
-        "owocr_config_gsm.ini",
-    ] {
-        save_file(&active.join(name), &stage.join(name))?;
-    }
-    save_database(&active.join("gsm.db"), &stage.join("gsm.db"))?;
+    save_file(installed_ocr, &stage.join("global/owocr_config_gsm.ini"))?;
     let previous = match settings.get("legacyDatabaseDir").and_then(|v| v.as_str()) {
         Some(raw) => Some(normalize_data_dir(raw)?),
         None if effective == legacy => Some(default.to_owned()),
@@ -128,14 +142,32 @@ fn prepare(pointer: &Path, default: &Path, from: &str, to: &str) -> Result<PathB
         &stage.join("snapshot.json"),
         &json!({
             "sourceVersion": from, "targetVersion": to, "dataDir": active,
-            "pointer": pointer, "legacyPointer": legacy, "legacyDatabaseDir": previous
+            "pointer": pointer, "legacyPointer": legacy, "legacyDatabaseDir": previous,
+            "globalOwocrConfig": installed_ocr
         }),
     )?;
+    // Electron exports the absolute -profile path to its children. Keep that
+    // profile's data in its own folder and verify both backups before publishing.
+    if let Some(dir) = profile.filter(|dir| !same_directory(dir, &active)) {
+        if !dir.is_dir() {
+            return Err(format!("GSM profile folder is unavailable: {}", dir.display()).into());
+        }
+        let profile_stage = stage_data(dir)?;
+        gsm_settings::write_atomic(
+            &profile_stage.path().join("snapshot.json"),
+            &json!({"sourceVersion": from, "targetVersion": to, "dataDir": dir, "profile": true}),
+        )?;
+        publish_snapshot(profile_stage.path())?;
+    }
+    publish_snapshot(stage)
+}
+
+fn publish_snapshot(stage: &Path) -> Result<PathBuf> {
     let name = stage
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("Missing backup name")?;
-    let complete = parent.join(format!(
+    let complete = stage.with_file_name(format!(
         "{}-{}",
         chrono::Local::now().format("%Y%m%d-%H%M%S"),
         name.trim_start_matches(".pending-")
@@ -147,13 +179,18 @@ fn prepare(pointer: &Path, default: &Path, from: &str, to: &str) -> Result<PathB
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_windows_absolute(raw: &str) -> bool {
     let bytes = raw.as_bytes();
-    (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
         || raw.starts_with(r"\\")
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn ends_with_exe(raw: &str) -> bool {
-    raw.len() >= 4 && raw[raw.len() - 4..].eq_ignore_ascii_case(".exe")
+    raw.as_bytes()
+        .last_chunk::<4>()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(b".exe"))
 }
 
 /// Parses a Windows `UninstallString` / `QuietUninstallString` into `(executable, args)`.
@@ -280,11 +317,7 @@ fn is_legacy_gsm_beta(entry: &UninstallEntry) -> bool {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn electron_uninstall_mode_arg(is_hklm: bool, args: &[String]) -> &'static str {
-    if is_hklm
-        || args
-            .iter()
-            .any(|arg| arg.eq_ignore_ascii_case("/allusers"))
-    {
+    if is_hklm || args.iter().any(|arg| arg.eq_ignore_ascii_case("/allusers")) {
         "/allusers"
     } else {
         "/currentuser"
@@ -296,6 +329,53 @@ fn ensure_install_dir_separate(install: &Path, existing_dir: &Path, label: &str)
         return Err(format!("Choose an installation folder separate from {label}.").into());
     }
     Ok(())
+}
+
+fn inherited_profile() -> Result<Option<PathBuf>> {
+    Ok(std::env::var_os("GSM_PROFILE_DIR")
+        .filter(|path| !path.is_empty())
+        .map(|path| normalize_data_dir(&path.to_string_lossy()))
+        .transpose()?)
+}
+
+// A snapshot in a directory that the old uninstaller may delete is not a backup.
+#[cfg(any(windows, test))]
+fn check_retired_dir(retired: &Path, installed_data: &Path, profile: Option<&Path>) -> Result<()> {
+    let retired_path = normalize_dir_for_compare(retired);
+    let prefix = format!("{}\\", retired_path.trim_end_matches('\\'));
+    for data in std::iter::once(installed_data).chain(profile) {
+        let data_path = normalize_dir_for_compare(data);
+        if data_path == retired_path || data_path.starts_with(&prefix) {
+            return Err(format!(
+                "GSM data: {} (inside {})",
+                data.display(),
+                retired.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn check_removal_data(retired: &Path) -> Result<()> {
+    let data = installed(&pointer_file_path()?, &default_base_dir()?, false)?;
+    check_retired_dir(retired, &data, inherited_profile()?.as_deref())
+}
+
+#[cfg(any(windows, test))]
+fn check_electron_uninstaller(entry: &UninstallEntry) -> Result<(PathBuf, Vec<String>)> {
+    let (uninstaller, args) = parse_uninstaller_command(&entry.uninstall_string)
+        .or_else(|| parse_uninstaller_command(&entry.quiet_uninstall_string))
+        .ok_or("Electron's uninstaller entry is invalid or incomplete.")?;
+    if !uninstaller.is_file() {
+        return Err(format!(
+            "Electron's uninstaller was not found at {}.",
+            uninstaller.display()
+        )
+        .into());
+    }
+    Ok((uninstaller, args))
 }
 
 fn run_prepare(from: &str, to: &str, install: &str, electron: &str) -> Result<()> {
@@ -316,9 +396,12 @@ fn run_prepare(from: &str, to: &str, install: &str, electron: &str) -> Result<()
             if let Some(entry) = query_uninstall_entry(reg_path)? {
                 if let Some(dir) = entry_install_dir(&entry) {
                     ensure_install_dir_separate(&install, &dir, "Electron")?;
+                    check_removal_data(&dir)?;
                 }
                 if let Some(exe) = parse_display_icon_path(&entry.display_icon) {
                     if exe.is_file() {
+                        // Stop before installing a second desktop if cleanup is already impossible.
+                        check_electron_uninstaller(&entry)?;
                         wait_for_process_exit(
                             &exe,
                             "Exit GameSentenceMiner from its tray menu and retry.",
@@ -335,7 +418,16 @@ fn run_prepare(from: &str, to: &str, install: &str, electron: &str) -> Result<()
             }
         }
     }
-    let location = prepare(&pointer_file_path()?, &default_base_dir()?, from, to)?;
+    let default = default_base_dir()?;
+    let profile = inherited_profile()?;
+    let location = prepare(
+        &pointer_file_path()?,
+        &default,
+        &owocr_config_path(&default, false)?,
+        profile.as_deref(),
+        from,
+        to,
+    )?;
     println!("{}", location.display());
     Ok(())
 }
@@ -482,10 +574,9 @@ fn remove_electron_registration(install: &Path, reg_path: &str, is_hklm: bool) -
         return Ok(());
     };
     let electron_exe = parse_display_icon_path(&entry.display_icon);
-    let parsed = parse_uninstaller_command(&entry.uninstall_string)
-        .or_else(|| parse_uninstaller_command(&entry.quiet_uninstall_string));
 
     if let Some(dir) = entry_install_dir(&entry) {
+        check_removal_data(&dir)?;
         if dirs_overlap(install, &dir) {
             return Err(
                 "Refusing to remove Electron because its folder overlaps the new installation."
@@ -503,25 +594,14 @@ fn remove_electron_registration(install: &Path, reg_path: &str, is_hklm: bool) -
         }
     }
 
-    let Some((uninstaller, args)) = parsed else {
-        if electron_exe.as_ref().is_none_or(|exe| !exe.exists()) && !is_hklm {
+    let (uninstaller, args) = match check_electron_uninstaller(&entry) {
+        Ok(command) => command,
+        Err(_) if !is_hklm && electron_exe.as_ref().is_none_or(|exe| !exe.exists()) => {
             delete_hkcu_registry_key(reg_path)?;
             return Ok(());
         }
-        return Err("Electron's uninstaller entry is invalid or incomplete.".into());
+        Err(err) => return Err(err),
     };
-
-    if !uninstaller.is_file() {
-        if electron_exe.as_ref().is_none_or(|exe| !exe.exists()) && !is_hklm {
-            delete_hkcu_registry_key(reg_path)?;
-            return Ok(());
-        }
-        return Err(format!(
-            "Electron's uninstaller was not found at {}.",
-            uninstaller.display()
-        )
-        .into());
-    }
 
     // Never pass `_?=` to electron-builder's uninstaller: its silent running-process
     // check matches any executable inside `$INSTDIR` and would terminate itself.
@@ -578,6 +658,14 @@ fn run_remove_electron(_install: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+fn verify_legacy_beta_removed(beta_exe: &Path) -> Result<()> {
+    if beta_exe.try_exists()? {
+        return Err(beta_exe.display().to_string().into());
+    }
+    Ok(())
+}
+
 #[cfg(windows)]
 fn run_remove_legacy_beta(install: &str) -> Result<()> {
     use std::os::windows::process::CommandExt;
@@ -588,14 +676,16 @@ fn run_remove_legacy_beta(install: &str) -> Result<()> {
     if !is_legacy_gsm_beta(&entry) {
         return Ok(());
     }
-    let parsed = parse_uninstaller_command(&entry.uninstall_string)
-        .or_else(|| parse_uninstaller_command(&entry.quiet_uninstall_string));
-    let Some((uninstaller, _)) = parsed else {
-        return Ok(());
-    };
-    let Some(beta_dir) = uninstaller.parent().map(Path::to_path_buf) else {
-        return Ok(());
-    };
+    let (registered, _) = parse_uninstaller_command(&entry.uninstall_string)
+        .or_else(|| parse_uninstaller_command(&entry.quiet_uninstall_string))
+        .ok_or(LEGACY_BETA_UNINSTALL_PATH)?;
+    let beta_dir =
+        parse_install_location(&entry.install_location).ok_or(LEGACY_BETA_UNINSTALL_PATH)?;
+    let uninstaller = beta_dir.join("uninstall.exe");
+    if normalize_dir_for_compare(&registered) != normalize_dir_for_compare(&uninstaller) {
+        return Err(LEGACY_BETA_UNINSTALL_PATH.into());
+    }
+    check_removal_data(&beta_dir)?;
     if dirs_overlap(&install, &beta_dir) {
         return Err(
             "Refusing to remove the previous GSM beta because its folder overlaps the new installation."
@@ -620,6 +710,7 @@ fn run_remove_legacy_beta(install: &str) -> Result<()> {
             )
             .into());
         }
+        verify_legacy_beta_removed(&beta_exe)?;
         // Wait briefly for Windows/antivirus to release the uninstaller image, then
         // delete only `uninstall.exe` and the empty beta directory.
         for _ in 0..10 {
@@ -629,7 +720,8 @@ fn run_remove_legacy_beta(install: &str) -> Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let _ = fs::remove_dir(&beta_dir);
-    } else if !beta_exe.exists() {
+    } else {
+        verify_legacy_beta_removed(&beta_exe)?;
         delete_hkcu_registry_key(LEGACY_BETA_UNINSTALL_PATH)?;
     }
     delete_hkcu_registry_key(LEGACY_BETA_MANU_PATH)?;
@@ -726,6 +818,11 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
 
+    fn prepare_installed(pointer: &Path, default: &Path) -> Result<PathBuf> {
+        let ocr = pointer.with_file_name("owocr_config_gsm.ini");
+        prepare(pointer, default, &ocr, None, "1", "2")
+    }
+
     #[test]
     fn default_install_without_a_database_or_pointer_is_supported() {
         let root = tempfile::tempdir().unwrap();
@@ -733,7 +830,7 @@ mod tests {
         let default = root.path().join("roaming/GameSentenceMiner");
         fs::create_dir_all(default.join("electron")).unwrap();
         fs::write(default.join("electron/config.json"), b"{}").unwrap();
-        let saved = prepare(&pointer, &default, "1", "2").unwrap();
+        let saved = prepare_installed(&pointer, &default).unwrap();
         assert_eq!(fs::read(saved.join("electron/config.json")).unwrap(), b"{}");
         assert!(!saved.join("gsm.db").exists());
         assert!(!default.join("gsm.db").exists());
@@ -746,7 +843,7 @@ mod tests {
         let pointer = root.path().join("data_dir.json");
         fs::write(&pointer, b"damaged").unwrap();
         let default = root.path().join("roaming");
-        assert!(prepare(&pointer, &default, "1", "2").is_err());
+        assert!(prepare_installed(&pointer, &default).is_err());
         assert!(!default.exists());
     }
 
@@ -766,7 +863,7 @@ mod tests {
             "PRAGMA journal_mode=WAL; CREATE TABLE marker(n); INSERT INTO marker VALUES(42)",
         )
         .unwrap();
-        let saved = prepare(&pointer, &default, "1", "2").unwrap();
+        let saved = prepare_installed(&pointer, &default).unwrap();
         assert!(!pointer.exists());
         assert_eq!(
             fs::read(saved.join("legacy/data_dir.json")).unwrap(),
@@ -780,7 +877,7 @@ mod tests {
         );
         fs::write(active.join("config.json"), b"later").unwrap();
         gsm_settings::write_atomic(&pointer, &json!({"version":2,"dataDir":active})).unwrap();
-        let retry = prepare(&pointer, &default, "1", "2").unwrap();
+        let retry = prepare_installed(&pointer, &default).unwrap();
         assert_ne!(saved, retry);
         assert_eq!(fs::read(saved.join("config.json")).unwrap(), b"original");
         assert_eq!(fs::read(retry.join("config.json")).unwrap(), b"later");
@@ -791,13 +888,119 @@ mod tests {
     fn corrupt_database_never_publishes_a_partial_snapshot() {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("gsm.db"), b"damaged").unwrap();
-        assert!(prepare(&root.path().join("pointer.json"), root.path(), "1", "2").is_err());
+        assert!(prepare_installed(&root.path().join("pointer.json"), root.path()).is_err());
         assert_eq!(
             fs::read_dir(root.path().join("backup/electron-handoff"))
                 .unwrap()
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn keeps_global_ocr_and_an_inherited_profile_in_separate_backups() {
+        let root = tempfile::tempdir().unwrap();
+        let pointer = root.path().join("pointer.json");
+        let default = root.path().join("installed");
+        let profile = root.path().join("日本語 profile");
+        let ocr = root.path().join("owocr_config_gsm.ini");
+        fs::create_dir_all(&default).unwrap();
+        fs::create_dir_all(profile.join("electron")).unwrap();
+        fs::write(&ocr, "global").unwrap();
+        fs::write(default.join("owocr_config_gsm.ini"), "local").unwrap();
+        fs::write(profile.join("owocr_config_gsm.ini"), "profile").unwrap();
+        fs::write(profile.join("electron/config.json"), "{}").unwrap();
+        let db = Connection::open(profile.join("gsm.db")).unwrap();
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL; CREATE TABLE marker(n); INSERT INTO marker VALUES(1)",
+        )
+        .unwrap();
+
+        let saved = prepare(&pointer, &default, &ocr, Some(&profile), "1", "2").unwrap();
+        assert_eq!(
+            fs::read(saved.join("global/owocr_config_gsm.ini")).unwrap(),
+            b"global"
+        );
+        assert_eq!(
+            fs::read(saved.join("owocr_config_gsm.ini")).unwrap(),
+            b"local"
+        );
+        assert_eq!(
+            gsm_settings::read_object(&saved.join("snapshot.json")).unwrap()["globalOwocrConfig"],
+            json!(ocr)
+        );
+        assert!(!saved.join("gsm.db").exists());
+        let other = fs::read_dir(profile.join("backup/electron-handoff"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let metadata = gsm_settings::read_object(&other.join("snapshot.json")).unwrap();
+        assert_eq!(metadata["dataDir"], json!(profile));
+        assert_eq!(metadata["profile"], true);
+        assert!(!other.join("global").exists());
+        assert_eq!(
+            fs::read(other.join("owocr_config_gsm.ini")).unwrap(),
+            b"profile"
+        );
+        assert_eq!(fs::read(other.join("electron/config.json")).unwrap(), b"{}");
+        let copy = Connection::open(other.join("gsm.db")).unwrap();
+        assert_eq!(
+            copy.query_row("SELECT n FROM marker", [], |row| row.get::<_, i32>(0))
+                .unwrap(),
+            1
+        );
+        assert!(!pointer.exists());
+    }
+
+    #[test]
+    fn rejects_a_damaged_profile_and_deduplicates_the_installed_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let pointer = root.path().join("pointer.json");
+        let default = root.path().join("installed");
+        let profile = root.path().join("profile");
+        let ocr = root.path().join("owocr_config_gsm.ini");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(profile.join("gsm.db"), "damaged").unwrap();
+        assert!(prepare(&pointer, &default, &ocr, Some(&profile), "1", "2").is_err());
+        for dir in [&default, &profile] {
+            assert_eq!(
+                fs::read_dir(dir.join("backup/electron-handoff"))
+                    .unwrap()
+                    .count(),
+                0
+            );
+        }
+        prepare(&pointer, &default, &ocr, Some(&default), "1", "2").unwrap();
+        assert_eq!(
+            fs::read_dir(default.join("backup/electron-handoff"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn refuses_removal_that_could_also_remove_a_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("electron");
+        let data = root.path().join("data");
+        let profile = old.join("profile");
+        assert!(check_retired_dir(&old, &data, None).is_ok());
+        assert!(check_retired_dir(&old, root.path(), None).is_ok());
+        assert!(check_retired_dir(&old, &profile, None).is_err());
+        assert!(check_retired_dir(&old, &data, Some(&profile)).is_err());
+        assert!(check_retired_dir(&old, &old, None).is_err());
+    }
+
+    #[test]
+    fn rejects_unusable_uninstallers_before_installation() {
+        let mut entry = UninstallEntry::default();
+        assert!(check_electron_uninstaller(&entry).is_err());
+        entry.uninstall_string = r"C:\Missing\Uninstall GameSentenceMiner.exe /S".into();
+        assert!(check_electron_uninstaller(&entry).is_err());
+        assert!(!ends_with_exe("日本語"));
     }
 
     #[test]
@@ -849,7 +1052,9 @@ mod tests {
             ))
         );
         assert_eq!(
-            parse_display_icon_path(r#""C:\Program Files\GameSentenceMiner\GameSentenceMiner.exe",-1"#),
+            parse_display_icon_path(
+                r#""C:\Program Files\GameSentenceMiner\GameSentenceMiner.exe",-1"#
+            ),
             Some(PathBuf::from(
                 r"C:\Program Files\GameSentenceMiner\GameSentenceMiner.exe"
             ))
@@ -875,6 +1080,16 @@ mod tests {
             Path::new(r"C:\Users\Alice\AppData\Local\GameSentenceMiner"),
             Path::new(r"C:\Users\Alice\AppData\Local\Programs\gamesentenceminer")
         ));
+    }
+
+    #[test]
+    fn refuses_to_report_beta_cleanup_while_the_executable_remains() {
+        let root = tempfile::tempdir().unwrap();
+        let exe = root.path().join("gsm-desktop.exe");
+        assert!(verify_legacy_beta_removed(&exe).is_ok());
+        fs::write(&exe, "fixture").unwrap();
+        assert!(verify_legacy_beta_removed(&exe).is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"fixture");
     }
 
     #[test]

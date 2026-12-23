@@ -240,13 +240,20 @@ describe('download mirror manifest and drift contract', () => {
     expect(mirrorWf.jobs.mirror.if).toContain(ASSETS_RELEASE_TAG);
 
     const mirrorRun = mirrorWf.jobs.mirror.steps.map((s: {run?: string}) => s.run || '').join('\n');
-    expect(mirrorRun).toContain('rclone');
+    expect(mirrorWf.jobs.mirror.steps).toContainEqual({uses: './.github/actions/setup-rclone'});
+    expect(read('.github/actions/setup-rclone/action.yml')).toContain('sha256sum -c -');
     expect(mirrorRun).toContain('--require-both');
     expect(mirrorRun).toContain('scripts/publish-download-assets.mjs');
     expect(mirrorRun).toContain('--verify-hashes');
     expect(mirrorRun).toContain('--sync-release');
 
     const nativeWf = load(read('.github/workflows/native_desktop.yml'));
+    for (const job of [nativeWf.jobs.publish, nativeWf.jobs.attach]) {
+      expect(job.concurrency).toEqual({group: mirrorWf.concurrency.group, queue: 'max'});
+      for (const step of job.steps) {
+        if (step.run?.includes('publish-download-assets.mjs')) expect(step.run).toContain('--require-both');
+      }
+    }
     const publishSteps = nativeWf.jobs.publish.steps as Array<{run?: string}>;
     const changelogIdx = publishSteps.findIndex(s => s.run?.includes('export-changelog-release-asset.mjs'));
     const mirrorIdx = publishSteps.findIndex(s => s.run?.includes('publish-download-assets.mjs'));
@@ -256,6 +263,11 @@ describe('download mirror manifest and drift contract', () => {
     expect(publishIdx).toBeGreaterThan(mirrorIdx);
     expect(publishSteps[mirrorIdx].run).toContain('--release-tag');
     expect(publishSteps[mirrorIdx].run).toContain('--reconcile');
+    expect(publishSteps[mirrorIdx].run).toContain('--downloads-only');
+    const promoteIdx = publishSteps.findIndex(s => s.run?.includes('releases/latest'));
+    expect(promoteIdx).toBeGreaterThan(publishIdx);
+    expect(publishSteps[promoteIdx].run).toContain('--stable');
+    expect(publishSteps[promoteIdx].run).not.toContain('--downloads-only');
 
     const attachSteps = nativeWf.jobs.attach.steps as Array<{run?: string}>;
     const preMirrorIdx = attachSteps.findIndex(s => s.run?.includes('publish-download-assets.mjs'));

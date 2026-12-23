@@ -40,6 +40,13 @@ export async function nativeTargetDirectory({projectRoot = root, manifest = 'src
   return path.normalize(target);
 }
 
+// A shared Cargo target can contain installers for several products and versions.
+export async function windowsInstallerFile(bundle, {productName, version, arch = process.arch}) {
+  const relative = path.join('nsis', `${productName}_${version}_${arch}-setup.exe`);
+  await fs.promises.access(path.join(bundle, relative));
+  return relative;
+}
+
 export function nativeExecutable() {
   if (process.env.GSM_NATIVE_TEST_EXECUTABLE) return path.resolve(process.env.GSM_NATIVE_TEST_EXECUTABLE);
   const record = JSON.parse(fs.readFileSync(launchPointer, 'utf8'));

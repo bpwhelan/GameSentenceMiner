@@ -1,10 +1,17 @@
 name: Release native desktop
+run-name: ${{ inputs.mode == 'publish' && 'Publish stable desktop' || 'Signed desktop trial (no publication)' }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Trial signs and tests all platforms. Publish also releases to GitHub and both mirrors.
+        type: choice
+        options: [trial, publish]
+        default: trial
+        required: true
       force_rebuild:
-        description: Replace the assets of an existing coordinated release
+        description: Replace an existing release (publish mode only)
         type: boolean
         default: false
 
@@ -18,7 +25,20 @@ permissions:
   id-token: write
 
 jobs:
+  trial:
+    if: inputs.mode == 'trial'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/native_desktop.yml
+    with:
+      signed_trial: true
+      publish: false
+    secrets: inherit
+
   release:
+    if: inputs.mode == 'publish'
     uses: ./.github/workflows/native_desktop.yml
     with:
       publish: true
