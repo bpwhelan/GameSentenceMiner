@@ -7,10 +7,9 @@ const action=(name:string)=>load(fs.readFileSync(`.github/actions/${name}/action
 const native=workflow('native_desktop.yml');
 
 describe('coordinated native release',()=>{
-    it('publishes fast dev beta prereleases on main push and dispatches Intel macOS asynchronously',()=>{
+    it('publishes dev beta prereleases on main without dispatching Intel macOS',()=>{
         const stable = workflow('release_exe.yml').jobs.release;
         const preview = workflow('dev_release_exe.yml');
-        const intel = workflow('dev_release_intel_mac.yml');
         expect(stable.uses).toBe('./.github/workflows/native_desktop.yml');
         expect(stable.with.publish).toBe(true);
         expect(Object.keys(preview.on).sort()).toEqual(['push', 'workflow_dispatch']);
@@ -19,35 +18,20 @@ describe('coordinated native release',()=>{
         expect(preview.on.workflow_dispatch.inputs.electron_beta).toBeUndefined();
         expect(native.on.workflow_call.inputs.electron_beta).toBeUndefined();
         expect(preview.on.workflow_dispatch.inputs.portable_only.default).toBe(false);
-        expect(preview.on.workflow_dispatch.inputs.include_intel_mac.default).toBe(false);
+        expect(preview.on.workflow_dispatch.inputs.include_intel_mac).toBeUndefined();
         expect(preview.jobs.preview.with).toEqual({
             portable_preview: '${{ inputs.portable_only == true }}',
             prerelease: true,
             publish: '${{ inputs.portable_only != true }}',
             skip_units: "${{ github.event_name == 'push' }}",
-            exclude_intel_mac: '${{ inputs.portable_only != true && inputs.include_intel_mac != true }}',
         });
         expect(preview.jobs.preview.secrets).toBe('inherit');
         expect(preview.concurrency.group).not.toContain('github.ref');
         expect(preview.concurrency['cancel-in-progress']).toBe("${{ github.event_name == 'push' }}");
         expect(preview.permissions.contents).toBe('write');
-        expect(preview.permissions.actions).toBe('write');
-        expect(preview.jobs['dispatch-intel-mac'].needs).toBe('preview');
-        expect(preview.jobs['dispatch-intel-mac'].steps[0].run).toContain('gh workflow run dev_release_intel_mac.yml');
-
-        expect(Object.keys(intel.on)).toEqual(['workflow_dispatch']);
-        expect(intel.on.workflow_dispatch.inputs.version.required).toBe(true);
-        expect(intel.concurrency).toEqual({group: 'native-preview-intel-mac', 'cancel-in-progress': true});
-        expect(intel.permissions.contents).toBe('write');
-        expect(intel.jobs['intel-mac'].uses).toBe(stable.uses);
-        expect(intel.jobs['intel-mac'].with).toEqual({
-            platform: 'darwin-x64',
-            prerelease: true,
-            publish: false,
-            attach_to_release: true,
-            release_version: '${{ inputs.version }}',
-            checkout_ref: 'v${{ inputs.version }}',
-        });
+        expect(preview.permissions.actions).toBe('read');
+        expect(preview.jobs['dispatch-intel-mac']).toBeUndefined();
+        expect(fs.existsSync('.github/workflows/dev_release_intel_mac.yml')).toBe(false);
 
         expect(workflow('release_exe.yml').permissions.contents).toBe('write');
         expect(workflow('release_artifacts_only.yml').permissions.contents).toBe('read');
@@ -129,7 +113,9 @@ describe('coordinated native release',()=>{
         const smoke = workflow('desktop_smoke.yml');
         expect(Object.keys(smoke.on).sort()).toEqual(['workflow_call', 'workflow_dispatch']);
         const mac = workflow('release_mac.yml');
-        expect(mac.on.workflow_dispatch.inputs.platform.options).toEqual(['macos','darwin-arm64','darwin-x64']);
+        expect(mac.on.workflow_dispatch.inputs.platform).toBeUndefined();
+        expect(mac.jobs.build.with.platform).toBe('darwin-arm64');
+        expect(mac.jobs.smoke.with.platform).toBe('darwin-arm64');
         expect(mac.jobs.smoke).toMatchObject({needs:'build',uses:'./.github/workflows/desktop_smoke.yml'});
         expect(smoke.jobs.smoke.steps).toContainEqual(expect.objectContaining({
             uses: 'actions/download-artifact@v8',
@@ -192,16 +178,20 @@ describe('coordinated native release',()=>{
         expect(notes.run).toContain('changelog-v${RELEASE_VERSION}.json');
     });
 
-    it('selects platforms safely, enforces four platforms for stable releases, and folds input server into desktop',()=>{
+    it('uses the same three supported platforms for release, preview and smoke jobs',()=>{
         const platforms = JSON.parse(fs.readFileSync('.github/desktop-platforms.json', 'utf8'));
         const selector = native.jobs.version.steps.find((step:{id?:string}) => step.id === 'platforms');
-        expect(selector.env.PLATFORM).toContain('inputs.publish');
-        expect(selector.env.PLATFORM).toContain('inputs.exclude_intel_mac');
+        expect(selector.env.PLATFORM).toBe("${{ inputs.publish && 'all' || inputs.platform || 'all' }}");
+        expect(native.on.workflow_call.inputs.exclude_intel_mac).toBeUndefined();
         expect(selector.run).toContain('.github/desktop-platforms.json');
-        expect(selector.run).toContain('Stable releases must include all four platforms.');
         expect(selector.run).toContain('Stable releases must run unit checks.');
         expect(native.jobs.build.strategy.matrix).toBe('${{ fromJSON(needs.version.outputs.matrix) }}');
-        expect(platforms.map((entry:{platform:string})=>entry.platform)).toEqual(['win32-x64','linux-x64','darwin-arm64','darwin-x64']);
+        const supported = ['win32-x64','linux-x64','darwin-arm64'];
+        expect(platforms.map((entry:{platform:string})=>entry.platform)).toEqual(supported);
+        expect(platforms.find((entry:{platform:string})=>entry.platform==='darwin-arm64').os).toBe('macos-15');
+        for (const name of ['dev_windows_unpacked.yml', 'release_artifacts_only.yml', 'desktop_smoke.yml']) {
+            expect(workflow(name).on.workflow_dispatch.inputs.platform.options.slice().sort()).toEqual(['all', ...supported].sort());
+        }
         const commands=native.jobs.build.steps.map((step:{run?:string})=>step.run||'').join('\n');
         expect(commands).not.toContain('npm run build:input-server');
         expect(commands).not.toContain('GSM_PREBUILT_INPUT_SERVER');
@@ -214,7 +204,7 @@ describe('coordinated native release',()=>{
         expect(native.jobs.publish.if).not.toContain('electron_beta');
         const commands=native.jobs.publish.steps.map((step:{run?:string})=>step.run||'').join('\n');
         expect(commands.indexOf('merge-native-updates.mjs')).toBeLessThan(commands.indexOf('publish-native-assets.mjs'));
-        expect(commands).toContain('--allow-missing darwin-x64');
+        expect(commands).not.toMatch(/--allow-missing|--pending-intel-mac/);
         expect(commands).toContain('export-changelog-release-asset.mjs');
 
         expect(native.jobs.attach.needs).toEqual(['version', 'build']);

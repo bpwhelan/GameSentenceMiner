@@ -76,7 +76,7 @@ branch and leave **mode** on **trial**. To exercise unpublished workflow changes
 before merging them, run the trial on a branch other than `main`. A push to
 `main` can separately trigger beta publication and automatic mirror updates.
 
-The trial uses the stable version from `package.json`, all four platforms and
+The trial uses the stable version from `package.json`, all three platforms and
 the full release checks. It submits **real signing requests** under the
 `release-signing` policy. Follow the [Windows signing steps](#configure-windows-signing).
 Apple signing and notarization run when configured. An ad-hoc macOS build
@@ -104,27 +104,24 @@ unsigned SignPath inputs without submitting signing requests.
   resources also run the Rust workspace tests on Linux, Windows and Apple Silicon.
   A new commit cancels the superseded development run.
 - **Preview and release builds** share the same renderer artifact across Windows
-  x64, Linux x64, Apple Silicon and Intel macOS. The `version` job uses a shallow
+  x64, Linux x64 and macOS on Apple silicon. Intel Mac builds are disabled
+  until explicitly requested. The former attachment workflow is archived in
+  [`.github/disabled/`](../.github/disabled/dev_release_intel_mac.yml).
+  The `version` job uses a shallow
   checkout and reads remote tag names when calculating a prerelease version.
   The frontend checks reuse the uploaded renderer and run alongside native builds.
   Each platform stages its native helpers (reusing content-hashed caches for
   ScreenAI, `gsm-agent-host`, `gsm-replay`, and Windows C++/Rust helpers; the
   input/Sudachi server runs in-process inside `gsm-desktop`) and builds the
   shipping desktop once. Unsigned previews can
-  target one platform or all four.
+  target one platform or all three.
   - **Dev beta releases (`dev_release_exe.yml`)** skip pushes confined to
     `docs/` and top-level Markdown. Other pushes to `main` cancel
     superseded in-progress pushes, skip duplicate Rust/frontend unit checks
-    already run by **Desktop development checks**, and publish Windows, Linux,
-    and Apple Silicon immediately without waiting for `darwin-x64`. Once
-    published, it dispatches **Attach Intel macOS dev build**
-    (`dev_release_intel_mac.yml`), which builds `darwin-x64` against the exact
-    published tag and uploads the Intel macOS assets, mirrors them,
-    and updates `tauri-latest.json` and the release notes. Manual dispatches
-    can opt into `include_intel_mac` to wait for all four platforms before
-    publishing, or `portable_only` for artifact-only ZIPs.
+    already run by **Desktop development checks**, and publish after all three
+    packages pass. Manual dispatches can use `portable_only` for artifact-only ZIPs.
   - **Stable releases (`release_exe.yml`)** always run full frontend and
-    three-OS Rust workspace unit tests and require all four platforms before
+    three-OS Rust workspace unit tests and require all three platforms before
     publication. Cargo tests the standalone Agent separately so its Frida build
     cannot supply SQLite to the desktop test binary.
   - **Windows upgrade verification** runs directly on the `win32-x64` build job
@@ -142,11 +139,11 @@ unsigned SignPath inputs without submitting signing requests.
   in parallel across runner cores.
 - **Desktop GUI smoke tests** run on demand from Actions. Select “Desktop GUI smoke tests”,
   enter the numeric run ID of a preview or release with `native-release-*` artifacts,
-  and choose one platform or all four. The runner extracts the uploaded package and
+  and choose one platform or all three. The runner extracts the uploaded package and
   uses the tests from its source commit. Reruns reuse the same artifact during its
   14-day retention period. Development checks and releases run independently.
-  **Build and test macOS installers** builds fresh DMGs for Intel and Apple
-  silicon and runs those checks in one workflow. It can also verify a notarized
+  **Build and test macOS installers** builds a fresh DMG for Apple silicon
+  and runs those checks in one workflow. It can also verify a notarized
   candidate. See the [Mac release checklist](DESKTOP_READER.md#checking-a-mac-release-from-another-os).
 - **Overlay latency** is recorded during the dictionary reopen smoke test.
   To check the five-sample median against the 500 ms budget on a controlled
@@ -183,7 +180,7 @@ Current installers do not contain Frida or `gsm-agent-host`. Staging builds a
 separate `gsm-agent-runtime-<platform>-<SHA-256>.zip` with the native helper and
 its license notices, then includes only `native/agent-runtime.json` in the app.
 Asset collection publishes that ZIP with the matching desktop release. Release
-validation requires all four platform ZIPs and checks their hashes before the
+validation requires all three platform ZIPs and checks their hashes before the
 release can be published. These changes supersede the historical Frida/Node
 payload measurements below.
 

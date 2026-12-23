@@ -19,8 +19,7 @@ test("renderStableReleaseBody includes only user-facing downloads", () => {
   );
   assert.match(body, /\| Linux \| \[GameSentenceMiner-2026\.4\.2\.AppImage\]/);
   assert.match(body, /\| macOS \(Apple Silicon\) \| \[GameSentenceMiner-2026\.4\.2-arm64\.dmg\]/);
-  assert.match(body, /\| macOS \(Intel\) \| \[GameSentenceMiner-2026\.4\.2-x64\.dmg\]/);
-  assert.doesNotMatch(body, /Intel Mac builds are no longer provided/);
+  assert.doesNotMatch(body, /macOS \(Intel\)|-x64\.dmg/);
 });
 
 test("renderPrereleaseBody warns users away from prereleases", () => {
@@ -68,21 +67,10 @@ test("published preview notes explain the first install and link to the matching
   assert.ok(notes.includes(`/releases/download/v${version}/GameSentenceMiner-Setup-${version}.exe`));
 });
 
-test("renderPrereleaseBody marks Intel macOS as pending when attached asynchronously", () => {
-  const version = "2026.11.2-beta.13";
-  const pending = renderPrereleaseBody({
-    repo: "bpwhelan/GameSentenceMiner",
-    version,
-    pendingIntelMac: true,
-  });
-  assert.match(pending, /\| macOS \(Apple Silicon\) \| \[GameSentenceMiner-2026\.11\.2-beta\.13-arm64\.dmg\]/);
-  assert.match(pending, /\| macOS \(Intel\) \| \*Building asynchronously — will attach when ready\* \|/);
-  assert.doesNotMatch(pending, /GameSentenceMiner-2026\.11\.2-beta\.13-x64\.dmg/);
-
-  const complete = renderPrereleaseBody({
-    repo: "bpwhelan/GameSentenceMiner",
-    version,
-    pendingIntelMac: false,
-  });
-  assert.match(complete, /\| macOS \(Intel\) \| \[GameSentenceMiner-2026\.11\.2-beta\.13-x64\.dmg\]/);
+test("beta and preview downloads list only Apple silicon for macOS", () => {
+  for (const version of ["2026.11.2-beta.13", "2026.11.2-preview.1"]) {
+    const body = renderPrereleaseBody({version});
+    assert.ok(body.includes(`GameSentenceMiner-${version}-arm64.dmg`));
+    assert.doesNotMatch(body, /macOS \(Intel\)|-x64\.dmg|Building asynchronously/);
+  }
 });

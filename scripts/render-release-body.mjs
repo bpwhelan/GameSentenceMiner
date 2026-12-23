@@ -10,7 +10,6 @@ function parseArgs(argv) {
   const args = {
     mode: "stable",
     repo: DEFAULT_REPO,
-    pendingIntelMac: false,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -24,8 +23,6 @@ function parseArgs(argv) {
     } else if (arg === "--repo") {
       args.repo = argv[i + 1] ?? args.repo;
       i += 1;
-    } else if (arg === "--pending-intel-mac") {
-      args.pendingIntelMac = true;
     } else if (arg === "--help" || arg === "-h") {
       args.help = true;
     } else {
@@ -46,15 +43,11 @@ function buildDownloadUrl(repo, version, fileName) {
   return `https://github.com/${repo}/releases/download/v${version}/${fileName}`;
 }
 
-function renderDownloadTable({ repo, version, pendingIntelMac = false }) {
+function renderDownloadTable({ repo, version }) {
   const windowsFile = `GameSentenceMiner-Setup-${version}.exe`;
   const windowsUnpackedFile = `GameSentenceMiner-${version}-win-unpacked.zip`;
   const linuxFile = `GameSentenceMiner-${version}.AppImage`;
   const macFile = `GameSentenceMiner-${version}-arm64.dmg`;
-  const macIntelFile = `GameSentenceMiner-${version}-x64.dmg`;
-  const macIntelCell = pendingIntelMac
-    ? "*Building asynchronously — will attach when ready*"
-    : `[${macIntelFile}](${buildDownloadUrl(repo, version, macIntelFile)})`;
 
   return [
     "| OS | Download |",
@@ -63,7 +56,6 @@ function renderDownloadTable({ repo, version, pendingIntelMac = false }) {
     `| Windows (unpacked) | [${windowsUnpackedFile}](${buildDownloadUrl(repo, version, windowsUnpackedFile)}) |`,
     `| Linux | [${linuxFile}](${buildDownloadUrl(repo, version, linuxFile)}) |`,
     `| macOS (Apple Silicon) | [${macFile}](${buildDownloadUrl(repo, version, macFile)}) |`,
-    `| macOS (Intel) | ${macIntelCell} |`,
   ];
 }
 
@@ -142,7 +134,7 @@ export function renderStableReleaseBody({ repo = DEFAULT_REPO, version }) {
   ].join("\n");
 }
 
-export function renderPrereleaseBody({ repo = DEFAULT_REPO, version, pendingIntelMac = false }) {
+export function renderPrereleaseBody({ repo = DEFAULT_REPO, version }) {
   if (!version) {
     return [
       "> **Development prerelease**",
@@ -164,7 +156,7 @@ export function renderPrereleaseBody({ repo = DEFAULT_REPO, version, pendingInte
       "",
       `[Latest stable release](https://github.com/${repo}/releases/latest)`,
       "",
-      ...renderDownloadTable({ repo, version, pendingIntelMac }),
+      ...renderDownloadTable({ repo, version }),
       ...renderBundledChangelogSection(repo, version),
     ].join("\n");
   }
@@ -178,7 +170,7 @@ export function renderPrereleaseBody({ repo = DEFAULT_REPO, version, pendingInte
     "",
     "## Downloads",
     "",
-    ...renderDownloadTable({ repo, version, pendingIntelMac }),
+    ...renderDownloadTable({ repo, version }),
     ...renderBundledChangelogSection(repo, version),
   ].join("\n");
 }

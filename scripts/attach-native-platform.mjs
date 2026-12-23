@@ -137,7 +137,7 @@ function gitRevParse(ref) {
 
 async function main() {
   const directory = path.resolve(process.argv[2] || 'dist/native-release');
-  const platform = process.env.GSM_ATTACH_PLATFORM || 'darwin-x64';
+  const platform = process.env.GSM_ATTACH_PLATFORM;
   const version = process.env.GSM_RELEASE_VERSION;
   const repository = process.env.GITHUB_REPOSITORY;
   if (repository !== REPOSITORY) {
@@ -229,7 +229,7 @@ async function main() {
     }
 
     const notesPath = path.join(tmpDir, 'release-notes.md');
-    const body = renderPrereleaseBody({repo: repository, version, pendingIntelMac: false});
+    const body = renderPrereleaseBody({repo: repository, version});
     await fs.writeFile(notesPath, `${body}\n`);
 
     // Upload binary artifacts BEFORE updating manifests so clients never fetch

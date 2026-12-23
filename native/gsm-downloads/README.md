@@ -29,11 +29,10 @@ Supported workflows:
 
 ## Release order and recovery
 
-The mirror workflow runs on relevant pushes to `main`, publication events, weekly reconciliation of ten recent releases, and manual dispatch. It shares the `mirror-artifacts` queue with the native publish and Intel attachment jobs.
+The mirror workflow runs on relevant pushes to `main`, publication events, weekly reconciliation of ten recent releases, and manual dispatch. It shares the `mirror-artifacts` queue with the native publish job.
 
 1. The release job checks both mirrors are configured. It uses `--downloads-only` to stage the shared files, Agent runtime and signed update downloads before publishing GitHub assets. An abandoned draft leaves no versioned R2 files that can conflict with a rebuilt candidate.
 2. After publication, the job copies the named release files to R2. Only the confirmed GitHub latest stable version advances `releases/latest/`. The uploader sends payloads before the update feeds.
 3. If the second step fails, GitHub can already be live. Run **Mirror GitHub and R2 artifacts** with `sync_release_tag` set to the published tag. Start with `dry_run` enabled to see which objects need backfilling. Use the original tag without rebuilding or re-signing the release.
-4. If a beta stopped after publication and still lacks Intel macOS, run **Attach Intel macOS dev build** with the published version without the leading `v`. The automatic dispatch waits for the mirror step to succeed.
 
 The shared GitHub release has a 950-asset safety cap. At capacity, new releases stop before publication if any required download or updater copy is missing. Backfills can skip optional updater copies with a warning. Review the mirror summary for skipped objects and plan a new catalog before the cap is reached.

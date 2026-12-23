@@ -63,7 +63,7 @@ npm run app:prepare
 npm run app:dist
 ```
 
-Bundle targets are Windows x64, Linux x64, and macOS ARM64/x64. macOS requires
+Bundle targets are Windows x64, Linux x64, and macOS ARM64. macOS requires
 14 or newer to keep separate persistent webview profiles. Linux needs WebKitGTK
 4.1; overlays also depend on window-manager and capture-backend capabilities.
 Build each target on its own OS.
@@ -92,13 +92,10 @@ Stable and prerelease workflows call that same pipeline. Windows produces NSIS
 and portable ZIPs, Linux AppImage and DEB, and macOS DMG and app archives.
 Pushes to `main` (or a manual run of **Publish desktop dev release**) publish
 a GitHub prerelease tagged `vX.Y.Z-beta.N` as soon as Windows, Linux, and Apple
-Silicon finish (including the Windows upgrade handoff check), then dispatch
-**Attach Intel macOS dev build** (`dev_release_intel_mac.yml`) to build and
-attach `darwin-x64` asynchronously to the same prerelease. Choose
-**include_intel_mac** on manual dispatch to wait for all four platforms before
-publishing, or **portable_only** for standalone test ZIPs instead. The stable
+Silicon finish (including the Windows upgrade handoff check). Choose
+**portable_only** on manual dispatch for standalone test ZIPs. The stable
 workflow (`release_exe.yml`) defaults to a [signed trial](NATIVE_PACKAGING.md#run-a-signed-release-trial)
-without publication. Select **publish** to release after all four platforms
+without publication. Select **publish** to release after all three platforms
 and full unit checks pass. Existing portable previews have
 their updater disabled and need a one-time manual install from the release
 page to join the update channel.
@@ -136,10 +133,9 @@ for the proposed backup, first-launch check and rollback sequence.
 ### Checking a Mac release from another OS
 
 Run **Build and test macOS installers** (`release_mac.yml`) on the candidate
-branch. The default tests both Apple silicon and Intel. It uploads a DMG for
-each architecture as a workflow artifact. The smoke jobs mount the DMGs,
-copy the apps out, launch the packaged helpers, and exercise the actual
-webviews, dictionary imports and overlay. Once the Apple credentials are
+branch. It uploads an Apple silicon DMG as a workflow artifact. The smoke
+job mounts the DMG, copies the app out, launches the packaged helpers and
+tests the webviews, dictionary imports and overlay. Once the Apple credentials are
 configured, select **Sign with Developer ID and verify Apple notarization**
 to test the signed candidate before publishing. The workflow has read-only
 access to repository contents.

@@ -43,10 +43,6 @@ on:
         description: Skip duplicate unit/frontend checks when already run by Desktop development checks
         type: boolean
         default: false
-      exclude_intel_mac:
-        description: Publish prereleases without waiting for darwin-x64 (attached asynchronously)
-        type: boolean
-        default: false
       release_version:
         description: Explicit prerelease version for async platform attachment
         type: string
@@ -90,10 +86,9 @@ jobs:
       - name: Select packaging platforms
         id: platforms
         env:
-          PLATFORM: ${{ inputs.publish && (inputs.prerelease && inputs.exclude_intel_mac && 'fast' || 'all') || inputs.platform || 'all' }}
+          PLATFORM: ${{ inputs.publish && 'all' || inputs.platform || 'all' }}
           PUBLISH: ${{ inputs.publish }}
           PRERELEASE: ${{ inputs.prerelease }}
-          EXCLUDE_INTEL_MAC: ${{ inputs.exclude_intel_mac }}
           ATTACH: ${{ inputs.attach_to_release }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           SKIP_UNITS: ${{ inputs.skip_units }}
@@ -104,10 +99,6 @@ jobs:
             echo "::error::A signed trial requires all platforms, stable checks and publication disabled."
             exit 1
           fi
-          if [ "$EXCLUDE_INTEL_MAC" = true ] && [ "$PRERELEASE" != true ]; then
-            echo "::error::Stable releases must include all four platforms."
-            exit 1
-          fi
           if [ "$PUBLISH" = true ] && [ "$PRERELEASE" != true ] && [ "$SKIP_UNITS" = true ]; then
             echo "::error::Stable releases must run unit checks."
             exit 1
@@ -116,9 +107,9 @@ jobs:
             echo "::error::attach_to_release requires prerelease=true, release_version, and publish=false."
             exit 1
           fi
+          # Intel Macs stay out of desktop-platforms.json until explicitly requested.
           matrix=$(jq -ce --arg platform "$PLATFORM" 'map(select(
             $platform == "all"
-            or ($platform == "fast" and .platform != "darwin-x64")
             or .platform == $platform
             or ($platform == "macos" and (.platform | startswith("darwin-")))
           )) | select(length > 0) | {include:.}' .github/desktop-platforms.json)
@@ -531,27 +522,17 @@ jobs:
       - &merge-updates
         name: Validate and merge native update manifests
         shell: bash
-        env:
-          ASYNC_INTEL_MAC: ${{ inputs.prerelease && inputs.exclude_intel_mac }}
-        run: |
-          if [ "$ASYNC_INTEL_MAC" = true ]; then
-            node scripts/merge-native-updates.mjs --allow-missing darwin-x64
-          else
-            node scripts/merge-native-updates.mjs
-          fi
+        run: node scripts/merge-native-updates.mjs
       - &prepare-notes
         name: Prepare release notes and in-app changelog
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
-          ASYNC_INTEL_MAC: ${{ inputs.prerelease && inputs.exclude_intel_mac }}
         run: |
           mode=stable
-          extra=()
           if [ "$PRERELEASE" = true ]; then mode=prerelease; fi
-          if [ "$ASYNC_INTEL_MAC" = true ]; then extra+=(--pending-intel-mac); fi
-          node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" "${extra[@]}" > dist/native-release/release-notes.md
+          node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" > dist/native-release/release-notes.md
           node scripts/export-changelog-release-asset.mjs --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --out "dist/native-release/changelog-v${RELEASE_VERSION}.json"
       - uses: ./.github/actions/setup-rclone
       - name: Stage verified runtime and updater downloads on both mirrors
@@ -677,7 +658,7 @@ jobs:
           pattern: native-release-*
           path: dist/native-release
       - uses: ./.github/actions/setup-rclone
-      - name: Stage Intel macOS updater and Agent downloads
+      - name: Stage platform updater and Agent downloads
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

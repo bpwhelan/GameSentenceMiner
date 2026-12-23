@@ -8,7 +8,7 @@ on:
         description: Package to build
         type: choice
         default: all
-        options: [all, win32-x64, linux-x64, darwin-arm64, darwin-x64]
+        options: [all, win32-x64, linux-x64, darwin-arm64]
 
 permissions:
   contents: read
