@@ -250,6 +250,10 @@ describe('coordinated native release',()=>{
         const manifest=steps.findIndex(step=>step.run?.includes('sign-native-assets.mjs'));
         expect(verify).toBeGreaterThan(signing);
         expect(manifest).toBeGreaterThan(verify);
+        const signedTree = steps[verify].run!;
+        expect(signedTree).toContain("app/native/onnxruntime/gsm_onnxruntime.dll");
+        expect(signedTree).toContain('Copy-Item -LiteralPath "build/native-desktop/portable/$onnx" -Destination "dist/native-signed-portable/$onnx"');
+        expect(signedTree.indexOf('verify-native-package.mjs dist/native-signed-portable/app')).toBeGreaterThan(signedTree.indexOf('build/native-desktop/portable/$onnx'));
         expect(steps[verify].if).toBe(signPath[0].if);
         expect(steps[manifest].if).toBe(signPath[0].if);
     });

@@ -426,6 +426,10 @@ jobs:
             Write-Host "Verified $file signed by $($signature.SignerCertificate.Subject)"
           }
           Copy-Item -LiteralPath $setup -Destination 'dist/native-release/win32-x64/' -Force
+          # SignPath can re-sign DLLs in the submitted tree. Ship the same pinned,
+          # Microsoft-signed ONNX redistributable as the NSIS installer.
+          $onnx = 'app/native/onnxruntime/gsm_onnxruntime.dll'
+          Copy-Item -LiteralPath "build/native-desktop/portable/$onnx" -Destination "dist/native-signed-portable/$onnx" -Force
           node scripts/verify-native-package.mjs dist/native-signed-portable/app
       - name: Package signed portable files and sign the final updater bytes
         if: env.SIGN_WINDOWS == 'true'
