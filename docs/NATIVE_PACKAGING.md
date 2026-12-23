@@ -128,9 +128,9 @@ unsigned SignPath inputs without submitting signing requests.
     immediately after uploading the final signed installer, exercising the
     Electron 2026.11.0 handoff in parallel with Linux and macOS. Stable builds
     compress the portable ZIP once, after SignPath returns the signed files.
-  - **Download mirrors** share a single writer queue. The workflow stages the
-    [runtime and updater downloads](../native/gsm-downloads/README.md) on both
-    targets before publication and then mirrors the published release to R2.
+  - **Download mirrors** share a single writer queue. Both mirrors store
+    [shared downloads](../native/gsm-downloads/README.md). R2 also retains the
+    latest stable and beta updater and Agent files. GitHub hosts the full releases.
 - **Rust caching** uses a pinned toolchain and `Swatinem/rust-cache@v2` scoped
   by OS, architecture, and Cargo profile (`test` or `release`), preserving
   compiled dependencies, proc-macros, and build-script outputs while stripping

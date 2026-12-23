@@ -4,7 +4,7 @@ GSM uses existing installed files and the shared data directory's `downloads/v1`
 
 ## Manifests
 
-- `assets.json` pins the VOCR graphs, Yomitan fonts, and optional desktop icons (`gsm_downloads::ensure_asset`). For a new or changed asset, update its source path, SHA-256, size, and optional immutable origin. Native packaging reads the same catalog to exclude those files from the installer.
+- `assets.json` pins the VOCR graphs, Yomitan fonts, and optional desktop icons (`gsm_downloads::ensure_asset`). For a new or changed asset, update its source path, SHA-256, size, and immutable origin. Native packaging reads the same catalog to exclude those files from the installer.
 - `external-assets.json` registers additional runtime and build downloads. The publisher uses the same keys as `gsm_downloads::sources()`. Pinned files use `<sha256>-<name>`. Allowed unpinned HTTPS origins use `origin-<sha256(url)>-<name>`.
 
 | Category | How clients fetch these files |
@@ -13,27 +13,24 @@ GSM uses existing installed files and the shared data directory's `downloads/v1`
 | `runtime-direct` | Wine bridge servers and web fonts use their original URLs. The mirror job also keeps copies. |
 | `build` | Build tools use upstream URLs and pinned hashes. CI also backs up the files on both mirrors. |
 
-The weekly check compares existing mirror objects and checks available pins. If the bytes at an unpinned URL change in place, the mirror key stays the same. Use a versioned URL or a new pin in both the caller and the manifest to roll out changed bytes. Update discovery still uses GitHub. The updater can download the signed installer from either mirror after discovery.
+## What gets uploaded
 
-## Publishing & Mirroring
+The publisher compares the desired keys with both inventories. Unchanged objects stay in place. It can repair a missing copy from the other mirror, a local source or the original URL. For pinned content, changing the bytes requires updating the digest. If an unpinned URL changes in place, the mirror key stays the same. Use a versioned URL or add a pin in both the caller and the manifest.
 
-Run `node scripts/publish-download-assets.mjs --dry-run` to validate manifests and local files. Add `--require-both` for a live inventory comparison using both credentials. Add `--verify-hashes` to download and hash existing objects under `downloads/v1` and `gsm-assets-v1` even in dry-run mode. For files missing on both mirrors this also stages and verifies the source without uploading. This can transfer several gigabytes.
+- **Shared downloads** live in R2 `downloads/v1/` and GitHub `gsm-assets-v1`. The publisher includes the two catalogs and, with `--sync-obs`, both Windows ZIPs from the [OBS release policy](../../resources/assets/obs-release-policy.json). Keep the two pinned OBS catalog entries together for [first installation](../../docs/OBS_UPDATES.md#choosing-the-release).
+- **Desktop releases** live on their original GitHub release pages. After discovery, the app can fetch the signed updater and Agent archive from R2. Only the latest stable and latest beta need these R2 copies. Electron 2026.11.0 predates the native updater and continues using its original downloads. No release folders, portable builds, feeds or changelogs are mirrored.
+- **Older installations** first use their cache, then try the exact URLs they were built with. A newer file cannot satisfy a different pinned digest or Tauri signature. Preserve the original release URLs and direct R2 paths. If all exact sources disappear, the user must update GSM.
 
-Use `--publish` to mirror to both R2 (requires `R2_STORAGE` and `rclone`) and GitHub `gsm-assets-v1` (requires `GH_TOKEN` or authenticated `gh` CLI). Pass `--require-both` to fail loudly if either target is unconfigured. Credentials are used only in memory during publication.
+## Publishing and recovery
 
-Supported workflows:
-- **Shared & external assets**: `node scripts/publish-download-assets.mjs --publish --require-both --reconcile` mirrors all `assets.json` + `external-assets.json` entries to both R2 `downloads/v1/` and GitHub `gsm-assets-v1`, and reconciles drift in both directions.
-- **Managed OBS**: The mirror workflow adds `--sync-obs` when syncing external assets. This checks the [OBS policy](../../resources/assets/obs-release-policy.json) and mirrors both official Windows ZIPs with their upstream SHA-256 digests. The catalog also keeps a pinned [first-install fallback](../../docs/OBS_UPDATES.md#choosing-the-release) available. Update both `obs/windows-*` entries together when changing the fallback.
-- **Release directory (`--release-dir`)**: mirrors every release asset to R2 `releases/v<version>/` (plus `releases/latest/` for stable releases) and mirrors content-addressed updater & Agent runtime objects to R2 `downloads/v1/` and GitHub `gsm-assets-v1`.
-- **Existing GitHub releases (`--sync-release <tag>` / `--sync-releases [limit]`)**: backfills or reconciles every asset of published GitHub releases to R2 and content-addressed mirrors.
-- **Custom asset (`--asset URL LOCAL_FILE SHA256|-`)**: stages an explicit upstream asset using `-` only for an unpinned legacy caller.
+Run the following preview with `R2_STORAGE`, `rclone` and either `GH_TOKEN` or an authenticated `gh` CLI.
 
-## Release order and recovery
+```sh
+node scripts/publish-download-assets.mjs --dry-run --require-both --sync-obs --sync-current --prune
+```
 
-The mirror workflow runs on relevant pushes to `main`, publication events, weekly reconciliation of ten recent releases, and manual dispatch. It shares the `mirror-artifacts` queue with the native publish job.
+The report lists missing copies and the exact keys to retire. Replace `--dry-run` with `--publish` to apply it. Add `--verify-hashes` to fetch and hash current files, including in a dry run. This can transfer several gigabytes. A local `--dry-run` without credentials checks manifests and available files offline.
 
-1. The release job checks both mirrors are configured. It uses `--downloads-only` to stage the shared files, Agent runtime and signed update downloads before publishing GitHub assets. An abandoned draft leaves no versioned R2 files that can conflict with a rebuilt candidate.
-2. After publication, the job copies the named release files to R2. Only the confirmed GitHub latest stable version advances `releases/latest/`. The uploader sends payloads before the update feeds.
-3. If the second step fails, GitHub can already be live. Run **Mirror GitHub and R2 artifacts** with `sync_release_tag` set to the published tag. Start with `dry_run` enabled to see which objects need backfilling. Use the original tag without rebuilding or re-signing the release.
+The release job stages the catalog and the candidate's R2 payloads using `--release-dir` before publishing on GitHub. Only after publication does it refresh the two channel heads and retire obsolete copies. Pruning requires the full catalog, both release channels and both mirrors. It targets recognized desktop payloads and replaced catalog filenames, including OBS. Unrelated keys and original releases are outside its scope.
 
-The shared GitHub release has a 950-asset safety cap. At capacity, new releases stop before publication if any required download or updater copy is missing. Backfills can skip optional updater copies with a warning. Review the mirror summary for skipped objects and plan a new catalog before the cap is reached.
+**Mirror GitHub and R2 artifacts** shares the publication queue. It runs on relevant pushes, release events and a weekly schedule with hash checks. For recovery, run it manually with `dry_run` enabled, then disable that option to apply the preview. A published release can be repaired without rebuilding or signing it again.

@@ -8,7 +8,8 @@
   "vocr/large-fast.onnx": {
     "source": "resources/assets/vocr/large-fast.onnx",
     "bytes": 9338604,
-    "sha256": "c1a36ae7313d3ff39a2100bbd6aa88509836fb22e947d08c2b5d8fe06e47c4bc"
+    "sha256": "c1a36ae7313d3ff39a2100bbd6aa88509836fb22e947d08c2b5d8fe06e47c4bc",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/resources/assets/vocr/large-fast.onnx"
   },
   "vocr/normal-faithful.onnx": {
     "source": "resources/assets/vocr/normal-faithful.onnx",
@@ -43,52 +44,62 @@
   "icons/gsm-christmas-loading.ico": {
     "source": "electron-src/assets/gsm-christmas-loading.ico",
     "bytes": 372526,
-    "sha256": "80caa250d9d536d8abd5c470717f2595517b3b20384d5eef9242d4630ee3a05f"
+    "sha256": "80caa250d9d536d8abd5c470717f2595517b3b20384d5eef9242d4630ee3a05f",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-loading.ico"
   },
   "icons/gsm-christmas-loading.png": {
     "source": "electron-src/assets/gsm-christmas-loading.png",
     "bytes": 823747,
-    "sha256": "8d28472697e28aa70e53d5dfb4de67f75127538b0709fc778e0a5c86a786a2d5"
+    "sha256": "8d28472697e28aa70e53d5dfb4de67f75127538b0709fc778e0a5c86a786a2d5",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-loading.png"
   },
   "icons/gsm-christmas-paused.ico": {
     "source": "electron-src/assets/gsm-christmas-paused.ico",
     "bytes": 372526,
-    "sha256": "a42acbfde0c0212d821932a3231d57ab8c7c514dc16b063e578b6e5ecb47acc0"
+    "sha256": "a42acbfde0c0212d821932a3231d57ab8c7c514dc16b063e578b6e5ecb47acc0",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-paused.ico"
   },
   "icons/gsm-christmas-paused.png": {
     "source": "electron-src/assets/gsm-christmas-paused.png",
     "bytes": 821672,
-    "sha256": "34fc32eb0333b52308c74fe7dc501f7dcf740f458a0e1ff53e699d014bb67ffa"
+    "sha256": "34fc32eb0333b52308c74fe7dc501f7dcf740f458a0e1ff53e699d014bb67ffa",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-paused.png"
   },
   "icons/gsm-christmas-ready.ico": {
     "source": "electron-src/assets/gsm-christmas-ready.ico",
     "bytes": 372526,
-    "sha256": "359a9d0b4e6346b637bfa5ef05316c35e778a81486695496200f0cc5a2bdc395"
+    "sha256": "359a9d0b4e6346b637bfa5ef05316c35e778a81486695496200f0cc5a2bdc395",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-ready.ico"
   },
   "icons/gsm-christmas-ready.png": {
     "source": "electron-src/assets/gsm-christmas-ready.png",
     "bytes": 823656,
-    "sha256": "68fef2b27a06c6597df4738df1f51fdfd48ab9b1e0d5c6ab2e137dd30af9b444"
+    "sha256": "68fef2b27a06c6597df4738df1f51fdfd48ab9b1e0d5c6ab2e137dd30af9b444",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-ready.png"
   },
   "icons/gsm-christmas-recording.ico": {
     "source": "electron-src/assets/gsm-christmas-recording.ico",
     "bytes": 372526,
-    "sha256": "62245ea080f666ca237f31273792ff0935332f3930f76539f2e559e1e6b4b56d"
+    "sha256": "62245ea080f666ca237f31273792ff0935332f3930f76539f2e559e1e6b4b56d",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-recording.ico"
   },
   "icons/gsm-christmas-recording.png": {
     "source": "electron-src/assets/gsm-christmas-recording.png",
     "bytes": 821336,
-    "sha256": "6c2809243cb7ac244d961be10d370777b9ec0bf81154c382d5b4198a7bba1a86"
+    "sha256": "6c2809243cb7ac244d961be10d370777b9ec0bf81154c382d5b4198a7bba1a86",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas-recording.png"
   },
   "icons/gsm-christmas.ico": {
     "source": "electron-src/assets/gsm-christmas.ico",
     "bytes": 372526,
-    "sha256": "5c24b85c49851cb9bbc97ac78a83b6aaecb2da204213b659d3684c7e28c53fa2"
+    "sha256": "5c24b85c49851cb9bbc97ac78a83b6aaecb2da204213b659d3684c7e28c53fa2",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas.ico"
   },
   "icons/gsm-christmas.png": {
     "source": "electron-src/assets/gsm-christmas.png",
     "bytes": 881558,
-    "sha256": "44b881dd97d7fc483ab9eb7f347a9f1013a0a9486777ebc401505b3ac8080d77"
+    "sha256": "44b881dd97d7fc483ab9eb7f347a9f1013a0a9486777ebc401505b3ac8080d77",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-christmas.png"
   },
   "icons/gsm-halloween-loading.ico": {
     "source": "electron-src/assets/gsm-halloween-loading.ico",
@@ -129,12 +140,14 @@
   "icons/gsm-halloween-recording.ico": {
     "source": "electron-src/assets/gsm-halloween-recording.ico",
     "bytes": 372526,
-    "sha256": "134db4abc91bcfa9d6cc601e7136133d4bf8a706e5a98472df45bc9572aeb17a"
+    "sha256": "134db4abc91bcfa9d6cc601e7136133d4bf8a706e5a98472df45bc9572aeb17a",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-halloween-recording.ico"
   },
   "icons/gsm-halloween-recording.png": {
     "source": "electron-src/assets/gsm-halloween-recording.png",
     "bytes": 262812,
-    "sha256": "9c461a4ea54f2733f848ca15e141b471cd3d2e0f17d67dabfedfbd7715d4da6e"
+    "sha256": "9c461a4ea54f2733f848ca15e141b471cd3d2e0f17d67dabfedfbd7715d4da6e",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm-halloween-recording.png"
   },
   "icons/gsm-halloween.ico": {
     "source": "electron-src/assets/gsm-halloween.ico",
@@ -175,31 +188,37 @@
   "icons/gsm_jacked.ico": {
     "source": "electron-src/assets/gsm_jacked.ico",
     "bytes": 198833,
-    "sha256": "754d45de2da1c2a4ae97dc58059e266cb9e41ab5cab91071c7cd22981f6f50ea"
+    "sha256": "754d45de2da1c2a4ae97dc58059e266cb9e41ab5cab91071c7cd22981f6f50ea",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_jacked.ico"
   },
   "icons/gsm_jacked.png": {
     "source": "electron-src/assets/gsm_jacked.png",
     "bytes": 1439834,
-    "sha256": "bf18ffbbb75146a1ab9ff48a536732aa8e1dbb64a5a5e3c7f52a9c66a3f72a43"
+    "sha256": "bf18ffbbb75146a1ab9ff48a536732aa8e1dbb64a5a5e3c7f52a9c66a3f72a43",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_jacked.png"
   },
   "icons/gsm_rare.ico": {
     "source": "electron-src/assets/gsm_rare.ico",
     "bytes": 372526,
-    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a"
+    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_rare.ico"
   },
   "icons/gsm_rare.png": {
     "source": "electron-src/assets/gsm_rare.png",
     "bytes": 829867,
-    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829"
+    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_rare.png"
   },
   "icons/gsm_rare_metal_slime.ico": {
     "source": "electron-src/assets/gsm_rare_metal_slime.ico",
     "bytes": 372526,
-    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a"
+    "sha256": "a3567ae5fc888a60062a8a625a82b6475b7713b3055542a2388d16f89b50173a",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_rare_metal_slime.ico"
   },
   "icons/gsm_rare_metal_slime.png": {
     "source": "electron-src/assets/gsm_rare_metal_slime.png",
     "bytes": 829867,
-    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829"
+    "sha256": "0741e525489269d7d49c3a1054417cd527e9abc503b9dbd90b38535b61a60829",
+    "origin": "https://raw.githubusercontent.com/bpwhelan/GameSentenceMiner/adef87c88eea675ae189809dfdf6e707e35f0eb0/electron-src/assets/gsm_rare_metal_slime.png"
   }
 }

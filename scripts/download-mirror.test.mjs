@@ -9,7 +9,6 @@ import {
   ASSETS_RELEASE_TAG,
   GITHUB_UPLOAD_CHUNK_SIZE,
   R2_DOWNLOADS_SUBPATH,
-  R2_RELEASES_SUBPATH,
   catalogObjectKey,
   collectReleaseDirPlan,
   createR2Backend,
@@ -57,6 +56,9 @@ function createInMemoryR2(initial = {}) {
       downloads.push(remotePath);
       await fs.mkdir(path.dirname(destFile), {recursive: true});
       await fs.writeFile(destFile, buf);
+    },
+    async deleteDownload(key) {
+      assert.ok(store.delete(`downloads/v1/${key}`));
     },
     async uploadObject(localFile, remotePath, {immutable = true} = {}) {
       const buf = await fs.readFile(localFile);
@@ -157,16 +159,8 @@ function createInMemoryGitHub({releases = {}, latestStableTag = null, includeDig
     async getLatestStableTag() {
       return latestStableTag;
     },
-    async listReleases({limit = 10, includePrereleases = true} = {}) {
-      return [...state.values()]
-        .filter(
-          rel =>
-            !rel.isDraft &&
-            rel.tagName !== ASSETS_RELEASE_TAG &&
-            (includePrereleases || !rel.isPrerelease),
-        )
-        .slice(0, limit)
-        .map(rel => ({tagName: rel.tagName, isDraft: false, isPrerelease: rel.isPrerelease}));
+    async getLatestBetaTag() {
+      return [...state.values()].find(rel => !rel.isDraft && rel.isPrerelease && rel.tagName.includes('-beta.'))?.tagName;
     },
     async downloadAsset(tag, name, destFile) {
       const asset = state.get(tag)?.assets.get(name);
@@ -339,6 +333,9 @@ test('loads real repository manifests cleanly with zero collisions', async () =>
   const catalogCount = entries.filter(e => e.kind === 'catalog').length;
   const externalCount = entries.filter(e => e.kind === 'external').length;
   assert.equal(catalogCount, 37);
+  for (const entry of entries.filter(item => item.kind === 'catalog')) {
+    assert.match(entry.origin, /^https:\/\/raw\.githubusercontent\.com\/bpwhelan\/GameSentenceMiner\/[a-f0-9]{40}\//);
+  }
   assert.ok(externalCount >= 30, `Expected at least 30 external entries, got ${externalCount}`);
   assert.equal(new Set(entries.map(e => e.key)).size, entries.length);
 });
@@ -388,15 +385,9 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
     'dist/native-release',
     '--release-tag',
     'v2026.12.0',
-    '--stable',
-    '--downloads-only',
+    '--sync-current',
     '--sync-obs',
-    '--sync-release',
-    'v2026.11.0',
-    '--sync-releases',
-    '5',
     '--verify-hashes',
-    '--force-release-overwrite',
     '--json',
   ]);
   assert.equal(opts.publish, true);
@@ -404,13 +395,10 @@ test('parseCliArgs parses all mirroring options and rejects invalid arguments', 
   assert.deepEqual(opts.categories, ['runtime', 'build']);
   assert.equal(opts.releaseDirs.length, 1);
   assert.equal(opts.releaseDirs[0].releaseTag, 'v2026.12.0');
-  assert.equal(opts.releaseDirs[0].isStable, true);
-  assert.equal(opts.downloadsOnly, true);
+  assert.equal(opts.syncCurrent, true);
   assert.equal(opts.syncObs, true);
-  assert.deepEqual(opts.syncReleaseTags, ['v2026.11.0']);
-  assert.equal(opts.syncRecentReleases, 5);
+  assert.throws(() => parseCliArgs(['--sync-releases', '10']), /Unknown argument/);
   assert.equal(opts.verifyHashes, true);
-  assert.equal(opts.forceReleaseOverwrite, true);
   assert.equal(opts.json, true);
 
   assert.throws(() => parseCliArgs(['--bogus']), /Unknown argument/);
@@ -537,7 +525,7 @@ test('populates catalog + external assets to BOTH R2 and GitHub idempotently and
   assert.equal(github.uploadBatches.length, 0);
 });
 
-test('reconciles bidirectional drift (R2-only -> GitHub and GitHub-only -> R2) and fails loudly on mismatches', async t => {
+test('repairs catalog drift without resurrecting retired downloads on either mirror', async t => {
   const extBytes = Buffer.from('shared-ext-bytes');
   const extOrigin = 'https://huggingface.co/rtr46/mida/resolve/rev1/mida.onnx';
   const extKey = mirrorObjectKey(extOrigin, sha256Hex(extBytes));
@@ -576,55 +564,21 @@ test('reconciles bidirectional drift (R2-only -> GitHub and GitHub-only -> R2) a
     repoRoot,
     publish: true,
     requireBoth: true,
-    reconcile: true,
     r2,
     github,
     fetchFn,
   });
 
   assert.deepEqual(report.contentAddressed.uploadedGitHub, [extKey]);
-  assert.deepEqual(report.reconciled.r2ToGitHub, [extraR2Key]);
-  assert.deepEqual(report.reconciled.gitHubToR2, [extraGhKey]);
-  assert.equal(fetchFn.calls.length, 0, 'Mirror-to-mirror sync should not hit upstream');
-  assert.deepEqual(
-    r2.store.get(`${R2_DOWNLOADS_SUBPATH}/${extraGhKey}`),
-    Buffer.from('gh-only'),
-  );
-  assert.deepEqual(
-    github.state.get(ASSETS_RELEASE_TAG).assets.get(extraR2Key).bytes,
-    Buffer.from('r2-only'),
-  );
-
-  // Silent byte corruption with equal size fails loudly under --verify-hashes!
-  r2.store.set(`${R2_DOWNLOADS_SUBPATH}/${extraGhKey}`, Buffer.from('CORRUPT'));
-  await assert.rejects(
-    runMirrorSync({
-      repoRoot,
-      publish: true,
-      requireBoth: true,
-      reconcile: true,
-      verifyHashes: true,
-      r2,
-      github,
-      fetchFn,
-    }),
-    /Drift SHA-256 mismatch/,
-  );
-
-  // Size drift fails loudly even without --verify-hashes!
-  r2.store.set(`${R2_DOWNLOADS_SUBPATH}/${extraGhKey}`, Buffer.from('different-length'));
-  await assert.rejects(
-    runMirrorSync({
-      repoRoot,
-      publish: true,
-      requireBoth: true,
-      reconcile: true,
-      r2,
-      github,
-      fetchFn,
-    }),
-    /Drift mismatch/,
-  );
+  assert.equal(fetchFn.calls.length, 0);
+  assert.ok(!r2.store.has(`${R2_DOWNLOADS_SUBPATH}/${extraGhKey}`));
+  assert.ok(!github.state.get(ASSETS_RELEASE_TAG).assets.has(extraR2Key));
+  const opts = {repoRoot, publish: true, requireBoth: true, r2, github, fetchFn};
+  r2.store.set(`${R2_DOWNLOADS_SUBPATH}/${extKey}`, Buffer.alloc(extBytes.length));
+  await assert.rejects(runMirrorSync({...opts, verifyHashes: true}), /SHA-256 mismatch/);
+  r2.store.set(`${R2_DOWNLOADS_SUBPATH}/${extKey}`, Buffer.from('wrong size'));
+  await assert.rejects(runMirrorSync(opts), /Mirror size drift/);
+  await assert.rejects(runMirrorSync({...opts, prune: true}), /Pruning requires/);
 });
 
 test('fails loudly on --require-both missing targets and upstream/local/mirror hash mismatches', async t => {
@@ -696,7 +650,7 @@ test('fails loudly on --require-both missing targets and upstream/local/mirror h
   );
 });
 
-test('mirrors EVERY release asset from --release-dir to R2 releases/v<ver>/, releases/latest/, and dual downloads/v1 mirrors', async t => {
+test('stages just the updater and Agent on R2 while GitHub hosts the original release', async t => {
   const repoRoot = await createMiniRepo(t);
   const releaseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-rel-dir-'));
   t.after(() => fs.rm(releaseDir, {recursive: true, force: true}));
@@ -748,12 +702,7 @@ test('mirrors EVERY release asset from --release-dir to R2 releases/v<ver>/, rel
 
   const plan = await collectReleaseDirPlan(releaseDir);
   assert.equal(plan.tag, `v${version}`);
-  assert.equal(plan.isStable, true);
-  assert.ok(!plan.releaseFiles.some(f => f.name === 'tauri-platform.json'));
-  assert.ok(!plan.releaseFiles.some(f => f.name === 'release-notes.md'));
-  assert.ok(plan.releaseFiles.some(f => f.name === portableName));
-  assert.ok(plan.releaseFiles.some(f => f.name === `changelog-v${version}.json`));
-
+  assert.equal(plan.contentAddressed.length, 2);
   const r2 = createInMemoryR2();
   const github = createInMemoryGitHub();
   const stagedRelease = {
@@ -767,49 +716,18 @@ test('mirrors EVERY release asset from --release-dir to R2 releases/v<ver>/, rel
     github,
   };
 
-  const draft = await runMirrorSync({...stagedRelease, downloadsOnly: true});
-  assert.equal(draft.contentAddressed.uploadedR2.length, 2);
-  assert.equal(draft.contentAddressed.uploadedGitHub.length, 2);
-  assert.deepEqual(draft.releases, []);
-  assert.equal((await r2.listObjects(`releases/v${version}`)).size, 0);
-  assert.equal((await r2.listObjects('releases/latest')).size, 0);
-
-  const report = await runMirrorSync(stagedRelease);
-  assert.equal(report.releases.length, 1);
-  assert.equal(report.releases[0].uploadedVersioned.length, 8);
-  assert.equal(report.releases[0].uploadedLatest.length, 8);
-  for (const feed of ['tauri-latest.json', 'latest.yml']) {
-    const uploads = report.releases[0].uploadedLatest;
-    assert.ok(uploads.indexOf(feed) > uploads.indexOf(installerName));
-    assert.ok(uploads.indexOf(feed) > uploads.indexOf(runtimeName));
-  }
-
-  // Versioned & latest R2 release paths contain EVERY release file (including portable ZIP, .sig, changelog, latest.yml).
-  for (const name of [
-    installerName,
-    `${installerName}.sig`,
-    portableName,
-    runtimeName,
-    'agent-runtime-win32-x64.json',
-    'tauri-latest.json',
-    'latest.yml',
-    `changelog-v${version}.json`,
-  ]) {
-    assert.ok(r2.store.has(`${R2_RELEASES_SUBPATH}/v${version}/${name}`), `Missing versioned ${name}`);
-    assert.ok(r2.store.has(`${R2_RELEASES_SUBPATH}/latest/${name}`), `Missing latest ${name}`);
-  }
-
-  // Content-addressed updater & Agent runtime keys are mirrored in BOTH R2 downloads/v1 AND GitHub gsm-assets-v1!
-  const updaterKey = `${sha256Hex(installerSig)}-${installerName}`;
-  const runtimeKey = `${runtimeSha}-${runtimeName}`;
-  for (const key of [updaterKey, runtimeKey]) {
-    assert.ok(r2.store.has(`${R2_DOWNLOADS_SUBPATH}/${key}`), `R2 downloads/v1 missing ${key}`);
-    assert.ok(github.state.get(ASSETS_RELEASE_TAG).assets.has(key), `GitHub gsm-assets-v1 missing ${key}`);
-  }
+  const draft = await runMirrorSync(stagedRelease);
+  assert.deepEqual(draft.contentAddressed.uploadedR2, plan.contentAddressed.map(item => item.key));
+  assert.deepEqual(draft.contentAddressed.uploadedGitHub, []);
+  assert.equal(r2.store.size, 2);
+  assert.equal((await runMirrorSync(stagedRelease)).contentAddressed.alreadySynced.length, 2);
+  assert.equal(github.uploadBatches.length, 0);
 });
 
-test('syncs existing GitHub releases (--sync-release / --sync-releases) and handles updated manifests + safety caps + broken assets', async t => {
-  const repoRoot = await createMiniRepo(t);
+test('retains only current channels after verification, preserving origins, unknown keys and active Agent archives', async t => {
+  const repoRoot = await createMiniRepo(t, {files: {
+    'resources/assets/obs-release-policy.json': '{"version":null}',
+  }});
   const version = '2026.12.1-beta.1';
   const tag = `v${version}`;
   const baseUrl = `https://github.com/bpwhelan/GameSentenceMiner/releases/download/${tag}`;
@@ -825,15 +743,17 @@ test('syncs existing GitHub releases (--sync-release / --sync-releases) and hand
     platforms: {'darwin-aarch64': {url: `${baseUrl}/${tarName}`, signature: tarSig}},
   });
 
-  const brokenKey = `${runtimeSha}-${runtimeName}`;
+  const sharedRuntime = `${runtimeSha}-${runtimeName}`;
+  const old = sha256Hex('old') + '-GameSentenceMiner-Setup-2026.12.1-beta.0.exe';
+  const oldAsset = sha256Hex('legacy') + '-OBS-Studio-32.0.0-Windows-x64.zip';
+  const custom = sha256Hex('custom') + '-custom.zip';
   const github = createInMemoryGitHub({
-    latestStableTag: 'v2026.12.0',
+    latestStableTag: 'v2026.11.0',
     releases: {
+      'v2026.11.0': {assets: {'latest.yml': 'original'}},
       [ASSETS_RELEASE_TAG]: {
         isPrerelease: true,
-        assets: {
-          [brokenKey]: {bytes: Buffer.from('half-uploaded'), state: 'starter'},
-        },
+        assets: {[sharedRuntime]: runtimeBytes, [old]: 'old', [custom]: 'custom'},
       },
       [tag]: {
         isPrerelease: true,
@@ -858,110 +778,45 @@ test('syncs existing GitHub releases (--sync-release / --sync-releases) and hand
       },
     },
   });
-  const r2 = createInMemoryR2();
-
-  const report = await runMirrorSync({
-    repoRoot,
-    publish: true,
-    requireBoth: true,
-    includeShared: false,
-    includeExternal: false,
-    syncRecentReleases: 5,
-    includePrereleases: true,
-    r2,
-    github,
+  const obs = ['x64','arm64'].map(arch => {
+    const name = `OBS-Studio-33.0.3-Windows-${arch}.zip`;
+    return {name, size: 3, state: 'uploaded', digest: 'sha256:' + sha256Hex('obs'),
+      browser_download_url: 'https://github.com/obsproject/obs-studio/releases/download/33.0.3/' + name};
   });
-
-  // Draft release is skipped; prerelease is mirrored to releases/<tag>/ (not releases/latest/).
-  assert.equal(report.releases.length, 1);
-  assert.equal(report.releases[0].tag, tag);
-  assert.equal(report.releases[0].isStable, false);
-  assert.equal(report.releases[0].uploadedVersioned.length, 7);
-  assert.equal(report.releases[0].uploadedLatest.length, 0);
-  assert.ok(!r2.store.has(`${R2_RELEASES_SUBPATH}/latest/tauri-latest.json`));
-  // Broken 'starter' asset on gsm-assets-v1 was deleted before uploading cleanly!
-  assert.equal(github.deletedAssetIds.length, 1);
-  assert.ok(github.state.get(ASSETS_RELEASE_TAG).assets.has(brokenKey));
-
-  // Simulate async Intel Mac attach updating tauri-latest.json and adding x64 dmg.
-  const updatedManifest = JSON.stringify({
-    version,
-    platforms: {
-      'darwin-aarch64': {url: `${baseUrl}/${tarName}`, signature: tarSig},
-      'darwin-x86_64': {url: `${baseUrl}/GameSentenceMiner-${version}-x64.app.tar.gz`, signature: 'x64-sig'},
-    },
+  github.getObsRelease = async () => ({tag_name: '33.0.3', draft: false, prerelease: false, assets: obs});
+  const r2 = createInMemoryR2({
+    [`downloads/v1/${sharedRuntime}`]: runtimeBytes,
+    [`downloads/v1/${old}`]: 'old', [`downloads/v1/${oldAsset}`]: 'legacy',
+    [`downloads/v1/${custom}`]: 'custom', 'oneocr.zip': 'stable origin',
   });
-  const ghRel = github.state.get(tag);
-  ghRel.assets.get('tauri-latest.json').bytes = Buffer.from(updatedManifest);
-  ghRel.assets.get('tauri-latest.json').size = updatedManifest.length;
-  ghRel.assets.set(`GameSentenceMiner-${version}-x64.app.tar.gz`, {
-    id: 999,
-    name: `GameSentenceMiner-${version}-x64.app.tar.gz`,
-    size: 9,
-    bytes: Buffer.from('x64-bytes'),
-    url: `${baseUrl}/GameSentenceMiner-${version}-x64.app.tar.gz`,
-    digest: sha256Hex('x64-bytes'),
-    state: 'uploaded',
-  });
-
-  const attachSync = await runMirrorSync({
-    repoRoot,
-    publish: true,
-    includeShared: false,
-    includeExternal: false,
-    syncReleaseTags: [tag],
-    reconcile: false,
-    r2,
-    github,
-  });
-  // Only the updated mutable tauri-latest.json and newly added x64 tarball are uploaded!
-  assert.deepEqual(
-    attachSync.releases[0].uploadedVersioned.sort(),
-    [`GameSentenceMiner-${version}-x64.app.tar.gz`, 'tauri-latest.json'],
-  );
-  assert.equal(
-    r2.store.get(`${R2_RELEASES_SUBPATH}/${tag}/tauri-latest.json`).toString('utf8'),
-    updatedManifest,
-  );
-
-  // Verify GitHub safety cap degrades gracefully for non-required release-updater entries while still uploading to R2!
-  const cappedR2 = createInMemoryR2();
-  const cappedGh = createInMemoryGitHub({
-    releases: {
-      [ASSETS_RELEASE_TAG]: {
-        isPrerelease: true,
-        assets: {'existing-1.bin': 'a', 'existing-2.bin': 'b'},
-      },
-      [tag]: {
-        isPrerelease: true,
-        assets: {
-          [tarName]: Buffer.from('tar-bytes'),
-          'tauri-latest.json': initialManifest,
-        },
-      },
-    },
-  });
-  const cappedSync = {
-    repoRoot,
-    publish: true,
-    includeShared: false,
-    includeExternal: false,
-    syncReleaseTags: [tag],
-    reconcile: false,
-    maxGithubAssets: 2,
-    r2: cappedR2,
-    github: cappedGh,
-  };
-  const cappedReport = await runMirrorSync(cappedSync);
-  assert.equal(cappedReport.contentAddressed.skippedGitHubCap.length, 1);
-  assert.equal(cappedReport.contentAddressed.uploadedR2.length, 1);
-  assert.ok(cappedReport.warnings.some(w => w.includes('safety cap')));
-  const prepublish = {...cappedSync, downloadsOnly: true, requireBoth: true};
-  await assert.rejects(runMirrorSync(prepublish), /safety cap/);
-
-  const [updaterKey] = cappedReport.contentAddressed.uploadedR2;
-  cappedR2.store.set(`${R2_DOWNLOADS_SUBPATH}/${updaterKey}`, Buffer.from('bad-bytes'));
-  await assert.rejects(runMirrorSync(prepublish), /SHA-256 mismatch/);
+  const opts = {repoRoot, r2, github, syncCurrent: true, requireBoth: true, syncObs: true, prune: true,
+    fetchFn: createFakeFetch(Object.fromEntries(obs.map(a => [a.browser_download_url, 'obs'])))};
+  const dry = await runMirrorSync(opts);
+  await assert.rejects(runMirrorSync({...opts, publish: true, expectedCurrentTag: 'v2026.12.1-beta.2'}), /not yet current/);
+  assert.deepEqual(dry.obsolete.r2, [old, oldAsset]);
+  assert.deepEqual(dry.obsolete.github, [sharedRuntime, old]);
+  assert.equal(github.deletedAssetIds.length, 0);
+  assert.ok(r2.store.has(`downloads/v1/${old}`));
+  const original = github.state.get(tag).assets.get(tarName);
+  const correctDigest = original.digest;
+  original.digest = sha256Hex('wrong');
+  await assert.rejects(runMirrorSync({...opts, publish: true}), /SHA-256 mismatch/);
+  assert.equal(github.deletedAssetIds.length, 0);
+  assert.ok(r2.store.has(`downloads/v1/${old}`));
+  original.digest = correctDigest;
+  const result = await runMirrorSync({...opts, publish: true});
+  assert.deepEqual(result.obsolete, dry.obsolete);
+  assert.ok(r2.store.has(`downloads/v1/${sharedRuntime}`));
+  assert.ok(r2.store.has('oneocr.zip'));
+  assert.ok(!r2.store.has(`downloads/v1/${old}`));
+  assert.ok(r2.store.has(`downloads/v1/${custom}`));
+  assert.ok(github.state.get(ASSETS_RELEASE_TAG).assets.has(custom));
+  assert.ok(github.state.get(tag).assets.has(runtimeName));
+  assert.equal(github.deletedAssetIds.length, 2);
+  const second = await runMirrorSync({...opts, publish: true});
+  assert.deepEqual(second.obsolete, {github: [], r2: []});
+  assert.equal(second.contentAddressed.uploadedR2.length, 0);
+  assert.equal(second.contentAddressed.uploadedGitHub.length, 0);
 });
 
 test('chunks large GitHub upload batches cleanly according to GITHUB_UPLOAD_CHUNK_SIZE', async t => {

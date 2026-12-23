@@ -11,7 +11,6 @@ export const REPOSITORY = 'bpwhelan/GameSentenceMiner';
 export const ASSETS_RELEASE_TAG = 'gsm-assets-v1';
 export const R2_BUCKET_REMOTE = 'GSMR2:gamesentenceminer';
 export const R2_DOWNLOADS_SUBPATH = 'downloads/v1';
-export const R2_RELEASES_SUBPATH = 'releases';
 export const R2_PUBLIC_BASE = 'https://r2.gamesentenceminer.com';
 export const GITHUB_PUBLIC_BASE = `https://github.com/${REPOSITORY}/releases/download`;
 export const CLOUDFLARE_ACCOUNT_ID = 'eb6f3aaa8492feed2490ff04c24c21a1';
@@ -34,7 +33,6 @@ export const EXTERNAL_ASSET_CATEGORIES = new Set(['runtime', 'runtime-direct', '
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const SAFE_NAME_RE = /^(?!.*\.$)[a-zA-Z0-9_.+-]+$/;
-const IGNORED_RELEASE_DIR_FILES = new Set(['tauri-platform.json', 'release-notes.md']);
 
 export function sha256Hex(value) {
   return createHash('sha256').update(value).digest('hex');
@@ -46,14 +44,6 @@ export function isValidSha256(value) {
 
 export function isSafeAssetName(name) {
   return typeof name === 'string' && name.length > 0 && name !== '.' && SAFE_NAME_RE.test(name);
-}
-
-export function isMutableReleaseAsset(name) {
-  return (
-    name === 'tauri-latest.json' ||
-    /^(?:latest|beta|alpha|rc)(?:-[a-z0-9]+)?\.yml$/i.test(name) ||
-    /^changelog-v.+\.json$/i.test(name)
-  );
 }
 
 export async function fileExists(filePath) {
@@ -213,7 +203,6 @@ export async function loadCatalogEntries(repoRoot) {
       key,
       kind: 'catalog',
       category: 'catalog',
-      priority: 'required',
       localFile: path.join(repoRoot, asset.source),
       origin: asset.origin ?? null,
       expectedSha256: asset.sha256,
@@ -277,7 +266,6 @@ export async function loadExternalAssetEntries(repoRoot, {categories} = {}) {
       key,
       kind: 'external',
       category: asset.category,
-      priority: 'required',
       localFile: null,
       origin: asset.origin,
       expectedSha256: asset.sha256 ?? null,
@@ -308,7 +296,7 @@ export function obsMirrorEntries(release, pin) {
     const expectedSha256 = asset.digest.slice(7);
     return {
       id: `obs/${tag}/windows-${arch}`, key: mirrorObjectKey(origin, expectedSha256),
-      kind: 'external', category: 'runtime', priority: 'required', origin,
+      kind: 'external', category: 'runtime', origin,
       localFile: null, expectedSha256, expectedBytes: asset.size,
       sourceFile: 'src-tauri/src/obs/runtime.rs',
     };
@@ -360,7 +348,7 @@ async function listFilesRecursive(rootDir) {
 
 export async function collectReleaseDirPlan(
   releaseDir,
-  {releaseTag, isStable, forceOverwrite = false} = {},
+  {releaseTag} = {},
 ) {
   const resolvedDir = path.resolve(releaseDir);
   const allFiles = await listFilesRecursive(resolvedDir);
@@ -422,8 +410,7 @@ export async function collectReleaseDirPlan(
     );
   }
   const normalizedTag = releaseTag ? String(releaseTag) : `v${version}`;
-  const resolvedStable =
-    typeof isStable === 'boolean' ? isStable : !version.includes('-');
+  if (detectedVersion && detectedVersion !== version) throw Error('Release tag does not match the Tauri manifest');
 
   const contentAddressed = [];
   const seenKeys = new Set();
@@ -442,7 +429,6 @@ export async function collectReleaseDirPlan(
         key,
         kind: 'desktop-updater',
         category: 'release',
-        priority: 'release',
         localFile,
         origin: asset.url,
         expectedSha256: null,
@@ -477,7 +463,6 @@ export async function collectReleaseDirPlan(
         key,
         kind: 'agent-runtime',
         category: 'release',
-        priority: 'required',
         localFile,
         origin: runtime.archive.url,
         expectedSha256: runtime.archive.sha256,
@@ -488,33 +473,10 @@ export async function collectReleaseDirPlan(
     }
   }
 
-  const releaseFiles = [...filesByName.entries()]
-    .filter(([name]) => !IGNORED_RELEASE_DIR_FILES.has(name))
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, localFile]) => ({
-      name,
-      localFile,
-      mutable: isMutableReleaseAsset(name),
-    }));
-
-  return {
-    source: 'release-dir',
-    tag: normalizedTag,
-    version,
-    isStable: resolvedStable,
-    forceOverwrite,
-    releaseFiles,
-    contentAddressed,
-  };
+  return {tag: normalizedTag, contentAddressed};
 }
 
-export async function collectGitHubReleasePlan({
-  tag,
-  github,
-  tmpDir,
-  latestStableTag = undefined,
-  forceOverwrite = false,
-}) {
+export async function collectGitHubReleasePlan({tag, github, tmpDir}) {
   if (tag === ASSETS_RELEASE_TAG) {
     throw Error(`Cannot sync ${ASSETS_RELEASE_TAG} as a desktop release`);
   }
@@ -525,23 +487,7 @@ export async function collectGitHubReleasePlan({
   if (release.isDraft) {
     throw Error(`Cannot mirror draft GitHub release: ${tag}`);
   }
-  const effectiveLatest =
-    latestStableTag !== undefined ? latestStableTag : await github.getLatestStableTag();
-  const isStable = !release.isPrerelease && effectiveLatest === release.tagName;
-
-  const releaseFiles = [];
-  for (const asset of release.assets.values()) {
-    if (asset.state && asset.state !== 'uploaded') continue;
-    releaseFiles.push({
-      name: asset.name,
-      size: asset.size,
-      url: asset.url,
-      digest: asset.digest ?? null,
-      mutable: isMutableReleaseAsset(asset.name),
-      localFile: null,
-    });
-  }
-  releaseFiles.sort((a, b) => a.name.localeCompare(b.name));
+  if (release.tagName !== tag || release.brokenAssets?.size) throw Error(`Incomplete release: ${tag}`);
 
   const contentAddressed = [];
   const seenKeys = new Set();
@@ -549,16 +495,21 @@ export async function collectGitHubReleasePlan({
   await fs.mkdir(metaDir, {recursive: true});
 
   const tauriManifestAsset = release.assets.get('tauri-latest.json');
-  if (tauriManifestAsset && (!tauriManifestAsset.state || tauriManifestAsset.state === 'uploaded')) {
+  // Electron stable predates Tauri. A missing native feed must never trigger pruning.
+  if (!tauriManifestAsset && tag !== 'v2026.11.0') throw Error(`Missing native feed for ${tag}`);
+  if (tauriManifestAsset) {
     const manifestFile = path.join(metaDir, 'tauri-latest.json');
     await github.downloadAsset(release.tagName, 'tauri-latest.json', manifestFile);
     const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
-    for (const [target, asset] of Object.entries(manifest.platforms || {})) {
-      if (!asset?.url || !asset?.signature) continue;
+    if (`v${manifest.version}` !== tag || !Object.keys(manifest.platforms || {}).length) {
+      throw Error(`Invalid native feed for ${tag}`);
+    }
+    for (const [target, asset] of Object.entries(manifest.platforms)) {
+      if (!asset?.url || !asset?.signature) throw Error(`Invalid updater entry: ${tag}/${target}`);
       const key = mirrorObjectKey(asset.url, sha256Hex(asset.signature));
       const filename = decodeURIComponent(new URL(asset.url).pathname.split('/').at(-1));
       const ghAsset = release.assets.get(filename);
-      if (!ghAsset) continue;
+      if (!ghAsset || ghAsset.url !== asset.url || !ghAsset.digest) throw Error(`Missing updater file: ${tag}/${filename}`);
       if (!seenKeys.has(key)) {
         seenKeys.add(key);
         contentAddressed.push({
@@ -566,7 +517,6 @@ export async function collectGitHubReleasePlan({
           key,
           kind: 'desktop-updater',
           category: 'release',
-          priority: 'release',
           localFile: null,
           origin: asset.url,
           expectedSha256: ghAsset.digest ?? null,
@@ -584,10 +534,13 @@ export async function collectGitHubReleasePlan({
     const runtimeFile = path.join(metaDir, asset.name);
     await github.downloadAsset(release.tagName, asset.name, runtimeFile);
     const runtime = JSON.parse(await fs.readFile(runtimeFile, 'utf8'));
-    if (!runtime?.archive?.url || !isValidSha256(runtime?.archive?.sha256)) continue;
+    if (!runtime?.archive?.url || !isValidSha256(runtime?.archive?.sha256)) throw Error('Invalid Agent archive metadata');
     const key = mirrorObjectKey(runtime.archive.url, runtime.archive.sha256);
     const filename = decodeURIComponent(new URL(runtime.archive.url).pathname.split('/').at(-1));
     const ghAsset = release.assets.get(filename);
+    if (!ghAsset || ghAsset.url !== runtime.archive.url || ghAsset.digest !== runtime.archive.sha256) {
+      throw Error(`Invalid Agent archive: ${tag}/${filename}`);
+    }
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
       contentAddressed.push({
@@ -595,7 +548,6 @@ export async function collectGitHubReleasePlan({
         key,
         kind: 'agent-runtime',
         category: 'release',
-        priority: 'required',
         localFile: null,
         origin: runtime.archive.url,
         expectedSha256: runtime.archive.sha256,
@@ -606,15 +558,40 @@ export async function collectGitHubReleasePlan({
     }
   }
 
+  if (tauriManifestAsset && !contentAddressed.some(item => item.kind === 'agent-runtime')) {
+    throw Error(`Missing Agent archives for ${tag}`);
+  }
+  return {tag, contentAddressed};
+}
+
+async function currentTags(github) {
+  const stable = await github.getLatestStableTag();
+  const beta = await github.getLatestBetaTag();
+  if (!/^v\d+\.\d+\.\d+$/.test(stable) || !/^v\d+\.\d+\.\d+-beta\.\d+$/.test(beta)) {
+    throw Error('Could not identify both current desktop release channels');
+  }
+  return [stable, beta];
+}
+
+// Never enumerate or prune the bucket root, original release assets or custom files.
+// Only retire names produced by the desktop publisher or superseded catalog entries.
+export function obsoleteDownloads({items, r2Inventory, ghInventory}) {
+  const catalog = items.filter(item => item.category !== 'release');
+  const shared = new Set(catalog.map(item => item.key));
+  const all = new Set(items.map(item => item.key));
+  const filename = key => /^(?:origin-)?[a-f0-9]{64}-([a-zA-Z0-9_.+-]+)$/.exec(key)?.[1];
+  const names = new Set(catalog.map(item => filename(item.key)));
+  const managed = key => {
+    const name = filename(key);
+    if (!name) return false;
+    return names.has(name) ||
+      /^OBS-Studio-\d+\.\d+\.\d+-Windows-(?:x64|arm64)\.zip$/.test(name) ||
+      /^gsm-agent-runtime-(?:darwin|linux|win32)-(?:x64|arm64)-[a-f0-9]{64}\.zip$/.test(name) ||
+      /^(?:GameSentenceMiner|GSM)[_-](?:Setup-)?\d+\.\d+\.\d+(?:-beta\.\d+)?(?:\.exe|\.AppImage|_amd64\.deb|-(?:arm64|x64)\.app\.tar\.gz)$/.test(name);
+  };
   return {
-    source: 'github-release',
-    tag: release.tagName,
-    version: release.tagName.replace(/^v/i, ''),
-    isStable,
-    isPrerelease: Boolean(release.isPrerelease),
-    forceOverwrite,
-    releaseFiles,
-    contentAddressed,
+    r2: [...r2Inventory.keys()].filter(key => managed(key) && !all.has(key)),
+    github: [...ghInventory.keys()].filter(key => managed(key) && !shared.has(key)),
   };
 }
 
@@ -795,6 +772,10 @@ export async function createR2Backend({
       await fs.mkdir(path.dirname(destFile), {recursive: true});
       rclone(['copyto', `${bucketRemote}/${remotePath}`, destFile]);
     },
+    async deleteDownload(key) {
+      if (!isSafeAssetName(key)) throw Error('Unsafe download key');
+      rclone(['deletefile', `${bucketRemote}/${R2_DOWNLOADS_SUBPATH}/${key}`]);
+    },
     async uploadObject(localFile, remotePath, {immutable = true} = {}) {
       const target = `${bucketRemote}/${remotePath}`;
       const args = ['copyto', localFile, target, '--checksum', '--s3-no-head'];
@@ -948,26 +929,10 @@ export function createGitHubBackend({
       if (!raw) return null;
       return JSON.parse(raw)?.tag_name ?? null;
     },
-    async listReleases({limit = 10, includePrereleases = true} = {}) {
-      const releases = [];
-      for (let page = 1; page <= 20 && releases.length < limit; page += 1) {
-        const raw = gh(['api', `repos/${repository}/releases?per_page=100&page=${page}`]);
-        const items = JSON.parse(raw || '[]');
-        if (!Array.isArray(items) || items.length === 0) break;
-        for (const item of items) {
-          if (item.draft) continue;
-          if (item.tag_name === assetsTag) continue;
-          if (item.prerelease && !includePrereleases) continue;
-          releases.push({
-            tagName: item.tag_name,
-            isDraft: false,
-            isPrerelease: Boolean(item.prerelease),
-          });
-          if (releases.length >= limit) break;
-        }
-        if (items.length < 100) break;
-      }
-      return releases;
+    async getLatestBetaTag() {
+      const raw = gh(['api', `repos/${repository}/releases?per_page=100`]);
+      const betas = JSON.parse(raw).filter(r => !r.draft && r.prerelease && /^v\d+\.\d+\.\d+-beta\.\d+$/.test(r.tag_name));
+      return betas.sort((a, b) => b.published_at.localeCompare(a.published_at))[0]?.tag_name;
     },
     async downloadAsset(tag, name, destFile) {
       await fs.mkdir(path.dirname(destFile), {recursive: true});
@@ -1034,7 +999,6 @@ function mergeDesiredItems(items) {
     }
     byKey.set(item.key, {
       ...existing,
-      priority: existing.priority === 'required' || item.priority === 'required' ? 'required' : existing.priority,
       localFile: existing.localFile || item.localFile,
       origin: existing.origin || item.origin,
       expectedSha256: existing.expectedSha256 || item.expectedSha256,
@@ -1056,14 +1020,11 @@ export async function runMirrorSync({
   categories,
   explicitAssets = [],
   releaseDirs = [],
-  syncReleaseTags = [],
-  syncRecentReleases = 0,
+  syncCurrent = false,
+  expectedCurrentTag,
   syncObs = false,
-  includePrereleases = true,
-  reconcile = true,
+  prune = false,
   verifyHashes = false,
-  forceReleaseOverwrite = false,
-  downloadsOnly = false,
   r2 = null,
   github = null,
   fetchFn = fetch,
@@ -1072,6 +1033,10 @@ export async function runMirrorSync({
   logger = console,
 } = {}) {
   const effectiveDryRun = Boolean(dryRun || !publish);
+  if (prune && !(requireBoth && syncCurrent && syncObs && includeShared && includeExternal &&
+      !categories?.length && !releaseDirs.length && !explicitAssets.length)) {
+    throw Error('Pruning requires both mirrors, the full catalog, --sync-current and --sync-obs');
+  }
 
   if (requireBoth && (!r2 || !github)) {
     const missing = [!r2 && 'Cloudflare R2 (R2_STORAGE)', !github && 'GitHub (GH_TOKEN / gh auth)']
@@ -1091,20 +1056,11 @@ export async function runMirrorSync({
       uploadedR2: [],
       uploadedGitHub: [],
       verifiedHashes: [],
-      skippedGitHubCap: [],
-      skippedGitHubOversized: [],
       plannedR2: [],
       plannedGitHub: [],
     },
-    reconciled: {
-      r2ToGitHub: [],
-      gitHubToR2: [],
-      verifiedPairs: [],
-      skippedGitHubCap: [],
-      skippedGitHubOversized: [],
-    },
+    obsolete: {r2: [], github: []},
     releases: [],
-    warnings: [],
   };
 
   try {
@@ -1139,7 +1095,6 @@ export async function runMirrorSync({
         key,
         kind: 'explicit',
         category: 'explicit',
-        priority: 'required',
         localFile: path.resolve(explicit.file),
         origin: explicit.origin,
         expectedSha256: expected,
@@ -1148,47 +1103,20 @@ export async function runMirrorSync({
       });
     }
 
-    // 2. Collect local --release-dir plans.
-    const releasePlans = [];
+    // Local release payloads can be staged on R2 before GitHub publication.
+    // Only the public channel heads can authorize retirement of old payloads.
     for (const dirSpec of releaseDirs) {
-      const plan = await collectReleaseDirPlan(dirSpec.directory, {
-        releaseTag: dirSpec.releaseTag,
-        isStable: dirSpec.isStable,
-        forceOverwrite: forceReleaseOverwrite || Boolean(dirSpec.forceOverwrite),
-      });
-      releasePlans.push(plan);
+      const plan = await collectReleaseDirPlan(dirSpec.directory, dirSpec);
       desired.push(...plan.contentAddressed);
     }
-
-    // 3. Collect existing GitHub releases to sync (--sync-release / --sync-releases).
-    const requestedTags = new Set(syncReleaseTags.filter(Boolean));
-    if (syncRecentReleases > 0) {
-      if (!github) {
-        throw Error('--sync-releases requires GitHub access');
+    if (syncCurrent) {
+      if (!github || !r2) throw Error('--sync-current requires GitHub and R2');
+      report.releases = await currentTags(github);
+      if (expectedCurrentTag && !report.releases.includes(expectedCurrentTag)) {
+        throw Error(`Release ${expectedCurrentTag} is not yet current. Leaving existing downloads in place.`);
       }
-      const recent = await github.listReleases({
-        limit: syncRecentReleases,
-        includePrereleases,
-      });
-      for (const rel of recent) {
-        requestedTags.add(rel.tagName);
-      }
-    }
-    if (requestedTags.size > 0) {
-      if (!github) {
-        throw Error('--sync-release requires GitHub access');
-      }
-      const latestStableTag = await github.getLatestStableTag();
-      for (const tag of requestedTags) {
-        if (tag === ASSETS_RELEASE_TAG) continue;
-        const plan = await collectGitHubReleasePlan({
-          tag,
-          github,
-          tmpDir,
-          latestStableTag,
-          forceOverwrite: forceReleaseOverwrite,
-        });
-        releasePlans.push(plan);
+      for (const tag of report.releases) {
+        const plan = await collectGitHubReleasePlan({tag, github, tmpDir});
         desired.push(...plan.contentAddressed);
       }
     }
@@ -1257,37 +1185,17 @@ export async function runMirrorSync({
           digest: entry.sha256,
           state: 'uploaded',
         });
-        if (entry.isReconcile) {
-          report.reconciled.r2ToGitHub.push(entry.key);
-        } else {
-          report.contentAddressed.uploadedGitHub.push(entry.key);
-        }
+        report.contentAddressed.uploadedGitHub.push(entry.key);
         if (entry.cleanup) {
           await fs.rm(entry.filePath, {force: true}).catch(() => {});
         }
       }
     }
 
-    async function queueGitHubUpload({key, filePath, bytes, sha256, priority, isReconcile = false}) {
-      if (bytes > maxGithubAssetBytes) {
-        const msg = `Skipping GitHub upload for ${key} (${bytes} bytes exceeds 2 GiB limit)`;
-        if (priority === 'required') {
-          throw Error(msg);
-        }
-        logger.warn(msg);
-        report.warnings.push(msg);
-        (isReconcile ? report.reconciled : report.contentAddressed).skippedGitHubOversized.push(key);
-        return false;
-      }
+    async function queueGitHubUpload({key, filePath, bytes, sha256}) {
+      if (bytes > maxGithubAssetBytes) throw Error(`GitHub upload too large for ${key} (${bytes} bytes)`);
       if (ghInventory.size + pendingGitHubUploads.length >= maxGithubAssets) {
-        const msg = `GitHub ${ASSETS_RELEASE_TAG} reached safety cap (${maxGithubAssets} assets); skipping ${key}`;
-        if (priority === 'required') {
-          throw Error(msg);
-        }
-        logger.warn(msg);
-        report.warnings.push(msg);
-        (isReconcile ? report.reconciled : report.contentAddressed).skippedGitHubCap.push(key);
-        return false;
+        throw Error(`GitHub ${ASSETS_RELEASE_TAG} reached its safety cap (${maxGithubAssets} assets)`);
       }
       const uploadCopy = path.join(stageDir, key);
       if (path.resolve(filePath) !== path.resolve(uploadCopy)) {
@@ -1298,7 +1206,6 @@ export async function runMirrorSync({
         filePath: uploadCopy,
         bytes,
         sha256,
-        isReconcile,
         cleanup: true,
       });
       pendingGitHubBytes += bytes;
@@ -1464,17 +1371,17 @@ export async function runMirrorSync({
       report.contentAddressed.verifiedHashes.push(item.key);
     }
 
-    // 5. Phase 1: Sync every desired content-addressed item to BOTH R2 and GitHub.
-    const desiredKeys = new Set(mergedDesired.map(item => item.key));
+    // GitHub already serves release payloads under their original version tags.
     for (const item of mergedDesired) {
       const r2Obj = r2 ? r2Inventory.get(item.key) : undefined;
-      const ghObj = github ? ghInventory.get(item.key) : undefined;
+      const mirrorToGitHub = github && item.category !== 'release';
+      const ghObj = mirrorToGitHub ? ghInventory.get(item.key) : undefined;
       const localStats = localMetadata.get(item.key) ?? null;
 
       await verifyExistingMirrorBytes(item, {r2Obj, ghObj, localStats});
 
       const needsR2 = Boolean(r2 && !r2Obj);
-      const needsGh = Boolean(github && !ghObj);
+      const needsGh = Boolean(mirrorToGitHub && !ghObj);
 
       if (!needsR2 && !needsGh) {
         if (!r2 && !github) {
@@ -1495,7 +1402,7 @@ export async function runMirrorSync({
           if (staged.tempCreated) await fs.rm(staged.filePath, {force: true});
           report.contentAddressed.verifiedHashes.push(item.key);
         }
-        if (needsGh && requireBoth && (item.priority === 'required' || releaseDirs.length || downloadsOnly)) {
+        if (needsGh && requireBoth) {
           if (ghInventory.size + report.contentAddressed.plannedGitHub.length >= maxGithubAssets) {
             throw Error(`GitHub ${ASSETS_RELEASE_TAG} would exceed its safety cap (${maxGithubAssets} assets) at ${item.key}`);
           }
@@ -1562,9 +1469,6 @@ export async function runMirrorSync({
             filePath: staged.filePath,
             bytes: staged.stats.bytes,
             sha256: staged.stats.sha256,
-            // A new release must have both download targets before going live.
-            // Backfills can still skip optional copies when the catalog is full.
-            priority: downloadsOnly && requireBoth ? 'required' : item.priority,
           });
         }
       } finally {
@@ -1574,237 +1478,20 @@ export async function runMirrorSync({
       }
     }
 
-    // 6. Phase 2: Bidirectional drift reconciliation between R2 downloads/v1 and GitHub gsm-assets-v1.
-    if (reconcile && r2 && github) {
-      const allRemoteKeys = new Set([...r2Inventory.keys(), ...ghInventory.keys()]);
-      for (const key of [...allRemoteKeys].sort()) {
-        if (desiredKeys.has(key)) continue;
-        const r2Obj = r2Inventory.get(key);
-        const ghObj = ghInventory.get(key);
-
-        if (r2Obj && ghObj) {
-          if (r2Obj.size !== ghObj.size) {
-            throw Error(
-              `Drift mismatch for ${key}: R2 has ${r2Obj.size} bytes, GitHub has ${ghObj.size} bytes`,
-            );
-          }
-          if (verifyHashes) {
-            const r2Tmp = path.join(stageDir, `reconcile-r2-${key}`);
-            const ghTmp = path.join(stageDir, `reconcile-gh-${key}`);
-            try {
-              await r2.downloadObject(`${R2_DOWNLOADS_SUBPATH}/${key}`, r2Tmp);
-              await github.downloadAsset(github.assetsTag || ASSETS_RELEASE_TAG, key, ghTmp);
-              const [r2Hash, ghHash] = await Promise.all([fileSha256(r2Tmp), fileSha256(ghTmp)]);
-              if (r2Hash !== ghHash) {
-                throw Error(
-                  `Drift SHA-256 mismatch for ${key}: R2=${r2Hash}, GitHub=${ghHash}`,
-                );
-              }
-              report.reconciled.verifiedPairs.push(key);
-            } finally {
-              await fs.rm(r2Tmp, {force: true}).catch(() => {});
-              await fs.rm(ghTmp, {force: true}).catch(() => {});
-            }
-          }
-          continue;
-        }
-
-        if (ghObj && !r2Obj) {
-          if (effectiveDryRun) {
-            report.reconciled.gitHubToR2.push(key);
-            continue;
-          }
-          const tmp = path.join(stageDir, `reconcile-from-gh-${key}`);
-          try {
-            await github.downloadAsset(github.assetsTag || ASSETS_RELEASE_TAG, key, tmp);
-            const stats = await fileStatsAndHash(tmp);
-            if (ghObj.digest && stats.sha256 !== ghObj.digest) {
-              throw Error(
-                `GitHub asset ${key} failed SHA-256 check during reconciliation: expected ${ghObj.digest}, got ${stats.sha256}`,
-              );
-            }
-            await r2.uploadObject(tmp, `${R2_DOWNLOADS_SUBPATH}/${key}`, {immutable: true});
-            r2Inventory.set(key, {name: key, size: stats.bytes});
-            report.reconciled.gitHubToR2.push(key);
-          } finally {
-            await fs.rm(tmp, {force: true}).catch(() => {});
-          }
-        } else if (r2Obj && !ghObj) {
-          if (r2Obj.size > maxGithubAssetBytes) {
-            const msg = `Skipping R2->GitHub reconcile for ${key} (${r2Obj.size} bytes exceeds 2 GiB limit)`;
-            logger.warn(msg);
-            report.warnings.push(msg);
-            report.reconciled.skippedGitHubOversized.push(key);
-            continue;
-          }
-          if (ghInventory.size + pendingGitHubUploads.length >= maxGithubAssets) {
-            const msg = `GitHub ${ASSETS_RELEASE_TAG} reached safety cap (${maxGithubAssets} assets); skipping R2->GitHub reconcile for ${key}`;
-            logger.warn(msg);
-            report.warnings.push(msg);
-            report.reconciled.skippedGitHubCap.push(key);
-            continue;
-          }
-          if (effectiveDryRun) {
-            report.reconciled.r2ToGitHub.push(key);
-            continue;
-          }
-          const tmp = path.join(stageDir, `reconcile-from-r2-${key}`);
-          try {
-            await r2.downloadObject(`${R2_DOWNLOADS_SUBPATH}/${key}`, tmp);
-            const stats = await fileStatsAndHash(tmp);
-            await queueGitHubUpload({
-              key,
-              filePath: tmp,
-              bytes: stats.bytes,
-              sha256: stats.sha256,
-              priority: 'release',
-              isReconcile: true,
-            });
-          } finally {
-            await fs.rm(tmp, {force: true}).catch(() => {});
-          }
-        }
-      }
-    }
-
     if (!effectiveDryRun && github) {
       await flushGitHubUploads();
-      await github.finalizeAssetsRelease();
+      if (ghRelease.isDraft) await github.finalizeAssetsRelease();
     }
 
-    // A cancelled draft may reuse its version with different signed bytes. Only
-    // the content-addressed objects can safely be staged before publication.
-    if (downloadsOnly) return report;
-
-    // 7. Phase 3: Mirror EVERY release artifact to R2 `releases/<tag>/` (+ `releases/latest/` for stable).
-    for (const plan of releasePlans) {
-      const releaseSummary = {
-        tag: plan.tag,
-        isStable: plan.isStable,
-        totalFiles: plan.releaseFiles.length,
-        uploadedVersioned: [],
-        uploadedLatest: [],
-        alreadySynced: [],
-        plannedVersioned: [],
-        plannedLatest: [],
-      };
-
-      const versionedPrefix = `${R2_RELEASES_SUBPATH}/${plan.tag}`;
-      const existingVersioned = r2 ? await r2.listObjects(versionedPrefix) : new Map();
-      const needsLatestUpload = Boolean(r2 && plan.isStable);
-      const existingLatest =
-        needsLatestUpload ? await r2.listObjects(`${R2_RELEASES_SUBPATH}/latest`) : new Map();
-
-      // Publish the feeds only once all of their referenced files are available.
-      for (const file of plan.releaseFiles.toSorted((a, b) => Number(a.mutable) - Number(b.mutable))) {
-        const remoteVersioned = existingVersioned.get(file.name);
-        const localSize =
-          file.localFile && (await fileExists(file.localFile))
-            ? (await fs.stat(file.localFile)).size
-            : file.size ?? null;
-
-        let needsVersionedUpload = false;
-        if (r2) {
-          if (!remoteVersioned) {
-            needsVersionedUpload = true;
-          } else if (file.mutable || plan.forceOverwrite) {
-            needsVersionedUpload = true;
-          } else if (localSize !== null && remoteVersioned.size !== localSize) {
-            throw Error(
-              `R2 release asset size mismatch for ${plan.tag}/${file.name}: R2 has ${remoteVersioned.size} bytes, source has ${localSize} bytes`,
-            );
-          }
+    if (prune) {
+      report.obsolete = obsoleteDownloads({items: mergedDesired, r2Inventory, ghInventory});
+      if (!effectiveDryRun) {
+        if ((await currentTags(github)).join() !== report.releases.join()) {
+          throw Error('Release channels changed during sync. Rerun before pruning.');
         }
-
-        if (!needsVersionedUpload && !needsLatestUpload) {
-          releaseSummary.alreadySynced.push(file.name);
-          continue;
-        }
-
-        if (effectiveDryRun) {
-          if (needsVersionedUpload) releaseSummary.plannedVersioned.push(file.name);
-          if (needsLatestUpload) releaseSummary.plannedLatest.push(file.name);
-          continue;
-        }
-
-        // Stage release file if it isn't already on local disk.
-        let filePath = file.localFile;
-        let tempFile = null;
-        try {
-          if (!filePath) {
-            tempFile = path.join(stageDir, `rel-${plan.tag}-${file.name}`);
-            if (github) {
-              await github.downloadAsset(plan.tag, file.name, tempFile);
-            } else if (file.url) {
-              await fetchToFile(file.url, tempFile, {fetchFn});
-            } else {
-              throw Error(`Cannot source release file ${plan.tag}/${file.name}`);
-            }
-            filePath = tempFile;
-          }
-
-          // For mutable release metadata already on R2, skip upload if bytes are identical!
-          let shouldUploadVersioned = needsVersionedUpload;
-          if (shouldUploadVersioned && remoteVersioned && file.mutable) {
-            const existingTmp = path.join(stageDir, `rel-check-${plan.tag}-${file.name}`);
-            try {
-              await r2.downloadObject(`${versionedPrefix}/${file.name}`, existingTmp);
-              const [existingHash, nextHash] = await Promise.all([
-                fileSha256(existingTmp),
-                fileSha256(filePath),
-              ]);
-              if (existingHash === nextHash) {
-                shouldUploadVersioned = false;
-              }
-            } finally {
-              await fs.rm(existingTmp, {force: true}).catch(() => {});
-            }
-          }
-
-          if (shouldUploadVersioned) {
-            await r2.uploadObject(filePath, `${versionedPrefix}/${file.name}`, {
-              immutable: !file.mutable && !plan.forceOverwrite,
-            });
-            releaseSummary.uploadedVersioned.push(file.name);
-          } else if (r2 && !needsLatestUpload) {
-            releaseSummary.alreadySynced.push(file.name);
-          }
-
-          if (needsLatestUpload) {
-            const remoteLatest = existingLatest.get(file.name);
-            let shouldUploadLatest = true;
-            if (remoteLatest && (await fs.stat(filePath)).size === remoteLatest.size) {
-              const latestTmp = path.join(stageDir, `rel-latest-check-${file.name}`);
-              try {
-                await r2.downloadObject(`${R2_RELEASES_SUBPATH}/latest/${file.name}`, latestTmp);
-                const [existingHash, nextHash] = await Promise.all([
-                  fileSha256(latestTmp),
-                  fileSha256(filePath),
-                ]);
-                if (existingHash === nextHash) {
-                  shouldUploadLatest = false;
-                }
-              } finally {
-                await fs.rm(latestTmp, {force: true}).catch(() => {});
-              }
-            }
-            if (shouldUploadLatest) {
-              await r2.uploadObject(filePath, `${R2_RELEASES_SUBPATH}/latest/${file.name}`, {
-                immutable: false,
-              });
-              releaseSummary.uploadedLatest.push(file.name);
-            } else if (!shouldUploadVersioned) {
-              releaseSummary.alreadySynced.push(file.name);
-            }
-          }
-        } finally {
-          if (tempFile) {
-            await fs.rm(tempFile, {force: true}).catch(() => {});
-          }
-        }
+        for (const key of report.obsolete.github) await github.deleteAsset(ghInventory.get(key).id);
+        for (const key of report.obsolete.r2) await r2.deleteDownload(key);
       }
-
-      report.releases.push(releaseSummary);
     }
 
     return report;
@@ -1834,23 +1521,12 @@ export function formatSummaryMarkdown(report) {
   if (report.contentAddressed.verifiedHashes.length) {
     lines.push(`- **Deep hash verifications**: ${report.contentAddressed.verifiedHashes.length}`);
   }
-  lines.push(
-    `- **Drift reconciliation**: GitHub->R2=${report.reconciled.gitHubToR2.length}, R2->GitHub=${report.reconciled.r2ToGitHub.length}, verified pairs=${report.reconciled.verifiedPairs.length}`,
-  );
-  if (report.releases.length) {
-    lines.push('', '### Release Mirrors (R2 `releases/<tag>/`)');
-    for (const rel of report.releases) {
-      const detail =
-        report.mode === 'dry-run'
-          ? `planned versioned=${rel.plannedVersioned.length}, planned latest=${rel.plannedLatest.length}`
-          : `uploaded versioned=${rel.uploadedVersioned.length}, uploaded latest=${rel.uploadedLatest.length}, unchanged=${rel.alreadySynced.length}`;
-      lines.push(`- \`${rel.tag}\` (${rel.isStable ? 'stable' : 'prerelease'}, ${rel.totalFiles} assets): ${detail}`);
-    }
-  }
-  if (report.warnings.length) {
-    lines.push('', '### Warnings');
-    for (const warning of report.warnings) {
-      lines.push(`- ${warning}`);
+  if (report.releases.length) lines.push(`- **R2 updater and Agent channels**: ${report.releases.join(', ')}`);
+  const {r2, github} = report.obsolete;
+  if (r2.length || github.length) {
+    lines.push(`- **${report.mode === 'dry-run' ? 'Would retire' : 'Retired'}**: R2=${r2.length}, GitHub=${github.length}`);
+    for (const [target, keys] of Object.entries(report.obsolete)) {
+      for (const key of keys) lines.push(`  - ${target}: \`${key}\``);
     }
   }
   return `${lines.join('\n')}\n`;

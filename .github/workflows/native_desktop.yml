@@ -535,7 +535,7 @@ jobs:
           node scripts/render-release-body.mjs --mode "$mode" --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" > dist/native-release/release-notes.md
           node scripts/export-changelog-release-asset.mjs --version "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --out "dist/native-release/changelog-v${RELEASE_VERSION}.json"
       - uses: ./.github/actions/setup-rclone
-      - name: Stage verified runtime and updater downloads on both mirrors
+      - name: Stage shared assets on both mirrors and release downloads on R2
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -543,7 +543,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           node scripts/publish-download-assets.mjs \
-            --publish --require-both --downloads-only --reconcile \
+            --publish --require-both \
             --release-dir dist/native-release \
             --release-tag "v${RELEASE_VERSION}"
       - name: Publish only after every selected platform succeeds
@@ -553,30 +553,20 @@ jobs:
           GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           GSM_RELEASE_PRERELEASE: ${{ inputs.prerelease }}
           GSM_RELEASE_FORCE: ${{ inputs.force_rebuild }}
-      - name: Mirror published files and advance the stable R2 feed
+      - &sync-current-downloads
+        name: Retain only current updater and Agent downloads on R2
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           R2_STORAGE: ${{ secrets.R2_STORAGE }}
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
-          PRERELEASE: ${{ inputs.prerelease }}
-          FORCE_REBUILD: ${{ inputs.force_rebuild }}
         run: |
-          extra=(--prerelease)
-          if [[ "$PRERELEASE" != true ]]; then
-            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-            if [[ "$latest" != "v$RELEASE_VERSION" ]]; then
-              echo "::error::GitHub latest is $latest. Leaving R2 latest unchanged."
-              exit 1
-            fi
-            extra=(--stable)
-          fi
-          if [[ "$FORCE_REBUILD" = true ]]; then
-            extra+=(--force-release-overwrite)
+          extra=()
+          if [[ "$GITHUB_REF" == refs/heads/main && "$(git rev-parse HEAD)" == "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" ]]; then
+            extra+=(--prune)
           fi
           node scripts/publish-download-assets.mjs \
-            --publish --require-both --skip-shared --skip-external --no-reconcile \
-            --release-dir dist/native-release --release-tag "v${RELEASE_VERSION}" "${extra[@]}"
+            --publish --require-both --sync-obs --sync-current --release-tag "v$RELEASE_VERSION" "${extra[@]}"
       - name: Mark release published
         id: done
         shell: bash
@@ -621,7 +611,7 @@ jobs:
           # Check this release's catalog and downloads, leaving historical
           # reconciliation to the dedicated scheduled workflow.
           node scripts/publish-download-assets.mjs \
-            --dry-run --require-both --verify-hashes --no-reconcile --stable \
+            --dry-run --require-both --verify-hashes \
             --release-dir dist/native-release --release-tag "v${RELEASE_VERSION}"
       - name: Save trial feeds, release notes and changelog
         uses: actions/upload-artifact@v7
@@ -666,25 +656,13 @@ jobs:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           node scripts/publish-download-assets.mjs \
-            --publish --require-both --downloads-only \
+            --publish --require-both \
             --release-dir dist/native-release \
-            --release-tag "v${RELEASE_VERSION}" \
-            --prerelease \
-            --reconcile
+            --release-tag "v${RELEASE_VERSION}"
       - name: Attach verified platform assets and update manifests
         run: node scripts/attach-native-platform.mjs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           GSM_ATTACH_PLATFORM: ${{ inputs.platform }}
-      - name: Mirror attached files and updated release manifests to R2
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          R2_STORAGE: ${{ secrets.R2_STORAGE }}
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          node scripts/publish-download-assets.mjs \
-            --publish --require-both \
-            --sync-release "v${RELEASE_VERSION}" \
-            --skip-shared --skip-external --no-reconcile
+      - *sync-current-downloads

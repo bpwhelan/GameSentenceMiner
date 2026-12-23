@@ -183,7 +183,7 @@ describe('download mirror manifest and drift contract', () => {
     const entries = await loadAllManifestEntries(root);
     const registeredSources = new Set(entries.map(e => e.sourceFile));
     // Files that either implement the download helper itself or download dynamic/per-release URLs
-    // (where per-release artifacts are mirrored by --release-dir / --sync-release and /latest/ or API zipballs are dynamic).
+    // (where per-release artifacts are mirrored by --release-dir / --sync-current and /latest/ or API zipballs are dynamic).
     const accountedDynamicOrWrapperFiles = new Set([
       'native/gsm-downloads/src/lib.rs',
       'native/gsm-packages/src/lib.rs',
@@ -231,10 +231,9 @@ describe('download mirror manifest and drift contract', () => {
     expect(mirrorWf.on.schedule[0].cron).toBeTruthy();
 
     const inputs = mirrorWf.on.workflow_dispatch.inputs;
-    expect(inputs.sync_release_tag).toBeDefined();
-    expect(inputs.sync_external_assets.default).toBe(true);
-    expect(inputs.reconcile_mirrors.default).toBe(true);
-    expect(inputs.dry_run.default).toBe(false);
+    expect(inputs.sync_release_tag).toBeUndefined();
+    expect(inputs.release_limit).toBeUndefined();
+    expect(inputs.dry_run.default).toBe(true);
 
     expect(mirrorWf.permissions.contents).toBe('write');
     expect(mirrorWf.concurrency['cancel-in-progress']).toBe(false);
@@ -246,7 +245,9 @@ describe('download mirror manifest and drift contract', () => {
     expect(mirrorRun).toContain('--require-both');
     expect(mirrorRun).toContain('scripts/publish-download-assets.mjs');
     expect(mirrorRun).toContain('--verify-hashes');
-    expect(mirrorRun).toContain('--sync-release');
+    expect(mirrorRun).toContain('--sync-current');
+    expect(mirrorRun).toContain('--prune');
+    expect(mirrorRun).not.toContain('--sync-release');
     expect(mirrorRun).toContain('--sync-obs');
 
     const nativeWf = load(read('.github/workflows/native_desktop.yml'));
@@ -264,12 +265,11 @@ describe('download mirror manifest and drift contract', () => {
     expect(mirrorIdx).toBeGreaterThan(changelogIdx);
     expect(publishIdx).toBeGreaterThan(mirrorIdx);
     expect(publishSteps[mirrorIdx].run).toContain('--release-tag');
-    expect(publishSteps[mirrorIdx].run).toContain('--reconcile');
-    expect(publishSteps[mirrorIdx].run).toContain('--downloads-only');
-    const promoteIdx = publishSteps.findIndex(s => s.run?.includes('releases/latest'));
-    expect(promoteIdx).toBeGreaterThan(publishIdx);
-    expect(publishSteps[promoteIdx].run).toContain('--stable');
-    expect(publishSteps[promoteIdx].run).not.toContain('--downloads-only');
+    expect(publishSteps[mirrorIdx].run).not.toContain('--prune');
+    const pruneIdx = publishSteps.findIndex(s => s.run?.includes('--prune'));
+    expect(pruneIdx).toBeGreaterThan(publishIdx);
+    expect(publishSteps[pruneIdx].run).toContain('--sync-current');
+    expect(publishSteps[pruneIdx].run).toContain('--sync-obs');
 
     const attachSteps = nativeWf.jobs.attach.steps as Array<{run?: string}>;
     const preMirrorIdx = attachSteps.findIndex(s => s.run?.includes('publish-download-assets.mjs'));
@@ -278,6 +278,6 @@ describe('download mirror manifest and drift contract', () => {
     expect(preMirrorIdx).toBeGreaterThan(-1);
     expect(attachIdx).toBeGreaterThan(preMirrorIdx);
     expect(postMirrorIdx).toBeGreaterThan(attachIdx);
-    expect(attachSteps[postMirrorIdx].run).toContain('--sync-release');
+    expect(attachSteps[postMirrorIdx].run).toContain('--sync-current');
   });
 });
