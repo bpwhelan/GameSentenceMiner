@@ -87,9 +87,23 @@ pub(crate) fn game_process_id(app: &tauri::AppHandle, scene_id: Option<&str>, ex
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    if let Some(pid) = captured_game_pid(app, scene_id, exe) {
+        return Some(pid);
+    }
+    #[cfg(target_os = "macos")]
     let _ = (app, scene_id);
     crate::process_probe::find_primary_pid_by_exe(exe)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn captured_game_pid(app: &tauri::AppHandle, scene_id: Option<&str>, exe: &str) -> Option<u32> {
+    let session = app.try_state::<Obs>()?.game_session();
+    if scene_id.is_some_and(|id| session["scene_id"] != id) {
+        return None;
+    }
+    let (pid, path) = game_pause::captured_game(&session, text(&session, "scene"))?;
+    (crate::linux_wine::basename_lower(&path) == crate::linux_wine::basename_lower(exe)).then_some(pid)
 }
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
@@ -747,7 +761,7 @@ impl Obs {
     async fn start_selected_obs(&self, app: &tauri::AppHandle) -> Result<(), String> {
         if self.native_enabled() {return Ok(())}
         let paths = self.paths()?;
-        if paths.settings()?["open_obs"] == false {
+        if !paths.auto_launch()? {
             return Ok(());
         }
         if paths.managed()? && !paths.executable().is_file() {
@@ -1152,6 +1166,16 @@ impl Obs {
                 .filter(|s| !s.is_empty())?
                 .to_owned(),
         };
+        #[cfg(target_os = "linux")]
+        {
+            let session = self.game_session();
+            if session["scene_id"] == scene_id {
+                if let Some((_, path)) = game_pause::captured_game(&session, text(&session, "scene")) {
+                    let exe = path.rsplit(['/', '\\']).next()?.to_owned();
+                    return Some((scene_id, text(&session["window_info"], "title").into(), exe));
+                }
+            }
+        }
         {
             let state = self.0.state.lock().unwrap();
             if let Some((at, title, exe)) = state.capture_identities.get(&scene_id) {

@@ -43,20 +43,95 @@ fn pid(game: &Value) -> Option<u32> {
 
 #[cfg(target_os = "linux")]
 fn wine_exe(pid: u32) -> Option<String> {
-    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    wine_exe_at(pid, Path::new("/proc"))
+}
+
+#[cfg(target_os = "linux")]
+fn wine_exe_at(pid: u32, root: &Path) -> Option<String> {
+    use crate::linux_wine::{basename_lower, is_launcher_comm, read_proc_environ, resolve_wine_drive_path};
+    let process = root.join(pid.to_string());
+    let cmd = std::fs::read(process.join("cmdline")).ok()?;
     let mut args = cmd
         .split(|b| *b == 0)
         .filter_map(|arg| std::str::from_utf8(arg).ok())
         .map(|s| s.trim_matches('"'))
-        .filter(|s| s.to_ascii_lowercase().ends_with(".exe") && !s.starts_with('-'));
-    args.clone()
-        .find(|s| {
-            s.to_ascii_lowercase()
-                .replace('\\', "/")
-                .contains("/steamapps/common/")
-        })
-        .or_else(|| args.next())
-        .map(str::to_owned)
+        .filter(|s| !s.is_empty());
+    // Wine puts the guest in argv[0], sometimes preceded by its loader.
+    // Later arguments can name other executables (e.g. an installer).
+    let first = args.next()?;
+    let guest = match basename_lower(first).as_str() {
+        "wine" | "wine64" | "wine-preloader" | "wine64-preloader" => args.next()?,
+        _ => first,
+    };
+    let base = basename_lower(guest);
+    if !base.ends_with(".exe") || is_launcher_comm(&base) {
+        return None;
+    }
+    let env = read_proc_environ(pid, root).unwrap_or_default();
+    let prefix = env.get("WINEPREFIX").filter(|s| !s.is_empty()).cloned()
+        .or_else(|| env.get("STEAM_COMPAT_DATA_PATH").map(|base| format!("{base}/pfx")))
+        .unwrap_or_default();
+    let mut path = resolve_wine_drive_path(guest, &prefix);
+    if path.is_relative() && !guest.contains(':') {
+        if let Ok(cwd) = std::fs::read_link(process.join("cwd")) {
+            path = cwd.join(guest.replace('\\', "/"));
+        }
+    }
+    Some(path.canonicalize().unwrap_or(path).to_string_lossy().into_owned())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn wine_guest_paths_resolve_without_using_executable_arguments() {
+    let f = super::config::tests::Fixture::new();
+    let root = &f.0.base;
+    let process = root.join("42");
+    let game = root.join("pfx/drive_c/Games/日本語.exe");
+    std::fs::create_dir_all(&process).unwrap();
+    std::fs::create_dir_all(game.parent().unwrap()).unwrap();
+    std::fs::write(&game, []).unwrap();
+    std::fs::write(process.join("environ"), format!("STEAM_COMPAT_DATA_PATH={}", root.display())).unwrap();
+    let cmd = process.join("cmdline");
+    std::fs::write(&cmd, "wine64\0C:\\Games\\日本語.exe\0other.exe\0").unwrap();
+    assert_eq!(wine_exe_at(42, root).as_deref(), game.to_str());
+    std::fs::write(&cmd, "Z:\\home\\Test Game.exe\0").unwrap();
+    assert_eq!(wine_exe_at(42, root).as_deref(), Some("/home/Test Game.exe"));
+    std::fs::write(&cmd, "explorer.exe\0other.exe\0").unwrap();
+    assert_eq!(wine_exe_at(42, root), None);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn captured_game(session: &Value, scene: &str) -> Option<(u32, String)> {
+    if scene.is_empty() || session["scene"] != scene || session["remote_capture"] == true {
+        return None;
+    }
+    let pid = pid(session)?;
+    let image = process::image_path(pid)?;
+    if !session["process_path"].as_str().is_some_and(|p| process::same_path(&image, Path::new(p))) {
+        return None;
+    }
+    let path = wine_exe(pid).or_else(|| {
+        let path = image.to_str()?;
+        (!crate::linux_wine::is_launcher_comm(&crate::linux_wine::basename_lower(path)))
+            .then(|| path.to_owned())
+    })?;
+    Some((pid, path))
+}
+
+// Resolve on demand so a replacement share cannot leave an automatic path
+// saved as a manual override on the scene.
+pub(crate) fn game_exe_for_scene(app: &AppHandle, scene: &str) -> String {
+    let prefs = gsm_settings::preferences::Preferences::new(&crate::desktop_services::paths_for(app).active);
+    let configured = crate::settings_tools::get_game_exe_path_for_scene(&prefs, scene);
+    #[cfg(target_os = "linux")]
+    if configured.is_empty() {
+        if let Some(obs) = app.try_state::<Obs>() {
+            if let Some((_, path)) = captured_game(&obs.game_session(), scene) {
+                return path;
+            }
+        }
+    }
+    configured
 }
 
 fn executable(pid: u32) -> Option<String> {

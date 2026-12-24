@@ -120,6 +120,23 @@ impl Paths {
     pub fn settings(&self) -> Result<Value, String> {
         Ok(self.profile()?["obs"].clone())
     }
+    pub fn auto_launch(&self) -> Result<bool, String> {
+        let settings = self.settings()?;
+        if settings["open_obs"] == false {
+            return Ok(false);
+        }
+        // Linux installations may be managed entirely outside GSM (e.g. Flatpak).
+        // Keep errors for explicit commands, including a mistyped custom path.
+        #[cfg(target_os = "linux")]
+        {
+            let default = gsm_settings::paths::default_obs_executable(&self.base);
+            let configured = settings["obs_path"].as_str().unwrap_or("").trim();
+            if (configured.is_empty() || Path::new(configured) == default) && !default.is_file() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     pub fn launch_command(&self, fallback: bool) -> Result<(PathBuf, Vec<String>), String> {
         let config = self.settings()?;
         let default = gsm_settings::paths::default_obs_executable(&self.base);
@@ -405,6 +422,23 @@ pub(super) mod tests {
             let _ = fs::remove_dir_all(&self.0.base);
         }
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn missing_system_obs_is_optional_but_custom_paths_are_checked() {
+        let f = Fixture::new();
+        let default = gsm_settings::paths::default_obs_executable(&f.0.base);
+        for path in ["", default.to_str().unwrap(), "/missing/custom/obs"] {
+            write_json(&f.0.base.join("config.json"), &json!({
+                "configs":{"Default":{"obs":{"obs_path":path, "open_obs":true}}}
+            })).unwrap();
+            let custom = path == "/missing/custom/obs";
+            assert_eq!(f.0.auto_launch().unwrap(), custom || default.is_file());
+            if custom {
+                assert!(f.0.launch_command(false).is_err());
+            }
+        }
+    }
+
     #[test]
     fn current_profile_and_connection_are_native() {
         let fixture = Fixture::new();

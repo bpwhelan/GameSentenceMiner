@@ -235,6 +235,69 @@ describe("HomeTab", () => {
     expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({value: "window-1", sceneName: "Game window"}));
   });
 
+  it("requests the portal once on open, selects a single window and preserves the edited scene name", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "linux" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    const game = { title: "Game", value: "portal:window:17:41", targetKind: "window" };
+    let shared = [game];
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.native.preference") return { active: true };
+      if (channel === "obs.native.permission") return { granted: true, systemPickerRequired: true };
+      if (channel === "obs.native.preview") return { image: "data:image/png;base64,AAAA" };
+      if (channel === "obs.getWindows") return shared;
+      return fallback(channel);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const prompts = () => invokeMock.mock.calls.filter(([channel]) => channel === "obs.native.permission");
+    expect(prompts()).toHaveLength(0);
+    const dialog = await openAddGameDialog(container);
+    expect(prompts()).toEqual([["obs.native.permission", { replace: false }]]);
+    expect(dialog.textContent).not.toContain("Allow screen capture");
+    expect(dialog.querySelector('[aria-pressed="true"]')?.textContent).toContain("Game");
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.preview", game.value);
+    const input = dialog.querySelector<HTMLInputElement>("#home-scene-name-override")!;
+    expect(input.value).toBe("Game");
+    await act(async () => setElementValue(input, "Custom", "input"));
+    await advanceTimers(6000);
+    expect(input.value).toBe("Custom");
+    expect(prompts()).toHaveLength(1);
+    shared = [{ ...game, value: "portal:window:18" }, { ...game, value: "portal:window:19" }];
+    await act(async () => Array.from(dialog.querySelectorAll("button"))
+      .find(button => button.textContent === "Change shared windows")!.click());
+    expect(prompts()[1]).toEqual(["obs.native.permission", { replace: true }]);
+    expect(dialog.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(true);
+    await act(async () => dialog.querySelector<HTMLButtonElement>(".home-add-game-close")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.native.closePicker");
+  });
+
+  it("can replace a shared window on an existing native Linux game after a cancelled prompt", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "linux" } });
+    const fallback = invokeMock.getMockImplementation()!;
+    const scene = { id: "game", name: "My game" };
+    let requests = 0;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.native.preference") return { active: true };
+      if (channel === "obs.native.permission") return { granted: ++requests > 1, systemPickerRequired: true };
+      if (channel === "obs.getScenes") return [scene];
+      if (channel === "obs.getActiveScene") return scene;
+      if (channel === "obs.getSceneWindowKind") return "window";
+      if (channel === "obs.getWindows") return requests < 2 ? [] : [{ title: "New", value: "portal:window:23", targetKind: "window" }];
+      return fallback(channel);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const menu = await openGameMenu(container, scene.id);
+    await act(async () => Array.from(menu.querySelectorAll("button")).find(b => b.textContent === "Change window")!.click());
+    const dialog = container.querySelector<HTMLElement>("#home-new-capture")!;
+    await advanceTimers(6000);
+    expect(requests).toBe(1);
+    await act(async () => Array.from(dialog.querySelectorAll("button")).find(b => b.textContent === "Change shared windows")!.click());
+    await act(async () => dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.changeSceneWindow", expect.objectContaining({
+      sceneUuid: "game", value: "portal:window:23",
+    }));
+  });
+
   it("starts, saves and stops native capture from the Home status icons", async () => {
     const game = { id: "trails", name: "Trails" };
     const fallback = invokeMock.getMockImplementation()!;

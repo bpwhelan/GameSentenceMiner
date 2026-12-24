@@ -27,6 +27,7 @@ pub use linux_x11::gamescope_portal_now;
 mod linux_portal;
 #[cfg(target_os = "linux")]
 pub use linux_portal::PortalCapture;
+pub use linux_portal::{store_token as set_portal_restore_token, stored_token as portal_restore_token};
 pub use linux_portal::{set_portal_token_store, MemoryTokenStore, TokenStore, PICKER_TIMEOUT};
 // Gaming Mode: Gamescope's PipeWire node, per app. Ids and catalog rules compile
 // everywhere; the backend is Linux-only.

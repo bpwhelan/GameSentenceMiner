@@ -23,7 +23,7 @@ export function toObsTarget(source: CaptureWindow): ObsWindow | null {
 export async function loadCaptureTargets(options: { quick?: boolean; refresh?: boolean }): Promise<ObsWindow[]> {
   if (!nativePicker()) {
     const targets = await invokeIpc<ObsWindow[]>('obs.getWindows', options);
-    return targets.filter(target => target.targetKind !== 'window' || !shouldFilterWindow({ itemName: target.title, itemValue: target.value }));
+    return targets.filter(target => target.value.startsWith('portal:') || target.targetKind !== 'window' || !shouldFilterWindow({ itemName: target.title, itemValue: target.value }));
   }
   const [sources, devices] = await Promise.all([
     invokeIpc<CaptureWindow[]>('capture.listWindows'),
@@ -50,6 +50,12 @@ export async function loadCaptureTargets(options: { quick?: boolean; refresh?: b
 }
 
 export function loadCapturePreviews(targets: ObsWindow[]): Promise<{ value: string; imageData: string }[]> {
+  if (targets.some(target => target.value.startsWith('portal:'))) {
+    return Promise.all(targets.filter(target => target.value.startsWith('portal:window:')).map(async ({ value }) => {
+      const preview = await invokeIpc<{ image: string }>('obs.native.preview', value).catch(() => null);
+      return { value, imageData: preview?.image ?? '' };
+    }));
+  }
   if (!nativePicker()) return invokeIpc('obs.getWindowPreviews');
   return invokeIpc('capture.getWindowPreviews', targets.filter(target => target.captureSource)
     .map(target => ({ value: target.value, source: target.captureSource })));

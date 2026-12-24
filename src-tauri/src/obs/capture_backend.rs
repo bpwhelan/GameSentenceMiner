@@ -95,7 +95,7 @@ impl Obs {
             self.prepare_native(app, worker).await
         } else {
             self.start_selected_obs(app).await?;
-            if self.paths()?.settings()?["open_obs"] != false {
+            if self.paths()?.auto_launch()? {
                 self.ready(app).await?;
             }
             Ok(())

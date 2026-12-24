@@ -17,7 +17,7 @@
 //!
 //! **Portal flow** (`request_permission`, blocking, call it on a worker):
 //! `Screencast::new` → `create_session` → `select_sources(cursor hidden, monitor |
-//! window, single selection, restore token, persist until revoked)` → `start` (the
+//! window, multiple selection, restore token, persist until revoked)` → `start` (the
 //! picker; the compositor may skip it when the restore token is still valid) →
 //! `open_pipe_wire_remote`. The portal's new restore token is handed to the
 //! [`TokenStore`] (`set_portal_token_store`); tokens are single use, so a session that
@@ -101,7 +101,8 @@ pub fn set_portal_token_store(store: Box<dyn TokenStore>) {
     *TOKEN_STORE.lock().unwrap() = Some(store);
 }
 
-fn stored_token() -> Option<String> {
+/// Current single-use token for the owner of this capture worker.
+pub fn stored_token() -> Option<String> {
     let mut guard = TOKEN_STORE.lock().unwrap();
     guard
         .get_or_insert_with(|| Box::new(MemoryTokenStore::default()))
@@ -109,7 +110,8 @@ fn stored_token() -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-fn store_token(token: Option<&str>) {
+/// Seed a fresh worker before requesting the saved scene's share.
+pub fn store_token(token: Option<&str>) {
     let mut guard = TOKEN_STORE.lock().unwrap();
     guard
         .get_or_insert_with(|| Box::new(MemoryTokenStore::default()))
@@ -385,9 +387,99 @@ pub(crate) mod backend {
         order: PixelOrder,
     }
 
+    #[derive(Default)]
+    struct WindowHints {
+        title: Option<String>,
+        app_id: Option<String>,
+        kwin: bool,
+    }
+
+    impl WindowHints {
+        fn read(props: &spa::utils::dict::DictRef) -> Self {
+            let value = |key| props.get(key).map(str::trim).filter(|s| !s.is_empty());
+            // KWin names the producer after the window's desktop file. The
+            // producer PID and application.name belong to the compositor.
+            let app_id = ["media.name", "node.name"]
+                .into_iter()
+                .filter_map(value)
+                .find_map(|s| s.strip_prefix("kwin-screencast-"))
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim_end_matches(".desktop").to_owned());
+            Self {
+                title: value("window.title").or_else(|| value("window.name")).map(str::to_owned),
+                app_id,
+                kwin: value("media.name").is_some_and(|s| s.starts_with("kwin-screencast-")),
+            }
+        }
+
+        fn apply(&self, source: &mut Source, windows: &[Source], size: Option<(u32, u32)>) {
+            let mut matches = windows.iter().filter(|w| {
+                w.kind == "window"
+                    && (self.title.is_some() || self.app_id.is_some() || (self.kwin
+                        && size.zip(w.bounds).is_some_and(|((width, height), bounds)| {
+                            bounds.width == width as f64 && bounds.height == height as f64
+                        })))
+                    && self.title.as_ref().is_none_or(|title| title == &w.name)
+                    && self.app_id.as_ref().is_none_or(|app| {
+                        [w.app.as_deref(), w.window_class.as_deref()]
+                            .into_iter().flatten().any(|s| s.eq_ignore_ascii_case(app))
+                    })
+            });
+            if let (Some(window), None) = (matches.next(), matches.next()) {
+                // An anonymous KWin stream has only frame dimensions. Limit
+                // this fallback to a decorated Wine client whose class and
+                // running guest agree, never an arbitrary same-sized process.
+                if self.title.is_none() && self.app_id.is_none()
+                    && !window.app.as_ref().zip(window.window_class.as_ref()).is_some_and(|(app, class)| {
+                        app.to_ascii_lowercase().ends_with(".exe") && app.eq_ignore_ascii_case(class)
+                    }) {
+                    return;
+                }
+                source.name.clone_from(&window.name);
+                source.app.clone_from(&window.app);
+                source.window_class.clone_from(&window.window_class);
+                if let Some(pid) = crate::SourceId::parse(&window.id).and_then(|id| id.pid()) {
+                    source.id = crate::SourceId::window(crate::Platform::Portal,
+                        parse_stream_id(&source.id).unwrap(), pid).to_string();
+                }
+            } else if let Some(label) = self.title.as_ref().or(self.app_id.as_ref()) {
+                source.name.clone_from(label);
+            }
+        }
+    }
+
+    // KWin streams the entire decorated frame. X11 reports only the client
+    // area, even for minimized games that can still be shared via the portal.
+    fn window_candidates() -> Vec<Source> {
+        use x11rb::protocol::xproto::AtomEnum;
+        let Ok(desktop) = crate::x11::Desktop::connect() else { return Vec::new() };
+        desktop.clients().into_iter().filter_map(|window| {
+            let info = desktop.window_info(window)?;
+            if info.title.trim().is_empty() { return None; }
+            let bounds = desktop.property32(window, desktop.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL)
+                .filter(|v| v.len() >= 4 && v[2] > 0)
+                .map(|v| crate::Rect {
+                    x: 0.0, y: 0.0,
+                    width: f64::from(info.rect.width) + f64::from(v[0]) + f64::from(v[1]),
+                    height: f64::from(info.rect.height) + f64::from(v[2]) + f64::from(v[3]),
+                });
+            Some(Source {
+                id: crate::x11::window_source_id(window, info.pid).to_string(),
+                kind: "window",
+                name: info.title,
+                app: info.pid.and_then(crate::x11::process_name),
+                window_class: desktop.window_class(window),
+                bounds,
+                on_screen: None,
+            })
+        }).collect()
+    }
+
     /// What one stream's PipeWire callbacks share with captures.
     #[derive(Default)]
     struct Slot {
+        hints: Mutex<(Option<WindowHints>, Option<(u32, u32)>)>,
+        hints_ready: Condvar,
         raw: Mutex<Option<RawFrame>>,
         /// `raw` as RGBA, and the generation it was made from.
         converted: Mutex<Option<(u64, Arc<LatestFrame>)>>,
@@ -469,6 +561,7 @@ pub(crate) mod backend {
 
     /// One live portal session and its threads.
     struct Cast {
+        sources: Vec<Source>,
         streams: Vec<PortalStream>,
         slots: Vec<(u32, Arc<Slot>)>,
         shared: Arc<Shared>,
@@ -558,7 +651,7 @@ pub(crate) mod backend {
         let mut options = SelectSourcesOptions::default()
             .set_cursor_mode(CursorMode::Hidden)
             .set_sources(types)
-            .set_multiple(false);
+            .set_multiple(true);
         // Restore tokens and persistence arrived in ScreenCast v4.
         if version >= 4 {
             options = options
@@ -820,7 +913,6 @@ pub(crate) mod backend {
 
     struct StreamData {
         slot: Arc<Slot>,
-        shared: Arc<Shared>,
         format: Option<Negotiated>,
     }
 
@@ -854,6 +946,27 @@ pub(crate) mod backend {
             })
             .register();
 
+        // Only inspect the nodes returned by this portal grant. A registry
+        // announcement alone may omit the producer's media.name.
+        let registry = core.get_registry_rc().map_err(|e| e.to_string())?;
+        let weak = registry.downgrade();
+        let slots = nodes.to_vec();
+        let producers = std::cell::RefCell::new(Vec::new());
+        let _registry = registry.add_listener_local().global(move |global| {
+            if global.type_ != pw::types::ObjectType::Node { return; }
+            let Some((_, slot)) = slots.iter().find(|(id, _)| *id == global.id) else { return };
+            let Some(registry) = weak.upgrade() else { return };
+            let Ok(node) = registry.bind::<pw::node::Node, _>(global) else { return };
+            let slot = slot.clone();
+            let listener = node.add_listener_local().info(move |info| {
+                if let Some(props) = info.props() {
+                    slot.hints.lock().unwrap().0 = Some(WindowHints::read(props));
+                    slot.hints_ready.notify_all();
+                }
+            }).register();
+            producers.borrow_mut().push((node, listener));
+        }).register();
+
         let format = enum_format().ok_or("could not build the format request")?;
         let mut streams = Vec::new();
         for (node, slot) in nodes {
@@ -870,7 +983,6 @@ pub(crate) mod backend {
             let listener = stream
                 .add_local_listener_with_user_data(StreamData {
                     slot: slot.clone(),
-                    shared: shared.clone(),
                     format: None,
                 })
                 .state_changed(|_, data, old, new| {
@@ -879,7 +991,7 @@ pub(crate) mod backend {
                         || (matches!(new, S::Unconnected) && !matches!(old, S::Unconnected));
                     if gone {
                         data.slot.end();
-                        data.shared.closed.store(true, Ordering::SeqCst);
+                        // Other windows in the same grant can still be live.
                     }
                 })
                 .param_changed(|stream, data, id, param| {
@@ -904,6 +1016,10 @@ pub(crate) mod backend {
                             height: size.height,
                         })
                     });
+                    if let Some(format) = data.format {
+                        data.slot.hints.lock().unwrap().1 = Some((format.width, format.height));
+                        data.slot.hints_ready.notify_all();
+                    }
                     // The format is fixed: now say which buffers and metadata we take.
                     let (Some(buffers), Some(meta)) = (buffers_param(), crop_meta_param()) else {
                         return;
@@ -1025,6 +1141,7 @@ pub(crate) mod backend {
                 .map_err(native_error)?
         };
         let mut cast = Cast {
+            sources: started.streams.iter().map(PortalStream::source).collect(),
             streams: started.streams,
             slots,
             shared,
@@ -1034,6 +1151,33 @@ pub(crate) mod backend {
         match ready_rx.recv_timeout(PIPEWIRE_START_WAIT) {
             Ok(Ok(stop)) => {
                 cast.pw_stop = Some(stop);
+                // Resolve once per grant. Polling must not relabel a shared
+                // stream when another application opens a similar window.
+                let deadline = Instant::now() + FIRST_FRAME_WAIT;
+                let mut windows = None;
+                for (source, (_, slot)) in cast.sources.iter_mut().zip(&cast.slots) {
+                    if source.kind != "window" { continue; }
+                    let (mut metadata, _) = slot.hints_ready.wait_timeout_while(
+                        slot.hints.lock().unwrap(),
+                        deadline.saturating_duration_since(Instant::now()),
+                        |(h, size)| h.is_none() || size.is_none(),
+                    ).unwrap();
+                    let (hints, size) = std::mem::take(&mut *metadata);
+                    drop(metadata);
+                    if let Some(hints) = hints.filter(|h| h.title.is_some() || h.kwin || h.app_id.is_some()) {
+                        hints.apply(source, windows.get_or_insert_with(window_candidates), size);
+                    }
+                }
+                // Multiple anonymous streams still need distinct picker labels
+                // and saved match rules. Never use a node ID as a game name.
+                for i in (0..cast.sources.len()).rev() {
+                    let source = &cast.sources[i];
+                    let count = cast.sources[..=i].iter()
+                        .filter(|s| s.kind == source.kind && s.name == source.name).count();
+                    if count > 1 {
+                        cast.sources[i].name.push_str(&format!(" ({count})"));
+                    }
+                }
                 Ok(cast)
             }
             Ok(Err(message)) => {
@@ -1144,6 +1288,7 @@ pub(crate) mod backend {
                 return Err(stale_source());
             }
             let (stream, slot) = cast.slot(node).ok_or_else(stale_source)?;
+            if slot.ended.load(Ordering::SeqCst) { return Err(stale_source()); }
             Ok((stream.clone(), slot))
         }
 
@@ -1242,7 +1387,9 @@ pub(crate) mod backend {
             let guard = self.cast.lock().unwrap();
             Ok(match guard.as_ref() {
                 Some(cast) if cast.alive() => {
-                    cast.streams.iter().map(PortalStream::source).collect()
+                    cast.sources.iter().zip(&cast.slots)
+                        .filter(|(_, (_, slot))| !slot.ended.load(Ordering::SeqCst))
+                        .map(|(source, _)| source.clone()).collect()
                 }
                 _ => Vec::new(),
             })
@@ -1269,6 +1416,42 @@ pub(crate) mod backend {
     #[cfg(test)]
     mod freshness_tests {
         use super::*;
+        #[test]
+        fn portal_uses_only_a_unique_matching_client_for_the_guest_pid() {
+            let hints = WindowHints { app_id: Some("game.exe".into()), ..Default::default() };
+            let mut shared = PortalStream {
+                node_id: 57, kind: StreamKind::Window, position: None, size: None,
+            }.source();
+            let mut game = shared.clone();
+            game.id = "x11:window:123:42".into();
+            game.name = "日本語".into();
+            game.app = Some("Game.exe".into());
+            hints.apply(&mut shared, &[game.clone(), game.clone()], None);
+            assert_eq!(shared.name, "game.exe");
+            assert_eq!(shared.id, "portal:window:57");
+            assert!(shared.app.is_none());
+            hints.apply(&mut shared, &[game], None);
+            assert_eq!(shared.name, "日本語");
+            assert_eq!(shared.id, "portal:window:57:42");
+            assert_eq!(parse_stream_id(&shared.id), Some(57));
+        }
+
+        #[test]
+        #[ignore = "requires a decorated XWayland Wine game with a matching KWin stream"]
+        fn live_kwin_guest() {
+            let size = std::env::var("GSM_TEST_FRAME").unwrap();
+            let (w, h) = size.split_once('x').unwrap();
+            let mut shared = PortalStream {
+                node_id: 57, kind: StreamKind::Window, position: None, size: None,
+            }.source();
+            WindowHints { kwin: true, ..Default::default() }.apply(
+                &mut shared, &window_candidates(), Some((w.parse().unwrap(), h.parse().unwrap())),
+            );
+            assert_ne!(shared.name, "Shared window");
+            assert!(crate::SourceId::parse(&shared.id).unwrap().pid().is_some());
+            assert!(shared.app.is_some());
+        }
+
         #[test]
         fn cached_frame_before_suppression_is_never_returned() {
             let slot = Slot::default();

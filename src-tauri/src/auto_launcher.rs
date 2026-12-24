@@ -14,7 +14,7 @@ use crate::process_probe::{
 use crate::settings_tools::{
     find_scene_launch_profile, get_game_exe_path_for_scene, prepare_agent_scripts_dir,
     read_game_settings, read_scene_profiles, resolve_agent_scripts_dir,
-    set_game_exe_path_for_scene, SceneLaunchProfile,
+    SceneLaunchProfile,
 };
 use crate::texthook_coordinator::{self, TexthookCoordinator};
 use gsm_settings::preferences::Preferences;
@@ -681,14 +681,15 @@ async fn run_texthook_automation_step(
     };
     let window_title = window_title_for_pid(pid).unwrap_or_default();
 
-    // Persist discovered executable path cleanly for future restarts if missing
+    // Linux resolves the live guest instead of persisting a Wine loader or stale path.
+    #[cfg(not(target_os = "linux"))]
     if let Some(exe_path) = process_executable_path(pid) {
         let is_wine_launcher = exe_path
             .file_name()
             .and_then(|n| n.to_str())
             .is_some_and(|n| crate::linux_wine::is_launcher_comm(&n.to_ascii_lowercase()));
         if !is_wine_launcher && get_game_exe_path_for_scene(prefs, scene_name).is_empty() {
-            let _ = set_game_exe_path_for_scene(prefs, scene_name, &exe_path.to_string_lossy());
+            let _ = crate::settings_tools::set_game_exe_path_for_scene(prefs, scene_name, &exe_path.to_string_lossy());
         }
     }
 

@@ -11,6 +11,8 @@ import { ObsRuntimeProgress } from "./ObsUpdates";
 interface Preference { active: boolean; enabled: boolean }
 interface ReplayState {
   running: boolean;
+  requestingShare?: boolean;
+  needsShare?: boolean;
   seconds?: number;
   error?: string;
 }
@@ -118,6 +120,8 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
   }
 
   const running = state?.running === true;
+  const requesting = state?.requestingShare === true;
+  const retry = !running && !requesting && state?.needsShare === true;
   const toggleLabel = t(running ? "nativeReplay.stop" : "nativeReplay.start");
   const message = error || pollError || state?.error;
   return <section className="home-replay-status" aria-label={t("nativeReplay.title")}>
@@ -125,21 +129,24 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
       <span className="home-status-pill__dot" aria-hidden="true" />
       <span className="home-status-pill__copy">
         <span className="home-status-pill__label">{t("nativeReplay.title")}</span>
-        {state && <span className="home-status-pill__text">
-          {t(running ? "nativeReplay.buffered" : "nativeReplay.stopped", { seconds: Math.floor(state.seconds ?? 0) })}
-        </span>}
+        {retry ? <button type="button" className="home-text-btn" disabled={busy || !game}
+          onClick={() => void run("start")}>{t("nativeReplay.resumeShare")}</button> :
+          state && <span className="home-status-pill__text" role={requesting ? "status" : undefined}>
+            {requesting ? t("nativeReplay.requestingShare") :
+              t(running ? "nativeReplay.buffered" : "nativeReplay.stopped", { seconds: Math.floor(state.seconds ?? 0) })}
+          </span>}
       </span>
       <div className="home-replay-actions">
-        <button type="button" className="home-icon-btn" aria-label={toggleLabel} data-tip={toggleLabel}
-          disabled={busy || !state || (!running && !game)} onClick={() => void run(running ? "stop" : "start")}>
+        {!retry && <button type="button" className="home-icon-btn" aria-label={toggleLabel} data-tip={toggleLabel}
+          disabled={busy || requesting || !state || (!running && !game)} onClick={() => void run(running ? "stop" : "start")}>
           <WorkspaceIcon name={running ? "stop" : "play"} />
-        </button>
+        </button>}
         <button type="button" className="home-icon-btn" aria-label={t("nativeReplay.save")} data-tip={t("nativeReplay.save")}
           disabled={busy || !running} onClick={() => void run("save")}>
           <WorkspaceIcon name="save" />
         </button>
         <button type="button" className="home-icon-btn" aria-label={t("nativeReplay.preview")} data-tip={t("nativeReplay.preview")}
-          disabled={!game} aria-haspopup="dialog" onClick={() => setPreviewOpen(true)}>
+          disabled={!game || requesting || retry} aria-haspopup="dialog" onClick={() => setPreviewOpen(true)}>
           <WorkspaceIcon name="preview" />
         </button>
       </div>

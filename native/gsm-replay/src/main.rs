@@ -134,10 +134,28 @@ impl Service {
                     json!({"sources": sources, "capabilities": backend.capabilities(), "permission": backend.permission()}),
                 )
             }
+            // Private worker pipe only. Never attach the token to the permission
+            // response or catalog, which are also forwarded to the renderer.
+            "portal_token" => Ok(json!(kimochi_capture::portal_restore_token())),
             "permission" => {
                 let backend = lock(&self.backend);
+                let restore = params["restore_token"].as_str();
+                if backend.capabilities().system_picker_required && backend.permission() != "granted" {
+                    kimochi_capture::set_portal_restore_token(restore);
+                }
+                let mut granted = backend.request_permission();
+                #[cfg(target_os = "linux")]
+                if !granted && restore.is_some() && matches!(
+                    kimochi_capture::last_portal_pick_error().as_deref(),
+                    Some(reason) if !matches!(reason, "cancelled" | "The system picker timed out")
+                ) {
+                    // Some portals reject an expired token before showing their picker.
+                    kimochi_capture::set_portal_restore_token(None);
+                    granted = backend.request_permission();
+                }
                 Ok(
-                    json!({"granted": backend.request_permission(), "permission": backend.permission()}),
+                    json!({"granted": granted, "permission": backend.permission(),
+                        "systemPickerRequired": backend.capabilities().system_picker_required}),
                 )
             }
             "preview" => {

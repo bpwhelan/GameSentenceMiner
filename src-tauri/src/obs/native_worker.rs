@@ -67,16 +67,23 @@ impl Worker {
         tokio::spawn(async move {
             let mut pending: HashMap<u64, Reply> = HashMap::new();
             let mut id = 0u64;
+            let mut picker = None;
             loop {
                 tokio::select! {
                     request = requests.recv() => {
-                        let Some((method, params, reply)) = request else { break };
+                        let Some((method, params, reply)) = request else {
+                            // A discarded picker blocks on the desktop, so it can't
+                            // read EOF. Drop the child now to dismiss the old dialog.
+                            if picker.is_some() { return; }
+                            break;
+                        };
                         pending.retain(|_, reply| !reply.is_closed());
                         if pending.len() >= 32 {
                             let _ = reply.send(Err("Native capture is busy".into()));
                             continue;
                         }
                         id += 1;
+                        if method == "permission" { picker = Some(id); }
                         let line = format!("{}\n", json!({"id":id,"method":method,"params":params}));
                         if input.write_all(line.as_bytes()).await.is_err() { break; }
                         pending.insert(id, reply);
@@ -85,6 +92,7 @@ impl Worker {
                         let Ok(Some(line)) = line else { break };
                         let Ok(mut message) = serde_json::from_str::<Value>(&line) else { break };
                         let Some(id) = message["id"].as_u64() else { break };
+                        if picker == Some(id) { picker = None; }
                         // Consume the entire binary payload even if its caller timed out.
                         let result = if message.get("rgba").is_some() || message.get("gray8").is_some() {
                             let Ok(frame) = read_frame(output.get_mut(), &mut message).await else { break };

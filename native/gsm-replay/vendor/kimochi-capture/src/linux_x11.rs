@@ -650,6 +650,12 @@ pub mod desktop {
                 .unwrap_or_default()
         }
 
+        pub fn window_class(&self, window: Window) -> Option<String> {
+            let reply = self.property(window, self.atoms.WM_CLASS, AtomEnum::STRING, 1024)?;
+            let class = reply.value.split(|&b| b == 0).nth(1)?;
+            (!class.is_empty()).then(|| String::from_utf8_lossy(class).into_owned())
+        }
+
         /// `_NET_WM_PID`, when the client set it (most toolkits do; Wine does).
         pub fn pid(&self, window: Window) -> Option<u32> {
             self.property32(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)?
@@ -866,11 +872,7 @@ pub mod desktop {
                     kind: "window",
                     name: info.title.clone(),
                     app,
-                    window_class: self.property(window, self.atoms.WM_CLASS, AtomEnum::STRING, 1024)
-                        .and_then(|reply| {
-                            let class = reply.value.split(|&b| b == 0).nth(1)?;
-                            (!class.is_empty()).then(|| String::from_utf8_lossy(class).into_owned())
-                        }),
+                    window_class: self.window_class(window),
                     bounds: Some(info.rect.to_desktop(scale)),
                     on_screen: Some(true),
                 });

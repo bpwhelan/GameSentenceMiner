@@ -5,7 +5,8 @@ use crate::desktop_services::paths_for;
 use crate::desktop_state::emit_to_desktop_windows;
 use crate::native::dialog_open;
 use crate::process_probe::{pe_bitness, process_executable_path};
-use crate::settings_tools::{get_game_exe_path_for_scene, set_game_exe_path_for_scene};
+use crate::obs::game_pause::game_exe_for_scene;
+use crate::settings_tools::set_game_exe_path_for_scene;
 use gsm_settings::gsm_config::get_configured_target_language;
 use gsm_settings::preferences::Preferences;
 use gsm_settings::profiles::Profiles;
@@ -780,9 +781,7 @@ pub async fn start_session(
         };
         let configured_exe = active_scene_name
             .as_deref()
-            .map(|name| {
-                get_game_exe_path_for_scene(&Preferences::new(&paths.active), name)
-            })
+            .map(|name| game_exe_for_scene(app, name))
             .unwrap_or_default();
         let effective_exe_path = if !configured_exe.trim().is_empty()
             && exe_name.as_ref().is_none_or(|name| {
@@ -812,6 +811,9 @@ pub async fn start_session(
                 exe_name = Some(derived.to_owned());
             }
         }
+        let explicit_pid = explicit_pid.or_else(|| {
+            crate::obs::captured_game_pid(app, scene_id.as_deref(), &effective_exe_path)
+        });
         let target_for_wine = effective_exe_path.clone();
         let wine_launch = tokio::task::spawn_blocking(move || {
             crate::linux_wine::resolve_wine_launch(
@@ -1510,9 +1512,7 @@ async fn try_invoke_inner(
                 .map(str::to_owned);
             let configured_exe = active_scene_name
                 .as_deref()
-                .map(|name| {
-                    get_game_exe_path_for_scene(&Preferences::new(&paths_for(app).active), name)
-                })
+                .map(|name| game_exe_for_scene(app, name))
                 .unwrap_or_default();
             #[cfg(target_os = "linux")]
             let (pid, arch) = {
@@ -1538,12 +1538,13 @@ async fn try_invoke_inner(
                 if lookup_target.is_empty() {
                     (None, None)
                 } else {
+                    let captured_pid = crate::obs::captured_game_pid(app, scene_id.as_deref(), &lookup_target);
                     tokio::task::spawn_blocking(move || {
                         let ctx = crate::linux_wine::resolve_wine_launch(
                             &lookup_target,
                             Path::new("/proc"),
                             std::process::id(),
-                            None,
+                            captured_pid,
                         );
                         if ctx.linux_pid == 0 {
                             (None, None)
@@ -1784,9 +1785,7 @@ async fn try_invoke_inner(
         "texthook.getAllProfiles" => Profiles::new(&paths_for(app).active).list(),
         "texthook.getGameExePath" => {
             let scene_name = args.first().and_then(Value::as_str).unwrap_or("");
-            let path =
-                get_game_exe_path_for_scene(&Preferences::new(&paths_for(app).active), scene_name);
-            Ok(json!(path))
+            Ok(json!(game_exe_for_scene(app, scene_name)))
         }
         "texthook.setGameExePath" => {
             let obj = args.first().and_then(Value::as_object);

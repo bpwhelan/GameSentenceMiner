@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Settings {
-    automatic: bool,
+    pub(super) automatic: bool,
     disabled: bool,
     longplay: bool,
     enable_replay: bool,

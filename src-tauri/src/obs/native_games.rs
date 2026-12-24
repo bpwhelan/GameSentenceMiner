@@ -550,6 +550,25 @@ mod tests {
             .is_empty());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn replacing_a_portal_window_keeps_the_game_and_updates_its_match() {
+        let f = config::tests::Fixture::new();
+        std::fs::create_dir_all(f.0.obs().join("basic/scenes")).unwrap();
+        let mut collection = Collection::open(&f.0).unwrap();
+        let old = json!({"kind":"window","name":"Shared window","id":"portal:window:14"});
+        let new = json!({"kind":"window","name":"New title","app":"Game.exe","id":"portal:window:72:15"});
+        let plan = |source: &Value| inputs_for("My game", &json!({"value":source["id"]}), &rule(source)).unwrap();
+        let id = collection.put("My game", "game", &plan(&old), rule(&old)).unwrap();
+        collection.change_window(&id, &plan(&new), rule(&new)).unwrap();
+        let library = project(&collection.data);
+        let game = selected(&library).unwrap();
+        assert_eq!(game["name"], "My game");
+        assert_eq!(game["match"]["title"], "New title");
+        assert_eq!(game["match"]["app"], "Game.exe");
+        assert_eq!(resolve(game, &[old, new.clone()]), Some(&new));
+    }
+
     #[test]
     fn native_picker_requires_the_same_window_and_owner() {
         let sources = json!([{"id":"windows:window:0x000A:42"}]);

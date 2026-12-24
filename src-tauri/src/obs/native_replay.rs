@@ -1,3 +1,5 @@
+mod portal;
+
 use super::{
     config::Paths, native_games as games, native_worker::Worker, policy, session::SceneOutputProbe,
     text, Obs,
@@ -84,6 +86,10 @@ impl NativeRecordingParams {
 #[derive(Default)]
 struct Runtime {
     worker: Option<Worker>,
+    // Keep the live recorder and its restore token intact until the editor commits.
+    picker: Option<Worker>,
+    picker_revision: u64,
+    portal: portal::Portal,
     archives: tokio::task::JoinSet<()>,
     library: Option<Value>,
     collection_revision: Option<(PathBuf, Option<std::time::SystemTime>)>,
@@ -134,6 +140,11 @@ impl Runtime {
         self.status["running"] == true
     }
 
+    fn needs_share(&self) -> bool {
+        self.portal.system_picker && !self.running() && self.source.is_null()
+            && self.target()["match"].is_object() && self.target()["needs_selection"] != true
+    }
+
     fn clear_source(&mut self) {
         self.source = Value::Null;
         self.output = None;
@@ -149,6 +160,7 @@ impl Runtime {
             Some(source)
         } else if self.target()["match"].is_object() {
             let mut catalog = self.worker(app)?.call("sources", Value::Null).await?;
+            self.portal.system_picker = catalog["capabilities"]["system_picker_required"] == true;
             let sources = catalog["sources"]
                 .as_array_mut()
                 .ok_or("Missing native capture sources")?;
@@ -162,7 +174,7 @@ impl Runtime {
             sources
                 .iter()
                 .find(|s| self.running() && s["id"] == self.status["source_id"])
-                .or_else(|| games::resolve(self.target(), sources))
+                .or_else(|| self.portal.resolve(self.target(), sources))
                 .cloned()
         } else {
             None
@@ -172,6 +184,10 @@ impl Runtime {
             self.output_probe = SceneOutputProbe::default();
         }
         self.source = source;
+        if self.portal.system_picker && self.source.is_object() {
+            // A later close or revocation must not open another picker on a polling tick.
+            self.portal.suppress();
+        }
         self.output = if self.source.is_null()
             || (self.status["source_lost"] == true && self.source["id"] == self.status["source_id"])
         {
@@ -261,8 +277,16 @@ impl Runtime {
     fn worker(&mut self, app: &AppHandle) -> Result<Worker, String> {
         if self.worker.as_ref().is_none_or(Worker::closed) {
             self.worker = Some(Worker::start(&worker_path(app)?)?);
+            self.portal.new_worker();
         }
         Ok(self.worker.clone().unwrap())
+    }
+
+    fn picker_worker(&mut self, app: &AppHandle) -> Result<Worker, String> {
+        match self.picker.clone() {
+            Some(worker) => Ok(worker),
+            None => self.worker(app),
+        }
     }
 
     fn target(&self) -> &Value {
@@ -283,7 +307,7 @@ impl Runtime {
         let catalog = self.worker(app)?.call("sources", Value::Null).await?;
         catalog["sources"]
             .as_array()
-            .and_then(|sources| games::resolve(self.target(), sources))
+            .and_then(|sources| self.portal.resolve(self.target(), sources))
             .and_then(|source| source["id"].as_str())
             .map(str::to_owned)
             .ok_or_else(|| "The selected game's capture window is unavailable".into())
@@ -374,6 +398,7 @@ impl Obs {
             games.push(game.clone());
         }
         *self.0.native.view.lock().unwrap() = json!({"running":running,"profile":current_profile,"collection":rt.library.as_ref().map(|v| &v["collection"]),"games":games,"game":game["id"],"gameName":game["name"],"source":rt.source["id"],
+            "requestingShare":rt.portal.requesting(),"needsShare":rt.needs_share(),
             "windowMatch":game["match"],"videoEncoder":rt.status["video_encoder"],"seconds":rt.status["buffered_seconds"],"error":rt.error.as_deref().or(rt.status["error"]["message"].as_str())});
         let changed_game = game["id"].as_str() != old["game"].as_str();
         if old["collection"].is_null() && rt.library.is_some() {
@@ -405,6 +430,11 @@ impl Obs {
         reason: Stop,
     ) -> Result<(), String> {
         if reason == Stop::Switch {
+            rt.portal.switch();
+            rt.clear_source();
+        } else if reason == Stop::Manual && rt.portal.system_picker {
+            rt.portal.suppress();
+            rt.portal.new_worker();
             rt.clear_source();
         }
         let Some(worker) = rt.worker.clone().filter(|_| rt.running()) else {
@@ -598,6 +628,12 @@ impl Obs {
         if self.0.shutting_down.load(Ordering::Acquire) {
             return Err("Capture is shutting down".into());
         }
+        if op == "closePicker" {
+            rt.portal.editing = false;
+            rt.picker_revision += 1;
+            rt.picker = None;
+            return Ok(Value::Null);
+        }
         if op == "cropSuggestion" {
             let running = rt.running();
             let desktop = arg["game"].is_null();
@@ -720,7 +756,7 @@ impl Obs {
             return self.edit_native_game(app, &mut rt, &paths, op, arg).await;
         }
         if op == "windows" {
-            let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+            let catalog = rt.picker_worker(app)?.call("sources", Value::Null).await?;
             let rows: Vec<_> = catalog["sources"].as_array().into_iter().flatten()
                 .filter(|s| !cfg!(windows) || (s["kind"] == "window" && games::is_game_source(s)))
                 .map(|s| json!({"title":s["name"],"value":s["id"],"targetKind":if s["kind"]=="display" {"monitor"} else {"window"},
@@ -732,11 +768,38 @@ impl Obs {
             return rt.worker(app)?.call("sources", Value::Null).await;
         }
         if op == "permission" {
+            if cfg!(target_os = "linux") {
+                rt.portal.editing = true;
+                if rt.portal.requesting() && arg["replace"] != true {
+                    // The editor polls the same catalog as soon as the pending share arrives.
+                    return Ok(json!({"granted":false,"systemPickerRequired":true}));
+                }
+            }
+            if cfg!(target_os = "linux") && arg["replace"] == true {
+                rt.portal.suppress();
+                if rt.remote_game.is_some() {
+                    return Err("Stop remote sharing before changing the capture target".into());
+                }
+                // A separate worker has no saved token, so the desktop always
+                // offers a new choice. Recording continues during the prompt.
+                rt.picker_revision += 1;
+                let revision = rt.picker_revision;
+                drop(rt);
+                let picker = Worker::start(&worker_path(app)?)?;
+                let response = picker.call("permission", Value::Null).await?;
+                if response["systemPickerRequired"] == true && response["granted"] == true {
+                    let mut rt = native.runtime.lock().await;
+                    if rt.picker_revision == revision && rt.remote_game.is_none() {
+                        rt.picker = Some(picker);
+                    }
+                }
+                return Ok(response);
+            }
             return rt.worker(app)?.call("permission", Value::Null).await;
         }
         if op == "preview" {
             return rt
-                .worker(app)?
+                .picker_worker(app)?
                 .call("preview", json!({"source_id":arg,"edge":480}))
                 .await;
         }
@@ -777,7 +840,19 @@ impl Obs {
                 let sources = catalog["sources"]
                     .as_array()
                     .ok_or("Missing native capture sources")?;
-                games::resolve(games::selected(&library).ok_or("Choose a game")?, sources)
+                let target = games::selected(&library).ok_or("Choose a game")?;
+                let source = rt.portal.resolve(target, sources);
+                if source.is_none() && catalog["capabilities"]["system_picker_required"] == true
+                    && target["id"] == rt.target()["id"] && target["match"].is_object()
+                    && !rt.running()
+                {
+                    rt.portal.system_picker = true;
+                    rt.portal.request(app, &paths, target.clone())?;
+                    rt.error = None;
+                    self.publish_native(app, &rt, &paths);
+                    return Ok(self.native_view());
+                }
+                source
             }
         }
         .ok_or("The selected game's capture window is unavailable")?;
@@ -827,6 +902,7 @@ impl Obs {
         let mut result = Value::Null;
         let mut rule = None;
         let mut changed_window = None;
+        let mut saved_source = None;
         let mut renamed = None;
         let mut removed = None;
         match op {
@@ -899,9 +975,10 @@ impl Obs {
                 let snapshot = games::project(&collection.data);
                 let game = snapshot["targets"].as_array().unwrap().iter()
                     .find(|game| game["id"] == id).ok_or("Unknown saved game")?;
-                let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+                let catalog = rt.picker_worker(app)?.call("sources", Value::Null).await?;
                 let source = games::picker_source(text(arg, "value"), &catalog["sources"])
                     .filter(|s| s["kind"] == "window").ok_or("The selected capture window has closed")?;
+                saved_source = Some((id.to_owned(), text(source, "id").to_owned()));
                 let binding = games::rule(source);
                 let selection = json!({"value":source["id"],"captureMode":game["mode"],"targetKind":"window"});
                 let inputs = games::inputs_for(text(game, "name"), &selection, &binding)?;
@@ -912,7 +989,7 @@ impl Obs {
                 }
             }
             "create" => {
-                let catalog = rt.worker(app)?.call("sources", Value::Null).await?;
+                let catalog = rt.picker_worker(app)?.call("sources", Value::Null).await?;
                 let source = games::picker_source(text(arg, "value"), &catalog["sources"])
                     .ok_or("The selected capture window has closed")?;
                 let title = text(source, "name");
@@ -923,10 +1000,11 @@ impl Obs {
                 } else {
                     requested
                 };
-                let binding = games::rule(source);
-                let inputs = games::inputs_for(name, arg, &binding)?;
+                let window_rule = games::rule(source);
+                let inputs = games::inputs_for(name, arg, &window_rule)?;
                 let id =
-                    collection.put(name, &uuid::Uuid::new_v4().to_string(), &inputs, binding)?;
+                    collection.put(name, &uuid::Uuid::new_v4().to_string(), &inputs, window_rule)?;
+                saved_source = Some((id.clone(), text(source, "id").to_owned()));
                 if cfg!(windows) && source["kind"] == "window" {
                     let selector = text(&inputs[0]["inputSettings"], "window");
                     let (_, _, exe) = super::scenes::selector_parts(selector);
@@ -975,7 +1053,10 @@ impl Obs {
         let library = games::project(&collection.data);
         let target = games::selected(&library).cloned().unwrap_or_default();
         // Selecting a closed game must still update the library and current game.
-        let switched = previous["id"] != target["id"]
+        let replace_share = matches!(op, "create" | "changeWindow") && rt.picker.is_some();
+        let retry_share = matches!(op, "select" | "selectName")
+            && rt.needs_share() && !rt.portal.requesting();
+        let switched = retry_share || replace_share || previous["id"] != target["id"]
             || previous["crop"] != target["crop"]
             || previous["match"] != target["match"] && new_source.is_none()
             || new_source
@@ -987,7 +1068,20 @@ impl Obs {
             }
             rt.error = None;
         }
+        if replace_share {
+            rt.worker = rt.picker.take();
+            rt.portal.new_worker();
+        }
         rt.commit(paths, library)?;
+        if let Some((scene, source)) = saved_source {
+            if source.starts_with("portal:") {
+                if let Some(worker) = &rt.worker {
+                    rt.portal.bind(app, paths, &scene, &source, worker).await;
+                }
+            } else if cfg!(target_os = "linux") {
+                rt.portal.forget(app, paths, &scene);
+            }
+        }
         if let Some(rule) = rule {
             self.save_rule(text(&collection.data, "name"), rule, false)?;
         }
@@ -995,6 +1089,9 @@ impl Obs {
             self.rename_rule(id, name)?;
         }
         if let Some(id) = removed {
+            if cfg!(target_os = "linux") {
+                rt.portal.forget(app, paths, id);
+            }
             self.remove_rule(id)?;
         }
         if switched {
@@ -1228,6 +1325,14 @@ impl Obs {
         selected: Option<Value>,
         continue_recording: bool,
     ) -> Result<bool, String> {
+        let (selected, continue_recording) = match rt.portal.poll(app, paths)? {
+            Some((worker, source)) => {
+                rt.worker = Some(worker);
+                rt.error = None;
+                (Some(source), true)
+            }
+            None => (selected, continue_recording),
+        };
         let sample = rt.sample_source(app, selected).await;
         if sample.is_err() {
             // Unknown output cancels the no-output timer, just as it does for OBS.
@@ -1239,6 +1344,14 @@ impl Obs {
             self.stop_native_session(app, rt, Stop::Managed).await?;
         }
         rt.policy.settings = self.publish_native(app, rt, paths);
+        if sample.is_ok() && rt.needs_share() && rt.portal.should_request(rt.target())
+            && rt.policy.settings.is_some_and(|s| s.recording_enabled() && (s.automatic || continue_recording))
+        {
+            // An approved share starts the newly loaded scene even when
+            // the previous scene's replay buffer was manually stopped.
+            rt.portal.request(app, paths, rt.target().clone())?;
+            self.publish_native(app, rt, paths);
+        }
         let profile_restart = if rt.running() {
             if let (Some((running_profile, running_params)), Ok(active_profile)) =
                 (rt.recording_profile.as_ref(), paths.profile())

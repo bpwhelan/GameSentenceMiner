@@ -613,9 +613,13 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const openNewCapture = useCallback((trigger: HTMLButtonElement) => {
     addGameTriggerRef.current = trigger;
     setWindowEdit(null);
+    if (isLinux && nativeCapture) {
+      setSelectedWindowValue("");
+      setOverrideSceneName("");
+    }
     setPickerWindowsReady(false);
     setNewCaptureOpen(true);
-  }, []);
+  }, [isLinux, nativeCapture]);
   const openWindowEdit = useCallback((scene: ObsScene, trigger: HTMLButtonElement, kind: string) => {
     addGameTriggerRef.current = trigger;
     setWindowEdit({ scene, kind });
@@ -677,6 +681,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   /* ---- Game executable (Linux Wine/Proton target, per-scene) ----- */
   const [gameExePath, setGameExePath] = useState("");
+  const gameExeEdited = useRef(false);
   const [windowsDetectedExe, setWindowsDetectedExe] = useState("");
   const [gameExeDetecting, setGameExeDetecting] = useState(false);
 
@@ -684,6 +689,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const [scenesLoading, setScenesLoading] = useState(true);
   const [windowsLoading, setWindowsLoading] = useState(true);
   const [pickerWindowsReady, setPickerWindowsReady] = useState(false);
+  const [systemPicker, setSystemPicker] = useState(false);
+  const [pickerBusy, setPickerBusy] = useState(false);
   const windowRequestRef = useRef(0);
   const windowRequestPending = useRef(false);
 
@@ -697,13 +704,21 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     setScenesLoading(false);
   }, []);
 
-  const loadWindows = useCallback(async (quick = false, refresh = false) => {
+  const loadWindows = useCallback(async (quick = false, refresh = false, picker?: "open" | "replace") => {
     if (!canEnumerateWindows) return;
     if (quick && !refresh && windowRequestPending.current) return;
     const request = ++windowRequestRef.current;
     windowRequestPending.current = true;
     if (!quick || refresh) setWindowsLoading(true);
     try {
+      if (picker && isLinux && nativeCapture) {
+        setPickerBusy(true);
+        const result = await invokeIpc<{ systemPickerRequired: boolean }>(
+          "obs.native.permission", { replace: picker === "replace" },
+        );
+        if (request !== windowRequestRef.current) return;
+        setSystemPicker(result?.systemPickerRequired === true);
+      }
       const res = await loadCaptureTargets({ quick, refresh });
       if (request !== windowRequestRef.current) return;
       const nextWindows = res ?? [];
@@ -722,26 +737,43 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         setSelectedCaptureMode("window_capture");
         return "";
       });
-    } catch { /* swallow */ }
-    if (request === windowRequestRef.current) {
-      windowRequestPending.current = false;
-      setWindowsLoading(false);
+    } catch {
+      if (picker && isLinux && nativeCapture && request === windowRequestRef.current) {
+        setSystemPicker(true);
+      }
+    } finally {
+      if (request === windowRequestRef.current) {
+        windowRequestPending.current = false;
+        setWindowsLoading(false);
+        setPickerBusy(false);
+      }
     }
-  }, [canEnumerateWindows]);
+  }, [canEnumerateWindows, isLinux, nativeCapture]);
 
   useEffect(() => {
     setPickerWindowsReady(false);
     if (!active || !newCaptureOpen) return;
+    if (isLinux && nativeCapture) setWindows([]);
     let cancelled = false;
     let first = true;
     const stop = startVisiblePolling(async () => {
       const refresh = first;
       first = false;
-      await loadWindows(true, refresh);
+      await loadWindows(true, refresh, refresh ? "open" : undefined);
       if (!cancelled) setPickerWindowsReady(true);
     }, SCENE_POLL_MS);
-    return () => { cancelled = true; stop(); };
-  }, [active, newCaptureOpen, loadWindows]);
+    return () => {
+      cancelled = true;
+      stop();
+      ++windowRequestRef.current;
+      windowRequestPending.current = false;
+      if (isLinux && nativeCapture) {
+        setPickerBusy(false);
+        setSystemPicker(false);
+        void invokeIpc("obs.native.closePicker").catch(() => {});
+      }
+    };
+  }, [active, newCaptureOpen, loadWindows, isLinux, nativeCapture]);
 
   const refreshAll = useCallback(
     async (quick = false) => {
@@ -797,6 +829,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     ? w.targetKind === "wayland_pipewire" : (w.targetKind ?? "window") === "window") : windows;
   const pickerValue = windowEdit ? replacementValue : selectedWindowValue;
   const selectedWindow = pickerWindows.find((w) => w.value === pickerValue) ?? null;
+  useEffect(() => {
+    if (!newCaptureOpen || !pickerWindowsReady || !nativeCapture || !isLinux || pickerValue) return;
+    if (pickerWindows.length !== 1 || !pickerWindows[0].value.startsWith("portal:window:")) return;
+    const value = pickerWindows[0].value;
+    if (windowEdit) setReplacementValue(value);
+    else handleWindowSelectionChange(value);
+  }, [newCaptureOpen, pickerWindowsReady, nativeCapture, isLinux, pickerWindows, pickerValue, windowEdit, handleWindowSelectionChange]);
+
   const isCaptureCardSelection = selectedWindow?.targetKind === "capture_card";
   const isMonitorSelection = selectedWindow?.targetKind === "monitor";
   const isWaylandPipewireSelection = selectedWindow?.targetKind === "wayland_pipewire";
@@ -879,11 +919,15 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       return;
     }
     let cancelled = false;
-    invokeIpc<string>("texthook.getGameExePath", name)
-      .then((p) => { if (!cancelled) setGameExePath(typeof p === "string" ? p : ""); })
-      .catch(() => { if (!cancelled) setGameExePath(""); });
-    return () => { cancelled = true; };
-  }, [active, isLinux, selectedSceneId, isHelperScene, selectedScene?.name]);
+    gameExeEdited.current = false;
+    setGameExePath("");
+    const stop = startVisiblePolling(async () => {
+      if (gameExeEdited.current) return;
+      const path = await invokeIpc<string>("texthook.getGameExePath", name);
+      if (!cancelled && !gameExeEdited.current) setGameExePath(path || "");
+    }, SCENE_POLL_MS);
+    return () => { cancelled = true; stop(); };
+  }, [active, isLinux, selectedSceneId, isHelperScene, selectedScene?.name, windowRevision]);
 
   // On Windows the executable is informational only — read it from the OBS capture.
   useEffect(() => {
@@ -974,7 +1018,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   const handleSaveCapture = useCallback(async () => {
     const win = selectedWindow;
-    if (!win || sceneCreating) return;
+    if (!win || sceneCreating || pickerBusy) return;
     setSceneCreating(true);
     setSceneCreateError(false);
     setWindowEditError("");
@@ -1022,7 +1066,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     } finally {
       setSceneCreating(false);
     }
-  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, refreshAll, sceneCreating, guideAddGame, windowEdit]);
+  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, refreshAll, sceneCreating, pickerBusy, guideAddGame, windowEdit]);
 
   const handleCaptureCardToggle = useCallback(async (enabled: boolean) => {
     try {
@@ -1223,11 +1267,17 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       <div className="capture-wizard-body home-section-body">
         {/* Capture target selector */}
         <CaptureTargetPicker windows={pickerWindows} selectedValue={pickerValue}
-          disabled={sceneCreating} loading={windowsLoading} supported={canEnumerateWindows}
-          previewsEnabled={isWindows && pickerWindowsReady} onSelect={windowEdit ? setReplacementValue : handleWindowSelectionChange}
-          onRefresh={() => loadWindows(false, true)} />
+          disabled={sceneCreating || pickerBusy} loading={windowsLoading} supported={canEnumerateWindows}
+          previewsEnabled={(isWindows || systemPicker) && pickerWindowsReady} onSelect={windowEdit ? setReplacementValue : handleWindowSelectionChange}
+          onRefresh={() => loadWindows(false, true, systemPicker && !windows.length ? "replace" : undefined)} />
 
-        {nativeCapture && !isWindows && (
+        {systemPicker && (
+          <button type="button" className="secondary" disabled={sceneCreating || windowsLoading}
+            onClick={() => void loadWindows(false, true, "replace")}>
+            {t("nativeReplay.changeSharedWindows")}
+          </button>
+        )}
+        {nativeCapture && !isWindows && !isLinux && (
           <button type="button" className="secondary" onClick={async () => {
             try { await invokeIpc("obs.native.permission"); await loadWindows(false, true); }
             catch { if (windowEdit) setWindowEditError("home.workspace.changeWindowError"); else setSceneCreateError(true); }
@@ -1316,7 +1366,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           <button
             type="submit"
             className="ws-primary"
-            disabled={(windowEdit ? !selectedWindow : !canCreateScene) || sceneCreating}
+            disabled={(windowEdit ? !selectedWindow : !canCreateScene) || sceneCreating || pickerBusy}
             data-tip={windowEdit ? undefined : t(
               isWaylandPipewireSelection
                 ? "home.obs.waylandPipewireTooltip"
@@ -1553,8 +1603,12 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                         value={gameExePath}
                         placeholder={t("home.obs.gameExePlaceholder")}
                         autoComplete="off"
-                        onChange={(e) => setGameExePath(e.target.value)}
-                        onBlur={(e) => void persistGameExePath(e.target.value.trim())}
+                        onChange={(e) => { gameExeEdited.current = true; setGameExePath(e.target.value); }}
+                        onBlur={(e) => {
+                          if (gameExeEdited.current) {
+                            void persistGameExePath(e.target.value.trim()).finally(() => { gameExeEdited.current = false; });
+                          }
+                        }}
                       />
                       <button
                         type="button"

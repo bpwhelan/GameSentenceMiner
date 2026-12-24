@@ -44,6 +44,41 @@ it.each(["win32", "linux", "darwin"])("switches recorders only on an explicit cl
   }
 });
 
+it("waits for a Wayland share and lets the user retry after cancelling", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
+  let requestingShare = true;
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === "obs.native.start") requestingShare = true;
+    else if (channel !== "obs.native.state") throw Error(channel);
+    return { running: false, needsShare: true, requestingShare };
+  });
+  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<I18nProvider><NativeReplayStatus active game={{ id: "game", name: "EVE" }} /></I18nProvider>));
+    expect(host.textContent).toContain("Waiting for screen sharing");
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="Start capture"]')?.disabled).toBe(true);
+    requestingShare = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(invoke.mock.calls.every(([channel]) => channel === "obs.native.state")).toBe(true);
+    const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Resume capture");
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(invoke).toHaveBeenLastCalledWith("obs.native.start", { game: "game" });
+    expect(host.textContent).toContain("Waiting for screen sharing");
+    expect(host.textContent).not.toContain("Replay buffer stopped");
+  } finally {
+    await act(async () => root.unmount());
+    if (original) Object.defineProperty(window, "ipcRenderer", original);
+    else Reflect.deleteProperty(window, "ipcRenderer");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("previews on demand and resizes the saved crop from each corner on a scaled preview", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
