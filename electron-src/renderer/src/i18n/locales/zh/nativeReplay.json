@@ -47,6 +47,7 @@
   "bottom": "下",
   "dimensions": "{width} × {height} 像素",
   "invalidCrop": "请至少保留 2 × 2 像素。",
+  "autoCropTitleBar": "自动裁掉标题栏",
   "resetCrop": "使用完整画面",
   "applyCrop": "应用裁剪",
   "cropRestart": "应用后，回放缓冲区将重新开始缓冲。如果正在录制完整游戏过程，录制将在新文件中继续。",

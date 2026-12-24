@@ -399,20 +399,20 @@ pub(crate) mod backend {
             let value = |key| props.get(key).map(str::trim).filter(|s| !s.is_empty());
             // KWin names the producer after the window's desktop file. The
             // producer PID and application.name belong to the compositor.
-            let app_id = ["media.name", "node.name"]
+            let kwin = ["media.name", "node.name"]
                 .into_iter()
                 .filter_map(value)
-                .find_map(|s| s.strip_prefix("kwin-screencast-"))
-                .filter(|s| !s.is_empty())
+                .find_map(|s| s.strip_prefix("kwin-screencast-"));
+            let app_id = kwin.filter(|s| !s.is_empty())
                 .map(|s| s.trim_end_matches(".desktop").to_owned());
             Self {
                 title: value("window.title").or_else(|| value("window.name")).map(str::to_owned),
                 app_id,
-                kwin: value("media.name").is_some_and(|s| s.starts_with("kwin-screencast-")),
+                kwin: kwin.is_some(),
             }
         }
 
-        fn apply(&self, source: &mut Source, windows: &[Source], size: Option<(u32, u32)>) {
+        fn apply(&self, source: &mut Source, windows: &[Source], size: Option<(u32, u32)>) -> Option<crate::SourceId> {
             let mut matches = windows.iter().filter(|w| {
                 w.kind == "window"
                     && (self.title.is_some() || self.app_id.is_some() || (self.kwin
@@ -433,35 +433,94 @@ pub(crate) mod backend {
                     && !window.app.as_ref().zip(window.window_class.as_ref()).is_some_and(|(app, class)| {
                         app.to_ascii_lowercase().ends_with(".exe") && app.eq_ignore_ascii_case(class)
                     }) {
-                    return;
+                    return None;
                 }
                 source.name.clone_from(&window.name);
                 source.app.clone_from(&window.app);
                 source.window_class.clone_from(&window.window_class);
-                if let Some(pid) = crate::SourceId::parse(&window.id).and_then(|id| id.pid()) {
-                    source.id = crate::SourceId::window(crate::Platform::Portal,
-                        parse_stream_id(&source.id).unwrap(), pid).to_string();
-                }
-            } else if let Some(label) = self.title.as_ref().or(self.app_id.as_ref()) {
+                let id = crate::SourceId::parse(&window.id)?;
+                let pid = id.pid()?;
+                source.id = crate::SourceId::window(crate::Platform::Portal,
+                    parse_stream_id(&source.id).unwrap(), pid).to_string();
+                return self.kwin.then_some(id);
+            }
+            if let Some(label) = self.title.as_ref().or(self.app_id.as_ref()) {
                 source.name.clone_from(label);
             }
+            None
         }
+    }
+
+    // Bind to the unique client selected at grant time. A resize must never
+    // switch the stream to a different game with the same dimensions.
+    struct ClientWindow {
+        window: u32,
+        pid: u32,
+        size: (u32, u32),
+        checked: Instant,
+        cached: Option<Crop>,
+    }
+
+    impl ClientWindow {
+        fn new(id: crate::SourceId) -> Option<Self> {
+            Some(Self {
+                window: id.handle_u32()?,
+                pid: id.pid()?,
+                size: (0, 0),
+                checked: Instant::now(),
+                cached: None,
+            })
+        }
+
+        fn crop(&mut self, size: (u32, u32)) -> Option<Crop> {
+            // Recheck immediately on resize. Retry while the compositor and
+            // XWayland settle, without round-tripping to X on every frame.
+            let interval = if self.cached.is_some() { Duration::from_secs(3) } else { Duration::from_millis(500) };
+            if self.size != size || self.checked.elapsed() >= interval {
+                self.cached = self.measure().filter(|c| (c.reference_width, c.reference_height) == size);
+                self.size = size;
+                self.checked = Instant::now();
+            }
+            self.cached
+        }
+
+        fn measure(&self) -> Option<Crop> {
+            let desktop = crate::x11::Desktop::connect().ok()?;
+            if desktop.pid(self.window) != Some(self.pid) { return None; }
+            let (rect, _) = desktop.client_rect(self.window)?;
+            decorated_client(&desktop, self.window, rect.width, rect.height)
+        }
+    }
+
+    fn decorated_client(desktop: &crate::x11::Desktop, window: u32, width: i32, height: i32) -> Option<Crop> {
+        use x11rb::protocol::xproto::AtomEnum;
+        let extents = desktop.property32(window, desktop.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL)?;
+        client_rect(width, height, &extents)
+    }
+
+    fn client_rect(width: i32, height: i32, extents: &[u32]) -> Option<Crop> {
+        let &[left, right, top, bottom] = extents else { return None };
+        if top == 0 || width < 2 || height < 2 { return None; }
+        let (width, height) = (width as u32, height as u32);
+        Some(Crop {
+            x: left, y: top, width, height,
+            reference_width: width.checked_add(left)?.checked_add(right)?,
+            reference_height: height.checked_add(top)?.checked_add(bottom)?,
+        })
     }
 
     // KWin streams the entire decorated frame. X11 reports only the client
     // area, even for minimized games that can still be shared via the portal.
     fn window_candidates() -> Vec<Source> {
-        use x11rb::protocol::xproto::AtomEnum;
         let Ok(desktop) = crate::x11::Desktop::connect() else { return Vec::new() };
         desktop.clients().into_iter().filter_map(|window| {
             let info = desktop.window_info(window)?;
             if info.title.trim().is_empty() { return None; }
-            let bounds = desktop.property32(window, desktop.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL)
-                .filter(|v| v.len() >= 4 && v[2] > 0)
-                .map(|v| crate::Rect {
+            let bounds = decorated_client(&desktop, window, info.rect.width, info.rect.height)
+                .map(|crop| crate::Rect {
                     x: 0.0, y: 0.0,
-                    width: f64::from(info.rect.width) + f64::from(v[0]) + f64::from(v[1]),
-                    height: f64::from(info.rect.height) + f64::from(v[2]) + f64::from(v[3]),
+                    width: f64::from(crop.reference_width),
+                    height: f64::from(crop.reference_height),
                 });
             Some(Source {
                 id: crate::x11::window_source_id(window, info.pid).to_string(),
@@ -480,6 +539,7 @@ pub(crate) mod backend {
     struct Slot {
         hints: Mutex<(Option<WindowHints>, Option<(u32, u32)>)>,
         hints_ready: Condvar,
+        client: Mutex<Option<ClientWindow>>,
         raw: Mutex<Option<RawFrame>>,
         /// `raw` as RGBA, and the generation it was made from.
         converted: Mutex<Option<(u64, Arc<LatestFrame>)>>,
@@ -490,6 +550,10 @@ pub(crate) mod backend {
     }
 
     impl Slot {
+        fn client_crop(&self, width: u32, height: u32) -> Option<Crop> {
+            self.client.lock().unwrap().as_mut()?.crop((width, height))
+        }
+
         /// Keep `data` (a mapped buffer's valid bytes) as the newest frame, in the slot's own
         /// memory: no allocation once the size is steady, and no per-pixel work.
         #[allow(clippy::too_many_arguments)]
@@ -1165,7 +1229,9 @@ pub(crate) mod backend {
                     let (hints, size) = std::mem::take(&mut *metadata);
                     drop(metadata);
                     if let Some(hints) = hints.filter(|h| h.title.is_some() || h.kwin || h.app_id.is_some()) {
-                        hints.apply(source, windows.get_or_insert_with(window_candidates), size);
+                        *slot.client.lock().unwrap() = hints
+                            .apply(source, windows.get_or_insert_with(window_candidates), size)
+                            .and_then(ClientWindow::new);
                     }
                 }
                 // Multiple anonymous streams still need distinct picker labels
@@ -1292,7 +1358,7 @@ pub(crate) mod backend {
             Ok((stream.clone(), slot))
         }
 
-        fn grab(&self, source_id: &str, crop: Option<Crop>, edge: Option<u32>, after: Option<Instant>) -> Result<Frame> {
+        fn grab(&self, source_id: &str, crop: Option<Crop>, edge: Option<u32>, after: Option<Instant>, output: bool) -> Result<Frame> {
             let start = Instant::now();
             let (stream, slot) = self.resolve(source_id)?;
             // An isolated portal window does not contain separate layer surfaces;
@@ -1317,6 +1383,7 @@ pub(crate) mod backend {
                 ));
             }
             let copying = Instant::now();
+            let crop = if output && crop.is_none() { slot.client_crop(fw, fh) } else { crop };
             let crop = crop_rect(crop, fw, fh)?;
             let mut pixels = if crop == [0, 0, fw, fh] {
                 frame.pixels.clone()
@@ -1395,13 +1462,19 @@ pub(crate) mod backend {
             })
         }
         fn capture(&mut self, request: &CaptureRequest) -> Result<Frame> {
-            self.grab(&request.source_id, request.crop, None, None)
+            self.grab(&request.source_id, request.crop, None, None, false)
+        }
+        fn capture_output(&mut self, request: &CaptureRequest) -> Result<Arc<Frame>> {
+            self.grab(&request.source_id, request.crop, None, None, true).map(Arc::new)
+        }
+        fn client_crop(&self, source: &str, width: u32, height: u32) -> Option<Crop> {
+            self.resolve(source).ok()?.1.client_crop(width, height)
         }
         fn capture_after(&mut self, request: &CaptureRequest, after: Instant) -> Result<Frame> {
-            self.grab(&request.source_id, request.crop, None, Some(after))
+            self.grab(&request.source_id, request.crop, None, Some(after), false)
         }
         fn thumbnail(&mut self, source_id: &str, edge: u32) -> Result<Frame> {
-            self.grab(source_id, None, Some(edge), None)
+            self.grab(source_id, None, Some(edge), None, false)
         }
         fn close(&mut self) {
             self.drop_cast();
@@ -1437,6 +1510,63 @@ pub(crate) mod backend {
         }
 
         #[test]
+        fn kwin_client_requires_a_unique_decorated_window() {
+            let hints = WindowHints { kwin: true, ..Default::default() };
+            let mut shared = PortalStream {
+                node_id: 57, kind: StreamKind::Window, position: None, size: None,
+            }.source();
+            let mut game = shared.clone();
+            game.id = "x11:window:123:42".into();
+            game.app = Some("Game.exe".into());
+            game.window_class = game.app.clone();
+            game.bounds = Some(crate::Rect { x: 0., y: 0., width: 1280., height: 748. });
+            let size = Some((1280, 748));
+            assert!(hints.apply(&mut shared, &[game.clone(), game.clone()], size).is_none());
+            assert!(hints.apply(&mut shared, &[game.clone()], Some((1280, 720))).is_none());
+            assert!(WindowHints::default().apply(&mut shared, &[game.clone()], size).is_none());
+            let client = hints.apply(&mut shared, &[game], size).and_then(ClientWindow::new).unwrap();
+            assert_eq!((client.window, client.pid), (123, 42));
+        }
+
+        #[test]
+        fn only_output_without_an_override_uses_the_client_rectangle() {
+            let mut capture = PortalCapture::new();
+            let stream = PortalStream { node_id: 57, kind: StreamKind::Window, position: None, size: None };
+            let slot = Arc::new(Slot::default());
+            let mut pixels = vec![255; 8 * 6 * 4];
+            pixels[..8 * 2 * 4].fill(0);
+            slot.publish(pixels, 8, 6);
+            *slot.client.lock().unwrap() = Some(ClientWindow {
+                window: 123, pid: 42, size: (8, 6), checked: Instant::now(),
+                cached: client_rect(8, 4, &[0, 0, 2, 0]),
+            });
+            let mut request = CaptureRequest { source_id: stream.source_id(), crop: None };
+            *capture.cast.lock().unwrap() = Some(Cast {
+                sources: vec![stream.source()], streams: vec![stream], slots: vec![(57, slot)],
+                shared: Arc::new(Shared::default()), pw_stop: None, threads: Vec::new(),
+            });
+            let output = capture.capture_output(&request).unwrap();
+            assert_eq!(output.info.crop_pixels, [0, 2, 8, 4]);
+            assert_eq!(output.pixels, vec![255; 8 * 4 * 4]);
+            assert_eq!(capture.capture(&request).unwrap().info.height, 6);
+            assert_eq!(capture.thumbnail(&request.source_id, 100).unwrap().info.height, 6);
+            request.crop = client_rect(8, 5, &[0, 0, 1, 0]);
+            assert_eq!(capture.capture_output(&request).unwrap().info.crop_pixels, [0, 1, 8, 5]);
+        }
+
+        #[test]
+        fn client_geometry_accounts_for_all_four_frame_extents() {
+            let crop = client_rect(1280, 720, &[0, 0, 28, 0]).unwrap();
+            assert_eq!(crop_rect(Some(crop), 1280, 748).unwrap(), [0, 28, 1280, 720]);
+            let crop = client_rect(800, 600, &[3, 5, 32, 6]).unwrap();
+            assert_eq!((crop.reference_width, crop.reference_height), (808, 638));
+            assert_eq!(crop_rect(Some(crop), 808, 638).unwrap(), [3, 32, 800, 600]);
+            for extents in [&[0, 0, 0, 0][..], &[0, 0, 28], &[0, 0, u32::MAX, 0]] {
+                assert!(client_rect(1280, 720, extents).is_none());
+            }
+        }
+
+        #[test]
         #[ignore = "requires a decorated XWayland Wine game with a matching KWin stream"]
         fn live_kwin_guest() {
             let size = std::env::var("GSM_TEST_FRAME").unwrap();
@@ -1444,9 +1574,17 @@ pub(crate) mod backend {
             let mut shared = PortalStream {
                 node_id: 57, kind: StreamKind::Window, position: None, size: None,
             }.source();
-            WindowHints { kwin: true, ..Default::default() }.apply(
-                &mut shared, &window_candidates(), Some((w.parse().unwrap(), h.parse().unwrap())),
-            );
+            let size = (w.parse().unwrap(), h.parse().unwrap());
+            let mut client = WindowHints { kwin: true, ..Default::default() }
+                .apply(&mut shared, &window_candidates(), Some(size))
+                .and_then(ClientWindow::new)
+                .unwrap();
+            let crop = client.crop(size).unwrap();
+            eprintln!("KWin client: {crop:?}");
+            assert_eq!((crop.reference_width, crop.reference_height), size);
+            assert!(crop.y > 0);
+            assert_eq!(client.crop((crop.width, crop.height)), None);
+            assert_eq!(client.crop(size), Some(crop));
             assert_ne!(shared.name, "Shared window");
             assert!(crate::SourceId::parse(&shared.id).unwrap().pid().is_some());
             assert!(shared.app.is_some());

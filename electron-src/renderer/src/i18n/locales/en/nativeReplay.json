@@ -47,6 +47,7 @@
   "bottom": "Bottom",
   "dimensions": "{width} × {height} px",
   "invalidCrop": "Keep at least 2 × 2 pixels.",
+  "autoCropTitleBar": "Auto-crop title bar",
   "resetCrop": "Use full frame",
   "applyCrop": "Apply crop",
   "cropRestart": "Applying a crop restarts any active replay buffer. If longplay is recording, it continues in a new file.",

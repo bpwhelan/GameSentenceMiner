@@ -1,4 +1,57 @@
-use kimochi_capture::{crop_rect, Crop};
+use kimochi_capture::{crop_rect, pixels::crop_pixels, Crop};
+
+/// The banner describes the game picture. Only the crop editor and persisted
+/// selection use coordinates relative to the entire decorated source.
+#[derive(Debug, PartialEq)]
+pub(super) struct Suggestion {
+    pub picture: Crop,
+    pub saved: Option<Crop>,
+}
+
+pub(super) fn detect(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    client: Option<Crop>,
+    previous: Option<Crop>,
+) -> Option<Suggestion> {
+    let picture = if let Some(area) = client {
+        if (area.reference_width, area.reference_height) != (width, height)
+            || (width as usize).checked_mul(height as usize)?.checked_mul(4)? != pixels.len()
+        {
+            return None;
+        }
+        let [x, y, w, h] = crop_rect(Some(area), width, height).ok()?;
+        let previous = if let Some(saved) = previous {
+            let [left, top, sw, sh] = crop_rect(Some(saved), width, height).ok()?;
+            // A manual selection that includes the title bar is intentional.
+            // Don't suggest removing it based on a black-bar check.
+            if left < x || top < y || left + sw > x + w || top + sh > y + h {
+                return None;
+            }
+            Some(Crop {
+                x: left - x, y: top - y, width: sw, height: sh,
+                reference_width: w, reference_height: h,
+            })
+        } else {
+            None
+        };
+        let content = crop_pixels(pixels, width, [x, y, w, h]);
+        change(&content, w, h, previous)?
+    } else {
+        change(pixels, width, height, previous)?
+    };
+    // Restoring the full game clears the override so future resizes stay automatic.
+    let saved = (picture.width != picture.reference_width || picture.height != picture.reference_height)
+        .then(|| Crop {
+            x: picture.x + client.map_or(0, |c| c.x),
+            y: picture.y + client.map_or(0, |c| c.y),
+            reference_width: width,
+            reference_height: height,
+            ..picture
+        });
+    Some(Suggestion { picture, saved })
+}
 
 /// An explicit full-size rectangle means restore the full frame. No result
 /// means that the picture is ambiguous or the saved crop already fits.
@@ -158,6 +211,28 @@ mod tests {
             }
         }
         pixels
+    }
+
+    #[test]
+    fn checks_inside_the_title_bar_and_saves_only_one_source_crop() {
+        let client = Crop {
+            x: 0, y: 12, width: 160, height: 90,
+            reference_width: 160, reference_height: 102,
+        };
+        let mut decorated = vec![210; 160 * 12 * 4];
+        decorated.extend(image([20, 0, 120, 90], 80));
+        let detect_bars = |pixels: &[u8], previous| detect(pixels, 160, 102, Some(client), previous);
+        let bars = detect_bars(&decorated, None).unwrap();
+        assert_eq!((bars.picture.x, bars.picture.y, bars.picture.reference_height), (20, 0, 90));
+        assert_eq!(bars.saved, Some(Crop { x: 20, width: 120, ..client }));
+        assert_eq!(detect_bars(&decorated, bars.saved), None);
+        decorated.fill(90);
+        let restore = detect_bars(&decorated, bars.saved).unwrap();
+        assert_eq!(restore.saved, None);
+        assert_eq!((restore.picture.width, restore.picture.height), (160, 90));
+        assert_eq!(detect_bars(&decorated, None), None);
+        assert_eq!(detect_bars(&decorated, Some(client)), None);
+        assert_eq!(detect_bars(&decorated, Some(Crop { y: 0, height: 102, ..client })), None);
     }
 
     #[test]

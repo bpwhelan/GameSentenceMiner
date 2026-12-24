@@ -47,6 +47,7 @@
   "bottom": "Abajo",
   "dimensions": "{width} × {height} px",
   "invalidCrop": "Conserva al menos 2 × 2 píxeles.",
+  "autoCropTitleBar": "Recortar automáticamente la barra de título",
   "resetCrop": "Usar el fotograma completo",
   "applyCrop": "Aplicar recorte",
   "cropRestart": "Al aplicar el recorte, el búfer de repeticiones empieza de nuevo. Si estás grabando la partida completa, la grabación continúa en un archivo nuevo.",

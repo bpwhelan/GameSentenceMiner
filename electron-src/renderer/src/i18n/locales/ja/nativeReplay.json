@@ -47,6 +47,7 @@
   "bottom": "下",
   "dimensions": "{width} × {height} px",
   "invalidCrop": "2 × 2 ピクセル以上の範囲を残してください。",
+  "autoCropTitleBar": "タイトルバーを自動で除外",
   "resetCrop": "全体を使う",
   "applyCrop": "切り抜きを適用",
   "cropRestart": "リプレイバッファが動作中の場合、切り抜きを適用するとバッファがリセットされます。長時間録画中の場合は、新しいファイルで録画を続けます。",

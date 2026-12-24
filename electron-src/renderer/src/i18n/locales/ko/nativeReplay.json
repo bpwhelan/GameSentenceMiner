@@ -47,6 +47,7 @@
   "bottom": "아래",
   "dimensions": "{width} × {height} px",
   "invalidCrop": "최소 2 × 2픽셀을 남겨 주세요.",
+  "autoCropTitleBar": "제목 표시줄 자동 자르기",
   "resetCrop": "전체 화면 사용",
   "applyCrop": "자르기 적용",
   "cropRestart": "적용하면 리플레이 버퍼가 새로 시작됩니다. 전체 플레이를 녹화 중이면 새 파일에 이어서 녹화합니다.",

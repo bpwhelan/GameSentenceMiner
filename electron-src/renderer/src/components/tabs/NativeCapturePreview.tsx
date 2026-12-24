@@ -12,6 +12,7 @@ interface Preview {
   source: string;
   crop: Crop | null;
   suggestedCrop?: Crop | null;
+  clientCrop?: Crop;
 }
 
 const fullFrame = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -43,15 +44,20 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
   saving: boolean; setSaving: (value: boolean) => void;
 }) {
   const t = useTranslation();
-  const [edges, setEdges] = useState(() => savedEdges(frame, frame.suggestedCrop ?? frame.crop));
+  const automatic = savedEdges(frame, frame.clientCrop ?? null);
+  const original = savedEdges(frame, frame.crop ?? frame.clientCrop ?? null);
+  const [manual, setEdges] = useState<Edges | null>(() => {
+    const crop = frame.suggestedCrop ?? frame.crop;
+    return crop ? savedEdges(frame, crop) : null;
+  });
+  const edges = manual ?? automatic;
   const [error, setError] = useState("");
   const drag = useRef<CornerDrag | null>(null);
   const { width, height } = frame;
   const w = width - edges.left - edges.right;
   const h = height - edges.top - edges.bottom;
   const valid = edgeNames.every(key => Number.isInteger(edges[key]) && edges[key] >= 0) && w >= 2 && h >= 2;
-  const original = savedEdges(frame, frame.crop);
-  const changed = edgeNames.some(key => edges[key] !== original[key]);
+  const changed = edgeNames.some(key => edges[key] !== original[key]) || (!manual && !!frame.crop);
   const selectionStyle = {
     left: edges.left / width * 100 + "%", top: edges.top / height * 100 + "%",
     width: w / width * 100 + "%", height: h / height * 100 + "%",
@@ -89,7 +95,9 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
     if (saving || !changed || !valid) return;
     setSaving(true);
     setError("");
-    const crop: Crop | null = w === width && h === height ? null : {
+    // On decorated windows null follows the client, while a full rectangle
+    // explicitly keeps the decorations. Both use the untouched source as reference.
+    const crop: Crop | null = (frame.clientCrop ? !manual : w === width && h === height) ? null : {
       x: edges.left, y: edges.top, width: w, height: h, reference_width: width, reference_height: height,
     };
     try {
@@ -130,8 +138,12 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
     </div>
     <div className="native-preview-caption">
       <span>{valid ? t("nativeReplay.dimensions", { width: w, height: h }) : t("nativeReplay.invalidCrop")}</span>
-      <button type="button" disabled={saving || edgeNames.every(key => edges[key] === 0)}
-        onClick={() => setEdges(fullFrame)}>{t("nativeReplay.resetCrop")}</button>
+      <div className="native-preview-actions">
+        {frame.clientCrop && <button type="button" disabled={saving || !manual}
+          onClick={() => setEdges(null)}>{t("nativeReplay.autoCropTitleBar")}</button>}
+        <button type="button" disabled={saving || edgeNames.every(key => edges[key] === 0)}
+          onClick={() => setEdges(fullFrame)}>{t("nativeReplay.resetCrop")}</button>
+      </div>
     </div>
     {showRestartNotice && <p className="muted">{t("nativeReplay.cropRestart")}</p>}
     {error && <p role="alert">{error}</p>}

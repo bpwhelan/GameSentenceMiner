@@ -563,7 +563,9 @@ impl Session {
         }
         let snapshot = self.request_frame(true, gray)?;
         if let Snapshot::Color(frame) = &snapshot {
-            if frame.info.source_id != self.options.source_id {
+            if frame.info.source_id != self.options.source_id
+                || frame.info.crop_pixels != [0, 0, frame.info.full_width, frame.info.full_height]
+            {
                 return Ok(None);
             }
         }
@@ -963,7 +965,7 @@ fn capture_video(
             return Ok(frame);
         }
     }
-    backend.capture_shared(game)
+    backend.capture_output(game)
 }
 
 fn canvas_size(frame: &Frame, options: &SessionOptions) -> (u32, u32) {

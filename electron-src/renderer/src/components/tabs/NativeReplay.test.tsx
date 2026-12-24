@@ -79,6 +79,48 @@ it("waits for a Wayland share and lets the user retry after cancelling", async (
   }
 });
 
+it("switches a saved title trim to automatic even at the same size and can keep the decorated frame", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
+  const clientCrop = { x: 0, y: 28, width: 1280, height: 720, reference_width: 1280, reference_height: 748 };
+  let crop: typeof clientCrop | null = clientCrop;
+  const invoke = vi.fn(async (channel: string, args?: { crop: typeof crop }) => {
+    if (channel === "obs.native.state") return { running: true };
+    if (channel === "obs.native.capturePreview") return {
+      crop, clientCrop, source: "portal:window:5", image: "data:image/png;base64,eA==", width: 1280, height: 748,
+    };
+    if (channel === "obs.native.setCrop") { crop = args!.crop; return null; }
+    throw Error(channel);
+  });
+  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (name: string) => [...host.querySelectorAll("button")].find(b => (b.ariaLabel || b.textContent) === name)!;
+  try {
+    await act(async () => root.render(<I18nProvider><NativeReplayStatus active game={{ id: "game", name: "VN" }} /></I18nProvider>));
+    await act(async () => button("Capture preview").click());
+    await act(async () => button("Crop output").click());
+    expect(button("Apply crop").disabled).toBe(true);
+    await act(async () => button("Auto-crop title bar").click());
+    expect(host.textContent).toContain("1280 × 720 px");
+    await act(async () => button("Apply crop").click());
+    expect(crop).toBeNull();
+    await act(async () => button("Crop output").click());
+    expect(button("Auto-crop title bar").disabled).toBe(true);
+    expect(host.textContent).toContain("1280 × 720 px");
+    await act(async () => button("Use full frame").click());
+    await act(async () => button("Apply crop").click());
+    expect(crop).toEqual({ ...clientCrop, y: 0, height: 748 });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    if (original) Object.defineProperty(window, "ipcRenderer", original);
+    else Reflect.deleteProperty(window, "ipcRenderer");
+    vi.unstubAllGlobals();
+  }
+});
+
 it("previews on demand and resizes the saved crop from each corner on a scaled preview", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();

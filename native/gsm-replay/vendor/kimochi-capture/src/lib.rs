@@ -159,6 +159,14 @@ pub trait CaptureBackend: Send {
     fn capture_shared(&mut self, request: &CaptureRequest) -> Result<Arc<Frame>> {
         self.capture(request).map(Arc::new)
     }
+    /// Video output can omit compositor decorations. Keep raw capture and OCR in source coordinates.
+    fn capture_output(&mut self, request: &CaptureRequest) -> Result<Arc<Frame>> {
+        self.capture_shared(request)
+    }
+    /// Exact game area in a full-resolution source frame, if the compositor includes decorations.
+    fn client_crop(&self, _source: &str, _width: u32, _height: u32) -> Option<Crop> {
+        None
+    }
     /// Linux streamed captures must not reuse a buffer from before UI suppression.
     #[cfg(target_os = "linux")]
     fn capture_after(&mut self, request: &CaptureRequest, _after: Instant) -> Result<Frame> {

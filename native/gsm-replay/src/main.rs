@@ -62,7 +62,7 @@ fn string<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
 }
 
 impl Service {
-    fn crop_suggestion(&mut self, source: &str, params: &Value) -> Result<Option<Crop>> {
+    fn crop_suggestion(&mut self, source: &str, params: &Value) -> Result<Option<black_bars::Suggestion>> {
         let previous: Option<Crop> = serde_json::from_value(params["previous_crop"].clone())
             .map_err(|e| error("invalid_crop", e))?;
         let live = self.session.as_ref().filter(|s| s.recording_source(source));
@@ -72,7 +72,7 @@ impl Service {
         }
         let frame = match live.map(Session::uncropped_game_frame).transpose()?.flatten() {
             Some(frame) => frame,
-            None if recording_only && previous.is_none() => return Ok(None),
+            None if recording_only && previous.is_none() && !cfg!(target_os = "linux") => return Ok(None),
             None => {
                 // Never keep an uncropped WGC stream running just for border
                 // checks, or hold the recorder's mutex while WGC starts up.
@@ -87,7 +87,9 @@ impl Service {
                 Arc::new(frame)
             }
         };
-        Ok(black_bars::change(&frame.pixels, frame.info.width, frame.info.height, previous))
+        let (width, height) = (frame.info.width, frame.info.height);
+        let client = lock(&self.backend).client_crop(source, width, height);
+        Ok(black_bars::detect(&frame.pixels, width, height, client, previous))
     }
 
     fn source_frame(&mut self, source: &str, gray: Option<GrayMode>, continuous: bool) -> Result<Snapshot> {
@@ -169,7 +171,7 @@ impl Service {
             }
             "suggest_crop" => {
                 let source = string(&params, "source_id")?;
-                Ok(json!(self.crop_suggestion(source, &params)?))
+                Ok(json!(self.crop_suggestion(source, &params)?.map(|s| s.picture)))
             }
             "screenshot" | "check_crop" => {
                 let source = string(&params, "source_id")?;
@@ -177,11 +179,10 @@ impl Service {
                 let crop: Option<Crop> = serde_json::from_value(params["crop"].clone())
                     .map_err(|e| error("invalid_crop", e))?;
                 if method == "check_crop" && params["require_detected"] == true {
-                    let detected = self.crop_suggestion(source, &params)?;
-                    if crop.is_none() || crop != detected {
-                        return Err(error("stale_crop", "The black borders changed. Check the capture preview again."));
-                    }
-                    return Ok(json!(crop.filter(|c| c.width != c.reference_width || c.height != c.reference_height)));
+                    let detected = self.crop_suggestion(source, &params)?
+                        .filter(|s| Some(s.picture) == crop)
+                        .ok_or_else(|| error("stale_crop", "The black borders changed. Check the capture preview again."))?;
+                    return Ok(json!(detected.saved));
                 }
                 let live = self.session.as_ref().filter(|s| s.recording_source(source));
                 if method == "check_crop" {
@@ -221,6 +222,7 @@ impl Service {
                         Some(frame) => frame,
                         None => lock(&self.backend).thumbnail(source, u32::MAX)?,
                     };
+                    let crop = crop.or_else(|| lock(&self.backend).client_crop(source, frame.info.width, frame.info.height));
                     if let Some(crop) = crop.filter(|_| use_game_crop) {
                         let rect = crop_rect(Some(crop), frame.info.width, frame.info.height)?;
                         frame.pixels = crop_pixels(&frame.pixels, frame.info.width, rect);
@@ -239,10 +241,17 @@ impl Service {
                 match params["edge"].as_u64() {
                     Some(edge) => {
                         let mut result = preview_result(&frame, edge.clamp(64, 1280) as u32)?;
-                        if raw && params["detect_black_bars"] == true {
-                            result["suggestedCrop"] = json!(black_bars::suggest(
-                                &frame.pixels, frame.info.width, frame.info.height,
-                            ));
+                        if raw {
+                            let (width, height) = (frame.info.width, frame.info.height);
+                            let client = lock(&self.backend).client_crop(source, width, height);
+                            if let Some(area) = client {
+                                result["clientCrop"] = json!(area);
+                            }
+                            if params["detect_black_bars"] == true {
+                                result["suggestedCrop"] = json!(black_bars::detect(
+                                    &frame.pixels, width, height, client, None,
+                                ).and_then(|s| s.saved));
+                            }
                         }
                         Ok(result)
                     }
