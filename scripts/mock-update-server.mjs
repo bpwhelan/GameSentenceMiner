@@ -20,6 +20,7 @@
  *   --bad-sig           Serve a corrupted signature to test verification failure
  *   --port=0            Bind to a specific localhost port (default: random)
  *   --self-test         Generate, sign, verify, and serve once, then exit 0
+ *   --smoke             Test interrupted, retried and repeated downloads in an isolated debug desktop
  */
 
 import fs from 'node:fs/promises';
@@ -29,6 +30,8 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {verifyNativeFile} from './verify-native-signature.mjs';
+import {nativeExecutable} from './native-paths.mjs';
+import {runNativeSmokeProcess} from './run-native-smoke-process.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tauriCli = path.join(root, 'node_modules/@tauri-apps/cli/tauri.js');
@@ -49,8 +52,13 @@ const failDownload = flag('fail-download');
 const badSig = flag('bad-sig');
 const shouldLaunch = flag('launch');
 const selfTest = flag('self-test');
+const smoke = flag('smoke');
+if (smoke && (badSig || failDownload || shouldLaunch || selfTest)) {
+  throw Error('--smoke runs its own failure and retry sequence. Use it without other modes.');
+}
 
-const workDir = path.join(os.tmpdir(), 'gsm-mock-updater');
+const workDir = smoke ? await fs.mkdtemp(path.join(os.tmpdir(), 'gsm-update-test-'))
+  : path.join(os.tmpdir(), 'gsm-mock-updater');
 
 function run(command, commandArgs, options = {}) {
   return new Promise((resolve, reject) => {
@@ -146,6 +154,7 @@ const servedSignature = badSig
   : realSignature;
 
 let activePort = 0;
+let downloads = 0;
 const server = http.createServer(async (req, res) => {
   const urlPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
   if (urlPath === '/tauri-latest.json') {
@@ -171,8 +180,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (urlPath === `/${assetName}`) {
+    downloads++;
+    const interrupted = failDownload || (smoke && downloads === 1);
     console.log(
-      `[mock-updater] GET /${assetName} (${(payload.length / (1024 * 1024)).toFixed(1)} MB at ~${speedMbps} MB/s${failDownload ? ', will drop at 50%' : ''})`,
+      `[mock-updater] GET /${assetName} (${(payload.length / (1024 * 1024)).toFixed(1)} MB at ~${speedMbps} MB/s${interrupted ? ', will drop at 50%' : ''})`,
     );
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
@@ -181,7 +192,7 @@ const server = http.createServer(async (req, res) => {
 
     const chunkSize = 256 * 1024;
     const delayMs = Math.max(10, Math.round((chunkSize / (speedMbps * 1024 * 1024)) * 1000));
-    const cutoff = failDownload ? Math.floor(payload.length / 2) : payload.length;
+    const cutoff = interrupted ? Math.floor(payload.length / 2) : payload.length;
 
     for (let offset = 0; offset < cutoff; offset += chunkSize) {
       if (res.destroyed) return;
@@ -190,8 +201,8 @@ const server = http.createServer(async (req, res) => {
       await delay(delayMs);
     }
 
-    if (failDownload) {
-      console.log('[mock-updater] Dropping download connection (--fail-download).');
+    if (interrupted) {
+      console.log('[mock-updater] Dropping download connection.');
       res.destroy(new Error('Simulated network drop'));
       return;
     }
@@ -207,6 +218,26 @@ const server = http.createServer(async (req, res) => {
 await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
 activePort = server.address().port;
 const endpoint = `http://127.0.0.1:${activePort}/tauri-latest.json`;
+
+if (smoke) {
+  const profile = path.join(workDir, 'profile');
+  try {
+    await fs.mkdir(profile);
+    const result = await runNativeSmokeProcess(nativeExecutable(), root, {
+      ...process.env, GSM_APP_ROOT: root, GSM_PROFILE_DIR: profile, GSM_SHARED_DATA_DIR: profile,
+      GSM_DEV_UPDATE_ENDPOINT: endpoint, GSM_DEV_UPDATE_PUBKEY: pubkey,
+      GSM_SMOKE_TEST: '1', GSM_SMOKE_SUITE: 'updater', GSM_TEST_RESULT: path.join(profile, 'result.json'),
+    }, 'updater', 'retry');
+    if (downloads !== 2 || result.detail.version !== version || result.detail.bytes !== payload.length) {
+      throw Error(`Unexpected updater result after ${downloads} downloads: ${JSON.stringify(result)}`);
+    }
+    console.log('[mock-updater] Interrupted download, retry, verification and repeat request passed.');
+  } finally {
+    server.close();
+  }
+  await fs.rm(workDir, {recursive: true, force: true, maxRetries: 3});
+  process.exit(0);
+}
 
 if (selfTest) {
   const response = await fetch(endpoint);

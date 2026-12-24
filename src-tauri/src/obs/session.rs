@@ -472,7 +472,7 @@ fn selector(settings: &Value) -> Option<Selector> {
     })
 }
 
-fn visual(item: &Value) -> bool {
+pub(super) fn visual(item: &Value) -> bool {
     let kind = text(item, "inputKind");
     item["sceneItemEnabled"] != false
         && !kind.contains("audio")
@@ -480,6 +480,7 @@ fn visual(item: &Value) -> bool {
         && !kind.starts_with("pulse_")
         && !kind.starts_with("alsa_")
         && !kind.starts_with("coreaudio_")
+        && !kind.starts_with("jack_")
 }
 
 pub(super) fn nonblank(data: &Value) -> Option<bool> {
@@ -639,13 +640,7 @@ impl Obs {
             })
             .collect::<Vec<_>>();
         sources.sort_by_key(|i| {
-            let order = match text(i, "inputKind") {
-                "game_capture" => 0,
-                "window_capture" | "xcomposite_input" | "screen_capture" => 1,
-                "monitor_capture" | "dshow_input" => 2,
-                _ => 3,
-            };
-            (!is_original(i), order)
+            (!is_original(i), super::scenes::capture_rank(text(i, "inputKind")))
         });
         for item in sources {
             let name = text(item, "sourceName");
@@ -955,6 +950,46 @@ mod tests {
         probe.record(None, at(49));
         probe.record(Some(false), at(50));
         assert_eq!(probe.active, None);
+    }
+
+    #[test]
+    fn replay_stays_active_past_six_minutes_of_visible_obs_output() {
+        use super::super::policy::{ReplayPolicy, Settings};
+
+        // A Wayland capture has no tracked window. The replay decision uses the
+        // program scene, even when OBS reports a PipeWire audio source first.
+        let audio = json!({"sourceName":"Audio","inputKind":"pipewire_audio_output_capture"});
+        let video = json!({"sourceName":"Game","inputKind":"pipewire-screen-capture-source"});
+        assert!(!visual(&audio));
+        assert!(visual(&video));
+
+        let start = Instant::now();
+        for visible in [true, false] {
+            let mut state = empty("Game scene", "scene-id");
+            state["source_name"] = video["sourceName"].clone();
+            state["input_kind"] = video["inputKind"].clone();
+            state["window_state"] = json!({"data":"background"});
+            let mut probe = SceneOutputProbe::default();
+            let mut policy = ReplayPolicy::default();
+            policy.settings = Some(Settings::from_profile(&json!({
+                "obs":{"automatically_manage_replay_buffer":true,"replay_buffer_duration_seconds":300}
+            })));
+            policy.observe(true);
+            let mut stop = None;
+            for second in 0..=361 {
+                let now = start + Duration::from_secs(second);
+                probe.record(Some(visible), now);
+                state["active"] = json!(probe.active);
+                if let Some((desired, _)) = policy.decision(&state, now) {
+                    assert!(!desired);
+                    stop = Some(second);
+                    break;
+                }
+            }
+            // A genuinely blank scene still stops after the initial grace period
+            // and 110% of the configured buffer duration.
+            assert_eq!(stop, (!visible).then_some(OUTPUT_BLANK_GRACE.as_secs() + 330));
+        }
     }
 
     #[test]

@@ -127,13 +127,8 @@ fn original_profile(app: &AppHandle, entry: &Entry) -> ProfileConfig {
 }
 
 fn pending(app: &AppHandle, id: &str) -> Result<(Entry, ProfileConfig), String> {
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-        return Err("Invalid saved review ID".into());
-    }
-    let path = root(app).join(id);
-    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
-        return Err("This review is no longer pending".into());
-    }
+    let path = crate::mining::session_review::review_folder(&root(app), id)
+        .ok_or("This review is no longer pending")?;
     let entry = Entry::read(path)?;
     if entry.data["status"] != "pending" {
         return Err("This review is no longer pending".into());
@@ -1045,9 +1040,9 @@ pub(super) async fn capture_future(
             attempted.insert(id.into(), Instant::now());
             continue;
         }
-        let future:Vec<_> = following.iter().map(|line|json!({"id":line.id,"text":line.text,
-            "time":crate::mining::session_review::epoch_to_local_iso(line.time_epoch),"scene":line.scene,"source":line.source,
-            "session_id":line.session_id,"role":"context"})).collect();
+        let future: Vec<_> = following.iter()
+            .map(|line| crate::mining::session_review::line_entry_json(line, "context"))
+            .collect();
         targets
             .push(json!({"entry_id":id,"original_lines":manifest["lines"],"future_lines":future}));
         ids.push(id.to_owned());

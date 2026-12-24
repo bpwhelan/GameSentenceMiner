@@ -429,6 +429,28 @@ mod win {
             GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS,
         };
         let _window = SELECTOR_TEST_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+        // GetGuiResources counts the whole process. Other desktop tests can
+        // allocate GDI objects while the selector is waiting for DWM. Keep the
+        // screen lock in the parent and measure in a dedicated test process.
+        const CHILD: &str = "GSM_TEST_ISOLATED_SNAPSHOT";
+        if std::env::var_os(CHILD).is_none() {
+            let name = std::any::type_name_of_val(
+                &desktop_snapshot_is_fresh_opaque_and_does_not_start_sessions_or_leak_gdi,
+            )
+            .split_once("::")
+            .unwrap()
+            .1;
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+                "Isolated desktop capture test failed: {output:?}"
+            );
+            return;
+        }
         let _dpi = DpiScope::new();
         for color in [[200u8, 100, 50, 255], [40, 180, 220, 255]] {
             let source = RgbaImage::from_pixel(200, 120, image::Rgba(color));

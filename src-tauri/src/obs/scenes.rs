@@ -12,10 +12,18 @@ pub(super) const PIPEWIRE: &[&str] = &[
 fn switchable(kind: &str) -> bool {
     matches!(kind, "window_capture" | "game_capture")
 }
+pub(super) fn capture_rank(kind: &str) -> u8 {
+    match kind {
+        "game_capture" => 0,
+        "window_capture" | "xcomposite_input" | "screen_capture" => 1,
+        "monitor_capture" | "dshow_input" | "xshm_input" => 2,
+        _ if PIPEWIRE.contains(&kind) => 2,
+        _ => u8::MAX,
+    }
+}
+
 pub(super) fn video(kind: &str) -> bool {
-    switchable(kind)
-        || matches!(kind, "monitor_capture" | "dshow_input" | "xcomposite_input" | "screen_capture")
-        || PIPEWIRE.contains(&kind)
+    capture_rank(kind) != u8::MAX
 }
 pub(super) fn capture_item<'a>(items: &'a [Value], only_switchable: bool, scene: &str) -> Option<&'a Value> {
     let paired: Vec<_> = items.iter()

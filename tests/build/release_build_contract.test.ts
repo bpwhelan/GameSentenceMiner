@@ -64,6 +64,26 @@ describe('coordinated native release',()=>{
         expect(native.jobs.frontend_checks.if).toBe(native.jobs.units.if);
     });
 
+    it('uses the renderer commit for tests, packages, prerelease metadata and publication', () => {
+        const commit = '${{ needs.version.outputs.commit }}';
+        expect(native.jobs.version.outputs.commit).toBe('${{ steps.version.outputs.commit }}');
+        expect(native.jobs.version.steps.find((step:{id?:string}) => step.id === 'version').run)
+            .toContain('git rev-parse HEAD');
+        for (const name of ['frontend_checks', 'build', 'trial', 'publish', 'attach']) {
+            const checkout = native.jobs[name].steps.find((step:{uses?:string}) => step.uses?.startsWith('actions/checkout@'));
+            expect(checkout.with.ref).toBe(commit);
+        }
+        expect(native.jobs.units.with.checkout_ref).toBe(commit);
+        expect(workflow('desktop_verify.yml').jobs.test.steps[0].with.ref).toBe('${{ inputs.checkout_ref }}');
+        expect(native.jobs.build.steps.find((step:{run?:string}) => step.run?.includes('write-prerelease-metadata')).run)
+            .toContain(`--commit "${commit}"`);
+        expect(native.jobs.publish.steps.find((step:{run?:string}) => step.run?.includes('publish-native-assets')).env.GSM_RELEASE_COMMIT)
+            .toBe(commit);
+        for (const job of ['frontend_checks', 'units']) {
+            expect(native.jobs.publish.if).toContain(`inputs.skip_units && inputs.prerelease && needs.${job}.result == 'skipped'`);
+        }
+    });
+
     it('defaults to a signed, read-only stable trial with the real merge and a dry-run mirror plan', () => {
         const workflowFile = workflow('release_exe.yml');
         expect(workflowFile.on.workflow_dispatch.inputs.mode).toMatchObject({

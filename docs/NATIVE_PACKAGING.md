@@ -107,8 +107,10 @@ unsigned SignPath inputs without submitting signing requests.
   x64, Linux x64 and macOS on Apple silicon. Intel Mac builds are disabled
   until explicitly requested. The former attachment workflow is archived in
   [`.github/disabled/`](../.github/disabled/dev_release_intel_mac.yml).
-  The `version` job uses a shallow
-  checkout and reads remote tag names when calculating a prerelease version.
+  The `version` job uses a shallow checkout and reads remote tag names when
+  calculating a prerelease version. It resolves the requested ref once. The
+  renderer, native builds, tests, prerelease metadata and new release tag all
+  use that commit, even if the branch advances during the run.
   The frontend checks reuse the uploaded renderer and run alongside native builds.
   Each platform stages its native helpers (reusing content-hashed caches for
   ScreenAI, `gsm-agent-host`, `gsm-replay`, and Windows C++/Rust helpers; the
@@ -150,6 +152,49 @@ unsigned SignPath inputs without submitting signing requests.
   machine, set `GSM_BENCHMARK_WARM_ACTIVATION=1` before running
   `node scripts/test-native-desktop.mjs yomitan` (on Linux, use
   `bash scripts/test-native-linux.sh yomitan`).
+
+## Repeatable pre-release checks on Windows
+
+Run these commands from the repository root in PowerShell with the development
+dependencies installed. Use a debug build for the loopback update test. Point
+`GSM_SMOKE_FFMPEG_DIR` at the directory containing FFmpeg and ffprobe with
+AVIF support if they are installed elsewhere.
+
+```powershell
+npm run build:tauri -- --debug
+node scripts/mock-update-server.mjs --smoke --size-mb=2
+npm run test:native -- settings database database-recovery vocabulary workspace
+npm run test:native -- transfer transfer-hachidori transfer-browser-yomitan transfer-browser-hachidori
+$env:GSM_SMOKE_FFMPEG_DIR = Join-Path $env:APPDATA 'GameSentenceMiner\ffmpeg'
+npm run test:native -- card-review mining-review phone-review phone-review-text phone-review-silence longplay
+```
+
+The updater test interrupts a signed dummy download halfway through, retries
+it and requests the same version again. It expects exactly two payload requests
+and never installs the payload. The transfer tests use synthetic libraries.
+The mining review test closes GSM with two reviews pending, moves the original
+fixture clips, then reopens GSM and checks the edits against a mock Anki server.
+On failure, use the evidence path printed by the smoke runner.
+
+For packaged builds, [run a signed trial](#run-a-signed-release-trial) and
+select its Windows, Linux and macOS artifacts in **Desktop GUI smoke tests**.
+
+### Optional checks for previously reported regressions
+
+- **Linux / Wayland replay** ([#621](https://github.com/bpwhelan/GameSentenceMiner/issues/621)).
+  The old Python probe could mistake an audio source for a blank video.
+  Tauri checks the whole scene. Desktop tests cover source ordering and
+  simulate 361 seconds of visible output alongside a blank-scene control.
+  To check a real OBS setup, place PipeWire audio first in the scene item
+  list, keep a nonblank PipeWire capture visible, enable **Automatically
+  Manage Replay Buffer** and use a 300-second buffer. Watch for an unexpected
+  stop or restart around 5½ minutes. After six minutes, save a replay and
+  check its video and audio.
+- **Wrapped dialogue** ([#623](https://github.com/bpwhelan/GameSentenceMiner/issues/623)).
+  Frontend CI checks the OneOCR fixture and Japanese lookup across rows.
+  For an end-to-end check, mine a word from two rows of dialogue with a wide
+  gap after punctuation on the first row. Check sentence order and matching
+  audio in Anki.
 
 ## Development build storage
 

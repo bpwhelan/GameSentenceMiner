@@ -89,9 +89,14 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     let phone = suite.starts_with("phone-review");
     let silent_phone = suite == "phone-review-silence";
     let text_only = suite == "phone-review-text";
+    let phase = std::env::var("GSM_SMOKE_PHASE").unwrap_or_default();
+    let reopen = !phone && phase == "reopen";
     let service = app.state::<std::sync::Arc<crate::mining::MiningService>>();
     let started = Instant::now();
-    let job = if phone {
+    let job = if reopen {
+        gui_dialog::open(app, Dialog::SessionReview).await?;
+        None
+    } else if phone {
         let root = app
             .state::<crate::settings::Settings>()
             .paths
@@ -141,7 +146,7 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
     )
     .await?;
     let editor_ms = started.elapsed().as_millis();
-    if !phone {
+    if !phone && !reopen {
         // Deliver a different word while the fixture still holds the first Anki write.
         crate::mining::pipeline::spawn_card_processing(
             app.clone(),
@@ -162,7 +167,12 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
         crate::card_dialog::invoke(app, label, channel, &data).await
     };
     let list = invoke("cardDialog.list", json!({})).await?;
-    let id = &list["entries"][0]["id"];
+    let entries = list["entries"].as_array().ok_or("Missing review queue")?;
+    if reopen && entries.len() != 2 {
+        return Err(format!("Expected two saved reviews after restart: {list}"));
+    }
+    let id = &entries.iter().find(|entry| entry["expression"] == "読む")
+        .ok_or("Original word missing from the review queue")?["id"];
     let second = if phone {
         None
     } else {
@@ -182,6 +192,14 @@ pub(super) async fn mining(app: &AppHandle, suite: &str) -> Result<Value, String
         .map_err(|_| "Second word never reached the review queue")??;
         Some(id)
     };
+    if let Some(second) = second.as_ref().filter(|_| phase == "queue") {
+        let root = app.state::<crate::settings::Settings>().paths.active.join("session_review");
+        for entry in [id, second] {
+            let folder = root.join(entry.as_str().ok_or("Missing review ID")?);
+            crate::mining::session_review::wait_for_initial_update(&folder).await;
+        }
+        return Ok(json!({"queued": [id, second]}));
+    }
     let form = invoke("cardDialog.form", json!({"entry":id})).await?;
     let duration = form["audio"]["duration"].as_f64().ok_or("Missing audio")?;
     if silent_phone && (form["audio"]["vadRan"] != true || form["audio"]["voice"] != false) {

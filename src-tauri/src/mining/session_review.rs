@@ -1,7 +1,7 @@
 //! Durable Session Review persistence & audio/future-replay helpers.
 //! Reads and writes the same durable format as legacy session reviews.
 
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Local, Utc};
 use gsm_mining::config::{AnkiCard, ProfileConfig};
 use gsm_mining::ffmpeg::{file_mtime_epoch, MediaTools};
 use gsm_mining::pause_gaps::PauseHistory;
@@ -59,6 +59,16 @@ fn review_root(data_dir: &Path) -> PathBuf {
     data_dir.join("session_review")
 }
 
+pub(crate) fn review_folder(root: &Path, id: &str) -> Option<PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return None;
+    }
+    let path = root.join(id);
+    fs::symlink_metadata(&path)
+        .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        .then_some(path)
+}
+
 pub(crate) fn saved_pause_history(value: &Value, work: &Path) -> Option<PauseHistory> {
     let spans = serde_json::from_value::<Vec<(f64, f64)>>(value.clone()).ok()?;
     let history = PauseHistory::new(work);
@@ -100,20 +110,20 @@ fn media_copy_name(source: &Path) -> String {
     format!("{}{raw}{ext}", Uuid::new_v4().simple())
 }
 
-fn line_entry_json(line: &GameLine, role: &str) -> Value {
+pub(crate) fn line_entry_json(line: &GameLine, role: &str) -> Value {
     let mut obj = json!({
         "id": line.id,
         "text": line.text,
         "time": epoch_to_local_iso(line.time_epoch),
+        "time_epoch": line.time_epoch,
+        "index": line.index,
+        "source_padding": line.source_padding,
         "scene": line.scene,
         "source": line.source,
         "role": role,
     });
-    // Phone hooks can emit several lines in one millisecond. Keep their receipt order on reopen.
-    if line.source.as_deref() == Some("mobile") {
-        obj["time_epoch"] = json!(line.time_epoch);
-    }
     if let Some(first) = line.first_seen_time_epoch {
+        obj["first_seen_time_epoch"] = json!(first);
         obj["first_seen_time"] = json!(epoch_to_local_iso(first));
     }
     if !line.session_id.is_empty() {
@@ -122,44 +132,29 @@ fn line_entry_json(line: &GameLine, role: &str) -> Value {
     obj
 }
 
-fn atomic_write_json(path: &Path, value: &Value) -> Result<(), String> {
-    let staged = path.with_extension("json.tmp");
-    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    fs::write(&staged, text).map_err(|e| format!("write {}: {e}", staged.display()))?;
-    fs::rename(&staged, path).map_err(|e| format!("rename {}: {e}", path.display()))?;
-    Ok(())
-}
-
+// Empty paths mean that no media was requested. A failed copy of a requested
+// file must fall back to immediate confirmation before the originals disappear.
 fn keep_file(
     folder: &Path,
     copied: &mut HashMap<String, String>,
     source_path: &str,
     link: bool,
-) -> String {
+) -> Result<String, String> {
     if source_path.is_empty() {
-        return String::new();
+        return Ok(String::new());
+    }
+    if let Some(existing) = copied.get(source_path) {
+        return Ok(existing.clone());
     }
     let source = Path::new(source_path);
-    if !source.is_file() {
-        return String::new();
-    }
-    let key = source.to_string_lossy().to_string();
-    if let Some(existing) = copied.get(&key) {
-        return existing.clone();
-    }
     let name = media_copy_name(source);
     let target = folder.join(&name);
-    let ok = if link {
-        fs::hard_link(source, &target).is_ok() || fs::copy(source, &target).is_ok()
-    } else {
-        fs::copy(source, &target).is_ok()
-    };
-    if ok {
-        copied.insert(key, name.clone());
-        name
-    } else {
-        String::new()
+    if !link || fs::hard_link(source, &target).is_err() {
+        fs::copy(source, &target)
+            .map_err(|e| format!("Retaining review media {}: {e}", source.display()))?;
     }
+    copied.insert(source_path.to_owned(), name.clone());
+    Ok(name)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -198,10 +193,7 @@ pub fn save_pending_review(
     let result: Result<PendingReviewHandle, String> = (|| {
         let mut copied = HashMap::new();
         let (replay_name, capture_end_epoch, duration) = if let Some(video) = video_path {
-            let name = keep_file(&folder, &mut copied, &video.to_string_lossy(), true);
-            if name.is_empty() {
-                return Err("Could not retain the replay for session review.".into());
-            }
+            let name = keep_file(&folder, &mut copied, &video.to_string_lossy(), true)?;
             (
                 Some(name),
                 file_mtime_epoch(video).ok_or_else(|| format!("stat {}", video.display()))?,
@@ -225,22 +217,34 @@ pub fn save_pending_review(
         };
         let selected_ids: HashSet<&str> = selected.iter().map(|l| l.id.as_str()).collect();
 
-        let mut included: HashMap<String, GameLine> = HashMap::new();
-        for l in &selected {
-            included.insert(l.id.clone(), (*l).clone());
-        }
-        if let Some(gl) = game_line {
-            included.insert(gl.id.clone(), gl.clone());
-        }
-        for l in all_lines {
-            if phone_capture || (duration > 0.0
-                && l.time_epoch >= capture_start_epoch
-                && l.time_epoch <= capture_end_epoch)
+        // Sort stably from intake order, even when several lines arrived in the
+        // same frame. Prefer the edited selection over its history copy.
+        let overrides: HashMap<_, _> = selected
+            .iter()
+            .copied()
+            .chain(game_line)
+            .map(|line| (line.id.as_str(), line))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut sorted_lines = Vec::new();
+        for line in all_lines
+            .iter()
+            .chain(selected.iter().copied())
+            .chain(game_line)
+        {
+            if !seen.insert(line.id.as_str()) {
+                continue;
+            }
+            if let Some(&selected) = overrides.get(line.id.as_str()) {
+                sorted_lines.push(selected);
+            } else if phone_capture
+                || (duration > 0.0
+                    && line.time_epoch >= capture_start_epoch
+                    && line.time_epoch <= capture_end_epoch)
             {
-                included.entry(l.id.clone()).or_insert_with(|| l.clone());
+                sorted_lines.push(line);
             }
         }
-        let mut sorted_lines: Vec<GameLine> = included.into_values().collect();
         sorted_lines.sort_by(|a, b| a.time_epoch.total_cmp(&b.time_epoch));
 
         let pause_spans: Vec<[f64; 2]> = pauses
@@ -260,33 +264,18 @@ pub fn save_pending_review(
             }).collect::<Vec<_>>(),
             "pauses": pause_spans,
         });
-        fs::write(
-            folder.join("manifest.json"),
-            serde_json::to_string(&manifest).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| format!("write manifest.json: {e}"))?;
+        gsm_settings::write_atomic(&folder.join("manifest.json"), &manifest)?;
 
-        let edit_data = audio_edit_context.map(|ctx| {
-            let mut val = serde_json::to_value(ctx).unwrap_or(Value::Null);
-            val["source_audio_path"] = json!(keep_file(
-                &folder,
-                &mut copied,
-                &ctx.source_audio_path,
-                false
-            ));
-            val
-        });
-        let vad_data = vad_result.map(|v| {
-            let mut val = serde_json::to_value(v).unwrap_or(Value::Null);
-            val["output_audio"] = json!(keep_file(&folder, &mut copied, &v.output_audio, false));
-            val["trimmed_audio_path"] = json!(keep_file(
-                &folder,
-                &mut copied,
-                &v.trimmed_audio_path,
-                false
-            ));
-            val
-        });
+        let mut retain = |path: &str| keep_file(&folder, &mut copied, path, false);
+        let mut edit_data = serde_json::to_value(audio_edit_context).map_err(|e| e.to_string())?;
+        if let Some(ctx) = audio_edit_context {
+            edit_data["source_audio_path"] = json!(retain(&ctx.source_audio_path)?);
+        }
+        let mut vad_data = serde_json::to_value(vad_result).map_err(|e| e.to_string())?;
+        if let Some(vad) = vad_result {
+            vad_data["output_audio"] = json!(retain(&vad.output_audio)?);
+            vad_data["trimmed_audio_path"] = json!(retain(&vad.trimmed_audio_path)?);
+        }
 
         let scene = game_line
             .map(|l| l.scene.clone())
@@ -295,7 +284,7 @@ pub fn save_pending_review(
 
         let video_params = if assets.pending_video {
             json!({
-                "video_path": assets.source_video_path,
+                "video_path": replay_name.as_ref().map(|name| folder.join(name)),
                 "start_time": assets.video_start_time,
                 "vad_start": assets.video_vad_start,
                 "vad_end": assets.video_vad_end,
@@ -311,9 +300,9 @@ pub fn save_pending_review(
             "phone_capture": phone_capture,
             "phone_audio_window": phone_audio,
             "selected_ids": selected.iter().map(|l| l.id.clone()).collect::<Vec<_>>(),
-            "screenshot": keep_file(&folder, &mut copied, &assets.screenshot_path, false),
-            "previous_screenshot": keep_file(&folder, &mut copied, &assets.prev_screenshot_path, false),
-            "audio": keep_file(&folder, &mut copied, &assets.audio_path, false),
+            "screenshot": retain(&assets.screenshot_path)?,
+            "previous_screenshot": retain(&assets.prev_screenshot_path)?,
+            "audio": retain(&assets.audio_path)?,
             "vad": vad_data,
             "audio_edit_context": edit_data,
             "screenshot_time": ss_time,
@@ -387,7 +376,7 @@ fn publish_review(
         .unwrap()
         .extend(note.as_object().unwrap().clone());
     let handle = PendingReviewHandle::new(folder, capture);
-    atomic_write_json(&handle.folder.join("review.json"), &handle.data)?;
+    gsm_settings::write_atomic(&handle.folder.join("review.json"), &handle.data)?;
     Ok(handle)
 }
 
@@ -460,7 +449,7 @@ impl ReusedReview {
                 .or_else(|_| fs::copy(&input, &output).map(|_| ()))
                 .map_err(|e| format!("Retaining review media {name}: {e}"))?;
         }
-        atomic_write_json(&staging.path().join("manifest.json"), &manifest)?;
+        gsm_settings::write_atomic(&staging.path().join("manifest.json"), &manifest)?;
         Ok(Self { staging, capture })
     }
 
@@ -528,7 +517,7 @@ pub fn record_initial_update(
     owned.dedup();
     handle.data["owned_media"] = json!(owned);
     handle.data["screenshot_in_anki"] = json!(assets.screenshot_in_anki);
-    atomic_write_json(&handle.folder.join("review.json"), &handle.data)
+    gsm_settings::write_atomic(&handle.folder.join("review.json"), &handle.data)
 }
 
 fn parse_epoch_value(v: &Value) -> Option<f64> {
@@ -633,21 +622,19 @@ pub fn attach_future_replay(
     let root = review_root(data_dir);
     let mut attached = 0usize;
 
-    let parse_line_epoch = |line: &Value| -> Option<f64> {
-        let s = line["time"].as_str()?;
-        NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f")
-            .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S"))
-            .ok()
-            .and_then(|ndt| Local.from_local_datetime(&ndt).single())
-            .map(|dt| dt.timestamp() as f64 + f64::from(dt.timestamp_subsec_nanos()) * 1e-9)
-            .or_else(|| parse_iso_to_epoch(s))
+    let parse_line_epoch = |line: &Value| {
+        line["time_epoch"]
+            .as_f64()
+            .or_else(|| parse_epoch_value(&line["time"]))
     };
 
     for target in targets {
         let Some(entry_id) = target["entry_id"].as_str() else {
             continue;
         };
-        let entry_folder = root.join(entry_id);
+        let Some(entry_folder) = review_folder(&root, entry_id) else {
+            continue;
+        };
         let review_json_path = entry_folder.join("review.json");
         let Ok(raw_review) = fs::read_to_string(&review_json_path) else {
             continue;
@@ -701,7 +688,8 @@ pub fn attach_future_replay(
         let copied =
             fs::hard_link(video_path, &dest).is_ok() || fs::copy(video_path, &dest).is_ok();
         if copied {
-            let mut merged: HashMap<String, Value> = HashMap::new();
+            // serde_json's preserve_order keeps input order for equal timestamps.
+            let mut merged = serde_json::Map::new();
             for l in original_lines.into_iter().chain(future_lines) {
                 if let Some(id) = l["id"].as_str() {
                     merged.insert(id.to_string(), l);
@@ -727,13 +715,11 @@ pub fn attach_future_replay(
                 "lines": filtered,
                 "pauses": pause_spans,
             });
-            if let Ok(text) = serde_json::to_string(&manifest) {
-                if fs::write(staged.join("manifest.json"), text).is_ok()
-                    && !entry_folder.join("future").exists()
-                    && fs::rename(&staged, entry_folder.join("future")).is_ok()
-                {
-                    attached += 1;
-                }
+            if gsm_settings::write_atomic(&staged.join("manifest.json"), &manifest).is_ok()
+                && !entry_folder.join("future").exists()
+                && fs::rename(&staged, entry_folder.join("future")).is_ok()
+            {
+                attached += 1;
             }
         }
         let _ = fs::remove_dir_all(&staging);
@@ -746,12 +732,121 @@ mod tests {
     use super::*;
     use std::task::Poll;
 
+    fn save_fixture(root: &Path, assets: &MediaAssets) -> Result<PendingReviewHandle, String> {
+        let lines: Vec<_> = ["z", "a", "b"]
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                parse_game_line_value(&json!({
+                    "id": id, "text": id, "time_epoch": 1700000000.125,
+                    "first_seen_time_epoch": 1699999999.75, "index": i, "source_padding": 0.25
+                }))
+                .unwrap()
+            })
+            .collect();
+        let card = AnkiCard {
+            note_id: 101,
+            tags: vec![],
+            fields: vec![],
+            cards: vec![],
+            model_name: "Mining".into(),
+        };
+        let tools = MediaTools {
+            ffmpeg: root.join("unused"),
+            ffprobe: root.join("unused"),
+            temp_dir: root.to_owned(),
+        };
+        save_pending_review(
+            root,
+            "Fixture",
+            &ProfileConfig::default(),
+            &card,
+            assets,
+            true,
+            None,
+            None,
+            &lines,
+            Some(&lines[1]),
+            &[],
+            "a",
+            "",
+            0.,
+            0.,
+            0.,
+            None,
+            None,
+            &tools,
+            &PauseHistory::new(root),
+        )
+    }
+
+    #[test]
+    fn failed_preview_copy_leaves_no_pending_entry_and_retry_survives_cleanup() {
+        let root = tempfile::tempdir().unwrap();
+        let audio = root.path().join("preview.wav");
+        let image = root.path().join("frame.png");
+        let assets = MediaAssets {
+            audio_path: audio.to_string_lossy().into_owned(),
+            screenshot_path: image.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        fs::write(&image, b"pixels").unwrap();
+        assert!(save_fixture(root.path(), &assets).is_err());
+        assert_eq!(fs::read_dir(review_root(root.path())).unwrap().count(), 0);
+
+        fs::write(&audio, b"voice").unwrap();
+        let mut handle = save_fixture(root.path(), &assets).unwrap();
+        let folder = handle.folder.clone();
+        let fields = HashMap::from([("Sentence".into(), "updated".into())]);
+        record_initial_update(&mut handle, &fields, &assets).unwrap();
+        drop(handle);
+        fs::remove_file(image).unwrap();
+        fs::remove_file(audio).unwrap();
+
+        let data = gsm_settings::read_object(&folder.join("review.json")).unwrap();
+        assert_eq!(data["status"], "pending");
+        assert_eq!(data["fields"]["Sentence"], "updated");
+        assert_eq!(
+            fs::read(folder.join(data["audio"].as_str().unwrap())).unwrap(),
+            b"voice"
+        );
+        assert_eq!(
+            fs::read(folder.join(data["screenshot"].as_str().unwrap())).unwrap(),
+            b"pixels"
+        );
+        assert_eq!(data["previous_screenshot"], "");
+    }
+
+    #[test]
+    fn equal_time_dialogue_preserves_intake_order_and_audio_timing_on_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = save_fixture(root.path(), &MediaAssets::default())
+            .unwrap()
+            .folder
+            .clone();
+        let manifest = gsm_settings::read_object(&folder.join("manifest.json")).unwrap();
+        let saved = manifest["lines"].as_array().unwrap();
+        let lines: Vec<_> = saved.iter().filter_map(parse_game_line_value).collect();
+        assert_eq!(
+            lines.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            ["z", "a", "b"]
+        );
+        assert_eq!(saved[1]["role"], "selected");
+        assert_eq!(lines[1].index, 1);
+        assert_eq!(lines[1].source_padding, Some(0.25));
+        assert_eq!(lines[1].first_seen_time_epoch, Some(1699999999.75));
+        assert_eq!(lines[1].time_epoch, 1700000000.125);
+        let legacy =
+            parse_game_line_value(&json!({"id":"old", "time":"2020-01-01T00:00:00Z"})).unwrap();
+        assert_eq!(legacy.time_epoch, 1577836800.);
+    }
+
     #[tokio::test]
     async fn published_preview_can_be_read_while_its_mutations_wait() {
         let dir = tempfile::tempdir().unwrap();
         let handle = PendingReviewHandle::new(dir.path().into(), json!({"status":"pending"}));
         let path = dir.path().join("review.json");
-        atomic_write_json(&path, &handle.data).unwrap();
+        gsm_settings::write_atomic(&path, &handle.data).unwrap();
         assert_eq!(
             gsm_settings::read_object(&path).unwrap()["status"],
             "pending"

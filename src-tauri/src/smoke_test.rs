@@ -280,6 +280,45 @@ async fn wait_for_jobs(app: &AppHandle, names: &'static [&'static str]) -> Resul
     }).await.map_err(|e| e.to_string())?
 }
 
+#[cfg(all(windows, debug_assertions))]
+async fn updater_retry(app: &AppHandle) -> Result<Value, String> {
+    if !std::env::var("GSM_DEV_UPDATE_ENDPOINT")
+        .is_ok_and(|url| url.starts_with("http://127.0.0.1:"))
+    {
+        return Err("Updater smoke requires the local mock update server".into());
+    }
+    let manager = app.state::<crate::update_manager::UpdateManager>();
+    let offer = manager.check_app_update_status(app, false).await;
+    let version = offer
+        .latest_version
+        .as_deref()
+        .ok_or_else(|| format!("No offer: {offer:?}"))?;
+    for interrupted in [true, false] {
+        let mut status = manager.download_app_update(app, Some(version)).await?;
+        while status.downloading {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            status = manager.get_app_update_status(app);
+        }
+        if manager.any_update_in_progress()
+            || status.downloaded == interrupted
+            || status.error.is_some() != interrupted
+        {
+            return Err(format!(
+                "Unexpected download state (interrupted={interrupted}): {status:?}"
+            ));
+        }
+    }
+    // A repeated click used to deadlock while returning the already staged package.
+    let staged = manager.download_app_update(app, Some(version)).await?;
+    if !staged.downloaded
+        || staged.downloading
+        || staged.downloaded_version.as_deref() != Some(version)
+    {
+        return Err(format!("Staged package was lost: {staged:?}"));
+    }
+    Ok(json!({"version":version, "bytes":staged.downloaded_bytes}))
+}
+
 async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
     if std::env::var_os("GSM_PROFILE_DIR").is_none() {
         return Err("Native smoke tests require an isolated GSM_PROFILE_DIR".into());
@@ -291,6 +330,10 @@ async fn run_smoke(app: &AppHandle) -> Result<Value, String> {
     let suite = std::env::var("GSM_SMOKE_SUITE")
         .or_else(|_| std::env::var("GSM_SMOKE_SCENARIO"))
         .unwrap_or_else(|_| "foundation".into());
+    #[cfg(all(windows, debug_assertions))]
+    if suite == "updater" {
+        return updater_retry(app).await;
+    }
     if suite == "remote-capture" {
         return remote_capture::run(app).await;
     }
@@ -2021,21 +2064,15 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
     }
 
     // Verify core native desktop services directly in Rust.
-    let settings = crate::desktop_services::invoke(app, "gsm-hub", "settings.getSettings", &[])
-        .await
-        .ok_or("settings.getSettings not handled")??;
+    let settings = service_call(app, "settings.getSettings", &[]).await?;
     if !settings.is_object() {
         return Err("settings.getSettings did not return an object".into());
     }
-    let obs_status = crate::desktop_services::invoke(app, "gsm-hub", "obs.state", &[])
-        .await
-        .ok_or("obs.state not handled")??;
+    let obs_status = service_call(app, "obs.state", &[]).await?;
     if !obs_status.is_object() {
         return Err("obs.state did not return an object".into());
     }
-    let texthook_state = crate::desktop_services::invoke(app, "gsm-hub", "texthook.getStatus", &[])
-        .await
-        .ok_or("texthook.getStatus not handled")??;
+    let texthook_state = service_call(app, "texthook.getStatus", &[]).await?;
     if !texthook_state.is_object() {
         return Err("texthook.getStatus did not return an object".into());
     }
@@ -2043,9 +2080,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
     if !agent_state.is_object() {
         return Err("agent.getState did not return an object".into());
     }
-    let ocr_state = crate::desktop_services::invoke(app, "gsm-hub", "ocr.get-running-state", &[])
-        .await
-        .ok_or("ocr.get-running-state not handled")??;
+    let ocr_state = service_call(app, "ocr.get-running-state", &[]).await?;
     if !ocr_state.is_object() {
         return Err("ocr.get-running-state did not return an object".into());
     }
@@ -2147,9 +2182,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
             stream.write_all(headers.as_bytes()).await.unwrap();
             stream.write_all(body).await.unwrap();
         });
-        let status = crate::desktop_services::invoke(app, "gsm-hub", "get_gsm_status", &[])
-            .await
-            .ok_or("get_gsm_status not handled")??;
+        let status = service_call(app, "get_gsm_status", &[]).await?;
         server.await.map_err(|e| e.to_string())?;
         if status["ready"] != true
             || status["obs_connected"] != true
@@ -2430,15 +2463,11 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         if prepared.is_visible().unwrap_or(true) { return Err("Disabled overlay accepted a stale show request".into()); }
         let inactive_capture = host.handle_invoke(app, OVERLAY_MAIN_LABEL, "overlay-native-command", &[json!({"action":"start"})]).await;
         if !matches!(inactive_capture, Some(Err(_))) { return Err("Prepared overlay accepted capture before activation".into()); }
-        let started = crate::desktop_services::invoke(app, "gsm-hub", "runOverlay", &[])
-            .await
-            .ok_or("runOverlay not handled")??;
+        let started = service_call(app, "runOverlay", &[]).await?;
         if started.as_bool() != Some(true) {
             return Err(format!("Expected runOverlay to return true, got {started}"));
         }
-        let status = crate::desktop_services::invoke(app, "gsm-hub", "getOverlayStatus", &[])
-            .await
-            .ok_or("getOverlayStatus not handled")??;
+        let status = service_call(app, "getOverlayStatus", &[]).await?;
         if status["isRunning"].as_bool() != Some(true) || !status["pid"].is_null() {
             return Err(format!("Unexpected overlay status: {status}"));
         }
@@ -2516,10 +2545,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
             return Err(format!("Unexpected overlay window environment: {state}"));
         }
 
-        let open_res =
-            crate::desktop_services::invoke(app, "gsm-hub", "settings.openOverlaySettings", &[])
-                .await
-                .ok_or("settings.openOverlaySettings not handled")??;
+        let open_res = service_call(app, "settings.openOverlaySettings", &[]).await?;
         if open_res["success"].as_bool() != Some(true) {
             return Err(format!("openOverlaySettings failed: {open_res}"));
         }
@@ -2596,7 +2622,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         smoke_vn_guide(app, &settings_win).await?;
 
         let theme =
-            crate::desktop_services::invoke(app, OVERLAY_SETTINGS_LABEL, "settings.getTheme", &[])
+            Box::pin(crate::desktop_services::invoke(app, OVERLAY_SETTINGS_LABEL, "settings.getTheme", &[]))
                 .await
                 .ok_or("Overlay theme channel was not routed")??;
         if theme.as_str().is_none() {
@@ -2765,10 +2791,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         evaluate_raw(app, &main_win, include_str!("../smoke/gamepad_activation.js")).await?;
         eprintln!("[smoke] Controller navigation revealed manual overlay without a manual hotkey, exited, and reentered");
 
-        let stopped =
-            crate::desktop_services::invoke(app, "gsm-hub", "setOverlayEnabled", &[json!(false)])
-                .await
-                .ok_or("setOverlayEnabled not handled")??;
+        let stopped = service_call(app, "setOverlayEnabled", &[json!(false)]).await?;
         if stopped["isRunning"].as_bool() != Some(false) {
             return Err(format!(
                 "setOverlayEnabled(false) did not stop overlay: {stopped}"
@@ -2945,6 +2968,8 @@ async fn smoke_overlay_unclipped(app: &AppHandle, window: &WebviewWindow) -> Res
     Ok(())
 }
 
+// Keep the large IPC dispatcher out of run_suite_smoke's stack frame. In debug builds,
+// polling it inline at each call site can overflow a Windows Tokio worker during setup.
 async fn service_call(app: &AppHandle, channel: &str, args: &[Value]) -> Result<Value, String> {
     Box::pin(crate::desktop_services::invoke(app, "gsm-hub", channel, args))
         .await

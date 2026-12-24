@@ -5,7 +5,6 @@ use gsm_settings::preferences::Preferences;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::Manager;
@@ -19,6 +18,7 @@ const STABLE_MANIFEST_URL: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/latest/download/tauri-latest.json";
 const ALLOWED_RELEASE_DOWNLOAD_PREFIX: &str =
     "https://github.com/bpwhelan/GameSentenceMiner/releases/download/";
+const UPDATE_NETWORK_TIMEOUT: Duration = Duration::from_secs(30);
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(150);
 
 static CACHED_PRERELEASE_BRANCH: OnceLock<Option<String>> = OnceLock::new();
@@ -77,6 +77,14 @@ struct GitHubReleaseAsset {
     browser_download_url: Option<String>,
 }
 
+impl AppUpdateStatus {
+    fn has_download(&self, expected_version: Option<&str>) -> bool {
+        self.downloaded && self.downloaded_version.as_deref().is_some_and(|version| {
+            expected_version.is_none_or(|expected| expected == version)
+        })
+    }
+}
+
 struct StagedUpdate {
     update: Update,
     version: String,
@@ -120,10 +128,9 @@ struct UpdateManagerState {
 
 struct UpdateManagerInner {
     app_version: String,
-    is_checking_app: AtomicBool,
-    is_downloading_app: AtomicBool,
-    is_installing_app: AtomicBool,
-    app_check_lock: tokio::sync::Mutex<()>,
+    // Serialize metadata checks with the start of a download or installation.
+    // Once started, the operation owns its package until it commits the result under state.
+    operation_lock: tokio::sync::Mutex<()>,
     state: Mutex<UpdateManagerState>,
 }
 
@@ -137,10 +144,7 @@ impl UpdateManager {
         let channel = channel_name(pull_prereleases).to_owned();
         Self(Arc::new(UpdateManagerInner {
             app_version: current.clone(),
-            is_checking_app: AtomicBool::new(false),
-            is_downloading_app: AtomicBool::new(false),
-            is_installing_app: AtomicBool::new(false),
-            app_check_lock: tokio::sync::Mutex::new(()),
+            operation_lock: tokio::sync::Mutex::new(()),
             state: Mutex::new(UpdateManagerState {
                 app_status: AppUpdateStatus {
                     current_version: current,
@@ -169,54 +173,31 @@ impl UpdateManager {
     }
 
     pub fn any_update_in_progress(&self) -> bool {
-        self.0.is_checking_app.load(Ordering::Acquire)
-            || self.0.is_downloading_app.load(Ordering::Acquire)
-            || self.0.is_installing_app.load(Ordering::Acquire)
+        let state = self.0.state.lock().unwrap();
+        let status = &state.app_status;
+        status.checking || status.downloading || status.installing
     }
 
-    /// Return current app update status with channel drift and dev preview applied.
     pub fn get_app_update_status(&self, app: &tauri::AppHandle) -> AppUpdateStatus {
-        let checking = self.0.is_checking_app.load(Ordering::Acquire);
-        let downloading = self.0.is_downloading_app.load(Ordering::Acquire);
-        let installing = self.0.is_installing_app.load(Ordering::Acquire);
-        let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
-
-        let guard = self.0.state.lock().unwrap();
-        let mut status = guard.app_status.clone();
-        let busy = downloading || installing;
-        let channel_changed = status.channel != configured_channel && !busy;
-        if channel_changed {
-            clear_channel_bound_status(&mut status);
-        }
-        status.current_version = self.0.app_version.clone();
-        status.checking = checking;
-        status.downloading = downloading;
-        status.installing = installing;
-        if !busy {
-            status.channel = configured_channel;
-        }
-        apply_dev_preview(&status, guard.dev_preview_changelog.as_ref())
+        self.status_for_channel(channel_name(read_pull_prereleases(app)), true)
     }
 
     fn raw_app_update_status(&self, app: &tauri::AppHandle) -> AppUpdateStatus {
-        let checking = self.0.is_checking_app.load(Ordering::Acquire);
-        let downloading = self.0.is_downloading_app.load(Ordering::Acquire);
-        let installing = self.0.is_installing_app.load(Ordering::Acquire);
-        let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
+        self.status_for_channel(channel_name(read_pull_prereleases(app)), false)
+    }
 
+    fn status_for_channel(&self, channel: &str, preview: bool) -> AppUpdateStatus {
         let guard = self.0.state.lock().unwrap();
         let mut status = guard.app_status.clone();
-        let busy = downloading || installing;
-        if status.channel != configured_channel && !busy {
+        if status.channel != channel && !status.downloading && !status.installing {
             clear_channel_bound_status(&mut status);
-            status.channel = configured_channel;
+            status.channel = channel.to_owned();
         }
-        status.current_version = self.0.app_version.clone();
-        status.checking = checking;
-        status.downloading = downloading;
-        status.installing = installing;
-        status.preview = None;
-        status
+        if preview {
+            apply_dev_preview(&status, guard.dev_preview_changelog.as_ref())
+        } else {
+            status
+        }
     }
 
     fn emit_app_status(&self, app: &tauri::AppHandle) {
@@ -244,23 +225,18 @@ impl UpdateManager {
         app: &tauri::AppHandle,
         force: bool,
     ) -> AppUpdateStatus {
-        if crate::PORTABLE_PREVIEW
-            || self.0.is_downloading_app.load(Ordering::Acquire)
-            || self.0.is_installing_app.load(Ordering::Acquire)
-        {
-            return self.get_app_update_status(app);
-        }
+        let _operation = self.0.operation_lock.lock().await;
+        self.check_locked(app, force).await
+    }
 
-        let _check_guard = self.0.app_check_lock.lock().await;
-        if self.0.is_downloading_app.load(Ordering::Acquire)
-            || self.0.is_installing_app.load(Ordering::Acquire)
-        {
+    async fn check_locked(&self, app: &tauri::AppHandle, force: bool) -> AppUpdateStatus {
+        let status = self.raw_app_update_status(app);
+        if crate::PORTABLE_PREVIEW || status.downloading || status.installing {
             return self.get_app_update_status(app);
         }
 
         let prerelease_enabled = read_pull_prereleases(app);
         let checked_channel = channel_name(prerelease_enabled).to_owned();
-        self.0.is_checking_app.store(true, Ordering::Release);
         {
             let mut guard = self.0.state.lock().unwrap();
             guard.app_status.current_version = self.0.app_version.clone();
@@ -299,6 +275,12 @@ impl UpdateManager {
             let url = tauri::Url::parse(&endpoint).map_err(|e| e.to_string())?;
             let builder = app
                 .updater_builder()
+                // Bound stalled mirrors without imposing a total time limit on large downloads.
+                .configure_client(|client| {
+                    client
+                        .connect_timeout(UPDATE_NETWORK_TIMEOUT)
+                        .read_timeout(UPDATE_NETWORK_TIMEOUT)
+                })
                 .endpoints(vec![url])
                 .map_err(|e| e.to_string())?
                 // Always inspect the signed remote version ourselves so we can apply
@@ -335,7 +317,6 @@ impl UpdateManager {
         }
         .await;
 
-        self.0.is_checking_app.store(false, Ordering::Release);
         {
             let current_channel = channel_name(read_pull_prereleases(app)).to_owned();
             let mut guard = self.0.state.lock().unwrap();
@@ -433,36 +414,17 @@ impl UpdateManager {
         if self.0.state.lock().unwrap().dev_preview_changelog.is_some() {
             return Err("Installation is disabled for the development update preview.".into());
         }
-        if self.0.is_installing_app.load(Ordering::Acquire)
-            || self.0.is_downloading_app.load(Ordering::Acquire)
-        {
-            return Ok(self.get_app_update_status(app));
+        let _operation = self.0.operation_lock.lock().await;
+        // Use a snapshot so a repeated request never re-enters the state mutex.
+        let current = self.raw_app_update_status(app);
+        if current.downloading || current.installing || current.has_download(expected_version) {
+            return Ok(current);
         }
-
-        let configured_channel = channel_name(read_pull_prereleases(app)).to_owned();
-
-        // Idempotent if the requested version is already downloaded and staged.
-        {
-            let guard = self.0.state.lock().unwrap();
-            if let Some(staged) = guard.staged_update.as_ref() {
-                let version_matches = expected_version.is_none_or(|v| staged.version == v);
-                if staged.channel == configured_channel && version_matches {
-                    return Ok(self.get_app_update_status(app));
-                }
-            }
-        }
-
-        // Refresh metadata if we don't have a matching pending update handle yet.
-        let needs_check = {
-            let guard = self.0.state.lock().unwrap();
-            guard.pending_update.is_none()
-                || guard.app_status.channel != configured_channel
-                || !guard.app_status.update_available
-                || expected_version
-                    .is_some_and(|v| guard.app_status.latest_version.as_deref() != Some(v))
-        };
+        let needs_check = self.0.state.lock().unwrap().pending_update.is_none()
+            || !current.update_available
+            || expected_version.is_some_and(|v| current.latest_version.as_deref() != Some(v));
         if needs_check {
-            let status = self.check_app_update_status(app, false).await;
+            let status = self.check_locked(app, false).await;
             if let Some(err) = status.error.as_ref().filter(|_| status.latest_version.is_none()) {
                 return Err(err.clone());
             }
@@ -479,7 +441,7 @@ impl UpdateManager {
         }
 
         let (update, target_version, target_channel) = {
-            let guard = self.0.state.lock().unwrap();
+            let mut guard = self.0.state.lock().unwrap();
             let pending = guard
                 .pending_update
                 .clone()
@@ -497,20 +459,6 @@ impl UpdateManager {
                     );
                 }
             }
-            (pending, version, guard.app_status.channel.clone())
-        };
-
-        if self
-            .0
-            .is_downloading_app
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Ok(self.get_app_update_status(app));
-        }
-
-        {
-            let mut guard = self.0.state.lock().unwrap();
             guard.staged_update = None;
             guard.app_status.downloading = true;
             guard.app_status.downloaded = false;
@@ -519,7 +467,8 @@ impl UpdateManager {
             guard.app_status.downloaded_bytes = Some(0);
             guard.app_status.total_bytes = None;
             guard.app_status.error = None;
-        }
+            (pending, version, guard.app_status.channel.clone())
+        };
         self.emit_app_status(app);
 
         let manager = self.clone();
@@ -623,7 +572,6 @@ impl UpdateManager {
         }
         .await;
 
-        self.0.is_downloading_app.store(false, Ordering::Release);
         {
             let current_channel = channel_name(read_pull_prereleases(app)).to_owned();
             let mut guard = self.0.state.lock().unwrap();
@@ -679,10 +627,12 @@ impl UpdateManager {
         if self.0.state.lock().unwrap().dev_preview_changelog.is_some() {
             return Err("Installation is disabled for the development update preview.".into());
         }
-        if self.0.is_installing_app.load(Ordering::Acquire) {
+        let operation = self.0.operation_lock.lock().await;
+        let current = self.raw_app_update_status(app);
+        if current.installing {
             return Ok(self.get_app_update_status(app));
         }
-        if self.0.is_downloading_app.load(Ordering::Acquire) {
+        if current.downloading {
             return Err(
                 "The update is still downloading. Wait for it to finish before restarting.".into(),
             );
@@ -715,23 +665,12 @@ impl UpdateManager {
                     );
                 }
             }
-            (staged.update.clone(), staged.file.to_path_buf())
-        };
-
-        if self
-            .0
-            .is_installing_app
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Ok(self.get_app_update_status(app));
-        }
-
-        {
-            let mut guard = self.0.state.lock().unwrap();
+            let package = (staged.update.clone(), staged.file.to_path_buf());
             guard.app_status.installing = true;
             guard.app_status.error = None;
-        }
+            package
+        };
+        drop(operation);
         self.emit_app_status(app);
 
         // Read & verify the staged package BEFORE closing OBS/overlay/OCR.
@@ -751,7 +690,6 @@ impl UpdateManager {
         let bytes = match verified_bytes {
             Ok(bytes) => bytes,
             Err(err) => {
-                self.0.is_installing_app.store(false, Ordering::Release);
                 {
                     let mut guard = self.0.state.lock().unwrap();
                     guard.staged_update = None;
@@ -777,7 +715,6 @@ impl UpdateManager {
         .await;
 
         if let Err(err) = install_res {
-            self.0.is_installing_app.store(false, Ordering::Release);
             {
                 let mut guard = self.0.state.lock().unwrap();
                 guard.app_status.installing = false;
@@ -1144,6 +1081,7 @@ async fn resolve_beta_manifest_url(
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=30&page=1");
     let response = client
         .get(url)
+        .timeout(UPDATE_NETWORK_TIMEOUT)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -1209,6 +1147,24 @@ pub fn iso_now_utc() -> String {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn repeat_download_matches_only_the_staged_version_and_channel() {
+        let manager = UpdateManager::new("2026.11.0", false);
+        {
+            let mut state = manager.0.state.lock().unwrap();
+            let status = &mut state.app_status;
+            status.downloaded = true;
+            status.downloaded_version = Some("2026.12.0".into());
+        }
+
+        let current = manager.status_for_channel(channel_name(false), false);
+        assert!(current.has_download(None));
+        assert!(current.has_download(Some("2026.12.0")));
+        assert!(!current.has_download(Some("2026.12.1")));
+        assert!(!manager.status_for_channel(channel_name(true), false).has_download(None));
+        assert!(manager.0.state.try_lock().is_ok());
+    }
 
     #[test]
     fn evaluates_stable_beta_and_downgrade_update_rules() {

@@ -321,7 +321,8 @@ for(const mode of targets) {
     await fs.symlink(process.env.GSM_SMOKE_FFMPEG_DIR, path.join(profile, 'ffmpeg'), 'junction');
     await fs.writeFile(path.join(profile,'config.json'),JSON.stringify({current_profile:'Default',configs:{Default:{obs:{open_obs:false,replay_buffer_duration_seconds:5}}}}));
   }
-  const phases=nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : dictionaryMode?['import','reopen']:['run'];
+  const phases = mode === 'mining-review' ? ['queue', 'reopen']
+    : nativeReplay ? ['default','native','restored'] : pythonless ? ['install','reopen'] : dictionaryMode?['import','reopen']:['run'];
   let toolStamps;
   for(const phase of phases) {
     if (pythonless && phase === 'reopen') {
@@ -356,6 +357,15 @@ for(const mode of targets) {
       delete env.GSM_MIGRATION_PYTHON;
     }
     const result = await runNativeSmokeProcess(executable, appRoot, env, mode, phase);
+    if (phase === 'queue') {
+      const {strict:assert} = await import('node:assert');
+      assert.equal(new Set(result.detail.queued).size, 2);
+      assert.equal(initialMedia.size, 2, 'Both notes must finish their initial update before exit');
+      // Reopen with no access to the source clip at its original location.
+      await fs.rename(path.join(profile, 'output', 'Clips'), path.join(profile, 'retired-clips'));
+      console.log(`PASS native ${mode}/${phase}`);
+      continue;
+    }
     if (nativeReplay && phase === 'native') {
       const dimensions = execFileSync(path.join(process.env.GSM_SMOKE_FFMPEG_DIR, 'ffprobe'), [
         '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',

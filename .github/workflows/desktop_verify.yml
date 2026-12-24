@@ -2,6 +2,11 @@ name: Desktop workspace tests
 
 on:
   workflow_call:
+    inputs:
+      checkout_ref:
+        description: Commit used for the coordinated desktop build
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -16,6 +21,8 @@ jobs:
         os: [ubuntu-24.04, windows-2025, macos-15]
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.checkout_ref }}
       - id: rust
         uses: ./.github/actions/desktop-rust
         with:

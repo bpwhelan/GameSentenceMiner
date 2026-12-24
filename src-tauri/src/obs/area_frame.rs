@@ -1,5 +1,5 @@
 use super::{
-    scenes::{helper_source, video},
+    scenes::{capture_rank, helper_source, video},
     text, Obs,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -92,35 +92,12 @@ impl Obs {
             ""
         };
         let scene_id = text(&session, "scene_id");
-        let mut candidates: Vec<_> = items.iter().filter(|item| {
-            let name = text(item, "sourceName");
-            video(text(item, "inputKind"))
-                && super::magpie_capture::original_item(scene_id, name).is_none()
-                && (item["sceneItemEnabled"] != false || name == preferred)
-        }).collect();
-        if candidates.is_empty() {
-            candidates.push(items.first()?);
-        }
-        candidates.sort_by_key(|item| {
-            let source = text(item, "sourceName");
-            let rank = match text(item, "inputKind") {
-                "game_capture" => 0,
-                "window_capture" | "xcomposite_input" => 1,
-                "monitor_capture" => 2,
-                _ => 3,
-            };
-            (
-                !helper_source(scene_name, source),
-                source != preferred,
-                rank,
-            )
-        });
-        let multiple = candidates.len() > 1;
+        let candidates = area_sources(&items, scene_name, scene_id, preferred);
+        let validate = candidates.len() > 1;
         for item in candidates {
             let Some(name) = item["sourceName"].as_str().filter(|s| !s.is_empty()) else {
                 continue;
             };
-            let validate = multiple && !helper_source(scene_name, name);
             #[cfg(windows)]
             if name == preferred && session["target_id"].is_u64() {
                 let obs = self.clone();
@@ -173,7 +150,90 @@ impl Obs {
     }
 }
 
+fn area_sources<'a>(
+    items: &'a [Value],
+    scene: &str,
+    scene_id: &str,
+    preferred: &str,
+) -> Vec<&'a Value> {
+    let usable = |item: &Value| {
+        let name = text(item, "sourceName");
+        !name.is_empty()
+            && !helper_source(scene, name)
+            && super::magpie_capture::original_item(scene_id, name).is_none()
+    };
+    let mut candidates: Vec<_> = items
+        .iter()
+        .filter(|item| {
+            usable(item)
+                && video(text(item, "inputKind"))
+                && (item["sceneItemEnabled"] != false
+                    || super::magpie_capture::visible_source(scene_id, items, item).is_some())
+        })
+        .collect();
+    if candidates.is_empty() {
+        // Browser, nested scene and third-party sources can also supply pixels.
+        candidates.extend(
+            items
+                .iter()
+                .find(|item| usable(item) && super::session::visual(item)),
+        );
+    }
+    candidates.sort_by_key(|item| {
+        (
+            text(item, "sourceName") != preferred,
+            capture_rank(text(item, "inputKind")),
+        )
+    });
+    candidates
+}
+
 fn frame_has_content(frame: &image::RgbImage) -> bool {
     let step = (frame.width().min(frame.height()) / 4).clamp(1, 64) as usize;
     super::session::nonblank_pixels(frame, step)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn area_capture_prefers_linux_video_regardless_of_scene_order() {
+        for kind in super::super::scenes::PIPEWIRE
+            .iter()
+            .copied()
+            .chain(["xshm_input", "xcomposite_input"])
+        {
+            let mut items = [
+                json!({"sourceName":"Audio", "inputKind":"pipewire_audio_output_capture"}),
+                json!({"sourceName":"Mic", "inputKind":"pulse_input_capture"}),
+                json!({"sourceName":"Logo", "inputKind":"image_source"}),
+                json!({"sourceName":"Game", "inputKind":kind}),
+            ];
+            for _ in 0..2 {
+                assert_eq!(
+                    area_sources(&items, "Scene", "id", "")[0]["sourceName"],
+                    "Game"
+                );
+                items.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn fallback_skips_audio_probes_and_hidden_inputs_but_keeps_magpie_pairs() {
+        let mut items = vec![
+            json!({"sourceName":"Audio", "inputKind":"wasapi_output_capture"}),
+            json!({"sourceName":"window_getter", "inputKind":"window_capture"}),
+            json!({"sourceName":"Game", "inputKind":"game_capture", "sceneItemId":5, "sceneItemEnabled":false}),
+        ];
+        assert!(area_sources(&items, "Scene", "id", "Game").is_empty());
+        items.push(json!({"sourceName":"Browser", "inputKind":"browser_source"}));
+        assert_eq!(
+            area_sources(&items, "Scene", "id", "")[0]["sourceName"],
+            "Browser"
+        );
+        items.push(json!({"sourceName":"GSM Magpie (id, 5)", "inputKind":"window_capture", "sceneItemEnabled":true}));
+        assert_eq!(area_sources(&items, "Scene", "id", "Game"), vec![&items[2]]);
+    }
 }

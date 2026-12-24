@@ -76,6 +76,7 @@ jobs:
     outputs:
       matrix: ${{ steps.platforms.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -166,6 +167,7 @@ jobs:
             version=$(node -p 'JSON.parse(require("fs").readFileSync("package.json")).version')
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Set the renderer version
         env:
           GSM_RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -185,7 +187,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.version.outputs.commit }}
       - uses: ./.github/actions/desktop-frontend
         with:
           upload: false
@@ -197,6 +199,8 @@ jobs:
     if: (inputs.publish || inputs.signed_trial) && !inputs.skip_units
     needs: version
     uses: ./.github/workflows/desktop_verify.yml
+    with:
+      checkout_ref: ${{ needs.version.outputs.commit }}
     permissions:
       contents: read
 
@@ -220,7 +224,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.version.outputs.commit }}
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.1'
@@ -290,7 +294,7 @@ jobs:
       - name: Record prerelease metadata
         if: inputs.prerelease
         run: |
-          node scripts/write-prerelease-metadata.mjs --desktop-only --version "${{ needs.version.outputs.version }}"
+          node scripts/write-prerelease-metadata.mjs --desktop-only --commit "${{ needs.version.outputs.commit }}" --version "${{ needs.version.outputs.version }}"
       - name: Build Windows native helpers
         if: runner.os == 'Windows' && steps.win-helpers-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -502,8 +506,8 @@ jobs:
     # build workflows at validation time, even when this job is skipped.
     if: >-
       !cancelled() && inputs.publish && !inputs.signed_trial && needs.build.result == 'success' &&
-      (needs.units.result == 'success' || needs.units.result == 'skipped') &&
-      (needs.frontend_checks.result == 'success' || needs.frontend_checks.result == 'skipped')
+      (needs.units.result == 'success' || (inputs.skip_units && inputs.prerelease && needs.units.result == 'skipped')) &&
+      (needs.frontend_checks.result == 'success' || (inputs.skip_units && inputs.prerelease && needs.frontend_checks.result == 'skipped'))
     needs: [version, frontend_checks, units, build]
     runs-on: ubuntu-24.04
     outputs:
@@ -511,7 +515,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.version.outputs.commit }}
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.1'
@@ -552,6 +556,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GSM_RELEASE_VERSION: ${{ needs.version.outputs.version }}
           GSM_RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          GSM_RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
           GSM_RELEASE_FORCE: ${{ inputs.force_rebuild }}
       - &sync-current-downloads
         name: Retain only current updater and Agent downloads on R2
@@ -583,7 +588,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.version.outputs.commit }}
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.1'
@@ -638,7 +643,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.version.outputs.commit }}
           fetch-depth: 1
       - uses: actions/setup-node@v6
         with:
