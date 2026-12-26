@@ -274,9 +274,11 @@
     "resultCount": "{count} resultado",
     "resultCountPlural": "{count} resultados",
     "noResults": "Sin coincidencias. Prueba con algo más corto, como «Anki», «OCR» o «audio».",
-    "overlayNotAvailable": "No se pudieron abrir automáticamente los ajustes de superposición. Primero inicia/conecta la superposición, o usa su icono en la bandeja.",
+    "overlayNotAvailable": "No se pudieron abrir los ajustes de la superposición. Inténtalo de nuevo o ábrelos desde el menú de GSM de la bandeja del sistema.",
     "matchingFields": "Ajustes de minería coincidentes ({count})",
-    "openFailed": "No se pudieron abrir estos ajustes. Vuelve a intentarlo."
+    "openFailed": "No se pudieron abrir estos ajustes. Vuelve a intentarlo.",
+    "overlayPage": "Abre «{page}» en los ajustes de la superposición.",
+    "overlayDescription": "Configura cómo se muestra el texto sobre el juego, cómo consultar palabras y qué atajos usar."
   },
   "desktop": {
     "title": "Ajustes de la aplicación de escritorio",

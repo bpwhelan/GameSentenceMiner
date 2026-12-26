@@ -1312,7 +1312,9 @@ export async function performSettingsCatalogAction(
         subtabKey: action.subtabKey
       });
     case "open-overlay-settings":
-      return await invoke("settings.openOverlaySettings");
+      return action.overlayPage
+        ? await invoke("settings.openOverlaySettings", { page: action.overlayPage })
+        : await invoke("settings.openOverlaySettings");
     case "open-text-processing":
       return await invoke("settings.openTextProcessing");
     default: {

@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { DESKTOP_TABS, isAvailableTab, type TabId } from "../../../../shared/desktopTabs";
 import { useTranslation } from "../../i18n";
 import type { SettingsCatalogEntry } from "../../types/settings";
 import { useMatchingMiningFields } from "./miningFieldSearch";
+import { overlayDestination, overlayPages, useOverlayPageNames } from "./overlaySearchPages";
 import {
   filterSettingsCatalogEntries, normalizeSettingsCatalogQuery, SETTINGS_CATALOG, SETTINGS_CATALOG_I18N_KEYS,
 } from "./settingsCatalog";
@@ -64,6 +65,7 @@ type Options = {
 
 export function useSettingsDirectory({ query, platform, pythonBackend, nativeEditor, hasResourceUsage, includeTabs, includeSetup }: Options) {
   const t = useTranslation();
+  const overlayNames = useOverlayPageNames(nativeEditor && Boolean(query.trim()));
   const entries = useMemo(() => {
     const capture = SETTINGS_CATALOG.find(entry => entry.id === "gsm-overlay-capture");
     const directory: DirectoryEntry[] = [];
@@ -74,8 +76,10 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
       const desktopCapture = nativeEditor && entry.id === "gsm-obs";
       const processing = includeTabs && entry.id === "gsm-text-processing";
+      const overlay = nativeEditor && entry.openAction.type === "open-overlay-settings";
       const keywords = [entry.label, ...entry.keywords].filter(keyword =>
         entry.id !== "desktop-tabs-and-stats" || platform === "win32" || !keyword.includes("speech"));
+      if (overlay) keywords.push(...overlayPages(entry.id, overlayNames, platform).flatMap(page => page.keywords));
       if (desktopCapture) keywords.push("native capture", "recording", "replay", "replay buffer", "video capture", "capture device");
       if (entry.id === "gsm-anki") keywords.push("anki connect", "ankiconnect", "anki fields");
       if (entry.id === "overlay-ocr" && capture) keywords.push(...capture.keywords, t("settings.catalog.gsmOverlayCapture.label"));
@@ -85,11 +89,18 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         ...(processing && { shortcut: { type: "tab", tab: "textprocessing" } } as const),
         label: t(desktopCapture ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
         shortDescription: t(desktopCapture ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
-        notes: entry.notes && !(nativeEditor && entry.openAction.type === "open-gsm-settings")
+        notes: entry.notes && !overlay && !(nativeEditor && entry.openAction.type === "open-gsm-settings")
           ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
       });
     }
 
+    if (nativeEditor) {
+      directory.push({
+        id: "overlay", owner: "overlay", label: t("settings.hub.openOverlaySettings"),
+        shortDescription: t("settings.hub.overlayDescription"), keywords: ["overlay", "overlay settings", t("home.overlay.title")],
+        openAction: { type: "open-overlay-settings", label: t("settings.hub.openOverlaySettings") },
+      });
+    }
     for (const control of controls) {
       const view = "view" in control ? control.view : "general";
       if (view === "resources" && !hasResourceUsage) continue;
@@ -119,7 +130,17 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       }
     }
     return directory;
-  }, [t, platform, nativeEditor, pythonBackend, hasResourceUsage, includeSetup, includeTabs]);
+  }, [t, platform, nativeEditor, pythonBackend, hasResourceUsage, includeSetup, includeTabs, overlayNames]);
+
+  const linkOverlayPage = useCallback((entry: DirectoryEntry, term: string): DirectoryEntry => {
+    if (!nativeEditor || entry.openAction.type !== "open-overlay-settings") return entry;
+    const next = overlayDestination(overlayPages(entry.id, overlayNames, platform), term);
+    if (!next) return entry;
+    return {
+      ...entry, openAction: { ...entry.openAction, overlayPage: next.page },
+      notes: next.name ? t("settings.hub.overlayPage", { page: next.name }) : undefined,
+    };
+  }, [nativeEditor, overlayNames, platform, t]);
 
   const fields = useMatchingMiningFields(query, nativeEditor);
   const results = useMemo(() => {
@@ -129,6 +150,9 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
     // Keep the specific destination when the same search also matches a broad section.
     const general = matches.some(entry => entry.shortcut?.type === "control" && entry.shortcut.view === "general");
     const filtered = matches.filter(entry => !general || entry.id !== "desktop-appearance-startup");
+    if (normalized === "overlay" || normalized === normalizeSettingsCatalogQuery(t("home.overlay.title"))) {
+      filtered.sort((a, b) => Number(b.id === "overlay") - Number(a.id === "overlay"));
+    }
     if (fields.length) {
       const summary = [...new Set(fields.map(field => field.name))].slice(0, 4).join(" · ");
       const fieldMatch = shortcut("mining-fields", t("settings.hub.matchingFields", { count: fields.length }),
@@ -144,11 +168,11 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       const exactTitle = filtered.some(entry => normalizeSettingsCatalogQuery(entry.label) === normalized);
       filtered.splice(directLabel && !exactTitle ? 0 : 1, 0, fieldMatch);
     }
-    return filtered;
-  }, [entries, fields, query, t]);
+    return filtered.map(entry => linkOverlayPage(entry, query));
+  }, [entries, fields, query, t, linkOverlayPage]);
   const quickLinks = useMemo(() => quickLinkIds.flatMap(id => {
     const entry = entries.find(item => item.id === id);
-    return entry ? [entry] : [];
-  }), [entries]);
+    return entry ? [linkOverlayPage(entry, "")] : [];
+  }), [entries, linkOverlayPage]);
   return { results, quickLinks };
 }

@@ -25,6 +25,7 @@ export interface SettingsCatalogAction {
   label: string;
   rootTabKey?: string;
   subtabKey?: string;
+  overlayPage?: string;
 }
 
 export interface SettingsCatalogEntry {

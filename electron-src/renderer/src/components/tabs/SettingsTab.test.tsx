@@ -83,6 +83,7 @@ describe("SettingsTab data folder controls", () => {
       root.unmount();
     });
     container.remove();
+    vi.unstubAllGlobals();
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
       .IS_REACT_ACT_ENVIRONMENT = false;
   });
@@ -182,6 +183,49 @@ describe("SettingsTab data folder controls", () => {
     expect(document.activeElement?.id).toBe("mining-search");
     expect(document.getElementById("mining-field-audio.beginning_offset")).toBeTruthy();
     expect(document.getElementById("mining-field-audio.enabled")).toBeNull();
+  });
+
+  it.each([
+    ["pomodoro", "tools-pomodoro"], ["overlay hotkeys", "interaction-hotkeys"],
+    ["furigana", "reading-readings"], ["tokenizer", "system-tokenizer"],
+    ["controller menu", "gamepad-quick-actions"], ["vn guide", "tools-guide"],
+    ["overlay ocr", "capture-source"], ["overlay profiles", "system-profiles"],
+  ])("opens the matching overlay section for %s", async (term, page) => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await findSettings(term);
+    const overlay = container.querySelector<HTMLButtonElement>('.settings-directory-item button:has(.settings-owner-pill--overlay)')!;
+    expect(overlay, term).toBeTruthy();
+    await act(async () => overlay.click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.openOverlaySettings", { page });
+  });
+
+  it("opens the general overlay window for a broad search", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const native = vi.fn().mockResolvedValue({ success: true });
+    vi.stubGlobal("__GSM_INVOKE__", native);
+    await findSettings("overlay");
+    await pressSearchKey("Enter");
+    expect(native).toHaveBeenCalledWith("overlay_lifecycle", { request: { action: "openSettings" } });
+  });
+
+  it("keeps a failed overlay search action available to retry", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
+    let offline = true;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (offline && channel === "settings.openOverlaySettings") throw new Error("window unavailable");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const input = await findSettings("pomodoro");
+    await pressSearchKey("Enter");
+    expect(container.querySelector(".ws-notice")?.textContent).toContain("Couldn’t open Overlay Settings");
+    expect(input.value).toBe("pomodoro");
+    offline = false;
+    await pressSearchKey("Enter");
+    expect(container.querySelector(".ws-notice")).toBeNull();
   });
 
   it("lists Dictionary directly after General and selects its sidebar tab from search", async () => {

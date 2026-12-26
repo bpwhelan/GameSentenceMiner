@@ -21,7 +21,10 @@ export function nativeRequest(channel:string,args:unknown[]):Request|null {
     switch(channel){
         case 'getOverlayStatus':return {command:'overlay_lifecycle',request:{action:'status'}};
         case 'setOverlayEnabled':return {command:'overlay_lifecycle',request:{action:'setEnabled',enabled:args[0] as boolean}};
-        case 'settings.openOverlaySettings':return {command:'overlay_lifecycle',request:{action:'openSettings'}};
+        case 'settings.openOverlaySettings':
+            // The desktop service also accepts an optional settings page. The
+            // lifecycle command opens the window without a navigation target.
+            return args[0] ? null : {command:'overlay_lifecycle',request:{action:'openSettings'}};
         case 'settings.openOverlayCalibration':return {command:'overlay_lifecycle',request:{action:'openCalibration'}};
         case 'dictionary.linkGame':return {command:'dictionary_service',request:{action:'linkGame',scene:args[0] as string}};
         case 'dictionary.gameLinkStatus':return {command:'dictionary_service',request:{action:'gameLinkStatus',scene:args[0] as string}};

@@ -490,7 +490,7 @@ pub async fn invoke(
         }
         "settings.openOverlaySettings" => Some(
             app.state::<crate::overlay_host::OverlayHost>()
-                .open_settings(app, None)
+                .open_settings(app, input.get("page").and_then(Value::as_str))
                 .await
                 .map(|()| json!({ "success": true })),
         ),

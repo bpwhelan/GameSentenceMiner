@@ -274,9 +274,11 @@
     "resultCount": "{count} 个结果",
     "resultCountPlural": "{count} 个结果",
     "noResults": "没有匹配结果。请尝试较短的词语，如“Anki”、“OCR”或“音频”。",
-    "overlayNotAvailable": "无法自动打开覆盖层设置。请先启动/连接覆盖层，或使用其托盘图标。",
+    "overlayNotAvailable": "无法打开悬浮层设置。请重试或从 GSM 托盘菜单打开。",
     "matchingFields": "匹配的挖词设置（{count}）",
-    "openFailed": "无法打开这些设置，请重试。"
+    "openFailed": "无法打开这些设置，请重试。",
+    "overlayPage": "在悬浮层设置中打开“{page}”。",
+    "overlayDescription": "调整游戏上方的文字显示、查词方式和快捷键。"
   },
   "desktop": {
     "title": "桌面应用设置",

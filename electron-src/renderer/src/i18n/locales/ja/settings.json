@@ -274,9 +274,11 @@
     "resultCount": "{count} 件の結果",
     "resultCountPlural": "{count} 件の結果",
     "noResults": "一致する項目がありません。「Anki」「OCR」「音声」などの短い言葉でお試しください。",
-    "overlayNotAvailable": "オーバーレイ設定を自動的に開けませんでした。まずオーバーレイを起動/接続するか、トレイアイコンを使用してください。",
+    "overlayNotAvailable": "オーバーレイ設定を開けませんでした。再試行するか、GSM のトレイメニューから開いてください。",
     "matchingFields": "一致するマイニング設定 ({count})",
-    "openFailed": "設定を開けませんでした。もう一度お試しください。"
+    "openFailed": "設定を開けませんでした。もう一度お試しください。",
+    "overlayPage": "オーバーレイ設定の「{page}」を開きます。",
+    "overlayDescription": "ゲーム上のテキスト表示、単語の検索方法、ショートカットを設定します。"
   },
   "desktop": {
     "title": "デスクトップアプリ設定",
