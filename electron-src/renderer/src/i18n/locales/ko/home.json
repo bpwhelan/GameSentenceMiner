@@ -1,6 +1,6 @@
 {
   "capturePicker": {
-    "search": "창 및 장치 검색…",
+    "search": "창, 앱 및 장치 검색…",
     "recentOrder": "최근 활성 창 우선",
     "recent": "최근 활성 창",
     "loadingPreview": "미리보기 로딩 중…",
@@ -18,8 +18,8 @@
     "savedGames": "저장된 게임",
     "searchGames": "게임 검색",
     "noMatchingGames": "일치하는 게임이 없습니다.",
-    "noGames": "아직 추가한 게임이 없습니다.",
-    "emptyGameHint": "첫 게임을 추가해 캡처를 설정하고 문장 수집을 시작하세요.",
+    "noGames": "게임을 하며 읽어 보세요",
+    "emptyGameHint": "게임을 실행하고 화면에 대사를 띄워 두세요. 여기에 게임 창을 추가한 후 텍스트를 가져올 방법을 선택하세요.",
     "addingGame": "캡처 설정 중…",
     "addGameError": "캡처를 설정하지 못했습니다. OBS 연결을 확인하고 다시 시도하세요.",
     "chooseGame": "게임 선택",
@@ -39,7 +39,11 @@
     "overlayHint": "플레이하면서 단어를 찾고 문장을 수집하세요.",
     "connections": "연결 상태",
     "session": "세션",
-    "profileHelp": "프로필 정보"
+    "profileHelp": "프로필 정보",
+    "libraryError": "게임을 불러오지 못했습니다",
+    "libraryRetry": "캡처 연결을 확인하고 게임 목록을 새로 고치세요.",
+    "switchError": "{name}(으)로 전환할 수 없습니다. 캡처를 확인하고 다시 시도하세요.",
+    "nativeGameError": "캡처를 설정하지 못했습니다. 게임이 열려 있고 화면 캡처가 허용되어 있는지 확인한 후 새로 고치고 다시 시도하세요."
   },
   "status": {
     "title": "상태",
@@ -68,7 +72,7 @@
     "tooltipObsConnected": "OBS가 연결되었습니다. 클릭하여 열기.",
     "tooltipObsDisconnected": "OBS 연결이 끊겼습니다. 클릭하여 열기.",
     "tooltipAnkiConnected": "Anki가 연결되었습니다.",
-    "tooltipAnkiDisconnected": "Anki 연결이 끊겼습니다.",
+    "tooltipAnkiDisconnected": "Anki 없이도 읽을 수 있습니다. 카드를 저장하려면 AnkiConnect가 설치된 Anki를 열거나 Anki 설정을 확인하세요.",
     "tooltipWsConnected": "{name}이(가) 연결되었습니다.",
     "timeSeconds": "{n}초 전",
     "timeMinutes": "{n}분 전",
@@ -78,7 +82,6 @@
   "activity": {
     "title": "활동 상태",
     "historyButton": "기록",
-    "emptyHint": "클릭하여 최근 활동 보기",
     "dialogTitle": "활동 기록",
     "dialogSubtitle": "OCR, 텍스트 후킹, 마이닝의 실시간 상태와 최근 이벤트입니다.",
     "clear": "지우기",
@@ -91,7 +94,7 @@
     "tracks": {
       "ocr": "OCR",
       "texthook": "텍스트 훅",
-      "intake": "텍스트 후커",
+      "intake": "텍스트 입력",
       "mining": "마이닝"
     },
     "categories": {
@@ -207,7 +210,7 @@
     "remove": "제거",
     "switchToGameCapture": "Game Capture로 전환",
     "switchToWindowCapture": "Window Capture로 전환",
-    "runCaptureWizard": "캡처 마법사 실행",
+    "runCaptureWizard": "텍스트 캡처 설정",
     "runCaptureWizardTooltip": "선택한 게임의 텍스트 캡처 설정을 엽니다.",
     "switchProfile": "프로필 전환",
     "preview": "미리보기",
@@ -218,18 +221,18 @@
     "captureTargetLabel": "캡처 대상:",
     "sectionMonitors": "모니터 캡처",
     "monitorCaptureTooltip": "선택한 모니터의 모든 화면과 기본 출력 장치의 데스크톱 오디오를 캡처합니다. 이 장면에 별도의 오디오 소스를 추가합니다. 전역 데스크톱 오디오 설정과 자동 장면 전환은 변경되지 않습니다.",
-    "setupCapture": "캡처 설정",
-    "setupCaptureTooltip": "캡처 설정은 창에 선택한 Window Capture 또는 Game Capture 소스를 추가하고, 캡처 카드와 카메라에는 Video Capture Device를 추가합니다.\n전체 화면 게임에는 Game Capture를 사용하고, Game Capture가 검은 화면이면 Window Capture를 사용하세요.\nLinux/Steam Deck에서는 현재 XComposite 창 캡처를 사용합니다.\n캡처 카드 게임 캡처는 자동 창 제목 전환 없이 생성됩니다.",
+    "setupCapture": "게임 추가",
+    "setupCaptureTooltip": "먼저 창 캡처를 사용해 보세요. 전체 화면 게임이거나 미리보기가 검게 나오면 게임 캡처를 사용해 보세요.",
     "waylandPipewireOption": "Wayland 화면 캡처 (PipeWire)",
     "waylandPipewireTooltip": "GSM이 OBS 화면 캡처(PipeWire) 소스를 생성합니다. OBS에서 Wayland 화면/창 선택기가 열리면 거기서 게임을 선택한 뒤 아래 이름 입력란에 GSM 장면 이름을 지정하세요.",
     "captureModeLabel": "캡처 유형:",
     "captureModeGame": "Game Capture",
     "captureModeWindow": "Window Capture",
-    "overrideSceneName": "게임 캡처 이름 덮어쓰기 (선택 사항):",
-    "captureCardToggle": "캡처 카드/카메라 확인:",
+    "overrideSceneName": "게임 이름",
+    "captureCardToggle": "캡처 카드 및 카메라 포함",
     "captureCardTooltip": "활성화하면 응용 프로그램 창 외에 연결된 캡처 카드와 카메라도 탐색합니다.",
     "loading": "로딩 중...",
-    "noCaptureTargets": "캡처 대상을 찾을 수 없음",
+    "noCaptureTargets": "창을 찾지 못했습니다. 게임을 실행한 후 목록을 새로 고치세요.",
     "sectionWindows": "창 / 게임",
     "sectionCaptureCards": "캡처 카드 / 카메라",
     "notSupportedOS": "이 OS에서는 OBS에서 게임 캡처를 설정해야 합니다.",
@@ -249,7 +252,7 @@
     "toggleError": "오버레이를 변경하지 못했습니다. 다시 시도하세요.",
     "statusRunning": "실행 중",
     "statusStopped": "실행 안 됨",
-    "guide": "설정 가이드",
+    "guide": "오버레이 도움말",
     "startupSettings": "오버레이 시작 설정",
     "runOnStartup": "GSM 시작 시",
     "runWithActiveGame": "각 게임과 함께",
@@ -276,7 +279,6 @@
     "overlayWiki": "오버레이 설정 가이드"
   },
   "ankiBeacon": {
-    "statusMissing": "AnkiBeacon ⚠️",
     "tooltipConnected": "AnkiBeacon이 실행 중입니다. GSM은 백그라운드 폴링 대신 새 카드를 직접 수신합니다.",
     "tooltipMissing": "Anki가 연결되어 있습니다. AnkiBeacon을 설치하면 새 카드 감지가 더 가벼워집니다.",
     "title": "AnkiBeacon 설치",

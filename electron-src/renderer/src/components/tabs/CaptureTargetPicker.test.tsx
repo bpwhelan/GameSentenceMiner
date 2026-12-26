@@ -94,3 +94,28 @@ it('supports non-Windows selection and capture failure without blocking the pick
   expect(container.textContent).toContain('Preview unavailable');
   expect(container.querySelector<HTMLButtonElement>('[data-window-value="a"]')?.disabled).toBe(false);
 });
+
+it('finds a game by executable and selects a unique result without submitting the previous target', async () => {
+  await render({ selectedValue: 'm', windows: [
+    ...windows, { title: 'タイトル', value: 'jp', captureSource: { processPath: 'C:\\Games\\story.exe' } },
+  ] });
+  const input = container.querySelector('input')!;
+  const key = async (key: string) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    await act(async () => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await search('Missing');
+  expect(await key('Enter')).toBe(true);
+  expect(select).not.toHaveBeenCalled();
+  expect(await key('Escape')).toBe(true);
+  expect(input.value).toBe('');
+  expect(await key('Escape')).toBe(false);
+  await search('Game');
+  expect(await key('Enter')).toBe(true);
+  expect(document.activeElement?.getAttribute('data-window-value')).toBe('z');
+  expect(select).not.toHaveBeenCalled();
+  await search('STORY.EXE');
+  await key('Enter');
+  expect(select).toHaveBeenCalledWith('jp');
+});

@@ -1,6 +1,6 @@
 {
   "capturePicker": {
-    "search": "ウィンドウやデバイスを検索…",
+    "search": "ウィンドウ、アプリ、デバイスを検索…",
     "recentOrder": "最近フォーカスした順",
     "recent": "最近フォーカス",
     "loadingPreview": "プレビューを読み込み中…",
@@ -18,8 +18,8 @@
     "savedGames": "保存済みのゲーム",
     "searchGames": "ゲームを検索",
     "noMatchingGames": "一致するゲームがありません。",
-    "noGames": "まだゲームが追加されていません。",
-    "emptyGameHint": "最初のゲームを追加してキャプチャを設定し、マイニングを始めましょう。",
+    "noGames": "ゲームをしながら読もう",
+    "emptyGameHint": "ゲームを起動し、セリフを表示したままにします。ここでゲームのウィンドウを追加し、テキストの取り込み方法を選んでください。",
     "addingGame": "キャプチャを設定中…",
     "addGameError": "キャプチャを設定できませんでした。OBSの接続を確認して、もう一度お試しください。",
     "chooseGame": "ゲームを選択",
@@ -39,7 +39,11 @@
     "overlayHint": "プレイしながら単語を調べて例文を収集できます。",
     "connections": "接続状況",
     "session": "セッション",
-    "profileHelp": "プロファイルについて"
+    "profileHelp": "プロファイルについて",
+    "libraryError": "ゲームを読み込めませんでした",
+    "libraryRetry": "キャプチャの接続を確認して、ゲームの一覧を更新してください。",
+    "switchError": "「{name}」に切り替えられませんでした。キャプチャを確認してもう一度お試しください。",
+    "nativeGameError": "キャプチャを設定できませんでした。ゲームが起動中で画面収録が許可されていることを確認し、更新して再試行してください。"
   },
   "status": {
     "title": "ステータス",
@@ -68,7 +72,7 @@
     "tooltipObsConnected": "OBSは接続済みです。クリックして開く。",
     "tooltipObsDisconnected": "OBSは未接続です。クリックして開く。",
     "tooltipAnkiConnected": "Ankiは接続済みです。",
-    "tooltipAnkiDisconnected": "Ankiは未接続です。",
+    "tooltipAnkiDisconnected": "Anki がなくても読めます。カードを保存するには AnkiConnect をインストールした Anki を起動するか、Anki 設定を確認してください。",
     "tooltipWsConnected": "{name} は接続済みです。",
     "timeSeconds": "{n} 秒前",
     "timeMinutes": "{n} 分前",
@@ -78,7 +82,6 @@
   "activity": {
     "title": "アクティビティ",
     "historyButton": "履歴",
-    "emptyHint": "クリックして最近のアクティビティを表示",
     "dialogTitle": "アクティビティ履歴",
     "dialogSubtitle": "OCR・テキストフック・マイニングの現在の状態と最近のイベントを表示します。",
     "clear": "クリア",
@@ -91,7 +94,7 @@
     "tracks": {
       "ocr": "OCR",
       "texthook": "テキストフック",
-      "intake": "テキストフッカー",
+      "intake": "テキスト入力",
       "mining": "マイニング"
     },
     "categories": {
@@ -207,7 +210,7 @@
     "remove": "削除",
     "switchToGameCapture": "Game Captureに切り替え",
     "switchToWindowCapture": "Window Captureに切り替え",
-    "runCaptureWizard": "キャプチャウィザードを実行",
+    "runCaptureWizard": "テキスト取り込みの設定",
     "runCaptureWizardTooltip": "選択したゲームのテキストキャプチャ設定を開きます。",
     "switchProfile": "プロファイル切替",
     "preview": "プレビュー",
@@ -218,18 +221,18 @@
     "captureTargetLabel": "キャプチャ対象:",
     "sectionMonitors": "モニターキャプチャ",
     "monitorCaptureTooltip": "選択したモニター全体と、既定の出力デバイスのデスクトップ音声をキャプチャします。このシーン専用の音声ソースを追加します。グローバルのデスクトップ音声設定と自動シーン切り替えは変更されません。",
-    "setupCapture": "キャプチャを設定",
-    "setupCaptureTooltip": "キャプチャ設定は、選択したWindow CaptureまたはGame Captureをウィンドウに追加し、キャプチャカードやカメラにはVideo Capture Deviceを追加します。\nフルスクリーンゲームにはGame Captureを使い、Game Captureが黒画面になる場合はWindow Captureを使ってください。\nLinux X11/Steam DeckではXComposite Window Captureを使用します。WaylandではOBSのScreen Capture (PipeWire)を使用し、システムの画面/ウィンドウ選択画面を開きます。\nキャプチャカードのゲームキャプチャはウィンドウタイトルによる自動切替なしで作成されます。",
+    "setupCapture": "ゲームを追加",
+    "setupCaptureTooltip": "まずウィンドウキャプチャを試してください。フルスクリーンやプレビューが黒い場合はゲームキャプチャを試してください。",
     "waylandPipewireOption": "Wayland画面キャプチャ（PipeWire）",
     "waylandPipewireTooltip": "OBSのScreen Capture (PipeWire)ソースを作成します。OBSがWaylandの画面/ウィンドウ選択画面を開くので、そこでゲームを選択し、下の名前欄にGSMシーン名を入力してください。",
     "captureModeLabel": "キャプチャ種類:",
     "captureModeGame": "Game Capture",
     "captureModeWindow": "Window Capture",
-    "overrideSceneName": "ゲームキャプチャ名の上書き（任意）:",
-    "captureCardToggle": "キャプチャカード/カメラを検索:",
+    "overrideSceneName": "ゲーム名",
+    "captureCardToggle": "キャプチャーボードとカメラも表示",
     "captureCardTooltip": "有効にすると、アプリケーションウィンドウに加えて接続中のキャプチャカードとカメラも検索します。",
     "loading": "読み込み中...",
-    "noCaptureTargets": "キャプチャ対象が見つかりません",
+    "noCaptureTargets": "ウィンドウが見つかりません。ゲームを起動して一覧を更新してください。",
     "sectionWindows": "ウィンドウ / ゲーム",
     "sectionCaptureCards": "キャプチャカード / カメラ",
     "notSupportedOS": "このOSではOBSでゲームキャプチャを設定してください。",
@@ -249,7 +252,7 @@
     "toggleError": "オーバーレイを変更できませんでした。もう一度お試しください。",
     "statusRunning": "実行中",
     "statusStopped": "停止中",
-    "guide": "設定ガイド",
+    "guide": "オーバーレイの使い方",
     "startupSettings": "オーバーレイの起動設定",
     "runOnStartup": "GSM 起動時",
     "runWithActiveGame": "各ゲームに合わせて",
@@ -276,7 +279,6 @@
     "overlayWiki": "オーバーレイ設定ガイド"
   },
   "ankiBeacon": {
-    "statusMissing": "AnkiBeacon ⚠️",
     "tooltipConnected": "AnkiBeaconが実行中です。GSMはバックグラウンドでポーリングせず、新しいカード通知を受け取ります。",
     "tooltipMissing": "Ankiは接続済みです。クリックしてAnkiBeaconをインストールすると、新しいカード検出が軽くなります。",
     "title": "AnkiBeaconをインストール",

@@ -1,6 +1,6 @@
 {
   "capturePicker": {
-    "search": "Buscar ventanas y dispositivos…",
+    "search": "Buscar ventanas, aplicaciones y dispositivos…",
     "recentOrder": "Ventanas activadas recientemente primero",
     "recent": "Activada recientemente",
     "loadingPreview": "Cargando vista previa…",
@@ -18,8 +18,8 @@
     "savedGames": "Juegos guardados",
     "searchGames": "Buscar juegos",
     "noMatchingGames": "No hay juegos coincidentes.",
-    "noGames": "Aún no se han añadido juegos.",
-    "emptyGameHint": "Añade tu primer juego para configurar la captura y empezar a recopilar frases.",
+    "noGames": "Lee mientras juegas",
+    "emptyGameHint": "Inicia un juego y deja un diálogo en pantalla. Añade aquí su ventana y elige cómo capturar el texto.",
     "addingGame": "Configurando la captura…",
     "addGameError": "No se pudo configurar la captura. Comprueba que OBS esté conectado e inténtalo de nuevo.",
     "chooseGame": "Elige un juego",
@@ -39,7 +39,11 @@
     "overlayHint": "Busca palabras y recopila frases mientras juegas.",
     "connections": "Conexiones",
     "session": "Sesión",
-    "profileHelp": "Acerca de los perfiles"
+    "profileHelp": "Acerca de los perfiles",
+    "libraryError": "No se pudieron cargar los juegos",
+    "libraryRetry": "Comprueba la conexión de captura y actualiza la lista de juegos.",
+    "switchError": "No se pudo cambiar a {name}. Comprueba la captura e inténtalo de nuevo.",
+    "nativeGameError": "No se pudo configurar la captura. Comprueba que el juego esté abierto y que se permita capturar la pantalla. Actualiza la lista e inténtalo de nuevo."
   },
   "status": {
     "title": "Estado",
@@ -68,7 +72,7 @@
     "tooltipObsConnected": "OBS está conectado. Clic para abrir.",
     "tooltipObsDisconnected": "OBS está desconectado. Clic para abrir.",
     "tooltipAnkiConnected": "Anki está conectado.",
-    "tooltipAnkiDisconnected": "Anki está desconectado.",
+    "tooltipAnkiDisconnected": "Puedes leer sin Anki. Para guardar tarjetas, abre Anki con AnkiConnect instalado o revisa los ajustes de Anki.",
     "tooltipWsConnected": "{name} está conectado.",
     "timeSeconds": "hace {n} segundos",
     "timeMinutes": "hace {n} minutos",
@@ -78,7 +82,6 @@
   "activity": {
     "title": "Actividad",
     "historyButton": "Historial",
-    "emptyHint": "Haz clic para ver la actividad reciente",
     "dialogTitle": "Historial de actividad",
     "dialogSubtitle": "Estado en tiempo real y eventos recientes de OCR, extracción de texto y minado.",
     "clear": "Limpiar",
@@ -91,7 +94,7 @@
     "tracks": {
       "ocr": "OCR",
       "texthook": "Texthook",
-      "intake": "Texthooker",
+      "intake": "Entrada",
       "mining": "Minado"
     },
     "categories": {
@@ -207,7 +210,7 @@
     "remove": "Eliminar",
     "switchToGameCapture": "Cambiar a Game Capture",
     "switchToWindowCapture": "Cambiar a Window Capture",
-    "runCaptureWizard": "Ejecutar asistente de captura",
+    "runCaptureWizard": "Configurar captura de texto",
     "runCaptureWizardTooltip": "Abre la configuración de captura de texto para el juego seleccionado.",
     "switchProfile": "Cambiar perfil",
     "preview": "Vista previa",
@@ -218,18 +221,18 @@
     "captureTargetLabel": "Objetivo de captura:",
     "sectionMonitors": "Captura de monitor",
     "monitorCaptureTooltip": "Captura todo el monitor seleccionado con el audio del escritorio del dispositivo de salida predeterminado. Añade una fuente de audio independiente a esta escena. La configuración global del audio del escritorio y el cambio automático de escenas no se modifican.",
-    "setupCapture": "Configurar captura",
-    "setupCaptureTooltip": "Configurar captura añade la fuente Window Capture o Game Capture seleccionada para ventanas, o Video Capture Device para capturadoras y cámaras.\nUsa Game Capture para juegos en pantalla completa; usa Window Capture si Game Capture muestra una pantalla negra.\nEn Linux/Steam Deck, actualmente usa captura de ventana XComposite.\nLas capturas de tarjeta de captura se crean sin cambio automático por título de ventana.",
+    "setupCapture": "Añadir juego",
+    "setupCaptureTooltip": "Prueba primero la captura de ventana. Si juegas a pantalla completa o la vista previa sale en negro, prueba la captura de juego.",
     "waylandPipewireOption": "Captura de pantalla de Wayland (PipeWire)",
     "waylandPipewireTooltip": "GSM creará una fuente de Captura de pantalla (PipeWire) en OBS. OBS abrirá el selector de pantalla/ventana de Wayland; selecciona el juego allí y usa el campo de nombre de abajo para el nombre de la escena de GSM.",
     "captureModeLabel": "Tipo de captura:",
     "captureModeGame": "Game Capture",
     "captureModeWindow": "Window Capture",
-    "overrideSceneName": "Nombre de captura de juego personalizado (opcional):",
-    "captureCardToggle": "Buscar capturadoras/cámaras:",
+    "overrideSceneName": "Nombre del juego",
+    "captureCardToggle": "Incluir capturadoras y cámaras",
     "captureCardTooltip": "Cuando está activado, busca capturadoras y cámaras conectadas además de ventanas de aplicación.",
     "loading": "Cargando...",
-    "noCaptureTargets": "No se encontraron objetivos de captura",
+    "noCaptureTargets": "No se encontraron ventanas. Inicia el juego y actualiza la lista.",
     "sectionWindows": "Ventanas / Juegos",
     "sectionCaptureCards": "Capturadoras / Cámaras",
     "notSupportedOS": "Necesitas configurar la captura de juego en OBS en este SO.",
@@ -249,7 +252,7 @@
     "toggleError": "No se pudo cambiar la superposición. Inténtalo de nuevo.",
     "statusRunning": "En ejecución",
     "statusStopped": "No ejecutándose",
-    "guide": "Guía de configuración",
+    "guide": "Ayuda de la superposición",
     "startupSettings": "Inicio de la superposición",
     "runOnStartup": "Al iniciar GSM",
     "runWithActiveGame": "Con cada juego",
@@ -276,7 +279,6 @@
     "overlayWiki": "Guía de configuración de superposición"
   },
   "ankiBeacon": {
-    "statusMissing": "AnkiBeacon ⚠️",
     "tooltipConnected": "AnkiBeacon está en ejecución. GSM escuchará nuevas tarjetas en vez de sondear en segundo plano.",
     "tooltipMissing": "Anki está conectado. Haz clic para instalar AnkiBeacon y aligerar la detección de nuevas tarjetas.",
     "title": "Instalar AnkiBeacon",

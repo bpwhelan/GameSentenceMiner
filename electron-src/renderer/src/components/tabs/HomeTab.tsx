@@ -24,6 +24,7 @@ import "./HomeTab.css";
 interface HomeTabProps {
   active: boolean;
   guideAddGame?: boolean;
+  onOpenSetup?: () => void;
   onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings") => void;
 }
 
@@ -40,7 +41,6 @@ const HELPER_SCENE_NAMES = new Set([
 
 const STATUS_POLL_MS = 1000;
 const SCENE_POLL_MS = 3000;
-const ANKI_BEACON_NUDGE_DELAY_MS = 15_000;
 
 const OVERLAY_DOCS_URL =
   "https://docs.gamesentenceminer.com/docs/features/overlay";
@@ -516,7 +516,7 @@ function HomeDictionaryCard({ active }: { active: boolean }) {
   );
 }
 
-export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
+export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: HomeTabProps) {
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
@@ -551,7 +551,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const [overlayCalibrationError, setOverlayCalibrationError] = useState(false);
   const overlayChange = useRef({ pending: false, revision: 0 });
   const [ankiBeaconModalOpen, setAnkiBeaconModalOpen] = useState(false);
-  const [ankiBeaconNudgeReady, setAnkiBeaconNudgeReady] = useState(false);
   const [activityHistoryOpen, setActivityHistoryOpen] = useState(false);
   const activityTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openActivityHistory = useCallback((trigger: HTMLButtonElement) => {
@@ -560,7 +559,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   }, []);
   const closeActivityHistory = useCallback(() => setActivityHistoryOpen(false), []);
   const activity = useHomeActivity(active, status);
-  const ankiApiConnected = status?.anki_connected === true;
 
   useEffect(() => {
     if (!active) return;
@@ -586,13 +584,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     const stop = startVisiblePolling(poll, STATUS_POLL_MS);
     return () => { cancelled = true; stop(); };
   }, [active]);
-
-  useEffect(() => {
-    setAnkiBeaconNudgeReady(false);
-    if (!active || !ankiApiConnected) return undefined;
-    const id = window.setTimeout(() => setAnkiBeaconNudgeReady(true), ANKI_BEACON_NUDGE_DELAY_MS);
-    return () => window.clearTimeout(id);
-  }, [active, ankiApiConnected]);
 
   /* ---- Scenes ---------------------------------------------------- */
   const [scenes, setScenes] = useState<ObsScene[]>([]);
@@ -687,6 +678,10 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
   /* ---- Loaders --------------------------------------------------- */
   const [scenesLoading, setScenesLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const sceneRevision = useRef(0);
+  const switching = useRef(false);
   const [windowsLoading, setWindowsLoading] = useState(true);
   const [pickerWindowsReady, setPickerWindowsReady] = useState(false);
   const [systemPicker, setSystemPicker] = useState(false);
@@ -695,13 +690,23 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const windowRequestPending = useRef(false);
 
   const loadScenes = useCallback(async () => {
+    if (switching.current) return;
+    const revision = ++sceneRevision.current;
     try {
-      const obsScenes = await invokeIpc<ObsScene[]>("obs.getScenes");
+      const [obsScenes, activeScene] = await Promise.all([
+        invokeIpc<ObsScene[]>("obs.getScenes"),
+        invokeIpc<ObsScene | null>("obs.getActiveScene").catch(() => undefined),
+      ]);
+      if (sceneRevision.current !== revision) return;
       setScenes(before => retainEqual(before, obsScenes ?? []));
-      const activeScene = await invokeIpc<ObsScene | null>("obs.getActiveScene");
-      if (activeScene) setSelectedSceneId(activeScene.id);
-    } catch { /* swallow */ }
-    setScenesLoading(false);
+      if (activeScene !== undefined) setSelectedSceneId(activeScene?.id ?? "");
+      setLibraryError(false);
+    } catch {
+      // Keep the last good list during a temporary capture-service outage.
+      if (sceneRevision.current === revision) setLibraryError(true);
+    } finally {
+      if (sceneRevision.current === revision) setScenesLoading(false);
+    }
   }, []);
 
   const loadWindows = useCallback(async (quick = false, refresh = false, picker?: "open" | "replace") => {
@@ -796,13 +801,13 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     return startVisiblePolling(loadScenes, SCENE_POLL_MS);
   }, [active, loadScenes, nativeCapture]);
 
-  // Capture card probe state
+  // Capture cards are configured by OBS on Windows.
   useEffect(() => {
-    if (!active) return;
+    if (!active || !isWindows || nativePreference !== false) return;
     invokeIpc<boolean>("obs.getCaptureCardProbeEnabled")
       .then((v) => setCaptureCardEnabled(Boolean(v)))
       .catch(() => setCaptureCardEnabled(false));
-  }, [active, nativeCapture]);
+  }, [active, isWindows, nativePreference]);
 
   // Clear stale override state if the selection disappears during a refresh.
   useEffect(() => {
@@ -816,6 +821,12 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   const isHelperScene = selectedScene ? HELPER_SCENE_NAMES.has(selectedScene.name) : true;
   const userScenes = scenes.filter((s) => !HELPER_SCENE_NAMES.has(s.name));
   const hasUserScenes = userScenes.length > 0;
+  useEffect(() => {
+    if (!hasUserScenes) {
+      setReadingFocus(false);
+      setLibraryOpen(false);
+    }
+  }, [hasUserScenes]);
   const showGameSearch = userScenes.length > 5;
   const filteredScenes = userScenes.filter((scene) =>
     !showGameSearch || scene.name.toLocaleLowerCase().includes(gameSearch.trim().toLocaleLowerCase()),
@@ -973,12 +984,23 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     }
   }, [persistGameExePath]);
 
-  const handleSceneChange = useCallback((id: string) => {
-    setSelectedSceneId(id);
-    setLibraryOpen(false);
-    libraryToggleRef.current?.focus();
-    setNewCaptureOpen(false);
-    if (id) void invokeIpc("obs.switchScene.id", id);
+  const handleSceneChange = useCallback(async (scene: ObsScene) => {
+    if (switching.current) return;
+    switching.current = true;
+    ++sceneRevision.current;
+    setSwitchError(null);
+    try {
+      await invokeIpc("obs.switchScene.id", scene.id);
+      setSelectedSceneId(scene.id);
+      setLibraryOpen(false);
+      setGameSearch("");
+      libraryToggleRef.current?.focus();
+      setNewCaptureOpen(false);
+    } catch {
+      setSwitchError(scene.name);
+    } finally {
+      switching.current = false;
+    }
   }, []);
 
   const handleRemoveScene = useCallback(async (scene: ObsScene) => {
@@ -1129,7 +1151,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
   /* ---- Derived status values ------------------------------------- */
   const gsmReady = status?.ready ?? false;
   const obsOk = status?.obs_connected ?? false;
-  const ankiApiOk = ankiApiConnected;
+  const ankiApiOk = status?.anki_connected === true;
   const ankiBeaconOk = status?.anki_beacon_connected ?? false;
   const ankiOk = ankiApiOk || ankiBeaconOk;
   const clipEnabled = status?.clipboard_enabled ?? false;
@@ -1156,24 +1178,15 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     gsmText = gsmReady ? (status.status || t("home.status.running")) : t("home.status.notRunning");
   }
 
-  const showAnkiBeaconNudge = ankiBeaconNudgeReady && ankiOk && !ankiBeaconOk;
-  const ankiText = ankiOk
-    ? showAnkiBeaconNudge
-      ? t("home.ankiBeacon.statusMissing")
-      : t("home.status.connected")
-    : t("home.status.disconnected");
-  const ankiVariant: StatusPillProps["variant"] = ankiOk
-    ? showAnkiBeaconNudge
-      ? "warning"
-      : "ok"
-    : "bad";
-  const ankiTooltip = ankiBeaconOk
-    ? t("home.ankiBeacon.tooltipConnected")
-    : showAnkiBeaconNudge
-      ? t("home.ankiBeacon.tooltipMissing")
-      : ankiOk
-        ? t("home.status.tooltipAnkiConnected")
-        : t("home.status.tooltipAnkiDisconnected");
+  // AnkiBeacon is an optional optimization. A working AnkiConnect session
+  // should never look broken just because the add-on isn't installed.
+  const offerBeacon = ankiApiOk && !ankiBeaconOk;
+  const ankiText = t(ankiOk ? "home.status.connected" : "home.status.disconnected");
+  const ankiTooltip = t(ankiBeaconOk ? "home.ankiBeacon.tooltipConnected"
+    : offerBeacon ? "home.ankiBeacon.tooltipMissing" : "home.status.tooltipAnkiDisconnected");
+  const openAnkiSettings = () => void invokeIpc("settings.openGSMSettings", {
+    rootTabKey: "anki", subtabKey: "general",
+  });
 
   const gsmVariant: StatusPillProps["variant"] =
     statusError ? "bad" : gsmReady ? "ok" : "neutral";
@@ -1296,7 +1309,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
         {/* Capture mode selector */}
         {!windowEdit && canSelectCaptureMode && <div className="home-row home-row--capture-mode">
-          <label className="home-row__label" htmlFor="home-capture-mode-window">
+          <label className="home-row__label" htmlFor="home-capture-mode-window"
+            data-tip={!nativeCapture ? t("home.obs.setupCaptureTooltip") : undefined}>
             {t("home.obs.captureModeLabel")}
           </label>
           <div className="home-row__controls home-capture-mode">
@@ -1345,7 +1359,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         </div>}
 
         {/* Capture card toggle */}
-        {!windowEdit && <div className="home-row home-row--toggle">
+        {!windowEdit && isWindows && nativePreference === false && <div className="home-row home-row--toggle">
           <span className="home-row__label" aria-hidden="true" />
           <div className="home-row__controls">
             <label
@@ -1356,7 +1370,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
               <input
                 id="home-capture-card-toggle"
                 type="checkbox"
-                disabled={!isWindows || nativeCapture || sceneCreating}
+                disabled={sceneCreating}
                 checked={captureCardEnabled}
                 onChange={(e) => void handleCaptureCardToggle(e.target.checked)}
               />
@@ -1366,7 +1380,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
         </div>}
 
         {windowEdit ? windowEditError && <p role="alert">{t(windowEditError)}</p>
-          : sceneCreateError && <p role="alert">{t("home.workspace.addGameError")}</p>}
+          : sceneCreateError && <p role="alert">{t(nativeCapture ? "home.workspace.nativeGameError" : "home.workspace.addGameError")}</p>}
       </div>
       <div className="capture-wizard-footer">
         <div className="capture-wizard-footer-actions">
@@ -1377,13 +1391,9 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
             type="submit"
             className="ws-primary"
             disabled={(windowEdit ? !selectedWindow : !canCreateScene) || sceneCreating || pickerBusy}
-            data-tip={windowEdit ? undefined : t(
-              isWaylandPipewireSelection
-                ? "home.obs.waylandPipewireTooltip"
-                : isMonitorSelection
-                  ? "home.obs.monitorCaptureTooltip"
-                  : "home.obs.setupCaptureTooltip",
-            )}
+            data-tip={windowEdit || nativeCapture ? undefined : isWaylandPipewireSelection
+              ? t("home.obs.waylandPipewireTooltip")
+              : isMonitorSelection ? t("home.obs.monitorCaptureTooltip") : undefined}
           >
             {t(windowEdit ? "home.workspace.changeWindow" : sceneCreating ? "home.workspace.addingGame" : "home.obs.setupCapture")}
           </button>
@@ -1397,8 +1407,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
     <div className={`tab-panel home-panel ${active ? "active" : ""}`}>
       <div className="gsm-workspace home-desk home-reading-desk" data-reading-focus={readingFocus}>
         <div className="home-session" inert={newCaptureOpen}>
-          <div className="home-topbar" inert={newCaptureOpen}>
-            <section className="home-current-game" hidden={!hasUserScenes} aria-labelledby="home-current-game-heading">
+          {hasUserScenes && <div className="home-topbar" inert={newCaptureOpen}>
+            <section className="home-current-game" aria-labelledby="home-current-game-heading">
               <header className="home-section-heading home-game-header">
                 <div className="home-game-identity">
                   <span className="home-game-badge" aria-hidden="true">
@@ -1440,127 +1450,91 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
 
             <section
               ref={libraryRef}
-              className={`home-library ${!hasUserScenes ? "home-library--empty" : ""}`}
+              className="home-library"
               id="home-game-library"
               aria-label={t("home.workspace.library")}
             >
-              {hasUserScenes ? (
-                <>
-                  <div className="home-library-heading">
-                    <button type="button" className="home-library-toggle" ref={libraryToggleRef}
-                      aria-expanded={libraryOpen} aria-controls="home-saved-games"
-                      onClick={() => setLibraryOpen(open => !open)}>
-                      <span>{t("home.workspace.library")}</span>
-                      <span className="home-library-count">{userScenes.length}</span>
-                      <span className="home-library-chevron" aria-hidden="true" />
-                    </button>
-                    <div className="home-library-actions">
-                      <button
-                        type="button"
-                        className="home-icon-btn"
-                        onClick={() => void refreshAll()}
-                        aria-label={t("home.obs.refreshScenes")}
-                      >
-                        <WorkspaceIcon name="updates" />
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-primary home-add-game"
-                        data-setup-target={guideAddGame || undefined}
-                        aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
-                        aria-haspopup="dialog"
-                        aria-controls="home-new-capture"
-                        onClick={(event) => openNewCapture(event.currentTarget)}
-                      >
-                        <span aria-hidden="true">+</span>
-                        {t("home.workspace.addGame")}
-                      </button>
-                    </div>
-                  </div>
-                  <div id="home-saved-games" className="home-library-popover" hidden={!libraryOpen || !hasUserScenes}>
-                    {libraryOpen && hasUserScenes && (
-                      <>
-                        {showGameSearch && (
-                          <div className="home-library-search">
-                            <WorkspaceIcon name="search" />
-                            <input
-                              type="search"
-                              value={gameSearch}
-                              placeholder={t("home.workspace.searchGames")}
-                              aria-label={t("home.workspace.searchGames")}
-                              onChange={(event) => setGameSearch(event.target.value)}
-                            />
-                          </div>
-                        )}
-                        <ul className="home-game-list">
-                          {filteredScenes.map((scene) => (
-                            <li key={scene.id} className="home-game-entry">
-                              <button
-                                type="button"
-                                className="home-game-button"
-                                data-tip={scene.name}
-                                data-tip-if-truncated="span"
-                                ref={selectedSceneId === scene.id ? selectedGameRef : null}
-                                data-scene-id={scene.id}
-                                aria-current={selectedSceneId === scene.id ? "true" : undefined}
-                                onClick={() => handleSceneChange(scene.id)}
-                              >
-                                <WorkspaceIcon name="general" />
-                                <span>{scene.name}</span>
-                              </button>
-                              <button type="button" className="home-game-menu-trigger" data-game-menu-id={scene.id}
-                                aria-label={t("home.workspace.gameActions", { name: scene.name })}
-                                aria-haspopup="menu" aria-expanded={gameMenu?.scene.id === scene.id}
-                                aria-controls={gameMenu?.scene.id === scene.id ? "home-game-menu" : undefined}
-                                onClick={(event) => setGameMenu(gameMenu?.scene.id === scene.id ? null : { scene, anchor: event.currentTarget })}>
-                                <span aria-hidden="true">⋯</span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                        {filteredScenes.length === 0 && (
-                          <p className="home-library-empty" role="status">{t("home.workspace.noMatchingGames")}</p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="home-empty-game" aria-labelledby="home-empty-game-heading">
-                  <div className="home-empty-game__copy">
-                    <span className="home-game-badge" aria-hidden="true">
-                      <WorkspaceIcon name="general" />
-                    </span>
-                    <div>
-                      <p id="home-empty-game-heading" className="home-library-empty">{t(scenesLoading ? "home.obs.loading" : "home.workspace.noGames")}</p>
-                      {!scenesLoading && <p className="home-empty-game__hint">{t("home.workspace.emptyGameHint")}</p>}
-                    </div>
-                  </div>
-                  <div className="home-library-actions">
-                    <button
-                      type="button"
-                      className="ws-primary home-add-game"
-                      data-setup-target={guideAddGame || undefined}
-                      aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
-                      aria-haspopup="dialog"
-                      aria-controls="home-new-capture"
-                      onClick={(event) => openNewCapture(event.currentTarget)}
-                    >
-                      {t("home.workspace.addGame")}
-                    </button>
-                    <button
-                      type="button"
-                      className="home-icon-btn"
-                      onClick={() => void refreshAll()}
-                      aria-label={t("home.obs.refreshScenes")}
-                    >
-                      <WorkspaceIcon name="updates" />
-                    </button>
-                  </div>
+              <div className="home-library-heading">
+                <button type="button" className="home-library-toggle" ref={libraryToggleRef}
+                  aria-expanded={libraryOpen} aria-controls="home-saved-games"
+                  onClick={() => { setGameSearch(""); setSwitchError(null); setLibraryOpen(open => !open); }}>
+                  <span>{t("home.workspace.library")}</span>
+                  <span className="home-library-count">{userScenes.length}</span>
+                  <span className="home-library-chevron" aria-hidden="true" />
+                </button>
+                <div className="home-library-actions">
+                  <button
+                    type="button"
+                    className="home-icon-btn"
+                    onClick={() => void refreshAll()}
+                    aria-label={t("home.obs.refreshScenes")}
+                  >
+                    <WorkspaceIcon name="updates" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-primary home-add-game"
+                    data-setup-target={guideAddGame || undefined}
+                    aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
+                    aria-haspopup="dialog"
+                    aria-controls="home-new-capture"
+                    onClick={(event) => openNewCapture(event.currentTarget)}
+                  >
+                    <span aria-hidden="true">+</span>
+                    {t("home.workspace.addGame")}
+                  </button>
                 </div>
-              )}
+              </div>
+              <div id="home-saved-games" className="home-library-popover" hidden={!libraryOpen}>
+                {libraryOpen && (
+                  <>
+                    {showGameSearch && (
+                      <div className="home-library-search">
+                        <WorkspaceIcon name="search" />
+                        <input
+                          type="search"
+                          value={gameSearch}
+                          placeholder={t("home.workspace.searchGames")}
+                          aria-label={t("home.workspace.searchGames")}
+                          onChange={(event) => setGameSearch(event.target.value)}
+                        />
+                      </div>
+                    )}
+                    {switchError && <p role="alert">{t("home.workspace.switchError", { name: switchError })}</p>}
+                    <ul className="home-game-list">
+                      {filteredScenes.map((scene) => (
+                        <li key={scene.id} className="home-game-entry">
+                          <button
+                            type="button"
+                            className="home-game-button"
+                            data-tip={scene.name}
+                            data-tip-if-truncated="span"
+                            ref={selectedSceneId === scene.id ? selectedGameRef : null}
+                            data-scene-id={scene.id}
+                            aria-current={selectedSceneId === scene.id ? "true" : undefined}
+                            onClick={() => void handleSceneChange(scene)}
+                          >
+                            <WorkspaceIcon name="general" />
+                            <span>{scene.name}</span>
+                          </button>
+                          <button type="button" className="home-game-menu-trigger" data-game-menu-id={scene.id}
+                            aria-label={t("home.workspace.gameActions", { name: scene.name })}
+                            aria-haspopup="menu" aria-expanded={gameMenu?.scene.id === scene.id}
+                            aria-controls={gameMenu?.scene.id === scene.id ? "home-game-menu" : undefined}
+                            onClick={(event) => setGameMenu(gameMenu?.scene.id === scene.id ? null : { scene, anchor: event.currentTarget })}>
+                            <span aria-hidden="true">⋯</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {filteredScenes.length === 0 && (
+                      <p className="home-library-empty" role="status">{t("home.workspace.noMatchingGames")}</p>
+                    )}
+                  </>
+                )}
+              </div>
             </section>
-          </div>
+          </div>}
 
           <aside className="home-session-scroll" inert={newCaptureOpen}>
             <section className="home-card home-session-card" aria-labelledby="home-profile-heading">
@@ -1599,6 +1573,11 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                 </span>
               </summary>
               <div className="home-section-body">
+                {onNavigateTab && (
+                  <button type="button" className="home-session-action-btn" onClick={() => onNavigateTab("launcher")}>
+                    <WorkspaceIcon name="play" />{t("app.tabs.gameSettings")}
+                  </button>
+                )}
                 {/* Windows resolves the executable from the captured game automatically. */}
                 {!isWindows && selectedScene && !isHelperScene && (
                   <div className="home-row">
@@ -1712,10 +1691,10 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                   icon="backups"
                   label={t("home.status.anki")}
                   text={ankiText}
-                  variant={ankiVariant}
+                  variant={ankiOk ? "ok" : "neutral"}
                   tooltip={ankiTooltip}
-                  onClick={showAnkiBeaconNudge ? openAnkiBeaconModal : undefined}
-                  clickable={showAnkiBeaconNudge}
+                  onClick={offerBeacon ? openAnkiBeaconModal : openAnkiSettings}
+                  clickable
                 />
                 {showClipboardStatus && (
                   <StatusPill
@@ -1742,13 +1721,47 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
           </div>
         </div>
         <div className="home-reading-surface" inert={newCaptureOpen}>
-          <ReadingPane
-            active={active}
-            focus={readingFocus}
-            gameName={!isHelperScene && selectedScene ? selectedScene.name : ""}
-            onToggleFocus={toggleReadingFocus}
-            onOpenBrowser={openTexthooker}
-          />
+          {!hasUserScenes ? (
+            <section className="home-empty-game" id="home-game-library" aria-labelledby="home-empty-game-heading">
+              <div className="home-start">
+                <span className="home-start-icon"><WorkspaceIcon name="general" /></span>
+                <h1 id="home-empty-game-heading" className="home-library-empty">
+                  {t(scenesLoading ? "home.obs.loading" : libraryError ? "home.workspace.libraryError" : "home.workspace.noGames")}
+                </h1>
+                {!scenesLoading && <>
+                  <p className="home-empty-game__hint">
+                    {t(libraryError ? "home.workspace.libraryRetry" : "home.workspace.emptyGameHint")}
+                  </p>
+                  <div className="home-start-actions">
+                    <button type="button" className="ws-primary home-add-game"
+                      data-setup-target={guideAddGame || undefined}
+                      aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
+                      aria-haspopup="dialog" aria-controls="home-new-capture"
+                      onClick={event => openNewCapture(event.currentTarget)}>
+                      {t("home.workspace.addGame")}
+                    </button>
+                    {onOpenSetup && <button type="button" onClick={onOpenSetup}>
+                      {t("onboarding.openSetup")}
+                    </button>}
+                  </div>
+                  <div className="home-start-links">
+                    <button type="button" onClick={openTexthooker}>{t("reader.browser")}</button>
+                    <button type="button" onClick={() => void refreshAll()}>
+                      <WorkspaceIcon name="updates" />{t("home.obs.refreshScenes")}
+                    </button>
+                  </div>
+                </>}
+              </div>
+            </section>
+          ) : (
+            <ReadingPane
+              active={active}
+              focus={readingFocus}
+              gameName={!isHelperScene && selectedScene ? selectedScene.name : ""}
+              onToggleFocus={toggleReadingFocus}
+              onOpenBrowser={openTexthooker}
+            />
+          )}
         </div>
         {active && newCaptureOpen && <AddGameDialog busy={sceneCreating} returnFocus={addGameTriggerRef.current} onClose={() => setNewCaptureOpen(false)}>{setupSection}</AddGameDialog>}
       </div>

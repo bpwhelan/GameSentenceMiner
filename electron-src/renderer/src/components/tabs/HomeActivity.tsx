@@ -331,26 +331,20 @@ export function HomeActivityCard({
           ))}
         </span>
 
-        <span className="home-activity-latest">
-          {latestEvent ? (
-            <>
-              <span
-                className={`home-activity-dot home-activity-dot--${latestEvent.tone}`}
-                aria-hidden="true"
-              />
-              <span className="home-activity-latest__text">
-                {resolveActivityText(latestEvent.title, t)}
-              </span>
-              <span className="home-activity-latest__time">
-                {shortTimeFormat.format(new Date(latestEvent.ts))}
-              </span>
-            </>
-          ) : (
-            <span className="home-activity-latest__empty">
-              {t("home.activity.emptyHint")}
+        {latestEvent && (
+          <span className="home-activity-latest">
+            <span
+              className={`home-activity-dot home-activity-dot--${latestEvent.tone}`}
+              aria-hidden="true"
+            />
+            <span className="home-activity-latest__text">
+              {resolveActivityText(latestEvent.title, t)}
             </span>
-          )}
-        </span>
+            <span className="home-activity-latest__time">
+              {shortTimeFormat.format(new Date(latestEvent.ts))}
+            </span>
+          </span>
+        )}
       </button>
     </section>
   );

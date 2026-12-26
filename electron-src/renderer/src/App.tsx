@@ -543,6 +543,10 @@ export default function App() {
   }, []);
   const [showWizard, setShowWizard] = useState(false);
   const [wizardSession, setWizardSession] = useState(0);
+  const openSetup = useCallback(() => {
+    setWizardSession(value => value + 1);
+    setShowWizard(true);
+  }, []);
   const [guideStep, setGuideStep] = useState<'game' | 'capture' | null>(null);
   const [installSession, setInstallSession] = useState<InstallSessionSnapshot | null>(null);
   const [desktopChangelog, setDesktopChangelog] =
@@ -844,7 +848,8 @@ export default function App() {
           onGuideStep={guideWorkspace} canTextHook={canTextHook} downloads={startupDownloads} />
       ) : startupDownloads}
       <main className="tab-content-area">
-        <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideAddGame={guideStep === 'game'} />
+        <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideAddGame={guideStep === 'game'}
+          onOpenSetup={wizardVisible ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
           <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} /></Suspense>
         </DeferredPanel>
@@ -877,10 +882,7 @@ export default function App() {
               destination={settingsDestination}
               requestedView={requestedSettingsView}
               onRequestConsole={switchToConsole}
-              onOpenSetup={() => {
-                setWizardSession(value => value + 1);
-                setShowWizard(true);
-              }}
+              onOpenSetup={openSetup}
             />
           </Suspense>
         </DeferredPanel>

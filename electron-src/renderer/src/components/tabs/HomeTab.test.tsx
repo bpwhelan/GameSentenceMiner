@@ -12,8 +12,6 @@ import type { GsmStatus, ObsWindow } from "../../types/models";
 const invokeMock = vi.fn();
 const sendMock = vi.fn();
 const STATUS_POLL_MS = 1000;
-const ANKI_BEACON_NUDGE_DELAY_MS = 15_000;
-const ANKI_BEACON_WARNING_TEXT = "AnkiBeacon ⚠️";
 
 const okStatus: GsmStatus = {
   ready: true,
@@ -384,6 +382,69 @@ describe("HomeTab", () => {
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
   });
 
+  it("offers setup and a browser text feed before a library exists, with no empty game picker", async () => {
+    const setup = vi.fn();
+    await act(async () => root.render(<HomeTab active onOpenSetup={setup} />));
+    const start = container.querySelector(".home-start")!;
+    expect(start.textContent).toContain("Start a game");
+    expect(container.querySelector(".reading-empty")).toBeNull();
+    await act(async () => start.querySelector<HTMLButtonElement>(".home-start-actions button:last-child")!.click());
+    expect(setup).toHaveBeenCalledOnce();
+    await act(async () => start.querySelector<HTMLButtonElement>(".home-start-links button")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("openTexthooker");
+    await openAddGameDialog(container);
+    expect(container.querySelector("#home-new-capture")).not.toBeNull();
+  });
+
+  it("distinguishes an unreachable library from a new one and recovers on refresh", async () => {
+    let unavailable = true;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (unavailable && channel === "obs.getScenes") throw new Error("offline");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    expect(container.querySelector(".home-start h1")?.textContent).toBe("Couldn’t load your games");
+    unavailable = false;
+    await act(async () => container.querySelector<HTMLButtonElement>(".home-start-links button:last-child")!.click());
+    expect(container.querySelector(".home-start h1")?.textContent).toBe("Read along as you play");
+  });
+
+  it("can still select a saved game if the current game is unknown", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.getScenes") return [{ id: "a", name: "First" }];
+      if (channel === "obs.getActiveScene") throw new Error("unavailable");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    await openLibrary(container);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("First");
+  });
+
+  it("keeps the last active game and the picker on a failed switch, then retries", async () => {
+    const games = [{ id: "a", name: "First" }, { id: "b", name: "Second" }];
+    let fail = true;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.getScenes") return games;
+      if (channel === "obs.getActiveScene") return games[0];
+      if (channel === "obs.switchScene.id" && fail) throw new Error("offline");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    await openLibrary(container);
+    const second = container.querySelector<HTMLButtonElement>('[data-scene-id="b"]')!;
+    await act(async () => second.click());
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("First");
+    expect(container.querySelector("#home-saved-games [role=alert]")?.textContent).toContain("Second");
+    fail = false;
+    await act(async () => second.click());
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Second");
+    expect(container.querySelector("#home-saved-games")?.hasAttribute("hidden")).toBe(true);
+  });
+
   it("keeps the overlay, utilities, and connection controls available on Home", async () => {
     await act(async () => {
       root.render(<HomeTab active />);
@@ -399,7 +460,7 @@ describe("HomeTab", () => {
     expect(container.querySelector(".home-library-toggle")).toBeNull();
     expect(library).not.toBeNull();
     expect(library?.hasAttribute("hidden")).toBe(false);
-    expect(container.querySelector("#home-empty-game-heading")?.textContent).toBe("No games added yet.");
+    expect(container.querySelector("#home-empty-game-heading")?.textContent).toBe("Read along as you play");
     expect(overlayCard).not.toBeNull();
     expect(settingsLink).not.toBeNull();
     expect(statusCard).not.toBeNull();
@@ -667,8 +728,8 @@ describe("HomeTab", () => {
     expect(invokeMock).toHaveBeenCalledWith("obs.removeScene", "only-game");
     expect(container.querySelector("#home-new-capture")).toBeNull();
     expect(container.querySelector(".home-empty-game button")?.textContent).toBe("Add a game");
-    expect(container.querySelector<HTMLElement>(".home-current-game")?.hidden).toBe(true);
-    expect(container.querySelector(".home-library-empty")?.textContent).toBe("No games added yet.");
+    expect(container.querySelector(".home-current-game")).toBeNull();
+    expect(container.querySelector(".home-library-empty")?.textContent).toBe("Read along as you play");
     await act(async () => container.querySelector<HTMLButtonElement>(".home-empty-game button")!.click());
     expect(container.querySelector("#home-new-capture")?.getAttribute("role")).toBe("dialog");
   });
@@ -961,44 +1022,28 @@ describe("HomeTab", () => {
     expect(container.querySelector('.home-overlay-card [role="alert"]')?.textContent).toContain("Could not");
   });
 
-  it("starts the AnkiBeacon nudge delay only after Anki connects", async () => {
-    let ankiConnected = false;
-    invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "get_gsm_status") {
-        return {
-          ...okStatus,
-          anki_connected: ankiConnected,
-          anki_beacon_connected: false,
-        };
-      }
-      if (channel === "settings.getSettings") return { runOverlayOnStartup: false };
-      if (channel === "obs.getScenes") return [];
-      if (channel === "obs.getActiveScene") return null;
-      if (channel === "obs.getCaptureCardProbeEnabled") return false;
-      if (channel === "obs.getWindows") return [];
-      return null;
-    });
-
-    await act(async () => {
-      root.render(<HomeTab active />);
-      await flushAsyncWork();
-    });
-
-    await advanceTimers(ANKI_BEACON_NUDGE_DELAY_MS);
-    expect(container.textContent).not.toContain(ANKI_BEACON_WARNING_TEXT);
-
-    ankiConnected = true;
+  it("links a disconnected Anki to settings and treats AnkiBeacon as optional once connected", async () => {
+    let connected = false;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) =>
+      channel === "get_gsm_status" ? { ...okStatus, anki_connected: connected, anki_beacon_connected: false } : fallback(channel, ...args)
+    );
+    await act(async () => root.render(<HomeTab active />));
+    const anki = () => Array.from(container.querySelectorAll<HTMLButtonElement>("button.home-status-pill"))
+      .find(button => button.textContent?.includes("Anki"))!;
+    expect(anki().textContent).toContain("Disconnected");
+    await act(async () => anki().click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.openGSMSettings", { rootTabKey: "anki", subtabKey: "general" });
+    connected = true;
     await advanceTimers(STATUS_POLL_MS);
-    expect(container.textContent).not.toContain(ANKI_BEACON_WARNING_TEXT);
-
-    await advanceTimers(ANKI_BEACON_NUDGE_DELAY_MS - 1);
-    expect(container.textContent).not.toContain(ANKI_BEACON_WARNING_TEXT);
-
-    await advanceTimers(1);
-    expect(container.textContent).toContain(ANKI_BEACON_WARNING_TEXT);
+    expect(anki().textContent).toContain("Connected");
+    await advanceTimers(16_000);
+    expect(anki().className).toContain("home-status-pill--ok");
+    expect(anki().textContent).toContain("Connected");
+    expect(anki().textContent).not.toContain("⚠");
   });
 
-  it("opens AnkiBeacon install guidance from the yellow Anki status pill", async () => {
+  it("opens AnkiBeacon install guidance from a working Anki connection", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "get_gsm_status") {
         return {
@@ -1023,18 +1068,11 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
 
-    expect(container.textContent).not.toContain(ANKI_BEACON_WARNING_TEXT);
-
-    await advanceTimers(ANKI_BEACON_NUDGE_DELAY_MS - 1);
-    expect(container.textContent).not.toContain(ANKI_BEACON_WARNING_TEXT);
-
-    await advanceTimers(1);
-
-    const ankiStatusButton = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes(ANKI_BEACON_WARNING_TEXT),
+    const ankiStatusButton = Array.from(container.querySelectorAll("button.home-status-pill")).find((button) =>
+      button.textContent?.includes("Anki"),
     );
     expect(ankiStatusButton).toBeInstanceOf(HTMLButtonElement);
-    expect(ankiStatusButton?.className).toContain("home-status-pill--warning");
+    expect(ankiStatusButton?.className).toContain("home-status-pill--ok");
 
     await act(async () => {
       (ankiStatusButton as HTMLButtonElement).click();
@@ -1133,10 +1171,8 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
 
-    await advanceTimers(ANKI_BEACON_NUDGE_DELAY_MS);
-
-    const ankiStatusButton = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes(ANKI_BEACON_WARNING_TEXT),
+    const ankiStatusButton = Array.from(container.querySelectorAll("button.home-status-pill")).find((button) =>
+      button.textContent?.includes("Anki"),
     );
     expect(ankiStatusButton).toBeInstanceOf(HTMLButtonElement);
 
@@ -1218,7 +1254,7 @@ describe("HomeTab", () => {
 
     expect(container.querySelector('input[name="home-capture-mode"]')).toBeNull();
     const setupButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Setup Capture",
+      (button) => button.textContent === "Add game",
     )!;
     expect(setupButton.disabled).toBe(false);
 
@@ -1286,7 +1322,7 @@ describe("HomeTab", () => {
     });
 
     const setupButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Setup Capture",
+      (button) => button.textContent === "Add game",
     );
     expect(setupButton).toBeInstanceOf(HTMLButtonElement);
 
@@ -1396,7 +1432,7 @@ describe("HomeTab", () => {
     const menu = await openGameMenu(container, scene.id);
     expect(menu.textContent?.includes("Switch to Game Capture")).toBe(!native);
     const wizardButton = Array.from(menu.querySelectorAll("button")).find(
-      (button) => button.textContent === "Run Capture Wizard",
+      (button) => button.textContent === "Set up text capture",
     );
     expect(wizardButton).toBeInstanceOf(HTMLButtonElement);
 
@@ -1484,9 +1520,9 @@ describe("HomeTab", () => {
     });
     expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("false");
 
-    // Direct Run Capture Wizard button in the Session card opens the wizard.
+    // Direct Set up text capture button in the Session card opens the wizard.
     const wizardShortcut = container.querySelector<HTMLButtonElement>(".home-session-action-btn")!;
-    expect(wizardShortcut.textContent).toContain("Run Capture Wizard");
+    expect(wizardShortcut.textContent).toContain("Set up text capture");
     await act(async () => { wizardShortcut.click(); await flushAsyncWork(); });
     expect(container.querySelector(".capture-wizard-overlay")?.textContent).toContain("Text Capture Wizard");
   });
