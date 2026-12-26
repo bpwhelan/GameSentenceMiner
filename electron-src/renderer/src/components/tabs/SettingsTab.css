@@ -1,3 +1,17 @@
+.settings-preference-error {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  color: var(--gsm-text-primary);
+  background: color-mix(in srgb, var(--gsm-danger, #c83f47) 14%, var(--gsm-surface-1));
+  border-bottom: 1px solid var(--gsm-border-default);
+  font-size: 13px;
+}
+.settings-preference-error button { flex: 0 0 auto; }
+.settings-tab [inert] { opacity: .6; }
 .settings-tab > .settings-category-panel {
   flex: 1;
   min-height: 0;

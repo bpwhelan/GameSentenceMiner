@@ -256,7 +256,11 @@
     "statsReading": "Reading statistics",
     "statsGoals": "Goals",
     "statsAnki": "Anki statistics",
-    "statsSearch": "Search"
+    "statsSearch": "Search",
+    "loadError": "Couldn’t load desktop preferences. Try again to edit them.",
+    "saveError": "You have unsaved desktop changes. Retry before closing GSM.",
+    "saving": "Saving changes…",
+    "retry": "Retry"
   },
   "hub": {
     "findSetting": "Find a Setting",

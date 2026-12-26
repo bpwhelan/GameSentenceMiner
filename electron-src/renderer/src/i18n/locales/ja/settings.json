@@ -256,7 +256,11 @@
     "statsReading": "読書統計",
     "statsGoals": "目標",
     "statsAnki": "Anki統計",
-    "statsSearch": "検索"
+    "statsSearch": "検索",
+    "loadError": "デスクトップ設定を読み込めませんでした。編集するにはもう一度お試しください。",
+    "saveError": "デスクトップ設定の変更が保存されていません。GSM を閉じる前にもう一度お試しください。",
+    "saving": "変更を保存中…",
+    "retry": "再試行"
   },
   "hub": {
     "findSetting": "設定を探す",

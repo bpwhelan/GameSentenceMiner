@@ -256,7 +256,11 @@
     "statsReading": "Estadísticas de lectura",
     "statsGoals": "Objetivos",
     "statsAnki": "Estadísticas de Anki",
-    "statsSearch": "Buscar"
+    "statsSearch": "Buscar",
+    "loadError": "No se pudieron cargar las preferencias de escritorio. Vuelve a intentarlo para editarlas.",
+    "saveError": "Hay cambios de escritorio sin guardar. Vuelve a intentarlo antes de cerrar GSM.",
+    "saving": "Guardando cambios…",
+    "retry": "Reintentar"
   },
   "hub": {
     "findSetting": "Buscar ajuste",

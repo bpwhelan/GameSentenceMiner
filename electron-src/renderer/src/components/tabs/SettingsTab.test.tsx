@@ -25,6 +25,7 @@ describe("SettingsTab data folder controls", () => {
       if (channel === "settings.getSettings") {
         return {};
       }
+      if (channel === "settings.saveSettings") return { success: true };
       if (channel === "settings.getUpdateStatus") {
         return null;
       }
@@ -303,8 +304,9 @@ describe("SettingsTab data folder controls", () => {
     expect(toggle.checked).toBe(true);
     await act(async () => toggle.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      seasonalEffectsDisabled: false, theme: "solarized-light",
+      seasonalEffectsDisabled: false,
     }));
+    expect(container.querySelector<HTMLSelectElement>("#theme-select")!.value).toBe("solarized-light");
     expect(toggle.checked).toBe(false);
   });
 
@@ -455,7 +457,8 @@ describe("SettingsTab data folder controls", () => {
     });
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({ visibleTabs: ["speech", "console"] }));
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { startConsoleMinimized: true });
+    expect(container.querySelectorAll("#visible-tabs-selector input:checked")).toHaveLength(2);
     const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "reset dependencies");
@@ -466,6 +469,71 @@ describe("SettingsTab data folder controls", () => {
     expect(search.value).toBe("");
     expect(container.querySelector<HTMLElement>("#settings-view-python")!.hidden).toBe(false);
     expect(document.activeElement?.id).toBe("settings-view-python");
+  });
+
+  it("serializes edits and ignores stale fields returned from earlier saves", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    let finish: (result: unknown) => void;
+    const first = new Promise(resolve => { finish = resolve; });
+    const writes: unknown[] = [];
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel !== "settings.saveSettings") return fallback(channel, ...args);
+      writes.push(args[0]);
+      return writes.length === 1 ? first : { success: true };
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    const startup = container.querySelector<HTMLInputElement>("#start-console-minimized")!;
+    const seasonal = container.querySelector<HTMLInputElement>("#disable-seasonal-effects")!;
+    await act(async () => { startup.click(); });
+    await act(async () => { startup.click(); seasonal.click(); });
+    expect(writes).toEqual([{ startConsoleMinimized: true }]);
+    expect(startup.checked).toBe(false);
+    expect(seasonal.checked).toBe(true);
+    await act(async () => finish({ success: true, settings: { startConsoleMinimized: true, seasonalEffectsDisabled: false } }));
+    expect(writes[1]).toEqual({ startConsoleMinimized: false, seasonalEffectsDisabled: true });
+    expect(startup.checked).toBe(false);
+    expect(seasonal.checked).toBe(true);
+  });
+
+  it.each(["error", "rejected"])("keeps unsaved preferences visible and retries after a %s save", async failure => {
+    let fail = true;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel !== "settings.saveSettings") return fallback(channel, ...args);
+      if (fail && failure === "error") throw new Error("write failed");
+      return { success: !fail };
+    });
+    const render = (active: boolean) => act(async () => root.render(<I18nProvider><SettingsTab active={active} /></I18nProvider>));
+    await render(true);
+    const toggle = container.querySelector<HTMLInputElement>("#start-console-minimized")!;
+    await act(async () => toggle.click());
+    await render(false);
+    await render(true);
+    expect(toggle.checked).toBe(true);
+    const alert = container.querySelector<HTMLElement>(".settings-preference-error")!;
+    expect(alert.textContent).toContain("unsaved");
+    fail = false;
+    await act(async () => alert.querySelector("button")!.click());
+    expect(container.querySelector(".settings-preference-error")).toBeNull();
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.saveSettings").map(([, payload]) => payload))
+      .toEqual([{ startConsoleMinimized: true }, { startConsoleMinimized: true }]);
+  });
+
+  it("protects preferences after a failed load and lets users retry without saving defaults", async () => {
+    let fail = true;
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel !== "settings.getSettings") return fallback(channel, ...args);
+      if (fail) throw new Error("read failed");
+      return { startConsoleMinimized: true };
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    expect(container.querySelector("#settings-view-general")?.hasAttribute("inert")).toBe(true);
+    fail = false;
+    await act(async () => container.querySelector<HTMLButtonElement>(".settings-preference-error button")!.click());
+    expect(container.querySelector("#settings-view-general")?.hasAttribute("inert")).toBe(false);
+    expect(container.querySelector<HTMLInputElement>("#start-console-minimized")!.checked).toBe(true);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
   });
 
   it("lets users pin Speech Recognition and keeps the shortcut on later saves", async () => {
@@ -481,9 +549,8 @@ describe("SettingsTab data folder controls", () => {
     }));
     invokeMock.mockClear();
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["stats", "speech"],
-    }));
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { startConsoleMinimized: true });
+    expect(checkbox.checked).toBe(true);
   });
 
   it("opens and focuses a local settings section from search results", async () => {
@@ -668,8 +735,7 @@ describe("SettingsTab data folder controls", () => {
     expect(invokeMock).toHaveBeenCalledWith(
       "settings.saveSettings",
       expect.objectContaining({
-        databaseBackupEnabled: true,
-        databaseBackupRetentionCount: 2
+        databaseBackupEnabled: true
       })
     );
 

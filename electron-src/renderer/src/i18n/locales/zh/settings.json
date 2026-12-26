@@ -256,7 +256,11 @@
     "statsReading": "阅读统计",
     "statsGoals": "目标",
     "statsAnki": "Anki 统计",
-    "statsSearch": "搜索"
+    "statsSearch": "搜索",
+    "loadError": "无法加载桌面设置。请重试后再编辑。",
+    "saveError": "桌面设置的更改尚未保存。请在关闭 GSM 前重试。",
+    "saving": "正在保存更改…",
+    "retry": "重试"
   },
   "hub": {
     "findSetting": "查找设置",

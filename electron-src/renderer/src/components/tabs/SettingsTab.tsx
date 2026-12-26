@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invokeIpc, onIpc, sendIpc } from "../../lib/ipc";
+import { invokeIpc, onIpc } from "../../lib/ipc";
+import { useDesktopPreferences } from "./useDesktopPreferences";
 import { DEFAULT_VISIBLE_TABS, DESKTOP_TABS, isAvailableTab, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
 import type {
-  AppSettings,
   UpdateStatusSnapshot,
   UpdateTargetStatus,
   WindowCloseAction,
@@ -20,10 +20,7 @@ import "./SettingsTab.css";
 import type { SettingsCatalogEntry, SettingsCatalogOwner } from "../../types/settings";
 import {
   applyTheme,
-  DEFAULT_THEME,
-  normalizeTheme,
   setShowTitlebarThemeButton,
-  THEME_CHANGED_EVENT,
   THEME_GROUPS,
 } from "../../lib/theme";
 import { setSeasonalEffectsDisabled } from "../../lib/seasonal";
@@ -58,30 +55,6 @@ const LOCATION_I18N_KEYS: Record<SettingsCatalogOwner, string> = {
   electron: "settings.catalog.locationElectron",
   python: "settings.catalog.locationPython",
   overlay: "settings.catalog.locationOverlay",
-};
-
-const DEFAULT_SETTINGS: AppSettings = {
-  autoUpdateGSMApp: false,
-  pullPreReleases: false,
-  iconStyle: "gsm",
-  startConsoleMinimized: false,
-  customPythonPackage: "GameSentenceMiner",
-  runOverlayOnStartup: false,
-  runOverlayWithActiveGame: false,
-  windowCloseAction: "ask",
-  quitOnWindowClose: false,
-  textCaptureWizardEnabled: true,
-  visibleTabs: DEFAULT_VISIBLE_TABS,
-  statsEndpoint: "overview",
-  statsView: "native",
-  databaseBackupEnabled: false,
-  databaseBackupDirectory: "",
-  databaseBackupRetentionCount: 2,
-  singlePort: 7275,
-  locale: "en",
-  theme: DEFAULT_THEME,
-  showTitlebarThemeButton: true,
-  seasonalEffectsDisabled: false,
 };
 
 const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
@@ -395,48 +368,6 @@ function BackupSelectionTreeNode({
   );
 }
 
-function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppSettings {
-  if (!value) {
-    return { ...DEFAULT_SETTINGS };
-  }
-
-  const visibleTabs = Array.isArray(value.visibleTabs)
-    ? value.visibleTabs.filter(isControlledTab)
-    : DEFAULT_SETTINGS.visibleTabs;
-  const windowCloseAction: WindowCloseAction =
-    value.windowCloseAction === "ask" ||
-    value.windowCloseAction === "tray" ||
-    value.windowCloseAction === "quit"
-      ? value.windowCloseAction
-      : value.quitOnWindowClose
-        ? "quit"
-        : "ask";
-
-  return {
-    ...DEFAULT_SETTINGS,
-    ...value,
-    visibleTabs,
-    windowCloseAction,
-    quitOnWindowClose: windowCloseAction === "quit",
-    customPythonPackage: value.customPythonPackage || DEFAULT_SETTINGS.customPythonPackage,
-    statsEndpoint: value.statsEndpoint || DEFAULT_SETTINGS.statsEndpoint,
-    statsView: value.statsView === "webapp" ? "webapp" : "native",
-    databaseBackupDirectory:
-      typeof value.databaseBackupDirectory === "string"
-        ? value.databaseBackupDirectory
-        : DEFAULT_SETTINGS.databaseBackupDirectory,
-    databaseBackupRetentionCount:
-      typeof value.databaseBackupRetentionCount === "number" &&
-      Number.isFinite(value.databaseBackupRetentionCount)
-        ? Math.max(1, Math.min(1000, Math.trunc(value.databaseBackupRetentionCount)))
-        : DEFAULT_SETTINGS.databaseBackupRetentionCount,
-    locale: value.locale || DEFAULT_SETTINGS.locale,
-    theme: value.theme || DEFAULT_SETTINGS.theme,
-    showTitlebarThemeButton: value.showTitlebarThemeButton !== false,
-    seasonalEffectsDisabled: value.seasonalEffectsDisabled === true,
-  };
-}
-
 function toggleValue(values: ControlledTab[], value: ControlledTab): ControlledTab[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }
@@ -544,7 +475,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
 
   const [workspaceView, setWorkspaceView] = useState<SettingsView>("general");
   const nativeEditor = window.gsmEnv?.shell === "tauri";
-  const [isDevBuild, setIsDevBuild] = useState(false);
   const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
   const [category, setCategory] = useState<"desktop" | "mining">("desktop");
   const [miningVisited, setMiningVisited] = useState(false);
@@ -605,10 +535,8 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     return () => window.removeEventListener("gsm-open-python-settings", openPython);
   }, [pythonBackend]);
   const pendingFocusRef = useRef<string | null>(null);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [customPackageDraft, setCustomPackageDraft] = useState(
-    DEFAULT_SETTINGS.customPythonPackage,
-  );
+  const { settings, isDevBuild, patchSettings, status: preferencesStatus, retry } = useDesktopPreferences(active);
+  const preferencesUnavailable = preferencesStatus === "loading" || preferencesStatus === "loadFailed";
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusSnapshot>(DEFAULT_UPDATE_STATUS);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
@@ -631,8 +559,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     null,
   );
 
-  const isInitializedRef = useRef(false);
-
   const toggleBackupCategories = useCallback(
     (categories: SettingsBackupCategoryId[], checked: boolean) => {
       setSelectedBackupCategories((current) => {
@@ -649,117 +575,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     },
     [],
   );
-
-  const persistSettings = useCallback(
-    async (nextSettings: AppSettings, iconStyleChanged = false) => {
-      if (iconStyleChanged) {
-        sendIpc("settings.iconStyleChanged", nextSettings.iconStyle);
-      }
-      const result = await invokeIpc<{
-        success?: boolean;
-        settings?: Partial<AppSettings> & { isDev?: boolean };
-      }>("settings.saveSettings", nextSettings);
-
-      if (result?.settings) {
-        if (typeof result.settings.isDev === "boolean") {
-          setIsDevBuild(result.settings.isDev);
-        }
-        const normalized = normalizeSettings(result.settings);
-        setSettings(normalized);
-        setCustomPackageDraft(normalized.customPythonPackage);
-      }
-    },
-    [],
-  );
-
-  const patchSettings = useCallback(
-    (
-      patch: Partial<AppSettings> | ((current: AppSettings) => Partial<AppSettings>),
-      options?: { iconStyleChanged?: boolean },
-    ) => {
-      setSettings((current) => {
-        const resolvedPatch = typeof patch === "function" ? patch(current) : patch;
-        const next = { ...current, ...resolvedPatch };
-
-        if (isInitializedRef.current) {
-          void persistSettings(next, options?.iconStyleChanged);
-        }
-
-        return next;
-      });
-    },
-    [persistSettings],
-  );
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-
-    const load = async () => {
-      try {
-        const fetchedSettings = await invokeIpc<Partial<AppSettings> & { isDev?: boolean }>(
-          "settings.getSettings",
-        );
-        setIsDevBuild(Boolean(fetchedSettings?.isDev));
-        const normalized = normalizeSettings(fetchedSettings);
-        setSettings(normalized);
-        setCustomPackageDraft(normalized.customPythonPackage);
-        setCurrentLocale(normalized.locale);
-      } catch (error) {
-        console.error("Failed to load settings:", error);
-      } finally {
-        isInitializedRef.current = true;
-      }
-    };
-
-    void load();
-  }, [active]);
-
-  useEffect(() => {
-    const offCloseAction = onIpc("settings.windowCloseActionChanged", (_event, nextAction) => {
-      if (nextAction === "ask" || nextAction === "tray" || nextAction === "quit") {
-        setSettings((current) =>
-          current.windowCloseAction === nextAction
-            ? current
-            : {
-                ...current,
-                windowCloseAction: nextAction,
-                quitOnWindowClose: nextAction === "quit",
-              },
-        );
-      }
-    });
-    const syncTheme = (nextTheme: string) => {
-      const normalized = normalizeTheme(nextTheme);
-      setSettings((current) =>
-        current.theme === normalized ? current : { ...current, theme: normalized },
-      );
-    };
-    const onThemeEvent = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (typeof detail === "string") syncTheme(detail);
-    };
-    window.addEventListener(THEME_CHANGED_EVENT, onThemeEvent);
-    const offTheme = onIpc("settings.themeChanged", (_event, nextTheme) => {
-      if (typeof nextTheme === "string") syncTheme(nextTheme);
-    });
-    const offThemeButton = onIpc("settings.showTitlebarThemeButtonChanged", (_event, visible) => {
-      if (typeof visible === "boolean") {
-        setSettings((current) =>
-          current.showTitlebarThemeButton === visible
-            ? current
-            : { ...current, showTitlebarThemeButton: visible },
-        );
-      }
-    });
-    return () => {
-      offCloseAction();
-      window.removeEventListener(THEME_CHANGED_EVENT, onThemeEvent);
-      offTheme();
-      offThemeButton();
-    };
-  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -1271,6 +1086,12 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
 
   return (
     <div className={`tab-panel settings-tab ${tabActive ? "active" : ""}`}>
+      {(preferencesStatus === "loadFailed" || preferencesStatus === "saveFailed") && (
+        <div className="settings-preference-error" role="alert">
+          <span>{t(preferencesStatus === "loadFailed" ? "settings.workspace.loadError" : "settings.workspace.saveError")}</span>
+          <button type="button" onClick={() => void retry()}>{t("settings.workspace.retry")}</button>
+        </div>
+      )}
       {nativeEditor && (
         <div className="settings-categories" role="group" aria-label={t("app.tabs.settings")}>
           <button type="button" id="settings-category-desktop" aria-pressed={category === "desktop"}
@@ -1334,7 +1155,10 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             >
               {t("settings.hub.openOverlaySettings")}
             </button>
-            <span>{t("settings.workspace.autoSave")}</span>
+            <span role="status">
+              {preferencesStatus === "saving" ? t("settings.workspace.saving")
+                : preferencesStatus === "ready" ? t("settings.workspace.autoSave") : null}
+            </span>
           </div>
         </aside>
         <main className="ws-main">
@@ -1429,6 +1253,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             )}
             <section
               id="settings-view-general"
+              inert={preferencesUnavailable}
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-general"
@@ -1449,14 +1274,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                       <select
                         id="icon-style"
                         value={settings.iconStyle}
-                        onChange={(event) =>
-                          patchSettings(
-                            {
-                              iconStyle: event.target.value,
-                            },
-                            { iconStyleChanged: true },
-                          )
-                        }
+                        onChange={(event) => patchSettings({ iconStyle: event.target.value })}
                       >
                         <option value="gsm">{t("settings.desktop.iconDefault")}</option>
                         <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
@@ -1658,6 +1476,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             </section>
             <section
               id="settings-view-layout"
+              inert={preferencesUnavailable}
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-layout"
@@ -1736,6 +1555,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             </section>
             <section
               id="settings-view-updates"
+              inert={preferencesUnavailable}
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-updates"
@@ -2000,7 +1820,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             >
               <section className="ws-section settings-content-section">
                 <div className="settings-update-panel settings-backup-layout">
-                  <div className="settings-automatic-backup">
+                  <div className="settings-automatic-backup" inert={preferencesUnavailable}>
                     <h3>{t("settings.backup.automatic.title")}</h3>
                     <p className="muted">{t("settings.backup.automatic.description")}</p>
                     <label className="checkbox-row">
