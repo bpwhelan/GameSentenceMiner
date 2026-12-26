@@ -28,7 +28,7 @@
     "unknown": "不明",
     "imageAlt": "OBSキャプチャプレビュー",
     "loading": "プレビューを読み込み中...",
-    "noPreview": "OBSプレビューはまだ利用できません。",
+    "noPreview": "まだプレビューがありません。ゲーム画面を表示してから更新してください。",
     "refresh": "更新",
     "switchToGame": "Game Captureに切り替え",
     "switchToWindow": "Window Captureに切り替え",

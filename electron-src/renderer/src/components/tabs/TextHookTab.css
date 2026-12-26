@@ -150,7 +150,7 @@
   flex: 0 0 auto;
   border: 1px solid var(--gsm-accent-border);
   border-radius: 7px;
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
   background: var(--gsm-accent-soft);
 }
 .texthook-desk .th-brand strong {
@@ -187,7 +187,7 @@
   width: 100%;
   margin-top: 8px;
   background: var(--gsm-accent);
-  color: var(--gsm-surface-0);
+  color: var(--color-primary-content);
   font-size: 12px;
   white-space: normal;
 }

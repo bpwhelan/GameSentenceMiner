@@ -586,7 +586,7 @@
   height: 24px;
   border-radius: 50%;
   background: var(--gsm-accent);
-  color: var(--gsm-text-on-accent);
+  color: var(--color-primary-content);
   font-weight: 700;
 }
 .home-capture-target__title {
@@ -600,7 +600,7 @@
 }
 .home-capture-target__recent {
   margin: 5px 10px 0;
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
   font-size: 10px;
 }
 .home-capture-picker__selection {

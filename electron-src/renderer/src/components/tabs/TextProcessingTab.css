@@ -64,7 +64,7 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
-.sentence-exclusions [role="alert"] { color: var(--gsm-danger, #ef7171); font-size: 12px; }
+.sentence-exclusions [role="alert"] { color: var(--gsm-danger-text, #ef7171); font-size: 12px; }
 .text-processing-desk .text-processing-section-heading {
   display: flex;
   justify-content: space-between;

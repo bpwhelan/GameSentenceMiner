@@ -70,20 +70,28 @@ function declarations(css) {
 }
 
 export function buildQtThemePalettes(css) {
-    const semantic = Object.fromEntries(Object.entries(declarations(css)).filter(([key]) =>
+    // Theme sync can add a second block for the same theme with contrast
+    // adjustments. Those overrides must not become defaults for every theme.
+    const scoped = new Map();
+    const common = css.replace(/([^{}]+)\{([^{}]*)\}/g, (block, selectors, body) => {
+        const ids = [...selectors.matchAll(/\[data-theme=["']?([\w-]+)["']?\]/g)].map(m => m[1]);
+        if (!ids.length) return block;
+        const values = declarations(body);
+        for (const id of ids) scoped.set(id, { ...scoped.get(id), ...values });
+        return '';
+    });
+    const semantic = Object.fromEntries(Object.entries(declarations(common)).filter(([key]) =>
         /^--gsm-(?:surface|border|text|on-accent|accent|success|warning|danger)/.test(key),
     ));
     const palettes = {};
-    for (const block of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        const ids = [...block[1].matchAll(/\[data-theme=["']?([\w-]+)["']?\]/g)].map((m) => m[1]);
-        if (!ids.length) continue;
-        const variables = { ...declarations(block[2]), ...semantic };
+    for (const [id, theme] of scoped) {
+        const variables = { ...semantic, ...theme };
         if (!variables['--color-base-100']) continue;
         const colors = Object.fromEntries(Object.keys(semantic).map((key) => [
             key.slice(6),
             '#' + resolveColor(variables[key], variables).map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join(''),
         ]));
-        for (const id of ids) palettes[id] = { id, scheme: variables['color-scheme'], ...colors };
+        palettes[id] = { id, scheme: variables['color-scheme'], ...colors };
     }
     if (!palettes['gsm-dark']) throw new Error('The compiled desktop theme is missing gsm-dark.');
     return Object.fromEntries(Object.entries(palettes).sort(([a], [b]) => a.localeCompare(b)));

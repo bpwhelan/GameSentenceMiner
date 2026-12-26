@@ -164,7 +164,7 @@
   height: 28px;
   border: 1px solid var(--gsm-accent-border);
   border-radius: 7px;
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
   background: var(--gsm-accent-soft);
 }
 .ocr-desk .desk-brand-mark svg {
@@ -502,7 +502,7 @@
   background: currentColor;
 }
 .ocr-desk .desk-preview-state.is-live i {
-  color: var(--gsm-success);
+  color: var(--gsm-success-text);
 }
 .ocr-desk .desk-preview-box-toggle {
   display: inline-flex;
@@ -534,7 +534,7 @@
   border-radius: 6px;
   border: 1px solid var(--gsm-accent-border);
   background: var(--gsm-surface-1);
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
   font-size: 12px;
   font-weight: 600;
   box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
@@ -542,7 +542,7 @@
 .ocr-desk .desk-map-canvas:is(:hover, :focus-visible):enabled .desk-map-edit {
   background: var(--gsm-accent);
   border-color: var(--gsm-accent);
-  color: var(--gsm-surface-0);
+  color: var(--color-primary-content);
 }
 .ocr-desk .desk-map-edit svg {
   width: 14px;
@@ -739,7 +739,7 @@
 .ocr-line-menu-game { color: var(--gsm-text-muted); padding: 8px; font-size: 11px; overflow-wrap: anywhere; }
 .ocr-line-menu button { display: block; width: 100%; text-align: left; border: 0; padding: 8px; font-size: 12px; }
 .ocr-line-menu button:is(:hover, :focus-visible) { background: var(--gsm-accent-soft); }
-.ocr-line-menu [role="alert"] { color: var(--gsm-danger, #ef7171); font-size: 11px; padding: 0 8px; }
+.ocr-line-menu [role="alert"] { color: var(--gsm-danger-text, #ef7171); font-size: 11px; padding: 0 8px; }
 .ocr-desk .desk-text-content {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1623,7 +1623,7 @@
   color: var(--gsm-text-muted);
 }
 .ocr-desk .desk-tools-cores-hint.is-warning {
-  color: var(--gsm-warning, #f0b429);
+  color: var(--gsm-warning-text, #f0b429);
 }
 .ocr-desk .desk-tools-toggles {
   grid-column: 1 / -1;
@@ -1730,10 +1730,10 @@
   overflow: hidden;
 }
 .ocr-desk .desk-runtime--running i {
-  color: var(--gsm-success);
+  color: var(--gsm-success-text);
 }
 .ocr-desk .desk-runtime--paused i {
-  color: var(--gsm-warning);
+  color: var(--gsm-warning-text);
 }
 .ocr-desk .desk-statusbar-actions {
   display: flex;

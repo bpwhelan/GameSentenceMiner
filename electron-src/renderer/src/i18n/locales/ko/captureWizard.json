@@ -28,7 +28,7 @@
     "unknown": "알 수 없음",
     "imageAlt": "OBS 캡처 미리보기",
     "loading": "미리보기 불러오는 중...",
-    "noPreview": "아직 OBS 미리보기를 사용할 수 없습니다.",
+    "noPreview": "아직 미리보기가 없습니다. 게임 창이 보이는지 확인한 다음 새로 고치세요.",
     "refresh": "새로 고침",
     "switchToGame": "게임 캡처로 전환",
     "switchToWindow": "창 캡처로 전환",

@@ -28,7 +28,7 @@
     "unknown": "Desconocido",
     "imageAlt": "Vista previa de la captura de OBS",
     "loading": "Cargando vista previa...",
-    "noPreview": "Aún no hay una vista previa de OBS disponible.",
+    "noPreview": "Aún no hay vista previa. Comprueba que el juego esté visible y actualiza la imagen.",
     "refresh": "Actualizar",
     "switchToGame": "Cambiar a captura de juego",
     "switchToWindow": "Cambiar a captura de ventana",

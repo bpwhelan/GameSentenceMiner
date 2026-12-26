@@ -541,7 +541,7 @@
 }
 .gpu-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }
 .gpu-check { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--gsm-border); border-radius: 8px; }
-.gpu-ready { color: var(--gsm-success, #70bf9b); }
+.gpu-ready { color: var(--gsm-success-text, #70bf9b); }
 .gpu-missing { color: var(--gsm-text-muted); }
 .gpu-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .gpu-engine { padding: 12px 0; border-bottom: 1px solid var(--gsm-border); }

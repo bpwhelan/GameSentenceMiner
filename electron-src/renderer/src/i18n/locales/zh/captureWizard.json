@@ -28,7 +28,7 @@
     "unknown": "未知",
     "imageAlt": "OBS 捕获预览",
     "loading": "正在加载预览...",
-    "noPreview": "暂无可用的 OBS 预览。",
+    "noPreview": "暂无预览。请确保游戏窗口可见，然后刷新。",
     "refresh": "刷新",
     "switchToGame": "切换为游戏捕获",
     "switchToWindow": "切换为窗口捕获",

@@ -28,7 +28,7 @@
     "unknown": "Unknown",
     "imageAlt": "OBS capture preview",
     "loading": "Loading preview...",
-    "noPreview": "No OBS preview is available yet.",
+    "noPreview": "No preview yet. Make sure the game is visible, then refresh.",
     "refresh": "Refresh",
     "switchToGame": "Switch to Game Capture",
     "switchToWindow": "Switch to Window Capture",
