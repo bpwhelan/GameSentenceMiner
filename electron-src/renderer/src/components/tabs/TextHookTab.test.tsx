@@ -112,6 +112,155 @@ describe("TextHookTab", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  describe("game-specific hook settings", () => {
+    const first = { sceneId: "one", sceneName: "First game", exeName: "game.exe" };
+    const second = { ...first, sceneId: "two", sceneName: "Second game" };
+    const saved = {
+      sceneId: first.sceneId, exeName: first.exeName, engine: "luna", autoHook: true, flushDelayMs: 180,
+      hookId: "11", hookFunction: "Dialogue", processorOverrides: { removeDuplicates: true },
+      manualHookCode: "HS@12345", copyToClipboard: true, lastUsed: 1,
+    };
+    let current = first;
+    const handled = new Map<string, (arg: any) => unknown>();
+    const button = (selector: string) => container.querySelector<HTMLButtonElement>(selector)!;
+    const code = () => container.querySelector<HTMLInputElement>("#texthook-manual-input");
+    const render = () => act(async () => root.render(<I18nProvider><TextHookTab active /></I18nProvider>));
+    const switchTo = (target: typeof first) => act(async () => {
+      current = target;
+      ipcListeners.get("obs.sceneChanged")?.({}, { id: target.sceneId, name: target.sceneName });
+    });
+    const edit = (input: HTMLInputElement, value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    beforeEach(() => {
+      current = first;
+      handled.clear();
+      handled.set("texthook.getActiveCapture", () => current);
+      handled.set("texthook.getProfile", target => target.sceneId === first.sceneId ? saved : null);
+      handled.set("texthook.getStatus", () => ({ running: false }));
+      handled.set("texthook.listHooks", () => ({ selectedHookId: null, hooks: [] }));
+      handled.set("texthook.saveProfile", profile => ({ success: true, profile }));
+      invokeMock.mockImplementation(async (channel, payload) => handled.get(channel)?.(payload) ?? null);
+    });
+
+    it("preserves the working hook and filters when saving changes before a session", async () => {
+      await render();
+      expect(container.querySelector(".texthook-profile-state")?.textContent).toBe("Saved");
+      await act(async () => button(".texthook-profile-actions input").click());
+      expect(container.querySelector(".texthook-profile-state")?.textContent).toBe("");
+      await act(async () => button(".texthook-save-hook").click());
+      expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
+        sceneId: "one", hookId: "11", hookFunction: "Dialogue", autoHook: false,
+        manualHookCode: "HS@12345", processorOverrides: saved.processorOverrides,
+      }));
+      expect(container.querySelector(".texthook-profile-state")?.textContent).toBe("Saved");
+    });
+
+    it("keeps unsaved edits on refresh but clears game-specific choices for the next game", async () => {
+      await render();
+      await edit(code()!, "HH@6789");
+      await act(async () => { vi.advanceTimersByTime(4000); });
+      expect(code()?.value).toBe("HH@6789");
+      await switchTo(second);
+      expect(code()).toBeNull();
+      expect(button(".th-manual-toggle")).toBeTruthy();
+      expect(container.querySelector<HTMLInputElement>("#texthook-copy-to-clipboard")!.checked).toBe(false);
+      expect(button(".texthook-profile-actions .danger")).toBeNull();
+      await act(async () => button(".texthook-save-hook").click());
+      expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
+        sceneId: "two", manualHookCode: null, hookId: null, processorOverrides: null,
+      }));
+      await act(async () => button(".th-session-actions .th-primary").click());
+      expect(invokeMock).toHaveBeenCalledWith("texthook.start", expect.objectContaining({ sceneId: "two" }));
+    });
+
+    it("ignores a slower profile read after the game has changed", async () => {
+      let resolveFirst!: (value: typeof saved) => void;
+      handled.set("texthook.getProfile", target => target.sceneId === "one"
+        ? new Promise(resolve => { resolveFirst = resolve; }) : { ...saved, sceneId: "two", manualHookCode: "HH@2" });
+      await render();
+      expect(button(".texthook-save-hook").disabled).toBe(true);
+      await switchTo(second);
+      await act(async () => resolveFirst(saved));
+      expect(code()?.value).toBe("HH@2");
+      expect(button(".texthook-save-hook").disabled).toBe(false);
+    });
+
+    it("offers retry on load errors, and keeps edits after a failed save", async () => {
+      handled.set("texthook.getProfile", () => { throw new Error("offline"); });
+      await render();
+      expect(button(".texthook-save-hook").disabled).toBe(true);
+      expect(button(".th-session-actions .th-primary").disabled).toBe(true);
+      handled.set("texthook.getProfile", () => saved);
+      await act(async () => button(".th-profile-error button").click());
+      expect(code()?.value).toBe("HS@12345");
+      await edit(code()!, "HH@9");
+      handled.set("texthook.saveProfile", () => { throw new Error("offline"); });
+      await act(async () => button(".texthook-save-hook").click());
+      expect(container.querySelector(".ocr-toast--error")?.textContent).toContain("Failed to save");
+      expect(code()?.value).toBe("HH@9");
+      expect(button(".texthook-save-hook").disabled).toBe(false);
+    });
+
+    it("names the saved hook, cancels safely and keeps it on deletion failure", async () => {
+      await render();
+      const remove = ".texthook-profile-actions .danger";
+      expect(button(remove)).toBeTruthy();
+      await act(async () => button(remove).click());
+      expect(container.querySelector(".th-delete-dialog")?.textContent).toContain("First game");
+      await act(async () => button(".th-delete-dialog button").click());
+      expect(invokeMock).not.toHaveBeenCalledWith("texthook.deleteProfile", expect.anything());
+      handled.set("texthook.deleteProfile", () => ({ success: false }));
+      await act(async () => button(remove).click());
+      await act(async () => button(".th-delete-dialog .danger").click());
+      expect(button(remove)).toBeTruthy();
+      expect(container.querySelector(".ocr-toast--error")?.textContent).toContain("Couldn’t delete");
+      handled.set("texthook.deleteProfile", () => ({ success: true }));
+      await act(async () => button(remove).click());
+      await act(async () => button(".th-delete-dialog .danger").click());
+      expect(invokeMock).toHaveBeenCalledWith("texthook.deleteProfile", { sceneId: "one", exeName: "game.exe" });
+      expect(button(remove)).toBeNull();
+    });
+
+    it("warns before deleting a shared executable profile and cancels when switching games", async () => {
+      handled.set("texthook.getProfile", () => ({ ...saved, sceneId: undefined }));
+      await render();
+      await act(async () => button(".texthook-profile-actions .danger").click());
+      expect(container.querySelector(".th-delete-dialog")?.textContent).toContain("game.exe");
+      expect(container.querySelector(".th-delete-dialog")?.textContent).toContain("Other games");
+      await switchTo(second);
+      expect(container.querySelector(".th-delete-dialog")).toBeNull();
+      expect(invokeMock).not.toHaveBeenCalledWith("texthook.deleteProfile", expect.anything());
+    });
+
+    it("doesn't save a running session to another game that uses the same executable", async () => {
+      handled.set("texthook.getStatus", () => ({ ...first, running: true, engine: "luna", pid: 42, selectedHookId: "11" }));
+      await render();
+      await switchTo(second);
+      expect(container.textContent).toContain("Still reading from game.exe");
+      expect(button(".texthook-save-hook").disabled).toBe(true);
+      await act(async () => button(".texthook-save-hook").click());
+      expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+    });
+
+    it("starts with an explicitly entered code and keeps the regular search available", async () => {
+      current = second;
+      handled.set("texthook.start", () => ({ success: true }));
+      await render();
+      expect(container.querySelector("#texthook-show-noise")).toBeNull();
+      expect(container.textContent).toContain("Search for hooks");
+      await act(async () => button(".th-manual-toggle").click());
+      expect(document.activeElement).toBe(code());
+      await edit(code()!, " HB@A ");
+      await act(async () => button(".th-inline-field button").click());
+      expect(invokeMock).toHaveBeenCalledWith("texthook.start", expect.objectContaining({
+        sceneId: "two", engine: "luna", manualHookCode: "HB@A",
+      }));
+    });
+  });
+
   it("offers the game picker without a capture target", async () => {
     const original = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel, ...args) => {
@@ -169,7 +318,7 @@ describe("TextHookTab", () => {
 
     expect(container.textContent).toContain("About text hooking");
     expect(container.querySelectorAll(".texthook-hook-row")).toHaveLength(1);
-    expect(container.textContent).toContain("1 hooks");
+    expect(container.querySelector(".texthook-hook-count")?.textContent).toBe("1 shown");
     expect(container.textContent).toContain("Visible hook text");
     expect(container.textContent).not.toContain("Hook #5");
     expect(container.textContent).not.toContain("(no text yet)");
@@ -1008,6 +1157,7 @@ describe("TextHookTab", () => {
     expect(
       (container.querySelector("#texthook-agent-detached-input") as HTMLInputElement).checked
     ).toBe(true);
+    expect(container.querySelector<HTMLInputElement>("#texthook-agent-script-input")?.value).toBe("");
   });
 
   it("hides the retired built-in runtime and keeps saved profiles intact", async () => {

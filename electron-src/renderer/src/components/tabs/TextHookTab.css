@@ -183,6 +183,14 @@
   overflow-wrap: anywhere;
   font-weight: 600;
 }
+.texthook-desk .th-target .ws-primary {
+  width: 100%;
+  margin-top: 8px;
+  background: var(--gsm-accent);
+  color: var(--gsm-surface-0);
+  font-size: 12px;
+  white-space: normal;
+}
 .texthook-desk .th-target-executable {
   display: block;
   margin-top: 5px;
@@ -320,31 +328,6 @@
 .texthook-desk .th-page-title h1 {
   flex: 0 0 auto;
 }
-/* The sidebar shows the game until it collapses into a rail. */
-.texthook-desk .th-page-context {
-  display: none;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  color: var(--gsm-text-muted);
-  font-size: 12px;
-}
-.texthook-desk .th-page-context i {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--gsm-text-faint, var(--gsm-text-muted));
-  align-self: center;
-}
-.texthook-desk .th-page-context i.is-attached {
-  background: var(--gsm-success-text);
-}
-.texthook-desk .th-page-context span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .texthook-desk button.th-log-toggle {
   flex: 0 0 auto;
   border-color: transparent;
@@ -398,10 +381,54 @@
 .texthook-desk .texthook-engine-extras:empty {
   display: none;
 }
+.texthook-desk .th-manual-toggle {
+  align-self: flex-end;
+  border-color: transparent;
+  background: transparent;
+  color: var(--gsm-text-secondary);
+  font-size: 12px;
+}
 .texthook-desk .texthook-manual-hook {
-  flex: 1 1 300px;
+  flex: 1 1 260px;
   min-width: 0;
-  max-width: 560px;
+  max-width: 420px;
+}
+.texthook-desk .th-profile-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.texthook-desk .th-delete-dialog {
+  margin: auto;
+  padding: 22px;
+  width: min(420px, 90vw);
+  max-height: 90vh;
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 12px;
+  color: var(--gsm-text-primary);
+  background: var(--gsm-surface-1);
+  overflow-wrap: anywhere;
+}
+.texthook-desk .th-delete-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.texthook-desk .th-delete-dialog h2 {
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 0;
+}
+.texthook-desk .th-delete-dialog p {
+  margin: 10px 0 20px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--gsm-text-secondary);
+}
+.texthook-desk .th-delete-dialog > div {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .texthook-desk .th-inline-field {
   display: flex;
@@ -409,9 +436,12 @@
 }
 .texthook-desk .th-inline-field input {
   flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--gsm-font-mono, monospace);
+}
+.texthook-desk .th-inline-field input:not(:only-child) {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
-  font-family: var(--gsm-font-mono, monospace);
 }
 .texthook-desk .th-inline-field button {
   flex: 0 0 auto;
@@ -763,7 +793,6 @@
 }
 .texthook-desk .texthook-profile-actions .texthook-profile-auto {
   margin: 0 8px 0 0;
-  white-space: nowrap;
 }
 .texthook-desk .texthook-profile-actions button {
   font-size: 12px;
@@ -1064,76 +1093,25 @@
   }
 }
 
-/* Small windows: the sidebar becomes an icon rail so both panes keep their width. */
+/* Keep the game picker and session actions readable at the desktop minimum. */
 @media (max-width: 900px) {
   .texthook-desk {
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: 158px minmax(0, 1fr);
   }
   .texthook-desk .th-sidebar {
-    align-items: center;
-    padding: 12px 8px 10px;
-    overflow-x: hidden;
+    padding-inline: 8px;
   }
   .texthook-desk .th-brand {
-    padding: 0 0 12px;
-  }
-  .texthook-desk .th-brand > div,
-  .texthook-desk .th-target {
     display: none;
   }
-  .texthook-desk .th-navigation {
-    align-items: center;
-    width: 100%;
-    gap: 4px;
+  .texthook-desk .th-navigation button,
+  .texthook-desk .th-session-actions button {
+    padding-inline: 6px;
   }
-  .texthook-desk .th-navigation button {
-    width: 40px;
-    min-height: 38px;
-    padding: 0;
-    gap: 0;
-    justify-content: center;
-  }
-  .texthook-desk .th-navigation button[aria-selected="true"]::before {
-    left: -10px;
-  }
-  .texthook-desk :is(.th-nav-label, .th-action-label) {
-    width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .texthook-desk .th-session {
-    align-items: center;
-    width: 100%;
-    padding: 10px 0 0;
-  }
-  .texthook-desk .th-session > :is(strong, span),
-  .texthook-desk .th-session .texthook-card-hint,
-  .texthook-desk .th-session .th-text-button {
-    display: none;
-  }
-  .texthook-desk .th-session-state {
-    justify-content: center;
-    gap: 0;
-    margin-bottom: 8px;
-    font-size: 0;
-  }
-  .texthook-desk .th-session-actions {
-    align-items: center;
-    width: 100%;
-    margin-top: 0;
-  }
-  .texthook-desk .th-session-actions button:has(.th-action-label) {
-    width: 40px;
-    min-height: 38px;
-    padding: 0;
-    gap: 0;
-  }
-  .texthook-desk .th-session-actions button:not(:has(.th-action-label)) {
-    padding: 4px 2px;
-    font-size: 10px;
-  }
-  .texthook-desk .th-page-context {
-    display: flex;
+  .texthook-desk .th-nav-label,
+  .texthook-desk .th-action-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 @media (max-height: 660px) {

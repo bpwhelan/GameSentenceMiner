@@ -125,11 +125,19 @@
     "adaptiveFlushDelay": "Automatically shorten the revision window",
     "maxWindow": "Maximum revision window (ms)",
     "currentWindow": "Current window {ms} ms",
-    "manualHook": "Manual hook code (H/R-code, optional):",
+    "manualHook": "Hook code (optional)",
     "manualHookHint": "Leave this blank unless you already have a specific H-code or R-code. Most users should start the engine and pick a detected hook instead.",
     "attachManual": "Attach manual hook",
     "save": "Save Hook",
-    "delete": "Delete Profile"
+    "delete": "Delete saved hook",
+    "enterCode": "Enter a hook code",
+    "startWithCode": "Start with code",
+    "confirmDelete": "Delete the saved hook for “{name}”?",
+    "deleteHint": "This removes the hook and its settings. Your game and text history will stay in the library.",
+    "sharedDelete": "Other games that use this executable may share this hook and its settings. Deleting it affects those games too.",
+    "otherGame": "Still reading from {exe}. Stop text capture before switching games.",
+    "saveSettings": "Save settings",
+    "settingsHint": "Save the engine and output settings for this game. You can choose a hook later."
   },
   "global": {
     "maxBufferSize": "Maximum incoming text length:",
@@ -163,13 +171,13 @@
   },
   "hooks": {
     "title": "Detected Hooks",
-    "count": "{count} hooks",
+    "count": "{count} shown",
     "selectHint": "Click a detected hook row to select it for output.",
     "selected": "Selected #{id}",
     "rowLabel": "Select hook #{id}: {name}",
     "searchTitle": "Hook Search",
     "waiting": "Waiting for hooks. Trigger some text in the game.",
-    "notRunning": "Start text capture to find hooks.",
+    "notRunning": "Select “{action}”, then advance the dialogue in your game.",
     "noTextYet": "(no text yet)",
     "rankingHint": "Readable text matching your target language ({language}) appears first. Language hints use writing systems and are approximate. Your selected hook stays visible.",
     "readabilityHint": "Readable text appears first. Your selected hook stays visible.",
@@ -184,7 +192,8 @@
       "garbled": "Possibly garbled",
       "repetitive": "Repetitive text",
       "symbols": "Mostly numbers or symbols"
-    }
+    },
+    "noGame": "Choose a running game to read its dialogue. If it’s already open, refresh the current game."
   },
   "output": {
     "title": "Selected Hook Output",
@@ -237,7 +246,8 @@
     "profileSaveFailed": "Failed to save hook profile.",
     "maxBufferSizeSaveFailed": "Failed to save the maximum text length.",
     "agentUiFailed": "Failed to open Agent script UI.",
-    "noExe": "No executable detected for the active capture.",
-    "textExceededLimit": "Texthook exceeded {limit} characters; text was ignored."
+    "textExceededLimit": "Texthook exceeded {limit} characters; text was ignored.",
+    "profileLoadFailed": "Couldn’t load the game’s hook settings. Retry before making changes.",
+    "profileDeleteFailed": "Couldn’t delete the saved hook. Try again."
   }
 }

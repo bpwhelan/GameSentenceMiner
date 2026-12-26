@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import "./TextHookTab.css";
+import { sessionMatchesCapture, useTextHookTarget, type StoredEngine, type TextHookEngine } from "./useTextHookTarget";
 import { startVisiblePolling } from '../../lib/visiblePolling';
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { originCategory, splitLogOrigin } from "../../lib/logFormat";
@@ -9,6 +10,7 @@ import {
   DEBUG_TEXT_HISTORY_LIMIT as MAX_TEXT_LINES,
 } from "../../lib/debugHistory";
 import { useTranslation } from "../../i18n";
+import { useModalDialog } from "../useModalDialog";
 import { AgentScriptSearchDialog } from "../AgentScriptSearchDialog";
 import {
   HookFinderStatus, HookMatchDetails, HookNoiseToggle, HookQualityLabel, selectTextHook, useHookFinder, useRankedHookList,
@@ -19,10 +21,6 @@ import {
   buildAgentScriptCandidateList,
   type AgentScriptCandidate,
 } from "../../../../shared/agent_scripts";
-
-type TextHookEngine = "luna" | "textractor" | "agent";
-// Older saved profiles can name an engine that is no longer available.
-type StoredEngine = TextHookEngine | "mages";
 
 interface ListAgentScriptsResponse {
   status?: string;
@@ -46,6 +44,7 @@ interface HookEntry {
 }
 
 interface RuntimeStatusRunning {
+  sceneId?: string;
   running: true;
   engine: StoredEngine;
   arch: "x86" | "x64";
@@ -72,34 +71,6 @@ interface RuntimeStatusStopped {
 }
 
 type RuntimeStatus = RuntimeStatusRunning | RuntimeStatusStopped;
-
-interface ActiveCapture {
-  sceneName: string;
-  sceneId: string;
-  exeName: string | null;
-  windowTitle?: string | null;
-  pid?: number | null;
-  loadedHookModules?: string[];
-  arch?: "x86" | "x64" | null;
-  error?: string;
-}
-
-interface SavedProfile {
-  sceneId?: string;
-  exeName: string;
-  engine: StoredEngine;
-  autoHook: boolean;
-  flushDelayMs?: number;
-  adaptiveFlushDelay?: boolean;
-  hookId?: string | null;
-  hookFunction?: string | null;
-  processorOverrides?: ProcessorOverrides | null;
-  manualHookCode?: string | null;
-  agentScriptPath?: string | null;
-  agentDetached?: boolean;
-  copyToClipboard?: boolean;
-  lastUsed: number;
-}
 
 interface TextLine {
   id: number;
@@ -228,6 +199,27 @@ function HookWorkspaceIcon({ name }: { name: string }) {
   );
 }
 
+function DeleteHookDialog({ name, shared, onCancel, onDelete }: {
+  name: string;
+  shared: boolean;
+  onCancel: () => void;
+  onDelete: () => void;
+}) {
+  const t = useTranslation();
+  const dialog = useModalDialog();
+  return (
+    <dialog ref={dialog} className="th-delete-dialog" aria-labelledby="delete-hook-heading"
+      aria-describedby="delete-hook-description" onCancel={event => { event.preventDefault(); onCancel(); }}>
+      <h2 id="delete-hook-heading">{t("texthook.profile.confirmDelete", { name })}</h2>
+      <p id="delete-hook-description">{t(shared ? "texthook.profile.sharedDelete" : "texthook.profile.deleteHint")}</p>
+      <div>
+        <button type="button" onClick={onCancel}>{t("app.closePrompt.cancel")}</button>
+        <button type="button" className="danger" onClick={onDelete}>{t("texthook.profile.delete")}</button>
+      </div>
+    </dialog>
+  );
+}
+
 interface TextHookTabProps {
   onChooseGame?: () => void;
   active: boolean;
@@ -239,7 +231,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const [workspaceView, setWorkspaceView] = useState<HookWorkspaceView>("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus>({ running: false });
-  const [capture, setCapture] = useState<ActiveCapture | null>(null);
   const [hooks, setHooks] = useBufferedState<HookEntry[]>([], active);
   const [targetLanguage, setTargetLanguage] = useState("");
   const [showLikelyNoise, setShowLikelyNoise] = useState(false);
@@ -266,7 +257,16 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const [logLines, setLogLines] = useBufferedState<LogLine[]>([], active);
   const [textLines, setTextLines] = useBufferedState<TextLine[]>([], active);
   const nextLineIdRef = useRef(0);
-  const [savedProfile, setSavedProfile] = useState<SavedProfile | null>(null);
+  const {
+    capture, savedProfile, key: targetKey, isCurrent: isCurrentTarget,
+    loadState: profileLoad, saving: profileBusy, update: updateProfile, refresh: refreshActiveCapture,
+  } = useTextHookTarget(engine === "luna" && !status.running);
+  const sameGame = sessionMatchesCapture(status, capture);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  useEffect(() => {
+    if (!active || !sameGame || profileLoad !== "ready" || !savedProfile) setConfirmDelete(false);
+  }, [active, sameGame, profileLoad, savedProfile]);
+  const [manualOpen, setManualOpen] = useState(false);
   const [copyToClipboard, setCopyToClipboard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -282,7 +282,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const updatingEnginesRef = useRef(false);
   const textScrollRef = useRef<HTMLDivElement | null>(null);
   const logScrollRef = useRef<HTMLDivElement | null>(null);
-  const statusRunningRef = useRef(false);
   const statusRequestRef = useRef(0);
   const activeSessionKeyRef = useRef<string | null>(null);
   const activeAgentSessionIdRef = useRef<string | null>(null);
@@ -290,10 +289,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const flushDelayInputFocusedRef = useRef(false);
   const maxBufferSizeInputFocusedRef = useRef(false);
   const lastAppliedProfileKeyRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    statusRunningRef.current = status.running;
-  }, [status.running]);
 
   const syncFlushDelayState = useCallback((value: unknown, forceInput = false) => {
     const next = normalizeFlushDelayMs(value);
@@ -373,7 +368,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   }, [busy, preparingCapture, refreshEngineStatus, t]);
 
   const applyRuntimeStatus = useCallback((next: RuntimeStatus) => {
-    statusRunningRef.current = next.running;
     setStatus(next);
     if (next.running) {
       const sessionKey = next.sessionId ?? JSON.stringify([next.engine, next.pid, next.agentScriptPath]);
@@ -413,46 +407,38 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     setSelectedHookId(data.selectedHookId ?? null);
   }, []);
 
-  const refreshActiveCapture = useCallback(async () => {
-    const info = await invokeIpc<ActiveCapture>("texthook.getActiveCapture", {
-      inspectLoadedHooks: engine === "luna" && !statusRunningRef.current,
-    });
-    setCapture(info);
-    if (info?.exeName) {
-      const profile = await invokeIpc<SavedProfile | null>("texthook.getProfile", {
-        exeName: info.exeName,
-        sceneId: info.sceneId,
-      });
-      setSavedProfile(profile ?? null);
-      if (!statusRunningRef.current && info.sceneId !== lastAppliedProfileKeyRef.current) {
-        lastAppliedProfileKeyRef.current = info.sceneId;
-        setAdaptiveFlushDelay(profile?.adaptiveFlushDelay ?? true);
-        if (profile) {
-          setEngine(profile.engine === "mages" ? "luna" : profile.engine);
-          setAutoHook(profile.autoHook);
-          syncFlushDelayState(profile.flushDelayMs);
-          setCopyToClipboard(profile.copyToClipboard ?? false);
-          if (profile.manualHookCode) {
-            setManualHookCode(profile.manualHookCode);
-          }
-          if (profile.agentScriptPath) {
-            setAgentScriptPath(profile.agentScriptPath);
-          }
-        }
-        setAgentDetached(profile?.engine === "agent" ? profile.agentDetached !== false : true);
+  // Reset game-specific inputs before the new profile can be used. Polls of
+  // the same game update the saved badge without replacing work in progress.
+  useLayoutEffect(() => {
+    setConfirmDelete(false);
+    setManualOpen(false);
+    setAgentScriptDialog(null);
+    setShowLikelyNoise(false);
+  }, [targetKey]);
+
+  useLayoutEffect(() => {
+    if (!sameGame || targetKey === lastAppliedProfileKeyRef.current) return;
+    if (profileLoad !== "ready") {
+      if (!status.running) {
+        setManualHookCode("");
+        setAgentScriptPath("");
       }
-    } else {
-      setSavedProfile(null);
-      if (!statusRunningRef.current && lastAppliedProfileKeyRef.current !== null) {
-        setAdaptiveFlushDelay(true);
-      }
-      lastAppliedProfileKeyRef.current = null;
-      if (!statusRunningRef.current) {
-        syncFlushDelayState(DEFAULT_FLUSH_DELAY_MS);
-        setAgentDetached(true);
-      }
+      return;
     }
-  }, [engine, syncFlushDelayState]);
+    lastAppliedProfileKeyRef.current = targetKey;
+    setAutoHook(savedProfile?.autoHook ?? true);
+    setManualHookCode(savedProfile?.engine === "agent" ? "" : savedProfile?.manualHookCode ?? "");
+    if (!status.running || status.engine !== "agent") {
+      setAgentScriptPath(savedProfile?.engine === "agent" ? savedProfile.agentScriptPath ?? "" : "");
+    }
+    if (!status.running) {
+      setEngine(!savedProfile || savedProfile.engine === "mages" ? "luna" : savedProfile.engine);
+      setAdaptiveFlushDelay(savedProfile?.adaptiveFlushDelay ?? true);
+      syncFlushDelayState(savedProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS, true);
+      setCopyToClipboard(savedProfile?.copyToClipboard ?? false);
+      setAgentDetached(savedProfile?.engine !== "agent" || savedProfile.agentDetached !== false);
+    }
+  }, [targetKey, sameGame, profileLoad, savedProfile, status, syncFlushDelayState]);
 
   // Auto-scroll text and log windows only while visible and active.
   useEffect(() => {
@@ -574,12 +560,14 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   // Periodic capture refresh while tab is active.
   useEffect(() => {
     if (!active) return;
-    return startVisiblePolling(async () => {
+    const stop = startVisiblePolling(async () => {
       await Promise.all([refreshActiveCapture(), refreshTextHookSettings()]);
     }, 4000);
+    const off = onIpc("obs.sceneChanged", () => void refreshActiveCapture());
+    return () => { stop(); off(); };
   }, [active, refreshActiveCapture, refreshTextHookSettings]);
 
-  const startSession = useCallback(async () => {
+  const startSession = useCallback(async (code?: string) => {
     startCancelledRef.current = false;
     setBusy(true);
     try {
@@ -592,6 +580,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
         engine,
         exeName: capture?.exeName ?? undefined,
         sceneId: capture?.sceneId ?? undefined,
+        ...(code && { manualHookCode: code }),
         flushDelayMs,
         adaptiveFlushDelay,
         copyToClipboard,
@@ -614,12 +603,15 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
       }
       await refreshStatus();
       await refreshHooks();
+    } catch {
+      if (!startCancelledRef.current) showNotice(t("texthook.errors.startFailed"), "error");
     } finally {
       setBusy(false);
     }
   }, [
     agentDetached,
     agentScriptPath,
+    capture?.sceneId,
     capture?.exeName,
     copyToClipboard,
     engine,
@@ -642,6 +634,8 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
       }
       await refreshStatus();
       await refreshHooks();
+    } catch {
+      showNotice(t("texthook.errors.stopFailed"), "error");
     } finally {
       setStopping(false);
       setBusy(false);
@@ -676,7 +670,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     const result = await invokeIpc<{ success: boolean; error?: string }>(
       "texthook.attachManualHook",
       manualHookCode.trim(),
-    );
+    ).catch(() => null);
     if (result?.success) {
       showNotice(t("texthook.notices.manualAttached"), "success");
     } else {
@@ -736,75 +730,63 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     [status.running],
   );
 
-  const saveProfile = useCallback(async () => {
-    const exeName = status.running ? status.exeName : capture?.exeName;
-    if (!exeName) {
-      showNotice(t("texthook.errors.noExe"), "error");
-      return;
-    }
-    const targetHook = hooks.find((h) => h.id === (selectedHookId ?? ""));
-    const result = await invokeIpc<{ success: boolean; profile?: SavedProfile }>(
-      "texthook.saveProfile",
-      {
-        exeName,
-        sceneId: capture?.sceneId,
-        engine,
-        autoHook,
-        flushDelayMs,
-        adaptiveFlushDelay,
-        copyToClipboard,
-        hookId: selectedHookId,
-        hookFunction: targetHook?.function ?? null,
-        processorOverrides: status.running ? status.processorOverrides ?? null : null,
-        manualHookCode:
-          engine === "luna" || engine === "textractor" ? manualHookCode.trim() || null : null,
-        agentScriptPath: engine === "agent" ? agentScriptPath.trim() || null : null,
-        agentDetached: engine === "agent" ? agentDetached : false,
-      },
-    );
-    if (result?.success && result.profile) {
-      setSavedProfile(result.profile);
-      showNotice(t("texthook.notices.profileSaved"), "success");
-    } else {
-      showNotice(t("texthook.errors.profileSaveFailed"), "error");
-    }
-  }, [
-    autoHook,
-    capture?.exeName,
-    copyToClipboard,
-    engine,
-    flushDelayMs,
-    adaptiveFlushDelay,
-    agentScriptPath,
-    agentDetached,
-    hooks,
-    manualHookCode,
-    selectedHookId,
-    showNotice,
-    status,
-    t,
-  ]);
+  const canEditProfile = Boolean(capture?.exeName) && sameGame && profileLoad === "ready" && !profileBusy;
+  const selectedHook = hooks.find(hook => hook.id === selectedHookId);
+  const selected = status.running ? selectedHookId : null;
+  const previous = savedProfile?.engine === engine ? savedProfile : null;
+  // Changing timing or auto-attach before starting the engine should keep
+  // the working hook and its filters, even when the hook list is empty.
+  const hookId = selected ?? previous?.hookId ?? null;
+  const hookFunction = selected
+    ? selectedHook?.function ?? (previous?.hookId === selected ? previous.hookFunction : null) ?? null
+    : previous?.hookFunction ?? null;
+  const processorOverrides = selected && status.running
+    ? status.processorOverrides ?? null
+    : previous?.processorOverrides ?? null;
+  const profileFields = {
+    engine, autoHook, flushDelayMs, adaptiveFlushDelay, copyToClipboard,
+    hookId, hookFunction, processorOverrides,
+    manualHookCode: engine === "agent" ? null : manualHookCode.trim() || null,
+    agentScriptPath: engine === "agent" ? agentScriptPath.trim() || null : null,
+    agentDetached: engine === "agent" && agentDetached,
+  };
+  const hasHook = Boolean(hookId || profileFields.manualHookCode || profileFields.agentScriptPath);
+  const saveLabel = t(hasHook ? "texthook.profile.save" : "texthook.profile.saveSettings");
+  const showSavedProfile = sameGame && profileLoad === "ready" && previous &&
+    previous.autoHook === autoHook &&
+    (previous.copyToClipboard ?? false) === copyToClipboard &&
+    (previous.adaptiveFlushDelay ?? true) === adaptiveFlushDelay &&
+    normalizeFlushDelayMs(previous.flushDelayMs) === flushDelayMs &&
+    (previous.manualHookCode ?? null) === profileFields.manualHookCode &&
+    (previous.agentScriptPath ?? null) === profileFields.agentScriptPath &&
+    (engine !== "agent" || (previous.agentDetached !== false) === agentDetached) &&
+    (previous.hookId ?? null) === hookId && (previous.hookFunction ?? null) === hookFunction &&
+    shallowEqualOverrides(previous.processorOverrides, processorOverrides);
 
-  const deleteProfile = useCallback(async () => {
-    if (!savedProfile) return;
-    await invokeIpc("texthook.deleteProfile", {
-      exeName: savedProfile.exeName,
-      sceneId: savedProfile.sceneId,
-    });
-    setSavedProfile(null);
-    setAgentDetached(true);
-    showNotice(t("texthook.notices.profileDeleted"), "info");
-  }, [savedProfile, showNotice, t]);
+  const saveProfile = async () => {
+    if (!canEditProfile || !capture?.exeName || !isCurrentTarget()) return;
+    const saved = await updateProfile({ ...profileFields, exeName: capture.exeName, sceneId: capture.sceneId });
+    if (saved === undefined) return;
+    showNotice(t(saved ? "texthook.notices.profileSaved" : "texthook.errors.profileSaveFailed"), saved ? "success" : "error");
+  };
+
+  const deleteProfile = async () => {
+    if (!confirmDelete || !canEditProfile || !savedProfile) return;
+    setConfirmDelete(false);
+    const deleted = await updateProfile(null);
+    if (deleted === undefined) return;
+    showNotice(t(deleted ? "texthook.notices.profileDeleted" : "texthook.errors.profileDeleteFailed"), deleted ? "info" : "error");
+  };
 
   const browseAgentScript = useCallback(async () => {
     const response = await invokeIpc<{ status?: string; path?: string }>(
       "settings.selectAgentScriptPath",
       { path: agentScriptPath },
     );
-    if (response?.status === "success" && response.path) {
+    if (isCurrentTarget() && response?.status === "success" && response.path) {
       setAgentScriptPath(response.path);
     }
-  }, [agentScriptPath]);
+  }, [agentScriptPath, isCurrentTarget]);
 
   const openAgentScriptSearch = useCallback(async () => {
     if (searchingAgentScripts) return;
@@ -818,6 +800,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
             })
           : Promise.resolve(null),
       ]);
+      if (!isCurrentTarget()) return;
       const response = listed.status === "fulfilled" ? listed.value : null;
       const resolution = resolved.status === "fulfilled" ? resolved.value : null;
       const scripts = Array.isArray(response?.scripts) ? response.scripts : [];
@@ -848,6 +831,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     capture?.sceneId,
     capture?.sceneName,
     capture?.windowTitle,
+    isCurrentTarget,
     searchingAgentScripts,
     showNotice,
     status,
@@ -908,26 +892,18 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
 
   const rankHooks = engine === "luna" || engine === "textractor";
   const finder = useHookFinder(
-    active && status.running && (status.engine === "luna" || status.engine === "textractor"),
+    active && sameGame && status.running && (status.engine === "luna" || status.engine === "textractor"),
     status.running ? status.sessionId : undefined,
     capture?.sceneId,
   );
   const discovery = finder.result;
-  const selectedHook = hooks.find((hook) => hook.id === selectedHookId);
-  const currentOverrides = status.running ? status.processorOverrides : null;
-  const showSavedProfile = savedProfile && (
-    !selectedHookId || (
-      savedProfile.engine === engine &&
-      savedProfile.hookId === selectedHookId &&
-      shallowEqualOverrides(savedProfile.processorOverrides, currentOverrides) &&
-      (savedProfile.hookFunction ?? null) === (selectedHook?.function ?? null)
-    )
-  );
   const { visibleHooks: rankedHooks, likelyNoiseCount } = useRankedHookList(hooks, {
     targetLanguage, selectedHookId, showLikelyNoise, discovery,
   });
   const visibleHooks = rankHooks ? rankedHooks : hooks.map((hook) => ({ hook, quality: null, match: null }));
   const startDisabled =
+    profileLoad !== "ready" ||
+    profileBusy ||
     busy ||
     stopping ||
     preparingCapture ||
@@ -936,6 +912,13 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
       ["downloading", "verifying"].includes(engineStatus.phase)) ||
     !capture?.exeName ||
     (engine === "agent" && agentScriptPath.trim().length === 0);
+  const canApplyCode = Boolean(manualHookCode.trim()) && sameGame && (status.running ? !busy : !startDisabled);
+  const applyManualCode = () => {
+    if (!canApplyCode) return;
+    if (status.running) void attachManual();
+    else void startSession(manualHookCode.trim());
+  };
+  const startLabel = t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start");
   const statusBadgeText = status.running
     ? t(status.engine === "agent" && status.agentPhase
         ? AGENT_PHASE_LABEL_KEYS[status.agentPhase]
@@ -1069,8 +1052,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                 tabIndex={workspaceView === view.id ? 0 : -1}
                 onClick={() => navigateWorkspace(view.id)}
                 onKeyDown={(event) => navigateWorkspaceTabs(event, index)}
-                data-tip={t(view.labelKey)}
-                data-tip-if-truncated=".th-nav-label"
               >
                 <HookWorkspaceIcon name={view.id} />
                 <span className="th-nav-label">{t(view.labelKey)}</span>
@@ -1110,8 +1091,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                     className="danger"
                     disabled={stopping || (busy && !(status.engine === "agent" && status.agentPhase === "starting"))}
                     onClick={() => void stopSession()}
-                    data-tip={t("texthook.actions.stop")}
-                    data-tip-if-truncated=".th-action-label"
                   >
                     <HookWorkspaceIcon name="stop" />
                     <span className="th-action-label">{t("texthook.actions.stop")}</span>
@@ -1123,13 +1102,9 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   className="th-primary"
                   disabled={startDisabled}
                   onClick={() => void startSession()}
-                  data-tip={t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start")}
-                  data-tip-if-truncated=".th-action-label"
                 >
                   <HookWorkspaceIcon name="play" />
-                  <span className="th-action-label">
-                    {t(rankHooks ? "texthook.actions.searchHooks" : "texthook.actions.start")}
-                  </span>
+                  <span className="th-action-label">{startLabel}</span>
                 </button>
               )}
               {!status.running && engine === "agent" && !agentScriptPath.trim() ? (
@@ -1157,13 +1132,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
           <header className="th-page-header">
             <div className="th-page-title">
               <h1>{t(consoleOpen ? "texthook.log.title" : currentView.labelKey)}</h1>
-              <p className="th-page-context">
-                <i
-                  className={status.running ? "is-attached" : ""}
-                  aria-hidden="true"
-                />
-                <span>{sceneDisplay}</span>
-              </p>
             </div>
             <button
               id="texthook-log-toggle"
@@ -1271,7 +1239,11 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   ) : null}
                 </div>
 
-                {rankHooks ? (
+                {rankHooks && !status.running && !manualOpen && !manualHookCode ? (
+                  <button type="button" className="th-manual-toggle" onClick={() => setManualOpen(true)}>
+                    {t("texthook.profile.enterCode")}
+                  </button>
+                ) : rankHooks ? (
                   <section className="texthook-manual-hook" aria-labelledby="texthook-manual-title">
                     <h2
                       id="texthook-manual-title"
@@ -1291,26 +1263,34 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                           id="texthook-manual-input"
                           type="text"
                           value={manualHookCode}
+                          autoFocus={manualOpen && !status.running}
                           placeholder="HB4@0"
                           spellCheck={false}
                           onChange={(e) => setManualHookCode(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === "Enter" && status.running && manualHookCode.trim()) {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                               e.preventDefault();
-                              void attachManual();
+                              applyManualCode();
                             }
+                            if (e.key === "Escape" && !manualHookCode && !status.running) setManualOpen(false);
                           }}
                         />
-                        <button
-                          type="button"
-                          disabled={!status.running || !manualHookCode.trim()}
-                          onClick={() => void attachManual()}
-                        >
-                          {t("texthook.profile.attachManual")}
-                        </button>
+                        {manualHookCode.trim() && (
+                          <button type="button" disabled={!canApplyCode} onClick={applyManualCode}>
+                            {t(status.running ? "texthook.profile.attachManual" : "texthook.profile.startWithCode")}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </section>
+                ) : null}
+                {profileLoad === "failed" ? (
+                  <div role="alert" className="th-hook-warning th-profile-error">
+                    {t("texthook.errors.profileLoadFailed")}
+                    <button type="button" onClick={() => void refreshActiveCapture()}>{t("settings.workspace.retry")}</button>
+                  </div>
+                ) : !sameGame && profileLoad === "ready" ? (
+                  <p role="status" className="th-hook-warning">{t("texthook.profile.otherGame", { exe: exeNameDisplay })}</p>
                 ) : null}
                 {status.running && status.lunaAlreadyInjected ? (
                   <p className="th-hook-warning" role="status">
@@ -1331,11 +1311,13 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   <header className="th-pane-header">
                     <div className="th-pane-title">
                       <h2 className="texthook-section-title">{t("texthook.hooks.title")}</h2>
-                      <span className="th-chip texthook-hook-count">
-                        {t("texthook.hooks.count", { count: String(visibleHooks.length) })}
-                      </span>
+                      {visibleHooks.length > 0 && (
+                        <span className="th-chip texthook-hook-count">
+                          {t("texthook.hooks.count", { count: visibleHooks.length })}
+                        </span>
+                      )}
                     </div>
-                    {!discovery ? <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p> : null}
+                    {!discovery && visibleHooks.length > 0 ? <p className="texthook-card-hint">{t("texthook.hooks.selectHint")}</p> : null}
                     <HookFinderStatus finder={finder} hooks={visibleHooks} selectedHookId={selectedHookId} />
                   </header>
                   <div className="th-pane-body texthook-hooks">
@@ -1345,7 +1327,11 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                           ? t("texthook.hooks.onlyNoise")
                           : status.running
                             ? t("texthook.hooks.waiting")
-                            : t("texthook.hooks.notRunning")}
+                            : !capture?.exeName
+                              ? t("texthook.hooks.noGame")
+                              : engine === "agent" && !agentScriptPath.trim()
+                                ? t("texthook.agent.pickerTitle")
+                                : t("texthook.hooks.notRunning", { action: startLabel })}
                       </div>
                     ) : (
                       <ul className="texthook-hook-rows">
@@ -1392,7 +1378,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                       </ul>
                     )}
                   </div>
-                  {rankHooks ? (
+                  {rankHooks && (likelyNoiseCount > 0 || showLikelyNoise) ? (
                     <div className="th-pane-footer texthook-hook-filters">
                       <HookNoiseToggle
                         id="texthook-show-noise"
@@ -1415,7 +1401,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                         </span>
                       ) : null}
                     </div>
-                    <p className="texthook-card-hint">{t("texthook.output.checkHint")}</p>
+                    {textLines.length > 0 && <p className="texthook-card-hint">{t("texthook.output.checkHint")}</p>}
                   </header>
                   <div
                     className="th-pane-body texthook-output"
@@ -1484,7 +1470,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                 </section>
               </div>
 
-              <section className="texthook-profile-card">
+              <section className="texthook-profile-card" hidden={!capture?.exeName || !sameGame}>
                 <div className="texthook-profile-row">
                   <div className="texthook-profile-summary">
                     <div className="texthook-profile-heading">
@@ -1493,7 +1479,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                         className="texthook-profile-state"
                         role="status"
                         aria-live="polite"
-                        aria-label={t("texthook.profile.save")}
+                        aria-label={saveLabel}
                       >
                         {showSavedProfile ? (
                           <span className="th-badge">{t("texthook.profile.saved")}</span>
@@ -1504,7 +1490,8 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                       id="texthook-save-hint"
                       className="texthook-card-hint"
                     >
-                      {t(rankHooks ? "texthook.profile.autoSaveHint" : "texthook.profile.saveHint")}
+                      {t(!hasHook ? "texthook.profile.settingsHint"
+                        : rankHooks ? "texthook.profile.autoSaveHint" : "texthook.profile.saveHint")}
                     </p>
                   </div>
                   <div className="link-row texthook-profile-actions">
@@ -1519,19 +1506,18 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                     <button
                       type="button"
                       className="secondary texthook-save-hook"
+                      disabled={!canEditProfile}
                       aria-describedby="texthook-save-hint"
                       onClick={() => void saveProfile()}
                     >
-                      {t("texthook.profile.save")}
+                      {saveLabel}
                     </button>
-                    <button
-                      type="button"
-                      className="danger texthook-quiet-action"
-                      disabled={!savedProfile}
-                      onClick={() => void deleteProfile()}
-                    >
-                      {t("texthook.profile.delete")}
-                    </button>
+                    {savedProfile && (
+                      <button type="button" className="danger texthook-quiet-action" disabled={!canEditProfile}
+                        onClick={() => setConfirmDelete(true)}>
+                        {t("texthook.profile.delete")}
+                      </button>
+                    )}
                   </div>
                 </div>
               </section>
@@ -1812,6 +1798,14 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
             </section>
           </div>
         </main>
+        {active && confirmDelete && canEditProfile && savedProfile && (
+          <DeleteHookDialog
+            name={savedProfile.sceneId ? capture?.sceneName || savedProfile.exeName : savedProfile.exeName}
+            shared={!savedProfile.sceneId}
+            onCancel={() => setConfirmDelete(false)}
+            onDelete={() => void deleteProfile()}
+          />
+        )}
         {agentScriptDialog ? (
           <AgentScriptSearchDialog
             candidates={agentScriptDialog.candidates}

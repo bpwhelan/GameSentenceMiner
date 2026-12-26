@@ -125,11 +125,19 @@
     "adaptiveFlushDelay": "Acortar automáticamente la ventana de revisión",
     "maxWindow": "Ventana máxima de revisión (ms)",
     "currentWindow": "Ventana actual de {ms} ms",
-    "manualHook": "Código de hook manual (H/R-code, opcional):",
+    "manualHook": "Código de hook (opcional)",
     "manualHookHint": "Déjalo vacío salvo que ya tengas un H-code o R-code específico. La mayoría de usuarios debería iniciar el motor y elegir un hook detectado.",
     "attachManual": "Adjuntar hook manual",
     "save": "Guardar hook",
-    "delete": "Eliminar perfil"
+    "delete": "Eliminar hook guardado",
+    "enterCode": "Introducir un código de hook",
+    "startWithCode": "Iniciar con código",
+    "confirmDelete": "¿Eliminar el hook guardado para «{name}»?",
+    "deleteHint": "Se eliminarán el hook y sus ajustes. El juego y el historial de texto seguirán en la biblioteca.",
+    "sharedDelete": "Otros juegos que usan este ejecutable pueden compartir el hook y sus ajustes. Si lo eliminas, también afectará a esos juegos.",
+    "otherGame": "Aún se está leyendo de {exe}. Detén la captura de texto antes de cambiar de juego.",
+    "saveSettings": "Guardar ajustes",
+    "settingsHint": "Guarda el motor y los ajustes de salida para este juego. Puedes elegir el hook más tarde."
   },
   "global": {
     "maxBufferSize": "Longitud máxima de texto entrante:",
@@ -163,13 +171,13 @@
   },
   "hooks": {
     "title": "Hooks detectados",
-    "count": "{count} hooks",
+    "count": "Visibles · {count}",
     "selectHint": "Haz clic en una fila de hook detectado para seleccionarlo como salida.",
     "selected": "Seleccionado #{id}",
     "rowLabel": "Seleccionar hook #{id}: {name}",
     "searchTitle": "Búsqueda de hooks",
     "waiting": "Esperando hooks. Genera texto en el juego.",
-    "notRunning": "Inicia la captura de texto para encontrar hooks.",
+    "notRunning": "Selecciona «{action}» y avanza el diálogo en el juego.",
     "noTextYet": "(sin texto aún)",
     "rankingHint": "El texto legible que coincide con tu idioma de aprendizaje ({language}) aparece primero. Las pistas de idioma se basan en el sistema de escritura y son aproximadas. El hook seleccionado siempre permanece visible.",
     "readabilityHint": "El texto legible aparece primero. El hook seleccionado siempre permanece visible.",
@@ -184,7 +192,8 @@
       "garbled": "Posiblemente corrupto",
       "repetitive": "Texto repetitivo",
       "symbols": "Principalmente números o símbolos"
-    }
+    },
+    "noGame": "Elige un juego en ejecución para leer sus diálogos. Si ya está abierto, actualiza la información del juego."
   },
   "output": {
     "title": "Salida del hook seleccionado",
@@ -237,7 +246,8 @@
     "profileSaveFailed": "No se pudo guardar el perfil del hook.",
     "maxBufferSizeSaveFailed": "No se pudo guardar la longitud máxima de texto.",
     "agentUiFailed": "No se pudo abrir la interfaz del script de Agent.",
-    "noExe": "No se detectó ejecutable para la captura activa.",
-    "textExceededLimit": "Texthook superó los {limit} caracteres; el texto fue ignorado."
+    "textExceededLimit": "Texthook superó los {limit} caracteres; el texto fue ignorado.",
+    "profileLoadFailed": "No se pudieron cargar los ajustes del hook. Vuelve a intentarlo antes de hacer cambios.",
+    "profileDeleteFailed": "No se pudo eliminar el hook guardado. Vuelve a intentarlo."
   }
 }
