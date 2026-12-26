@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { SUPPORTED_LOCALES, useLocale, useTranslation } from '../i18n';
+import { SUPPORTED_LOCALES, intlLocale, useLocale, useTranslation } from '../i18n';
 import { invokeIpc } from '../lib/ipc';
 import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
 import { WorkspaceIcon } from './Workspace';
@@ -8,10 +8,22 @@ import {
   ONBOARDING_STEPS, ONBOARDING_VERSION,
   type DictionarySetupStatus, type OnboardingSnapshot, type OnboardingStep,
 } from '../../../shared/onboarding';
+import { useModalDialog } from './useModalDialog';
 import './SetupWizard.css';
 
+export type SetupGameState = 'empty' | 'available' | 'selected';
+
+function SetupDialog({ children, onPause }: { children: ReactNode; onPause: () => void }) {
+  const dialog = useModalDialog();
+  return <dialog ref={dialog} className="setup-overlay" aria-labelledby="setup-heading"
+    onCancel={event => { event.preventDefault(); onPause(); }}>
+    <div className="setup-card">{children}</div>
+  </dialog>;
+}
+
 interface SetupWizardProps {
-  onComplete: () => void;
+  onComplete: (completed: boolean) => void;
+  gameState?: SetupGameState;
   onGuideStep: (step: 'game' | 'capture' | null) => void;
   canTextHook: boolean;
   downloads?: ReactNode;
@@ -19,7 +31,7 @@ interface SetupWizardProps {
 
 const LEARNING_LANGUAGES = ['ja', 'zh', 'ko', 'en', 'es', 'fr', 'de', 'it', 'pt', 'ru', 'uk', 'ar', 'hi', 'tr', 'nl', 'sv', 'fi', 'da', 'no'];
 
-export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }: SetupWizardProps) {
+export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads, gameState = 'empty' }: SetupWizardProps) {
   const t = useTranslation();
   const [locale, setLocale] = useLocale();
   const [step, setStep] = useState<OnboardingStep>('language');
@@ -39,8 +51,7 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
   const [watchInstall, setWatchInstall] = useState(false);
   const savedLanguage = useRef('ja');
   const [readerChanging, setReaderChanging] = useState(false);
-  const [hasGame, setHasGame] = useState(false);
-  const card = useRef<HTMLDivElement>(null);
+  const hasGame = gameState !== 'empty';
   const heading = useRef<HTMLHeadingElement>(null);
   const index = ONBOARDING_STEPS.indexOf(step);
 
@@ -56,17 +67,6 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    if (guidedStep) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const background = Array.from(document.querySelectorAll<HTMLElement>('.app-root > main, .app-root > .tab-bar'));
-    const inert = background.map(element => element.inert);
-    background.forEach(element => { element.inert = true; });
-    return () => {
-      background.forEach((element, i) => { element.inert = inert[i]; });
-      if (previous?.isConnected) previous.focus();
-    };
-  }, [guidedStep]);
   useEffect(() => { heading.current?.focus(); }, [step, loaded]);
 
   const saveProgress = async (nextStep: OnboardingStep, status: 'active' | 'paused' | 'completed' = 'active') => {
@@ -100,17 +100,6 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
     return () => { disposed = true; stop(); };
   }, [loaded, pollDictionary, busy]);
 
-  useEffect(() => {
-    if (guidedStep !== 'game') return;
-    let disposed = false;
-    const stop = startVisiblePolling(async () => {
-      try {
-        const scenes = await invokeIpc<Array<{ name: string }>>('obs.getScenes');
-        if (!disposed) setHasGame(Array.isArray(scenes) && scenes.some(scene => !/^GSM[ _-]+HELPER/i.test(scene.name)));
-      } catch { if (!disposed) setHasGame(false); }
-    }, 2000);
-    return () => { disposed = true; stop(); };
-  }, [guidedStep]);
 
   const next = (skip = false) => run(async () => {
     if (step === 'language' && !skip) {
@@ -125,14 +114,14 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
     }
     if (step === 'finish') {
       await saveProgress(step, 'completed');
-      onComplete();
+      onComplete(true);
     } else {
       await saveProgress(ONBOARDING_STEPS[index + 1]);
     }
   });
   const pause = () => run(async () => {
     if (loaded) await saveProgress(step, 'paused');
-    onComplete();
+    onComplete(false);
   });
   const dictionaryAction = (action: 'open' | 'install') => run(async () => {
     setActionError(null);
@@ -167,7 +156,7 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
     : dictionaryReady ? t('onboarding.dictionaryReady', { name: dictionary!.installed.join(', ') })
     : t('onboarding.dictionaryWaiting');
   const ready = step === 'dictionary' ? dictionaryReady || dictionary?.busy : step !== 'game' || hasGame;
-  const languageNames = new Intl.DisplayNames([locale === 'ukr' ? 'uk' : locale], { type: 'language' });
+  const languageNames = new Intl.DisplayNames([intlLocale(locale)], { type: 'language' });
   const languages = [...new Set([...LEARNING_LANGUAGES, language])];
   const dictionaryNotice = watchInstall && step !== 'dictionary' && dictionary && (
     <AppBanner className="setup-downloads" title={dictionary.recommended?.name ?? t('onboarding.steps.dictionary')}
@@ -177,45 +166,47 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
     </AppBanner>
   );
   const navigation = <>
-    <button type="button" className="setup-link" disabled={busy} onClick={pause}>{t('onboarding.pause')}</button>
+    {step !== 'finish' && <button type="button" className="setup-link" disabled={busy} onClick={pause}>{t('onboarding.pause')}</button>}
     <div className="setup-nav-buttons">
       {index > 0 && <button type="button" disabled={busy || !loaded} onClick={() => void run(() => saveProgress(ONBOARDING_STEPS[index - 1]))}>{t('onboarding.back')}</button>}
-      {step !== 'finish' && <button type="button" className="setup-link" disabled={busy || !loaded} onClick={() => void next(true)}>{t('onboarding.skip')}</button>}
+      {(step === 'language' || !ready) && <button type="button" className="setup-link" disabled={busy || !loaded} onClick={() => void next(true)}>{t('onboarding.skip')}</button>}
       <button type="button" className="setup-primary" disabled={busy || !loaded || !ready} onClick={() => void next()}>
         {t(busy ? 'onboarding.saving' : step === 'finish' ? 'onboarding.finish' : 'onboarding.next')}
       </button>
     </div>
   </>;
-  if (guidedStep) return (<>
-    <AppBanner className="setup-guide" role="region" label={t('onboarding.title')} actions={navigation}>
-      <WorkspaceIcon name={guidedStep === 'game' ? 'play' : 'capture'} />
-      <div className="setup-guide-copy">
-        <strong>{t('onboarding.stepOf', {step: index + 1, total: ONBOARDING_STEPS.length})} · {t('onboarding.steps.' + guidedStep)}</strong>
-        <span id="setup-guide-hint">{t(guidedStep === 'game' ? (hasGame ? 'onboarding.gameReady' : 'onboarding.gameGuide')
-          : canTextHook ? 'onboarding.captureGuide' : 'onboarding.captureOcrGuide')}</span>
-      </div>
-      {error && <span role="alert">{t('onboarding.error')}</span>}
-    </AppBanner>
-    {downloads}{dictionaryNotice}
-  </>);
+  if (guidedStep) {
+    let hint: string;
+    if (gameState === 'available') {
+      hint = t('onboarding.selectGame', { library: t('home.workspace.library') });
+    } else if (guidedStep === 'game') {
+      hint = hasGame ? t('onboarding.gameReady') : t('onboarding.gameGuide', { action: t('home.workspace.addGame') });
+    } else if (hasGame) {
+      hint = t('onboarding.captureGame', { action: t('home.obs.runCaptureWizard') });
+    } else {
+      hint = t(canTextHook ? 'onboarding.captureGuide' : 'onboarding.captureOcrGuide');
+    }
+    return (<>
+      <AppBanner className="setup-guide" role="region" label={t('onboarding.title')} actions={navigation}>
+        <WorkspaceIcon name={guidedStep === 'game' ? 'play' : 'capture'} />
+        <div className="setup-guide-copy">
+          <strong>{t('onboarding.stepOf', {step: index + 1, total: ONBOARDING_STEPS.length})} · {t('onboarding.steps.' + guidedStep)}</strong>
+          <span id="setup-guide-hint">{hint}</span>
+        </div>
+        {error && <span role="alert">{t('onboarding.error')}</span>}
+      </AppBanner>
+      {downloads}{dictionaryNotice}
+    </>);
+  }
 
   return (
-    <div className="setup-overlay">
-      <div className="setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-heading" ref={card}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && !busy) { event.preventDefault(); void pause(); }
-          if (event.key !== 'Tab') return;
-          const controls = Array.from(card.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), a[href]') ?? []);
-          const first = controls[0], last = controls[controls.length - 1];
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === heading.current)) { event.preventDefault(); last?.focus(); }
-          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-        }}>
+    <SetupDialog onPause={() => { if (!busy) void pause(); }}>
         <aside className="setup-sidebar">
           <span className="setup-brand">{t('onboarding.brand')}</span>
           <h2>{t('onboarding.title')}</h2><p>{t('onboarding.subtitle')}</p>
           <ol aria-label={t('onboarding.progress')}>
             {ONBOARDING_STEPS.map((item, i) => <li key={item} aria-current={item === step ? 'step' : undefined} data-past={i < index}>
-              <span className="setup-step-number">{i < index ? <WorkspaceIcon name="check" /> : i + 1}</span>{t(`onboarding.steps.${item}`)}
+              <span className="setup-step-number">{i + 1}</span>{t(`onboarding.steps.${item}`)}
             </li>)}
           </ol>
           {downloads}{dictionaryNotice}
@@ -226,7 +217,9 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
             <span className="setup-eyebrow">{t('onboarding.stepOf', { step: index + 1, total: ONBOARDING_STEPS.length })}</span>
             <h1 id="setup-heading" tabIndex={-1} ref={heading}>{t(`onboarding.${step}Title`)}</h1>
             <p className="setup-lede">{t(`onboarding.${step}Description`)}</p>
-            {!loaded ? <button type="button" onClick={() => void load()}>{t(error ? 'onboarding.retry' : 'onboarding.loading')}</button> : <>
+            {!loaded ? (error
+              ? <button type="button" onClick={() => void load()}>{t('onboarding.retry')}</button>
+              : <p role="status">{t('onboarding.loading')}</p>) : <>
               {step === 'language' && <div className="setup-fields">
                 <label htmlFor="setup-locale">{t('onboarding.appLanguage')}</label>
                 <select id="setup-locale" value={locale} disabled={busy} onChange={event => setLocale(event.target.value)}>
@@ -238,12 +231,6 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
                 </select><p className="setup-note">{t('onboarding.languageHint')}</p>
               </div>}
               {step === 'dictionary' && <>
-                <div className="setup-choices" role="group" aria-label={t('onboarding.reader')}>
-                  {(['yomitan', 'owotan', 'hachidori'] as const).map(reader => <button type="button" key={reader} aria-pressed={dictionary?.reader === reader}
-                    disabled={busy || !dictionary || dictionary.busy} onClick={() => void selectReader(reader)}>
-                    <strong>{t(`onboarding.${reader}`)}</strong><span>{t(`onboarding.${reader}Hint`)}</span>
-                  </button>)}
-                </div>
                 <div className="setup-dictionary" aria-live="polite"><WorkspaceIcon name="search" />
                   <div><strong>{dictionary?.recommended?.name ?? t('onboarding.chooseDictionary')}</strong>
                     <p>{t(dictionary?.recommended ? 'onboarding.dictionaryHint' : 'onboarding.manualDictionary')}</p>
@@ -259,26 +246,40 @@ export function SetupWizard({ onComplete, onGuideStep, canTextHook, downloads }:
                   </button>}
                   <button type="button" disabled={busy || dictionary?.busy} onClick={() => void dictionaryAction('open')}>{t('onboarding.dictionarySettings')}</button>
                 </div>
-                <p className="setup-status" role="status">{readerChanging ? t('onboarding.switching') : dictionaryStatus}</p>
+                <p className="setup-status" role="status">{readerChanging ? t('onboarding.switching')
+                  : !dictionary && !dictionaryError ? t('onboarding.loading') : dictionaryStatus}</p>
                 {(dictionaryError || dictionaryIssue) && <p className="setup-error" role="alert">{t('onboarding.dictionaryError')}{dictionaryIssue && <span>{dictionaryIssue}</span>}</p>}
+                {dictionary && <details className="setup-readers">
+                  <summary>{t('onboarding.reader')} <strong>{t(`onboarding.${dictionary.reader}`)}</strong></summary>
+                  <div className="setup-choices" role="group" aria-label={t('onboarding.reader')}>
+                    {(['yomitan', 'owotan', 'hachidori'] as const).map(reader => <button type="button" key={reader} aria-pressed={dictionary?.reader === reader}
+                      disabled={busy || !dictionary || dictionary.busy} onClick={() => void selectReader(reader)}>
+                      <strong>{t(`onboarding.${reader}`)}</strong><span>{t(`onboarding.${reader}Hint`)}</span>
+                    </button>)}
+                  </div>
+                </details>}
               </>}
               {step === 'anki' && <div className="setup-actions">
                 <button type="button" className="setup-primary" data-setup-target="true" disabled={busy}
                   onClick={() => void run(async () => { await invokeIpc('settings.mining.recommendedAnki'); })}>{t('onboarding.setUpAnki')}</button>
                 <button type="button" disabled={busy} onClick={() => void run(async () => {
-                  await invokeIpc('open-external', 'https://ankiweb.net/shared/info/2055492159');
+                  const result = await invokeIpc<{ success: boolean }>('open-external', 'https://ankiweb.net/shared/info/2055492159');
+                  if (result?.success === false) throw new Error('Could not open AnkiConnect.');
                 })}>{t('onboarding.getAnkiConnect')}</button>
               </div>}
               {step === 'finish' && <>
-                <ol className="setup-instructions"><li>{t('onboarding.tourHome')}</li><li>{t('onboarding.tourLookup')}</li><li>{t('onboarding.tourText')}</li></ol>
-                <button type="button" className="setup-link" disabled={busy} onClick={() => void run(async () => { await invokeIpc('openTexthooker'); })}>{t('onboarding.openText')}</button>
+                <ol className="setup-instructions">
+                  <li>{t('onboarding.tourHome')}</li>
+                  <li>{t('onboarding.tourText', { action: t('home.obs.runCaptureWizard') })}</li>
+                  <li>{t('onboarding.tourLookup')}</li>
+                </ol>
+                <button type="button" className="setup-link" disabled={busy} onClick={() => void run(async () => { await invokeIpc('openTexthooker'); })}>{t('reader.browser')}</button>
               </>}
             </>}
             {error && <p className="setup-error" role="alert">{t('onboarding.error')}</p>}
           </div>
           <footer className="setup-footer">{navigation}</footer>
         </div>
-      </div>
-    </div>
+    </SetupDialog>
   );
 }

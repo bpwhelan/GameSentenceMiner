@@ -410,6 +410,25 @@ describe("HomeTab", () => {
     expect(container.querySelector(".home-start h1")?.textContent).toBe("Read along as you play");
   });
 
+  it("guides users to the current game’s capture setup or to the library when necessary", async () => {
+    const onGame = vi.fn();
+    const game = { id: "a", name: "First" };
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.getScenes") return [game];
+      if (channel === "obs.getActiveScene") return null;
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active guideStep="capture" onGuideGameChange={onGame} />));
+    expect(onGame).toHaveBeenLastCalledWith("available");
+    expect(container.querySelector("[data-setup-target]")).toBe(container.querySelector(".home-library-toggle"));
+    await openLibrary(container);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
+    expect(onGame).toHaveBeenLastCalledWith("selected");
+    expect(container.querySelector("[data-setup-target]")).toBe(container.querySelector(".home-session-action-btn"));
+    expect(container.querySelectorAll("[data-setup-target]")).toHaveLength(1);
+  });
+
   it("can still select a saved game if the current game is unknown", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel, ...args) => {

@@ -83,8 +83,41 @@ describe('first-run setup', () => {
     expect(action).toHaveBeenLastCalledWith(null);
     await click('Set up Anki');
     expect(invoke).toHaveBeenCalledWith('settings.mining.recommendedAnki');
-    await click('Skip this step');
+    expect(container.textContent).not.toContain('Skip this step');
+    await click('Continue');
     expect(button('Finish setup')).toBeTruthy();
+    expect(container.querySelector('.setup-footer')?.textContent).not.toContain('Set up later');
+  });
+
+  it('offers a starter dictionary first and keeps all readers available', async () => {
+    snapshot.progress.step = 'dictionary';
+    await render();
+    const choices = container.querySelector<HTMLDetailsElement>('.setup-readers')!;
+    expect(choices.open).toBe(false);
+    expect(choices.querySelector('summary')?.textContent).toContain('Yomitan');
+    expect(choices.querySelectorAll('button')).toHaveLength(3);
+    expect(container.querySelector('.setup-content .setup-primary')).toBe(button('Install or enable Jitendex'));
+    expect(invoke).not.toHaveBeenCalledWith('settings.onboarding.dictionary', expect.objectContaining({ action: 'select' }));
+  });
+
+  it('uses the game selected on Home and avoids polling a second library', async () => {
+    snapshot.progress.step = 'game';
+    await act(async () => root.render(<I18nProvider>
+      <SetupWizard gameState="selected" onComplete={complete} onGuideStep={action} canTextHook />
+    </I18nProvider>));
+    expect(container.textContent).not.toContain('Skip this step');
+    await click('Continue');
+    expect(container.querySelector('#setup-guide-hint')?.textContent).toContain('Set up text capture');
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(invoke).not.toHaveBeenCalledWith('obs.getScenes');
+  });
+
+  it('pauses a modal step on Escape and saves the step for next time', async () => {
+    await render();
+    const dialog = container.querySelector('dialog[open]')!;
+    await act(async () => { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); });
+    expect(invoke).toHaveBeenCalledWith('settings.onboarding.save', expect.objectContaining({ status: 'paused', step: 'language' }));
+    expect(complete).toHaveBeenCalledWith(false);
   });
 
   it('does not claim a dictionary is ready just because installation was requested', async () => {
@@ -129,6 +162,7 @@ describe('first-run setup', () => {
     await click('Finish setup');
     expect(complete).not.toHaveBeenCalled();
     await click('Finish setup');
+    expect(complete).toHaveBeenCalledWith(true);
     expect(complete).toHaveBeenCalledOnce();
   });
 

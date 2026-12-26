@@ -11,7 +11,7 @@ type Props = {
   active: TabId;
   pinned: ControlledTab[];
   platform: string;
-  guideStep: "game" | "capture" | null;
+  guideTarget: "obs" | "capture" | null;
   onSelect: (tab: TabId) => void;
   onCustomize: () => void;
   onPrefetchStats: () => void;
@@ -21,7 +21,7 @@ const toolIcons: Record<ControlledTab, string> = {
   textprocessing: "advanced", speech: "speech", launcher: "play", stats: "capture", console: "activity",
 };
 
-export function DesktopNavigation({ active, pinned, platform, guideStep, onSelect, onCustomize, onPrefetchStats }: Props) {
+export function DesktopNavigation({ active, pinned, platform, guideTarget, onSelect, onCustomize, onPrefetchStats }: Props) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -72,13 +72,14 @@ export function DesktopNavigation({ active, pinned, platform, guideStep, onSelec
     <header className="tab-bar">
       <nav className="tab-buttons" aria-label={t("app.tools.navigation")}>
         {primary.map(({ id, labelKey }) => {
-          const captureTarget = guideStep === "capture" && (id === "texthook" || id === "ocr");
+          const highlighted = guideTarget === "capture" ? id === "texthook" || id === "ocr"
+            : guideTarget === "obs" && active !== "obs" && id === "obs";
           return (
             <button type="button" key={id}
               className={`tab-button ${active === id ? "active" : ""}`}
               aria-current={active === id ? "page" : undefined}
-              data-setup-target={captureTarget || (guideStep === "game" && active !== "obs" && id === "obs") || undefined}
-              aria-describedby={captureTarget ? "setup-guide-hint" : undefined}
+              data-setup-target={highlighted || undefined}
+              aria-describedby={highlighted ? "setup-guide-hint" : undefined}
               onClick={() => onSelect(id)} {...(id === "stats" && statsWarmup)}>
               {t(labelKey)}
             </button>

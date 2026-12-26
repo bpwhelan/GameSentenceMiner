@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { useTranslation } from "../../i18n";
+import type { SetupGameState } from "../SetupWizard";
 import { TextCaptureWizard } from "../TextCaptureWizard";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
@@ -23,7 +24,8 @@ import "./HomeTab.css";
 
 interface HomeTabProps {
   active: boolean;
-  guideAddGame?: boolean;
+  guideStep?: "game" | "capture" | null;
+  onGuideGameChange?: (state: SetupGameState) => void;
   onOpenSetup?: () => void;
   onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings") => void;
 }
@@ -516,7 +518,8 @@ function HomeDictionaryCard({ active }: { active: boolean }) {
   );
 }
 
-export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: HomeTabProps) {
+export function HomeTab({ active, onNavigateTab, guideStep, onGuideGameChange, onOpenSetup }: HomeTabProps) {
+  const guideAddGame = guideStep === "game";
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
@@ -821,6 +824,11 @@ export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: Ho
   const isHelperScene = selectedScene ? HELPER_SCENE_NAMES.has(selectedScene.name) : true;
   const userScenes = scenes.filter((s) => !HELPER_SCENE_NAMES.has(s.name));
   const hasUserScenes = userScenes.length > 0;
+  const guideSelectGame = Boolean(guideStep && hasUserScenes && isHelperScene);
+  const guideCapture = guideStep === "capture" && !isHelperScene;
+  useEffect(() => {
+    if (!scenesLoading) onGuideGameChange?.(!hasUserScenes ? "empty" : isHelperScene ? "available" : "selected");
+  }, [onGuideGameChange, hasUserScenes, isHelperScene, scenesLoading]);
   useEffect(() => {
     if (!hasUserScenes) {
       setReadingFocus(false);
@@ -1457,6 +1465,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: Ho
               <div className="home-library-heading">
                 <button type="button" className="home-library-toggle" ref={libraryToggleRef}
                   aria-expanded={libraryOpen} aria-controls="home-saved-games"
+                  data-setup-target={guideSelectGame || undefined}
+                  aria-describedby={guideSelectGame ? "setup-guide-hint" : undefined}
                   onClick={() => { setGameSearch(""); setSwitchError(null); setLibraryOpen(open => !open); }}>
                   <span>{t("home.workspace.library")}</span>
                   <span className="home-library-count">{userScenes.length}</span>
@@ -1474,8 +1484,6 @@ export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: Ho
                   <button
                     type="button"
                     className="ws-primary home-add-game"
-                    data-setup-target={guideAddGame || undefined}
-                    aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
                     aria-haspopup="dialog"
                     aria-controls="home-new-capture"
                     onClick={(event) => openNewCapture(event.currentTarget)}
@@ -1543,6 +1551,8 @@ export function HomeTab({ active, onNavigateTab, guideAddGame, onOpenSetup }: Ho
                 <button
                   type="button"
                   className="home-session-action-btn"
+                  data-setup-target={guideCapture || undefined}
+                  aria-describedby={guideCapture ? "setup-guide-hint" : undefined}
                   onClick={handleOpenCaptureWizard}
                 >
                   <WorkspaceIcon name="capture" />

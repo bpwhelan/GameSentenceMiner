@@ -3,7 +3,7 @@ import {invokeIpc, onIpc} from './lib/ipc';
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import type { MiningDestination } from "./types/settings";
-import { SetupWizard } from "./components/SetupWizard";
+import { SetupWizard, type SetupGameState } from "./components/SetupWizard";
 import type { OnboardingSnapshot } from '../../shared/onboarding';
 import { InstallSessionModal, StartupDownloads } from "./components/InstallSessionModal";
 import { WhatsChangedDialog } from "./components/WhatsChangedDialog";
@@ -547,6 +547,7 @@ export default function App() {
     setWizardSession(value => value + 1);
     setShowWizard(true);
   }, []);
+  const [setupGame, setSetupGame] = useState<SetupGameState>('empty');
   const [guideStep, setGuideStep] = useState<'game' | 'capture' | null>(null);
   const [installSession, setInstallSession] = useState<InstallSessionSnapshot | null>(null);
   const [desktopChangelog, setDesktopChangelog] =
@@ -801,7 +802,7 @@ export default function App() {
   const wizardVisible = showWizard && !shouldShowInstallSessionModal && !desktopChangelog;
   const guideWorkspace = useCallback((step: 'game' | 'capture' | null) => {
     setGuideStep(step);
-    if (step === 'game') selectTab('obs');
+    if (step) selectTab('obs');
   }, [selectTab]);
 
   useEffect(() => {
@@ -829,7 +830,7 @@ export default function App() {
       <TitleBar />
       <DesktopNavigation
         active={activeTab} pinned={visibleControlledTabs} platform={platform}
-        guideStep={guideStep} onSelect={selectTab}
+        guideTarget={guideStep === 'capture' && setupGame === 'empty' ? 'capture' : guideStep ? 'obs' : null} onSelect={selectTab}
         onCustomize={() => requestSettingsSubView("layout")}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
       />
@@ -844,11 +845,15 @@ export default function App() {
         <DesktopCropBanner location={cropBannerLocation} />
       </div>
       {wizardVisible ? (
-        <SetupWizard key={wizardSession} onComplete={() => setShowWizard(false)}
+        <SetupWizard key={wizardSession} gameState={setupGame} onComplete={completed => {
+          setShowWizard(false);
+          if (completed) selectTab('obs');
+        }}
           onGuideStep={guideWorkspace} canTextHook={canTextHook} downloads={startupDownloads} />
       ) : startupDownloads}
       <main className="tab-content-area">
-        <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideAddGame={guideStep === 'game'}
+        <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideStep={guideStep}
+          onGuideGameChange={guideStep ? setSetupGame : undefined}
           onOpenSetup={wizardVisible ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
           <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} /></Suspense>
