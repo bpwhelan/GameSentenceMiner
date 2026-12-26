@@ -32,6 +32,7 @@ function buildRichFields() {
         makeField('general.target_language', 'ja', { options: ['en', 'ja'] }),
         makeField('general.use_websocket', true),
         makeField('general.use_clipboard', false),
+        makeField('general.use_both_clipboard_and_websocket', false),
         makeField('general.single_port', 7275, { global: true, range: [1, 65535] }),
         makeField('general.websocket_sources', []),
         makeField('discord.enabled', true, { global: true }),
@@ -195,6 +196,20 @@ const setInputValue = (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaEl
     });
 
 describe('MiningSettings Qt rules parity', () => {
+    it('explains when clipboard capture pauses and keeps connection editing out of the first view', async () => {
+        await render();
+        const both = () => document.getElementById('mining-field-general.use_both_clipboard_and_websocket');
+        const sources = document.getElementById('mining-field-general.websocket_sources')!;
+        expect(sources.closest('details')?.open).toBe(false);
+        expect(both()).toBeNull();
+        await act(async () => document.getElementById('mining-field-general.use_clipboard')!.click());
+        expect(node.textContent).toContain('pauses clipboard input');
+        expect(both()).toBeTruthy();
+        await act(async () => both()!.click());
+        expect(node.textContent).not.toContain('pauses clipboard input');
+        expect(node.querySelector('.mining-key-dashboard')?.textContent).toContain('Textractor');
+    });
+
     it('shows only the active AI provider fields and updates setup guide dynamically', async () => {
         await render();
         await clickButton('AI and translation');

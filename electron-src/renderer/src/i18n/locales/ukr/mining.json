@@ -45,8 +45,7 @@
   "retry": "Спробувати ще",
   "loading": "Завантаження налаштувань…",
   "enabled": "Увімкнено",
-  "name": "Назва",
-  "uri": "URI WebSocket",
+  "uri": "Адреса WebSocket",
   "addSource": "Додати джерело",
   "onePerLine": "Одне значення на рядок",
   "automatic": "Автоматично",
@@ -281,12 +280,15 @@
     "advanced_localhost_bind_address": "Локальна адреса прив’язки",
     "experimental_enable_tokenization": "Увімкнути токенізацію",
     "general_native_language": "Рідна мова",
-    "obs_fps_mode": "Режим FPS запису"
+    "obs_fps_mode": "Режим FPS запису",
+    "general_use_websocket": "Ввід через WebSocket",
+    "general_use_clipboard": "Ввід із буфера обміну",
+    "general_use_both_clipboard_and_websocket": "Читати буфер обміну, коли активні інші джерела"
   },
   "resetSources": "Скинути джерела",
   "feed": "Стрічка тексту",
   "stats": "Статистика",
-  "copyWs": "Копіювати WS URL",
+  "copyWs": "Копіювати URL WebSocket",
   "action": "Дія",
   "add": "Додати",
   "addScenePlaceholder": "Введіть назву сцени вручну…",
@@ -323,7 +325,6 @@
   "lockedSafetyHint": "Завжди увімкнено, щоб уникнути випадкового призупинення системних процесів.",
   "noScenesDetected": "Сцени OBS ще не виявлено.",
   "obsDisableRecordingWarning": "УВАГА: Увімкнення повністю вимикає буфер повтору та запис OBS у GSM. Витягнення аудіо та знімків з OBS не працюватиме.",
-  "on": "Увімк",
   "openSection": "Відкрити розділ",
   "previewPrompt": "Переглянути промпт (без запиту до API)",
   "promptFullKeysHint": "Доступні ключі: {game_title}, {character_context}, {dialogue_context}, {prompt_to_use}, {sentence}, {native_language}. Повинен містити {sentence}.",
@@ -429,10 +430,10 @@
     "animatedScreenshots": "Анімовані знімки",
     "ankiBrowserActions": "Дії браузера і нотаток",
     "ankiConnection": "AnkiConnect і тип нотатки",
-    "ankiCoreMapping": "Основні поля Anki",
+    "ankiCoreMapping": "Поля Anki",
     "ankiFieldMappings": "Зіставлення полів",
     "ankiReuse": "Кілька рядків і повторне медіа",
-    "audioAndActions": "Зміщення аудіо та дії карток",
+    "audioAndActions": "Часові межі аудіо та дії з картками",
     "audioCapture": "Захоплення аудіо",
     "audioEncoding": "Кодування FFmpeg",
     "audioExternal": "Шлях медіа та зовнішній редактор",
@@ -478,7 +479,7 @@
     "vadFallback": "Резерв і TTS",
     "vadModels": "Моделі виявлення голосу",
     "vadTrimming": "Обрізання аудіо",
-    "websocketSources": "Джерела WebSocket"
+    "websocketSources": "Джерела WebSocket і порт GSM"
   },
   "gamepadButtons": {
     "a": "A (нижня)",
@@ -565,5 +566,16 @@
     "profile": "Прив'язати до профілю"
   },
   "editingInactive": "Ви редагуєте «{edited}». GSM використовує «{active}».",
-  "setupAnkiFor": "Налаштувати Anki для «{name}»"
+  "setupAnkiFor": "Налаштувати Anki для «{name}»",
+  "sourceName": "Назва (необов’язково)",
+  "sourceExample": "Введіть хост і порт або повну адресу з ws:// чи wss://.",
+  "invalidSource": "Введіть коректну адресу WebSocket, наприклад localhost:9001.",
+  "outputPort": "GSM використовує порт {port} для виводу. Введіть порт джерела тексту.",
+  "duplicateSource": "Ця адреса вже є в списку. Відредагуйте наявне джерело.",
+  "saveSource": "Зберегти джерело",
+  "editSource": "Змінити джерело",
+  "removeSource": "Вилучити «{name}»?",
+  "replaceSources": "Увесь список, включно з доданими джерелами, буде замінено на {names}.",
+  "clipboardHint": "Типово GSM призупиняє ввід із буфера обміну, коли підключено WebSocket або працює вбудоване захоплення тексту.",
+  "inputHint": "Для Agent і Textractor використовуйте WebSocket. Якщо програма копіює репліки, увімкніть ввід із буфера обміну."
 }

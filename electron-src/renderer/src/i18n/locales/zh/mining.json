@@ -45,8 +45,7 @@
   "retry": "重试",
   "loading": "正在加载设置…",
   "enabled": "已启用",
-  "name": "名称",
-  "uri": "WebSocket URI",
+  "uri": "WebSocket 地址",
   "addSource": "添加来源",
   "onePerLine": "每行一个值",
   "automatic": "自动",
@@ -281,12 +280,15 @@
     "advanced_localhost_bind_address": "本地绑定地址",
     "experimental_enable_tokenization": "启用分词",
     "general_native_language": "母语",
-    "obs_fps_mode": "录制帧率模式"
+    "obs_fps_mode": "录制帧率模式",
+    "general_use_websocket": "WebSocket 输入",
+    "general_use_clipboard": "剪贴板输入",
+    "general_use_both_clipboard_and_websocket": "其他来源工作时继续读取剪贴板"
   },
   "resetSources": "重置来源",
   "feed": "文本流",
   "stats": "统计",
-  "copyWs": "复制 WS URL",
+  "copyWs": "复制 WebSocket 地址",
   "action": "操作",
   "add": "添加",
   "addScenePlaceholder": "手动添加场景名称…",
@@ -323,7 +325,6 @@
   "lockedSafetyHint": "始终启用，以防止误将非游戏系统进程挂起。",
   "noScenesDetected": "尚未检测到 OBS 场景。",
   "obsDisableRecordingWarning": "警告：启用此项将完全禁用 GSM 中的 OBS 回放缓存和 OBS 录制功能，导致无法从 OBS 提取音频和截图。",
-  "on": "开启",
   "openSection": "打开此分类",
   "previewPrompt": "预览提示词（不发送 API 请求）",
   "promptFullKeysHint": "可用占位符：{game_title}、{character_context}、{dialogue_context}、{prompt_to_use}、{sentence}、{native_language}。必须包含 {sentence}。",
@@ -429,10 +430,10 @@
     "animatedScreenshots": "动画截图",
     "ankiBrowserActions": "浏览器与笔记操作",
     "ankiConnection": "AnkiConnect 与笔记类型",
-    "ankiCoreMapping": "Anki 核心映射",
+    "ankiCoreMapping": "Anki 字段",
     "ankiFieldMappings": "字段映射",
     "ankiReuse": "多行与媒体复用",
-    "audioAndActions": "音频偏移与卡片操作",
+    "audioAndActions": "音频时间调整和卡片操作",
     "audioCapture": "音频捕获",
     "audioEncoding": "FFmpeg 编码",
     "audioExternal": "媒体路径与外部编辑器",
@@ -478,7 +479,7 @@
     "vadFallback": "回退与 TTS",
     "vadModels": "语音检测模型",
     "vadTrimming": "音频裁剪",
-    "websocketSources": "WebSocket 来源"
+    "websocketSources": "WebSocket 来源和 GSM 端口"
   },
   "gamepadButtons": {
     "a": "A（下键）",
@@ -565,5 +566,16 @@
     "profile": "按配置文件保存"
   },
   "editingInactive": "正在编辑「{edited}」。GSM 正在使用「{active}」。",
-  "setupAnkiFor": "为「{name}」设置 Anki"
+  "setupAnkiFor": "为「{name}」设置 Anki",
+  "sourceName": "名称（可选）",
+  "sourceExample": "输入主机和端口，或以 ws:// 或 wss:// 开头的完整地址。",
+  "invalidSource": "请输入有效的 WebSocket 地址，例如 localhost:9001。",
+  "outputPort": "GSM 使用端口 {port} 输出文本。请输入文本来源提供的端口。",
+  "duplicateSource": "列表中已有此地址。请编辑现有来源。",
+  "saveSource": "保存来源",
+  "editSource": "编辑来源",
+  "removeSource": "移除“{name}”？",
+  "replaceSources": "将用 {names} 替换整个来源列表，包括自定义来源。",
+  "clipboardHint": "默认情况下，连接 WebSocket 或启用内置文本捕获时，GSM 会暂停读取剪贴板。",
+  "inputHint": "Agent、Textractor 等工具使用 WebSocket。如果工具会复制对话，请开启剪贴板输入。"
 }

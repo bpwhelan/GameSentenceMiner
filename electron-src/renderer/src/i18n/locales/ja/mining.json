@@ -45,8 +45,7 @@
   "retry": "再試行",
   "loading": "設定を読み込み中…",
   "enabled": "有効",
-  "name": "名前",
-  "uri": "WebSocket URI",
+  "uri": "WebSocket アドレス",
   "addSource": "入力元を追加",
   "onePerLine": "1 行につき 1 項目",
   "automatic": "自動",
@@ -281,12 +280,15 @@
     "advanced_localhost_bind_address": "ローカルのバインドアドレス",
     "experimental_enable_tokenization": "形態素解析を有効化",
     "general_native_language": "母語",
-    "obs_fps_mode": "録画FPSモード"
+    "obs_fps_mode": "録画FPSモード",
+    "general_use_websocket": "WebSocket 入力",
+    "general_use_clipboard": "クリップボード入力",
+    "general_use_both_clipboard_and_websocket": "他のソースが動作中でもクリップボードを読み取る"
   },
   "resetSources": "入力元を初期化",
   "feed": "テキストフィード",
   "stats": "統計",
-  "copyWs": "WS URL をコピー",
+  "copyWs": "WebSocket URL をコピー",
   "action": "操作",
   "add": "追加",
   "addScenePlaceholder": "シーン名を手動で入力…",
@@ -323,7 +325,6 @@
   "lockedSafetyHint": "システムプロセスを誤って停止しないよう常に有効です。",
   "noScenesDetected": "OBSシーンが検出されていません。",
   "obsDisableRecordingWarning": "警告：有効にするとGSMでのOBSリプレイバッファと録画が完全に無効になり、音声・スクリーンショット抽出ができなくなります。",
-  "on": "有効",
   "openSection": "セクションを開く",
   "previewPrompt": "プロンプトをプレビュー（API通信なし）",
   "promptFullKeysHint": "使用可能なキー: {game_title}, {character_context}, {dialogue_context}, {prompt_to_use}, {sentence}, {native_language}。{sentence} が必須です。",
@@ -429,10 +430,10 @@
     "animatedScreenshots": "アニメーションスクリーンショット",
     "ankiBrowserActions": "ブラウザ・ノート操作",
     "ankiConnection": "AnkiConnectとノートタイプ",
-    "ankiCoreMapping": "Anki基本マッピング",
+    "ankiCoreMapping": "Anki フィールド",
     "ankiFieldMappings": "フィールドマッピング",
     "ankiReuse": "複数行・メディア再利用",
-    "audioAndActions": "音声オフセットとカード操作",
+    "audioAndActions": "音声のタイミングとカード操作",
     "audioCapture": "音声キャプチャ",
     "audioEncoding": "FFmpegエンコード",
     "audioExternal": "メディアパスと外部ツール",
@@ -478,7 +479,7 @@
     "vadFallback": "フォールバックとTTS",
     "vadModels": "音声検出モデル",
     "vadTrimming": "音声トリミング",
-    "websocketSources": "WebSocketソース"
+    "websocketSources": "WebSocket ソースと GSM ポート"
   },
   "gamepadButtons": {
     "a": "A（下）",
@@ -565,5 +566,16 @@
     "profile": "プロファイルごと"
   },
   "editingInactive": "編集中のプロファイルは「{edited}」です。GSM は「{active}」を使用中です。",
-  "setupAnkiFor": "「{name}」の Anki を設定"
+  "setupAnkiFor": "「{name}」の Anki を設定",
+  "sourceName": "名前（任意）",
+  "sourceExample": "ホスト名とポート番号、または ws:// か wss:// で始まるアドレスを入力してください。",
+  "invalidSource": "localhost:9001 のような有効な WebSocket アドレスを入力してください。",
+  "outputPort": "ポート {port} は GSM の出力用です。テキストの送信元のポートを入力してください。",
+  "duplicateSource": "このアドレスは登録済みです。既存のソースを編集してください。",
+  "saveSource": "ソースを保存",
+  "editSource": "ソースを編集",
+  "removeSource": "「{name}」を削除しますか？",
+  "replaceSources": "追加したソースを含むリスト全体を {names} に置き換えます。",
+  "clipboardHint": "既定では、WebSocket の接続中や内蔵のテキスト取得機能の動作中はクリップボード入力を一時停止します。",
+  "inputHint": "Agent や Textractor では WebSocket を使います。セリフをコピーするツールではクリップボード入力をオンにしてください。"
 }

@@ -45,8 +45,7 @@
   "retry": "Reintentar",
   "loading": "Cargando ajustes…",
   "enabled": "Activado",
-  "name": "Nombre",
-  "uri": "URI de WebSocket",
+  "uri": "Dirección WebSocket",
   "addSource": "Añadir fuente",
   "onePerLine": "Un valor por línea",
   "automatic": "Automático",
@@ -281,12 +280,15 @@
     "advanced_localhost_bind_address": "Dirección de enlace local",
     "experimental_enable_tokenization": "Activar tokenización",
     "general_native_language": "Idioma nativo",
-    "obs_fps_mode": "Modo de FPS de grabación"
+    "obs_fps_mode": "Modo de FPS de grabación",
+    "general_use_websocket": "Entrada WebSocket",
+    "general_use_clipboard": "Entrada del portapapeles",
+    "general_use_both_clipboard_and_websocket": "Seguir leyendo el portapapeles mientras haya otras fuentes activas"
   },
   "resetSources": "Restablecer fuentes",
   "feed": "Flujo de texto",
   "stats": "Estadísticas",
-  "copyWs": "Copiar URL WS",
+  "copyWs": "Copiar URL de WebSocket",
   "action": "Acción",
   "add": "Añadir",
   "addScenePlaceholder": "Añadir nombre de escena manualmente…",
@@ -323,7 +325,6 @@
   "lockedSafetyHint": "Siempre activado para evitar suspender accidentalmente procesos del sistema que no sean juegos.",
   "noScenesDetected": "Aún no se detectaron escenas de OBS.",
   "obsDisableRecordingWarning": "ADVERTENCIA: Activar esto desactiva por completo el búfer de repetición y la grabación de OBS en GSM. La extracción de audio y capturas de pantalla desde OBS no funcionará.",
-  "on": "Activado",
   "openSection": "Abrir sección",
   "previewPrompt": "Vista previa del prompt (sin solicitud API)",
   "promptFullKeysHint": "Claves disponibles: {game_title}, {character_context}, {dialogue_context}, {prompt_to_use}, {sentence}, {native_language}. Debe incluir {sentence}.",
@@ -429,10 +430,10 @@
     "animatedScreenshots": "Capturas animadas",
     "ankiBrowserActions": "Explorador y acciones de nota",
     "ankiConnection": "AnkiConnect y tipo de nota",
-    "ankiCoreMapping": "Asignación principal de Anki",
+    "ankiCoreMapping": "Campos de Anki",
     "ankiFieldMappings": "Asignaciones de campos",
     "ankiReuse": "Multilínea y reutilización de medios",
-    "audioAndActions": "Desplazamientos de audio y acciones de tarjeta",
+    "audioAndActions": "Ajustes de tiempo del audio y acciones de tarjeta",
     "audioCapture": "Captura de audio",
     "audioEncoding": "Codificación FFmpeg",
     "audioExternal": "Ruta de medios y editor externo",
@@ -478,7 +479,7 @@
     "vadFallback": "Respaldo y TTS",
     "vadModels": "Modelos de detección de voz",
     "vadTrimming": "Recorte de audio",
-    "websocketSources": "Fuentes WebSocket"
+    "websocketSources": "Fuentes WebSocket y puerto de GSM"
   },
   "gamepadButtons": {
     "a": "A (Sur)",
@@ -565,5 +566,16 @@
     "profile": "Por perfil"
   },
   "editingInactive": "Estás editando «{edited}». GSM está usando «{active}».",
-  "setupAnkiFor": "Configurar Anki para «{name}»"
+  "setupAnkiFor": "Configurar Anki para «{name}»",
+  "sourceName": "Nombre (opcional)",
+  "sourceExample": "Escribe el servidor y el puerto o una dirección completa con ws:// o wss://.",
+  "invalidSource": "Escribe una dirección WebSocket válida, como localhost:9001.",
+  "outputPort": "GSM usa el puerto {port} para la salida. Escribe el puerto de tu fuente de texto.",
+  "duplicateSource": "Esta dirección ya está en la lista. Edita la fuente existente.",
+  "saveSource": "Guardar fuente",
+  "editSource": "Editar fuente",
+  "removeSource": "¿Quitar «{name}»?",
+  "replaceSources": "Se sustituirá toda la lista, incluidas las fuentes personalizadas, por {names}.",
+  "clipboardHint": "De forma predeterminada, GSM pausa la lectura del portapapeles cuando se conecta un WebSocket o se activa la captura de texto integrada.",
+  "inputHint": "Usa WebSocket para herramientas como Agent o Textractor. Si tu herramienta copia el diálogo, activa la entrada del portapapeles."
 }

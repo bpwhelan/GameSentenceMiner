@@ -353,11 +353,13 @@ it('keeps the minus sign through autosave and steps an offset from its typed pre
 it('autosaves valid edits while an invalid field is still being corrected', async () => {
     await render();
     const port = document.getElementById('mining-field-general.single_port') as HTMLInputElement;
+    expect(port.closest('details')?.open).toBe(false);
     await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(port, '');
         port.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(port.getAttribute('aria-invalid')).toBe('true');
+    expect(port.closest('details')?.open).toBe(true);
     await click('Audio');
     await toggleAudio();
     await advance();

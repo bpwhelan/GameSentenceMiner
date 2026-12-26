@@ -45,8 +45,7 @@
   "retry": "Retry",
   "loading": "Loading settings…",
   "enabled": "Enabled",
-  "name": "Name",
-  "uri": "WebSocket URI",
+  "uri": "WebSocket address",
   "addSource": "Add source",
   "onePerLine": "One value per line",
   "automatic": "Automatic",
@@ -281,12 +280,15 @@
     "advanced_localhost_bind_address": "Local bind address",
     "experimental_enable_tokenization": "Enable tokenization",
     "general_native_language": "Native language",
-    "obs_fps_mode": "Recording FPS mode"
+    "obs_fps_mode": "Recording FPS mode",
+    "general_use_websocket": "WebSocket input",
+    "general_use_clipboard": "Clipboard input",
+    "general_use_both_clipboard_and_websocket": "Keep reading the clipboard while other sources are active"
   },
   "resetSources": "Reset sources",
   "feed": "Text Feed",
   "stats": "Stats",
-  "copyWs": "Copy WS URL",
+  "copyWs": "Copy WebSocket URL",
   "action": "Action",
   "add": "Add",
   "addScenePlaceholder": "Add scene name manually…",
@@ -323,7 +325,6 @@
   "lockedSafetyHint": "Always enabled to prevent accidentally suspending non-game system processes.",
   "noScenesDetected": "No OBS scenes detected yet.",
   "obsDisableRecordingWarning": "WARNING: Enabling this fully disables OBS Replay Buffer and OBS Recording in GSM. Audio and screenshot extraction from OBS will not work.",
-  "on": "On",
   "openSection": "Open section",
   "previewPrompt": "Preview prompt (no API request)",
   "promptFullKeysHint": "Available keys: {game_title}, {character_context}, {dialogue_context}, {prompt_to_use}, {sentence}, {native_language}. Must include {sentence}.",
@@ -429,10 +430,10 @@
     "animatedScreenshots": "Animated Screenshots",
     "ankiBrowserActions": "Browser & Note Actions",
     "ankiConnection": "AnkiConnect & Note Type",
-    "ankiCoreMapping": "Anki Core Mapping",
+    "ankiCoreMapping": "Anki fields",
     "ankiFieldMappings": "Field Mappings",
     "ankiReuse": "Multi-Line & Media Reuse",
-    "audioAndActions": "Audio Offsets & Card Actions",
+    "audioAndActions": "Audio timing and card actions",
     "audioCapture": "Audio Capture",
     "audioEncoding": "FFmpeg Encoding",
     "audioExternal": "Media Path & External Editor",
@@ -478,7 +479,7 @@
     "vadFallback": "Fallback & TTS",
     "vadModels": "Voice Detection Models",
     "vadTrimming": "Audio Trimming",
-    "websocketSources": "WebSocket Sources"
+    "websocketSources": "WebSocket sources and GSM port"
   },
   "gamepadButtons": {
     "a": "A (South)",
@@ -565,5 +566,16 @@
     "profile": "Tied to profile"
   },
   "editingInactive": "Editing “{edited}”. GSM is using “{active}”.",
-  "setupAnkiFor": "Set up Anki for “{name}”"
+  "setupAnkiFor": "Set up Anki for “{name}”",
+  "sourceName": "Name (optional)",
+  "sourceExample": "Enter a host and port or a full ws:// or wss:// address.",
+  "invalidSource": "Enter a valid WebSocket address, such as localhost:9001.",
+  "outputPort": "GSM uses port {port} for output. Enter the port from your text source.",
+  "duplicateSource": "This address is already in the list. Edit the existing source instead.",
+  "saveSource": "Save source",
+  "editSource": "Edit source",
+  "removeSource": "Remove “{name}”?",
+  "replaceSources": "This replaces your entire source list, including custom entries, with {names}.",
+  "clipboardHint": "By default, GSM pauses clipboard input when a WebSocket connects or built-in text capture is active.",
+  "inputHint": "Use WebSocket for tools like Agent or Textractor. Turn on clipboard input if your tool copies dialogue."
 }

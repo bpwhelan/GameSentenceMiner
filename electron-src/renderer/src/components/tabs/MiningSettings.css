@@ -837,6 +837,27 @@
     gap: 14px;
 }
 
+.mining-key-dashboard details {
+    align-self: start;
+}
+
+.mining-key-dashboard summary {
+    padding: 12px 14px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--gsm-text-primary);
+}
+
+.mining-key-dashboard summary:hover {
+    background: var(--gsm-surface-2);
+}
+
+.mining-key-dashboard summary:focus-visible {
+    outline: 2px solid var(--gsm-accent);
+    outline-offset: -2px;
+}
+
 .mining-key-dashboard .mining-card-head {
     padding: 10px 14px;
 }
@@ -880,8 +901,9 @@
     padding-inline: 4px;
 }
 
-.mining-key-dashboard .mining-row:has(.mining-sources) > .mining-label {
-    display: none;
+.mining-key-dashboard .mining-card-desc {
+    margin: 0;
+    line-height: 1.55;
 }
 
 .mining-key-dashboard .mining-control:has(.mining-help-pill) .mining-number-wrap {
@@ -920,40 +942,62 @@
     min-width: 0;
 }
 
-.mining-source-head,
-.mining-source-row {
-    display: grid;
-    grid-template-columns: 36px minmax(0, 2fr) minmax(0, 3fr) 32px;
+.mining-source-row,
+.mining-source-row label,
+.mining-source-enabled {
+    display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
 }
 
-.mining-source-head > :first-child,
-.mining-source-row > :first-child {
-    justify-self: center;
+.mining-source-row label {
+    flex: 1;
+    gap: 10px;
+    cursor: pointer;
 }
 
-.mining-source-row input {
-    width: 100%;
+.mining-source-row label span {
+    display: block;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--gsm-text-secondary);
+}
+
+.mining-source-row label strong {
+    color: var(--gsm-text-primary);
 }
 
 .mining-editor .mining-source-row .mining-icon-btn {
+    flex: none;
     color: var(--gsm-text-secondary);
     background: transparent;
     border-color: transparent;
 }
 
-.mining-editor .mining-source-row .mining-icon-btn:hover:not(:disabled) {
+.mining-editor .mining-source-row .danger:hover:not(:disabled) {
     color: var(--gsm-danger-text);
     background: var(--gsm-danger-soft);
 }
 
-.mining-source-head {
-    color: var(--gsm-text-muted);
-    font-size: 10.5px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+.mining-source-dialog form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.mining-source-dialog label:not(.mining-source-enabled) {
+    display: grid;
+    gap: 5px;
+}
+
+.mining-source-dialog .mining-modal-body p {
+    margin-top: -8px;
+    font-size: 12px;
+}
+
+.mining-source-dialog .mining-modal-body p.mining-source-error {
+    color: var(--gsm-danger-text);
 }
 
 .mining-source-footer {
@@ -1454,6 +1498,34 @@
     overflow: hidden;
 }
 
+dialog.mining-modal:not([open]),
+dialog.mining-modal-backdrop:not([open]) {
+    display: none;
+}
+
+dialog.mining-modal,
+dialog.mining-modal-backdrop {
+    padding: 0;
+    margin: auto;
+    color: var(--gsm-text-primary);
+    overflow-wrap: anywhere;
+}
+
+dialog.mining-modal-backdrop {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 20px;
+    border: 0;
+    background: transparent;
+}
+
+dialog.mining-modal::backdrop,
+dialog.mining-modal-backdrop::backdrop {
+    background: rgba(0, 0, 0, 0.58);
+}
+
 .mining-modal-danger {
     border-color: var(--gsm-danger-border);
 }
@@ -1532,6 +1604,7 @@
 
 .mining-modal-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     padding: 12px 18px;

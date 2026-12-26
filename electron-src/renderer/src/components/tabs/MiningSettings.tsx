@@ -12,6 +12,7 @@ import {
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
 import { miningFieldMatcher } from './miningFieldSearch';
+import { WebSocketSources, type Source } from './WebSocketSources';
 import { NativeCaptureFields } from './NativeCaptureFields';
 import {
     AI_PROVIDER_GUIDES,
@@ -58,7 +59,6 @@ type Field = {
     pinned: boolean;
     global?: boolean;
 };
-type Source = { name: string; uri: string; enabled: boolean };
 type Snapshot = {
     target: string | null;
     active: string;
@@ -122,7 +122,6 @@ function FieldInput({
     name,
     disabled,
     change,
-    sourceDefaults,
     hint,
     choices,
     languageNames,
@@ -136,7 +135,6 @@ function FieldInput({
     name: string;
     disabled: boolean;
     change: (v: unknown, invalid?: boolean) => void;
-    sourceDefaults?: Source[];
     hint?: string;
     choices?: string[];
     languageNames: Intl.DisplayNames;
@@ -281,98 +279,6 @@ function FieldInput({
                 {meta.zeroLabelKey && numVal === 0 && (
                     <span className="mining-zero-hint">{t(meta.zeroLabelKey)}</span>
                 )}
-            </div>
-        );
-    }
-
-    if (field.path === 'general.websocket_sources') {
-        const sources = (Array.isArray(value) ? value : []) as Source[];
-        const updateSources = (next: Source[]) =>
-            change(next, next.some((source) => !source.uri.trim()));
-        return (
-            <div
-                className="mining-sources"
-                role="group"
-                aria-label={name}
-                id={props.id}
-            >
-                <div
-                    className="mining-source-head"
-                    aria-hidden="true"
-                >
-                    <span>{t('mining.on')}</span>
-                    <span>{t('mining.name')}</span>
-                    <span>{t('mining.uri')}</span>
-                    <span />
-                </div>
-                {sources.map((s, i) => (
-                    <div
-                        className="mining-source-row"
-                        key={i}
-                    >
-                        <input
-                            type="checkbox"
-                            disabled={disabled}
-                            aria-label={t('mining.enabled')}
-                            checked={s.enabled}
-                            onChange={(e) =>
-                                updateSources(
-                                    sources.map((row, j) =>
-                                        i === j ? { ...row, enabled: e.target.checked } : row,
-                                    ),
-                                )
-                            }
-                        />
-                        {(['name', 'uri'] as const).map((k) => (
-                            <input
-                                key={k}
-                                disabled={disabled}
-                                aria-label={t('mining.' + k)}
-                                aria-invalid={k === 'uri' && !s.uri.trim() ? true : undefined}
-                                placeholder={t('mining.' + k)}
-                                value={s[k]}
-                                onChange={(e) =>
-                                    updateSources(
-                                        sources.map((row, j) =>
-                                            i === j ? { ...row, [k]: e.target.value } : row,
-                                        ),
-                                    )
-                                }
-                            />
-                        ))}
-                        <button
-                            type="button"
-                            className="mining-icon-btn"
-                            disabled={disabled}
-                            aria-label={t('mining.remove') + ' ' + s.name}
-                            title={t('mining.remove')}
-                            onClick={() => updateSources(sources.filter((_, j) => j !== i))}
-                        >
-                            <MiningIcon name="clear" size={15} />
-                        </button>
-                    </div>
-                ))}
-                <div className="mining-source-footer">
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() =>
-                            updateSources([...sources, { name: '', uri: 'localhost:', enabled: true }])
-                        }
-                    >
-                        <MiningIcon name="plus" size={15} />
-                        {t('mining.addSource')}
-                    </button>
-                    {sourceDefaults && (
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => updateSources(sourceDefaults)}
-                        >
-                            {t('mining.resetSources')}
-                        </button>
-                    )}
-                </div>
             </div>
         );
     }
@@ -1252,6 +1158,19 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 <span className="mining-unit">s</span>
                             </div>
                         </div>
+                    ) : f.path === 'general.websocket_sources' ? (
+                        <WebSocketSources
+                            key={data.target}
+                            id={'mining-field-' + f.path}
+                            label={name}
+                            sources={Array.isArray(value) ? value : []}
+                            defaults={data.sourceDefaults}
+                            outputPorts={['general.single_port', 'advanced.direct_websocket_port'].map(
+                                path => Number(effectiveValues[path]),
+                            )}
+                            disabled={isDisabled}
+                            onChange={next => change(f, next)}
+                        />
                     ) : (
                         <FieldInput
                             field={f}
@@ -1261,7 +1180,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             disabled={isDisabled}
                             invalid={edit?.invalid}
                             change={(v, invalid) => change(f, v, invalid)}
-                            sourceDefaults={data.sourceDefaults}
                             languageNames={languages}
                             choices={getChoicesForField(f.path)}
                             onBrowse={meta.browse ? (dir) => void browseForField(f, dir) : undefined}
@@ -1519,6 +1437,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
             renderFieldRow(field, { compact: true, dashboard: true });
         const langFields = pick(['general.native_language', 'general.target_language']);
         const inputToggles = pick(['general.use_websocket', 'general.use_clipboard']);
+        const allowBoth = byPath.get('general.use_both_clipboard_and_websocket');
         const portField = byPath.get('general.single_port');
         const wsSourcesField = byPath.get('general.websocket_sources');
         const ankiNoteField = byPath.get('anki.note_type');
@@ -1549,18 +1468,18 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 {inputToggles.map(renderKeyField)}
                             </div>
                         )}
-                        {portField && renderKeyField(portField)}
+                        {allowBoth && !!effectiveValues['general.use_clipboard'] && (
+                            <div className="mining-key-toggles">{renderKeyField(allowBoth)}</div>
+                        )}
+                        {!!inputToggles.length && (
+                            <p className="mining-card-desc">
+                                {effectiveValues['general.use_clipboard'] && !effectiveValues['general.use_both_clipboard_and_websocket']
+                                    ? t('mining.clipboardHint')
+                                    : t('mining.inputHint')}
+                            </p>
+                        )}
                     </div>
                 </section>
-
-                {wsSourcesField && (
-                    <section className="mining-card mining-card--compact">
-                        <div className="mining-card-head">
-                            <h3>{t('mining.cards.websocketSources')}</h3>
-                        </div>
-                        <div className="mining-card-body">{renderKeyField(wsSourcesField)}</div>
-                    </section>
-                )}
 
                 {(ankiNoteField || ankiCoreFields.length > 0) && (
                     <section className="mining-card mining-card--compact">
@@ -1576,18 +1495,30 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                     </section>
                 )}
 
-                {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
-                    <section className="mining-card mining-card--compact">
-                        <div className="mining-card-head">
-                            <h3>{t('mining.cards.audioAndActions')}</h3>
+                {(wsSourcesField || portField) && (
+                    <details className="mining-card mining-card--compact" ref={el => {
+                        if (el && draft['general.single_port']?.invalid) el.open = true;
+                    }}>
+                        <summary>{t('mining.cards.websocketSources')}</summary>
+                        <div className="mining-card-body">
+                            {wsSourcesField && renderKeyField(wsSourcesField)}
+                            {portField && renderKeyField(portField)}
                         </div>
+                    </details>
+                )}
+
+                {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
+                    <details className="mining-card mining-card--compact" ref={el => {
+                        if (el && audioOffsets.some(field => draft[field.path]?.invalid)) el.open = true;
+                    }}>
+                        <summary>{t('mining.cards.audioAndActions')}</summary>
                         <div className="mining-card-body">
                             <div className="mining-two-col">{audioOffsets.map(renderKeyField)}</div>
                             <div className="mining-two-col mining-key-toggles">
                                 {ankiActionToggles.map(renderKeyField)}
                             </div>
                         </div>
-                    </section>
+                    </details>
                 )}
             </div>
         );
