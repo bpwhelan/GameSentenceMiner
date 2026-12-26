@@ -1496,6 +1496,22 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
 
     // --- Specialized Section Renderers ---
 
+    const ankiSetupAction = (
+        <button
+            type="button"
+            className="mining-anki-setup"
+            disabled={locked || saving}
+            onClick={() => {
+                setError('');
+                void invokeIpc('settings.mining.recommendedAnki').catch(e => setError(String(e)));
+            }}
+        >
+            {data.target === data.active
+                ? t('onboarding.setUpAnki')
+                : t('mining.setupAnkiFor', { name: data.active })}
+        </button>
+    );
+
     const renderKeySettingsDashboard = () => {
         const pick = (paths: string[]) =>
             paths.flatMap((p) => (byPath.has(p) ? [byPath.get(p)!] : []));
@@ -1550,6 +1566,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                     <section className="mining-card mining-card--compact">
                         <div className="mining-card-head">
                             <h3>{t('mining.cards.ankiCoreMapping')}</h3>
+                            {ankiSetupAction}
                         </div>
                         <div className="mining-card-body">
                             {ankiNoteField && renderKeyField(ankiNoteField)}
@@ -2262,6 +2279,26 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                     : null
             : null;
 
+    const activationNotice = profile && profile.name !== data.active && (
+        <div className="mining-activation-notice">
+            <span role="status">{t('mining.editingInactive', { active: data.active, edited: profile.name })}</span>
+            <button type="button" className="mining-activate-btn" disabled={locked}
+                onClick={async () => {
+                    setBusy(true);
+                    try {
+                        await invokeIpc('settings.mining.activate', { name: profile.name });
+                        await load(profile.name);
+                    } catch (e) {
+                        setError(String(e));
+                    } finally {
+                        setBusy(false);
+                    }
+                }}>
+                {t('mining.activate', { name: profile.name })}
+            </button>
+        </div>
+    );
+
     const scopeBannerText =
         obsOnly || manage
             ? null
@@ -2331,28 +2368,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                     ) : null,
                                 )}
                             </select>
-                            {profile && profile.name !== data.active && (
-                                <button
-                                    type="button"
-                                    className="mining-activate-btn"
-                                    disabled={locked}
-                                    onClick={async () => {
-                                        setBusy(true);
-                                        try {
-                                            await invokeIpc('settings.mining.activate', {
-                                                name: profile.name,
-                                            });
-                                            await load(profile.name);
-                                        } catch (e) {
-                                            setError(String(e));
-                                        } finally {
-                                            setBusy(false);
-                                        }
-                                    }}
-                                >
-                                    {t('mining.activate')}
-                                </button>
-                            )}
+                            {activationNotice}
                             {profile?.parent && (
                                 <span className="mining-scope-pill">
                                     {t('mining.gameHint', { base: profile.parent })}
@@ -2401,7 +2417,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                         <label htmlFor="mining-target">{t('mining.editing')}</label>
                         <select
                             id="mining-target"
-                            title={t('mining.active', { name: data.active })}
+                            aria-description={t('mining.active', { name: data.active })}
                             disabled={locked}
                             value={JSON.stringify(data.target)}
                             onChange={(e) => choose(JSON.parse(e.target.value))}
@@ -2434,37 +2450,16 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 data.profiles.length <= 1 || games.some(g => g.parent === profile.name)],
                         ] as const).map(([action, icon, labelKey, unavailable]) => (
                             <button key={action} type="button" className="mining-icon-btn"
-                                aria-label={t(labelKey)} title={t(labelKey)} disabled={locked || unavailable}
+                                aria-label={t(labelKey)} disabled={locked || unavailable}
                                 onClick={() => startProfileAction(action)}>
                                 <MiningIcon name={icon} />
                             </button>
                         ))}
                         <button type="button" disabled={locked} onClick={() => startProfileAction('createScene')}>
-                            {t('mining.newSceneProfile')}
+                            {t('mining.newGame')}
                         </button>
                     </div>
-                    {profile && profile.name !== data.active && (
-                        <button
-                            type="button"
-                            className="mining-activate-btn"
-                            disabled={locked}
-                            onClick={async () => {
-                                setBusy(true);
-                                try {
-                                    await invokeIpc('settings.mining.activate', {
-                                        name: profile.name,
-                                    });
-                                    await load(profile.name);
-                                } catch (e) {
-                                    setError(String(e));
-                                } finally {
-                                    setBusy(false);
-                                }
-                            }}
-                        >
-                            {t('mining.activate')}
-                        </button>
-                    )}
+                    {activationNotice}
                 </header>
             )}
 
@@ -2792,21 +2787,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                         aria-label={sectionTitle}
                         role={tabs.length > 1 && !query && !manage ? 'tabpanel' : undefined}
                     >
-                        {groupMappings && (
-                            <div className="mining-actions">
-                                <button
-                                    type="button"
-                                    disabled={locked || saving}
-                                    onClick={() => {
-                                        void invokeIpc('settings.mining.recommendedAnki').catch((e) =>
-                                            setError(String(e)),
-                                        );
-                                    }}
-                                >
-                                    {t('nativeDialogs.anki.title')}
-                                </button>
-                            </div>
-                        )}
+                        {groupMappings && <div className="mining-actions">{ankiSetupAction}</div>}
                         {query
                             ? renderSearchResults()
                             : manage

@@ -150,6 +150,28 @@
     height: 32px;
 }
 
+.mining-activation-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    flex: 1 1 100%;
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    color: var(--gsm-text-secondary);
+}
+
+.mining-activation-notice span { flex: 1 1 220px; }
+.mining-editor .mining-anki-setup {
+    padding: 5px 10px;
+    font-size: 12px;
+    color: var(--gsm-accent-text);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .mining-editor .mining-activate-btn {
     min-height: 32px;
     padding: 5px 12px;
@@ -157,7 +179,9 @@
     border-color: var(--gsm-accent-border);
     background: var(--gsm-accent-soft);
     color: var(--gsm-accent-text);
-    white-space: nowrap;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .mining-editor .mining-activate-btn:hover:not(:disabled) {
@@ -230,9 +254,8 @@
 }
 
 .mining-nav-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .mining-dirty-dot {

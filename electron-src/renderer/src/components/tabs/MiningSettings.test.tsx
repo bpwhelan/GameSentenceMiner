@@ -132,12 +132,41 @@ const toggleAudio = () =>
     act(async () => document.getElementById('mining-field-audio.enabled')!.click());
 const applyCalls = () => invoke.mock.calls.filter(([channel]) => channel === 'settings.mining.apply');
 
+it('opens Anki setup next to the fields and identifies its active profile when editing another', async () => {
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (channel, input) => {
+        if (channel === 'settings.mining.recommendedAnki') return null;
+        if (channel === 'settings.mining.activate') { active = input.name; return null; }
+        return original(channel, input);
+    });
+    await render();
+    const setup = () => node.querySelector<HTMLButtonElement>('.mining-key-dashboard .mining-anki-setup')!;
+    expect(setup().textContent).toBe('Set up Anki');
+    await act(async () => setup().click());
+    expect(invoke).toHaveBeenCalledWith('settings.mining.recommendedAnki');
+    const select = node.querySelector<HTMLSelectElement>('#mining-target')!;
+    await act(async () => {
+        select.value = '"VN"';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const notice = node.querySelector('.mining-activation-notice')!;
+    expect(notice.textContent).toContain('Editing “VN”');
+    expect(notice.textContent).toContain('GSM is using “Game”');
+    expect(setup().textContent).toBe('Set up Anki for “Game”');
+    expect(invoke).not.toHaveBeenCalledWith('settings.mining.activate', expect.anything());
+    expect(notice.querySelector('button')!.textContent).toBe('Use profile “VN”');
+    await act(async () => notice.querySelector('button')!.click());
+    expect(invoke).toHaveBeenCalledWith('settings.mining.activate', { name: 'VN' });
+    expect(node.querySelector('.mining-activation-notice')).toBeNull();
+    expect(setup().textContent).toBe('Set up Anki');
+});
+
 it('manages the selected profile directly from the Mining header', async () => {
     await render();
     const action = (label: string) => node.querySelector<HTMLButtonElement>(`header [aria-label="${label}"]`)!;
     await act(async () => action('New profile').click());
     expect(node.querySelector('.mining-manage select')).toBeTruthy();
-    await click('New scene profile');
+    await click('New game profile');
     expect(node.querySelector('.mining-manage input[list="mining-scenes"]')).toBeTruthy();
     await act(async () => action('Rename profile').click());
     const name = node.querySelector<HTMLInputElement>('.mining-manage input')!;
@@ -192,7 +221,8 @@ it('keeps an edit addressed to its original game across a live profile switch', 
     await toggleAudio();
     active = 'VN';
     await act(async () => listeners.get('settings.mining.changed')!());
-    expect(node.querySelector('#mining-target')?.getAttribute('title')).toBe('Active in GSM · VN');
+    expect(node.querySelector('#mining-target')?.getAttribute('aria-description')).toBe('Active in GSM · VN');
+    expect(node.querySelector('.mining-activation-notice')?.textContent).toContain('Editing “Game”. GSM is using “VN”.');
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.disabled).toBe(true);
     await advance();
     expect(invoke).toHaveBeenCalledWith(
