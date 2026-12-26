@@ -278,7 +278,8 @@
     "matchingFields": "일치하는 마이닝 설정({count})",
     "openFailed": "설정을 열 수 없습니다. 다시 시도하세요.",
     "overlayPage": "오버레이 설정에서 ‘{page}’ 페이지를 엽니다.",
-    "overlayDescription": "게임 위에 표시되는 텍스트, 단어 검색 방법 및 단축키를 설정합니다."
+    "overlayDescription": "게임 위에 표시되는 텍스트, 단어 검색 방법 및 단축키를 설정합니다.",
+    "ankiSetup": "덱을 선택하고 Lapis, Kiku 또는 Senren 카드를 설정하세요."
   },
   "desktop": {
     "title": "데스크톱 앱 설정",

@@ -113,7 +113,7 @@ it('submits only the new box in Add OCR Area mode', async () => {
 it('waits for the Anki import and copies the verified installed fields', async () => {
     let installations = 0;
     invoke.mockImplementation(async (channel) => {
-        if (channel === 'recommendedAnki.read') return [{ id: 'lapis', name: 'Lapis', gsmFields: [['word', 'Expression']], yomitanFields: [['Expression', '{expression}']] }];
+        if (channel === 'recommendedAnki.read') return { activeProfile: 'Default', reader: 'yomitan', presets: [{ id: 'lapis', name: 'Lapis', gsmFields: [['word', 'Expression']], yomitanFields: [['Expression', '{expression}']] }] };
         if (channel === 'recommendedAnki.install') return ++installations === 1
             ? { importPending: true }
             : { model: 'Lapis', yomitanFields: [['Expression', '{expression}'], ['Custom', '']], yomitanError: 'Overlay unavailable' };
@@ -126,4 +126,134 @@ it('waits for the Anki import and copies the verified installed fields', async (
     expect(container.querySelector('[role="status"]')?.textContent).toContain('GSM settings saved.');
     await click('Copy Yomitan field table');
     expect(invoke).toHaveBeenLastCalledWith('recommendedAnki.copy', 'Expression\t{expression}\nCustom\t');
+});
+
+const setupOptions = (reader = 'yomitan') => ({
+    reader, activeProfile: 'Default', presets: [{ id: 'lapis', name: 'Lapis', gsmFields: [['word', 'Expression']], yomitanFields: [['Expression', '{expression}']] }]
+});
+
+it('selects the requested preset without starting an install', async () => {
+    invoke.mockImplementation(async channel => {
+        if (channel !== 'recommendedAnki.read') return null;
+        const options = setupOptions();
+        return { ...options, initialPreset: 'kiku', presets: [...options.presets, { ...options.presets[0], id: 'kiku', name: 'Kiku' }] };
+    });
+    await render(<RecommendedAnkiSetup />);
+    expect(container.querySelector<HTMLSelectElement>('#anki-preset')?.value).toBe('kiku');
+    expect(invoke).not.toHaveBeenCalledWith('recommendedAnki.install', expect.anything());
+});
+
+it('keeps setup deliberate and makes the selected existing deck clear after success', async () => {
+    invoke.mockImplementation(async channel => {
+        if (channel === 'recommendedAnki.read') return setupOptions('owotan');
+        if (channel === 'recommendedAnki.check') return ['Japanese', 'New Cards'];
+        if (channel === 'recommendedAnki.install') return { model: 'Lapis', profile: 'Mining', yomitanFields: [['Word', '{expression}']] };
+        return null;
+    });
+    await render(<RecommendedAnkiSetup />);
+    expect(invoke).not.toHaveBeenCalledWith('recommendedAnki.install', expect.anything());
+    expect(container.textContent).toContain('Also configure OwOtan in GSM');
+    expect(container.querySelector('details')!.open).toBe(false);
+    expect(container.querySelector('footer')!.textContent).toContain('overwrite mode');
+    await click('Load decks');
+    expect(container.querySelector<HTMLInputElement>('#anki-deck')!.value).toBe('GSM');
+    const select = container.querySelector<HTMLSelectElement>('#anki-decks')!;
+    await act(async () => {
+        select.value = 'Japanese';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(container.querySelector('#anki-deck')).toBeNull();
+    await click('Install and set up');
+    expect(invoke).toHaveBeenCalledWith('recommendedAnki.install', {
+        preset: 'lapis', profile: 'Default', deck: 'Japanese', reader: 'owotan', yomitan: true
+    });
+    expect(container.textContent).toContain('OwOtan will use the “Mining” profile');
+    expect(container.textContent).toContain('Choose + in the dictionary entry');
+    expect(container.textContent).toContain('new card in “Japanese”');
+    expect(container.querySelector('dd:last-child')?.textContent).toBe('Japanese');
+    expect(container.textContent).not.toContain('Apply settings again');
+    expect(document.activeElement?.textContent).toBe('Done');
+    await click('Copy Yomitan field table');
+    expect(container.querySelector('footer')?.textContent).toContain('GSM settings saved');
+    await click('Done');
+    expect(invoke).toHaveBeenLastCalledWith('recommendedAnki.close');
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'recommendedAnki.install')).toHaveLength(1);
+});
+
+it('keeps a custom deck when refreshed, blocks blank names and skips unsupported reader configuration', async () => {
+    let checks = 0;
+    invoke.mockImplementation(async channel => {
+        if (channel === 'recommendedAnki.read') return setupOptions('hachidori');
+        if (channel === 'recommendedAnki.check') {
+            if (!checks++) throw new Error('Anki offline');
+            return ['Default'];
+        }
+        if (channel === 'recommendedAnki.install') return { model: 'Lapis' };
+        return null;
+    });
+    await render(<RecommendedAnkiSetup />);
+    expect(container.querySelector('input[type=checkbox]')).toBeNull();
+    expect(container.textContent).toContain('Hachidori settings stay unchanged');
+    const typeDeck = async (value: string) => {
+        const input = container.querySelector<HTMLInputElement>('#anki-deck')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    };
+    await typeDeck('   ');
+    expect(container.querySelector<HTMLButtonElement>('.anki-primary')?.disabled).toBe(true);
+    await typeDeck(' Games::RPG  ');
+    await click('Load decks');
+    expect(container.textContent).toContain('Anki offline');
+    await click('Load decks');
+    expect(container.querySelector<HTMLInputElement>('#anki-deck')?.value).toBe('Games::RPG');
+    await click('Install and set up');
+    expect(invoke).toHaveBeenCalledWith('recommendedAnki.install', {
+        preset: 'lapis', profile: 'Default', deck: 'Games::RPG', reader: 'hachidori', yomitan: false
+    });
+    expect(container.textContent).toContain('select “Games::RPG” and the Lapis note type');
+    expect(container.textContent).not.toContain('Choose + in the dictionary entry');
+    await click('Change setup');
+    expect(container.querySelector<HTMLInputElement>('#anki-deck')?.value).toBe('Games::RPG');
+    expect(container.querySelector('footer')!.textContent).toContain('overwrite mode');
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'recommendedAnki.install')).toHaveLength(1);
+});
+
+it('recovers a failed options read and requires review when readers change during import', async () => {
+    let attempts = 0;
+    invoke.mockImplementation(async channel => {
+        if (channel === 'recommendedAnki.read') {
+            if (!attempts++) throw new Error('not ready');
+            return setupOptions();
+        }
+        if (channel === 'recommendedAnki.install') return { readerChanged: 'hachidori' };
+        return null;
+    });
+    await render(<RecommendedAnkiSetup />);
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('Couldn’t load');
+    expect(container.querySelector('#anki-preset')).toBeNull();
+    await click('Try again');
+    await click('Install and set up');
+    expect(container.querySelector('input[type=checkbox]')).toBeNull();
+    expect(container.textContent).toContain('Your reader changed to Hachidori');
+    expect(container.textContent).not.toContain('Anki and GSM are ready');
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'recommendedAnki.install')).toHaveLength(1);
+});
+
+it('requires a second review when the active profile changes before an Anki install', async () => {
+    invoke.mockImplementation(async channel => {
+        if (channel === 'recommendedAnki.read') return setupOptions();
+        if (channel === 'recommendedAnki.install') return { profileChanged: 'Current game' };
+        return null;
+    });
+    await render(<RecommendedAnkiSetup />);
+    const warning = () => container.querySelector('.recommended-anki-warning')!.textContent;
+    expect(warning()).toContain('Default');
+    await click('Install and set up');
+    expect(warning()).toContain('Current game');
+    expect(container.querySelector('[role=status]')?.textContent).toContain('Current game');
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'recommendedAnki.install')).toHaveLength(1);
+    await click('Install and set up');
+    expect(invoke).toHaveBeenLastCalledWith('recommendedAnki.install', expect.objectContaining({ profile: 'Current game' }));
 });

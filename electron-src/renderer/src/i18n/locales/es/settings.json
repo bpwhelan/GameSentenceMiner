@@ -278,7 +278,8 @@
     "matchingFields": "Ajustes de minería coincidentes ({count})",
     "openFailed": "No se pudieron abrir estos ajustes. Vuelve a intentarlo.",
     "overlayPage": "Abre «{page}» en los ajustes de la superposición.",
-    "overlayDescription": "Configura cómo se muestra el texto sobre el juego, cómo consultar palabras y qué atajos usar."
+    "overlayDescription": "Configura cómo se muestra el texto sobre el juego, cómo consultar palabras y qué atajos usar.",
+    "ankiSetup": "Elige un mazo y configura tarjetas Lapis, Kiku o Senren."
   },
   "desktop": {
     "title": "Ajustes de la aplicación de escritorio",

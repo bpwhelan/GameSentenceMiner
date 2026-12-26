@@ -11,6 +11,7 @@ import {
 type Shortcut =
   | { type: "tab"; tab: TabId }
   | { type: "setup" }
+  | { type: "anki-setup"; preset?: string }
   | { type: "fields"; query: string }
   | { type: "control"; view: "general" | "layout" | "resources" | "updates" | "backups"; focusId: string };
 
@@ -44,6 +45,7 @@ const tools = {
   console: { descriptionKey: "app.tools.console", keywords: ["logs", "log", "errors", "debug", "console", "troubleshooting"] },
 };
 
+const ankiPresets = ["lapis", "kiku", "senren"];
 const quickLinkIds = ["gsm-key-settings", "gsm-anki", "gsm-audio", "gsm-screenshot", "overlay-display-hotkeys", "overlay-gamepad"];
 
 function shortcut(id: string, label: string, shortDescription: string, keywords: string[], target: Shortcut): DirectoryEntry {
@@ -95,6 +97,10 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
     }
 
     if (nativeEditor) {
+      directory.push(shortcut("anki-setup", t("nativeDialogs.anki.title"), t("settings.hub.ankiSetup"),
+        ["anki", "anki setup", "set up anki", "flashcards", "anki deck", "card type", "note type", ...ankiPresets,
+          t("onboarding.setUpAnki"), t("nativeDialogs.anki.cardType"), t("nativeDialogs.anki.deck")],
+        { type: "anki-setup" }));
       directory.push({
         id: "overlay", owner: "overlay", label: t("settings.hub.openOverlaySettings"),
         shortDescription: t("settings.hub.overlayDescription"), keywords: ["overlay", "overlay settings", t("home.overlay.title")],
@@ -167,6 +173,18 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       // Exact tool and control names take precedence over a match in a field's help.
       const exactTitle = filtered.some(entry => normalizeSettingsCatalogQuery(entry.label) === normalized);
       filtered.splice(directLabel && !exactTitle ? 0 : 1, 0, fieldMatch);
+    }
+    const preset = ankiPresets.find(id => normalized.split(" ").includes(id));
+    if (preset && nativeEditor) {
+      const index = filtered.findIndex(entry => entry.id === "anki-setup");
+      if (index !== -1) {
+        const [assistant] = filtered.splice(index, 1);
+        // "Kiku" is also a keyword for field grouping. Preserve that link,
+        // but lead with setup when the user searched for the card type itself.
+        filtered.splice(preset === normalized ? 0 : index, 0, {
+          ...assistant, shortcut: { type: "anki-setup", preset },
+        });
+      }
     }
     return filtered.map(entry => linkOverlayPage(entry, query));
   }, [entries, fields, query, t, linkOverlayPage]);

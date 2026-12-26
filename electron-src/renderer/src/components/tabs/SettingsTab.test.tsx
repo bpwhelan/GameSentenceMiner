@@ -157,6 +157,27 @@ describe("SettingsTab data folder controls", () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
+  it("opens the Anki assistant by task or preset name and preserves search when the dialog closes", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
+    const navigate = vi.fn();
+    await act(async () => root.render(<I18nProvider>
+      <SettingsTab active requestedView={{ view: "search", nonce: 1, returnTab: "ocr" }} onNavigateTab={navigate} />
+    </I18nProvider>));
+    for (const query of ["Anki setup", "Lapis", "Kiku", "Senren"]) {
+      const input = await findSettings(query);
+      expect(container.querySelector(".settings-directory-item strong")?.textContent).toBe("Set up recommended Anki cards");
+      await pressSearchKey("Enter");
+      if (query === "Anki setup") expect(invokeMock).toHaveBeenCalledWith("settings.mining.recommendedAnki");
+      else expect(invokeMock).toHaveBeenCalledWith("settings.mining.recommendedAnki", { preset: query.toLowerCase() });
+      if (query === "Kiku") expect(container.querySelector("#settings-directory-results")?.textContent).toContain("Anki field grouping");
+      expect(input.value).toBe(query);
+    }
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.mining.recommendedAnki")).toHaveLength(4);
+    await pressSearchKey("Escape");
+    await pressSearchKey("Escape");
+    expect(navigate).toHaveBeenCalledWith("ocr");
+  });
+
   it("finds mining fields using metadata only and opens the same filtered fields", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
     const fallback = invokeMock.getMockImplementation()!;

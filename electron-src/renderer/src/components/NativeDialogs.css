@@ -17,42 +17,148 @@
 .native-dialog input[type="checkbox"] { margin: 0; }
 
 .recommended-anki {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
-    gap: 7px;
-    padding: 10px;
-    box-sizing: border-box;
-}
-.recommended-anki-form {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    align-items: center;
-    gap: 5px 8px;
+    grid-template-rows: minmax(0, 1fr) auto;
+    color: var(--gsm-text-primary);
+    background: var(--gsm-surface-0);
+    line-height: 1.5;
+    overflow: hidden;
 }
-.recommended-anki-deck, .recommended-anki-check { display: flex; align-items: center; gap: 6px; }
-.recommended-anki-form select, .recommended-anki-deck input {
-    width: 100%;
+
+.recommended-anki-content {
     min-width: 0;
-    padding: 4px 6px;
-    color: inherit;
-    background: var(--color-base-200);
-    border: 1px solid var(--color-base-300);
-    border-radius: 3px;
+    overflow: auto;
+    padding: 20px 24px;
+    scrollbar-gutter: stable;
 }
-.recommended-anki-deck button { flex-shrink: 0; }
-.recommended-anki .native-dialog-link {
+
+.recommended-anki h1 {
+    margin: 0 0 8px;
+    font-size: 21px;
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.recommended-anki-content p {
+    color: var(--gsm-text-secondary);
+    text-wrap: pretty;
+}
+
+.recommended-anki button,
+.recommended-anki :is(input[type="text"], select) {
+    color: var(--gsm-text-primary);
+    background: var(--gsm-surface-1);
+    border: 1px solid var(--gsm-border-default);
+    border-radius: 6px;
+    padding: 6px 10px;
+    min-height: 32px;
+    font: inherit;
+    line-height: 1.4;
+}
+
+.recommended-anki :is(button, summary, .recommended-anki-check) {
+    cursor: pointer;
+}
+
+.recommended-anki button:hover:not(:disabled) { background: var(--gsm-surface-hover); }
+.recommended-anki button:disabled { opacity: .62; cursor: default; }
+.recommended-anki :is(button, summary, select, input):focus-visible {
+    outline: 2px solid var(--gsm-accent-text);
+    outline-offset: 2px;
+}
+
+.recommended-anki .anki-primary,
+.recommended-anki .anki-primary:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--gsm-accent);
+    color: var(--color-primary-content);
+    font-weight: 600;
+}
+.recommended-anki .anki-primary:hover:not(:disabled) { background: var(--gsm-accent-hover); }
+.recommended-anki-form, .recommended-anki-result {
+    display: grid;
+    grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 14px;
+    margin: 20px 0;
+}
+
+.recommended-anki-form label, .recommended-anki-result dt { font-weight: 600; }
+.recommended-anki-result dd { margin: 0; overflow-wrap: anywhere; }
+.recommended-anki-next {
+    padding: 14px;
+    display: grid;
+    gap: 6px;
+    background: var(--gsm-surface-1);
+    border: 1px solid var(--gsm-border-subtle);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+.recommended-anki-next h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.recommended-anki-description {
+    grid-column: 2;
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+.recommended-anki-deck, .recommended-anki-check, .recommended-anki-load {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.recommended-anki-deck :is(input, select) { flex: 1 1 140px; }
+.recommended-anki-form :is(select, input) { width: 100%; min-width: 0; }
+.recommended-anki-check { flex-wrap: nowrap; }
+.recommended-anki-check input { flex: none; accent-color: var(--gsm-accent); }
+.recommended-anki .native-dialog-link,
+.recommended-anki .native-dialog-link:hover:not(:disabled) {
+    color: var(--gsm-accent-text);
+    background: none;
+    border: none;
     padding: 0;
-    color: var(--color-primary);
-    background: transparent;
-    border: 0;
+    min-height: 0;
     text-decoration: underline;
+    text-underline-offset: 2px;
 }
-.recommended-anki-tabs { display: flex; margin-bottom: -7px; gap: 2px; }
-.recommended-anki-tabs [aria-selected="true"] { background: var(--color-base-300); }
-.recommended-anki-table { flex: 1 0 125px; overflow: auto; border: 1px solid var(--color-base-300); }
-.recommended-anki-table table { width: 100%; border-collapse: collapse; }
-.recommended-anki-table th { position: sticky; top: 0; background: var(--color-base-200); }
-.recommended-anki-table th:first-child { width: 1%; white-space: nowrap; }
-.recommended-anki-table :is(th, td) { padding: 4px 8px; text-align: left; border: 1px solid var(--color-base-300); }
-.recommended-anki footer { display: flex; justify-content: end; gap: 7px; }
+
+.recommended-anki-fields {
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--gsm-border-subtle);
+    overflow-wrap: anywhere;
+}
+.recommended-anki-fields summary { font-weight: 600; }
+.recommended-anki-fields > :not(summary) { margin-top: 10px; }
+.recommended-anki-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.recommended-anki-tabs button[aria-pressed="true"] {
+    background: var(--gsm-accent-soft);
+    color: var(--gsm-accent-text);
+    border-color: var(--gsm-accent-border);
+}
+.recommended-anki-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.recommended-anki-table th { background: var(--gsm-surface-1); }
+.recommended-anki-table th:first-child { width: 42%; }
+.recommended-anki-table :is(th, td) { padding: 5px 10px; text-align: left; border: 1px solid var(--gsm-border-default); }
+
+.recommended-anki footer {
+    display: grid;
+    gap: 10px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--gsm-border-default);
+    background: var(--gsm-surface-1);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.recommended-anki-warning { color: var(--gsm-text-secondary); font-size: 12px; max-height: 20dvh; overflow: auto; }
+.recommended-anki-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.recommended-anki-status { max-height: 19dvh; overflow: auto; }
+.recommended-anki-load, .recommended-anki-status:is(.is-error, .is-yomitanError, .is-profileChanged, .is-readerChanged) { color: var(--gsm-danger-text); }
+.recommended-anki-status:is(.is-saved, .is-connected, .is-complete) { color: var(--gsm-success-text); }
+
+@media (max-height: 550px), (max-width: 550px) {
+    .recommended-anki-content { padding: 12px 16px; }
+    .recommended-anki footer { padding: 10px 16px; gap: 6px; }
+    .recommended-anki-form, .recommended-anki-result { margin: 12px 0; gap: 4px 10px; }
+    .recommended-anki-fields { margin-top: 12px; padding-top: 8px; }
+    .recommended-anki-content p { font-size: 12px; }
+}

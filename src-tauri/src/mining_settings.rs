@@ -43,7 +43,7 @@ pub async fn invoke(
         return Ok(app.state::<Navigation>().0.lock().unwrap().take().unwrap_or(Value::Null));
     }
     if channel == "settings.mining.recommendedAnki" {
-        return crate::recommended_anki::open(app).await;
+        return crate::recommended_anki::open_for_preset(app, request["preset"].as_str()).await;
     }
     if channel == "settings.mining.pickPath" {
         let directory = request["directory"].as_bool().unwrap_or(false);

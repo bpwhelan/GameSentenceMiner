@@ -1043,8 +1043,17 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const openCatalogEntry = async (entry: DirectoryEntry) => {
     setHubMessage(null);
     setSelectedResult(null);
-    exitSearch.current = null;
     const target = entry.shortcut;
+    if (target?.type === "anki-setup") {
+      try {
+        if (target.preset) await invokeIpc("settings.mining.recommendedAnki", { preset: target.preset });
+        else await invokeIpc("settings.mining.recommendedAnki");
+      } catch {
+        setHubMessage(t("settings.hub.openFailed"));
+      }
+      return;
+    }
+    exitSearch.current = null;
     if (target?.type === "tab" || target?.type === "setup") {
       setSettingsSearchQuery("");
       if (target.type === "tab") onNavigateTab?.(target.tab);
@@ -2130,7 +2139,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                   {results.map((entry, index) => {
                     const location = entry.shortcut?.type === "tab" || entry.shortcut?.type === "setup" ? "app.tools.title"
                       : entry.owner === "overlay" ? "settings.catalog.locationOverlay"
-                      : entry.shortcut?.type === "fields" || (nativeEditor && entry.openAction.type === "open-gsm-settings")
+                      : entry.shortcut?.type === "fields" || entry.shortcut?.type === "anki-setup" || (nativeEditor && entry.openAction.type === "open-gsm-settings")
                         ? "mining.title" : entry.owner === "python" ? "settings.catalog.locationPython" : "settings.workspace.desktopCategory";
                     return (
                       <div key={entry.id} role="presentation" className="settings-directory-item">

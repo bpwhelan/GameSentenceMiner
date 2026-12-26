@@ -278,7 +278,8 @@
     "matchingFields": "匹配的挖词设置（{count}）",
     "openFailed": "无法打开这些设置，请重试。",
     "overlayPage": "在悬浮层设置中打开“{page}”。",
-    "overlayDescription": "调整游戏上方的文字显示、查词方式和快捷键。"
+    "overlayDescription": "调整游戏上方的文字显示、查词方式和快捷键。",
+    "ankiSetup": "选择牌组并设置 Lapis、Kiku 或 Senren 卡片。"
   },
   "desktop": {
     "title": "桌面应用设置",

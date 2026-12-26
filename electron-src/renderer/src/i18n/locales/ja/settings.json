@@ -278,7 +278,8 @@
     "matchingFields": "一致するマイニング設定 ({count})",
     "openFailed": "設定を開けませんでした。もう一度お試しください。",
     "overlayPage": "オーバーレイ設定の「{page}」を開きます。",
-    "overlayDescription": "ゲーム上のテキスト表示、単語の検索方法、ショートカットを設定します。"
+    "overlayDescription": "ゲーム上のテキスト表示、単語の検索方法、ショートカットを設定します。",
+    "ankiSetup": "デッキを選び、Lapis、Kiku、Senren のカードを設定します。"
   },
   "desktop": {
     "title": "デスクトップアプリ設定",

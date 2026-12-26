@@ -278,7 +278,8 @@
     "matchingFields": "Matching mining settings ({count})",
     "openFailed": "Couldn’t open these settings. Try again.",
     "overlayPage": "Opens “{page}” in Overlay Settings.",
-    "overlayDescription": "Adjust how text appears over your game, how you look up words and which shortcuts to use."
+    "overlayDescription": "Adjust how text appears over your game, how you look up words and which shortcuts to use.",
+    "ankiSetup": "Choose a deck and set up Lapis, Kiku or Senren cards."
   },
   "desktop": {
     "title": "Desktop App Settings",

@@ -439,7 +439,7 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene?: strin
     }
   };
   const assigned = profiles?.profiles.find(name => scene && profiles.profileScenes[name]?.includes(scene));
-  const profileLabel = t("home.obs.profileLabel").replace(/[:：]\s*$/, "");
+  const profileLabel = t("home.obs.profileLabel");
   return (
     <div className="home-profile-picker">
       <div className="home-profile-picker__header">
