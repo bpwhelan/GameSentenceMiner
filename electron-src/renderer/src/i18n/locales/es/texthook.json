@@ -94,19 +94,7 @@
     "label": "Motor de hooking:",
     "luna": "Luna Hook",
     "textractor": "Textractor",
-    "agent": "Agent",
-    "mages": "Hook de juego integrado (Experimental)"
-  },
-  "mages": {
-    "title": "Hook de juego integrado",
-    "experimentalBadge": "Experimental",
-    "availability": "Este hook experimental solo funciona con los juegos y motores indicados abajo. Otros juegos, ediciones, tiendas y compilaciones de ejecutables aún no son compatibles.",
-    "support": {
-      "title": "Compatibles actualmente"
-    },
-    "description": "Para un objetivo compatible, GSM se adjunta directamente al juego y captura el texto y las posiciones de los glifos sin OCR ni un script externo de Agent.",
-    "advance": "Avanzar texto",
-    "advanceFailed": "No se pudo avanzar el texto del juego."
+    "agent": "Agent"
   },
   "agent": {
     "title": "Script de Agent",

@@ -8,7 +8,7 @@ import {
   DEBUG_LOG_HISTORY_LIMIT as MAX_LOG_LINES,
   DEBUG_TEXT_HISTORY_LIMIT as MAX_TEXT_LINES,
 } from "../../lib/debugHistory";
-import { useLocale, useTranslation } from "../../i18n";
+import { useTranslation } from "../../i18n";
 import { AgentScriptSearchDialog } from "../AgentScriptSearchDialog";
 import {
   HookFinderStatus, HookMatchDetails, HookNoiseToggle, HookQualityLabel, selectTextHook, useHookFinder, useRankedHookList,
@@ -20,7 +20,9 @@ import {
   type AgentScriptCandidate,
 } from "../../../../shared/agent_scripts";
 
-type TextHookEngine = "luna" | "textractor" | "agent" | "mages";
+type TextHookEngine = "luna" | "textractor" | "agent";
+// Older saved profiles can name an engine that is no longer available.
+type StoredEngine = TextHookEngine | "mages";
 
 interface ListAgentScriptsResponse {
   status?: string;
@@ -43,20 +45,9 @@ interface HookEntry {
   samples: string[];
 }
 
-/**
- * A support package from the built-in engine-hook catalog. An entry is a single
- * game build or a whole engine, depending on what the package identifies its
- * target by; `details` is the package's own locale map.
- */
-interface BuiltInHookTarget {
-  id: string;
-  name: string;
-  details: Record<string, string>;
-}
-
 interface RuntimeStatusRunning {
   running: true;
-  engine: TextHookEngine;
+  engine: StoredEngine;
   arch: "x86" | "x64";
   pid: number;
   exeName: string;
@@ -96,7 +87,7 @@ interface ActiveCapture {
 interface SavedProfile {
   sceneId?: string;
   exeName: string;
-  engine: TextHookEngine;
+  engine: StoredEngine;
   autoHook: boolean;
   flushDelayMs?: number;
   adaptiveFlushDelay?: boolean;
@@ -245,7 +236,6 @@ interface TextHookTabProps {
 
 export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTabProps) {
   const t = useTranslation();
-  const [locale] = useLocale();
   const [workspaceView, setWorkspaceView] = useState<HookWorkspaceView>("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus>({ running: false });
@@ -255,7 +245,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const [showLikelyNoise, setShowLikelyNoise] = useState(false);
   const [selectedHookId, setSelectedHookId] = useState<string | null>(null);
   const [engine, setEngine] = useState<TextHookEngine>("luna");
-  const [builtInHookTargets, setBuiltInHookTargets] = useState<BuiltInHookTarget[]>([]);
   const [autoHook, setAutoHook] = useState(true);
   const [flushDelayMs, setFlushDelayMs] = useState(DEFAULT_FLUSH_DELAY_MS);
   const [adaptiveFlushDelay, setAdaptiveFlushDelay] = useState(true);
@@ -488,24 +477,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     if (active) void refreshEngineStatus();
   }, [active, refreshEngineStatus]);
 
-  // The supported-target list is the on-disk support catalog, so it is read from
-  // the main process rather than duplicated in the renderer.
-  useEffect(() => {
-    if (!active || engine !== "mages") return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const targets = await invokeIpc<BuiltInHookTarget[]>("texthook.builtInHookTargets");
-        if (!cancelled && Array.isArray(targets)) setBuiltInHookTargets(targets);
-      } catch {
-        if (!cancelled) setBuiltInHookTargets([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [active, engine]);
-
   // IPC subscriptions.
   useEffect(() => {
     const offStatus = onIpc("texthook.status", (_e, payload: any) => {
@@ -676,18 +647,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
       setBusy(false);
     }
   }, [refreshHooks, refreshStatus, showNotice, t]);
-
-  const advanceText = useCallback(async () => {
-    setBusy(true);
-    try {
-      const result = await invokeIpc<{ success: boolean; error?: string }>("texthook.advance");
-      if (!result?.success) {
-        showNotice(result?.error ?? t("texthook.mages.advanceFailed"), "error");
-      }
-    } finally {
-      setBusy(false);
-    }
-  }, [showNotice, t]);
 
   const selectHook = useCallback(
     async (hookId: string, selection?: HookFinderSelection) => {
@@ -1146,16 +1105,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
               ) : null}
               {status.running ? (
                 <>
-                  {status.engine === "mages" ? (
-                    <button
-                      type="button"
-                      className="th-primary"
-                      disabled={busy}
-                      onClick={() => void advanceText()}
-                    >
-                      {t("texthook.mages.advance")}
-                    </button>
-                  ) : null}
                   <button
                     type="button"
                     className="danger"
@@ -1318,43 +1267,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                           {t("texthook.agent.runDetachedHint")}
                         </span>
                       </div>
-                    </div>
-                  ) : null}
-
-                  {engine === "mages" ? (
-                    <div
-                      className="texthook-subsection texthook-mages-notice"
-                      role="note"
-                      aria-labelledby="texthook-mages-title"
-                    >
-                      <div className="texthook-mages-heading">
-                        <div
-                          id="texthook-mages-title"
-                          className="texthook-subsection-label"
-                        >
-                          {t("texthook.mages.title")}
-                        </div>
-                        <span className="texthook-mages-badge">
-                          {t("texthook.mages.experimentalBadge")}
-                        </span>
-                      </div>
-                      <p className="texthook-mages-availability">
-                        {t("texthook.mages.availability")}
-                      </p>
-                      <div className="texthook-supported-games">
-                        <div className="texthook-supported-games__label">
-                          {t("texthook.mages.support.title")}
-                        </div>
-                        <ul>
-                          {builtInHookTargets.map((target) => (
-                            <li key={target.id}>
-                              <strong>{target.name}</strong>
-                              <span>{target.details[locale] ?? target.details.en ?? ""}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                      <p className="texthook-card-hint">{t("texthook.mages.description")}</p>
                     </div>
                   ) : null}
                 </div>

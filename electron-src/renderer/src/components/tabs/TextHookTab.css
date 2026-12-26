@@ -825,51 +825,6 @@
 .texthook-desk .texthook-agent-detached .texthook-card-hint {
   margin: 0 0 0 25px;
 }
-.texthook-desk .texthook-mages-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.texthook-desk .texthook-mages-heading .texthook-subsection-label {
-  margin: 0;
-}
-.texthook-desk .texthook-mages-badge {
-  border: 1px solid var(--gsm-warning-border);
-  border-radius: 4px;
-  padding: 2px 7px;
-  color: var(--gsm-warning-text);
-  font-size: 10px;
-}
-.texthook-desk .texthook-mages-availability {
-  color: var(--gsm-warning-text);
-  font-size: 12px;
-  line-height: 1.8;
-}
-.texthook-desk .texthook-supported-games {
-  margin-top: 24px;
-}
-.texthook-desk .texthook-supported-games__label {
-  color: var(--gsm-text-muted);
-  font-size: 11px;
-}
-.texthook-desk .texthook-supported-games ul {
-  list-style: none;
-  padding: 0;
-  margin: 12px 0 20px;
-}
-.texthook-desk .texthook-supported-games li {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--gsm-border-subtle);
-  font-size: 12px;
-}
-.texthook-desk .texthook-supported-games li span {
-  color: var(--gsm-text-muted);
-}
 .texthook-desk .texthook-options-body .form-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

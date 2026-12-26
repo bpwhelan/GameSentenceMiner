@@ -94,19 +94,7 @@
     "label": "挂接引擎：",
     "luna": "Luna Hook",
     "textractor": "Textractor",
-    "agent": "Agent",
-    "mages": "内置游戏钩子（实验性）"
-  },
-  "mages": {
-    "title": "内置游戏钩子",
-    "experimentalBadge": "实验性",
-    "availability": "此实验性钩子仅支持下方列出的游戏和引擎。暂不支持其他游戏、版本、平台商店或可执行文件构建。",
-    "support": {
-      "title": "当前支持"
-    },
-    "description": "对于受支持的目标，GSM 会直接附加到游戏进程，无需 OCR 或外部 Agent 脚本即可捕获文本和字形位置。",
-    "advance": "推进文本",
-    "advanceFailed": "无法推进游戏文本。"
+    "agent": "Agent"
   },
   "agent": {
     "title": "Agent 脚本",

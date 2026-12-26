@@ -94,19 +94,7 @@
     "label": "훅킹 엔진:",
     "luna": "Luna Hook",
     "textractor": "Textractor",
-    "agent": "Agent",
-    "mages": "내장 게임 훅 (실험적)"
-  },
-  "mages": {
-    "title": "내장 게임 훅",
-    "experimentalBadge": "실험적",
-    "availability": "이 실험적 훅은 아래 목록에 있는 게임 및 엔진에서만 작동합니다. 다른 게임, 에디션, 스토어 버전 및 실행 파일 빌드는 아직 지원되지 않습니다.",
-    "support": {
-      "title": "현재 지원 대상"
-    },
-    "description": "지원되는 대상의 경우 GSM이 게임에 직접 연결되어 OCR이나 외부 Agent 스크립트 없이 텍스트와 글리프 위치를 캡처합니다.",
-    "advance": "텍스트 넘기기",
-    "advanceFailed": "게임 텍스트를 넘기지 못했습니다."
+    "agent": "Agent"
   },
   "agent": {
     "title": "Agent 스크립트",
