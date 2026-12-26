@@ -246,7 +246,7 @@
     "behavior": "起動と動作",
     "moreSettings": "GSMとオーバーレイの設定",
     "autoSave": "デスクトップ設定は自動保存されます。",
-    "searchPlaceholder": "すべての設定を検索…",
+    "searchPlaceholder": "設定やツールを検索…",
     "searchResults": "検索結果",
     "clearSearch": "検索をクリア",
     "openSection": "設定を開く",
@@ -260,24 +260,27 @@
     "loadError": "デスクトップ設定を読み込めませんでした。編集するにはもう一度お試しください。",
     "saveError": "デスクトップ設定の変更が保存されていません。GSM を閉じる前にもう一度お試しください。",
     "saving": "変更を保存中…",
-    "retry": "再試行"
+    "retry": "再試行",
+    "appearanceAndStartup": "外観と起動"
   },
   "hub": {
     "findSetting": "設定を探す",
     "findDescription": "変更したい内容を検索すると、GSMが適切な設定画面を開きます。",
     "openGSMSettings": "GSMのメイン設定を開く",
     "openOverlaySettings": "オーバーレイ設定を開く",
-    "searchLabel": "設定を検索:",
+    "searchLabel": "設定とツールを検索",
     "searchPlaceholder": "例: Ankiフィールド、OBSパスワード、OCRエリア、ふりがなホットキー、JPDB",
     "searchHint": "日常的な言葉、機能名、ホットキー、ポート、フィールド名、ツール名で検索してみてください。",
     "resultCount": "{count} 件の結果",
     "resultCountPlural": "{count} 件の結果",
-    "noResults": "一致する設定が見つかりません。anki、hotkey、overlay、OBS、audioなどの広い単語で試してください。",
-    "overlayNotAvailable": "オーバーレイ設定を自動的に開けませんでした。まずオーバーレイを起動/接続するか、トレイアイコンを使用してください。"
+    "noResults": "一致する項目がありません。「Anki」「OCR」「音声」などの短い言葉でお試しください。",
+    "overlayNotAvailable": "オーバーレイ設定を自動的に開けませんでした。まずオーバーレイを起動/接続するか、トレイアイコンを使用してください。",
+    "matchingFields": "一致するマイニング設定 ({count})",
+    "openFailed": "設定を開けませんでした。もう一度お試しください。"
   },
   "desktop": {
     "title": "デスクトップアプリ設定",
-    "iconStyle": "アイコンスタイル:",
+    "iconStyle": "アプリアイコン",
     "iconDefault": "デフォルト",
     "iconAnimeGirl": "アニメガール",
     "iconJacked": "マッチョ",
@@ -289,7 +292,7 @@
     "iconMetalSlimeTray": "メタルスライム（トレイアイコンも）",
     "iconRandom": "ランダム",
     "iconRandomTray": "ランダム（トレイアイコンも）",
-    "theme": "テーマ:",
+    "theme": "テーマ",
     "showTitlebarThemeButton": "タイトルバーにクイックテーマ切替ボタンを表示",
     "showTitlebarThemeButtonHelp": "タイトルバーのボタンをクリックすると次のテーマに、Shift キーを押しながらクリックすると前のテーマに切り替わります。右クリックすると、すべてのテーマから選べます。",
     "disableSeasonalEffects": "季節の演出を無効にする",
@@ -305,20 +308,20 @@
     "themeSolarizedDark": "Solarized ダーク",
     "themeSolarizedLight": "Solarized ライト",
     "themeHighContrast": "ハイコントラスト",
-    "language": "言語:",
+    "language": "表示言語",
     "startMinimized": "GSM を最小化して起動",
     "quitOnWindowClose": "ウィンドウを閉じたときにGSMを終了:",
-    "windowCloseAction": "ウィンドウを閉じるときの動作:",
+    "windowCloseAction": "ウィンドウを閉じたとき",
     "windowCloseActionAsk": "毎回確認する",
     "windowCloseActionTray": "システムトレイに最小化",
     "windowCloseActionQuit": "GSM を終了",
-    "textCaptureWizard": "キャプチャ設定後にテキストキャプチャウィザードを表示:"
+    "textCaptureWizard": "ゲームの追加時にテキスト取り込みガイドを表示する"
   },
   "visibility": {
     "title": "ナビゲーション",
     "visibleTabs": "タブバーに固定",
-    "statsTarget": "統計ターゲット:",
-    "statsView": "統計のデフォルト表示:"
+    "statsTarget": "統計の開始ページ",
+    "statsView": "統計の表示形式"
   },
   "updates": {
     "title": "アップデート",
@@ -467,7 +470,7 @@
     },
     "desktopTabs": {
       "label": "デスクトップタブと統計",
-      "description": "音声認識を含むデスクトップタブの表示/非表示とデフォルトの統計ページを選択します。"
+      "description": "タブに固定するツールと、統計で最初に表示するページを選択します。"
     },
     "desktopUpdates": {
       "label": "アップデートとベータリリース",

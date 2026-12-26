@@ -33,7 +33,7 @@
   "confirmDelete": "移除 {name} 的设置？",
   "migration": "共享连接配置已从 {name} 迁移。您之前的值保存在 GSM 数据文件夹中的 {file} 内。",
   "section": "分类",
-  "find": "搜索设置",
+  "find": "筛选挖词设置",
   "discard": "放弃",
   "noMatches": "当前范围内没有匹配的设置。",
   "overridden": "游戏覆盖",

@@ -246,7 +246,7 @@
     "behavior": "Inicio y comportamiento",
     "moreSettings": "Ajustes de GSM y del overlay",
     "autoSave": "Las preferencias de escritorio se guardan automáticamente.",
-    "searchPlaceholder": "Buscar en todos los ajustes…",
+    "searchPlaceholder": "Buscar ajustes y herramientas…",
     "searchResults": "Resultados de búsqueda",
     "clearSearch": "Borrar búsqueda",
     "openSection": "Abrir sección",
@@ -260,24 +260,27 @@
     "loadError": "No se pudieron cargar las preferencias de escritorio. Vuelve a intentarlo para editarlas.",
     "saveError": "Hay cambios de escritorio sin guardar. Vuelve a intentarlo antes de cerrar GSM.",
     "saving": "Guardando cambios…",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "appearanceAndStartup": "Apariencia e inicio"
   },
   "hub": {
     "findSetting": "Buscar ajuste",
     "findDescription": "Busca lo que quieres cambiar y GSM abrirá la pantalla de ajustes correcta.",
     "openGSMSettings": "Abrir ajustes principales de GSM",
     "openOverlaySettings": "Abrir ajustes de superposición",
-    "searchLabel": "Buscar ajuste:",
+    "searchLabel": "Buscar ajustes y herramientas",
     "searchPlaceholder": "Prueba: campos anki, contraseña OBS, área OCR, atajo furigana, JPDB",
     "searchHint": "Prueba palabras comunes, nombres de funciones, atajos, puertos, nombres de campos o herramientas.",
     "resultCount": "{count} resultado",
     "resultCountPlural": "{count} resultados",
-    "noResults": "No se encontraron ajustes coincidentes. Prueba palabras más amplias como anki, atajo, superposición, OBS o audio.",
-    "overlayNotAvailable": "No se pudieron abrir automáticamente los ajustes de superposición. Primero inicia/conecta la superposición, o usa su icono en la bandeja."
+    "noResults": "Sin coincidencias. Prueba con algo más corto, como «Anki», «OCR» o «audio».",
+    "overlayNotAvailable": "No se pudieron abrir automáticamente los ajustes de superposición. Primero inicia/conecta la superposición, o usa su icono en la bandeja.",
+    "matchingFields": "Ajustes de minería coincidentes ({count})",
+    "openFailed": "No se pudieron abrir estos ajustes. Vuelve a intentarlo."
   },
   "desktop": {
     "title": "Ajustes de la aplicación de escritorio",
-    "iconStyle": "Estilo de icono:",
+    "iconStyle": "Icono de la aplicación",
     "iconDefault": "Predeterminado",
     "iconAnimeGirl": "Chica anime",
     "iconJacked": "Musculoso",
@@ -289,7 +292,7 @@
     "iconMetalSlimeTray": "Limo metálico (icono de bandeja también)",
     "iconRandom": "Aleatorio",
     "iconRandomTray": "Aleatorio (icono de bandeja también)",
-    "theme": "Tema:",
+    "theme": "Tema",
     "showTitlebarThemeButton": "Mostrar botón rápido de tema en la barra de título",
     "showTitlebarThemeButtonHelp": "Haz clic en el botón de la barra de título para pasar al tema siguiente, Mayús + clic para volver al anterior o clic derecho para elegir entre todos los temas.",
     "disableSeasonalEffects": "Desactivar efectos de temporada",
@@ -305,20 +308,20 @@
     "themeSolarizedDark": "Solarized Dark",
     "themeSolarizedLight": "Solarized Light",
     "themeHighContrast": "Alto contraste",
-    "language": "Idioma de visualización (IA):",
+    "language": "Idioma de la aplicación",
     "startMinimized": "Iniciar GSM minimizado",
     "quitOnWindowClose": "Salir de GSM al cerrar la ventana:",
-    "windowCloseAction": "Al cerrar la ventana:",
+    "windowCloseAction": "Al cerrar la ventana",
     "windowCloseActionAsk": "Preguntar siempre",
     "windowCloseActionTray": "Minimizar a la bandeja del sistema",
     "windowCloseActionQuit": "Salir de GSM",
-    "textCaptureWizard": "Mostrar el asistente de captura de texto tras configurar la captura:"
+    "textCaptureWizard": "Mostrar la guía de captura de texto al añadir un juego"
   },
   "visibility": {
     "title": "Navegación",
     "visibleTabs": "Fijar en la barra de pestañas",
-    "statsTarget": "Objetivo de estadísticas:",
-    "statsView": "Vista de estadísticas predeterminada:"
+    "statsTarget": "Página inicial de estadísticas",
+    "statsView": "Vista de estadísticas"
   },
   "updates": {
     "title": "Actualizaciones",
@@ -467,7 +470,7 @@
     },
     "desktopTabs": {
       "label": "Pestañas de escritorio y estadísticas",
-      "description": "Mostrar u ocultar pestañas y elegir la página de estadísticas predeterminada."
+      "description": "Elige qué herramientas fijar y qué página se abre primero en Estadísticas."
     },
     "desktopUpdates": {
       "label": "Actualizaciones y versiones beta",

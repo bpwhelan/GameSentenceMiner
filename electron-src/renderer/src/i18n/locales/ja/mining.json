@@ -33,7 +33,7 @@
   "confirmDelete": "「{name}」の設定を削除しますか？",
   "migration": "共有接続設定には「{name}」の値を使用しました。以前の値は GSM データフォルダーの {file} に保存されています。",
   "section": "カテゴリ",
-  "find": "設定を検索",
+  "find": "マイニング設定を絞り込む",
   "discard": "変更を破棄",
   "noMatches": "この範囲に一致する設定はありません。",
   "overridden": "ゲーム専用",

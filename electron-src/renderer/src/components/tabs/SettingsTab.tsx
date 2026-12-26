@@ -1,23 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { useDesktopPreferences } from "./useDesktopPreferences";
-import { DEFAULT_VISIBLE_TABS, DESKTOP_TABS, isAvailableTab, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
+import { DEFAULT_VISIBLE_TABS, DESKTOP_TABS, isAvailableTab, isControlledTab, type ControlledTab, type TabId } from "../../../../shared/desktopTabs";
 import type {
   UpdateStatusSnapshot,
   UpdateTargetStatus,
   WindowCloseAction,
 } from "../../types/models";
-import type { MiningDestination, SettingsCatalogAction } from "../../types/settings";
-import {
-  filterSettingsCatalogEntries,
-  performSettingsCatalogAction,
-  SETTINGS_CATALOG,
-  SETTINGS_CATALOG_I18N_KEYS,
-} from "./settingsCatalog";
+import type { MiningDestination, SettingsCatalogAction, SettingsViewRequest } from "../../types/settings";
+import { performSettingsCatalogAction } from "./settingsCatalog";
+import { useSettingsDirectory, type DirectoryEntry } from "./settingsDirectory";
 import { intlLocale, SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
 import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
 import "./SettingsTab.css";
-import type { SettingsCatalogEntry, SettingsCatalogOwner } from "../../types/settings";
 import {
   applyTheme,
   setShowTitlebarThemeButton,
@@ -43,19 +38,6 @@ import {
   SETTINGS_BACKUP_CATEGORY_IDS,
   type SettingsBackupCategoryId,
 } from "../../../../shared/settings_backup";
-
-const ACTION_I18N_KEYS: Record<string, string> = {
-  "current-tab": "settings.catalog.alreadyOnScreen",
-  "open-gsm-settings": "settings.catalog.openGSMSettings",
-  "open-text-processing": "settings.catalog.openTextProcessing",
-  "open-overlay-settings": "settings.catalog.openOverlaySettings",
-};
-
-const LOCATION_I18N_KEYS: Record<SettingsCatalogOwner, string> = {
-  electron: "settings.catalog.locationElectron",
-  python: "settings.catalog.locationPython",
-  overlay: "settings.catalog.locationOverlay",
-};
 
 const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
   backend: {
@@ -120,21 +102,13 @@ const LOCAL_SETTINGS_TARGETS: Record<string, { view: SettingsView; focusId: stri
   "desktop-data-folder": { view: "storage", focusId: "settings-view-storage" },
 };
 
-const SETTINGS_QUICK_LINK_IDS = [
-  "gsm-key-settings",
-  "gsm-anki",
-  "gsm-audio",
-  "gsm-screenshot",
-  "overlay-display-hotkeys",
-  "overlay-gamepad",
-];
-
 const SETTINGS_BACKUP_PROGRESS_CHANNEL = "settings-backup-progress";
 const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 
 interface SettingsTabProps {
   destination?: MiningDestination;
-  requestedView?: { view: "obs" | "python" | "layout"; nonce: number } | null;
+  requestedView?: SettingsViewRequest | null;
+  onNavigateTab?: (tab: TabId) => void;
   active: boolean;
   onRequestConsole?: () => void;
   onOpenSetup?: () => void;
@@ -464,7 +438,7 @@ function normalizeSettingsBackupProgress(value: unknown): SettingsBackupProgress
   };
 }
 
-export function SettingsTab({ active: tabActive, destination, requestedView, onRequestConsole, onOpenSetup }: SettingsTabProps) {
+export function SettingsTab({ active: tabActive, destination, requestedView, onRequestConsole, onOpenSetup, onNavigateTab }: SettingsTabProps) {
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
@@ -477,6 +451,10 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const nativeEditor = window.gsmEnv?.shell === "tauri";
   const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
   const [category, setCategory] = useState<"desktop" | "mining">("desktop");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [focusSearch, setFocusSearch] = useState(false);
+  const exitSearch = useRef<TabId | "mining" | null>(null);
+  const [selectedResult, setSelectedResult] = useState<string | null>(null);
   const [miningVisited, setMiningVisited] = useState(false);
   const [miningDestination, setMiningDestination] = useState<MiningDestination>();
   const [obsDestination, setObsDestination] = useState<MiningDestination>();
@@ -486,7 +464,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     setMiningVisited(true);
     setCategory("mining");
     setSettingsSearchQuery("");
-    if (next && (next.root || next.subtab)) setMiningDestination(next);
+    if (next && (next.root || next.subtab || next.query)) setMiningDestination(next);
   }, []);
   useEffect(() => {
     if (!destination) return;
@@ -502,6 +480,12 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const [obsVisited, setObsVisited] = useState(false);
   useEffect(() => {
     if (!requestedView) return;
+    if (requestedView.view === "search") {
+      exitSearch.current = requestedView.returnTab ?? (category === "mining" ? "mining" : null);
+      setCategory("desktop");
+      setFocusSearch(true);
+      return;
+    }
     if (requestedView.view === "obs" || requestedView.view === "layout") {
       setCategory("desktop");
       setWorkspaceView(requestedView.view);
@@ -512,6 +496,28 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
       setSettingsSearchQuery("");
     }
   }, [requestedView, pythonBackend]);
+
+  useLayoutEffect(() => {
+    if (!active || !focusSearch) return;
+    searchInput.current?.focus();
+    searchInput.current?.select();
+    setFocusSearch(false);
+  }, [active, focusSearch]);
+  useEffect(() => {
+    if (!active) {
+      exitSearch.current = null;
+      return;
+    }
+    const find = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f" ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+      event.preventDefault();
+      setFocusSearch(true);
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [active]);
   useEffect(() => {
     const open = () => {
       setCategory("desktop");
@@ -659,17 +665,16 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   };
 
   const handleCatalogAction = useCallback(async (action: SettingsCatalogAction) => {
-    const result = await performSettingsCatalogAction(action);
-    const maybeResult =
-      result && typeof result === "object" ? (result as { success?: boolean }) : null;
-
-    if (action.type === "open-overlay-settings" && maybeResult?.success === false) {
-      setHubMessage(t("settings.hub.overlayNotAvailable"));
-      return;
+    try {
+      const result = await performSettingsCatalogAction(action);
+      if (result && typeof result === "object" && "success" in result && result.success === false) {
+        throw new Error("Settings destination unavailable");
+      }
+      setHubMessage(null);
+    } catch {
+      setHubMessage(t(action.type === "open-overlay-settings" ? "settings.hub.overlayNotAvailable" : "settings.hub.openFailed"));
     }
-
-    setHubMessage(null);
-  }, []);
+  }, [t]);
 
   const selectDatabaseBackupDirectory = useCallback(async () => {
     const result = await invokeIpc<{ canceled?: boolean; directory?: string }>(
@@ -990,39 +995,12 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const displayCheckedAt = formatCheckedAt(checkedAt, intlLocale(currentLocale));
   const unknownVersionLabel = t("settings.updates.unknown");
   const combinedUpdateError = updateMessage || updateStatus.backend.error || updateStatus.app.error;
-  const localizedCatalogEntries = useMemo(
-    () =>
-      SETTINGS_CATALOG
-        .filter(entry => pythonBackend || !["desktop-python", "desktop-gpu"].includes(entry.id))
-        .filter(entry => nativeEditor || entry.id !== "desktop-dictionary")
-        .map((entry) => {
-        const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
-        return {
-          ...entry,
-          ...(nativeEditor && entry.id === "gsm-obs" && {
-            owner: "electron" as const,
-            openAction: { type: "current-tab" as const, label: entry.label },
-          }),
-          label: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
-          shortDescription: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
-          notes: entry.notes && !(nativeEditor && entry.openAction.type === "open-gsm-settings") ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
-        };
-      }),
-    [currentLocale, t, pythonBackend, nativeEditor],
-  );
-  const filteredCatalogEntries = useMemo(
-    () => filterSettingsCatalogEntries(localizedCatalogEntries, settingsSearchQuery),
-    [localizedCatalogEntries, settingsSearchQuery],
-  );
-  const totalCatalogMatches = filteredCatalogEntries.length;
+  const { results, quickLinks } = useSettingsDirectory({
+    query: settingsSearchQuery, nativeEditor, platform, pythonBackend, hasResourceUsage,
+    includeSetup: Boolean(onOpenSetup), includeTabs: Boolean(onNavigateTab),
+  });
   const hasSearchQuery = settingsSearchQuery.trim().length > 0;
-  const quickLinkEntries = useMemo(
-    () =>
-      SETTINGS_QUICK_LINK_IDS.map((id) =>
-        localizedCatalogEntries.find((entry) => entry.id === id),
-      ).filter((entry): entry is (typeof localizedCatalogEntries)[number] => entry !== undefined),
-    [localizedCatalogEntries],
-  );
+  const selectedIndex = Math.max(0, results.findIndex(result => result.id === selectedResult));
   const backupProgressLabel = backupProgress
     ? t("settings.backup.progressSummary", {
         operation:
@@ -1057,12 +1035,33 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const generalPage = workspaceView === "general" || GENERAL_PAGES.has(workspaceView);
   const currentView = SETTINGS_VIEWS.find((view) => view.id === workspaceView)!;
   const navigateWorkspace = (view: SettingsView) => {
+    exitSearch.current = null;
     setWorkspaceView(view);
     setSettingsSearchQuery("");
     setHubMessage(null);
   };
-  const openCatalogEntry = async (entry: SettingsCatalogEntry) => {
+  const openCatalogEntry = async (entry: DirectoryEntry) => {
+    setHubMessage(null);
+    setSelectedResult(null);
+    exitSearch.current = null;
+    const target = entry.shortcut;
+    if (target?.type === "tab" || target?.type === "setup") {
+      setSettingsSearchQuery("");
+      if (target.type === "tab") onNavigateTab?.(target.tab);
+      else onOpenSetup?.();
+      return;
+    }
+    if (target?.type === "fields") {
+      openMining({ root: "key_settings", subtab: "", query: target.query });
+      return;
+    }
+    if (target?.type === "control") {
+      pendingFocusRef.current = target.focusId;
+      navigateWorkspace(target.view);
+      return;
+    }
     if (nativeEditor && entry.id === "gsm-obs") {
+      pendingFocusRef.current = "settings-view-obs";
       navigateWorkspace("obs");
       return;
     }
@@ -1070,19 +1069,70 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
       openMining({ root: entry.openAction.rootTabKey ?? "", subtab: entry.openAction.subtabKey ?? "" });
       return;
     }
-    const target = LOCAL_SETTINGS_TARGETS[entry.id];
-    if (entry.openAction.type === "current-tab" && target) {
-      pendingFocusRef.current = target.focusId;
-      navigateWorkspace(target.view);
+    const local = LOCAL_SETTINGS_TARGETS[entry.id];
+    if (entry.openAction.type === "current-tab" && local) {
+      pendingFocusRef.current = local.focusId;
+      navigateWorkspace(local.view);
       return;
     }
     await handleCatalogAction(entry.openAction);
   };
   useEffect(() => {
-    if (hasSearchQuery || !pendingFocusRef.current) return;
-    document.getElementById(pendingFocusRef.current)?.focus();
+    if (hasSearchQuery || !pendingFocusRef.current || preferencesStatus === "loading") return;
+    const control = document.getElementById(pendingFocusRef.current);
+    const destination = control?.matches(":disabled") ? control.closest<HTMLElement>(".ws-view") : control;
+    destination?.focus({ preventScroll: true });
+    control?.scrollIntoView?.({ block: "center" });
     pendingFocusRef.current = null;
-  }, [hasSearchQuery, workspaceView]);
+  }, [hasSearchQuery, workspaceView, preferencesStatus]);
+
+  const editSearch = (query: string) => {
+    setHubMessage(null);
+    setSettingsSearchQuery(query);
+    setSelectedResult(null);
+    document.getElementById("settings-directory-results")?.closest(".ws-view")?.scrollTo?.(0, 0);
+  };
+  const searchField = (
+    <div className="settings-workspace-search">
+      <WorkspaceIcon name="search" />
+      <input
+        ref={searchInput}
+        id="settings-hub-search"
+        type="search"
+        role="combobox"
+        aria-label={t("settings.hub.searchLabel")}
+        aria-autocomplete="list"
+        aria-expanded={hasSearchQuery}
+        aria-controls="settings-directory-results"
+        aria-activedescendant={hasSearchQuery && results.length ? "settings-result-" + selectedIndex : undefined}
+        placeholder={t("settings.workspace.searchPlaceholder")}
+        value={settingsSearchQuery}
+        onChange={event => editSearch(event.target.value)}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.defaultPrevented) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            if (settingsSearchQuery) editSearch("");
+            else {
+              const previous = exitSearch.current;
+              exitSearch.current = null;
+              if (previous === "mining") openMining();
+              else if (previous) onNavigateTab?.(previous);
+              else event.currentTarget.blur();
+            }
+          } else if (results.length && event.key === "Enter") {
+            event.preventDefault();
+            void openCatalogEntry(results[selectedIndex]);
+          } else if (results.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+            event.preventDefault();
+            const index = (selectedIndex + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+            setSelectedResult(results[index].id);
+            document.getElementById("settings-result-" + index)?.scrollIntoView?.({ block: "nearest" });
+          }
+        }}
+      />
+    </div>
+  );
 
   return (
     <div className={`tab-panel settings-tab ${tabActive ? "active" : ""}`}>
@@ -1095,9 +1145,10 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
       {nativeEditor && (
         <div className="settings-categories" role="group" aria-label={t("app.tabs.settings")}>
           <button type="button" id="settings-category-desktop" aria-pressed={category === "desktop"}
-            onClick={() => setCategory("desktop")}>{t("settings.workspace.desktopCategory")}</button>
+            onClick={() => { setCategory("desktop"); editSearch(""); }}>{t("settings.workspace.desktopCategory")}</button>
           <button type="button" id="settings-category-mining" aria-pressed={category === "mining"}
             onClick={() => openMining()}>{t("settings.workspace.miningCategory")}</button>
+          {category === "desktop" && searchField}
         </div>
       )}
       {miningVisited && <div className="settings-category-panel" hidden={category !== "mining"}>
@@ -1114,20 +1165,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               <span>{t("settings.workspace.brandHint")}</span>
             </div>
           </div>
-          <div className="settings-workspace-search">
-            <WorkspaceIcon name="search" />
-            <input
-              id="settings-hub-search"
-              type="search"
-              aria-label={t("settings.hub.searchLabel")}
-              placeholder={t("settings.workspace.searchPlaceholder")}
-              value={settingsSearchQuery}
-              onChange={(event) => setSettingsSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSettingsSearchQuery("");
-              }}
-            />
-          </div>
+          {!nativeEditor && searchField}
           <WorkspaceNavigation
             prefix="settings"
             items={availableViews.filter(view => !GENERAL_PAGES.has(view.id))
@@ -1180,7 +1218,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               <div className="ws-header-actions">
                 <button
                   type="button"
-                  onClick={() => setSettingsSearchQuery("")}
+                  onClick={() => { editSearch(""); searchInput.current?.focus(); }}
                 >
                   {t("settings.workspace.clearSearch")}
                 </button>
@@ -1192,7 +1230,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               {availableViews.filter(view => view.id === "general" || GENERAL_PAGES.has(view.id)).map(view => (
                 <button key={view.id} type="button" id={view.id === "general" ? undefined : "settings-nav-" + view.id}
                   aria-pressed={workspaceView === view.id} onClick={() => navigateWorkspace(view.id)}>
-                  {t(view.id === "general" ? "settings.catalog.desktopAppearance.label" : view.labelKey)}
+                  {t(view.id === "general" ? "settings.workspace.appearanceAndStartup" : view.labelKey)}
                 </button>
               ))}
             </div>
@@ -1208,7 +1246,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             >
               <DictionarySettings active={active && !hasSearchQuery && workspaceView === "dictionary"} />
             </section>}
-            <section id="settings-view-obs" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-obs"
+            <section id="settings-view-obs" className="ws-view" role="tabpanel" tabIndex={-1} aria-labelledby="settings-nav-obs"
               hidden={hasSearchQuery || workspaceView !== "obs"}>
               {nativeEditor && obsVisited && <NativeReplaySetting active={capturePageActive}>
                 {preference => <>
@@ -1261,48 +1299,13 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               tabIndex={0}
             >
               <div className="settings-form-width">
-                {onOpenSetup && <section className="ws-section">
-                  <h2>{t('onboarding.title')}</h2>
-                  <p>{t('onboarding.settingsHint')}</p>
-                  <button type="button" onClick={onOpenSetup}>{t('onboarding.openSetup')}</button>
-                </section>}
+                {onOpenSetup && <div className="settings-setup-link">
+                  <button type="button" onClick={onOpenSetup}>{t("onboarding.openSetup")}</button>
+                  <span>{t("onboarding.settingsHint")}</span>
+                </div>}
                 <section className="ws-section">
                   <h2>{t("settings.workspace.appearance")}</h2>
                   <div className="settings-appearance-grid">
-                    <div className="input-group">
-                      <label htmlFor="icon-style">{t("settings.desktop.iconStyle")}</label>
-                      <select
-                        id="icon-style"
-                        value={settings.iconStyle}
-                        onChange={(event) => patchSettings({ iconStyle: event.target.value })}
-                      >
-                        <option value="gsm">{t("settings.desktop.iconDefault")}</option>
-                        <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
-                        <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
-                        <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
-                        {isDevBuild && (
-                          <option value="gsm_rare_metal_slime">
-                            {t("settings.desktop.iconMetalSlime")}
-                          </option>
-                        )}
-                        <option value="gsm_cute[tray]">
-                          {t("settings.desktop.iconAnimeGirlTray")}
-                        </option>
-                        <option value="gsm_jacked[tray]">
-                          {t("settings.desktop.iconJackedTray")}
-                        </option>
-                        <option value="gsm_cursed[tray]">
-                          {t("settings.desktop.iconCursedTray")}
-                        </option>
-                        {isDevBuild && (
-                          <option value="gsm_rare_metal_slime[tray]">
-                            {t("settings.desktop.iconMetalSlimeTray")}
-                          </option>
-                        )}
-                        <option value="random">{t("settings.desktop.iconRandom")}</option>
-                        <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
-                      </select>
-                    </div>
                     <div className="input-group">
                       <label htmlFor="locale-select">{t("settings.desktop.language")}</label>
                       <select
@@ -1350,6 +1353,40 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                             ))}
                           </optgroup>
                         ))}
+                      </select>
+                    </div>
+                    <div className="input-group">
+                      <label htmlFor="icon-style">{t("settings.desktop.iconStyle")}</label>
+                      <select
+                        id="icon-style"
+                        value={settings.iconStyle}
+                        onChange={(event) => patchSettings({ iconStyle: event.target.value })}
+                      >
+                        <option value="gsm">{t("settings.desktop.iconDefault")}</option>
+                        <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
+                        <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
+                        <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime">
+                            {t("settings.desktop.iconMetalSlime")}
+                          </option>
+                        )}
+                        <option value="gsm_cute[tray]">
+                          {t("settings.desktop.iconAnimeGirlTray")}
+                        </option>
+                        <option value="gsm_jacked[tray]">
+                          {t("settings.desktop.iconJackedTray")}
+                        </option>
+                        <option value="gsm_cursed[tray]">
+                          {t("settings.desktop.iconCursedTray")}
+                        </option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime[tray]">
+                            {t("settings.desktop.iconMetalSlimeTray")}
+                          </option>
+                        )}
+                        <option value="random">{t("settings.desktop.iconRandom")}</option>
+                        <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
                       </select>
                     </div>
                   </div>
@@ -1457,7 +1494,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                 <section className="ws-section">
                   <h2>{t("settings.workspace.moreSettings")}</h2>
                   <div className="settings-hub-quick-links">
-                    {quickLinkEntries.map((entry) => (
+                    {quickLinks.map((entry) => (
                       <button
                         key={entry.id}
                         type="button"
@@ -1489,7 +1526,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                   <div className="form-group">
                     <fieldset
                       className="settings-tab-options"
-                      id="visible-tabs-selector"
+                      id="visible-tabs-selector" tabIndex={-1}
                     >
                       <legend>{t("settings.visibility.visibleTabs")}</legend>
                       {DESKTOP_TABS.map(({ id, labelKey }) =>
@@ -2084,55 +2121,37 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               aria-label={t("settings.workspace.searchResults")}
             >
               <div className="settings-hub-results">
-                <div className="settings-hub-results-header">
-                  <strong>
-                    {totalCatalogMatches === 1
-                      ? t("settings.hub.resultCount", { count: String(totalCatalogMatches) })
-                      : t("settings.hub.resultCountPlural", { count: String(totalCatalogMatches) })}
-                  </strong>
+                <div className="settings-hub-results-header" role="status">
+                  {results.length ? t(results.length === 1 ? "settings.hub.resultCount" : "settings.hub.resultCountPlural",
+                    { count: results.length }) : t("settings.hub.noResults")}
                 </div>
-                {totalCatalogMatches === 0 ? (
-                  <p className="muted settings-hub-empty">{t("settings.hub.noResults")}</p>
-                ) : (
-                  <div className="settings-directory-list settings-directory-list--compact">
-                    {filteredCatalogEntries.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="settings-directory-item"
-                      >
-                        <div className="settings-directory-copy">
-                          <div className="settings-directory-title-row">
-                            <strong>{entry.label}</strong>
-                            <span
-                              className={`settings-owner-pill settings-owner-pill--${entry.owner}`}
-                            >
-                                {t(nativeEditor && entry.openAction.type === "open-gsm-settings" ? "mining.title" : LOCATION_I18N_KEYS[entry.owner])}
+                <div id="settings-directory-results" className="settings-directory-list" role="listbox"
+                  aria-label={t("settings.workspace.searchResults")}>
+                  {results.map((entry, index) => {
+                    const location = entry.shortcut?.type === "tab" || entry.shortcut?.type === "setup" ? "app.tools.title"
+                      : entry.owner === "overlay" ? "settings.catalog.locationOverlay"
+                      : entry.shortcut?.type === "fields" || (nativeEditor && entry.openAction.type === "open-gsm-settings")
+                        ? "mining.title" : entry.owner === "python" ? "settings.catalog.locationPython" : "settings.workspace.desktopCategory";
+                    return (
+                      <div key={entry.id} role="presentation" className="settings-directory-item">
+                        <button id={"settings-result-" + index} type="button" role="option" tabIndex={-1}
+                          aria-selected={index === selectedIndex} onClick={() => void openCatalogEntry(entry)}>
+                          <span className="settings-directory-copy">
+                            <span className="settings-directory-title-row">
+                              <strong>{entry.label}</strong>
+                              {entry.shortcut?.type !== "fields" && (
+                                <span className={`settings-owner-pill settings-owner-pill--${entry.owner}`}>{t(location)}</span>
+                              )}
                             </span>
-                          </div>
-                          <p className="muted settings-directory-description">
-                            {entry.shortDescription}
-                          </p>
-                          {entry.notes ? (
-                            <p className="settings-directory-note">{entry.notes}</p>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          className={entry.openAction.type === "current-tab" ? "secondary" : ""}
-                          onClick={() => {
-                            void openCatalogEntry(entry);
-                          }}
-                        >
-                          {t(
-                            (entry.openAction.type === "current-tab" || (nativeEditor && entry.openAction.type === "open-gsm-settings"))
-                              ? "settings.workspace.openSection"
-                              : ACTION_I18N_KEYS[entry.openAction.type],
-                          )}
+                            <span className="settings-directory-description">{entry.shortDescription}</span>
+                            {entry.notes && <span className="settings-directory-note">{entry.notes}</span>}
+                          </span>
+                          <WorkspaceIcon name="arrow" />
                         </button>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
               </div>
             </section>
           </div>

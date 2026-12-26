@@ -246,7 +246,7 @@
     "behavior": "启动与行为",
     "moreSettings": "GSM 与悬浮窗设置",
     "autoSave": "桌面偏好设置会自动保存。",
-    "searchPlaceholder": "搜索所有设置…",
+    "searchPlaceholder": "查找设置和工具…",
     "searchResults": "搜索结果",
     "clearSearch": "清除搜索",
     "openSection": "打开设置",
@@ -260,24 +260,27 @@
     "loadError": "无法加载桌面设置。请重试后再编辑。",
     "saveError": "桌面设置的更改尚未保存。请在关闭 GSM 前重试。",
     "saving": "正在保存更改…",
-    "retry": "重试"
+    "retry": "重试",
+    "appearanceAndStartup": "外观与启动"
   },
   "hub": {
     "findSetting": "查找设置",
     "findDescription": "搜索你想更改的内容，GSM 将打开正确的设置页面。",
     "openGSMSettings": "打开 GSM 主设置",
     "openOverlaySettings": "打开覆盖层设置",
-    "searchLabel": "查找设置：",
+    "searchLabel": "查找设置和工具",
     "searchPlaceholder": "尝试：anki 字段、OBS 密码、OCR 区域、假名热键、JPDB",
     "searchHint": "尝试常用词、功能名称、热键、端口、字段名或工具名。",
     "resultCount": "{count} 个结果",
     "resultCountPlural": "{count} 个结果",
-    "noResults": "未找到匹配的设置。尝试更广泛的词汇，如 anki、热键、覆盖层、OBS 或音频。",
-    "overlayNotAvailable": "无法自动打开覆盖层设置。请先启动/连接覆盖层，或使用其托盘图标。"
+    "noResults": "没有匹配结果。请尝试较短的词语，如“Anki”、“OCR”或“音频”。",
+    "overlayNotAvailable": "无法自动打开覆盖层设置。请先启动/连接覆盖层，或使用其托盘图标。",
+    "matchingFields": "匹配的挖词设置（{count}）",
+    "openFailed": "无法打开这些设置，请重试。"
   },
   "desktop": {
     "title": "桌面应用设置",
-    "iconStyle": "图标样式：",
+    "iconStyle": "应用图标",
     "iconDefault": "默认",
     "iconAnimeGirl": "动漫女孩",
     "iconJacked": "肌肉",
@@ -289,7 +292,7 @@
     "iconMetalSlimeTray": "金属史莱姆（含托盘图标）",
     "iconRandom": "随机",
     "iconRandomTray": "随机（含托盘图标）",
-    "theme": "主题：",
+    "theme": "主题",
     "showTitlebarThemeButton": "在标题栏显示快速主题切换按钮",
     "showTitlebarThemeButtonHelp": "单击标题栏按钮切换到下一个主题，按住 Shift 键单击切换到上一个主题，右键单击可从所有主题中选择。",
     "disableSeasonalEffects": "禁用季节效果",
@@ -305,20 +308,20 @@
     "themeSolarizedDark": "Solarized Dark",
     "themeSolarizedLight": "Solarized Light",
     "themeHighContrast": "高对比度",
-    "language": "显示语言（AI）：",
+    "language": "界面语言",
     "startMinimized": "启动时最小化 GSM",
     "quitOnWindowClose": "关闭窗口时退出 GSM：",
-    "windowCloseAction": "关闭窗口时：",
+    "windowCloseAction": "关闭窗口时",
     "windowCloseActionAsk": "每次询问",
     "windowCloseActionTray": "最小化到系统托盘",
     "windowCloseActionQuit": "退出 GSM",
-    "textCaptureWizard": "完成捕获设置后显示文本捕获向导："
+    "textCaptureWizard": "添加游戏时显示文本捕获向导"
   },
   "visibility": {
     "title": "导航",
     "visibleTabs": "固定到标签栏",
-    "statsTarget": "统计目标：",
-    "statsView": "默认统计视图："
+    "statsTarget": "统计起始页",
+    "statsView": "统计视图"
   },
   "updates": {
     "title": "更新",
@@ -467,7 +470,7 @@
     },
     "desktopTabs": {
       "label": "桌面标签页和统计",
-      "description": "显示或隐藏桌面标签页并选择默认统计页面。"
+      "description": "选择要固定的工具以及统计页面默认显示的内容。"
     },
     "desktopUpdates": {
       "label": "更新和测试版",

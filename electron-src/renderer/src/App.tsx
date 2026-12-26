@@ -15,6 +15,7 @@ import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotic
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import { DesktopNavigation } from "./components/DesktopNavigation";
+import type { SettingsViewRequest } from "./types/settings";
 import { DEFAULT_VISIBLE_TABS, isAvailableTab, isControlledTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
 import { HomeTab } from "./components/tabs/HomeTab";
@@ -509,12 +510,9 @@ export default function App() {
   const initialTab = isAvailableTab(requestedPreviewTab, platform) ? requestedPreviewTab : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [settingsDestination, setSettingsDestination] = useState<MiningDestination>();
-  const [requestedSettingsView, setRequestedSettingsView] = useState<{
-    view: "obs" | "python" | "layout";
-    nonce: number;
-  } | null>(null);
-  const requestSettingsSubView = useCallback((view: "obs" | "python" | "layout") => {
-    setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1 }));
+  const [requestedSettingsView, setRequestedSettingsView] = useState<SettingsViewRequest | null>(null);
+  const requestSettingsSubView = useCallback((view: SettingsViewRequest["view"], returnTab?: TabId) => {
+    setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1, returnTab }));
     setActiveTab("settings");
   }, []);
   useEffect(() => {
@@ -832,6 +830,7 @@ export default function App() {
         active={activeTab} pinned={visibleControlledTabs} platform={platform}
         guideTarget={guideStep === 'capture' && setupGame === 'empty' ? 'capture' : guideStep ? 'obs' : null} onSelect={selectTab}
         onCustomize={() => requestSettingsSubView("layout")}
+        onFind={() => requestSettingsSubView("search", activeTab === "settings" ? undefined : activeTab)}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
       />
 
@@ -886,6 +885,7 @@ export default function App() {
               active={activeTab === "settings"}
               destination={settingsDestination}
               requestedView={requestedSettingsView}
+              onNavigateTab={selectTab}
               onRequestConsole={switchToConsole}
               onOpenSetup={openSetup}
             />

@@ -150,6 +150,9 @@
     "console": "最近のエラーを確認し、ログフォルダーを開きます。",
     "customize": "タブをカスタマイズ",
     "pinningHint": "チェックを外した機能も「ツール」から開けます。",
-    "reset": "タブを初期設定に戻す"
+    "reset": "タブを初期設定に戻す",
+    "find": "検索",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
   }
 }

@@ -73,3 +73,31 @@
   margin-top: 4px;
   color: var(--gsm-accent-text);
 }
+
+.tab-bar .desktop-find {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  gap: 7px;
+  padding: 3px 8px;
+  min-height: 26px;
+  color: var(--gsm-text-secondary);
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 6px;
+  background: var(--gsm-surface-0);
+  font-size: 12px;
+  font-weight: 500;
+}
+.tab-bar .desktop-find svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+.tab-bar .desktop-find:hover { color: var(--gsm-text-primary); border-color: var(--gsm-accent); }
+.desktop-find kbd { font: inherit; font-size: 10px; color: var(--gsm-text-muted); }
+@media (max-width: 960px) { .desktop-find kbd { display: none; } }
+@media (max-width: 780px) { .desktop-find span { display: none; } }

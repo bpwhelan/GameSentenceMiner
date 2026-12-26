@@ -150,6 +150,9 @@
     "console": "查看最近的错误或打开日志文件夹。",
     "customize": "自定义标签页",
     "pinningHint": "未勾选的功能仍可从“工具”菜单打开。",
-    "reset": "恢复默认标签页"
+    "reset": "恢复默认标签页",
+    "find": "查找",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
   }
 }

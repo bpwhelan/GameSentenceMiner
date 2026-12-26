@@ -21,7 +21,7 @@ const field = {
 let node: HTMLDivElement;
 let root: Root;
 const listeners = new Map<string, () => void>();
-type Destination = { root: string; subtab: string };
+type Destination = { root: string; subtab: string; query?: string };
 let pinned: boolean;
 let audioEnabled: boolean;
 let audioOffset: number;
@@ -107,6 +107,18 @@ const render = (destination?: Destination, active = true) =>
             </I18nProvider>,
         );
     });
+it('opens field matches from the directory with terms in any order and preserves normal navigation', async () => {
+    await render({ root: 'audio', subtab: '', query: 'Offset AUDIO' });
+    const search = node.querySelector<HTMLInputElement>('#mining-search')!;
+    expect(search.value).toBe('Offset AUDIO');
+    expect(document.activeElement).toBe(search);
+    expect(document.getElementById('mining-field-audio.beginning_offset')).toBeTruthy();
+    expect(document.getElementById('mining-field-audio.enabled')).toBeNull();
+    await render({ root: 'audio', subtab: '' });
+    expect(search.value).toBe('');
+    expect(document.getElementById('mining-field-audio.enabled')).toBeTruthy();
+});
+
 const click = (name: string) =>
     act(async () => {
         const button = [...node.querySelectorAll('button')].find(

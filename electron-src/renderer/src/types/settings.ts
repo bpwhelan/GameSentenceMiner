@@ -1,6 +1,15 @@
+import type { TabId } from "../../../shared/desktopTabs";
+
+export type SettingsViewRequest = {
+  view: "obs" | "python" | "layout" | "search";
+  nonce: number;
+  returnTab?: TabId;
+};
+
 export interface MiningDestination {
   root: string;
   subtab: string;
+  query?: string;
 }
 
 export type SettingsCatalogOwner = "electron" | "python" | "overlay";

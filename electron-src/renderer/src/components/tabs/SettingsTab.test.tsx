@@ -87,6 +87,103 @@ describe("SettingsTab data folder controls", () => {
       .IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  const findSettings = async (term: string) => {
+    const input = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, term);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return input;
+  };
+  const pressSearchKey = (key: string, isComposing = false) => act(async () => {
+    container.querySelector("#settings-hub-search")!.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing }),
+    );
+  });
+
+  it("lets users find a control, choose by keyboard, clear a query and return to the original tab", async () => {
+    const navigate = vi.fn();
+    const render = async (nonce: number) => act(async () => root.render(
+      <I18nProvider><SettingsTab active requestedView={{ view: "search", nonce, returnTab: "ocr" }} onNavigateTab={navigate} /></I18nProvider>,
+    ));
+    await render(1);
+    const input = await findSettings("app language");
+    expect(document.activeElement).toBe(input);
+    await pressSearchKey("Enter", true);
+    expect(input.value).toBe("app language");
+    await pressSearchKey("Enter");
+    expect(document.activeElement?.id).toBe("locale-select");
+    await render(2);
+    await findSettings("no-such-option-9876");
+    expect(container.querySelector(".settings-hub-results-header")?.textContent).toContain("No matches");
+    await pressSearchKey("Enter");
+    await pressSearchKey("Escape");
+    expect(input.value).toBe("");
+    expect(navigate).not.toHaveBeenCalled();
+    await pressSearchKey("Escape");
+    expect(navigate).toHaveBeenCalledWith("ocr");
+  });
+
+  it("offers one overlay OCR result alongside the OCR tool, even if other tools are unpinned", async () => {
+    const navigate = vi.fn();
+    await act(async () => root.render(<I18nProvider><SettingsTab active onNavigateTab={navigate} /></I18nProvider>));
+    await findSettings("ocr");
+    const titles = () => Array.from(container.querySelectorAll(".settings-directory-item strong"), title => title.textContent);
+    expect(titles()).toEqual(["OCR", "Overlay OCR and capture"]);
+    await pressSearchKey("ArrowDown");
+    expect(container.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("Overlay OCR");
+    await pressSearchKey("ArrowUp");
+    await pressSearchKey("Enter");
+    expect(navigate).toHaveBeenCalledWith("ocr");
+    await findSettings("logs");
+    await pressSearchKey("Enter");
+    expect(navigate).toHaveBeenCalledWith("console");
+    await findSettings("text processing");
+    await pressSearchKey("Enter");
+    expect(navigate).toHaveBeenCalledWith("textprocessing");
+  });
+
+  it("respects platform gates and finds the setup guide by name", async () => {
+    const open = vi.fn();
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "darwin", shell: "tauri", pythonBackend: false } });
+    await act(async () => root.render(<I18nProvider><SettingsTab active onNavigateTab={vi.fn()} onOpenSetup={open} /></I18nProvider>));
+    for (const term of ["speech", "texthook", "capture card", "python"]) {
+      await findSettings(term);
+      expect(container.querySelector("#settings-directory-results")?.textContent).not.toMatch(/Speech Recognition|Texthook \/ Agent|Python & debug/);
+    }
+    await findSettings("setup guide");
+    await pressSearchKey("Enter");
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("finds mining fields using metadata only and opens the same filtered fields", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "settings.mining.read") return {
+        target: "Default", active: "Default", profiles: [{ name: "Default", parent: null, scenes: [] }],
+        fields: ["audio.beginning_offset", "audio.end_offset", "audio.enabled"].map(path => ({
+          path, value: path === "audio.enabled" ? true : 0, baseValue: "unsearchable-private-value",
+          options: [], pinned: false, range: null,
+        })),
+      };
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.mining.read", expect.anything());
+    await findSettings("unsearchable-private-value");
+    expect(container.querySelector("#settings-directory-results")?.textContent).toBe("");
+    await findSettings("audio offset");
+    const selected = container.querySelector('[role="option"][aria-selected="true"]')!;
+    expect(selected.textContent).toContain("Matching mining settings (2)");
+    expect(selected.textContent).not.toContain("unsearchable-private-value");
+    await pressSearchKey("Enter");
+    expect(container.querySelector<HTMLInputElement>("#mining-search")?.value).toBe("audio offset");
+    expect(document.activeElement?.id).toBe("mining-search");
+    expect(document.getElementById("mining-field-audio.beginning_offset")).toBeTruthy();
+    expect(document.getElementById("mining-field-audio.enabled")).toBeNull();
+  });
+
   it("lists Dictionary directly after General and selects its sidebar tab from search", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const nativeInvoke = vi.fn().mockResolvedValue({ reader: "yomitan", browserImport: { supported: false } });

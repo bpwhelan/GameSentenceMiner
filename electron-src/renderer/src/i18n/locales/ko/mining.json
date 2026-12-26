@@ -33,7 +33,7 @@
   "confirmDelete": "{name}의 설정을 제거하시겠습니까?",
   "migration": "공유 연결 설정을 {name}에서 가져왔습니다. 이전 값은 GSM 데이터 폴더의 {file}에 보관되어 있습니다.",
   "section": "섹션",
-  "find": "설정 검색",
+  "find": "마이닝 설정 필터링",
   "discard": "변경 취소",
   "noMatches": "이 범위에서 일치하는 설정이 없습니다.",
   "overridden": "게임 재정의",

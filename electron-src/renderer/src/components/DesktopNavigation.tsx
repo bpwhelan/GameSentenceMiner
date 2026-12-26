@@ -14,6 +14,7 @@ type Props = {
   guideTarget: "obs" | "capture" | null;
   onSelect: (tab: TabId) => void;
   onCustomize: () => void;
+  onFind: () => void;
   onPrefetchStats: () => void;
 };
 
@@ -21,12 +22,28 @@ const toolIcons: Record<ControlledTab, string> = {
   textprocessing: "advanced", speech: "speech", launcher: "play", stats: "capture", console: "activity",
 };
 
-export function DesktopNavigation({ active, pinned, platform, guideTarget, onSelect, onCustomize, onPrefetchStats }: Props) {
+export function DesktopNavigation({ active, pinned, platform, guideTarget, onSelect, onCustomize, onFind, onPrefetchStats }: Props) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+
+  const mac = platform === "darwin";
+  useEffect(() => {
+    const find = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
+          !(mac ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      const editing = event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('textarea, select, input:not([type="search"]), [role="textbox"]'));
+      if (editing || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+      event.preventDefault();
+      setOpen(false);
+      onFind();
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [mac, onFind]);
 
   const supported = DESKTOP_TABS.filter(tab => isAvailableTab(tab.id, platform));
   const primary = supported.filter(({ id }) => !isControlledTab(id) || pinned.includes(id));
@@ -128,6 +145,12 @@ export function DesktopNavigation({ active, pinned, platform, guideTarget, onSel
           </div>
         )}
       </nav>
+      <button type="button" className="desktop-find" aria-label={t("settings.hub.searchLabel")}
+        aria-keyshortcuts={mac ? "Meta+k" : "Control+k"} onClick={onFind}>
+        <WorkspaceIcon name="search" />
+        <span>{t("app.tools.find")}</span>
+        <kbd>{t(mac ? "app.tools.findShortcutMac" : "app.tools.findShortcut")}</kbd>
+      </button>
       <SeasonalTabBarDecorations />
     </header>
   );

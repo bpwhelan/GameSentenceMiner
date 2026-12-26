@@ -1182,7 +1182,10 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
 function normalizeSearchText(value: string): string {
   return value
     .normalize("NFKC")
-    .toLocaleLowerCase()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -1252,10 +1255,10 @@ export function normalizeSettingsCatalogQuery(query: string): string {
   return normalizeSearchText(query);
 }
 
-export function filterSettingsCatalogEntries(
-  entries: SettingsCatalogEntry[],
+export function filterSettingsCatalogEntries<T extends SettingsCatalogEntry>(
+  entries: T[],
   query: string
-): SettingsCatalogEntry[] {
+): T[] {
   const normalizedQuery = normalizeSettingsCatalogQuery(query);
   const queryTokens = tokenizeSearchText(query);
 
@@ -1270,7 +1273,8 @@ export function filterSettingsCatalogEntries(
 
     if (exactMatches.length > 0) {
       return exactMatches.sort((left, right) =>
-        left.label.localeCompare(right.label)
+        scoreSettingsCatalogEntry(right, normalizedQuery, queryTokens) -
+        scoreSettingsCatalogEntry(left, normalizedQuery, queryTokens) || left.label.localeCompare(right.label)
       );
     }
   }

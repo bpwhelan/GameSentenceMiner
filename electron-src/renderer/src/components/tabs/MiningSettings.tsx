@@ -11,6 +11,7 @@ import {
     orderFields,
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
+import { miningFieldMatcher } from './miningFieldSearch';
 import { NativeCaptureFields } from './NativeCaptureFields';
 import {
     AI_PROVIDER_GUIDES,
@@ -603,12 +604,21 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         const [category, nextTab] = destinationPage(destination.root, destination.subtab);
         setGroup(category);
         setSubtabs((old) => ({ ...old, [category]: nextTab }));
-        setSearch('');
-        if (!obsOnly && currentTarget.current === null) {
+        setSearch(destination.query ?? '');
+        if (!obsOnly && currentTarget.current === null && !destination.query) {
             setTarget(undefined);
             void load(undefined);
         }
     }, [destination, load, pending, busy, obsOnly]);
+
+    const focusedSearch = useRef<MiningDestination | undefined>(undefined);
+    useEffect(() => {
+        if (!active || !data || !destination?.query || destination !== revision.current ||
+            focusedSearch.current === destination || search !== destination.query) return;
+        focusedSearch.current = destination;
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+    }, [active, data, destination, search]);
 
     useEffect(() => {
         if (content.current) content.current.scrollTop = 0;
@@ -702,6 +712,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     useEffect(() => {
         if (!active || obsOnly) return;
         const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
                 e.preventDefault();
                 searchInputRef.current?.focus();
@@ -846,7 +857,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         [section, sectionRows, gsmCloudEnabled],
     );
     const tab = tabs.includes(subtabs[section]) ? subtabs[section] : tabs[0];
-    const query = deferredSearch.trim().toLocaleLowerCase();
+    const query = deferredSearch.trim();
+    const matchesField = useMemo(() => miningFieldMatcher(query, label, t), [query, label, t]);
 
     // Confirmation master state (Qt: show_update_confirmation_dialog_v2 || review_after_session.enabled)
     const afterSession = Boolean(effectiveValues['features.review_after_session.enabled']);
@@ -870,17 +882,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 : manage
                   ? data.fields.filter((f) => fieldPage(f.path)[0] === 'profiles')
                   : query
-                    ? available.filter((f) =>
-                          [
-                              f.path,
-                              label(f.path).name,
-                              label(f.path).help ?? '',
-                              ...fieldPage(f.path).map((k) => t('mining.sections.' + k)),
-                          ]
-                              .join(' ')
-                              .toLocaleLowerCase()
-                              .includes(query),
-                      )
+                    ? available.filter(f => matchesField(f.path))
                     : section === 'key_settings'
                       ? keyRows
                       : orderFields(
@@ -888,7 +890,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             section,
                             tab,
                         ),
-        [data, manage, query, available, label, t, section, keyRows, sectionRows, tab],
+        [data, manage, query, available, matchesField, section, keyRows, sectionRows, tab],
     );
 
     const groupMappings = !manage && !query && section === 'anki' && tab === 'general';

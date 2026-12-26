@@ -150,6 +150,9 @@
     "console": "Check recent errors and open the log folder.",
     "customize": "Customize tabs",
     "pinningHint": "Unchecked tools stay available in Tools.",
-    "reset": "Use default tabs"
+    "reset": "Use default tabs",
+    "find": "Find",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
   }
 }

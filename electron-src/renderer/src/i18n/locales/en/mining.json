@@ -33,7 +33,7 @@
   "confirmDelete": "Remove settings for {name}?",
   "migration": "Shared connections were taken from {name}. Your previous values are in {file} in the GSM data folder.",
   "section": "Section",
-  "find": "Search settings",
+  "find": "Filter mining settings",
   "discard": "Discard",
   "noMatches": "No matching settings in this scope.",
   "overridden": "Game override",

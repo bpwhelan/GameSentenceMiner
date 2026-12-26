@@ -33,7 +33,7 @@
   "confirmDelete": "¿Eliminar los ajustes de {name}?",
   "migration": "Las conexiones compartidas se tomaron de {name}. Tus valores anteriores están en {file} en la carpeta de datos de GSM.",
   "section": "Sección",
-  "find": "Buscar ajustes",
+  "find": "Filtrar ajustes de minería",
   "discard": "Descartar",
   "noMatches": "No hay ajustes coincidentes en este ámbito.",
   "overridden": "Anulación del juego",

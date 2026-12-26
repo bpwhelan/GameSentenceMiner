@@ -246,7 +246,7 @@
     "behavior": "Startup & behavior",
     "moreSettings": "GSM & overlay settings",
     "autoSave": "Desktop preferences save automatically.",
-    "searchPlaceholder": "Search all settings…",
+    "searchPlaceholder": "Find settings and tools…",
     "searchResults": "Search results",
     "clearSearch": "Clear search",
     "openSection": "Open section",
@@ -260,24 +260,27 @@
     "loadError": "Couldn’t load desktop preferences. Try again to edit them.",
     "saveError": "You have unsaved desktop changes. Retry before closing GSM.",
     "saving": "Saving changes…",
-    "retry": "Retry"
+    "retry": "Retry",
+    "appearanceAndStartup": "Appearance & startup"
   },
   "hub": {
     "findSetting": "Find a Setting",
     "findDescription": "Search for what you want to change and GSM will open the right settings screen for you.",
     "openGSMSettings": "Open Main GSM Settings",
     "openOverlaySettings": "Open Overlay Settings",
-    "searchLabel": "Find Setting:",
+    "searchLabel": "Find settings and tools",
     "searchPlaceholder": "Try: anki fields, OBS password, OCR area, furigana hotkey, JPDB",
     "searchHint": "Try everyday words, feature names, hotkeys, ports, field names, or tool names.",
     "resultCount": "{count} result",
     "resultCountPlural": "{count} results",
-    "noResults": "No matching settings found. Try broader words like anki, hotkey, overlay, OBS, or audio.",
-    "overlayNotAvailable": "Overlay settings could not be opened automatically. Start/connect the overlay first, or use its tray icon."
+    "noResults": "No matches. Try a shorter phrase, such as “Anki”, “OCR” or “audio”.",
+    "overlayNotAvailable": "Overlay settings could not be opened automatically. Start/connect the overlay first, or use its tray icon.",
+    "matchingFields": "Matching mining settings ({count})",
+    "openFailed": "Couldn’t open these settings. Try again."
   },
   "desktop": {
     "title": "Desktop App Settings",
-    "iconStyle": "Icon Style:",
+    "iconStyle": "App icon",
     "iconDefault": "Default",
     "iconAnimeGirl": "Anime Girl",
     "iconJacked": "Jacked",
@@ -289,7 +292,7 @@
     "iconMetalSlimeTray": "Metal Slime (Tray Icon Also)",
     "iconRandom": "Random",
     "iconRandomTray": "Random (Tray Icon Also)",
-    "theme": "Theme:",
+    "theme": "Theme",
     "showTitlebarThemeButton": "Show quick theme button in title bar",
     "showTitlebarThemeButtonHelp": "Click the title bar button for the next theme, Shift-click for the previous theme, or right-click to choose from all themes.",
     "disableSeasonalEffects": "Disable seasonal effects",
@@ -305,20 +308,20 @@
     "themeSolarizedDark": "Solarized Dark",
     "themeSolarizedLight": "Solarized Light",
     "themeHighContrast": "High Contrast",
-    "language": "Display Language (AI):",
+    "language": "App language",
     "startMinimized": "Start GSM minimized",
     "quitOnWindowClose": "Exit GSM when closing the window:",
-    "windowCloseAction": "When closing the window:",
+    "windowCloseAction": "When closing the window",
     "windowCloseActionAsk": "Ask every time",
     "windowCloseActionTray": "Minimize to system tray",
     "windowCloseActionQuit": "Exit GSM",
-    "textCaptureWizard": "Show Text Capture Wizard after capture setup:"
+    "textCaptureWizard": "Show the text capture guide when adding a game"
   },
   "visibility": {
     "title": "Navigation",
     "visibleTabs": "Pin to the tab bar",
-    "statsTarget": "Stats Target:",
-    "statsView": "Default Stats View:"
+    "statsTarget": "Stats start page",
+    "statsView": "Stats view"
   },
   "updates": {
     "title": "Updates",
@@ -467,7 +470,7 @@
     },
     "desktopTabs": {
       "label": "Desktop tabs and stats",
-      "description": "Show or hide desktop tabs, including Speech Recognition, and choose the default stats page."
+      "description": "Choose which tools to pin and which page opens first in Stats."
     },
     "desktopUpdates": {
       "label": "Updates and beta releases",

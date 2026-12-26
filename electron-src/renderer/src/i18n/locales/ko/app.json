@@ -150,6 +150,9 @@
     "console": "최근 오류를 확인하고 로그 폴더를 엽니다.",
     "customize": "탭 맞춤 설정",
     "pinningHint": "선택하지 않은 기능은 도구 메뉴에서 열 수 있습니다.",
-    "reset": "기본 탭으로 복원"
+    "reset": "기본 탭으로 복원",
+    "find": "찾기",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
   }
 }
