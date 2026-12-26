@@ -460,21 +460,21 @@ describe("SettingsTab data folder controls", () => {
     expect(document.activeElement?.id).toBe("settings-view-python");
   });
 
-  it("lets users hide the default Speech Recognition tab and keeps it hidden on later saves", async () => {
+  it("lets users pin Speech Recognition and keeps the shortcut on later saves", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     const label = Array.from(container.querySelectorAll("#visible-tabs-selector label"))
       .find(option => option.textContent === "Speech Recognition");
     const checkbox = label!.querySelector("input")!;
-    expect(checkbox.checked).toBe(true);
-    await act(async () => checkbox.click());
     expect(checkbox.checked).toBe(false);
+    await act(async () => checkbox.click());
+    expect(checkbox.checked).toBe(true);
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["launcher", "stats", "console"],
+      visibleTabs: ["stats", "speech"],
     }));
     invokeMock.mockClear();
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["launcher", "stats", "console"],
+      visibleTabs: ["stats", "speech"],
     }));
   });
 

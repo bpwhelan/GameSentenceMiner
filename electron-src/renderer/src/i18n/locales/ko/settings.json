@@ -313,12 +313,8 @@
     "textCaptureWizard": "캡처 설정 후 텍스트 캡처 마법사 표시:"
   },
   "visibility": {
-    "title": "표시 설정",
-    "visibleTabs": "표시 탭:",
-    "tabGameSettings": "게임 자동화",
-    "tabStats": "통계",
-    "tabPython": "Python",
-    "tabConsole": "콘솔",
+    "title": "탐색",
+    "visibleTabs": "탭 표시줄에 고정",
     "statsTarget": "통계 대상:",
     "statsView": "기본 통계 보기:"
   },

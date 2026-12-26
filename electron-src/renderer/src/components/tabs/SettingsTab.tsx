@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc, sendIpc } from "../../lib/ipc";
-import { DEFAULT_VISIBLE_TABS, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
+import { DEFAULT_VISIBLE_TABS, DESKTOP_TABS, isAvailableTab, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
 import type {
   AppSettings,
   UpdateStatusSnapshot,
@@ -104,13 +104,6 @@ const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
   anyUpdateInProgress: false,
 };
 
-const VISIBLE_TAB_OPTIONS: Array<{ id: ControlledTab; labelKey: string }> = [
-  { id: "speech", labelKey: "speechRecognition.title" },
-  { id: "launcher", labelKey: "settings.visibility.tabGameSettings" },
-  { id: "stats", labelKey: "settings.visibility.tabStats" },
-  { id: "console", labelKey: "settings.visibility.tabConsole" },
-];
-
 const STATS_ENDPOINT_OPTIONS = [
   { value: "overview", labelKey: "settings.workspace.statsOverview" },
   { value: "stats", labelKey: "settings.workspace.statsReading" },
@@ -167,7 +160,7 @@ const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 
 interface SettingsTabProps {
   destination?: MiningDestination;
-  requestedView?: { view: "obs" | "python"; nonce: number } | null;
+  requestedView?: { view: "obs" | "python" | "layout"; nonce: number } | null;
   active: boolean;
   onRequestConsole?: () => void;
   onOpenSetup?: () => void;
@@ -443,7 +436,7 @@ function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppS
   };
 }
 
-function toggleValue(values: string[], value: string): string[] {
+function toggleValue(values: ControlledTab[], value: ControlledTab): ControlledTab[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }
 
@@ -578,9 +571,9 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const [obsVisited, setObsVisited] = useState(false);
   useEffect(() => {
     if (!requestedView) return;
-    if (requestedView.view === "obs") {
+    if (requestedView.view === "obs" || requestedView.view === "layout") {
       setCategory("desktop");
-      setWorkspaceView("obs");
+      setWorkspaceView(requestedView.view);
       setSettingsSearchQuery("");
     } else if (requestedView.view === "python" && pythonBackend) {
       setCategory("desktop");
@@ -1711,29 +1704,27 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                       id="visible-tabs-selector"
                     >
                       <legend>{t("settings.visibility.visibleTabs")}</legend>
-                      {VISIBLE_TAB_OPTIONS.filter((tab) => tab.id !== "speech" || isWindows).map(
-                        (tab) => (
+                      {DESKTOP_TABS.map(({ id, labelKey }) =>
+                        isControlledTab(id) && isAvailableTab(id, platform) && (
                           <label
-                            key={tab.id}
+                            key={id}
                             className="ws-check-row"
                           >
-                            <input
-                              type="checkbox"
-                              checked={settings.visibleTabs.includes(tab.id)}
-                              onChange={() =>
-                                patchSettings((current) => ({
-                                  visibleTabs: toggleValue(
-                                    current.visibleTabs,
-                                    tab.id,
-                                  ) as ControlledTab[],
-                                }))
-                              }
+                            <input type="checkbox" checked={settings.visibleTabs.includes(id)}
+                              onChange={() => patchSettings(current => ({
+                                visibleTabs: toggleValue(current.visibleTabs, id),
+                              }))}
                             />
-                            <span>{t(tab.labelKey)}</span>
+                            <span>{t(labelKey)}</span>
                           </label>
                         ),
                       )}
                     </fieldset>
+                    <p className="muted">{t("app.tools.pinningHint")}</p>
+                    <button type="button" className="secondary"
+                      onClick={() => patchSettings({ visibleTabs: DEFAULT_VISIBLE_TABS })}>
+                      {t("app.tools.reset")}
+                    </button>
                   </div>
 
                   <div className="form-group">

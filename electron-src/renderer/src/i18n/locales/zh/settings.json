@@ -313,12 +313,8 @@
     "textCaptureWizard": "完成捕获设置后显示文本捕获向导："
   },
   "visibility": {
-    "title": "可见性设置",
-    "visibleTabs": "可见标签页：",
-    "tabGameSettings": "游戏自动化",
-    "tabStats": "统计",
-    "tabPython": "Python",
-    "tabConsole": "控制台",
+    "title": "导航",
+    "visibleTabs": "固定到标签栏",
     "statsTarget": "统计目标：",
     "statsView": "默认统计视图："
   },

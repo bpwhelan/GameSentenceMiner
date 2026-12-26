@@ -1,0 +1,75 @@
+.desktop-tools {
+  position: relative;
+  display: flex;
+}
+
+.tab-bar .desktop-tools-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.desktop-tools-toggle > span {
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--gsm-border-default);
+}
+.desktop-tools-toggle svg, .desktop-tools-menu svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+.desktop-tools-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.desktop-tools-menu {
+  position: absolute;
+  z-index: 125;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(304px, 95vw);
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  background: var(--gsm-surface-1);
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 10px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+  padding: 5px;
+}
+.desktop-tools-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  background: transparent;
+  color: var(--gsm-text-primary);
+  border: 0;
+  border-radius: 6px;
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+}
+.desktop-tools-menu > button:hover { background: var(--gsm-surface-hover); }
+.tab-bar button:focus-visible { outline: 2px solid var(--gsm-accent); outline-offset: -2px; }
+.desktop-tools-menu > button[aria-current="page"] { background: var(--gsm-accent-soft); }
+.desktop-tools-menu > button svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--gsm-accent-text);
+}
+.desktop-tools-menu small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--gsm-text-muted);
+}
+.desktop-tools-menu .desktop-tools-customize {
+  border-top: 1px solid var(--gsm-border-subtle);
+  border-radius: 0 0 6px 6px;
+  margin-top: 4px;
+  color: var(--gsm-accent-text);
+}

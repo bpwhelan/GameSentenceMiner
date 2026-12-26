@@ -139,5 +139,17 @@
       "loading": "Loading...",
       "refresh": "Refresh Info"
     }
+  },
+  "tools": {
+    "navigation": "Main navigation",
+    "title": "Tools",
+    "textprocessing": "Clean up captured text and filter unwanted lines.",
+    "speech": "Turn spoken dialogue into text.",
+    "launcher": "Choose what starts with each game.",
+    "stats": "Review reading time, games and cards.",
+    "console": "Check recent errors and open the log folder.",
+    "customize": "Customize tabs",
+    "pinningHint": "Unchecked tools stay available in Tools.",
+    "reset": "Use default tabs"
   }
 }

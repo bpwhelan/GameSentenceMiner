@@ -313,12 +313,8 @@
     "textCaptureWizard": "キャプチャ設定後にテキストキャプチャウィザードを表示:"
   },
   "visibility": {
-    "title": "表示設定",
-    "visibleTabs": "表示するタブ:",
-    "tabGameSettings": "ゲーム自動化",
-    "tabStats": "統計",
-    "tabPython": "Python",
-    "tabConsole": "コンソール",
+    "title": "ナビゲーション",
+    "visibleTabs": "タブバーに固定",
     "statsTarget": "統計ターゲット:",
     "statsView": "統計のデフォルト表示:"
   },

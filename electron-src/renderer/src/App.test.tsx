@@ -168,6 +168,10 @@ function createChangelogSnapshot(
 }
 
 describe('App install-session integration', () => {
+    const openLogs = async () => {
+        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-tool="console"]')!.click());
+    };
     let container: HTMLDivElement;
     let root: Root;
 
@@ -323,11 +327,7 @@ describe('App install-session integration', () => {
         };
         await act(async () => { emitOutput('Dialogue while another tab is open'); });
         expect(terminalWriteMock).not.toHaveBeenCalled();
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(
-            (button) => button.textContent === 'Logs'
-        );
-        expect(logsButton).toBeDefined();
-        await act(async () => { logsButton!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
         expect(terminalWriteMock.mock.calls.map(([data]) => data).join('')).toContain('Dialogue while another tab is open');
         terminalWriteMock.mockClear();
         try {
@@ -378,8 +378,7 @@ describe('App install-session integration', () => {
             }
         });
         expect(terminalWriteMock).not.toHaveBeenCalled();
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
-        await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
         expect(terminalCreateMock).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 1000 }));
         const data = terminalWriteMock.mock.calls.map(([value]) => value).join('');
         expect(data.match(/History \d+/g)).toHaveLength(1000);
@@ -439,8 +438,7 @@ describe('App install-session integration', () => {
             }
         });
 
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
-        await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
 
         const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
         const written = output();
@@ -704,36 +702,47 @@ describe('App install-session integration', () => {
 
         expect(container.textContent).toContain('Home Tab');
         expect(container.textContent).not.toContain('Texthook / Agent');
+        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!.click());
+        expect(container.querySelector('[data-tool="speech"]')).toBeNull();
+        expect(container.querySelector('[data-tool="textprocessing"]')).not.toBeNull();
+        await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'speech')));
+        expect(container.textContent).toContain('Home Tab');
     });
 
-    it('shows Speech Recognition by default on Windows', async () => {
-        invokeMock.mockImplementation(async (channel: string) => {
-            if (channel === 'install-session.getActive') {
-                return null;
-            }
-            if (channel === 'changelog.getPendingDesktopUpdate') {
-                return null;
-            }
-            if (channel === 'settings.getSettings') {
-                return { hasCompletedSetup: true };
-            }
-            if (channel === 'state.set') {
-                return null;
-            }
-            return {};
-        });
-
+    it('keeps secondary tools reachable by keyboard without adding them to the default tab bar', async () => {
         const { default: App } = await import('./App.js');
-
-        await act(async () => {
-            root.render(<App />);
-            await Promise.resolve();
-            await Promise.resolve();
+        await act(async () => root.render(<App />));
+        const trigger = container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!;
+        expect([...container.querySelectorAll('.tab-button')].map(b => b.textContent))
+            .toEqual(['Home', 'OCR', 'Texthook / Agent', 'Stats', 'Settings', 'Tools']);
+        const press = async (key: string) => act(async () => {
+            document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
         });
+        trigger.focus();
+        await press('ArrowDown');
+        expect(document.activeElement?.getAttribute('data-tool')).toBe('textprocessing');
+        await press('ArrowDown');
+        expect(document.activeElement?.getAttribute('data-tool')).toBe('speech');
+        await press('Escape');
+        expect(document.activeElement).toBe(trigger);
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        await act(async () => trigger.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-tool="speech"]')!.click());
+        expect(container.textContent).toContain('Speech Recognition Tab');
+        expect(trigger.getAttribute('aria-current')).toBe('page');
+        expect(trigger.textContent).toContain('Speech Recognition');
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    });
 
-        expect(
-            Array.from(container.querySelectorAll('.tab-button')).map((button) => button.textContent)
-        ).toContain('Speech Recognition');
+    it('honors an explicit request for an unpinned tool without changing the saved shortcuts', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'launcher')));
+        expect(container.textContent).toContain('Game Automation Tab');
+        await act(async () => container.querySelector<HTMLButtonElement>('.tab-button')!.click());
+        expect(container.textContent).toContain('Home Tab');
+        expect(container.textContent).not.toContain('Game Automation');
+        expect(invokeMock.mock.calls.some(([channel]) => channel === 'settings.saveSettings')).toBe(false);
     });
 
     it('updates visible tabs from settings events without polling the full settings document', async () => {

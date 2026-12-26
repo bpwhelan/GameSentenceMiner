@@ -139,5 +139,17 @@
       "loading": "Cargando...",
       "refresh": "Actualizar información"
     }
+  },
+  "tools": {
+    "navigation": "Navegación principal",
+    "title": "Herramientas",
+    "textprocessing": "Limpia el texto capturado y filtra las líneas que sobran.",
+    "speech": "Convierte los diálogos hablados en texto.",
+    "launcher": "Elige qué se inicia con cada juego.",
+    "stats": "Consulta el tiempo de lectura, los juegos y las tarjetas.",
+    "console": "Revisa errores recientes y abre la carpeta de registros.",
+    "customize": "Personalizar pestañas",
+    "pinningHint": "Las opciones sin marcar siguen disponibles en Herramientas.",
+    "reset": "Restablecer pestañas"
   }
 }

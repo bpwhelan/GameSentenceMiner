@@ -139,5 +139,17 @@
       "loading": "加载中...",
       "refresh": "刷新信息"
     }
+  },
+  "tools": {
+    "navigation": "主导航",
+    "title": "工具",
+    "textprocessing": "整理捕获的文本，过滤不需要的行。",
+    "speech": "将语音对白转换为文字。",
+    "launcher": "选择每款游戏启动时自动开启的功能。",
+    "stats": "查看阅读时长、游戏和卡片记录。",
+    "console": "查看最近的错误或打开日志文件夹。",
+    "customize": "自定义标签页",
+    "pinningHint": "未勾选的功能仍可从“工具”菜单打开。",
+    "reset": "恢复默认标签页"
   }
 }

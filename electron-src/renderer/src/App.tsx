@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {invokeIpc, onIpc} from './lib/ipc';
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -13,8 +13,9 @@ import { DictionaryTransferNotice } from "./components/DictionaryTransferNotice"
 import { GamePrivilegeNotice } from "./components/GamePrivilegeNotice";
 import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotice";
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
-import { SeasonalDecorations, SeasonalTabBarDecorations } from "./components/SeasonalDecorations";
-import { DEFAULT_VISIBLE_TABS, isControlledTab } from "../../shared/desktopTabs";
+import { SeasonalDecorations } from "./components/SeasonalDecorations";
+import { DesktopNavigation } from "./components/DesktopNavigation";
+import { DEFAULT_VISIBLE_TABS, isAvailableTab, isControlledTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
 import { HomeTab } from "./components/tabs/HomeTab";
 import { isDocumentVisible, NATIVE_VISIBILITY_EVENT } from './lib/visiblePolling';
@@ -54,66 +55,7 @@ import { LOGS_TERMINAL_HISTORY_LIMIT, LOGS_TERMINAL_BUFFER_CHARACTERS } from "./
 import type { DesktopUpdateChangelogSnapshot } from "../../shared/changelog";
 import type { InstallSessionSnapshot } from "../../shared/install_session";
 
-type TabId =
-  | "obs"
-  | "ocr"
-  | "texthook"
-  | "textprocessing"
-  | "speech"
-  | "stats"
-  | "launcher"
-  | "settings"
-  | "console";
-
 type ChangelogDisplayMode = "update" | "manual";
-
-const TABS: Array<{ id: TabId; labelKey: string }> = [
-  { id: "obs", labelKey: "app.tabs.home" },
-  { id: "ocr", labelKey: "app.tabs.ocr" },
-  { id: "texthook", labelKey: "app.tabs.textHook" },
-  { id: "textprocessing", labelKey: "app.tabs.textProcessing" },
-  { id: "speech", labelKey: "speechRecognition.title" },
-  { id: "stats", labelKey: "app.tabs.stats" },
-  { id: "launcher", labelKey: "app.tabs.gameSettings" },
-  { id: "settings", labelKey: "app.tabs.settings" },
-  { id: "console", labelKey: "app.tabs.logs" }
-];
-
-const TAB_IDS = new Set<TabId>(TABS.map((tab) => tab.id));
-
-const ALWAYS_VISIBLE_TABS = new Set<TabId>(["obs", "ocr", "texthook", "textprocessing", "settings"]);
-// Text hooking is supported on Windows and Linux (Wine/Proton); hidden elsewhere (e.g. macOS).
-const DESKTOP_HOOK_TABS = new Set<TabId>(["texthook"]);
-const WINDOWS_ONLY_TABS = new Set<TabId>(["speech"]);
-
-function getLegacyAssetPath(fileName: string): string {
-  const base = import.meta.env.BASE_URL.endsWith("/")
-    ? import.meta.env.BASE_URL
-    : `${import.meta.env.BASE_URL}/`;
-  return `${base}legacy/${fileName.replace(/^\/+/, "")}`;
-}
-
-function LegacyFrame({
-  src,
-  active,
-  reloadKey = 0
-}: {
-  src: string;
-  active: boolean;
-  reloadKey?: number;
-}) {
-  return (
-    <div className={`tab-panel ${active ? "active" : ""}`}>
-      <iframe
-        key={reloadKey}
-        className="legacy-frame"
-        src={src}
-        title={src}
-        allow="clipboard-read; clipboard-write"
-      />
-    </div>
-  );
-}
 
 function ConsolePanel({
   active,
@@ -564,17 +506,14 @@ export default function App() {
   const isLinux = platform === "linux";
   const canTextHook = isWindows || isLinux;
   const requestedPreviewTab = getDevPreviewTab();
-  const initialTab =
-    requestedPreviewTab && TAB_IDS.has(requestedPreviewTab as TabId)
-      ? (requestedPreviewTab as TabId)
-      : "obs";
+  const initialTab = isAvailableTab(requestedPreviewTab, platform) ? requestedPreviewTab : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [settingsDestination, setSettingsDestination] = useState<MiningDestination>();
   const [requestedSettingsView, setRequestedSettingsView] = useState<{
-    view: "obs" | "python";
+    view: "obs" | "python" | "layout";
     nonce: number;
   } | null>(null);
-  const requestSettingsSubView = useCallback((view: "obs" | "python") => {
+  const requestSettingsSubView = useCallback((view: "obs" | "python" | "layout") => {
     setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1 }));
     setActiveTab("settings");
   }, []);
@@ -624,41 +563,12 @@ export default function App() {
   );
   const [closePromptOpen, setClosePromptOpen] = useState(false);
 
-  const isTabVisible = useCallback(
-    (tab: TabId) => {
-      if (WINDOWS_ONLY_TABS.has(tab) && !isWindows) {
-        return false;
-      }
-      if (DESKTOP_HOOK_TABS.has(tab) && !canTextHook) {
-        return false;
-      }
-      // Explicitly opening debug logs should work even when their tab is hidden.
-      if (ALWAYS_VISIBLE_TABS.has(tab) || (tab === "console" && activeTab === "console")) {
-        return true;
-      }
-      if (isControlledTab(tab)) {
-        return visibleControlledTabs.includes(tab);
-      }
-      return true;
-    },
-    [activeTab, canTextHook, isWindows, visibleControlledTabs]
-  );
-
-  const visibleTabs = useMemo(
-    () => TABS.filter((tab) => isTabVisible(tab.id)),
-    [isTabVisible]
-  );
-  const isTabVisibleRef = useRef(isTabVisible);
   const statsPrefetchRef = useRef<(() => void) | null>(null);
   const desktopChangelogRef = useRef<DesktopUpdateChangelogSnapshot | null>(null);
   const desktopChangelogModeRef = useRef<ChangelogDisplayMode>("update");
   const lastBackendUpdateStatusRef = useRef<
     "pending" | "running" | "completed" | "failed" | null
   >(null);
-
-  useEffect(() => {
-    isTabVisibleRef.current = isTabVisible;
-  }, [isTabVisible]);
 
   useEffect(() => {
     desktopChangelogRef.current = desktopChangelog;
@@ -678,13 +588,13 @@ export default function App() {
 
   const selectTab = useCallback(
     (tab: TabId) => {
-      if (!isTabVisible(tab)) {
+      if (!isAvailableTab(tab, platform)) {
         return;
       }
       setActiveTab(tab);
       window.ipcRenderer.send("tab-changed", tab);
     },
-    [isTabVisible]
+    [platform]
   );
 
   const switchToConsole = useCallback(() => {
@@ -718,12 +628,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isTabVisible(activeTab)) {
-      setActiveTab("obs");
-    }
-  }, [activeTab, isTabVisible]);
-
-  useEffect(() => {
     const offInstalling = window.ipcRenderer.on("installing", () => {
       setActiveTab("console");
     });
@@ -739,17 +643,12 @@ export default function App() {
           window.dispatchEvent(new Event(requestedTab === "python" ? "gsm-open-python-settings" : "gsm-open-obs-settings"));
           return;
         }
-        if (typeof requestedTab === "string" && TAB_IDS.has(requestedTab as TabId)) {
-          const tab = requestedTab as TabId;
-          if (isTabVisibleRef.current(tab)) {
-            setActiveTab(tab);
-          }
-        }
+        if (isAvailableTab(requestedTab, platform)) setActiveTab(requestedTab);
       }
     );
 
     return () => offNavigateToTab();
-  }, []);
+  }, [platform]);
 
   useEffect(() => {
     let disposed = false;
@@ -924,26 +823,12 @@ export default function App() {
     <CropBannerLocationContext.Provider value={setCropBannerLocation}>
     <div className="app-root">
       <TitleBar />
-      <header className="tab-bar">
-        <div className="tab-buttons">
-          {visibleTabs.map((tab) => (
-            <button
-              key={tab.id}
-              className={`tab-button ${activeTab === tab.id ? "active" : ""}`}
-              data-setup-target={((guideStep === 'capture' && (tab.id === 'texthook' || tab.id === 'ocr')) ||
-                (guideStep === 'game' && activeTab !== 'obs' && tab.id === 'obs')) || undefined}
-              aria-describedby={guideStep === 'capture' && (tab.id === 'texthook' || tab.id === 'ocr') ? 'setup-guide-hint' : undefined}
-              onClick={() => selectTab(tab.id)}
-              onPointerEnter={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
-              onPointerDown={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
-              onFocus={tab.id === "stats" ? () => statsPrefetchRef.current?.() : undefined}
-            >
-              {t(tab.labelKey)}
-            </button>
-          ))}
-        </div>
-        <SeasonalTabBarDecorations />
-      </header>
+      <DesktopNavigation
+        active={activeTab} pinned={visibleControlledTabs} platform={platform}
+        guideStep={guideStep} onSelect={selectTab}
+        onCustomize={() => requestSettingsSubView("layout")}
+        onPrefetchStats={() => statsPrefetchRef.current?.()}
+      />
 
       <div className="app-banners">
         <DictionaryTransferNotice />

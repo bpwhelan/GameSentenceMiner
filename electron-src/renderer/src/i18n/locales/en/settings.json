@@ -313,12 +313,8 @@
     "textCaptureWizard": "Show Text Capture Wizard after capture setup:"
   },
   "visibility": {
-    "title": "Visibility Settings",
-    "visibleTabs": "Visible Tabs:",
-    "tabGameSettings": "Game Automation",
-    "tabStats": "Stats",
-    "tabPython": "Python",
-    "tabConsole": "Console",
+    "title": "Navigation",
+    "visibleTabs": "Pin to the tab bar",
     "statsTarget": "Stats Target:",
     "statsView": "Default Stats View:"
   },

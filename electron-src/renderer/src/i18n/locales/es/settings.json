@@ -313,12 +313,8 @@
     "textCaptureWizard": "Mostrar el asistente de captura de texto tras configurar la captura:"
   },
   "visibility": {
-    "title": "Ajustes de visibilidad",
-    "visibleTabs": "Pestañas visibles:",
-    "tabGameSettings": "Automatización de juegos",
-    "tabStats": "Estadísticas",
-    "tabPython": "Python",
-    "tabConsole": "Consola",
+    "title": "Navegación",
+    "visibleTabs": "Fijar en la barra de pestañas",
     "statsTarget": "Objetivo de estadísticas:",
     "statsView": "Vista de estadísticas predeterminada:"
   },
