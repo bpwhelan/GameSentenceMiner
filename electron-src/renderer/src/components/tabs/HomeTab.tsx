@@ -1103,7 +1103,16 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       setOverlayChanging(false);
     }
   }, []);
-  const openOverlaySettings = useCallback(() => void invokeIpc("settings.openOverlaySettings"), []);
+  const [overlaySettingsError, setOverlaySettingsError] = useState(false);
+  const openOverlaySettings = useCallback(async () => {
+    setOverlaySettingsError(false);
+    try {
+      const response = await invokeIpc<{ success?: boolean }>("settings.openOverlaySettings");
+      if (response?.success === false) setOverlaySettingsError(true);
+    } catch {
+      setOverlaySettingsError(true);
+    }
+  }, []);
   const openOverlayCalibration = useCallback(async () => {
     setOverlayCalibrationError(false);
     try {
@@ -1218,13 +1227,14 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
       </div>
       {overlayToggleError ? <p role="alert">{t("home.overlay.toggleError")}</p> : null}
       {overlayCalibrationError ? <p role="alert">{t("home.actions.overlayCalibrationError")}</p> : null}
+      {overlaySettingsError && <p role="alert">{t("home.overlay.openSettingsError")}</p>}
       <OverlayStartupOptions state={overlayStartup} prefix="home" />
       <div className="home-overlay-card__actions">
         <button
           type="button"
           className="home-overlay-primary-btn"
           onClick={openOverlaySettings}
-          disabled={!overlayRunning || overlayChanging}
+          disabled={overlayChanging || (!isTauri && !overlayRunning)}
         >
           <WorkspaceIcon name="settings" />
           {t("home.actions.overlaySettings")}
@@ -1670,7 +1680,7 @@ export function HomeTab({ active, onNavigateTab, guideAddGame }: HomeTabProps) {
                 onClick={openGSMSettings}
               >
                 <WorkspaceIcon name="settings" />
-                <span>{t("home.actions.gsmSettings")}</span>
+                <span>{t(isTauri ? "mining.title" : "home.actions.gsmSettings")}</span>
                 <WorkspaceIcon name="arrow" />
               </button>
             </div>

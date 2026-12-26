@@ -12,7 +12,7 @@
     "ocrAutoHint": "Continuously capture game text.",
     "ocrManualHint": "Capture text with your OCR hotkey.",
     "overlayHint": "Open the overlay when this scene becomes active.",
-    "overlayManaged": "Managed by the overlay options on Home.",
+    "overlayManaged": "Home controls the overlay for all games. Your choice here is saved.",
     "sceneTitle": "Scene automation",
     "manualOcrHint": "Keep Manual OCR available for profiles that do not use Auto OCR.",
     "ignoreSceneHint": "Keep OCR running when you switch OBS scenes."
@@ -129,7 +129,7 @@
     "textHookLuna": "Auto-launch LunaTranslator when this game becomes active.",
     "launchDelay": "Delay before starting the selected text hook launcher for this game.",
     "agentScript": "Agent script path for this game. You can set manually, browse, or search.",
-    "launchOverlay": "Open the overlay when this game's capture or window is detected. Close it after capture or window loss is confirmed, or when switching to an OBS scene where this option is off. Alt-tab and minimization keep it running. Home → Overlay → Open and close with active game applies this to all games. This option is unavailable while either that option or Run on startup is enabled; your per-game choice is kept.",
+    "launchOverlay": "Open the overlay with this game. Close it when the game ends or when switching to an OBS scene with this option off. To use this choice, select “Manually or per game” on Home.",
     "browseScript": "Open file picker and choose an Agent script for this game.",
     "searchScript": "Search all scripts under Agent Scripts Path, ranked by similarity to the game.",
     "downloadAgent": "Download latest Agent from official GitHub releases. Choose any install folder.",

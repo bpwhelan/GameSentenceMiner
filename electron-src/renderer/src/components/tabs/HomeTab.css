@@ -1582,6 +1582,8 @@
   background: color-mix(in srgb, var(--gsm-surface-1) 42%, var(--gsm-surface-0));
 }
 .home-reading-desk .home-session-scroll > * {
+  /* The rail scrolls as a whole. Never squeeze the history button out of its card. */
+  flex-shrink: 0;
   max-width: none;
 }
 .home-reading-desk .home-card {

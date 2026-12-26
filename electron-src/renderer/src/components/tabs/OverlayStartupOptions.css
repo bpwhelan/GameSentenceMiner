@@ -1,34 +1,29 @@
 .overlay-startup-options {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  gap: 5px;
+  max-width: 340px;
+  color: var(--gsm-text-secondary);
+  font-size: 13px;
 }
 
-.overlay-startup-options label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: fit-content;
-  max-width: 100%;
-  cursor: pointer;
-  color: var(--gsm-text-secondary);
-  line-height: 1.4;
+.overlay-startup-options select {
+  width: 100%;
+  min-width: 0;
 }
 
 .home-overlay-card .overlay-startup-options {
-  margin-top: 0;
+  grid-template-columns: minmax(0, 1fr);
   font-size: 12px;
 }
 
-.home-overlay-card .overlay-startup-options label {
-  width: 100%;
-  padding: 5px 8px;
-  margin: 0 -8px;
-  border-radius: 6px;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.home-overlay-card .overlay-startup-options label:hover {
-  background: var(--gsm-surface-hover);
+.home-overlay-card .overlay-startup-options select {
+  min-height: 30px;
+  height: 30px;
+  padding: 2px 7px;
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 7px;
+  background: var(--gsm-surface-0);
   color: var(--gsm-text-primary);
+  font-size: 12px;
+  appearance: auto;
 }

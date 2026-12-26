@@ -260,8 +260,12 @@ describe("SettingsTab data folder controls", () => {
       return fallback(channel);
     });
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
-    const startup = container.querySelector<HTMLInputElement>("#run-overlay-startup")!;
-    await act(async () => startup.click());
+    const select = container.querySelector<HTMLSelectElement>("#settings-overlay-start-mode")!;
+    expect(select.value).toBe("game");
+    await act(async () => {
+      select.value = "startup";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
       runOverlayOnStartup: true,
       runOverlayWithActiveGame: false,
@@ -275,8 +279,12 @@ describe("SettingsTab data folder controls", () => {
       return fallback(channel);
     });
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
-    const activeGame = container.querySelector<HTMLInputElement>("#run-overlay-active-game")!;
-    await act(async () => activeGame.click());
+    const select = container.querySelector<HTMLSelectElement>("#settings-overlay-start-mode")!;
+    expect(select.value).toBe("startup");
+    await act(async () => {
+      select.value = "game";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
       runOverlayWithActiveGame: true,
       runOverlayOnStartup: false,

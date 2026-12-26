@@ -35,10 +35,8 @@ export function useOverlayStartupOptions(active: boolean) {
     return () => { cancelled = true; };
   }, [active]);
 
-  async function change(key: keyof OverlayOptions, enabled: boolean) {
+  async function change(patch: OverlayOptions) {
     if (!options || pendingSave) return;
-    const other = key === "runOverlayOnStartup" ? "runOverlayWithActiveGame" : "runOverlayOnStartup";
-    const patch = { [key]: enabled, ...(enabled ? { [other]: false } : {}) };
     setSaving(true);
     setError(false);
     try {
@@ -57,27 +55,41 @@ export function useOverlayStartupOptions(active: boolean) {
   return { options, saving, error, change };
 }
 
+export function OverlayStartupSelect({ id, options, disabled, onChange }: {
+  id: string;
+  options: OverlayOptions | null;
+  disabled?: boolean;
+  onChange: (patch: OverlayOptions) => void;
+}) {
+  const t = useTranslation();
+  const mode = options?.runOverlayOnStartup ? "startup" : options?.runOverlayWithActiveGame ? "game" : "manual";
+  return (
+    <div className="overlay-startup-options">
+      <label htmlFor={id} data-tip={t("home.overlay.startModeHint")}>{t("home.overlay.startMode")}</label>
+      <select id={id} value={options ? mode : ""} disabled={disabled || !options}
+        onChange={event => onChange({
+          runOverlayOnStartup: event.target.value === "startup",
+          runOverlayWithActiveGame: event.target.value === "game",
+        })}>
+        {!options && <option value="">{t("home.obs.loading")}</option>}
+        <option value="manual">{t("home.overlay.manual")}</option>
+        <option value="game">{t("home.overlay.runWithActiveGame")}</option>
+        <option value="startup">{t("home.overlay.runOnStartup")}</option>
+      </select>
+    </div>
+  );
+}
+
 export function OverlayStartupOptions({ state, prefix }: {
   state: ReturnType<typeof useOverlayStartupOptions>;
   prefix: string;
 }) {
   const t = useTranslation();
-  const { options, saving, error, change } = state;
   return (
-    <div className="overlay-startup-options">
-      <label data-tip={t("home.overlay.runOnStartupTooltip")}>
-        <input type="checkbox" id={prefix + "-overlay-startup-toggle"}
-          checked={options?.runOverlayOnStartup ?? false} disabled={!options || saving}
-          onChange={event => void change("runOverlayOnStartup", event.target.checked)} />
-        {t("home.overlay.runOnStartup")}
-      </label>
-      <label data-tip={t("home.overlay.runWithActiveGameTooltip")}>
-        <input type="checkbox" id={prefix + "-overlay-active-game-toggle"}
-          checked={options?.runOverlayWithActiveGame ?? false} disabled={!options || saving}
-          onChange={event => void change("runOverlayWithActiveGame", event.target.checked)} />
-        {t("home.overlay.runWithActiveGame")}
-      </label>
-      {error && <p role="alert">{t("home.overlay.settingsError")}</p>}
-    </div>
+    <>
+      <OverlayStartupSelect id={prefix + "-overlay-start-mode"} options={state.options}
+        disabled={state.saving} onChange={state.change} />
+      {state.error && <p role="alert">{t("home.overlay.settingsError")}</p>}
+    </>
   );
 }

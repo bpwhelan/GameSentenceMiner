@@ -12,7 +12,7 @@
     "ocrAutoHint": "Captura el texto del juego de forma continua.",
     "ocrManualHint": "Captura texto con tu atajo de OCR.",
     "overlayHint": "Abre la superposición cuando esta escena se activa.",
-    "overlayManaged": "Gestionado por las opciones de superposición en Inicio.",
+    "overlayManaged": "Inicio gestiona la superposición para todos los juegos. Se conserva tu elección.",
     "sceneTitle": "Automatización de escena",
     "manualOcrHint": "Mantiene disponible el OCR manual en los perfiles que no usan OCR automático.",
     "ignoreSceneHint": "Mantiene el OCR en ejecución al cambiar de escena en OBS."
@@ -129,7 +129,7 @@
     "textHookLuna": "Lanzar automáticamente LunaTranslator cuando este juego se active.",
     "launchDelay": "Retardo antes de iniciar el lanzador de enganche de texto seleccionado para este juego.",
     "agentScript": "Ruta del script de Agent para este juego. Puedes establecerla manualmente, examinar o buscar.",
-    "launchOverlay": "Iniciar la superposición GSM cuando la sesión de este juego esté activa. Cerrar correctamente la superposición iniciada por esta opción al cambiar a una escena de OBS donde esté desactivada. Esta opción no está disponible mientras Inicio → Superposición → Ejecutar al inicio esté activado.",
+    "launchOverlay": "Abre la superposición con el juego y ciérrala al salir de él o al cambiar a una escena de OBS con esta opción desactivada. Elige «A mano o según el juego» en Inicio para usar esta preferencia.",
     "browseScript": "Abrir selector de archivos y elegir un script de Agent para este juego.",
     "searchScript": "Buscar todos los scripts en la ruta de scripts de Agent, clasificados por similitud con el juego.",
     "downloadAgent": "Descargar el último Agent desde las versiones oficiales de GitHub. Elige cualquier carpeta de instalación.",

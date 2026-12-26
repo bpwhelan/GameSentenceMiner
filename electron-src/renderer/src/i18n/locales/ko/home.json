@@ -251,12 +251,14 @@
     "statusStopped": "실행 안 됨",
     "guide": "설정 가이드",
     "startupSettings": "오버레이 시작 설정",
-    "runOnStartup": "시작 시 실행",
-    "runOnStartupTooltip": "GSM 시작 시 GSM 오버레이를 자동으로 실행합니다.",
-    "runWithActiveGame": "활성 게임에 맞춰 열고 닫기",
-    "runWithActiveGameTooltip": "게임이 감지되면 오버레이를 열고 세션이 끝나면 닫습니다. 이 옵션을 켜면 GSM 시작 시 실행이 꺼집니다.",
+    "runOnStartup": "GSM 시작 시",
+    "runWithActiveGame": "각 게임과 함께",
     "recommended": "권장",
-    "settingsError": "오버레이 설정을 불러오거나 저장하지 못했습니다. 이 탭을 다시 열고 시도하세요."
+    "settingsError": "오버레이 설정을 불러오거나 저장하지 못했습니다. 이 탭을 다시 열고 시도하세요.",
+    "startMode": "오버레이 열기",
+    "manual": "수동 또는 게임별 설정",
+    "startModeHint": "게임과 함께 열면 GSM이 게임을 감지할 때 오버레이가 열리고 게임 종료 시 닫힙니다. GSM과 함께 열면 계속 켜져 있습니다. 수동 모드에서는 게임별 자동화 설정이 적용됩니다.",
+    "openSettingsError": "오버레이 설정을 열지 못했습니다. 다시 시도하세요."
   },
   "actions": {
     "title": "유틸리티",

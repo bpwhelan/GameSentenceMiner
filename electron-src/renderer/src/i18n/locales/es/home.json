@@ -251,12 +251,14 @@
     "statusStopped": "No ejecutándose",
     "guide": "Guía de configuración",
     "startupSettings": "Inicio de la superposición",
-    "runOnStartup": "Ejecutar al inicio",
-    "runOnStartupTooltip": "Iniciar la superposición de GSM automáticamente cuando se inicia GSM.",
-    "runWithActiveGame": "Abrir y cerrar con el juego activo",
-    "runWithActiveGameTooltip": "Abre la superposición al detectar un juego y la cierra al terminar la sesión. Esta opción desactiva el inicio con GSM.",
+    "runOnStartup": "Al iniciar GSM",
+    "runWithActiveGame": "Con cada juego",
     "recommended": "Recomendado",
-    "settingsError": "No se pudieron cargar o guardar las opciones de la superposición. Vuelve a abrir esta pestaña e inténtalo de nuevo."
+    "settingsError": "No se pudieron cargar o guardar las opciones de la superposición. Vuelve a abrir esta pestaña e inténtalo de nuevo.",
+    "startMode": "Abrir la superposición",
+    "manual": "A mano o según el juego",
+    "startModeHint": "Con cada juego, GSM abre la superposición al detectar el juego y la cierra cuando terminas. Al iniciar GSM, se mantiene abierta. El modo manual respeta la automatización de cada juego.",
+    "openSettingsError": "No se pudieron abrir los ajustes de la superposición. Inténtalo de nuevo."
   },
   "actions": {
     "title": "Utilidades",

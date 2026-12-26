@@ -70,9 +70,12 @@ describe("GameAutomationTab overlay automation", () => {
     const sceneToggle = await render();
     const shortcut = container.querySelector<HTMLButtonElement>(".automation-overlay button")!;
     await act(async () => shortcut.click());
-    const startup = container.querySelector<HTMLInputElement>("#automation-overlay-startup-toggle")!;
+    const startup = container.querySelector<HTMLSelectElement>("#automation-overlay-start-mode")!;
     expect(startup.closest("[hidden]")).toBeNull();
-    await act(async () => startup.click());
+    await act(async () => {
+      startup.value = "startup";
+      startup.dispatchEvent(new Event("change", { bubbles: true }));
+    });
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayOnStartup: true, runOverlayWithActiveGame: false });
     expect(sceneToggle.disabled).toBe(true);
     expect(sceneToggle.checked).toBe(true);
@@ -100,7 +103,7 @@ describe("GameAutomationTab overlay automation", () => {
 
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(true);
-    expect(toggle.dataset.tip).toContain("Run on startup");
+    expect(toggle.dataset.tip).toContain("Manually or per game");
     expect(container.querySelector("[title]")).toBeNull();
     await act(async () => toggle.click());
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
@@ -128,7 +131,7 @@ describe("GameAutomationTab overlay automation", () => {
     const toggle = await render();
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(true);
-    expect(toggle.dataset.tip).toContain("Open and close with active game");
+    expect(toggle.dataset.tip).toContain("Manually or per game");
     await act(async () => toggle.click());
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
     await render(false);

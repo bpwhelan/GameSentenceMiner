@@ -406,8 +406,8 @@ describe("HomeTab", () => {
 
     expect(overlayCard?.textContent).toContain("Overlay");
     expect(overlayCard?.querySelector('[role="switch"]')).not.toBeNull();
-    expect(overlayCard?.textContent).toContain("Run on startup");
-    expect(overlayCard?.textContent).toContain("Open and close with active game");
+    expect(overlayCard?.textContent).toContain("When GSM starts");
+    expect(overlayCard?.textContent).toContain("With each game");
     expect(overlayCard?.textContent).not.toContain("Look up words and mine sentences");
     expect(settingsLink?.textContent).toContain("GSM Settings");
 
@@ -892,23 +892,22 @@ describe("HomeTab", () => {
       return fallback(channel);
     });
     await act(async () => root.render(<I18nProvider><HomeTab active /></I18nProvider>));
-    const startup = container.querySelector<HTMLInputElement>("#home-overlay-startup-toggle")!;
-    const activeGame = container.querySelector<HTMLInputElement>("#home-overlay-active-game-toggle")!;
-    expect(startup.checked).toBe(true);
-    expect(activeGame.checked).toBe(false);
-    await act(async () => activeGame.click());
+    const mode = container.querySelector<HTMLSelectElement>("#home-overlay-start-mode")!;
+    const choose = async (value: string) => act(async () => setElementValue(mode, value, "change"));
+    expect(mode.value).toBe("startup");
+    await choose("game");
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayWithActiveGame: true, runOverlayOnStartup: false });
-    expect(startup.checked).toBe(false);
-    expect(activeGame.checked).toBe(true);
+    expect(mode.value).toBe("game");
     failSave = true;
-    await act(async () => startup.click());
-    expect(startup.checked).toBe(false);
-    expect(activeGame.checked).toBe(true);
+    await choose("startup");
+    expect(mode.value).toBe("game");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not load or save");
     failSave = false;
-    await act(async () => startup.click());
-    expect(startup.checked).toBe(true);
-    expect(activeGame.checked).toBe(false);
+    await choose("manual");
+    expect(mode.value).toBe("manual");
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { runOverlayWithActiveGame: false, runOverlayOnStartup: false });
+    await choose("startup");
+    expect(mode.value).toBe("startup");
   });
 
   it("toggles the integrated overlay in both directions and keeps settings separate", async () => {
@@ -1613,6 +1612,13 @@ describe("HomeTab", () => {
         Array.from(container.querySelectorAll<HTMLButtonElement>(".home-overlay-card__actions button"))
           .find(button => button.textContent?.trim() === "Calibrate Overlay");
       expect(findCalibrate()).toBeUndefined();
+      const settings = container.querySelector<HTMLButtonElement>(".home-overlay-primary-btn")!;
+      expect(settings.disabled).toBe(false);
+      await act(async () => settings.click());
+      expect(nativeInvokeMock).toHaveBeenCalledWith("overlay_lifecycle", { request: { action: "openSettings" } });
+      expect(nativeInvokeMock).not.toHaveBeenCalledWith("overlay_lifecycle", {
+        request: expect.objectContaining({ action: "setEnabled" }),
+      });
 
       Object.defineProperty(window, "gsmEnv", {
         configurable: true,

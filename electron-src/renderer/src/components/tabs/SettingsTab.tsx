@@ -28,6 +28,7 @@ import {
 } from "../../lib/theme";
 import { setSeasonalEffectsDisabled } from "../../lib/seasonal";
 import { GpuSettings } from "./GpuSettings";
+import { OverlayStartupSelect } from "./OverlayStartupOptions";
 import { NotificationSettings } from "./NotificationSettings";
 import { PythonSettings } from "./PythonSettings";
 import { ResourceUsage } from "./ResourceUsage";
@@ -1592,39 +1593,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                       />
                     </div>
 
-                    <div className="input-group">
-                      <label htmlFor="run-overlay-active-game" data-tip={t("home.overlay.runWithActiveGameTooltip")}>
-                        {t("settings.desktop.runOverlayWithActiveGame")}
-                      </label>
-                      <input
-                        id="run-overlay-active-game"
-                        type="checkbox"
-                        checked={settings.runOverlayWithActiveGame}
-                        onChange={(event) =>
-                          patchSettings({
-                            runOverlayWithActiveGame: event.target.checked,
-                            ...(event.target.checked ? { runOverlayOnStartup: false } : {}),
-                          })
-                        }
-                      />
-                    </div>
-
-                    <div className="input-group">
-                      <label htmlFor="run-overlay-startup" data-tip={t("home.overlay.runOnStartupTooltip")}>
-                        {t("settings.desktop.runOverlayOnStartup")}
-                      </label>
-                      <input
-                        id="run-overlay-startup"
-                        type="checkbox"
-                        checked={settings.runOverlayOnStartup}
-                        onChange={(event) =>
-                          patchSettings({
-                            runOverlayOnStartup: event.target.checked,
-                            ...(event.target.checked ? { runOverlayWithActiveGame: false } : {}),
-                          })
-                        }
-                      />
-                    </div>
+                    <OverlayStartupSelect id="settings-overlay-start-mode" options={settings} onChange={patchSettings} />
 
                     <div className="input-group">
                       <label htmlFor="text-capture-wizard-enabled">

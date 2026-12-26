@@ -251,12 +251,14 @@
     "statusStopped": "未运行",
     "guide": "设置指南",
     "startupSettings": "叠加层启动设置",
-    "runOnStartup": "启动时运行",
-    "runOnStartupTooltip": "GSM 启动时自动启动 GSM 覆盖层。",
-    "runWithActiveGame": "随当前游戏打开和关闭",
-    "runWithActiveGameTooltip": "检测到游戏时打开叠加层，会话结束时关闭。启用后将关闭随 GSM 启动选项。",
+    "runOnStartup": "GSM 启动时",
+    "runWithActiveGame": "跟随每款游戏",
     "recommended": "推荐",
-    "settingsError": "无法加载或保存叠加层设置。请重新打开此选项卡后重试。"
+    "settingsError": "无法加载或保存叠加层设置。请重新打开此选项卡后重试。",
+    "startMode": "开启叠加层",
+    "manual": "手动或按游戏设置",
+    "startModeHint": "跟随游戏时，GSM 检测到游戏后会打开叠加层，游戏结束后会关闭。随 GSM 启动时会一直保持开启。手动模式仍会应用各游戏的自动化设置。",
+    "openSettingsError": "无法打开叠加层设置。请重试。"
   },
   "actions": {
     "title": "实用工具",
