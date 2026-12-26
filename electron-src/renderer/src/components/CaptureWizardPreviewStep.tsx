@@ -96,10 +96,10 @@ export function CaptureWizardPreviewStep({ scene, exeName, nativeCapture, contex
           <span>{t("captureWizard.preview.scene")}</span>
           <strong>{scene?.name ?? t("captureWizard.preview.unknown")}</strong>
         </div>
-        <div>
+        {exeName && <div>
           <span>{t("captureWizard.preview.executable")}</span>
-          <strong>{exeName ?? t("captureWizard.preview.unknown")}</strong>
-        </div>
+          <strong>{exeName}</strong>
+        </div>}
         <div>
           <span>{t("captureWizard.preview.captureType")}</span>
           <strong>{t(typeLabel)}</strong>

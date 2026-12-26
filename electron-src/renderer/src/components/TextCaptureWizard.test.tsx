@@ -164,6 +164,56 @@ describe("TextCaptureWizard", () => {
     });
   });
 
+  it("lets users go straight to OCR, then back to the preview without starting hook discovery", async () => {
+    mockSceneContext();
+    await renderWizard();
+    await clickButton(container, "Read screen (OCR)");
+    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("OCR");
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.getStatus");
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.listHooks");
+    expect(document.activeElement).toBe(container.querySelector(".capture-wizard-body"));
+    await clickButton(container, "Use OCR and finalize");
+    await clickButton(container, "Back");
+    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("OCR");
+    await clickButton(container, "Back");
+    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("Capture");
+    expect(container.querySelector(".capture-wizard-footer")?.textContent).not.toContain("Back");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+  });
+
+  it("omits unsupported hook controls and preserves external launch settings on macOS", async () => {
+    vi.stubGlobal("gsmEnv", { platform: "darwin" });
+    try {
+      mockSceneContext({
+        "settings.getSceneLaunchProfile": {
+          textHookMode: "agent", agentScriptPath: "saved.js", ocrMode: "none", launchDelaySeconds: 7,
+        },
+      });
+      await renderWizard();
+      expect(container.querySelectorAll(".capture-wizard-crumb")).toHaveLength(3);
+      expect(container.textContent).not.toMatch(/Texthook|text hook|Executable/i);
+      await clickButton(container, "Read screen (OCR)");
+      await clickButton(container, "Use OCR and finalize");
+      await clickButton(container, "Save and close");
+      expect(invokeMock.mock.calls.some(([name]) => String(name).startsWith("texthook."))).toBe(false);
+      expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
+        textHookMode: "agent", agentScriptPath: "saved.js", launchDelaySeconds: 7,
+      }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("closes on the native Escape event without saving capture changes", async () => {
+    mockSceneContext();
+    const onClose = await renderWizard();
+    const dialog = container.querySelector<HTMLDialogElement>("dialog.capture-wizard-overlay")!;
+    expect(dialog.open).toBe(true);
+    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+  });
+
   it("guides users through four steps and saves from the final footer", async () => {
     const scene = { id: "scene-1", name: "Example Game" };
     const onClose = vi.fn();
@@ -189,9 +239,9 @@ describe("TextCaptureWizard", () => {
     expect(crumbs.map((button) => button.textContent?.replace(/^\d\s*/, "").trim())).toEqual([
       "Capture", "Texthook", "OCR", "Finalize",
     ]);
-    expect(findButton(container, "Capture looks right — choose text")).toBeInstanceOf(HTMLButtonElement);
+    expect(findButton(container, "Try a text hook")).toBeInstanceOf(HTMLButtonElement);
 
-    await clickButton(container, "Capture looks right — choose text");
+    await clickButton(container, "Try a text hook");
     expect(findButton(container, "Continue to OCR")).toBeInstanceOf(HTMLButtonElement);
     await clickButton(container, "Continue to OCR");
     expect(findButton(container, "Use OCR and finalize")).toBeInstanceOf(HTMLButtonElement);
@@ -493,6 +543,27 @@ describe("TextCaptureWizard", () => {
       "最初の会話サンプル",
     );
     expect(container.textContent).not.toContain("Smaller areas avoid menus");
+  });
+
+  it("only opens live OCR controls on request after a successful save", async () => {
+    const onNavigateTab = vi.fn();
+    const onClose = vi.fn();
+    mockSceneContext({ "settings.saveSceneLaunchProfile": { success: false } });
+    await act(async () => {
+      root.render(<I18nProvider>
+        <TextCaptureWizard initialScene={exampleScene} onClose={onClose} onNavigateTab={onNavigateTab} />
+      </I18nProvider>);
+    });
+    await clickButton(container, "Read screen (OCR)");
+    await clickButton(container, "Use OCR and finalize");
+    await clickButton(container, "Save and open OCR");
+    expect(onNavigateTab).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    mockSceneContext();
+    await clickButton(container, "Save and open OCR");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onNavigateTab).toHaveBeenCalledWith("ocr");
+    expect(sendMock).not.toHaveBeenCalledWith("ocr.start-ocr");
   });
 
   it("saves the selected automatic OCR startup mode for the game", async () => {

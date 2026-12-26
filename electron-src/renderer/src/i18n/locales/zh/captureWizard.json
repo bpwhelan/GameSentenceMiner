@@ -1,6 +1,6 @@
 {
   "title": "文本捕获向导",
-  "subtitle": "通过四个步骤了解文本捕获方式，也可以直接跳转到需要的设置。",
+  "subtitle": "OCR 可以识别屏幕文字。对于视觉小说，也可以尝试用文本钩子直接提取游戏对话。",
   "breadcrumbLabel": "文本捕获设置步骤",
   "steps": {
     "preview": "画面捕获",
@@ -12,15 +12,15 @@
   },
   "actions": {
     "deny": "暂不设置",
-    "dontAskAgain": "不再询问",
+    "dontAskAgain": "添加新游戏时不再显示此向导",
     "back": "返回",
     "next": "下一步"
   },
   "preview": {
     "title": "检查游戏画面捕获",
-    "description": "GSM 使用捕获的画面制作截图、视频片段和进行 OCR。请确认下方能看到游戏画面。如果预览是黑屏，请尝试切换捕获类型。",
+    "description": "确认能看到游戏画面。如果预览是黑屏，请尝试切换捕获类型。",
     "checkFrame": "检查预览是否显示了你要捕获的游戏画面部分。",
-    "scene": "场景",
+    "scene": "游戏",
     "executable": "可执行文件",
     "captureType": "捕获类型",
     "gameCapture": "游戏捕获",
@@ -89,13 +89,15 @@
     "scanFailed": "无法完成首次 OCR 扫描。",
     "scanAgain": "重新扫描",
     "automationTitle": "启动此游戏时",
-    "automationDescription": "在游戏自动化中保存此 OBS 场景的 OCR 启动方式。",
+    "automationDescription": "此设置会在下次打开游戏时生效，不会改变正在进行的扫描。",
     "automationOff": "不启动 OCR",
     "automationOffDescription": "在您手动启动之前，保持 OCR 关闭。",
     "automationManual": "启动手动 OCR",
     "automationManualDescription": "让 OCR 保持就绪，仅在使用控件或快捷键时扫描。",
     "automationAuto": "启动自动 OCR",
-    "automationAutoDescription": "游戏处于活动状态时，持续扫描所选区域。"
+    "automationAutoDescription": "游戏处于活动状态时，持续扫描所选区域。",
+    "startHint": "要立即开始扫描或更改扫描模式，请打开 OCR 标签页。",
+    "saveAndOpen": "保存并打开 OCR"
   },
   "profile": {
     "title": "完成此游戏的设置",
@@ -106,24 +108,24 @@
     "sourceTextractor": "Textractor",
     "sourceOcr": "OCR",
     "sourceNone": "未选择",
-    "saveAutomation": "保存此场景的游戏自动化设置",
+    "saveAutomation": "保存此游戏的启动选项",
     "launchTextHook": "自动启动此文本来源",
-    "ocrMode": "OCR 模式",
-    "ocrNone": "不使用 OCR",
+    "ocrMode": "游戏启动时的 OCR",
+    "ocrNone": "不自动启动",
     "ocrManual": "手动 OCR",
     "ocrAuto": "自动 OCR",
     "launchOverlay": "随此游戏启动悬浮窗",
     "openProfiles": "打开配置",
-    "assignLabel": "将此场景分配给 GSM 配置",
-    "assignHint": "当场景“{scene}”处于活动状态时，GSM 会自动切换到此配置。",
+    "assignLabel": "为此游戏分配 GSM 配置文件",
+    "assignHint": "当“{scene}”处于活动状态时，GSM 会切换到此配置文件。",
     "assignCurrentProfile": "{profile}（当前）",
     "assignNewOption": "➕ 新建配置…",
     "assignNewPlaceholder": "新配置名称",
     "assignButton": "分配",
     "assigning": "正在分配...",
-    "assignSuccess": "已将场景“{scene}”分配给配置“{profile}”。",
-    "assignFailed": "无法将场景分配给该配置。",
-    "assignNoScene": "没有可分配的活动场景。",
+    "assignSuccess": "已为“{scene}”分配“{profile}”。",
+    "assignFailed": "无法为此游戏分配配置文件。",
+    "assignNoScene": "请先选择游戏。",
     "assignNoProfile": "请先输入或选择配置。",
     "save": "保存设置",
     "saving": "正在保存...",
@@ -141,7 +143,7 @@
     "contextFailed": "无法加载当前捕获。"
   },
   "guided": {
-    "captureNext": "画面正确 — 选择文本来源",
+    "captureNext": "识别屏幕文字 (OCR)",
     "hookNext": "继续设置 OCR",
     "finalize": "前往完成设置",
     "saveAndClose": "保存并关闭",
@@ -153,13 +155,13 @@
     "agentTitle": "Agent · 游戏专用脚本",
     "agentDescription": "Agent 使用为特定游戏编写的脚本。如果您已知道需要哪个脚本，可以手动搜索。",
     "agentRecommended": "高度匹配的脚本",
-    "agentMatchHint": "根据此游戏的场景名称、窗口标题或可执行文件进行匹配。使用前请检查游戏和平台是否正确。",
+    "agentMatchHint": "根据游戏名、窗口标题或可执行文件匹配。使用前请确认游戏和平台。",
     "agentNoMatch": "未找到高度匹配的脚本。视觉小说可以尝试 Luna / Textractor，或继续设置 OCR。",
     "useAgent": "使用此脚本",
     "stopHook": "停止引擎",
     "stoppingFailed": "无法停止文本钩子。",
     "selectedSource": "已选择：{source}",
-    "noSource": "尚未选择文本来源。请返回文本钩取或 OCR 进行设置，也可以只保存画面捕获偏好。",
+    "noSource": "你可以先保存捕获设置，也可以返回选择文本来源。",
     "optionalSettings": "更多选项：悬浮窗和 GSM 配置",
     "noScene": "启动游戏，在主页选择该游戏的画面捕获，然后刷新。",
     "useOcr": "使用 OCR 并完成设置",
@@ -170,6 +172,8 @@
     "agentStart": "启动脚本",
     "agentRunning": "Agent 正在运行。请推进对话，检查捕获的文本。",
     "usingSaved": "已加载保存的设置。您可以跳转到任意步骤进行调整。",
-    "otherGameRunning": "{exe} 的文本钩子正在运行。请先停止它，再为此游戏启动钩子。"
-  }
+    "otherGameRunning": "{exe} 的文本钩子正在运行。请先停止它，再为此游戏启动钩子。",
+    "tryHook": "尝试文本钩子"
+  },
+  "ocrOnly": "检查预览，然后选择显示对话的区域。"
 }

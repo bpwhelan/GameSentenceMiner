@@ -1,6 +1,6 @@
 {
   "title": "Text Capture Wizard",
-  "subtitle": "Learn your text capture options in four steps, or jump to the setting you need.",
+  "subtitle": "OCR reads text on screen. For visual novels, a text hook can read dialogue directly from the game.",
   "breadcrumbLabel": "Text capture setup steps",
   "steps": {
     "preview": "Capture",
@@ -12,15 +12,15 @@
   },
   "actions": {
     "deny": "Not now",
-    "dontAskAgain": "Don't ask again",
+    "dontAskAgain": "Don’t open this guide for new games",
     "back": "Back",
     "next": "Next"
   },
   "preview": {
     "title": "Check your game capture",
-    "description": "GSM uses video capture for screenshots, clips, and OCR. Check that your game is visible below. If the preview is black, try switching the capture type.",
+    "description": "Check that you can see the game. If the preview is black, try switching the capture type.",
     "checkFrame": "Check that the preview shows the part of the game you want to capture.",
-    "scene": "Scene",
+    "scene": "Game",
     "executable": "Executable",
     "captureType": "Capture type",
     "gameCapture": "Game Capture",
@@ -89,13 +89,15 @@
     "scanFailed": "The initial OCR scan could not be completed.",
     "scanAgain": "Scan again",
     "automationTitle": "When this game starts",
-    "automationDescription": "Save how OCR should start for this OBS scene in Game Automation.",
+    "automationDescription": "This sets what happens the next time you open this game. It won’t change a scan in progress.",
     "automationOff": "Do not start OCR",
     "automationOffDescription": "Keep OCR off until you start it yourself.",
     "automationManual": "Start Manual OCR",
     "automationManualDescription": "Keep OCR ready and scan only from a control or hotkey.",
     "automationAuto": "Start Auto OCR",
-    "automationAutoDescription": "Continuously scan the selected area while the game is active."
+    "automationAutoDescription": "Continuously scan the selected area while the game is active.",
+    "startHint": "To start or change scanning now, open the OCR tab.",
+    "saveAndOpen": "Save and open OCR"
   },
   "profile": {
     "title": "Finalize this game setup",
@@ -106,24 +108,24 @@
     "sourceTextractor": "Textractor",
     "sourceOcr": "OCR",
     "sourceNone": "Not selected",
-    "saveAutomation": "Save Game Automation for this scene",
+    "saveAutomation": "Save startup options for this game",
     "launchTextHook": "Launch this text source automatically",
-    "ocrMode": "OCR mode",
-    "ocrNone": "No OCR",
+    "ocrMode": "OCR at game startup",
+    "ocrNone": "Don’t start automatically",
     "ocrManual": "Manual OCR",
     "ocrAuto": "Auto OCR",
     "launchOverlay": "Open and close overlay with this game",
     "openProfiles": "Open Profiles",
-    "assignLabel": "Assign this scene to a GSM profile",
-    "assignHint": "GSM will switch to this profile automatically whenever scene '{scene}' is active.",
+    "assignLabel": "Assign this game to a GSM profile",
+    "assignHint": "GSM will switch to this profile whenever “{scene}” is active.",
     "assignCurrentProfile": "{profile} (current)",
     "assignNewOption": "➕ New profile…",
     "assignNewPlaceholder": "New profile name",
     "assignButton": "Assign",
     "assigning": "Assigning...",
-    "assignSuccess": "Scene '{scene}' assigned to profile '{profile}'.",
-    "assignFailed": "Failed to assign the scene to that profile.",
-    "assignNoScene": "No active scene to assign.",
+    "assignSuccess": "Assigned “{scene}” to “{profile}”.",
+    "assignFailed": "Couldn’t assign the profile to this game.",
+    "assignNoScene": "Select a game first.",
     "assignNoProfile": "Enter or choose a profile first.",
     "save": "Save setup",
     "saving": "Saving...",
@@ -141,7 +143,7 @@
     "contextFailed": "Failed to load the active capture."
   },
   "guided": {
-    "captureNext": "Capture looks right — choose text",
+    "captureNext": "Read screen (OCR)",
     "hookNext": "Continue to OCR",
     "finalize": "Continue to Finalize",
     "saveAndClose": "Save and close",
@@ -153,13 +155,13 @@
     "agentTitle": "Agent · Game-specific scripts",
     "agentDescription": "Agent uses a script written for a specific game. Search manually if you already know which script you need.",
     "agentRecommended": "Strong script match",
-    "agentMatchHint": "Matched against this game’s scene name, window title, or executable. Check the game and platform before using it.",
+    "agentMatchHint": "Matched by game name, window title or executable. Check the game and platform before using it.",
     "agentNoMatch": "No strong script match found. Try Luna / Textractor for a visual novel, or continue to OCR.",
     "useAgent": "Use this script",
     "stopHook": "Stop engine",
     "stoppingFailed": "Failed to stop the text hook.",
     "selectedSource": "Selected: {source}",
-    "noSource": "No text source selected yet. Return to Texthook or OCR to set one up, or save only your capture preferences.",
+    "noSource": "You can save capture preferences now or go back to choose a text source.",
     "optionalSettings": "More options: overlay and GSM profile",
     "noScene": "Start the game and select its capture on Home, then refresh.",
     "useOcr": "Use OCR and finalize",
@@ -170,6 +172,8 @@
     "agentStart": "Start script",
     "agentRunning": "Agent is running. Advance dialogue to check the captured text.",
     "usingSaved": "Your saved setup is loaded. Jump to a step to adjust it.",
-    "otherGameRunning": "A text hook is running for {exe}. Stop it before starting one for this game."
-  }
+    "otherGameRunning": "A text hook is running for {exe}. Stop it before starting one for this game.",
+    "tryHook": "Try a text hook"
+  },
+  "ocrOnly": "Check the preview, then choose the area where dialogue appears."
 }

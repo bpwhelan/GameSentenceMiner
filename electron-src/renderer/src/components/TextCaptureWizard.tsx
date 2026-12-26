@@ -2,7 +2,9 @@ import { useSelectorAutoRefresh } from "./tabs/useSelectorAutoRefresh";
 import { useOCRPreview } from "./tabs/useOCRPreview";
 import { InlineAreaSelector } from "./tabs/InlineAreaSelector";
 import type { OcrPreviewFrame } from "../../../shared/ocr_preview";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isAvailableTab } from "../../../shared/desktopTabs";
+import { useModalDialog } from "./useModalDialog";
 import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
 import { invokeIpc, onIpc, sendIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
@@ -172,9 +174,15 @@ export function TextCaptureWizard({
   initialScene,
   nativeCapture = false,
   onClose,
+  onNavigateTab,
 }: TextCaptureWizardProps) {
   const t = useTranslation();
-  const [step, setStep] = useState<WizardStep>("preview");
+  const dialog = useModalDialog();
+  const body = useRef<HTMLDivElement>(null);
+  const supportsHooks = isAvailableTab("texthook", window.gsmEnv?.platform ?? "win32");
+  const steps = CAPTURE_WIZARD_STEPS.filter(entry => supportsHooks || entry.id !== "hook");
+  const [path, setPath] = useState<WizardStep[]>(["preview"]);
+  const step = path[path.length - 1];
   const [scene, setScene] = useState<ObsScene | null>(initialScene ?? null);
   const [capture, setCapture] = useState<ActiveCapture | null>(null);
   const [agentLoading, setAgentLoading] = useState(false);
@@ -234,10 +242,19 @@ export function TextCaptureWizard({
 
   const exeName = capture?.exeName ?? null;
   const selectedHook = hooks.find((hook) => hook.id === selectedHookId) ?? null;
-  const stepIndex = CAPTURE_WIZARD_STEPS.findIndex((entry) => entry.id === step);
-  const isFirstStep = stepIndex <= 0;
+  // Breadcrumbs and the two preview actions can skip steps. Back retraces the route taken.
+  const goTo = useCallback((next: WizardStep) => {
+    setStatusMessage(null);
+    setPath(previous => previous[previous.length - 1] === next ? previous
+      : next === "preview" ? [next] : [...previous, next]);
+  }, []);
+  useLayoutEffect(() => {
+    if (!body.current) return;
+    body.current.scrollTop = 0;
+    body.current.focus({ preventScroll: true });
+  }, [step]);
   const hasTextHook = textSource === "agent" || textSource === "luna" || textSource === "textractor";
-  const preserveLegacyHook = !textSourceChanged && !savedHookProfile && !!savedSceneProfile && savedSceneProfile.textHookMode !== "none";
+  const preserveLegacyHook = (!supportsHooks || !textSourceChanged) && !savedHookProfile && !!savedSceneProfile && savedSceneProfile.textHookMode !== "none";
   const runtimeMatchesCapture = hookStatus.running && !!exeName &&
     hookStatus.exeName.toLowerCase() === exeName.toLowerCase();
   const recommendedAgent = useMemo(
@@ -261,20 +278,20 @@ export function TextCaptureWizard({
     : [];
 
   const sourceLabel = useMemo(() => {
-    const source = preserveLegacyHook ? savedSceneProfile?.textHookMode : textSource;
+    const source = supportsHooks && preserveLegacyHook ? savedSceneProfile?.textHookMode : textSource;
     if (source === "agent") return t("captureWizard.profile.sourceAgent");
     if (source === "luna") return t("captureWizard.profile.sourceLuna");
     if (source === "textractor") return t("captureWizard.profile.sourceTextractor");
     if (source === "ocr") return t("captureWizard.profile.sourceOcr");
     return t("captureWizard.profile.sourceNone");
-  }, [preserveLegacyHook, savedSceneProfile?.textHookMode, textSource, t]);
+  }, [supportsHooks, preserveLegacyHook, savedSceneProfile?.textHookMode, textSource, t]);
 
   const refreshContext = useCallback(async () => {
     setContextLoading(true);
     try {
       const [activeSceneResult, activeCapture] = await Promise.all([
         invokeIpc<ObsScene | null>("obs.getActiveScene"),
-        invokeIpc<ActiveCapture | null>("texthook.getActiveCapture")
+        supportsHooks ? invokeIpc<ActiveCapture | null>("texthook.getActiveCapture") : null
       ]);
       const targetScene = activeSceneResult ?? (loadedSceneRef.current === null ? initialScene : null);
       setScene(targetScene ?? null);
@@ -348,7 +365,7 @@ export function TextCaptureWizard({
     } finally {
       setContextLoading(false);
     }
-  }, [initialScene, t]);
+  }, [initialScene, supportsHooks, t]);
 
   useEffect(() => {
     if (nativeCapture !== null) void refreshContext();
@@ -584,8 +601,8 @@ export function TextCaptureWizard({
     setTextSource("agent");
     setTextSourceChanged(true);
     if (!hasTextHook) setLaunchTextHook(true);
-    setStep("ocr");
-  }, [hasTextHook]);
+    goTo("ocr");
+  }, [goTo, hasTextHook]);
 
   const selectAgentScript = useCallback((scriptPath: string) => {
     setSelectedAgentScript(scriptPath);
@@ -614,8 +631,8 @@ export function TextCaptureWizard({
       id: selectedHook.id, function: selectedHook.function, processorOverrides: hookStatus.processorOverrides,
     });
     if (!hasTextHook) setLaunchTextHook(true);
-    setStep("ocr");
-  }, [hasTextHook, hookStatus, runtimeMatchesCapture, selectedHook]);
+    goTo("ocr");
+  }, [goTo, hasTextHook, hookStatus, runtimeMatchesCapture, selectedHook]);
 
   const clearInitialOcrTimeout = useCallback(() => {
     if (initialOcrTimeoutRef.current !== null) {
@@ -649,8 +666,15 @@ export function TextCaptureWizard({
       }
 
       pendingInitialOcrStartRef.current = true;
+      // Some failed starts never deliver an OCR event. Allow another attempt.
+      initialOcrTimeoutRef.current = window.setTimeout(() => {
+        pendingInitialOcrStartRef.current = false;
+        setOcrInitialScanState("error");
+      }, 45_000);
       sendIpc("ocr.start-ocr-ss-only");
     } catch {
+      pendingInitialOcrStartRef.current = false;
+      clearInitialOcrTimeout();
       setOcrInitialScanState("error");
     }
   }, [clearInitialOcrTimeout, waitForInitialOcrResult]);
@@ -743,7 +767,7 @@ export function TextCaptureWizard({
     }
   }, [dontAskAgain, onClose]);
 
-  const saveProfileChoices = useCallback(async () => {
+  const saveProfileChoices = useCallback(async (openOcr = false) => {
     setSaving(true);
     setStatusMessage(null);
     try {
@@ -798,6 +822,7 @@ export function TextCaptureWizard({
         if (!result?.success) throw new Error("Failed to disable previous text hook automation");
       }
       await closeWizard();
+      if (openOcr) onNavigateTab?.("ocr");
     } catch {
       setStatusMessage(t("captureWizard.profile.saveFailed"));
     } finally {
@@ -809,6 +834,7 @@ export function TextCaptureWizard({
     capture?.sceneId,
     exeName,
     closeWizard,
+    onNavigateTab,
     contextFailed,
     hasTextHook,
     hookEngine,
@@ -886,13 +912,15 @@ export function TextCaptureWizard({
     }
   }, [activeScene?.name, newProfileName, selectedProfile, t]);
 
-  const goBack = useCallback(() => {
-    if (isFirstStep) return;
-    setStep(CAPTURE_WIZARD_STEPS[stepIndex - 1].id);
-  }, [isFirstStep, stepIndex]);
-
+  const busy = saving || assigningProfile || hookBusy;
+  const canSave = !busy && !contextLoading && !contextFailed && !!activeScene;
   return (
-    <div className="capture-wizard-overlay" role="dialog" aria-modal="true" aria-labelledby="capture-wizard-title">
+    <dialog ref={dialog} className="capture-wizard-overlay" aria-labelledby="capture-wizard-title"
+      onCancel={event => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!busy) void closeWizard();
+      }}>
       {selecting && selectorInitial && <InlineAreaSelector initial={selectorInitial} preview={selectorPreview.frame ?? selectorInitial}
         refresh={selectorPreview.refresh} onClose={closeSelector}
         autoRefresh={selectorAutoRefresh} onAutoRefreshChange={setSelectorAutoRefresh} />}
@@ -900,22 +928,23 @@ export function TextCaptureWizard({
         <div className="capture-wizard-header">
           <div>
             <h2 id="capture-wizard-title">{t("captureWizard.title")}</h2>
-            <p>{t("captureWizard.subtitle")}</p>
+            {step === "preview" && <p>{t(supportsHooks ? "captureWizard.subtitle" : "captureWizard.ocrOnly")}</p>}
           </div>
-          <button type="button" className="secondary" disabled={saving} onClick={() => void closeWizard()} autoFocus>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void closeWizard()}>
             {t("captureWizard.actions.deny")}
           </button>
         </div>
 
         <div className="capture-wizard-breadcrumbs" aria-label={t("captureWizard.breadcrumbLabel")}>
-          {CAPTURE_WIZARD_STEPS.map((entry, index) => (
+          {steps.map((entry, index) => (
             <button
               key={entry.id}
               type="button"
+              id={`capture-wizard-step-${entry.id}`}
               className={`capture-wizard-crumb ${entry.id === step ? "capture-wizard-crumb--active" : ""}`}
               aria-current={entry.id === step ? "step" : undefined}
-              disabled={saving || hookBusy || contextLoading}
-              onClick={() => { setStatusMessage(null); setStep(entry.id); }}
+              disabled={busy || selecting || contextLoading}
+              onClick={() => goTo(entry.id)}
             >
               <span>{String(index + 1)}</span>
               {t(entry.labelKey)}
@@ -924,7 +953,7 @@ export function TextCaptureWizard({
         </div>
 
         {step === "preview" && nativeCapture && activeScene && <PreviewCropBanner game={activeScene.id} />}
-        <div className="capture-wizard-body">
+        <div ref={body} className="capture-wizard-body" tabIndex={-1} role="region" aria-labelledby={`capture-wizard-step-${step}`}>
           {contextFailed || statusMessage ? <div className="capture-wizard-note" role="status">{contextFailed ? t("captureWizard.errors.contextFailed") : statusMessage}</div> : null}
           {step === "preview" ? (
             <CaptureWizardPreviewStep
@@ -1079,7 +1108,7 @@ export function TextCaptureWizard({
               {hasTextHook ? (
                 <div className="capture-wizard-note">
                   <p>{t("captureWizard.guided.ocrOptional")}</p>
-                  <button type="button" className="secondary" onClick={() => { setOcrMode("none"); setStep("finish"); }}>
+                  <button type="button" className="secondary" onClick={() => { setOcrMode("none"); goTo("finish"); }}>
                     {t("captureWizard.guided.skipOcr")}
                   </button>
                 </div>
@@ -1164,7 +1193,7 @@ export function TextCaptureWizard({
                     setTextSource("ocr");
                     setTextSourceChanged(true);
                     setLaunchTextHook(false);
-                    setStep("finish");
+                    goTo("finish");
                   }}
                 >
                   {t("captureWizard.guided.useOcr")}
@@ -1211,6 +1240,14 @@ export function TextCaptureWizard({
                   <option value="auto">{t("captureWizard.profile.ocrAuto")}</option>
                 </select>
               </div>
+              {textSource === "ocr" && onNavigateTab && (
+                <div className="capture-wizard-action-row">
+                  <span className="capture-wizard-instruction">{t("captureWizard.ocr.startHint")}</span>
+                  <button type="button" className="secondary" disabled={!canSave} onClick={() => void saveProfileChoices(true)}>
+                    {t("captureWizard.ocr.saveAndOpen")}
+                  </button>
+                </div>
+              )}
               <details className="capture-wizard-options">
                 <summary>{t("captureWizard.guided.optionalSettings")}</summary>
                 <div className="capture-wizard-form">
@@ -1293,27 +1330,37 @@ export function TextCaptureWizard({
             {t("captureWizard.actions.dontAskAgain")}
           </label>
           <div className="capture-wizard-footer-actions">
-            <button type="button" className="secondary" disabled={isFirstStep || saving || hookBusy} onClick={goBack}>
-              {t("captureWizard.actions.back")}
-            </button>
-            {step !== "finish" ? (
-              <button
-                type="button"
-                disabled={contextLoading || hookBusy || (step === "preview" && !activeScene)}
-                onClick={() => {
-                  setStatusMessage(null);
-                  if (step === "ocr" && !hasTextHook) {
-                    setTextSource("ocr");
-                    setTextSourceChanged(true);
-                    setLaunchTextHook(false);
-                  }
-                  setStep(CAPTURE_WIZARD_STEPS[stepIndex + 1].id);
-                }}
-              >
-                {t(step === "preview" ? "captureWizard.guided.captureNext" : step === "hook" ? "captureWizard.guided.hookNext" : hasTextHook ? "captureWizard.guided.keepHook" : "captureWizard.guided.useOcr")}
+            {step === "preview" ? <>
+              {supportsHooks && <button type="button" className="secondary" disabled={contextLoading || !activeScene}
+                onClick={() => goTo("hook")}>
+                {t("captureWizard.guided.tryHook")}
+              </button>}
+              <button type="button" disabled={contextLoading || !activeScene} onClick={() => goTo("ocr")}>
+                {t("captureWizard.guided.captureNext")}
               </button>
-            ) : (
-              <button type="button" disabled={saving || assigningProfile || contextLoading || contextFailed || !activeScene} onClick={() => void saveProfileChoices()}>
+            </> : (
+              <button type="button" className="secondary" disabled={busy || selecting} onClick={() => {
+                setStatusMessage(null);
+                setPath(previous => previous.slice(0, -1));
+              }}>
+                {t("captureWizard.actions.back")}
+              </button>
+            )}
+            {step === "hook" && <button type="button" disabled={contextLoading || busy} onClick={() => goTo("ocr")}>
+              {t("captureWizard.guided.hookNext")}
+            </button>}
+            {step === "ocr" && <button type="button" disabled={contextLoading || busy || selecting} onClick={() => {
+              if (!hasTextHook) {
+                setTextSource("ocr");
+                setTextSourceChanged(true);
+                setLaunchTextHook(false);
+              }
+              goTo("finish");
+            }}>
+              {t(hasTextHook ? "captureWizard.guided.keepHook" : "captureWizard.guided.useOcr")}
+            </button>}
+            {step === "finish" && (
+              <button type="button" disabled={!canSave} onClick={() => void saveProfileChoices()}>
                 {t(saving ? "captureWizard.profile.saving" : "captureWizard.guided.saveAndClose")}
               </button>
             )}
@@ -1338,7 +1385,7 @@ export function TextCaptureWizard({
           />
         ) : null}
       </div>
-    </div>
+    </dialog>
   );
 }
 

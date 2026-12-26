@@ -1,6 +1,6 @@
 {
   "title": "テキストキャプチャウィザード",
-  "subtitle": "4つのステップでテキストの取得方法を確認できます。必要な設定に直接移動することもできます。",
+  "subtitle": "OCR は画面の文字を読み取ります。ノベルゲームでは、テキストフックでセリフを直接取得できることもあります。",
   "breadcrumbLabel": "テキストキャプチャ設定のステップ",
   "steps": {
     "preview": "キャプチャ",
@@ -12,15 +12,15 @@
   },
   "actions": {
     "deny": "今はしない",
-    "dontAskAgain": "次回から表示しない",
+    "dontAskAgain": "新しいゲームの追加時にこのガイドを表示しない",
     "back": "戻る",
     "next": "次へ"
   },
   "preview": {
     "title": "ゲームのキャプチャを確認",
-    "description": "GSMは映像キャプチャをスクリーンショット、クリップ、OCRに使用します。下のプレビューにゲームが映っているか確認してください。画面が黒い場合は、キャプチャの種類を切り替えてみてください。",
+    "description": "ゲームが映ることを確認してください。画面が真っ黒なら、キャプチャ方式を切り替えてみてください。",
     "checkFrame": "キャプチャしたい範囲がプレビューに映っているか確認してください。",
-    "scene": "シーン",
+    "scene": "ゲーム",
     "executable": "実行ファイル",
     "captureType": "キャプチャ種類",
     "gameCapture": "Game Capture",
@@ -89,13 +89,15 @@
     "scanFailed": "初回OCRスキャンを完了できませんでした。",
     "scanAgain": "再スキャン",
     "automationTitle": "このゲームの起動時",
-    "automationDescription": "このOBSシーンでOCRをどのように起動するかをゲーム自動化に保存します。",
+    "automationDescription": "次回このゲームを開いたときの動作を設定します。実行中のスキャンには影響しません。",
     "automationOff": "OCRを起動しない",
     "automationOffDescription": "自分で起動するまでOCRをオフにします。",
     "automationManual": "手動OCRを起動",
     "automationManualDescription": "OCRを待機させ、操作またはホットキーを使ったときだけスキャンします。",
     "automationAuto": "自動OCRを起動",
-    "automationAutoDescription": "ゲームがアクティブな間、選択範囲を継続的にスキャンします。"
+    "automationAutoDescription": "ゲームがアクティブな間、選択範囲を継続的にスキャンします。",
+    "startHint": "今すぐスキャンを開始・変更するには、OCR タブを開いてください。",
+    "saveAndOpen": "保存して OCR を開く"
   },
   "profile": {
     "title": "このゲームの設定を仕上げる",
@@ -106,24 +108,24 @@
     "sourceTextractor": "Textractor",
     "sourceOcr": "OCR",
     "sourceNone": "未選択",
-    "saveAutomation": "このシーンのゲーム自動化を保存",
+    "saveAutomation": "このゲームの起動設定を保存する",
     "launchTextHook": "このテキストソースを自動起動",
-    "ocrMode": "OCRモード",
-    "ocrNone": "OCRなし",
+    "ocrMode": "ゲーム起動時の OCR",
+    "ocrNone": "自動起動しない",
     "ocrManual": "手動OCR",
     "ocrAuto": "自動OCR",
     "launchOverlay": "このゲームに合わせてオーバーレイを開く・閉じる",
     "openProfiles": "プロファイルを開く",
-    "assignLabel": "このシーンをGSMプロファイルに割り当てる",
-    "assignHint": "シーン「{scene}」がアクティブになると、GSMは自動的にこのプロファイルに切り替えます。",
+    "assignLabel": "このゲームを GSM プロファイルに割り当てる",
+    "assignHint": "「{scene}」がアクティブになると、このプロファイルに切り替わります。",
     "assignCurrentProfile": "{profile}（現在）",
     "assignNewOption": "➕ 新しいプロファイル…",
     "assignNewPlaceholder": "新しいプロファイル名",
     "assignButton": "割り当て",
     "assigning": "割り当て中...",
-    "assignSuccess": "シーン「{scene}」をプロファイル「{profile}」に割り当てました。",
-    "assignFailed": "シーンをそのプロファイルに割り当てできませんでした。",
-    "assignNoScene": "割り当てるアクティブなシーンがありません。",
+    "assignSuccess": "「{scene}」を「{profile}」に割り当てました。",
+    "assignFailed": "ゲームにプロファイルを割り当てられませんでした。",
+    "assignNoScene": "先にゲームを選択してください。",
     "assignNoProfile": "先にプロファイルを入力または選択してください。",
     "save": "設定を保存",
     "saving": "保存中...",
@@ -141,7 +143,7 @@
     "contextFailed": "アクティブキャプチャの読み込みに失敗しました。"
   },
   "guided": {
-    "captureNext": "キャプチャを確認してテキスト選択へ",
+    "captureNext": "画面を読み取る (OCR)",
     "hookNext": "OCRへ進む",
     "finalize": "仕上げへ進む",
     "saveAndClose": "保存して閉じる",
@@ -153,13 +155,13 @@
     "agentTitle": "Agent · ゲーム専用スクリプト",
     "agentDescription": "Agentは特定のゲーム用に作成されたスクリプトを使用します。必要なスクリプトがわかっている場合は、手動で検索できます。",
     "agentRecommended": "一致度の高いスクリプト",
-    "agentMatchHint": "このゲームのシーン名、ウィンドウタイトル、実行ファイルをもとに見つかった候補です。使用前にゲームとプラットフォームを確認してください。",
+    "agentMatchHint": "ゲーム名、ウィンドウ名、実行ファイルから候補を選びました。使用前にゲームと対応機種を確認してください。",
     "agentNoMatch": "一致度の高いスクリプトは見つかりませんでした。ビジュアルノベルならLuna / Textractorを試すか、OCRに進んでください。",
     "useAgent": "このスクリプトを使う",
     "stopHook": "エンジンを停止",
     "stoppingFailed": "テキストフックの停止に失敗しました。",
     "selectedSource": "選択中: {source}",
-    "noSource": "テキストソースが未選択です。テキストフックまたはOCRに戻って設定するか、キャプチャ設定のみ保存できます。",
+    "noSource": "ここでキャプチャ設定だけを保存するか、戻ってテキストの取得方法を選べます。",
     "optionalSettings": "その他の設定: オーバーレイとGSMプロファイル",
     "noScene": "ゲームを起動し、ホームでそのゲームのキャプチャを選択してから更新してください。",
     "useOcr": "OCRを使って仕上げる",
@@ -170,6 +172,8 @@
     "agentStart": "スクリプトを起動",
     "agentRunning": "Agentは実行中です。会話を進めて取得したテキストを確認してください。",
     "usingSaved": "保存済みの設定を読み込みました。変更したいステップに移動できます。",
-    "otherGameRunning": "{exe} のテキストフックが実行中です。このゲーム用のフックを起動する前に停止してください。"
-  }
+    "otherGameRunning": "{exe} のテキストフックが実行中です。このゲーム用のフックを起動する前に停止してください。",
+    "tryHook": "テキストフックを試す"
+  },
+  "ocrOnly": "プレビューを確認してから、セリフが表示される範囲を選んでください。"
 }

@@ -1,6 +1,6 @@
 {
   "title": "Asistente de captura de texto",
-  "subtitle": "Conoce las opciones de captura de texto en cuatro pasos o ve directamente al ajuste que necesitas.",
+  "subtitle": "El OCR lee el texto en pantalla. En novelas visuales, un hook puede extraer el diálogo directamente del juego.",
   "breadcrumbLabel": "Pasos para configurar la captura de texto",
   "steps": {
     "preview": "Captura",
@@ -12,15 +12,15 @@
   },
   "actions": {
     "deny": "Ahora no",
-    "dontAskAgain": "No volver a preguntar",
+    "dontAskAgain": "No abrir esta guía al añadir juegos",
     "back": "Atrás",
     "next": "Siguiente"
   },
   "preview": {
     "title": "Comprueba la captura del juego",
-    "description": "GSM usa la captura de vídeo para capturas de pantalla, clips y OCR. Comprueba que el juego se vea abajo. Si la vista previa está en negro, prueba a cambiar el tipo de captura.",
+    "description": "Comprueba que se vea el juego. Si la vista previa está en negro, prueba a cambiar el tipo de captura.",
     "checkFrame": "Comprueba que la vista previa muestre la parte del juego que quieres capturar.",
-    "scene": "Escena",
+    "scene": "Juego",
     "executable": "Ejecutable",
     "captureType": "Tipo de captura",
     "gameCapture": "Captura de juego",
@@ -89,13 +89,15 @@
     "scanFailed": "No se pudo completar el primer escaneo de OCR.",
     "scanAgain": "Volver a escanear",
     "automationTitle": "Al iniciar este juego",
-    "automationDescription": "Guarda cómo debe iniciarse el OCR para esta escena de OBS en Automatización de juegos.",
+    "automationDescription": "Esta opción se aplicará la próxima vez que abras el juego. No cambia un escaneo en curso.",
     "automationOff": "No iniciar OCR",
     "automationOffDescription": "Mantener el OCR desactivado hasta que lo inicies manualmente.",
     "automationManual": "Iniciar OCR manual",
     "automationManualDescription": "Mantener el OCR listo y escanear solo mediante un control o atajo de teclado.",
     "automationAuto": "Iniciar OCR automático",
-    "automationAutoDescription": "Escanear continuamente el área seleccionada mientras el juego esté activo."
+    "automationAutoDescription": "Escanear continuamente el área seleccionada mientras el juego esté activo.",
+    "startHint": "Para iniciar o cambiar el escaneo ahora, abre la pestaña OCR.",
+    "saveAndOpen": "Guardar y abrir OCR"
   },
   "profile": {
     "title": "Finaliza la configuración de este juego",
@@ -106,24 +108,24 @@
     "sourceTextractor": "Textractor",
     "sourceOcr": "OCR",
     "sourceNone": "Sin seleccionar",
-    "saveAutomation": "Guardar la automatización de juegos para esta escena",
+    "saveAutomation": "Guardar las opciones de inicio de este juego",
     "launchTextHook": "Iniciar esta fuente de texto automáticamente",
-    "ocrMode": "Modo de OCR",
-    "ocrNone": "Sin OCR",
+    "ocrMode": "OCR al iniciar el juego",
+    "ocrNone": "No iniciar automáticamente",
     "ocrManual": "OCR manual",
     "ocrAuto": "OCR automático",
     "launchOverlay": "Iniciar la superposición con este juego",
     "openProfiles": "Abrir perfiles",
-    "assignLabel": "Asignar esta escena a un perfil de GSM",
-    "assignHint": "GSM cambiará automáticamente a este perfil cuando la escena «{scene}» esté activa.",
+    "assignLabel": "Asignar un perfil de GSM a este juego",
+    "assignHint": "GSM usará este perfil cuando «{scene}» esté activo.",
     "assignCurrentProfile": "{profile} (actual)",
     "assignNewOption": "➕ Nuevo perfil…",
     "assignNewPlaceholder": "Nombre del nuevo perfil",
     "assignButton": "Asignar",
     "assigning": "Asignando...",
-    "assignSuccess": "La escena «{scene}» se ha asignado al perfil «{profile}».",
-    "assignFailed": "No se pudo asignar la escena a ese perfil.",
-    "assignNoScene": "No hay ninguna escena activa para asignar.",
+    "assignSuccess": "Se asignó «{scene}» al perfil «{profile}».",
+    "assignFailed": "No se pudo asignar el perfil al juego.",
+    "assignNoScene": "Elige un juego primero.",
     "assignNoProfile": "Primero escribe o elige un perfil.",
     "save": "Guardar configuración",
     "saving": "Guardando...",
@@ -141,7 +143,7 @@
     "contextFailed": "No se pudo cargar la captura activa."
   },
   "guided": {
-    "captureNext": "La captura se ve bien — elegir texto",
+    "captureNext": "Leer pantalla (OCR)",
     "hookNext": "Continuar con OCR",
     "finalize": "Ir a Finalizar",
     "saveAndClose": "Guardar y cerrar",
@@ -153,13 +155,13 @@
     "agentTitle": "Agent · Scripts específicos para cada juego",
     "agentDescription": "Agent usa un script escrito para un juego concreto. Busca manualmente si ya sabes qué script necesitas.",
     "agentRecommended": "Script con alta coincidencia",
-    "agentMatchHint": "Encontrado a partir del nombre de la escena, el título de la ventana o el ejecutable del juego. Comprueba el juego y la plataforma antes de usarlo.",
+    "agentMatchHint": "Coincidencia por nombre del juego, título de la ventana o ejecutable. Comprueba el juego y la plataforma antes de usarlo.",
     "agentNoMatch": "No se encontró ningún script con alta coincidencia. Prueba Luna / Textractor para una novela visual o continúa con OCR.",
     "useAgent": "Usar este script",
     "stopHook": "Detener motor",
     "stoppingFailed": "No se pudo detener el hook de texto.",
     "selectedSource": "Seleccionado: {source}",
-    "noSource": "Aún no has seleccionado una fuente de texto. Vuelve a Extracción de texto u OCR para configurarla, o guarda solo las preferencias de captura.",
+    "noSource": "Puedes guardar las preferencias de captura ahora o volver para elegir una fuente de texto.",
     "optionalSettings": "Más opciones: superposición y perfil de GSM",
     "noScene": "Inicia el juego y selecciona su captura en Inicio. Después, actualiza.",
     "useOcr": "Usar OCR y finalizar",
@@ -170,6 +172,8 @@
     "agentStart": "Iniciar script",
     "agentRunning": "Agent está en ejecución. Avanza el diálogo para comprobar el texto capturado.",
     "usingSaved": "Se ha cargado la configuración guardada. Ve a cualquier paso para ajustarla.",
-    "otherGameRunning": "Hay un hook de texto en ejecución para {exe}. Deténlo antes de iniciar uno para este juego."
-  }
+    "otherGameRunning": "Hay un hook de texto en ejecución para {exe}. Deténlo antes de iniciar uno para este juego.",
+    "tryHook": "Probar un hook de texto"
+  },
+  "ocrOnly": "Comprueba la vista previa y elige el área donde aparecen los diálogos."
 }

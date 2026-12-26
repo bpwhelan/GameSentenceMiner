@@ -1,6 +1,6 @@
 {
   "title": "텍스트 캡처 마법사",
-  "subtitle": "네 단계로 텍스트 캡처 방법을 알아보거나 필요한 설정으로 바로 이동하세요.",
+  "subtitle": "OCR은 화면의 글자를 읽습니다. 비주얼 노벨에서는 텍스트 후크로 게임 대사를 직접 가져올 수도 있습니다.",
   "breadcrumbLabel": "텍스트 캡처 설정 단계",
   "steps": {
     "preview": "캡처",
@@ -12,15 +12,15 @@
   },
   "actions": {
     "deny": "나중에",
-    "dontAskAgain": "다시 묻지 않기",
+    "dontAskAgain": "새 게임 추가 시 이 안내 열지 않기",
     "back": "뒤로",
     "next": "다음"
   },
   "preview": {
     "title": "게임 캡처 확인",
-    "description": "GSM은 영상 캡처를 스크린샷, 클립, OCR에 사용합니다. 아래에 게임이 보이는지 확인하세요. 미리보기가 검은색이면 캡처 유형을 바꿔 보세요.",
+    "description": "게임 화면이 보이는지 확인하세요. 미리보기가 검은색이면 캡처 방식을 바꿔 보세요.",
     "checkFrame": "미리보기에 캡처하려는 게임 화면이 제대로 표시되는지 확인하세요.",
-    "scene": "장면",
+    "scene": "게임",
     "executable": "실행 파일",
     "captureType": "캡처 유형",
     "gameCapture": "게임 캡처",
@@ -89,13 +89,15 @@
     "scanFailed": "첫 OCR 스캔을 완료하지 못했습니다.",
     "scanAgain": "다시 스캔",
     "automationTitle": "이 게임을 시작할 때",
-    "automationDescription": "이 OBS 장면에서 OCR을 시작하는 방식을 게임 자동화에 저장합니다.",
+    "automationDescription": "다음에 이 게임을 열 때 적용됩니다. 진행 중인 스캔에는 영향을 주지 않습니다.",
     "automationOff": "OCR 시작 안 함",
     "automationOffDescription": "직접 시작할 때까지 OCR을 꺼 둡니다.",
     "automationManual": "수동 OCR 시작",
     "automationManualDescription": "OCR을 준비 상태로 유지하고 버튼이나 단축키를 사용할 때만 스캔합니다.",
     "automationAuto": "자동 OCR 시작",
-    "automationAutoDescription": "게임이 활성화된 동안 선택한 영역을 계속 스캔합니다."
+    "automationAutoDescription": "게임이 활성화된 동안 선택한 영역을 계속 스캔합니다.",
+    "startHint": "지금 스캔을 시작하거나 변경하려면 OCR 탭을 여세요.",
+    "saveAndOpen": "저장하고 OCR 열기"
   },
   "profile": {
     "title": "이 게임의 설정 마무리",
@@ -106,24 +108,24 @@
     "sourceTextractor": "Textractor",
     "sourceOcr": "OCR",
     "sourceNone": "선택 안 됨",
-    "saveAutomation": "이 장면의 게임 자동화 저장",
+    "saveAutomation": "이 게임의 시작 옵션 저장",
     "launchTextHook": "이 텍스트 소스 자동 시작",
-    "ocrMode": "OCR 모드",
-    "ocrNone": "OCR 없음",
+    "ocrMode": "게임 시작 시 OCR",
+    "ocrNone": "자동으로 시작하지 않음",
     "ocrManual": "수동 OCR",
     "ocrAuto": "자동 OCR",
     "launchOverlay": "이 게임과 함께 오버레이 시작",
     "openProfiles": "프로필 열기",
-    "assignLabel": "이 장면을 GSM 프로필에 할당",
-    "assignHint": "장면 '{scene}'이 활성화되면 GSM이 자동으로 이 프로필로 전환합니다.",
+    "assignLabel": "이 게임에 GSM 프로필 지정",
+    "assignHint": "‘{scene}’이 활성화되면 GSM이 이 프로필로 전환합니다.",
     "assignCurrentProfile": "{profile} (현재)",
     "assignNewOption": "➕ 새 프로필…",
     "assignNewPlaceholder": "새 프로필 이름",
     "assignButton": "할당",
     "assigning": "할당 중...",
-    "assignSuccess": "장면 '{scene}'을 프로필 '{profile}'에 할당했습니다.",
-    "assignFailed": "장면을 해당 프로필에 할당하지 못했습니다.",
-    "assignNoScene": "할당할 활성 장면이 없습니다.",
+    "assignSuccess": "‘{scene}’에 ‘{profile}’ 프로필을 지정했습니다.",
+    "assignFailed": "이 게임에 프로필을 지정할 수 없습니다.",
+    "assignNoScene": "먼저 게임을 선택하세요.",
     "assignNoProfile": "먼저 프로필을 입력하거나 선택하세요.",
     "save": "설정 저장",
     "saving": "저장 중...",
@@ -141,7 +143,7 @@
     "contextFailed": "활성 캡처를 불러오지 못했습니다."
   },
   "guided": {
-    "captureNext": "캡처 확인 완료 — 텍스트 선택",
+    "captureNext": "화면 읽기 (OCR)",
     "hookNext": "OCR로 계속",
     "finalize": "마무리로 계속",
     "saveAndClose": "저장하고 닫기",
@@ -153,13 +155,13 @@
     "agentTitle": "Agent · 게임별 전용 스크립트",
     "agentDescription": "Agent는 특정 게임용으로 작성된 스크립트를 사용합니다. 필요한 스크립트를 알고 있다면 직접 검색하세요.",
     "agentRecommended": "일치도가 높은 스크립트",
-    "agentMatchHint": "이 게임의 장면 이름, 창 제목 또는 실행 파일을 바탕으로 찾았습니다. 사용하기 전에 게임과 플랫폼을 확인하세요.",
+    "agentMatchHint": "게임 이름, 창 제목 또는 실행 파일로 찾았습니다. 사용하기 전에 게임과 플랫폼을 확인하세요.",
     "agentNoMatch": "일치도가 높은 스크립트를 찾지 못했습니다. 비주얼 노벨이라면 Luna / Textractor를 시도하거나 OCR로 진행하세요.",
     "useAgent": "이 스크립트 사용",
     "stopHook": "엔진 중지",
     "stoppingFailed": "텍스트 후크를 중지하지 못했습니다.",
     "selectedSource": "선택됨: {source}",
-    "noSource": "아직 텍스트 소스를 선택하지 않았습니다. 텍스트 후킹 또는 OCR로 돌아가 설정하거나 캡처 설정만 저장하세요.",
+    "noSource": "지금 캡처 설정만 저장하거나 뒤로 돌아가서 텍스트 소스를 선택할 수 있습니다.",
     "optionalSettings": "추가 옵션: 오버레이 및 GSM 프로필",
     "noScene": "게임을 시작하고 홈에서 해당 게임의 캡처를 선택한 다음 새로 고침하세요.",
     "useOcr": "OCR을 사용하고 마무리",
@@ -170,6 +172,8 @@
     "agentStart": "스크립트 시작",
     "agentRunning": "Agent가 실행 중입니다. 대사를 진행하여 캡처된 텍스트를 확인하세요.",
     "usingSaved": "저장된 설정을 불러왔습니다. 수정할 단계로 바로 이동하세요.",
-    "otherGameRunning": "{exe}의 텍스트 후크가 실행 중입니다. 이 게임의 후크를 시작하기 전에 중지하세요."
-  }
+    "otherGameRunning": "{exe}의 텍스트 후크가 실행 중입니다. 이 게임의 후크를 시작하기 전에 중지하세요.",
+    "tryHook": "텍스트 후크 사용해 보기"
+  },
+  "ocrOnly": "미리보기를 확인한 후 대사가 나오는 영역을 선택하세요."
 }
