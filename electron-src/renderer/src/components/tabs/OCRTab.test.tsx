@@ -756,12 +756,10 @@ describe("OCRTab", () => {
       });
 
       expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
-        scene,
-        textHookMode: "agent",
-        ocrMode: mode,
-        launchOverlay: true,
-        agentScriptPath: "updated-game.js",
-        launchDelaySeconds: 5
+        scene, ocrMode: mode
+      });
+      expect(profile).toMatchObject({
+        textHookMode: "agent", launchOverlay: true, agentScriptPath: "updated-game.js", launchDelaySeconds: 5
       });
       expect(autostart!.value).toBe(mode);
     }
@@ -808,12 +806,7 @@ describe("OCRTab", () => {
       await flushAsyncWork();
     });
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
-      scene: scenes[1],
-      textHookMode: "none",
-      ocrMode: "manual",
-      launchOverlay: false,
-      agentScriptPath: "",
-      launchDelaySeconds: 0
+      scene: scenes[1], ocrMode: "manual"
     });
 
     await act(async () => {

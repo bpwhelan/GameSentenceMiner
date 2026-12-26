@@ -29,6 +29,8 @@ describe("GameAutomationTab overlay automation", () => {
       if (channel === "obs.getScenes") return [scene];
       if (channel === "obs.getActiveScene") return scene;
       if (channel === "settings.getSceneLaunchProfile") return { launchOverlay: true };
+      if (channel === "settings.getGameSettings") return {};
+      if (channel === "settings.saveSceneLaunchProfile" || channel === "settings.saveGameSettings") return { success: true };
       if (channel === "scene-switcher.getState") return {};
       return null;
     });
@@ -70,6 +72,119 @@ describe("GameAutomationTab overlay automation", () => {
     expect(action.textContent).toBe("Choose a game");
     await act(async () => action.click());
     expect(chooseGame).toHaveBeenCalledOnce();
+  });
+
+  it("names the active game and links directly to choosing a different game and integrated text hooks", async () => {
+    const chooseGame = vi.fn();
+    const openHook = vi.fn();
+    await act(async () => root.render(<I18nProvider>
+      <GameAutomationTab active onChooseGame={chooseGame} onOpenTextHook={openHook} />
+    </I18nProvider>));
+    expect(container.querySelector("h1")?.textContent).toBe("When Game is active");
+    await act(async () => container.querySelector<HTMLButtonElement>(".automation-session button")!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>("#automation-view-scene .automation-hook-shortcut button")!.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+    expect(openHook).toHaveBeenCalledOnce();
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+  });
+
+  it.each([
+    ["settings.getSceneLaunchProfile", "#automation-view-scene", "#scene-launch-overlay-scene-1"],
+    ["settings.getGameSettings", "#automation-view-shared", "#agent-path-input"],
+    ["settings.getSettings", "#automation-view-shared", "#automation-overlay-start-mode"]
+  ])("keeps defaults from replacing unreadable settings and retries %s", async (api, panel, field) => {
+    const original = invokeMock.getMockImplementation()!;
+    let fail = true;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === api && fail) throw new Error("unavailable");
+      return original(channel, ...args);
+    });
+    await render();
+    const target = container.querySelector(panel)!;
+    const input = target.querySelector<HTMLInputElement>(field);
+    expect(!input || input.disabled).toBe(true);
+    const retry = target.querySelector<HTMLButtonElement>("[role=alert] button")!;
+    expect(retry.textContent).toBe("Retry");
+    fail = false;
+    await act(async () => retry.click());
+    expect(target.querySelector("[role=alert]")).toBeNull();
+    expect(target.querySelector<HTMLInputElement>(field)?.disabled).toBe(false);
+    expect(invokeMock.mock.calls.filter(([channel]) => channel.startsWith("settings.save"))).toHaveLength(0);
+  });
+
+  it("retries unsaved edits together without sending fields owned by other settings", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let finish!: (value: { success: boolean }) => void;
+    const writes: unknown[] = [];
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "settings.saveSceneLaunchProfile") {
+        writes.push(args[0]);
+        if (writes.length === 1) return new Promise(resolve => { finish = resolve; });
+        return { success: true };
+      }
+      return original(channel, ...args);
+    });
+    const overlay = await render();
+    await act(async () => overlay.click());
+    const modes = container.querySelectorAll<HTMLInputElement>('input[name="ocr-mode-scene-1"]');
+    await act(async () => modes[1].click());
+    await act(async () => modes[2].click());
+    expect(writes).toEqual([{ scene, launchOverlay: false }]);
+    await act(async () => finish({ success: false }));
+    expect(container.querySelector("header [role=alert]")?.textContent).toContain("Changes not saved");
+    expect(overlay.checked).toBe(false);
+    expect(modes[2].checked).toBe(true);
+    await act(async () => container.querySelector<HTMLButtonElement>("header [role=alert] button")!.click());
+    expect(writes).toEqual([{ scene, launchOverlay: false }, { scene, launchOverlay: false, ocrMode: "manual" }]);
+    expect(container.querySelector("header [role=status]")?.textContent).toBe("Saved");
+  });
+
+  it("ignores a late save failure from a different game and never copies its edits", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let reject!: (reason: Error) => void;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "settings.saveSceneLaunchProfile") {
+        return new Promise((_resolve, fail) => { reject = fail; });
+      }
+      return original(channel, ...args);
+    });
+    const overlay = await render();
+    await act(async () => overlay.click());
+    await act(async () => listeners.get("obs.sceneChanged")?.({}, { id: "two", name: "Next" }));
+    await act(async () => reject(new Error("old game save failed")));
+    expect(container.querySelector("h1")?.textContent).toBe("When Next is active");
+    expect(container.querySelector("header [role=alert]")).toBeNull();
+    expect(container.querySelector<HTMLInputElement>("#scene-launch-overlay-two")!.checked).toBe(true);
+  });
+
+  it("keeps a failed shared toggle editable and retries the changed field", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    let fail = true;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "settings.saveGameSettings" && fail) throw new Error("offline");
+      return original(channel, ...args);
+    });
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>("#automation-nav-shared")!.click());
+    const toggle = container.querySelector<HTMLInputElement>("#ignore-active-scene-for-ocr")!;
+    await act(async () => toggle.click());
+    expect(toggle.checked).toBe(true);
+    expect(container.querySelector("header [role=alert]")?.textContent).toContain("Changes not saved");
+    fail = false;
+    await act(async () => container.querySelector<HTMLButtonElement>("header [role=alert] button")!.click());
+    expect(invokeMock).toHaveBeenLastCalledWith("settings.saveGameSettings", { ignoreActiveSceneForOcr: true });
+    expect(container.querySelector("header [role=status]")?.textContent).toBe("Saved");
+  });
+
+  it("allows blank launch delay drafts and displays the same limit as the desktop service", async () => {
+    await render();
+    const delay = container.querySelector<HTMLInputElement>("#scene-launch-delay-scene-1")!;
+    expect(delay.max).toBe("60");
+    await act(async () => { delay.focus(); delay.value = ""; delay.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(delay.value).toBe("");
+    await act(async () => { delay.value = "120"; delay.blur(); });
+    expect(delay.value).toBe("60");
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene, launchDelaySeconds: 60 });
   });
 
   it("saves shared overlay startup and preserves the scene's own overlay choice", async () => {
@@ -129,7 +244,7 @@ describe("GameAutomationTab overlay automation", () => {
 
     expect(toggle.disabled).toBe(false);
     expect(toggle.checked).toBe(true);
-    expect(toggle.dataset.tip).toContain("switching to an OBS scene");
+    expect(toggle.dataset.tip).toContain("while this game is active");
     await act(async () => toggle.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
       scene,
@@ -242,8 +357,8 @@ describe("GameAutomationTab overlay automation", () => {
     expect(container.querySelector("#scene-agent-script-scene-1")).toBeNull();
     const autoOcr = container.querySelectorAll<HTMLInputElement>('input[name="ocr-mode-scene-2"]')[1];
     await act(async () => autoOcr.click());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
-      scene: otherScene, ocrMode: "auto", textHookMode: "none",
-    }));
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
+      scene: otherScene, ocrMode: "auto",
+    });
   });
 });

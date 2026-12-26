@@ -1,6 +1,7 @@
 import { useActiveScene } from "../../lib/useActiveScene";
 import { OverlayStartupOptions, useOverlayStartupOptions } from "./OverlayStartupOptions";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAutomationEditor } from "./useAutomationEditor";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { DOCS_URLS } from "../../../../shared/docs";
@@ -23,6 +24,7 @@ import {
 
 interface GameAutomationTabProps {
   onChooseGame?: () => void;
+  onOpenTextHook?: () => void;
   active: boolean;
 }
 
@@ -106,10 +108,8 @@ const DEFAULT_SHARED_SETTINGS: SharedGameSettings = {
 const TOOL_DOWNLOAD_PROGRESS_CHANNEL = "settings-tool-download-progress";
 
 const TOOLTIPS = {
-  overviewTooltip: "launcher.overviewTooltip",
   sharedAutomationSettings: "launcher.tooltips.sharedAutomationSettings",
   toolPathsLegacy: "launcher.tooltips.toolPathsLegacy",
-  sceneAutomation: "launcher.tooltips.sceneAutomation",
   agentPath: "launcher.tooltips.agentPath",
   agentScriptsPath: "launcher.tooltips.agentScriptsPath",
   textractor64: "launcher.tooltips.textractor64",
@@ -118,9 +118,6 @@ const TOOLTIPS = {
   launchAgentMinimized: "launcher.tooltips.launchAgentMinimized",
   forceManualOcrAllProfiles: "launcher.tooltips.forceManualOcrAllProfiles",
   ignoreActiveSceneForOcr: "launcher.tooltips.ignoreActiveSceneForOcr",
-  launchTextractorMinimized: "launcher.tooltips.launchTextractorMinimized",
-  launchLunaTranslatorMinimized: "launcher.tooltips.launchLunaTranslatorMinimized",
-  activeScene: "launcher.tooltips.activeScene",
   textHookMode: "launcher.tooltips.textHookMode",
   textHookNone: "launcher.tooltips.textHookNone",
   textHookAgent: "launcher.tooltips.textHookAgent",
@@ -130,11 +127,6 @@ const TOOLTIPS = {
   agentScript: "launcher.tooltips.agentScript",
   launchOverlay: "launcher.tooltips.launchOverlay",
   searchScript: "launcher.tooltips.searchScript",
-  ocrMode: "launcher.tooltips.ocrMode",
-  ocrNone: "launcher.tooltips.ocrNone",
-  ocrAuto: "launcher.tooltips.ocrAuto",
-  ocrManual: "launcher.tooltips.ocrManual",
-  status: "launcher.tooltips.status",
   candidatePicker: "launcher.tooltips.candidatePicker"
 } as const;
 
@@ -151,7 +143,7 @@ function normalizeLaunchDelaySeconds(value: unknown): number {
     return 0;
   }
 
-  const clamped = Math.max(0, Math.min(300, value));
+  const clamped = Math.max(0, Math.min(60, value));
   return Math.round(clamped * 10) / 10;
 }
 
@@ -176,18 +168,6 @@ function toObsScenes(value: unknown): ObsScene[] {
   return value
     .map((entry) => toObsScene(entry))
     .filter((scene): scene is ObsScene => scene !== null);
-}
-
-function defaultSceneProfile(scene: ObsScene): SceneLaunchProfile {
-  return {
-    sceneId: scene.id,
-    sceneName: scene.name,
-    textHookMode: "none",
-    ocrMode: "none",
-    launchOverlay: false,
-    agentScriptPath: "",
-    launchDelaySeconds: 0
-  };
 }
 
 function normalizeSceneProfile(
@@ -224,6 +204,27 @@ function normalizeSharedSettings(
     launchLunaTranslatorMinimized: Boolean(value?.launchLunaTranslatorMinimized),
     forceManualOcrAllProfiles: Boolean(value?.forceManualOcrAllProfiles),
     ignoreActiveSceneForOcr: Boolean(value?.ignoreActiveSceneForOcr)
+  };
+}
+
+const sharedSource = {
+  async load() {
+    const settings = await invokeIpc<Partial<GameSettings>>("settings.getGameSettings");
+    if (!settings) throw new Error("Missing shared game settings");
+    return normalizeSharedSettings(settings);
+  },
+  write: (changes: Partial<SharedGameSettings>) =>
+    invokeIpc<{ success: boolean }>("settings.saveGameSettings", changes),
+};
+
+function gameSource(scene: ObsScene) {
+  return {
+    async load() {
+      const settings = await invokeIpc<Partial<SceneLaunchProfile> | null>("settings.getSceneLaunchProfile", scene);
+      return normalizeSceneProfile(settings, scene);
+    },
+    write: (changes: Partial<SceneLaunchProfile>) =>
+      invokeIpc<{ success: boolean }>("settings.saveSceneLaunchProfile", { scene, ...changes }),
   };
 }
 
@@ -286,6 +287,7 @@ function toDownloadStage(value: unknown): DownloadStage | "" {
 
 function formatDownloadSummary(
   toolLabel: string,
+  downloading: string,
   message: string,
   progress: number | null
 ): string {
@@ -302,7 +304,7 @@ function formatDownloadSummary(
   if (progressLabel) {
     return `${toolLabel}: ${progressLabel}`;
   }
-  return `${toolLabel}: Downloading...`;
+  return `${toolLabel}: ${downloading}`;
 }
 
 function WindowMatchPriority({ gameId, match, refresh }: {
@@ -340,16 +342,19 @@ function WindowMatchPriority({ gameId, match, refresh }: {
   </section>;
 }
 
-export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabProps) {
+export function GameAutomationTab({ active, onChooseGame, onOpenTextHook }: GameAutomationTabProps) {
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<"scene" | "shared">("scene");
-  const [sharedSettings, setSharedSettings] = useState<SharedGameSettings>(
-    DEFAULT_SHARED_SETTINGS
-  );
+  const shared = useAutomationEditor(active, sharedSource);
+  const sharedSettings = shared.value ?? DEFAULT_SHARED_SETTINGS;
+  const { edit: editSharedSettings, save: saveSharedSettings } = shared;
   const [obsScenes, setObsScenes] = useState<ObsScene[]>([]);
   const sceneListRevision = useRef(0);
   const activeScene = useActiveScene(active);
-  const [sceneProfile, setSceneProfile] = useState<SceneLaunchProfile | null>(null);
+  const source = useMemo(() => activeScene ? gameSource(activeScene) : null, [activeScene]);
+  const game = useAutomationEditor(active, source);
+  const { value: sceneProfile, save: patchSceneProfile } = game;
+  const editor = workspaceView === "scene" ? game : shared;
   const overlayStartup = useOverlayStartupOptions(active);
   const overlayManaged = overlayStartup.options?.runOverlayOnStartup || overlayStartup.options?.runOverlayWithActiveGame;
   const [candidateDialog, setCandidateDialog] = useState<{
@@ -404,15 +409,6 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
     }
   }, [t]);
 
-  const loadSharedSettings = useCallback(async () => {
-    try {
-      const fetched = await invokeIpc<Partial<GameSettings>>("settings.getGameSettings");
-      setSharedSettings(normalizeSharedSettings(fetched));
-    } catch (error) {
-      console.error("Failed to load game settings:", error);
-    }
-  }, []);
-
   const loadObsScenes = useCallback(async () => {
     const revision = ++sceneListRevision.current;
     try {
@@ -432,9 +428,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
       return;
     }
 
-    void loadSharedSettings();
     return startVisiblePolling(loadObsScenes, 5000);
-  }, [active, loadObsScenes, loadSharedSettings]);
+  }, [active, loadObsScenes]);
 
   useEffect(() => {
     const removeDownloadProgressListener = onIpc(
@@ -462,7 +457,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
 
         if (downloadingTool === tool) {
           const toolLabel = getToolLabel(tool);
-          setStatusMessage(formatDownloadSummary(toolLabel, nextMessage, nextProgress));
+          setStatusMessage(formatDownloadSummary(toolLabel, t("launcher.shared.downloading"), nextMessage, nextProgress));
         }
       }
     );
@@ -470,136 +465,28 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
     return () => {
       removeDownloadProgressListener();
     };
-  }, [downloadingTool, getToolLabel]);
+  }, [downloadingTool, getToolLabel, t]);
 
   const configuredScene =
     obsScenes.find((scene) => scene.id === activeScene?.id && scene.name === activeScene.name) ?? activeScene;
 
   useEffect(() => {
     setCandidateDialog(null);
+    setStatusMessage("");
   }, [activeScene?.id]);
-
-  useEffect(() => {
-    if (!active) return;
-    if (!configuredScene) {
-      setSceneProfile(null);
-      return;
-    }
-
-    let cancelled = false;
-    const loadSceneProfile = async () => {
-      try {
-        const fetched = await invokeIpc<Partial<SceneLaunchProfile> | null>(
-          "settings.getSceneLaunchProfile",
-          configuredScene
-        );
-        if (!cancelled) setSceneProfile(normalizeSceneProfile(fetched, configuredScene));
-      } catch (error) {
-        console.error("Failed to load scene launch profile:", error);
-        if (!cancelled) setSceneProfile(defaultSceneProfile(configuredScene));
-      }
-    };
-
-    void loadSceneProfile();
-    return () => { cancelled = true; };
-  }, [active, configuredScene]);
-
-  const saveSharedField = useCallback(
-    async (
-      field: "agentPath" | "agentScriptsPath" | "textractorPath64" | "textractorPath32" | "lunaTranslatorPath",
-      rawValue: string
-    ) => {
-      const trimmedValue = rawValue.trim();
-      setSharedSettings((current) => ({
-        ...current,
-        [field]: trimmedValue
-      }));
-
-      const payload = { [field]: trimmedValue } as Partial<SharedGameSettings>;
-      await invokeIpc("settings.saveGameSettings", payload);
-      setStatusMessage(t("launcher.status.savedShared"));
-    },
-    [t]
-  );
-
-  const saveSharedToggle = useCallback(
-    async (
-      field:
-        | "launchAgentMinimized"
-        | "launchTextractorMinimized"
-        | "launchLunaTranslatorMinimized"
-        | "forceManualOcrAllProfiles"
-        | "ignoreActiveSceneForOcr",
-      value: boolean
-    ) => {
-      setSharedSettings((current) => ({
-        ...current,
-        [field]: value
-      }));
-
-      await invokeIpc("settings.saveGameSettings", { [field]: value });
-      setStatusMessage(t("launcher.status.savedShared"));
-    },
-    [t]
-  );
 
   const pickPath = useCallback(
     async (channel: string, field: keyof SharedGameSettings) => {
-      const result = await invokeIpc<{ status?: string; path?: string }>(channel);
-      if (result?.status !== "success" || typeof result.path !== "string") {
-        return;
+      try {
+        const result = await invokeIpc<{ status?: string; path?: string }>(channel);
+        if (result?.status !== "success" || typeof result.path !== "string") return;
+        editSharedSettings({ [field]: result.path });
+        setStatusMessage(t("launcher.status.updatedPath"));
+      } catch {
+        setStatusMessage(t("launcher.status.pathError"));
       }
-
-      setSharedSettings((current) => ({
-        ...current,
-        [field]: result.path ?? ""
-      }));
-      setStatusMessage(t("launcher.status.updatedPath"));
     },
-    [t]
-  );
-
-  const patchSceneProfile = useCallback(
-    async (
-      patch: Partial<
-        Pick<
-          SceneLaunchProfile,
-          "textHookMode" | "ocrMode" | "launchOverlay" | "agentScriptPath" | "launchDelaySeconds"
-        >
-      >
-    ) => {
-      if (!configuredScene) {
-        return;
-      }
-
-      const current = sceneProfile ?? defaultSceneProfile(configuredScene);
-      const next: SceneLaunchProfile = {
-        ...current,
-        ...patch,
-        sceneId: configuredScene.id,
-        sceneName: configuredScene.name,
-        agentScriptPath:
-          typeof patch.agentScriptPath === "string"
-            ? patch.agentScriptPath.trim()
-            : current.agentScriptPath,
-        launchDelaySeconds:
-          typeof patch.launchDelaySeconds === "number"
-            ? normalizeLaunchDelaySeconds(patch.launchDelaySeconds)
-            : current.launchDelaySeconds
-      };
-
-      setSceneProfile(next);
-      await invokeIpc("settings.saveSceneLaunchProfile", {
-        scene: configuredScene,
-        textHookMode: next.textHookMode,
-        ocrMode: next.ocrMode,
-        launchOverlay: next.launchOverlay,
-        agentScriptPath: next.agentScriptPath,
-        launchDelaySeconds: next.launchDelaySeconds
-      });
-      setStatusMessage(t("launcher.status.savedScene", { scene: configuredScene.name }));
-    },
-    [configuredScene, sceneProfile, t]
+    [editSharedSettings, t]
   );
 
   const pickSceneAgentScript = useCallback(async () => {
@@ -607,18 +494,17 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
       return;
     }
 
-    const result = await invokeIpc<{ status?: string; path?: string }>(
-      "settings.selectAgentScriptPath",
-      {
-        path: sceneProfile.agentScriptPath || sharedSettings.agentScriptsPath
+    try {
+      const result = await invokeIpc<{ status?: string; path?: string }>(
+        "settings.selectAgentScriptPath",
+        { path: sceneProfile.agentScriptPath || sharedSettings.agentScriptsPath }
+      );
+      if (result?.status === "success" && typeof result.path === "string") {
+        patchSceneProfile({ agentScriptPath: result.path });
       }
-    );
-    if (result?.status !== "success" || typeof result.path !== "string") {
-      return;
+    } catch {
+      setStatusMessage(t("launcher.status.pathError"));
     }
-
-    await patchSceneProfile({ agentScriptPath: result.path });
-    setStatusMessage(t("launcher.status.updatedScript", { scene: configuredScene.name }));
   }, [configuredScene, patchSceneProfile, sceneProfile, sharedSettings.agentScriptsPath, t]);
 
   const openSceneAgentScriptSearchDialog = useCallback(async () => {
@@ -706,15 +592,12 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
   }, [configuredScene, sceneProfile, searchingAgentScripts, sharedSettings.agentScriptsPath, t]);
 
   const pickCandidateScript = useCallback(
-    async (candidatePath: string) => {
-      if (!configuredScene || !candidatePath.trim()) {
-        return;
-      }
-      await patchSceneProfile({ agentScriptPath: candidatePath });
+    (candidatePath: string) => {
+      if (!configuredScene || !candidatePath.trim()) return;
+      patchSceneProfile({ agentScriptPath: candidatePath.trim() });
       setCandidateDialog(null);
-      setStatusMessage(t("launcher.status.selectedScript", { scene: configuredScene.name }));
     },
-    [configuredScene, patchSceneProfile, t]
+    [configuredScene, patchSceneProfile]
   );
 
   const handleDownloadTool = useCallback(
@@ -742,31 +625,10 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
         );
 
         if (result?.status === "success") {
-          const nextPaths = result.paths ?? {};
-          setSharedSettings((current) => ({
-            ...current,
-            agentPath:
-              typeof nextPaths.agentPath === "string"
-                ? nextPaths.agentPath
-                : current.agentPath,
-            agentScriptsPath:
-              typeof nextPaths.agentScriptsPath === "string"
-                ? nextPaths.agentScriptsPath
-                : current.agentScriptsPath,
-            textractorPath64:
-              typeof nextPaths.textractorPath64 === "string"
-                ? nextPaths.textractorPath64
-                : current.textractorPath64,
-            textractorPath32:
-              typeof nextPaths.textractorPath32 === "string"
-                ? nextPaths.textractorPath32
-                : current.textractorPath32,
-            lunaTranslatorPath:
-              typeof nextPaths.lunaTranslatorPath === "string"
-                ? nextPaths.lunaTranslatorPath
-                : current.lunaTranslatorPath
-          }));
-
+          const nextPaths = Object.fromEntries(
+            Object.entries(result.paths ?? {}).filter(([, value]) => typeof value === "string")
+          );
+          editSharedSettings(nextPaths);
           const versionLabel =
             typeof result.releaseTag === "string" && result.releaseTag.trim().length > 0
               ? ` (${result.releaseTag})`
@@ -855,7 +717,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
         setDownloadingTool(null);
       }
     },
-    [downloadingTool, getToolLabel, t]
+    [downloadingTool, editSharedSettings, getToolLabel, t]
   );
 
   const getDownloadButtonLabel = useCallback(
@@ -889,14 +751,14 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
     [downloadingTool, downloadUiByTool]
   );
 
-  const activeDownloadSummary =
-    downloadingTool && downloadUiByTool[downloadingTool]
-      ? formatDownloadSummary(
-          getToolLabel(downloadingTool),
-          downloadUiByTool[downloadingTool]?.message ?? "",
-          downloadUiByTool[downloadingTool]?.progress ?? null
-        )
-      : "";
+  const textHookShortcut = onOpenTextHook && (
+    <div className="automation-hook-shortcut">
+      <span>{t("launcher.scene.textHookLegacyHint")}</span>
+      <button type="button" className="secondary" onClick={onOpenTextHook}>
+        {t("app.tabs.textHook")}<WorkspaceIcon name="arrow" />
+      </button>
+    </div>
+  );
 
   return (
     <div className={`tab-panel ${active ? "active" : ""}`}>
@@ -920,10 +782,11 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
             label={t("launcher.title")}
           />
           <div className="ws-sidebar-footer automation-session">
-            <span className={"ws-state " + (activeScene ? "is-running" : "")}>
-              <i aria-hidden="true" />{t("launcher.scene.activeScene")}
-            </span>
-            <strong>{activeScene?.name ?? t("launcher.scene.notSelected")}</strong>
+            {activeScene && onChooseGame && (
+              <button type="button" onClick={onChooseGame}>
+                {t("home.workspace.chooseGame")}<WorkspaceIcon name="arrow" />
+              </button>
+            )}
             <button type="button" onClick={() => void openDocumentation()}>
               {t("launcher.docsButton")}<WorkspaceIcon name="arrow" />
             </button>
@@ -932,9 +795,22 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
         <main className="ws-main">
           <header className="ws-page-header">
             <div>
-              <h1>{t(workspaceView === "scene" ? "launcher.workspace.sceneTitle" : "launcher.workspace.sharedTitle")}</h1>
+              <h1>{workspaceView === "scene" && activeScene
+                ? t("launcher.workspace.gameHeading", { game: activeScene.name })
+                : t(workspaceView === "scene" ? "launcher.workspace.sceneTitle" : "launcher.workspace.sharedTitle")}</h1>
             </div>
-            <span className="ws-state automation-autosave"><WorkspaceIcon name="check" />{t("launcher.workspace.autosave")}</span>
+            {editor.status === "saveFailed" ? (
+              <div className="automation-retry" role="alert">
+                {t("launcher.status.saveFailed")}
+                <button type="button" className="secondary" onClick={editor.retry}>{t("settings.workspace.retry")}</button>
+              </div>
+            ) : (
+              <span role="status" className="ws-state automation-autosave">
+                {editor.status === "saving" && t("settings.workspace.saving")}
+                {editor.status === "saved" && <><WorkspaceIcon name="check" />{t("launcher.status.saved")}</>}
+                {editor.status === "ready" && t("launcher.workspace.autosave")}
+              </span>
+            )}
           </header>
           <div className="ws-pages">
             <section id="automation-view-scene" className="ws-view" role="tabpanel"
@@ -945,33 +821,30 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                   <section className="ws-section automation-capture" aria-labelledby="automation-ocr-heading">
                   <h2 id="automation-ocr-heading">{t("launcher.scene.ocrMode")}</h2>
                   <div className="launcher-mode-grid" role="radiogroup" aria-labelledby="automation-ocr-heading">
-                    <label className="launcher-mode-item" data-tip={t(TOOLTIPS.ocrNone)}>
+                    <label className="launcher-mode-item">
                       <input
                         type="radio"
                         name={`ocr-mode-${configuredScene.id}`}
-                        data-tip={t(TOOLTIPS.ocrNone)}
                         checked={sceneProfile.ocrMode === "none"}
-                        onChange={() => void patchSceneProfile({ ocrMode: "none" })}
+                        onChange={() => patchSceneProfile({ ocrMode: "none" })}
                       />
                       <span><strong>{t("launcher.scene.ocrNone")}</strong><small>{t("launcher.workspace.ocrNoneHint")}</small></span>
                     </label>
-                    <label className="launcher-mode-item" data-tip={t(TOOLTIPS.ocrAuto)}>
+                    <label className="launcher-mode-item">
                       <input
                         type="radio"
                         name={`ocr-mode-${configuredScene.id}`}
-                        data-tip={t(TOOLTIPS.ocrAuto)}
                         checked={sceneProfile.ocrMode === "auto"}
-                        onChange={() => void patchSceneProfile({ ocrMode: "auto" })}
+                        onChange={() => patchSceneProfile({ ocrMode: "auto" })}
                       />
                       <span><strong>{t("launcher.scene.ocrAuto")}</strong><small>{t("launcher.workspace.ocrAutoHint")}</small></span>
                     </label>
-                    <label className="launcher-mode-item" data-tip={t(TOOLTIPS.ocrManual)}>
+                    <label className="launcher-mode-item">
                       <input
                         type="radio"
                         name={`ocr-mode-${configuredScene.id}`}
-                        data-tip={t(TOOLTIPS.ocrManual)}
                         checked={sceneProfile.ocrMode === "manual"}
-                        onChange={() => void patchSceneProfile({ ocrMode: "manual" })}
+                        onChange={() => patchSceneProfile({ ocrMode: "manual" })}
                       />
                       <span><strong>{t("launcher.scene.ocrManual")}</strong><small>{t("launcher.workspace.ocrManualHint")}</small></span>
                     </label>
@@ -982,25 +855,31 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                   <div className="input-group automation-toggle-row">
                     <label
                       htmlFor={`scene-launch-overlay-${configuredScene.id}`}
-                      data-tip={t(TOOLTIPS.launchOverlay)}
+                      data-tip={t(TOOLTIPS.launchOverlay, { mode: t("home.overlay.manual") })}
                     >
                       <strong>{t("launcher.scene.launchOverlay")}</strong>
-                      <span>{t("launcher.workspace.overlayHint")}</span>
-                      {overlayManaged &&
-                        <span className="automation-managed-note">{t("launcher.workspace.overlayManaged")}</span>}
+                      <span>{overlayManaged
+                        ? t("launcher.workspace.overlayManaged", { mode: t("home.overlay.manual") })
+                        : t("launcher.workspace.overlayHint")}</span>
                     </label>
                     <input
                       id={`scene-launch-overlay-${configuredScene.id}`}
                       type="checkbox"
-                      data-tip={t(TOOLTIPS.launchOverlay)}
+                      data-tip={t(TOOLTIPS.launchOverlay, { mode: t("home.overlay.manual") })}
                       checked={sceneProfile.launchOverlay}
                       disabled={!overlayStartup.options || overlayStartup.saving || overlayManaged}
                       onChange={(event) =>
-                        void patchSceneProfile({ launchOverlay: event.target.checked })
+                        patchSceneProfile({ launchOverlay: event.target.checked })
                       }
                     />
                   </div>
 
+                  {overlayStartup.error && !overlayStartup.options && (
+                    <div className="automation-retry" role="alert">
+                      {t("home.overlay.settingsError")}
+                      <button type="button" className="secondary" onClick={overlayStartup.retry}>{t("settings.workspace.retry")}</button>
+                    </div>
+                  )}
                   <button type="button" className="secondary" onClick={() => {
                     setWorkspaceView("shared");
                     document.getElementById("automation-nav-shared")?.focus();
@@ -1019,9 +898,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                       <span className="launcher-legacy-badge">{t("launcher.legacyBadge")}</span>
                     </h2>
                     <div className="form-group launcher-legacy-settings-body">
-                      <p className="muted" data-tip={t(TOOLTIPS.textHookMode)}>
-                        {t("launcher.scene.textHookLegacyHint")}
-                      </p>
+                      {textHookShortcut}
                       <div className="launcher-mode-grid">
                         <label className="launcher-mode-item" data-tip={t(TOOLTIPS.textHookNone)}>
                           <input
@@ -1029,7 +906,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                             name={`text-hook-${configuredScene.id}`}
                             data-tip={t(TOOLTIPS.textHookNone)}
                             checked={sceneProfile.textHookMode === "none"}
-                            onChange={() => void patchSceneProfile({ textHookMode: "none" })}
+                            onChange={() => patchSceneProfile({ textHookMode: "none" })}
                           />
                           {t("launcher.scene.modeNone")}
                         </label>
@@ -1039,7 +916,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                             name={`text-hook-${configuredScene.id}`}
                             data-tip={t(TOOLTIPS.textHookAgent)}
                             checked={sceneProfile.textHookMode === "agent"}
-                            onChange={() => void patchSceneProfile({ textHookMode: "agent" })}
+                            onChange={() => patchSceneProfile({ textHookMode: "agent" })}
                           />
                           {t("launcher.scene.modeAgent")}
                         </label>
@@ -1050,7 +927,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                             data-tip={t(TOOLTIPS.textHookTextractor)}
                             checked={sceneProfile.textHookMode === "textractor"}
                             onChange={() =>
-                              void patchSceneProfile({ textHookMode: "textractor" })
+                              patchSceneProfile({ textHookMode: "textractor" })
                             }
                           />
                           {t("launcher.scene.modeTextractor")}
@@ -1061,7 +938,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                             name={`text-hook-${configuredScene.id}`}
                             data-tip={t(TOOLTIPS.textHookLuna)}
                             checked={sceneProfile.textHookMode === "luna"}
-                            onChange={() => void patchSceneProfile({ textHookMode: "luna" })}
+                            onChange={() => patchSceneProfile({ textHookMode: "luna" })}
                           />
                           {t("launcher.scene.modeLuna")}
                         </label>
@@ -1078,30 +955,17 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                           id={`scene-launch-delay-${configuredScene.id}`}
                           type="number"
                           min={0}
-                          max={300}
+                          max={60}
                           step={0.1}
                           data-tip={t(TOOLTIPS.launchDelay)}
-                          value={sceneProfile.launchDelaySeconds}
-                          onChange={(event) => {
-                            const next = Number.parseFloat(event.target.value);
-                            setSceneProfile((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    launchDelaySeconds: Number.isFinite(next)
-                                      ? normalizeLaunchDelaySeconds(next)
-                                      : 0
-                                  }
-                                : current
-                            );
-                          }}
-                          onBlur={(event) => {
-                            const next = Number.parseFloat(event.target.value);
-                            void patchSceneProfile({
-                              launchDelaySeconds: Number.isFinite(next)
-                                ? normalizeLaunchDelaySeconds(next)
-                                : 0
-                            });
+                          key={configuredScene.id}
+                          defaultValue={sceneProfile.launchDelaySeconds}
+                          onBlur={event => {
+                            const seconds = normalizeLaunchDelaySeconds(event.currentTarget.valueAsNumber);
+                            event.currentTarget.value = String(seconds);
+                            if (seconds !== sceneProfile.launchDelaySeconds) {
+                              patchSceneProfile({ launchDelaySeconds: seconds });
+                            }
                           }}
                         />
                       </div>
@@ -1120,17 +984,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                               type="text"
                               data-tip={t(TOOLTIPS.agentScript)}
                               value={sceneProfile.agentScriptPath}
-                              onChange={(event) => {
-                                const nextPath = event.target.value;
-                                setSceneProfile((current) =>
-                                  current ? { ...current, agentScriptPath: nextPath } : current
-                                );
-                              }}
-                              onBlur={(event) =>
-                                void patchSceneProfile({
-                                  agentScriptPath: event.target.value
-                                })
-                              }
+                              onChange={event => game.edit({ agentScriptPath: event.target.value })}
+                              onBlur={event => patchSceneProfile({ agentScriptPath: event.target.value.trim() })}
                             />
                             <button
                               type="button"
@@ -1161,8 +1016,15 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                 </>
               ) : (
                 <section className="ws-section">
-                  <p className="muted">{t("launcher.scene.noSceneHint")}</p>
-                  {!configuredScene && onChooseGame && (
+                  {configuredScene && game.status === "loadFailed" ? (
+                    <div className="automation-retry" role="alert">
+                      {t("launcher.status.loadFailed")}
+                      <button type="button" className="secondary" onClick={game.retry}>{t("settings.workspace.retry")}</button>
+                    </div>
+                  ) : (
+                    <p className="muted">{activeScene === null ? t("launcher.scene.noSceneHint") : t("onboarding.loading")}</p>
+                  )}
+                  {activeScene === null && onChooseGame && (
                     <button type="button" className="ws-primary" onClick={onChooseGame}>
                       {t("home.workspace.chooseGame")}
                     </button>
@@ -1178,6 +1040,12 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
             <h2>{t("home.overlay.startupSettings")}</h2>
             <OverlayStartupOptions state={overlayStartup} prefix="automation" />
           </section>
+          {shared.status === "loadFailed" ? (
+            <div className="automation-retry" role="alert">
+              {t("launcher.status.loadFailed")}
+              <button type="button" className="secondary" onClick={shared.retry}>{t("settings.workspace.retry")}</button>
+            </div>
+          ) : !shared.value ? <p role="status">{t("onboarding.loading")}</p> : <>
           <section className="ws-section automation-overrides">
             <h2 data-tip={t(TOOLTIPS.sharedAutomationSettings)}>
               {t("launcher.shared.title")}
@@ -1197,7 +1065,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                   data-tip={t(TOOLTIPS.forceManualOcrAllProfiles)}
                   checked={sharedSettings.forceManualOcrAllProfiles}
                   onChange={(event) => {
-                    void saveSharedToggle("forceManualOcrAllProfiles", event.target.checked);
+                    saveSharedSettings({ forceManualOcrAllProfiles: event.target.checked });
                   }}
                 />
               </div>
@@ -1216,7 +1084,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                   data-tip={t(TOOLTIPS.ignoreActiveSceneForOcr)}
                   checked={sharedSettings.ignoreActiveSceneForOcr}
                   onChange={(event) => {
-                    void saveSharedToggle("ignoreActiveSceneForOcr", event.target.checked);
+                    saveSharedSettings({ ignoreActiveSceneForOcr: event.target.checked });
                   }}
                 />
               </div>
@@ -1231,18 +1099,7 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
               </h2>
             </div>
             <div id="tool-paths-legacy-panel" className="form-group">
-                <section
-                  className="launcher-texthook-nudge"
-                  aria-label={t("launcher.nudge.title")}
-                >
-                  <span className="launcher-texthook-nudge__icon" aria-hidden="true">
-                    i
-                  </span>
-                  <div className="launcher-texthook-nudge__body">
-                    <h2>{t("launcher.nudge.title")}</h2>
-                    <p>{t("launcher.nudge.description")}</p>
-                  </div>
-                </section>
+                {textHookShortcut}
 
                 <div className="input-group">
                   <label htmlFor="agent-path-input" data-tip={t(TOOLTIPS.agentPath)}>
@@ -1253,13 +1110,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     type="text"
                     data-tip={t(TOOLTIPS.agentPath)}
                     value={sharedSettings.agentPath}
-                    onChange={(event) => {
-                      setSharedSettings((current) => ({
-                        ...current,
-                        agentPath: event.target.value
-                      }));
-                    }}
-                    onBlur={(event) => void saveSharedField("agentPath", event.target.value)}
+                    onChange={event => editSharedSettings({ agentPath: event.target.value })}
+                    onBlur={event => saveSharedSettings({ agentPath: event.target.value.trim() })}
                   />
                   <button
                     type="button"
@@ -1289,15 +1141,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     type="text"
                     data-tip={t(TOOLTIPS.agentScriptsPath)}
                     value={sharedSettings.agentScriptsPath}
-                    onChange={(event) => {
-                      setSharedSettings((current) => ({
-                        ...current,
-                        agentScriptsPath: event.target.value
-                      }));
-                    }}
-                    onBlur={(event) =>
-                      void saveSharedField("agentScriptsPath", event.target.value)
-                    }
+                    onChange={event => editSharedSettings({ agentScriptsPath: event.target.value })}
+                    onBlur={event => saveSharedSettings({ agentScriptsPath: event.target.value.trim() })}
                   />
                   <button
                     type="button"
@@ -1318,15 +1163,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     type="text"
                     data-tip={t(TOOLTIPS.textractor64)}
                     value={sharedSettings.textractorPath64}
-                    onChange={(event) => {
-                      setSharedSettings((current) => ({
-                        ...current,
-                        textractorPath64: event.target.value
-                      }));
-                    }}
-                    onBlur={(event) =>
-                      void saveSharedField("textractorPath64", event.target.value)
-                    }
+                    onChange={event => editSharedSettings({ textractorPath64: event.target.value })}
+                    onBlur={event => saveSharedSettings({ textractorPath64: event.target.value.trim() })}
                   />
                   <button
                     type="button"
@@ -1358,15 +1196,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     type="text"
                     data-tip={t(TOOLTIPS.textractor32)}
                     value={sharedSettings.textractorPath32}
-                    onChange={(event) => {
-                      setSharedSettings((current) => ({
-                        ...current,
-                        textractorPath32: event.target.value
-                      }));
-                    }}
-                    onBlur={(event) =>
-                      void saveSharedField("textractorPath32", event.target.value)
-                    }
+                    onChange={event => editSharedSettings({ textractorPath32: event.target.value })}
+                    onBlur={event => saveSharedSettings({ textractorPath32: event.target.value.trim() })}
                   />
                   <button
                     type="button"
@@ -1387,15 +1218,8 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     type="text"
                     data-tip={t(TOOLTIPS.lunaPath)}
                     value={sharedSettings.lunaTranslatorPath}
-                    onChange={(event) => {
-                      setSharedSettings((current) => ({
-                        ...current,
-                        lunaTranslatorPath: event.target.value
-                      }));
-                    }}
-                    onBlur={(event) =>
-                      void saveSharedField("lunaTranslatorPath", event.target.value)
-                    }
+                    onChange={event => editSharedSettings({ lunaTranslatorPath: event.target.value })}
+                    onBlur={event => saveSharedSettings({ lunaTranslatorPath: event.target.value.trim() })}
                   />
                   <button
                     type="button"
@@ -1420,11 +1244,6 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                 <p className="muted" data-tip={t(TOOLTIPS.toolPathsLegacy)}>
                   {t("launcher.shared.disclaimer")}
                 </p>
-                {activeDownloadSummary ? (
-                  <p className="muted launcher-download-status" aria-live="polite">
-                    {activeDownloadSummary}
-                  </p>
-                ) : null}
 
                 <div className="input-group">
                   <label htmlFor="launch-agent-minimized" data-tip={t(TOOLTIPS.launchAgentMinimized)}>
@@ -1436,49 +1255,14 @@ export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabPro
                     data-tip={t(TOOLTIPS.launchAgentMinimized)}
                     checked={sharedSettings.launchAgentMinimized}
                     onChange={(event) => {
-                      void saveSharedToggle("launchAgentMinimized", event.target.checked);
+                      saveSharedSettings({ launchAgentMinimized: event.target.checked });
                     }}
                   />
                 </div>
 
-              {/* <div className="input-group">
-                <label
-                  htmlFor="launch-textractor-minimized"
-                  data-tip={t(TOOLTIPS.launchTextractorMinimized)}
-                >
-                  Launch Textractor Minimized:
-                </label>
-                <input
-                  id="launch-textractor-minimized"
-                  type="checkbox"
-                  data-tip={t(TOOLTIPS.launchTextractorMinimized)}
-                  checked={sharedSettings.launchTextractorMinimized}
-                  onChange={(event) => {
-                    void saveSharedToggle("launchTextractorMinimized", event.target.checked);
-                  }}
-                />
-              </div>
-
-              <div className="input-group">
-                <label
-                  htmlFor="launch-luna-minimized"
-                  data-tip={t(TOOLTIPS.launchLunaTranslatorMinimized)}
-                >
-                  Launch LunaTranslator Minimized:
-                </label>
-                <input
-                  id="launch-luna-minimized"
-                  type="checkbox"
-                  data-tip={t(TOOLTIPS.launchLunaTranslatorMinimized)}
-                  checked={sharedSettings.launchLunaTranslatorMinimized}
-                  onChange={(event) => {
-                    void saveSharedToggle("launchLunaTranslatorMinimized", event.target.checked);
-                  }}
-                />
-              </div> */}
               </div>
           </section>
-
+          </>}
           </section>
           </div>
           {statusMessage && <p className="automation-status" role="status">{statusMessage}</p>}

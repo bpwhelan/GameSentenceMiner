@@ -884,7 +884,10 @@ export default function App() {
         ) : null}
         <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />
         <DeferredPanel active={activeTab === 'launcher'}>
-          <Suspense fallback={null}><GameAutomationTab active={activeTab === "launcher"} onChooseGame={chooseGame} /></Suspense>
+          <Suspense fallback={null}>
+            <GameAutomationTab active={activeTab === "launcher"} onChooseGame={chooseGame}
+              onOpenTextHook={isAvailableTab("texthook", platform) ? () => selectTab("texthook") : undefined} />
+          </Suspense>
         </DeferredPanel>
         <DeferredPanel active={activeTab === 'settings'}>
           <Suspense fallback={null}>

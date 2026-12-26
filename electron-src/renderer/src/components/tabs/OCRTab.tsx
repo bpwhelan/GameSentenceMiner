@@ -1399,21 +1399,8 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
 
     setSavingAutostart(true);
     try {
-      // The save API replaces the profile, so preserve its latest non-OCR settings.
-      const profile = await invokeIpc<SceneLaunchProfile | null>(
-        "settings.getSceneLaunchProfile",
-        activeScene
-      );
       const result = await invokeIpc<{ success: boolean }>(
-        "settings.saveSceneLaunchProfile",
-        {
-          scene: activeScene,
-          textHookMode: profile?.textHookMode ?? "none",
-          ocrMode: mode,
-          launchOverlay: profile?.launchOverlay ?? false,
-          agentScriptPath: profile?.agentScriptPath ?? "",
-          launchDelaySeconds: profile?.launchDelaySeconds ?? 0
-        }
+        "settings.saveSceneLaunchProfile", { scene: activeScene, ocrMode: mode }
       );
       if (!result?.success) {
         throw new Error("Failed to save scene launch profile");

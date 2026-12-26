@@ -13,6 +13,7 @@ export function useOverlayStartupOptions(active: boolean) {
   const [options, setOptions] = useState<OverlayOptions | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!active) return;
@@ -33,7 +34,7 @@ export function useOverlayStartupOptions(active: boolean) {
     }
     void load();
     return () => { cancelled = true; };
-  }, [active]);
+  }, [active, attempt]);
 
   async function change(patch: OverlayOptions) {
     if (!options || pendingSave) return;
@@ -52,7 +53,7 @@ export function useOverlayStartupOptions(active: boolean) {
     }
   }
 
-  return { options, saving, error, change };
+  return { options, saving, error, change, retry: () => setAttempt(value => value + 1) };
 }
 
 export function OverlayStartupSelect({ id, options, disabled, onChange }: {
@@ -89,7 +90,10 @@ export function OverlayStartupOptions({ state, prefix }: {
     <>
       <OverlayStartupSelect id={prefix + "-overlay-start-mode"} options={state.options}
         disabled={state.saving} onChange={state.change} />
-      {state.error && <p role="alert">{t("home.overlay.settingsError")}</p>}
+      {state.error && <p role="alert">
+        {t("home.overlay.settingsError")}
+        {!state.options && <button type="button" className="secondary" onClick={state.retry}>{t("settings.workspace.retry")}</button>}
+      </p>}
     </>
   );
 }

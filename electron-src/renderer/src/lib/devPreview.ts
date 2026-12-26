@@ -103,6 +103,13 @@ function previewInvokeResult(channel: string, args: unknown[] = []): unknown {
         websockets_connected: offlineHome ? {} : { "ws://127.0.0.1:6677": "GSM OCR" },
         last_line_received: offlineHome ? undefined : new Date(Date.now() - 12000).toISOString(),
       } : null;
+    case "settings.getGameSettings":
+      return {};
+    case "settings.saveGameSettings":
+    case "settings.saveSceneLaunchProfile":
+    case "scene-switcher.saveRule":
+    case "scene-switcher.removeRule":
+      return { success: true };
     case "scene-switcher.getState":
       return { migrationReady: true, rule: null };
     case "ocr.getActiveOCRConfig":
