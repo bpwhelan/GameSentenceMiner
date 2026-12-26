@@ -600,6 +600,12 @@ export default function App() {
     [platform]
   );
 
+  const [chooseGameRequest, setChooseGameRequest] = useState(0);
+  const chooseGame = useCallback(() => {
+    setChooseGameRequest(request => request + 1);
+    selectTab("obs");
+  }, [selectTab]);
+
   const switchToConsole = useCallback(() => {
     setActiveTab("console");
   }, []);
@@ -851,16 +857,17 @@ export default function App() {
           onGuideStep={guideWorkspace} canTextHook={canTextHook} downloads={startupDownloads} />
       ) : startupDownloads}
       <main className="tab-content-area">
-        <HomeTab active={activeTab === "obs"} onNavigateTab={selectTab} guideStep={guideStep}
+        <HomeTab active={activeTab === "obs"} chooseGameRequest={chooseGameRequest} onNavigateTab={selectTab} guideStep={guideStep}
           onGuideGameChange={guideStep ? setSetupGame : undefined}
           onOpenSetup={wizardVisible ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
-          <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} /></Suspense>
+          <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} /></Suspense>
         </DeferredPanel>
         {canTextHook ? (
           <DeferredPanel active={activeTab === 'texthook'}>
             <Suspense fallback={null}>
               <TextHookTab
+                onChooseGame={chooseGame}
                 active={activeTab === "texthook"}
                 onNavigateTab={selectTab}
               />
@@ -877,7 +884,7 @@ export default function App() {
         ) : null}
         <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />
         <DeferredPanel active={activeTab === 'launcher'}>
-          <Suspense fallback={null}><GameAutomationTab active={activeTab === "launcher"} /></Suspense>
+          <Suspense fallback={null}><GameAutomationTab active={activeTab === "launcher"} onChooseGame={chooseGame} /></Suspense>
         </DeferredPanel>
         <DeferredPanel active={activeTab === 'settings'}>
           <Suspense fallback={null}>

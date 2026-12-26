@@ -213,6 +213,7 @@ interface NoticeState {
 }
 
 interface OcrTabProps {
+  onChooseGame?: () => void;
   active: boolean;
 }
 
@@ -1223,7 +1224,7 @@ function WorkspaceIcon({ name }: { name: string }) {
   );
 }
 
-export function OCRTab({ active }: OcrTabProps) {
+export function OCRTab({ active, onChooseGame }: OcrTabProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const ocrTooltips = useMemo(() => {
@@ -1461,9 +1462,11 @@ export function OCRTab({ active }: OcrTabProps) {
     ? paused
       ? t("ocr.footer.paused")
       : t("ocr.footer.running")
-    : hasConfiguredAreas
-      ? t("ocr.footer.ready")
-      : t("ocr.footer.areasRecommendedLabel");
+    : activeScene === null
+      ? t("ocr.footer.noSceneSelected")
+      : hasConfiguredAreas
+        ? t("ocr.footer.ready")
+        : t("ocr.footer.areasRecommendedLabel");
 
   const sceneSummary = activeScene?.name ?? t("ocr.footer.noSceneSelected");
   const scanSummary = config.advancedMode
@@ -2473,41 +2476,51 @@ export function OCRTab({ active }: OcrTabProps) {
             >
               <div className="desk-capture-grid">
                 <section className="desk-capture-layout">
-                  <OCRCaptureMap
-                    key={activeScene ? JSON.stringify([activeScene.id, activeScene.name]) : "no-scene"}
-                    config={activeSceneAreaConfig}
-                    disabled={!activeScene}
-                    onSaved={setActiveSceneAreaConfig}
-                    onFeedTarget={setViewerFeedTarget}
-                    workspace={editorWorkspace}
-                    active={active && workspaceView === "capture"}
-                    scene={activeScene ?? null}
-                    ocrRunning={runningState.isRunning}
-                    areaActions={
-                      <div className="desk-area-tools">
-                        <button
-                          type="button"
-                          disabled={!activeScene}
-                          aria-label={t("ocr.sceneAndAreas.importAreas")}
-                          {...tooltipProps(t("ocr.tooltips.importAreas"))}
-                          onClick={() => void importAreaConfig()}
-                        >
-                          <WorkspaceIcon name="import" />
-                          <span>{t("ocr.sceneAndAreas.importAreas")}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!activeScene}
-                          aria-label={t("ocr.sceneAndAreas.exportAreas")}
-                          {...tooltipProps(t("ocr.tooltips.exportAreas"))}
-                          onClick={() => void exportAreaConfig()}
-                        >
-                          <WorkspaceIcon name="export" />
-                          <span>{t("ocr.sceneAndAreas.exportAreas")}</span>
-                        </button>
-                      </div>
-                    }
-                  />
+                  {activeScene === null ? (
+                    <div className="desk-no-game">
+                      <h2>{t("ocr.desk.captureAreas")}</h2>
+                      <p>{t("ocr.sceneAndAreas.noScenesHint")}</p>
+                      {onChooseGame && (
+                        <button type="button" onClick={onChooseGame}>{t("home.workspace.chooseGame")}</button>
+                      )}
+                    </div>
+                  ) : (
+                    <OCRCaptureMap
+                      key={activeScene ? JSON.stringify([activeScene.id, activeScene.name]) : "no-scene"}
+                      config={activeSceneAreaConfig}
+                      disabled={!activeScene}
+                      onSaved={setActiveSceneAreaConfig}
+                      onFeedTarget={setViewerFeedTarget}
+                      workspace={editorWorkspace}
+                      active={active && workspaceView === "capture"}
+                      scene={activeScene ?? null}
+                      ocrRunning={runningState.isRunning}
+                      areaActions={
+                        <div className="desk-area-tools">
+                          <button
+                            type="button"
+                            disabled={!activeScene}
+                            aria-label={t("ocr.sceneAndAreas.importAreas")}
+                            {...tooltipProps(t("ocr.tooltips.importAreas"))}
+                            onClick={() => void importAreaConfig()}
+                          >
+                            <WorkspaceIcon name="import" />
+                            <span>{t("ocr.sceneAndAreas.importAreas")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!activeScene}
+                            aria-label={t("ocr.sceneAndAreas.exportAreas")}
+                            {...tooltipProps(t("ocr.tooltips.exportAreas"))}
+                            onClick={() => void exportAreaConfig()}
+                          >
+                            <WorkspaceIcon name="export" />
+                            <span>{t("ocr.sceneAndAreas.exportAreas")}</span>
+                          </button>
+                        </div>
+                      }
+                    />
+                  )}
                 </section>
                 <OCRTextFeed
                   viewerTarget={viewerFeedTarget}
@@ -2517,9 +2530,6 @@ export function OCRTab({ active }: OcrTabProps) {
                   manual={runningState.mode === "manual"}
                 />
               </div>
-              {activeScene === null ? (
-                <p className="desk-empty-hint">{t("ocr.sceneAndAreas.noScenesHint")}</p>
-              ) : null}
 
               <div className="desk-recognition-top">
                 <div className="desk-recognition-title">

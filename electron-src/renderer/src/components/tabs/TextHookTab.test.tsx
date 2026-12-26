@@ -112,6 +112,21 @@ describe("TextHookTab", () => {
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("offers the game picker without a capture target", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "texthook.getActiveCapture") return null;
+      if (channel === "texthook.getStatus") return { running: false };
+      return original(channel, ...args);
+    });
+    const chooseGame = vi.fn();
+    await act(async () => root.render(<I18nProvider><TextHookTab active onChooseGame={chooseGame} /></I18nProvider>));
+    const action = container.querySelector<HTMLButtonElement>(".th-target button.ws-primary")!;
+    expect(action.textContent).toBe("Choose a game");
+    await act(async () => action.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+  });
+
   it("warns about hooks loaded before Luna starts and excludes Luna's own active DLL", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "texthook.getStatus") return { running: false };

@@ -48,15 +48,14 @@
     "pipelineCadence": "频率"
   },
   "sceneAndAreas": {
-    "autostart": "自动启动 OCR：",
+    "autostart": "此游戏处于活动状态时",
     "autostartHint": "选择此游戏活动时自动启动的 OCR 模式。此设置与游戏自动化共用。",
     "title": "游戏和区域",
     "areaCount": "{count} 个区域",
     "areaCountPlural": "{count} 个区域",
     "sceneLabel": "游戏：",
     "loading": "加载中...",
-    "noScenes": "未找到游戏",
-    "noScenesHint": "请先在“主页”标签页中设置捕获，然后再配置 OCR 区域。",
+    "noScenesHint": "选择游戏后，即可预览画面并框选想要识别的文字。",
     "reloadScenes": "重新加载游戏",
     "selectAreas": "选择 OCR 区域",
     "importAreas": "导入区域",
@@ -500,8 +499,8 @@
       "live": "实时预览",
       "paused": "预览已暂停",
       "loading": "正在加载游戏预览…",
-      "unavailable": "预览不可用 · 显示已保存的区域",
-      "stale": "预览不可用 · 显示最后一帧",
+      "unavailable": "显示游戏窗口并刷新画面，即可编辑区域。",
+      "stale": "当前为上一帧，请刷新后编辑区域。",
       "textBoxes": "文本框",
       "pause": "暂停预览",
       "resume": "恢复预览",
@@ -533,7 +532,7 @@
     "wholeWindow": "整个窗口",
     "wholeWindowHint": "绘制区域以聚焦所需文本。",
     "savedLayout": "区域已保存",
-    "savedLayoutHint": "打开区域选择器查看此布局。",
+    "savedLayoutHint": "可在游戏实时预览中编辑区域。",
     "areaKinds": {
       "normal": "文本",
       "secondary": "菜单",
@@ -553,7 +552,6 @@
     "shortcutHelp": "选择绑定栏并按下组合键。按 Escape 清除绑定。",
     "openAreaSelector": "打开区域选择器",
     "editor": {
-      "edit": "在预览中编辑区域",
       "areaType": "绘制",
       "undo": "撤销",
       "clear": "清空",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "键盘修饰键",
       "modifierHint": "Shift: 排除 · Ctrl: 菜单 · Alt: 专属 · Ctrl+Alt: 黑洞"
-    }
+    },
+    "drawAreas": "绘制区域"
   },
   "telemetry": {
     "title": "性能与资源",

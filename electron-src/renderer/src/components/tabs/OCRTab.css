@@ -523,18 +523,21 @@
 }
 .ocr-desk .desk-map-edit {
   position: absolute;
-  right: 10px;
-  top: 10px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
+  right: 8px;
+  top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
   min-height: 28px;
-  padding: 0;
-  border-radius: 5px;
-  border: 1px solid var(--gsm-border-default);
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--gsm-accent-border);
   background: var(--gsm-surface-1);
-  color: var(--gsm-text-secondary);
+  color: var(--gsm-accent);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
 }
 .ocr-desk .desk-map-canvas:is(:hover, :focus-visible):enabled .desk-map-edit {
   background: var(--gsm-accent);
@@ -868,11 +871,22 @@
     monospace;
   color: var(--gsm-text-muted);
 }
-.ocr-desk .desk-empty-hint {
-  margin-top: 18px;
-  padding: 12px;
-  border-left: 2px solid var(--gsm-warning);
-  background: var(--gsm-warning-soft);
+.ocr-desk .desk-no-game {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 18px;
+  border: 1px dashed var(--gsm-border-strong);
+  border-radius: 8px;
+}
+.ocr-desk .desk-no-game p {
+  max-width: 38ch;
+  margin: 0 0 4px;
+  line-height: 1.5;
 }
 
 /* Scan settings & configuration cards */

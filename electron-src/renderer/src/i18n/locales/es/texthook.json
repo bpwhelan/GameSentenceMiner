@@ -87,7 +87,7 @@
     "pid": "PID",
     "refresh": "Actualizar",
     "unknown": "Desconocido",
-    "noScene": "Sin escena activa"
+    "noScene": "Ningún juego seleccionado"
   },
   "engine": {
     "title": "Motor",

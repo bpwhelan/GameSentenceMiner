@@ -87,7 +87,7 @@
     "pid": "PID",
     "refresh": "새로고침",
     "unknown": "알 수 없음",
-    "noScene": "활성 장면 없음"
+    "noScene": "선택한 게임 없음"
   },
   "engine": {
     "title": "엔진",

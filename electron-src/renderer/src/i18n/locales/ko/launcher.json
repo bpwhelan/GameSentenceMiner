@@ -72,7 +72,7 @@
     "ocrAuto": "자동 OCR",
     "ocrManual": "수동 OCR",
     "launchOverlay": "게임과 함께 오버레이 실행:",
-    "noSceneHint": "자동화를 구성하려면 OBS 게임을 선택하거나 전환하세요."
+    "noSceneHint": "자동 동작을 설정할 게임을 선택하세요."
   },
   "scriptPicker": {
     "title": "Agent 스크립트 검색 ({filtered}/{total})",
@@ -140,7 +140,6 @@
     "ocrAuto": "이 게임이 활성화되면 지속적인 자동 OCR을 시작합니다.",
     "ocrManual": "이 게임에서 수동 OCR 런타임을 시작합니다. OCR 캡처는 컨트롤/단축키를 통해 수동으로 수행됩니다.",
     "status": "게임 자동화 작업의 최신 저장/감지 상태.",
-    "candidatePicker": "이 게임에 가장 적합한 Agent 스크립트 후보를 선택합니다.",
-    "noScene": "게임 프로필이 로드되지 않았습니다. 먼저 게임을 선택하세요."
+    "candidatePicker": "이 게임에 가장 적합한 Agent 스크립트 후보를 선택합니다."
   }
 }

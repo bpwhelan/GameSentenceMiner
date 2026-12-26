@@ -87,7 +87,7 @@
     "pid": "PID",
     "refresh": "更新",
     "unknown": "不明",
-    "noScene": "アクティブなシーンがありません"
+    "noScene": "ゲーム未選択"
   },
   "engine": {
     "title": "エンジン",

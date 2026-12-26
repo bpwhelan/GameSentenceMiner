@@ -48,15 +48,14 @@
     "pipelineCadence": "Cadencia"
   },
   "sceneAndAreas": {
-    "autostart": "Inicio automático de OCR:",
+    "autostart": "Cuando el juego está activo",
     "autostartHint": "Elige qué modo de OCR se inicia automáticamente cuando este juego está activo. Esta configuración se comparte con Automatización de juegos.",
     "title": "Juego y áreas",
     "areaCount": "{count} área",
     "areaCountPlural": "{count} áreas",
     "sceneLabel": "Juego:",
     "loading": "Cargando...",
-    "noScenes": "No se encontraron juegos",
-    "noScenesHint": "Configura la captura en la pestaña Inicio antes de configurar las áreas de OCR.",
+    "noScenesHint": "Elige un juego para ver su pantalla y marcar el texto que quieres leer.",
     "reloadScenes": "Recargar juegos",
     "selectAreas": "Seleccionar áreas OCR",
     "importAreas": "Importar áreas",
@@ -500,8 +499,8 @@
       "live": "Vista previa en directo",
       "paused": "Vista previa pausada",
       "loading": "Cargando vista previa del juego…",
-      "unavailable": "Vista previa no disponible · áreas guardadas",
-      "stale": "Vista previa no disponible · último fotograma",
+      "unavailable": "Muestra el juego y actualiza la imagen para editar las áreas.",
+      "stale": "Se muestra la última imagen. Actualízala para editar las áreas.",
       "textBoxes": "Cuadros de texto",
       "pause": "Pausar vista previa",
       "resume": "Reanudar vista previa",
@@ -533,7 +532,7 @@
     "wholeWindow": "Ventana completa",
     "wholeWindowHint": "Dibuja áreas para centrarte en el texto que quieres.",
     "savedLayout": "Las áreas están guardadas",
-    "savedLayoutHint": "Abre el selector para revisar esta distribución.",
+    "savedLayoutHint": "Edita las áreas en la vista previa en directo del juego.",
     "areaKinds": {
       "normal": "Texto",
       "secondary": "Menú",
@@ -553,7 +552,6 @@
     "shortcutHelp": "Selecciona una combinación y pulsa las teclas que quieras usar. Escape la borra.",
     "openAreaSelector": "Abrir selector de áreas",
     "editor": {
-      "edit": "Editar áreas en la vista previa",
       "areaType": "Dibujar",
       "undo": "Deshacer",
       "clear": "Borrar todo",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "Teclas modificadoras",
       "modifierHint": "Shift: Excluida · Ctrl: Menú · Alt: Exclusiva · Ctrl+Alt: Agujero negro"
-    }
+    },
+    "drawAreas": "Marcar áreas"
   },
   "telemetry": {
     "title": "Rendimiento y recursos",

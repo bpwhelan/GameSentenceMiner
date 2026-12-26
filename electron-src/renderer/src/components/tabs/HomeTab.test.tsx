@@ -396,6 +396,28 @@ describe("HomeTab", () => {
     expect(container.querySelector("#home-new-capture")).not.toBeNull();
   });
 
+  it("opens the add-game picker once when another tool asks for a game in an empty library", async () => {
+    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    expect(container.querySelector("#home-new-capture")).toBeTruthy();
+    await act(async () => container.querySelector<HTMLElement>("#home-new-capture")!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    ));
+    await act(async () => root.render(<HomeTab active={false} chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    expect(container.querySelector("#home-new-capture")).toBeNull();
+  });
+
+  it("focuses the saved games list when another tool asks for a game", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => channel === "obs.getScenes"
+      ? [{ id: "game-a", name: "Saved game" }] : fallback(channel, ...args));
+    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    expect(container.querySelector("#home-new-capture")).toBeNull();
+    const game = container.querySelector('[data-scene-id="game-a"]');
+    expect(game).toBeTruthy();
+    expect(document.activeElement).toBe(game);
+  });
+
   it("distinguishes an unreachable library from a new one and recovers on refresh", async () => {
     let unavailable = true;
     const fallback = invokeMock.getMockImplementation()!;
@@ -403,8 +425,9 @@ describe("HomeTab", () => {
       if (unavailable && channel === "obs.getScenes") throw new Error("offline");
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<HomeTab active />));
+    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
     expect(container.querySelector(".home-start h1")?.textContent).toBe("Couldn’t load your games");
+    expect(container.querySelector("#home-new-capture")).toBeNull();
     unavailable = false;
     await act(async () => container.querySelector<HTMLButtonElement>(".home-start-links button:last-child")!.click());
     expect(container.querySelector(".home-start h1")?.textContent).toBe("Read along as you play");

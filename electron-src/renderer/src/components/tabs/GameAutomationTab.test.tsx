@@ -61,6 +61,17 @@ describe("GameAutomationTab overlay automation", () => {
     return container.querySelector<HTMLInputElement>("#scene-launch-overlay-scene-1")!;
   }
 
+  it("opens the game picker when there is no active game", async () => {
+    const original = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => channel === "obs.getActiveScene" ? null : original(channel, ...args));
+    const chooseGame = vi.fn();
+    await act(async () => root.render(<I18nProvider><GameAutomationTab active onChooseGame={chooseGame} /></I18nProvider>));
+    const action = container.querySelector<HTMLButtonElement>("#automation-view-scene .ws-primary")!;
+    expect(action.textContent).toBe("Choose a game");
+    await act(async () => action.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+  });
+
   it("saves shared overlay startup and preserves the scene's own overlay choice", async () => {
     const original = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel: string, patch) => {

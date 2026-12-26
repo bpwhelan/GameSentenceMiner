@@ -87,7 +87,7 @@
     "pid": "PID",
     "refresh": "刷新",
     "unknown": "未知",
-    "noScene": "无活动场景"
+    "noScene": "未选择游戏"
   },
   "engine": {
     "title": "引擎",

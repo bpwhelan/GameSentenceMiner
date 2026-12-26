@@ -238,11 +238,12 @@ function HookWorkspaceIcon({ name }: { name: string }) {
 }
 
 interface TextHookTabProps {
+  onChooseGame?: () => void;
   active: boolean;
   onNavigateTab?: (tab: "textprocessing") => void;
 }
 
-export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
+export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTabProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const [workspaceView, setWorkspaceView] = useState<HookWorkspaceView>("live");
@@ -1077,7 +1078,13 @@ export function TextHookTab({ active, onNavigateTab }: TextHookTabProps) {
               </button>
             </div>
             <strong>{sceneDisplay}</strong>
-            <span className="th-target-executable">{exeNameDisplay}</span>
+            {!capture?.sceneName && !status.running && onChooseGame ? (
+              <button type="button" className="ws-primary" onClick={onChooseGame}>
+                {t("home.workspace.chooseGame")}
+              </button>
+            ) : (
+              <span className="th-target-executable">{exeNameDisplay}</span>
+            )}
             {status.running || capture?.pid ? (
               <span className="th-target-process">
                 {t("texthook.capture.pid")} {status.running ? status.pid : capture?.pid}

@@ -72,7 +72,7 @@
     "ocrAuto": "自动 OCR",
     "ocrManual": "手动 OCR",
     "launchOverlay": "随游戏启动覆盖层：",
-    "noSceneHint": "选择或切换到 OBS 游戏以配置自动化。"
+    "noSceneHint": "选择要为其设置自动操作的游戏。"
   },
   "scriptPicker": {
     "title": "搜索 Agent 脚本（{filtered}/{total}）",
@@ -140,7 +140,6 @@
     "ocrAuto": "当此游戏活动时启动持续自动 OCR。",
     "ocrManual": "为此游戏启动手动 OCR 运行时。OCR 捕获通过控件/快捷键手动操作。",
     "status": "游戏自动化操作的最新保存/检测状态。",
-    "candidatePicker": "为此游戏选择最佳匹配的 Agent 脚本候选。",
-    "noScene": "未加载游戏配置。请先选择一个游戏。"
+    "candidatePicker": "为此游戏选择最佳匹配的 Agent 脚本候选。"
   }
 }

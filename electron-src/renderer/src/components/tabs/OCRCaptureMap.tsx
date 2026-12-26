@@ -118,6 +118,8 @@ export function OCRCaptureMap({
   const mapFrame = editing ?? frame;
   const detectedBoxes = showBoxes && ocrRunning ? (mapFrame?.boxes ?? []) : [];
   const areaCount = config?.rectangles?.length ?? 0;
+  const editLabel = t(areaCount ? "ocr.desk.editAreas" : "ocr.desk.drawAreas");
+  const canEdit = !disabled && active && frame && !unavailable;
   const geometry = config?.window_geometry;
   const aspectRatio = mapFrame
     ? mapFrame.width / mapFrame.height
@@ -166,8 +168,8 @@ export function OCRCaptureMap({
       </div>
       <button type="button" ref={editButton}
         className={"desk-map-canvas" + (frame ? " desk-map-canvas--preview" : "")}
-        disabled={disabled || !active || !frame || unavailable}
-        aria-label={t("ocr.desk.editor.edit")} aria-expanded={Boolean(editing)}
+        disabled={!canEdit}
+        aria-label={editLabel} aria-expanded={Boolean(editing)}
         onClick={() => { if (frame) setEditing(frame); }}
       >
         <span
@@ -241,11 +243,14 @@ export function OCRCaptureMap({
             <span>{t(areaCount ? "ocr.desk.savedLayoutHint" : "ocr.desk.wholeWindowHint")}</span>
           </span>
         )}
-        <span className="desk-map-edit" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" />
-          </svg>
-        </span>
+        {canEdit && (
+          <span className="desk-map-edit" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15z" />
+            </svg>
+            {editLabel}
+          </span>
+        )}
       </button>
       <div className="desk-preview-controls">
         <span

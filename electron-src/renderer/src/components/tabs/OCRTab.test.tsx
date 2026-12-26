@@ -640,6 +640,36 @@ describe("OCRTab", () => {
     expect(container.querySelector<HTMLElement>("#ocr-view-console")!.hidden).toBe(true);
   });
 
+  it("offers the game picker in place of an unavailable map without a game", async () => {
+    const chooseGame = vi.fn();
+    await act(async () => root.render(<I18nProvider><OCRTab active onChooseGame={chooseGame} /></I18nProvider>));
+    expect(container.querySelector(".desk-map-canvas")).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>(".desk-no-game button")!;
+    expect(button.textContent).toBe("Choose a game");
+    await act(async () => button.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("names the available area editor for a saved layout (%s)", async (saved) => {
+    const game = { id: "scene-1", name: "Example Game" };
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getActiveScene") return game;
+      if (channel === "ocr.getActiveOCRConfig" && saved) return {
+        coordinate_system: "percentage", rectangles: [{ coordinates: [0.1, 0.7, 0.8, 0.2] }]
+      };
+      if (channel === "ocr.get-preview") return {
+        sceneId: game.id, sceneName: game.name, sourceName: game.name, width: 1600, height: 900, imageData: ""
+      };
+      return null;
+    });
+    await act(async () => root.render(<I18nProvider><OCRTab active /></I18nProvider>));
+    const button = container.querySelector<HTMLButtonElement>(".desk-map-canvas")!;
+    expect(button.disabled).toBe(false);
+    const label = saved ? "Edit areas" : "Draw areas";
+    expect(button.getAttribute("aria-label")).toBe(label);
+    expect(button.querySelector(".desk-map-edit")?.textContent).toBe(label);
+  });
+
   it("uses the preview as the capture area editing entry point", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "obs.getActiveScene") return { id: "scene-1", name: "Example Game" };

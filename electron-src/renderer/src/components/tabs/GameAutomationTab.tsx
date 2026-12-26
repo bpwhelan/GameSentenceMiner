@@ -22,6 +22,7 @@ import {
 } from "../../../../shared/agent_scripts";
 
 interface GameAutomationTabProps {
+  onChooseGame?: () => void;
   active: boolean;
 }
 
@@ -134,8 +135,7 @@ const TOOLTIPS = {
   ocrAuto: "launcher.tooltips.ocrAuto",
   ocrManual: "launcher.tooltips.ocrManual",
   status: "launcher.tooltips.status",
-  candidatePicker: "launcher.tooltips.candidatePicker",
-  noScene: "launcher.tooltips.noScene"
+  candidatePicker: "launcher.tooltips.candidatePicker"
 } as const;
 
 function isTextHookMode(value: unknown): value is SceneTextHookMode {
@@ -340,7 +340,7 @@ function WindowMatchPriority({ gameId, match, refresh }: {
   </section>;
 }
 
-export function GameAutomationTab({ active }: GameAutomationTabProps) {
+export function GameAutomationTab({ active, onChooseGame }: GameAutomationTabProps) {
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<"scene" | "shared">("scene");
   const [sharedSettings, setSharedSettings] = useState<SharedGameSettings>(
@@ -1160,9 +1160,14 @@ export function GameAutomationTab({ active }: GameAutomationTabProps) {
                   </section>
                 </>
               ) : (
-                <p className="muted" data-tip={t(TOOLTIPS.noScene)}>
-                  {t("launcher.scene.noSceneHint")}
-                </p>
+                <section className="ws-section">
+                  <p className="muted">{t("launcher.scene.noSceneHint")}</p>
+                  {!configuredScene && onChooseGame && (
+                    <button type="button" className="ws-primary" onClick={onChooseGame}>
+                      {t("home.workspace.chooseGame")}
+                    </button>
+                  )}
+                </section>
               )}
             </div>
           </section>

@@ -87,7 +87,7 @@
     "pid": "PID",
     "refresh": "Refresh",
     "unknown": "Unknown",
-    "noScene": "No active scene"
+    "noScene": "No game selected"
   },
   "engine": {
     "title": "Engine",

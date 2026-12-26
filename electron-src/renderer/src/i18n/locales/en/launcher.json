@@ -72,7 +72,7 @@
     "ocrAuto": "Auto OCR",
     "ocrManual": "Manual OCR",
     "launchOverlay": "Open and Close Overlay With Active Game:",
-    "noSceneHint": "Select or switch to an OBS game to configure automation."
+    "noSceneHint": "Choose a game to set up automatic actions for it."
   },
   "scriptPicker": {
     "title": "Search Agent Script ({filtered}/{total})",
@@ -140,7 +140,6 @@
     "ocrAuto": "Start continuous Auto OCR when this game is active.",
     "ocrManual": "Start manual OCR runtime for this game. OCR capture remains manual via controls/hotkeys.",
     "status": "Latest save/detect status from Game Automation actions.",
-    "candidatePicker": "Choose the best matching Agent script candidate for this game.",
-    "noScene": "No game profile is loaded. Select a game first."
+    "candidatePicker": "Choose the best matching Agent script candidate for this game."
   }
 }

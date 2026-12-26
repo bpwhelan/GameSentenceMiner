@@ -48,15 +48,14 @@
     "pipelineCadence": "Cadence"
   },
   "sceneAndAreas": {
-    "autostart": "Autostart OCR:",
+    "autostart": "When this game is active",
     "autostartHint": "Choose which OCR mode starts automatically when this game is active. This setting is shared with Game Automation.",
     "title": "Game & Areas",
     "areaCount": "{count} area",
     "areaCountPlural": "{count} areas",
     "sceneLabel": "Game:",
     "loading": "Loading...",
-    "noScenes": "Set Up Capture in Home Tab",
-    "noScenesHint": "Setup Capture in the Home tab before configuring OCR areas.",
+    "noScenesHint": "Choose a game to preview its screen and mark the text you want to read.",
     "reloadScenes": "Reload games",
     "selectAreas": "Select OCR Areas",
     "importAreas": "Import areas",
@@ -500,8 +499,8 @@
       "live": "Live preview",
       "paused": "Preview paused",
       "loading": "Loading game preview…",
-      "unavailable": "Preview unavailable · showing saved areas",
-      "stale": "Preview unavailable · last frame",
+      "unavailable": "Show the game and refresh the frame to edit areas.",
+      "stale": "Last frame shown. Refresh to edit areas.",
       "textBoxes": "Text boxes",
       "pause": "Pause preview",
       "resume": "Resume preview",
@@ -533,7 +532,7 @@
     "wholeWindow": "Whole window",
     "wholeWindowHint": "Draw areas to focus on the text you want.",
     "savedLayout": "Areas are saved",
-    "savedLayoutHint": "Open the selector to inspect this layout.",
+    "savedLayoutHint": "Edit areas on a live game preview.",
     "areaKinds": {
       "normal": "Text",
       "secondary": "Menu",
@@ -553,7 +552,6 @@
     "shortcutHelp": "Select a binding and press a key combination. Escape clears it. All OCR shortcuts, including F13–F24, work while the captured game window is visible, even when another app has focus. Hiding or minimizing the game disables them. Keys still reach the app you are using.",
     "openAreaSelector": "Open Area Selector",
     "editor": {
-      "edit": "Edit areas in preview",
       "areaType": "Draw",
       "undo": "Undo",
       "clear": "Clear all",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "Keyboard modifiers",
       "modifierHint": "Shift: Excluded · Ctrl: Menu · Alt: Exclusive · Ctrl+Alt: Black hole"
-    }
+    },
+    "drawAreas": "Draw areas"
   },
   "telemetry": {
     "title": "Performance & resources",

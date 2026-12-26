@@ -72,7 +72,7 @@
     "ocrAuto": "自動OCR",
     "ocrManual": "手動OCR",
     "launchOverlay": "ゲームに合わせてオーバーレイを開く・閉じる:",
-    "noSceneHint": "自動化を設定するにはOBSゲームを選択または切り替えてください。"
+    "noSceneHint": "自動で実行する操作を設定するゲームを選んでください。"
   },
   "scriptPicker": {
     "title": "Agentスクリプトを検索 ({filtered}/{total})",
@@ -140,7 +140,6 @@
     "ocrAuto": "このゲームがアクティブな間、連続自動OCRを起動します。",
     "ocrManual": "このゲームの手動OCRランタイムを起動します。OCRキャプチャはコントロール/ホットキーで手動のままです。",
     "status": "ゲーム自動化アクションからの最新の保存/検出ステータス。",
-    "candidatePicker": "このゲームに最も一致するAgentスクリプト候補を選択します。",
-    "noScene": "ゲームプロファイルが読み込まれていません。まずゲームを選択してください。"
+    "candidatePicker": "このゲームに最も一致するAgentスクリプト候補を選択します。"
   }
 }

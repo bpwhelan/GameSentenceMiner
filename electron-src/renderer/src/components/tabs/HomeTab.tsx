@@ -23,6 +23,7 @@ import "./HomeTab.css";
 /* ------------------------------------------------------------------ */
 
 interface HomeTabProps {
+  chooseGameRequest?: number;
   active: boolean;
   guideStep?: "game" | "capture" | null;
   onGuideGameChange?: (state: SetupGameState) => void;
@@ -518,7 +519,7 @@ function HomeDictionaryCard({ active }: { active: boolean }) {
   );
 }
 
-export function HomeTab({ active, onNavigateTab, guideStep, onGuideGameChange, onOpenSetup }: HomeTabProps) {
+export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideStep, onGuideGameChange, onOpenSetup }: HomeTabProps) {
   const guideAddGame = guideStep === "game";
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
@@ -625,6 +626,8 @@ export function HomeTab({ active, onNavigateTab, guideStep, onGuideGameChange, o
   const [libraryOpen, setLibraryOpen] = useState(false);
   const libraryRef = useRef<HTMLElement>(null);
   const libraryToggleRef = useRef<HTMLButtonElement>(null);
+  const emptyAddGameRef = useRef<HTMLButtonElement>(null);
+  const handledGameRequest = useRef(0);
   const [gameSearch, setGameSearch] = useState("");
   const selectedGameRef = useRef<HTMLButtonElement>(null);
   const [gameMenu, setGameMenu] = useState<{ scene: ObsScene; anchor: HTMLButtonElement } | null>(null);
@@ -835,6 +838,29 @@ export function HomeTab({ active, onNavigateTab, guideStep, onGuideGameChange, o
       setLibraryOpen(false);
     }
   }, [hasUserScenes]);
+  // A request from another tool should open the picker once, even if the
+  // library is still loading. A failed load must not look like a new library.
+  useEffect(() => {
+    if (!active || scenesLoading || chooseGameRequest === handledGameRequest.current) return;
+    handledGameRequest.current = chooseGameRequest;
+    setReadingFocus(false);
+    if (hasUserScenes) {
+      setGameSearch("");
+      setSwitchError(null);
+      setLibraryOpen(true);
+    } else if (!libraryError && emptyAddGameRef.current) {
+      openNewCapture(emptyAddGameRef.current);
+    }
+  }, [active, chooseGameRequest, scenesLoading, hasUserScenes, libraryError, openNewCapture]);
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    const list = libraryRef.current?.querySelector("#home-saved-games");
+    const target = list?.querySelector<HTMLInputElement>("input[type=search]") ?? selectedGameRef.current
+      ?? list?.querySelector<HTMLButtonElement>(".home-game-entry button");
+    target?.focus({ preventScroll: true });
+  }, [libraryOpen]);
+
   const showGameSearch = userScenes.length > 5;
   const filteredScenes = userScenes.filter((scene) =>
     !showGameSearch || scene.name.toLocaleLowerCase().includes(gameSearch.trim().toLocaleLowerCase()),
@@ -1743,7 +1769,7 @@ export function HomeTab({ active, onNavigateTab, guideStep, onGuideGameChange, o
                     {t(libraryError ? "home.workspace.libraryRetry" : "home.workspace.emptyGameHint")}
                   </p>
                   <div className="home-start-actions">
-                    <button type="button" className="ws-primary home-add-game"
+                    <button type="button" ref={emptyAddGameRef} className="ws-primary home-add-game"
                       data-setup-target={guideAddGame || undefined}
                       aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
                       aria-haspopup="dialog" aria-controls="home-new-capture"

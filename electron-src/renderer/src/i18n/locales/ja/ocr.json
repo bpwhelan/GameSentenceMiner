@@ -48,15 +48,14 @@
     "pipelineCadence": "間隔"
   },
   "sceneAndAreas": {
-    "autostart": "OCRの自動起動:",
+    "autostart": "このゲームがアクティブな時",
     "autostartHint": "このゲームがアクティブなときに自動起動するOCRモードを選択します。この設定はゲーム自動化と共通です。",
     "title": "ゲームとエリア",
     "areaCount": "{count} エリア",
     "areaCountPlural": "{count} エリア",
     "sceneLabel": "ゲーム:",
     "loading": "読み込み中...",
-    "noScenes": "ホームタブでキャプチャを設定",
-    "noScenesHint": "OCRエリアを設定する前に、ホームタブでキャプチャを設定してください。",
+    "noScenesHint": "ゲームを選択すると、画面をプレビューして読み取る範囲を指定できます。",
     "reloadScenes": "ゲームを再読み込み",
     "selectAreas": "OCRエリアを選択",
     "importAreas": "エリアをインポート",
@@ -500,8 +499,8 @@
       "live": "ライブプレビュー",
       "paused": "プレビューを一時停止中",
       "loading": "ゲームのプレビューを読み込み中…",
-      "unavailable": "プレビューを取得できません · 保存済みの範囲を表示",
-      "stale": "プレビューを取得できません · 最後の画像を表示",
+      "unavailable": "ゲーム画面を表示し、フレームを更新すると範囲を編集できます。",
+      "stale": "前回の画像です。範囲を編集するには更新してください。",
       "textBoxes": "テキスト枠",
       "pause": "プレビューを停止",
       "resume": "プレビューを再開",
@@ -533,7 +532,7 @@
     "wholeWindow": "ウィンドウ全体",
     "wholeWindowHint": "読み取りたいテキストの範囲を指定してください。",
     "savedLayout": "範囲は保存されています",
-    "savedLayoutHint": "範囲選択画面で配置を確認できます。",
+    "savedLayoutHint": "ゲーム画面のライブプレビューで範囲を編集できます。",
     "areaKinds": {
       "normal": "テキスト",
       "secondary": "メニュー",
@@ -553,7 +552,6 @@
     "shortcutHelp": "入力欄を選択してキーの組み合わせを押してください。Escape で解除できます。F13〜F24 を含むすべての OCR ショートカットは、キャプチャ対象のゲームウィンドウが表示されていれば、別のアプリを操作中でも有効です。ゲームを非表示または最小化すると無効になります。キー入力は操作中のアプリにも届きます。",
     "openAreaSelector": "範囲選択ツールを開く",
     "editor": {
-      "edit": "プレビューで範囲を編集",
       "areaType": "描画する範囲",
       "undo": "元に戻す",
       "clear": "すべて消去",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "修飾キーで選択",
       "modifierHint": "Shift: 除外 · Ctrl: メニュー · Alt: 専用 · Ctrl+Alt: ブラックホール"
-    }
+    },
+    "drawAreas": "範囲を指定"
   },
   "telemetry": {
     "title": "パフォーマンスとリソース",

@@ -48,15 +48,14 @@
     "pipelineCadence": "주기"
   },
   "sceneAndAreas": {
-    "autostart": "OCR 자동 시작:",
+    "autostart": "이 게임 활성화 시",
     "autostartHint": "이 게임이 활성화되면 자동으로 시작할 OCR 모드를 선택하세요. 이 설정은 게임 자동화와 공유됩니다.",
     "title": "게임 및 영역",
     "areaCount": "{count}개 영역",
     "areaCountPlural": "{count}개 영역",
     "sceneLabel": "게임:",
     "loading": "로딩 중...",
-    "noScenes": "게임을 찾을 수 없음",
-    "noScenesHint": "OCR 영역을 설정하기 전에 홈 탭에서 캡처를 먼저 설정하세요.",
+    "noScenesHint": "게임을 선택하면 화면을 미리 보고 읽을 텍스트 영역을 지정할 수 있습니다.",
     "reloadScenes": "게임 다시 로드",
     "selectAreas": "OCR 영역 선택",
     "importAreas": "영역 가져오기",
@@ -500,8 +499,8 @@
       "live": "실시간 미리보기",
       "paused": "미리보기 일시 정지됨",
       "loading": "게임 미리보기 불러오는 중…",
-      "unavailable": "미리보기 불가 · 저장된 영역 표시 중",
-      "stale": "미리보기 불가 · 마지막 프레임",
+      "unavailable": "게임 창을 표시하고 프레임을 새로 고치면 영역을 편집할 수 있습니다.",
+      "stale": "이전 프레임입니다. 영역을 편집하려면 새로 고치세요.",
       "textBoxes": "텍스트 상자",
       "pause": "미리보기 일시 정지",
       "resume": "미리보기 재개",
@@ -533,7 +532,7 @@
     "wholeWindow": "전체 창",
     "wholeWindowHint": "원하는 텍스트에 맞춰 영역을 지정하세요.",
     "savedLayout": "영역이 저장되어 있습니다",
-    "savedLayoutHint": "영역 선택기를 열어 배치를 확인하세요.",
+    "savedLayoutHint": "게임 화면의 실시간 미리보기에서 영역을 편집하세요.",
     "areaKinds": {
       "normal": "텍스트",
       "secondary": "메뉴",
@@ -553,7 +552,6 @@
     "shortcutHelp": "입력란을 선택하고 키 조합을 누르세요. Escape를 누르면 해제됩니다.",
     "openAreaSelector": "영역 선택기 열기",
     "editor": {
-      "edit": "미리보기에서 영역 편집",
       "areaType": "그리기",
       "undo": "실행 취소",
       "clear": "모두 지우기",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "보조 키로 선택",
       "modifierHint": "Shift: 제외 · Ctrl: 메뉴 · Alt: 전용 · Ctrl+Alt: 블랙홀"
-    }
+    },
+    "drawAreas": "영역 지정"
   },
   "telemetry": {
     "title": "성능 및 리소스",

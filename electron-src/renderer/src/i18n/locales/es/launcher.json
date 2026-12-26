@@ -72,7 +72,7 @@
     "ocrAuto": "OCR automático",
     "ocrManual": "OCR manual",
     "launchOverlay": "Lanzar superposición con el juego:",
-    "noSceneHint": "Selecciona o cambia a un juego OBS para configurar la automatización."
+    "noSceneHint": "Elige un juego para configurar sus acciones automáticas."
   },
   "scriptPicker": {
     "title": "Buscar script de Agent ({filtered}/{total})",
@@ -140,7 +140,6 @@
     "ocrAuto": "Iniciar OCR automático continuo cuando este juego esté activo.",
     "ocrManual": "Iniciar entorno OCR manual para este juego. La captura OCR permanece manual mediante controles/atajos.",
     "status": "Último estado de guardado/detección de las acciones de automatización de juegos.",
-    "candidatePicker": "Elegir el candidato de script de Agent que mejor coincida para este juego.",
-    "noScene": "No hay un perfil de juego cargado. Selecciona un juego primero."
+    "candidatePicker": "Elegir el candidato de script de Agent que mejor coincida para este juego."
   }
 }
