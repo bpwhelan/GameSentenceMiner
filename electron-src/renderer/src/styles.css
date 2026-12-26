@@ -6855,10 +6855,6 @@ button.danger:hover:not(:disabled) {
   margin: 0;
 }
 
-.scene-switcher-settings__source-button {
-  margin-top: 0.75rem;
-}
-
 .scene-switcher-settings__toggle {
   display: flex;
   align-items: center;
@@ -6870,7 +6866,7 @@ button.danger:hover:not(:disabled) {
 
 .scene-switcher-settings__warning,
 .scene-switcher-settings__error {
-  color: var(--color-error, #ef4444);
+  color: var(--gsm-danger-text);
 }
 
 .scene-switcher-settings__field {

@@ -88,7 +88,7 @@
 }
 .automation-desk .scene-switcher-settings {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px 16px;
   margin: 0 0 18px;
   padding: 0 0 18px;
@@ -101,9 +101,29 @@
   align-self: center;
   font-size: 15px;
 }
-.automation-desk .scene-switcher-settings__source-button {
-  font-size: 11px;
-  margin-top: 0;
+.scene-switcher-settings summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gsm-text-secondary);
+}
+.scene-switcher-settings__editor {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+.scene-switcher-settings__match {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--gsm-text-secondary);
+}
+.scene-switcher-settings__match code {
+  padding: 2px 6px;
+  border-radius: var(--gsm-radius-sm);
+  background: var(--gsm-surface-2);
 }
 .automation-desk .scene-switcher-settings__field {
   grid-column: 1 / -1;
@@ -114,6 +134,8 @@
 }
 .scene-switcher-settings__helpers {
   display: flex;
+  align-items: center;
+  font-size: 12px;
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -123,8 +145,9 @@
   margin-top: 0;
 }
 .automation-desk .scene-switcher-settings > p {
-  grid-column: 1 / -1;
-  font-size: 11px;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .automation-desk .launcher-legacy-settings {
   margin: 0;
@@ -230,11 +253,5 @@
   }
   .automation-desk .automation-autosave {
     padding-top: 0;
-  }
-  .automation-desk .scene-switcher-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .automation-desk .scene-switcher-settings__source-button {
-    justify-self: start;
   }
 }

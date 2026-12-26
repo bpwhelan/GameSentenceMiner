@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../lib/ipc";
 import { useTranslation } from "../i18n";
 import type { ObsScene } from "../types/models";
-import type { WindowSceneSwitcherState, WindowSceneSwitcherSuggestion } from "../../../shared/window_scene_switcher";
+import type {
+  WindowSceneSwitcherRule, WindowSceneSwitcherState, WindowSceneSwitcherSuggestion
+} from "../../../shared/window_scene_switcher";
 import { escapeRegexCharacters } from "../../../shared/capture_window_policy";
 
 const titleMatchHelpers = [
@@ -16,9 +18,12 @@ interface SceneSwitcherSettingsProps {
   scene: ObsScene;
 }
 
+type Match = Pick<WindowSceneSwitcherRule, "titlePattern" | "executableName">;
+
 interface SaveRuleResponse {
   success: boolean;
   error?: string;
+  rule?: WindowSceneSwitcherRule;
 }
 
 function getPatternError(pattern: string): string | null {
@@ -32,223 +37,256 @@ function getPatternError(pattern: string): string | null {
 }
 
 export function SceneSwitcherSettings({ scene }: SceneSwitcherSettingsProps) {
+  if (window.gsmEnv?.platform !== "win32") return null;
+  return <WindowRuleEditor key={scene.id} scene={scene} />;
+}
+
+function WindowRuleEditor({ scene }: SceneSwitcherSettingsProps) {
   const t = useTranslation();
   const [state, setState] = useState<WindowSceneSwitcherState | null>(null);
-  const [titlePattern, setTitlePattern] = useState("");
-  const [literalTitle, setLiteralTitle] = useState("");
-  const [ruleEnabled, setRuleEnabled] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [suggestion, setSuggestion] = useState<WindowSceneSwitcherSuggestion | null>();
+  const [literal, setLiteral] = useState<string>();
+  const [draft, setDraft] = useState<Match | null>(null);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [loadingCaptureSource, setLoadingCaptureSource] = useState(false);
-  const dirtyRef = useRef(false);
-  const literalEdited = useRef(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const request = useRef(0);
 
-  const load = useCallback(async (preserveDraft = false) => {
-    const next = await invokeIpc<WindowSceneSwitcherState>(
-      "scene-switcher.getState",
-      scene.id
-    );
-    setState(next);
-    if (!preserveDraft || !dirtyRef.current) {
-      setTitlePattern(next.rule?.titlePattern ?? "");
-      setRuleEnabled(next.rule?.enabled ?? false);
-      dirtyRef.current = false;
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const next = await invokeIpc<WindowSceneSwitcherState>("scene-switcher.getState", scene.id);
+      if (id !== request.current) return;
+      setState(next);
+      setLoadFailed(!next);
+    } catch {
+      if (id === request.current) setLoadFailed(true);
     }
   }, [scene.id]);
 
   useEffect(() => {
-    dirtyRef.current = false;
-    void load().catch(() => setMessage(t("sceneSwitcher.status.loadFailed")));
-    return onIpc("scene-switcher.stateChanged", () => {
-      void load(true).catch(() => setMessage(t("sceneSwitcher.status.loadFailed")));
-    });
-  }, [load, t]);
+    void load();
+    const unsubscribe = onIpc("scene-switcher.stateChanged", () => void load());
+    return () => {
+      request.current++;
+      unsubscribe();
+    };
+  }, [load]);
 
-  useEffect(() => {
-    if (window.gsmEnv?.platform !== "win32") return;
-    let current = true;
-    literalEdited.current = false;
-    setLiteralTitle("");
-    void invokeIpc<WindowSceneSwitcherSuggestion | null>("scene-switcher.suggestRule", scene.id)
-      .then(suggestion => {
-        if (current && !literalEdited.current) setLiteralTitle(suggestion?.windowTitle ?? "");
-      })
-      .catch(() => {});
-    return () => { current = false; };
+  const getSuggestion = useCallback(async () => {
+    const next = await invokeIpc<WindowSceneSwitcherSuggestion | null>("scene-switcher.suggestRule", scene.id)
+      .catch(() => null);
+    return next?.titlePattern?.trim() ? next : null;
   }, [scene.id]);
 
-  const patternError = useMemo(() => getPatternError(titlePattern), [titlePattern]);
-  const hasValidPattern = Boolean(titlePattern.trim()) && !patternError;
+  useEffect(() => {
+    let current = true;
+    void getSuggestion().then(next => { if (current) setSuggestion(next); });
+    return () => { current = false; };
+  }, [getSuggestion]);
 
-  const save = useCallback(async (enabled: boolean, pattern: string) => {
-    if (!pattern.trim() || getPatternError(pattern) || saving) return false;
+  const rule = state?.rule;
+  const activeMatch = rule ?? suggestion;
+  const literalTitle = literal ?? suggestion?.windowTitle ?? "";
+  const match = draft ?? rule ?? { titlePattern: "" };
+  const patternError = getPatternError(match.titlePattern);
+  const canToggle = activeMatch?.titlePattern.trim() && !getPatternError(activeMatch.titlePattern);
+  const enabled = rule?.enabled ?? false;
+  const busy = saving || loadFailed;
+
+  async function save(next: Match | null, turnOn = enabled) {
+    if (!state || busy) return;
     setSaving(true);
+    setMessage("");
+    setError("");
     try {
-      const result = await invokeIpc<SaveRuleResponse>("scene-switcher.saveRule", {
+      const payload = next && {
         sceneUuid: scene.id,
         sceneName: scene.name,
-        titlePattern: pattern,
-        enabled,
-      });
-      if (!result.success) {
-        setMessage(result.error ?? t("sceneSwitcher.status.saveFailed"));
-        return false;
+        titlePattern: next.titlePattern.trim(),
+        ...(next.executableName?.trim() && { executableName: next.executableName.trim() }),
+        enabled: turnOn,
+      };
+      const result = payload
+        ? await invokeIpc<SaveRuleResponse>("scene-switcher.saveRule", payload)
+        : await invokeIpc<SaveRuleResponse>("scene-switcher.removeRule", scene.id);
+      if (!result?.success) {
+        setError(result?.error || t("sceneSwitcher.status.saveFailed"));
+        return;
       }
-      dirtyRef.current = false;
-      setMessage("");
-      await load();
-      return true;
+      // Ignore older reads, including the refresh emitted during this write.
+      request.current++;
+      const saved = payload && (result.rule ?? { ...payload, source: "manual" as const });
+      setState(previous => previous && { ...previous, rule: saved });
+      setDraft(null);
+      setConfirmRemove(false);
+      setMessage(payload ? t("sceneSwitcher.status.saved") : t("sceneSwitcher.status.removed"));
     } catch {
-      setMessage(t("sceneSwitcher.status.saveFailed"));
-      return false;
+      setError(t("sceneSwitcher.status.saveFailed"));
     } finally {
       setSaving(false);
     }
-  }, [load, saving, scene.id, scene.name, t]);
-
-  const savePattern = useCallback(async () => {
-    if (!dirtyRef.current || patternError) return;
-    if (!titlePattern.trim()) {
-      setSaving(true);
-      try {
-        await invokeIpc("scene-switcher.removeRule", scene.id);
-        dirtyRef.current = false;
-        setRuleEnabled(false);
-        setMessage("");
-        await load();
-      } catch {
-        setMessage(t("sceneSwitcher.status.saveFailed"));
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    await save(ruleEnabled, titlePattern);
-  }, [load, patternError, ruleEnabled, save, scene.id, t, titlePattern]);
-
-  const toggleRule = useCallback(async (enabled: boolean) => {
-    const previous = ruleEnabled;
-    setRuleEnabled(enabled);
-    if (!(await save(enabled, titlePattern))) {
-      setRuleEnabled(previous);
-    }
-  }, [ruleEnabled, save, titlePattern]);
-
-  const useCaptureSource = useCallback(async () => {
-    if (loadingCaptureSource || saving) return;
-    literalEdited.current = true;
-    setLoadingCaptureSource(true);
-    try {
-      const suggested = await invokeIpc<WindowSceneSwitcherSuggestion | null>(
-        "scene-switcher.suggestRule",
-        scene.id
-      );
-      if (!suggested?.titlePattern.trim()) {
-        setMessage(t("sceneSwitcher.status.noCaptureSource"));
-        return;
-      }
-
-      dirtyRef.current = true;
-      setTitlePattern(suggested.titlePattern.trim());
-      setLiteralTitle(suggested.windowTitle);
-      setMessage(t("sceneSwitcher.status.sourceLoaded"));
-    } catch {
-      setMessage(t("sceneSwitcher.status.noCaptureSource"));
-    } finally {
-      setLoadingCaptureSource(false);
-    }
-  }, [loadingCaptureSource, saving, scene.id, t]);
-
-  if (window.gsmEnv?.platform !== "win32") {
-    return null;
   }
 
-  return (
-    <section className="scene-switcher-settings" aria-label={t("sceneSwitcher.title")}>
-      <h3>{t("sceneSwitcher.title")}</h3>
+  async function useCaptureSource() {
+    setSaving(true);
+    const next = await getSuggestion();
+    setSuggestion(next);
+    if (!next) {
+      setSaving(false);
+      setMessage("");
+      setError(t("sceneSwitcher.status.noCaptureSource"));
+      return;
+    }
+    setLiteral(undefined);
+    await save(next);
+  }
 
-      <button
-        type="button"
-        className="secondary scene-switcher-settings__source-button"
-        disabled={saving || loadingCaptureSource}
-        onClick={() => void useCaptureSource()}
-      >
-        {t("sceneSwitcher.useCaptureSource")}
-      </button>
+  function edit(next: Match | null) {
+    setMessage("");
+    setError("");
+    setConfirmRemove(false);
+    setDraft(next);
+  }
 
-      <label className="scene-switcher-settings__toggle" htmlFor={`scene-switcher-rule-${scene.id}`}>
-        <input
-          id={`scene-switcher-rule-${scene.id}`}
-          type="checkbox"
-          checked={ruleEnabled}
-          disabled={!hasValidPattern || saving || state?.migrationReady === false}
-          onChange={(event) => void toggleRule(event.target.checked)}
-        />
-        <span>{t("sceneSwitcher.ruleEnabled")}</span>
-      </label>
+  const titleBuilder = (
+    <div className="scene-switcher-settings__field">
+      <label htmlFor={`scene-switcher-literal-${scene.id}`}>{t("sceneSwitcher.buildFromText")}</label>
+      <input
+        id={`scene-switcher-literal-${scene.id}`}
+        type="text"
+        value={literalTitle}
+        disabled={saving}
+        placeholder={t("sceneSwitcher.literalPlaceholder")}
+        onChange={event => { setLiteral(event.target.value); setMessage(""); }}
+        spellCheck={false}
+      />
+      <div className="scene-switcher-settings__helpers">
+        {titleMatchHelpers.map(({ labelKey, prefix, suffix }) => (
+          <button
+            key={labelKey}
+            type="button"
+            className="secondary"
+            disabled={!literalTitle.trim() || busy}
+            onClick={() => {
+              const titlePattern = prefix + escapeRegexCharacters(literalTitle.trim()) + suffix;
+              void save({ ...match, titlePattern });
+            }}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
+  const controls = (
+    <div className="scene-switcher-settings__editor">
+      {canToggle && titleBuilder}
       <div className="scene-switcher-settings__field">
-        <label htmlFor={`scene-switcher-pattern-${scene.id}`}>
-          {t("sceneSwitcher.titlePattern")}
-        </label>
+        <label htmlFor={`scene-switcher-pattern-${scene.id}`}>{t("sceneSwitcher.titlePattern")}</label>
         <input
           id={`scene-switcher-pattern-${scene.id}`}
           type="text"
           className="scene-switcher-settings__pattern"
-          value={titlePattern}
+          value={match.titlePattern}
+          disabled={saving}
           placeholder={t("sceneSwitcher.titlePatternPlaceholder")}
-          onChange={(event) => {
-            dirtyRef.current = true;
-            setTitlePattern(event.target.value);
-          }}
-          onBlur={() => void savePattern()}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
+          onChange={event => edit({ ...match, titlePattern: event.target.value })}
+          onKeyDown={event => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && draft?.titlePattern.trim() && !patternError) {
+              void save(draft);
+            }
           }}
           spellCheck={false}
           aria-invalid={Boolean(patternError)}
         />
-        {patternError && <span className="scene-switcher-settings__error">{patternError}</span>}
-      </div>
-
-      <div className="scene-switcher-settings__field">
-        <label htmlFor={`scene-switcher-literal-${scene.id}`}>{t("sceneSwitcher.buildFromText")}</label>
+        {patternError && <span className="scene-switcher-settings__error" role="alert">{patternError}</span>}
+        <label htmlFor={`scene-switcher-exe-${scene.id}`}>{t("sceneSwitcher.executableName")}</label>
         <input
-          id={`scene-switcher-literal-${scene.id}`}
+          id={`scene-switcher-exe-${scene.id}`}
           type="text"
-          value={literalTitle}
-          placeholder={t("sceneSwitcher.literalPlaceholder")}
-          onChange={(event) => {
-            literalEdited.current = true;
-            setLiteralTitle(event.target.value);
-          }}
+          value={match.executableName ?? ""}
+          disabled={saving}
+          placeholder={t("sceneSwitcher.executablePlaceholder")}
+          onChange={event => edit({ ...match, executableName: event.target.value })}
           spellCheck={false}
         />
-        <div className="scene-switcher-settings__helpers">
-          {titleMatchHelpers.map(({ labelKey, prefix, suffix }) => (
-            <button
-              key={labelKey}
-              type="button"
-              className="secondary"
-              disabled={!literalTitle.trim() || saving || loadingCaptureSource}
-              onClick={() => {
-                const pattern = prefix + escapeRegexCharacters(literalTitle.trim()) + suffix;
-                dirtyRef.current = true;
-                setTitlePattern(pattern);
-                void save(ruleEnabled, pattern);
-              }}
-            >
-              {t(labelKey)}
-            </button>
-          ))}
-        </div>
       </div>
+      <div className="scene-switcher-settings__helpers">
+        {draft && <>
+          <button type="button" disabled={busy || !draft.titlePattern.trim() || !!patternError}
+            onClick={() => void save(draft)}>{t("sceneSwitcher.save")}</button>
+          <button type="button" className="secondary" disabled={saving}
+            onClick={() => edit(null)}>{t("sceneSwitcherPicker.cancel")}</button>
+        </>}
+        {!draft && !confirmRemove && <>
+          <button type="button" className="secondary" disabled={busy || suggestion === undefined}
+            onClick={() => void useCaptureSource()}>{t("sceneSwitcher.useCaptureSource")}</button>
+          {rule && <button type="button" className="secondary" disabled={busy}
+            onClick={() => setConfirmRemove(true)}>{t("sceneSwitcher.remove")}</button>}
+        </>}
+        {rule && confirmRemove && <>
+          <span>{t("sceneSwitcher.confirmRemove", { game: scene.name })}</span>
+          <button type="button" className="secondary" disabled={saving}
+            onClick={() => setConfirmRemove(false)}>{t("sceneSwitcherPicker.cancel")}</button>
+          <button type="button" className="danger" disabled={busy}
+            onClick={() => void save(null)}>{t("sceneSwitcher.remove")}</button>
+        </>}
+      </div>
+    </div>
+  );
 
-      {!state?.migrationReady && state && (
-        <p className="scene-switcher-settings__warning">{t("sceneSwitcher.migrationPending")}</p>
+  return (
+    <section className="scene-switcher-settings" aria-label={t("sceneSwitcher.title")}>
+      <h3>{t("sceneSwitcher.title")}</h3>
+      {loadFailed && (
+        <div role="alert" className="scene-switcher-settings__helpers">
+          {t("sceneSwitcher.status.loadFailed")}
+          <button type="button" className="secondary" onClick={() => void load()}>{t("onboarding.retry")}</button>
+        </div>
       )}
-      {state?.hookError && <p className="scene-switcher-settings__warning">{state.hookError}</p>}
-      {message && <p className="scene-switcher-settings__message" aria-live="polite">{message}</p>}
+      {!loadFailed && !state && <p role="status">{t("onboarding.loading")}</p>}
+      {state && <>
+        <label className="scene-switcher-settings__toggle" htmlFor={`scene-switcher-rule-${scene.id}`}>
+          <input
+            id={`scene-switcher-rule-${scene.id}`}
+            type="checkbox"
+            checked={enabled}
+            disabled={!canToggle || busy || !!draft || state.migrationReady === false}
+            onChange={event => { if (activeMatch) void save(activeMatch, event.target.checked); }}
+          />
+          <span>{t("sceneSwitcher.ruleEnabled")}</span>
+        </label>
+        {state.migrationReady === false && (
+          <p className="scene-switcher-settings__warning">{t("sceneSwitcher.migrationPending")}</p>
+        )}
+        {state.hookError && <p className="scene-switcher-settings__warning">{state.hookError}</p>}
+        {draft && <p>{t("sceneSwitcher.pending")}</p>}
+        {!rule && suggestion === undefined && <p role="status">{t("onboarding.loading")}</p>}
+        {!canToggle && suggestion !== undefined && <>
+          <p>{t("sceneSwitcher.needRule")}</p>
+          {titleBuilder}
+        </>}
+        {canToggle && (
+          <p className="scene-switcher-settings__match">
+            {suggestion && activeMatch?.titlePattern === suggestion.titlePattern
+              ? t("sceneSwitcher.window", { title: suggestion.windowTitle })
+              : t("sceneSwitcher.custom")}
+            {activeMatch?.executableName && <code>{activeMatch.executableName}</code>}
+          </p>
+        )}
+        {(rule || suggestion !== undefined) && (
+          <details key={canToggle ? "matched" : "setup"}>
+            <summary>{t(canToggle ? "sceneSwitcher.customize" : "sceneSwitcher.advanced")}</summary>
+            {controls}
+          </details>
+        )}
+      </>}
+      {message && <p role="status" className="scene-switcher-settings__message">{message}</p>}
+      {error && <p role="alert" className="scene-switcher-settings__error">{error}</p>}
     </section>
   );
 }
