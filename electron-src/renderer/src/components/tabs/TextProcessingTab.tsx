@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { PROCESSOR_META } from "../../lib/textProcessorMetadata";
 import { useTranslation } from "../../i18n";
@@ -153,7 +153,10 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [notice, setNotice] = useState<{ type: "success" | "error"; msg: string } | null>(null);
+  const [saveError, setSaveError] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [previewState, setPreviewState] = useState<"normal" | "failed" | "filtered">("normal");
+  const [previewAttempt, setPreviewAttempt] = useState(0);
   const [expandedProcessor, setExpandedProcessor] = useState<string | null>("string_replacement");
   const [previewInput, setPreviewInput] = useState("");
   const [previewOutput, setPreviewOutput] = useState("");
@@ -163,19 +166,18 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   const writes = useRef(Promise.resolve());
   const reloadAfterSave = useRef(false);
   const pendingSave = useRef<TextProcessingConfig | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlight = useRef<TextProcessingConfig | null>(null);
   const previewRequest = useRef(0);
   const dragItem = useRef<number | null>(null);
   const dragOver = useRef<number | null>(null);
 
-  const showNotice = useCallback((msg: string, type: "success" | "error") => {
-    setNotice({ type, msg });
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-    noticeTimer.current = setTimeout(() => setNotice(null), 4000);
-  }, []);
-
   useEffect(() => {
-    if (!active || pendingSave.current) return;
+    if (!active) return;
+    if (pendingSave.current) {
+      // A different game may have become active while this tab was hidden.
+      if (editing.current) reloadAfterSave.current = true;
+      return;
+    }
     setLoadFailed(false);
     let cancelled = false;
     const initialConfig = configRef.current;
@@ -185,12 +187,16 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     read.then(({name,config:cfg}) => {
       if (cancelled || pendingSave.current || configRef.current !== initialConfig) return;
       const next = normalizeConfig(cfg);
-      editing.current = scoped ? {name,before:next} : null;
+      editing.current = scoped ? { name, before: next } : null;
+      setProfileName(name);
       configRef.current = next;
       setConfig(next);
       setLoaded(true);
     }).catch(() => {
-      if (!cancelled) setLoadFailed(true);
+      if (!cancelled && !pendingSave.current && configRef.current === initialConfig) {
+        setLoaded(false);
+        setLoadFailed(true);
+      }
     });
     return () => { cancelled = true; };
   }, [active, loadAttempt]);
@@ -204,23 +210,20 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   },[active]);
 
   useEffect(() => {
-    if (!active) return;
-
-    const handleLatestText = (latest: LatestTextProcessingInput | null | undefined) => {
-      if (!latest || typeof latest.text !== "string" || !latest.text) return;
-      setPreviewInput((current) => {
-        if (!followingLatestText) return current;
-        return latest.text;
-      });
+    if (!active || !followingLatestText) return;
+    // Ignore the initial read if a newer line arrived, or the user started a sample.
+    let awaitingLatest = true;
+    const update = (latest: LatestTextProcessingInput | null | undefined) => {
+      if (typeof latest?.text === "string" && latest.text) setPreviewInput(latest.text);
     };
-
-    invokeIpc<LatestTextProcessingInput | null>("textprocess.latestText")
-      .then(handleLatestText)
-      .catch(() => {});
-
-    return onIpc("textprocess-latest-text", (_event, payload) => {
-      handleLatestText(payload as LatestTextProcessingInput);
+    const unsubscribe = onIpc("textprocess-latest-text", (_event, payload) => {
+      awaitingLatest = false;
+      update(payload as LatestTextProcessingInput);
     });
+    invokeIpc<LatestTextProcessingInput | null>("textprocess.latestText")
+      .then(latest => { if (awaitingLatest) update(latest); })
+      .catch(() => {});
+    return () => { awaitingLatest = false; unsubscribe(); };
   }, [active, followingLatestText]);
 
   const updateConfig = useCallback((updater: (prev: TextProcessingConfig) => TextProcessingConfig) => {
@@ -243,21 +246,29 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     return write;
   },[]);
   const saveConfig = useCallback(async (next: TextProcessingConfig) => {
+    if (pendingSave.current !== next || inFlight.current === next) return;
+    inFlight.current = next;
     try {
       const result = await commit(next);
       if (pendingSave.current !== next) return;
       if (result.success) {
         pendingSave.current = null;
-          if(reloadAfterSave.current) {reloadAfterSave.current=false;setLoadAttempt(n=>n+1);}
+        setSaveError("");
+        if (reloadAfterSave.current) {
+          reloadAfterSave.current = false;
+          setLoadAttempt(n => n + 1);
+        }
       } else {
-        showNotice(result.error || t("textProcessing.saveFailed"), "error");
+        setSaveError(result.error || t("textProcessing.saveFailed"));
       }
     } catch {
       if (pendingSave.current === next) {
-        showNotice(t("textProcessing.saveFailed"), "error");
+        setSaveError(t("textProcessing.saveFailed"));
       }
+    } finally {
+      if (inFlight.current === next) inFlight.current = null;
     }
-  }, [commit, showNotice, t]);
+  }, [commit, t]);
 
   useEffect(() => {
     const next = pendingSave.current;
@@ -272,7 +283,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
 
   useEffect(() => {
     const flushPendingSave = () => {
-      if (pendingSave.current) {
+      if (pendingSave.current && pendingSave.current !== inFlight.current) {
         // Dispatch the last edit before the renderer leaves; there is no UI for an error here.
         void commit(pendingSave.current).catch(() => {});
       }
@@ -282,7 +293,6 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       window.removeEventListener("beforeunload", flushPendingSave);
       flushPendingSave();
       pendingSave.current = null;
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
     };
   }, [commit]);
 
@@ -317,6 +327,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     const requestId = previewRequest.current + 1;
     previewRequest.current = requestId;
 
+    setPreviewState("normal");
     if (!previewInput) {
       setPreviewOutput("");
       return;
@@ -328,20 +339,24 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
           if (previewRequest.current !== requestId) return;
           if (result.success) {
             setPreviewOutput(result.result ?? "");
+            setPreviewState(result.result ? "normal" : "filtered");
           } else {
             setPreviewOutput("");
-            showNotice(t("textProcessing.previewFailed"), "error");
+            setPreviewState("failed");
           }
         })
         .catch(() => {
           if (previewRequest.current !== requestId) return;
           setPreviewOutput("");
-          showNotice(t("textProcessing.previewFailed"), "error");
+          setPreviewState("failed");
         });
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [active, previewInput, config, showNotice, t]);
+    return () => {
+      clearTimeout(timer);
+      ++previewRequest.current;
+    };
+  }, [active, previewInput, config, previewAttempt]);
 
   const orderedProcessors = useMemo(() => {
     return config.processor_order.map((id) => PROCESSOR_META.find((p) => p.id === id)!).filter(Boolean);
@@ -367,11 +382,15 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       <div className="gsm-workspace text-processing-desk">
         <header className="ws-page-header text-processing-header">
           <div>
-            <h1>{t("textProcessing.title")}</h1>
+            <h1>{t("app.tabs.textProcessing")}</h1>
+            {profileName && <p className="text-processing-hint">{t("textProcessing.editingProfile", { name: profileName })}</p>}
           </div>
-          {notice && (
+          {saveError && (
             <div className="text-processing-actions">
-              <span role="status" className={`notice-badge ${notice.type}`}>{notice.msg}</span>
+              <span role="status" className="notice-badge error">{saveError}</span>
+              <button type="button" className="btn-secondary" onClick={() => {
+                if (pendingSave.current) void saveConfig(pendingSave.current);
+              }}>{t("textProcessing.retry")}</button>
             </div>
           )}
         </header>
@@ -404,15 +423,16 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
                   <label className="processor-toggle">
                     <input
                       type="checkbox"
+                      aria-describedby={`processor-desc-${proc.id}`}
                       checked={isProcessorEnabled(config, proc.id)}
                       onChange={(e) => {
                         updateConfig((c) => setProcessorEnabled(c, proc.id, e.target.checked));
                         if (proc.id === "language_filter" && e.target.checked) setExpandedProcessor(proc.id);
                       }}
                     />
-                    <span className="processor-name" data-tip={t(proc.descKey)}>{t(proc.labelKey)}</span>
+                    <span className="processor-name" id={`processor-name-${proc.id}`} data-tip={t(proc.descKey)}>{t(proc.labelKey)}</span>
                   </label>
-                  <span className="processor-desc" data-tip={t(proc.descKey)}>
+                  <span className="processor-desc" id={`processor-desc-${proc.id}`} data-tip={t(proc.descKey)}>
                     {proc.id === "language_filter"
                       ? t(`textProcessing.languageFilter.${config.language_filter_config.mode}`)
                       : t(proc.descKey)}
@@ -422,25 +442,25 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
                       className="btn-icon"
                       onClick={() => moveProcessor(index, Math.max(0, index - 1))}
                       disabled={index === 0}
-                      data-tip={t("textProcessing.moveUp")}
+                      aria-describedby={`processor-name-${proc.id}`}
                       aria-label={t("textProcessing.moveUp")}
                     >▲</button>
                     <button
                       className="btn-icon"
                       onClick={() => moveProcessor(index, Math.min(orderedProcessors.length - 1, index + 1))}
                       disabled={index === orderedProcessors.length - 1}
-                      data-tip={t("textProcessing.moveDown")}
+                      aria-describedby={`processor-name-${proc.id}`}
                       aria-label={t("textProcessing.moveDown")}
                     >▼</button>
                     {proc.hasConfig && (
                       <button
                         className="btn-icon btn-config"
                         onClick={() => setExpandedProcessor(expandedProcessor === proc.id ? null : proc.id)}
-                        data-tip={t("textProcessing.configure")}
+                        aria-describedby={`processor-name-${proc.id}`}
                         aria-label={t("textProcessing.configure")}
                         aria-expanded={expandedProcessor === proc.id}
                         aria-controls={`processor-config-${proc.id}`}
-                      >⚙</button>
+                      ><WorkspaceIcon name="settings" /></button>
                     )}
                   </div>
                 </div>
@@ -448,6 +468,15 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
                 {/* Expanded config panels */}
                 {expandedProcessor === proc.id && proc.hasConfig && (
                   <div className="processor-config-panel" id={`processor-config-${proc.id}`}>
+                    {!isProcessorEnabled(config, proc.id) && (
+                      <div className="processor-off">
+                        <span>{t("textProcessing.processorOff", { name: t(proc.labelKey) })}</span>
+                        <button type="button" className="btn-secondary"
+                          onClick={() => updateConfig(c => setProcessorEnabled(c, proc.id, true))}>
+                          {t("textProcessing.enable")}
+                        </button>
+                      </div>
+                    )}
                     {proc.id === "language_filter" && (
                       <div className="language-filter-config">
                         <label htmlFor="language-filter-mode">{t("textProcessing.languageFilter.mode")}</label>
@@ -471,6 +500,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
                     )}
                     {proc.id === "string_replacement" && (
                       <StringReplacementConfig
+                        key={profileName}
                         rules={config.string_replacement.rules}
                         onChange={(rules) => updateConfig((c) => ({
                           ...c, string_replacement: { ...c.string_replacement, rules }
@@ -596,6 +626,17 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
             <div className="preview-col">
               <label htmlFor="text-preview-output">{t("textProcessing.previewOutput")}</label>
               <textarea id="text-preview-output" value={previewOutput} readOnly rows={4} />
+              {previewState === "filtered" && (
+                <p className="text-processing-hint" role="status">{t("textProcessing.filtered")}</p>
+              )}
+              {previewState === "failed" && (
+                <div className="text-preview-error">
+                  <span role="alert">{t("textProcessing.previewFailed")}</span>
+                  <button type="button" className="btn-secondary" onClick={() => setPreviewAttempt(n => n + 1)}>
+                    {t("textProcessing.retry")}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <button
@@ -624,12 +665,37 @@ interface StringReplacementConfigProps {
 export function StringReplacementConfig({ rules, onChange }: StringReplacementConfigProps) {
   const t = useTranslation();
 
+  const list = useRef<HTMLDivElement>(null);
+  const focusRule = useRef<number | null>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const [removed, setRemoved] = useState<{ rule: TextReplacementRule; index: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (focusRule.current === null) return;
+    if (focusRule.current === -1) undoButton.current?.focus();
+    else list.current?.querySelectorAll<HTMLInputElement>(".rule-find-input")[focusRule.current]?.focus();
+    focusRule.current = null;
+  }, [rules]);
+
   const addRule = () => {
+    focusRule.current = rules.length;
     onChange([...rules, { enabled: true, mode: "plain", find: "", replace: "", case_sensitive: false, whole_word: false }]);
   };
 
   const removeRule = (index: number) => {
+    setRemoved({ rule: rules[index], index });
+    focusRule.current = -1;
     onChange(rules.filter((_, i) => i !== index));
+  };
+
+  const undoRemoval = () => {
+    if (!removed) return;
+    const next = [...rules];
+    const index = Math.min(removed.index, next.length);
+    next.splice(index, 0, removed.rule);
+    focusRule.current = index;
+    setRemoved(null);
+    onChange(next);
   };
 
   const moveRule = (fromIndex: number, toIndex: number) => {
@@ -646,14 +712,14 @@ export function StringReplacementConfig({ rules, onChange }: StringReplacementCo
 
   return (
     <div className="string-replacement-config">
-      <div className="replacement-rules-list">
+      <div className="replacement-rules-list" ref={list}>
         {rules.map((rule, index) => (
-          <div key={index} className={`replacement-rule ${rule.enabled ? "" : "disabled"}`}>
+          <div key={index} role="group" aria-label={t("textProcessing.rules.number", { number: index + 1 })}
+            className={`replacement-rule ${rule.enabled ? "" : "disabled"}`}>
             <input
               type="checkbox"
               checked={rule.enabled}
               onChange={(e) => updateRule(index, { enabled: e.target.checked })}
-              data-tip={t("textProcessing.rules.toggleEnabled")}
               aria-label={t("textProcessing.rules.toggleEnabled")}
             />
             <select
@@ -682,47 +748,55 @@ export function StringReplacementConfig({ rules, onChange }: StringReplacementCo
               aria-label={t("textProcessing.rules.replacePlaceholder")}
               className="rule-replace-input"
             />
-            <label className="rule-option" data-tip={t("textProcessing.rules.caseSensitive")}>
-              <input
-                type="checkbox"
-                checked={rule.case_sensitive}
-                aria-label={t("textProcessing.rules.caseSensitive")}
-                onChange={(e) => updateRule(index, { case_sensitive: e.target.checked })}
-              />
-              {" "}Aa
-            </label>
-            <label className="rule-option" data-tip={t("textProcessing.rules.wholeWord")}>
-              <input
-                type="checkbox"
-                checked={rule.whole_word}
-                aria-label={t("textProcessing.rules.wholeWord")}
-                onChange={(e) => updateRule(index, { whole_word: e.target.checked })}
-              />
-              {" "}\\b
-            </label>
-            <div className="rule-actions">
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => moveRule(index, index - 1)}
-                disabled={index === 0}
-                data-tip={t("textProcessing.moveUp")}
-                aria-label={t("textProcessing.moveUp")}
-              >▲</button>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => moveRule(index, index + 1)}
-                disabled={index === rules.length - 1}
-                data-tip={t("textProcessing.moveDown")}
-                aria-label={t("textProcessing.moveDown")}
-              >▼</button>
+            <div className="rule-options">
+              <label className="rule-option">
+                <input
+                  type="checkbox"
+                  checked={rule.case_sensitive}
+                  aria-label={t("textProcessing.rules.caseSensitive")}
+                  onChange={(e) => updateRule(index, { case_sensitive: e.target.checked })}
+                />
+                {t("textProcessing.rules.caseSensitive")}
+              </label>
+              <label className="rule-option">
+                <input
+                  type="checkbox"
+                  checked={rule.whole_word}
+                  aria-label={t("textProcessing.rules.wholeWord")}
+                  onChange={(e) => updateRule(index, { whole_word: e.target.checked })}
+                />
+                {t("textProcessing.rules.wholeWord")}
+              </label>
+              <div className="rule-actions">
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => moveRule(index, index - 1)}
+                  disabled={index === 0}
+                  aria-label={t("textProcessing.moveUp")}
+                >▲</button>
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => moveRule(index, index + 1)}
+                  disabled={index === rules.length - 1}
+                  aria-label={t("textProcessing.moveDown")}
+                >▼</button>
+              </div>
+              <button type="button" className="btn-icon btn-danger" onClick={() => removeRule(index)} aria-label={t("textProcessing.rules.remove")}>✕</button>
             </div>
-            <button className="btn-icon btn-danger" onClick={() => removeRule(index)} data-tip={t("textProcessing.rules.remove")} aria-label={t("textProcessing.rules.remove")}>✕</button>
           </div>
         ))}
       </div>
-      <button className="btn-secondary" onClick={addRule}>{t("textProcessing.rules.addRule")}</button>
+      {removed && (
+        <div className="rule-undo">
+          <span role="status">{t("textProcessing.rules.removed", { number: removed.index + 1 })}</span>
+          <button type="button" ref={undoButton} className="btn-secondary" onClick={undoRemoval}>
+            {t("textProcessing.rules.undo")}
+          </button>
+        </div>
+      )}
+      <button type="button" className="btn-secondary" onClick={addRule}>{t("textProcessing.rules.addRule")}</button>
     </div>
   );
 }

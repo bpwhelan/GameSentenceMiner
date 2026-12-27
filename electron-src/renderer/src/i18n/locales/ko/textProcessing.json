@@ -1,15 +1,10 @@
 {
   "loadFailed": "텍스트 처리 설정을 불러오지 못했습니다. 저장된 설정은 변경되지 않았습니다.",
   "retry": "다시 시도",
-  "title": "텍스트 전처리",
-  "subtitle": "캡처된 게임 텍스트가 Anki로 전달되기 전에 적용할 텍스트 처리 규칙을 구성하세요. 드래그하여 처리 파이프라인 순서를 바꿀 수 있습니다.",
   "loading": "텍스트 처리 구성 불러오는 중...",
-  "save": "저장",
-  "saving": "저장 중...",
-  "saved": "구성이 저장되었습니다",
   "saveFailed": "구성을 저장하지 못했습니다",
-  "processorListTitle": "처리 파이프라인",
-  "dragToReorder": "항목을 드래그해 실행 순서를 변경하세요. 처리기는 위에서 아래 순서로 실행됩니다.",
+  "processorListTitle": "텍스트 필터",
+  "dragToReorder": "체크한 필터가 위에서 아래로 적용됩니다. 드래그하거나 화살표로 순서를 바꾸세요.",
   "moveUp": "위로 이동",
   "moveDown": "아래로 이동",
   "configure": "구성",
@@ -19,7 +14,7 @@
   "previewFailed": "미리보기를 생성하지 못했습니다",
   "previewPlaceholder": "처리 규칙을 테스트할 게임 텍스트를 여기에 붙여넣으세요...",
   "processors": {
-    "stringReplacement": "문자열 치환",
+    "stringReplacement": "찾기 및 바꾸기",
     "stringReplacementDesc": "사용자 지정 찾기 및 바꾸기 규칙 (일반 텍스트 또는 정규식)",
     "removeRepeatedChars": "반복 문자 제거",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
@@ -76,7 +71,10 @@
     "replacePlaceholder": "바꿀 내용...",
     "caseSensitive": "대소문자 구분",
     "wholeWord": "전체 단어",
-    "remove": "규칙 제거"
+    "remove": "규칙 제거",
+    "number": "규칙 {number}",
+    "removed": "규칙 {number}을(를) 삭제했습니다.",
+    "undo": "실행 취소"
   },
   "workspace": {
     "eyebrow": "캡처된 텍스트",
@@ -86,7 +84,11 @@
     "enabledCount": "{total}개 중 {count}개 활성화",
     "live": "실시간",
     "sample": "샘플",
-    "previewHint": "미리보기에는 저장하지 않은 변경 사항을 포함해 현재 규칙이 적용됩니다.",
+    "previewHint": "예시를 입력하면 실시간 업데이트를 일시 중지하고 변경 사항을 확인할 수 있습니다. 예시는 저장되지 않습니다.",
     "followLatest": "최신 게임 텍스트 따라가기"
-  }
+  },
+  "editingProfile": "‘{name}’ 프로필 편집 중",
+  "processorOff": "‘{name}’이(가) 꺼져 있습니다. 설정을 적용하려면 켜세요.",
+  "enable": "켜기",
+  "filtered": "현재 규칙에 따라 예시의 모든 텍스트가 제거되었습니다."
 }

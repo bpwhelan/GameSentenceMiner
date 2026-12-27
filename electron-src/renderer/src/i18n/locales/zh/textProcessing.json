@@ -1,15 +1,10 @@
 {
   "loadFailed": "无法加载文本预处理设置。你已保存的设置未被更改。",
   "retry": "重试",
-  "title": "文本预处理",
-  "subtitle": "配置在捕获的游戏文本发送到 Anki 之前应用的文本处理规则。拖动可调整处理管线顺序。",
   "loading": "正在加载文本预处理配置...",
-  "save": "保存",
-  "saving": "正在保存...",
-  "saved": "配置已保存",
   "saveFailed": "保存配置失败",
-  "processorListTitle": "处理管线",
-  "dragToReorder": "拖动项目可调整执行顺序。处理器将按从上到下的顺序运行。",
+  "processorListTitle": "文本过滤器",
+  "dragToReorder": "勾选的过滤器从上到下依次执行。拖动或使用箭头调整顺序。",
   "moveUp": "上移",
   "moveDown": "下移",
   "configure": "配置",
@@ -19,7 +14,7 @@
   "previewFailed": "生成预览失败",
   "previewPlaceholder": "在此粘贴游戏文本以测试你的处理规则...",
   "processors": {
-    "stringReplacement": "字符串替换",
+    "stringReplacement": "查找和替换",
     "stringReplacementDesc": "自定义查找与替换规则（纯文本或正则表达式）",
     "removeRepeatedChars": "删除重复字符",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
@@ -76,7 +71,10 @@
     "replacePlaceholder": "替换为...",
     "caseSensitive": "区分大小写",
     "wholeWord": "全字匹配",
-    "remove": "移除规则"
+    "remove": "移除规则",
+    "number": "规则 {number}",
+    "removed": "已移除规则 {number}。",
+    "undo": "撤销"
   },
   "workspace": {
     "eyebrow": "捕获的文本",
@@ -86,7 +84,11 @@
     "enabledCount": "已启用 {count}/{total} 项",
     "live": "实时",
     "sample": "示例",
-    "previewHint": "预览使用当前规则，包括尚未保存的更改。",
+    "previewHint": "输入示例即可暂停实时更新并测试更改。示例不会保存。",
     "followLatest": "跟随最新游戏文本"
-  }
+  },
+  "editingProfile": "正在编辑配置“{name}”",
+  "processorOff": "“{name}”已关闭。启用后才会应用这些设置。",
+  "enable": "启用",
+  "filtered": "当前规则移除了示例中的所有文本。"
 }

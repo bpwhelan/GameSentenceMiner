@@ -1,15 +1,10 @@
 {
   "loadFailed": "テキスト処理設定を読み込めませんでした。保存済みの設定は変更されていません。",
   "retry": "再試行",
-  "title": "テキスト前処理",
-  "subtitle": "取得したゲームテキストがAnkiに送られる前に適用する処理ルールを設定します。ドラッグして処理パイプラインの順序を変更できます。",
   "loading": "テキスト処理設定を読み込み中...",
-  "save": "保存",
-  "saving": "保存中...",
-  "saved": "設定を保存しました",
   "saveFailed": "設定の保存に失敗しました",
-  "processorListTitle": "処理パイプライン",
-  "dragToReorder": "項目をドラッグして実行順序を変更できます。処理は上から順に実行されます。",
+  "processorListTitle": "テキストフィルター",
+  "dragToReorder": "オンにしたフィルターは上から順に適用されます。ドラッグか矢印で並べ替えられます。",
   "moveUp": "上へ移動",
   "moveDown": "下へ移動",
   "configure": "設定",
@@ -19,7 +14,7 @@
   "previewFailed": "プレビューの生成に失敗しました",
   "previewPlaceholder": "処理ルールを試すゲームテキストをここに貼り付け...",
   "processors": {
-    "stringReplacement": "文字列置換",
+    "stringReplacement": "検索と置換",
     "stringReplacementDesc": "カスタムの検索・置換ルール（通常テキストまたは正規表現）",
     "removeRepeatedChars": "連続する重複文字を削除",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
@@ -76,7 +71,10 @@
     "replacePlaceholder": "置換後の文字列...",
     "caseSensitive": "大文字・小文字を区別",
     "wholeWord": "単語単位で一致",
-    "remove": "ルールを削除"
+    "remove": "ルールを削除",
+    "number": "ルール {number}",
+    "removed": "ルール {number} を削除しました。",
+    "undo": "元に戻す"
   },
   "workspace": {
     "eyebrow": "取得したテキスト",
@@ -86,7 +84,11 @@
     "enabledCount": "{total}件中 {count}件が有効",
     "live": "ライブ",
     "sample": "サンプル",
-    "previewHint": "プレビューには未保存の変更を含む現在のルールが反映されます。",
+    "previewHint": "サンプルを入力すると自動更新を一時停止し、設定を試せます。サンプルは保存されません。",
     "followLatest": "最新のゲームテキストに追従"
-  }
+  },
+  "editingProfile": "編集中のプロファイル「{name}」",
+  "processorOff": "「{name}」はオフです。この設定を適用するにはオンにしてください。",
+  "enable": "オンにする",
+  "filtered": "現在のルールにより、サンプルのテキストがすべて削除されました。"
 }

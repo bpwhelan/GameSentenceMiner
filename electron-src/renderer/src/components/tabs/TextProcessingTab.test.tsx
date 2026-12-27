@@ -85,6 +85,95 @@ describe("TextProcessingTab workspace", () => {
     expect(container.querySelector('.processor-list')).not.toBeNull();
   });
 
+  it("blocks stale profile controls after a failed refresh and offers a retry", async () => {
+    await render();
+    await render(false);
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation((channel: string, input: any) => channel === "textprocess.load"
+      ? Promise.reject(new Error("Read failed")) : original(channel, input));
+    await render();
+    expect(container.querySelector(".processor-list")).toBeNull();
+    invoke.mockImplementation(original);
+    await act(async () => container.querySelector<HTMLButtonElement>(".text-processing-loading button")!.click());
+    expect(container.querySelector(".processor-list")).not.toBeNull();
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("does not let a late latest-text read replace a typed sample or a newer line", async () => {
+    const original = invoke.getMockImplementation()!;
+    let finish!: (value: unknown) => void;
+    invoke.mockImplementation((channel: string, input: any) => channel === "textprocess.latestText"
+      ? new Promise(resolve => { finish = resolve; }) : original(channel, input));
+    await render();
+    const input = container.querySelector<HTMLTextAreaElement>("#text-preview-input")!;
+    await edit("#text-preview-input", "My own test");
+    await act(async () => finish({ text: "stale" }));
+    expect(input.value).toBe("My own test");
+    await act(async () => container.querySelector<HTMLButtonElement>(".text-preview-follow")!.click());
+    await act(async () => listeners.get("textprocess-latest-text")?.({}, { text: "New line" }));
+    await act(async () => finish({ text: "Earlier line" }));
+    expect(input.value).toBe("New line");
+    expect(saveCalls()).toHaveLength(0);
+  });
+
+  it("allows a failed preview and an unsaved edit to be retried independently", async () => {
+    await render();
+    const original = invoke.getMockImplementation()!;
+    let failure = true;
+    invoke.mockImplementation((channel: string, input: any) => {
+      if (failure && (channel === "textprocess.preview" || channel === "textprocess.save")) {
+        return Promise.resolve({ success: false });
+      }
+      return original(channel, input);
+    });
+    await edit(".rule-replace-input", "unsaved");
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    expect(container.querySelector(".text-processing-header [role='status']")?.textContent).toMatch(/Failed to save/);
+    expect(container.querySelector(".text-preview-error")).not.toBeNull();
+    failure = false;
+    await act(async () => container.querySelector<HTMLButtonElement>(".text-preview-error button")!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector(".text-preview-error")).toBeNull();
+    expect(saveCalls()).toHaveLength(1);
+    await act(async () => container.querySelector<HTMLButtonElement>(".text-processing-actions button")!.click());
+    expect(saveCalls()).toHaveLength(2);
+    expect(saveCalls()[1][1].string_replacement.rules[0].replace).toBe("unsaved");
+    expect(container.querySelector(".text-processing-actions")).toBeNull();
+  });
+
+  it("explains a filtered sample and lets the user enable the configured filter explicitly", async () => {
+    await render();
+    await edit("#text-preview-input", "old");
+    await edit(".rule-replace-input", "");
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector(".text-processing-preview [role='status']")?.textContent).toContain("removed all");
+    await act(async () => container.querySelector<HTMLInputElement>(".processor-toggle input")!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector(".processor-off")?.textContent).toContain("Find and replace");
+    expect(container.querySelector<HTMLTextAreaElement>("#text-preview-output")!.value).toBe("old");
+    await act(async () => container.querySelector<HTMLButtonElement>(".processor-off button")!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector(".processor-off")).toBeNull();
+    expect(saveCalls().at(-1)?.[1].string_replacement.enabled).toBe(true);
+  });
+
+  it("focuses new rules and restores a removed rule at its old position", async () => {
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>(".string-replacement-config > button")!.click());
+    const fields = () => Array.from(container.querySelectorAll<HTMLInputElement>(".rule-find-input"));
+    expect(document.activeElement).toBe(fields()[1]);
+    await edit(".replacement-rule:nth-child(2) .rule-find-input", "second");
+    await act(async () => container.querySelector<HTMLButtonElement>(".replacement-rule .btn-danger")!.click());
+    expect(fields().map(el => el.value)).toEqual(["second"]);
+    expect(document.activeElement).toBe(container.querySelector(".rule-undo button"));
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    await act(async () => container.querySelector<HTMLButtonElement>(".rule-undo button")!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(fields().map(el => el.value)).toEqual(["old", "second"]);
+    expect(document.activeElement).toBe(fields()[0]);
+    expect(saveCalls().at(-1)?.[1].string_replacement.rules[0].replace).toBe("new");
+  });
+
   it("defaults control-character removal on and keeps an explicit opt-out", async () => {
     await render();
     const toggle = container.querySelectorAll<HTMLInputElement>(".processor-toggle input")[3];

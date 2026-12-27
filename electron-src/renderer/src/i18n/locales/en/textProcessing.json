@@ -1,15 +1,10 @@
 {
   "loadFailed": "Could not load text processing settings. Your saved settings have not been changed.",
   "retry": "Retry",
-  "title": "Text Preprocessing",
-  "subtitle": "Configure text processing rules applied to captured game text before it reaches Anki. Drag to reorder processing pipeline.",
   "loading": "Loading text processing configuration...",
-  "save": "Save",
-  "saving": "Saving...",
-  "saved": "Configuration saved",
   "saveFailed": "Failed to save configuration",
-  "processorListTitle": "Processing Pipeline",
-  "dragToReorder": "Drag items to change execution order. Processors run top-to-bottom.",
+  "processorListTitle": "Text filters",
+  "dragToReorder": "Checked filters run from top to bottom. Drag or use the arrows to reorder them.",
   "moveUp": "Move up",
   "moveDown": "Move down",
   "configure": "Configure",
@@ -19,7 +14,7 @@
   "previewFailed": "Failed to generate preview",
   "previewPlaceholder": "Paste game text here to test your processing rules...",
   "processors": {
-    "stringReplacement": "String Replacement",
+    "stringReplacement": "Find and replace",
     "stringReplacementDesc": "Custom find-and-replace rules (plain text or regex)",
     "removeRepeatedChars": "Remove Repeated Characters",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
@@ -76,7 +71,10 @@
     "replacePlaceholder": "Replace with...",
     "caseSensitive": "Case sensitive",
     "wholeWord": "Whole word",
-    "remove": "Remove rule"
+    "remove": "Remove rule",
+    "number": "Rule {number}",
+    "removed": "Removed rule {number}.",
+    "undo": "Undo"
   },
   "workspace": {
     "eyebrow": "Captured text",
@@ -86,7 +84,11 @@
     "enabledCount": "{count} of {total} enabled",
     "live": "Live",
     "sample": "Sample",
-    "previewHint": "Preview uses your current rules, including unsaved changes.",
+    "previewHint": "Type a sample to pause live updates and test your changes. Samples aren’t saved.",
     "followLatest": "Follow latest game text"
-  }
+  },
+  "editingProfile": "Editing profile “{name}”",
+  "processorOff": "“{name}” is off. Enable it to apply these settings.",
+  "enable": "Enable",
+  "filtered": "Your rules removed all the text in this sample."
 }
