@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GameLaunchControls } from './GameLaunchControls';
+import { GameLaunchControls, type GameLaunchDrafts } from './GameLaunchControls';
 import { normalizeGameLaunchOptions } from '../../../shared/game_launcher';
 
 const invoke = vi.fn();
@@ -42,8 +42,11 @@ describe('GameLaunchControls', () => {
         (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
     });
 
-    async function render(sceneId = 'scene-a') {
-        await act(async () => { root.render(<GameLaunchControls key={sceneId} sceneId={sceneId} active />); await flush(); });
+    async function render(sceneId = 'scene-a', drafts?: GameLaunchDrafts) {
+        await act(async () => {
+            root.render(<GameLaunchControls key={sceneId} sceneId={sceneId} active drafts={drafts ? { current: drafts } : undefined} />);
+            await flush();
+        });
     }
     async function click(text: string) { await act(async () => { button(text).click(); await flush(); }); }
     async function selectMode(mode: string) {
@@ -131,7 +134,74 @@ describe('GameLaunchControls', () => {
         expect(invoke).toHaveBeenCalledWith('game-launcher.save', 'scene-a', expect.objectContaining({ executablePath: 'D:\\New Game\\game.exe' }));
     });
 
-    it('discards the previous scene draft and ignores its late save response', async () => {
+    it('returns focus on Escape and keeps hidden edits out of the launch path until reviewed', async () => {
+        await render();
+        await click('Launch options');
+        const executable = container.querySelector<HTMLInputElement>('#game-launch-executable')!;
+        expect(document.activeElement).toBe(executable);
+        await edit('game-launch-executable', 'D:\\Games\\draft.exe');
+        await act(async () => {
+            executable.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        });
+        expect(document.activeElement).toBe(button('Launch options'));
+        expect(container.querySelector('#home-game-launch-options')).toBeNull();
+        expect(container.querySelector('#launch-edits')).not.toBeNull();
+        await click('Launch game');
+        expect(invoke).not.toHaveBeenCalledWith('game-launcher.launch', 'scene-a');
+        expect(invoke).not.toHaveBeenCalledWith('game-launcher.save', 'scene-a', expect.anything());
+        expect(container.querySelector<HTMLInputElement>('#game-launch-executable')!.value).toBe('D:\\Games\\draft.exe');
+        await click('Save and launch');
+        expect(invoke).toHaveBeenCalledWith('game-launcher.launch', 'scene-a');
+        expect(container.querySelector('#home-game-launch-options')).toBeNull();
+        expect(container.querySelector('#launch-edits')).toBeNull();
+    });
+
+    it('remembers drafts by game until cancelled and never applies them over changed settings', async () => {
+        const drafts: GameLaunchDrafts = new Map();
+        await render('a', drafts);
+        await click('Launch options');
+        await edit('game-launch-arguments', '--fullscreen');
+        await act(async () => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); });
+        expect(container.querySelector('#home-game-launch-options')).toBeNull();
+        await render('b', drafts);
+        await click('Launch options');
+        expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('');
+        await render('a', drafts);
+        await click('Launch options');
+        expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('--fullscreen');
+        expect(container.querySelector('details')?.open).toBe(true);
+        await click('Cancel');
+        expect(drafts.size).toBe(0);
+        await click('Launch options');
+        expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('');
+        await edit('game-launch-arguments', '--other');
+        await render('b', drafts);
+        const original = invoke.getMockImplementation()!;
+        invoke.mockImplementation(async (channel: string, ...args: unknown[]) => channel === 'game-launcher.getOptions'
+            ? normalizeGameLaunchOptions({ executablePath: game, arguments: '--external' }) : original(channel, ...args));
+        await render('a', drafts);
+        expect(drafts.size).toBe(0);
+        expect(container.textContent).toContain('Launch options changed elsewhere');
+        await click('Launch options');
+        expect(container.querySelector<HTMLInputElement>('#game-launch-arguments')!.value).toBe('--external');
+    });
+
+    it('reports a failed save inside the open form and closes on a successful retry', async () => {
+        await render();
+        await click('Launch options');
+        await edit('game-launch-arguments', '--unsaved');
+        invoke.mockResolvedValueOnce({ success: false, code: 'invalidArguments' });
+        await click('Save');
+        expect(container.querySelector('form footer [role="alert"]')).not.toBeNull();
+        await click('Save');
+        expect(container.querySelector('#home-game-launch-options')).toBeNull();
+        expect(document.activeElement).toBe(button('Launch options'));
+        expect(container.textContent).toContain('Launch options saved.');
+        await act(async () => { vi.advanceTimersByTime(5000); });
+        expect(container.textContent).not.toContain('Launch options saved.');
+    });
+
+    it('does not launch a previous game after its late save response', async () => {
         let finish!: (result: unknown) => void;
         const original = invoke.getMockImplementation()!;
         invoke.mockImplementation((channel: string, ...args: unknown[]) => channel === 'game-launcher.save'

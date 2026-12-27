@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import {
     normalizeGameLaunchOptions,
     type GameLaunchOptions,
@@ -13,7 +13,17 @@ import { retainEqual, startVisiblePolling } from '../lib/visiblePolling';
 const OPTIONS_POLL_MS = 5000;
 const STATUS_POLL_MS = 1500;
 
-export function GameLaunchControls({ sceneId, active }: { sceneId: string; active: boolean }) {
+export type GameLaunchDrafts = Map<string, { baseline: GameLaunchOptions; draft: GameLaunchOptions }>;
+
+function sameOptions(a: GameLaunchOptions, b: GameLaunchOptions) {
+    return (Object.keys(a) as (keyof GameLaunchOptions)[]).every(key => a[key] === b[key]);
+}
+
+export function GameLaunchControls({ sceneId, active, drafts }: {
+    sceneId: string;
+    active: boolean;
+    drafts?: RefObject<GameLaunchDrafts>;
+}) {
     const t = useTranslation();
     const [options, setOptions] = useState(() => normalizeGameLaunchOptions(null));
     const [draft, setDraft] = useState(options);
@@ -30,7 +40,46 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
     const refreshStatusRef = useRef<() => Promise<void>>(async () => {});
     const executableInput = useRef<HTMLInputElement>(null);
     const romInput = useRef<HTMLInputElement>(null);
-    const focusExecutable = useRef(false);
+    const controls = useRef<HTMLElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const advanced = useRef<HTMLDetailsElement>(null);
+    const restoreFocus = useRef(false);
+    const hasEdits = !sameOptions(draft, options);
+
+    function closeOptions() {
+        restoreFocus.current = true;
+        setOpen(false);
+    }
+
+    useEffect(() => {
+        if (!active) {
+            restoreFocus.current = false;
+            setOpen(false);
+            return;
+        }
+        if (!open) {
+            if (restoreFocus.current && !busy) {
+                trigger.current?.focus();
+                restoreFocus.current = false;
+            }
+            return;
+        }
+        const outside = (event: Event) => {
+            if (!controls.current?.contains(event.target as Node)) setOpen(false);
+        };
+        document.addEventListener('pointerdown', outside);
+        document.addEventListener('focusin', outside);
+        return () => {
+            document.removeEventListener('pointerdown', outside);
+            document.removeEventListener('focusin', outside);
+        };
+    }, [active, open, busy]);
+
+    useEffect(() => {
+        if (open || !message) return;
+        const timer = window.setTimeout(() => setMessage(''), 4500);
+        return () => window.clearTimeout(timer);
+    }, [message, open]);
 
     useEffect(() => {
         const current = ++generation.current;
@@ -65,7 +114,18 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
                         const executableChanged = lastExecutablePath !== null && next.executablePath !== lastExecutablePath;
                         lastExecutablePath = next.executablePath;
                         setOptions(before => retainEqual(before, next));
-                        setDraft(before => retainEqual(before, next));
+                        const pending = drafts?.current.get(sceneId);
+                        // Another window or game detection may have changed the saved launch path.
+                        if (pending && sameOptions(pending.baseline, next)) {
+                            dirty.current = true;
+                            setDraft(pending.draft);
+                        } else {
+                            if (pending) {
+                                drafts?.current.delete(sceneId);
+                                setMessage('gameLauncher.reloaded');
+                            }
+                            setDraft(before => retainEqual(before, next));
+                        }
                         setLoading(false);
                         if (executableChanged) void refreshStatus();
                     }
@@ -85,18 +145,23 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
             stopOptions();
             stopStatus();
         };
-    }, [sceneId, active]);
+    }, [sceneId, active, drafts]);
 
     useEffect(() => {
-        if (open && focusExecutable.current) {
-            (draft.executablePath && draft.mode === 'yuzu' ? romInput : executableInput).current?.focus();
-            focusExecutable.current = false;
-        }
-    }, [open]);
+        if (!open || loading) return;
+        if (advanced.current) advanced.current.open = !!(draft.arguments || draft.launcherPath || draft.workingDirectory);
+        (draft.executablePath && draft.mode === 'yuzu' && !draft.romPath ? romInput : executableInput).current?.focus();
+    }, [open, loading]);
+
+    function remember(next: GameLaunchOptions) {
+        dirty.current = !sameOptions(next, options);
+        if (dirty.current) drafts?.current.set(sceneId, { baseline: options, draft: next });
+        else drafts?.current.delete(sceneId);
+        setDraft(next);
+    }
 
     const edit = (patch: Partial<GameLaunchOptions>) => {
-        dirty.current = true;
-        setDraft(previous => ({ ...previous, ...patch }));
+        remember({ ...draft, ...patch });
         setMessage('');
         setError(null);
     };
@@ -122,6 +187,7 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
         if (!result?.success) { setError(result ?? { success: false, code: 'failed' }); return false; }
         const saved = normalizeGameLaunchOptions(draft);
         dirty.current = false;
+        drafts?.current.delete(sceneId);
         setOptions(saved);
         setDraft(saved);
         setLoading(false);
@@ -132,10 +198,15 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
 
     const launch = () => {
         if (!draft.executablePath.trim() || (draft.mode === 'yuzu' && !draft.romPath.trim())) {
-            focusExecutable.current = true;
+            setError(null);
             setOpen(true);
             (draft.executablePath && draft.mode === 'yuzu' ? romInput : executableInput).current?.focus();
             setMessage(draft.executablePath ? 'gameLauncher.chooseRom' : 'gameLauncher.chooseExecutable');
+            return;
+        }
+        // Never save and run a command the user hasn't had a chance to review.
+        if (!open && dirty.current) {
+            setOpen(true);
             return;
         }
         void perform(async current => {
@@ -145,7 +216,10 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
             if (current !== generation.current) return;
             setError(result?.success ? null : result ?? { success: false, code: 'failed' });
             setMessage(result?.success ? 'gameLauncher.launched' : '');
-            if (result?.success) void refreshStatusRef.current();
+            if (result?.success) {
+                if (open) closeOptions();
+                void refreshStatusRef.current();
+            }
         });
     };
 
@@ -167,24 +241,44 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
         </div>
     </div>;
 
-    return <section className="home-game-launch" aria-label={t('gameLauncher.title')}>
+    const feedback = error
+        ? <p className="home-game-launch__error" role="alert">
+            {t(`gameLauncher.errors.${error.code ?? 'failed'}`, { error: error.error ?? '' })}
+        </p>
+        : message ? <p className="home-section-hint" role="status">{t(message)}</p> : null;
+
+    return <section className="home-game-launch" ref={controls} aria-label={t('gameLauncher.title')}
+        onKeyDown={event => {
+            if (!open || event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeOptions();
+        }}>
         <div className="home-game-launch__actions">
             {running === false && <button type="button" className="ws-primary" disabled={loading || busy || !active} onClick={launch}>
                 <WorkspaceIcon name="play" />{t(busy ? 'gameLauncher.working' : 'gameLauncher.launch')}
             </button>}
-            <button type="button" className="home-text-btn" aria-expanded={open} aria-controls="home-game-launch-options"
-                aria-label={t('gameLauncher.options')} disabled={busy || !active} onClick={() => setOpen(value => !value)}>
+            <button type="button" ref={trigger} className="home-text-btn" aria-expanded={open}
+                aria-controls={open ? 'home-game-launch-options' : undefined}
+                aria-label={t('gameLauncher.options')} aria-describedby={hasEdits ? 'launch-edits' : undefined}
+                disabled={busy || !active} onClick={() => setOpen(value => !value)}>
                 <WorkspaceIcon name={running === false ? "chevron" : "play"} />
                 <span>{t('gameLauncher.options')}</span>
+                {hasEdits && <i id="launch-edits" className="launch-edits" role="img" aria-label={t('gameLauncher.unsaved')} />}
             </button>
         </div>
-        {open && <form id="home-game-launch-options" className="home-game-launch__options" onSubmit={event => {
-            event.preventDefault();
-            void perform(async current => { await save(current); });
-        }}>
-            <fieldset disabled={busy || !active}>
-                <p className="home-section-hint">{t('gameLauncher.help')}</p>
-                <p className="home-section-hint">{t('gameLauncher.userLaunchHelp')}</p>
+        {open ? <form id="home-game-launch-options" className="home-game-launch__options"
+            aria-labelledby="home-launch-title" onSubmit={event => {
+                event.preventDefault();
+                void perform(async current => { if (await save(current)) closeOptions(); });
+            }}>
+            <header>
+                <strong id="home-launch-title">{t('gameLauncher.options')}</strong>
+                <button type="button" className="home-icon-btn" aria-label={t('reader.close')} onClick={closeOptions}>
+                    <WorkspaceIcon name="close" />
+                </button>
+            </header>
+            <fieldset disabled={busy || loading || !active}>
                 <div className="home-row">
                     <label className="home-row__label" htmlFor="game-launch-mode">{t('gameLauncher.mode')}</label>
                     <div className="home-row__controls">
@@ -209,40 +303,56 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
                         })}>{t('gameLauncher.detect')}</button>
                     </div>
                 </div>
-                <div className="home-row">
-                    <label className="home-row__label" htmlFor="game-launch-arguments">{t(draft.mode === 'yuzu' ? 'gameLauncher.yuzuArguments' : 'gameLauncher.arguments')}</label>
-                    <div className="home-row__controls">
-                        <input className="home-input" id="game-launch-arguments" type="text" autoComplete="off" spellCheck={false}
-                            value={draft.arguments} onChange={event => edit({ arguments: event.target.value })} />
-                    </div>
-                </div>
-                {field('workingDirectory', 'game-launch-directory')}
-                <div className="home-game-launch__custom">
-                    {field('launcherPath', 'game-launch-launcher')}
-                    <p className="home-section-hint">{t('gameLauncher.launcherHelp')}</p>
-                    {draft.launcherPath && <>
+                <p className="home-section-hint">{t('gameLauncher.help')}</p>
+                <details ref={advanced}>
+                    <summary>{t('gameLauncher.advanced')}</summary>
+                    <div className="home-game-launch__extra">
                         <div className="home-row">
-                            <label className="home-row__label" htmlFor="game-launch-launcher-arguments">{t('gameLauncher.launcherArguments')}</label>
+                            <label className="home-row__label" htmlFor="game-launch-arguments">{t(draft.mode === 'yuzu' ? 'gameLauncher.yuzuArguments' : 'gameLauncher.arguments')}</label>
                             <div className="home-row__controls">
-                                <input className="home-input" id="game-launch-launcher-arguments" type="text" autoComplete="off" spellCheck={false}
-                                    aria-describedby="game-launch-template-hint" value={draft.launcherArguments}
-                                    onChange={event => edit({ launcherArguments: event.target.value })} />
+                                <input className="home-input" id="game-launch-arguments" type="text" autoComplete="off" spellCheck={false}
+                                    value={draft.arguments} onChange={event => edit({ arguments: event.target.value })} />
                             </div>
                         </div>
-                        <p id="game-launch-template-hint" className="home-section-hint">{t('gameLauncher.templateHelp')}</p>
-                    </>}
-                </div>
-                <div className="home-game-launch__actions">
-                    <button type="submit" className="home-text-btn">{t('gameLauncher.save')}</button>
-                    <button type="button" className="home-text-btn" onClick={() => {
-                        dirty.current = false; setDraft(options); setOpen(false); setError(null); setMessage('');
-                    }}>{t('gameLauncher.cancel')}</button>
-                </div>
+                        {field('workingDirectory', 'game-launch-directory')}
+                        <div className="home-game-launch__custom">
+                            {field('launcherPath', 'game-launch-launcher')}
+                            <p className="home-section-hint">{t('gameLauncher.launcherHelp')}</p>
+                            {draft.launcherPath && <>
+                                <div className="home-row">
+                                    <label className="home-row__label" htmlFor="game-launch-launcher-arguments">{t('gameLauncher.launcherArguments')}</label>
+                                    <div className="home-row__controls">
+                                        <input className="home-input" id="game-launch-launcher-arguments" type="text" autoComplete="off" spellCheck={false}
+                                            aria-describedby="game-launch-template-hint" value={draft.launcherArguments}
+                                            onChange={event => edit({ launcherArguments: event.target.value })} />
+                                    </div>
+                                </div>
+                                <p id="game-launch-template-hint" className="home-section-hint">{t('gameLauncher.templateHelp')}</p>
+                            </>}
+                        </div>
+                        <p className="home-section-hint">{t('gameLauncher.userLaunchHelp')}</p>
+                    </div>
+                </details>
             </fieldset>
-        </form>}
-        {message && <p className="home-section-hint" role="status">{t(message)}</p>}
-        {error && <p className="home-game-launch__error" role="alert">
-            {t(`gameLauncher.errors.${error.code ?? 'failed'}`, { error: error.error ?? '' })}
-        </p>}
+            <footer>
+                {feedback}
+                <div className="home-game-launch__actions">
+                    <button type="button" className="home-text-btn" disabled={busy} onClick={() => {
+                        remember(options); closeOptions(); setError(null); setMessage('');
+                    }}>{t('gameLauncher.cancel')}</button>
+                    <button type="submit" className={running === false ? "home-text-btn" : "ws-primary"}
+                        disabled={busy || loading || !active}>{t('gameLauncher.save')}</button>
+                    {running === false && <button type="button" className="ws-primary" disabled={busy || loading || !active} onClick={launch}>
+                        {t(busy ? 'gameLauncher.working' : hasEdits ? 'gameLauncher.saveAndLaunch' : 'gameLauncher.launch')}
+                    </button>}
+                </div>
+            </footer>
+        </form> : feedback && <div className="home-game-launch__feedback">
+            {feedback}
+            <button type="button" className="home-icon-btn" aria-label={t('reader.dismiss')}
+                onClick={() => { setMessage(''); setError(null); trigger.current?.focus(); }}>
+                <WorkspaceIcon name="close" />
+            </button>
+        </div>}
     </section>;
 }

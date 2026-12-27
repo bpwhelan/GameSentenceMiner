@@ -6,7 +6,7 @@ import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../..
 import { useTranslation } from "../../i18n";
 import { ReaderCapturePanel, type ReaderCaptureDraft } from "../ReaderCapturePanel";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
-import { GameLaunchControls } from "../GameLaunchControls";
+import { GameLaunchControls, type GameLaunchDrafts } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
 import { SavedGameList } from "./SavedGameList";
 import { HomeGameMenu } from "./HomeGameMenu";
@@ -609,6 +609,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   const [overrideSceneName, setOverrideSceneName] = useState("");
   const [captureCardEnabled, setCaptureCardEnabled] = useState(false);
   const [captureWizardOpen, setCaptureWizardOpen] = useState(false);
+  const launchDrafts = useRef<GameLaunchDrafts>(new Map());
   const [captureDrafts, setCaptureDrafts] = useState(() => new Map<string, ReaderCaptureDraft>());
   const rememberCaptureDraft = useCallback((id: string, draft: ReaderCaptureDraft | null) => {
     setCaptureDrafts(previous => {
@@ -1563,7 +1564,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
                   <WorkspaceIcon name="add" /><span>{t("home.workspace.addGame")}</span>
                 </button>
               </div>
-              {isWindows && <GameLaunchControls key={selectedScene.id} sceneId={selectedScene.id} active={active} />}
+              {isWindows && <GameLaunchControls key={selectedScene.id} sceneId={selectedScene.id} active={active} drafts={launchDrafts} />}
               <button type="button" className="reader-options-button" ref={gameOptionsRef}
                 aria-expanded={gameOptionsOpen} aria-controls={gameOptionsOpen ? "reader-game-options" : undefined}
                 aria-label={t("reader.gameOptions")}
