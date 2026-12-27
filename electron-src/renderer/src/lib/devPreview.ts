@@ -572,7 +572,7 @@ export function installDevPreviewBridge(): void {
         return { success: true } as T;
       }
       if (channel === "texthook.saveProfile") {
-        hookProfile = args[0];
+        hookProfile = Object.assign({}, hookProfile, args[0]);
         return { success: true, profile: hookProfile } as T;
       }
       if (channel === "texthook.deleteProfile") {

@@ -60,7 +60,9 @@
     "ocrAuto": "自动 OCR",
     "launchOverlay": "随此游戏启动悬浮窗",
     "saving": "正在保存...",
-    "saveFailed": "无法保存设置。"
+    "saveFailed": "无法保存设置。",
+    "bothSources": "自动 OCR 和文本钩子都会启动。如果出现重复的对白，请关闭其中一个。",
+    "hookSaveFailed": "已保存游戏启动设置，但未能保存文本钩子设置。请重试。"
   },
   "errors": {
     "contextFailed": "无法加载捕获设置。仍可测试 OCR。请刷新后重试保存。"

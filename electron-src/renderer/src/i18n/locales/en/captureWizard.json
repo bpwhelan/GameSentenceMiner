@@ -60,7 +60,9 @@
     "ocrAuto": "Automatic OCR",
     "launchOverlay": "Open and close overlay with this game",
     "saving": "Saving...",
-    "saveFailed": "Failed to save setup."
+    "saveFailed": "Failed to save setup.",
+    "bothSources": "Auto OCR and a text hook will both start. If lines appear twice, turn one off.",
+    "hookSaveFailed": "Game startup settings saved. The text hook couldn’t be saved. Try saving again."
   },
   "errors": {
     "contextFailed": "Couldn’t load capture settings. You can still test OCR. Refresh to try saving again."

@@ -102,6 +102,7 @@ interface RuntimeStatusStopped {
 type RuntimeStatus = RuntimeStatusRunning | RuntimeStatusStopped;
 
 interface SavedHookProfile {
+  sceneId?: string;
   engine: TextHookEngine;
   autoHook: boolean;
   flushDelayMs?: number;
@@ -136,6 +137,11 @@ export interface ReaderCaptureDraft {
   baseline: string;
   method: CaptureMethod;
   choices: StartupChoices;
+}
+
+function startupBaseline(automation: SceneLaunchProfile | null, profile: SavedHookProfile | null) {
+  // Hook activity updates lastUsed even when the saved setup hasn't changed.
+  return JSON.stringify([automation, profile], (key, value) => key === "lastUsed" ? undefined : value);
 }
 
 function startupChoices(automation: SceneLaunchProfile | null, profile: SavedHookProfile | null): StartupChoices {
@@ -211,15 +217,17 @@ export function ReaderCapturePanel({
   const [selectorInitial, setSelectorInitial] = useState<OcrPreviewFrame | null>(null);
   const [selectorAutoRefresh, setSelectorAutoRefresh] = useSelectorAutoRefresh();
   const contextRevision = useRef(0);
-  const startupDirty = textSourceChanged || ocrMode !== (savedSceneProfile?.ocrMode ?? "none") ||
-    launchOverlay !== (savedSceneProfile?.launchOverlay ?? false) ||
+  const ocrChanged = ocrMode !== (savedSceneProfile?.ocrMode ?? "none");
+  const overlayChanged = launchOverlay !== (savedSceneProfile?.launchOverlay ?? false);
+  const hookChanged = textSourceChanged ||
     (textSource !== "none" && textSource !== "ocr" && launchTextHook !== (savedHookProfile?.autoHook ?? true));
+  const startupDirty = ocrChanged || overlayChanged || hookChanged;
 
   useLayoutEffect(() => {
     if (!onDraftChange || contextLoading || contextFailed || !loadedSceneRef.current) return;
     onDraftChange(activeScene.id, startupDirty ? {
       targetKey: loadedSceneRef.current,
-      baseline: JSON.stringify([savedSceneProfile, savedHookProfile]),
+      baseline: startupBaseline(savedSceneProfile, savedHookProfile),
       method, choices,
     } : null);
   }, [activeScene.id, choices, contextFailed, contextLoading, method, onDraftChange, savedHookProfile,
@@ -318,7 +326,7 @@ export function ReaderCapturePanel({
         setSavedHookProfile(profile);
         const pending = initialDraft.current;
         initialDraft.current = undefined;
-        const restore = pending?.targetKey === targetKey && pending.baseline === JSON.stringify([automation, profile]);
+        const restore = pending?.targetKey === targetKey && pending.baseline === startupBaseline(automation, profile);
         const next = restore ? pending.choices : startupChoices(automation, profile);
         setChoices(next);
         if (next.textSource === "luna" || next.textSource === "textractor") setHookEngine(next.textSource);
@@ -640,35 +648,43 @@ export function ReaderCapturePanel({
 
   const saveProfileChoices = useCallback(async () => {
     const revision = contextRevision.current;
+    let savedAutomation = false;
     setSaving(true);
     setStatusMessage(null);
     try {
       const sceneForSave = activeScene;
-      if (contextFailed || !sceneForSave || (hasTextHook && !exeName) || (textSource === "agent" && !selectedAgentScript.trim())) {
+      const writeHook = textSourceChanged && hasTextHook;
+      const toggleHook = !textSourceChanged && hookChanged && hasTextHook;
+      const disableHook = textSourceChanged && textSource === "ocr" && !!(savedHookProfile || acceptedHook?.id);
+      if (contextFailed || !sceneForSave || ((writeHook || toggleHook || disableHook) && !exeName) ||
+          (writeHook && textSource === "agent" && !selectedAgentScript.trim())) {
         throw new Error("Missing capture target or script");
       }
-      if (!await confirmTarget(hasTextHook || (textSourceChanged && !!exeName))) return;
-      const automationResult = await invokeIpc<{ success?: boolean }>("settings.saveSceneLaunchProfile", {
-        scene: sceneForSave,
-        // Agent, Luna, and Textractor are all handled by the integrated
-        // text-hook profile below. Keep the legacy external launchers off.
-        textHookMode: preserveLegacyHook ? savedSceneProfile?.textHookMode ?? "none" : "none",
-        ocrMode,
-        launchOverlay,
-        agentScriptPath: preserveLegacyHook ? savedSceneProfile?.agentScriptPath ?? "" : "",
-        launchDelaySeconds: savedSceneProfile?.launchDelaySeconds ?? 0
-      });
-      if (!automationResult?.success) {
-        throw new Error("Failed to save scene automation");
+      if (!await confirmTarget(writeHook || toggleHook || disableHook)) return;
+
+      // The native service merges only supplied fields. An OCR or overlay edit
+      // must not rewrite a launch delay, an external script, or a shared hook.
+      const replaceExternal = textSourceChanged && savedSceneProfile?.textHookMode !== "none";
+      if (ocrChanged || overlayChanged || replaceExternal) {
+        const result = await invokeIpc<{ success?: boolean; profile?: SceneLaunchProfile }>("settings.saveSceneLaunchProfile", {
+          scene: sceneForSave,
+          ...(ocrChanged ? { ocrMode } : {}),
+          ...(overlayChanged ? { launchOverlay } : {}),
+          ...(replaceExternal ? { textHookMode: "none", agentScriptPath: "" } : {}),
+        });
+        if (!result?.success) throw new Error("Failed to save scene automation");
+        savedAutomation = true;
+        if (contextRevision.current !== revision) return;
+        if (result.profile) setSavedSceneProfile(result.profile);
       }
 
-      if (textSource === "agent" || textSource === "luna" || textSource === "textractor") {
+      if (writeHook) {
         if (!exeName) {
           throw new Error("No game executable is available for the text-hook profile");
         }
         const profileResult = await invokeIpc<{ success?: boolean }>("texthook.saveProfile", {
           exeName,
-          sceneId: sceneForSave?.id ?? capture?.sceneId,
+          sceneId: sceneForSave.id,
           engine: textSource,
           autoHook: launchTextHook,
           flushDelayMs: savedHookProfile?.flushDelayMs ?? DEFAULT_FLUSH_DELAY_MS,
@@ -684,26 +700,30 @@ export function ReaderCapturePanel({
         if (!profileResult?.success) {
           throw new Error("Failed to save integrated text-hook profile");
         }
-      } else if (textSourceChanged && textSource === "ocr" && exeName && (savedHookProfile || acceptedHook?.id)) {
+      } else if (disableHook || toggleHook) {
+        // A per-executable fallback needs to be copied once for this game.
+        // An existing game profile needs only the changed auto-attach flag.
+        const inherited = savedHookProfile?.sceneId !== sceneForSave.id;
         const result = await invokeIpc<{ success?: boolean }>("texthook.saveProfile", {
-          ...savedHookProfile,
-          engine: savedHookProfile?.engine ?? hookEngine,
-          exeName, sceneId: sceneForSave.id, autoHook: false,
+          ...(inherited ? savedHookProfile ?? { engine: hookEngine } : {}),
+          exeName, sceneId: sceneForSave.id, autoHook: !disableHook && launchTextHook,
         });
-        if (!result?.success) throw new Error("Failed to disable previous text hook automation");
+        if (!result?.success) throw new Error("Failed to update automatic hook startup");
       }
       if (contextRevision.current !== revision) return;
       onDraftChange?.(activeScene.id, null);
       onClose();
     } catch {
-      setStatusMessage(t("captureWizard.profile.saveFailed"));
+      setStatusMessage(t(savedAutomation ? "captureWizard.profile.hookSaveFailed" : "captureWizard.profile.saveFailed"));
     } finally {
       setSaving(false);
     }
   }, [
     activeScene,
     acceptedHook,
-    capture?.sceneId,
+    ocrChanged,
+    overlayChanged,
+    hookChanged,
     exeName,
     onDraftChange,
     onClose,
@@ -717,7 +737,6 @@ export function ReaderCapturePanel({
     selectedAgentScript,
     savedHookProfile,
     savedSceneProfile,
-    preserveLegacyHook,
     textSourceChanged,
     textSource,
     t
@@ -982,14 +1001,15 @@ export function ReaderCapturePanel({
                 <AgentScriptDisplay scriptPath={selectedAgentScript} showPath={false} />}
               {hasTextHook && <label><input type="checkbox" checked={launchTextHook} disabled={!canSave}
                 onChange={event => setChoices({ ...choices, launchTextHook: event.target.checked })} />{t("captureWizard.profile.launchTextHook")}</label>}
-              {supportsHooks && method === "ocr" && (
+              {method === "ocr" && (launchTextHook || preserveLegacyHook || textSourceChanged) && (
                 <button type="button" disabled={!canSave} onClick={() => {
-                  setChoices({ ...choices, textSource: "ocr", textSourceChanged: true, launchTextHook: false });
+                  setChoices({ ...choices, textSource: "ocr", textSourceChanged: true, launchTextHook: false,
+                    ocrMode: ocrMode === "none" ? "auto" : ocrMode });
                 }}>{t("captureWizard.hook.useOcrInstead")}</button>
               )}
             </div>
           )}
-          {method === "ocr" && (
+          {(method === "ocr" || ocrMode !== "none") && (
             <select id="capture-wizard-ocr-mode" aria-label={t("captureWizard.profile.ocrMode")}
               disabled={!canSave} value={ocrMode}
               onChange={event => {
@@ -1002,6 +1022,8 @@ export function ReaderCapturePanel({
               <option value="auto">{t("captureWizard.profile.ocrAuto")}</option>
             </select>
           )}
+          {ocrMode === "auto" && ((hasTextHook && launchTextHook) || preserveLegacyHook) &&
+            <p className="capture-wizard-instruction">{t("captureWizard.profile.bothSources")}</p>}
           <label><input type="checkbox" checked={launchOverlay} disabled={!canSave}
             onChange={event => setChoices({ ...choices, launchOverlay: event.target.checked })} />{t("captureWizard.profile.launchOverlay")}</label>
         </section>}

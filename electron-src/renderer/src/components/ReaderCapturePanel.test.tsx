@@ -201,9 +201,7 @@ describe("ReaderCapturePanel", () => {
       await setStartupMode("manual");
       await clickButton(container, "Save for this game");
       expect(invokeMock.mock.calls.some(([name]) => String(name).startsWith("texthook."))).toBe(false);
-      expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
-        textHookMode: "agent", agentScriptPath: "saved.js", launchDelaySeconds: 7,
-      }));
+      expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: exampleScene, ocrMode: "manual" });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -364,10 +362,7 @@ describe("ReaderCapturePanel", () => {
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
       scene,
       textHookMode: "none",
-      ocrMode: "none",
-      launchOverlay: false,
       agentScriptPath: "",
-      launchDelaySeconds: 0,
     });
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
       exeName: "ExampleGame.exe",
@@ -632,11 +627,7 @@ describe("ReaderCapturePanel", () => {
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
       scene,
-      textHookMode: "none",
       ocrMode: "auto",
-      launchOverlay: false,
-      agentScriptPath: "",
-      launchDelaySeconds: 0,
     });
   });
 
@@ -771,8 +762,9 @@ describe("ReaderCapturePanel", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it.each(["same", "window", "profile"])("restores a startup draft only for the same window and setup (%s)", async change => {
-    mockSceneContext();
+  it.each(["same", "activity", "window", "profile"])("restores a startup draft only for the same window and setup (%s)", async change => {
+    const hook = { engine: "luna", autoHook: false, lastUsed: 50 };
+    mockSceneContext(change === "activity" ? { "texthook.getProfile": hook } : {});
     const onClose = vi.fn();
     let draft: ReaderCaptureDraft | undefined;
     const remember = vi.fn((sceneId: string, next: ReaderCaptureDraft | null) => {
@@ -795,6 +787,7 @@ describe("ReaderCapturePanel", () => {
     expect(draft).toMatchObject({ method: "hook", choices: { ocrMode: "auto" } });
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
     await act(async () => root.render(null));
+    if (change === "activity") mockSceneContext({ "texthook.getProfile": { ...hook, lastUsed: 100 } });
     if (change === "window") mockSceneContext({
       "texthook.getActiveCapture": { sceneId: exampleScene.id, sceneName: exampleScene.name, exeName: "New.exe" },
     });
@@ -802,7 +795,7 @@ describe("ReaderCapturePanel", () => {
       "settings.getSceneLaunchProfile": { ocrMode: "manual", textHookMode: "none", launchOverlay: false },
     });
     await open();
-    if (change === "same") {
+    if (change === "same" || change === "activity") {
       expect(container.querySelector('[aria-pressed="true"][data-capture-method]')?.textContent).toBe("Texthook");
       await clickButton(container, "Read screen (OCR)");
       expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("auto");
@@ -869,10 +862,8 @@ describe("ReaderCapturePanel", () => {
     await setStartupMode("auto");
     await clickButton(container, "Save for this game");
 
-    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHookProfile));
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
-      scene: exampleScene, textHookMode: "none", ocrMode: "auto", launchOverlay: true, launchDelaySeconds: 8,
-    }));
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: exampleScene, ocrMode: "auto" });
   });
 
   it("keeps a saved Luna hook and manual code when the runtime is stopped", async () => {
@@ -895,7 +886,8 @@ describe("ReaderCapturePanel", () => {
     await setStartupMode("manual");
     await clickButton(container, "Save for this game");
 
-    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHookProfile));
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: exampleScene, ocrMode: "manual" });
   });
 
   it("disables the saved text hook only when explicitly switching to OCR", async () => {
@@ -920,11 +912,66 @@ describe("ReaderCapturePanel", () => {
 
     await clickButton(container, "Use OCR instead");
     expect(container.querySelector(".capture-startup-hook")).toBeNull();
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("auto");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
     await clickButton(container, "Save for this game");
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ ocrMode: "auto" }));
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", {
-      ...savedHookProfile, autoHook: false,
+      exeName: savedHookProfile.exeName, sceneId: exampleScene.id, autoHook: false,
     });
+  });
+
+  it("only sends the changed auto-attach flag for a game with a saved hook", async () => {
+    mockSceneContext({
+      "texthook.getProfile": { sceneId: exampleScene.id, engine: "luna", hookId: "saved", autoHook: true, flushDelayMs: 225 },
+    });
+    await renderPanel();
+    await act(async () => container.querySelector<HTMLInputElement>('.capture-startup-hook input')!.click());
+    await clickButton(container, "Save for this game");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", {
+      exeName: "ExampleGame.exe", sceneId: exampleScene.id, autoHook: false,
+    });
+  });
+
+  it("preserves on-demand OCR and points out when two sources would start", async () => {
+    mockSceneContext({
+      "texthook.getProfile": { engine: "luna", autoHook: true, hookId: "saved-hook" },
+      "settings.getSceneLaunchProfile": { ocrMode: "auto", textHookMode: "none" },
+    });
+    await renderPanel();
+    expect(container.textContent).toContain("Auto OCR and a text hook will both start");
+    await clickButton(container, "Read screen (OCR)");
+    await setStartupMode("manual");
+    expect(container.textContent).not.toContain("Auto OCR and a text hook will both start");
+    await clickButton(container, "Use OCR instead");
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("manual");
+    await clickButton(container, "Save for this game");
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: exampleScene, ocrMode: "manual" });
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({ autoHook: false }));
+  });
+
+  it("keeps unsaved hook edits after a partial save and retries only the failed write", async () => {
+    const initial = { textHookMode: "none", launchOverlay: false, ocrMode: "none" };
+    mockSceneContext({
+      "texthook.getProfile": { engine: "luna", autoHook: true, hookId: "saved-hook" },
+      "settings.getSceneLaunchProfile": initial,
+      "settings.saveSceneLaunchProfile": { success: true, profile: { ...initial, ocrMode: "auto" } },
+      "texthook.saveProfile": { success: false },
+    });
+    const onClose = await renderPanel();
+    await clickButton(container, "Read screen (OCR)");
+    await clickButton(container, "Use OCR instead");
+    await clickButton(container, "Save for this game");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Game startup settings saved");
+    expect(onClose).not.toHaveBeenCalled();
+    invokeMock.mockClear();
+    mockSceneContext();
+    await clickButton(container, "Save for this game");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({ autoHook: false }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("keeps OCR as the startup choice after trying a new hook", async () => {
@@ -1015,12 +1062,13 @@ describe("ReaderCapturePanel", () => {
     await renderPanel();
     await clickButton(container, engine === "agent" ? "Agent" : "Texthook");
     await clickButton(container, engine === "agent" ? "Use this script" : "Use selected hook");
-    expect(container.querySelector("#capture-wizard-ocr-mode")).toBeNull();
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("manual");
     await clickButton(container, "Read screen (OCR)");
     expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("manual");
     await clickButton(container, "Save for this game");
 
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ ocrMode: "manual" }));
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({ engine, autoHook: true }));
   });
 
   it.each(["agent", "luna", "textractor"] as const)("preserves existing external %s automation with OCR when saving without a new source choice", async (engine) => {
@@ -1037,7 +1085,7 @@ describe("ReaderCapturePanel", () => {
     await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
-      scene: exampleScene, ...sceneAutomation, ocrMode: "auto",
+      scene: exampleScene, ocrMode: "auto",
     });
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
   });
@@ -1111,8 +1159,8 @@ describe("ReaderCapturePanel", () => {
     await clickButton(container, "Save for this game");
 
     expect(onClose).toHaveBeenCalledOnce();
-    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHook));
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ ...savedAutomation, ocrMode: "auto" }));
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: exampleScene, ocrMode: "auto" });
   });
 
   it("leaves an unsupported saved hook engine unchanged when saving OCR fallback preferences", async () => {
