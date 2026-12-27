@@ -19,9 +19,9 @@
   "dismiss": "閉じる",
   "intakePaused": "テキストの受信は一時停止中です。履歴は引き続き読めます。",
   "emptyTitle": "セリフを待っています",
-  "emptyHint": "ゲームの会話を進めてください。何も表示されない場合は、上のテキスト取得設定を確認してください。",
-  "selectGameTitle": "テキストフィードを表示するゲームを選択",
-  "selectGameHint": "ゲーム一覧からゲームを選ぶと、履歴の文章とライブキャプチャを読み込みます。",
+  "emptyHint": "ゲームの会話を進めると、ここに新しいセリフが表示されます。",
+  "selectGameTitle": "ゲームを選んで読み始めましょう",
+  "selectGameHint": "保存済みのゲームを開くと、履歴と新しいセリフが表示されます。",
   "loadingOlder": "過去の行を読み込み中…",
   "loadOlder": "過去の行を読み込む",
   "noMatches": "一致する文章がありません",
@@ -104,5 +104,10 @@
     "highlightHistory": "履歴の行もハイライト",
     "highlightHistoryHint": "オフにすると現在のセッションの行だけを解析します。",
     "openSettings": "Jiten Reader 設定…"
-  }
+  },
+  "resume": "再開",
+  "emptyPaused": "テキストの取得を再開すると、新しいセリフが表示されます。",
+  "resumeFailed": "テキストの取得を再開できませんでした。もう一度お試しください。",
+  "clearSearch": "検索をクリア",
+  "checkCapture": "テキスト取得を確認"
 }

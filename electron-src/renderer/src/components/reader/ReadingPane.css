@@ -661,6 +661,27 @@
   line-height: 1.65;
 }
 
+.reading-pane .reading-empty-action,
+.reading-pane .reading-paused button {
+  min-height: 33px;
+  padding: 6px 14px;
+  border-color: var(--gsm-accent-border);
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+  font-size: 13px;
+  font-weight: 550;
+}
+.reading-pane .reading-empty-action:hover:not(:disabled),
+.reading-pane .reading-paused button:hover:not(:disabled) {
+  background: var(--gsm-accent);
+  color: var(--color-primary-content);
+}
+.reading-paused [role="alert"] { color: var(--gsm-danger-text); }
+.reading-empty:has(.reading-empty-action) {
+  height: auto;
+  min-height: 88%;
+}
+
 .reading-spinner {
   width: 9px;
   height: 9px;

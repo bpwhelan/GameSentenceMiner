@@ -318,12 +318,14 @@ export const ReadingPane = memo(function ReadingPane({
   gameName,
   onToggleFocus,
   onOpenBrowser,
+  onEmptyAction,
 }: {
   active: boolean;
   focus: boolean;
   gameName?: string;
   onToggleFocus: () => void;
   onOpenBrowser: () => void;
+  onEmptyAction?: () => void;
 }) {
   const t = useTranslation();
   const [locale] = useLocale();
@@ -677,6 +679,23 @@ export const ReadingPane = memo(function ReadingPane({
   useEffect(() => {
     if (searchOpen) search.current?.focus();
   }, [searchOpen]);
+
+  useEffect(() => {
+    if (!active) return;
+    const findInDialogue = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f' ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+      if (event.target instanceof HTMLElement && event.target !== search.current &&
+          (event.target.isContentEditable || event.target.closest('textarea, input, select, [role="textbox"]'))) return;
+      event.preventDefault();
+      setSearchOpen(true);
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', findInDialogue);
+    return () => window.removeEventListener('keydown', findInDialogue);
+  }, [active]);
 
   const stopAutoScroll = useCallback(() => {
     if (autoScrollFrame.current !== null) {
@@ -1376,12 +1395,8 @@ export const ReadingPane = memo(function ReadingPane({
       data-jiten-furigana={jiten.isActive ? jiten.options.furigana : undefined}
       style={{ '--reading-font-size': `${fontSize}px` } as CSSProperties}
       onKeyDown={event => {
-        if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
+        if (event.key === 'Escape' && searchOpen && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          setSearchOpen(true);
-          search.current?.focus();
-        }
-        if (event.key === 'Escape' && searchOpen) {
           setSearchOpen(false);
           changeQuery('');
         }
@@ -1650,7 +1665,16 @@ export const ReadingPane = memo(function ReadingPane({
           </button>
         </div>
       )}
-      {reader.paused && <div className="reading-notice">{t('reader.intakePaused')}</div>}
+      {reader.paused && (
+        <div className="reading-notice reading-paused">
+          <span role={reader.resumeState === 'failed' ? 'alert' : 'status'}>
+            {t(reader.resumeState === 'failed' ? 'reader.resumeFailed' : 'reader.intakePaused')}
+          </span>
+          <button type="button" disabled={reader.resumeState === 'pending'} onClick={reader.resumeIntake}>
+            {t('reader.resume')}
+          </button>
+        </div>
+      )}
       {reader.error && (
         <div className="reading-error" role="alert">
           <span>{labelError}</span>
@@ -1743,9 +1767,19 @@ export const ReadingPane = memo(function ReadingPane({
                   ? 'reader.selectGameHint'
                   : query
                     ? 'reader.noMatchesHint'
-                    : 'reader.emptyHint',
+                    : reader.paused ? 'reader.emptyPaused' : 'reader.emptyHint',
               )}
             </p>
+            {hasLinkedGame && query.trim() ? (
+              <button type="button" className="reading-empty-action"
+                onClick={() => { changeQuery(''); search.current?.focus(); }}>
+                {t('reader.clearSearch')}
+              </button>
+            ) : onEmptyAction && (!reader.paused || !hasLinkedGame) && (
+              <button type="button" className="reading-empty-action" onClick={onEmptyAction}>
+                {t(hasLinkedGame ? 'reader.checkCapture' : 'home.workspace.chooseGame')}
+              </button>
+            )}
           </div>
         )}
         <ol

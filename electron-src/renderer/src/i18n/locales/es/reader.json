@@ -19,9 +19,9 @@
   "dismiss": "Descartar",
   "intakePaused": "La entrada de texto está en pausa. Tu historial de lectura sigue disponible.",
   "emptyTitle": "Esperando diálogo",
-  "emptyHint": "Avanza el diálogo en el juego. Si no aparece nada, comprueba la captura de texto arriba.",
-  "selectGameTitle": "Elige un juego para ver su Textfeed",
-  "selectGameHint": "Selecciona un juego de tu biblioteca para cargar sus líneas y la captura en vivo.",
+  "emptyHint": "Avanza el diálogo en el juego. Las frases nuevas aparecerán aquí.",
+  "selectGameTitle": "Elige un juego para empezar a leer",
+  "selectGameHint": "Abre un juego guardado para ver el historial y los diálogos nuevos.",
   "loadingOlder": "Cargando líneas anteriores…",
   "loadOlder": "Cargar líneas anteriores",
   "noMatches": "No hay frases coincidentes",
@@ -104,5 +104,10 @@
     "highlightHistory": "Resaltar líneas del historial",
     "highlightHistoryHint": "Desactívalo para analizar solo las líneas de la sesión actual.",
     "openSettings": "Ajustes de Jiten Reader…"
-  }
+  },
+  "resume": "Reanudar",
+  "emptyPaused": "Reanuda la captura de texto para ver las frases nuevas.",
+  "resumeFailed": "No se pudo reanudar la captura de texto. Inténtalo de nuevo.",
+  "clearSearch": "Borrar búsqueda",
+  "checkCapture": "Comprobar la captura de texto"
 }

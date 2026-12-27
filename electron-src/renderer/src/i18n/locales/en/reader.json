@@ -19,9 +19,9 @@
   "dismiss": "Dismiss",
   "intakePaused": "Text intake is paused. Your reading history is still available.",
   "emptyTitle": "Waiting for dialogue",
-  "emptyHint": "Advance the dialogue in your game. If it stays blank here, check text capture above.",
-  "selectGameTitle": "Choose a game to view its textfeed",
-  "selectGameHint": "Select a game from your library to load its lines and live capture.",
+  "emptyHint": "Advance the dialogue in your game. New lines will appear here.",
+  "selectGameTitle": "Choose a game to start reading",
+  "selectGameHint": "Open a saved game to see its history and new dialogue.",
   "loadingOlder": "Loading older lines…",
   "loadOlder": "Load older lines",
   "noMatches": "No matching sentences",
@@ -104,5 +104,10 @@
     "highlightHistory": "Highlight history lines",
     "highlightHistoryHint": "Turn off to only parse lines from the current session.",
     "openSettings": "Jiten Reader settings…"
-  }
+  },
+  "resume": "Resume",
+  "emptyPaused": "Resume text capture to see new lines.",
+  "resumeFailed": "Couldn’t resume text capture. Try again.",
+  "clearSearch": "Clear search",
+  "checkCapture": "Check text capture"
 }

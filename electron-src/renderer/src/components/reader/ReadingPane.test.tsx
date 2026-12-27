@@ -116,6 +116,59 @@ describe('ReadingPane', () => {
     expect(toolbarStats).not.toContain('lines');
   });
 
+  it('provides an empty action and offers to clear a search instead of changing capture', async () => {
+    const openCapture = vi.fn();
+    await act(async () => root.render(<ReadingPane active focus={false} gameName="Game"
+      onToggleFocus={() => {}} onOpenBrowser={() => {}} onEmptyAction={openCapture} />));
+    const action = () => container.querySelector<HTMLButtonElement>('.reading-empty-action')!;
+    expect(action().textContent).toBe('Check text capture');
+    await act(async () => action().click());
+    expect(openCapture).toHaveBeenCalledOnce();
+    const dialog = document.body.appendChild(document.createElement('dialog'));
+    try {
+      dialog.showModal();
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+      expect(container.querySelector('.reading-search')).toBeNull();
+    } finally { dialog.close(); dialog.remove(); }
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+    const search = container.querySelector<HTMLInputElement>('.reading-search input')!;
+    expect(document.activeElement).toBe(search);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'missing dialogue');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(action().textContent).toBe('Clear search');
+    await act(async () => action().click());
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    expect(openCapture).toHaveBeenCalledOnce();
+  });
+
+  it('resumes paused intake directly, keeping retry available after a failure', async () => {
+    const fallback = invoke.getMockImplementation()!;
+    let retry = false;
+    invoke.mockImplementation(async (channel, ...args) => {
+      if (channel === 'reader.request' && args[0] === 'state') return { text_intake_paused: true };
+      if (channel === 'reader.request' && args[0] === 'pauseIntake') {
+        if (!retry) throw new Error('offline');
+        return { paused: false };
+      }
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<ReadingPane active focus={false} gameName="Game"
+      onToggleFocus={() => {}} onOpenBrowser={() => {}} onEmptyAction={() => {}} />));
+    const resume = container.querySelector<HTMLButtonElement>('.reading-paused button')!;
+    expect(resume.textContent).toBe('Resume');
+    expect(container.querySelector('.reading-empty-action')).toBeNull();
+    await act(async () => resume.click());
+    expect(invoke).toHaveBeenCalledWith('reader.request', 'pauseIntake', { paused: false });
+    expect(container.querySelector('.reading-paused [role="alert"]')).not.toBeNull();
+    retry = true;
+    await act(async () => resume.click());
+    expect(container.querySelector('.reading-paused')).toBeNull();
+    expect(container.querySelector('.reading-empty-action')).not.toBeNull();
+  });
+
   it('shows live session stats in the toolbar without line counts and keeps paging independent of stats', async () => {
     const page1 = Array.from({ length: READER_PAGE_SIZE }, (_, i) => ({
       id: `s1-${i}`,

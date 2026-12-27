@@ -528,6 +528,17 @@ describe("HomeTab", () => {
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("First");
   });
 
+  it("opens capture from the empty reader without replacing the transcript", async () => {
+    useExistingGame();
+    await act(async () => root.render(<HomeTab active />));
+    const reading = container.querySelector('.reading-pane');
+    expect(reading).toBeTruthy();
+    await act(async () => container.querySelector<HTMLButtonElement>('.reading-empty-action')!.click());
+    expect(container.querySelector('#reader-capture')).toBeTruthy();
+    expect(container.querySelector('.reading-empty-action')).toBeNull();
+    expect(container.querySelector('.reading-pane')).toBe(reading);
+  });
+
   it("opens capture from Find and switches by ID only once after refreshing the library", async () => {
     const games = [{ id: "a", name: "First" }, { id: "b", name: "Second" }];
     const fallback = invokeMock.getMockImplementation()!;

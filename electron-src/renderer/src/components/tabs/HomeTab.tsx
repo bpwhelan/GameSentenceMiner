@@ -1049,8 +1049,16 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
     }
   }, [captureWizardScene, readingFocus, selectedSceneId]);
 
+  const openGamePicker = useCallback(() => {
+    setReadingFocus(false);
+    setGameSearch("");
+    setSwitchError(null);
+    setLibraryOpen(true);
+  }, []);
+
   const handleOpenCaptureWizard = useCallback(() => {
     if (!selectedScene || isHelperScene) return;
+    setReadingFocus(false);
     setGameOptionsOpen(false);
     setLibraryOpen(false);
     setAutomaticCaptureSetup(false);
@@ -1762,6 +1770,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
               gameName={!isHelperScene && selectedScene ? selectedScene.name : ""}
               onToggleFocus={toggleReadingFocus}
               onOpenBrowser={openTexthooker}
+              onEmptyAction={isHelperScene ? openGamePicker : captureWizardOpen ? undefined : handleOpenCaptureWizard}
             />
           )}
         </div>

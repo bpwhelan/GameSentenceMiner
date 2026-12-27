@@ -19,9 +19,9 @@
   "dismiss": "关闭",
   "intakePaused": "文本接收已暂停。你的阅读历史仍然可用。",
   "emptyTitle": "等待游戏对话",
-  "emptyHint": "推进游戏对话。如果这里仍为空，请检查上方的文本捕获设置。",
-  "selectGameTitle": "选择一款游戏以查看其文本流",
-  "selectGameHint": "从游戏库中选择一款游戏，以加载历史文本行和实时捕获。",
+  "emptyHint": "推进游戏对话，新台词就会显示在这里。",
+  "selectGameTitle": "选择游戏，开始阅读",
+  "selectGameHint": "打开已保存的游戏，查看历史记录和新对话。",
   "loadingOlder": "正在加载更早的行…",
   "loadOlder": "加载更早的行",
   "noMatches": "没有匹配的句子",
@@ -104,5 +104,10 @@
     "highlightHistory": "高亮历史文本",
     "highlightHistoryHint": "关闭后仅解析当前会话的新文本行。",
     "openSettings": "Jiten Reader 设置…"
-  }
+  },
+  "resume": "恢复",
+  "emptyPaused": "恢复文本捕获后即可查看新台词。",
+  "resumeFailed": "无法恢复文本捕获，请重试。",
+  "clearSearch": "清除搜索",
+  "checkCapture": "检查文本捕获"
 }
