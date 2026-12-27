@@ -1,6 +1,7 @@
 # Database maintenance and game archives
 
-Open **Tools → Database Maintenance** to see the database size, unused pages,
+Open **Stats → Dashboard** or use the stats website in your browser. In the dashboard,
+choose **Tools → Database Maintenance** to see the database size, unused pages,
 and original/archived sentence counts. **Vacuum now** compacts the database.
 An optional weekly, 30-day, or 90-day schedule runs while GSM is open. Maintenance
 is checked daily, including after the app next starts if a scheduled run was missed.

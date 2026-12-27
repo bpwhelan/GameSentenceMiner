@@ -80,12 +80,11 @@ GSM 包含一个透明覆盖层，可实现即时词典查询。
 
 ## 🚀 入门指南
 
-1.  **下载：** 获取 [最新版本](https://github.com/bpwhelan/GameSentenceMiner/releases)。
-2.  **安装：** 观看 [安装指南](https://www.youtube.com/watch?v=sVL9omRbGc4)。
-3.  **系统要求：**
-    *   一个 Anki 工具 (Yomitan, JL 等)
-    *   一个文本源 (Agent, Textractor, 或 GSM 内置的 OCR)
-    *   一个游戏
+1. [下载 GSM](https://github.com/bpwhelan/GameSentenceMiner/releases/latest)，然后按照[安装指南](https://www.youtube.com/watch?v=sVL9omRbGc4)进行安装。
+2. 打开游戏，停在显示对白的画面。在**阅读**中选中游戏窗口，点击**添加游戏**。
+3. 在**文本捕获**中点击**选择 OCR 区域**，框选对白。检查识别结果，点击**启动自动 OCR**，然后推进游戏对白。
+
+有关文本钩子、查词和故障排查，请参阅[阅读指南（英文）](../DESKTOP_READER.md)。阅读时无需安装 Anki。如需制卡，请参阅[配置 Anki（英文）](../ANKI_SETUP.md)。
 
 ## 📚 文档
 

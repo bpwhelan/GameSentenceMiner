@@ -1,72 +1,69 @@
-# Making GSM easier to use
+# GSM desktop usability review
 
-**December 2026 desktop review** · Baseline `1adf65f8` · Tauri desktop, React renderer and the paths between GSM, the reader, the overlay and Anki
+December 2026 · Reader-first branch · Compared with the tab and Tools design at `44b018f2`
 
-## Start with the first line of dialogue
+The first useful result is a line of dialogue the player can read. **Reader** opens with a choice of games or the current conversation. A player can add a window, test the text, repair capture and look up a word before deciding whether to use Anki.
 
-A player should be able to select a game, see a line of dialogue on Home and look up a word before learning about profiles, OBS scenes, hook codes or ports. Making a card is the next useful milestone for someone who uses Anki. A reader who never opens Anki should also have a clear way to finish setup.
+For a walkthrough, start with [Read a game in GSM](DESKTOP_READER.md). The [Anki guide](ANKI_SETUP.md) and [Windows launch guide](GAME_LAUNCHING.md) cover the optional steps.
 
-The biggest recurring problem was having to know which component owns a task. For example, a player with an empty reader had to know where to set up capture, which game was active, and whether OCR or a hook made sense. The changes put a next action near each of those decisions. They also keep direct access to the underlying tools.
+## What to try
 
-### Try the changes
-
-| Goal | Where to start | What to check |
+| Task | Where to start | Expected result |
 | --- | --- | --- |
-| Get a first line | **Home → Add a game → Set up text capture** | Choose the running game. Use OCR for visible text or a text hook on supported systems. Advance the game and verify that dialogue appears on Home. |
-| Use a dictionary | **Settings → Desktop → General → Open setup guide** | Choose languages and a reader. Install a dictionary if needed, then follow the lookup hint on Home. |
-| Find an option | **Find**, **Ctrl+K** or **⌘K** | Try `Pomodoro`, `sentence audio` or `Kiku`. Use the arrow keys and Enter. Opening a setup form does not install anything. |
-| Restore a frequent tool | **Tools → Customize tabs** | Pin the tools you need. The same controls are in **Settings → Desktop → General → Tabs & windows**, including **Use default tabs**. |
-| Fix noisy text | **Tools → Text Processing** | Type a test sample to pause live updates. Enable the intended filter, check the output and resume following the game. |
-| Make a first card | **Settings → Mining → Key Settings → Set up Anki** | Verify the active profile and deck, review field changes, then test one lookup and card. See the [Anki guide](ANKI_SETUP.md). |
+| Read a new game | Open the game, then **Reader** | Select the running window, click **Add game**, draw around one line of dialogue and inspect the sample. Start automatic OCR and advance the game. The next line appears beside the capture controls. |
+| Use an existing library | **Reader**, or the game name above the dialogue | Search and use the arrow keys and Enter. The conversation and game-specific controls follow the selected game. A duplicate name offers to open the existing game or edit the new name. |
+| Work out why no text appears | **Resume** or **Check text capture** | Resume paused intake, check the window preview, scan once, or inspect the hook output. A failed preview provides a way to change the window. |
+| Keep a working setup | **Text capture → When this game starts** | Change the startup mode, leave the reader and come back. Save the draft or discard it. Confirm that another game keeps its own startup choices. |
+| Fix repeated or missing text | **Text filters** | Test an example before following live text again. Undo a rule change, then check the selected game's exclusions. If two sources are starting, review the warning in **Text capture**. |
+| Read without controls | **Focus on reading** | Escape brings the sidebar back. Search dialogue with Ctrl+F or ⌘F. Clear the search to return to the conversation. |
+| Look up a word | **Dictionary** | Install or enable a dictionary if needed and follow the lookup hint in Reader. The dictionary used for definitions is separate from the [Sudachi tokenizer](SUDACHI.md). |
+| Find a setting | **Find**, Ctrl+K or ⌘K | Search for a game, `sentence audio`, `Kiku` or `Sudachi`. Open a result with Enter. Escape from Find keeps the current page. Opening an Anki preset leaves installation up to the player. |
+| Configure one profile | **Card mining → Profile** | Select a different profile. Check the active and edited names before choosing **Use profile**. **Profiles and games** manages links and inheritance. |
+| Review progress | **Stats** | Switch between **Summary** and **Dashboard**. Use **Make default** to keep a view. If data is slow, refresh or open Logs. |
+| Investigate a failure | **Logs** | Show warnings and errors, search recent messages, then return to the full log. |
 
-If a tool is already pinned, open it directly on the tab bar. Platform availability still applies. An existing list of pinned tools can look different from a fresh installation.
+## What changed
 
-## What changed and why
+### The sidebar is a map of the application
 
-| Problem observed in the application | Change in this branch | Boundary kept |
-| --- | --- | --- |
-| Nine default Windows tabs gave occasional diagnostics the same prominence as reading. | Five default tabs cover Home, OCR, Texthook / Agent, Stats and Settings. Tools explains unpinned destinations. Find is always available. | Saved tab choices, platform checks and direct navigation remain. Stats can also be unpinned. |
-| A new player could start at an empty library, or land on an empty capture page with no useful route back. | Home separates an empty library from a load failure and offers add, setup and retry actions. Capture tools can open the game picker or the add flow. The picker searches executable names and protects against submitting a hidden selection. | Existing libraries, browser text feeds and standalone OCR remain available. |
-| Setup duplicated decisions and could make skipped steps look complete. | The guide uses the current reader, links to dictionary installation and continues on Home for game selection. Capture setup offers an OCR path from the preview. Back follows the route taken. | Setup can be paused. Unsupported hook steps are skipped. Saving an OCR configuration must succeed before continuing. |
-| Running a feature now and starting it automatically looked like the same operation. | One startup choice controls when the overlay opens. OCR distinguishes drawing or editing areas from starting capture with a game. Game Automation names the target. | The existing storage format and per-game overrides remain. Manual OCR still works without a game. |
-| Search required knowing the difference between desktop preferences, mining fields and overlay pages. | Find routes to controls, tools, filtered mining fields, Anki presets and specific overlay pages. It uses localized labels, descriptions and aliases. | The index excludes saved field values. The overlay still owns its settings. The standalone mining filter stays local to its editor. |
-| An expert setting could look like a prerequisite. | Hook codes appear on demand, existing codes stay visible, and empty noise controls disappear. Key Settings leads with languages, input and Anki. Connections and audio timing expand on demand. | Custom hooks, Agent scripts, direct connections, manual mappings and tuning controls are still editable. |
-| A selected profile, an active profile and a game were easy to confuse. | Mining names both profiles when they differ. Activation names its target. Anki setup identifies the active profile, explains overwrites and checks for changes during setup. | Editing another profile does not activate it. Shared connections keep their scope. Opening a preset is separate from applying it. |
-| A mistyped rule or a failed save could be hard to spot or recover. | Window matching has a simple suggested rule and an explicit editor. Shared WebSocket addresses are checked before saving. Text filters explain disabled rules, distinguish filtered output from errors and support undo after removal. Preference and automation editors retain failed changes for retry. | Unknown automation settings and unrelated game records survive saves. A failed read must not overwrite a saved configuration with defaults. |
-| Short windows, translated labels and low contrast obscured useful controls. | Setup actions stay reachable, longer labels wrap, dialogs contain keyboard focus and theme text colors are checked against their backgrounds. | Existing themes and accent colors remain selectable. All six desktop locales were updated. |
+The old design required remembering which tabs were pinned, what lived in Tools and which settings belonged to another window. The sidebar keeps all supported desktop destinations visible. **Reader**, **Stats** and **Game automation** come first. Capture and study destinations are grouped below them. Logs and Settings stay at the bottom. Overlay opens its own window. The available engines and integrations still depend on the operating system.
 
-## What to remove, hide or keep
+The sidebar uses some horizontal space. In a small window, labels wrap and less important controls in the reader header become icons. Focus mode is the way to recover that width while reading. Local sections use horizontal navigation so pages such as OCR and Card mining do not need a second sidebar.
 
-**Removed.** The obsolete embedded frame had no callers in the desktop shell. The retired built-in hook controls, duplicate setup actions, redundant status text and competing overlay startup checkboxes added choices with little useful information. The [native hook service](../src-tauri/src/texthook_coordinator.rs) already returned an empty list of built-in targets and reported that the advance command was unavailable. Existing profile data is left alone. The replacement for the startup checkboxes represents all three useful choices.
+### Setup happens where the player needs it
 
-**Available on demand.** Text Processing, Speech Recognition on Windows, Game Automation and Logs were moved into Tools on a fresh Windows installation. Advanced window matching, hook codes, card field tables, ports and audio offsets remain reachable. These features each solve a real problem for some setups. Frequency of use cannot be inferred from code size.
+The six-step introduction and separate capture wizard are gone. Language choices and optional dictionary installation share the game picker. They can be reopened from **Settings → General → Languages and dictionary**. Window thumbnails and capture devices are opt-in. Anki setup, scripts, custom launchers and network fields stay available without blocking the first line.
 
-**Keep until a replacement is proven.** The desktop and web Stats views, browser text feed, existing launcher records, standalone OCR, manual Anki mappings and the separate dictionary integrations have distinct behavior or stored data. The [earlier trim review](trim-candidates-2026-09-28.md) predates substantial native desktop work. Recheck any proposed deletion against the current callers, saved files and fallback behavior.
+Text capture opens beside the dialogue. Its live controls act immediately. The startup section has separate save and discard actions. An explicit switch to OCR proposes automatic capture if OCR was off and retains on-demand capture when selected. A warning explains why two active sources can repeat a line.
 
-## What to investigate next
+### Errors have a specific next action
 
-These are proposed experiments. The branch leaves these product decisions open.
+An empty library, failed window enumeration, a paused reader and a search without matches have different recovery actions. Adding a game can no longer silently replace an OBS scene with the same name. When a source name is already taken, GSM creates a separate input for the new capture. Removing a game names the target and explains what will be deleted.
 
-| Priority | Remaining friction | Smallest useful experiment | How to decide |
-| --- | --- | --- | --- |
-| 1 | A running capture engine can still produce an empty reader. The player has to interpret several status indicators. | On explicit request, show the last successful stage for the selected game, from source to captured line to filter output to reader. Link only to the first failing stage. Avoid displaying captured text in diagnostics by default. | Give a tester a missing area, a disconnected source and a filter that removes every line. Check whether they can resolve each without opening Logs or reinstalling anything. |
-| 2 | Adding a game still asks players to understand capture targets, executable names and sometimes OBS scenes. | Offer the foreground game as a previewable suggestion with a visible alternate picker. Keep capture cards and existing OBS scenes available. | Try a launcher that spawns another executable, two windows with the same name, emulators, and a capture card. Reject a default that silently attaches to the wrong window. |
-| 3 | Profile inheritance and automatic switching remain hard to predict. | Show a read-only summary of the active game, its base profile, overrides and global values before linking or resetting a game. | Ask a player to change screenshots for one game only. Verify a second game retains its values and ask the player to explain why. |
-| 4 | The overlay still has many destinations, and its controls and the desktop reader have different scopes. | Test a short task list for visibility, lookup, text source and controls. Keep all settings searchable and show which window each action affects. | Compare time to reveal text, change a lookup shortcut and return to the game. Check existing keyboard and controller workflows. |
-| 5 | OCR setup can still require engine, model and timing decisions before a player knows why recognition failed. | Try a single-area sample scan that shows recognized text and lets players change engine or language only if necessary. | Test low contrast, vertical text, multiple dialogue boxes, missing models and offline operation. Preserve manual area settings and avoid unsolicited downloads. |
-| 6 | Stats has desktop, embedded web and browser destinations. Logs also has separate levels of detail. | Inventory unique actions and saved entry points. Try one summary with links to specialized reports, and a compact troubleshooting view with a way to open full logs. | Remove a view only after confirming parity for goals, history, exports, deep links, offline use and saved preferences. |
+Startup drafts stay with their game for the current session. GSM checks the target and saved setup before restoring a capture draft. It checks saved launch options before reusing a launch draft after a game switch. A launch with hidden unsaved edits brings them back for review. A failed save keeps the form open.
+
+## What was kept
+
+- The old pinned-tab preference is preserved for rollback. It has no effect on the new sidebar.
+- The compact statistics summary and the full dashboard serve different tasks. The web dashboard still has **Tools** for database maintenance, imports, archives and synchronization.
+- Profiles, manual field mappings, OBS, manual hook codes, Agent scripts, standalone OCR, the browser textfeed and the overlay remain available. Removing a duplicate route should never remove the underlying capability.
+- Existing ports, supported platforms and dictionary installations carry over. Trying this branch can still change real settings when you save, install, remove or activate something. Switching branches does not roll back profile data.
 
 ## Evidence and limits
 
-This is a code and interaction review. It uses the desktop components, native handlers, local tests and a temporary Chromium harness with simulated desktop responses. No product analytics or observed player sessions were available. Measuring how these changes affect player success or time to first card requires sessions with players.
+The review combined source inspection, renderer and native tests, isolated desktop checks and local Chromium interactions with simulated IPC. Layout checks covered all six desktop languages, light and dark themes, long game titles, 50-game libraries and windows down to 800 × 500. The checks also exercised keyboard navigation, cancellation, failed saves, draft recovery and conflicting game names.
 
-- The [tab definitions](../electron-src/shared/desktopTabs.ts) and the native preference fallback give the fresh Windows defaults. An installation with preferences already saved follows those choices.
-- The [overlay destination test](../electron-src/renderer/src/components/tabs/overlaySearchPages.test.ts) compares the searchable page list to the actual overlay markup. It covers 27 destinations across supported platforms. Individual platforms expose a subset.
-- At baseline, muted text met a contrast ratio of 4.5 to 1 on both main surfaces in 4 of 40 generated palettes. After the change all 40 met that threshold. The lower of the two ratios in Solarized Light went from 1.92 to 6.10. The [palette tests](../tests/build/qt-theme-palettes.test.ts) guard the generated colors. Additional checks sampled rendered text across 24 screen states. They cannot account for every background image, focus state or assistive technology.
-- Compact checks included the 800 × 500 desktop and 480 × 450 Anki window, keyboard navigation, cancellation, failed writes and six locales. The simulated sessions did not connect a real game, install a dictionary, import an Anki package or modify a player’s collection.
+The Windows WebView2 checks used temporary profiles. Reader, workspace and Card mining passed. One OCR retry returned the previous frame. After shortening the preview capture interval and releasing idle capture sooner, six consecutive runs showed the new frame and reopened the saved area. Yomitan, OwOtan and Hachidori each imported and reopened a local test dictionary. The dictionary checks also exercised lookup in Reader.
 
-### Before wider rollout
+These checks establish behavior under the tested conditions. They do not measure how quickly a new player learns GSM, how well OCR performs on a particular game, or whether a real player's Anki mapping is correct.
 
-Use fresh and existing profiles on Windows, Linux and macOS. Include players new to mining and experienced players with custom tabs, dictionaries and automation. Give each person the same goals in the baseline and proposed builds, alternating the order. Ask them to capture a line, look up a word, make a card in a disposable deck, recover from an empty feed, then switch games. Avoid giving them menu names.
+## Next player trials
 
-Record first unassisted completion, where help was needed, wrong destinations, time to first line and first verified card, and unintended changes after the game switch. A faster first run is only useful if existing players can still find their tools and keep their settings and data intact.
+| Question | Trial | What to record |
+| --- | --- | --- |
+| Can a new player reach a first line unaided? | Start with a fresh profile and a game already showing dialogue. Give no menu names. Repeat with a black preview or wrong window. | Time to first usable line, failed attempts, requests for help and recovery path. |
+| Are live and startup controls clear? | Ask someone to try a hook once, keep OCR for the next session and restart the game. | Which source runs on restart, unintended duplicate lines and whether the player predicted the result. |
+| Can an experienced player transfer an existing setup? | Use two games with different capture settings and linked profiles. Change one game's audio settings and make a card in a disposable deck. | Time to verified card, wrong profile edits and changes to the second game. |
+| Which advanced controls could move or disappear? | Watch users of standalone OCR, Agent, custom launchers, the web dashboard and the overlay complete their usual tasks. | Unique actions, hard-to-find controls, keyboard reachability and saved entry points. |
+
+Run the same tasks on the previous and current designs in alternating order. Include keyboard and controller users and native Windows, Linux and macOS installs. Use disposable profiles for import, deletion and recovery trials.

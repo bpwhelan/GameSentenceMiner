@@ -1,6 +1,6 @@
 # Notification sounds
 
-Open **Settings → Notifications & sounds** to select a delivery method and sound
+Open **Settings → Notifications** to select a delivery method and sound
 for four groups. Changes save immediately. GSM synthesizes thirteen built-in
 sounds locally, plus a paired falling and rising sound for pause and resume.
 
@@ -23,7 +23,7 @@ Its card can still complete normally without audio. Real generation failures,
 missing files that were expected to exist, and Anki upload failures still use the
 separate **Card errors** setting and **Card error** notification title.
 
-**Settings → Notifications & sounds** is the only notification configuration UI.
+**Settings → Notifications** is the only notification configuration UI.
 It applies to every game and profile. Python settings no longer contain notification
 switches, and Python forwards events without applying retired profile switches.
 

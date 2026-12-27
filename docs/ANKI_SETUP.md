@@ -1,11 +1,11 @@
 # Set up Anki in GSM
 
-Open **Find** and search for **Anki setup**, **Lapis**, **Kiku** or **Senren**. The shortcut is **Ctrl+K** on Windows and Linux or **⌘K** on macOS. Choosing a preset here opens the form with that card type selected. You can also use **Settings → Mining → Key Settings → Set up Anki**.
+Open **Find** and search for **Anki setup**, **Lapis**, **Kiku** or **Senren**. The shortcut is **Ctrl+K** on Windows and Linux or **⌘K** on macOS. Choosing a preset here opens the form with that card type selected. You can also use **Card mining → Basics → Set up Anki**.
 
 ## Choose how much to change
 
-- **Keep my existing setup.** If the note type is already installed, choose **Note type** in **Key Settings** or **Anki → General**. For a compatible layout, GSM offers to update the field names. Review each change, then choose **Update fields** or **Keep current fields**. This works for renamed models when the layout is unambiguous. Capture preferences, overwrite rules, grouping and dictionary settings stay as they were.
-- **Set up a recommended card type.** Use the setup form to install or reuse a named note type, configure mappings and optionally configure the reader inside GSM. This affects the **active** GSM profile. Check the name in the form, especially if you were editing a different profile. Use the profile selector on Home to switch first.
+- **Keep my existing setup.** If the note type is already installed, open **Card mining** and choose **Note type** in **Basics** or **Anki → General**. For a compatible layout, GSM offers to update the field names. Review each change, then choose **Update fields** or **Keep current fields**. This works for renamed models when the layout is unambiguous. Capture preferences, overwrite rules, grouping and dictionary settings stay as they were.
+- **Set up a recommended card type.** Use the setup form to install or reuse a named note type, configure mappings and optionally configure the reader inside GSM. This affects the **active** GSM profile. Check the name in the form, especially if you were editing a different profile. To switch, choose the profile in **Card mining → Profile**, then click **Use profile** next to its name. Selecting a profile for editing alone leaves the active profile unchanged.
 
 ## Install or reuse a recommended card type
 
@@ -19,9 +19,9 @@ Automatic import uses Anki’s import window and requires Anki on the same compu
 
 ## Check the first card
 
-On **Home**, advance the game until a line appears. Follow the lookup hint above the text, choose **+** in a dictionary entry and check the new card in the selected deck. Confirm the word and sentence. If you enabled audio or screenshots, also check the recording and image.
+In **Reader**, advance the game until a line appears. Follow the lookup hint above the text, choose **+** in a dictionary entry and check the new card in the selected deck. Confirm the word and sentence. If you enabled audio or screenshots, also check the recording and image.
 
-- **No dialogue appears.** Choose **Set up text capture** on Home. Verify a line in the reader before changing Anki fields.
+- **No dialogue appears.** Choose **Check text capture** in the empty reader. If intake is paused, choose **Resume**. Verify a line in [Reader](DESKTOP_READER.md) before changing Anki fields.
 - **GSM saved its settings but the reader step failed.** Open the selected reader’s settings, then choose **Apply settings again** in the setup window. The reader has its own profile, separate from the GSM profile.
 - **Using browser Yomitan or a manually configured reader.** Set the deck and note type in that reader. For browser Yomitan, choose **Copy Yomitan field table**, open **Anki → Configure Anki flashcards**, and copy each value into the matching field. The table is for reference.
 

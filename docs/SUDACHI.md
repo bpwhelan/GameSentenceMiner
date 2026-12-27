@@ -6,8 +6,10 @@ controller word selection, local vocabulary matching, and compiled user dictiona
 MeCab selections migrate to Sudachi. The statistics feature flag controls recording
 statistics; it no longer chooses the tokenizer for other features.
 
-Open the desktop setup guide's Japanese dictionary step or Overlay Settings →
-Furigana and Tokenization. Select Small, Core, or Full and choose Download / Retry.
+In the desktop sidebar, open **Find**, search for `Sudachi` and choose the overlay
+tokenization result. In **Tokenizer**, select Small, Core, or Full and choose
+**Download / Retry Japanese dictionary**. This dictionary splits Japanese into
+words. For word definitions in the reader, use **Dictionary** in the sidebar.
 Downloads happen only after this runtime setup action. Ordinary analysis and status
 requests never download dictionaries. Failed downloads, invalid dictionaries, or an
 unavailable service expose setup/retry errors; they never produce substitute tokens.

@@ -160,7 +160,7 @@ the submitted rules and the active profile's learning language. The crate also
 provides a standalone JSON preview command (`gsm-text-preview --preview-json`).
 The shared fixture checks the native preview and Python's live mining processor.
 
-The setup wizard saves the learning language directly in the profile and notifies
+**Languages and dictionary** saves the learning language in the profile and notifies
 a running backend to reload it. Japanese dictionary setup uses the native input
 service for status and installation, including selection changes and progress.
 

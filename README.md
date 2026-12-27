@@ -80,12 +80,11 @@ Track your immersion habits with the stats dashboard.
 
 ## 🚀 Getting Started
 
-1.  **Download:** Get the [latest release](https://github.com/bpwhelan/GameSentenceMiner/releases/latest).
-2.  **Install:** Watch the [Installation Guide](https://www.youtube.com/watch?v=sVL9omRbGc4).
-3.  **Requirements:**
-    *   An Anki tool (Yomitan, JL, etc.)
-    *   A text source (Agent, Textractor, or GSM's built-in OCR)
-    *   A game
+1. [Download GSM](https://github.com/bpwhelan/GameSentenceMiner/releases/latest) and follow the [installation guide](https://www.youtube.com/watch?v=sVL9omRbGc4).
+2. Open a game and leave dialogue on screen. In **Reader**, select the game window and click **Add game**.
+3. In **Text capture**, choose **Select OCR area** and draw around the dialogue. Check the sample, click **Start Auto OCR** and advance the game.
+
+See [Read a game in GSM](docs/DESKTOP_READER.md) for text hooks, lookups and troubleshooting. Anki is optional. To make cards, follow [Set up Anki](docs/ANKI_SETUP.md).
 
 ## 📚 Documentation
 
