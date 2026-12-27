@@ -51,7 +51,6 @@
   font-size: 16px;
   color: var(--gsm-text-primary);
 }
-.desktop-find-input input::placeholder { color: var(--gsm-text-muted); }
 .desktop-find-dialog button {
   display: flex;
   gap: 12px;

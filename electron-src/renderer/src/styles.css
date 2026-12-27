@@ -47,6 +47,12 @@ body {
   font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--gsm-text-muted);
+  opacity: 1;
+}
+
 .app-root {
   display: flex;
   flex-direction: column;
