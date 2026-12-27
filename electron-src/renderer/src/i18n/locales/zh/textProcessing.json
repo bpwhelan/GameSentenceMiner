@@ -3,12 +3,12 @@
   "retry": "重试",
   "loading": "正在加载文本预处理配置...",
   "saveFailed": "保存配置失败",
-  "processorListTitle": "文本过滤器",
+  "processorListTitle": "过滤规则",
   "dragToReorder": "勾选的过滤器从上到下依次执行。拖动或使用箭头调整顺序。",
   "moveUp": "上移",
   "moveDown": "下移",
   "configure": "配置",
-  "preview": "实时预览",
+  "preview": "预览",
   "previewInput": "输入文本",
   "previewOutput": "输出文本（处理后）",
   "previewFailed": "生成预览失败",
@@ -51,7 +51,7 @@
     "blocksDescription": "将一次事件中的每一行视为一个文本块。删除不含目标语言字符的文本块，保留混合语言文本块的完整内容。没有匹配字符的事件将变为空文本。",
     "trimDescription": "过滤文本块后，删除各剩余文本块首尾的非目标语言文本。保留内部的混合文本和相邻的标点。",
     "strictDescription": "将所有不匹配的字符替换为空字符串，包括空格、数字和标点。",
-    "targetHint": "使用设置中的目标语言。按文字系统匹配，因此无法区分使用相同字母表的语言。请放在“删除换行”之前，以保留文本块边界。"
+    "targetHint": "使用“{mining}”→“{basics}”中的目标语言。使用同一书写系统的语言也可能匹配。要保留文本块边界，请将此过滤器放在删除换行符之前。"
   },
   "config": {
     "repeatCount": "重复次数：",
@@ -77,18 +77,24 @@
     "undo": "撤销"
   },
   "workspace": {
-    "eyebrow": "捕获的文本",
-    "description": "清理捕获的文本，并在编辑时实时查看效果。",
-    "unsaved": "有未保存的更改",
     "saved": "更改已保存",
     "enabledCount": "已启用 {count}/{total} 项",
     "live": "实时",
     "sample": "示例",
-    "previewHint": "输入示例即可暂停实时更新并测试更改。示例不会保存。",
+    "previewHint": "在这里输入示例文本进行测试。只会保存规则。",
     "followLatest": "跟随最新游戏文本"
   },
   "editingProfile": "正在编辑配置“{name}”",
   "processorOff": "“{name}”已关闭。启用后才会应用这些设置。",
   "enable": "启用",
-  "filtered": "当前规则移除了示例中的所有文本。"
+  "filtered": "当前规则移除了示例中的所有文本。",
+  "autoSave": "规则会自动保存。",
+  "redo": "重做",
+  "done": "完成",
+  "reorder": "调整顺序",
+  "pausePreview": "暂停预览",
+  "tryExample": "试用示例",
+  "exampleLine": "「明天见！」",
+  "undo": "撤销",
+  "saving": "正在保存…"
 }

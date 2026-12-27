@@ -751,6 +751,23 @@ describe('App install-session integration', () => {
         }
     });
 
+    it('finds sentence exclusions directly and returns to rules through the sidebar', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await import('./components/DesktopFind');
+        await import('./components/tabs/TextProcessingTab');
+        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-find')!.click());
+        const search = container.querySelector<HTMLInputElement>('#settings-hub-search')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'excluded sentences');
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+        expect(container.querySelector('#filters-nav-excluded')?.getAttribute('aria-selected')).toBe('true');
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="textprocessing"]')!.click());
+        expect(container.querySelector('#filters-nav-rules')?.getAttribute('aria-selected')).toBe('true');
+    });
+
     it('puts every supported workspace directly in the sidebar and lets arrow keys move focus without switching', async () => {
         Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
         vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });

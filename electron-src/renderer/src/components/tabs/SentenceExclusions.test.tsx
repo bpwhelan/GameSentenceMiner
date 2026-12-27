@@ -48,6 +48,48 @@ describe("sentence exclusions editor", () => {
     expect(invoke.mock.calls.every(([channel]) => channel !== "textprocess.save")).toBe(true);
   });
 
+  it("keeps drafts with their game when switching between games", async () => {
+    await render();
+    const select = container.querySelector<HTMLSelectElement>("select")!;
+    const choose = (name: string) => act(async () => {
+      select.value = name;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const input = container.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "draft");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await choose("Game B");
+    expect(input.value).toBe("");
+    await choose("Game A");
+    expect(input.value).toBe("draft");
+  });
+
+  it("retries a failed list load and keeps exclusions available without a capture connection", async () => {
+    invoke.mockImplementation(async channel => {
+      if (channel === "textprocess.exclusions.list") return { success: true, games };
+      throw Error("capture offline");
+    }).mockRejectedValueOnce(Error("temporary error"));
+    await render();
+    expect(container.querySelector("[role=alert]")).not.toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(container.querySelector("li span")?.textContent).toBe("Menu\ntext");
+  });
+
+  it("can pick a real game when only the internal scene exists", async () => {
+    const choose = vi.fn();
+    const helper = { id: "helper", name: "GSM HELPER - DONT TOUCH" };
+    invoke.mockImplementation(async channel => channel === "textprocess.exclusions.list"
+      ? { success: true, games: {} } : channel === "obs.getScenes" ? [helper] : helper);
+    await act(async () => root.render(<I18nProvider><SentenceExclusions active onChooseGame={choose} /></I18nProvider>));
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.textContent).not.toContain(helper.name);
+    await act(async () => container.querySelector<HTMLButtonElement>(".btn-primary")!.click());
+    expect(choose).toHaveBeenCalledOnce();
+  });
+
   it("retains the saved list and shows an error when removal fails", async () => {
     await render();
     invoke.mockResolvedValue({ success: false });

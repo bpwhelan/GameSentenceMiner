@@ -3,12 +3,12 @@
   "retry": "Retry",
   "loading": "Loading text processing configuration...",
   "saveFailed": "Failed to save configuration",
-  "processorListTitle": "Text filters",
+  "processorListTitle": "Filter rules",
   "dragToReorder": "Checked filters run from top to bottom. Drag or use the arrows to reorder them.",
   "moveUp": "Move up",
   "moveDown": "Move down",
   "configure": "Configure",
-  "preview": "Live Preview",
+  "preview": "Preview",
   "previewInput": "Input text",
   "previewOutput": "Output (after processing)",
   "previewFailed": "Failed to generate preview",
@@ -51,7 +51,7 @@
     "blocksDescription": "Treat each line in an event as a block. Remove blocks with no target-language characters; keep mixed blocks intact. Events with no matches become empty.",
     "trimDescription": "Filter blocks, then remove non-target-language prefixes and suffixes from each remaining block. Keep mixed text inside and adjacent sentence punctuation.",
     "strictDescription": "Replace every nonmatching character with an empty string, including spaces, numbers, and punctuation.",
-    "targetHint": "Uses the target language in Settings. Matches writing systems, so languages sharing an alphabet cannot be separated. Place this before Remove Newlines to preserve block boundaries."
+    "targetHint": "Uses the target language in {mining} → {basics}. Languages that share a writing system may match. Place this filter before Remove Newlines to keep blocks separate."
   },
   "config": {
     "repeatCount": "Repeat count:",
@@ -77,18 +77,24 @@
     "undo": "Undo"
   },
   "workspace": {
-    "eyebrow": "Captured text",
-    "description": "Clean up captured text and see the result as you edit.",
-    "unsaved": "Unsaved changes",
     "saved": "Changes saved",
     "enabledCount": "{count} of {total} enabled",
     "live": "Live",
     "sample": "Sample",
-    "previewHint": "Type a sample to pause live updates and test your changes. Samples aren’t saved.",
+    "previewHint": "Type here to test a sample. Only your rules are saved.",
     "followLatest": "Follow latest game text"
   },
   "editingProfile": "Editing profile “{name}”",
   "processorOff": "“{name}” is off. Enable it to apply these settings.",
   "enable": "Enable",
-  "filtered": "Your rules removed all the text in this sample."
+  "filtered": "Your rules removed all the text in this sample.",
+  "autoSave": "Rules save automatically.",
+  "redo": "Redo",
+  "done": "Done",
+  "reorder": "Reorder",
+  "pausePreview": "Pause preview",
+  "tryExample": "Try an example",
+  "exampleLine": "See you tomorrow!",
+  "undo": "Undo",
+  "saving": "Saving…"
 }

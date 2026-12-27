@@ -582,11 +582,13 @@ export default function App() {
     }
   }, [desktopChangelog, desktopChangelogMode]);
 
+  const [filterRequest, setFilterRequest] = useState<{ page: "rules" | "excluded" }>();
   const selectTab = useCallback(
-    (tab: TabId) => {
+    (tab: TabId, page?: "excluded") => {
       if (!isAvailableTab(tab, platform)) {
         return;
       }
+      if (tab === "textprocessing") setFilterRequest({ page: page ?? "rules" });
       setActiveTab(tab);
       window.ipcRenderer.send("tab-changed", tab);
     },
@@ -853,7 +855,9 @@ export default function App() {
           </DeferredPanel>
         ) : null}
         <DeferredPanel active={activeTab === 'textprocessing'}>
-          <Suspense fallback={null}><TextProcessingTab active={activeTab === "textprocessing"} /></Suspense>
+          <Suspense fallback={null}>
+            <TextProcessingTab active={activeTab === "textprocessing"} requestedPage={filterRequest} onChooseGame={chooseGame} />
+          </Suspense>
         </DeferredPanel>
         {isWindows ? (
           <DeferredPanel active={activeTab === 'speech'}>

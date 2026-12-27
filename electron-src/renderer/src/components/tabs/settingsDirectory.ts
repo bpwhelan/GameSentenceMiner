@@ -13,7 +13,7 @@ import {
 
 type Shortcut =
   | { type: "reader"; request: ReaderRequest }
-  | { type: "tab"; tab: TabId }
+  | { type: "tab"; tab: TabId; page?: "excluded" }
   | { type: "setup" }
   | { type: "anki-setup"; preset?: string }
   | { type: "fields"; query: string }
@@ -138,6 +138,9 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         ["choose game", "switch game", "switch scene", t("home.workspace.library")], { type: "reader", request: { kind: "choose" } }),
       shortcut("add-game", t("home.workspace.addGame"), t("home.workspace.firstGameHint"),
         ["add game", "new game", "add window", "new scene", "add scene"], { type: "reader", request: { kind: "add" } }),
+      shortcut("sentence-exclusions", t("sentenceExclusions.title"), t("sentenceExclusions.description"),
+        ["exclusions", "ignored", "blocked lines", "allow sentence", "restore sentence", t("sentenceExclusions.remove")],
+        { type: "tab", tab: "textprocessing", page: "excluded" }),
       shortcut("fix-capture", t("home.workspace.capture"), t("settings.hub.testCapture"),
         ["capture", "fix capture", "test capture", "text capture", "no text", "missing dialogue", "no dialogue", "change window",
           t("home.obs.runCaptureWizard"), t("home.workspace.changeWindow")], { type: "reader", request: { kind: "capture" } }),

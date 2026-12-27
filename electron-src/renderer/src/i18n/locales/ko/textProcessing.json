@@ -3,12 +3,12 @@
   "retry": "다시 시도",
   "loading": "텍스트 처리 구성 불러오는 중...",
   "saveFailed": "구성을 저장하지 못했습니다",
-  "processorListTitle": "텍스트 필터",
+  "processorListTitle": "필터 규칙",
   "dragToReorder": "체크한 필터가 위에서 아래로 적용됩니다. 드래그하거나 화살표로 순서를 바꾸세요.",
   "moveUp": "위로 이동",
   "moveDown": "아래로 이동",
   "configure": "구성",
-  "preview": "실시간 미리보기",
+  "preview": "미리보기",
   "previewInput": "입력 텍스트",
   "previewOutput": "출력 (처리 후)",
   "previewFailed": "미리보기를 생성하지 못했습니다",
@@ -51,7 +51,7 @@
     "blocksDescription": "이벤트의 각 줄을 블록으로 취급합니다. 대상 언어 문자가 없는 블록을 제거하고, 여러 언어가 섞인 블록은 그대로 유지합니다. 일치하는 문자가 없는 이벤트는 빈 텍스트가 됩니다.",
     "trimDescription": "블록을 필터링한 뒤 각 블록의 앞뒤에서 대상 언어가 아닌 텍스트를 제거합니다. 내부의 혼합 텍스트와 인접한 문장 부호는 유지합니다.",
     "strictDescription": "일치하지 않는 모든 문자를 빈 문자열로 바꿉니다. 공백, 숫자, 문장 부호도 제거합니다.",
-    "targetHint": "설정의 대상 언어를 사용합니다. 문자 체계를 기준으로 하므로 같은 알파벳을 쓰는 언어는 구분할 수 없습니다. 블록 경계를 유지하려면 줄바꿈 제거 앞에 배치하세요."
+    "targetHint": "‘{mining}’ → ‘{basics}’의 학습 언어를 사용합니다. 같은 문자 체계를 쓰는 언어도 일치할 수 있습니다. 문단을 구분하려면 줄바꿈 제거보다 앞에 놓으세요."
   },
   "config": {
     "repeatCount": "반복 횟수:",
@@ -77,18 +77,24 @@
     "undo": "실행 취소"
   },
   "workspace": {
-    "eyebrow": "캡처된 텍스트",
-    "description": "캡처된 텍스트를 정리하고 편집하면서 결과를 바로 확인하세요.",
-    "unsaved": "저장되지 않은 변경 사항",
     "saved": "변경 사항 저장됨",
     "enabledCount": "{total}개 중 {count}개 활성화",
     "live": "실시간",
     "sample": "샘플",
-    "previewHint": "예시를 입력하면 실시간 업데이트를 일시 중지하고 변경 사항을 확인할 수 있습니다. 예시는 저장되지 않습니다.",
+    "previewHint": "예문을 입력해 테스트하세요. 규칙만 저장됩니다.",
     "followLatest": "최신 게임 텍스트 따라가기"
   },
   "editingProfile": "‘{name}’ 프로필 편집 중",
   "processorOff": "‘{name}’이(가) 꺼져 있습니다. 설정을 적용하려면 켜세요.",
   "enable": "켜기",
-  "filtered": "현재 규칙에 따라 예시의 모든 텍스트가 제거되었습니다."
+  "filtered": "현재 규칙에 따라 예시의 모든 텍스트가 제거되었습니다.",
+  "autoSave": "규칙은 자동으로 저장됩니다.",
+  "redo": "다시 실행",
+  "done": "완료",
+  "reorder": "순서 변경",
+  "pausePreview": "미리보기 일시 정지",
+  "tryExample": "예문으로 테스트",
+  "exampleLine": "내일 봐!",
+  "undo": "실행 취소",
+  "saving": "저장 중…"
 }

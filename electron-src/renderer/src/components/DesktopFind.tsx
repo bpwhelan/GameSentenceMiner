@@ -13,7 +13,7 @@ import "./DesktopFind.css";
 type Props = {
   onClose: () => void;
   onReader: (request: ReaderRequest) => void;
-  onNavigateTab: (tab: TabId) => void;
+  onNavigateTab: (tab: TabId, page?: "excluded") => void;
   onSettings: (request: SettingsViewRequest) => void;
   onOpenSetup: () => void;
 };
@@ -59,7 +59,10 @@ export function DesktopFind({ onClose, onReader, onNavigateTab, onSettings, onOp
     const { shortcut: target, openAction } = entry;
     const local = LOCAL_SETTINGS_TARGETS[entry.id];
     if (target?.type === "reader") onReader(target.request);
-    else if (target?.type === "tab") onNavigateTab(target.tab);
+    else if (target?.type === "tab") {
+      if (target.page) onNavigateTab(target.tab, target.page);
+      else onNavigateTab(target.tab);
+    }
     else if (target?.type === "setup") onOpenSetup();
     else if (target?.type === "fields") {
       onSettings({ view: "mining", destination: { root: "key_settings", subtab: "", query: target.query } });

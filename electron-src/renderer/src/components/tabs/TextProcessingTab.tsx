@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { PROCESSOR_META } from "../../lib/textProcessorMetadata";
 import { useTranslation } from "../../i18n";
-import { WorkspaceIcon } from "../Workspace";
+import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
 import { SentenceExclusions } from "./SentenceExclusions";
 import "./TextProcessingTab.css";
 
@@ -143,21 +143,51 @@ function setProcessorEnabled(config: TextProcessingConfig, id: string, enabled: 
   return next;
 }
 
+type Page = "rules" | "excluded";
+
 interface TextProcessingTabProps {
   active: boolean;
+  requestedPage?: { page: Page };
+  onChooseGame?: () => void;
 }
 
-export function TextProcessingTab({ active }: TextProcessingTabProps) {
+type EditHistory = { undo: TextProcessingConfig[]; redo: TextProcessingConfig[] };
+const HISTORY_LIMIT = 30;
+
+// The native serializer can reorder object keys when it echoes a saved profile.
+function savedRules(config: TextProcessingConfig) {
+  return JSON.stringify(config, (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+}
+
+export function TextProcessingTab({ active, requestedPage, onChooseGame }: TextProcessingTabProps) {
   const t = useTranslation();
   const [config, setConfig] = useState<TextProcessingConfig>(getDefaultConfig());
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [profileName, setProfileName] = useState("");
-  const [previewState, setPreviewState] = useState<"normal" | "failed" | "filtered">("normal");
+  const [previewState, setPreviewState] = useState<"normal" | "busy" | "failed" | "filtered">("normal");
   const [previewAttempt, setPreviewAttempt] = useState(0);
-  const [expandedProcessor, setExpandedProcessor] = useState<string | null>("string_replacement");
+  const [page, setPage] = useState<Page>(requestedPage?.page ?? "rules");
+  const [reordering, setReordering] = useState(false);
+  const [expandedProcessor, setExpandedProcessor] = useState<string | null>(null);
+  const [history, setHistory] = useState<EditHistory>({ undo: [], redo: [] });
+  const [ruleRevision, setRuleRevision] = useState(0);
+  const typing = useRef<HTMLInputElement | null>(null);
+  const viewingRules = active && page === "rules";
+
+  useLayoutEffect(() => {
+    if (requestedPage) {
+      setPage(requestedPage.page);
+      setReordering(false);
+    }
+  }, [requestedPage]);
+
   const [previewInput, setPreviewInput] = useState("");
   const [previewOutput, setPreviewOutput] = useState("");
   const [followingLatestText, setFollowingLatestText] = useState(true);
@@ -169,10 +199,13 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
   const inFlight = useRef<TextProcessingConfig | null>(null);
   const previewRequest = useRef(0);
   const dragItem = useRef<number | null>(null);
-  const dragOver = useRef<number | null>(null);
+  const needsRefresh = useRef(true);
 
   useEffect(() => {
-    if (!active) return;
+    if (!viewingRules) {
+      needsRefresh.current = true;
+      return;
+    }
     if (pendingSave.current) {
       // A different game may have become active while this tab was hidden.
       if (editing.current) reloadAfterSave.current = true;
@@ -182,11 +215,21 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     let cancelled = false;
     const initialConfig = configRef.current;
     const scoped = window.gsmEnv?.shell === "tauri";
+    if (scoped && needsRefresh.current) setLoaded(false);
+    needsRefresh.current = false;
     const read = scoped ? invokeIpc<{name:string;config:Partial<TextProcessingConfig>}>("textprocess.loadProfile")
       : invokeIpc<Partial<TextProcessingConfig> | null>("textprocess.load").then(cfg=>({name:"",config:cfg}));
     read.then(({name,config:cfg}) => {
       if (cancelled || pendingSave.current || configRef.current !== initialConfig) return;
       const next = normalizeConfig(cfg);
+      // A save can trigger a refresh. Only reset history on an actual profile or configuration change.
+      if (!loaded || (editing.current?.name ?? "") !== name || savedRules(configRef.current) !== savedRules(next)) {
+        setHistory({ undo: [], redo: [] });
+        setRuleRevision(version => version + 1);
+        setExpandedProcessor(next.string_replacement.enabled && next.string_replacement.rules.length ? "string_replacement" : null);
+        setReordering(false);
+        typing.current = null;
+      }
       editing.current = scoped ? { name, before: next } : null;
       setProfileName(name);
       configRef.current = next;
@@ -199,18 +242,18 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       }
     });
     return () => { cancelled = true; };
-  }, [active, loadAttempt]);
+  }, [viewingRules, loadAttempt]);
 
   useEffect(() => {
-    if (!active || window.gsmEnv?.shell !== "tauri") return;
+    if (!viewingRules || window.gsmEnv?.shell !== "tauri") return;
     return onIpc("settings.mining.changed", () => {
       if (pendingSave.current) reloadAfterSave.current=true;
       else setLoadAttempt(n=>n+1);
     });
-  },[active]);
+  }, [viewingRules]);
 
   useEffect(() => {
-    if (!active || !followingLatestText) return;
+    if (!viewingRules || !followingLatestText) return;
     // Ignore the initial read if a newer line arrived, or the user started a sample.
     let awaitingLatest = true;
     const update = (latest: LatestTextProcessingInput | null | undefined) => {
@@ -224,14 +267,39 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       .then(latest => { if (awaitingLatest) update(latest); })
       .catch(() => {});
     return () => { awaitingLatest = false; unsubscribe(); };
-  }, [active, followingLatestText]);
+  }, [viewingRules, followingLatestText]);
 
-  const updateConfig = useCallback((updater: (prev: TextProcessingConfig) => TextProcessingConfig) => {
-    const next = updater(configRef.current);
+  const applyConfig = useCallback((next: TextProcessingConfig) => {
     configRef.current = next;
     pendingSave.current = next;
+    setSaving(true);
     setConfig(next);
   }, []);
+
+  const updateConfig = useCallback((updater: (prev: TextProcessingConfig) => TextProcessingConfig) => {
+    const before = configRef.current;
+    const next = updater(before);
+    if (before === next) return;
+    const focused = document.activeElement;
+    const field = focused instanceof HTMLInputElement && ["text", "number"].includes(focused.type) ? focused : null;
+    const continuedTyping = field !== null && typing.current === field;
+    typing.current = field;
+    if (!continuedTyping) {
+      setHistory(current => ({ undo: [...current.undo, before].slice(-HISTORY_LIMIT), redo: [] }));
+    }
+    applyConfig(next);
+  }, [applyConfig]);
+
+  const restore = (direction: "undo" | "redo") => {
+    const steps = history[direction];
+    if (!steps.length) return;
+    const opposite = direction === "undo" ? "redo" : "undo";
+    setHistory({ ...history, [direction]: steps.slice(0, -1), [opposite]: [...history[opposite], configRef.current] });
+    typing.current = null;
+    setRuleRevision(version => version + 1);
+    // A new identity prevents an older in-flight save from acknowledging this edit.
+    applyConfig({ ...steps[steps.length - 1] });
+  };
 
   const commit = useCallback((next:TextProcessingConfig) => {
     const scope=editing.current;
@@ -253,6 +321,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       if (pendingSave.current !== next) return;
       if (result.success) {
         pendingSave.current = null;
+        setSaving(false);
         setSaveError("");
         if (reloadAfterSave.current) {
           reloadAfterSave.current = false;
@@ -305,31 +374,21 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
     });
   }, [updateConfig]);
 
-  const handleDragStart = useCallback((index: number) => {
-    dragItem.current = index;
-  }, []);
-
-  const handleDragEnter = useCallback((index: number) => {
-    dragOver.current = index;
-  }, []);
-
-  const handleDragEnd = useCallback(() => {
-    if (dragItem.current !== null && dragOver.current !== null && dragItem.current !== dragOver.current) {
-      moveProcessor(dragItem.current, dragOver.current);
-    }
+  const dropProcessor = (index: number) => {
+    const from = dragItem.current;
     dragItem.current = null;
-    dragOver.current = null;
-  }, [moveProcessor]);
+    if (from !== null && from !== index) moveProcessor(from, index);
+  };
 
   useEffect(() => {
-    if (!active) return;
+    if (!viewingRules || !loaded) return;
 
     const requestId = previewRequest.current + 1;
     previewRequest.current = requestId;
 
-    setPreviewState("normal");
+    setPreviewState(previewInput ? "busy" : "normal");
+    setPreviewOutput("");
     if (!previewInput) {
-      setPreviewOutput("");
       return;
     }
 
@@ -356,7 +415,7 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
       clearTimeout(timer);
       ++previewRequest.current;
     };
-  }, [active, previewInput, config, previewAttempt]);
+  }, [viewingRules, loaded, previewInput, config, previewAttempt]);
 
   const orderedProcessors = useMemo(() => {
     return config.processor_order.map((id) => PROCESSOR_META.find((p) => p.id === id)!).filter(Boolean);
@@ -364,27 +423,31 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
 
   if (!active) return null;
 
-  if (!loaded) {
-    return (
-      <div className="tab-panel active text-processing-panel">
-        <div className="text-processing-loading">
-          {loadFailed ? <>
-            <p role="alert">{t("textProcessing.loadFailed")}</p>
-            <button className="btn-secondary" onClick={() => setLoadAttempt(value => value + 1)}>{t("textProcessing.retry")}</button>
-          </> : t("textProcessing.loading")}
-        </div>
-      </div>
-    );
-  }
-
+  const enabledCount = orderedProcessors.filter(proc => isProcessorEnabled(config, proc.id)).length;
+  const hasEdits = history.undo.length > 0 || history.redo.length > 0;
   return (
     <div className="tab-panel active text-processing-panel">
-      <div className="gsm-workspace text-processing-desk">
+      <div className="gsm-workspace text-processing-desk" onBlur={() => { typing.current = null; }}>
         <header className="ws-page-header text-processing-header">
           <div>
             <h1>{t("app.tabs.textProcessing")}</h1>
-            {profileName && <p className="text-processing-hint">{t("textProcessing.editingProfile", { name: profileName })}</p>}
+            {viewingRules && profileName && <p className="text-processing-hint">{t("textProcessing.editingProfile", { name: profileName })}</p>}
           </div>
+          {viewingRules && loaded && !saveError && (
+            <div className="text-processing-actions">
+              <span className="text-processing-hint">
+                {t(saving ? "textProcessing.saving" : hasEdits ? "textProcessing.workspace.saved" : "textProcessing.autoSave")}
+              </span>
+              {hasEdits && <>
+                <button type="button" className="filter-undo" disabled={!history.undo.length} onClick={() => restore("undo")}>
+                  {t("textProcessing.undo")}
+                </button>
+                <button type="button" className="filter-redo" disabled={!history.redo.length} onClick={() => restore("redo")}>
+                  {t("textProcessing.redo")}
+                </button>
+              </>}
+            </div>
+          )}
           {saveError && (
             <div className="text-processing-actions">
               <span role="status" className="notice-badge error">{saveError}</span>
@@ -395,261 +458,297 @@ export function TextProcessingTab({ active }: TextProcessingTabProps) {
           )}
         </header>
 
-        <div className="text-processing-body">
-        <div className="text-processing-main">
-        <div className="text-processing-processors">
-          <div className="text-processing-section-heading">
-            <h2 id="text-processing-pipeline">{t("textProcessing.processorListTitle")}</h2>
-            <span className="ws-state">{t("textProcessing.workspace.enabledCount", { count: orderedProcessors.filter((proc) => isProcessorEnabled(config, proc.id)).length, total: orderedProcessors.length })}</span>
-          </div>
-          <p className="text-processing-hint">{t("textProcessing.dragToReorder")}</p>
-          <div className="processor-list" role="list" aria-labelledby="text-processing-pipeline">
-            {orderedProcessors.map((proc, index) => (
-              <div
-                key={proc.id}
-                role="listitem"
-                className={`processor-item ${isProcessorEnabled(config, proc.id) ? "enabled" : "disabled"}`}
-                onDragEnter={() => handleDragEnter(index)}
-                onDragOver={(e) => e.preventDefault()}
-              >
-                <div className="processor-item-main">
-                  <span 
-                    className="processor-drag-handle"
-                    draggable
-                    onDragStart={() => handleDragStart(index)}
-                    onDragEnd={handleDragEnd}
-                  >⠿</span>
-                  <span className="processor-position" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                  <label className="processor-toggle">
-                    <input
-                      type="checkbox"
-                      aria-describedby={`processor-desc-${proc.id}`}
-                      checked={isProcessorEnabled(config, proc.id)}
-                      onChange={(e) => {
-                        updateConfig((c) => setProcessorEnabled(c, proc.id, e.target.checked));
-                        if (proc.id === "language_filter" && e.target.checked) setExpandedProcessor(proc.id);
-                      }}
-                    />
-                    <span className="processor-name" id={`processor-name-${proc.id}`} data-tip={t(proc.descKey)}>{t(proc.labelKey)}</span>
-                  </label>
-                  <span className="processor-desc" id={`processor-desc-${proc.id}`} data-tip={t(proc.descKey)}>
-                    {proc.id === "language_filter"
-                      ? t(`textProcessing.languageFilter.${config.language_filter_config.mode}`)
-                      : t(proc.descKey)}
-                  </span>
-                  <div className="processor-item-actions">
-                    <button
-                      className="btn-icon"
-                      onClick={() => moveProcessor(index, Math.max(0, index - 1))}
-                      disabled={index === 0}
-                      aria-describedby={`processor-name-${proc.id}`}
-                      aria-label={t("textProcessing.moveUp")}
-                    >▲</button>
-                    <button
-                      className="btn-icon"
-                      onClick={() => moveProcessor(index, Math.min(orderedProcessors.length - 1, index + 1))}
-                      disabled={index === orderedProcessors.length - 1}
-                      aria-describedby={`processor-name-${proc.id}`}
-                      aria-label={t("textProcessing.moveDown")}
-                    >▼</button>
-                    {proc.hasConfig && (
-                      <button
-                        className="btn-icon btn-config"
-                        onClick={() => setExpandedProcessor(expandedProcessor === proc.id ? null : proc.id)}
-                        aria-describedby={`processor-name-${proc.id}`}
-                        aria-label={t("textProcessing.configure")}
-                        aria-expanded={expandedProcessor === proc.id}
-                        aria-controls={`processor-config-${proc.id}`}
-                      ><WorkspaceIcon name="settings" /></button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Expanded config panels */}
-                {expandedProcessor === proc.id && proc.hasConfig && (
-                  <div className="processor-config-panel" id={`processor-config-${proc.id}`}>
-                    {!isProcessorEnabled(config, proc.id) && (
-                      <div className="processor-off">
-                        <span>{t("textProcessing.processorOff", { name: t(proc.labelKey) })}</span>
-                        <button type="button" className="btn-secondary"
-                          onClick={() => updateConfig(c => setProcessorEnabled(c, proc.id, true))}>
-                          {t("textProcessing.enable")}
-                        </button>
-                      </div>
-                    )}
-                    {proc.id === "language_filter" && (
-                      <div className="language-filter-config">
-                        <label htmlFor="language-filter-mode">{t("textProcessing.languageFilter.mode")}</label>
-                        <select
-                          id="language-filter-mode"
-                          aria-describedby="language-filter-description language-filter-target"
-                          value={config.language_filter_config.mode}
-                          onChange={(e) => updateConfig((c) => ({
-                            ...c, language_filter_config: { mode: e.target.value },
-                          }))}
-                        >
-                          {LANGUAGE_FILTER_MODES.map((mode) => (
-                            <option key={mode} value={mode}>{t(`textProcessing.languageFilter.${mode}`)}</option>
-                          ))}
-                        </select>
-                        <p id="language-filter-description">
-                          {t(`textProcessing.languageFilter.${config.language_filter_config.mode}Description`)}
-                        </p>
-                        <p id="language-filter-target">{t("textProcessing.languageFilter.targetHint")}</p>
-                      </div>
-                    )}
-                    {proc.id === "string_replacement" && (
-                      <StringReplacementConfig
-                        key={profileName}
-                        rules={config.string_replacement.rules}
-                        onChange={(rules) => updateConfig((c) => ({
-                          ...c, string_replacement: { ...c.string_replacement, rules }
-                        }))}
-                      />
-                    )}
-                    {proc.id === "remove_repeated_chars" && (
-                      <div className="config-row">
-                        <label>
-                          {t("textProcessing.config.repeatCount")}
-                          <input
-                            type="number" min={1} max={100}
-                            value={config.remove_repeated_chars_config.repeat_count}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, remove_repeated_chars_config: { ...c.remove_repeated_chars_config, repeat_count: Number.parseInt(e.target.value) || 1 }
-                            }))}
-                          />
-                          <span className="config-hint">{t("textProcessing.config.repeatCountHint")}</span>
-                        </label>
-                        <label className="config-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={config.remove_repeated_chars_config.keep_non_repeated}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, remove_repeated_chars_config: { ...c.remove_repeated_chars_config, keep_non_repeated: e.target.checked }
-                            }))}
-                          />
-                          {t("textProcessing.config.keepNonRepeated")}
-                        </label>
-                      </div>
-                    )}
-                    {proc.id === "remove_repeated_lines" && (
-                      <div className="config-row">
-                        <label>
-                          {t("textProcessing.config.repeatCount")}
-                          <input
-                            type="number" min={1} max={100}
-                            value={config.remove_repeated_lines_config.repeat_count}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, remove_repeated_lines_config: { ...c.remove_repeated_lines_config, repeat_count: Number.parseInt(e.target.value) || 1 }
-                            }))}
-                          />
-                          <span className="config-hint">{t("textProcessing.config.repeatCountHint")}</span>
-                        </label>
-                      </div>
-                    )}
-                    {proc.id === "extract_lines" && (
-                      <div className="config-row">
-                        <label>
-                          {t("textProcessing.config.maxLines")}
-                          <input
-                            type="number" min={1} max={1000}
-                            value={config.extract_lines_config.max_lines}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, extract_lines_config: { ...c.extract_lines_config, max_lines: Number.parseInt(e.target.value) || 3 }
-                            }))}
-                          />
-                        </label>
-                        <label className="config-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={config.extract_lines_config.from_end}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, extract_lines_config: { ...c.extract_lines_config, from_end: e.target.checked }
-                            }))}
-                          />
-                          {t("textProcessing.config.fromEnd")}
-                        </label>
-                      </div>
-                    )}
-                    {proc.id === "unicode_normalize" && (
-                      <div className="config-row">
-                        <label>
-                          {t("textProcessing.config.normalizeForm")}
-                          <select
-                            value={config.unicode_normalize_config.form}
-                            onChange={(e) => updateConfig((c) => ({
-                              ...c, unicode_normalize_config: { ...c.unicode_normalize_config, form: e.target.value }
-                            }))}
-                          >
-                            <option value="NFKC">NFKC</option>
-                            <option value="NFC">NFC</option>
-                            <option value="NFD">NFD</option>
-                            <option value="NFKD">NFKD</option>
-                          </select>
-                        </label>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+        <div className="ws-section-bar">
+          <WorkspaceNavigation<Page> prefix="filters" value={page}
+            items={[{ id: "rules", label: t("textProcessing.processorListTitle") },
+              { id: "excluded", label: t("sentenceExclusions.title") }]}
+            label={t("app.tabs.textProcessing")}
+            onChange={value => { setPage(value); setReordering(false); }} />
+          {viewingRules && loaded && <div className="ws-header-actions">
+            <span className="ws-state">{t("textProcessing.workspace.enabledCount", { count: enabledCount, total: orderedProcessors.length })}</span>
+            <button type="button" className="filter-reorder" aria-pressed={reordering}
+              onClick={() => setReordering(value => !value)}>
+              {t(reordering ? "textProcessing.done" : "textProcessing.reorder")}
+            </button>
+          </div>}
         </div>
 
-        <SentenceExclusions active={active} />
-        </div>
-
-        {/* Live Preview */}
-        <section className="text-processing-preview" aria-labelledby="text-preview-heading">
-          <div className="text-processing-section-heading">
-            <h2 id="text-preview-heading">{t("textProcessing.preview")}</h2>
-            <span className={"ws-state " + (followingLatestText ? "is-running" : "")}>
-              <i aria-hidden="true" />
-              {t(followingLatestText ? "textProcessing.workspace.live" : "textProcessing.workspace.sample")}
-            </span>
-          </div>
-          <p className="text-processing-hint">{t("textProcessing.workspace.previewHint")}</p>
-          <div className="preview-grid">
-            <div className="preview-col">
-              <label htmlFor="text-preview-input">{t("textProcessing.previewInput")}</label>
-              <textarea
-                id="text-preview-input"
-                value={previewInput}
-                onChange={(e) => {
-                  setFollowingLatestText(false);
-                  setPreviewInput(e.target.value);
-                }}
-                placeholder={t("textProcessing.previewPlaceholder")}
-                rows={4}
-              />
-            </div>
-            <div className="preview-col">
-              <label htmlFor="text-preview-output">{t("textProcessing.previewOutput")}</label>
-              <textarea id="text-preview-output" value={previewOutput} readOnly rows={4} />
-              {previewState === "filtered" && (
-                <p className="text-processing-hint" role="status">{t("textProcessing.filtered")}</p>
-              )}
-              {previewState === "failed" && (
-                <div className="text-preview-error">
-                  <span role="alert">{t("textProcessing.previewFailed")}</span>
-                  <button type="button" className="btn-secondary" onClick={() => setPreviewAttempt(n => n + 1)}>
-                    {t("textProcessing.retry")}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="text-preview-follow"
-            aria-pressed={followingLatestText}
-            onClick={() => setFollowingLatestText((current) => !current)}
-          >
-            <WorkspaceIcon name="capture" />
-            {t("textProcessing.workspace.followLatest")}
-          </button>
+        <section id="filters-view-excluded" role="tabpanel" aria-labelledby="filters-nav-excluded"
+          className="text-processing-excluded" hidden={page !== "excluded"}>
+          <SentenceExclusions active={page === "excluded"} onChooseGame={onChooseGame} />
         </section>
-        </div>
+        <section id="filters-view-rules" role="tabpanel" aria-labelledby="filters-nav-rules"
+          className="text-processing-body" hidden={!viewingRules}>
+          {!loaded ? (
+            <div className="text-processing-loading">
+              {loadFailed ? <>
+                <p role="alert">{t("textProcessing.loadFailed")}</p>
+                <button className="btn-secondary" onClick={() => setLoadAttempt(value => value + 1)}>{t("textProcessing.retry")}</button>
+              </> : t("textProcessing.loading")}
+            </div>
+          ) : <>
+            <div className="text-processing-processors" data-reordering={reordering}>
+              {reordering && <p className="text-processing-hint">{t("textProcessing.dragToReorder")}</p>}
+              <div className="processor-list" role="list" aria-labelledby="filters-nav-rules">
+                {orderedProcessors.map((proc, index) => (
+                  <div
+                    key={proc.id}
+                    role="listitem"
+                    className={`processor-item ${isProcessorEnabled(config, proc.id) ? "enabled" : "disabled"}`}
+                    onDragOver={reordering ? event => { if (dragItem.current !== null) event.preventDefault(); } : undefined}
+                    onDrop={reordering ? event => { event.preventDefault(); dropProcessor(index); } : undefined}
+                  >
+                    <div className="processor-item-main">
+                      {reordering && <>
+                        <span
+                          className="processor-drag-handle" aria-hidden="true"
+                          draggable
+                          onDragStart={() => { dragItem.current = index; }}
+                          onDragEnd={() => { dragItem.current = null; }}
+                        >⠿</span>
+                        <span className="processor-position" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                      </>}
+                      <label className="processor-toggle">
+                        <input
+                          type="checkbox"
+                          aria-describedby={`processor-desc-${proc.id}`}
+                          checked={isProcessorEnabled(config, proc.id)}
+                          onChange={(e) => {
+                            updateConfig((c) => setProcessorEnabled(c, proc.id, e.target.checked));
+                            if (e.target.checked && (proc.id === "language_filter" || proc.id === "string_replacement")) {
+                              setExpandedProcessor(proc.id);
+                            }
+                          }}
+                        />
+                        <span className="processor-name" id={`processor-name-${proc.id}`} data-tip={t(proc.descKey)}>{t(proc.labelKey)}</span>
+                      </label>
+                      <span className="processor-desc" id={`processor-desc-${proc.id}`}>
+                        {proc.id === "language_filter"
+                          ? t(`textProcessing.languageFilter.${config.language_filter_config.mode}`)
+                          : t(proc.descKey)}
+                      </span>
+                      <div className="processor-item-actions">
+                        {reordering && <>
+                          <button
+                            className="btn-icon"
+                            onClick={() => moveProcessor(index, Math.max(0, index - 1))}
+                            disabled={index === 0}
+                            aria-describedby={`processor-name-${proc.id}`}
+                            aria-label={t("textProcessing.moveUp")}
+                          >▲</button>
+                          <button
+                            className="btn-icon"
+                            onClick={() => moveProcessor(index, Math.min(orderedProcessors.length - 1, index + 1))}
+                            disabled={index === orderedProcessors.length - 1}
+                            aria-describedby={`processor-name-${proc.id}`}
+                            aria-label={t("textProcessing.moveDown")}
+                          >▼</button>
+                        </>}
+                        {proc.hasConfig && !reordering && (
+                          <button
+                            className="btn-icon btn-config"
+                            onClick={() => setExpandedProcessor(expandedProcessor === proc.id ? null : proc.id)}
+                            aria-describedby={`processor-name-${proc.id}`}
+                            aria-label={t("textProcessing.configure")}
+                            aria-expanded={expandedProcessor === proc.id}
+                            aria-controls={`processor-config-${proc.id}`}
+                          ><WorkspaceIcon name="chevron" /></button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Expanded config panels */}
+                    {!reordering && expandedProcessor === proc.id && proc.hasConfig && (
+                      <div className="processor-config-panel" id={`processor-config-${proc.id}`}>
+                        {!isProcessorEnabled(config, proc.id) && (
+                          <div className="processor-off">
+                            <span>{t("textProcessing.processorOff", { name: t(proc.labelKey) })}</span>
+                            <button type="button" className="btn-secondary"
+                              onClick={() => updateConfig(c => setProcessorEnabled(c, proc.id, true))}>
+                              {t("textProcessing.enable")}
+                            </button>
+                          </div>
+                        )}
+                        {proc.id === "language_filter" && (
+                          <div className="language-filter-config">
+                            <label htmlFor="language-filter-mode">{t("textProcessing.languageFilter.mode")}</label>
+                            <select
+                              id="language-filter-mode"
+                              aria-describedby="language-filter-description language-filter-target"
+                              value={config.language_filter_config.mode}
+                              onChange={(e) => updateConfig((c) => ({
+                                ...c, language_filter_config: { mode: e.target.value },
+                              }))}
+                            >
+                              {LANGUAGE_FILTER_MODES.map((mode) => (
+                                <option key={mode} value={mode}>{t(`textProcessing.languageFilter.${mode}`)}</option>
+                              ))}
+                            </select>
+                            <p id="language-filter-description">
+                              {t(`textProcessing.languageFilter.${config.language_filter_config.mode}Description`)}
+                            </p>
+                            <p id="language-filter-target">{t("textProcessing.languageFilter.targetHint", {
+                              mining: t("app.sidebar.mining"), basics: t("mining.sections.key_settings"),
+                            })}</p>
+                          </div>
+                        )}
+                        {proc.id === "string_replacement" && (
+                          <StringReplacementConfig
+                            key={ruleRevision}
+                            rules={config.string_replacement.rules}
+                            onChange={(rules) => updateConfig((c) => ({
+                              ...c, string_replacement: { ...c.string_replacement, rules }
+                            }))}
+                          />
+                        )}
+                        {proc.id === "remove_repeated_chars" && (
+                          <div className="config-row">
+                            <label>
+                              {t("textProcessing.config.repeatCount")}
+                              <input
+                                type="number" min={1} max={100}
+                                value={config.remove_repeated_chars_config.repeat_count}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, remove_repeated_chars_config: { ...c.remove_repeated_chars_config, repeat_count: Number.parseInt(e.target.value) || 1 }
+                                }))}
+                              />
+                              <span className="config-hint">{t("textProcessing.config.repeatCountHint")}</span>
+                            </label>
+                            <label className="config-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={config.remove_repeated_chars_config.keep_non_repeated}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, remove_repeated_chars_config: { ...c.remove_repeated_chars_config, keep_non_repeated: e.target.checked }
+                                }))}
+                              />
+                              {t("textProcessing.config.keepNonRepeated")}
+                            </label>
+                          </div>
+                        )}
+                        {proc.id === "remove_repeated_lines" && (
+                          <div className="config-row">
+                            <label>
+                              {t("textProcessing.config.repeatCount")}
+                              <input
+                                type="number" min={1} max={100}
+                                value={config.remove_repeated_lines_config.repeat_count}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, remove_repeated_lines_config: { ...c.remove_repeated_lines_config, repeat_count: Number.parseInt(e.target.value) || 1 }
+                                }))}
+                              />
+                              <span className="config-hint">{t("textProcessing.config.repeatCountHint")}</span>
+                            </label>
+                          </div>
+                        )}
+                        {proc.id === "extract_lines" && (
+                          <div className="config-row">
+                            <label>
+                              {t("textProcessing.config.maxLines")}
+                              <input
+                                type="number" min={1} max={1000}
+                                value={config.extract_lines_config.max_lines}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, extract_lines_config: { ...c.extract_lines_config, max_lines: Number.parseInt(e.target.value) || 3 }
+                                }))}
+                              />
+                            </label>
+                            <label className="config-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={config.extract_lines_config.from_end}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, extract_lines_config: { ...c.extract_lines_config, from_end: e.target.checked }
+                                }))}
+                              />
+                              {t("textProcessing.config.fromEnd")}
+                            </label>
+                          </div>
+                        )}
+                        {proc.id === "unicode_normalize" && (
+                          <div className="config-row">
+                            <label>
+                              {t("textProcessing.config.normalizeForm")}
+                              <select
+                                value={config.unicode_normalize_config.form}
+                                onChange={(e) => updateConfig((c) => ({
+                                  ...c, unicode_normalize_config: { ...c.unicode_normalize_config, form: e.target.value }
+                                }))}
+                              >
+                                <option value="NFKC">NFKC</option>
+                                <option value="NFC">NFC</option>
+                                <option value="NFD">NFD</option>
+                                <option value="NFKD">NFKD</option>
+                              </select>
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Preview */}
+            <section className="text-processing-preview" aria-labelledby="text-preview-heading">
+              <div className="text-processing-section-heading">
+                <h2 id="text-preview-heading">{t("textProcessing.preview")}</h2>
+                <span className={"ws-state " + (followingLatestText ? "is-running" : "")}>
+                  <i aria-hidden="true" />
+                  {t(followingLatestText ? "textProcessing.workspace.live" : "textProcessing.workspace.sample")}
+                </span>
+              </div>
+              <p className="text-processing-hint">{t("textProcessing.workspace.previewHint")}</p>
+              <div className="preview-grid">
+                <div className="preview-col">
+                  <label htmlFor="text-preview-input">{t("textProcessing.previewInput")}</label>
+                  <textarea
+                    id="text-preview-input"
+                    value={previewInput}
+                    onChange={(e) => {
+                      setFollowingLatestText(false);
+                      setPreviewInput(e.target.value);
+                    }}
+                    placeholder={t("textProcessing.previewPlaceholder")}
+                    rows={4}
+                  />
+                </div>
+                <div className="preview-col">
+                  <label htmlFor="text-preview-output">{t("textProcessing.previewOutput")}</label>
+                  <textarea id="text-preview-output" aria-busy={previewState === "busy"} value={previewOutput} readOnly rows={4} />
+                  {previewState === "filtered" && (
+                    <p className="text-processing-hint" role="status">{t("textProcessing.filtered")}</p>
+                  )}
+                  {previewState === "failed" && (
+                    <div className="text-preview-error">
+                      <span role="alert">{t("textProcessing.previewFailed")}</span>
+                      <button type="button" className="btn-secondary" onClick={() => setPreviewAttempt(n => n + 1)}>
+                        {t("textProcessing.retry")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="text-preview-controls">
+                {!previewInput && <button type="button" className="text-preview-example" onClick={() => {
+                  setFollowingLatestText(false);
+                  setPreviewInput(t("textProcessing.exampleLine").repeat(3));
+                }}>{t("textProcessing.tryExample")}</button>}
+                <button
+                  type="button"
+                  hidden={!previewInput && followingLatestText}
+                  className="text-preview-follow"
+                  aria-pressed={followingLatestText}
+                  onClick={() => setFollowingLatestText((current) => !current)}
+                >
+                  <WorkspaceIcon name="capture" />
+                  {t(followingLatestText ? "textProcessing.pausePreview" : "textProcessing.workspace.followLatest")}
+                </button>
+              </div>
+            </section>
+          </>}
+        </section>
       </div>
     </div>
   );
@@ -767,7 +866,7 @@ export function StringReplacementConfig({ rules, onChange }: StringReplacementCo
                 />
                 {t("textProcessing.rules.wholeWord")}
               </label>
-              <div className="rule-actions">
+              {rules.length > 1 && <div className="rule-actions">
                 <button
                   type="button"
                   className="btn-icon"
@@ -782,7 +881,7 @@ export function StringReplacementConfig({ rules, onChange }: StringReplacementCo
                   disabled={index === rules.length - 1}
                   aria-label={t("textProcessing.moveDown")}
                 >▼</button>
-              </div>
+              </div>}
               <button type="button" className="btn-icon btn-danger" onClick={() => removeRule(index)} aria-label={t("textProcessing.rules.remove")}>✕</button>
             </div>
           </div>
