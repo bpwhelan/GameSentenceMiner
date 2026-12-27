@@ -228,13 +228,9 @@
       "python": "Alternativa de paquete de Python"
     },
     "working": "Aplicando cambios…",
-    "open": "Abrir GPU y rendimiento",
-    "pythonHint": "La configuración de GPU, los interruptores de motores y el estado del dispositivo están en Ajustes → Escritorio → General → GPU y rendimiento."
+    "open": "Abrir GPU y rendimiento"
   },
   "workspace": {
-    "desktopCategory": "Escritorio",
-    "miningCategory": "Minería",
-    "brandHint": "Preferencias y herramientas",
     "general": "General",
     "generalHelp": "Elige la apariencia, el idioma y el comportamiento al iniciar.",
     "layout": "Estadísticas",
@@ -244,12 +240,9 @@
     "storageHelp": "Administra dónde se guardan los ajustes, la base de datos y las herramientas.",
     "appearance": "Apariencia",
     "behavior": "Inicio y comportamiento",
-    "moreSettings": "Ajustes de GSM y del overlay",
     "autoSave": "Las preferencias de escritorio se guardan automáticamente.",
-    "searchPlaceholder": "Buscar ajustes y herramientas…",
+    "searchPlaceholder": "Busca un juego, una función o un ajuste…",
     "searchResults": "Resultados de búsqueda",
-    "clearSearch": "Borrar búsqueda",
-    "openSection": "Abrir sección",
     "navigation": "Secciones de ajustes",
     "selectiveBackup": "Copia y restauración selectivas",
     "statsOverview": "Resumen",
@@ -261,16 +254,16 @@
     "saveError": "Hay cambios de escritorio sin guardar. Vuelve a intentarlo antes de cerrar GSM.",
     "saving": "Guardando cambios…",
     "retry": "Reintentar",
-    "appearanceAndStartup": "Apariencia e inicio"
+    "notifications": "Notificaciones",
+    "gpu": "GPU",
+    "resources": "Rendimiento",
+    "storage": "Carpeta de datos",
+    "backups": "Copias de seguridad"
   },
   "hub": {
-    "findSetting": "Buscar ajuste",
-    "findDescription": "Busca lo que quieres cambiar y GSM abrirá la pantalla de ajustes correcta.",
     "openGSMSettings": "Abrir ajustes principales de GSM",
     "openOverlaySettings": "Abrir ajustes de superposición",
-    "searchLabel": "Buscar ajustes y herramientas",
-    "searchPlaceholder": "Prueba: campos anki, contraseña OBS, área OCR, atajo furigana, JPDB",
-    "searchHint": "Prueba palabras comunes, nombres de funciones, atajos, puertos, nombres de campos o herramientas.",
+    "searchLabel": "Buscar juegos, funciones y ajustes",
     "resultCount": "{count} resultado",
     "resultCountPlural": "{count} resultados",
     "noResults": "Sin coincidencias. Prueba con algo más corto, como «Anki», «OCR» o «audio».",
@@ -279,7 +272,9 @@
     "openFailed": "No se pudieron abrir estos ajustes. Vuelve a intentarlo.",
     "overlayPage": "Abre «{page}» en los ajustes de la superposición.",
     "overlayDescription": "Configura cómo se muestra el texto sobre el juego, cómo consultar palabras y qué atajos usar.",
-    "ankiSetup": "Elige un mazo y configura tarjetas Lapis, Kiku o Senren."
+    "ankiSetup": "Elige un mazo y configura tarjetas Lapis, Kiku o Senren.",
+    "suggested": "Acciones frecuentes",
+    "testCapture": "Comprueba cómo lee GSM los diálogos del juego actual."
   },
   "desktop": {
     "title": "Ajustes de la aplicación de escritorio",

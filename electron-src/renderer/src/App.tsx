@@ -19,6 +19,7 @@ import type { SettingsSection, SettingsViewRequest } from "./types/settings";
 import { isAvailableTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
 import { HomeTab } from "./components/tabs/HomeTab";
+import type { ReaderRequest } from "./lib/readerLibrary";
 import { isDocumentVisible, NATIVE_VISIBILITY_EVENT } from './lib/visiblePolling';
 import { getInitialDesktopSettings } from "./lib/initialSettings";
 import { DeferredPanel } from './components/DeferredPanel';
@@ -39,6 +40,9 @@ const SpeechRecognitionTab = lazy(() =>
 );
 const GameAutomationTab = lazy(() =>
   import("./components/tabs/GameAutomationTab").then((m) => ({ default: m.GameAutomationTab }))
+);
+const DesktopFind = lazy(() =>
+  import("./components/DesktopFind").then((m) => ({ default: m.DesktopFind }))
 );
 const SettingsTab = lazy(() =>
   import("./components/tabs/SettingsTab").then((m) => ({ default: m.SettingsTab }))
@@ -509,37 +513,37 @@ export default function App() {
   const requestedPreviewTab = getDevPreviewTab();
   const initialTab = isAvailableTab(requestedPreviewTab, platform) ? requestedPreviewTab : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
-  const [settingsDestination, setSettingsDestination] = useState<MiningDestination>();
+  const [findOpen, setFindOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("settings");
   const [requestedSettingsView, setRequestedSettingsView] = useState<SettingsViewRequest | null>(null);
-  const requestSettingsSubView = useCallback((view: SettingsViewRequest["view"], returnTab?: TabId) => {
-    setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1, returnTab }));
+  const openSettings = useCallback((request: SettingsViewRequest) => {
+    setFindOpen(false);
+    setRequestedSettingsView(request);
     setActiveTab("settings");
   }, []);
   useEffect(() => {
-    const openObs = () => requestSettingsSubView("obs");
-    const openPython = () => requestSettingsSubView("python");
+    const openObs = () => openSettings({ view: "obs" });
+    const openPython = () => openSettings({ view: "python" });
     window.addEventListener("gsm-open-obs-settings", openObs);
     window.addEventListener("gsm-open-python-settings", openPython);
     return () => {
       window.removeEventListener("gsm-open-obs-settings", openObs);
       window.removeEventListener("gsm-open-python-settings", openPython);
     };
-  }, [requestSettingsSubView]);
+  }, [openSettings]);
   useEffect(() => {
     if (window.gsmEnv?.shell !== "tauri") return;
     const navigate = async () => {
       const next = await window.ipcRenderer.invoke<MiningDestination | null>("settings.mining.navigation");
       if (next && typeof next.root === "string") {
-        setSettingsDestination(next);
-        setActiveTab("settings");
+        openSettings({ view: next.root === "obs" ? "obs" : "mining", destination: next });
       }
     };
     const drain = () => { void navigate().catch(console.error); };
     const off = window.ipcRenderer.on("settings.mining.navigate", drain);
     drain();
     return off;
-  }, []);
+  }, [openSettings]);
   const [setup, setSetup] = useState<{ initial?: OnboardingSnapshot } | null>(null);
   const [installSession, setInstallSession] = useState<InstallSessionSnapshot | null>(null);
   const [desktopChangelog, setDesktopChangelog] =
@@ -589,11 +593,12 @@ export default function App() {
     [platform]
   );
 
-  const [chooseGameRequest, setChooseGameRequest] = useState(0);
-  const chooseGame = useCallback(() => {
-    setChooseGameRequest(request => request + 1);
+  const [readerRequest, setReaderRequest] = useState<ReaderRequest>();
+  const requestReader = useCallback((request: ReaderRequest) => {
+    setReaderRequest(request);
     selectTab("obs");
   }, [selectTab]);
+  const chooseGame = useCallback(() => requestReader({ kind: "choose" }), [requestReader]);
 
   const switchToConsole = useCallback(() => {
     setActiveTab("console");
@@ -811,8 +816,8 @@ export default function App() {
       <DesktopNavigation
         active={activeTab} section={settingsSection} platform={platform}
         onSelect={selectTab}
-        onSettings={section => requestSettingsSubView(section)}
-        onFind={() => requestSettingsSubView("search", activeTab === "settings" ? undefined : activeTab)}
+        onSettings={view => openSettings({ view })}
+        onFind={() => setFindOpen(true)}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
       />
 
@@ -828,10 +833,10 @@ export default function App() {
         {startupDownloads}
         {setup && <QuickSetup key={setup.initial ? "new" : "manual"} initial={setup.initial}
           active={activeTab === "obs" && !shouldShowInstallSessionModal && !desktopChangelog}
-          onClose={() => setSetup(null)} onDictionary={() => requestSettingsSubView("dictionary")} />}
+          onClose={() => setSetup(null)} onDictionary={() => openSettings({ view: "dictionary" })} />}
       </div>
       <main className="tab-content-area">
-        <HomeTab active={activeTab === "obs"} chooseGameRequest={chooseGameRequest} onNavigateTab={selectTab}
+        <HomeTab active={activeTab === "obs"} readerRequest={readerRequest} onNavigateTab={selectTab}
           onOpenSetup={setup ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
           <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} /></Suspense>
@@ -866,10 +871,8 @@ export default function App() {
           <Suspense fallback={null}>
             <SettingsTab
               active={activeTab === "settings"}
-              destination={settingsDestination}
               requestedView={requestedSettingsView}
               onSectionChange={setSettingsSection}
-              onNavigateTab={selectTab}
               onRequestConsole={switchToConsole}
               onOpenSetup={openSetup}
             />
@@ -883,6 +886,12 @@ export default function App() {
       </main>
       </div>
       </div>
+      {findOpen && (
+        <Suspense fallback={null}>
+          <DesktopFind onClose={() => setFindOpen(false)} onReader={requestReader} onNavigateTab={selectTab}
+            onSettings={openSettings} onOpenSetup={openSetup} />
+        </Suspense>
+      )}
       {shouldShowInstallSessionModal && installSession ? (
         <InstallSessionModal
           snapshot={installSession}

@@ -228,13 +228,9 @@
       "python": "Python パッケージの代替版"
     },
     "working": "変更を適用中…",
-    "open": "GPU とパフォーマンスを開く",
-    "pythonHint": "GPU の導入、エンジンの切り替え、デバイスの状態は「設定 → デスクトップ → 一般 → GPU とパフォーマンス」にあります。"
+    "open": "GPU とパフォーマンスを開く"
   },
   "workspace": {
-    "desktopCategory": "デスクトップ",
-    "miningCategory": "マイニング",
-    "brandHint": "設定とツール",
     "general": "一般",
     "generalHelp": "外観、言語、起動時の動作を設定します。",
     "layout": "統計",
@@ -244,12 +240,9 @@
     "storageHelp": "設定、データベース、ダウンロード済みツールの保存先を管理します。",
     "appearance": "外観",
     "behavior": "起動と動作",
-    "moreSettings": "GSMとオーバーレイの設定",
     "autoSave": "デスクトップ設定は自動保存されます。",
-    "searchPlaceholder": "設定やツールを検索…",
+    "searchPlaceholder": "ゲーム・機能・設定を検索…",
     "searchResults": "検索結果",
-    "clearSearch": "検索をクリア",
-    "openSection": "設定を開く",
     "navigation": "設定のセクション",
     "selectiveBackup": "選択した項目のバックアップと復元",
     "statsOverview": "概要",
@@ -261,16 +254,16 @@
     "saveError": "デスクトップ設定の変更が保存されていません。GSM を閉じる前にもう一度お試しください。",
     "saving": "変更を保存中…",
     "retry": "再試行",
-    "appearanceAndStartup": "外観と起動"
+    "notifications": "通知",
+    "gpu": "GPU",
+    "resources": "パフォーマンス",
+    "storage": "データフォルダー",
+    "backups": "バックアップ"
   },
   "hub": {
-    "findSetting": "設定を探す",
-    "findDescription": "変更したい内容を検索すると、GSMが適切な設定画面を開きます。",
     "openGSMSettings": "GSMのメイン設定を開く",
     "openOverlaySettings": "オーバーレイ設定を開く",
-    "searchLabel": "設定とツールを検索",
-    "searchPlaceholder": "例: Ankiフィールド、OBSパスワード、OCRエリア、ふりがなホットキー、JPDB",
-    "searchHint": "日常的な言葉、機能名、ホットキー、ポート、フィールド名、ツール名で検索してみてください。",
+    "searchLabel": "ゲーム・機能・設定を検索",
     "resultCount": "{count} 件の結果",
     "resultCountPlural": "{count} 件の結果",
     "noResults": "一致する項目がありません。「Anki」「OCR」「音声」などの短い言葉でお試しください。",
@@ -279,7 +272,9 @@
     "openFailed": "設定を開けませんでした。もう一度お試しください。",
     "overlayPage": "オーバーレイ設定の「{page}」を開きます。",
     "overlayDescription": "ゲーム上のテキスト表示、単語の検索方法、ショートカットを設定します。",
-    "ankiSetup": "デッキを選び、Lapis、Kiku、Senren のカードを設定します。"
+    "ankiSetup": "デッキを選び、Lapis、Kiku、Senren のカードを設定します。",
+    "suggested": "よく使う操作",
+    "testCapture": "現在のゲームからセリフを取得できるか確認します。"
   },
   "desktop": {
     "title": "デスクトップアプリ設定",

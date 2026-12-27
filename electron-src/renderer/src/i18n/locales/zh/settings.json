@@ -228,13 +228,9 @@
       "python": "Python 包回退方案"
     },
     "working": "正在应用更改…",
-    "open": "打开 GPU 与性能",
-    "pythonHint": "GPU 配置、引擎开关和设备状态位于“设置 → 桌面 → 常规 → GPU 与性能”。"
+    "open": "打开 GPU 与性能"
   },
   "workspace": {
-    "desktopCategory": "桌面",
-    "miningCategory": "挖掘",
-    "brandHint": "偏好设置与工具",
     "general": "常规",
     "generalHelp": "选择外观、语言和启动行为。",
     "layout": "统计",
@@ -244,12 +240,9 @@
     "storageHelp": "管理设置、数据库和下载工具的存储位置。",
     "appearance": "外观",
     "behavior": "启动与行为",
-    "moreSettings": "GSM 与悬浮窗设置",
     "autoSave": "桌面偏好设置会自动保存。",
-    "searchPlaceholder": "查找设置和工具…",
+    "searchPlaceholder": "搜索游戏、功能或设置…",
     "searchResults": "搜索结果",
-    "clearSearch": "清除搜索",
-    "openSection": "打开设置",
     "navigation": "设置分类",
     "selectiveBackup": "选择性备份与恢复",
     "statsOverview": "概览",
@@ -261,16 +254,16 @@
     "saveError": "桌面设置的更改尚未保存。请在关闭 GSM 前重试。",
     "saving": "正在保存更改…",
     "retry": "重试",
-    "appearanceAndStartup": "外观与启动"
+    "notifications": "通知",
+    "gpu": "GPU",
+    "resources": "性能",
+    "storage": "数据文件夹",
+    "backups": "备份"
   },
   "hub": {
-    "findSetting": "查找设置",
-    "findDescription": "搜索你想更改的内容，GSM 将打开正确的设置页面。",
     "openGSMSettings": "打开 GSM 主设置",
     "openOverlaySettings": "打开覆盖层设置",
-    "searchLabel": "查找设置和工具",
-    "searchPlaceholder": "尝试：anki 字段、OBS 密码、OCR 区域、假名热键、JPDB",
-    "searchHint": "尝试常用词、功能名称、热键、端口、字段名或工具名。",
+    "searchLabel": "查找游戏、功能和设置",
     "resultCount": "{count} 个结果",
     "resultCountPlural": "{count} 个结果",
     "noResults": "没有匹配结果。请尝试较短的词语，如“Anki”、“OCR”或“音频”。",
@@ -279,7 +272,9 @@
     "openFailed": "无法打开这些设置，请重试。",
     "overlayPage": "在悬浮层设置中打开“{page}”。",
     "overlayDescription": "调整游戏上方的文字显示、查词方式和快捷键。",
-    "ankiSetup": "选择牌组并设置 Lapis、Kiku 或 Senren 卡片。"
+    "ankiSetup": "选择牌组并设置 Lapis、Kiku 或 Senren 卡片。",
+    "suggested": "常用操作",
+    "testCapture": "检查 GSM 如何从当前游戏中读取对话。"
   },
   "desktop": {
     "title": "桌面应用设置",

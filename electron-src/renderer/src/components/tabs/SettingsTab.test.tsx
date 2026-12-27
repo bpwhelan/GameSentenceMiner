@@ -8,11 +8,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../i18n";
 import { applyTheme, DEFAULT_THEME, getShowTitlebarThemeButton, setShowTitlebarThemeButton } from "../../lib/theme";
 import { SettingsTab } from "./SettingsTab";
+import { DesktopFind } from "../DesktopFind";
+import type { SettingsViewRequest } from "../../types/settings";
 
 const invokeMock = vi.fn();
 const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
 
-describe("SettingsTab data folder controls", () => {
+function SearchableSettings({ onNavigateTab = vi.fn(), onOpenSetup = vi.fn(), onReader = vi.fn(), onSectionChange }:
+  Partial<React.ComponentProps<typeof DesktopFind>> & Pick<React.ComponentProps<typeof SettingsTab>, "onSectionChange">) {
+  const [open, setOpen] = React.useState(false);
+  const [request, setRequest] = React.useState<SettingsViewRequest>();
+  return (
+    <>
+      <button type="button" id="open-find" onClick={() => setOpen(true)} />
+      <SettingsTab active requestedView={request} onSectionChange={onSectionChange} />
+      {open && <DesktopFind onClose={() => setOpen(false)} onNavigateTab={onNavigateTab} onReader={onReader}
+        onOpenSetup={onOpenSetup} onSettings={setRequest} />}
+    </>
+  );
+}
+
+describe("SettingsTab and Find", () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -89,6 +105,9 @@ describe("SettingsTab data folder controls", () => {
   });
 
   const findSettings = async (term: string) => {
+    if (!container.querySelector("#settings-hub-search")) {
+      await act(async () => container.querySelector<HTMLButtonElement>("#open-find")!.click());
+    }
     const input = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, term);
@@ -102,32 +121,50 @@ describe("SettingsTab data folder controls", () => {
     );
   });
 
-  it("lets users find a control, choose by keyboard, clear a query and return to the original tab", async () => {
+  it("focuses a control on Enter, ignores composing text and dismisses without navigation", async () => {
     const navigate = vi.fn();
-    const render = async (nonce: number) => act(async () => root.render(
-      <I18nProvider><SettingsTab active requestedView={{ view: "search", nonce, returnTab: "ocr" }} onNavigateTab={navigate} /></I18nProvider>,
-    ));
-    await render(1);
+    await act(async () => root.render(<I18nProvider><SearchableSettings onNavigateTab={navigate} /></I18nProvider>));
     const input = await findSettings("app language");
     expect(document.activeElement).toBe(input);
     await pressSearchKey("Enter", true);
     expect(input.value).toBe("app language");
     await pressSearchKey("Enter");
     expect(document.activeElement?.id).toBe("locale-select");
-    await render(2);
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
     await findSettings("no-such-option-9876");
     expect(container.querySelector(".settings-hub-results-header")?.textContent).toContain("No matches");
     await pressSearchKey("Enter");
     await pressSearchKey("Escape");
-    expect(input.value).toBe("");
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
     expect(navigate).not.toHaveBeenCalled();
-    await pressSearchKey("Escape");
-    expect(navigate).toHaveBeenCalledWith("ocr");
+  });
+
+  it("offers common reader actions and opens saved games by name without listing helper scenes", async () => {
+    const onReader = vi.fn();
+    const fallback = invokeMock.getMockImplementation()!;
+    const game = { id: "a", name: "夜空の夢" };
+    invokeMock.mockImplementation(async (channel, ...args) =>
+      channel === "obs.getScenes" ? [game, { id: "b", name: "GSM HELPER" }] : fallback(channel, ...args));
+    await act(async () => root.render(<I18nProvider><SearchableSettings onReader={onReader} /></I18nProvider>));
+    await findSettings("");
+    expect(container.querySelector(".settings-directory-item strong")?.textContent).toBe("Choose a game");
+    await pressSearchKey("ArrowDown");
+    await pressSearchKey("Enter");
+    expect(onReader).toHaveBeenCalledWith({ kind: "add" });
+    await findSettings("fix capture");
+    await pressSearchKey("Enter");
+    expect(onReader).toHaveBeenCalledWith({ kind: "capture" });
+    await findSettings("GSM HELPER");
+    expect(container.querySelector("#settings-directory-results")?.textContent).not.toContain("GSM HELPER");
+    await findSettings("夜空");
+    await pressSearchKey("Enter");
+    expect(onReader).toHaveBeenLastCalledWith({ kind: "game", scene: game });
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
   });
 
   it("offers one overlay OCR result alongside the OCR workspace", async () => {
     const navigate = vi.fn();
-    await act(async () => root.render(<I18nProvider><SettingsTab active onNavigateTab={navigate} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings onNavigateTab={navigate} /></I18nProvider>));
     await findSettings("ocr");
     const titles = () => Array.from(container.querySelectorAll(".settings-directory-item strong"), title => title.textContent);
     expect(titles()).toEqual(["OCR", "Overlay OCR and capture"]);
@@ -147,7 +184,7 @@ describe("SettingsTab data folder controls", () => {
   it("respects platform gates and finds the setup guide by name", async () => {
     const open = vi.fn();
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "darwin", shell: "tauri", pythonBackend: false } });
-    await act(async () => root.render(<I18nProvider><SettingsTab active onNavigateTab={vi.fn()} onOpenSetup={open} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings onNavigateTab={vi.fn()} onOpenSetup={open} /></I18nProvider>));
     for (const term of ["speech", "texthook", "capture card", "python"]) {
       await findSettings(term);
       expect(container.querySelector("#settings-directory-results")?.textContent).not.toMatch(/Speech Recognition|Texthook \/ Agent|Python & debug/);
@@ -161,7 +198,7 @@ describe("SettingsTab data folder controls", () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
     const navigate = vi.fn();
     await act(async () => root.render(<I18nProvider>
-      <SettingsTab active requestedView={{ view: "search", nonce: 1, returnTab: "ocr" }} onNavigateTab={navigate} />
+      <SearchableSettings onNavigateTab={navigate} />
     </I18nProvider>));
     for (const query of ["Anki setup", "Lapis", "Kiku", "Senren"]) {
       const input = await findSettings(query);
@@ -174,8 +211,8 @@ describe("SettingsTab data folder controls", () => {
     }
     expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.mining.recommendedAnki")).toHaveLength(4);
     await pressSearchKey("Escape");
-    await pressSearchKey("Escape");
-    expect(navigate).toHaveBeenCalledWith("ocr");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
   });
 
   it("finds mining fields using metadata only and opens the same filtered fields", async () => {
@@ -191,7 +228,7 @@ describe("SettingsTab data folder controls", () => {
       };
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     expect(invokeMock).not.toHaveBeenCalledWith("settings.mining.read", expect.anything());
     await findSettings("unsearchable-private-value");
     expect(container.querySelector("#settings-directory-results")?.textContent).toBe("");
@@ -213,7 +250,7 @@ describe("SettingsTab data folder controls", () => {
     ["overlay ocr", "capture-source"], ["overlay profiles", "system-profiles"],
   ])("opens the matching overlay section for %s", async (term, page) => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     await findSettings(term);
     const overlay = container.querySelector<HTMLButtonElement>('.settings-directory-item button:has(.settings-owner-pill--overlay)')!;
     expect(overlay, term).toBeTruthy();
@@ -223,7 +260,7 @@ describe("SettingsTab data folder controls", () => {
 
   it("opens the general overlay window for a broad search", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     const native = vi.fn().mockResolvedValue({ success: true });
     vi.stubGlobal("__GSM_INVOKE__", native);
     await findSettings("overlay");
@@ -239,7 +276,7 @@ describe("SettingsTab data folder controls", () => {
       if (offline && channel === "settings.openOverlaySettings") throw new Error("window unavailable");
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     const input = await findSettings("pomodoro");
     await pressSearchKey("Enter");
     expect(container.querySelector(".ws-notice")?.textContent).toContain("Couldn’t open Overlay Settings");
@@ -255,13 +292,9 @@ describe("SettingsTab data folder controls", () => {
     Object.defineProperty(window, "__GSM_INVOKE__", { configurable: true, value: nativeInvoke });
     try {
       const section = vi.fn();
-      await act(async () => root.render(<I18nProvider><SettingsTab active onSectionChange={section} /></I18nProvider>));
+      await act(async () => root.render(<I18nProvider><SearchableSettings onSectionChange={section} /></I18nProvider>));
       expect(container.querySelector("#settings-nav-dictionary")).toBeNull();
-      const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "dictionary");
-        search.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      await findSettings("dictionary");
       const result = Array.from(container.querySelectorAll(".settings-directory-item"))
         .find(item => item.querySelector("strong")?.textContent === "Dictionary")!;
       await act(async () => result.querySelector<HTMLButtonElement>("button")!.click());
@@ -406,12 +439,12 @@ describe("SettingsTab data folder controls", () => {
       : fallback(channel));
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     expect(invokeMock).not.toHaveBeenCalledWith("settings.mining.read", expect.anything());
-    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining", nonce: 1 }} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining" }} /></I18nProvider>));
     const input = container.querySelector<HTMLInputElement>('[id="mining-field-audio.enabled"]')!;
     expect(input.closest("[hidden]")).toBeNull();
-    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "settings", nonce: 2 }} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "settings" }} /></I18nProvider>));
     expect(input.closest("[hidden]")).toBeTruthy();
-    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining", nonce: 1 }} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining" }} /></I18nProvider>));
     expect(container.querySelector('[id="mining-field-audio.enabled"]')).toBe(input);
     expect(invokeMock).not.toHaveBeenCalledWith("settings.openGSMSettings");
   });
@@ -617,18 +650,14 @@ describe("SettingsTab data folder controls", () => {
       if (channel === "settings.getSettings") return { visibleTabs: ["python", "speech", "console"] };
       return fallback(channel);
     });
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { startConsoleMinimized: true });
     expect(container.querySelector("#visible-tabs-selector")).toBeNull();
-    const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "reset dependencies");
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await findSettings("reset dependencies");
     const result = Array.from(container.querySelectorAll(".settings-directory-item")).find(item => item.querySelector("strong")?.textContent === "Python & debug")!;
     await act(async () => result.querySelector<HTMLButtonElement>("button")!.click());
-    expect(search.value).toBe("");
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
     expect(container.querySelector<HTMLElement>("#settings-view-python")!.hidden).toBe(false);
     expect(document.activeElement?.id).toBe("settings-view-python");
   });
@@ -699,7 +728,7 @@ describe("SettingsTab data folder controls", () => {
   });
 
   it("does not advertise retired pinning controls and still finds Stats preferences", async () => {
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
     await findSettings("pin tabs");
     expect(container.querySelector(".settings-directory-item")).toBeNull();
     await findSettings("stats target");
@@ -709,19 +738,15 @@ describe("SettingsTab data folder controls", () => {
   });
 
   it("opens and focuses a local settings section from search results", async () => {
-    await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
-    const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "beta");
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
+    await findSettings("beta");
     const result = Array.from(container.querySelectorAll(".settings-directory-item")).find(
       (item) => item.querySelector("strong")?.textContent === "Updates and beta releases"
     )!;
     const open = result.querySelector<HTMLButtonElement>("button")!;
     expect(open.disabled).toBe(false);
     await act(async () => open.click());
-    expect(search.value).toBe("");
+    expect(container.querySelector("#settings-hub-search")).toBeNull();
     expect(container.querySelector<HTMLElement>("#settings-view-updates")!.hidden).toBe(false);
     expect(document.activeElement?.id).toBe("auto-update-gsm");
   });

@@ -32,16 +32,19 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
   useEffect(() => {
     const find = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
-          !(mac ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+          !(mac ? event.metaKey : event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      const settingsFind = key === "f" && (current === "settings" || current === "dictionary");
+      if (!settingsFind && key !== "k") return;
       const editing = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('textarea, select, input:not([type="search"]), [role="textbox"]'));
-      if (editing || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+      if ((!settingsFind && editing) || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
       event.preventDefault();
       onFind();
     };
     window.addEventListener("keydown", find);
     return () => window.removeEventListener("keydown", find);
-  }, [mac, onFind]);
+  }, [mac, current, onFind]);
 
   useEffect(() => {
     setOverlayError(false);
@@ -89,7 +92,7 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
         : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
       (buttons[next] as HTMLButtonElement).focus();
     }}>
-      <button type="button" className="desktop-find" aria-label={t("settings.hub.searchLabel")}
+      <button type="button" className="desktop-find" aria-haspopup="dialog" aria-label={t("settings.hub.searchLabel")}
         aria-keyshortcuts={mac ? "Meta+k" : "Control+k"} onClick={onFind}>
         <WorkspaceIcon name="search" />
         <span>{t("app.tools.find")}</span>

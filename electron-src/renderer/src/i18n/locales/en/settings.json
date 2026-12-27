@@ -228,13 +228,9 @@
       "python": "Python package fallback"
     },
     "working": "Applying changes…",
-    "open": "Open GPU & performance",
-    "pythonHint": "GPU setup, engine switches and device status are in Settings → Desktop → General → GPU & performance."
+    "open": "Open GPU & performance"
   },
   "workspace": {
-    "desktopCategory": "Desktop",
-    "miningCategory": "Mining",
-    "brandHint": "Preferences & tools",
     "general": "General",
     "generalHelp": "Choose your appearance, language, and startup behavior.",
     "layout": "Stats",
@@ -244,12 +240,9 @@
     "storageHelp": "Manage where GSM keeps your settings, database, and downloaded tools.",
     "appearance": "Appearance",
     "behavior": "Startup & behavior",
-    "moreSettings": "GSM & overlay settings",
     "autoSave": "Desktop preferences save automatically.",
-    "searchPlaceholder": "Find settings and tools…",
+    "searchPlaceholder": "Find a game, feature or setting…",
     "searchResults": "Search results",
-    "clearSearch": "Clear search",
-    "openSection": "Open section",
     "navigation": "Settings sections",
     "selectiveBackup": "Selective backup & restore",
     "statsOverview": "Overview",
@@ -261,16 +254,16 @@
     "saveError": "You have unsaved desktop changes. Retry before closing GSM.",
     "saving": "Saving changes…",
     "retry": "Retry",
-    "appearanceAndStartup": "Appearance & startup"
+    "notifications": "Notifications",
+    "gpu": "GPU",
+    "resources": "Performance",
+    "storage": "Data folder",
+    "backups": "Backups"
   },
   "hub": {
-    "findSetting": "Find a Setting",
-    "findDescription": "Search for what you want to change and GSM will open the right settings screen for you.",
     "openGSMSettings": "Open Main GSM Settings",
     "openOverlaySettings": "Open Overlay Settings",
-    "searchLabel": "Find settings and tools",
-    "searchPlaceholder": "Try: anki fields, OBS password, OCR area, furigana hotkey, JPDB",
-    "searchHint": "Try everyday words, feature names, hotkeys, ports, field names, or tool names.",
+    "searchLabel": "Find games, features and settings",
     "resultCount": "{count} result",
     "resultCountPlural": "{count} results",
     "noResults": "No matches. Try a shorter phrase, such as “Anki”, “OCR” or “audio”.",
@@ -279,7 +272,9 @@
     "openFailed": "Couldn’t open these settings. Try again.",
     "overlayPage": "Opens “{page}” in Overlay Settings.",
     "overlayDescription": "Adjust how text appears over your game, how you look up words and which shortcuts to use.",
-    "ankiSetup": "Choose a deck and set up Lapis, Kiku or Senren cards."
+    "ankiSetup": "Choose a deck and set up Lapis, Kiku or Senren cards.",
+    "suggested": "Common actions",
+    "testCapture": "Check how GSM reads dialogue from the current game."
   },
   "desktop": {
     "title": "Desktop App Settings",

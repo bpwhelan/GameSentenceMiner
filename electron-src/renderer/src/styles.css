@@ -391,157 +391,6 @@ button.danger:hover:not(:disabled) {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
 }
 
-.settings-hub-card {
-  margin-bottom: 20px;
-}
-
-.settings-hub-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.settings-hub-copy {
-  max-width: 760px;
-  margin: 0;
-}
-
-.settings-hub-shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.settings-hub-search {
-  margin-top: 14px;
-}
-
-.settings-hub-count {
-  margin: 10px 0 0;
-}
-
-.settings-owner-summary-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.settings-owner-summary {
-  padding: 10px 12px;
-  border: 1px solid var(--gsm-border-default, #3f4855);
-  border-radius: 8px;
-  background: rgba(33, 38, 46, 0.72);
-}
-
-.settings-owner-summary-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.settings-owner-copy,
-.settings-hub-empty {
-  margin: 0;
-}
-
-.settings-hub-quick-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.settings-hub-quick-link {
-  white-space: nowrap;
-}
-
-.settings-hub-quick-link.secondary:hover:not(:disabled) {
-  border-color: var(--gsm-accent, #79a2e8);
-}
-
-.settings-hub-results {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--gsm-surface-2, #3e3e3e);
-}
-
-.settings-hub-results-header {
-  margin-bottom: 10px;
-}
-
-.settings-directory-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.settings-directory-list--compact {
-  gap: 8px;
-}
-
-.settings-directory-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--gsm-border-default, #3f4855);
-  border-radius: 8px;
-  background: rgba(16, 19, 24, 0.72);
-}
-
-.settings-directory-copy {
-  min-width: 0;
-}
-
-.settings-directory-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.settings-directory-description,
-.settings-directory-note {
-  margin: 6px 0 0;
-}
-
-.settings-owner-pill {
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.settings-owner-pill--electron {
-  background: var(--gsm-accent-soft);
-  color: var(--gsm-accent-text, #9bc2ff);
-}
-
-.settings-owner-pill--python {
-  background: var(--gsm-success-soft);
-  color: var(--gsm-success-text, #8be2a5);
-}
-
-.settings-owner-pill--overlay {
-  background: var(--gsm-warning-soft);
-  color: var(--gsm-warning-text, #ffcc80);
-}
-
-.settings-directory-note {
-  color: var(--gsm-text-primary, #c7d7f6);
-  font-size: 0.9rem;
-}
-
-.settings-directory-item button {
-  white-space: nowrap;
-}
-
 .launcher-stack {
   display: flex;
   flex-direction: column;
@@ -686,13 +535,6 @@ button.danger:hover:not(:disabled) {
 button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-@media (max-width: 860px) {
-  .settings-hub-header,
-  .settings-directory-item {
-    flex-direction: column;
-  }
 }
 
 .settings-update-panel {
@@ -927,11 +769,6 @@ button:disabled {
 }
 
 @media (max-width: 860px) {
-  .settings-hub-header,
-  .settings-directory-item {
-    flex-direction: column;
-  }
-
   .update-version-row {
     flex-direction: column;
     align-items: flex-start;
@@ -5333,23 +5170,6 @@ button.danger:hover:not(:disabled) {
 .modern-tab .settings-multi-select option:checked {
   background: var(--gsm-accent-soft);
   color: var(--gsm-accent-text);
-}
-
-.modern-tab .settings-owner-summary,
-.modern-tab .settings-directory-item {
-  background: var(--gsm-surface-2);
-  border-color: var(--gsm-border-subtle);
-  border-radius: var(--gsm-radius-md);
-}
-
-.modern-tab .settings-owner-pill {
-  background: var(--gsm-accent-soft);
-  color: var(--gsm-accent-text);
-  border: 1px solid var(--gsm-accent-border);
-}
-
-.modern-tab .settings-directory-note {
-  color: var(--gsm-text-muted);
 }
 
 /* ---- Game Settings (Launcher) tab (visual only) ---- */

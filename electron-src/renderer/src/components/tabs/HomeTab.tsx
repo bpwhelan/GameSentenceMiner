@@ -14,6 +14,7 @@ import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
 import type { GsmStatus, ObsCaptureMode, ObsScene, ObsWindow } from "../../types/models";
+import { isSavedGame, type ReaderRequest } from "../../lib/readerLibrary";
 import "./HomeTab.css";
 
 /* ------------------------------------------------------------------ */
@@ -21,7 +22,7 @@ import "./HomeTab.css";
 /* ------------------------------------------------------------------ */
 
 interface HomeTabProps {
-  chooseGameRequest?: number;
+  readerRequest?: ReaderRequest;
   active: boolean;
   onOpenSetup?: () => void;
   onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing") => void;
@@ -30,13 +31,6 @@ interface HomeTabProps {
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
 /* ------------------------------------------------------------------ */
-
-const HELPER_SCENE_NAMES = new Set([
-  "GSM HELPER",
-  "GSM HELPER - DONT TOUCH",
-  "GSM Helper",
-  "GSM Helper - DONT TOUCH",
-]);
 
 const STATUS_POLL_MS = 1000;
 const SCENE_POLL_MS = 3000;
@@ -455,7 +449,7 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene: string
   );
 }
 
-export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSetup }: HomeTabProps) {
+export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: HomeTabProps) {
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
@@ -567,7 +561,8 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
   const libraryRef = useRef<HTMLElement>(null);
   const libraryToggleRef = useRef<HTMLButtonElement>(null);
   const emptyAddGameRef = useRef<HTMLButtonElement>(null);
-  const handledGameRequest = useRef(0);
+  const handledRequest = useRef<ReaderRequest | undefined>(undefined);
+  const addGameRef = useRef<HTMLButtonElement>(null);
   const [gameSearch, setGameSearch] = useState("");
   const selectedGameRef = useRef<HTMLButtonElement>(null);
   const [gameMenu, setGameMenu] = useState<{ scene: ObsScene; anchor: HTMLButtonElement } | null>(null);
@@ -625,7 +620,8 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
   const [gameExeDetecting, setGameExeDetecting] = useState(false);
 
   /* ---- Loaders --------------------------------------------------- */
-  const [scenesLoading, setScenesLoading] = useState(true);
+  const [libraryStatus, setLibraryStatus] = useState<"loading" | "current" | "stale">("loading");
+  const scenesLoading = libraryStatus === "loading";
   const [libraryError, setLibraryError] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const sceneRevision = useRef(0);
@@ -653,13 +649,13 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
       // Keep the last good list during a temporary capture-service outage.
       if (sceneRevision.current === revision) setLibraryError(true);
     } finally {
-      if (sceneRevision.current === revision) setScenesLoading(false);
+      if (sceneRevision.current === revision) setLibraryStatus("current");
     }
   }, []);
 
   const selectedScene = scenes.find((s) => s.id === selectedSceneId) ?? null;
-  const isHelperScene = selectedScene ? HELPER_SCENE_NAMES.has(selectedScene.name) : true;
-  const userScenes = scenes.filter((s) => !HELPER_SCENE_NAMES.has(s.name));
+  const isHelperScene = !isSavedGame(selectedScene);
+  const userScenes = scenes.filter(isSavedGame);
   const hasUserScenes = userScenes.length > 0;
   // Only enumerate here when no system picker or permission prompt is involved.
   const inlinePicker = isWindows && !scenesLoading && !libraryError && !hasUserScenes && !newCaptureOpen;
@@ -755,7 +751,11 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
 
   // Initial fetch + polling
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      ++sceneRevision.current;
+      setLibraryStatus(previous => previous === "loading" ? previous : "stale");
+      return;
+    }
     return startVisiblePolling(loadScenes, SCENE_POLL_MS);
   }, [active, loadScenes, nativeCapture]);
 
@@ -781,23 +781,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
       setLibraryOpen(false);
     }
   }, [hasUserScenes]);
-  // A request from another tool should open the picker once, even if the
-  // library is still loading. A failed load must not look like a new library.
-  useEffect(() => {
-    if (!active || scenesLoading || chooseGameRequest === handledGameRequest.current) return;
-    handledGameRequest.current = chooseGameRequest;
-    setReadingFocus(false);
-    if (hasUserScenes) {
-      setGameSearch("");
-      setSwitchError(null);
-      setLibraryOpen(true);
-    } else if (inlinePicker) {
-      document.getElementById("home-window-search")?.focus();
-    } else if (!libraryError && emptyAddGameRef.current) {
-      openNewCapture(emptyAddGameRef.current);
-    }
-  }, [active, chooseGameRequest, scenesLoading, hasUserScenes, libraryError, inlinePicker, openNewCapture]);
-
   useEffect(() => {
     if (!libraryOpen) return;
     const list = libraryRef.current?.querySelector("#home-saved-games");
@@ -1024,6 +1007,7 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
       setNewCaptureOpen(false);
     } catch {
       setSwitchError(scene.name);
+      setLibraryOpen(true);
     } finally {
       switching.current = false;
     }
@@ -1073,6 +1057,40 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
     setCaptureWizardScene(selectedScene);
     setCaptureWizardOpen(true);
   }, [isHelperScene, selectedScene]);
+
+  // Consume each request once, after refreshing the active game on a return to Reader.
+  useEffect(() => {
+    if (!active || !readerRequest || handledRequest.current === readerRequest || libraryStatus !== "current") return;
+    if (readingFocus) {
+      setReadingFocus(false);
+      return;
+    }
+    handledRequest.current = readerRequest;
+    setGameSearch("");
+    setSwitchError(null);
+    if (readerRequest.kind === "capture" && selectedScene && !isHelperScene) {
+      handleOpenCaptureWizard();
+    } else if (readerRequest.kind === "add" && addGameRef.current) {
+      openNewCapture(addGameRef.current);
+    } else if (readerRequest.kind === "game" && hasUserScenes) {
+      const game = scenes.find(item => item.id === readerRequest.scene.id);
+      if (isSavedGame(game)) {
+        if (game.id !== selectedSceneId) void handleSceneChange(game);
+        else libraryToggleRef.current?.focus();
+      } else {
+        setLibraryOpen(true);
+        setSwitchError(readerRequest.scene.name);
+      }
+    } else if (hasUserScenes) {
+      setLibraryOpen(true);
+    } else if (inlinePicker) {
+      document.getElementById("home-window-search")?.focus();
+    } else if (!libraryError && emptyAddGameRef.current) {
+      openNewCapture(emptyAddGameRef.current);
+    }
+  }, [active, readerRequest, libraryStatus, readingFocus, selectedScene, isHelperScene,
+    handleOpenCaptureWizard, scenes, selectedSceneId, handleSceneChange, hasUserScenes,
+    inlinePicker, libraryError, openNewCapture]);
 
   const handleSaveCapture = useCallback(async () => {
     const win = selectedWindow;
@@ -1541,7 +1559,7 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSe
                     <span aria-hidden="true">⋯</span>
                   </button>
                 )}
-                <button type="button" className="home-icon-btn home-add-game"
+                <button type="button" className="home-icon-btn home-add-game" ref={addGameRef}
                   aria-label={t("home.workspace.addGame")} aria-haspopup="dialog" aria-controls="home-new-capture"
                   onClick={event => openNewCapture(event.currentTarget)}>
                   <WorkspaceIcon name="add" /><span>{t("home.workspace.addGame")}</span>

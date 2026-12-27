@@ -1,5 +1,8 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DESKTOP_TABS, isAvailableTab, type TabId } from "../../../../shared/desktopTabs";
+import { invokeIpc } from "../../lib/ipc";
+import { isSavedGame, type ReaderRequest } from "../../lib/readerLibrary";
+import type { ObsScene } from "../../types/models";
 import { useTranslation } from "../../i18n";
 import type { SettingsCatalogEntry } from "../../types/settings";
 import { useMatchingMiningFields } from "./miningFieldSearch";
@@ -9,6 +12,7 @@ import {
 } from "./settingsCatalog";
 
 type Shortcut =
+  | { type: "reader"; request: ReaderRequest }
   | { type: "tab"; tab: TabId }
   | { type: "setup" }
   | { type: "anki-setup"; preset?: string }
@@ -45,7 +49,7 @@ const tools = {
 };
 
 const ankiPresets = ["lapis", "kiku", "senren"];
-const quickLinkIds = ["gsm-key-settings", "gsm-anki", "gsm-audio", "gsm-screenshot", "overlay-display-hotkeys", "overlay-gamepad"];
+const quickLinkIds = ["choose-game", "add-game", "fix-capture", "anki-setup", "desktop-dictionary", "setup"];
 
 function shortcut(id: string, label: string, shortDescription: string, keywords: string[], target: Shortcut): DirectoryEntry {
   return {
@@ -60,12 +64,18 @@ type Options = {
   pythonBackend: boolean;
   nativeEditor: boolean;
   hasResourceUsage: boolean;
-  includeTabs: boolean;
-  includeSetup: boolean;
 };
 
-export function useSettingsDirectory({ query, platform, pythonBackend, nativeEditor, hasResourceUsage, includeTabs, includeSetup }: Options) {
+export function useSettingsDirectory({ query, platform, pythonBackend, nativeEditor, hasResourceUsage }: Options) {
   const t = useTranslation();
+  const [games, setGames] = useState<ObsScene[]>([]);
+  useEffect(() => {
+    let current = true;
+    void invokeIpc<ObsScene[]>("obs.getScenes").then(scenes => {
+      if (current && Array.isArray(scenes)) setGames(scenes.filter(isSavedGame));
+    }).catch(() => { /* Settings and actions stay available without a capture connection. */ });
+    return () => { current = false; };
+  }, []);
   const overlayNames = useOverlayPageNames(nativeEditor && Boolean(query.trim()));
   const entries = useMemo(() => {
     const capture = SETTINGS_CATALOG.find(entry => entry.id === "gsm-overlay-capture");
@@ -76,9 +86,11 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       if (entry.id === "gsm-overlay-capture") continue;
       const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
       const desktopCapture = nativeEditor && entry.id === "gsm-obs";
-      const processing = includeTabs && entry.id === "gsm-text-processing";
+      const processing = entry.id === "gsm-text-processing";
       const overlay = nativeEditor && entry.openAction.type === "open-overlay-settings";
       const keywords = [entry.label, ...entry.keywords];
+      if (processing || entry.id === "gsm-key-settings") keywords.push(t(`settings.catalog.${i18nKey}.label`));
+      if (entry.id === "gsm-key-settings") keywords.push("card mining", "mining", "mining settings", t("mining.title"));
       if (overlay) keywords.push(...overlayPages(entry.id, overlayNames, platform).flatMap(page => page.keywords));
       if (desktopCapture) keywords.push("native capture", "recording", "replay", "replay buffer", "video capture", "capture device");
       if (entry.id === "gsm-anki") keywords.push("anki connect", "ankiconnect", "anki fields");
@@ -87,7 +99,8 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         ...entry, keywords,
         ...(desktopCapture && { owner: "electron", openAction: { type: "current-tab", label: entry.label } } as const),
         ...(processing && { shortcut: { type: "tab", tab: "textprocessing" } } as const),
-        label: t(desktopCapture ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
+        label: t(desktopCapture ? "nativeReplay.settingsTitle" : processing ? "app.tabs.textProcessing"
+          : nativeEditor && entry.id === "gsm-key-settings" ? "app.sidebar.mining" : `settings.catalog.${i18nKey}.label`),
         shortDescription: t(desktopCapture ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
         notes: entry.notes && !overlay && !(nativeEditor && entry.openAction.type === "open-gsm-settings")
           ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
@@ -116,25 +129,30 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         type: "control", view, focusId: control.focusId,
       }));
     }
-    if (includeSetup) {
-      directory.push(shortcut("setup", t("onboarding.openSetup"), t("onboarding.settingsHint"),
-        ["setup", "setup guide", "guide", "onboarding", "learning language", "starter dictionary", "getting started", "tutorial", "first run"], { type: "setup" }));
-    }
-    if (includeTabs) {
-      for (const { id, labelKey } of DESKTOP_TABS) {
-        if (id === "settings" || id === "textprocessing" || !isAvailableTab(id, platform)) continue;
-        const { keywords, descriptionKey } = tools[id];
-        const aliases = [...keywords];
-        if (id === "obs") {
-          aliases.push(t("home.workspace.addGame"), t("home.workspace.library"), t("home.obs.runCaptureWizard"));
-          if (platform === "win32") aliases.push("capture card");
-        }
-        if (id === "ocr") aliases.push(t("captureWizard.ocr.openAreaSelector"), t("ocr.footer.startAutoOcr"), t("ocr.footer.startManualOcr"));
-        directory.push(shortcut("tab-" + id, t(labelKey), t(descriptionKey), aliases, { type: "tab", tab: id }));
-      }
+    directory.push(
+      shortcut("desktop", t("app.tabs.settings"), t("settings.workspace.generalHelp"), ["settings", "preferences", "desktop settings"],
+        { type: "control", view: "general", focusId: "settings-view-general" }),
+      shortcut("setup", t("onboarding.openSetup"), t("onboarding.settingsHint"),
+        ["setup", "setup guide", "guide", "onboarding", "learning language", "starter dictionary", "getting started", "tutorial", "first run"], { type: "setup" }),
+      shortcut("choose-game", t("home.workspace.chooseGame"), t("home.workspace.chooseGameHint"),
+        ["choose game", "switch game", "switch scene", t("home.workspace.library")], { type: "reader", request: { kind: "choose" } }),
+      shortcut("add-game", t("home.workspace.addGame"), t("home.workspace.firstGameHint"),
+        ["add game", "new game", "add window", "new scene", "add scene"], { type: "reader", request: { kind: "add" } }),
+      shortcut("fix-capture", t("home.workspace.capture"), t("settings.hub.testCapture"),
+        ["capture", "fix capture", "test capture", "text capture", "no text", "missing dialogue", "no dialogue", "change window",
+          t("home.obs.runCaptureWizard"), t("home.workspace.changeWindow")], { type: "reader", request: { kind: "capture" } }),
+    );
+    for (const { id, labelKey } of DESKTOP_TABS) {
+      if (id === "settings" || id === "textprocessing" || !isAvailableTab(id, platform)) continue;
+      const { keywords, descriptionKey } = tools[id];
+      const aliases = [...keywords];
+      if (id === "obs" && platform === "win32") aliases.push("capture card");
+      if (id === "ocr") aliases.push(t("captureWizard.ocr.openAreaSelector"), t("ocr.footer.startAutoOcr"), t("ocr.footer.startManualOcr"));
+      if (id === "speech") aliases.push(t(labelKey));
+      directory.push(shortcut("tab-" + id, t(id === "speech" ? "app.sidebar.speech" : labelKey), t(descriptionKey), aliases, { type: "tab", tab: id }));
     }
     return directory;
-  }, [t, platform, nativeEditor, pythonBackend, hasResourceUsage, includeSetup, includeTabs, overlayNames]);
+  }, [t, platform, nativeEditor, pythonBackend, hasResourceUsage, overlayNames]);
 
   const linkOverlayPage = useCallback((entry: DirectoryEntry, term: string): DirectoryEntry => {
     if (!nativeEditor || entry.openAction.type !== "open-overlay-settings") return entry;
@@ -184,8 +202,21 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         });
       }
     }
+    const terms = normalized.split(" ");
+    const matchedGames = games.flatMap(scene => {
+      const name = normalizeSettingsCatalogQuery(scene.name);
+      return terms.every(term => name.includes(term)) ? [{ name, scene }] : [];
+    });
+    const rank = (name: string) => name === normalized ? 0 : name.startsWith(normalized) ? 1 : 2;
+    matchedGames.sort((a, b) => rank(a.name) - rank(b.name));
+    const gameResults = matchedGames.map(({ scene }) =>
+      shortcut("game-" + scene.id, scene.name, "", [], { type: "reader", request: { kind: "game", scene } }));
+    // Keep a directly named action ahead of partial title matches in large libraries.
+    const exactAction = filtered.some(entry => normalizeSettingsCatalogQuery(entry.label) === normalized);
+    const insertion = exactAction || (matchedGames.length && rank(matchedGames[0].name) === 2) ? 1 : 0;
+    filtered.splice(insertion, 0, ...gameResults);
     return filtered.map(entry => linkOverlayPage(entry, query));
-  }, [entries, fields, query, t, linkOverlayPage]);
+  }, [entries, fields, games, query, t, linkOverlayPage]);
   const quickLinks = useMemo(() => quickLinkIds.flatMap(id => {
     const entry = entries.find(item => item.id === id);
     return entry ? [linkOverlayPage(entry, "")] : [];

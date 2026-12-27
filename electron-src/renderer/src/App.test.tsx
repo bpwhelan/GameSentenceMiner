@@ -50,8 +50,8 @@ vi.mock('./components/tabs/GameAutomationTab', () => ({
 }));
 
 vi.mock('./components/tabs/SettingsTab', () => ({
-    SettingsTab: ({ active, requestedView }: { active: boolean; requestedView?: { view: string; returnTab?: string } }) =>
-        active ? <div data-request={requestedView?.view} data-return={requestedView?.returnTab}>Settings Tab</div> : null,
+    SettingsTab: ({ active, requestedView }: { active: boolean; requestedView?: { view: string } }) =>
+        active ? <div data-request={requestedView?.view}>Settings Tab</div> : null,
 }));
 
 vi.mock('./components/tabs/OCRTab', () => ({
@@ -711,6 +711,7 @@ describe('App install-session integration', () => {
     it('opens Find from the keyboard and the navigation button without intercepting edits or dialogs', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));
+        await import('./components/DesktopFind');
         const invokeFind = async (target: EventTarget, composing = false) => {
             const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true, isComposing: composing });
             await act(async () => { target.dispatchEvent(event); });
@@ -725,10 +726,25 @@ describe('App install-session integration', () => {
             expect(await invokeFind(window)).toBe(false);
             dialog.close();
             expect(await invokeFind(window)).toBe(true);
-            expect(container.querySelector('[data-request="search"]')?.getAttribute('data-return')).toBe('obs');
-            await act(async () => container.querySelector<HTMLButtonElement>('.tab-button')!.click());
+            const find = container.querySelector<HTMLInputElement>('#settings-hub-search');
+            expect(find).toBeTruthy();
+            expect(document.activeElement).toBe(find);
+            expect(container.textContent).toContain('Home Tab');
+            expect(container.textContent).not.toContain('Settings Tab');
+            await act(async () => { find!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+            expect(container.querySelector('#settings-hub-search')).toBeNull();
+            expect(container.textContent).toContain('Home Tab');
             await act(async () => container.querySelector<HTMLButtonElement>('.desktop-find')!.click());
-            expect(container.querySelector('[data-request="search"]')).toBeTruthy();
+            const search = container.querySelector<HTMLInputElement>('#settings-hub-search')!;
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'theme');
+                search.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+            expect(container.querySelector('[data-request="general"]')).toBeTruthy();
+            expect(container.querySelector('#settings-hub-search')).toBeNull();
+            await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+            expect(container.querySelector('#settings-hub-search')).toBeTruthy();
         } finally {
             input.remove();
             dialog.remove();

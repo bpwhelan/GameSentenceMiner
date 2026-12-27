@@ -10,6 +10,7 @@ import { HomeTab } from "./HomeTab";
 import { DictionarySettings } from "./DictionarySettings";
 import type { GsmStatus, ObsWindow } from "../../types/models";
 
+const chooseRequest = { kind: "choose" } as const;
 const invokeMock = vi.fn();
 const sendMock = vi.fn();
 const STATUS_POLL_MS = 1000;
@@ -420,15 +421,15 @@ describe("HomeTab", () => {
   });
 
   it("focuses the first window picker once for a game request and stops polling while hidden", async () => {
-    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} />));
     expect(document.activeElement).toBe(container.querySelector("#home-window-search"));
     const preview = container.querySelector<HTMLInputElement>(".reader-preview-switch input")!;
     await act(async () => { preview.focus(); preview.click(); });
-    await act(async () => root.render(<HomeTab active={false} chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active={false} readerRequest={chooseRequest} />));
     const count = windowFetchCount;
     await advanceTimers(10000);
     expect(windowFetchCount).toBe(count);
-    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} />));
     expect(document.activeElement).toBe(preview);
     expect(preview.checked).toBe(false);
   });
@@ -476,7 +477,7 @@ describe("HomeTab", () => {
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel, ...args) => channel === "obs.getScenes"
       ? [{ id: "game-a", name: "Saved game" }] : fallback(channel, ...args));
-    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} />));
     expect(container.querySelector("#home-new-capture")).toBeNull();
     const game = container.querySelector('[data-scene-id="game-a"]');
     expect(game).toBeTruthy();
@@ -490,7 +491,7 @@ describe("HomeTab", () => {
       if (unavailable && channel === "obs.getScenes") throw new Error("offline");
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<HomeTab active chooseGameRequest={1} />));
+    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} />));
     expect(container.querySelector(".home-start h1")?.textContent).toBe("Couldn’t load your games");
     expect(container.querySelector("#home-new-capture")).toBeNull();
     unavailable = false;
@@ -525,6 +526,32 @@ describe("HomeTab", () => {
     await openLibrary(container);
     await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("First");
+  });
+
+  it("opens capture from Find and switches by ID only once after refreshing the library", async () => {
+    const games = [{ id: "a", name: "First" }, { id: "b", name: "Second" }];
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.getScenes") return games;
+      if (channel === "obs.getActiveScene") return games[0];
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active readerRequest={{ kind: "capture" }} />));
+    expect(container.querySelector("#reader-capture")).toBeTruthy();
+    await act(async () => root.render(<HomeTab active={false} />));
+    const request = { kind: "game", scene: games[1] } as const;
+    await act(async () => root.render(<HomeTab active readerRequest={request} />));
+    expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "b");
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Second");
+    await act(async () => root.render(<HomeTab active={false} readerRequest={request} />));
+    await act(async () => root.render(<HomeTab active readerRequest={request} />));
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "obs.switchScene.id")).toHaveLength(1);
+
+    await act(async () => root.render(<HomeTab active={false} />));
+    games.pop();
+    await act(async () => root.render(<HomeTab active readerRequest={{ ...request }} />));
+    expect(container.querySelector("#home-saved-games [role=alert]")?.textContent).toContain("Second");
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "obs.switchScene.id")).toHaveLength(1);
   });
 
   it("keeps the last active game and the picker on a failed switch, then retries", async () => {

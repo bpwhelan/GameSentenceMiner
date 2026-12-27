@@ -19,104 +19,21 @@
 .settings-tab > .settings-category-panel[hidden] {
   display: none;
 }
-.settings-categories,
-.settings-general-pages {
+.gsm-workspace.settings-desk {
+  grid-template-columns: minmax(0, 1fr);
+}
+.settings-desk:not(.settings-dictionary) .ws-main {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.settings-desk .ws-tabs { margin-bottom: 12px; }
+.settings-desk .settings-save-info {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px;
-}
-.settings-categories {
-  flex-shrink: 0;
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--gsm-border-subtle);
-  background: var(--gsm-surface-1);
-}
-.settings-desk .settings-general-pages button {
-  min-height: 27px;
-  padding: 3px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--gsm-text-secondary);
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.settings-desk .settings-general-pages button:hover {
-  background: var(--gsm-surface-hover);
-}
-.settings-desk .settings-general-pages button[aria-pressed="true"] {
-  border-color: var(--gsm-accent-border);
-  background: var(--gsm-accent-soft);
-  color: var(--gsm-accent-text);
-}
-.settings-desk .ws-main:has(> .settings-general-pages) {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-.settings-general-pages {
-  margin: 0 clamp(14px, 3%, 20px) 10px;
-}
-.settings-desk .settings-workspace-search {
-  position: relative;
-  margin: 0 4px 12px;
-}
-.settings-categories .settings-workspace-search {
-  position: relative;
-  flex: 1 1 240px;
-  max-width: 460px;
-  margin-inline-start: 12px;
-}
-.settings-categories .settings-workspace-search > svg,
-.settings-desk .settings-workspace-search > svg {
-  position: absolute;
-  top: 9px;
-  left: 9px;
-  width: 14px;
-  height: 14px;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 12px;
   color: var(--gsm-text-muted);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  pointer-events: none;
-}
-.settings-categories .settings-workspace-search input {
-  width: 100%;
-  height: 32px;
-  font-size: 13px;
-  padding: 4px 10px 4px 30px;
-  border: 1px solid var(--gsm-border-default);
-  border-radius: 6px;
-  background: var(--gsm-surface-0);
-  color: var(--gsm-text-primary);
-}
-.settings-categories .settings-workspace-search input:focus {
-  outline: 2px solid var(--gsm-accent);
-  outline-offset: 1px;
-}
-.settings-desk .settings-workspace-search input {
-  padding-left: 28px;
-  background: var(--gsm-surface-0);
-  font-size: 11px;
-}
-.settings-desk .settings-external-links {
-  padding-left: 4px;
-  padding-right: 4px;
-}
-.settings-desk .settings-external-links p {
-  margin-bottom: 4px;
-  color: var(--gsm-text-muted);
-  font-size: 11px;
-}
-.settings-desk .settings-external-links button {
-  min-height: 32px;
-  font-size: 11px;
-}
-.settings-desk .settings-external-links > span {
-  margin-top: 6px;
-  color: var(--gsm-text-muted);
-  font-size: 10px;
-  line-height: 1.5;
 }
 .settings-desk .settings-form-width {
   max-width: 850px;
@@ -174,35 +91,6 @@
 .settings-desk .input-group:has(> input[type="checkbox"]) label {
   cursor: pointer;
 }
-.settings-desk .settings-hub-quick-links {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 18px;
-  margin: 0;
-}
-.settings-desk button.settings-hub-quick-link {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 0;
-  border: 0;
-  border-bottom: 1px solid var(--gsm-border-subtle);
-  border-radius: 0;
-  color: var(--gsm-text-secondary);
-  background: transparent;
-  font-size: 12px;
-  text-align: left;
-}
-.settings-desk .settings-hub-quick-link svg {
-  width: 15px;
-  height: 15px;
-  color: var(--gsm-text-muted);
-}
-.settings-desk .settings-hub-quick-link:hover:not(:disabled) {
-  color: var(--gsm-accent-text);
-  background: transparent;
-}
 .settings-desk .form-group {
   display: grid;
   gap: 14px;
@@ -214,9 +102,6 @@
 }
 .settings-desk .settings-content-section {
   min-width: 0;
-}
-.settings-desk.settings-dictionary {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .settings-desk .settings-update-panel {
@@ -447,74 +332,6 @@
   line-height: 1.8;
   color: var(--gsm-text-muted);
 }
-.settings-desk .settings-hub-results {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.settings-desk .settings-hub-results-header {
-  margin-bottom: 20px;
-  color: var(--gsm-text-muted);
-  font-size: 12px;
-}
-.settings-desk .settings-directory-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-}
-.settings-desk .settings-directory-item {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--gsm-border-subtle);
-  border-radius: 0;
-  background: transparent;
-}
-.settings-desk .settings-directory-item > button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  gap: 16px;
-  padding: 12px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--gsm-text-primary);
-  text-align: left;
-  white-space: normal;
-}
-.settings-desk .settings-directory-item > button[aria-selected="true"] {
-  border-color: var(--gsm-accent);
-  background: var(--gsm-accent-soft);
-}
-.settings-desk .settings-directory-item > button:hover {
-  color: var(--gsm-text-primary);
-  background: var(--gsm-surface-hover);
-}
-.settings-desk .settings-directory-item > button > svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-}
-.settings-desk .settings-directory-copy { min-width: 0; overflow-wrap: anywhere; }
-.settings-desk .settings-directory-copy strong { font-size: 13px; font-weight: 600; }
-.settings-desk .settings-directory-description,
-.settings-desk .settings-directory-note {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--gsm-text-secondary);
-  font-weight: 400;
-  line-height: 1.5;
-}
-.settings-desk .settings-directory-note { font-size: 11px; color: var(--gsm-text-muted); }
-.settings-desk .settings-owner-pill {
-  font-size: 10px;
-  font-weight: 500;
-}
 @container gsm-workspace-main (max-width: 680px) {
   .settings-desk .settings-appearance-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -528,9 +345,6 @@
   .settings-desk .settings-automatic-backup {
     padding-bottom: 18px;
     border-bottom: 1px solid var(--gsm-border-subtle);
-  }
-  .settings-desk .settings-hub-quick-links {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .gpu-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }

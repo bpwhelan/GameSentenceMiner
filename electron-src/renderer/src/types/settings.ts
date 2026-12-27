@@ -1,11 +1,10 @@
-import type { TabId } from "../../../shared/desktopTabs";
-
 export type SettingsSection = "settings" | "dictionary" | "mining";
+export type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "layout" | "updates" | "backups" | "storage" | "resources";
 
 export type SettingsViewRequest = {
-  view: SettingsSection | "obs" | "python" | "search";
-  nonce: number;
-  returnTab?: TabId;
+  view: SettingsView | SettingsSection;
+  focusId?: string;
+  destination?: MiningDestination;
 };
 
 export interface MiningDestination {
