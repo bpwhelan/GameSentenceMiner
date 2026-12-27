@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { useModalDialog } from "./useModalDialog";
 import { AgentScriptDisplay } from "./AgentScriptDisplay";
 import {
@@ -42,7 +42,8 @@ export function AgentScriptSearchDialog({
   getCandidateTitle,
   selectedPath = "",
 }: AgentScriptSearchDialogProps) {
-  const dialog = useModalDialog();
+  const search = useRef<HTMLInputElement>(null);
+  const dialog = useModalDialog(search);
   const titleId = useId();
   const filteredCandidates = filterAgentScriptCandidatesForQuery(candidates, query);
   const normalizedSelectedPath = selectedPath
@@ -66,7 +67,7 @@ export function AgentScriptSearchDialog({
         <input
           type="search"
           aria-label={searchPlaceholder}
-          autoFocus
+          ref={search}
           className="launcher-script-search-input"
           value={query}
           placeholder={searchPlaceholder}

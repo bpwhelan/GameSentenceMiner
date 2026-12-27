@@ -334,6 +334,7 @@ describe("TextCaptureWizard", () => {
       ".agent-script-search-dialog input[type='search']",
     );
     expect(searchInput).toBeInstanceOf(HTMLInputElement);
+    expect(document.activeElement).toBe(searchInput);
     expect(searchInput?.value).toBe("");
     expect(container.querySelectorAll(".agent-script-search-option")).toHaveLength(2);
 

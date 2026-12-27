@@ -1025,6 +1025,7 @@ describe("TextHookTab", () => {
     const searchInput = container.querySelector(
       ".agent-script-search-dialog input[type='search']"
     ) as HTMLInputElement;
+    expect(document.activeElement).toBe(searchInput);
     expect(searchInput.value).toBe("");
     const options = Array.from(container.querySelectorAll(".agent-script-search-option"));
     expect(options).toHaveLength(4);
@@ -1397,7 +1398,7 @@ describe("TextHookTab", () => {
     );
   });
 
-  it("shows preparing feedback and disables script search while downloading scripts on demand", async () => {
+  it("keeps keyboard focus and blocks repeat script requests while downloading on demand", async () => {
     const original = invokeMock.getMockImplementation()!;
     let resolveScripts: (value: unknown) => void = () => {};
     invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
@@ -1444,8 +1445,12 @@ describe("TextHookTab", () => {
       await Promise.resolve();
     });
 
-    expect(searchButton.disabled).toBe(true);
+    expect(searchButton.disabled).toBe(false);
+    expect(searchButton.getAttribute("aria-disabled")).toBe("true");
+    expect(searchButton.getAttribute("aria-busy")).toBe("true");
     expect(searchButton.textContent?.trim()).toBe("Preparing scripts…");
+    await act(async () => searchButton.click());
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.listAgentScripts")).toHaveLength(1);
 
     await act(async () => {
       resolveScripts({ status: "success", scripts: ["C:\\scripts\\PC_Test.js"] });
@@ -1453,6 +1458,7 @@ describe("TextHookTab", () => {
     });
 
     expect(searchButton.disabled).toBe(false);
+    expect(searchButton.hasAttribute("aria-disabled")).toBe(false);
     expect(searchButton.textContent?.trim()).toBe("Search scripts");
     expect(container.querySelector(".agent-script-search-dialog")).not.toBeNull();
   });

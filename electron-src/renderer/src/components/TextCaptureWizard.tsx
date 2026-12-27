@@ -1088,8 +1088,9 @@ export function TextCaptureWizard({
                   </>
                 ) : !agentLoading ? <p className="capture-wizard-instruction">{t("captureWizard.guided.agentNoMatch")}</p> : null}
                 <div className="capture-wizard-action-row">
-                  <button type="button" className="secondary" disabled={agentLoading || contextLoading || !activeScene}
-                    onClick={() => void openAgentScriptSearch()}>
+                  <button type="button" className="secondary" disabled={contextLoading || !activeScene}
+                    aria-busy={agentLoading} aria-disabled={agentLoading || undefined}
+                    onClick={agentLoading ? undefined : () => void openAgentScriptSearch()}>
                     {t("captureWizard.agent.manualSearch")}
                   </button>
                 </div>

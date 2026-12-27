@@ -1195,7 +1195,9 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                             <button
                               type="button"
                               className="secondary"
-                              disabled={status.running || searchingAgentScripts}
+                              disabled={status.running}
+                              aria-busy={searchingAgentScripts}
+                              aria-disabled={searchingAgentScripts || undefined}
                               onClick={() => void openAgentScriptSearch()}
                             >
                               {t(searchingAgentScripts ? "texthook.agent.searching" : "texthook.agent.search")}
