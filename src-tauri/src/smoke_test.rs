@@ -2093,7 +2093,7 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         desktop.evaluate(&hub, r#"
             for (let i = 0; i < 100; i++) {
                 window.__GSM_DESKTOP_DISPATCH__("app.navigateToTab", ["ocr"]);
-                const open = document.querySelector(".desk-sidebar .desk-popout");
+                const open = document.querySelector(".desk-sections .desk-popout");
                 if (open) { open.click(); return; }
                 await new Promise(resolve => setTimeout(resolve, 100));
             }
@@ -2337,31 +2337,12 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         }
         if suite == "home" {
             crate::desktop_state::focus_window(&hub)?;
-            #[cfg(windows)]
-            evaluate_raw(app, &hub, r#"(async () => {
-                for (let i = 0; i < 80; i++) {
-                    const actions = document.querySelector('.home-overlay-card__actions');
-                    if (actions) {
-                        const button = [...actions.querySelectorAll('button')]
-                            .find(button => button.textContent.trim() === 'Calibrate Overlay');
-                        if (button) throw Error('Home overlay calibration button must not show on Windows');
-                        return true;
-                    }
-                    await new Promise(resolve => setTimeout(resolve, 100));
-                }
-                throw Error('Home overlay actions are missing');
-            })()"#).await?;
+            let calibration = evaluate_raw(app, &hub, include_str!("../smoke/reader_navigation.js")).await?;
+            if calibration.as_bool() != Some(!cfg!(windows)) {
+                return Err("Unexpected overlay calibration availability in Reader".into());
+            }
             #[cfg(not(windows))]
             {
-                evaluate_raw(app, &hub, r#"(async () => {
-                    for (let i = 0; i < 80; i++) {
-                        const button = [...document.querySelectorAll('.home-overlay-card__actions button')]
-                            .find(button => button.textContent.trim() === 'Calibrate Overlay');
-                        if (button) { button.click(); return true; }
-                        await new Promise(resolve => setTimeout(resolve, 100));
-                    }
-                    throw Error('Home overlay calibration button is missing');
-                })()"#).await?;
                 let offset = wait_window_ready(app, crate::overlay_host::OVERLAY_OFFSET_LABEL, Duration::from_secs(20)).await?;
                 evaluate_raw(app, &offset, r#"(async () => {
                     for (let i = 0; i < 40; i++) {

@@ -1321,7 +1321,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
             disabled={overlayChanging || (!isTauri && !overlayRunning)}>
             <WorkspaceIcon name="settings" />{t("home.actions.overlaySettings")}
           </button>
-          {isTauri && !isWindows && <button type="button" onClick={() => void openOverlayCalibration()}>
+          {isTauri && !isWindows && <button type="button" data-overlay-calibration onClick={() => void openOverlayCalibration()}>
             {t("home.actions.overlayCalibration")}
           </button>}
           <button type="button" className="home-quick-btn home-overlay-guide-btn"

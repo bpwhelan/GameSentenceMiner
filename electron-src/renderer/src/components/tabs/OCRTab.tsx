@@ -2361,7 +2361,7 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
               )}
             </div>
           </header>
-          <div className="desk-sections desk-sidebar">
+          <div className="desk-sections">
             <nav
               className="desk-navigation ws-tabs"
               role="tablist"
