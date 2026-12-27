@@ -859,6 +859,20 @@ describe('App install-session integration', () => {
         expect(native).toHaveBeenCalledWith('overlay_lifecycle', { request: { action: 'openSettings' } });
     });
 
+    it('opens the desktop settings requested from outside the hub after a visit to the dictionary', async () => {
+        Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
+        vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });
+        vi.stubGlobal('__GSM_INVOKE__', vi.fn().mockResolvedValue("null"));
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="dictionary"]')!.click());
+        expect(container.querySelector('[data-request="dictionary"]')).toBeTruthy();
+        for (const [request, view] of [['settings', 'settings'], ['obs-settings', 'obs'], ['python', 'python']]) {
+            await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, request)));
+            expect(container.querySelector(`[data-request="${view}"]`)).toBeTruthy();
+        }
+    });
+
     it('honors native navigation without changing the saved shortcuts', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));

@@ -446,6 +446,21 @@ describe("SettingsTab and Find", () => {
     expect(input.closest("[hidden]")).toBeTruthy();
     await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining" }} /></I18nProvider>));
     expect(container.querySelector('[id="mining-field-audio.enabled"]')).toBe(input);
+
+    const search = container.querySelector<HTMLInputElement>("#mining-search")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "audio");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "settings" }} /></I18nProvider>));
+    await act(async () => root.render(<I18nProvider>
+      <SettingsTab active requestedView={{ view: "mining", destination: { root: "", subtab: "" } }} />
+    </I18nProvider>));
+    expect(container.querySelector<HTMLInputElement>("#mining-search")?.value).toBe("audio");
+    await act(async () => root.render(<I18nProvider>
+      <SettingsTab active requestedView={{ view: "mining", destination: { root: "key_settings", subtab: "" } }} />
+    </I18nProvider>));
+    expect(container.querySelector<HTMLInputElement>("#mining-search")?.value).toBe("");
     expect(invokeMock).not.toHaveBeenCalledWith("settings.openGSMSettings");
   });
 

@@ -444,7 +444,11 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
     if (view === "mining") {
       setMiningVisited(true);
       setCategory("mining");
-      if (destination) setMiningDestination(destination);
+      // A native "open settings" request can have two empty keys. Reopen
+      // the current editor in that case, including its search and profile.
+      if (destination && (destination.root || destination.subtab || destination.query)) {
+        setMiningDestination(destination);
+      }
     } else {
       setCategory("desktop");
       setWorkspaceView(view === "settings" ? "general" : view);

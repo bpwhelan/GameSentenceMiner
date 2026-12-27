@@ -177,9 +177,8 @@ export default function App() {
     const offNavigateToTab = window.ipcRenderer.on(
       "app.navigateToTab",
       (_event, requestedTab) => {
-        if (requestedTab === "python" || requestedTab === "obs-settings") {
-          setActiveTab("settings");
-          window.dispatchEvent(new Event(requestedTab === "python" ? "gsm-open-python-settings" : "gsm-open-obs-settings"));
+        if (requestedTab === "settings" || requestedTab === "python" || requestedTab === "obs-settings") {
+          openSettings({ view: requestedTab === "obs-settings" ? "obs" : requestedTab });
           return;
         }
         if (isAvailableTab(requestedTab, platform)) setActiveTab(requestedTab);
@@ -187,7 +186,7 @@ export default function App() {
     );
 
     return () => offNavigateToTab();
-  }, [platform]);
+  }, [openSettings, platform]);
 
   useEffect(() => {
     let disposed = false;

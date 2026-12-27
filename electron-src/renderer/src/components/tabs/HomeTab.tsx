@@ -28,7 +28,7 @@ interface HomeTabProps {
   active: boolean;
   onOpenSetup?: () => void;
   onOpenCaptureSettings?: () => void;
-  onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing") => void;
+  onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing", page?: "excluded") => void;
 }
 
 /* ------------------------------------------------------------------ */

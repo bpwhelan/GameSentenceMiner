@@ -71,11 +71,11 @@ describe("ReaderCapturePanel", () => {
     });
   }
 
-  async function renderPanel(onClose = vi.fn()) {
+  async function renderPanel(onClose = vi.fn(), onNavigateTab?: (tab: "ocr" | "textprocessing", page?: "excluded") => void) {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <ReaderCapturePanel initialScene={exampleScene} onClose={onClose} />
+          <ReaderCapturePanel initialScene={exampleScene} onClose={onClose} onNavigateTab={onNavigateTab} />
         </I18nProvider>,
       );
       await flushAsyncWork();
@@ -555,12 +555,15 @@ describe("ReaderCapturePanel", () => {
       "ocr.get-running-state": { isRunning: true, mode: "auto" },
       "textprocess.exclusions.remove": { success: true },
     });
-    await renderPanel();
+    const navigate = vi.fn();
+    await renderPanel(vi.fn(), navigate);
     await clickButton(container, "Scan once");
     await act(async () => { emitIpc("ocr-ipc-message", {
       event: "ocr_result", data: { text: "   こんばんは   ", excluded: true },
     }); });
     expect(container.textContent).toContain("Sentence excluded for this game");
+    await clickButton(container, "Excluded sentences");
+    expect(navigate).toHaveBeenCalledWith("textprocessing", "excluded");
     await clickButton(container, "Remove sentence exclusion");
     expect(invokeMock).toHaveBeenCalledWith("textprocess.exclusions.remove", { game: exampleScene.name, text: "こんばんは" });
     expect(container.textContent).toContain("Sentence exclusion removed for Example Game");

@@ -40,7 +40,7 @@ interface ReaderCapturePanelProps {
   warning?: boolean;
   nativeCapture?: boolean | null;
   onClose: () => void;
-  onNavigateTab?: (tab: NavigateTab) => void;
+  onNavigateTab?: (tab: NavigateTab, page?: "excluded") => void;
 }
 
 interface ActiveCapture {
@@ -811,8 +811,8 @@ export function ReaderCapturePanel({
                       <button type="button" disabled={!canTest} onClick={() => void removeExclusion()}>
                         {t("sentenceExclusions.unexclude")}
                       </button>
-                      {onNavigateTab && <button type="button" onClick={() => onNavigateTab("textprocessing")}>
-                        {t("app.tabs.textProcessing")}
+                      {onNavigateTab && <button type="button" onClick={() => onNavigateTab("textprocessing", "excluded")}>
+                        {t("sentenceExclusions.title")}
                       </button>}
                     </div>
                   </>
