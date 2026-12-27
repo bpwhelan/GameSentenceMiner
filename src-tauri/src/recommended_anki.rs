@@ -115,8 +115,16 @@ struct Choice {
     profile: String,
 }
 
-fn current_reader(app: &AppHandle) -> &'static str {
-    crate::dictionary_host::reader_selection(app, &crate::dictionary_host::overlay_data_path(app))
+// Read the saved selection at each consent boundary. A dictionary webview can
+// still be attached to the previous reader while the overlay is restarting.
+fn saved_reader(overlay_data: &Path) -> Result<&'static str, String> {
+    let path = crate::overlay_settings::settings_file_path(overlay_data);
+    let settings = gsm_settings::read_object(&path)?;
+    Ok(match settings["dictionaryReaderSelection"].as_str() {
+        Some("owotan") => "owotan",
+        Some("hachidori") => "hachidori",
+        _ => "yomitan",
+    })
 }
 
 pub(crate) async fn invoke(
@@ -133,7 +141,7 @@ pub(crate) async fn invoke(
             return Ok(json!({
                 "activeProfile": context.profile,
                 "presets": *PRESETS,
-                "reader": current_reader(app),
+                "reader": saved_reader(&crate::dictionary_host::overlay_data_path(app))?,
                 "initialPreset": data.initial_preset,
             }));
         }
@@ -269,8 +277,8 @@ pub(crate) async fn invoke(
     // The user may have switched readers while Anki's import screen was open.
     // Allow them to review the new choice before changing either profile.
     if choice.yomitan {
-        let reader = current_reader(app);
-        if reader == "hachidori" || choice.reader.as_deref().is_some_and(|was| was != reader) {
+        let reader = saved_reader(&crate::dictionary_host::overlay_data_path(app))?;
+        if reader == "hachidori" || choice.reader.as_deref() != Some(reader) {
             return Ok(json!({"readerChanged": reader}));
         }
     }
@@ -560,6 +568,20 @@ async fn download(preset: &Preset, directory: &Path) -> Result<PathBuf, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_saved_reader_again_after_import_and_reports_unreadable_settings() {
+        let data = tempfile::tempdir().unwrap();
+        let path = crate::overlay_settings::settings_file_path(data.path());
+        assert_eq!(saved_reader(data.path()).unwrap(), "yomitan");
+        for reader in ["owotan", "hachidori", "yomitan"] {
+            let settings = json!({"dictionaryReaderSelection": reader});
+            std::fs::write(&path, settings.to_string()).unwrap();
+            assert_eq!(saved_reader(data.path()).unwrap(), reader);
+        }
+        std::fs::write(path, "{").unwrap();
+        assert!(saved_reader(data.path()).is_err());
+    }
 
     #[test]
     fn senren_v4_reuses_legacy_fields_and_preserves_capture_preferences() {
