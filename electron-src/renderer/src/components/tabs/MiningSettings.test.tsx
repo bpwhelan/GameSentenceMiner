@@ -161,14 +161,20 @@ it('opens Anki setup next to the fields and identifies its active profile when e
     expect(setup().textContent).toBe('Set up Anki');
 });
 
-it('manages the selected profile directly from the Mining header', async () => {
+it('groups named profile actions in Profiles and games and protects the delete confirmation', async () => {
     await render();
-    const action = (label: string) => node.querySelector<HTMLButtonElement>(`header [aria-label="${label}"]`)!;
-    await act(async () => action('New profile').click());
+    expect(node.querySelector('.mining-profile-actions')).toBeNull();
+    expect(node.querySelector('header')?.textContent).not.toContain('New game profile');
+    await click('Profiles and games');
+    const action = (label: string) => [...node.querySelectorAll<HTMLButtonElement>('.mining-profile-actions button')]
+        .find(button => button.textContent === label)!;
+    await click('New profile');
     expect(node.querySelector('.mining-manage select')).toBeTruthy();
+    await click('Cancel');
     await click('New game profile');
     expect(node.querySelector('.mining-manage input[list="mining-scenes"]')).toBeTruthy();
-    await act(async () => action('Rename profile').click());
+    await click('Cancel');
+    await click('Rename profile');
     const name = node.querySelector<HTMLInputElement>('.mining-manage input')!;
     expect(name.value).toBe('Game');
     await act(async () => {
@@ -177,9 +183,12 @@ it('manages the selected profile directly from the Mining header', async () => {
     });
     await click('Rename profile');
     expect(applyCalls().at(-1)?.[1]).toEqual({ op: 'rename', view: 'mining', target: 'Game', name: 'My game' });
-    await act(async () => action('Delete profile').click());
+    await click('Profiles and games');
+    await click('Delete profile');
     expect(node.textContent).toContain('Remove settings for Game?');
+    expect(document.activeElement?.textContent).toBe('Cancel');
     await click('Cancel');
+    expect(document.activeElement).toBe(action('Delete profile'));
     expect(applyCalls()).toHaveLength(1);
     await act(async () => {
         const picker = node.querySelector<HTMLSelectElement>('#mining-target')!;
@@ -187,6 +196,7 @@ it('manages the selected profile directly from the Mining header', async () => {
         picker.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(action('Delete profile').disabled).toBe(true);
+    expect(node.textContent).toContain('This profile is the base for Game');
     expect(action('Rename profile').disabled).toBe(false);
 });
 
@@ -244,11 +254,29 @@ it('edits global credentials in a masked input', async () => {
     expect(node.textContent).not.toContain('private');
 });
 
+it('navigates categories by arrow keys without changing the target profile', async () => {
+    await render();
+    const first = node.querySelector<HTMLButtonElement>('#mining-nav-key_settings')!;
+    const picker = node.querySelector<HTMLSelectElement>('#mining-target')!;
+    const original = picker.value;
+    await act(async () => {
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(document.activeElement?.id).toBe('mining-nav-general');
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    expect(picker.value).toBe(original);
+    await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(first);
+    expect(applyCalls()).toHaveLength(0);
+});
+
 it('exposes categories directly in the settings window', async () => {
     await render();
     expect(node.querySelector('nav')?.textContent).toContain('Audio');
-    expect(node.querySelector('h1')?.textContent).toBe('Mining settings');
-    expect(node.querySelector('h2')?.textContent).toBe('Key Settings');
+    expect(node.querySelector('h1')?.textContent).toBe('Card mining');
+    expect(node.querySelector('h2')?.textContent).toBe('Basics');
     expect(node.querySelector('nav')?.textContent).not.toMatch(/Overlay|Text processing|OBS/);
     const row = document
         .getElementById('mining-field-general.single_port')!
@@ -259,7 +287,7 @@ it('exposes categories directly in the settings window', async () => {
     expect(row.textContent).not.toContain('Restart GSM');
     expect(document.getElementById('mining-field-anki.sentence.name')).toBeTruthy();
     await render({ root: 'anki', subtab: 'tags' });
-    expect(node.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Tags');
+    expect(node.querySelector('.mining-subtabs [role=tab][aria-selected=true]')?.textContent).toBe('Tags');
     expect(document.getElementById('mining-field-anki.custom_tags')).toBeTruthy();
     expect(document.getElementById('mining-field-anki.tag_tts_cards')).toBeTruthy();
     expect((document.getElementById('mining-search') as HTMLInputElement).value).toBe('');
@@ -276,7 +304,7 @@ it('follows a queued shortcut after autosaving and keeps the selected profile', 
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.value).toBe('"Game"');
     await advance();
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.value).toBe('"Game"');
-    expect(node.querySelector('h2')?.textContent).toBe('Key Settings');
+    expect(node.querySelector('h2')?.textContent).toBe('Basics');
 });
 it('flushes edits when leaving Mining and releases desktop keyboard shortcuts', async () => {
     await render();
@@ -370,7 +398,7 @@ it('autosaves valid edits while an invalid field is still being corrected', asyn
     await render(undefined, false);
     await render();
     await click('Discard');
-    await click('Key Settings');
+    await click('Basics');
     const restored = document.getElementById('mining-field-general.single_port') as HTMLInputElement;
     expect(restored.getAttribute('aria-invalid')).not.toBe('true');
     expect(restored.value).toBe('7275');
@@ -404,7 +432,7 @@ it('edits OBS connections and recording in the hub without registering a second 
     expect(node.querySelector('nav')).toBeNull();
 });
 
-it('offers AnkiConnect note types and the fields for the selected model on Key Settings', async () => {
+it('offers AnkiConnect note types and the fields for the selected model on Basics', async () => {
     await render();
     expect(document.getElementById('mining-field-anki.note_type')?.querySelector<HTMLOptionElement>('option[value="Mining"]')?.value).toBe('Mining');
     await advance(300);

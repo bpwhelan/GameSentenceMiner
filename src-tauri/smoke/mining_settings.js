@@ -18,7 +18,7 @@
     const ipc = window.ipcRenderer;
     const before = input.checked;
     input.click();
-    document.getElementById('settings-category-desktop').click();
+    document.querySelector('.desktop-nav [data-page="settings"]').click();
     await waitFor(() => pane.closest('[hidden]'));
     await ipc.invoke('settings.openGSMSettings');
     await waitFor(() => !pane.closest('[hidden]'));
@@ -44,7 +44,7 @@
         throw Error('Port help is missing');
     const portRow = port.closest('.mining-row');
     const portButton = portRow.querySelector('.mining-port-actions button');
-    const icon = pane.querySelector('.mining-sidebar button svg');
+    const icon = pane.querySelector('.mining-manage-link svg');
     if (port.offsetWidth < 64 || port.getBoundingClientRect().bottom > portButton.getBoundingClientRect().top)
         throw Error('Port shortcuts crowd the input');
     if (getComputedStyle(icon).fill !== 'none' || getComputedStyle(icon).stroke === 'none')

@@ -1082,7 +1082,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
             </section>
           </header>
           <div className="th-page-header">
-            <WorkspaceNavigation<HookWorkspaceView> horizontal prefix="texthook"
+            <WorkspaceNavigation<HookWorkspaceView> prefix="texthook"
               items={HOOK_WORKSPACE_VIEWS.map(view => ({ id: view.id, label: t(view.labelKey) }))}
               value={consoleOpen ? null : workspaceView}
               onChange={navigateWorkspace} label={t("texthook.workspace.navigation")} />

@@ -19,9 +19,6 @@
 .settings-tab > .settings-category-panel[hidden] {
   display: none;
 }
-.gsm-workspace.settings-desk {
-  grid-template-columns: minmax(0, 1fr);
-}
 .settings-desk:not(.settings-dictionary) .ws-main {
   grid-template-rows: auto auto minmax(0, 1fr);
 }

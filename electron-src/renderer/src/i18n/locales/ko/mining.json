@@ -70,7 +70,7 @@
     "discord": "Discord",
     "experimental": "실험적 기능",
     "paths": "파일 및 폴더",
-    "key_settings": "주요 설정",
+    "key_settings": "기본 설정",
     "tokenization": "토큰화",
     "session_review": "세션 검토",
     "confirmation": "확인",
@@ -577,5 +577,8 @@
   "removeSource": "‘{name}’을(를) 삭제할까요?",
   "replaceSources": "직접 추가한 소스를 포함한 전체 목록을 {names}(으)로 바꿉니다.",
   "clipboardHint": "기본적으로 WebSocket이 연결되거나 내장 텍스트 캡처가 활성화되면 GSM이 클립보드 입력을 일시 중지합니다.",
-  "inputHint": "Agent나 Textractor에는 WebSocket을 사용하세요. 대사를 복사하는 도구를 쓴다면 클립보드 입력을 켜세요."
+  "inputHint": "Agent나 Textractor에는 WebSocket을 사용하세요. 대사를 복사하는 도구를 쓴다면 클립보드 입력을 켜세요.",
+  "profile": "프로필",
+  "inputAndFiles": "입력 및 파일",
+  "profileInUse": "{games}에서 이 프로필을 기본으로 사용하고 있어 삭제할 수 없습니다."
 }

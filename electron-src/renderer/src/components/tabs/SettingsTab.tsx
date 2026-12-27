@@ -967,7 +967,7 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
             </div>}
           </header>
           {!dictionaryPage && (
-            <WorkspaceNavigation horizontal prefix="settings"
+            <WorkspaceNavigation prefix="settings"
               items={availableViews.filter(view => view.id !== "dictionary")
                 .map(view => ({ id: view.id, label: t(view.labelKey) }))}
               value={workspaceView} onChange={setWorkspaceView}

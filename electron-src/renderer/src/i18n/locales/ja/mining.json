@@ -70,7 +70,7 @@
     "discord": "Discord",
     "experimental": "実験的機能",
     "paths": "ファイル・フォルダー",
-    "key_settings": "主要設定",
+    "key_settings": "基本設定",
     "tokenization": "形態素解析",
     "session_review": "セッション復習",
     "confirmation": "確認",
@@ -577,5 +577,8 @@
   "removeSource": "「{name}」を削除しますか？",
   "replaceSources": "追加したソースを含むリスト全体を {names} に置き換えます。",
   "clipboardHint": "既定では、WebSocket の接続中や内蔵のテキスト取得機能の動作中はクリップボード入力を一時停止します。",
-  "inputHint": "Agent や Textractor では WebSocket を使います。セリフをコピーするツールではクリップボード入力をオンにしてください。"
+  "inputHint": "Agent や Textractor では WebSocket を使います。セリフをコピーするツールではクリップボード入力をオンにしてください。",
+  "profile": "プロファイル",
+  "inputAndFiles": "入力とファイル",
+  "profileInUse": "{games} がこのプロファイルをベースにしているため、削除できません。"
 }

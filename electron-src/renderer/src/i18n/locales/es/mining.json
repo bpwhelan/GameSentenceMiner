@@ -70,7 +70,7 @@
     "discord": "Discord",
     "experimental": "Experimental",
     "paths": "Archivos y carpetas",
-    "key_settings": "Ajustes clave",
+    "key_settings": "Básicos",
     "tokenization": "Tokenización",
     "session_review": "Revisión de sesión",
     "confirmation": "Confirmación",
@@ -577,5 +577,8 @@
   "removeSource": "¿Quitar «{name}»?",
   "replaceSources": "Se sustituirá toda la lista, incluidas las fuentes personalizadas, por {names}.",
   "clipboardHint": "De forma predeterminada, GSM pausa la lectura del portapapeles cuando se conecta un WebSocket o se activa la captura de texto integrada.",
-  "inputHint": "Usa WebSocket para herramientas como Agent o Textractor. Si tu herramienta copia el diálogo, activa la entrada del portapapeles."
+  "inputHint": "Usa WebSocket para herramientas como Agent o Textractor. Si tu herramienta copia el diálogo, activa la entrada del portapapeles.",
+  "profile": "Perfil",
+  "inputAndFiles": "Entrada y archivos",
+  "profileInUse": "Este perfil no se puede eliminar porque sirve de base para {games}."
 }

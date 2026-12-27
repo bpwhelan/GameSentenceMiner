@@ -48,7 +48,7 @@ export function WorkspaceIcon({ name }: { name: string }) {
 export interface WorkspaceNavigationItem<T extends string> {
   id: T;
   label: string;
-  icon?: string;
+  dirty?: boolean;
 }
 
 export function WorkspaceNavigation<T extends string>({
@@ -57,19 +57,19 @@ export function WorkspaceNavigation<T extends string>({
   value,
   onChange,
   label,
-  horizontal = false,
+  panelId,
 }: {
   prefix: string;
   items: readonly WorkspaceNavigationItem<T>[];
   value: T | null;
   onChange: (value: T) => void;
   label: string;
-  horizontal?: boolean;
+  panelId?: string;
 }) {
   const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = index;
-    if (event.key === "ArrowDown" || (horizontal && event.key === "ArrowRight")) next = (index + 1) % items.length;
-    else if (event.key === "ArrowUp" || (horizontal && event.key === "ArrowLeft")) next = (index - 1 + items.length) % items.length;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % items.length;
+    else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index - 1 + items.length) % items.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = items.length - 1;
     else return;
@@ -79,9 +79,9 @@ export function WorkspaceNavigation<T extends string>({
   };
   return (
     <nav
-      className={horizontal ? "ws-tabs" : "ws-navigation"}
+      className="ws-tabs"
       role="tablist"
-      aria-orientation={horizontal ? "horizontal" : "vertical"}
+      aria-orientation="horizontal"
       aria-label={label}
     >
       {items.map((item, index) => (
@@ -91,13 +91,13 @@ export function WorkspaceNavigation<T extends string>({
           role="tab"
           id={prefix + "-nav-" + item.id}
           aria-selected={value === item.id}
-          aria-controls={prefix + "-view-" + item.id}
+          aria-controls={panelId ?? prefix + "-view-" + item.id}
           tabIndex={value === item.id || (value === null && index === 0) ? 0 : -1}
           onClick={() => onChange(item.id)}
           onKeyDown={(event) => navigate(event, index)}
         >
-          {!horizontal && <WorkspaceIcon name={item.icon ?? item.id} />}
           <span>{item.label}</span>
+          {item.dirty && <span className="ws-tab-dirty" aria-hidden="true" />}
         </button>
       ))}
     </nav>

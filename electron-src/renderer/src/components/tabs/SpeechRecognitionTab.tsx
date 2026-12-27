@@ -346,7 +346,7 @@ export function SpeechRecognitionTab({ active, onChooseGame }: { active: boolean
             </div>
           </header>
           <div className="ws-section-bar">
-            <WorkspaceNavigation horizontal
+            <WorkspaceNavigation
               prefix="speech"
               items={SPEECH_VIEWS.map((view) => ({ id: view.id, label: t(view.labelKey) }))}
               value={workspaceView}

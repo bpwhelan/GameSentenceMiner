@@ -70,7 +70,7 @@
     "discord": "Discord",
     "experimental": "实验性",
     "paths": "文件与文件夹",
-    "key_settings": "关键设置",
+    "key_settings": "基础",
     "tokenization": "分词",
     "session_review": "会话回顾",
     "confirmation": "确认",
@@ -577,5 +577,8 @@
   "removeSource": "移除“{name}”？",
   "replaceSources": "将用 {names} 替换整个来源列表，包括自定义来源。",
   "clipboardHint": "默认情况下，连接 WebSocket 或启用内置文本捕获时，GSM 会暂停读取剪贴板。",
-  "inputHint": "Agent、Textractor 等工具使用 WebSocket。如果工具会复制对话，请开启剪贴板输入。"
+  "inputHint": "Agent、Textractor 等工具使用 WebSocket。如果工具会复制对话，请开启剪贴板输入。",
+  "profile": "配置",
+  "inputAndFiles": "输入与文件",
+  "profileInUse": "{games} 正在使用此配置作为基础配置，因此无法删除。"
 }

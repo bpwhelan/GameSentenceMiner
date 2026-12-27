@@ -70,7 +70,7 @@
     "discord": "Discord",
     "experimental": "Experimental",
     "paths": "Files and folders",
-    "key_settings": "Key Settings",
+    "key_settings": "Basics",
     "tokenization": "Tokenization",
     "session_review": "Session review",
     "confirmation": "Confirmation",
@@ -577,5 +577,8 @@
   "removeSource": "Remove “{name}”?",
   "replaceSources": "This replaces your entire source list, including custom entries, with {names}.",
   "clipboardHint": "By default, GSM pauses clipboard input when a WebSocket connects or built-in text capture is active.",
-  "inputHint": "Use WebSocket for tools like Agent or Textractor. Turn on clipboard input if your tool copies dialogue."
+  "inputHint": "Use WebSocket for tools like Agent or Textractor. Turn on clipboard input if your tool copies dialogue.",
+  "profile": "Profile",
+  "inputAndFiles": "Input & files",
+  "profileInUse": "This profile is the base for {games} and can’t be deleted."
 }

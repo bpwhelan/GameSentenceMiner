@@ -1,4 +1,4 @@
-/* Mining and OBS editors in the desktop Settings tab */
+/* Card mining and the embedded capture editor */
 
 .gsm-workspace.mining-editor {
     display: grid;
@@ -42,36 +42,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 7px 12px;
-    border-bottom: 1px solid var(--gsm-border-subtle);
-    background: var(--gsm-surface-1);
-}
-
-.mining-brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex: 0 0 auto;
-}
-
-.mining-brand-badge {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
-    background: var(--gsm-accent-soft);
-    border: 1px solid var(--gsm-accent-border);
-    color: var(--gsm-accent-text);
+    gap: 10px 16px;
+    padding: 14px 20px 10px;
 }
 
 .mining-editor .mining-window-head h1 {
     margin: 0;
-    font-size: 15px;
-    font-weight: 650;
-    letter-spacing: -0.02em;
-    white-space: nowrap;
 }
 
 .mining-search-box {
@@ -79,7 +55,7 @@
     display: flex;
     align-items: center;
     flex: 1 1 200px;
-    max-width: 380px;
+    max-width: 320px;
     min-width: 110px;
 }
 
@@ -134,7 +110,7 @@
 }
 
 .mining-editor .mining-scope-picker select {
-    width: 160px;
+    width: clamp(120px, 14vw, 190px);
     max-width: 100%;
     min-height: 32px;
     padding: 4px 10px;
@@ -143,11 +119,19 @@
     font-weight: 500;
 }
 
-.mining-scope-picker .mining-icon-btn {
-    display: inline-grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
+.mining-editor .mining-manage-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+.mining-editor .mining-manage-link[aria-pressed="true"] {
+    color: var(--gsm-accent-text);
+    background: var(--gsm-accent-soft);
+    border-color: var(--gsm-accent-border);
 }
 
 .mining-activation-notice {
@@ -190,87 +174,16 @@
     border-color: var(--gsm-accent);
 }
 
-/* --- Main Two-Pane Shell --- */
-
 .mining-body {
     display: grid;
-    grid-template-columns: 176px minmax(0, 1fr);
+    min-width: 0;
     min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
 }
 
-.mining-sidebar {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 8px;
-    background: var(--gsm-surface-1);
-    border-right: 1px solid var(--gsm-border-subtle);
-}
-
-.mining-sidebar nav {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.mining-editor .mining-sidebar button {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 8px;
-    width: 100%;
-    min-height: 30px;
-    padding: 5px 8px;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--gsm-text-secondary);
-    font-size: 12px;
-    font-weight: 500;
-    text-align: start;
-}
-
-.mining-editor .mining-sidebar button svg {
-    flex-shrink: 0;
-}
-
-.mining-editor .mining-sidebar button:hover:not(:disabled) {
-    background: var(--gsm-surface-2);
-    border-color: transparent;
-    color: var(--gsm-text-primary);
-}
-
-.mining-editor .mining-sidebar button[aria-current='page'] {
-    background: var(--gsm-accent-soft);
-    border-color: var(--gsm-accent-border);
-    color: var(--gsm-accent-text);
-    font-weight: 600;
-}
-
-.mining-editor .mining-sidebar button[aria-current='page'] svg {
-    color: var(--gsm-accent-text);
-}
-
-.mining-nav-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-.mining-dirty-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    margin-inline-start: auto;
-    background: var(--gsm-warning);
-    flex-shrink: 0;
-}
-
-.mining-sidebar-foot {
-    margin-top: auto;
-    padding-top: 10px;
-    border-top: 1px solid var(--gsm-border-subtle);
+.mining-page:focus-visible {
+    outline: 2px solid var(--gsm-accent);
+    outline-offset: -3px;
 }
 
 /* --- Page Canvas & Header --- */
@@ -280,11 +193,7 @@
     min-width: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 12px 16px 18px;
-}
-
-.mining-page.is-key-settings {
-    padding: 10px 14px;
+    padding: 14px 20px 18px;
 }
 
 .mining-page > :not(.mining-key-section) {
@@ -342,34 +251,30 @@
 .mining-subtabs {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 5px;
     margin: 0 0 12px;
-    padding-bottom: 1px;
-    border-bottom: 1px solid var(--gsm-border-subtle);
 }
 
 .mining-editor .mining-subtabs button {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 6px 6px 0 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
     min-height: 28px;
     padding: 4px 10px;
-    margin-bottom: -1px;
     background: transparent;
-    color: var(--gsm-text-muted);
+    color: var(--gsm-text-secondary);
     font-size: 12px;
     font-weight: 500;
 }
 
 .mining-editor .mining-subtabs button:hover:not(:disabled) {
     color: var(--gsm-text-primary);
-    background: var(--gsm-surface-1);
+    background: var(--gsm-surface-hover);
 }
 
 .mining-editor .mining-subtabs button[aria-selected='true'] {
-    border-bottom-color: var(--gsm-accent);
+    background: var(--gsm-accent-soft);
+    border-color: var(--gsm-accent-border);
     color: var(--gsm-accent-text);
-    font-weight: 600;
 }
 
 /* --- Settings Cards --- */
@@ -1389,6 +1294,8 @@
     background: var(--gsm-surface-0);
 }
 
+.mining-manage > strong { grid-column: 1 / -1; }
+
 .mining-manage label {
     display: flex;
     flex-direction: column;
@@ -1692,9 +1599,12 @@ dialog.mining-modal-backdrop::backdrop {
 /* --- Responsive Breakpoints --- */
 
 @media (max-width: 900px) {
-    .mining-body {
-        grid-template-columns: 170px minmax(0, 1fr);
+    .mining-window-head {
+        padding: 10px 14px 7px;
+        gap: 6px 12px;
     }
+    .mining-page { padding: 12px 14px 16px; }
+    .mining-search-box { margin-inline-start: auto; }
     .mining-gamepad-grid,
     .mining-mode-cards {
         grid-template-columns: 1fr;
@@ -1711,9 +1621,6 @@ dialog.mining-modal-backdrop::backdrop {
     .mining-scope-picker > label {
         position: absolute;
         clip-path: inset(50%);
-    }
-    .mining-body {
-        grid-template-columns: 132px minmax(0, 1fr);
     }
     .mining-page {
         padding: 12px;

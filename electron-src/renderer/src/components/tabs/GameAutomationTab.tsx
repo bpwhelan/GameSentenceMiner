@@ -784,11 +784,11 @@ export function GameAutomationTab({ active, onChooseGame, onOpenTextHook }: Game
             )}
           </header>
           <div className="ws-section-bar">
-            <WorkspaceNavigation horizontal
+            <WorkspaceNavigation
               prefix="automation"
               items={[
-                { id: "scene", label: t("launcher.workspace.sceneTitle"), icon: "play" },
-                { id: "shared", label: t("launcher.workspace.sharedTitle"), icon: "advanced" },
+                { id: "scene", label: t("launcher.workspace.sceneTitle") },
+                { id: "shared", label: t("launcher.workspace.sharedTitle") },
               ]}
               value={workspaceView}
               onChange={setWorkspaceView}
