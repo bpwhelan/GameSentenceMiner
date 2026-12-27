@@ -1,3 +1,4 @@
+import { getOcrRunningState, type OcrRunningState } from "../../lib/ocrRunningState";
 import { useActiveScene } from "../../lib/useActiveScene";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { OCR_HOTKEY_ACTIONS, QuickCaptureButtons, quickCaptureBindings } from "./OCRQuickCapture";
@@ -183,12 +184,6 @@ interface OcrUiConfig {
 interface OcrSceneAreaConfig extends CaptureMapConfig {
   scene?: string;
   window?: string;
-}
-
-interface OcrRunningState {
-  isRunning: boolean;
-  source?: string;
-  mode?: "auto" | "manual" | null;
 }
 
 interface OcrStatusPayload {
@@ -1706,14 +1701,9 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
 
   const refreshRunningState = useCallback(async () => {
     try {
-      const nextState = await invokeIpc<OcrRunningState>("ocr.get-running-state");
-      const normalizedState: OcrRunningState = {
-        isRunning: Boolean(nextState?.isRunning),
-        source: nextState?.source,
-        mode: nextState?.mode ?? null
-      };
+      const nextState = await getOcrRunningState();
       setRunningState((current) =>
-        ocrRunningStatesEqual(current, normalizedState) ? current : normalizedState
+        ocrRunningStatesEqual(current, nextState) ? current : nextState
       );
 
       if (!nextState?.isRunning) {
@@ -2242,7 +2232,7 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
 
   const stopOcr = useCallback(async () => {
     try {
-      const state = await invokeIpc<OcrRunningState>("ocr.get-running-state");
+      const state = await getOcrRunningState();
       if (state?.isRunning) {
         sendIpc("ocr.kill-ocr");
       }

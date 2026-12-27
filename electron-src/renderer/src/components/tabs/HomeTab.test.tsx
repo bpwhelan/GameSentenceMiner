@@ -1479,7 +1479,7 @@ describe("HomeTab", () => {
     });
   });
 
-  it.each([false, true])("opens the wizard for the active scene with native capture %s", async (native) => {
+  it.each([false, true])("opens live capture beside the selected game with native capture %s", async (native) => {
     const scene = { id: "scene-1", name: "Example Game" };
     const crop = { x: 40, y: 0, width: 600, height: 480, reference_width: 640, reference_height: 480 };
     const suggestedCrop = { ...crop, x: 20 };
@@ -1544,8 +1544,8 @@ describe("HomeTab", () => {
       await flushAsyncWork();
     });
 
-    const wizard = container.querySelector<HTMLElement>(".capture-wizard-overlay")!;
-    expect(wizard.textContent).toContain("Text Capture Wizard");
+    const wizard = container.querySelector<HTMLElement>("#reader-capture")!;
+    expect(wizard.textContent).toContain("Text capture");
     expect(wizard.textContent?.includes("Switch to Game Capture")).toBe(!native);
     if (!native) {
       expect(invokeMock).not.toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
@@ -1583,7 +1583,7 @@ describe("HomeTab", () => {
     } finally { now.mockRestore(); }
   });
 
-  it("exposes active game actions and Capture Wizard directly without opening the game library, and dismisses the library on Escape", async () => {
+  it("exposes active game actions and text capture directly without opening the game library, and dismisses the library on Escape", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     const scenes = [{ id: "active-1", name: "Active Game" }, { id: "other-2", name: "Other Game" }];
     invokeMock.mockImplementation(async (channel: string) => {
@@ -1627,7 +1627,7 @@ describe("HomeTab", () => {
     const wizardShortcut = container.querySelector<HTMLButtonElement>(".home-session-action-btn")!;
     expect(wizardShortcut.textContent).toContain("Text capture");
     await act(async () => { wizardShortcut.click(); await flushAsyncWork(); });
-    expect(container.querySelector(".capture-wizard-overlay")?.textContent).toContain("Text Capture Wizard");
+    expect(container.querySelector("#reader-capture")?.textContent).toContain("Text capture");
   });
 
   it("hides the clipboard status pill when clipboard monitoring is disabled in settings and shows it when enabled or paused", async () => {

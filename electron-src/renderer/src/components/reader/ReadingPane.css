@@ -758,6 +758,7 @@
   .reading-text-block { padding-block: 6px; }
 }
 @container dialogue (max-width: 450px) {
+  .reading-scan-modifier span { display: none; }
   .reading-line-body { flex-direction: column; gap: 0; }
   .reading-text-block { align-self: stretch; flex-basis: auto; }
   .reading-line-controls { min-height: 24px; padding-bottom: 3px; }

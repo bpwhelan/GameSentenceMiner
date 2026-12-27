@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n";
-import { TextCaptureWizard } from "./TextCaptureWizard";
+import { ReaderCapturePanel } from "./ReaderCapturePanel";
 
 const invokeMock = vi.fn();
 const sendMock = vi.fn();
@@ -59,15 +59,15 @@ function mockSceneContext(responses: Record<string, unknown> = {}) {
   });
 }
 
-describe("TextCaptureWizard", () => {
+describe("ReaderCapturePanel", () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  async function renderWizard(onClose = vi.fn()) {
+  async function renderPanel(onClose = vi.fn()) {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard initialScene={exampleScene} onClose={onClose} />
+          <ReaderCapturePanel initialScene={exampleScene} onClose={onClose} />
         </I18nProvider>,
       );
       await flushAsyncWork();
@@ -139,7 +139,7 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard
+          <ReaderCapturePanel
             initialScene={scene}
             onClose={() => {}}
           />
@@ -164,20 +164,17 @@ describe("TextCaptureWizard", () => {
     });
   });
 
-  it("lets users go straight to OCR, then back to the preview without starting hook discovery", async () => {
+  it("opens on the screen preview with controls ready and without starting hook discovery", async () => {
     mockSceneContext();
-    await renderWizard();
-    await clickButton(container, "Read screen (OCR)");
-    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("OCR");
+    await renderPanel();
+    expect(container.querySelector("[data-capture-method][aria-pressed=true]")?.textContent).toContain("OCR");
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.getStatus");
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.listHooks");
-    expect(document.activeElement).toBe(container.querySelector(".capture-wizard-body"));
-    await clickButton(container, "Use OCR and finalize");
-    await clickButton(container, "Back");
-    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("OCR");
-    await clickButton(container, "Back");
-    expect(container.querySelector("[aria-current=step]")?.textContent).toContain("Capture");
-    expect(container.querySelector(".capture-wizard-footer")?.textContent).not.toContain("Back");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.listAgentScripts", expect.anything());
+    expect(document.activeElement).toBe(container.querySelector("aside#reader-capture"));
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(findButton(container, "Scan once").disabled).toBe(false);
+    expect(findButton(container, "Save for this game").disabled).toBe(false);
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
@@ -189,12 +186,11 @@ describe("TextCaptureWizard", () => {
           textHookMode: "agent", agentScriptPath: "saved.js", ocrMode: "none", launchDelaySeconds: 7,
         },
       });
-      await renderWizard();
-      expect(container.querySelectorAll(".capture-wizard-crumb")).toHaveLength(3);
+      await renderPanel();
+      expect(container.querySelectorAll("[data-capture-method]")).toHaveLength(0);
       expect(container.textContent).not.toMatch(/Texthook|text hook|Executable/i);
-      await clickButton(container, "Read screen (OCR)");
-      await clickButton(container, "Use OCR and finalize");
-      await clickButton(container, "Save and close");
+      expect(findButton(container, "Scan once").disabled).toBe(false);
+      await clickButton(container, "Save for this game");
       expect(invokeMock.mock.calls.some(([name]) => String(name).startsWith("texthook."))).toBe(false);
       expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
         textHookMode: "agent", agentScriptPath: "saved.js", launchDelaySeconds: 7,
@@ -204,67 +200,32 @@ describe("TextCaptureWizard", () => {
     }
   });
 
-  it("closes on the native Escape event without saving capture changes", async () => {
+  it("only handles Escape within the capture panel and leaves the reader usable", async () => {
     mockSceneContext();
-    const onClose = await renderWizard();
-    const dialog = container.querySelector<HTMLDialogElement>("dialog.capture-wizard-overlay")!;
-    expect(dialog.open).toBe(true);
-    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    const onClose = await renderPanel();
+    const panel = container.querySelector("aside#reader-capture")!;
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(onClose).toHaveBeenCalledOnce();
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
-  it("guides users through four steps and saves from the final footer", async () => {
-    const scene = { id: "scene-1", name: "Example Game" };
-    const onClose = vi.fn();
-    invokeMock.mockImplementation(async (channel: string) => {
-      if (channel === "settings.saveSceneLaunchProfile") return { success: true };
-      return null;
-    });
-
-    await act(async () => {
-      root.render(
-        <I18nProvider>
-          <TextCaptureWizard
-            initialScene={scene}
-            onClose={onClose}
-          />
-        </I18nProvider>,
-      );
-      await flushAsyncWork();
-    });
-
-    const crumbs = Array.from(container.querySelectorAll(".capture-wizard-crumb"));
-    expect(crumbs).toHaveLength(4);
-    expect(crumbs.map((button) => button.textContent?.replace(/^\d\s*/, "").trim())).toEqual([
-      "Capture", "Texthook", "OCR", "Finalize",
-    ]);
-    expect(findButton(container, "Try a text hook")).toBeInstanceOf(HTMLButtonElement);
-
-    await clickButton(container, "Try a text hook");
-    expect(findButton(container, "Continue to OCR")).toBeInstanceOf(HTMLButtonElement);
-    await clickButton(container, "Continue to OCR");
-    expect(findButton(container, "Use OCR and finalize")).toBeInstanceOf(HTMLButtonElement);
-
-    const reviewStep = crumbs.find(
-      (button) => button.textContent?.includes("Finalize"),
-    );
-    expect(reviewStep).toBeInstanceOf(HTMLButtonElement);
-
-    await act(async () => {
-      (reviewStep as HTMLButtonElement).click();
-    });
-
-    const footerButtons = Array.from(container.querySelectorAll(".capture-wizard-footer-actions button"));
-    expect(footerButtons.map((button) => button.textContent)).toEqual(["Back", "Save and close"]);
-
-    await act(async () => {
-      (footerButtons[1] as HTMLButtonElement).click();
-      await flushAsyncWork();
-    });
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ scene }));
+  it("lets readers switch capture methods freely and save from any method", async () => {
+    mockSceneContext();
+    const onClose = await renderPanel();
+    const methods = Array.from(container.querySelectorAll("[data-capture-method]"));
+    expect(methods.map(button => button.textContent)).toEqual(["Read screen (OCR)", "Texthook", "Agent"]);
+    await clickButton(container, "Texthook");
+    expect(findButton(container, "Start hook engine").disabled).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.listAgentScripts", expect.anything());
+    await clickButton(container, "Agent");
+    expect(findButton(container, "Search scripts").disabled).toBe(false);
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    await clickButton(container, "Save for this game");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ scene: exampleScene }));
   });
 
   it("opens manual Agent script search and selects a script from the dialog", async () => {
@@ -301,7 +262,7 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard
+          <ReaderCapturePanel
             initialScene={scene}
             onClose={() => {}}
           />
@@ -310,15 +271,7 @@ describe("TextCaptureWizard", () => {
       await flushAsyncWork();
     });
 
-    const agentStep = Array.from(container.querySelectorAll(".capture-wizard-crumb")).find(
-      (button) => button.textContent?.includes("Texthook"),
-    );
-    expect(agentStep).toBeInstanceOf(HTMLButtonElement);
-
-    await act(async () => {
-      (agentStep as HTMLButtonElement).click();
-      await flushAsyncWork();
-    });
+    await clickButton(container, "Agent");
 
     const searchButton = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "Search scripts",
@@ -361,7 +314,7 @@ describe("TextCaptureWizard", () => {
     expect(container.querySelector(".agent-script-search-dialog")).toBeNull();
     expect(container.textContent).toContain("Nier Replicant");
     await clickButton(container, "Use this script");
-    expect(findButton(container, "Keep text hook and finalize")).toBeInstanceOf(HTMLButtonElement);
+    expect(container.querySelector(".capture-startup-hook")).not.toBeNull();
   });
 
   it("saves Agent as an integrated text-hook profile without enabling the external launcher", async () => {
@@ -389,15 +342,14 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard initialScene={scene} onClose={() => {}} />
+          <ReaderCapturePanel initialScene={scene} onClose={() => {}} />
         </I18nProvider>,
       );
       await flushAsyncWork();
     });
-    await clickButton(container, "Texthook");
+    await clickButton(container, "Agent");
     await clickButton(container, "Use this script");
-    await clickButton(container, "Keep text hook and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
       scene,
@@ -461,15 +413,14 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard initialScene={scene} onClose={() => {}} />
+          <ReaderCapturePanel initialScene={scene} onClose={() => {}} />
         </I18nProvider>,
       );
       await flushAsyncWork();
     });
     await clickButton(container, "Texthook");
     await clickButton(container, "Use selected hook");
-    await clickButton(container, "Skip OCR and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
       exeName: "ExampleGame.exe",
@@ -511,12 +462,12 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard initialScene={scene} onClose={() => {}} />
+          <ReaderCapturePanel initialScene={scene} onClose={() => {}} />
         </I18nProvider>,
       );
       await flushAsyncWork();
     });
-    await clickButton(container, "OCR");
+    await clickButton(container, "Read screen (OCR)");
     await clickButton(container, "Select OCR area");
 
     expect(container.querySelector("dialog .ocr-selector")).not.toBeNull();
@@ -546,25 +497,90 @@ describe("TextCaptureWizard", () => {
     expect(container.textContent).not.toContain("Smaller areas avoid menus");
   });
 
-  it("only opens live OCR controls on request after a successful save", async () => {
-    const onNavigateTab = vi.fn();
-    const onClose = vi.fn();
-    mockSceneContext({ "settings.saveSceneLaunchProfile": { success: false } });
-    await act(async () => {
-      root.render(<I18nProvider>
-        <TextCaptureWizard initialScene={exampleScene} onClose={onClose} onNavigateTab={onNavigateTab} />
-      </I18nProvider>);
-    });
-    await clickButton(container, "Read screen (OCR)");
-    await clickButton(container, "Use OCR and finalize");
-    await clickButton(container, "Save and open OCR");
-    expect(onNavigateTab).not.toHaveBeenCalled();
+  it("starts, resumes and stops live OCR without writing startup preferences or leaving the reader", async () => {
+    const state = { isRunning: false, mode: "none" };
+    mockSceneContext({ "ocr.get-running-state": state });
+    const onClose = await renderPanel();
+    await clickButton(container, "Start Auto OCR");
+    expect(sendMock).toHaveBeenCalledWith("ocr.start-ocr");
+    state.isRunning = true;
+    state.mode = "auto";
+    await act(async () => { emitIpc("ocr-ipc-started"); });
+    await clickButton(container, "Pause OCR");
+    expect(sendMock).toHaveBeenCalledWith("ocr.toggle-pause");
+    await act(async () => { emitIpc("ocr-ipc-paused"); });
+    expect(findButton(container, "Scan once").disabled).toBe(true);
+    await clickButton(container, "Resume OCR");
+    expect(sendMock).toHaveBeenCalledWith("ocr.toggle-pause");
+    await act(async () => { emitIpc("ocr-ipc-unpaused"); });
+    await clickButton(container, "Stop OCR");
+    expect(sendMock).toHaveBeenCalledWith("ocr.kill-ocr");
+    await act(async () => { emitIpc("ocr-ipc-stopped"); });
+    expect(findButton(container, "Start Auto OCR").disabled).toBe(false);
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("none");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("reuses the existing manual engine, displays one sample and allows retry on error", async () => {
+    mockSceneContext({ "ocr.get-running-state": { isRunning: true, mode: "ss-only" } });
+    await renderPanel();
+    await clickButton(container, "Scan once");
+    expect(sendMock).not.toHaveBeenCalledWith("ocr.start-ocr-ss-only");
+    expect(sendMock).toHaveBeenCalledWith("ocr.manual-ocr");
+    await act(async () => { emitIpc("ocr-ipc-error"); });
+    expect(container.textContent).toContain("OCR didn’t respond");
+    await clickButton(container, "Scan once");
+    await act(async () => {
+      emitIpc("ocr-ipc-message", { event: "ocr_result", data: { sentence: "First result" } });
+      emitIpc("ocr-ipc-message", { event: "ocr_result", data: { text: "Another result" } });
+    });
+    expect(container.querySelector(".capture-wizard-ocr-sample")?.textContent).toBe("First result");
+    await clickButton(container, "Start Auto OCR");
+    expect(sendMock).toHaveBeenCalledWith("ocr.start-ocr");
+  });
+
+  it("explains an excluded scan and lets the user restore this game’s exact sentence in place", async () => {
+    mockSceneContext({
+      "ocr.get-running-state": { isRunning: true, mode: "auto" },
+      "textprocess.exclusions.remove": { success: true },
+    });
+    await renderPanel();
+    await clickButton(container, "Scan once");
+    await act(async () => { emitIpc("ocr-ipc-message", {
+      event: "ocr_result", data: { text: "   こんばんは   ", excluded: true },
+    }); });
+    expect(container.textContent).toContain("Sentence excluded for this game");
+    await clickButton(container, "Remove sentence exclusion");
+    expect(invokeMock).toHaveBeenCalledWith("textprocess.exclusions.remove", { game: exampleScene.name, text: "こんばんは" });
+    expect(container.textContent).toContain("Sentence exclusion removed for Example Game");
+  });
+
+  it.each(["Scan once", "Start Auto OCR", "Start hook engine", "Save for this game"])("blocks %s if the target changed", async (command) => {
     mockSceneContext();
-    await clickButton(container, "Save and open OCR");
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(onNavigateTab).toHaveBeenCalledWith("ocr");
-    expect(sendMock).not.toHaveBeenCalledWith("ocr.start-ocr");
+    const onClose = await renderPanel();
+    if (command === "Start hook engine") await clickButton(container, "Texthook");
+    mockSceneContext({ "obs.getActiveScene": { id: "other", name: "Other game" } });
+    await clickButton(container, command);
+    expect(container.textContent).toContain("The active game changed");
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("allows a live OCR test when saved settings are unavailable without overwriting the profile", async () => {
+    mockSceneContext();
+    const defaults = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "texthook.getActiveCapture") throw new Error("unavailable");
+      return defaults(channel);
+    });
+    await renderPanel();
+    expect(findButton(container, "Save for this game").disabled).toBe(true);
+    await clickButton(container, "Scan once");
+    expect(sendMock).toHaveBeenCalledWith("ocr.start-ocr-ss-only");
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
   it("saves the selected automatic OCR startup mode for the game", async () => {
@@ -586,24 +602,18 @@ describe("TextCaptureWizard", () => {
     await act(async () => {
       root.render(
         <I18nProvider>
-          <TextCaptureWizard initialScene={scene} onClose={() => {}} />
+          <ReaderCapturePanel initialScene={scene} onClose={() => {}} />
         </I18nProvider>,
       );
       await flushAsyncWork();
     });
-    await clickButton(container, "OCR");
-
-    const autoOcr = container.querySelector<HTMLInputElement>(
-      'input[name="capture-wizard-ocr-automation"][value="auto"]',
-    );
-    expect(autoOcr).toBeInstanceOf(HTMLInputElement);
+    const mode = container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")!;
+    expect(mode.value).toBe("none");
     await act(async () => {
-      autoOcr!.click();
-      await flushAsyncWork();
+      mode.value = "auto";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
     });
-
-    await clickButton(container, "Use OCR and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
       scene,
@@ -615,7 +625,7 @@ describe("TextCaptureWizard", () => {
     });
   });
 
-  it("offers only a strong Agent recommendation inside the Texthook step", async () => {
+  it("offers only a strong Agent recommendation inside the Agent panel", async () => {
     const recommendedPath = "C:\\Agent\\data\\scripts\\PC_Steam_Example_Game.js";
     const unrelatedPath = "C:\\Agent\\data\\scripts\\PC_Steam_Unrelated_Adventure.js";
     mockSceneContext({
@@ -630,12 +640,14 @@ describe("TextCaptureWizard", () => {
       },
       "settings.listAgentScripts": { scripts: [recommendedPath, unrelatedPath] },
     });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
 
     expect(container.textContent).toContain("Luna");
     expect(container.textContent).toContain("Textractor");
     expect(container.textContent).toMatch(/visual novels/i);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.listAgentScripts", expect.anything());
+    await clickButton(container, "Agent");
     expect(container.textContent).toContain("Example Game");
     expect(container.textContent).not.toContain("Unrelated Adventure");
     expect(findButton(container, "Use this script")).toBeInstanceOf(HTMLButtonElement);
@@ -652,8 +664,8 @@ describe("TextCaptureWizard", () => {
       },
       "settings.listAgentScripts": { scripts: [unrelatedPath] },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
 
     expect(container.textContent).not.toContain("Unrelated Adventure");
     expect(Array.from(container.querySelectorAll("button")).some(
@@ -675,8 +687,8 @@ describe("TextCaptureWizard", () => {
       },
       "settings.listAgentScripts": { scripts: [unrelatedPath, matchingPath] },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
     await clickButton(container, "Search scripts");
 
     expect(container.querySelector<HTMLInputElement>(".agent-script-search-dialog input[type='search']")?.value).toBe("");
@@ -686,7 +698,7 @@ describe("TextCaptureWizard", () => {
     expect(options[1].textContent).toContain("9-nine");
   });
 
-  it("surfaces engine start errors and lets users retry and stop in the wizard", async () => {
+  it("surfaces engine start errors and lets users retry and stop in the reader", async () => {
     let running = false;
     let startCount = 0;
     invokeMock.mockImplementation(async (channel: string) => {
@@ -712,7 +724,7 @@ describe("TextCaptureWizard", () => {
       }
       return null;
     });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
     await clickButton(container, "Start hook engine");
     expect(container.textContent).toMatch(/Game process could not be opened|Failed to start/i);
@@ -727,19 +739,18 @@ describe("TextCaptureWizard", () => {
     expect(findButton(container, "Start hook engine").disabled).toBe(false);
   });
 
-  it("keeps the wizard open when saving fails and closes after a successful retry", async () => {
+  it("keeps the panel open when saving fails and closes after a successful retry", async () => {
     const onClose = vi.fn();
     mockSceneContext({ "settings.saveSceneLaunchProfile": { success: false, error: "Save unavailable" } });
-    await renderWizard(onClose);
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await renderPanel(onClose);
+    await clickButton(container, "Save for this game");
 
     expect(onClose).not.toHaveBeenCalled();
     expect(container.textContent).toMatch(/Failed to save setup|Save unavailable/);
-    expect(findButton(container, "Save and close").disabled).toBe(false);
+    expect(findButton(container, "Save for this game").disabled).toBe(false);
 
     mockSceneContext();
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -765,19 +776,18 @@ describe("TextCaptureWizard", () => {
       },
       "settings.listAgentScripts": { scripts: ["C:\\Agent\\data\\scripts\\PC_Steam_Example_Game.js"] },
     });
-    await renderWizard();
+    await renderPanel();
     expect(invokeMock).toHaveBeenCalledWith("texthook.getProfile", {
       exeName: "ExampleGame.exe", sceneId: exampleScene.id,
     });
     expect(invokeMock).toHaveBeenCalledWith("settings.getSceneLaunchProfile", exampleScene);
 
-    await clickButton(container, "Texthook");
+    await clickButton(container, "Agent");
     expect(container.textContent).toContain("Saved Adventure");
-    await clickButton(container, "OCR");
-    expect(container.querySelector<HTMLInputElement>('input[name="capture-wizard-ocr-automation"][value="manual"]')?.checked).toBe(true);
-    await clickButton(container, "Keep text hook and finalize");
-    expect(container.querySelector(".capture-wizard-summary")?.textContent).toContain("Agent script");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Read screen (OCR)");
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("manual");
+    expect(container.querySelector(".capture-startup-hook")?.textContent).toContain("Agent script");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHookProfile));
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({
@@ -799,11 +809,10 @@ describe("TextCaptureWizard", () => {
       agentScriptPath: null,
     };
     mockSceneContext({ "texthook.getProfile": savedHookProfile });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
-    await clickButton(container, "OCR");
-    await clickButton(container, "Keep text hook and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Read screen (OCR)");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHookProfile));
   });
@@ -822,15 +831,15 @@ describe("TextCaptureWizard", () => {
       agentScriptPath: null,
     };
     mockSceneContext({ "texthook.getProfile": savedHookProfile });
-    await renderWizard();
-    await clickButton(container, "OCR");
+    await renderPanel();
+    await clickButton(container, "Read screen (OCR)");
 
-    expect(findButton(container, "Keep text hook and finalize")).toBeInstanceOf(HTMLButtonElement);
+    expect(container.querySelector(".capture-startup-hook")).not.toBeNull();
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
 
-    await clickButton(container, "Use OCR and finalize");
-    expect(container.querySelector(".capture-wizard-summary")?.textContent).toContain("OCR");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Use OCR instead");
+    expect(container.querySelector(".capture-startup-hook")).toBeNull();
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", {
       ...savedHookProfile, autoHook: false,
@@ -846,12 +855,12 @@ describe("TextCaptureWizard", () => {
       "texthook.listHooks": { hooks: [hook], selectedHookId: null },
       "texthook.selectHook": { success: true },
     });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
     await clickButton(container, hook.preview);
-    await clickButton(container, "Continue to OCR");
-    await clickButton(container, "Use OCR and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Read screen (OCR)");
+    await clickButton(container, "Use OCR instead");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", {
       exeName: "ExampleGame.exe", sceneId: exampleScene.id, engine: "textractor", autoHook: false,
@@ -868,14 +877,13 @@ describe("TextCaptureWizard", () => {
       },
       "texthook.listHooks": { hooks: [hook], selectedHookId: hook.id },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
     expect(Array.from(container.querySelectorAll("button")).some(
       (button) => button.textContent === "Use selected hook",
     )).toBe(false);
     await clickButton(container, "Use this script");
-    await clickButton(container, "Keep text hook and finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
       engine: "agent", agentScriptPath: scriptPath,
@@ -891,15 +899,14 @@ describe("TextCaptureWizard", () => {
       },
       "texthook.listHooks": { hooks: [hook], selectedHookId: hook.id },
     });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
 
     const useHook = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent === "Use selected hook",
     );
     expect(useHook?.disabled ?? true).toBe(true);
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
   });
 
@@ -921,12 +928,13 @@ describe("TextCaptureWizard", () => {
       },
       "texthook.listHooks": { hooks: [hook], selectedHookId: hook.id },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, engine === "agent" ? "Agent" : "Texthook");
     await clickButton(container, engine === "agent" ? "Use this script" : "Use selected hook");
-    expect(container.querySelector<HTMLInputElement>('input[name="capture-wizard-ocr-automation"][value="manual"]')?.checked).toBe(true);
-    await clickButton(container, "Keep text hook and finalize");
-    await clickButton(container, "Save and close");
+    expect(container.querySelector("#capture-wizard-ocr-mode")).toBeNull();
+    await clickButton(container, "Read screen (OCR)");
+    expect(container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")?.value).toBe("manual");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ ocrMode: "manual" }));
   });
@@ -940,9 +948,8 @@ describe("TextCaptureWizard", () => {
       agentScriptPath: engine === "agent" ? "C:\\Agent\\data\\scripts\\PC_Steam_Example_Game.js" : "",
     };
     mockSceneContext({ "settings.getSceneLaunchProfile": sceneAutomation });
-    await renderWizard();
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await renderPanel();
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
       scene: exampleScene, ...sceneAutomation,
@@ -950,7 +957,7 @@ describe("TextCaptureWizard", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
   });
 
-  it("clears the previous game's selections when refreshing to an unconfigured scene", async () => {
+  it("blocks saving if the active game changes while the reader is open", async () => {
     let currentScene = exampleScene;
     const nextScene = { id: "scene-2", name: "Another Game" };
     const oldScriptPath = "C:\\Agent\\data\\scripts\\PC_Steam_Example_Game.js";
@@ -967,19 +974,16 @@ describe("TextCaptureWizard", () => {
       if (channel === "settings.saveSceneLaunchProfile" || channel === "texthook.saveProfile") return { success: true };
       return null;
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
     expect(container.querySelector(".capture-wizard-script")?.textContent).toContain("Example Game");
-    await clickButton(container, "Capture");
+    await clickButton(container, "Read screen (OCR)");
     currentScene = nextScene;
     await clickButton(container, "Refresh");
-    await clickButton(container, "Texthook");
-    expect(container.querySelector(".capture-wizard-script")).toBeNull();
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
-
+    expect(container.textContent).toContain("The active game changed");
+    expect(findButton(container, "Save for this game").disabled).toBe(true);
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ scene: nextScene }));
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
   });
 
   it.each(["settings.getSceneLaunchProfile", "texthook.getProfile"])("blocks saving after %s fails and reloads saved settings on refresh", async (failedChannel) => {
@@ -1007,19 +1011,15 @@ describe("TextCaptureWizard", () => {
       if (channel === "settings.saveSceneLaunchProfile" || channel === "texthook.saveProfile") return { success: true };
       return null;
     });
-    const onClose = await renderWizard();
-    expect(container.textContent).toContain("Failed to load the active capture.");
-    await clickButton(container, "Finalize");
-    expect(findButton(container, "Save and close").disabled).toBe(true);
+    const onClose = await renderPanel();
+    expect(container.textContent).toContain("Couldn’t load capture settings.");
+    expect(findButton(container, "Save for this game").disabled).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
-
-    await clickButton(container, "Capture");
     await clickButton(container, "Refresh");
-    await clickButton(container, "Finalize");
-    expect(findButton(container, "Save and close").disabled).toBe(false);
-    await clickButton(container, "Save and close");
+    expect(findButton(container, "Save for this game").disabled).toBe(false);
+    await clickButton(container, "Save for this game");
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining(savedHook));
@@ -1033,30 +1033,29 @@ describe("TextCaptureWizard", () => {
         textHookMode: "none", ocrMode: "manual", launchOverlay: false, launchDelaySeconds: 0,
       },
     });
-    await renderWizard();
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await renderPanel();
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.objectContaining({ ocrMode: "manual" }));
   });
 
   it.each([
-    { navigation: "Finalize", steps: ["Finalize"] },
-    { navigation: "the remaining steps", steps: ["Continue to OCR", "Keep text hook and finalize"] },
+    { navigation: "the Agent panel", steps: [] },
+    { navigation: "the OCR panel", steps: ["Read screen (OCR)"] },
   ])("saves a manually selected Agent script without starting it via $navigation", async ({ steps }) => {
     const scriptPath = "C:\\Agent\\data\\scripts\\PC_Steam_Picked_Adventure.js";
     mockSceneContext({
       "settings.listAgentScripts": { scripts: [scriptPath] },
     });
-    const onClose = await renderWizard();
-    await clickButton(container, "Texthook");
+    const onClose = await renderPanel();
+    await clickButton(container, "Agent");
     await clickButton(container, "Search scripts");
     await clickButton(container, "Picked Adventure");
     expect(container.querySelector(".agent-script-search-dialog")).toBeNull();
 
     for (const step of steps) await clickButton(container, step);
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
@@ -1083,12 +1082,11 @@ describe("TextCaptureWizard", () => {
       },
       "settings.listAgentScripts": { scripts: [scriptPath] },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
     await clickButton(container, "Search scripts");
     await clickButton(container, "Picked Adventure");
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
@@ -1111,11 +1109,10 @@ describe("TextCaptureWizard", () => {
     mockSceneContext({
       "settings.listAgentScripts": { scripts: [scriptPath] },
     });
-    await renderWizard();
-    await clickButton(container, "Texthook");
+    await renderPanel();
+    await clickButton(container, "Agent");
     expect(findButton(container, "Use this script")).toBeInstanceOf(HTMLButtonElement);
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
   });
@@ -1142,8 +1139,8 @@ describe("TextCaptureWizard", () => {
       if (channel === "settings.saveSceneLaunchProfile" || channel === "texthook.saveProfile") return { success: true };
       return null;
     });
-    const onClose = await renderWizard();
-    await clickButton(container, "Texthook");
+    const onClose = await renderPanel();
+    await clickButton(container, "Agent");
     await clickButton(container, "Start script");
     expect(invokeMock).toHaveBeenCalledWith("texthook.start", expect.objectContaining({
       engine: "agent", agentScriptPath: scriptPath,
@@ -1153,8 +1150,7 @@ describe("TextCaptureWizard", () => {
       await flushAsyncWork();
     });
     expect(container.querySelector('[role="log"]')?.textContent).toContain("スクリプトで取得した会話");
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Save for this game");
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
@@ -1162,7 +1158,7 @@ describe("TextCaptureWizard", () => {
     }));
   });
 
-  it("filters and ranks live hooks by the target language in the wizard", async () => {
+  it("filters and ranks live hooks by the target language in the reader", async () => {
     const menu = { id: "menu", function: "Menu text", preview: "Start a new game", samples: ["Start a new game"] };
     const dialogue = { id: "dialogue", function: "Dialogue text", preview: "今日はいい天気ですね。", samples: ["今日はいい天気ですね。"] };
     const asset = { id: "asset", function: "WideCharToMultiByte", preview: "q0000031.uux", samples: ["q0000031.uux"] };
@@ -1175,7 +1171,7 @@ describe("TextCaptureWizard", () => {
         matches: [{ hookId: "menu", tier: "exact", processorOverrides: {} }],
       },
     });
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
     const rows = () => Array.from(container.querySelectorAll(".capture-wizard-hook strong"), (row) => row.textContent);
     expect(rows()).toEqual([dialogue.preview, menu.preview]);
@@ -1184,7 +1180,7 @@ describe("TextCaptureWizard", () => {
     expect(rows()).toEqual([dialogue.preview, menu.preview, asset.preview]);
   });
 
-  it("keeps a clicked hook row selected when continuing through the footer and saving", async () => {
+  it("keeps a clicked hook row selected when switching methods and saving", async () => {
     const previousHook = { id: "old-hook", function: "Menu text", preview: "メニュー", samples: ["メニュー"] };
     const selectedHook = { id: "dialogue-hook", function: "Dialogue text", preview: "選んだ会話", samples: ["選んだ会話"] };
     mockSceneContext({
@@ -1195,14 +1191,13 @@ describe("TextCaptureWizard", () => {
       "texthook.listHooks": { hooks: [previousHook, selectedHook], selectedHookId: previousHook.id },
       "texthook.selectHook": { success: true },
     });
-    const onClose = await renderWizard();
+    const onClose = await renderPanel();
     await clickButton(container, "Texthook");
     await clickButton(container, selectedHook.preview);
     expect(invokeMock).toHaveBeenCalledWith("texthook.selectHook", selectedHook.id);
-    await clickButton(container, "Continue to OCR");
-    expect(findButton(container, "Keep text hook and finalize")).toBeInstanceOf(HTMLButtonElement);
-    await clickButton(container, "Finalize");
-    await clickButton(container, "Save and close");
+    await clickButton(container, "Read screen (OCR)");
+    expect(container.querySelector(".capture-startup-hook")).not.toBeNull();
+    await clickButton(container, "Save for this game");
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({
@@ -1210,9 +1205,9 @@ describe("TextCaptureWizard", () => {
     }));
   });
 
-  it("shows preparing feedback while texthook engines are downloading on demand in the wizard", async () => {
+  it("shows preparing feedback while texthook engines are downloading on demand in the reader", async () => {
     mockSceneContext();
-    await renderWizard();
+    await renderPanel();
     await clickButton(container, "Texthook");
     expect(container.textContent).not.toContain("Preparing text capture…");
 

@@ -160,7 +160,7 @@ function buildFallbackSnapshot(gsmStatus: GsmStatus | null): ActivitySnapshot {
   };
 }
 
-function resolveActivityText(
+export function resolveActivityText(
   text: ActivityText,
   t: ReturnType<typeof useTranslation>,
 ): string {

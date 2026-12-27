@@ -5,12 +5,12 @@ import { invokeIpc, onIpc } from "../../lib/ipc";
 import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { useTranslation } from "../../i18n";
 import type { SetupGameState } from "../SetupWizard";
-import { TextCaptureWizard } from "../TextCaptureWizard";
+import { ReaderCapturePanel } from "../ReaderCapturePanel";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
 import { HomeGameMenu } from "./HomeGameMenu";
-import { ActivityHistoryDialog, HomeActivityCard, useHomeActivity } from "./HomeActivity";
+import { ActivityHistoryDialog, HomeActivityCard, resolveActivityText, useHomeActivity } from "./HomeActivity";
 import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
@@ -27,7 +27,7 @@ interface HomeTabProps {
   guideStep?: "game" | "capture" | null;
   onGuideGameChange?: (state: SetupGameState) => void;
   onOpenSetup?: () => void;
-  onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings") => void;
+  onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing") => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -618,6 +618,8 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
   const [overrideSceneName, setOverrideSceneName] = useState("");
   const [captureCardEnabled, setCaptureCardEnabled] = useState(false);
   const [captureWizardOpen, setCaptureWizardOpen] = useState(false);
+  const [automaticCaptureSetup, setAutomaticCaptureSetup] = useState(false);
+  const captureTriggerRef = useRef<HTMLButtonElement>(null);
   const [captureWizardScene, setCaptureWizardScene] = useState<ObsScene | null>(null);
 
   /* ---- Game executable (Linux Wine/Proton target, per-scene) ----- */
@@ -1065,10 +1067,18 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
     await refreshAll();
   }, [selectedSceneId, refreshAll]);
 
+  useEffect(() => {
+    if (readingFocus || (captureWizardScene && captureWizardScene.id !== selectedSceneId)) {
+      setCaptureWizardOpen(false);
+      setCaptureWizardScene(null);
+    }
+  }, [captureWizardScene, readingFocus, selectedSceneId]);
+
   const handleOpenCaptureWizard = useCallback(() => {
     if (!selectedScene || isHelperScene) return;
     setGameOptionsOpen(false);
     setLibraryOpen(false);
+    setAutomaticCaptureSetup(false);
     setCaptureWizardScene(selectedScene);
     setCaptureWizardOpen(true);
   }, [isHelperScene, selectedScene]);
@@ -1108,6 +1118,7 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
       setNewCaptureOpen(false);
       setGameSearch("");
       if (guideAddGame) return;
+      setAutomaticCaptureSetup(true);
 
       try {
         const [settings, activeScene] = await Promise.all([
@@ -1143,6 +1154,7 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
   const handleCaptureWizardClose = useCallback(() => {
     setCaptureWizardOpen(false);
     setCaptureWizardScene(null);
+    captureTriggerRef.current?.focus();
     void refreshAll();
   }, [refreshAll]);
 
@@ -1558,10 +1570,11 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
                   <button type="button" className="reader-options-button" ref={gameOptionsRef}
                     aria-expanded={gameOptionsOpen} aria-controls={gameOptionsOpen ? "reader-game-options" : undefined}
                     aria-label={t("reader.gameOptions")}
-                    onClick={() => setGameOptionsOpen(open => !open)}>
+                    onClick={() => { setCaptureWizardOpen(false); setGameOptionsOpen(open => !open); }}>
                     <WorkspaceIcon name="advanced" /><span>{t("reader.gameOptions")}</span>
                   </button>
-                  <button type="button" className="home-session-action-btn"
+                  <button type="button" className="home-session-action-btn" ref={captureTriggerRef}
+                    aria-controls={captureWizardOpen ? "reader-capture" : undefined}
                     data-setup-target={guideCapture || undefined}
                     aria-describedby={guideCapture ? "setup-guide-hint" : undefined}
                     aria-expanded={captureWizardOpen}
@@ -1755,6 +1768,14 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
             />
           )}
         </div>
+        {active && captureWizardOpen && !readingFocus && !isHelperScene && selectedScene &&
+          (!captureWizardScene || selectedScene.id === captureWizardScene.id) && (
+          <ReaderCapturePanel key={`${selectedScene.id}:${windowRevision}`} initialScene={captureWizardScene ?? selectedScene}
+            automatic={automaticCaptureSetup} nativeCapture={nativePreference} onChangeWindow={openWindowEdit}
+            status={resolveActivityText(activity.snapshot.tracks.intake.status, t)}
+            warning={["warning", "error"].includes(activity.snapshot.tracks.intake.tone)}
+            onNavigateTab={onNavigateTab} onClose={handleCaptureWizardClose} />
+        )}
         {active && newCaptureOpen && <AddGameDialog busy={sceneCreating} returnFocus={addGameTriggerRef.current} onClose={() => setNewCaptureOpen(false)}>{setupSection}</AddGameDialog>}
       </div>
 
@@ -1785,14 +1806,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
           onNavigateTab={onNavigateTab}
         />
       )}
-      {captureWizardOpen ? (
-        <TextCaptureWizard
-          initialScene={captureWizardScene}
-          nativeCapture={nativePreference}
-          onNavigateTab={onNavigateTab}
-          onClose={handleCaptureWizardClose}
-        />
-      ) : null}
     </div>
   );
 }
