@@ -1,5 +1,20 @@
 use super::*;
 pub(super) const HELPER: &str = "GSM Helper - DONT TOUCH";
+pub(super) const GAME_NAME_IN_USE: &str = "game_name_in_use";
+
+fn new_scene_id(created: Result<Value, String>) -> Result<String, String> {
+    match created {
+        Ok(scene) => scene["sceneUuid"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| "OBS did not return the new scene ID".to_owned()),
+        // OBS 601 can refer to an existing scene *or* to a source with the same name.
+        Err(error) if error.ends_with("(601)") => Err(GAME_NAME_IN_USE.into()),
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) fn helper_source(scene: &str, source: &str) -> bool {
     scene.trim().eq_ignore_ascii_case(HELPER) || ["window_getter", "game_window_getter", "capture_card_getter", "audio_input_getter"]
         .iter().any(|name| source.trim().eq_ignore_ascii_case(name))
@@ -307,6 +322,26 @@ impl Obs {
             .map(|s| json!({"name":s["sceneName"],"id":s["sceneUuid"]}))
             .collect())
     }
+    async fn removal_name(
+        &self,
+        app: &tauri::AppHandle,
+        id: &str,
+        native: bool,
+    ) -> Result<String, String> {
+        let scenes = if native {
+            self.native_action(app, "games", &Value::Null).await?
+        } else {
+            Value::Array(self.scenes(app).await?)
+        };
+        scenes
+            .as_array()
+            .and_then(|entries| entries.iter().find(|game| game["id"] == id))
+            .and_then(|game| game["name"].as_str())
+            .filter(|name| !name.trim().is_empty() && !name.eq_ignore_ascii_case(HELPER))
+            .map(str::to_owned)
+            .ok_or_else(|| "Unknown saved game".to_owned())
+    }
+
     pub(crate) async fn current_scene(&self, app: &tauri::AppHandle) -> Result<Value, String> {
         if self.native_enabled() {
             let session = self.game_session();
@@ -347,49 +382,27 @@ impl Obs {
         };
         Ok(self.call(app, "GetInputSettings", selector).await?["inputSettings"].clone())
     }
-    async fn upsert_input(
+    // Input names are global to the collection. An input left over from a renamed
+    // game might still be in use in another scene. Never retarget it by name.
+    async fn create_scene_input(
         &self,
         app: &tauri::AppHandle,
-        scene: &str,
-        input: Value,
+        scene_id: &str,
+        mut input: Value,
     ) -> Result<(), String> {
-        let name = text(&input, "inputName");
-        match self
-            .call(app, "GetInputSettings", json!({"inputName":name}))
-            .await
-        {
-            Err(error) if error.ends_with("(600)") => {
-                let mut create = input;
-                create["sceneName"] = json!(scene);
-                self.call(app, "CreateInput", create).await?;
-                return Ok(());
+        input["sceneUuid"] = json!(scene_id);
+        let base = text(&input, "inputName").to_owned();
+        let mut suffix = 1;
+        loop {
+            match self.call(app, "CreateInput", input.clone()).await {
+                Ok(_) => return Ok(()),
+                Err(error) if error.ends_with("(601)") && suffix < 32 => {
+                    suffix += 1;
+                    input["inputName"] = json!(format!("{base} ({suffix})"));
+                }
+                Err(error) => return Err(error),
             }
-            Err(error) => return Err(error),
-            Ok(_) => {}
         }
-        self.call(
-            app,
-            "SetInputSettings",
-            json!({"inputName":name,"inputSettings":input["inputSettings"],"overlay":false}),
-        )
-        .await?;
-        match self
-            .call(
-                app,
-                "GetSceneItemId",
-                json!({"sceneName":scene,"sourceName":name}),
-            )
-            .await
-        {
-            Ok(value) => {
-                self.call(app,"SetSceneItemEnabled",json!({"sceneName":scene,"sceneItemId":value["sceneItemId"],"sceneItemEnabled":input["sceneItemEnabled"]})).await?;
-            }
-            Err(error) if error.ends_with("(600)") => {
-                self.call(app,"CreateSceneItem",json!({"sceneName":scene,"sourceName":name,"sceneItemEnabled":input["sceneItemEnabled"]})).await?;
-            }
-            Err(error) => return Err(error),
-        }
-        Ok(())
     }
     pub(super) async fn fit(&self, app: &tauri::AppHandle, id: &str) -> Result<Vec<Value>, String> {
         let video = self.call(app, "GetVideoSettings", json!({})).await?;
@@ -449,32 +462,12 @@ impl Obs {
                 "darwin"
             },
         )?;
-        let created = self
-            .call(app, "CreateScene", json!({"sceneName":name}))
-            .await;
-        let id = match created {
-            Ok(scene) => text(&scene, "sceneUuid").to_owned(),
-            Err(error) if error.ends_with("(601)") => {
-                let list = self.scenes(app).await?;
-                let scene = list
-                    .iter()
-                    .find(|s| s["name"] == name)
-                    .ok_or("Existing scene disappeared")?;
-                let id = text(scene, "id").to_owned();
-                for item in self.items(app, &id).await? {
-                    self.call(
-                        app,
-                        "RemoveSceneItem",
-                        json!({"sceneUuid":id,"sceneItemId":item["sceneItemId"]}),
-                    )
-                    .await?;
-                }
-                id
-            }
-            Err(error) => return Err(error),
-        };
+        if name.eq_ignore_ascii_case(HELPER) || name.eq_ignore_ascii_case("GSM Helper") {
+            return Err(GAME_NAME_IN_USE.into());
+        }
+        let id = new_scene_id(self.call(app, "CreateScene", json!({"sceneName":name})).await)?;
         for input in &inputs {
-            self.upsert_input(app, &name, input.clone()).await?;
+            self.create_scene_input(app, &id, input.clone()).await?;
         }
         self.expect_scene(&id);
         self.call(app, "SetCurrentProgramScene", json!({"sceneUuid":id}))
@@ -494,12 +487,24 @@ impl Obs {
             self.remove_rule(&id)?;
         }
         if kind == "wayland_pipewire" {
-            rfd::AsyncMessageDialog::new().set_title("Wayland Capture Setup").set_description("In OBS, open the new Screen Capture (PipeWire) source's Properties, click Open Selector, and select the game window.").show().await;
+            rfd::AsyncMessageDialog::new()
+                .set_title(crate::i18n::t("games.waylandTitle"))
+                .set_description(crate::i18n::t("games.waylandSetup"))
+                .show()
+                .await;
         }
         if kind == "capture_card" {
             let paired =
                 inputs.len() > 1 || inputs[0]["inputSettings"]["audio_device_id"].is_string();
-            rfd::AsyncMessageDialog::new().set_title("Capture Card Scene Created").set_description(if paired{"Audio was paired automatically with this capture device. Capture-card scenes do not get automatic window-title switching rules."}else{"Audio was not auto-detected. Add audio in the source properties or using an Audio Input Capture source. Capture-card scenes do not get automatic window-title switching rules."}).show().await;
+            rfd::AsyncMessageDialog::new()
+                .set_title(crate::i18n::t("games.deviceAdded"))
+                .set_description(crate::i18n::t(if paired {
+                    "games.devicePaired"
+                } else {
+                    "games.deviceMissingAudio"
+                }))
+                .show()
+                .await;
         }
         self.emit(app, "scene-switcher.stateChanged", Value::Null);
         Ok(Value::Null)
@@ -858,16 +863,34 @@ impl Obs {
                 Ok(Value::Null)
             }
             "obs.removeScene" => {
+                let native = self.native_enabled();
+                let name = self.removal_name(app, id, native).await?;
+                let remove = crate::i18n::t("games.remove");
                 let answer = rfd::AsyncMessageDialog::new()
-                    .set_title("Confirm Scene Removal")
-                    .set_description("Are you sure you want to remove this scene?")
-                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .set_title(crate::i18n::t("games.removeTitle"))
+                    .set_description(crate::i18n::t_vars_for(
+                        crate::i18n::current_locale(),
+                        "games.removeDescription",
+                        &[("name", &name)],
+                    ))
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_buttons(rfd::MessageButtons::OkCancelCustom(
+                        remove.clone(),
+                        crate::i18n::t("games.cancel"),
+                    ))
                     .show()
                     .await;
-                if answer != rfd::MessageDialogResult::Yes {
+                if !matches!(answer, rfd::MessageDialogResult::Ok)
+                    && answer != rfd::MessageDialogResult::Custom(remove)
+                {
                     return Ok(json!({"success":false,"canceled":true}));
                 }
-                if self.native_enabled() { return self.native_action(app,"remove",&arg).await; }
+                if native != self.native_enabled() || name != self.removal_name(app, id, native).await? {
+                    return Err("Saved game changed during removal".into());
+                }
+                if native {
+                    return self.native_action(app, "remove", &arg).await;
+                }
                 self.call(app, "RemoveScene", json!({"sceneUuid":id}))
                     .await?;
                 self.remove_rule(id)?;
@@ -900,17 +923,14 @@ impl Obs {
                 if selector.is_empty() {
                     return Err("Capture source has no window selector".into());
                 }
-                self.upsert_input(
-                    app,
-                    text(&scene, "name"),
-                    windows_video(text(&scene, "name"), mode, selector),
-                )
-                .await?;
-                for item in items
-                    .iter()
-                    .filter(|i| switchable(text(i, "inputKind")) && i["inputKind"] != mode
-                        && super::magpie_capture::original_item(id, text(i, "sourceName")).is_none())
-                {
+                if item["inputKind"] != mode {
+                    self.create_scene_input(
+                        app,
+                        id,
+                        windows_video(text(&scene, "name"), mode, selector),
+                    )
+                    .await?;
+                    // Replace only the selected capture. Other videos may be intentional.
                     self.call(
                         app,
                         "RemoveSceneItem",
@@ -975,6 +995,17 @@ impl Obs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn adding_a_game_requires_a_new_obs_scene() {
+        assert_eq!(
+            new_scene_id(Err("OBS CreateScene: exists (601)".into())).unwrap_err(),
+            GAME_NAME_IN_USE
+        );
+        assert_eq!(new_scene_id(Err("offline".into())).unwrap_err(), "offline");
+        assert!(new_scene_id(Ok(json!({}))).is_err());
+        assert_eq!(new_scene_id(Ok(json!({"sceneUuid":"new-id"}))).unwrap(), "new-id");
+    }
+
     #[test]
     fn mac_capture_preserves_obs_display_uuids_and_numeric_window_ids() {
         let display = "feaacacd-7c95-46e1-8217-2caafb5d7419";

@@ -61,5 +61,16 @@
     "devClearPreview": "Limpiar vista previa de actualización",
     "devReloadUi": "Recargar interfaz",
     "devToggleDevtools": "Alternar herramientas de desarrollador"
+  },
+  "games": {
+    "removeTitle": "¿Quitar el juego guardado?",
+    "removeDescription": "Se eliminarán la escena de captura de «{name}» y su regla de cambio automático. Esta acción no se puede deshacer. El juego seguirá instalado.",
+    "remove": "Quitar juego",
+    "cancel": "Cancelar",
+    "waylandTitle": "Elige una ventana en OBS",
+    "waylandSetup": "En OBS, abre las propiedades de la nueva fuente «Captura de pantalla (PipeWire)». Pulsa «Abrir selector» y elige la ventana del juego.",
+    "deviceAdded": "Capturadora añadida",
+    "devicePaired": "GSM también conectó el audio. Selecciona este juego en el lector al jugar. Las capturadoras no cambian de juego automáticamente.",
+    "deviceMissingAudio": "GSM no encontró el audio. En OBS, elige un dispositivo en las propiedades de la fuente o añade una fuente de captura de entrada de audio. Selecciona este juego en el lector cada vez que juegues."
   }
 }

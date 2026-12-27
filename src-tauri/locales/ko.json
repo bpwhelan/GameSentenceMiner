@@ -61,5 +61,16 @@
     "devClearPreview": "업데이트 미리보기 지우기",
     "devReloadUi": "UI 새로고침",
     "devToggleDevtools": "개발자 도구 전환"
+  },
+  "games": {
+    "removeTitle": "저장한 게임을 삭제할까요?",
+    "removeDescription": "‘{name}’의 캡처 장면과 자동 전환 규칙을 삭제합니다. 이 작업은 취소할 수 없습니다. 게임 자체는 삭제되지 않습니다.",
+    "remove": "게임 삭제",
+    "cancel": "취소",
+    "waylandTitle": "OBS에서 창 선택",
+    "waylandSetup": "OBS에서 새 화면 캡처(PipeWire) 소스의 속성을 여세요. ‘선택기 열기’를 눌러 게임 창을 선택하세요.",
+    "deviceAdded": "캡처 카드 추가됨",
+    "devicePaired": "오디오도 연결했습니다. 캡처 카드는 게임을 자동으로 전환하지 않습니다. 플레이할 때 리더에서 이 게임을 선택하세요.",
+    "deviceMissingAudio": "오디오를 찾지 못했습니다. OBS의 소스 속성에서 오디오 장치를 선택하거나 오디오 입력 캡처 소스를 추가하세요. 플레이할 때마다 리더에서 이 게임을 선택하세요."
   }
 }

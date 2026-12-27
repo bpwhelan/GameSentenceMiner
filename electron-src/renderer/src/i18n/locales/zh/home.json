@@ -47,7 +47,11 @@
     "switchError": "无法切换到“{name}”。请检查捕获设置后重试。",
     "nativeGameError": "无法设置捕获。请确认游戏正在运行且已允许屏幕捕获，然后刷新并重试。",
     "capture": "文本捕获",
-    "overlayOptions": "悬浮窗选项"
+    "overlayOptions": "悬浮窗选项",
+    "nameTaken": "此名称已被使用。请换一个游戏名称。",
+    "gameExists": "“{name}”已保存。请打开已保存的游戏，或输入其他名称。",
+    "openSaved": "打开已保存的游戏",
+    "captureSettings": "打开捕获设置"
   },
   "status": {
     "title": "状态",
@@ -243,10 +247,11 @@
     "notSupportedTooltip": "此操作系统不支持"
   },
   "rename": {
-    "title": "重命名游戏捕获",
+    "title": "重命名游戏",
     "description": "仅更改游戏捕获名称。源将保持不变。",
     "cancel": "取消",
-    "confirm": "重命名"
+    "confirm": "重命名",
+    "failed": "无法重命名游戏。请检查名称并重试。"
   },
   "overlay": {
     "title": "覆盖层",

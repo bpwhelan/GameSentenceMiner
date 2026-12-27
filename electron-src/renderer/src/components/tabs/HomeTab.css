@@ -384,7 +384,41 @@
 }
 .home-desk .home-add-game-card .capture-wizard-header > div {
   min-width: 0;
+  flex: 1;
 }
+.home-desk .home-add-game-dialog .reader-preview-switch {
+  align-self: center;
+}
+.home-add-game-dialog .home-add-game-card .capture-wizard-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+}
+.home-add-game-dialog .reader-game-name { margin-inline-end: 10px; }
+.home-add-game-dialog .reader-game-name input { width: 0; }
+.home-desk .home-add-game-dialog .home-add-game-card > .home-section-body {
+  padding: 14px 20px;
+  min-height: 0;
+  gap: 12px;
+}
+.home-add-game-dialog .home-section-body > .home-capture-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 132px;
+  flex: 1 1 auto;
+}
+.home-add-game-dialog .home-capture-picker__list {
+  flex: 1 1 auto;
+  min-height: 74px;
+}
+.home-add-game-dialog .home-capture-picker__toolbar { margin-bottom: 10px; }
+.home-add-game-dialog .home-capture-picker__selection {
+  margin-block: 4px 0;
+  overflow-wrap: anywhere;
+}
+.home-add-game-dialog .home-capture-picker__hint { margin-top: 4px; }
 .home-desk .home-add-game-card .capture-wizard-header h2 {
   color: var(--gsm-text-primary);
 }
@@ -395,7 +429,7 @@
   padding: 26px 24px;
   gap: 22px;
 }
-.home-desk .home-add-game-card > .home-section-body > * {
+.home-desk .home-add-game-card > .home-section-body > :not(.home-capture-picker) {
   flex-shrink: 0;
 }
 .home-desk .home-add-game-card .capture-wizard-footer {
@@ -2104,7 +2138,8 @@
 .home-reading-desk .reader-first-game .home-capture-picker__toolbar { flex-shrink: 0; }
 .home-reading-desk .reader-first-game .home-capture-picker__selection { display: none; }
 .home-reading-desk .reader-first-game .home-capture-picker__hint { margin-top: 4px; }
-.home-reading-desk .reader-first-game .home-capture-picker__list > p {
+.home-reading-desk .reader-first-game .home-capture-picker__list > p,
+.home-picker-empty {
   min-height: min(100%, 110px);
   display: grid;
   place-items: center;
@@ -2114,6 +2149,13 @@
   background: var(--gsm-surface-1);
   padding: 14px;
 }
+.home-picker-empty {
+  align-content: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.home-picker-empty p { margin: 0; }
+.home-picker-empty button { max-width: 100%; }
 .home-reading-desk .reader-first-game .home-row--toggle {
   display: flex;
   justify-content: flex-start;
@@ -2198,4 +2240,45 @@
   font-size: 12px;
 }
 .reader-capture-method .home-row--capture-mode { margin-top: 10px; }
-.home-add-game-card > [role="alert"] { padding-inline: 18px; }
+.home-capture-retry:not(:empty) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0 18px 8px;
+}
+.home-capture-retry p { flex: 1 1 240px; }
+.home-capture-retry .reader-capture-settings { font-size: 12px; }
+
+.home-name-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--gsm-border-subtle);
+  background: var(--gsm-surface-1);
+  font-size: 12px;
+}
+.home-name-conflict p {
+  margin: 0;
+  flex: 1 1 190px;
+  overflow-wrap: anywhere;
+}
+.home-panel dialog.home-rename-dialog {
+  margin: auto;
+  color: var(--gsm-text-primary);
+}
+.home-panel dialog.home-rename-dialog::backdrop {
+  background: rgb(0 0 0 / 56%);
+}
+.home-rename-dialog [role="alert"] {
+  color: var(--gsm-danger-text);
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+.home-panel .home-input[aria-invalid="true"] {
+  border-color: var(--gsm-danger-text);
+}

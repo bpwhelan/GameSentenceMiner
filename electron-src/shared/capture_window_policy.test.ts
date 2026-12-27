@@ -35,6 +35,18 @@ describe('getGameInfoFromWindow', () => {
 });
 
 describe('shouldFilterWindow', () => {
+    it.each(['In Search of Lost Time', 'Story: Search', 'Magpie Dreams', 'The Calculator Game'])(
+        'keeps a game containing a utility name in its title (%s)', title => {
+            for (const itemName of [title, `[game.exe]: ${title}`]) {
+                expect(shouldFilterWindow({ itemName, itemValue: `${title}:Game:game.exe` })).toBe(false);
+            }
+        },
+    );
+
+    it.each(['Search', 'Calculator', 'Task Manager'])('still hides the %s utility', title => {
+        expect(shouldFilterWindow({ itemName: `[app.exe]: ${title}`, itemValue: `${title}:Utility:app.exe` })).toBe(true);
+    });
+
     it.each([
         ['Eden Configuration', 'Eden.exe'],
         ['yuzu Configuration', 'yuzu.exe'],

@@ -47,7 +47,11 @@
     "switchError": "Couldn’t switch to {name}. Check capture and try again.",
     "nativeGameError": "Could not set up capture. Make sure the game is open and screen capture is allowed, then refresh and try again.",
     "capture": "Text capture",
-    "overlayOptions": "Overlay options"
+    "overlayOptions": "Overlay options",
+    "nameTaken": "This name is already in use. Choose another game name.",
+    "gameExists": "“{name}” is already saved. Open it or enter a different name.",
+    "openSaved": "Open saved game",
+    "captureSettings": "Open capture settings"
   },
   "status": {
     "title": "Status",
@@ -243,10 +247,11 @@
     "notSupportedTooltip": "Not supported on this OS"
   },
   "rename": {
-    "title": "Rename Game Capture",
+    "title": "Rename game",
     "description": "Only the game capture name will change. Sources will stay as they are.",
     "cancel": "Cancel",
-    "confirm": "Rename"
+    "confirm": "Rename",
+    "failed": "Couldn’t rename this game. Check the name and try again."
   },
   "overlay": {
     "title": "Overlay",

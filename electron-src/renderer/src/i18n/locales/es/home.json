@@ -47,7 +47,11 @@
     "switchError": "No se pudo cambiar a {name}. Comprueba la captura e inténtalo de nuevo.",
     "nativeGameError": "No se pudo configurar la captura. Comprueba que el juego esté abierto y que se permita capturar la pantalla. Actualiza la lista e inténtalo de nuevo.",
     "capture": "Captura de texto",
-    "overlayOptions": "Opciones de la superposición"
+    "overlayOptions": "Opciones de la superposición",
+    "nameTaken": "Este nombre ya está en uso. Elige otro para el juego.",
+    "gameExists": "«{name}» ya está guardado. Ábrelo o escribe otro nombre.",
+    "openSaved": "Abrir juego guardado",
+    "captureSettings": "Abrir ajustes de captura"
   },
   "status": {
     "title": "Estado",
@@ -243,10 +247,11 @@
     "notSupportedTooltip": "No soportado en este SO"
   },
   "rename": {
-    "title": "Renombrar captura de juego",
+    "title": "Cambiar nombre del juego",
     "description": "Solo se cambiará el nombre de la captura de juego. Las fuentes permanecerán igual.",
     "cancel": "Cancelar",
-    "confirm": "Renombrar"
+    "confirm": "Renombrar",
+    "failed": "No se pudo cambiar el nombre del juego. Comprueba el nombre e inténtalo de nuevo."
   },
   "overlay": {
     "title": "Superposición",

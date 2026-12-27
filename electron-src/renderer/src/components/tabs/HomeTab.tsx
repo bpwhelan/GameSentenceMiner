@@ -14,7 +14,8 @@ import { NativeReplayStatus } from "./NativeReplay";
 import { CaptureTargetPicker } from "./CaptureTargetPicker";
 import { ReadingPane } from "../reader/ReadingPane";
 import type { GsmStatus, ObsCaptureMode, ObsScene, ObsWindow } from "../../types/models";
-import { isSavedGame, type ReaderRequest } from "../../lib/readerLibrary";
+import { useModalDialog } from "../useModalDialog";
+import { isHelperName, isSavedGame, type ReaderRequest } from "../../lib/readerLibrary";
 import "./HomeTab.css";
 
 /* ------------------------------------------------------------------ */
@@ -25,6 +26,7 @@ interface HomeTabProps {
   readerRequest?: ReaderRequest;
   active: boolean;
   onOpenSetup?: () => void;
+  onOpenCaptureSettings?: () => void;
   onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing") => void;
 }
 
@@ -319,66 +321,59 @@ function AnkiBeaconModal({ onClose, beaconConnected }: AnkiBeaconModalProps) {
 /* ------------------------------------------------------------------ */
 
 interface RenameModalProps {
-  scene: ObsScene | null;
+  scene: ObsScene;
+  games: ObsScene[];
   onClose: () => void;
-  onConfirm: (newName: string) => void;
+  onConfirm: (newName: string) => Promise<void>;
 }
 
-function RenameModal({ scene, onClose, onConfirm }: RenameModalProps) {
+function RenameModal({ scene, games, onClose, onConfirm }: RenameModalProps) {
   const t = useTranslation();
-  const [name, setName] = useState(scene?.name ?? "");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(scene.name);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const dialog = useModalDialog(field);
+  const trimmed = name.trim();
+  const taken = isHelperName(trimmed) || games.some(game => game.id !== scene.id && game.name === trimmed);
+  const canRename = !busy && !!trimmed && !taken && trimmed !== scene.name;
 
-  useEffect(() => {
-    setName(scene?.name ?? "");
-    setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 0);
-  }, [scene]);
+  useEffect(() => { field.current?.select(); }, []);
 
-  if (!scene) return null;
-
-  const submit = () => {
-    const trimmed = name.trim();
-    if (trimmed && trimmed !== scene.name) {
-      onConfirm(trimmed);
-    } else {
-      onClose();
+  async function submit() {
+    if (!canRename) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onConfirm(trimmed);
+    } catch {
+      setBusy(false);
+      setFailed(true);
     }
-  };
+  }
 
   return (
-    <div
-      className="home-modal-backdrop"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div className="home-modal" role="dialog" aria-modal="true" aria-labelledby="home-rename-title">
+    <dialog className="home-modal home-rename-dialog" ref={dialog} aria-labelledby="home-rename-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+      <form onSubmit={event => { event.preventDefault(); void submit(); }}>
         <h3 id="home-rename-title">{t("home.rename.title")}</h3>
         <p className="home-modal__desc">{t("home.rename.description")}</p>
-        <input
-          ref={inputRef}
-          className="home-input"
-          type="text"
-          aria-label={t("home.rename.title")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") { e.preventDefault(); submit(); }
-            if (e.key === "Escape") { e.preventDefault(); onClose(); }
-          }}
-          autoComplete="off"
-        />
+        <input ref={field} className="home-input" type="text" aria-label={t("home.obs.overrideSceneName")}
+          aria-invalid={taken || undefined} aria-describedby={taken || failed ? "home-rename-error" : undefined}
+          value={name} disabled={busy} autoComplete="off"
+          onChange={event => { setName(event.target.value); setFailed(false); }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing && event.key === "Enter") event.preventDefault();
+          }} />
+        {(taken || failed) && <p id="home-rename-error" role="alert">
+          {t(taken ? "home.workspace.nameTaken" : "home.rename.failed")}
+        </p>}
         <div className="home-modal__actions">
-          <button type="button" className="secondary" onClick={onClose}>
-            {t("home.rename.cancel")}
-          </button>
-          <button type="button" onClick={submit}>
-            {t("home.rename.confirm")}
-          </button>
+          <button type="button" className="secondary" onClick={onClose} disabled={busy}>{t("home.rename.cancel")}</button>
+          <button type="submit" disabled={!canRename}>{t("home.rename.confirm")}</button>
         </div>
-      </div>
-      </div>
+      </form>
+    </dialog>
   );
 }
 
@@ -449,7 +444,7 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene: string
   );
 }
 
-export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: HomeTabProps) {
+export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onOpenCaptureSettings }: HomeTabProps) {
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
@@ -459,7 +454,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
   const gameOptionsRef = useRef<HTMLButtonElement>(null);
   const [overlayOptionsOpen, setOverlayOptionsOpen] = useState(false);
   const overlayOptionsRef = useRef<HTMLDivElement>(null);
-  const [firstGamePreviews, setFirstGamePreviews] = useState(false);
+  const [showPreviews, setShowPreviews] = useState(false);
   const [pickerError, setPickerError] = useState(false);
   const toggleReadingFocus = useCallback(() => setReadingFocus(value => !value), []);
   const t = useTranslation();
@@ -538,10 +533,14 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
   const [gameMetadataLinked, setGameMetadataLinked] = useState(false);
   const linkedScenesRef = useRef<Map<string, boolean>>(new Map());
   const [sceneCreateError, setSceneCreateError] = useState(false);
+  const [rejectedName, setRejectedName] = useState<string | null>(null);
   const addGameTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openNewCapture = useCallback((trigger: HTMLButtonElement) => {
     addGameTriggerRef.current = trigger;
     setWindowEdit(null);
+    setShowPreviews(false);
+    setSceneCreateError(false);
+    setRejectedName(null);
     if (isLinux && nativeCapture) {
       setSelectedWindowValue("");
       setOverrideSceneName("");
@@ -551,6 +550,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
   }, [isLinux, nativeCapture]);
   const openWindowEdit = useCallback((scene: ObsScene, trigger: HTMLButtonElement, kind: string) => {
     addGameTriggerRef.current = trigger;
+    setShowPreviews(false);
     setWindowEdit({ scene, kind });
     setReplacementValue("");
     setWindowEditError("");
@@ -580,7 +580,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
       if (
         libraryRef.current?.contains(target) ||
         target.closest("#home-game-menu") ||
-        target.closest(".home-modal-backdrop") ||
+        target.closest(".home-modal-backdrop, .home-rename-dialog") ||
         target.closest(".capture-wizard-overlay")
       ) {
         return;
@@ -743,6 +743,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
   );
 
   const handleWindowSelectionChange = useCallback((value: string) => {
+    setSceneCreateError(false);
+    setRejectedName(null);
+    setSwitchError(null);
     setSelectedWindowValue(value);
     const win = windows.find((candidate) => candidate.value === value);
     setSelectedCaptureMode(getDefaultCaptureMode(win));
@@ -795,7 +798,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
       setGameOptionsOpen(false);
       setOverlayOptionsOpen(false);
     }
-    if (!active) setFirstGamePreviews(false);
+    if (!active) setShowPreviews(false);
     if (!newCaptureOpen) setWindowEdit(null);
   }, [active, readingFocus, newCaptureOpen]);
   useEffect(() => {
@@ -864,8 +867,11 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
   const canSelectCaptureMode = Boolean(
     selectedWindow && isWindows && (selectedWindow.targetKind ?? "window") === "window",
   );
+  const proposedName = overrideSceneName.trim() || selectedWindow?.title.trim() || "";
+  const sameName = !windowEdit && selectedWindow ? userScenes.find(game => game.name === proposedName) : undefined;
+  const nameTaken = !windowEdit && !!selectedWindow && (!!sameName || isHelperName(proposedName) || rejectedName === proposedName);
   const canCreateScene = Boolean(
-    canEnumerateWindows &&
+    !nameTaken && canEnumerateWindows &&
       selectedWindow &&
       (isCaptureCardSelection || isMonitorSelection || !isWindows ||
         isCaptureModeAvailable(selectedWindow, selectedCaptureMode)),
@@ -1102,7 +1108,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
 
   const handleSaveCapture = useCallback(async () => {
     const win = selectedWindow;
-    if (!win || sceneCreating || pickerBusy || pickerError) return;
+    if (!win || nameTaken || sceneCreating || pickerBusy || pickerError) return;
     setSceneCreating(true);
     setSceneCreateError(false);
     setWindowEditError("");
@@ -1125,11 +1131,11 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
         setNewCaptureOpen(false);
         return;
       }
-      await invokeIpc("obs.createScene", { ...payload, sceneName: overrideSceneName.trim() || win.title });
+      await invokeIpc("obs.createScene", { ...payload, sceneName: proposedName });
       await loadScenes();
       setLibraryOpen(false);
       setGameOptionsOpen(false);
-      setFirstGamePreviews(false);
+      setShowPreviews(false);
       setSelectedWindowValue("");
       setOverrideSceneName("");
       setNewCaptureOpen(false);
@@ -1151,11 +1157,18 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
     } catch (error) {
       if (windowEdit) setWindowEditError(String(error).includes("shared_capture_input")
         ? "home.workspace.sharedWindowError" : "home.workspace.changeWindowError");
-      else setSceneCreateError(true);
+      else if (String(error).includes("game_name_in_use")) {
+        setRejectedName(proposedName);
+        // A game may have been created after the last poll. Preserve this selection
+        // even if refreshing now swaps the inline picker for a saved game.
+        if (inlinePicker) setNewCaptureOpen(true);
+        await loadScenes();
+      } else setSceneCreateError(true);
     } finally {
       setSceneCreating(false);
     }
-  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, loadScenes, sceneCreating, pickerBusy, pickerError, windowEdit]);
+  }, [selectedWindow, nameTaken, proposedName, selectedCaptureMode, canSelectCaptureMode, loadScenes,
+    sceneCreating, pickerBusy, pickerError, windowEdit, inlinePicker]);
 
   const handleCaptureCardToggle = useCallback(async (enabled: boolean) => {
     try {
@@ -1323,9 +1336,22 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
       {t("home.obs.overrideSceneName")}
       <input id="home-scene-name-override" className="home-input" type="text"
         disabled={!canEnumerateWindows || sceneCreating}
-        value={overrideSceneName} onChange={event => setOverrideSceneName(event.target.value)} autoComplete="off" />
+        aria-invalid={nameTaken || undefined} aria-describedby={nameTaken ? "home-name-conflict" : undefined}
+        value={overrideSceneName} onChange={event => {
+          setOverrideSceneName(event.target.value);
+          setRejectedName(null);
+          setSceneCreateError(false);
+          setSwitchError(null);
+        }} autoComplete="off" />
     </label>
   ) : null;
+
+  const captureSettingsLink = onOpenCaptureSettings && (
+    <button type="button" className="secondary reader-capture-settings" disabled={sceneCreating}
+      onClick={() => { setNewCaptureOpen(false); setLibraryOpen(false); onOpenCaptureSettings(); }}>
+      {t("home.workspace.captureSettings")}
+    </button>
+  );
 
   const setupSection = (
     <form className={inlinePicker ? "reader-first-game home-add-game-card" : "capture-wizard-card home-add-game-card"}
@@ -1338,12 +1364,13 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
           <p id="home-new-game-hint">{windowEdit ? t("home.workspace.changeWindowHint", { name: windowEdit.scene.name })
             : t(hasUserScenes ? "home.workspace.addGameHint" : "home.workspace.firstGameHint")}</p>
         </div>
-        {inlinePicker ? (
+        {isWindows && (
           <label className="reader-preview-switch">
-            <input type="checkbox" checked={firstGamePreviews} onChange={event => setFirstGamePreviews(event.target.checked)} />
+            <input type="checkbox" checked={showPreviews} onChange={event => setShowPreviews(event.target.checked)} />
             {t("home.capturePicker.showPreviews")}
           </label>
-        ) : (
+        )}
+        {!inlinePicker && (
           <button type="button" className="secondary home-add-game-close" disabled={sceneCreating}
             aria-label={t("home.rename.cancel")} onClick={() => setNewCaptureOpen(false)}>
             <span aria-hidden="true">×</span>
@@ -1354,8 +1381,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
         {/* Capture target selector */}
         <CaptureTargetPicker windows={pickerWindows} selectedValue={pickerValue}
           disabled={sceneCreating || pickerBusy} loading={windowsLoading} supported={canEnumerateWindows}
-          previewsEnabled={(!inlinePicker || firstGamePreviews) && (isWindows || systemPicker) && pickerWindowsReady}
-          failed={pickerError} compact={inlinePicker && !firstGamePreviews} onSelect={windowEdit ? setReplacementValue : handleWindowSelectionChange}
+          previewsEnabled={(showPreviews || systemPicker) && pickerWindowsReady}
+          failed={pickerError} compact={!showPreviews && !systemPicker} gameName={windowEdit ? undefined : proposedName}
+          onSelect={windowEdit ? value => { setWindowEditError(""); setReplacementValue(value); } : handleWindowSelectionChange}
           onRefresh={() => loadWindows(false, true, systemPicker && !windows.length ? "replace" : undefined)} />
 
         {systemPicker && (
@@ -1409,8 +1437,6 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
           </details>
         )}
 
-        {!inlinePicker && gameNameField}
-
         {/* Capture card toggle */}
         {!windowEdit && isWindows && nativePreference === false && <div className="home-row home-row--toggle">
           <span className="home-row__label" aria-hidden="true" />
@@ -1433,16 +1459,38 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
         </div>}
 
       </div>
-      {windowEdit ? windowEditError && <p role="alert">{t(windowEditError)}</p>
-        : sceneCreateError && <p role="alert">{t(nativeCapture ? "home.workspace.nativeGameError" : "home.workspace.addGameError")}</p>}
+      {nameTaken && <div className="home-name-conflict">
+        <p id="home-name-conflict" role="alert">{sameName
+          ? t("home.workspace.gameExists", { name: sameName.name }) : t("home.workspace.nameTaken")}</p>
+        {sameName && <button type="button" className="secondary" disabled={sceneCreating}
+          onClick={async () => {
+            if (sameName.id === selectedSceneId) {
+              setNewCaptureOpen(false);
+              return;
+            }
+            setSceneCreating(true);
+            try { await handleSceneChange(sameName); }
+            finally { setSceneCreating(false); }
+          }}>{t("home.workspace.openSaved")}</button>}
+        {sameName && switchError === sameName.name && <p role="alert">
+          {t("home.workspace.switchError", { name: switchError })}
+        </p>}
+      </div>}
+      {(pickerError || (windowEdit ? windowEditError : sceneCreateError)) && <div className="home-capture-retry">
+        {windowEdit ? windowEditError && <p role="alert">{t(windowEditError)}</p>
+          : sceneCreateError && <p role="alert">{t(nativeCapture ? "home.workspace.nativeGameError" : "home.workspace.addGameError")}</p>}
+        {captureSettingsLink}
+      </div>}
       <div className="capture-wizard-footer">
         <div className="capture-wizard-footer-actions">
-          {inlinePicker ? gameNameField ?? (
+          {gameNameField}
+          {inlinePicker && !gameNameField && (
             <div className="reader-first-links">
               {onOpenSetup && <button type="button" onClick={onOpenSetup}>{t("onboarding.openSetup")}</button>}
               <button type="button" onClick={openTexthooker}>{t("reader.browser")}</button>
             </div>
-          ) : (
+          )}
+          {!inlinePicker && (
             <button type="button" className="secondary" disabled={sceneCreating} onClick={() => setNewCaptureOpen(false)}>
               {t("home.rename.cancel")}
             </button>
@@ -1511,6 +1559,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
                       </div>
                     )}
                     {switchError && <p role="alert">{t("home.workspace.switchError", { name: switchError })}</p>}
+                    {libraryError && !switchError && <p role="alert">{t("home.workspace.libraryError")}</p>}
+                    {(libraryError || switchError) && captureSettingsLink}
                     <ul className="home-game-list" onKeyDown={event => {
                       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
                       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-scene-id]"));
@@ -1745,20 +1795,27 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
                     {t(libraryError ? "home.workspace.libraryRetry" : "home.workspace.emptyGameHint")}
                   </p>
                   <div className="home-start-actions">
-                    <button type="button" ref={emptyAddGameRef} className="ws-primary home-add-game"
-                      aria-haspopup="dialog" aria-controls="home-new-capture"
-                      onClick={event => openNewCapture(event.currentTarget)}>
-                      {t("home.workspace.addGame")}
-                    </button>
-                    {onOpenSetup && <button type="button" onClick={onOpenSetup}>
-                      {t("onboarding.openSetup")}
-                    </button>}
+                    {libraryError ? <>
+                      <button type="button" className="ws-primary" onClick={() => void refreshAll()}>
+                        <WorkspaceIcon name="updates" />{t("home.obs.refreshScenes")}
+                      </button>
+                      {captureSettingsLink}
+                    </> : <>
+                      <button type="button" ref={emptyAddGameRef} className="ws-primary home-add-game"
+                        aria-haspopup="dialog" aria-controls="home-new-capture"
+                        onClick={event => openNewCapture(event.currentTarget)}>
+                        {t("home.workspace.addGame")}
+                      </button>
+                      {onOpenSetup && <button type="button" onClick={onOpenSetup}>
+                        {t("onboarding.openSetup")}
+                      </button>}
+                    </>}
                   </div>
                   <div className="home-start-links">
                     <button type="button" onClick={openTexthooker}>{t("reader.browser")}</button>
-                    <button type="button" onClick={() => void refreshAll()}>
+                    {!libraryError && <button type="button" onClick={() => void refreshAll()}>
                       <WorkspaceIcon name="updates" />{t("home.obs.refreshScenes")}
-                    </button>
+                    </button>}
                   </div>
                 </>}
               </div>
@@ -1793,8 +1850,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup }: H
       {renameTarget && (
         <RenameModal
           scene={renameTarget}
+          games={userScenes}
           onClose={() => setRenameTarget(null)}
-          onConfirm={(name) => void handleRenameConfirm(name)}
+          onConfirm={handleRenameConfirm}
         />
       )}
       {ankiBeaconModalOpen && (

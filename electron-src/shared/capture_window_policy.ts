@@ -1,5 +1,6 @@
 // Shared browser-safe picker policy. No Node or OBS connection is required.
-const getObsWindowTitle = (name: string) => name.split(':').slice(1).join(':').trim() || name.trim();
+// OBS may prefix titles with "[executable]: ". A colon in a game title belongs to the game.
+const getObsWindowTitle = (name: string) => name.replace(/^\[[^\]\r\n]+\]\s*:\s*/, '').trim();
 
 interface WindowFilter {
     exeName?: string; // Executable name (e.g., "Code.exe", "cmd.exe")
@@ -31,7 +32,8 @@ const WINDOW_FILTERS: WindowFilter[] = [
     { titlePattern: 'LunaTranslator' }, // LunaTranslator by title
     // Windows Search
     { exeName: 'SearchHost.exe' }, // Windows Search Host
-    { titlePattern: 'Search' }, // Windows Search by title
+    // A game title can contain a utility name, such as "In Search of Lost Time".
+    { titlePattern: /^Search$/i },
     // ShareX
     { exeName: 'ShareX.exe' }, // ShareX
     { titlePattern: 'ShareX' }, // ShareX by title
@@ -49,14 +51,14 @@ const WINDOW_FILTERS: WindowFilter[] = [
     { titlePattern: 'GSM Overlay' },
     { titlePattern: 'GitHub Desktop' },
     { titlePattern: 'OBS Studio' },
-    { titlePattern: 'iCUE' },
-    { titlePattern: 'Magpie' },
-    { titlePattern: 'Calculator' },
+    { titlePattern: /^iCUE$/i },
+    { titlePattern: /^Magpie$/i },
+    { titlePattern: /^Calculator$/i },
     { titlePattern: '[Select a window to capture]' },
     { titlePattern: 'Microsoft Edge Game Assist' },
     { titlePattern: /^.*Prism Launcher .*$/ },
     { titlePattern: /^.*mRemoteNG.*$/ },
-    { titlePattern: "Task Manager" },
+    { titlePattern: /^Task Manager$/i },
     { windowClass: 'obs' },
     { windowClass: 'plasmashell' },
     { titlePattern: /^Desktop @ QRect/i },

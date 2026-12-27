@@ -237,14 +237,12 @@ impl Collection {
             return Err("A game name is required".into());
         }
         let sources = self.data["sources"].as_array_mut().unwrap();
-        let index = match sources.iter().position(|s| s["name"] == name) {
-            Some(i) if sources[i]["id"] == "scene" => i,
-            Some(_) => return Err("This name is already used by an OBS source".into()),
-            None => {
-                sources.push(json!({"id":"scene","versioned_id":"scene","uuid":id,"name":name,"settings":{}}));
-                sources.len() - 1
-            }
-        };
+        // Adding a game must never replace an existing scene, including its custom sources.
+        if sources.iter().any(|source| source["name"] == name) {
+            return Err(scenes::GAME_NAME_IN_USE.into());
+        }
+        let index = sources.len();
+        sources.push(json!({"id":"scene","versioned_id":"scene","uuid":id,"name":name,"settings":{}}));
         let mut items = Vec::new();
         for input in inputs {
             // Never overwrite a source shared with a different scene.
@@ -398,5 +396,39 @@ impl Collection {
         item["name"] = json!(name);
         self.prune_owned_inputs();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adding_a_game_cannot_replace_a_saved_scene_or_an_input() {
+        let original = json!({
+            "sources": [
+                {"id":"scene", "uuid":"game", "name":"Story", "settings":{"items":[
+                    {"name":"Microphone", "source_uuid":"mic", "visible":true}
+                ]}},
+                {"id":"wasapi_input_capture", "uuid":"mic", "name":"Microphone"}
+            ],
+            "scene_order":[{"name":"Story"}],
+            "current_program_scene":"Story"
+        });
+        let mut collection = Collection {
+            file: PathBuf::new(),
+            original: None,
+            data: original.clone(),
+        };
+        for name in ["Story", "Microphone"] {
+            assert_eq!(
+                collection.put(name, "new", &[], Value::Null).unwrap_err(),
+                scenes::GAME_NAME_IN_USE
+            );
+            assert_eq!(collection.data, original);
+        }
+        collection.put("Story 2", "new", &[], Value::Null).unwrap();
+        assert_eq!(collection.data["sources"][0], original["sources"][0]);
+        assert_eq!(collection.data["sources"][1], original["sources"][1]);
     }
 }

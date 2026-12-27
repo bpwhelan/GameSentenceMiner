@@ -444,7 +444,7 @@ describe("HomeTab", () => {
     await act(async () => root.render(<HomeTab active />));
     expect(container.querySelector(".reader-first-game [role=alert]")?.textContent).toContain("Couldn’t list windows");
     offline = false;
-    await act(async () => container.querySelector<HTMLButtonElement>(".home-capture-picker__toolbar button")!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>(".home-picker-empty button")!.click());
     expect(container.querySelector(".reader-first-game [role=alert]")).toBeNull();
     expect(container.querySelector("[data-window-value]")).toBeTruthy();
   });
@@ -491,11 +491,14 @@ describe("HomeTab", () => {
       if (unavailable && channel === "obs.getScenes") throw new Error("offline");
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} />));
+    const settings = vi.fn();
+    await act(async () => root.render(<HomeTab active readerRequest={chooseRequest} onOpenCaptureSettings={settings} />));
     expect(container.querySelector(".home-start h1")?.textContent).toBe("Couldn’t load your games");
     expect(container.querySelector("#home-new-capture")).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>(".home-start-actions .reader-capture-settings")!.click());
+    expect(settings).toHaveBeenCalledOnce();
     unavailable = false;
-    await act(async () => container.querySelector<HTMLButtonElement>(".home-start-links button:last-child")!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>(".home-start-actions .ws-primary")!.click());
     expect(container.querySelector("#home-new-game-heading")?.textContent).toBe("Choose a game");
   });
 
@@ -868,6 +871,79 @@ describe("HomeTab", () => {
     expect(container.querySelector(".home-topbar")).toBeNull();
     expect(container.querySelector("#home-new-game-heading")?.textContent).toBe("Choose a game");
     expect(container.querySelector("#home-window-search")).not.toBeNull();
+  });
+
+  it("opens a saved game from a duplicate name without asking OBS to replace its sources", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const games = [{ id: "active", name: "First game" }, { id: "second", name: "Saved game" }];
+    invokeMock.mockImplementation(async (channel: string, ...args) => {
+      if (channel === "obs.getScenes") return games;
+      if (channel === "obs.getActiveScene") return games[0];
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const dialog = await openAddGameDialog(container);
+    await act(async () => selectCaptureTarget(dialog, "window-1"));
+    const field = dialog.querySelector<HTMLInputElement>("#home-scene-name-override")!;
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    await act(async () => setElementValue(field, " Saved game ", "input"));
+    expect(submit.disabled).toBe(true);
+    expect(dialog.querySelector(".home-name-conflict")?.textContent).toContain("already saved");
+    await act(async () => { submit.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => dialog.querySelector<HTMLButtonElement>(".home-name-conflict button")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "second");
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.createScene", expect.anything());
+    expect(container.querySelector("#home-new-capture")).toBeNull();
+  });
+
+  it("keeps the window and name editable after a native name conflict and blocks internal names", async () => {
+    useExistingGame();
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, ...args) => {
+      if (channel === "obs.getWindows") return [{ value: "window-1", title: "Original Window Title",
+        targetKind: "window", captureValues: { window_capture: "Original Window Title:Game:story.exe" } }];
+      if (channel === "obs.createScene") throw Error("game_name_in_use");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const dialog = await openAddGameDialog(container);
+    await act(async () => selectCaptureTarget(dialog, "window-1"));
+    const field = dialog.querySelector<HTMLInputElement>("#home-scene-name-override")!;
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(false);
+    await act(async () => submit.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.anything());
+    expect(field.value).toBe("Original Window Title");
+    expect(dialog.querySelector(".home-name-conflict")?.textContent).toContain("already in use");
+    expect(submit.disabled).toBe(true);
+    await act(async () => setElementValue(field, "GSM Helper - DONT TOUCH", "input"));
+    expect(submit.disabled).toBe(true);
+    await act(async () => setElementValue(field, "New name", "input"));
+    expect(submit.disabled).toBe(false);
+    expect(dialog.querySelector(".home-name-conflict")).toBeNull();
+  });
+
+  it("keeps the rename dialog open when a name is taken or the save fails", async () => {
+    useExistingGame();
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel: string, ...args) => {
+      if (channel === "obs.renameScene") throw Error("Offline");
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const menu = await openGameMenu(container, "saved");
+    await act(async () => Array.from(menu.querySelectorAll("button")).find(button => button.textContent === "Rename")!.click());
+    const field = container.querySelector<HTMLInputElement>(".home-rename-dialog input")!;
+    expect(document.activeElement).toBe(field);
+    const submit = container.querySelector<HTMLButtonElement>('.home-rename-dialog button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    await act(async () => setElementValue(field, "GSM HELPER", "input"));
+    expect(submit.disabled).toBe(true);
+    await act(async () => setElementValue(field, "Safer name", "input"));
+    await act(async () => submit.click());
+    expect(field.value).toBe("Safer name");
+    expect(container.querySelector(".home-rename-dialog [role=alert]")?.textContent).toContain("rename");
+    expect(submit.disabled).toBe(false);
   });
 
   it("keeps first-game errors beside the selection, blocks duplicate submissions, and closes after a successful retry", async () => {

@@ -47,7 +47,11 @@
     "switchError": "{name}(으)로 전환할 수 없습니다. 캡처를 확인하고 다시 시도하세요.",
     "nativeGameError": "캡처를 설정하지 못했습니다. 게임이 열려 있고 화면 캡처가 허용되어 있는지 확인한 후 새로 고치고 다시 시도하세요.",
     "capture": "텍스트 캡처",
-    "overlayOptions": "오버레이 옵션"
+    "overlayOptions": "오버레이 옵션",
+    "nameTaken": "이미 사용 중인 이름입니다. 다른 게임 이름을 입력하세요.",
+    "gameExists": "‘{name}’은(는) 이미 저장되어 있습니다. 저장한 게임을 열거나 다른 이름을 입력하세요.",
+    "openSaved": "저장한 게임 열기",
+    "captureSettings": "캡처 설정 열기"
   },
   "status": {
     "title": "상태",
@@ -243,10 +247,11 @@
     "notSupportedTooltip": "이 OS에서는 지원되지 않음"
   },
   "rename": {
-    "title": "게임 캡처 이름 변경",
+    "title": "게임 이름 변경",
     "description": "게임 캡처 이름만 변경됩니다. 소스는 그대로 유지됩니다.",
     "cancel": "취소",
-    "confirm": "이름 변경"
+    "confirm": "이름 변경",
+    "failed": "게임 이름을 변경하지 못했습니다. 이름을 확인하고 다시 시도하세요."
   },
   "overlay": {
     "title": "오버레이",

@@ -386,6 +386,7 @@ export default function App() {
       </div>
       <main className="tab-content-area">
         <HomeTab active={activeTab === "obs"} readerRequest={readerRequest} onNavigateTab={selectTab}
+          onOpenCaptureSettings={window.gsmEnv?.shell === "tauri" ? () => openSettings({ view: "obs" }) : undefined}
           onOpenSetup={setup ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
           <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} /></Suspense>
