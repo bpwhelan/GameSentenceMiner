@@ -233,7 +233,6 @@
   "workspace": {
     "general": "General",
     "generalHelp": "Choose your appearance, language, and startup behavior.",
-    "layout": "Stats",
     "layoutHelp": "Choose where Stats opens and the page it starts on.",
     "updatesHelp": "Manage desktop and backend updates in one place.",
     "backupsHelp": "Keep automatic database copies or create a backup of selected data.",
@@ -316,7 +315,6 @@
     "textCaptureWizard": "Open text capture when I add a game"
   },
   "visibility": {
-    "title": "Stats preferences",
     "statsTarget": "Stats start page",
     "statsView": "Stats view"
   },

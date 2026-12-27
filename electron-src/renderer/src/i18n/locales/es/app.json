@@ -81,9 +81,6 @@
     "restartingDescription": "Cerrando los servicios de GSM e iniciando el instalador…",
     "downloadFailed": "No se pudo descargar la actualización. Comprueba tu conexión e inténtalo de nuevo."
   },
-  "stats": {
-    "loading": "Esperando a que se carguen las estadísticas de GSM..."
-  },
   "console": {
     "openLogsFolder": "Abrir carpeta de registros",
     "detail": "Mensajes que mostrar",

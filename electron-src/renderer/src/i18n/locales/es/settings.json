@@ -233,7 +233,6 @@
   "workspace": {
     "general": "General",
     "generalHelp": "Elige la apariencia, el idioma y el comportamiento al iniciar.",
-    "layout": "Estadísticas",
     "layoutHelp": "Elige dónde abrir las estadísticas y qué página ver primero.",
     "updatesHelp": "Administra las actualizaciones de la aplicación y del backend.",
     "backupsHelp": "Crea copias automáticas de la base de datos o respalda datos seleccionados.",
@@ -316,7 +315,6 @@
     "textCaptureWizard": "Abrir la captura de texto al añadir un juego"
   },
   "visibility": {
-    "title": "Preferencias de estadísticas",
     "statsTarget": "Página inicial de estadísticas",
     "statsView": "Vista de estadísticas"
   },

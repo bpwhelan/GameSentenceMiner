@@ -1,24 +1,24 @@
 {
   "loading": "Loading stats…",
-  "waiting": "Waiting for GSM stats to load…",
+  "waiting": "Stats are taking longer than usual",
   "stale": "Couldn't refresh stats. Showing the last loaded data while GSM keeps trying.",
   "toolbar": {
     "view": "Stats view",
-    "desktop": "Desktop",
-    "web": "Web app",
-    "temporary": "Showing until you leave this tab.",
+    "desktop": "Summary",
+    "web": "Dashboard",
+    "temporary": "This view lasts until you leave Stats.",
     "makeDefault": "Make default",
     "refresh": "Refresh stats",
     "openBrowser": "Open in browser"
   },
   "settings": {
     "title": "Stats settings",
-    "defaultView": "Open the Stats tab with",
-    "desktopOption": "Desktop stats",
-    "desktopHint": "Built-in overview, heatmap, and reading stats",
-    "webOption": "Web app",
-    "webHint": "The full stats web app inside this tab",
-    "webPage": "Web app page"
+    "defaultView": "Default view",
+    "desktopOption": "Reading summary",
+    "desktopHint": "Recent games, daily activity and reading trends",
+    "webOption": "Full dashboard",
+    "webHint": "Goals, Anki stats, search and data management",
+    "webPage": "Dashboard start page"
   },
   "duration": {
     "minutes": "{m}m",
@@ -30,9 +30,9 @@
     "characters": "{value} characters"
   },
   "game": {
-    "current": "Now reading",
+    "current": "Latest game today",
     "lastPlayed": "Last played",
-    "none": "No games yet. Start reading and your current game will appear here.",
+    "none": "No recent game details are available.",
     "unknown": "Unknown game",
     "completed": "Completed",
     "completion": "Completion",
@@ -48,7 +48,7 @@
     "recent": "Last 30 days"
   },
   "today": {
-    "title": "Today",
+    "title": "Today across all games",
     "characters": "Characters",
     "time": "Time",
     "speed": "Speed",
@@ -133,5 +133,12 @@
     "time": "Time",
     "speed": "Speed",
     "lastRead": "Last read"
-  }
+  },
+  "tryLater": "You can keep reading while GSM connects. If this continues, check the logs.",
+  "logs": "Open logs",
+  "saveFailed": "Couldn’t save your stats preference. Try again.",
+  "openFailed": "Couldn’t open the dashboard in your browser. Try the Dashboard view here.",
+  "emptyTitle": "No reading history yet",
+  "emptyHint": "Choose a game in the reader. Once GSM receives dialogue, you’ll see your reading time and progress here.",
+  "openReader": "Open reader"
 }

@@ -81,9 +81,6 @@
     "restartingDescription": "GSMサービスを終了してインストーラーを起動しています…",
     "downloadFailed": "アップデートをダウンロードできませんでした。接続を確認して再試行してください。"
   },
-  "stats": {
-    "loading": "GSM統計の読み込みを待機中..."
-  },
   "console": {
     "openLogsFolder": "ログフォルダーを開く",
     "detail": "表示するメッセージ",

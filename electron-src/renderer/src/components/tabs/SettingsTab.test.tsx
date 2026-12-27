@@ -743,13 +743,17 @@ describe("SettingsTab and Find", () => {
   });
 
   it("does not advertise retired pinning controls and still finds Stats preferences", async () => {
-    await act(async () => root.render(<I18nProvider><SearchableSettings /></I18nProvider>));
+    const navigate = vi.fn();
+    await act(async () => root.render(<I18nProvider><SearchableSettings onNavigateTab={navigate} /></I18nProvider>));
     await findSettings("pin tabs");
     expect(container.querySelector(".settings-directory-item")).toBeNull();
     await findSettings("stats target");
     await pressSearchKey("Enter");
-    expect(container.querySelector<HTMLElement>("#settings-view-layout")!.hidden).toBe(false);
-    expect(container.querySelector("#stats-target")).toBeTruthy();
+    expect(navigate).toHaveBeenCalledWith("stats", "stats-target");
+    expect(container.querySelector("#settings-view-layout")).toBeNull();
+    await findSettings("stats view");
+    await pressSearchKey("Enter");
+    expect(navigate).toHaveBeenCalledWith("stats", "stats-view");
   });
 
   it("opens and focuses a local settings section from search results", async () => {

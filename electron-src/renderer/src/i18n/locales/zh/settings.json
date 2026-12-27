@@ -233,7 +233,6 @@
   "workspace": {
     "general": "常规",
     "generalHelp": "选择外观、语言和启动行为。",
-    "layout": "统计",
     "layoutHelp": "选择统计的打开位置和起始页面。",
     "updatesHelp": "在此管理桌面应用和后端的更新。",
     "backupsHelp": "自动备份数据库，或备份所选数据。",
@@ -316,7 +315,6 @@
     "textCaptureWizard": "添加游戏时打开文本捕获面板"
   },
   "visibility": {
-    "title": "统计偏好设置",
     "statsTarget": "统计起始页",
     "statsView": "统计视图"
   },

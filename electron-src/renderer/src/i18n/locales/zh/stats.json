@@ -1,24 +1,24 @@
 {
   "loading": "正在加载统计数据…",
-  "waiting": "正在等待 GSM 统计数据加载…",
+  "waiting": "统计加载时间比平时长",
   "stale": "无法刷新统计数据。在 GSM 继续重试期间显示上次加载的数据。",
   "toolbar": {
     "view": "统计视图",
-    "desktop": "桌面端",
-    "web": "网页应用",
-    "temporary": "离开此标签页前保持显示。",
+    "desktop": "摘要",
+    "web": "仪表板",
+    "temporary": "离开统计页面后将恢复默认视图。",
     "makeDefault": "设为默认",
     "refresh": "刷新统计",
     "openBrowser": "在浏览器中打开"
   },
   "settings": {
     "title": "统计设置",
-    "defaultView": "打开“统计”标签页时默认显示",
-    "desktopOption": "桌面端统计",
-    "desktopHint": "内置概览、热力图和阅读统计",
-    "webOption": "网页应用",
-    "webHint": "在此标签页中显示完整的统计网页应用",
-    "webPage": "网页应用页面"
+    "defaultView": "默认视图",
+    "desktopOption": "阅读摘要",
+    "desktopHint": "最近的游戏、每日活动和阅读趋势",
+    "webOption": "完整仪表板",
+    "webHint": "目标、Anki 统计、搜索和数据管理",
+    "webPage": "仪表板起始页"
   },
   "duration": {
     "minutes": "{m} 分钟",
@@ -30,9 +30,9 @@
     "characters": "{value} 字"
   },
   "game": {
-    "current": "正在阅读",
+    "current": "今天最近玩的游戏",
     "lastPlayed": "上次游玩",
-    "none": "尚无游戏记录。开始阅读后，当前游戏会显示在这里。",
+    "none": "暂无最近游戏的详细信息。",
     "unknown": "未知游戏",
     "completed": "已完成",
     "completion": "完成度",
@@ -48,7 +48,7 @@
     "recent": "最近 30 天"
   },
   "today": {
-    "title": "今天",
+    "title": "今日所有游戏",
     "characters": "字数",
     "time": "时长",
     "speed": "速度",
@@ -133,5 +133,12 @@
     "time": "时长",
     "speed": "速度",
     "lastRead": "最近阅读"
-  }
+  },
+  "tryLater": "GSM 连接时可以继续阅读。如果问题持续，请查看日志。",
+  "logs": "打开日志",
+  "saveFailed": "无法保存统计偏好设置。请重试。",
+  "openFailed": "无法在浏览器中打开仪表板。请在此处切换至仪表板视图。",
+  "emptyTitle": "还没有阅读记录",
+  "emptyHint": "在阅读器中选择游戏。GSM 收到对话后，这里会显示阅读时长和进度。",
+  "openReader": "打开阅读器"
 }

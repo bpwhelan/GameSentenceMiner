@@ -1,24 +1,24 @@
 {
   "loading": "통계 불러오는 중…",
-  "waiting": "GSM 통계를 불러오기를 기다리는 중…",
+  "waiting": "통계를 불러오는 데 평소보다 오래 걸립니다",
   "stale": "통계를 새로고침하지 못했습니다. GSM이 재시도하는 동안 마지막으로 불러온 데이터를 표시합니다.",
   "toolbar": {
     "view": "통계 보기",
-    "desktop": "데스크톱",
-    "web": "웹 앱",
-    "temporary": "이 탭을 나갈 때까지 표시됩니다.",
+    "desktop": "요약",
+    "web": "대시보드",
+    "temporary": "통계 화면을 떠날 때까지 이 보기를 사용합니다.",
     "makeDefault": "기본값으로 설정",
     "refresh": "통계 새로고침",
     "openBrowser": "브라우저에서 열기"
   },
   "settings": {
     "title": "통계 설정",
-    "defaultView": "통계 탭 기본 보기",
-    "desktopOption": "데스크톱 통계",
-    "desktopHint": "내장 개요, 히트맵 및 읽기 통계",
-    "webOption": "웹 앱",
-    "webHint": "이 탭 안에서 전체 통계 웹 앱 표시",
-    "webPage": "웹 앱 페이지"
+    "defaultView": "기본 보기",
+    "desktopOption": "읽기 요약",
+    "desktopHint": "최근 게임, 일일 활동, 읽기 추이",
+    "webOption": "전체 대시보드",
+    "webHint": "목표, Anki 통계, 검색, 데이터 관리",
+    "webPage": "대시보드 시작 페이지"
   },
   "duration": {
     "minutes": "{m}분",
@@ -30,9 +30,9 @@
     "characters": "{value}자"
   },
   "game": {
-    "current": "지금 읽는 중",
+    "current": "오늘 마지막으로 읽은 게임",
     "lastPlayed": "마지막 플레이",
-    "none": "아직 게임이 없습니다. 읽기를 시작하면 현재 게임이 여기에 표시됩니다.",
+    "none": "최근 게임 정보가 없습니다.",
     "unknown": "알 수 없는 게임",
     "completed": "완료됨",
     "completion": "진행률",
@@ -48,7 +48,7 @@
     "recent": "최근 30일"
   },
   "today": {
-    "title": "오늘",
+    "title": "오늘 모든 게임 합계",
     "characters": "글자 수",
     "time": "시간",
     "speed": "속도",
@@ -133,5 +133,12 @@
     "time": "시간",
     "speed": "속도",
     "lastRead": "마지막으로 읽은 날"
-  }
+  },
+  "tryLater": "GSM이 연결되는 동안 계속 읽을 수 있습니다. 문제가 지속되면 로그를 확인하세요.",
+  "logs": "로그 열기",
+  "saveFailed": "통계 설정을 저장하지 못했습니다. 다시 시도하세요.",
+  "openFailed": "브라우저에서 대시보드를 열 수 없습니다. 여기에서 대시보드 보기로 전환해 보세요.",
+  "emptyTitle": "아직 읽기 기록이 없습니다",
+  "emptyHint": "리더에서 게임을 선택하세요. GSM이 대사를 받으면 여기에 읽기 시간과 진행률이 표시됩니다.",
+  "openReader": "리더 열기"
 }

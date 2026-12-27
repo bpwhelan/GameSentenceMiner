@@ -81,9 +81,6 @@
     "restartingDescription": "正在关闭 GSM 服务并启动安装程序…",
     "downloadFailed": "无法下载更新。请检查网络连接后重试。"
   },
-  "stats": {
-    "loading": "等待 GSM 统计数据加载..."
-  },
   "console": {
     "openLogsFolder": "打开日志文件夹",
     "detail": "要显示的消息",

@@ -233,7 +233,6 @@
   "workspace": {
     "general": "일반",
     "generalHelp": "외관, 언어 및 시작 동작을 설정하세요.",
-    "layout": "통계",
     "layoutHelp": "통계를 열 위치와 시작 페이지를 선택합니다.",
     "updatesHelp": "데스크톱 앱과 백엔드 업데이트를 한곳에서 관리하세요.",
     "backupsHelp": "데이터베이스를 자동으로 백업하거나 선택한 데이터를 백업하세요.",
@@ -316,7 +315,6 @@
     "textCaptureWizard": "게임 추가 시 텍스트 캡처 열기"
   },
   "visibility": {
-    "title": "통계 설정",
     "statsTarget": "통계 시작 페이지",
     "statsView": "통계 보기"
   },

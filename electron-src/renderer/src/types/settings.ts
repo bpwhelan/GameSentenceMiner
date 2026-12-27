@@ -1,5 +1,7 @@
+export type StatsPreference = "stats-view" | "stats-target";
+export type DesktopPage = "excluded" | StatsPreference;
 export type SettingsSection = "settings" | "dictionary" | "mining";
-export type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "layout" | "updates" | "backups" | "storage" | "resources";
+export type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "updates" | "backups" | "storage" | "resources";
 
 export type SettingsViewRequest = {
   view: SettingsView | SettingsSection;

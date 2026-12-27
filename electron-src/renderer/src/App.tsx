@@ -14,7 +14,7 @@ import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotic
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import { DesktopNavigation } from "./components/DesktopNavigation";
-import type { SettingsSection, SettingsViewRequest } from "./types/settings";
+import type { DesktopPage, SettingsSection, SettingsViewRequest, StatsPreference } from "./types/settings";
 import { isAvailableTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
 import { HomeTab } from "./components/tabs/HomeTab";
@@ -129,13 +129,15 @@ export default function App() {
     }
   }, [desktopChangelog, desktopChangelogMode]);
 
+  const [statsRequest, setStatsRequest] = useState<{ field: StatsPreference }>();
   const [filterRequest, setFilterRequest] = useState<{ page: "rules" | "excluded" }>();
   const selectTab = useCallback(
-    (tab: TabId, page?: "excluded") => {
+    (tab: TabId, page?: DesktopPage) => {
       if (!isAvailableTab(tab, platform)) {
         return;
       }
-      if (tab === "textprocessing") setFilterRequest({ page: page ?? "rules" });
+      if (tab === "textprocessing") setFilterRequest({ page: page === "excluded" ? "excluded" : "rules" });
+      if (tab === "stats" && page && page !== "excluded") setStatsRequest({ field: page });
       setActiveTab(tab);
       window.ipcRenderer.send("tab-changed", tab);
     },
@@ -411,7 +413,8 @@ export default function App() {
             <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} onChooseGame={chooseGame} /></Suspense>
           </DeferredPanel>
         ) : null}
-        <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />
+        <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef}
+          requestedPreference={statsRequest} onOpenLogs={switchToConsole} onOpenReader={() => selectTab("obs")} />
         <DeferredPanel active={activeTab === 'launcher'}>
           <Suspense fallback={null}>
             <GameAutomationTab active={activeTab === "launcher"} onChooseGame={chooseGame}

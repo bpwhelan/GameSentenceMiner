@@ -171,13 +171,9 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     label: "Stats preferences",
     owner: "electron",
     keywords: [
-      "stats",
-      "stats target",
-      "overview",
-      "goals",
-      "anki stats",
-      "search stats",
-      "default stats page"
+      "statistics",
+      "stats preferences",
+      "default view"
     ],
     shortDescription: "Choose where Stats opens and the page it starts on.",
     openAction: OPEN_CURRENT_TAB

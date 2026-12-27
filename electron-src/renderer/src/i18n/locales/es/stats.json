@@ -1,24 +1,24 @@
 {
   "loading": "Cargando estadísticas…",
-  "waiting": "Esperando a que se carguen las estadísticas de GSM…",
+  "waiting": "Las estadísticas tardan más de lo habitual",
   "stale": "No se pudieron actualizar las estadísticas. Se muestran los últimos datos cargados mientras GSM sigue intentándolo.",
   "toolbar": {
     "view": "Vista de estadísticas",
-    "desktop": "Escritorio",
-    "web": "Aplicación web",
-    "temporary": "Se muestra hasta que salgas de esta pestaña.",
+    "desktop": "Resumen",
+    "web": "Panel",
+    "temporary": "Esta vista se mantiene hasta que salgas de Estadísticas.",
     "makeDefault": "Establecer como predeterminada",
     "refresh": "Actualizar estadísticas",
     "openBrowser": "Abrir en el navegador"
   },
   "settings": {
     "title": "Ajustes de estadísticas",
-    "defaultView": "Abrir la pestaña Estadísticas con",
-    "desktopOption": "Estadísticas de escritorio",
-    "desktopHint": "Resumen integrado, mapa de calor y estadísticas de lectura",
-    "webOption": "Aplicación web",
-    "webHint": "La aplicación web completa de estadísticas dentro de esta pestaña",
-    "webPage": "Página de la aplicación web"
+    "defaultView": "Vista predeterminada",
+    "desktopOption": "Resumen de lectura",
+    "desktopHint": "Juegos recientes, actividad diaria y tendencias de lectura",
+    "webOption": "Panel completo",
+    "webHint": "Objetivos, estadísticas de Anki, búsqueda y gestión de datos",
+    "webPage": "Página de inicio del panel"
   },
   "duration": {
     "minutes": "{m}m",
@@ -30,9 +30,9 @@
     "characters": "{value} caracteres"
   },
   "game": {
-    "current": "Leyendo ahora",
+    "current": "Último juego de hoy",
     "lastPlayed": "Último jugado",
-    "none": "Aún no hay juegos. Empieza a leer y tu juego actual aparecerá aquí.",
+    "none": "No hay detalles de juegos recientes.",
     "unknown": "Juego desconocido",
     "completed": "Completado",
     "completion": "Progreso",
@@ -48,7 +48,7 @@
     "recent": "Últimos 30 días"
   },
   "today": {
-    "title": "Hoy",
+    "title": "Hoy en todos los juegos",
     "characters": "Caracteres",
     "time": "Tiempo",
     "speed": "Velocidad",
@@ -133,5 +133,12 @@
     "time": "Tiempo",
     "speed": "Velocidad",
     "lastRead": "Última lectura"
-  }
+  },
+  "tryLater": "Puedes seguir leyendo mientras GSM se conecta. Si el problema persiste, consulta los registros.",
+  "logs": "Abrir registros",
+  "saveFailed": "No se pudo guardar la preferencia de estadísticas. Vuelve a intentarlo.",
+  "openFailed": "No se pudo abrir el panel en tu navegador. Prueba la vista Panel aquí.",
+  "emptyTitle": "Aún no hay historial de lectura",
+  "emptyHint": "Elige un juego en el lector. Cuando GSM reciba diálogos, aquí verás tu tiempo de lectura y tu progreso.",
+  "openReader": "Abrir lector"
 }

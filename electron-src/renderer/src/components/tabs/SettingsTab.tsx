@@ -57,21 +57,12 @@ const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
   anyUpdateInProgress: false,
 };
 
-const STATS_ENDPOINT_OPTIONS = [
-  { value: "overview", labelKey: "settings.workspace.statsOverview" },
-  { value: "stats", labelKey: "settings.workspace.statsReading" },
-  { value: "goals", labelKey: "settings.workspace.statsGoals" },
-  { value: "anki_stats", labelKey: "settings.workspace.statsAnki" },
-  { value: "search", labelKey: "settings.workspace.statsSearch" },
-];
-
 const SETTINGS_VIEWS = [
   {
     id: "general",
     labelKey: "settings.workspace.general",
   },
   { id: "dictionary", labelKey: "settings.dictionary.title" },
-  { id: "layout", labelKey: "settings.workspace.layout" },
   { id: "notifications", labelKey: "settings.workspace.notifications" },
   { id: "gpu", labelKey: "settings.workspace.gpu" },
   { id: "obs", labelKey: "nativeReplay.settingsTitle" },
@@ -1231,56 +1222,6 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
                         {t("settings.desktop.windowCloseActionQuit")}
                       </option>
                     </select>
-                  </div>
-                </section>
-              </div>
-            </section>
-            <section
-              id="settings-view-layout"
-              inert={preferencesUnavailable}
-              className="ws-view"
-              role="tabpanel"
-              aria-labelledby="settings-nav-layout"
-              hidden={workspaceView !== "layout"}
-              tabIndex={0}
-            >
-              <div className="settings-form-width">
-                <section className="ws-section settings-content-section">
-                  <h2>{t("settings.visibility.title")}</h2>
-                  <div className="form-group">
-                    <div className="input-group">
-                      <label htmlFor="stats-view">{t("settings.visibility.statsView")}</label>
-                      <select
-                        id="stats-view"
-                        value={settings.statsView ?? "native"}
-                        onChange={(event) =>
-                          patchSettings({ statsView: event.target.value === "webapp" ? "webapp" : "native" })
-                        }
-                      >
-                        <option value="native">{t("stats.settings.desktopOption")}</option>
-                        <option value="webapp">{t("stats.settings.webOption")}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <div className="input-group">
-                      <label htmlFor="stats-target">{t("settings.visibility.statsTarget")}</label>
-                      <select
-                        id="stats-target"
-                        value={settings.statsEndpoint}
-                        onChange={(event) => patchSettings({ statsEndpoint: event.target.value })}
-                      >
-                        {STATS_ENDPOINT_OPTIONS.map((endpoint) => (
-                          <option
-                            key={endpoint.value}
-                            value={endpoint.value}
-                          >
-                            {t(endpoint.labelKey)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                   </div>
                 </section>
               </div>

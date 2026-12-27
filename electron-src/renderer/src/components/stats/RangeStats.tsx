@@ -159,7 +159,6 @@ export function RangeStats({
             type="button"
             className={`stats-icon-button${preset === "custom" || pickerOpen ? " is-active" : ""}`}
             aria-label={t("stats.range.custom")}
-            title={t("stats.range.custom")}
             aria-expanded={pickerOpen}
             onClick={() => setPickerOpen((v) => !v)}
           >

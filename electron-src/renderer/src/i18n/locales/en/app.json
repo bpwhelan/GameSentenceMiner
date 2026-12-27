@@ -81,9 +81,6 @@
     "restartingDescription": "Closing GSM services and launching the installer…",
     "downloadFailed": "The update could not be downloaded. Check your connection and try again."
   },
-  "stats": {
-    "loading": "Waiting for GSM stats to load..."
-  },
   "console": {
     "openLogsFolder": "Open log folder",
     "detail": "Messages to show",

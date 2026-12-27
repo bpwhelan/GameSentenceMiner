@@ -3,7 +3,7 @@ import type { TabId } from "../../../shared/desktopTabs";
 import { useTranslation } from "../i18n";
 import { invokeIpc } from "../lib/ipc";
 import type { ReaderRequest } from "../lib/readerLibrary";
-import type { SettingsView, SettingsViewRequest } from "../types/settings";
+import type { DesktopPage, SettingsView, SettingsViewRequest } from "../types/settings";
 import { performSettingsCatalogAction } from "./tabs/settingsCatalog";
 import { useSettingsDirectory, type DirectoryEntry } from "./tabs/settingsDirectory";
 import { useModalDialog } from "./useModalDialog";
@@ -13,7 +13,7 @@ import "./DesktopFind.css";
 type Props = {
   onClose: () => void;
   onReader: (request: ReaderRequest) => void;
-  onNavigateTab: (tab: TabId, page?: "excluded") => void;
+  onNavigateTab: (tab: TabId, page?: DesktopPage) => void;
   onSettings: (request: SettingsViewRequest) => void;
   onOpenSetup: () => void;
 };
@@ -22,7 +22,6 @@ const LOCAL_SETTINGS_TARGETS: Record<string, { view: SettingsView; focusId: stri
   "desktop-dictionary": { view: "dictionary", focusId: "settings-view-dictionary" },
   "desktop-notifications": { view: "notifications", focusId: "settings-view-notifications" },
   "desktop-appearance-startup": { view: "general", focusId: "icon-style" },
-  "desktop-tabs-and-stats": { view: "layout", focusId: "settings-view-layout" },
   "desktop-updates": { view: "updates", focusId: "auto-update-gsm" },
   "desktop-gpu": { view: "gpu", focusId: "settings-view-gpu" },
   "desktop-python": { view: "python", focusId: "settings-view-python" },
@@ -152,6 +151,7 @@ export function DesktopFind({ onClose, onReader, onNavigateTab, onSettings, onOp
             const game = entry.shortcut?.type === "reader" && entry.shortcut.request.kind === "game";
             const location = game ? "home.workspace.savedGames" : target === "reader" || target === "setup" ? "app.tabs.home"
               : entry.id === "desktop-dictionary" ? "app.sidebar.study"
+              : entry.shortcut?.type === "tab" && entry.shortcut.tab === "stats" && entry.shortcut.page ? "app.tabs.stats"
               : target === "tab" ? "app.tools.navigation"
               : entry.owner === "overlay" ? "settings.catalog.locationOverlay"
               : target === "fields" || target === "anki-setup" || (nativeEditor && entry.openAction.type === "open-gsm-settings")

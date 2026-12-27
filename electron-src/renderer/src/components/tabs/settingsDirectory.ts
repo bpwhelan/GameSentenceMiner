@@ -4,7 +4,7 @@ import { invokeIpc } from "../../lib/ipc";
 import { isSavedGame, type ReaderRequest } from "../../lib/readerLibrary";
 import type { ObsScene } from "../../types/models";
 import { useTranslation } from "../../i18n";
-import type { SettingsCatalogEntry } from "../../types/settings";
+import type { DesktopPage, SettingsCatalogEntry } from "../../types/settings";
 import { useMatchingMiningFields } from "./miningFieldSearch";
 import { overlayDestination, overlayPages, useOverlayPageNames } from "./overlaySearchPages";
 import {
@@ -13,11 +13,11 @@ import {
 
 type Shortcut =
   | { type: "reader"; request: ReaderRequest }
-  | { type: "tab"; tab: TabId; page?: "excluded" }
+  | { type: "tab"; tab: TabId; page?: DesktopPage }
   | { type: "setup" }
   | { type: "anki-setup"; preset?: string }
   | { type: "fields"; query: string }
-  | { type: "control"; view: "general" | "layout" | "resources" | "updates" | "backups"; focusId: string };
+  | { type: "control"; view: "general" | "resources" | "updates" | "backups"; focusId: string };
 
 export type DirectoryEntry = SettingsCatalogEntry & { shortcut?: Shortcut };
 
@@ -31,8 +31,6 @@ const controls = [
   { focusId: "settings-overlay-start-mode", labelKey: "home.overlay.startupSettings", keywords: ["overlay", "startup", "auto start", "automatic", "launch overlay", "stop overlay", "manual"] },
   { focusId: "text-capture-wizard-enabled", labelKey: "settings.desktop.textCaptureWizard", keywords: ["wizard", "capture setup", "new games", "don't ask again"] },
   { focusId: "window-close-action", labelKey: "settings.desktop.windowCloseAction", keywords: ["quit", "tray", "minimize", "exit", "close"] },
-  { focusId: "stats-view", view: "layout", labelKey: "settings.visibility.statsView", keywords: ["stats view", "statistics", "webapp"] },
-  { focusId: "stats-target", view: "layout", labelKey: "settings.visibility.statsTarget", keywords: ["stats target", "stats page"] },
   { focusId: "pull-pre-releases", view: "updates", labelKey: "settings.updates.betaUpdates", keywords: ["beta", "prerelease", "pre release"] },
   { focusId: "database-backup-count", view: "backups", labelKey: "settings.backup.automatic.retentionCount", keywords: ["backup count", "backup retention"] },
   { focusId: "settings-view-resources", view: "resources", labelKey: "settings.resources.title", keywords: ["cpu", "memory", "ram", "performance", "resource usage"] },
@@ -99,6 +97,7 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
         ...entry, keywords,
         ...(desktopCapture && { owner: "electron", openAction: { type: "current-tab", label: entry.label } } as const),
         ...(processing && { shortcut: { type: "tab", tab: "textprocessing" } } as const),
+        ...(entry.id === "desktop-tabs-and-stats" && { shortcut: { type: "tab", tab: "stats", page: "stats-view" } } as const),
         label: t(desktopCapture ? "nativeReplay.settingsTitle" : processing ? "app.tabs.textProcessing"
           : nativeEditor && entry.id === "gsm-key-settings" ? "app.sidebar.mining" : `settings.catalog.${i18nKey}.label`),
         shortDescription: t(desktopCapture ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
@@ -121,8 +120,7 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
     for (const control of controls) {
       const view = "view" in control ? control.view : "general";
       if (view === "resources" && !hasResourceUsage) continue;
-      const section = view === "layout" ? t("settings.workspace.layout")
-        : view === "backups" ? t("settings.backup.title") : view === "updates" ? t("settings.updates.title")
+      const section = view === "backups" ? t("settings.backup.title") : view === "updates" ? t("settings.updates.title")
         : view === "resources" ? t("settings.resources.title") : t("settings.workspace.general");
       const label = t(control.labelKey).replace(/[:：]\s*$/, "");
       directory.push(shortcut(control.focusId, label, section, [...control.keywords], {
@@ -130,6 +128,12 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       }));
     }
     directory.push(
+      shortcut("stats-view", t("settings.visibility.statsView"), t("stats.settings.title"),
+        ["stats view", "statistics", "webapp", t("stats.toolbar.desktop"), t("stats.toolbar.web")],
+        { type: "tab", tab: "stats", page: "stats-view" }),
+      shortcut("stats-target", t("settings.visibility.statsTarget"), t("stats.settings.title"),
+        ["stats target", "stats page", "goals", "anki stats", "search stats", "default stats page"],
+        { type: "tab", tab: "stats", page: "stats-target" }),
       shortcut("desktop", t("app.tabs.settings"), t("settings.workspace.generalHelp"), ["settings", "preferences", "desktop settings"],
         { type: "control", view: "general", focusId: "settings-view-general" }),
       shortcut("setup", t("onboarding.openSetup"), t("onboarding.settingsHint"),

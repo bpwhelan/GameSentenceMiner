@@ -233,7 +233,6 @@
   "workspace": {
     "general": "一般",
     "generalHelp": "外観、言語、起動時の動作を設定します。",
-    "layout": "統計",
     "layoutHelp": "統計を開く場所と最初に表示するページを選びます。",
     "updatesHelp": "デスクトップアプリとバックエンドの更新を管理します。",
     "backupsHelp": "データベースの自動バックアップや選択したデータのバックアップを作成します。",
@@ -316,7 +315,6 @@
     "textCaptureWizard": "ゲームの追加時にテキスト取得パネルを開く"
   },
   "visibility": {
-    "title": "統計の設定",
     "statsTarget": "統計の開始ページ",
     "statsView": "統計の表示形式"
   },
