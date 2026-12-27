@@ -877,6 +877,30 @@ describe("HomeTab", () => {
     expect(container.querySelector(".home-library-toggle")?.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("keeps unsaved capture options when the player cancels game removal", async () => {
+    useExistingGame();
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.removeScene") return { success: false, canceled: true };
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const toggle = container.querySelector<HTMLButtonElement>(".home-session-action-btn")!;
+    const mode = () => container.querySelector<HTMLSelectElement>("#capture-wizard-ocr-mode")!;
+    await act(async () => toggle.click());
+    await act(async () => setElementValue(mode(), "auto", "change"));
+    await act(async () => toggle.click());
+    expect(toggle.querySelector(".reader-capture-unsaved")).toBeTruthy();
+
+    const menu = await openGameMenu(container, "saved");
+    await act(async () => menu.querySelector<HTMLButtonElement>(".home-game-menu__remove")!.click());
+    expect(invokeMock).toHaveBeenCalledWith("obs.removeScene", "saved");
+    expect(toggle.querySelector(".reader-capture-unsaved")).toBeTruthy();
+    await act(async () => toggle.click());
+    expect(mode().value).toBe("auto");
+    expect(container.querySelector(".capture-panel-footer")).toBeTruthy();
+  });
+
   it("returns to the add-game prompt after the last saved game is removed", async () => {
     const fallback = invokeMock.getMockImplementation()!;
     let scenes = [{ id: "only-game", name: "Only Game" }];

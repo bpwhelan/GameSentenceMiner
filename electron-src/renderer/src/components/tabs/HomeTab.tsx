@@ -1031,7 +1031,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   }, [inlineLibrary]);
 
   const handleRemoveScene = useCallback(async (scene: ObsScene) => {
-    await invokeIpc("obs.removeScene", scene.id);
+    const result = await invokeIpc<{ success?: boolean; canceled?: boolean } | null>("obs.removeScene", scene.id);
+    if (result?.canceled) return;
+    if (result?.success === false) throw new Error("Game removal failed");
     rememberCaptureDraft(scene.id, null);
     await refreshAll();
   }, [refreshAll, rememberCaptureDraft]);
