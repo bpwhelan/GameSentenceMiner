@@ -1,6 +1,6 @@
 .texthook-desk {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -127,82 +127,52 @@
 }
 
 /* Match the OCR workspace while keeping capture controls in view. */
-.texthook-desk .th-sidebar {
+.texthook-desk .th-header {
   display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 14px 10px 12px;
-  border-right: 1px solid var(--gsm-border-subtle);
-  background: var(--gsm-surface-1);
-  overflow-y: auto;
-}
-.texthook-desk .th-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 6px 14px;
-}
-.texthook-desk .th-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border: 1px solid var(--gsm-accent-border);
-  border-radius: 7px;
-  color: var(--gsm-accent-text);
-  background: var(--gsm-accent-soft);
-}
-.texthook-desk .th-brand strong {
-  display: block;
-  font-size: 14.5px;
-  font-weight: 650;
-}
-.texthook-desk .th-brand div > span {
-  display: block;
-  color: var(--gsm-text-muted);
-  font-size: 10.5px;
-}
-.texthook-desk .th-target {
-  padding: 0 6px 12px;
-  min-width: 0;
-}
-.texthook-desk .th-target-label {
-  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 20px 8px;
 }
-.texthook-desk .th-target h2 {
-  color: var(--gsm-text-muted);
+.texthook-desk .th-target { flex: 1 1 135px; min-width: 0; }
+.texthook-desk .th-target-label, .texthook-desk .th-target-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.texthook-desk .th-target-label h1 {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 18px;
+  line-height: 1.3;
+}
+.texthook-desk .th-target-label h1 button {
+  min-height: 0;
+  max-width: 100%;
+  font: inherit;
+  padding: 2px 4px;
+  border: none;
+}
+.texthook-desk .th-target-label h1 button span:first-child, .texthook-desk .th-target-executable {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.texthook-desk .th-target-info {
+  color: var(--gsm-text-secondary);
   font-size: 11px;
-  font-weight: 500;
+  line-height: 1.45;
+  margin-inline-start: 4px;
 }
-.texthook-desk .th-target > strong {
-  display: block;
-  margin-top: 3px;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
+.texthook-desk .th-target-process { color: var(--gsm-text-muted); flex: none; }
 .texthook-desk .th-target .ws-primary {
-  width: 100%;
-  margin-top: 8px;
   background: var(--gsm-accent);
   color: var(--color-primary-content);
   font-size: 12px;
-  white-space: normal;
-}
-.texthook-desk .th-target-executable {
-  display: block;
-  margin-top: 5px;
-  color: var(--gsm-text-secondary);
-  font-size: 11px;
-  overflow-wrap: anywhere;
-}
-.texthook-desk .th-target-process {
-  display: block;
-  margin-top: 3px;
-  color: var(--gsm-text-muted);
-  font-size: 10px;
 }
 .texthook-desk button.th-icon-button {
   min-height: 28px;
@@ -215,49 +185,30 @@
   width: 15px;
   height: 15px;
 }
-.texthook-desk .th-navigation {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 10px;
-}
-.texthook-desk .th-navigation button {
-  position: relative;
-  justify-content: flex-start;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-color: transparent;
-  color: var(--gsm-text-muted);
-  font-size: 12px;
-  text-align: left;
-}
-.texthook-desk .th-navigation button[aria-selected="true"] {
-  background: var(--gsm-accent-soft);
-  color: var(--gsm-accent-text);
-}
-.texthook-desk .th-navigation button[aria-selected="true"]::before {
-  content: "";
-  position: absolute;
-  left: -10px;
-  width: 3px;
-  height: 18px;
-  border-radius: 0 3px 3px 0;
-  background: var(--gsm-accent);
-}
 .texthook-desk .th-session {
   display: flex;
-  flex-direction: column;
-  margin-top: auto;
-  padding: 12px 6px 0;
-  border-top: 1px solid var(--gsm-border-subtle);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  max-width: 75%;
 }
 .texthook-desk .th-session-state {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 6px;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  font-size: 12px;
+  max-width: 180px;
+  color: var(--gsm-text-muted);
+}
+.texthook-desk .th-session-state span {
+  flex-basis: 100%;
   color: var(--gsm-text-muted);
   font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .texthook-desk :is(.th-session-state, .th-console-state) i {
   width: 6px;
@@ -268,24 +219,12 @@
 .texthook-desk .is-attached .th-session-state {
   color: var(--gsm-success-text);
 }
-.texthook-desk .th-session > strong {
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.texthook-desk .th-session > span {
-  margin-top: 2px;
-  color: var(--gsm-text-muted);
-  font-size: 11px;
-}
 .texthook-desk .th-session-actions {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-top: 10px;
+  align-items: center;
+  gap: 6px;
 }
 .texthook-desk .th-session-actions button {
-  width: 100%;
   min-height: 32px;
   font-size: 12px;
 }
@@ -300,34 +239,24 @@
   color: var(--gsm-accent-text);
   font-size: 12px;
 }
-.texthook-desk .th-session .texthook-card-hint {
-  margin-top: 12px;
-}
 
 .texthook-desk .th-main {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   container: texthook-main / inline-size;
 }
 .texthook-desk .th-page-header {
   display: flex;
+  align-items: stretch;
   justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  min-height: 52px;
-  padding: 12px 20px 8px;
+  gap: 8px;
+  padding-inline-end: 12px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+  margin-bottom: 10px;
 }
-.texthook-desk .th-page-title {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-width: 0;
-}
-.texthook-desk .th-page-title h1 {
-  flex: 0 0 auto;
-}
+.texthook-desk .th-page-header .ws-tabs { border-bottom: none; }
 .texthook-desk button.th-log-toggle {
   flex: 0 0 auto;
   border-color: transparent;
@@ -370,10 +299,16 @@
   gap: 10px 14px;
   flex: 0 0 auto;
 }
-.texthook-desk .th-engine-picker {
-  flex: 0 1 220px;
-  min-width: 160px;
+.texthook-desk .th-live-setup:empty { display: none; }
+.texthook-desk .th-engine-picker .input-group {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
 }
+.texthook-desk .th-engine-picker .input-group label { color: var(--gsm-text-secondary); font-size: 12px; }
+.texthook-desk .th-engine-picker select { width: auto; max-width: 170px; min-width: 110px; }
+.texthook-desk .th-session .texthook-card-hint { margin: 0; }
 .texthook-desk .texthook-engine-extras {
   flex: 1 1 340px;
   min-width: 0;
@@ -382,7 +317,9 @@
   display: none;
 }
 .texthook-desk .th-manual-toggle {
-  align-self: flex-end;
+  min-height: 22px;
+  padding-block: 2px;
+  margin-inline-start: auto;
   border-color: transparent;
   background: transparent;
   color: var(--gsm-text-secondary);
@@ -1000,17 +937,11 @@
     grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
     gap: 16px;
   }
-  .texthook-desk .th-page-header {
-    padding: 16px 28px 10px;
-  }
   .texthook-desk .th-view {
     padding: 4px 28px 20px;
   }
 }
 @container texthook-main (max-width: 760px) {
-  .texthook-desk .th-page-header {
-    padding: 10px 16px 6px;
-  }
   .texthook-desk .th-view {
     padding: 2px 16px 14px;
   }
@@ -1026,9 +957,6 @@
   }
 }
 @container texthook-main (max-width: 620px) {
-  .texthook-desk .th-page-header {
-    gap: 10px;
-  }
   .texthook-desk h1 {
     font-size: 19px;
   }
@@ -1093,42 +1021,18 @@
   }
 }
 
-/* Keep the game picker and session actions readable at the desktop minimum. */
-@media (max-width: 900px) {
-  .texthook-desk {
-    grid-template-columns: 158px minmax(0, 1fr);
-  }
-  .texthook-desk .th-sidebar {
-    padding-inline: 8px;
-  }
-  .texthook-desk .th-brand {
-    display: none;
-  }
-  .texthook-desk .th-navigation button,
-  .texthook-desk .th-session-actions button {
-    padding-inline: 6px;
-  }
-  .texthook-desk .th-nav-label,
-  .texthook-desk .th-action-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+@container texthook-main (max-width: 810px) {
+  .texthook-desk .th-header { gap: 6px 10px; padding: 8px 14px 5px; }
+  .texthook-desk .th-target-label h1 { font-size: 16px; }
+  .texthook-desk .th-target-label { gap: 2px; }
+  .texthook-desk .th-session { gap: 5px 8px; }
+  .texthook-desk .th-session-state { max-width: 130px; }
+  .texthook-desk .th-session-actions button { padding-inline: 8px; }
+  .texthook-desk .th-engine-picker .input-group { gap: 2px; flex-direction: column; align-items: stretch; }
+  .texthook-desk .th-engine-picker .input-group label { font-size: 11px; }
+  .texthook-desk .th-pane-title { flex-wrap: wrap; }
 }
-@media (max-height: 660px) {
-  .texthook-desk .th-sidebar {
-    padding-top: 10px;
-  }
-  .texthook-desk .th-brand {
-    padding-bottom: 10px;
-  }
-  .texthook-desk .th-target {
-    padding-bottom: 8px;
-  }
-  .texthook-desk .th-navigation {
-    gap: 1px;
-    padding-bottom: 8px;
-  }
-  .texthook-desk .th-navigation button {
-    min-height: 31px;
-  }
+@container texthook-main (max-width: 650px) {
+  .texthook-desk .th-session { max-width: 100%; }
+  .texthook-desk .th-target-process { display: none; }
 }

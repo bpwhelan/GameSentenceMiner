@@ -9,7 +9,7 @@
     "engine": "Engine & script",
     "output": "Output & timing",
     "outputHelp": "Fine-tune text delivery, revision timing, and the maximum text length.",
-    "tools": "Tools",
+    "tools": "Updates & help",
     "toolsHelp": "Learn about text hooking and manage installed engines.",
     "noHookSelected": "No hook selected",
     "logHelp": "Messages from the hook engine for this session.",

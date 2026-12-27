@@ -2189,7 +2189,7 @@
   font-weight: 550;
 }
 .reader-game-name input { flex: 1; min-width: 100px; }
-.reader-capture-method { width: fit-content; }
+.reader-capture-method { width: 100%; min-width: 0; }
 .reader-capture-method summary {
   width: fit-content;
   color: var(--gsm-text-secondary);

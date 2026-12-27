@@ -70,8 +70,8 @@
     "empty": "Start speech recognition to see runtime logs and recognized text here."
   },
   "footer": {
-    "noScene": "No scene selected",
-    "runningHint": "Recognition stops automatically when the OBS scene changes.",
-    "idleHint": "Settings are scene-specific. Start recognition when you are ready."
+    "noScene": "No game selected",
+    "runningHint": "Switching games stops speech recognition.",
+    "idleHint": "Each game has its own speech settings."
   }
 }

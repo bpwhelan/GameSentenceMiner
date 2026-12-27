@@ -67,6 +67,17 @@ describe("SpeechRecognitionTab", () => {
       .IS_REACT_ACT_ENVIRONMENT = false;
   });
 
+  it("offers a route to the reader when there is no current game", async () => {
+    const chooseGame = vi.fn();
+    invokeMock.mockResolvedValue(null);
+    await act(async () => root.render(<I18nProvider><SpeechRecognitionTab active onChooseGame={chooseGame} /></I18nProvider>));
+    const action = Array.from(container.querySelectorAll("button")).find(button => button.textContent === "Choose a game");
+    expect(action).toBeDefined();
+    await act(async () => action!.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+    expect(invokeMock).not.toHaveBeenCalledWith("speech-recognition.loadScene", expect.anything());
+  });
+
   it("saves and starts speech recognition for the selected OBS scene", async () => {
     await act(async () => {
       root.render(

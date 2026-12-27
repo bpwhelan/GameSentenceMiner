@@ -852,7 +852,7 @@ export default function App() {
         </DeferredPanel>
         {isWindows ? (
           <DeferredPanel active={activeTab === 'speech'}>
-            <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} /></Suspense>
+            <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} onChooseGame={chooseGame} /></Suspense>
           </DeferredPanel>
         ) : null}
         <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef} />

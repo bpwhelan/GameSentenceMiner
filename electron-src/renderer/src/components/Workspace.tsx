@@ -57,17 +57,19 @@ export function WorkspaceNavigation<T extends string>({
   value,
   onChange,
   label,
+  horizontal = false,
 }: {
   prefix: string;
   items: readonly WorkspaceNavigationItem<T>[];
   value: T | null;
   onChange: (value: T) => void;
   label: string;
+  horizontal?: boolean;
 }) {
   const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = index;
-    if (event.key === "ArrowDown") next = (index + 1) % items.length;
-    else if (event.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
+    if (event.key === "ArrowDown" || (horizontal && event.key === "ArrowRight")) next = (index + 1) % items.length;
+    else if (event.key === "ArrowUp" || (horizontal && event.key === "ArrowLeft")) next = (index - 1 + items.length) % items.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = items.length - 1;
     else return;
@@ -77,9 +79,9 @@ export function WorkspaceNavigation<T extends string>({
   };
   return (
     <nav
-      className="ws-navigation"
+      className={horizontal ? "ws-tabs" : "ws-navigation"}
       role="tablist"
-      aria-orientation="vertical"
+      aria-orientation={horizontal ? "horizontal" : "vertical"}
       aria-label={label}
     >
       {items.map((item, index) => (
@@ -94,7 +96,7 @@ export function WorkspaceNavigation<T extends string>({
           onClick={() => onChange(item.id)}
           onKeyDown={(event) => navigate(event, index)}
         >
-          <WorkspaceIcon name={item.icon ?? item.id} />
+          {!horizontal && <WorkspaceIcon name={item.icon ?? item.id} />}
           <span>{item.label}</span>
         </button>
       ))}

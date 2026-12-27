@@ -9,7 +9,7 @@
     "engine": "Motor y script",
     "output": "Salida y tiempos",
     "outputHelp": "Ajusta la entrega de texto, el tiempo de revisión y la longitud máxima.",
-    "tools": "Herramientas",
+    "tools": "Actualizaciones y ayuda",
     "toolsHelp": "Consulta la ayuda y administra los motores instalados.",
     "noHookSelected": "Ningún hook seleccionado",
     "logHelp": "Mensajes del motor de captura de esta sesión.",

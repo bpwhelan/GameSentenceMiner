@@ -697,9 +697,11 @@ describe("TextHookTab", () => {
     const output = container.querySelector<HTMLElement>("#texthook-view-output")!;
     expect(live.hidden).toBe(false);
     expect(container.querySelector("#texthook-nav-engine")).toBeNull();
-    expect(live.querySelector("#texthook-engine-select")?.closest("[hidden]")).toBeNull();
-    expect(live.querySelector("#texthook-engine-select")).toBeTruthy();
-    expect(live.querySelector("#texthook-manual-input")).toBeTruthy();
+    expect(session.querySelector("#texthook-engine-select")?.closest("[hidden]")).toBeNull();
+    expect(session.querySelector("#texthook-engine-select")).toBeTruthy();
+    expect(live.querySelector("#texthook-manual-input")).toBeNull();
+    await act(async () => live.querySelector<HTMLButtonElement>(".th-manual-toggle")!.click());
+    expect(live.querySelector("#texthook-manual-input")).toBe(document.activeElement);
     expect(live.querySelector("#texthook-manual-input")?.closest("details, [hidden]")).toBeNull();
     expect(output.querySelector("#texthook-flush-delay-input")).toBeTruthy();
 

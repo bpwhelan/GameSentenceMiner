@@ -763,35 +763,6 @@ export function GameAutomationTab({ active, onChooseGame, onOpenTextHook }: Game
   return (
     <div className={`tab-panel ${active ? "active" : ""}`}>
       <div className="gsm-workspace automation-desk">
-        <aside className="ws-sidebar">
-          <div className="ws-brand">
-            <span className="ws-brand-mark"><WorkspaceIcon name="layout" /></span>
-            <div>
-              <strong>{t("launcher.workspace.brand")}</strong>
-              <span>{t("launcher.workspace.tagline")}</span>
-            </div>
-          </div>
-          <WorkspaceNavigation
-            prefix="automation"
-            items={[
-              { id: "scene", label: t("launcher.workspace.sceneTitle"), icon: "play" },
-              { id: "shared", label: t("launcher.workspace.sharedTitle"), icon: "advanced" },
-            ]}
-            value={workspaceView}
-            onChange={setWorkspaceView}
-            label={t("launcher.title")}
-          />
-          <div className="ws-sidebar-footer automation-session">
-            {activeScene && onChooseGame && (
-              <button type="button" onClick={onChooseGame}>
-                {t("home.workspace.chooseGame")}<WorkspaceIcon name="arrow" />
-              </button>
-            )}
-            <button type="button" onClick={() => void openDocumentation()}>
-              {t("launcher.docsButton")}<WorkspaceIcon name="arrow" />
-            </button>
-          </div>
-        </aside>
         <main className="ws-main">
           <header className="ws-page-header">
             <div>
@@ -812,6 +783,28 @@ export function GameAutomationTab({ active, onChooseGame, onOpenTextHook }: Game
               </span>
             )}
           </header>
+          <div className="ws-section-bar">
+            <WorkspaceNavigation horizontal
+              prefix="automation"
+              items={[
+                { id: "scene", label: t("launcher.workspace.sceneTitle"), icon: "play" },
+                { id: "shared", label: t("launcher.workspace.sharedTitle"), icon: "advanced" },
+              ]}
+              value={workspaceView}
+              onChange={setWorkspaceView}
+              label={t("launcher.title")}
+            />
+            <div className="ws-header-actions automation-session">
+              {activeScene && onChooseGame && (
+                <button type="button" onClick={onChooseGame}>
+                  {t("home.workspace.chooseGame")}<WorkspaceIcon name="arrow" />
+                </button>
+              )}
+              <button type="button" onClick={() => void openDocumentation()}>
+                {t("launcher.docsButton")}<WorkspaceIcon name="arrow" />
+              </button>
+            </div>
+          </div>
           <div className="ws-pages">
             <section id="automation-view-scene" className="ws-view" role="tabpanel"
               aria-labelledby="automation-nav-scene" hidden={workspaceView !== "scene"} tabIndex={0}>

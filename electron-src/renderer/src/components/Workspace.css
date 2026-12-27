@@ -377,3 +377,65 @@
     min-height: 31px;
   }
 }
+
+.gsm-workspace:is(.automation-desk, .speech-desk) { grid-template-columns: minmax(0, 1fr); }
+.ws-section-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+  padding-inline-end: 16px;
+  margin-bottom: 12px;
+}
+.ws-section-bar .ws-tabs { border-bottom: none; }
+.ws-section-bar .ws-header-actions { align-self: center; }
+@container gsm-workspace-main (max-width: 760px) {
+  .ws-section-bar { padding-inline-end: 10px; margin-bottom: 8px; }
+  .ws-section-bar .ws-header-actions { gap: 4px; }
+}
+
+/* Page sections stay in the workspace, independently of app navigation. */
+.ws-tabs {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+}
+.ws-tabs[role="tablist"] > button[role="tab"] {
+  padding: 7px 11px 9px;
+  cursor: pointer;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--gsm-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ws-tabs[role="tablist"] > button[role="tab"]:hover {
+  color: var(--gsm-text-primary);
+  background: var(--gsm-surface-hover);
+}
+.ws-tabs[role="tablist"] > button[role="tab"][aria-selected="true"] {
+  box-shadow: inset 0 -2px var(--gsm-accent);
+  color: var(--gsm-accent-text);
+  font-weight: 600;
+}
+.ws-tabs[role="tablist"] > button[role="tab"]:focus-visible {
+  outline: 2px solid var(--gsm-accent);
+  outline-offset: -2px;
+}
+@media (max-width: 960px), (max-height: 610px) {
+  .ws-tabs { padding-inline: 7px; gap: 0 1px; }
+  .ws-tabs[role="tablist"] > button[role="tab"] {
+    font-size: 12px;
+    padding: 6px 8px 7px;
+  }
+}

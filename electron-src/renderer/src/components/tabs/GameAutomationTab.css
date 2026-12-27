@@ -1,5 +1,24 @@
 .automation-desk .ws-main {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.automation-desk .automation-session button {
+  color: var(--gsm-text-secondary);
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+  padding-inline: 7px;
+}
+.automation-desk .automation-session button svg { width: 14px; height: 14px; }
+.automation-desk .ws-page-header h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 18px;
+}
+@container gsm-workspace-main (max-width: 780px) {
+  .automation-desk .automation-session button svg { display: none; }
+  .automation-desk .ws-section-bar { flex-wrap: wrap; }
 }
 .automation-desk .automation-overlay > button {
   margin-top: 8px;
@@ -63,6 +82,11 @@
   background: var(--gsm-surface-1);
   cursor: pointer;
 }
+.automation-desk .launcher-mode-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .automation-desk .launcher-mode-item:has(input:checked) {
   border-color: var(--gsm-accent-border);
   background: var(--gsm-accent-soft);
@@ -85,6 +109,8 @@
   color: var(--gsm-text-muted);
   font-size: 11px;
   line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .automation-desk :is(.automation-toggle-row, .automation-overrides .input-group) {
   flex-direction: row;

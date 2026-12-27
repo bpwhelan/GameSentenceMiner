@@ -100,7 +100,7 @@ function normalizeStatus(value: unknown): WindowsSpeechStatus {
   };
 }
 
-export function SpeechRecognitionTab({ active }: { active: boolean }) {
+export function SpeechRecognitionTab({ active, onChooseGame }: { active: boolean; onChooseGame?: () => void }) {
   const t = useTranslation();
   const [locale] = useLocale();
   const timeLocale = intlLocale(locale);
@@ -258,7 +258,6 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
   const isRunning = status.state === "running" || status.state === "starting";
   const controlsDisabled = Boolean(busy) || !savedSettings;
 
-  const currentView = SPEECH_VIEWS.find((view) => view.id === workspaceView)!;
   const transcriptLines = useMemo(() => {
     const lines: Array<SpeechLogLine & { text: string; partial: boolean }> = [];
     for (const line of logs) {
@@ -286,106 +285,76 @@ export function SpeechRecognitionTab({ active }: { active: boolean }) {
   return (
     <div className="tab-panel active">
       <div className="gsm-workspace speech-desk">
-        <aside className="ws-sidebar">
-          <div className="ws-brand">
-            <span className="ws-brand-mark">
-              <WorkspaceIcon name="speech" />
-            </span>
-            <div>
-              <strong>{t("speechRecognition.title")}</strong>
-            </div>
-          </div>
-          <span className="speech-experimental">{t("speechRecognition.experimental")}</span>
-          <WorkspaceNavigation
-            prefix="speech"
-            items={SPEECH_VIEWS.map((view) => ({ id: view.id, label: t(view.labelKey) }))}
-            value={workspaceView}
-            onChange={setWorkspaceView}
-            label={t("speechRecognition.workspace.navigation")}
-          />
-          <section
-            className="ws-sidebar-footer speech-session"
-            aria-label={t("speechRecognition.workspace.session")}
-          >
-            <div
-              className={
-                "ws-state " +
-                (isRunning
-                  ? "is-running"
-                  : status.state === "error"
-                    ? "is-error"
-                    : status.state === "stopping"
-                      ? "is-pending"
-                      : "")
-              }
-              role="status"
-            >
-              <i aria-hidden="true" />
-              {statusLabel}
-            </div>
-            <strong>
-              {(isRunning ? status.sceneName : "") || activeScene?.name || t("speechRecognition.footer.noScene")}
-            </strong>
-            <p>
-              {status.error ||
-                t(
-                  isRunning
-                    ? "speechRecognition.footer.runningHint"
-                    : "speechRecognition.footer.idleHint",
-                )}
-            </p>
-            {isRunning || status.state === "stopping" ? (
-              <button
-                type="button"
-                className="danger"
-                disabled={Boolean(busy)}
-                onClick={() => void stop()}
-              >
-                <WorkspaceIcon name="stop" />
-                {t("speechRecognition.stop")}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ws-primary"
-                disabled={controlsDisabled}
-                onClick={() => void start()}
-              >
-                <WorkspaceIcon name="play" />
-                {t("speechRecognition.start")}
-              </button>
-            )}
-          </section>
-        </aside>
         <main className="ws-main">
-          <header className="ws-page-header">
-            <div>
-              <h1>{t(currentView.labelKey)}</h1>
-              {notice ? (
-                <div
-                  className={"ws-notice " + (notice.type === "error" ? "is-error" : "")}
-                  role="status"
-                >
-                  {notice.text}
+          <header className="ws-page-header speech-session" aria-label={t("speechRecognition.workspace.session")}>
+            <div className="speech-game">
+              <div
+                className={
+                  "ws-state " +
+                  (isRunning
+                    ? "is-running"
+                    : status.state === "error"
+                      ? "is-error"
+                      : status.state === "stopping"
+                        ? "is-pending"
+                        : "")
+                }
+                role="status"
+              >
+                <i aria-hidden="true" />
+                {statusLabel}
+              </div>
+              <h1><strong>{(isRunning ? status.sceneName : "") || activeScene?.name || t("speechRecognition.footer.noScene")}</strong></h1>
+              {notice || status.error ? (
+                <div className={"ws-notice " + (status.error || notice?.type === "error" ? "is-error" : "")} role="status">
+                  {status.error || notice?.text}
                 </div>
-              ) : null}
+              ) : activeScene && <p>{t(isRunning ? "speechRecognition.footer.runningHint" : "speechRecognition.footer.idleHint")}</p>}
             </div>
             <div className="ws-header-actions">
-              {draft ? (
-                <span className="ws-state is-pending">
-                  {t("speechRecognition.workspace.unsaved")}
-                </span>
-              ) : null}
-              <button
-                type="button"
-                className={draft ? "ws-primary" : ""}
-                disabled={!draft || controlsDisabled}
-                onClick={() => void save()}
-              >
-                {t(busy === "save" ? "speechRecognition.saving" : "speechRecognition.save")}
-              </button>
+              {draft && <>
+                <span className="ws-state is-pending">{t("speechRecognition.workspace.unsaved")}</span>
+                <button type="button" disabled={controlsDisabled} onClick={() => void save()}>
+                  {t(busy === "save" ? "speechRecognition.saving" : "speechRecognition.save")}
+                </button>
+              </>}
+              {isRunning || status.state === "stopping" ? (
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={Boolean(busy)}
+                  onClick={() => void stop()}
+                >
+                  <WorkspaceIcon name="stop" />
+                  {t("speechRecognition.stop")}
+                </button>
+              ) : !activeScene && onChooseGame ? (
+                <button type="button" className="ws-primary" onClick={onChooseGame}>
+                  {t("home.workspace.chooseGame")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ws-primary"
+                  disabled={controlsDisabled}
+                  onClick={() => void start()}
+                >
+                  <WorkspaceIcon name="play" />
+                  {t("speechRecognition.start")}
+                </button>
+              )}
             </div>
           </header>
+          <div className="ws-section-bar">
+            <WorkspaceNavigation horizontal
+              prefix="speech"
+              items={SPEECH_VIEWS.map((view) => ({ id: view.id, label: t(view.labelKey) }))}
+              value={workspaceView}
+              onChange={setWorkspaceView}
+              label={t("speechRecognition.workspace.navigation")}
+            />
+            <span className="speech-experimental">{t("speechRecognition.experimental")}</span>
+          </div>
           <div className="ws-pages">
             <section
               id="speech-view-capture"

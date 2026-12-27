@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./TextHookTab.css";
+import { WorkspaceNavigation } from "../Workspace";
 import { sessionMatchesCapture, useTextHookTarget, type StoredEngine, type TextHookEngine } from "./useTextHookTarget";
 import { startVisiblePolling } from '../../lib/visiblePolling';
 import { invokeIpc, onIpc } from "../../lib/ipc";
@@ -951,24 +952,9 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                     ? t("texthook.updates.notInstalled")
                     : engineStatus?.installed ? t("texthook.updates.upToDate") : "";
 
-  const currentView = HOOK_WORKSPACE_VIEWS.find((view) => view.id === workspaceView)!;
-  const engineLabel = t("texthook.engine." + engine);
   const navigateWorkspace = (view: HookWorkspaceView) => {
     setWorkspaceView(view);
     setConsoleOpen(false);
-  };
-  const navigateWorkspaceTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    let next = index;
-    if (event.key === "ArrowDown") next = (index + 1) % HOOK_WORKSPACE_VIEWS.length;
-    else if (event.key === "ArrowUp")
-      next = (index - 1 + HOOK_WORKSPACE_VIEWS.length) % HOOK_WORKSPACE_VIEWS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = HOOK_WORKSPACE_VIEWS.length - 1;
-    else return;
-    event.preventDefault();
-    const view = HOOK_WORKSPACE_VIEWS[next];
-    navigateWorkspace(view.id);
-    document.getElementById("texthook-nav-" + view.id)?.focus();
   };
 
   return (
@@ -994,145 +980,112 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
           </div>
         ) : null}
 
-        <aside className="th-sidebar">
-          <div className="th-brand">
-            <span className="th-brand-mark">
-              <HookWorkspaceIcon name="live" />
-            </span>
-            <div>
-              <strong>{t("texthook.workspace.title")}</strong>
-              <span>{t("texthook.workspace.brandHint")}</span>
-            </div>
-          </div>
-          <section
-            className="th-target"
-            aria-labelledby="texthook-capture-title"
-          >
-            <div className="th-target-label">
-              <h2 id="texthook-capture-title">{t("texthook.workspace.currentGame")}</h2>
-              <button
-                type="button"
-                className="th-icon-button"
-                aria-label={t("texthook.capture.refresh")}
-                onClick={() => void refreshActiveCapture()}
-              >
-                <HookWorkspaceIcon name="refresh" />
-              </button>
-            </div>
-            <strong>{sceneDisplay}</strong>
-            {!capture?.sceneName && !status.running && onChooseGame ? (
-              <button type="button" className="ws-primary" onClick={onChooseGame}>
-                {t("home.workspace.chooseGame")}
-              </button>
-            ) : (
-              <span className="th-target-executable">{exeNameDisplay}</span>
-            )}
-            {status.running || capture?.pid ? (
-              <span className="th-target-process">
-                {t("texthook.capture.pid")} {status.running ? status.pid : capture?.pid}
-                {" · "}
-                {status.running ? status.arch : capture?.arch}
-              </span>
-            ) : null}
-          </section>
-          <nav
-            className="th-navigation"
-            role="tablist"
-            aria-orientation="vertical"
-            aria-label={t("texthook.workspace.navigation")}
-          >
-            {HOOK_WORKSPACE_VIEWS.map((view, index) => (
-              <button
-                type="button"
-                role="tab"
-                key={view.id}
-                id={"texthook-nav-" + view.id}
-                aria-selected={!consoleOpen && workspaceView === view.id}
-                aria-controls={"texthook-view-" + view.id}
-                tabIndex={workspaceView === view.id ? 0 : -1}
-                onClick={() => navigateWorkspace(view.id)}
-                onKeyDown={(event) => navigateWorkspaceTabs(event, index)}
-              >
-                <HookWorkspaceIcon name={view.id} />
-                <span className="th-nav-label">{t(view.labelKey)}</span>
-              </button>
-            ))}
-          </nav>
-          <section
-            className={"th-session texthook-session-card" + (status.running ? " is-attached" : "")}
-            aria-label={t("texthook.capture.title")}
-          >
-            <div
-              className="th-session-state"
-              role="status"
-            >
-              <i aria-hidden="true" />
-              {statusBadgeText}
-            </div>
-            <strong>{engineLabel}</strong>
-            <span>
-              {selectedHookId
-                ? t("texthook.hooks.selected", { id: selectedHookId })
-                : t("texthook.workspace.noHookSelected")}
-            </span>
-            <div className="th-session-actions">
-              {SHOW_DEV_LARGE_PAYLOAD_TEST ? (
-                <button
-                  type="button"
-                  onClick={() => void sendDevLargePayload()}
-                >
-                  {t("texthook.dev.sendLargePayload", { size: String(DEV_LARGE_PAYLOAD_LENGTH) })}
+        <main className="th-main">
+          <header className="th-header">
+            <section className="th-target" aria-label={t("texthook.workspace.currentGame")}>
+              <div className="th-target-label">
+                <h1 id="texthook-capture-title">
+                  {onChooseGame && capture?.sceneName && !status.running ? (
+                    <button type="button" onClick={onChooseGame} aria-label={t("home.workspace.chooseGame") + " · " + sceneDisplay}>
+                      <span>{sceneDisplay}</span><span aria-hidden="true">⌄</span>
+                    </button>
+                  ) : sceneDisplay}
+                </h1>
+                <button type="button" className="th-icon-button" aria-label={t("texthook.capture.refresh")}
+                  onClick={() => void refreshActiveCapture()}>
+                  <HookWorkspaceIcon name="refresh" />
                 </button>
-              ) : null}
-              {status.running ? (
-                <>
+              </div>
+              {!capture?.sceneName && !status.running && onChooseGame ? (
+                <button type="button" className="ws-primary" onClick={onChooseGame}>
+                  {t("home.workspace.chooseGame")}
+                </button>
+              ) : (
+                <div className="th-target-info">
+                  <span className="th-target-executable">{exeNameDisplay}</span>
+                  {(status.running || !!capture?.pid) && (
+                    <span className="th-target-process">
+                      {t("texthook.capture.pid")} {status.running ? status.pid : capture?.pid}
+                      {(status.running ? status.arch : capture?.arch) && <>{" · "}{status.running ? status.arch : capture?.arch}</>}
+                    </span>
+                  )}
+                </div>
+              )}
+            </section>
+            <section className={"th-session texthook-session-card" + (status.running ? " is-attached" : "")}
+              aria-label={t("texthook.capture.title")}>
+              <div className="th-session-state" role="status">
+                <i aria-hidden="true" />{statusBadgeText}
+                {selectedHookId && <span>{t("texthook.hooks.selected", { id: selectedHookId })}</span>}
+              </div>
+              <div className="th-engine-picker">
+                <div className="input-group">
+                  <label htmlFor="texthook-engine-select">{t("texthook.engine.label")}</label>
+                  <select
+                    id="texthook-engine-select"
+                    value={engine}
+                    onChange={(e) => setEngine(e.target.value as TextHookEngine)}
+                    disabled={status.running}
+                  >
+                    <option value="luna">{t("texthook.engine.luna")}</option>
+                    <option value="textractor">{t("texthook.engine.textractor")}</option>
+                    <option value="agent">{t("texthook.engine.agent")}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="th-session-actions">
+                {SHOW_DEV_LARGE_PAYLOAD_TEST ? (
                   <button
                     type="button"
-                    className="danger"
-                    disabled={stopping || (busy && !(status.engine === "agent" && status.agentPhase === "starting"))}
-                    onClick={() => void stopSession()}
+                    onClick={() => void sendDevLargePayload()}
                   >
-                    <HookWorkspaceIcon name="stop" />
-                    <span className="th-action-label">{t("texthook.actions.stop")}</span>
+                    {t("texthook.dev.sendLargePayload", { size: String(DEV_LARGE_PAYLOAD_LENGTH) })}
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="th-primary"
-                  disabled={startDisabled}
-                  onClick={() => void startSession()}
+                ) : null}
+                {!status.running && engine === "agent" && !agentScriptPath.trim() ? (
+                  <button type="button" className="th-primary" disabled={searchingAgentScripts || busy}
+                    onClick={() => { navigateWorkspace("live"); void openAgentScriptSearch(); }}>
+                    {t("texthook.agent.pickerTitle")}
+                  </button>
+                ) : status.running ? (
+                  <>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={stopping || (busy && !(status.engine === "agent" && status.agentPhase === "starting"))}
+                      onClick={() => void stopSession()}
+                    >
+                      <HookWorkspaceIcon name="stop" />
+                      <span className="th-action-label">{t("texthook.actions.stop")}</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="th-primary"
+                    disabled={startDisabled}
+                    onClick={() => void startSession()}
+                  >
+                    <HookWorkspaceIcon name="play" />
+                    <span className="th-action-label">{startLabel}</span>
+                  </button>
+                )}
+              </div>
+              {preparingCapture ? (
+                <p
+                  className="texthook-card-hint"
+                  role="status"
                 >
-                  <HookWorkspaceIcon name="play" />
-                  <span className="th-action-label">{startLabel}</span>
-                </button>
-              )}
-              {!status.running && engine === "agent" && !agentScriptPath.trim() ? (
-                <button
-                  type="button"
-                  className="th-text-button"
-                  onClick={() => navigateWorkspace("live")}
-                >
-                  {t("texthook.agent.pickerTitle")}
-                </button>
+                  {t("texthook.actions.preparing")}
+                </p>
               ) : null}
-            </div>
-            {preparingCapture ? (
-              <p
-                className="texthook-card-hint"
-                role="status"
-              >
-                {t("texthook.actions.preparing")}
-              </p>
-            ) : null}
-          </section>
-        </aside>
-
-        <main className="th-main">
-          <header className="th-page-header">
-            <div className="th-page-title">
-              <h1>{t(consoleOpen ? "texthook.log.title" : currentView.labelKey)}</h1>
-            </div>
+            </section>
+          </header>
+          <div className="th-page-header">
+            <WorkspaceNavigation<HookWorkspaceView> horizontal prefix="texthook"
+              items={HOOK_WORKSPACE_VIEWS.map(view => ({ id: view.id, label: t(view.labelKey) }))}
+              value={consoleOpen ? null : workspaceView}
+              onChange={navigateWorkspace} label={t("texthook.workspace.navigation")} />
             <button
               id="texthook-log-toggle"
               type="button"
@@ -1144,7 +1097,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
               <HookWorkspaceIcon name={consoleOpen ? "close" : "log"} />
               <span>{t(consoleOpen ? "texthook.workspace.closeLog" : "texthook.log.title")}</span>
             </button>
-          </header>
+          </div>
           <div className="th-pages">
             <section
               id="texthook-view-live"
@@ -1159,21 +1112,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                 role="group"
                 aria-label={t("texthook.workspace.engine")}
               >
-                <div className="th-engine-picker">
-                  <div className="input-group">
-                    <label htmlFor="texthook-engine-select">{t("texthook.engine.label")}</label>
-                    <select
-                      id="texthook-engine-select"
-                      value={engine}
-                      onChange={(e) => setEngine(e.target.value as TextHookEngine)}
-                      disabled={status.running}
-                    >
-                      <option value="luna">{t("texthook.engine.luna")}</option>
-                      <option value="textractor">{t("texthook.engine.textractor")}</option>
-                      <option value="agent">{t("texthook.engine.agent")}</option>
-                    </select>
-                  </div>
-                </div>
                 <div className="texthook-engine-extras">
                   {/* Agent-specific configuration */}
                   {engine === "agent" ? (
@@ -1241,11 +1179,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   ) : null}
                 </div>
 
-                {rankHooks && !status.running && !manualOpen && !manualHookCode ? (
-                  <button type="button" className="th-manual-toggle" onClick={() => setManualOpen(true)}>
-                    {t("texthook.profile.enterCode")}
-                  </button>
-                ) : rankHooks ? (
+                {rankHooks && (manualOpen || manualHookCode) ? (
                   <section className="texthook-manual-hook" aria-labelledby="texthook-manual-title">
                     <h2
                       id="texthook-manual-title"
@@ -1265,7 +1199,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                           id="texthook-manual-input"
                           type="text"
                           value={manualHookCode}
-                          autoFocus={manualOpen && !status.running}
+                          autoFocus={manualOpen}
                           placeholder="HB4@0"
                           spellCheck={false}
                           onChange={(e) => setManualHookCode(e.target.value)}
@@ -1274,7 +1208,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                               e.preventDefault();
                               applyManualCode();
                             }
-                            if (e.key === "Escape" && !manualHookCode && !status.running) setManualOpen(false);
+                            if (e.key === "Escape" && !manualHookCode) setManualOpen(false);
                           }}
                         />
                         {manualHookCode.trim() && (
@@ -1313,6 +1247,11 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   <header className="th-pane-header">
                     <div className="th-pane-title">
                       <h2 className="texthook-section-title">{t("texthook.hooks.title")}</h2>
+                      {rankHooks && !manualOpen && !manualHookCode && (
+                        <button type="button" className="th-manual-toggle" onClick={() => setManualOpen(true)}>
+                          {t("texthook.profile.enterCode")}
+                        </button>
+                      )}
                       {visibleHooks.length > 0 && (
                         <span className="th-chip texthook-hook-count">
                           {t("texthook.hooks.count", { count: visibleHooks.length })}
