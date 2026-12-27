@@ -237,8 +237,8 @@
     "brandHint": "Preferencias y herramientas",
     "general": "General",
     "generalHelp": "Elige la apariencia, el idioma y el comportamiento al iniciar.",
-    "layout": "Pestañas y ventanas",
-    "layoutHelp": "Elige las pestañas que usas y las opciones de las ventanas del juego.",
+    "layout": "Estadísticas",
+    "layoutHelp": "Elige dónde abrir las estadísticas y qué página ver primero.",
     "updatesHelp": "Administra las actualizaciones de la aplicación y del backend.",
     "backupsHelp": "Crea copias automáticas de la base de datos o respalda datos seleccionados.",
     "storageHelp": "Administra dónde se guardan los ajustes, la base de datos y las herramientas.",
@@ -321,8 +321,7 @@
     "textCaptureWizard": "Mostrar la guía de captura de texto al añadir un juego"
   },
   "visibility": {
-    "title": "Navegación",
-    "visibleTabs": "Fijar en la barra de pestañas",
+    "title": "Preferencias de estadísticas",
     "statsTarget": "Página inicial de estadísticas",
     "statsView": "Vista de estadísticas"
   },
@@ -472,8 +471,8 @@
       "description": "Cambiar aspectos visuales, iconos de bandeja y comportamiento de arranque."
     },
     "desktopTabs": {
-      "label": "Pestañas de escritorio y estadísticas",
-      "description": "Elige qué herramientas fijar y qué página se abre primero en Estadísticas."
+      "label": "Preferencias de estadísticas",
+      "description": "Elige dónde abrir las estadísticas y qué página ver primero."
     },
     "desktopUpdates": {
       "label": "Actualizaciones y versiones beta",

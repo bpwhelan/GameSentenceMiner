@@ -170,8 +170,7 @@ function createChangelogSnapshot(
 
 describe('App install-session integration', () => {
     const openLogs = async () => {
-        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!.click());
-        await act(async () => container.querySelector<HTMLButtonElement>('[data-tool="console"]')!.click());
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="console"]')!.click());
     };
     let container: HTMLDivElement;
     let root: Root;
@@ -522,7 +521,7 @@ describe('App install-session integration', () => {
         expect(container.querySelector('iframe[title="Stats"]')?.getAttribute('src')).toBe(
             'http://localhost:6123/overview'
         );
-        const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Home')!;
+        const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Reader')!;
         await act(async () => (home as HTMLButtonElement).click());
         expect(container.querySelector('iframe[title="Stats"]')).toBeNull();
     });
@@ -703,9 +702,8 @@ describe('App install-session integration', () => {
 
         expect(container.textContent).toContain('Home Tab');
         expect(container.textContent).not.toContain('Texthook / Agent');
-        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!.click());
-        expect(container.querySelector('[data-tool="speech"]')).toBeNull();
-        expect(container.querySelector('[data-tool="textprocessing"]')).not.toBeNull();
+        expect(container.querySelector('[data-page="speech"]')).toBeNull();
+        expect(container.querySelector('[data-page="textprocessing"]')).not.toBeNull();
         await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'speech')));
         expect(container.textContent).toContain('Home Tab');
     });
@@ -737,43 +735,50 @@ describe('App install-session integration', () => {
         }
     });
 
-    it('keeps secondary tools reachable by keyboard without adding them to the default tab bar', async () => {
+    it('puts every supported workspace directly in the sidebar and lets arrow keys move focus without switching', async () => {
+        Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
+        vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });
+        const native = vi.fn().mockResolvedValue("null");
+        vi.stubGlobal('__GSM_INVOKE__', native);
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));
-        const trigger = container.querySelector<HTMLButtonElement>('.desktop-tools-toggle')!;
-        expect([...container.querySelectorAll('.tab-button')].map(b => b.textContent))
-            .toEqual(['Home', 'OCR', 'Texthook / Agent', 'Stats', 'Settings', 'Tools']);
+        const page = (id: string) => container.querySelector<HTMLButtonElement>(`[data-page="${id}"]`)!;
+        expect([...container.querySelectorAll('.desktop-nav [data-page]')].map(b => b.getAttribute('data-page')))
+            .toEqual(['obs', 'stats', 'launcher', 'ocr', 'texthook', 'speech', 'textprocessing',
+                'dictionary', 'mining', 'overlay', 'console', 'settings']);
         const press = async (key: string) => act(async () => {
             document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
         });
-        trigger.focus();
+        page('texthook').focus();
         await press('ArrowDown');
-        expect(document.activeElement?.getAttribute('data-tool')).toBe('textprocessing');
-        await press('ArrowDown');
-        expect(document.activeElement?.getAttribute('data-tool')).toBe('speech');
-        await press('Escape');
-        expect(document.activeElement).toBe(trigger);
-        expect(trigger.getAttribute('aria-expanded')).toBe('false');
-        await act(async () => trigger.click());
-        await act(async () => container.querySelector<HTMLButtonElement>('[data-tool="speech"]')!.click());
+        expect(document.activeElement).toBe(page('speech'));
+        expect(page('obs').getAttribute('aria-current')).toBe('page');
+        await act(async () => page('speech').click());
         expect(container.textContent).toContain('Speech Recognition Tab');
-        expect(trigger.getAttribute('aria-current')).toBe('page');
-        expect(trigger.textContent).toContain('Speech Recognition');
-        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        expect(page('speech').getAttribute('aria-current')).toBe('page');
+        await press('End');
+        expect(document.activeElement).toBe(page('settings'));
+        for (const id of ['dictionary', 'mining', 'settings']) {
+            await act(async () => page(id).click());
+            expect(container.querySelector(`[data-request="${id}"]`)).not.toBeNull();
+        }
+        await act(async () => page('overlay').click());
+        expect(native).toHaveBeenCalledWith('overlay_lifecycle', { request: { action: 'openSettings' } });
     });
 
-    it('honors an explicit request for an unpinned tool without changing the saved shortcuts', async () => {
+    it('honors native navigation without changing the saved shortcuts', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));
         await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'launcher')));
         expect(container.textContent).toContain('Game Automation Tab');
         await act(async () => container.querySelector<HTMLButtonElement>('.tab-button')!.click());
         expect(container.textContent).toContain('Home Tab');
-        expect(container.textContent).not.toContain('Game Automation');
+        expect(container.querySelector('[data-page="launcher"]')).toBeTruthy();
+        expect(container.textContent).not.toContain('Game Automation Tab');
         expect(invokeMock.mock.calls.some(([channel]) => channel === 'settings.saveSettings')).toBe(false);
     });
 
-    it('updates visible tabs from settings events without polling the full settings document', async () => {
+    it('ignores retired tab visibility events without polling the full settings document', async () => {
         vi.useFakeTimers();
         try {
             const { default: App } = await import('./App.js');
@@ -785,11 +790,11 @@ describe('App install-session integration', () => {
             await act(async () => {
                 for (const callback of listeners.get('settings.visibleTabsChanged') ?? []) callback({}, []);
             });
-            expect(Array.from(container.querySelectorAll('.tab-button')).map(button => button.textContent)).not.toContain('Speech Recognition');
+            expect(container.querySelector('[data-page="speech"]')).not.toBeNull();
         } finally { vi.useRealTimers(); }
     });
 
-    it('opens Speech Recognition when selected in visible tabs', async () => {
+    it('opens speech alongside other links when the old settings only pinned speech', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -815,9 +820,10 @@ describe('App install-session integration', () => {
         });
 
         const speechButton = Array.from(container.querySelectorAll('button')).find(
-            (button) => button.textContent === 'Speech Recognition'
+            (button) => button.textContent === 'Speech to text'
         );
         expect(speechButton).toBeDefined();
+        expect(container.querySelector('[data-page="stats"]')).toBeTruthy();
 
         await act(async () => {
             speechButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));

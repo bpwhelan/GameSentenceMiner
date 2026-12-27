@@ -1,11 +1,11 @@
 {
   "tabs": {
-    "home": "ホーム",
+    "home": "リーダー",
     "ocr": "OCR",
-    "textHook": "Texthook / Agent",
-    "textProcessing": "テキスト処理",
+    "textHook": "テキストフック / Agent",
+    "textProcessing": "テキストフィルター",
     "stats": "統計",
-    "gameSettings": "ゲーム自動化",
+    "gameSettings": "ゲームの自動化",
     "settings": "設定",
     "python": "Python",
     "logs": "ログ"
@@ -142,17 +142,19 @@
   },
   "tools": {
     "navigation": "メインナビゲーション",
-    "title": "ツール",
     "textprocessing": "取り込んだテキストを整え、不要な行を除きます。",
     "speech": "音声をテキストに変換します。",
     "launcher": "ゲームごとに自動起動する機能を選びます。",
     "stats": "読書時間、ゲーム、カードの記録を確認します。",
     "console": "最近のエラーを確認し、ログフォルダーを開きます。",
-    "customize": "タブをカスタマイズ",
-    "pinningHint": "チェックを外した機能も「ツール」から開けます。",
-    "reset": "タブを初期設定に戻す",
     "find": "検索",
     "findShortcut": "Ctrl K",
     "findShortcutMac": "⌘ K"
+  },
+  "sidebar": {
+    "capture": "取り込み",
+    "study": "学習",
+    "speech": "音声認識",
+    "mining": "カード作成"
   }
 }

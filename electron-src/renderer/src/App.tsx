@@ -15,8 +15,8 @@ import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotic
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import { DesktopNavigation } from "./components/DesktopNavigation";
-import type { SettingsViewRequest } from "./types/settings";
-import { DEFAULT_VISIBLE_TABS, isAvailableTab, isControlledTab, type TabId } from "../../shared/desktopTabs";
+import type { SettingsSection, SettingsViewRequest } from "./types/settings";
+import { isAvailableTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
 import { HomeTab } from "./components/tabs/HomeTab";
 import { isDocumentVisible, NATIVE_VISIBILITY_EVENT } from './lib/visiblePolling';
@@ -510,6 +510,7 @@ export default function App() {
   const initialTab = isAvailableTab(requestedPreviewTab, platform) ? requestedPreviewTab : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [settingsDestination, setSettingsDestination] = useState<MiningDestination>();
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("settings");
   const [requestedSettingsView, setRequestedSettingsView] = useState<SettingsViewRequest | null>(null);
   const requestSettingsSubView = useCallback((view: SettingsViewRequest["view"], returnTab?: TabId) => {
     setRequestedSettingsView((prev) => ({ view, nonce: (prev?.nonce ?? 0) + 1, returnTab }));
@@ -559,11 +560,6 @@ export default function App() {
   const [hasCompletedSetup, setHasCompletedSetup] = useState<boolean | null>(() =>
     initialSettings ? initialSettings.hasCompletedSetup === true : null
   );
-  const [visibleControlledTabs, setVisibleControlledTabs] = useState(() =>
-    initialSettings?.visibleTabs
-      ? initialSettings.visibleTabs.filter(isControlledTab)
-      : DEFAULT_VISIBLE_TABS
-  );
   const [closePromptOpen, setClosePromptOpen] = useState(false);
 
   const statsPrefetchRef = useRef<(() => void) | null>(null);
@@ -612,28 +608,15 @@ export default function App() {
 
   useEffect(() => {
     let disposed = false;
-    let receivedChange = false;
-    const applyVisibleTabs = (tabs?: string[]) => {
-      if (disposed) return;
-      setVisibleControlledTabs(tabs?.filter(isControlledTab) ?? DEFAULT_VISIBLE_TABS);
-    };
-
-    const off = window.ipcRenderer.on('settings.visibleTabsChanged', (_event, value) => {
-      if (!Array.isArray(value)) return;
-      receivedChange = true;
-      applyVisibleTabs(value as string[]);
-    });
     if (!getInitialDesktopSettings()) {
       void window.ipcRenderer
-        .invoke<{ visibleTabs?: string[]; hasCompletedSetup?: boolean }>("settings.getSettings")
+        .invoke<{ hasCompletedSetup?: boolean }>("settings.getSettings")
         .then(settings => {
-          if (disposed) return;
-          if (!receivedChange) applyVisibleTabs(settings?.visibleTabs);
-          setHasCompletedSetup(settings?.hasCompletedSetup === true);
+          if (!disposed) setHasCompletedSetup(settings?.hasCompletedSetup === true);
         })
         .catch(error => console.error('Failed to load initial desktop settings:', error));
     }
-    return () => { disposed = true; off(); };
+    return () => { disposed = true; };
   }, []);
 
   useEffect(() => {
@@ -832,14 +815,16 @@ export default function App() {
     <CropBannerLocationContext.Provider value={setCropBannerLocation}>
     <div className="app-root">
       <TitleBar />
+      <div className="desktop-shell">
       <DesktopNavigation
-        active={activeTab} pinned={visibleControlledTabs} platform={platform}
+        active={activeTab} section={settingsSection} platform={platform}
         guideTarget={guideStep === 'capture' && setupGame === 'empty' ? 'capture' : guideStep ? 'obs' : null} onSelect={selectTab}
-        onCustomize={() => requestSettingsSubView("layout")}
+        onSettings={section => requestSettingsSubView(section)}
         onFind={() => requestSettingsSubView("search", activeTab === "settings" ? undefined : activeTab)}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
       />
 
+      <div className="desktop-workspace">
       <div className="app-banners">
         <DictionaryTransferNotice />
         <GamePrivilegeNotice />
@@ -895,6 +880,7 @@ export default function App() {
               active={activeTab === "settings"}
               destination={settingsDestination}
               requestedView={requestedSettingsView}
+              onSectionChange={setSettingsSection}
               onNavigateTab={selectTab}
               onRequestConsole={switchToConsole}
               onOpenSetup={openSetup}
@@ -907,6 +893,8 @@ export default function App() {
         />
         <SeasonalDecorations />
       </main>
+      </div>
+      </div>
       {shouldShowInstallSessionModal && installSession ? (
         <InstallSessionModal
           snapshot={installSession}

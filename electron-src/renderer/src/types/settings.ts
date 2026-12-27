@@ -1,7 +1,9 @@
 import type { TabId } from "../../../shared/desktopTabs";
 
+export type SettingsSection = "settings" | "dictionary" | "mining";
+
 export type SettingsViewRequest = {
-  view: "obs" | "python" | "layout" | "search";
+  view: SettingsSection | "obs" | "python" | "search";
   nonce: number;
   returnTab?: TabId;
 };

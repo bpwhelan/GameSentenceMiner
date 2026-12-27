@@ -32,7 +32,6 @@
   border-bottom: 1px solid var(--gsm-border-subtle);
   background: var(--gsm-surface-1);
 }
-.settings-categories button,
 .settings-desk .settings-general-pages button {
   min-height: 27px;
   padding: 3px 10px;
@@ -44,18 +43,13 @@
   font-size: 12.5px;
   cursor: pointer;
 }
-.settings-categories button:hover,
 .settings-desk .settings-general-pages button:hover {
   background: var(--gsm-surface-hover);
 }
-.settings-categories button[aria-pressed="true"],
 .settings-desk .settings-general-pages button[aria-pressed="true"] {
   border-color: var(--gsm-accent-border);
   background: var(--gsm-accent-soft);
   color: var(--gsm-accent-text);
-}
-.settings-categories button:focus-visible {
-  outline: 2px solid var(--gsm-accent);
 }
 .settings-desk .ws-main:has(> .settings-general-pages) {
   grid-template-rows: auto auto minmax(0, 1fr);
@@ -210,21 +204,10 @@
 .settings-desk .settings-content-section {
   min-width: 0;
 }
-.settings-desk .settings-tab-options {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  border: 0;
+.settings-desk.settings-dictionary {
+  grid-template-columns: minmax(0, 1fr);
 }
-.settings-desk .settings-tab-options legend {
-  margin-bottom: 12px;
-  color: var(--gsm-text-muted);
-  font-size: 12px;
-}
-.settings-desk .settings-tab-options .ws-check-row {
-  min-height: 22px;
-}
+
 .settings-desk .settings-update-panel {
   display: block;
   margin-top: 16px;

@@ -125,7 +125,7 @@ describe("SettingsTab data folder controls", () => {
     expect(navigate).toHaveBeenCalledWith("ocr");
   });
 
-  it("offers one overlay OCR result alongside the OCR tool, even if other tools are unpinned", async () => {
+  it("offers one overlay OCR result alongside the OCR workspace", async () => {
     const navigate = vi.fn();
     await act(async () => root.render(<I18nProvider><SettingsTab active onNavigateTab={navigate} /></I18nProvider>));
     await findSettings("ocr");
@@ -249,15 +249,14 @@ describe("SettingsTab data folder controls", () => {
     expect(container.querySelector(".ws-notice")).toBeNull();
   });
 
-  it("lists Dictionary directly after General and selects its sidebar tab from search", async () => {
+  it("uses the standalone Dictionary workspace when navigating from search", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const nativeInvoke = vi.fn().mockResolvedValue({ reader: "yomitan", browserImport: { supported: false } });
     Object.defineProperty(window, "__GSM_INVOKE__", { configurable: true, value: nativeInvoke });
     try {
-      await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
-      const general = container.querySelector("#settings-nav-general")!;
-      const dictionary = container.querySelector("#settings-nav-dictionary")!;
-      expect(general.nextElementSibling?.id).toBe(dictionary.id);
+      const section = vi.fn();
+      await act(async () => root.render(<I18nProvider><SettingsTab active onSectionChange={section} /></I18nProvider>));
+      expect(container.querySelector("#settings-nav-dictionary")).toBeNull();
       const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "dictionary");
@@ -266,7 +265,8 @@ describe("SettingsTab data folder controls", () => {
       const result = Array.from(container.querySelectorAll(".settings-directory-item"))
         .find(item => item.querySelector("strong")?.textContent === "Dictionary")!;
       await act(async () => result.querySelector<HTMLButtonElement>("button")!.click());
-      expect(dictionary.getAttribute("aria-selected")).toBe("true");
+      expect(section).toHaveBeenLastCalledWith("dictionary");
+      expect(container.querySelector(".settings-desk .ws-sidebar")).toBeNull();
       expect(document.activeElement?.id).toBe("settings-view-dictionary");
       expect(nativeInvoke).toHaveBeenCalledWith("dictionary_service", { request: { action: "settings" } });
     } finally {
@@ -397,7 +397,7 @@ describe("SettingsTab data folder controls", () => {
     expect(fpsInput().disabled).toBe(false);
   });
 
-  it("opens mining in the hub and keeps the selected editor mounted across categories", async () => {
+  it("preserves mining edits across direct sidebar requests", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri" } });
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel: string) => channel === "settings.mining.read"
@@ -406,12 +406,12 @@ describe("SettingsTab data folder controls", () => {
       : fallback(channel));
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     expect(invokeMock).not.toHaveBeenCalledWith("settings.mining.read", expect.anything());
-    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-mining")!.click());
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining", nonce: 1 }} /></I18nProvider>));
     const input = container.querySelector<HTMLInputElement>('[id="mining-field-audio.enabled"]')!;
     expect(input.closest("[hidden]")).toBeNull();
-    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-desktop")!.click());
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "settings", nonce: 2 }} /></I18nProvider>));
     expect(input.closest("[hidden]")).toBeTruthy();
-    await act(async () => container.querySelector<HTMLButtonElement>("#settings-category-mining")!.click());
+    await act(async () => root.render(<I18nProvider><SettingsTab active requestedView={{ view: "mining", nonce: 1 }} /></I18nProvider>));
     expect(container.querySelector('[id="mining-field-audio.enabled"]')).toBe(input);
     expect(invokeMock).not.toHaveBeenCalledWith("settings.openGSMSettings");
   });
@@ -608,7 +608,7 @@ describe("SettingsTab data folder controls", () => {
     expect(invokeMock).toHaveBeenCalledWith("python.getPythonInfo");
     await act(async () => Array.from(container.querySelectorAll("button")).find(button => button.textContent === "Open logs")!.click());
     expect(openLogs).toHaveBeenCalledOnce();
-    expect(container.querySelector("#visible-tabs-selector")!.textContent).not.toContain("Python");
+    expect(container.querySelector("#visible-tabs-selector")).toBeNull();
   });
 
   it("finds dependency recovery in search and ignores the retired Python tab preference", async () => {
@@ -620,7 +620,7 @@ describe("SettingsTab data folder controls", () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
     await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { startConsoleMinimized: true });
-    expect(container.querySelectorAll("#visible-tabs-selector input:checked")).toHaveLength(2);
+    expect(container.querySelector("#visible-tabs-selector")).toBeNull();
     const search = container.querySelector<HTMLInputElement>("#settings-hub-search")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "reset dependencies");
@@ -698,21 +698,14 @@ describe("SettingsTab data folder controls", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
   });
 
-  it("lets users pin Speech Recognition and keeps the shortcut on later saves", async () => {
+  it("does not advertise retired pinning controls and still finds Stats preferences", async () => {
     await act(async () => root.render(<I18nProvider><SettingsTab active /></I18nProvider>));
-    const label = Array.from(container.querySelectorAll("#visible-tabs-selector label"))
-      .find(option => option.textContent === "Speech Recognition");
-    const checkbox = label!.querySelector("input")!;
-    expect(checkbox.checked).toBe(false);
-    await act(async () => checkbox.click());
-    expect(checkbox.checked).toBe(true);
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", expect.objectContaining({
-      visibleTabs: ["stats", "speech"],
-    }));
-    invokeMock.mockClear();
-    await act(async () => container.querySelector<HTMLInputElement>("#start-console-minimized")!.click());
-    expect(invokeMock).toHaveBeenCalledWith("settings.saveSettings", { startConsoleMinimized: true });
-    expect(checkbox.checked).toBe(true);
+    await findSettings("pin tabs");
+    expect(container.querySelector(".settings-directory-item")).toBeNull();
+    await findSettings("stats target");
+    await pressSearchKey("Enter");
+    expect(container.querySelector<HTMLElement>("#settings-view-layout")!.hidden).toBe(false);
+    expect(container.querySelector("#stats-target")).toBeTruthy();
   });
 
   it("opens and focuses a local settings section from search results", async () => {

@@ -54,39 +54,6 @@ body {
   height: 100vh;
 }
 
-.tab-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px;
-  background: var(--gsm-surface-1, #2a2a2a);
-  border-bottom: 1px solid var(--gsm-surface-2, #3a3a3a);
-}
-
-.tab-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tab-button {
-  background: var(--gsm-surface-2, #3a3a3a);
-  color: var(--gsm-text-on-accent, #fff);
-  border: none;
-  border-radius: 4px;
-  padding: 8px 16px;
-  cursor: pointer;
-}
-
-.tab-button:hover {
-  background: var(--gsm-border-default, #4a4a4a);
-}
-
-.tab-button.active {
-  background: var(--gsm-border-default, #5a5a5a);
-}
-
 .header-links {
   display: flex;
   flex-shrink: 0;
@@ -5537,53 +5504,6 @@ body {
 /*  header, .checkbox-item, etc). Layout for the legacy Settings,     */
 /*  Launcher, and Python tabs stays as defined earlier in this file.  */
 /* ================================================================== */
-
-/* ---- Header / tab bar (purely visual) ---- */
-.tab-bar {
-  background: var(--gsm-surface-1);
-  border-bottom: 1px solid var(--gsm-border-subtle);
-  padding: 2px 10px 6px;
-  gap: 8px;
-}
-
-.tab-buttons {
-  gap: 2px;
-}
-
-.tab-button {
-  background: transparent;
-  color: var(--gsm-text-muted);
-  border: none;
-  border-radius: var(--gsm-radius-sm);
-  padding: 4px 10px;
-  font-size: 0.81rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  position: relative;
-  transition: color 120ms ease, background 120ms ease;
-}
-
-.tab-button:hover {
-  background: var(--gsm-surface-2);
-  color: var(--gsm-text-primary);
-}
-
-.tab-button.active {
-  background: transparent;
-  color: var(--gsm-accent-text);
-}
-
-.tab-button.active::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -6px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--gsm-accent);
-}
 
 .icon-link svg {
   fill: var(--gsm-text-muted);

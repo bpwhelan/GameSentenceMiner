@@ -237,8 +237,8 @@
     "brandHint": "Preferences & tools",
     "general": "General",
     "generalHelp": "Choose your appearance, language, and startup behavior.",
-    "layout": "Tabs & windows",
-    "layoutHelp": "Choose the tabs you use and how GSM works with game windows.",
+    "layout": "Stats",
+    "layoutHelp": "Choose where Stats opens and the page it starts on.",
     "updatesHelp": "Manage desktop and backend updates in one place.",
     "backupsHelp": "Keep automatic database copies or create a backup of selected data.",
     "storageHelp": "Manage where GSM keeps your settings, database, and downloaded tools.",
@@ -321,8 +321,7 @@
     "textCaptureWizard": "Show the text capture guide when adding a game"
   },
   "visibility": {
-    "title": "Navigation",
-    "visibleTabs": "Pin to the tab bar",
+    "title": "Stats preferences",
     "statsTarget": "Stats start page",
     "statsView": "Stats view"
   },
@@ -472,8 +471,8 @@
       "description": "Change desktop app visuals, tray icons, and startup behavior."
     },
     "desktopTabs": {
-      "label": "Desktop tabs and stats",
-      "description": "Choose which tools to pin and which page opens first in Stats."
+      "label": "Stats preferences",
+      "description": "Choose where Stats opens and the page it starts on."
     },
     "desktopUpdates": {
       "label": "Updates and beta releases",

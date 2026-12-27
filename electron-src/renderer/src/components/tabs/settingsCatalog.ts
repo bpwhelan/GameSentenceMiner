@@ -168,19 +168,9 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   },
   {
     id: "desktop-tabs-and-stats",
-    label: "Desktop tabs and stats",
+    label: "Stats preferences",
     owner: "electron",
     keywords: [
-      "tabs",
-      "visible tabs",
-      "hide tabs",
-      "show tabs",
-      "launcher tab",
-      "stats tab",
-      "console tab",
-      "windows speech",
-      "speech recognition tab",
-      "navigation",
       "stats",
       "stats target",
       "overview",
@@ -189,7 +179,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "search stats",
       "default stats page"
     ],
-    shortDescription: "Show or hide desktop tabs and choose the default stats page.",
+    shortDescription: "Choose where Stats opens and the page it starts on.",
     openAction: OPEN_CURRENT_TAB
   },
   {

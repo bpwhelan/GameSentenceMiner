@@ -1,11 +1,11 @@
 {
   "tabs": {
-    "home": "Home",
+    "home": "Reader",
     "ocr": "OCR",
     "textHook": "Texthook / Agent",
-    "textProcessing": "Text Processing",
+    "textProcessing": "Text filters",
     "stats": "Stats",
-    "gameSettings": "Game Automation",
+    "gameSettings": "Game automation",
     "settings": "Settings",
     "python": "Python",
     "logs": "Logs"
@@ -142,17 +142,19 @@
   },
   "tools": {
     "navigation": "Main navigation",
-    "title": "Tools",
     "textprocessing": "Clean up captured text and filter unwanted lines.",
     "speech": "Turn spoken dialogue into text.",
     "launcher": "Choose what starts with each game.",
     "stats": "Review reading time, games and cards.",
     "console": "Check recent errors and open the log folder.",
-    "customize": "Customize tabs",
-    "pinningHint": "Unchecked tools stay available in Tools.",
-    "reset": "Use default tabs",
     "find": "Find",
     "findShortcut": "Ctrl K",
     "findShortcutMac": "⌘ K"
+  },
+  "sidebar": {
+    "capture": "Capture",
+    "study": "Study",
+    "speech": "Speech to text",
+    "mining": "Card mining"
   }
 }

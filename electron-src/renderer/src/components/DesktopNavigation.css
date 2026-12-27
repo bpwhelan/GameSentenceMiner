@@ -1,103 +1,145 @@
-.desktop-tools {
-  position: relative;
-  display: flex;
+.desktop-shell {
+  display: grid;
+  grid-template-columns: clamp(166px, 16vw, 208px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
 }
 
-.tab-bar .desktop-tools-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.desktop-tools-toggle > span {
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--gsm-border-default);
-}
-.desktop-tools-toggle svg, .desktop-tools-menu svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.6;
-}
-.desktop-tools-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.desktop-tools-menu {
-  position: absolute;
-  z-index: 125;
-  top: calc(100% + 6px);
-  right: 0;
-  width: min(304px, 95vw);
-  max-height: calc(100vh - 110px);
-  overflow-y: auto;
-  background: var(--gsm-surface-1);
-  border: 1px solid var(--gsm-border-default);
-  border-radius: 10px;
-  box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
-  padding: 5px;
-}
-.desktop-tools-menu > button {
+.desktop-workspace {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 9px 10px;
-  background: transparent;
-  color: var(--gsm-text-primary);
-  border: 0;
-  border-radius: 6px;
-  text-align: start;
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: normal;
-}
-.desktop-tools-menu > button:hover { background: var(--gsm-surface-hover); }
-.tab-bar button:focus-visible { outline: 2px solid var(--gsm-accent); outline-offset: -2px; }
-.desktop-tools-menu > button[aria-current="page"] { background: var(--gsm-accent-soft); }
-.desktop-tools-menu > button svg {
-  flex: none;
-  width: 17px;
-  height: 17px;
-  color: var(--gsm-accent-text);
-}
-.desktop-tools-menu small {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--gsm-text-muted);
-}
-.desktop-tools-menu .desktop-tools-customize {
-  border-top: 1px solid var(--gsm-border-subtle);
-  border-radius: 0 0 6px 6px;
-  margin-top: 4px;
-  color: var(--gsm-accent-text);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
-.tab-bar .desktop-find {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  margin-inline-start: auto;
-  gap: 7px;
-  padding: 3px 8px;
-  min-height: 26px;
+.desktop-nav {
+  --nav-height: clamp(32px, 5vh, 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 12px 10px 10px;
+  gap: clamp(10px, 2.4vh, 24px);
+  background: color-mix(in srgb, var(--gsm-surface-1) 70%, var(--gsm-surface-0));
   color: var(--gsm-text-secondary);
-  border: 1px solid var(--gsm-border-default);
-  border-radius: 6px;
-  background: var(--gsm-surface-0);
-  font-size: 12px;
-  font-weight: 500;
+  border-inline-end: 1px solid var(--gsm-border-subtle);
 }
-.tab-bar .desktop-find svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
+
+.desktop-nav-group {
+  display: grid;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.desktop-nav-group h2 {
+  margin: 0 10px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: .06em;
+  color: var(--gsm-text-muted);
+  text-transform: uppercase;
+}
+
+.desktop-nav-bottom {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--gsm-border-subtle);
+}
+
+.desktop-nav button {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--nav-height);
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  font: 500 13px / 1.25 "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.desktop-nav svg {
+  display: block;
+  width: 18px;
+  height: 18px;
   stroke: currentColor;
+  fill: none;
   stroke-width: 1.7;
   stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
 }
-.tab-bar .desktop-find:hover { color: var(--gsm-text-primary); border-color: var(--gsm-accent); }
-.desktop-find kbd { font: inherit; font-size: 10px; color: var(--gsm-text-muted); }
-@media (max-width: 960px) { .desktop-find kbd { display: none; } }
-@media (max-width: 780px) { .desktop-find span { display: none; } }
+
+.desktop-nav svg:not(:first-child) {
+  margin-inline-start: auto;
+  width: 13px;
+  height: 13px;
+  color: var(--gsm-text-muted);
+}
+
+.desktop-nav .desktop-find {
+  flex-shrink: 0;
+  background: var(--gsm-surface-0);
+  border-color: var(--gsm-border-subtle);
+  color: var(--gsm-text-muted);
+  min-height: 32px;
+}
+
+.desktop-find svg { width: 15px; height: 15px; }
+.desktop-find kbd {
+  margin-inline-start: auto;
+  color: var(--gsm-text-muted);
+  white-space: nowrap;
+  font: inherit;
+  font-size: 11px;
+}
+
+.desktop-nav button:hover {
+  color: var(--gsm-text-primary);
+  background: var(--gsm-surface-hover);
+}
+
+.desktop-nav .tab-button.active {
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+  font-weight: 650;
+}
+
+.desktop-nav button:focus-visible {
+  outline: 2px solid var(--gsm-accent);
+  outline-offset: -2px;
+}
+
+.desktop-nav p {
+  margin: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--gsm-danger);
+}
+
+@media (max-width: 960px) {
+  .desktop-shell { grid-template-columns: 148px minmax(0, 1fr); }
+  .desktop-nav { padding-inline: 6px; }
+  .desktop-nav button { gap: 7px; padding-inline: 7px; font-size: 12px; }
+  .desktop-nav svg { width: 16px; height: 16px; }
+}
+
+@media (max-height: 660px) {
+  .desktop-nav { --nav-height: 30px; padding-block: 7px; gap: 9px; }
+  .desktop-nav-group { gap: 1px; }
+  .desktop-nav-group h2 { margin-bottom: 2px; }
+  .desktop-nav-bottom { padding-top: 5px; }
+}
+
+@media (max-height: 550px) {
+  .desktop-nav { --nav-height: 27px; gap: 6px; }
+  .desktop-nav button { padding-block: 3px; }
+  .desktop-nav-group h2 { font-size: 10px; margin-bottom: 0; }
+}

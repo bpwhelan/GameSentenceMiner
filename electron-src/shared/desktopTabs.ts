@@ -14,8 +14,8 @@ export type TabId = typeof DESKTOP_TABS[number]["id"];
 const CONTROLLED_TABS = ["textprocessing", "speech", "launcher", "stats", "console"] as const satisfies readonly TabId[];
 export type ControlledTab = typeof CONTROLLED_TABS[number];
 
-// Only the shortcuts are optional. Tools and native navigation can always open
-// an unpinned tab, subject to the same platform restrictions as a pinned one.
+// Retain legacy tab preferences when round-tripping desktop settings. Sidebar
+// links are determined by platform support and never hidden by these values.
 export const DEFAULT_VISIBLE_TABS: ControlledTab[] = ["stats"];
 
 export function isAvailableTab(id: unknown, platform: string): id is TabId {

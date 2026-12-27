@@ -237,8 +237,8 @@
     "brandHint": "偏好设置与工具",
     "general": "常规",
     "generalHelp": "选择外观、语言和启动行为。",
-    "layout": "标签页与窗口",
-    "layoutHelp": "选择常用标签页并设置游戏窗口相关功能。",
+    "layout": "统计",
+    "layoutHelp": "选择统计的打开位置和起始页面。",
     "updatesHelp": "在此管理桌面应用和后端的更新。",
     "backupsHelp": "自动备份数据库，或备份所选数据。",
     "storageHelp": "管理设置、数据库和下载工具的存储位置。",
@@ -321,8 +321,7 @@
     "textCaptureWizard": "添加游戏时显示文本捕获向导"
   },
   "visibility": {
-    "title": "导航",
-    "visibleTabs": "固定到标签栏",
+    "title": "统计偏好设置",
     "statsTarget": "统计起始页",
     "statsView": "统计视图"
   },
@@ -472,8 +471,8 @@
       "description": "更改桌面应用视觉效果、托盘图标和启动行为。"
     },
     "desktopTabs": {
-      "label": "桌面标签页和统计",
-      "description": "选择要固定的工具以及统计页面默认显示的内容。"
+      "label": "统计偏好设置",
+      "description": "选择统计的打开位置和起始页面。"
     },
     "desktopUpdates": {
       "label": "更新和测试版",

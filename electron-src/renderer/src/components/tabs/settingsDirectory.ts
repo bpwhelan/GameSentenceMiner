@@ -27,7 +27,6 @@ const controls = [
   { focusId: "settings-overlay-start-mode", labelKey: "home.overlay.startupSettings", keywords: ["overlay", "startup", "auto start", "automatic", "launch overlay", "stop overlay", "manual"] },
   { focusId: "text-capture-wizard-enabled", labelKey: "settings.desktop.textCaptureWizard", keywords: ["wizard", "capture setup", "new games", "don't ask again"] },
   { focusId: "window-close-action", labelKey: "settings.desktop.windowCloseAction", keywords: ["quit", "tray", "minimize", "exit", "close"] },
-  { focusId: "visible-tabs-selector", view: "layout", labelKey: "app.tools.customize", keywords: ["tabs", "pin", "unpin", "hide", "navigation", "restore tabs"] },
   { focusId: "stats-view", view: "layout", labelKey: "settings.visibility.statsView", keywords: ["stats view", "statistics", "webapp"] },
   { focusId: "stats-target", view: "layout", labelKey: "settings.visibility.statsTarget", keywords: ["stats target", "stats page"] },
   { focusId: "pull-pre-releases", view: "updates", labelKey: "settings.updates.betaUpdates", keywords: ["beta", "prerelease", "pre release"] },
@@ -79,8 +78,7 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       const desktopCapture = nativeEditor && entry.id === "gsm-obs";
       const processing = includeTabs && entry.id === "gsm-text-processing";
       const overlay = nativeEditor && entry.openAction.type === "open-overlay-settings";
-      const keywords = [entry.label, ...entry.keywords].filter(keyword =>
-        entry.id !== "desktop-tabs-and-stats" || platform === "win32" || !keyword.includes("speech"));
+      const keywords = [entry.label, ...entry.keywords];
       if (overlay) keywords.push(...overlayPages(entry.id, overlayNames, platform).flatMap(page => page.keywords));
       if (desktopCapture) keywords.push("native capture", "recording", "replay", "replay buffer", "video capture", "capture device");
       if (entry.id === "gsm-anki") keywords.push("anki connect", "ankiconnect", "anki fields");

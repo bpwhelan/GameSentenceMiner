@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { useDesktopPreferences } from "./useDesktopPreferences";
-import { DEFAULT_VISIBLE_TABS, DESKTOP_TABS, isAvailableTab, isControlledTab, type ControlledTab, type TabId } from "../../../../shared/desktopTabs";
+import type { TabId } from "../../../../shared/desktopTabs";
 import type {
   UpdateStatusSnapshot,
   UpdateTargetStatus,
   WindowCloseAction,
 } from "../../types/models";
-import type { MiningDestination, SettingsCatalogAction, SettingsViewRequest } from "../../types/settings";
+import type { MiningDestination, SettingsCatalogAction, SettingsSection, SettingsViewRequest } from "../../types/settings";
 import { performSettingsCatalogAction } from "./settingsCatalog";
 import { useSettingsDirectory, type DirectoryEntry } from "./settingsDirectory";
 import { intlLocale, SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
@@ -108,6 +108,7 @@ const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 interface SettingsTabProps {
   destination?: MiningDestination;
   requestedView?: SettingsViewRequest | null;
+  onSectionChange?: (section: SettingsSection) => void;
   onNavigateTab?: (tab: TabId) => void;
   active: boolean;
   onRequestConsole?: () => void;
@@ -342,10 +343,6 @@ function BackupSelectionTreeNode({
   );
 }
 
-function toggleValue(values: ControlledTab[], value: ControlledTab): ControlledTab[] {
-  return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
-}
-
 function formatCheckedAt(value: string | null, localeTag: string): string | null {
   if (!value) {
     return null;
@@ -438,7 +435,7 @@ function normalizeSettingsBackupProgress(value: unknown): SettingsBackupProgress
   };
 }
 
-export function SettingsTab({ active: tabActive, destination, requestedView, onRequestConsole, onOpenSetup, onNavigateTab }: SettingsTabProps) {
+export function SettingsTab({ active: tabActive, destination, requestedView, onSectionChange, onRequestConsole, onOpenSetup, onNavigateTab }: SettingsTabProps) {
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
@@ -478,6 +475,10 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     }
   }, [destination, openMining]);
   const [obsVisited, setObsVisited] = useState(false);
+  const dictionaryPage = nativeEditor && workspaceView === "dictionary" && !settingsSearchQuery.trim();
+  useLayoutEffect(() => {
+    if (tabActive) onSectionChange?.(category === "mining" ? "mining" : dictionaryPage ? "dictionary" : "settings");
+  }, [tabActive, category, dictionaryPage, onSectionChange]);
   useEffect(() => {
     if (!requestedView) return;
     if (requestedView.view === "search") {
@@ -486,16 +487,16 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
       setFocusSearch(true);
       return;
     }
-    if (requestedView.view === "obs" || requestedView.view === "layout") {
-      setCategory("desktop");
-      setWorkspaceView(requestedView.view);
-      setSettingsSearchQuery("");
-    } else if (requestedView.view === "python" && pythonBackend) {
-      setCategory("desktop");
-      setWorkspaceView("python");
-      setSettingsSearchQuery("");
+    exitSearch.current = null;
+    if (requestedView.view === "mining") {
+      openMining();
+      return;
     }
-  }, [requestedView, pythonBackend]);
+    if (requestedView.view === "python" && !pythonBackend) return;
+    setCategory("desktop");
+    setWorkspaceView(requestedView.view === "settings" ? "general" : requestedView.view);
+    setSettingsSearchQuery("");
+  }, [requestedView, pythonBackend, openMining]);
 
   useLayoutEffect(() => {
     if (!active || !focusSearch) return;
@@ -1151,20 +1152,14 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
           <button type="button" onClick={() => void retry()}>{t("settings.workspace.retry")}</button>
         </div>
       )}
-      {nativeEditor && (
-        <div className="settings-categories" role="group" aria-label={t("app.tabs.settings")}>
-          <button type="button" id="settings-category-desktop" aria-pressed={category === "desktop"}
-            onClick={() => { setCategory("desktop"); editSearch(""); }}>{t("settings.workspace.desktopCategory")}</button>
-          <button type="button" id="settings-category-mining" aria-pressed={category === "mining"}
-            onClick={() => openMining()}>{t("settings.workspace.miningCategory")}</button>
-          {category === "desktop" && searchField}
-        </div>
+      {nativeEditor && category === "desktop" && (
+        <div className="settings-categories">{searchField}</div>
       )}
       {miningVisited && <div className="settings-category-panel" hidden={category !== "mining"}>
         <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
       </div>}
-      <div className="gsm-workspace settings-desk settings-category-panel" hidden={category !== "desktop"}>
-        <aside className="ws-sidebar">
+      <div className={`gsm-workspace settings-desk settings-category-panel${dictionaryPage ? " settings-dictionary" : ""}`} hidden={category !== "desktop"}>
+        {!dictionaryPage && <aside className="ws-sidebar">
           <div className="ws-brand">
             <span className="ws-brand-mark">
               <WorkspaceIcon name="settings" />
@@ -1177,7 +1172,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
           {!nativeEditor && searchField}
           <WorkspaceNavigation
             prefix="settings"
-            items={availableViews.filter(view => !GENERAL_PAGES.has(view.id))
+            items={availableViews.filter(view => view.id !== "dictionary" && !GENERAL_PAGES.has(view.id))
               .map((view) => ({ id: view.id, label: t(view.labelKey) }))}
             value={hasSearchQuery ? null : generalPage ? "general" : workspaceView}
             onChange={navigateWorkspace}
@@ -1191,23 +1186,12 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
             >
               {t("settings.hub.openGSMSettings")}
             </button>}
-            <button
-              type="button"
-              onClick={() =>
-                void handleCatalogAction({
-                  type: "open-overlay-settings",
-                  label: t("settings.hub.openOverlaySettings"),
-                })
-              }
-            >
-              {t("settings.hub.openOverlaySettings")}
-            </button>
             <span role="status">
               {preferencesStatus === "saving" ? t("settings.workspace.saving")
                 : preferencesStatus === "ready" ? t("settings.workspace.autoSave") : null}
             </span>
           </div>
-        </aside>
+        </aside>}
         <main className="ws-main">
           <header className="ws-page-header">
             <div>
@@ -1249,7 +1233,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               id="settings-view-dictionary"
               className="ws-view"
               role="tabpanel"
-              aria-labelledby="settings-nav-dictionary"
+              aria-label={t("settings.dictionary.title")}
               hidden={hasSearchQuery || workspaceView !== "dictionary"}
               tabIndex={0}
             >
@@ -1532,35 +1516,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               <div className="settings-form-width">
                 <section className="ws-section settings-content-section">
                   <h2>{t("settings.visibility.title")}</h2>
-                  <div className="form-group">
-                    <fieldset
-                      className="settings-tab-options"
-                      id="visible-tabs-selector" tabIndex={-1}
-                    >
-                      <legend>{t("settings.visibility.visibleTabs")}</legend>
-                      {DESKTOP_TABS.map(({ id, labelKey }) =>
-                        isControlledTab(id) && isAvailableTab(id, platform) && (
-                          <label
-                            key={id}
-                            className="ws-check-row"
-                          >
-                            <input type="checkbox" checked={settings.visibleTabs.includes(id)}
-                              onChange={() => patchSettings(current => ({
-                                visibleTabs: toggleValue(current.visibleTabs, id),
-                              }))}
-                            />
-                            <span>{t(labelKey)}</span>
-                          </label>
-                        ),
-                      )}
-                    </fieldset>
-                    <p className="muted">{t("app.tools.pinningHint")}</p>
-                    <button type="button" className="secondary"
-                      onClick={() => patchSettings({ visibleTabs: DEFAULT_VISIBLE_TABS })}>
-                      {t("app.tools.reset")}
-                    </button>
-                  </div>
-
                   <div className="form-group">
                     <div className="input-group">
                       <label htmlFor="stats-view">{t("settings.visibility.statsView")}</label>
@@ -2137,7 +2092,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                 <div id="settings-directory-results" className="settings-directory-list" role="listbox"
                   aria-label={t("settings.workspace.searchResults")}>
                   {results.map((entry, index) => {
-                    const location = entry.shortcut?.type === "tab" || entry.shortcut?.type === "setup" ? "app.tools.title"
+                    const location = entry.shortcut?.type === "tab" || entry.shortcut?.type === "setup" ? "app.tools.navigation"
                       : entry.owner === "overlay" ? "settings.catalog.locationOverlay"
                       : entry.shortcut?.type === "fields" || entry.shortcut?.type === "anki-setup" || (nativeEditor && entry.openAction.type === "open-gsm-settings")
                         ? "mining.title" : entry.owner === "python" ? "settings.catalog.locationPython" : "settings.workspace.desktopCategory";
