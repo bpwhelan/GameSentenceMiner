@@ -7,7 +7,9 @@
     "previewUnavailable": "预览不可用",
     "noMatches": "没有匹配的窗口或设备。",
     "selected": "已选择：{title}",
-    "snapshotHint": "打开此对话框或刷新列表时会更新预览。"
+    "snapshotHint": "打开此对话框或刷新列表时会更新预览。",
+    "showPreviews": "显示预览",
+    "loadFailed": "无法列出窗口。请检查捕获连接，然后刷新。"
   },
   "workspace": {
     "changeWindow": "更改窗口",
@@ -43,7 +45,9 @@
     "libraryError": "无法加载游戏列表",
     "libraryRetry": "请检查捕获连接，然后刷新游戏列表。",
     "switchError": "无法切换到“{name}”。请检查捕获设置后重试。",
-    "nativeGameError": "无法设置捕获。请确认游戏正在运行且已允许屏幕捕获，然后刷新并重试。"
+    "nativeGameError": "无法设置捕获。请确认游戏正在运行且已允许屏幕捕获，然后刷新并重试。",
+    "capture": "文本捕获",
+    "overlayOptions": "悬浮窗选项"
   },
   "status": {
     "title": "状态",

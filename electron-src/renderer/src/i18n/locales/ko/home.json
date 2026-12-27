@@ -7,7 +7,9 @@
     "previewUnavailable": "미리보기 사용 불가",
     "noMatches": "일치하는 창이나 장치가 없습니다.",
     "selected": "선택됨: {title}",
-    "snapshotHint": "이 대화상자를 열거나 목록을 새로고침하면 미리보기가 갱신됩니다."
+    "snapshotHint": "이 대화상자를 열거나 목록을 새로고침하면 미리보기가 갱신됩니다.",
+    "showPreviews": "미리보기 표시",
+    "loadFailed": "창 목록을 불러올 수 없습니다. 캡처 연결을 확인하고 새로 고침하세요."
   },
   "workspace": {
     "changeWindow": "창 변경",
@@ -43,7 +45,9 @@
     "libraryError": "게임을 불러오지 못했습니다",
     "libraryRetry": "캡처 연결을 확인하고 게임 목록을 새로 고치세요.",
     "switchError": "{name}(으)로 전환할 수 없습니다. 캡처를 확인하고 다시 시도하세요.",
-    "nativeGameError": "캡처를 설정하지 못했습니다. 게임이 열려 있고 화면 캡처가 허용되어 있는지 확인한 후 새로 고치고 다시 시도하세요."
+    "nativeGameError": "캡처를 설정하지 못했습니다. 게임이 열려 있고 화면 캡처가 허용되어 있는지 확인한 후 새로 고치고 다시 시도하세요.",
+    "capture": "텍스트 캡처",
+    "overlayOptions": "오버레이 옵션"
   },
   "status": {
     "title": "상태",

@@ -173,7 +173,10 @@ export function GameLaunchControls({ sceneId, active }: { sceneId: string; activ
                 <WorkspaceIcon name="play" />{t(busy ? 'gameLauncher.working' : 'gameLauncher.launch')}
             </button>}
             <button type="button" className="home-text-btn" aria-expanded={open} aria-controls="home-game-launch-options"
-                disabled={busy || !active} onClick={() => setOpen(value => !value)}>{t('gameLauncher.options')}</button>
+                aria-label={t('gameLauncher.options')} disabled={busy || !active} onClick={() => setOpen(value => !value)}>
+                <WorkspaceIcon name={running === false ? "chevron" : "play"} />
+                <span>{t('gameLauncher.options')}</span>
+            </button>
         </div>
         {open && <form id="home-game-launch-options" className="home-game-launch__options" onSubmit={event => {
             event.preventDefault();

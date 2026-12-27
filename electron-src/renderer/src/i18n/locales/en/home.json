@@ -7,7 +7,9 @@
     "previewUnavailable": "Preview unavailable",
     "noMatches": "No matching windows or devices.",
     "selected": "Selected: {title}",
-    "snapshotHint": "Previews refresh when you open this dialog or refresh the list."
+    "snapshotHint": "Previews refresh when you open this dialog or refresh the list.",
+    "showPreviews": "Show previews",
+    "loadFailed": "Couldn’t list windows. Check your capture connection, then refresh."
   },
   "workspace": {
     "changeWindow": "Change window",
@@ -43,7 +45,9 @@
     "libraryError": "Couldn’t load your games",
     "libraryRetry": "Check your capture connection, then refresh your games.",
     "switchError": "Couldn’t switch to {name}. Check capture and try again.",
-    "nativeGameError": "Could not set up capture. Make sure the game is open and screen capture is allowed, then refresh and try again."
+    "nativeGameError": "Could not set up capture. Make sure the game is open and screen capture is allowed, then refresh and try again.",
+    "capture": "Text capture",
+    "overlayOptions": "Overlay options"
   },
   "status": {
     "title": "Status",

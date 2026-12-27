@@ -11,12 +11,14 @@ interface CaptureTargetPickerProps {
   loading: boolean;
   supported: boolean;
   previewsEnabled: boolean;
+  compact?: boolean;
+  failed?: boolean;
   onSelect: (value: string) => void;
   onRefresh: () => Promise<void>;
 }
 
 export function CaptureTargetPicker({ windows, selectedValue, disabled, loading, supported,
-  previewsEnabled, onSelect, onRefresh }: CaptureTargetPickerProps) {
+  previewsEnabled, failed = false, compact = false, onSelect, onRefresh }: CaptureTargetPickerProps) {
   const t = useTranslation();
   const [search, setSearch] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
   const titleFor = (w: ObsWindow) => w.targetKind === "wayland_pipewire" ? t("home.obs.waylandPipewireOption") : w.title;
 
   return (
-    <div className="home-capture-picker">
+    <div className={`home-capture-picker${compact ? " home-capture-picker--compact" : ""}`}>
       <div className="home-capture-picker__toolbar">
         <label className="home-capture-picker__search" htmlFor="home-window-search">
           <WorkspaceIcon name="search" />
@@ -85,6 +87,7 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
       </div>
       <div ref={list} className="home-capture-picker__list" aria-label={t("home.obs.captureTargetLabel")}>
         {!supported ? <p role="status">{t("home.obs.notSupportedOS")}</p>
+          : failed ? <p role="alert">{t("home.capturePicker.loadFailed")}</p>
           : windows.length === 0 ? <p role="status">{t(loading ? "home.obs.loading" : "home.obs.noCaptureTargets")}</p>
           : filtered.length === 0 ? <p role="status">{t("home.capturePicker.noMatches")}</p>
           : groups.filter(group => group.options.length > 0).map(group => (
@@ -102,9 +105,9 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
                       data-window-value={w.value} aria-pressed={w.value === selectedValue}
                       disabled={disabled} onClick={() => onSelect(w.value)}>
                       <span className={`home-capture-target__preview${isWindow ? "" : " home-capture-target__preview--device"}`}>
-                        {previews[w.value] ? <img src={previews[w.value]} alt="" /> : <>
+                        {previewsEnabled && previews[w.value] ? <img src={previews[w.value]} alt="" /> : <>
                           <WorkspaceIcon name="general" />
-                          {isWindow && <span>{t(previewsLoading ? "home.capturePicker.loadingPreview" : "home.capturePicker.previewUnavailable")}</span>}
+                          {isWindow && !compact && <span>{t(previewsLoading ? "home.capturePicker.loadingPreview" : "home.capturePicker.previewUnavailable")}</span>}
                         </>}
                         {w.value === selectedValue && <span className="home-capture-target__check" aria-hidden="true">✓</span>}
                       </span>

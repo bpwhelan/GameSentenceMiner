@@ -7,7 +7,9 @@
     "previewUnavailable": "Vista previa no disponible",
     "noMatches": "No hay ventanas ni dispositivos coincidentes.",
     "selected": "Selección: {title}",
-    "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista."
+    "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista.",
+    "showPreviews": "Mostrar vistas previas",
+    "loadFailed": "No se pudieron mostrar las ventanas. Comprueba la conexión de captura y actualiza la lista."
   },
   "workspace": {
     "changeWindow": "Cambiar ventana",
@@ -43,7 +45,9 @@
     "libraryError": "No se pudieron cargar los juegos",
     "libraryRetry": "Comprueba la conexión de captura y actualiza la lista de juegos.",
     "switchError": "No se pudo cambiar a {name}. Comprueba la captura e inténtalo de nuevo.",
-    "nativeGameError": "No se pudo configurar la captura. Comprueba que el juego esté abierto y que se permita capturar la pantalla. Actualiza la lista e inténtalo de nuevo."
+    "nativeGameError": "No se pudo configurar la captura. Comprueba que el juego esté abierto y que se permita capturar la pantalla. Actualiza la lista e inténtalo de nuevo.",
+    "capture": "Captura de texto",
+    "overlayOptions": "Opciones de la superposición"
   },
   "status": {
     "title": "Estado",
