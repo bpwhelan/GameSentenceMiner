@@ -511,11 +511,41 @@ describe("HomeTab", () => {
       return fallback(channel, ...args);
     });
     await act(async () => root.render(<HomeTab active />));
-    expect(container.querySelector(".home-library-toggle")).not.toBeNull();
+    expect(container.querySelector(".home-library-toggle")).toBeNull();
+    expect(container.querySelector(".reader-saved-library .home-game-button")?.textContent).toBe("First");
     expect(container.querySelector(".home-session-action-btn")).toBeNull();
-    await openLibrary(container);
+    expect(container.querySelector(".reading-pane")).toBeNull();
     await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
     expect(container.querySelector(".home-session-action-btn")).not.toBeNull();
+    expect(container.querySelector(".reading-pane")).not.toBeNull();
+    expect(document.activeElement).toBe(container.querySelector(".home-library-toggle"));
+  });
+
+  it("searches saved games in place and opens a unique result without a pointer", async () => {
+    const games = Array.from({ length: 8 }, (_, i) => ({ id: String(i), name: `Play ${i}` }));
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "obs.getScenes") return [...games, { id: "hidden", name: "GSM Helper" }];
+      if (channel === "obs.getActiveScene") return { id: "hidden", name: "GSM Helper" };
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const search = container.querySelector<HTMLInputElement>(".home-library-search input")!;
+    const trigger = (el: EventTarget, key: string, ctrlKey = false) =>
+      el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, ctrlKey }));
+    await act(async () => { trigger(document, "f", true); });
+    expect(document.activeElement).toBe(search);
+    expect(container.querySelectorAll(".home-game-button")).toHaveLength(8);
+    await act(async () => setElementValue(search, "missing", "input"));
+    await act(async () => container.querySelector<HTMLButtonElement>(".home-library-no-results button")!.click());
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe("");
+    await act(async () => { trigger(search, "ArrowDown"); trigger(document.activeElement!, "ArrowRight"); });
+    expect(document.activeElement?.textContent).toBe("Play 1");
+    await act(async () => setElementValue(search, "plAy 3", "input"));
+    await act(async () => { trigger(search, "Enter"); });
+    expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "3");
+    expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("Play 3");
   });
 
   it("can still select a saved game if the current game is unknown", async () => {
@@ -526,7 +556,6 @@ describe("HomeTab", () => {
       return fallback(channel, ...args);
     });
     await act(async () => root.render(<HomeTab active />));
-    await openLibrary(container);
     await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("First");
   });

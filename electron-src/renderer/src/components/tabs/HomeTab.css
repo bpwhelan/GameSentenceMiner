@@ -1206,6 +1206,26 @@
   background: var(--gsm-surface-1);
   box-shadow: var(--gsm-shadow-md);
 }
+.home-reading-desk .saved-game-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+}
+.home-reading-desk .home-library-no-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 0;
+}
+.home-reading-desk .home-library-no-results p {
+  margin: 0;
+  font-size: 13px;
+}
+.home-reading-desk .home-library-no-results button {
+  color: var(--gsm-accent-text);
+}
 .home-reading-desk .home-library-search {
   margin: 0;
 }
@@ -1244,6 +1264,90 @@
   font-size: 16px;
   opacity: 0.55;
   transition: opacity 120ms ease, background 120ms ease;
+}
+.home-reading-desk .reader-saved-library {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 3vh, 28px);
+  max-width: 980px;
+  height: 100%;
+  padding: clamp(18px, 5vh, 52px) clamp(14px, 4cqw, 48px) 14px;
+  margin: 0 auto;
+  overflow: auto;
+}
+.reader-saved-library > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.reader-saved-library > header h1 {
+  margin: 0;
+  font-size: clamp(18px, 2.5cqw, 23px);
+  line-height: 1.3;
+  font-weight: 650;
+}
+.reader-saved-library > header p {
+  margin: 5px 0 0;
+  color: var(--gsm-text-secondary);
+  font-size: 13px;
+}
+.home-reading-desk .reader-saved-library > header .home-add-game {
+  width: auto;
+  flex: none;
+  padding-inline: 14px;
+  min-height: 34px;
+}
+.reader-saved-library #home-saved-games {
+  display: flex;
+  flex-direction: column;
+  min-height: min(210px, 48vh);
+}
+.reader-saved-library .saved-game-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(310px, 50%));
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 12px;
+}
+.reader-saved-library .saved-game-list > :not(.home-library-heading, .home-library-search) {
+  grid-column: 1 / -1;
+}
+.reader-saved-library .home-library-search input {
+  width: 100%;
+}
+.reader-saved-library .home-library-heading {
+  justify-self: start;
+  font-size: 13px;
+}
+.home-reading-desk .reader-saved-library .home-game-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  grid-auto-rows: minmax(52px, auto);
+  align-content: start;
+  align-self: stretch;
+  gap: 8px;
+  padding: 3px;
+  max-height: none;
+  scrollbar-gutter: stable;
+}
+.home-reading-desk .reader-saved-library .home-game-entry {
+  border: 1px solid var(--gsm-border-subtle);
+  background: var(--gsm-surface-1);
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+.home-reading-desk .reader-saved-library .home-game-entry:is(:hover, :focus-within) {
+  background: var(--gsm-surface-hover);
+  border-color: var(--gsm-border-default);
+}
+.home-reading-desk .reader-saved-library .home-game-button {
+  padding: 9px 12px;
+  font-size: 14px;
+  color: var(--gsm-text-primary);
+  font-weight: 550;
+}
+.home-reading-desk .reader-saved-library .home-game-menu-trigger {
+  width: 34px;
 }
 .home-reading-desk .home-empty-game {
   display: flex;
