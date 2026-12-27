@@ -86,11 +86,19 @@
   },
   "console": {
     "openLogsFolder": "Abrir carpeta de registros",
-    "openLogsFolderTooltip": "Abrir carpeta de registros",
-    "modeSimple": "Modo: Simple",
-    "modeAdvanced": "Modo: Avanzado",
-    "modeSimpleTooltip": "Cambiar a registros avanzados (muestra básicos + en segundo plano)",
-    "modeAdvancedTooltip": "Cambiar a registros simples (oculta registros en segundo plano)"
+    "detail": "Mensajes que mostrar",
+    "activity": "Actividad",
+    "problems": "Avisos y errores",
+    "all": "Todos los mensajes",
+    "filter": "Filtrar mensajes…",
+    "noMatches": "Ningún mensaje coincide con este filtro.",
+    "noProblems": "No hay avisos ni errores en los mensajes recientes.",
+    "noActivity": "Sin actividad reciente. Elige «Todos los mensajes» para ver los procesos en segundo plano.",
+    "empty": "Aquí aparecerán los nuevos mensajes del registro.",
+    "clearFilter": "Quitar filtro",
+    "folderFailed": "No se pudo abrir la carpeta de registros. Inténtalo de nuevo.",
+    "historyFailed": "No se pudieron cargar los mensajes anteriores. Los nuevos seguirán apareciendo aquí.",
+    "saveFailed": "Esta vista solo se mantendrá hasta que reinicies GSM."
   },
   "python": {
     "cancel": "Cancelar",

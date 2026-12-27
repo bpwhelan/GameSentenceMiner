@@ -319,6 +319,61 @@ describe('App install-session integration', () => {
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
     });
 
+    it('filters incoming logs without the clipboard or a persistent change to the detail preference', async () => {
+        const { default: App } = await import('./App.js');
+        const original = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'install-session.getActive') return null;
+            if (channel === 'logs.openFolder') return { success: false };
+            return original(channel);
+        });
+        await act(async () => root.render(<App />));
+        await openLogs();
+        expect(container.querySelector('.console-empty')?.textContent).toContain('No recent activity');
+        await act(async () => container.querySelector<HTMLButtonElement>('.console-action-button')!.click());
+        expect(container.querySelector('.console-feedback')?.textContent).toContain('open the log folder');
+        container.querySelector('.console-container')!.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }));
+        expect(window.clipboard.readText).not.toHaveBeenCalled();
+        expect(terminalCreateMock).not.toHaveBeenCalled();
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-filter="issues"]')!.click());
+        expect(container.querySelector('.console-empty')?.textContent).toContain('No warnings or errors');
+        const emit = (message: string, level: string) => {
+            for (const listener of listeners.get('terminal-output') ?? []) listener({}, { message, level, channel: 'background' });
+        };
+        await act(async () => {
+            emit('noise', 'DEBUG');
+            emit('Capture unavailable', 'WARNING');
+        });
+        expect(container.querySelector('.console-empty')).toBeNull();
+        const field = container.querySelector<HTMLInputElement>('.console-search')!;
+        await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+        expect(document.activeElement).toBe(field);
+        vi.useFakeTimers();
+        try {
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'anki');
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => vi.advanceTimersByTimeAsync(150));
+            expect(container.querySelector('.console-empty')?.textContent).toContain('No messages match');
+            await act(async () => {
+                emit('Anki connection lost', 'ERROR');
+                emit('Unrelated issue', 'WARNING');
+                await vi.advanceTimersByTimeAsync(25);
+            });
+            const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
+            expect(output()).toContain('Anki connection lost');
+            expect(output()).not.toMatch(/Unrelated|noise|unavailable/);
+            await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+            expect(field.value).toBe('');
+            expect(output()).toContain('Unrelated issue');
+            expect(output()).toContain('Capture unavailable');
+            expect(output()).not.toContain('noise');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('defers terminal parsing until the Logs tab and window are visible', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => { root.render(<App />); });
@@ -452,8 +507,12 @@ describe('App install-session integration', () => {
         expect(written).toContain(scan);
         expect(written).not.toMatch(/mida_vocr|queue:|areas active/);
 
-        const toggle = container.querySelector<HTMLButtonElement>('.console-mode-toggle')!;
-        await act(async () => { toggle.click(); });
+        const choose = (mode: string) => act(async () => container.querySelector<HTMLButtonElement>(`[data-filter="${mode}"]`)!.click());
+        await choose('issues');
+        expect(output()).toContain('Connection lost');
+        expect(output()).not.toContain('Card updated');
+        expect(invokeMock).not.toHaveBeenCalledWith('settings.saveSettings', expect.objectContaining({ consoleMode: 'issues' }));
+        await choose('advanced');
         const advanced = output();
         expect(advanced.match(/Desktop started/g)).toHaveLength(1);
         expect(advanced).toContain('\x1b[38;5;208m[rust:startup]\x1b[0m');
@@ -466,8 +525,9 @@ describe('App install-session integration', () => {
         expect(advanced).toContain(detail);
         expect(advanced).not.toContain(scan);
 
-        await act(async () => { toggle.click(); });
+        await choose('simple');
         expect(output()).toBe(written);
+        expect(invokeMock).toHaveBeenCalledWith('settings.saveSettings', { consoleMode: 'simple' });
     });
 
     it('loads stats from the configured port and releases the page on leaving the tab', async () => {

@@ -85,12 +85,20 @@
     "loading": "Waiting for GSM stats to load..."
   },
   "console": {
-    "openLogsFolder": "Open Logs Folder",
-    "openLogsFolderTooltip": "Open logs folder",
-    "modeSimple": "Mode: Simple",
-    "modeAdvanced": "Mode: Advanced",
-    "modeSimpleTooltip": "Switch to Advanced logs (shows basic + background logs)",
-    "modeAdvancedTooltip": "Switch to Simple logs (hides background logs)"
+    "openLogsFolder": "Open log folder",
+    "detail": "Messages to show",
+    "activity": "Activity",
+    "problems": "Warnings and errors",
+    "all": "All messages",
+    "filter": "Filter messages…",
+    "noMatches": "No messages match this filter.",
+    "noProblems": "No warnings or errors in recent messages.",
+    "noActivity": "No recent activity. Choose All messages to see background details.",
+    "empty": "New log messages will appear here.",
+    "clearFilter": "Clear filter",
+    "folderFailed": "Couldn’t open the log folder. Try again.",
+    "historyFailed": "Couldn’t load earlier messages. New messages will still appear here.",
+    "saveFailed": "This view will only apply until you restart GSM."
   },
   "python": {
     "cancel": "Cancel",

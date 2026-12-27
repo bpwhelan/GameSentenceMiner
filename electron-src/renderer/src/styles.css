@@ -199,61 +199,6 @@ body {
   }
 }
 
-.console-header {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: var(--gsm-surface-0, #1a1a1a);
-  border-bottom: 1px solid var(--gsm-surface-2, #333);
-  flex-shrink: 0;
-}
-
-.console-action-button {
-  font-size: 12px;
-  padding: 3px 10px;
-  border: 1px solid var(--gsm-border-default, #555);
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--gsm-text-secondary, #ccc);
-  background: var(--gsm-surface-1, #2a2a2a);
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.console-action-button:hover {
-  background: var(--gsm-surface-2, #3a3a3a);
-  border-color: var(--gsm-text-muted, #777);
-}
-
-.console-mode-toggle {
-  font-size: 12px;
-  padding: 3px 10px;
-  border: 1px solid var(--gsm-border-default, #555);
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--gsm-text-secondary, #ccc);
-  background: var(--gsm-surface-1, #2a2a2a);
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.console-mode-toggle:hover {
-  background: var(--gsm-surface-2, #3a3a3a);
-  border-color: var(--gsm-text-muted, #777);
-}
-
-.console-mode-toggle.advanced {
-  border-color: var(--gsm-success, #6a9955);
-  color: var(--gsm-success-text, #6a9955);
-}
-
-.console-container {
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-  padding: 0;
-}
-
 .card {
   background: var(--gsm-surface-1, #2c2c2c);
   border: 1px solid var(--gsm-border-default, #444);
@@ -5283,33 +5228,6 @@ button.danger:hover:not(:disabled) {
   background: var(--gsm-surface-hover);
   border-color: var(--gsm-border-strong);
   color: var(--gsm-accent-text);
-}
-
-/* ---- Console (logs) tab (visual only) ---- */
-.console-header {
-  background: var(--gsm-surface-1);
-  border-bottom-color: var(--gsm-border-subtle);
-}
-
-.console-action-button,
-.console-mode-toggle {
-  background: var(--gsm-surface-2);
-  border-color: var(--gsm-border-default);
-  color: var(--gsm-text-secondary);
-  border-radius: var(--gsm-radius-sm);
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.console-action-button:hover,
-.console-mode-toggle:hover {
-  background: var(--gsm-surface-hover);
-  border-color: var(--gsm-border-strong);
-  color: var(--gsm-accent-text);
-}
-
-.console-mode-toggle.advanced {
-  border-color: rgba(108, 194, 139, 0.4);
-  color: var(--gsm-success-text);
 }
 
 /* ---- Misc visual helpers ---- */

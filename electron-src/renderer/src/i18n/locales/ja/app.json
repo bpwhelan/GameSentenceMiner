@@ -85,12 +85,20 @@
     "loading": "GSM統計の読み込みを待機中..."
   },
   "console": {
-    "openLogsFolder": "ログフォルダを開く",
-    "openLogsFolderTooltip": "ログフォルダを開く",
-    "modeSimple": "モード: シンプル",
-    "modeAdvanced": "モード: 詳細",
-    "modeSimpleTooltip": "詳細ログに切替（基本＋バックグラウンドログを表示）",
-    "modeAdvancedTooltip": "シンプルログに切替（バックグラウンドログを非表示）"
+    "openLogsFolder": "ログフォルダーを開く",
+    "detail": "表示するメッセージ",
+    "activity": "アクティビティ",
+    "problems": "警告とエラー",
+    "all": "すべてのメッセージ",
+    "filter": "メッセージを絞り込む…",
+    "noMatches": "条件に一致するメッセージがありません。",
+    "noProblems": "最近のメッセージに警告やエラーはありません。",
+    "noActivity": "最近のアクティビティはありません。「すべてのメッセージ」でバックグラウンド処理の詳細を確認できます。",
+    "empty": "新しいログがここに表示されます。",
+    "clearFilter": "絞り込みを解除",
+    "folderFailed": "ログフォルダーを開けませんでした。もう一度お試しください。",
+    "historyFailed": "過去のメッセージを読み込めませんでした。新しいメッセージは引き続きここに表示されます。",
+    "saveFailed": "表示の変更はGSMを再起動するまで有効です。"
   },
   "python": {
     "cancel": "キャンセル",

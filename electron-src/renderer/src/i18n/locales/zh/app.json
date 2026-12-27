@@ -86,11 +86,19 @@
   },
   "console": {
     "openLogsFolder": "打开日志文件夹",
-    "openLogsFolderTooltip": "打开日志文件夹",
-    "modeSimple": "模式：简单",
-    "modeAdvanced": "模式：高级",
-    "modeSimpleTooltip": "切换到高级日志（显示基本和后台日志）",
-    "modeAdvancedTooltip": "切换到简单日志（隐藏后台日志）"
+    "detail": "要显示的消息",
+    "activity": "活动",
+    "problems": "警告和错误",
+    "all": "全部消息",
+    "filter": "筛选消息…",
+    "noMatches": "没有符合筛选条件的消息。",
+    "noProblems": "最近的消息中没有警告或错误。",
+    "noActivity": "暂无近期活动。选择“全部消息”查看后台详细信息。",
+    "empty": "新的日志消息将在此处显示。",
+    "clearFilter": "清除筛选",
+    "folderFailed": "无法打开日志文件夹。请重试。",
+    "historyFailed": "无法加载之前的消息。新消息仍会在此显示。",
+    "saveFailed": "此视图仅在重启 GSM 前有效。"
   },
   "python": {
     "cancel": "取消",
