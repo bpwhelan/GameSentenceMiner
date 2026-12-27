@@ -378,7 +378,7 @@ describe('MiningSettings Qt rules parity', () => {
 
     it('hides secondary Discord fields when Discord presence is disabled', async () => {
         await render();
-        await clickButton('General');
+        await clickButton('Input & files');
         await clickButton('Discord');
         expect(document.getElementById('mining-field-discord.icon')).toBeTruthy();
 
