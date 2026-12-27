@@ -608,7 +608,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   const [selectedCaptureMode, setSelectedCaptureMode] = useState<ObsCaptureMode>("window_capture");
   const [overrideSceneName, setOverrideSceneName] = useState("");
   const [captureCardEnabled, setCaptureCardEnabled] = useState(false);
-  const [captureWizardOpen, setCaptureWizardOpen] = useState(false);
+  const [captureSceneId, setCaptureSceneId] = useState<string | null>(null);
   const launchDrafts = useRef<GameLaunchDrafts>(new Map());
   const [captureDrafts, setCaptureDrafts] = useState(() => new Map<string, ReaderCaptureDraft>());
   const rememberCaptureDraft = useCallback((id: string, draft: ReaderCaptureDraft | null) => {
@@ -621,7 +621,6 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
     });
   }, []);
   const captureTriggerRef = useRef<HTMLButtonElement>(null);
-  const [captureWizardScene, setCaptureWizardScene] = useState<ObsScene | null>(null);
 
   /* ---- Game executable (Linux Wine/Proton target, per-scene) ----- */
   const [gameExePath, setGameExePath] = useState("");
@@ -655,6 +654,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
       setScenes(before => retainEqual(before, obsScenes ?? []));
       if (activeScene !== undefined) setSelectedSceneId(activeScene?.id ?? "");
       setLibraryError(false);
+      return { games: obsScenes ?? [], activeScene };
     } catch {
       // Keep the last good list during a temporary capture-service outage.
       if (sceneRevision.current === revision) setLibraryError(true);
@@ -665,6 +665,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
 
   const selectedScene = scenes.find((s) => s.id === selectedSceneId) ?? null;
   const isHelperScene = !isSavedGame(selectedScene);
+  const captureOpen = !!selectedScene && captureSceneId === selectedScene.id;
   const userScenes = scenes.filter(isSavedGame);
   const hasUserScenes = userScenes.length > 0;
   const inlineLibrary = hasUserScenes && isHelperScene;
@@ -1063,19 +1064,15 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   }, [selectedSceneId, refreshAll]);
 
   useEffect(() => {
-    if (readingFocus || (captureWizardScene && captureWizardScene.id !== selectedSceneId)) {
-      setCaptureWizardOpen(false);
-      setCaptureWizardScene(null);
-    }
-  }, [captureWizardScene, readingFocus, selectedSceneId]);
+    if (readingFocus || captureSceneId !== selectedSceneId) setCaptureSceneId(null);
+  }, [captureSceneId, readingFocus, selectedSceneId]);
 
-  const handleOpenCaptureWizard = useCallback(() => {
+  const openTextCapture = useCallback(() => {
     if (!selectedScene || isHelperScene) return;
     setReadingFocus(false);
     setGameOptionsOpen(false);
     setLibraryOpen(false);
-    setCaptureWizardScene(selectedScene);
-    setCaptureWizardOpen(true);
+    setCaptureSceneId(selectedScene.id);
   }, [isHelperScene, selectedScene]);
 
   // Consume each request once, after refreshing the active game on a return to Reader.
@@ -1088,7 +1085,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
     handledRequest.current = readerRequest;
     setSwitchError(null);
     if (readerRequest.kind === "capture" && selectedScene && !isHelperScene) {
-      handleOpenCaptureWizard();
+      openTextCapture();
     } else if (readerRequest.kind === "add" && addGameRef.current) {
       openNewCapture(addGameRef.current);
     } else if (readerRequest.kind === "game" && hasUserScenes) {
@@ -1110,7 +1107,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
       openNewCapture(emptyAddGameRef.current);
     }
   }, [active, readerRequest, libraryStatus, readingFocus, selectedScene, isHelperScene,
-    handleOpenCaptureWizard, scenes, selectedSceneId, handleSceneChange, hasUserScenes,
+    openTextCapture, scenes, selectedSceneId, handleSceneChange, hasUserScenes,
     inlinePicker, inlineLibrary, focusLibrary, libraryError, openNewCapture]);
 
   const handleSaveCapture = useCallback(async () => {
@@ -1139,26 +1136,22 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
         return;
       }
       await invokeIpc("obs.createScene", { ...payload, sceneName: proposedName });
-      await loadScenes();
-      setLibraryOpen(false);
+      const [library, settings] = await Promise.all([
+        loadScenes(),
+        invokeIpc<{ textCaptureWizardEnabled?: boolean }>("settings.getSettings").catch(() => null),
+      ]);
+      // Use the same snapshot that populated Reader. A second active-game query could
+      // point at a different window if automatic switching runs during creation.
+      const added = library?.games.find(game => game.name === proposedName && isSavedGame(game));
+      const confirmed = added && added.id === library?.activeScene?.id;
+      setCaptureSceneId(confirmed && settings?.textCaptureWizardEnabled !== false ? added.id : null);
+      setSwitchError(added && !confirmed ? added.name : null);
+      setLibraryOpen(!!added && !confirmed);
       setGameOptionsOpen(false);
       setShowPreviews(false);
       setSelectedWindowValue("");
       setOverrideSceneName("");
       setNewCaptureOpen(false);
-
-      try {
-        const [settings, activeScene] = await Promise.all([
-          invokeIpc<{ textCaptureWizardEnabled?: boolean }>("settings.getSettings"),
-          invokeIpc<ObsScene | null>("obs.getActiveScene")
-        ]);
-        if (settings?.textCaptureWizardEnabled === false) return;
-        setCaptureWizardScene(activeScene ?? null);
-        setCaptureWizardOpen(true);
-      } catch {
-        setCaptureWizardScene(null);
-        setCaptureWizardOpen(true);
-      }
     } catch (error) {
       if (windowEdit) setWindowEditError(String(error).includes("shared_capture_input")
         ? "home.workspace.sharedWindowError" : "home.workspace.changeWindowError");
@@ -1185,9 +1178,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
     }
   }, [loadWindows]);
 
-  const handleCaptureWizardClose = useCallback(() => {
-    setCaptureWizardOpen(false);
-    setCaptureWizardScene(null);
+  const closeTextCapture = useCallback(() => {
+    setCaptureSceneId(null);
     captureTriggerRef.current?.focus();
     void refreshAll();
   }, [refreshAll]);
@@ -1570,17 +1562,17 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
               <button type="button" className="reader-options-button" ref={gameOptionsRef}
                 aria-expanded={gameOptionsOpen} aria-controls={gameOptionsOpen ? "reader-game-options" : undefined}
                 aria-label={t("reader.gameOptions")}
-                onClick={() => { setCaptureWizardOpen(false); setGameOptionsOpen(open => !open); }}>
+                onClick={() => { setCaptureSceneId(null); setGameOptionsOpen(open => !open); }}>
                 <WorkspaceIcon name="advanced" /><span>{t("reader.gameOptions")}</span>
               </button>
               <button type="button" className="home-session-action-btn" ref={captureTriggerRef}
-                aria-controls={captureWizardOpen ? "reader-capture" : undefined}
-                aria-expanded={captureWizardOpen}
-                onClick={captureWizardOpen ? handleCaptureWizardClose : handleOpenCaptureWizard}>
+                aria-controls={captureOpen ? "reader-capture" : undefined}
+                aria-expanded={captureOpen}
+                onClick={captureOpen ? closeTextCapture : openTextCapture}>
                 <span className={`home-activity-dot home-activity-dot--${activity.snapshot.tracks.intake.tone}`} aria-hidden="true" />
-                <span>{t(activity.snapshot.tracks.intake.tone === "neutral" && !captureWizardOpen
+                <span>{t(activity.snapshot.tracks.intake.tone === "neutral" && !captureOpen
                   ? "home.obs.runCaptureWizard" : "home.workspace.capture")}</span>
-                {!captureWizardOpen && captureDrafts.has(selectedScene.id) &&
+                {!captureOpen && captureDrafts.has(selectedScene.id) &&
                   <span className="reader-capture-unsaved" aria-label={t("captureWizard.panel.unsaved")} role="img" />}
               </button>
             </header>
@@ -1784,25 +1776,24 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
               gameName={selectedScene.name}
               onToggleFocus={toggleReadingFocus}
               onOpenBrowser={openTexthooker}
-              onEmptyAction={captureWizardOpen ? undefined : handleOpenCaptureWizard}
+              onEmptyAction={captureOpen ? undefined : openTextCapture}
             />
           )}
         </div>
-        {active && captureWizardOpen && !readingFocus && !isHelperScene && selectedScene &&
-          (!captureWizardScene || selectedScene.id === captureWizardScene.id) && (
-          <ReaderCapturePanel key={`${selectedScene.id}:${windowRevision}`} initialScene={captureWizardScene ?? selectedScene}
+        {active && captureOpen && !readingFocus && !isHelperScene && selectedScene && (
+          <ReaderCapturePanel key={`${selectedScene.id}:${windowRevision}`} initialScene={selectedScene}
             draft={captureDrafts.get(selectedScene.id)} onDraftChange={rememberCaptureDraft}
             nativeCapture={nativePreference} onChangeWindow={openWindowEdit}
             status={resolveActivityText(activity.snapshot.tracks.intake.status, t)}
             warning={["warning", "error"].includes(activity.snapshot.tracks.intake.tone)}
-            onNavigateTab={onNavigateTab} onClose={handleCaptureWizardClose} />
+            onNavigateTab={onNavigateTab} onClose={closeTextCapture} />
         )}
         {active && newCaptureOpen && <AddGameDialog busy={sceneCreating} returnFocus={addGameTriggerRef.current} onClose={() => setNewCaptureOpen(false)}>{setupSection}</AddGameDialog>}
       </div>
 
       {gameMenu && <HomeGameMenu key={gameMenu.scene.id} scene={gameMenu.scene} anchor={gameMenu.anchor} current={gameMenu.scene.id === selectedSceneId}
         onClose={closeGameMenu} onRename={setRenameTarget} onChangeWindow={openWindowEdit} onRemove={handleRemoveScene}
-        onSwitchCaptureMode={nativePreference === false ? handleSwitchCaptureMode : undefined} onCaptureWizard={handleOpenCaptureWizard} />}
+        onSwitchCaptureMode={nativePreference === false ? handleSwitchCaptureMode : undefined} onCaptureWizard={openTextCapture} />}
 
       {/* Rename modal */}
       {renameTarget && (

@@ -254,6 +254,43 @@ describe("HomeTab", () => {
     expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({value: "window-1", sceneName: "Game window"}));
   });
 
+  it.each(["selected", "other game", "unavailable", "disabled"])(
+    "only opens capture for the game just added when the active game is %s", async state => {
+      const fallback = invokeMock.getMockImplementation()!;
+      const previous = { id: "old", name: "Previous game" };
+      const added = { id: "new", name: "New game" };
+      let created = false;
+      invokeMock.mockImplementation(async (channel, ...args) => {
+        if (channel === "settings.getSettings") return { textCaptureWizardEnabled: state !== "disabled" };
+        if (channel === "obs.getWindows") return [{
+          title: "Window", value: "window-1", targetKind: "window",
+          captureValues: { window_capture: "Window:Class:game.exe" },
+        }];
+        if (channel === "obs.createScene") { created = true; return null; }
+        if (channel === "obs.getScenes") return created ? [previous, added] : [previous];
+        if (channel === "obs.getActiveScene") {
+          if (created && state === "unavailable") throw Error("Disconnected");
+          return created && state !== "other game" ? added : previous;
+        }
+        return fallback(channel, ...args);
+      });
+      await act(async () => root.render(<HomeTab active />));
+      const dialog = await openAddGameDialog(container);
+      await act(async () => selectCaptureTarget(dialog, "window-1"));
+      await act(async () => setElementValue(dialog.querySelector<HTMLInputElement>("#home-scene-name-override")!, added.name, "input"));
+      await act(async () => dialog.querySelector<HTMLButtonElement>("button[type=submit]")!.click());
+      expect(invokeMock).toHaveBeenCalledWith("obs.createScene", expect.objectContaining({ sceneName: added.name }));
+      expect(!!container.querySelector("#reader-capture")).toBe(state === "selected");
+      if (state === "selected") {
+        expect(invokeMock).toHaveBeenCalledWith("settings.getSceneLaunchProfile", added);
+      } else if (state === "other game" || state === "unavailable") {
+        expect(container.querySelector('[data-scene-id="new"]')?.textContent).toContain(added.name);
+        expect(container.querySelector(".saved-game-list [role=alert]")?.textContent).toContain(added.name);
+        expect(invokeMock).not.toHaveBeenCalledWith("settings.getSceneLaunchProfile", previous);
+      }
+    },
+  );
+
   it("requests the portal once on open, selects a single window and preserves the edited scene name", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "linux" } });
     const fallback = invokeMock.getMockImplementation()!;
