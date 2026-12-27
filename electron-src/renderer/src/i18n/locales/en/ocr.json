@@ -307,7 +307,7 @@
   },
   "tooltips": {
     "preprocessImages": "Automatically applies grayscale or sharpening when recommended for each OCR engine. Saved screenshots and recordings keep their original colors.",
-    "scene": "Select the OBS Scene to capture for OCR. You can make a new Scene in the Home tab. Each scene can have its own OCR rectangles.",
+    "scene": "Choose a game for OCR. Add games in Reader. Each game has its own capture areas.",
     "refreshScenes": "Reload the OBS scene list and re-read the active scene's OCR area file.",
     "selectAreas": "Open the OCR area selector for the current scene. Draw the rectangles GSM should scan.",
     "importAreas": "Import OCR area config from your clipboard (JSON). Only the rectangle layout is imported.",

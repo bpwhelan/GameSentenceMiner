@@ -118,7 +118,7 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
     }
     if (includeSetup) {
       directory.push(shortcut("setup", t("onboarding.openSetup"), t("onboarding.settingsHint"),
-        ["setup", "guide", "onboarding", "getting started", "tutorial", "first run"], { type: "setup" }));
+        ["setup", "setup guide", "guide", "onboarding", "learning language", "starter dictionary", "getting started", "tutorial", "first run"], { type: "setup" }));
     }
     if (includeTabs) {
       for (const { id, labelKey } of DESKTOP_TABS) {

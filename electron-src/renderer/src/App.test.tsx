@@ -847,7 +847,7 @@ describe('App install-session integration', () => {
         expect(container.querySelector('.install-session-overlay')).toBeNull();
     });
 
-    it('keeps startup downloads beside the guide and highlights the capture tabs in the workspace', async () => {
+    it('keeps first-run languages and startup downloads nonmodal, with direct navigation', async () => {
         const fallback = invokeMock.getMockImplementation()!;
         invokeMock.mockImplementation(async (channel, ...args) => {
             if (channel === 'install-session.getActive') return createSnapshot('running');
@@ -859,15 +859,13 @@ describe('App install-session integration', () => {
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));
         expect(container.querySelector('.install-session-overlay')).toBeNull();
-        expect(container.querySelector('.setup-card .setup-downloads')).toBeTruthy();
-        expect(container.querySelector('.setup-card')?.textContent).not.toMatch(/python/i);
-        for (let i = 0; i < 3; i++) {
-            await act(async () => Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Skip this step')!.click());
-        }
-        expect(container.querySelector('.setup-guide')).toBeTruthy();
-        expect(Array.from(container.querySelectorAll('.tab-button[data-setup-target]')).map(b => b.textContent)).toEqual(['OCR', 'Texthook / Agent']);
-        await act(async () => container.querySelector<HTMLButtonElement>('.tab-button[data-setup-target]')!.click());
+        expect(container.querySelector('.app-banners .setup-downloads')).toBeTruthy();
+        expect(container.querySelector('.quick-setup:not([hidden]) #setup-language')).toBeTruthy();
+        expect(container.querySelector('dialog.setup-overlay')).toBeNull();
+        expect(container.querySelector('.quick-setup')?.textContent).not.toMatch(/python/i);
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="ocr"]')!.click());
         expect(container.textContent).toContain('OCR Tab');
+        expect(container.querySelector('.quick-setup[hidden]')).toBeTruthy();
         expect(container.querySelector('.setup-downloads')).toBeTruthy();
     });
 

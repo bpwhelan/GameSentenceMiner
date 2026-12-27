@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { useTranslation } from "../../i18n";
-import type { SetupGameState } from "../SetupWizard";
 import { ReaderCapturePanel } from "../ReaderCapturePanel";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
@@ -24,8 +23,6 @@ import "./HomeTab.css";
 interface HomeTabProps {
   chooseGameRequest?: number;
   active: boolean;
-  guideStep?: "game" | "capture" | null;
-  onGuideGameChange?: (state: SetupGameState) => void;
   onOpenSetup?: () => void;
   onNavigateTab?: (tab: "ocr" | "texthook" | "launcher" | "settings" | "textprocessing") => void;
 }
@@ -458,8 +455,7 @@ function HomeProfileSelector({ active, scene }: { active: boolean; scene: string
   );
 }
 
-export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideStep, onGuideGameChange, onOpenSetup }: HomeTabProps) {
-  const guideAddGame = guideStep === "game";
+export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, onOpenSetup }: HomeTabProps) {
   const platform = (window.gsmEnv?.platform ?? "win32") as string;
   const isWindows = platform === "win32";
   const isLinux = platform === "linux";
@@ -778,11 +774,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
     }
   }, [selectedWindowValue]);
 
-  const guideSelectGame = Boolean(guideStep && hasUserScenes && isHelperScene);
-  const guideCapture = guideStep === "capture" && !isHelperScene;
-  useEffect(() => {
-    if (!scenesLoading) onGuideGameChange?.(!hasUserScenes ? "empty" : isHelperScene ? "available" : "selected");
-  }, [onGuideGameChange, hasUserScenes, isHelperScene, scenesLoading]);
   useEffect(() => {
     if (!hasUserScenes) {
       setReadingFocus(false);
@@ -1117,7 +1108,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
       setOverrideSceneName("");
       setNewCaptureOpen(false);
       setGameSearch("");
-      if (guideAddGame) return;
       setAutomaticCaptureSetup(true);
 
       try {
@@ -1139,7 +1129,7 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
     } finally {
       setSceneCreating(false);
     }
-  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, loadScenes, sceneCreating, pickerBusy, pickerError, guideAddGame, windowEdit]);
+  }, [selectedWindow, overrideSceneName, selectedCaptureMode, canSelectCaptureMode, loadScenes, sceneCreating, pickerBusy, pickerError, windowEdit]);
 
   const handleCaptureCardToggle = useCallback(async (enabled: boolean) => {
     try {
@@ -1425,9 +1415,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
             <div className="reader-first-links">
               {onOpenSetup && <button type="button" onClick={onOpenSetup}>{t("onboarding.openSetup")}</button>}
               <button type="button" onClick={openTexthooker}>{t("reader.browser")}</button>
-              <button type="button" onClick={() => void refreshAll()} aria-label={t("home.obs.refreshScenes")}>
-                <WorkspaceIcon name="updates" />
-              </button>
             </div>
           ) : (
             <button type="button" className="secondary" disabled={sceneCreating} onClick={() => setNewCaptureOpen(false)}>
@@ -1437,8 +1424,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
           <button
             type="submit"
             className={inlinePicker ? "ws-primary home-add-game" : "ws-primary"}
-            data-setup-target={inlinePicker && guideAddGame || undefined}
-            aria-describedby={inlinePicker && guideAddGame ? "setup-guide-hint" : undefined}
             disabled={(windowEdit ? !selectedWindow : !canCreateScene) || sceneCreating || pickerBusy || pickerError}
             data-tip={windowEdit || nativeCapture ? undefined : isWaylandPipewireSelection
               ? t("home.obs.waylandPipewireTooltip")
@@ -1463,8 +1448,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
                 <h1 id="home-current-game-heading">
                   <button type="button" className="home-library-toggle" ref={libraryToggleRef}
                     aria-expanded={libraryOpen} aria-controls="home-saved-games"
-                    data-setup-target={guideSelectGame || undefined}
-                    aria-describedby={guideSelectGame ? "setup-guide-hint" : undefined}
                     onClick={() => { setGameSearch(""); setSwitchError(null); setLibraryOpen(open => !open); }}>
                     <WorkspaceIcon name="general" />
                     <span>{isHelperScene ? t("home.workspace.chooseGame") : selectedScene?.name}</span>
@@ -1575,8 +1558,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
                   </button>
                   <button type="button" className="home-session-action-btn" ref={captureTriggerRef}
                     aria-controls={captureWizardOpen ? "reader-capture" : undefined}
-                    data-setup-target={guideCapture || undefined}
-                    aria-describedby={guideCapture ? "setup-guide-hint" : undefined}
                     aria-expanded={captureWizardOpen}
                     onClick={captureWizardOpen ? handleCaptureWizardClose : handleOpenCaptureWizard}>
                     <span className={`home-activity-dot home-activity-dot--${activity.snapshot.tracks.intake.tone}`} aria-hidden="true" />
@@ -1739,8 +1720,6 @@ export function HomeTab({ active, chooseGameRequest = 0, onNavigateTab, guideSte
                   </p>
                   <div className="home-start-actions">
                     <button type="button" ref={emptyAddGameRef} className="ws-primary home-add-game"
-                      data-setup-target={guideAddGame || undefined}
-                      aria-describedby={guideAddGame ? "setup-guide-hint" : undefined}
                       aria-haspopup="dialog" aria-controls="home-new-capture"
                       onClick={event => openNewCapture(event.currentTarget)}>
                       {t("home.workspace.addGame")}

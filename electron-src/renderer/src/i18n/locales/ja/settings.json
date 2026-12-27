@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "毎回確認する",
     "windowCloseActionTray": "システムトレイに最小化",
     "windowCloseActionQuit": "GSM を終了",
-    "textCaptureWizard": "ゲームの追加時にテキスト取り込みガイドを表示する"
+    "textCaptureWizard": "ゲームの追加時にテキスト取得パネルを開く"
   },
   "visibility": {
     "title": "統計の設定",

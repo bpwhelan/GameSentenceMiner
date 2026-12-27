@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "Ask every time",
     "windowCloseActionTray": "Minimize to system tray",
     "windowCloseActionQuit": "Exit GSM",
-    "textCaptureWizard": "Show the text capture guide when adding a game"
+    "textCaptureWizard": "Open text capture when I add a game"
   },
   "visibility": {
     "title": "Stats preferences",

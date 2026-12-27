@@ -307,7 +307,7 @@
   },
   "tooltips": {
     "preprocessImages": "Aplica automáticamente la escala de grises o el enfoque según lo recomendado para cada motor de OCR. Las capturas de pantalla y las grabaciones conservan sus colores originales.",
-    "scene": "Selecciona la escena de OBS que se capturará para OCR. Puedes crear una escena nueva en la pestaña Inicio. Cada escena puede tener sus propios rectángulos OCR y sensibilidad de furigana.",
+    "scene": "Elige un juego para el OCR. Añade juegos en el lector. Cada juego tiene sus propias áreas de captura.",
     "refreshScenes": "Recarga la lista de escenas de OBS y vuelve a leer el archivo de áreas OCR de la escena activa.",
     "selectAreas": "Abre el selector de áreas OCR para la escena actual. Dibuja los rectángulos que GSM debe escanear.",
     "importAreas": "Importa la configuración de áreas OCR desde el portapapeles (JSON). Solo se importa la distribución de rectángulos.",

@@ -121,6 +121,17 @@
 .settings-desk .settings-form-width {
   max-width: 850px;
 }
+.dictionary-preferences .ws-section {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.dictionary-preferences .ws-section .ws-header-actions { justify-content: flex-start; }
+.dictionary-preferences .input-group { display: grid; gap: 6px; }
+.dictionary-preferences .input-group > span { font-size: 14px; font-weight: 600; }
+.dictionary-preferences .ws-section > p { font-size: 12px; color: var(--gsm-text-secondary); }
+.dictionary-preferences .ws-section > button { align-self: flex-start; }
 .settings-desk .settings-setup-link {
   display: flex;
   align-items: center;

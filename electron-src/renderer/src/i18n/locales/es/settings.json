@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "Preguntar siempre",
     "windowCloseActionTray": "Minimizar a la bandeja del sistema",
     "windowCloseActionQuit": "Salir de GSM",
-    "textCaptureWizard": "Mostrar la guía de captura de texto al añadir un juego"
+    "textCaptureWizard": "Abrir la captura de texto al añadir un juego"
   },
   "visibility": {
     "title": "Preferencias de estadísticas",

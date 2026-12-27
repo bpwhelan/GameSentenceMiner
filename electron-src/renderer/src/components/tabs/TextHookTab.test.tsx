@@ -793,7 +793,7 @@ describe("TextHookTab", () => {
     ]);
   });
 
-  it("explains which hook engine to use and links to Text Processing when help is expanded", async () => {
+  it("explains which hook engine to use and links to Text filters when help is expanded", async () => {
     const onNavigateTab = vi.fn();
 
     await act(async () => {
@@ -809,7 +809,7 @@ describe("TextHookTab", () => {
     expect(notice?.textContent).toContain("games with supported scripts");
 
     const textProcessingLink = Array.from(notice?.querySelectorAll("button") ?? []).find(
-      (button) => button.textContent === "Text Processing"
+      (button) => button.textContent === "Text filters"
     );
     expect(textProcessingLink).toBeTruthy();
 

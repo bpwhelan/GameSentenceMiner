@@ -498,8 +498,7 @@ describe("HomeTab", () => {
     expect(container.querySelector("#home-new-game-heading")?.textContent).toBe("Choose a game");
   });
 
-  it("guides users to the current game’s capture setup or to the library when necessary", async () => {
-    const onGame = vi.fn();
+  it("makes capture available after a game is chosen from the library", async () => {
     const game = { id: "a", name: "First" };
     const fallback = invokeMock.getMockImplementation()!;
     invokeMock.mockImplementation(async (channel, ...args) => {
@@ -507,14 +506,12 @@ describe("HomeTab", () => {
       if (channel === "obs.getActiveScene") return null;
       return fallback(channel, ...args);
     });
-    await act(async () => root.render(<HomeTab active guideStep="capture" onGuideGameChange={onGame} />));
-    expect(onGame).toHaveBeenLastCalledWith("available");
-    expect(container.querySelector("[data-setup-target]")).toBe(container.querySelector(".home-library-toggle"));
+    await act(async () => root.render(<HomeTab active />));
+    expect(container.querySelector(".home-library-toggle")).not.toBeNull();
+    expect(container.querySelector(".home-session-action-btn")).toBeNull();
     await openLibrary(container);
     await act(async () => container.querySelector<HTMLButtonElement>('[data-scene-id="a"]')!.click());
-    expect(onGame).toHaveBeenLastCalledWith("selected");
-    expect(container.querySelector("[data-setup-target]")).toBe(container.querySelector(".home-session-action-btn"));
-    expect(container.querySelectorAll("[data-setup-target]")).toHaveLength(1);
+    expect(container.querySelector(".home-session-action-btn")).not.toBeNull();
   });
 
   it("can still select a saved game if the current game is unknown", async () => {
@@ -2016,7 +2013,7 @@ describe("HomeTab", () => {
       });
       expect(select.disabled).toBe(true);
       expect(settingsBtn.disabled).toBe(true);
-      expect(card.querySelector('[role="status"]')?.textContent).toBe("Switching dictionary reader…");
+      expect(card.querySelector('.dictionary-reader [role="status"]')?.textContent).toBe("Switching dictionary reader…");
 
       await act(async () => {
         emit("dictionary-reader-switching", false);
@@ -2026,13 +2023,13 @@ describe("HomeTab", () => {
       expect(select.disabled).toBe(false);
       expect(settingsBtn.disabled).toBe(false);
       expect(settingsBtn.textContent).toBe("Open OwOtan Settings");
-      expect(card.querySelector('[role="status"]')).toBeNull();
+      expect(card.querySelector('.dictionary-reader [role="status"]')).toBeNull();
 
       await act(async () => {
         emit("dictionary-reader-error", "Extension failed");
         await flushAsyncWork();
       });
-      expect(card.querySelector('[role="alert"]')?.textContent).toContain("Extension failed");
+      expect(card.querySelector('.alert-error[role="alert"]')?.textContent).toContain("Extension failed");
     } finally {
       Object.defineProperty(window, "__GSM_INVOKE__", {
         configurable: true,

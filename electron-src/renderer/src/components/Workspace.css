@@ -41,7 +41,7 @@
   stroke-linejoin: round;
   flex: 0 0 auto;
 }
-.gsm-workspace :where(button) {
+:is(.gsm-workspace, .quick-setup) :where(button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -61,35 +61,35 @@
     border-color 120ms,
     color 120ms;
 }
-.gsm-workspace :where(button:hover:not(:disabled)) {
+:is(.gsm-workspace, .quick-setup) :where(button:hover:not(:disabled)) {
   background: var(--gsm-surface-hover);
   border-color: var(--gsm-border-strong);
 }
-.gsm-workspace :where(button:disabled) {
+:is(.gsm-workspace, .quick-setup) :where(button:disabled) {
   opacity: 0.45;
   cursor: not-allowed;
 }
-.gsm-workspace :is(button, input, select, textarea, summary):focus-visible {
+:is(.gsm-workspace, .quick-setup) :is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--gsm-accent);
   outline-offset: 3px;
 }
-.gsm-workspace button.ws-primary {
+:is(.gsm-workspace, .quick-setup) button.ws-primary {
   background: var(--gsm-accent);
   border-color: var(--gsm-accent);
   color: var(--color-primary-content);
 }
-.gsm-workspace button.ws-primary:hover:not(:disabled) {
+:is(.gsm-workspace, .quick-setup) button.ws-primary:hover:not(:disabled) {
   background: var(--gsm-accent-hover);
   border-color: var(--gsm-accent-hover);
 }
-.gsm-workspace button.danger {
+:is(.gsm-workspace, .quick-setup) button.danger {
   color: var(--gsm-danger-text);
   border-color: var(--gsm-danger-border);
   background: var(--gsm-danger-soft);
 }
-.gsm-workspace input:is([type="text"], [type="number"], [type="search"]),
-.gsm-workspace select,
-.gsm-workspace textarea {
+:is(.gsm-workspace, .quick-setup) input:is([type="text"], [type="number"], [type="search"]),
+:is(.gsm-workspace, .quick-setup) select,
+:is(.gsm-workspace, .quick-setup) textarea {
   width: 100%;
   min-width: 0;
   min-height: 32px;

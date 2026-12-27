@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "매번 묻기",
     "windowCloseActionTray": "시스템 트레이로 최소화",
     "windowCloseActionQuit": "GSM 종료",
-    "textCaptureWizard": "게임을 추가할 때 텍스트 캡처 안내 표시"
+    "textCaptureWizard": "게임 추가 시 텍스트 캡처 열기"
   },
   "visibility": {
     "title": "통계 설정",

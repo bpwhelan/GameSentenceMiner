@@ -10,7 +10,6 @@ type Props = {
   active: TabId;
   section: SettingsSection;
   platform: string;
-  guideTarget: "obs" | "capture" | null;
   onSelect: (tab: TabId) => void;
   onSettings: (section: SettingsSection) => void;
   onFind: () => void;
@@ -22,7 +21,7 @@ const icons: Record<TabId, string> = {
   speech: "speech", textprocessing: "advanced", console: "activity", settings: "settings",
 };
 
-export function DesktopNavigation({ active, section, platform, guideTarget, onSelect, onSettings, onFind, onPrefetchStats }: Props) {
+export function DesktopNavigation({ active, section, platform, onSelect, onSettings, onFind, onPrefetchStats }: Props) {
   const t = useTranslation();
   const mac = platform === "darwin";
   const nativeEditor = window.gsmEnv?.shell === "tauri";
@@ -67,13 +66,10 @@ export function DesktopNavigation({ active, section, platform, guideTarget, onSe
     if (isSection ? !nativeEditor : !isAvailableTab(id, platform)) return null;
     const label = id === "dictionary" ? "settings.dictionary.title" : id === "mining" ? "app.sidebar.mining"
       : id === "speech" ? "app.sidebar.speech" : DESKTOP_TABS.find(tab => tab.id === id)!.labelKey;
-    const highlighted = guideTarget === "capture" ? id === "texthook" || id === "ocr"
-      : guideTarget === "obs" && active !== "obs" && id === "obs";
     const warmup = id === "stats" ? onPrefetchStats : undefined;
     return (
       <button type="button" className={`tab-button${current === id ? " active" : ""}`} data-page={id}
         aria-current={current === id ? "page" : undefined}
-        data-setup-target={highlighted || undefined} aria-describedby={highlighted ? "setup-guide-hint" : undefined}
         onPointerEnter={warmup} onPointerDown={warmup} onFocus={warmup}
         onClick={() => isSection || id === "settings" ? onSettings(id) : onSelect(id)}>
         <WorkspaceIcon name={isSection ? id : icons[id]} />

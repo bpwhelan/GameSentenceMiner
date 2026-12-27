@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "每次询问",
     "windowCloseActionTray": "最小化到系统托盘",
     "windowCloseActionQuit": "退出 GSM",
-    "textCaptureWizard": "添加游戏时显示文本捕获向导"
+    "textCaptureWizard": "添加游戏时打开文本捕获面板"
   },
   "visibility": {
     "title": "统计偏好设置",

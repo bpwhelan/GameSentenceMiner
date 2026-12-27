@@ -318,7 +318,7 @@
     "windowCloseActionAsk": "Запитувати щоразу",
     "windowCloseActionTray": "Згорнути в системний трей",
     "windowCloseActionQuit": "Вийти з GSM",
-    "textCaptureWizard": "Показувати посібник із захоплення тексту під час додавання гри"
+    "textCaptureWizard": "Відкривати захоплення тексту після додавання гри"
   },
   "visibility": {
     "title": "Параметри статистики",

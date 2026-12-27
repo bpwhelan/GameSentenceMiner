@@ -3,7 +3,7 @@ import {invokeIpc, onIpc} from './lib/ipc';
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import type { MiningDestination } from "./types/settings";
-import { SetupWizard, type SetupGameState } from "./components/SetupWizard";
+import { QuickSetup } from "./components/QuickSetup";
 import type { OnboardingSnapshot } from '../../shared/onboarding';
 import { InstallSessionModal, StartupDownloads } from "./components/InstallSessionModal";
 import { WhatsChangedDialog } from "./components/WhatsChangedDialog";
@@ -540,14 +540,7 @@ export default function App() {
     drain();
     return off;
   }, []);
-  const [showWizard, setShowWizard] = useState(false);
-  const [wizardSession, setWizardSession] = useState(0);
-  const openSetup = useCallback(() => {
-    setWizardSession(value => value + 1);
-    setShowWizard(true);
-  }, []);
-  const [setupGame, setSetupGame] = useState<SetupGameState>('empty');
-  const [guideStep, setGuideStep] = useState<'game' | 'capture' | null>(null);
+  const [setup, setSetup] = useState<{ initial?: OnboardingSnapshot } | null>(null);
   const [installSession, setInstallSession] = useState<InstallSessionSnapshot | null>(null);
   const [desktopChangelog, setDesktopChangelog] =
     useState<DesktopUpdateChangelogSnapshot | null>(null);
@@ -786,10 +779,9 @@ export default function App() {
   const startupDownloads = installSession?.origin === "startup" && hasCompletedSetup === false
     ? <StartupDownloads snapshot={installSession} onRetry={() => void retryInstallSession()} onOpenLogs={() => void openInstallLogs()} />
     : null;
-  const wizardVisible = showWizard && !shouldShowInstallSessionModal && !desktopChangelog;
-  const guideWorkspace = useCallback((step: 'game' | 'capture' | null) => {
-    setGuideStep(step);
-    if (step) selectTab('obs');
+  const openSetup = useCallback(() => {
+    setSetup({});
+    selectTab("obs");
   }, [selectTab]);
 
   useEffect(() => {
@@ -806,7 +798,7 @@ export default function App() {
   useEffect(() => {
     let disposed = false;
     void window.ipcRenderer.invoke<OnboardingSnapshot>('settings.onboarding.get')
-      .then(snapshot => { if (!disposed && snapshot.progress.status === 'active') setShowWizard(true); })
+      .then(snapshot => { if (!disposed && snapshot.progress.status === 'active') setSetup(current => current ?? { initial: snapshot }); })
       .catch(() => { /* Setup remains available from Settings if startup is interrupted. */ });
     return () => { disposed = true; };
   }, []);
@@ -818,7 +810,7 @@ export default function App() {
       <div className="desktop-shell">
       <DesktopNavigation
         active={activeTab} section={settingsSection} platform={platform}
-        guideTarget={guideStep === 'capture' && setupGame === 'empty' ? 'capture' : guideStep ? 'obs' : null} onSelect={selectTab}
+        onSelect={selectTab}
         onSettings={section => requestSettingsSubView(section)}
         onFind={() => requestSettingsSubView("search", activeTab === "settings" ? undefined : activeTab)}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
@@ -833,18 +825,14 @@ export default function App() {
           onOpenTextHook={() => selectTab("texthook")}
         />
         <DesktopCropBanner location={cropBannerLocation} />
+        {startupDownloads}
+        {setup && <QuickSetup key={setup.initial ? "new" : "manual"} initial={setup.initial}
+          active={activeTab === "obs" && !shouldShowInstallSessionModal && !desktopChangelog}
+          onClose={() => setSetup(null)} onDictionary={() => requestSettingsSubView("dictionary")} />}
       </div>
-      {wizardVisible ? (
-        <SetupWizard key={wizardSession} gameState={setupGame} onComplete={completed => {
-          setShowWizard(false);
-          if (completed) selectTab('obs');
-        }}
-          onGuideStep={guideWorkspace} canTextHook={canTextHook} downloads={startupDownloads} />
-      ) : startupDownloads}
       <main className="tab-content-area">
-        <HomeTab active={activeTab === "obs"} chooseGameRequest={chooseGameRequest} onNavigateTab={selectTab} guideStep={guideStep}
-          onGuideGameChange={guideStep ? setSetupGame : undefined}
-          onOpenSetup={wizardVisible ? undefined : openSetup} />
+        <HomeTab active={activeTab === "obs"} chooseGameRequest={chooseGameRequest} onNavigateTab={selectTab}
+          onOpenSetup={setup ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
           <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} /></Suspense>
         </DeferredPanel>

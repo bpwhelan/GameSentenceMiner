@@ -56,7 +56,7 @@
   "optIn": "使用原生回放捕获（实验性）",
   "useObs": "使用 OBS Studio 捕获",
   "windowsHelp": "Windows 默认使用原生捕获，录制所选游戏及其子进程的音频。开启此选项可切换到 OBS Studio，GSM 会在需要时下载 OBS。切换录制方式会清空回放缓冲区。",
-  "help": "切换录制方式后，回放缓冲区将重新开始累积。请在主页选择游戏窗口。Windows 录制所选进程及其子进程的音频，Linux 和 macOS 录制系统音频。",
+  "help": "切换录制方式会重置回放缓冲区。请在阅读器中选择游戏窗口。Windows 录制所选进程及其子进程的声音，Linux 和 macOS 使用系统音频。",
   "switching": "正在切换捕获方式…",
   "title": "原生回放捕获",
   "changeSharedWindows": "更改共享窗口",
