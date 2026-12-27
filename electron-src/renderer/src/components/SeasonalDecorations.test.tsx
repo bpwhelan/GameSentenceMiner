@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   SeasonalDecorations,
-  SeasonalTabBarDecorations,
+  SeasonalNavigationDecorations,
   SeasonalTitlebarDecorations,
 } from "./SeasonalDecorations";
 
@@ -52,9 +52,9 @@ describe("SeasonalDecorations", () => {
     expect(container.querySelectorAll(".seasonal-fairy-bulb").length).toBeGreaterThanOrEqual(40);
   });
 
-  it("renders tiered inert Christmas winter scene for open tab-bar chrome", async () => {
+  it("renders tiered inert Christmas winter scene for the sidebar", async () => {
     await act(async () => {
-      root.render(<SeasonalTabBarDecorations />);
+      root.render(<SeasonalNavigationDecorations />);
     });
 
     const decor = container.querySelector(".seasonal-tabbar-decor");

@@ -182,10 +182,10 @@ export function SeasonalTitlebarDecorations() {
 }
 
 /**
- * Cozy miniature Christmas scene tucked exclusively into the unused right-hand
- * space of the tab bar. Shrinks cleanly and hides before tabs ever crowd.
+ * Use spare space above the sidebar footer. Hide the scene before any
+ * navigation link would have to move or scroll to make room.
  */
-export function SeasonalTabBarDecorations() {
+export function SeasonalNavigationDecorations() {
   return (
     <div className="seasonal-tabbar-decor" aria-hidden="true" inert>
       <svg

@@ -3,6 +3,7 @@ import { DESKTOP_TABS, isAvailableTab, type TabId } from "../../../shared/deskto
 import { useTranslation } from "../i18n";
 import { invokeIpc } from "../lib/ipc";
 import type { SettingsSection } from "../types/settings";
+import { SeasonalNavigationDecorations } from "./SeasonalDecorations";
 import { WorkspaceIcon } from "./Workspace";
 import "./DesktopNavigation.css";
 
@@ -122,6 +123,7 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
         </button>
         {overlayError && <p role="alert">{t("home.overlay.openSettingsError")}</p>}
       </div>
+      <SeasonalNavigationDecorations />
       <div className="desktop-nav-group desktop-nav-bottom">
         {link("console")}
         {link("settings")}

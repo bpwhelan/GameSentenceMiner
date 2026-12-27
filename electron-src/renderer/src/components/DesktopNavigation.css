@@ -14,12 +14,13 @@
 
 .desktop-nav {
   --nav-height: clamp(32px, 5vh, 40px);
+  --nav-gap: clamp(10px, 2.4vh, 24px);
   display: flex;
   flex-direction: column;
   overflow: auto;
   scrollbar-width: thin;
   padding: 12px 10px 10px;
-  gap: clamp(10px, 2.4vh, 24px);
+  gap: var(--nav-gap);
   background: color-mix(in srgb, var(--gsm-surface-1) 70%, var(--gsm-surface-0));
   color: var(--gsm-text-secondary);
   border-inline-end: 1px solid var(--gsm-border-subtle);
@@ -64,6 +65,8 @@
   font: 500 13px / 1.25 "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   overflow-wrap: anywhere;
 }
+
+.desktop-nav .tab-button span { text-wrap: balance; }
 
 .desktop-nav svg {
   display: block;
@@ -127,20 +130,21 @@
 @media (max-width: 960px) {
   .desktop-shell { grid-template-columns: 148px minmax(0, 1fr); }
   .desktop-nav { padding-inline: 6px; }
-  .desktop-nav button { gap: 7px; padding-inline: 7px; font-size: 12px; }
+  .desktop-nav button { gap: 6px; padding-inline: 6px 3px; font-size: 12px; }
+  .desktop-nav .desktop-find { padding-inline-end: 6px; }
   .desktop-nav svg { width: 16px; height: 16px; }
   .desktop-nav svg:not(:first-child) { display: none; }
 }
 
 @media (max-height: 660px) {
-  .desktop-nav { --nav-height: 30px; padding-block: 7px; gap: 9px; }
+  .desktop-nav { --nav-height: 30px; padding-block: 7px; --nav-gap: 9px; }
   .desktop-nav-group { gap: 1px; }
   .desktop-nav-group h2 { margin-bottom: 2px; }
   .desktop-nav-bottom { padding-top: 5px; }
 }
 
 @media (max-height: 550px) {
-  .desktop-nav { --nav-height: 27px; gap: 6px; }
+  .desktop-nav { --nav-height: 27px; --nav-gap: 6px; }
   .desktop-nav button { padding-block: 3px; }
   .desktop-nav-group h2 { font-size: 10px; margin-bottom: 0; }
 }
