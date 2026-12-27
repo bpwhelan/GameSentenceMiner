@@ -1685,7 +1685,7 @@ describe("HomeTab", () => {
     });
 
     const wizard = container.querySelector<HTMLElement>("#reader-capture")!;
-    expect(wizard.textContent).toContain("Text capture");
+    expect(wizard.getAttribute("aria-label")).toBe("Text capture");
     expect(wizard.textContent?.includes("Switch to Game Capture")).toBe(!native);
     if (!native) {
       expect(invokeMock).not.toHaveBeenCalledWith("obs.native.cropSuggestion", { game: scene.id });
@@ -1767,7 +1767,7 @@ describe("HomeTab", () => {
     const wizardShortcut = container.querySelector<HTMLButtonElement>(".home-session-action-btn")!;
     expect(wizardShortcut.textContent).toContain("Text capture");
     await act(async () => { wizardShortcut.click(); await flushAsyncWork(); });
-    expect(container.querySelector("#reader-capture")?.textContent).toContain("Text capture");
+    expect(container.querySelector("#reader-capture")?.getAttribute("aria-label")).toBe("Text capture");
   });
 
   it("hides the clipboard status pill when clipboard monitoring is disabled in settings and shows it when enabled or paused", async () => {

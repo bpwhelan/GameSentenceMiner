@@ -3,9 +3,6 @@
     "agent": "Agent",
     "hook": "Extracción de texto"
   },
-  "actions": {
-    "dontAskAgain": "No abrir este panel al añadir juegos"
-  },
   "preview": {
     "title": "Comprueba la captura del juego",
     "gameCapture": "Captura de juego",
@@ -58,8 +55,8 @@
     "sourceNone": "Sin seleccionar",
     "launchTextHook": "Iniciar esta fuente de texto automáticamente",
     "ocrMode": "OCR al iniciar el juego",
-    "ocrNone": "No iniciar automáticamente",
-    "ocrManual": "OCR manual",
+    "ocrNone": "Dejar el OCR desactivado",
+    "ocrManual": "OCR bajo demanda",
     "ocrAuto": "OCR automático",
     "launchOverlay": "Iniciar la superposición con este juego",
     "saving": "Guardando...",
@@ -96,7 +93,9 @@
     "drawHint": "Delimita el diálogo para probar una línea. Inicia el OCR automático para seguir leyendo cuando cambie el texto.",
     "scan": "Escanear una vez",
     "hookRunning": "Hay un hook activo. Detenlo antes de iniciar un script.",
-    "more": "Más opciones",
-    "save": "Guardar para este juego"
+    "save": "Guardar para este juego",
+    "unsaved": "Cambios de inicio sin guardar",
+    "discard": "Descartar cambios",
+    "reloaded": "La ventana del juego o la configuración guardada ha cambiado. Se muestran los ajustes más recientes."
   }
 }

@@ -3,9 +3,6 @@
     "agent": "Agent",
     "hook": "Texthook"
   },
-  "actions": {
-    "dontAskAgain": "Keep this panel closed for new games"
-  },
   "preview": {
     "title": "Check your game capture",
     "gameCapture": "Game Capture",
@@ -58,9 +55,9 @@
     "sourceNone": "Not selected",
     "launchTextHook": "Launch this text source automatically",
     "ocrMode": "OCR at game startup",
-    "ocrNone": "Don’t start automatically",
-    "ocrManual": "Manual OCR",
-    "ocrAuto": "Auto OCR",
+    "ocrNone": "Leave OCR off",
+    "ocrManual": "OCR on demand",
+    "ocrAuto": "Automatic OCR",
     "launchOverlay": "Open and close overlay with this game",
     "saving": "Saving...",
     "saveFailed": "Failed to save setup."
@@ -96,7 +93,9 @@
     "drawHint": "Draw around the dialogue to test a line. Start Auto OCR to keep reading as the text changes.",
     "scan": "Scan once",
     "hookRunning": "A text hook is running. Stop it before starting a script.",
-    "more": "More options",
-    "save": "Save for this game"
+    "save": "Save for this game",
+    "unsaved": "Unsaved startup changes",
+    "discard": "Discard changes",
+    "reloaded": "The game window or saved setup changed. The latest settings are shown."
   }
 }

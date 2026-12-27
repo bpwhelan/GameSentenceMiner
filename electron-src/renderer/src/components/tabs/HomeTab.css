@@ -1031,6 +1031,21 @@
   color: var(--gsm-accent-text);
   border-color: var(--gsm-accent-border);
 }
+.home-reading-desk .home-session-action-btn .reader-capture-unsaved {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gsm-warning);
+  flex: none;
+}
+.home-reading-desk:has(.reader-capture) .home-game-launch__actions > .ws-primary {
+  border-color: var(--gsm-border-default);
+  background: var(--gsm-surface-1);
+  color: var(--gsm-text-primary);
+}
+.home-reading-desk:has(.reader-capture) .home-game-launch__actions > .ws-primary:hover {
+  background: var(--gsm-surface-hover);
+}
 .home-reading-desk .home-topbar .reader-options-button svg {
   width: 16px;
   height: 16px;

@@ -779,7 +779,15 @@
   .reading-text-block { padding-block: 6px; }
 }
 @container dialogue (max-width: 450px) {
-  .reading-scan-modifier span { display: none; }
+  .reading-scan-modifier span, .reading-tools-divider { display: none; }
+  .reading-tools { gap: 2px; }
+  .reading-tools button { padding-inline: 4px; }
+  .reading-toolbar { position: relative; }
+  .reading-tools .reading-jiten-wrap { position: static; }
+  .reading-tools .reading-jiten-popover {
+    right: 6px;
+    max-width: calc(100cqw - 12px);
+  }
   .reading-line-body { flex-direction: column; gap: 0; }
   .reading-text-block { align-self: stretch; flex-basis: auto; }
   .reading-line-controls { min-height: 24px; padding-bottom: 3px; }
@@ -818,6 +826,9 @@
   z-index: 40;
   width: 280px;
   max-width: min(280px, calc(100vw - 24px));
+  max-height: max(160px, calc(100vh - 230px));
+  overscroll-behavior: contain;
+  overflow-y: auto;
   border: 1px solid var(--gsm-border-default, var(--gsm-border-subtle));
   border-radius: 10px;
   background: var(--gsm-surface-1);

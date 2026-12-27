@@ -34,7 +34,8 @@ type NavigateTab = "ocr" | "textprocessing";
 interface ReaderCapturePanelProps {
   initialScene: ObsScene;
   onChangeWindow?: (scene: ObsScene, trigger: HTMLButtonElement, kind: string) => void;
-  automatic?: boolean;
+  draft?: ReaderCaptureDraft;
+  onDraftChange?: (sceneId: string, draft: ReaderCaptureDraft | null) => void;
   status?: string;
   warning?: boolean;
   nativeCapture?: boolean | null;
@@ -114,6 +115,47 @@ interface SavedHookProfile {
   agentDetached?: boolean;
 }
 
+interface StartupChoices {
+  textSource: CaptureSource;
+  textSourceChanged: boolean;
+  launchTextHook: boolean;
+  ocrMode: SceneOcrMode;
+  launchOverlay: boolean;
+  selectedAgentScript: string;
+  acceptedHook: {
+    id: string | null;
+    function: string | null;
+    processorOverrides?: ProcessorOverrides | null;
+  } | null;
+}
+
+// Drafts live in the reader for this session. Never apply a previous window's
+// hook, or restore old choices over a profile edited from another page.
+export interface ReaderCaptureDraft {
+  targetKey: string;
+  baseline: string;
+  method: CaptureMethod;
+  choices: StartupChoices;
+}
+
+function startupChoices(automation: SceneLaunchProfile | null, profile: SavedHookProfile | null): StartupChoices {
+  const hook = profile && ["luna", "textractor", "agent"].includes(profile.engine) ? profile : null;
+  const ocrMode = automation?.ocrMode ?? "none";
+  return {
+    textSource: hook?.engine ?? (ocrMode === "none" ? "none" : "ocr"),
+    textSourceChanged: false,
+    launchTextHook: hook?.autoHook ?? true,
+    ocrMode,
+    launchOverlay: automation?.launchOverlay ?? false,
+    selectedAgentScript: hook?.engine === "agent" ? hook.agentScriptPath ?? "" : "",
+    acceptedHook: hook ? {
+      id: hook.hookId ?? null,
+      function: hook.hookFunction ?? null,
+      processorOverrides: hook.processorOverrides,
+    } : null,
+  };
+}
+
 const DEFAULT_FLUSH_DELAY_MS = 100;
 
 function hasHookText(hook: HookEntry): boolean {
@@ -124,7 +166,8 @@ function hasHookText(hook: HookEntry): boolean {
 export function ReaderCapturePanel({
   initialScene: activeScene,
   onChangeWindow,
-  automatic = false,
+  draft,
+  onDraftChange,
   status,
   warning,
   nativeCapture = false,
@@ -142,7 +185,6 @@ export function ReaderCapturePanel({
   const [agentCandidates, setAgentCandidates] = useState<AgentScriptCandidate[]>([]);
   const [agentSamples, setAgentSamples] = useState<string[]>([]);
   const [isSwitchTarget, setIsSwitchTarget] = useState<boolean | undefined>();
-  const [selectedAgentScript, setSelectedAgentScript] = useState("");
   const [agentSearchDialog, setAgentSearchDialog] = useState<AgentScriptSearchDialogState | null>(null);
   const [hookEngine, setHookEngine] = useState<Exclude<TextHookEngine, "agent">>("luna");
   const [hookStatus, setHookStatus] = useState<RuntimeStatus>({ running: false });
@@ -150,17 +192,13 @@ export function ReaderCapturePanel({
   const [selectedHookId, setSelectedHookId] = useState<string | null>(null);
   const [targetLanguage, setTargetLanguage] = useState("");
   const [showLikelyNoise, setShowLikelyNoise] = useState(false);
-  const [textSource, setTextSource] = useState<CaptureSource>("none");
-  const [textSourceChanged, setTextSourceChanged] = useState(false);
-  const [launchTextHook, setLaunchTextHook] = useState(true);
-  const [ocrMode, setOcrMode] = useState<SceneOcrMode>("none");
+  const [choices, setChoices] = useState(() => startupChoices(null, null));
+  const { textSource, textSourceChanged, launchTextHook, ocrMode, launchOverlay, selectedAgentScript, acceptedHook } = choices;
   const [selecting, setSelecting] = useState(false);
   const [selectorError, setSelectorError] = useState(false);
   const [exclusion, setExclusion] = useState<"removing" | "removed" | "failed" | null>(null);
-  const [launchOverlay, setLaunchOverlay] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [dontAskAgain, setDontAskAgain] = useState(false);
   const [hookBusy, setHookBusy] = useState(false);
   const [preparingHookEngine, setPreparingHookEngine] = useState(false);
   const [contextLoading, setContextLoading] = useState(true);
@@ -168,15 +206,24 @@ export function ReaderCapturePanel({
   const contextFailed = !!contextError;
   const [savedHookProfile, setSavedHookProfile] = useState<SavedHookProfile | null>(null);
   const [savedSceneProfile, setSavedSceneProfile] = useState<SceneLaunchProfile | null>(null);
-  const [acceptedHook, setAcceptedHook] = useState<{
-    id: string | null;
-    function: string | null;
-    processorOverrides?: ProcessorOverrides | null;
-  } | null>(null);
+  const initialDraft = useRef(draft);
   const loadedSceneRef = useRef<string | null>(null);
   const [selectorInitial, setSelectorInitial] = useState<OcrPreviewFrame | null>(null);
   const [selectorAutoRefresh, setSelectorAutoRefresh] = useSelectorAutoRefresh();
   const contextRevision = useRef(0);
+  const startupDirty = textSourceChanged || ocrMode !== (savedSceneProfile?.ocrMode ?? "none") ||
+    launchOverlay !== (savedSceneProfile?.launchOverlay ?? false) ||
+    (textSource !== "none" && textSource !== "ocr" && launchTextHook !== (savedHookProfile?.autoHook ?? true));
+
+  useLayoutEffect(() => {
+    if (!onDraftChange || contextLoading || contextFailed || !loadedSceneRef.current) return;
+    onDraftChange(activeScene.id, startupDirty ? {
+      targetKey: loadedSceneRef.current,
+      baseline: JSON.stringify([savedSceneProfile, savedHookProfile]),
+      method, choices,
+    } : null);
+  }, [activeScene.id, choices, contextFailed, contextLoading, method, onDraftChange, savedHookProfile,
+    savedSceneProfile, startupDirty]);
 
   const exeName = capture?.exeName ?? null;
   const selectedHook = hooks.find((hook) => hook.id === selectedHookId) ?? null;
@@ -195,7 +242,9 @@ export function ReaderCapturePanel({
     () => getHighConfidenceAgentScriptCandidate(agentCandidates, { isSwitchTarget }),
     [agentCandidates, isSwitchTarget]
   );
-  const displayedAgentScript = selectedAgentScript || recommendedAgent?.path || "";
+  const runningScript = runtimeMatchesCapture && hookStatus.running && hookStatus.engine === "agent"
+    ? hookStatus.agentScriptPath : null;
+  const displayedAgentScript = selectedAgentScript || runningScript || recommendedAgent?.path || "";
 
   const rankHooks = hookStatus.running && hookStatus.engine !== "agent";
   const finder = useHookFinder(
@@ -240,25 +289,19 @@ export function ReaderCapturePanel({
       const targetKey = `${targetScene.id}:${activeCapture?.exeName ?? ""}`;
       if (loadedSceneRef.current !== targetKey) {
         loadedSceneRef.current = targetKey;
-        setTextSource("none");
-        setTextSourceChanged(false);
-        setSelectedAgentScript("");
+        setChoices(startupChoices(null, null));
         setAgentCandidates([]);
         setAgentSamples([]);
         setIsSwitchTarget(undefined);
         setAgentSearchDialog(null);
-        setAcceptedHook(null);
         setHooks([]);
         setSelectedHookId(null);
         setHookStatus({ running: false });
         setHookEngine("luna");
-        setOcrMode("none");
         setSelecting(false);
         setSelectorError(false);
         setSelectorInitial(null);
         setMethod("ocr");
-        setLaunchOverlay(false);
-        setLaunchTextHook(true);
         setSavedSceneProfile(null);
         setSavedHookProfile(null);
         setStatusMessage(null);
@@ -273,23 +316,17 @@ export function ReaderCapturePanel({
         if (contextRevision.current !== revision) return;
         setSavedSceneProfile(automation);
         setSavedHookProfile(profile);
-        if (automation) {
-          setOcrMode(automation.ocrMode ?? "none");
-          setLaunchOverlay(automation.launchOverlay ?? false);
-          if (automation.ocrMode !== "none") setTextSource("ocr");
+        const pending = initialDraft.current;
+        initialDraft.current = undefined;
+        const restore = pending?.targetKey === targetKey && pending.baseline === JSON.stringify([automation, profile]);
+        const next = restore ? pending.choices : startupChoices(automation, profile);
+        setChoices(next);
+        if (next.textSource === "luna" || next.textSource === "textractor") setHookEngine(next.textSource);
+        if (restore) setMethod(pending.method);
+        else if (profile?.autoHook && next.textSource !== "ocr" && next.textSource !== "none") {
+          setMethod(next.textSource === "agent" ? "agent" : "hook");
         }
-        if (profile && ["luna", "textractor", "agent"].includes(profile.engine)) {
-          setTextSource(profile.engine);
-          setLaunchTextHook(profile.autoHook);
-          setAcceptedHook({
-            id: profile.hookId ?? null,
-            function: profile.hookFunction ?? null,
-            processorOverrides: profile.processorOverrides,
-          });
-          if (profile.autoHook) setMethod(profile.engine === "agent" ? "agent" : "hook");
-          if (profile.engine === "agent") setSelectedAgentScript(profile.agentScriptPath ?? "");
-          else setHookEngine(profile.engine);
-        }
+        if (pending && !restore) setStatusMessage(t("captureWizard.panel.reloaded"));
       }
     } catch {
       if (contextRevision.current !== revision) return;
@@ -298,7 +335,7 @@ export function ReaderCapturePanel({
     } finally {
       if (contextRevision.current === revision) setContextLoading(false);
     }
-  }, [activeScene.id, supportsHooks]);
+  }, [activeScene.id, supportsHooks, t]);
 
   useEffect(() => {
     if (nativeCapture !== null) void refreshContext();
@@ -371,14 +408,10 @@ export function ReaderCapturePanel({
       if (status?.running && (status.engine === "luna" || status.engine === "textractor")) {
         setHookEngine(status.engine);
       }
-      if (status?.running && status.engine === "agent" && status.agentScriptPath &&
-          status.exeName.toLowerCase() === capture?.exeName?.toLowerCase()) {
-        setSelectedAgentScript((current) => current || status.agentScriptPath || "");
-      }
     } catch {
       setStatusMessage(t("captureWizard.hook.refreshFailed"));
     }
-  }, [capture?.exeName, t]);
+  }, [t]);
 
   useEffect(() => {
     if (!hookVisible) return undefined;
@@ -437,6 +470,13 @@ export function ReaderCapturePanel({
     return true;
   }, [activeScene.id, exeName]);
 
+  const acceptAgentScript = useCallback((scriptPath: string) => {
+    setChoices(current => ({
+      ...current, selectedAgentScript: scriptPath, textSource: "agent", textSourceChanged: true,
+      launchTextHook: !hasTextHook || current.launchTextHook,
+    }));
+  }, [hasTextHook]);
+
   const startHookEngine = useCallback(async (engine: TextHookEngine = hookEngine, scriptPath?: string) => {
     if (hookBusy || !exeName) return;
     setHookBusy(true);
@@ -458,19 +498,14 @@ export function ReaderCapturePanel({
         setStatusMessage(result?.error ?? t("captureWizard.hook.startFailed"));
         return;
       }
-      if (engine === "agent" && scriptPath) {
-        setSelectedAgentScript(scriptPath);
-        setTextSource("agent");
-        setTextSourceChanged(true);
-        if (!hasTextHook) setLaunchTextHook(true);
-      }
+      if (engine === "agent" && scriptPath) acceptAgentScript(scriptPath);
       await refreshHookRuntime();
     } catch {
       setStatusMessage(t("captureWizard.hook.startFailed"));
     } finally {
       setHookBusy(false);
     }
-  }, [activeScene.id, confirmTarget, exeName, hasTextHook, hookBusy, hookEngine, refreshHookRuntime, savedHookProfile, t]);
+  }, [acceptAgentScript, activeScene.id, confirmTarget, exeName, hookBusy, hookEngine, refreshHookRuntime, savedHookProfile, t]);
 
   const stopHookEngine = useCallback(async () => {
     setHookBusy(true);
@@ -505,10 +540,11 @@ export function ReaderCapturePanel({
           : current);
         const hook = hooks.find((entry) => entry.id === hookId);
         if (hook && hookStatus.running && hookStatus.engine !== "agent") {
-          setAcceptedHook({ id: hook.id, function: hook.function, processorOverrides: result.processorOverrides });
-          setTextSource(hookStatus.engine);
-          setTextSourceChanged(true);
-          if (!hasTextHook) setLaunchTextHook(true);
+          setChoices(current => ({
+            ...current, textSource: hookStatus.engine, textSourceChanged: true,
+            acceptedHook: { id: hook.id, function: hook.function, processorOverrides: result.processorOverrides },
+            launchTextHook: !hasTextHook || current.launchTextHook,
+          }));
         }
       } catch {
         setStatusMessage(t("texthook.finder.selectFailed"));
@@ -518,13 +554,6 @@ export function ReaderCapturePanel({
     },
     [confirmTarget, hasTextHook, hookBusy, hooks, hookStatus, runtimeMatchesCapture, t]
   );
-
-  const acceptAgentScript = useCallback((scriptPath: string) => {
-    setSelectedAgentScript(scriptPath);
-    setTextSource("agent");
-    setTextSourceChanged(true);
-    if (!hasTextHook) setLaunchTextHook(true);
-  }, [hasTextHook]);
 
   const selectAgentScript = useCallback((scriptPath: string) => {
     acceptAgentScript(scriptPath);
@@ -544,12 +573,11 @@ export function ReaderCapturePanel({
 
   const acceptHook = useCallback(() => {
     if (!selectedHook || !runtimeMatchesCapture || !hookStatus.running || hookStatus.engine === "agent") return;
-    setTextSource(hookStatus.engine);
-    setTextSourceChanged(true);
-    setAcceptedHook({
-      id: selectedHook.id, function: selectedHook.function, processorOverrides: hookStatus.processorOverrides,
-    });
-    if (!hasTextHook) setLaunchTextHook(true);
+    setChoices(current => ({
+      ...current, textSource: hookStatus.engine, textSourceChanged: true,
+      acceptedHook: { id: selectedHook.id, function: selectedHook.function, processorOverrides: hookStatus.processorOverrides },
+      launchTextHook: !hasTextHook || current.launchTextHook,
+    }));
   }, [hasTextHook, hookStatus, runtimeMatchesCapture, selectedHook]);
 
   const selectorPreview = useOCRPreview({
@@ -604,19 +632,14 @@ export function ReaderCapturePanel({
     }
   };
 
-  const closePanel = useCallback(async () => {
-    try {
-      if (dontAskAgain) {
-        await invokeIpc("settings.saveSettings", { textCaptureWizardEnabled: false });
-      }
-    } catch {
-      // Closing should not be blocked by a settings persistence failure.
-    } finally {
-      onClose();
-    }
-  }, [dontAskAgain, onClose]);
+  const discardStartup = () => {
+    setChoices(startupChoices(savedSceneProfile, savedHookProfile));
+    setStatusMessage(null);
+    panel.current?.focus({ preventScroll: true });
+  };
 
   const saveProfileChoices = useCallback(async () => {
+    const revision = contextRevision.current;
     setSaving(true);
     setStatusMessage(null);
     try {
@@ -669,7 +692,9 @@ export function ReaderCapturePanel({
         });
         if (!result?.success) throw new Error("Failed to disable previous text hook automation");
       }
-      await closePanel();
+      if (contextRevision.current !== revision) return;
+      onDraftChange?.(activeScene.id, null);
+      onClose();
     } catch {
       setStatusMessage(t("captureWizard.profile.saveFailed"));
     } finally {
@@ -680,7 +705,8 @@ export function ReaderCapturePanel({
     acceptedHook,
     capture?.sceneId,
     exeName,
-    closePanel,
+    onDraftChange,
+    onClose,
     contextFailed,
     hasTextHook,
     hookEngine,
@@ -700,7 +726,7 @@ export function ReaderCapturePanel({
   const busy = saving || hookBusy || exclusion === "removing";
   const canTest = !busy && !ocr.busy && !contextLoading && contextError !== "captureWizard.panel.gameChanged" && !selecting;
   const canSave = canTest && !contextFailed;
-  const showStartup = method === "ocr" || hasTextHook || preserveLegacyHook;
+  const showStartup = method === "ocr" || hasTextHook || preserveLegacyHook || startupDirty;
   const scanMessage = selectorError ? "captureWizard.panel.noFrame"
     : selecting ? "captureWizard.ocr.selecting"
     : ocr.phase === "error" ? "captureWizard.panel.ocrFailed"
@@ -719,27 +745,26 @@ export function ReaderCapturePanel({
 
   return (
     <aside id="reader-capture" className="reader-side-panel reader-capture" ref={panel}
-      aria-labelledby="reader-capture-title" tabIndex={-1}
+      aria-label={t("home.workspace.capture")} tabIndex={-1}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
             busy || selecting || agentSearchDialog) return;
         event.stopPropagation();
         event.preventDefault();
-        void closePanel();
+        onClose();
       }}>
       {selecting && selectorInitial && <InlineAreaSelector initial={selectorInitial} preview={selectorPreview.frame ?? selectorInitial}
         refresh={selectorPreview.refresh} onClose={closeSelector}
         autoRefresh={selectorAutoRefresh} onAutoRefreshChange={setSelectorAutoRefresh} />}
       <header className="reader-companion-header">
-        <h2 id="reader-capture-title">{t("home.workspace.capture")}</h2>
+        {status ? <div className="capture-input-status" data-warning={warning || undefined} role="status">
+          {status}
+        </div> : <h2>{t("home.workspace.capture")}</h2>}
         <button type="button" className="home-icon-btn" aria-label={t("reader.close")} disabled={busy}
-          onClick={() => void closePanel()}>
+          onClick={onClose}>
           <WorkspaceIcon name="close" />
         </button>
       </header>
-      {status && <div className="capture-input-status" data-warning={warning || undefined} role="status">
-        {status}
-      </div>}
       {supportsHooks && (
         <div className="capture-methods" role="group" aria-label={t("captureWizard.profile.source")}>
           {(["ocr", "hook", "agent"] as const).map(id => (
@@ -956,43 +981,38 @@ export function ReaderCapturePanel({
               {textSource === "agent" && selectedAgentScript &&
                 <AgentScriptDisplay scriptPath={selectedAgentScript} showPath={false} />}
               {hasTextHook && <label><input type="checkbox" checked={launchTextHook} disabled={!canSave}
-                onChange={event => setLaunchTextHook(event.target.checked)} />{t("captureWizard.profile.launchTextHook")}</label>}
+                onChange={event => setChoices({ ...choices, launchTextHook: event.target.checked })} />{t("captureWizard.profile.launchTextHook")}</label>}
               {supportsHooks && method === "ocr" && (
                 <button type="button" disabled={!canSave} onClick={() => {
-                  setTextSource("ocr");
-                  setTextSourceChanged(true);
-                  setLaunchTextHook(false);
+                  setChoices({ ...choices, textSource: "ocr", textSourceChanged: true, launchTextHook: false });
                 }}>{t("captureWizard.hook.useOcrInstead")}</button>
               )}
             </div>
           )}
-          {method === "ocr" && <>
-            <label htmlFor="capture-wizard-ocr-mode">{t("captureWizard.profile.ocrMode")}</label>
-            <select id="capture-wizard-ocr-mode" disabled={!canSave} value={ocrMode}
+          {method === "ocr" && (
+            <select id="capture-wizard-ocr-mode" aria-label={t("captureWizard.profile.ocrMode")}
+              disabled={!canSave} value={ocrMode}
               onChange={event => {
-                setOcrMode(event.target.value as SceneOcrMode);
-                if (!hasTextHook && event.target.value !== "none") setTextSource("ocr");
+                const nextMode = event.target.value as SceneOcrMode;
+                setChoices({ ...choices, ocrMode: nextMode,
+                  textSource: !hasTextHook && nextMode !== "none" ? "ocr" : textSource });
               }}>
               <option value="none">{t("captureWizard.profile.ocrNone")}</option>
               <option value="manual">{t("captureWizard.profile.ocrManual")}</option>
               <option value="auto">{t("captureWizard.profile.ocrAuto")}</option>
             </select>
-          </>}
-          <details>
-            <summary>{t("captureWizard.panel.more")}</summary>
-            <label><input type="checkbox" checked={launchOverlay} disabled={!canSave}
-              onChange={event => setLaunchOverlay(event.target.checked)} />{t("captureWizard.profile.launchOverlay")}</label>
-            {automatic && <label><input type="checkbox" checked={dontAskAgain}
-              onChange={event => setDontAskAgain(event.target.checked)} />{t("captureWizard.actions.dontAskAgain")}</label>}
-          </details>
+          )}
+          <label><input type="checkbox" checked={launchOverlay} disabled={!canSave}
+            onChange={event => setChoices({ ...choices, launchOverlay: event.target.checked })} />{t("captureWizard.profile.launchOverlay")}</label>
         </section>}
       </div>
-      <footer className="capture-panel-footer">
-        <button type="button" disabled={busy} onClick={() => void closePanel()}>{t("reader.close")}</button>
+      {startupDirty && <footer className="capture-panel-footer">
+        <span role="status">{t("captureWizard.panel.unsaved")}</span>
+        <button type="button" disabled={busy} onClick={discardStartup}>{t("captureWizard.panel.discard")}</button>
         <button type="button" className="ws-primary" disabled={!canSave} onClick={() => void saveProfileChoices()}>
           {t(saving ? "captureWizard.profile.saving" : "captureWizard.panel.save")}
         </button>
-      </footer>
+      </footer>}
       {agentSearchDialog ? (
         <AgentScriptSearchDialog
           candidates={agentSearchDialog.candidates}

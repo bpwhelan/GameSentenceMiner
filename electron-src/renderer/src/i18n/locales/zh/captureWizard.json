@@ -3,9 +3,6 @@
     "agent": "Agent",
     "hook": "文本钩取"
   },
-  "actions": {
-    "dontAskAgain": "添加新游戏时不打开此面板"
-  },
   "preview": {
     "title": "检查游戏画面捕获",
     "gameCapture": "游戏捕获",
@@ -58,8 +55,8 @@
     "sourceNone": "未选择",
     "launchTextHook": "自动启动此文本来源",
     "ocrMode": "游戏启动时的 OCR",
-    "ocrNone": "不自动启动",
-    "ocrManual": "手动 OCR",
+    "ocrNone": "不启动 OCR",
+    "ocrManual": "按需运行 OCR",
     "ocrAuto": "自动 OCR",
     "launchOverlay": "随此游戏启动悬浮窗",
     "saving": "正在保存...",
@@ -96,7 +93,9 @@
     "drawHint": "框选对话以试读一行。启动自动 OCR 后，文本变化时会继续识别。",
     "scan": "扫描一次",
     "hookRunning": "文本钩子正在运行。请先停止，再启动脚本。",
-    "more": "更多选项",
-    "save": "为此游戏保存"
+    "save": "为此游戏保存",
+    "unsaved": "启动设置有未保存的更改",
+    "discard": "放弃更改",
+    "reloaded": "游戏窗口或已保存的设置发生变化。现已显示最新设置。"
   }
 }

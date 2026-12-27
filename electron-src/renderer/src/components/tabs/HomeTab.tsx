@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { useTranslation } from "../../i18n";
-import { ReaderCapturePanel } from "../ReaderCapturePanel";
+import { ReaderCapturePanel, type ReaderCaptureDraft } from "../ReaderCapturePanel";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
@@ -609,7 +609,16 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   const [overrideSceneName, setOverrideSceneName] = useState("");
   const [captureCardEnabled, setCaptureCardEnabled] = useState(false);
   const [captureWizardOpen, setCaptureWizardOpen] = useState(false);
-  const [automaticCaptureSetup, setAutomaticCaptureSetup] = useState(false);
+  const [captureDrafts, setCaptureDrafts] = useState(() => new Map<string, ReaderCaptureDraft>());
+  const rememberCaptureDraft = useCallback((id: string, draft: ReaderCaptureDraft | null) => {
+    setCaptureDrafts(previous => {
+      if (!draft && !previous.has(id)) return previous;
+      const next = new Map(previous);
+      if (draft) next.set(id, draft);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const captureTriggerRef = useRef<HTMLButtonElement>(null);
   const [captureWizardScene, setCaptureWizardScene] = useState<ObsScene | null>(null);
 
@@ -1022,8 +1031,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
 
   const handleRemoveScene = useCallback(async (scene: ObsScene) => {
     await invokeIpc("obs.removeScene", scene.id);
+    rememberCaptureDraft(scene.id, null);
     await refreshAll();
-  }, [refreshAll]);
+  }, [refreshAll, rememberCaptureDraft]);
 
   const handleRenameConfirm = useCallback(
     async (newName: string) => {
@@ -1061,7 +1071,6 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
     setReadingFocus(false);
     setGameOptionsOpen(false);
     setLibraryOpen(false);
-    setAutomaticCaptureSetup(false);
     setCaptureWizardScene(selectedScene);
     setCaptureWizardOpen(true);
   }, [isHelperScene, selectedScene]);
@@ -1134,7 +1143,6 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
       setSelectedWindowValue("");
       setOverrideSceneName("");
       setNewCaptureOpen(false);
-      setAutomaticCaptureSetup(true);
 
       try {
         const [settings, activeScene] = await Promise.all([
@@ -1569,6 +1577,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
                 <span className={`home-activity-dot home-activity-dot--${activity.snapshot.tracks.intake.tone}`} aria-hidden="true" />
                 <span>{t(activity.snapshot.tracks.intake.tone === "neutral" && !captureWizardOpen
                   ? "home.obs.runCaptureWizard" : "home.workspace.capture")}</span>
+                {!captureWizardOpen && captureDrafts.has(selectedScene.id) &&
+                  <span className="reader-capture-unsaved" aria-label={t("captureWizard.panel.unsaved")} role="img" />}
               </button>
             </header>
           )}
@@ -1778,7 +1788,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
         {active && captureWizardOpen && !readingFocus && !isHelperScene && selectedScene &&
           (!captureWizardScene || selectedScene.id === captureWizardScene.id) && (
           <ReaderCapturePanel key={`${selectedScene.id}:${windowRevision}`} initialScene={captureWizardScene ?? selectedScene}
-            automatic={automaticCaptureSetup} nativeCapture={nativePreference} onChangeWindow={openWindowEdit}
+            draft={captureDrafts.get(selectedScene.id)} onDraftChange={rememberCaptureDraft}
+            nativeCapture={nativePreference} onChangeWindow={openWindowEdit}
             status={resolveActivityText(activity.snapshot.tracks.intake.status, t)}
             warning={["warning", "error"].includes(activity.snapshot.tracks.intake.tone)}
             onNavigateTab={onNavigateTab} onClose={handleCaptureWizardClose} />

@@ -3,9 +3,6 @@
     "agent": "Agent",
     "hook": "テキストフック"
   },
-  "actions": {
-    "dontAskAgain": "新しいゲームでこのパネルを開かない"
-  },
   "preview": {
     "title": "ゲームのキャプチャを確認",
     "gameCapture": "Game Capture",
@@ -58,9 +55,9 @@
     "sourceNone": "未選択",
     "launchTextHook": "このテキストソースを自動起動",
     "ocrMode": "ゲーム起動時の OCR",
-    "ocrNone": "自動起動しない",
-    "ocrManual": "手動OCR",
-    "ocrAuto": "自動OCR",
+    "ocrNone": "OCR はオフのまま",
+    "ocrManual": "必要なときに OCR を実行",
+    "ocrAuto": "自動 OCR",
     "launchOverlay": "このゲームに合わせてオーバーレイを開く・閉じる",
     "saving": "保存中...",
     "saveFailed": "設定の保存に失敗しました。"
@@ -96,7 +93,9 @@
     "drawHint": "会話部分を囲んで1行テストします。自動 OCR を開始すると、テキストの変化に合わせて読み取ります。",
     "scan": "1回スキャン",
     "hookRunning": "テキストフックを停止してからスクリプトを開始してください。",
-    "more": "その他のオプション",
-    "save": "このゲームに保存"
+    "save": "このゲームに保存",
+    "unsaved": "起動設定に未保存の変更があります",
+    "discard": "変更を破棄",
+    "reloaded": "ゲームウィンドウまたは保存済みの設定が変わったため、最新の設定を表示しています。"
   }
 }

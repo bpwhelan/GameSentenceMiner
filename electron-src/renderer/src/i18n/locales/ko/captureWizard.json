@@ -3,9 +3,6 @@
     "agent": "Agent",
     "hook": "텍스트 후킹"
   },
-  "actions": {
-    "dontAskAgain": "새 게임 추가 시 이 패널 열지 않기"
-  },
   "preview": {
     "title": "게임 캡처 확인",
     "gameCapture": "게임 캡처",
@@ -58,8 +55,8 @@
     "sourceNone": "선택 안 됨",
     "launchTextHook": "이 텍스트 소스 자동 시작",
     "ocrMode": "게임 시작 시 OCR",
-    "ocrNone": "자동으로 시작하지 않음",
-    "ocrManual": "수동 OCR",
+    "ocrNone": "OCR 시작 안 함",
+    "ocrManual": "필요할 때만 OCR 실행",
     "ocrAuto": "자동 OCR",
     "launchOverlay": "이 게임과 함께 오버레이 시작",
     "saving": "저장 중...",
@@ -96,7 +93,9 @@
     "drawHint": "대사를 둘러싸는 영역을 그려 한 줄을 확인하세요. 자동 OCR을 시작하면 대사가 바뀔 때마다 읽습니다.",
     "scan": "한 번 스캔",
     "hookRunning": "텍스트 후킹을 중지한 후 스크립트를 시작하세요.",
-    "more": "추가 옵션",
-    "save": "이 게임에 저장"
+    "save": "이 게임에 저장",
+    "unsaved": "저장하지 않은 시작 설정",
+    "discard": "변경 취소",
+    "reloaded": "게임 창이나 저장된 설정이 변경되어 최신 설정을 표시합니다."
   }
 }
