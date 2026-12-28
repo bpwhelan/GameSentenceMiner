@@ -64,6 +64,50 @@ impl Session {
         serde_json::json!({"ids":indices.iter().map(|&i|&self.reader.row(i).id).collect::<Vec<_>>(),"lines":lines})
     }
 
+    pub(super) fn clip_window_for(&self, ids: &[&str]) -> Option<gsm_mining::clips::ClipWindow> {
+        if ids.is_empty() {
+            return None;
+        }
+        let mut selected_indices = Vec::with_capacity(ids.len());
+        for id in ids {
+            let idx = self.reader.get(id)?;
+            if !selected_indices.contains(&idx) {
+                selected_indices.push(idx);
+            }
+        }
+        selected_indices.sort_unstable();
+        let first = *selected_indices.first()?;
+        let last = *selected_indices.last()?;
+        let scene = self.reader.row(first).scene.to_string();
+        let same_scene =
+            |idx: usize| scene.is_empty() || self.reader.row(idx).scene.as_ref() == scene;
+        let (prev, _) = self.reader.adjacent(first);
+        let prev = prev.filter(|&p| same_scene(p));
+        let earlier = prev
+            .and_then(|p| self.reader.adjacent(p).0)
+            .filter(|&e| same_scene(e));
+        let (_, next) = self.reader.adjacent(last);
+        let next = next.filter(|&n| same_scene(n));
+        let later = next
+            .and_then(|n| self.reader.adjacent(n).1)
+            .filter(|&l| same_scene(l));
+        let lines = |pair: [Option<usize>; 2]| {
+            pair.into_iter()
+                .flatten()
+                .map(|index| self.game_line(index))
+                .collect()
+        };
+        let selected = selected_indices
+            .into_iter()
+            .map(|index| self.game_line(index))
+            .collect();
+        Some(gsm_mining::clips::ClipWindow {
+            selected,
+            before: lines([earlier, prev]),
+            after: lines([next, later]),
+        })
+    }
+
     pub(super) fn game_line(&self, i: usize) -> GameLine {
         let r = self.reader.row(i);
         let (prev, next) = self.reader.adjacent(i);
@@ -180,31 +224,24 @@ impl Intake {
     pub fn clip_window(
         &self,
         app: &AppHandle,
-        id: &str,
+        ids: &[&str],
         freeze: bool,
     ) -> Option<gsm_mining::clips::ClipWindow> {
+        if ids.is_empty() {
+            return None;
+        }
         let mut s = self.state.lock().unwrap();
         if freeze {
             let mut events = Vec::new();
-            if s.stream.freeze(id, self.now(), &mut events) {
+            let now = self.now();
+            for id in ids {
+                s.stream.freeze(id, now, &mut events);
+            }
+            if !events.is_empty() {
                 s.publish(app, events, None);
             }
         }
-        let i = s.reader.get(id)?;
-        let (prev, next) = s.reader.adjacent(i);
-        let earlier = prev.and_then(|p| s.reader.adjacent(p).0);
-        let later = next.and_then(|n| s.reader.adjacent(n).1);
-        let lines = |pair: [Option<usize>; 2]| {
-            pair.into_iter()
-                .flatten()
-                .map(|index| s.game_line(index))
-                .collect()
-        };
-        Some(gsm_mining::clips::ClipWindow {
-            selected: s.game_line(i),
-            before: lines([earlier, prev]),
-            after: lines([next, later]),
-        })
+        s.clip_window_for(ids)
     }
     pub fn mining_context(&self) -> MiningContext {
         let mut s = self.state.lock().unwrap();
@@ -359,6 +396,52 @@ mod tests {
             s.reader.observe(e);
         }
         ack["line_id"].as_str().unwrap().into()
+    }
+
+    fn append_scene(s: &mut Session, scene: &str, text: &str, ts: i64) -> String {
+        let mut events = vec![];
+        let policy = Policy {
+            scene: scene.into(),
+            ..Policy::default()
+        };
+        let ack = s.stream.ingest(
+            &json!({"text":text,"source":"manual"}),
+            &policy,
+            Clock {
+                wall: chrono::Utc.timestamp_opt(ts, 0).unwrap(),
+                ns: ts * 1_000_000_000,
+            },
+            &mut events,
+        );
+        for e in &events {
+            s.reader.observe(e);
+        }
+        ack["line_id"].as_str().unwrap().into()
+    }
+
+    #[test]
+    fn clip_window_orders_multi_line_selection_and_filters_other_scenes() {
+        let intake = Intake::default();
+        let mut s = intake.state.lock().unwrap();
+        let _other_before = append_scene(&mut s, "GameA", "別ゲーム前", 10);
+        let prev = append_scene(&mut s, "GameB", "前の台詞", 20);
+        let first = append_scene(&mut s, "GameB", "選択一", 25);
+        let second = append_scene(&mut s, "GameB", "選択二", 28);
+        let next = append_scene(&mut s, "GameB", "次の台詞", 32);
+        let _other_after = append_scene(&mut s, "GameC", "別ゲーム後", 35);
+
+        let window = s
+            .clip_window_for(&[second.as_str(), first.as_str(), second.as_str()])
+            .unwrap();
+        assert_eq!(window.selected_ids(), vec![first.as_str(), second.as_str()]);
+        assert_eq!(
+            window.before.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec![prev.as_str()]
+        );
+        assert_eq!(
+            window.after.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+            vec![next.as_str()]
+        );
     }
 
     #[test]

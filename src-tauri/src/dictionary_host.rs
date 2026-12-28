@@ -236,15 +236,24 @@ pub fn overlay_resources_root(app: &AppHandle) -> PathBuf {
     app_root.join("resources").join("GSM_Overlay")
 }
 
-pub fn reader_selection(overlay_data: &Path) -> &'static str {
-    let path = overlay_data.join("settings.json");
-    let Ok(raw) = fs::read_to_string(path) else {
-        return "yomitan";
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
-        return "yomitan";
-    };
-    match parsed["dictionaryReaderSelection"].as_str() {
+pub fn reader_selection(app: &AppHandle, overlay_data: &Path) -> &'static str {
+    let host = app.try_state::<crate::overlay_host::OverlayHost>();
+    reader_selection_for(overlay_data, host.as_deref())
+}
+
+pub(crate) fn reader_selection_for(
+    overlay_data: &Path,
+    host: Option<&crate::overlay_host::OverlayHost>,
+) -> &'static str {
+    // The overlay saves settings asynchronously. A switch or an immediate status
+    // request must see the selection that triggered it even before the write lands.
+    let reader = host
+        .and_then(|host| host.loaded_reader(overlay_data))
+        .or_else(|| {
+            let saved = gsm_settings::read_object(&overlay_data.join("settings.json")).ok()?;
+            saved["dictionaryReaderSelection"].as_str().map(str::to_owned)
+        });
+    match reader.as_deref() {
         Some("hachidori") => "hachidori",
         Some("owotan") => "owotan",
         _ => "yomitan",
@@ -4087,7 +4096,7 @@ impl DictionaryManager {
         app: &AppHandle,
     ) -> Result<(String, LoadedExtension), String> {
         let overlay_data = overlay_data_path(app);
-        let reader = reader_selection(&overlay_data).to_string();
+        let reader = reader_selection(app, &overlay_data).to_string();
         let resource_root = overlay_resources_root(app);
         let native_win = use_windows_native_extensions();
         let source = resolve_extension_source(&overlay_data, &resource_root, &reader, native_win)?;

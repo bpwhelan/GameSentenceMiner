@@ -411,7 +411,7 @@ async fn run_job(
                 res = save_mining_replay_window(app, config.paths.remove_video, targeted) => res,
             };
             match replay_result {
-                Ok(path) => (path, requested_at, config.paths.remove_video),
+                Ok(saved) => (saved.path, saved.end_epoch, config.paths.remove_video),
                 Err(error) => {
                     crate::desktop_log::warn(app, "migaku", &error);
                     service.migaku.finish(job_id, JobState::Failed, error);

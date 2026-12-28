@@ -12,8 +12,6 @@ use std::{
 #[cfg(target_os = "windows")]
 use std::sync::Arc;
 #[cfg(target_os = "windows")]
-use tokio::sync::Notify;
-#[cfg(target_os = "windows")]
 use tracing::info;
 use tracing::warn;
 
@@ -102,7 +100,6 @@ pub(super) fn input_thread(
     states: SharedStates,
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
-    axis_changed: Arc<Notify>,
     settings_path: Option<PathBuf>,
     stop: Arc<GamepadStop>,
 ) {
@@ -113,19 +110,9 @@ pub(super) fn input_thread(
     // to actually stop listening and avoid accumulating background pollers.
     match backend {
         WindowsBackend::Disabled => {}
-        WindowsBackend::XInput => {
-            gilrs_input_thread(broadcaster, states, blacklist, cfg, Some(axis_changed), stop)
-        }
+        WindowsBackend::XInput => gilrs_input_thread(broadcaster, states, blacklist, cfg, stop),
         WindowsBackend::Sdl { xinput } => {
-            sdl_gamepad::input_thread(
-                broadcaster,
-                states,
-                blacklist,
-                cfg,
-                xinput,
-                Some(axis_changed),
-                stop,
-            )
+            sdl_gamepad::input_thread(broadcaster, states, blacklist, cfg, xinput, stop)
         }
     }
 }

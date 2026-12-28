@@ -12,24 +12,30 @@ pub mod obs;
 pub use linux::Capture;
 /// One-shot thumbnails use the same session registry as long-lived consumers.
 pub fn window_image(window: &xcap::Window, state: &mut Capture) -> Result<RgbaImage, String> {
+    window_image_shared(window, state).map(|image| Arc::unwrap_or_clone(image).into_rgba8())
+}
+pub fn window_image_shared(
+    window: &xcap::Window,
+    state: &mut Capture,
+) -> Result<Arc<DynamicImage>, String> {
     #[cfg(windows)]
     {
-        capture_window(
-            &serde_json::json!({"target_id":window.id().map_err(|e|e.to_string())?}),
-            state,
-        )
+        let id = window.id().map_err(|e| e.to_string())?;
+        state.window(id.into()).map(|(image, _)| image)
     }
     #[cfg(target_os = "linux")]
     {
         let id = window.id().map_err(|e| e.to_string())?;
         state
             .window(id.into(), window.pid().ok().map(u64::from))
-            .map(|(image, _)| image)
+            .map(|(image, _)| Arc::new(image.into()))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = state;
-        window.capture_image().map_err(|e| e.to_string())
+        Ok(Arc::new(
+            window.capture_image().map_err(|e| e.to_string())?.into(),
+        ))
     }
 }
 pub fn monitor_image(monitor: &xcap::Monitor, state: &mut Capture) -> Result<RgbaImage, String> {
@@ -41,7 +47,9 @@ pub fn monitor_image(monitor: &xcap::Monitor, state: &mut Capture) -> Result<Rgb
             monitor.width().map_err(|e| e.to_string())? as f64,
             monitor.height().map_err(|e| e.to_string())? as f64,
         ];
-        state.monitor(bounds).map(Arc::unwrap_or_clone)
+        state
+            .monitor(bounds)
+            .map(|image| Arc::unwrap_or_clone(image).into_rgba8())
     }
     #[cfg(not(windows))]
     {
@@ -108,16 +116,30 @@ pub fn desktop_snapshot() -> Result<DesktopSnapshot, String> {
     Ok(DesktopSnapshot { left, top, image })
 }
 
+use fast_image_resize::Resizer;
 use image::{DynamicImage, RgbaImage};
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::sync::Arc;
 
-pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
-    use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
-    use std::cell::RefCell;
+thread_local! {
+    static OCR_RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
+}
 
-    thread_local! {
-        static RESIZER: RefCell<Resizer> = RefCell::new(Resizer::new());
-    }
+/// OCR workers outlive their capture sessions. Return the full-size scratch
+/// plane on the worker thread when it releases its other capture resources.
+pub fn release_ocr_resize_buffers() {
+    OCR_RESIZER.with_borrow_mut(Resizer::reset_internal_buffers);
+}
+
+pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
+    scale_ocr_input(Cow::Owned(image), scale).into_owned()
+}
+
+/// The full-resolution image may still be needed for the second pass.
+/// Resize straight from its pixels and preserve ownership for a no-op resize.
+pub fn scale_ocr_input(image: Cow<'_, DynamicImage>, scale: f64) -> Cow<'_, DynamicImage> {
+    use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions};
 
     if scale >= 1. || image.as_bytes().is_empty() {
         return image;
@@ -129,11 +151,16 @@ pub fn scale_for_ocr(image: DynamicImage, scale: f64) -> DynamicImage {
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
         .use_alpha(false);
-    let resized = RESIZER.with(|resizer| resizer.borrow_mut().resize(&image, &mut scaled, &options));
+    let resized = OCR_RESIZER
+        .with_borrow_mut(|resizer| resizer.resize(image.as_ref(), &mut scaled, &options));
     if resized.is_err() {
-        return image.resize_exact(width, height, image::imageops::FilterType::Triangle);
+        return Cow::Owned(image.resize_exact(
+            width,
+            height,
+            image::imageops::FilterType::Triangle,
+        ));
     }
-    scaled
+    Cow::Owned(scaled)
 }
 
 use serde_json::Value;
@@ -241,10 +268,10 @@ pub fn capture(
     state: &mut Capture,
 ) -> Result<(RgbaImage, [f64; 4], [f64; 4]), String> {
     capture_shared(config, background, state)
-        .map(|(image, monitor, bounds)| (Arc::unwrap_or_clone(image), monitor, bounds))
+        .map(|(image, monitor, bounds)| (Arc::unwrap_or_clone(image).into_rgba8(), monitor, bounds))
 }
 
-pub type SharedCapture = (Arc<RgbaImage>, [f64; 4], [f64; 4]);
+pub type SharedCapture = (Arc<DynamicImage>, [f64; 4], [f64; 4]);
 
 /// Borrow cached capture pixels for read-only conversion before scaling or masking.
 pub fn capture_shared(
@@ -259,7 +286,7 @@ pub fn capture_shared(
         if let Some(id) = config["target_id"].as_u64() {
             let bounds = monitor_projection(config)?;
             let (image, capture) = state.window(id, config["target_pid"].as_u64())?;
-            return Ok((Arc::new(image), bounds, capture));
+            return Ok((Arc::new(image.into()), bounds, capture));
         }
     }
     #[cfg(windows)]
@@ -280,7 +307,7 @@ pub fn capture_shared(
         #[cfg(windows)]
         let image = state.monitor(bounds)?;
         #[cfg(not(windows))]
-        let image = Arc::new(monitor.capture_image().map_err(|e| e.to_string())?);
+        let image = Arc::new(monitor.capture_image().map_err(|e| e.to_string())?.into());
         (image, bounds)
     } else {
         let id = config["target_id"]
@@ -307,7 +334,10 @@ pub fn capture_shared(
                 window.width().map_err(err)? as f64,
                 window.height().map_err(err)? as f64,
             ];
-            (Arc::new(window.capture_image().map_err(err)?), capture)
+            (
+                Arc::new(window.capture_image().map_err(err)?.into()),
+                capture,
+            )
         }
     };
     Ok((image, bounds, capture))
@@ -321,7 +351,9 @@ pub fn capture_window(config: &Value, state: &mut Capture) -> Result<image::Rgba
         .as_u64()
         .filter(|id| *id != 0)
         .ok_or("No game capture target")?;
-    state.window(id).map(|(image, _)| (*image).clone())
+    state
+        .window(id)
+        .map(|(image, _)| Arc::unwrap_or_clone(image).into_rgba8())
 }
 
 #[cfg(target_os = "linux")]
@@ -342,6 +374,34 @@ pub fn capture_window(config: &Value, state: &mut Capture) -> Result<image::Rgba
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_ocr_worker_releases_resize_buffers_and_can_resume() {
+        let frame = DynamicImage::new_rgba8(320, 180);
+        let resize = || scale_ocr_input(Cow::Borrowed(&frame), 0.75);
+        let first = resize();
+        assert!(OCR_RESIZER.with_borrow(Resizer::size_of_internal_buffers) > 0);
+        release_ocr_resize_buffers();
+        assert_eq!(
+            OCR_RESIZER.with_borrow(Resizer::size_of_internal_buffers),
+            0
+        );
+        assert_eq!(resize(), first);
+    }
+
+    #[test]
+    fn two_pass_resize_borrows_the_original_and_keeps_the_same_pixels() {
+        let frame: DynamicImage = RgbaImage::from_fn(113, 87, |x, y| {
+            image::Rgba([x as u8, y as u8, (x * y) as u8, (x ^ y) as u8])
+        })
+        .into();
+        for image in [&frame, &DynamicImage::from(frame.to_luma8())] {
+            let unchanged = scale_ocr_input(Cow::Borrowed(image), 1.);
+            assert!(std::ptr::eq(unchanged.as_ref(), image));
+            let smaller = scale_ocr_input(Cow::Borrowed(image), 0.75);
+            assert_eq!(smaller.as_ref(), &scale_for_ocr(image.clone(), 0.75));
+        }
+    }
 
     #[test]
     fn grayscale_ocr_resize_keeps_one_channel_and_matches_triangle_filter() {

@@ -151,6 +151,7 @@ pub fn is_non_profile_setting_key(key: &str) -> bool {
             | "use_overlay_area_config"
             | "monitor_to_capture"
             | "monitor_to_capture_id"
+            | "monitor_to_capture_bounds"
             | "periodic"
             | "periodic_interval"
             | "periodic_ratio"
@@ -1729,5 +1730,12 @@ mod tests {
             normalize_user_settings(&mut map, 7275);
             assert_eq!(map["engine_v2"], expected, "input={input}");
         }
+    }
+
+    #[test]
+    fn monitor_capture_bounds_is_not_profile_scoped() {
+        assert!(is_non_profile_setting_key("monitor_to_capture"));
+        assert!(is_non_profile_setting_key("monitor_to_capture_id"));
+        assert!(is_non_profile_setting_key("monitor_to_capture_bounds"));
     }
 }

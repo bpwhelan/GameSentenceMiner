@@ -13,7 +13,7 @@ pub(crate) fn request(app: &AppHandle, path: &str, body: &Value) -> (StatusCode,
     };
     let root = get_clips_root(&config);
     if path == "/save-clip" {
-        return super::clip_capture::queue(app, root.as_deref(), body, config.paths.remove_video);
+        return super::clip_capture::queue(app, root.as_deref(), body, &config);
     }
     if path == "/api/clips" {
         return (StatusCode::OK, catalog(root.as_deref()));

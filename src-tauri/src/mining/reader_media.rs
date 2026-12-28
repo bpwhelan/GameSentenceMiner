@@ -36,6 +36,7 @@ impl Default for Exports {
 
 struct ObsReplay {
     path: PathBuf,
+    end_epoch: f64,
     stamp: (SystemTime, u64),
     remove_after_use: AtomicBool,
 }
@@ -61,7 +62,8 @@ impl Exports {
                 return Ok(replay.clone());
             }
         }
-        let path = save_stable_replay(app).await?;
+        let saved = save_stable_replay(app).await?;
+        let path = saved.path;
         let stamp = stamp(&path).ok_or("OBS replay disappeared")?;
         if let Some((key, replay)) = last.as_mut() {
             if replay.path == path && replay.stamp == stamp {
@@ -71,6 +73,7 @@ impl Exports {
         }
         let replay = Arc::new(ObsReplay {
             path,
+            end_epoch: saved.end_epoch,
             stamp,
             remove_after_use: false.into(),
         });
@@ -102,12 +105,19 @@ pub(crate) fn select_many(
 ) -> Vec<Selection> {
     let live = app.state::<Intake>().media_lines(app, ids);
     let cutoff = now_epoch() - config.obs.replay_buffer_duration_seconds as f64;
+    let replay_active = service.is_obs_replay_active(app);
+    let current_scene = app.state::<crate::obs::Obs>().current_scene_name();
     let missing = ids
         .iter()
         .zip(&live)
         .filter(|(_, row)| {
-            row.as_ref()
-                .is_none_or(|(line, _)| line.time_epoch < cutoff)
+            row.as_ref().is_none_or(|(line, _)| {
+                line.time_epoch < cutoff
+                    || !replay_active
+                    || (!current_scene.is_empty()
+                        && !line.scene.is_empty()
+                        && line.scene != current_scene)
+            })
         })
         .map(|(&id, _)| id)
         .collect::<std::collections::HashSet<_>>();
@@ -296,7 +306,7 @@ impl Selection {
             .await?;
         Ok(Input {
             path: obs.path.clone(),
-            end: None,
+            end: Some(obs.end_epoch),
             obs: Some(obs),
         })
     }
@@ -317,9 +327,9 @@ impl Input {
         }
         let ids = lines.iter().map(|s| s.line.id.clone()).collect::<Vec<_>>();
         let obs = service.exports.replay(app, &ids).await?;
-        Ok(Self {
+        Ok(Input {
             path: obs.path.clone(),
-            end: None,
+            end: Some(obs.end_epoch),
             obs: Some(obs),
         })
     }

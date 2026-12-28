@@ -610,6 +610,7 @@
     "statusNextStep": "次のガイドステップ",
     "saveBeforeChoosing": "選択前にセーブ: {saves}",
     "noteSaveNotice": "都合のよいタイミングでセーブしてください（次の選択肢でのセーブが最適です）。",
+    "backTo": "{route} へ戻る",
     "continueTo": "{route} へ進む",
     "continueToWithHotkey": "{route} へ進む · {hotkey}",
     "noteLastRoute": "このガイドの最後のルートに到達しました。",
@@ -1306,6 +1307,8 @@
     },
     "saveBeforeChoosing": "選択前にセーブ: {saves}",
     "buttons": {
+      "backToRoute": "{route} へ戻る",
+      "backUndo": "戻る / 元に戻す",
       "continueToRoute": "{route} へ進む",
       "nextDone": "次へ / 完了",
       "updateFromSource": "ソースからガイドを更新",

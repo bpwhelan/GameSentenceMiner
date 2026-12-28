@@ -60,6 +60,12 @@ pub(super) fn change(pixels: &[u8], w: u32, h: u32, previous: Option<Crop>) -> O
     let Some(previous) = previous else {
         return candidate;
     };
+    // Only monitor crops that match paired black margins; manual asymmetric
+    // trims (such as removing a window title bar or HUD) must not trigger
+    // restore-full-frame or black-bar replacement prompts.
+    if !is_paired_crop(previous) {
+        return None;
+    }
     let current = crop_rect(Some(previous), w, h).ok()?;
     let next = match candidate {
         Some(crop) => crop,
@@ -110,6 +116,39 @@ fn removed_edges_are_visible(pixels: &[u8], w: usize, h: usize, crop: [u32; 4]) 
         .all(|(margin, lit)| margin == 0 || lit >= 8)
 }
 
+fn is_paired_margin(near: usize, far: usize, extent: usize) -> bool {
+    near.min(far) >= (extent / 100).max(3)
+        && near.abs_diff(far) <= (extent / 500).max(2)
+        && extent - near - far >= (extent / 7).max(8)
+}
+
+fn is_paired_crop(crop: Crop) -> bool {
+    let (w, h) = (crop.reference_width as usize, crop.reference_height as usize);
+    let left = crop.x as usize;
+    let top = crop.y as usize;
+    let Some(right) = w.checked_sub(left + crop.width as usize) else {
+        return false;
+    };
+    let Some(bottom) = h.checked_sub(top + crop.height as usize) else {
+        return false;
+    };
+    let sides = if left == 0 && right == 0 {
+        false
+    } else if is_paired_margin(left, right, w) {
+        true
+    } else {
+        return false;
+    };
+    let ends = if top == 0 && bottom == 0 {
+        false
+    } else if is_paired_margin(top, bottom, h) {
+        true
+    } else {
+        return false;
+    };
+    sides || ends
+}
+
 /// Suggest paired black margins in a full-resolution RGBA source frame.
 /// A single scene can resemble letterboxing, so applying the result requires a user action.
 pub(super) fn suggest(pixels: &[u8], width: u32, height: u32) -> Option<Crop> {
@@ -138,16 +177,11 @@ pub(super) fn suggest(pixels: &[u8], width: u32, height: u32) -> Option<Crop> {
     let bright = |x: usize, y: usize| pixels[(y * w + x) * 4..][..3].iter().any(|&v| v > 32);
     // Require a substantial, nearly symmetric pair and a visible transition on
     // both sides. Text, a fade, or a single bright speck is weak evidence.
-    let paired = |near: usize, far: usize, extent: usize| {
-        near.min(far) >= (extent / 100).max(3)
-            && near.abs_diff(far) <= (extent / 500).max(2)
-            && extent - near - far >= (extent / 7).max(8)
-    };
-    let sides = paired(left, w - 1 - right, w)
+    let sides = is_paired_margin(left, w - 1 - right, w)
         && [left, right]
             .into_iter()
             .all(|x| (top..=bottom).filter(|&y| bright(x, y)).count() * 3 > bottom - top);
-    let ends = paired(top, h - 1 - bottom, h)
+    let ends = is_paired_margin(top, h - 1 - bottom, h)
         && [top, bottom]
             .into_iter()
             .all(|y| (left..=right).filter(|&x| bright(x, y)).count() * 3 > right - left);
@@ -292,6 +326,53 @@ mod tests {
         sparse[0] = 255;
         sparse[(160 * 90 - 1) * 4] = 255;
         assert_eq!(change(&sparse, 160, 90, Some(saved)), None);
+    }
+
+    #[test]
+    fn ignores_manual_asymmetric_crops_like_window_title_bars() {
+        let full = image([0, 0, 160, 90], 90);
+        let pillarboxed = image([20, 0, 120, 90], 90);
+        for custom in [
+            // Top-only title bar trim
+            Crop {
+                x: 0,
+                y: 12,
+                width: 160,
+                height: 78,
+                reference_width: 160,
+                reference_height: 90,
+            },
+            // Left-only sidebar trim
+            Crop {
+                x: 20,
+                y: 0,
+                width: 140,
+                height: 90,
+                reference_width: 160,
+                reference_height: 90,
+            },
+            // Asymmetric horizontal margins
+            Crop {
+                x: 10,
+                y: 0,
+                width: 120,
+                height: 90,
+                reference_width: 160,
+                reference_height: 90,
+            },
+            // Symmetric side crop combined with a top title bar trim
+            Crop {
+                x: 20,
+                y: 12,
+                width: 120,
+                height: 78,
+                reference_width: 160,
+                reference_height: 90,
+            },
+        ] {
+            assert_eq!(change(&full, 160, 90, Some(custom)), None);
+            assert_eq!(change(&pillarboxed, 160, 90, Some(custom)), None);
+        }
     }
 
     #[test]

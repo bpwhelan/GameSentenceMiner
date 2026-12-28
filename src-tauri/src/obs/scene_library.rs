@@ -148,9 +148,21 @@ impl Collection {
         Ok(())
     }
 
-    pub fn set_native_crop(&mut self, id: &str, crop: Value) -> Result<(), String> {
+    pub fn set_native_crop(
+        &mut self,
+        id: &str,
+        crop: Value,
+        auto_black_bars: bool,
+    ) -> Result<(), String> {
         let index = self.index(id)?;
-        self.data["sources"][index]["private_settings"]["gsm_native_crop"] = crop;
+        let auto = auto_black_bars && !crop.is_null();
+        let settings = &mut self.data["sources"][index]["private_settings"];
+        settings["gsm_native_crop"] = crop;
+        if auto {
+            settings["gsm_native_crop_auto"] = json!(true);
+        } else if let Some(map) = settings.as_object_mut() {
+            map.remove("gsm_native_crop_auto");
+        }
         Ok(())
     }
 

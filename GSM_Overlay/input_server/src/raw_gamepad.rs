@@ -39,7 +39,7 @@ pub(super) fn axis_events(
     let mut events = Vec::new();
     let value = normalize_stick(value, cfg.deadzone);
     let name = format!("raw_{code}");
-    state.axes.insert(name.clone(), value);
+    state.set_axis(&name, value);
     if should_send_axis(state, &name, value, cfg, now) {
         events.push(
             json!({"type": "axis", "device": state.device_name, "axis": name, "value": value})
@@ -108,6 +108,22 @@ mod tests {
         assert!(button_event(&mut state, 257, false).is_some());
         assert!(!state.buttons[&803]);
         assert!(button_event(&mut state, 257, false).is_none());
+    }
+
+    #[test]
+    fn motion_opt_out_preserves_raw_direction_buttons_and_snapshots() {
+        let mut state = GamepadState::new("Pad".into());
+        let cfg = Config::default();
+        let now = Instant::now();
+        let events = axis_events(&mut state, 1, 1.0, &cfg, now);
+        assert_eq!(events.len(), 1);
+        assert_eq!(buttons(events), [(button_id(1) + 2, true)]);
+        assert_eq!(state.axes["raw_1"], 1.0);
+        assert!(state.last_axis_sent.is_empty());
+        let _listener = cfg.axes.listen();
+        let events = axis_events(&mut state, 1, 0.0, &cfg, now);
+        assert_eq!(events.len(), 2);
+        assert_eq!(buttons(events), [(button_id(1) + 2, false)]);
     }
 
     #[test]

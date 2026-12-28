@@ -153,7 +153,7 @@ function renderState(state) {
     el('status').textContent = _t('vnGuideHud.title', null, 'VN Guide');
     // Clear all previous content, including hidden controls, so no future
     // instruction or route information is exposed by the confirmation.
-    for (const id of ['progress', 'route', 'save-reminder', 'note', 'shortcut', 'next']) el(id).textContent = '';
+    for (const id of ['progress', 'route', 'save-reminder', 'note', 'shortcut', 'back', 'next']) el(id).textContent = '';
     el('save-reminder').hidden = true;
     el('instruction').textContent = _t('vnGuideHud.choiceLogged', { choice: state.loggedChoice }, 'Choice {choice} logged');
     const i18n = typeof window !== "undefined" ? window.GSMOverlayI18n : globalThis.GSMOverlayI18n;
@@ -162,8 +162,12 @@ function renderState(state) {
     el('hide').title = card.dataset.displayStyle === 'card'
       ? _t('vnGuideHud.hideConfirmationTitle', null, 'Hide confirmation')
       : '';
+    el('back').disabled = true;
+    el('back').title = '';
+    el('back').dataset.routeAction = 'false';
     el('next').disabled = true;
     el('next').title = '';
+    el('next').dataset.routeAction = 'false';
     return;
   }
   el('instruction').lang = 'ja';
@@ -223,13 +227,21 @@ function renderState(state) {
       : _t('vnGuideHud.hideCardTitle', null, 'Hide this card; automatic mode shows it again at the next choice'))
     : '';
   el('shortcut').textContent = state.nextHotkey;
-  el('back').disabled = state.loading || (startIndex === 0 && state.recoveredFrom == null);
+  const canGoPreviousRoute = startIndex === 0 && state.recoveredFrom == null && Boolean(state.previousRoute);
+  const canGoNextRoute = Boolean(state.complete && state.nextRoute);
+  el('back').disabled = state.loading || (startIndex === 0 && state.recoveredFrom == null && !state.previousRoute);
+  el('back').textContent = canGoPreviousRoute
+    ? _t('vnGuideHud.backTo', { route: state.previousRoute.title }, 'Back to {route}')
+    : _t('vnGuideHud.back', null, 'Back');
+  el('back').dataset.routeAction = String(canGoPreviousRoute);
+  el('back').title = card.dataset.displayStyle === 'card' && canGoPreviousRoute ? el('back').textContent : '';
   el('next').disabled = state.loading || (state.complete && !state.nextRoute) || state.saveNotice;
-  el('next').textContent = state.complete && state.nextRoute
+  el('next').textContent = canGoNextRoute
     ? _t('vnGuideHud.continueTo', { route: state.nextRoute.title }, 'Continue to {route}')
     : state.kind === 'save' || state.kind === 'load'
       ? _t('vnGuideHud.done', null, 'Done')
       : _t('vnGuideHud.next', null, 'Next');
+  el('next').dataset.routeAction = String(canGoNextRoute);
   el('next').title = card.dataset.displayStyle === 'card' ? el('next').textContent : '';
   if (hoverExpanded) {
     syncLockedHoverHeight();

@@ -72,9 +72,12 @@ fn native_ocr_pipe_benchmark_direct_wgc() {
             let ms = start.elapsed().as_secs_f64() * 1000.;
             assert!(image.as_luma8().is_some() && image.as_bytes() == expected[i]);
             let start = Instant::now();
-            let native_frame = native.native_gray(source, mode).unwrap();
+            let native_frame = native.native_gray_shared(source, mode).unwrap();
             let native_ms = start.elapsed().as_secs_f64() * 1000.;
-            assert!(native_frame.as_raw() == &native_expected[i], "native {mode:?} mismatch");
+            assert!(
+                native_frame.as_bytes() == native_expected[i],
+                "native {mode:?} mismatch"
+            );
             if n != 0 {
                 samples[i + 1].push(ms);
                 samples[i + 3].push(native_ms);
@@ -113,8 +116,9 @@ fn native_ocr_real_capture_benchmark() {
         let image = super::capture_frame(&config, &mut capture_state, mode.gray_mode()).unwrap();
         capture_state.set_interval(Duration::from_millis(100));
         let captured = start.elapsed().as_secs_f64() * 1000.;
-        let prepared =
-            ocr::prepare(&image, &config["areas"], false, false, &config["settings"], mode).unwrap();
+        let prepared = ocr::ScanFrame::new(&image, &config["areas"], false, false)
+            .and_then(|scan| scan.prepare(&config["settings"], mode))
+            .unwrap();
         let recognized = engines.recognize_frame(&prepared.image, engine, "ja").unwrap();
         let entry = json!({"capture_ms":captured,"total_ms":start.elapsed().as_secs_f64()*1000.,"cpu_ms":(cpu()-before)*1000.,"text":recognized.text,"image_size":image.dimensions(),"ocr_size":prepared.image.dimensions()});
         if sample == 0 {

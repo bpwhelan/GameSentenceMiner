@@ -71,7 +71,7 @@ pub async fn dictionary_service(
     let manager = app.state::<crate::dictionary_host::DictionaryManager>();
     match request {
         DictionaryRequest::Settings => Ok(json!({
-            "reader": crate::dictionary_host::reader_selection(&crate::dictionary_host::overlay_data_path(app)),
+            "reader": crate::dictionary_host::reader_selection(app, &crate::dictionary_host::overlay_data_path(app)),
             "browserImport": manager.browser_import_status(app),
         })),
         DictionaryRequest::Select { reader } => {

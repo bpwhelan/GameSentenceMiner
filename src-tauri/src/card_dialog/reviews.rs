@@ -226,7 +226,7 @@ pub(super) fn editor(app: &AppHandle, id: &str) -> Result<Editor, String> {
     let mut request = json!({
         "expression":data["expression"],"sentence":data["sentence"],"translation":data["translation"],
         "screenshot_path":entry.media(&data["screenshot"]),"previous_screenshot_path":entry.media(&data["previous_screenshot"]),
-        "audio_path":entry.media(&data["audio"]),"vad_result":vad,"audio_edit_context":edit,
+        "audio_path":entry.media(&data["audio"]),"vad_result":vad,"audio_edit_context":edit,"end_time":data["end_time"],
         "reusing_audio":entry.media(&data["audio"]).is_none() && file_missing(&vad["trimmed_audio_path"])
             && !string(&data["fields"][&config.anki.sentence_audio.name]).trim().is_empty(),
         "screenshot_timestamp":data["screenshot_time"],"previous_screenshot_timestamp":data["previous_screenshot_time"],

@@ -23,6 +23,8 @@ sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 unicode-normalization = "0.1"
 fancy-regex = "0.17"
+foldhash = "0.2"
+smallvec = "1"
 jsonwebtoken = { version = "10", features = ["rust_crypto"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

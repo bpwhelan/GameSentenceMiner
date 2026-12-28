@@ -530,6 +530,26 @@ pub fn collect_displays(app: &AppHandle) -> Vec<DisplayInfo> {
         .collect()
 }
 
+fn parse_bounds_monitor_id(id: &str) -> Option<(f64, f64, f64, f64)> {
+    let rest = id.strip_prefix("bounds:")?;
+    let mut parts = rest.split(':');
+    let left = parts.next()?.parse::<f64>().ok()?;
+    let top = parts.next()?.parse::<f64>().ok()?;
+    let width = parts.next()?.parse::<f64>().ok()?;
+    let height = parts.next()?.parse::<f64>().ok()?;
+    if parts.next().is_some()
+        || !left.is_finite()
+        || !top.is_finite()
+        || !width.is_finite()
+        || !height.is_finite()
+        || width <= 0.0
+        || height <= 0.0
+    {
+        return None;
+    }
+    Some((left, top, width, height))
+}
+
 pub fn select_target_display(
     displays: &[DisplayInfo],
     monitor_index: i64,
@@ -545,6 +565,16 @@ pub fn select_target_display(
             .find(|d| d.label == trimmed_id || d.id.to_string() == trimmed_id)
         {
             return Some(found.clone());
+        }
+        if let Some((left, top, width, height)) = parse_bounds_monitor_id(trimmed_id) {
+            if let Some(found) = displays.iter().find(|d| {
+                d.physical_bounds.x == left
+                    && d.physical_bounds.y == top
+                    && d.physical_bounds.width == width
+                    && d.physical_bounds.height == height
+            }) {
+                return Some(found.clone());
+            }
         }
     }
     if monitor_index >= 0 {
@@ -687,6 +717,41 @@ mod tests {
             "[bench] project_magpie_cursor_100k total_ms={:.3} ns_per_sample={:.1}",
             elapsed.as_secs_f64() * 1000.0,
             elapsed.as_secs_f64() * 1e9 / 100_000.0
+        );
+    }
+
+    #[test]
+    fn select_target_display_matches_bounds_monitor_ids() {
+        let make = |id: usize, x: f64, y: f64, w: f64, h: f64, primary: bool| DisplayInfo {
+            id,
+            label: format!(r"\\.\DISPLAY{}", id + 1),
+            scale_factor: 1.0,
+            bounds: RectF64 { x, y, width: w, height: h },
+            work_area: RectF64 { x, y, width: w, height: h },
+            size: SizeF64 { width: w, height: h },
+            work_area_size: SizeF64 { width: w, height: h },
+            physical_bounds: RectF64 { x, y, width: w, height: h },
+            physical_work_area: RectF64 { x, y, width: w, height: h },
+            physical_size: SizeF64 { width: w, height: h },
+            physical_work_area_size: SizeF64 { width: w, height: h },
+            primary,
+        };
+        let displays = vec![
+            make(0, 0.0, 164.0, 1920.0, 1080.0, true),
+            make(1, -2560.0, 0.0, 2560.0, 1440.0, false),
+        ];
+
+        assert_eq!(
+            select_target_display(&displays, 0, "bounds:-2560:0:2560:1440").unwrap().id,
+            1
+        );
+        assert_eq!(
+            select_target_display(&displays, 1, "bounds:0:164:1920:1080").unwrap().id,
+            0
+        );
+        assert_eq!(
+            select_target_display(&displays, 1, "bounds:bad").unwrap().id,
+            1
         );
     }
 }

@@ -233,6 +233,11 @@ impl MiningService {
         self.wake_monitor.notify_one();
     }
 
+    pub(crate) fn is_obs_replay_active(&self, app: &AppHandle) -> bool {
+        self.obs_replay_active.load(Ordering::SeqCst)
+            || app.state::<crate::obs::Obs>().is_replay_buffer_active()
+    }
+
     pub(crate) async fn lock_encounter_note(&self, id: u64) -> tokio::sync::OwnedMutexGuard<()> {
         self.media_queue.enter(vec![format!("anki-note:{id}")]).await
     }
@@ -714,21 +719,22 @@ impl MiningService {
                 if targets.is_empty() {
                     return Ok(json!({ "attached": 0 }));
                 }
-                let video_path = save_mining_replay(app, config.paths.remove_video).await?;
+                let replay = save_mining_replay(app, config.paths.remove_video).await?;
                 let data_dir = self.data_dir.clone();
                 let remove_video = config.paths.remove_video;
                 let attached = tauri::async_runtime::spawn_blocking(move || {
                     let count = session_review::attach_future_replay(
                         &data_dir,
-                        &video_path,
+                        &replay.path,
+                        Some(replay.end_epoch),
                         &targets,
                         &tools,
                         &pauses,
-                    )?;
+                    );
                     if remove_video {
-                        let _ = std::fs::remove_file(&video_path);
+                        let _ = std::fs::remove_file(&replay.path);
                     }
-                    Ok::<usize, String>(count)
+                    count
                 })
                 .await
                 .map_err(|e| e.to_string())??;

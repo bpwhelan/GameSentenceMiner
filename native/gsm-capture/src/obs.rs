@@ -1,6 +1,6 @@
 //! Direct OBS v5 capture; shared persistent sockets and short frame reuse.
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::RgbaImage;
+use image::DynamicImage;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -51,7 +51,7 @@ pub fn authentication(password: &str, salt: &str, challenge: &str) -> String {
 }
 struct Session {
     socket: Socket,
-    cached: Option<(String, Instant, Arc<RgbaImage>)>,
+    cached: Option<(String, Instant, Arc<DynamicImage>)>,
     next: u64,
 }
 impl Session {
@@ -109,7 +109,7 @@ impl Session {
             next: 0,
         })
     }
-    fn grab(&mut self, source: &str) -> Result<Arc<RgbaImage>, String> {
+    fn grab(&mut self, source: &str) -> Result<Arc<DynamicImage>, String> {
         if let Some((name, at, image)) = &self.cached {
             if name == source && at.elapsed() < Duration::from_millis(16) {
                 return Ok(image.clone());
@@ -150,11 +150,11 @@ impl Session {
             let data = STANDARD
                 .decode(data.split_once(',').ok_or("Invalid OBS screenshot")?.1)
                 .map_err(|_| "Invalid screenshot encoding")?;
-            let image = Arc::new(
+            let image = Arc::new(DynamicImage::ImageRgba8(
                 image::load_from_memory(&data)
                     .map_err(|e| e.to_string())?
                     .into_rgba8(),
-            );
+            ));
             self.cached = Some((source.into(), Instant::now(), image.clone()));
             return Ok(image);
         }
@@ -170,7 +170,8 @@ impl Capture {
         self.session = None;
         self.key.clear();
     }
-    pub fn grab(&mut self, config: &Value, source: &str) -> Result<Arc<RgbaImage>, String> {
+    /// Shared RGBA8 screenshot for read-only conversion and fingerprinting.
+    pub fn grab(&mut self, config: &Value, source: &str) -> Result<Arc<DynamicImage>, String> {
         static REGISTRY: OnceLock<Mutex<std::collections::HashMap<String, Weak<Mutex<Session>>>>> =
             OnceLock::new();
         let key = config.to_string();
@@ -204,6 +205,7 @@ impl Capture {
 }
 #[cfg(test)]
 mod tests {
+    use image::GenericImageView;
     use super::*;
     #[test]
     fn real_protocol_socket_authentication_reuse_and_independent_drop() {

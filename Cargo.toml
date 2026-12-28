@@ -70,6 +70,9 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.gsm-ocr-frame]
 opt-level = 3
+# The OCR worker fingerprints every included pixel, even on idle frames.
+[profile.dev.package.foldhash]
+opt-level = 3
 [profile.dev.package.gsm-replay]
 opt-level = 3
 [profile.dev.package.kimochi-capture]

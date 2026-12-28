@@ -610,6 +610,7 @@
     "statusNextStep": "Наступний крок гіда",
     "saveBeforeChoosing": "Збережіться перед вибором: {saves}",
     "noteSaveNotice": "Збережіться за першої нагоди, бажано на наступному виборі.",
+    "backTo": "Назад до руту {route}",
     "continueTo": "Перейти до руту {route}",
     "continueToWithHotkey": "Перейти до руту {route} · {hotkey}",
     "noteLastRoute": "Ви дійшли до останнього руту в цьому гіді.",
@@ -1306,6 +1307,8 @@
     },
     "saveBeforeChoosing": "Збережіться перед вибором: {saves}",
     "buttons": {
+      "backToRoute": "Назад до руту {route}",
+      "backUndo": "Назад / Скасувати",
       "continueToRoute": "Перейти до руту {route}",
       "nextDone": "Далі / Готово",
       "updateFromSource": "Оновити гід із джерела",

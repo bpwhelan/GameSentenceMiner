@@ -19,8 +19,11 @@ button:disabled { opacity: .35; cursor: default; }
 #note { color: #bec9d2; font-size: max(9px, calc(11px * var(--hud-scale))); line-height: 1.4; min-height: calc(30px * var(--hud-scale)); max-height: calc(62px * var(--hud-scale)); overflow: auto; overflow-wrap: anywhere; }
 #instruction { white-space: pre-line; }
 footer { display: flex; align-items: center; gap: calc(8px * var(--hud-scale)); margin-top: calc(8px * var(--hud-scale)); font-size: max(10px, calc(12px * var(--hud-scale))); }
+footer button { flex-shrink: 0; }
 #shortcut { margin-left: auto; color: #95a6b5; font-size: max(8.5px, calc(10px * var(--hud-scale))); flex-shrink: 0; }
-#next { background: #26493f; border-color: #79d2b63b; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#back, #next { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#back[data-route-action="true"], #next[data-route-action="true"] { flex-shrink: 1; }
+#next { background: #26493f; border-color: #79d2b63b; }
 .card[data-choice-logged="true"] #hide { margin-left: auto; }
 .card[data-choice-logged="true"] #instruction { font-size: max(11px, calc(16px * var(--hud-scale))); margin-bottom: 0; }
 .card[data-display-style="text"] { padding: 2px; border: 0; border-radius: 0; background: transparent; pointer-events: none; }
@@ -39,7 +42,7 @@ footer { display: flex; align-items: center; gap: calc(8px * var(--hud-scale)); 
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] #instruction { grid-column: 1 / -1; grid-row: 1; user-select: text; overflow: auto; }
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] #save-reminder { display: block; grid-column: 1 / -1; grid-row: 2; margin-top: calc(6px * var(--hud-scale)); padding: calc(5px * var(--hud-scale)) calc(8px * var(--hud-scale)); font-size: max(9px, calc(11.5px * var(--hud-scale))); }
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"][data-complete="true"] #note { grid-column: 1 / -1; grid-row: 3; min-height: 0; }
-.card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] footer { display: flex; grid-column: 1; grid-row: 4; margin-top: calc(8px * var(--hud-scale)); align-self: end; align-items: center; gap: calc(6px * var(--hud-scale)); font-size: max(9.5px, calc(11.5px * var(--hud-scale))); }
+.card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] footer { display: flex; grid-column: 1; grid-row: 4; min-width: 0; margin-top: calc(8px * var(--hud-scale)); align-self: end; align-items: center; gap: calc(6px * var(--hud-scale)); font-size: max(9.5px, calc(11.5px * var(--hud-scale))); }
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] footer button { padding: calc(4px * var(--hud-scale)) calc(9px * var(--hud-scale)); }
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] #shortcut { display: none; }
 .card[data-display-style="text"][data-hover-controls="true"][data-hover-expanded="true"] header { display: flex; grid-column: 2; grid-row: 4; margin-top: calc(8px * var(--hud-scale)); align-self: end; justify-self: end; align-items: center; gap: calc(6px * var(--hud-scale)); cursor: default; }

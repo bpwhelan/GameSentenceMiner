@@ -159,6 +159,7 @@ impl CoverageExclusions {
 
     fn ignores_class(&self, class: &str) -> bool {
         class == crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL
+            || class == crate::overlay_host::OVERLAY_CUSTOM_PAGE_LABEL
             || self.classes.iter().any(|name| class.eq_ignore_ascii_case(name))
     }
 
@@ -1060,6 +1061,7 @@ mod tests {
         for rules in ["", "class:IndicatorWindow"] {
             let exclusions = super::CoverageExclusions::parse(rules);
             assert!(exclusions.ignores_class(crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL));
+            assert!(exclusions.ignores_class(crate::overlay_host::OVERLAY_CUSTOM_PAGE_LABEL));
             assert!(!exclusions.ignores_class("Chrome_WidgetWin_1"));
         }
     }

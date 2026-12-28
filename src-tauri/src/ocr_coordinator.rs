@@ -1443,7 +1443,7 @@ pub async fn scan_scene_text(
         let obs = app.state::<Obs>();
         let language = config["language"].as_str().unwrap_or("ja");
         let frame = if obs.native_enabled() {
-            Arc::new(obs.native_frame(&scene)?)
+            Arc::new(image::DynamicImage::from(obs.native_frame(&scene)?))
         } else {
             capture.lock().unwrap().grab(&obs.startup_config()?, &scene)?
         };
@@ -1457,7 +1457,12 @@ pub async fn scan_scene_text(
         let mut last_error = None;
         let preprocess = gsm_overlay::ocr::preprocess_images(&config);
         for candidate in candidates {
-            match engines.recognize_configured(&frame, candidate, language, preprocess) {
+            match engines.recognize_configured(
+                frame.as_rgba8().expect("scene capture is RGBA8"),
+                candidate,
+                language,
+                preprocess,
+            ) {
                 Ok(recognition) => {
                     return Ok(gsm_overlay::pipeline::text_blocks(recognition, language));
                 }

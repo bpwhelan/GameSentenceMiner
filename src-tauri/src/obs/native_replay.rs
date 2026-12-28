@@ -19,6 +19,10 @@ use tokio::sync::Mutex as AsyncMutex;
 const PREFERENCE: &str = "experimentalNativeReplay";
 pub(super) const DEFAULT_ENABLED: bool = cfg!(windows);
 
+fn allows_crop_suggestion(target: &Value) -> bool {
+    target["crop"].is_null() || target["crop_auto"] == true
+}
+
 #[cfg(windows)]
 fn direct_wgc_for_ocr(source: &str, status: &Value, presentation: Option<&Value>) -> bool {
     // A Magpie presentation carries the game's recording ID but a different texture.
@@ -648,6 +652,12 @@ impl Obs {
             }
             let name = target["name"].clone();
             let previous = target["crop"].clone();
+            // Manual/custom crops (e.g. trimming a window title bar or HUD) are
+            // intentional and must not trigger black-bar replacement or full-frame
+            // restore suggestions.
+            if !allows_crop_suggestion(target) {
+                return Ok(Value::Null);
+            }
             let source = rt.preview_source(app, &game).await?;
             let reply = rt.worker(app)?.request(
                 "suggest_crop", json!({"source_id":source,"recording_only":desktop,"previous_crop":previous}),
@@ -955,18 +965,29 @@ impl Obs {
                     return Err("The capture target changed. Reopen the crop editor.".into());
                 }
                 let crop = arg.get("crop").ok_or("Missing crop")?;
+                let require_detected = arg["requireDetected"] == true;
+                if require_detected && !allows_crop_suggestion(&previous) {
+                    return Err(
+                        "A custom crop is active. Edit or reset it in Capture preview.".into(),
+                    );
+                }
                 let checked = rt
                     .worker(app)?
                     .call("check_crop", json!({
                         "source_id": source, "crop": crop, "previous_crop": previous["crop"],
-                        "require_detected": arg["requireDetected"] == true,
+                        "require_detected": require_detected,
                     }))
                     .await?;
-                if checked == previous["crop"] {
+                let auto_black_bars =
+                    !checked.is_null() && (require_detected || arg["blackBars"] == true);
+                if checked == previous["crop"]
+                    && auto_black_bars == (previous["crop_auto"] == true)
+                {
                     return Ok(Value::Null);
                 }
-                collection.set_native_crop(text(arg, "game"), checked)?;
-                if rt.status["running"] == true {
+                let crop_changed = checked != previous["crop"];
+                collection.set_native_crop(text(arg, "game"), checked, auto_black_bars)?;
+                if rt.status["running"] == true && crop_changed {
                     new_source = Some(rt.source.clone());
                 }
             }
@@ -1146,7 +1167,14 @@ impl Obs {
         let reply = worker.request("save", params)?;
         drop(rt);
         let saved = Worker::receive("save", reply).await?;
-        Ok(json!({"savedReplayPath":saved["path"]}))
+        let mut result = json!({"savedReplayPath": saved["path"]});
+        if let Some(end_ms) = saved["end_ms"]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v > 0.0)
+        {
+            result["replayEndEpoch"] = json!(end_ms / 1000.0);
+        }
+        Ok(result)
     }
 
     // OCR workers run on dedicated blocking threads. Pin the requested game when
@@ -1169,7 +1197,7 @@ impl Obs {
         gray: Option<gsm_overlay::ocr::GrayMode>,
         continuous: bool,
         _capture: &mut gsm_capture::Capture,
-    ) -> Result<image::DynamicImage, String> {
+    ) -> Result<Arc<image::DynamicImage>, String> {
         #[cfg(windows)]
         if let Some(mode) = gray.filter(|_| !remote_only) {
             let runtime = &self.native()?.runtime;
@@ -1180,18 +1208,19 @@ impl Obs {
             };
             if let Some(source) = source {
                 // Never hold the replay lock while waiting for a WGC frame.
-                if let Ok(frame) = _capture.native_gray(&source, mode) {
+                if let Ok(frame) = _capture.native_gray_shared(&source, mode) {
                     let rt = tauri::async_runtime::block_on(runtime.lock());
                     if rt.frame_source(Some(scene))?.1 != source {
                         return Err("The capture target changed".into());
                     }
-                    return Ok(frame.into());
+                    return Ok(frame);
                 }
             }
         }
         #[cfg(windows)]
         _capture.clear();
         tauri::async_runtime::block_on(self.native_ocr_pixels(scene, remote_only, gray, continuous))
+            .map(Arc::new)
     }
 
     async fn native_ocr_pixels(
@@ -1531,5 +1560,14 @@ mod tests {
         assert!(!preference(dir.path()).unwrap());
         save_preference(dir.path(), true).unwrap();
         assert!(preference(dir.path()).unwrap());
+    }
+
+    #[test]
+    fn crop_suggestions_skip_manual_and_legacy_custom_crops() {
+        let crop = json!({"x":0,"y":28,"width":1280,"height":720,"reference_width":1280,"reference_height":748});
+        assert!(allows_crop_suggestion(&json!({"crop": Value::Null, "crop_auto": false})));
+        assert!(allows_crop_suggestion(&json!({"crop": crop, "crop_auto": true})));
+        assert!(!allows_crop_suggestion(&json!({"crop": crop, "crop_auto": false})));
+        assert!(!allows_crop_suggestion(&json!({"crop": crop})));
     }
 }

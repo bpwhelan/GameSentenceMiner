@@ -260,7 +260,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<Value, String> {
     tokio::time::sleep(Duration::from_secs(3)).await;
     // This is the same method used by the Anki and Text Feed pipelines.
     let replay = match crate::mining::save_mining_replay(app, true).await {
-        Ok(path) => path,
+        Ok(saved) => saved.path,
         Err(error) => {
             let state = service_call(app, "obs.native.state", &[]).await?;
             return Err(format!("{error} ({})", state["error"]));

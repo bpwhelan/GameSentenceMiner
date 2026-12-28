@@ -610,6 +610,7 @@
     "statusNextStep": "다음 가이드 단계",
     "saveBeforeChoosing": "선택 전 저장: {saves}",
     "noteSaveNotice": "가능한 빠른 시점에 저장하세요. 다음 선택지에서 저장하는 것이 좋습니다.",
+    "backTo": "{route}(으)로 돌아가기",
     "continueTo": "{route}(으)로 계속",
     "continueToWithHotkey": "{route}(으)로 계속 · {hotkey}",
     "noteLastRoute": "이 가이드의 마지막 루트에 도달했습니다.",
@@ -1306,6 +1307,8 @@
     },
     "saveBeforeChoosing": "선택 전 저장: {saves}",
     "buttons": {
+      "backToRoute": "{route}(으)로 돌아가기",
+      "backUndo": "뒤로 / 실행 취소",
       "continueToRoute": "{route}(으)로 계속",
       "nextDone": "다음 / 완료",
       "updateFromSource": "소스에서 가이드 업데이트",

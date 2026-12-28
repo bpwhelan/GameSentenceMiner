@@ -5450,6 +5450,17 @@ background: rgba(202, 12, 12, 0.692);
     void initGamepad();
   })
 
+  let lastOverlayViewportWidth = window.innerWidth;
+  let lastOverlayViewportHeight = window.innerHeight;
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === lastOverlayViewportWidth && window.innerHeight === lastOverlayViewportHeight) {
+      return;
+    }
+    lastOverlayViewportWidth = window.innerWidth;
+    lastOverlayViewportHeight = window.innerHeight;
+    reprojectOverlayText();
+  });
+
   ipcRenderer.on('display-info', (event, newDisplay) => {
     const previousBounds = display?.physicalBounds;
     display = newDisplay;
@@ -5460,7 +5471,9 @@ background: rgba(202, 12, 12, 0.692);
     workAreaWidth = workArea.width;
     workAreaHeight = workArea.height;
     workAreaAdjustment = (workAreaHeight / height - 1) * -1;
-    if (isMagpieActive && ['x', 'y', 'width', 'height'].some(key => previousBounds?.[key] !== display.physicalBounds?.[key])) {
+    const boundsChanged = ['x', 'y', 'width', 'height'].some(key => previousBounds?.[key] !== display.physicalBounds?.[key]);
+    const sizeChanged = ['width', 'height'].some(key => previousBounds?.[key] !== display.physicalBounds?.[key]);
+    if (boundsChanged && (isMagpieActive || sizeChanged)) {
       reprojectOverlayText();
     }
     syncQuickActionsViewportScale();

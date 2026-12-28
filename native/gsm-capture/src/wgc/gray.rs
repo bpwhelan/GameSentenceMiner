@@ -34,11 +34,12 @@ impl Reader {
         source: &ID3D11Texture2D,
         rect: [u32; 4],
         request: GrayRequest,
-    ) -> Option<GrayImage> {
+        image: &mut GrayImage,
+    ) -> bool {
         if self.failed {
-            return None;
+            return false;
         }
-        let mut image = GrayImage::new(rect[2], rect[3]);
+        assert_eq!(image.dimensions(), (rect[2], rect[3]));
         // Session::grab holds the context and frame locks until the synchronous
         // read returns. The destination has exactly width * height bytes.
         let result = unsafe {
@@ -56,9 +57,9 @@ impl Reader {
         if let Err(error) = result.ok() {
             eprintln!("WGC Gray8 unavailable, using CPU conversion: {error}");
             self.failed = true;
-            return None;
+            return false;
         }
-        Some(image)
+        true
     }
 }
 

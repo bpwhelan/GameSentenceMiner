@@ -642,19 +642,29 @@ impl Obs {
                 let data = config::read_json(&paths.desktop())?;
                 let state = self.0.state.lock().unwrap();
                 let s = &state.switcher;
-                let collection = data["windowSceneSwitcher"]["collections"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|c| c["collectionName"] == name);
-                let rule = collection
-                    .and_then(|c| c["rules"].as_array())
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["sceneUuid"] == arg);
+                let (legacy_disabled, rules) = collection_rules(&data, &name);
+                let rule = rules.into_iter().find(|r| r["sceneUuid"] == arg);
                 Ok(
-                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":name,"migrationReady":self.native_enabled() || collection.is_some_and(|c|c["legacySwitcherDisabled"]==true),"rule":rule,"foreground":s.foreground}),
+                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":name,"migrationReady":self.native_enabled() || legacy_disabled,"rule":rule,"foreground":s.foreground}),
                 )
+            }
+            "scene-switcher.getAllRules" => {
+                let cached = self.0.state.lock().unwrap().switcher.collection.clone();
+                let name = if self.native_enabled() || (self.0.client.has_primary() && cached.is_empty())
+                {
+                    self.collection(app).await.unwrap_or(cached)
+                } else {
+                    cached
+                };
+                let paths = self.paths()?;
+                let data = config::read_json(&paths.desktop())?;
+                let (legacy_disabled, rules) = collection_rules(&data, &name);
+                Ok(json!({
+                    "supported": cfg!(windows),
+                    "collectionName": name,
+                    "migrationReady": self.native_enabled() || legacy_disabled,
+                    "rules": rules,
+                }))
             }
             "scene-switcher.saveRule" => {
                 let result = match self.collection(app).await {
@@ -749,6 +759,20 @@ impl Obs {
             _ => Err(format!("Unknown native scene-switcher command: {channel}")),
         }
     }
+}
+
+fn collection_rules(data: &Value, name: &str) -> (bool, Vec<Value>) {
+    let collection = data["windowSceneSwitcher"]["collections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["collectionName"] == name);
+    let legacy_disabled = collection.is_some_and(|c| c["legacySwitcherDisabled"] == true);
+    let rules = collection
+        .and_then(|c| c["rules"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    (legacy_disabled, rules)
 }
 
 #[cfg(windows)]
@@ -867,5 +891,23 @@ mod tests {
             context(&json!({"hwnd":"123","title":"Game"})),
             context(&json!({"hwnd":"123","title":"Game","executableName":"game.exe"}))
         );
+    }
+    #[test]
+    fn collection_rules_returns_all_rules_for_active_collection_only() {
+        let mut data = json!({});
+        store_rule(&mut data, "Games", json!({"sceneUuid":"a","titlePattern":"A","enabled":true}), true);
+        store_rule(&mut data, "Games", json!({"sceneUuid":"b","titlePattern":"B","enabled":false}), true);
+        store_rule(&mut data, "Other", json!({"sceneUuid":"c","titlePattern":"C","enabled":true}), true);
+        collection_mut(&mut data, "Games")["legacySwitcherDisabled"] = json!(true);
+        collection_mut(&mut data, "Other")["legacySwitcherDisabled"] = json!(false);
+        let (migrated, rules) = collection_rules(&data, "Games");
+        assert!(migrated);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0]["sceneUuid"], "a");
+        assert_eq!(rules[1]["sceneUuid"], "b");
+        let (other_migrated, other_rules) = collection_rules(&data, "Other");
+        assert!(!other_migrated);
+        assert_eq!(other_rules.len(), 1);
+        assert_eq!(collection_rules(&data, "Missing"), (false, Vec::new()));
     }
 }

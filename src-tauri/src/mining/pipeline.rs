@@ -10,7 +10,7 @@ use crate::anki_connect::Collection;
 use crate::gui_dialog::{self, Dialog};
 use gsm_history::mining::{GameCharacterInfo, MinedLine, NoteId};
 use gsm_mining::ai::{is_successful_translation, CharacterContext};
-use gsm_mining::clips::{get_clips_root, match_card_to_clip, replay_copy};
+use gsm_mining::clips::{find_saved_clip_for_lines, get_clips_root, match_card_to_clip, replay_copy};
 use gsm_mining::config::{
     find_anki_field_mismatch, persist_anki_field_repairs, AnkiCard, ProfileConfig,
 };
@@ -758,6 +758,9 @@ async fn process_card(
                     .ok()
                     .flatten();
                     if let Some((clip_line, clip)) = found {
+                        if clip.selected.len() > 1 {
+                            selected_lines = clip.selected.clone();
+                        }
                         all_lines = clip.lines.clone();
                         matched_clip = Some(clip);
                         match_source = "saved clip";
@@ -863,7 +866,7 @@ async fn process_card(
     let mined_cutoff_epoch = last_selected
         .clip_end_time_epoch
         .unwrap_or(card_created_epoch);
-    let next_line_epoch = last_selected.next_id.as_deref().and_then(|nid| {
+    let mut next_line_epoch = last_selected.next_id.as_deref().and_then(|nid| {
         all_lines
             .iter()
             .find(|l| l.id == nid && l.time_epoch < mined_cutoff_epoch)
@@ -1043,6 +1046,10 @@ async fn process_card(
     );
 
     let mut video_path: Option<PathBuf> = None;
+    let mut replay_end_epoch = matched_clip
+        .as_ref()
+        .map(|clip| clip.clip_end_epoch)
+        .unwrap_or(card_created_epoch);
     let mut remove_video_after = false;
 
     let pauses = if phone.is_some() {
@@ -1055,10 +1062,37 @@ async fn process_card(
     } else if need_replay {
         activity_guard.set_stage(&word_plain, "replay");
         let replay_started = Instant::now();
+        let find_fallback_clip = |clips_root: PathBuf,
+                                  wanted: Vec<GameLine>| async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                find_saved_clip_for_lines(&clips_root, &wanted)
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+        let wanted_for_clip = || -> Vec<GameLine> {
+            if !selected_lines.is_empty() {
+                selected_lines.clone()
+            } else {
+                vec![mined_line.clone()]
+            }
+        };
+        let live_replay_usable = service.is_obs_replay_active(app)
+            && (obs_scene.is_empty()
+                || mined_line.scene.is_empty()
+                || mined_line.scene == obs_scene);
+        if matched_clip.is_none() && !live_replay_usable {
+            if let Some(clips_root) = get_clips_root(&config) {
+                matched_clip = find_fallback_clip(clips_root, wanted_for_clip()).await;
+            }
+        }
         if let Some(ref clip) = matched_clip {
             log.emit("INFO", format_args!("Preparing replay from a saved clip"));
             let clip_copy = replay_copy(clip, &temp_dir, &service.pause_history)?;
             video_path = Some(clip_copy);
+            replay_end_epoch = clip.clip_end_epoch;
+            next_line_epoch = next_line_epoch.filter(|&t| t < clip.clip_end_epoch);
             remove_video_after = true;
         } else {
             let targeted_seconds = (config.paths.remove_video
@@ -1083,8 +1117,9 @@ async fn process_card(
             )
             .await
             {
-                Ok(path) => {
-                    video_path = Some(path);
+                Ok(saved) => {
+                    video_path = Some(saved.path);
+                    replay_end_epoch = saved.end_epoch;
                     remove_video_after = config.paths.remove_video;
                 }
                 Err(err) => {
@@ -1092,6 +1127,23 @@ async fn process_card(
                         "WARNING",
                         format_args!("Saving the replay buffer failed: {err}"),
                     );
+                    if let Some(clips_root) = get_clips_root(&config) {
+                        if let Some(clip) = find_fallback_clip(clips_root, wanted_for_clip()).await {
+                            log.emit(
+                                "INFO",
+                                format_args!(
+                                    "Falling back to saved clip after live replay capture failed"
+                                ),
+                            );
+                            let clip_copy =
+                                replay_copy(&clip, &temp_dir, &service.pause_history)?;
+                            video_path = Some(clip_copy);
+                            replay_end_epoch = clip.clip_end_epoch;
+                            next_line_epoch =
+                                next_line_epoch.filter(|&t| t < clip.clip_end_epoch);
+                            remove_video_after = true;
+                        }
+                    }
                 }
             }
         }
@@ -1155,7 +1207,7 @@ async fn process_card(
                         &vp_c,
                         &sl_c,
                         next_line_epoch,
-                        Some(card_created_epoch),
+                        Some(replay_end_epoch),
                         Some(&ml_c),
                         &full_txt,
                         &gn,
@@ -1189,7 +1241,7 @@ async fn process_card(
                         Some(&ml_c),
                         next_line_epoch,
                         false,
-                        Some(card_created_epoch),
+                        Some(replay_end_epoch),
                         &cfg_c,
                     );
                     let raw = tools_c.get_raw_screenshot(&vp_c, ts, &gn)?;
@@ -1213,7 +1265,7 @@ async fn process_card(
                             Some(&pl_c),
                             next_ep,
                             false,
-                            Some(card_created_epoch),
+                            Some(replay_end_epoch),
                             &cfg_c,
                         );
                         let raw = tools_c.get_raw_screenshot(&vp_c, ts, &gn)?;
@@ -1389,6 +1441,7 @@ async fn process_card(
                         phone_capture,
                         phone_audio,
                         vp_c.as_deref(),
+                        Some(replay_end_epoch),
                         &all_c,
                         Some(&ml_c),
                         &sel_c,
@@ -1486,14 +1539,14 @@ async fn process_card(
                             .collect(),
                     )
                 },
-                anki_card_creation_time: Some(epoch_to_local_iso(card_created_epoch)),
+                anki_card_creation_time: Some(epoch_to_local_iso(replay_end_epoch)),
             };
             let mut request = serde_json::to_value(dialog).map_err(|e| e.to_string())?;
             request["phone_capture"] = json!(phone.is_some());
             request["phone_audio_window"] = json!(phone.as_ref().and_then(|p| p.audio_window));
             request["has_image"] = json!(phone.as_ref().is_none_or(|p| p.has_image));
             request["pauses"] = json!(pauses
-                .get_pauses_between(card_created_epoch - replay_len.max(60.), card_created_epoch));
+                .get_pauses_between(replay_end_epoch - replay_len.max(60.), replay_end_epoch));
             let context = all_lines
                 .iter()
                 .filter(|l| l.scene == mined_line.scene && l.session_id == mined_line.session_id)

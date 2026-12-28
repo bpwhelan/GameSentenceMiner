@@ -272,16 +272,14 @@ pub fn previews(requests: Vec<PreviewRequest>) -> Result<Value, String> {
             continue;
         }
         let window = &windows[idx];
-        let Ok(image) = gsm_capture::window_image(window, &mut capture) else {
+        let Ok(image) = gsm_capture::window_image_shared(window, &mut capture) else {
             continue;
         };
         // Re-check after acquisition too: windows can close or change title during capture.
         if !metadata(window).is_some_and(|current| same_window(&request.source, &current)) {
             continue;
         }
-        let image = image::DynamicImage::ImageRgba8(image)
-            .thumbnail(320, 180)
-            .to_rgb8();
+        let image = image.thumbnail(320, 180).into_rgb8();
         let mut bytes = Vec::new();
         if image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 75)
             .encode_image(&image)

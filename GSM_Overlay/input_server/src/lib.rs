@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex as StdMutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -52,7 +52,7 @@ use tokio::sync::{broadcast, mpsc, watch, Mutex, Notify};
 use tokio::time;
 use tokio_tungstenite::{
     accept_hdr_async,
-    tungstenite::{handshake::server::Request, Message},
+    tungstenite::{handshake::server::Request, Message, Utf8Bytes},
 };
 use tracing::{debug, error, info, warn};
 #[cfg(target_os = "windows")]
@@ -554,7 +554,8 @@ fn gamepad_control_capture_owner(payload: &str) -> Option<Option<u64>> {
 
 #[derive(Clone)]
 pub(crate) struct EventBroadcaster {
-    tx: broadcast::Sender<String>,
+    // Receivers send the same UTF-8 payload. Share its allocation across sockets.
+    tx: broadcast::Sender<Utf8Bytes>,
     capture: Arc<GamepadCaptureRegistry>,
 }
 
@@ -568,17 +569,20 @@ impl EventBroadcaster {
     }
 
     pub(crate) fn send(&self, payload: String, label: &str) {
-        match self.tx.send(self.capture.tag_control_payload(payload)) {
+        match self
+            .tx
+            .send(self.capture.tag_control_payload(payload).into())
+        {
             Ok(receivers) => debug!("broadcast {label} to {receivers} subscriber(s)"),
             Err(_) => warn!("broadcast {label} dropped: no websocket subscribers"),
         }
     }
 
     fn send_raw(&self, payload: String) {
-        let _ = self.tx.send(payload);
+        let _ = self.tx.send(payload.into());
     }
 
-    fn subscribe(&self) -> broadcast::Receiver<String> {
+    fn subscribe(&self) -> broadcast::Receiver<Utf8Bytes> {
         self.tx.subscribe()
     }
 
@@ -653,6 +657,14 @@ struct GamepadState {
 }
 
 impl GamepadState {
+    fn set_axis(&mut self, name: &str, value: f32) {
+        if let Some(previous) = self.axes.get_mut(name) {
+            *previous = value;
+        } else {
+            self.axes.insert(name.to_owned(), value);
+        }
+    }
+
     fn new(device_name: String) -> Self {
         let mut buttons = HashMap::new();
         for i in 0u64..=16u64 {
@@ -677,8 +689,45 @@ impl GamepadState {
     }
 }
 
+// Track motion subscribers independently of gamepad button capture. A socket
+// starts with the legacy full stream and can opt out without losing any edges.
+#[derive(Debug, Default)]
+struct AxisDemand {
+    listeners: AtomicUsize,
+    changed: Notify,
+}
+
+struct AxisListener<'a>(&'a AxisDemand);
+
+impl AxisDemand {
+    fn listen(&self) -> AxisListener<'_> {
+        if self.listeners.fetch_add(1, Ordering::AcqRel) == 0 {
+            // A stick may already be held when navigation connects.
+            self.changed.notify_one();
+        }
+        AxisListener(self)
+    }
+
+    fn active(&self) -> bool {
+        self.listeners.load(Ordering::Acquire) > 0
+    }
+
+    fn motion(&self) {
+        if self.active() {
+            self.changed.notify_one();
+        }
+    }
+}
+
+impl Drop for AxisListener<'_> {
+    fn drop(&mut self) {
+        self.0.listeners.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Config {
+    axes: Arc<AxisDemand>,
     deadzone: f32,
     trigger_threshold: f32,
     axis_epsilon: f32,
@@ -689,6 +738,7 @@ struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            axes: Arc::default(),
             deadzone: 0.15,
             trigger_threshold: 0.5,
             axis_epsilon: 0.02,
@@ -747,11 +797,12 @@ fn gamepad_device_blacklist_from_env() -> HashSet<String> {
 }
 
 fn is_device_blacklisted(blacklist: &SharedDeviceBlacklist, device_name: &str) -> bool {
-    let Some(normalized) = normalize_device_blacklist_entry(device_name) else {
-        return false;
-    };
-    let guard = blacklist.lock().expect("device blacklist mutex poisoned");
-    guard.contains(&normalized)
+    let name = device_name.trim();
+    !name.is_empty()
+        && blacklist
+            .lock()
+            .expect("device blacklist mutex poisoned")
+            .contains(name)
 }
 
 fn device_blacklist_payload(blacklist: &SharedDeviceBlacklist) -> Value {
@@ -1283,6 +1334,10 @@ enum ClientMsg {
     ConfigureFeatures {
         #[serde(default)]
         features: Vec<String>,
+        /// Hotkey clients consume button edges, including trigger and hat
+        /// buttons, but have no use for continuous stick motion.
+        #[serde(rename = "gamepadAxes")]
+        gamepad_axes: Option<bool>,
     },
 
     /// Select the Sudachi system dictionary used by this shared service.
@@ -1408,15 +1463,20 @@ fn should_send_axis(
     cfg: &Config,
     now: Instant,
 ) -> bool {
-    if let Some(prev) = st.last_axis_sent.get(axis) {
+    if !cfg.axes.active() {
+        return false;
+    }
+    if let Some(prev) = st.last_axis_sent.get_mut(axis) {
         let dv = (value - prev.value).abs();
         let dt = now.duration_since(prev.time);
         if dv < cfg.axis_epsilon && dt < cfg.axis_min_interval {
             return false;
         }
+        *prev = AxisSent { value, time: now };
+    } else {
+        st.last_axis_sent
+            .insert(axis.to_owned(), AxisSent { value, time: now });
     }
-    st.last_axis_sent
-        .insert(axis.to_string(), AxisSent { value, time: now });
     true
 }
 
@@ -2049,6 +2109,7 @@ async fn execute_vocabulary_request(
 #[derive(Clone)]
 struct SocketServices {
     broadcaster: EventBroadcaster,
+    axes: Arc<AxisDemand>,
     states: SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     language: Arc<Language>,
@@ -2057,15 +2118,22 @@ struct SocketServices {
     portal_rebind: Option<mpsc::UnboundedSender<()>>,
 }
 
+fn should_deliver(payload: &str, gamepad_axes: bool) -> bool {
+    // All axis publishers use compact serde_json output. Do not filter on an
+    // "axis" field or producer label: raw axes can also emit button edges.
+    gamepad_axes || !payload.contains(r#""type":"axis""#)
+}
+
 async fn handle_socket(
     peer: SocketAddr,
     stream: TcpStream,
-    mut rx: broadcast::Receiver<String>,
+    mut rx: broadcast::Receiver<Utf8Bytes>,
     services: SocketServices,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     let SocketServices {
         broadcaster,
+        axes,
         states,
         device_blacklist,
         language,
@@ -2163,6 +2231,7 @@ async fn handle_socket(
     // and never sends the "off" message — otherwise the server could be left
     // broadcasting every keystroke.
     let mut enabled_capture_all = false;
+    let mut gamepad_axes = Some(axes.listen());
     let feature_client_id = features.register_client();
     let (reply_tx, mut reply_rx) = mpsc::channel::<String>(128);
 
@@ -2186,8 +2255,9 @@ async fn handle_socket(
             b = rx.recv() => {
                 match b {
                     Ok(text) => {
-                        if broadcaster.capture().should_route(feature_client_id, &text)
-                            && ws_sink.send(Message::Text(text.into())).await.is_err()
+                        if should_deliver(&text, gamepad_axes.is_some())
+                            && broadcaster.capture().should_route(feature_client_id, &text)
+                            && ws_sink.send(Message::Text(text)).await.is_err()
                         {
                             break;
                         }
@@ -2282,7 +2352,10 @@ async fn handle_socket(
                                     .await;
                                 }
                             }
-                            Ok(ClientMsg::ConfigureFeatures { features: requested }) => {
+                            Ok(ClientMsg::ConfigureFeatures { features: requested, gamepad_axes: motion }) => {
+                                if let Some(enabled) = motion {
+                                    gamepad_axes = enabled.then(|| axes.listen());
+                                }
                                 let keyboard_was_enabled =
                                     features.is_enabled(ServiceFeature::Keyboard);
                                 let requested = requested
@@ -2551,7 +2624,6 @@ fn gilrs_input_thread(
     states: SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
-    axis_changed: Option<Arc<Notify>>,
     stop: Arc<GamepadStop>,
 ) {
     if stop.is_stopped() {
@@ -2604,10 +2676,11 @@ fn gilrs_input_thread(
         };
 
         let now = Instant::now();
-        let device_name = gilrs.gamepad(id).name().to_string();
+        let gamepad = gilrs.gamepad(id);
+        let device_name = gamepad.name();
         let id = usize::from(id);
 
-        if is_device_blacklisted(&device_blacklist, &device_name) {
+        if is_device_blacklisted(&device_blacklist, device_name) {
             let removed_state = {
                 let mut guard = states.blocking_lock();
                 guard.remove(&id).is_some()
@@ -2623,18 +2696,21 @@ fn gilrs_input_thread(
             continue;
         }
 
-        // Ensure state exists
-        {
-            let mut guard = states.blocking_lock();
-            guard
+        // Resolve the device and update its state under a single lock. Most
+        // motion events only touch existing entries and need no new strings.
+        let mut guard = states.blocking_lock();
+        if !matches!(event, EventType::Connected | EventType::Disconnected) {
+            let state = guard
                 .entry(id)
-                .or_insert_with(|| GamepadState::new(device_name.clone()));
+                .or_insert_with(|| GamepadState::new(device_name.to_owned()));
+            if state.device_name != device_name {
+                device_name.clone_into(&mut state.device_name);
+            }
         }
 
         match event {
             EventType::Connected => {
-                let mut guard = states.blocking_lock();
-                guard.insert(id, GamepadState::new(device_name.clone()));
+                guard.insert(id, GamepadState::new(device_name.to_owned()));
                 drop(guard);
 
                 let msg = json!({
@@ -2646,7 +2722,6 @@ fn gilrs_input_thread(
             }
 
             EventType::Disconnected => {
-                let mut guard = states.blocking_lock();
                 // Don't send stale pressed buttons to clients joining after
                 // unplug, or retain them when gilrs reuses the device ID.
                 guard.remove(&id);
@@ -2663,18 +2738,14 @@ fn gilrs_input_thread(
                 if let Some(code) = map_button(btn) {
                     let pressed = matches!(event, EventType::ButtonPressed(_, _));
 
-                    let mut guard = states.blocking_lock();
                     if let Some(st) = guard.get_mut(&id) {
-                        st.device_name = device_name.clone();
-
                         if matches!(code, ButtonCode::LT | ButtonCode::RT) {
                             let axis_name = if matches!(code, ButtonCode::LT) {
                                 "lt"
                             } else {
                                 "rt"
                             };
-                            st.axes
-                                .insert(axis_name.to_string(), if pressed { 1.0 } else { 0.0 });
+                            st.set_axis(axis_name, if pressed { 1.0 } else { 0.0 });
                         }
 
                         let old = *st.buttons.get(&(code as u64)).unwrap_or(&false);
@@ -2698,10 +2769,10 @@ fn gilrs_input_thread(
                     }
                 } else {
                     let pressed = matches!(event, EventType::ButtonPressed(_, _));
-                    let outgoing = states
-                        .blocking_lock()
+                    let outgoing = guard
                         .get_mut(&id)
                         .and_then(|st| raw_gamepad::button_event(st, native.into_u32(), pressed));
+                    drop(guard);
                     if let Some(msg) = outgoing {
                         broadcaster.send(msg, "button(raw)");
                     }
@@ -2716,10 +2787,7 @@ fn gilrs_input_thread(
                         digital_pressed(value)
                     };
 
-                    let mut guard = states.blocking_lock();
                     if let Some(st) = guard.get_mut(&id) {
-                        st.device_name = device_name.clone();
-
                         if matches!(code, ButtonCode::LT | ButtonCode::RT) {
                             let axis_name = if matches!(code, ButtonCode::LT) {
                                 "lt"
@@ -2727,7 +2795,7 @@ fn gilrs_input_thread(
                                 "rt"
                             };
                             let trigger_value = normalize_trigger(value);
-                            st.axes.insert(axis_name.to_string(), trigger_value);
+                            st.set_axis(axis_name, trigger_value);
                         }
 
                         let old = *st.buttons.get(&(code as u64)).unwrap_or(&false);
@@ -2752,9 +2820,10 @@ fn gilrs_input_thread(
                         }
                     }
                 } else {
-                    let outgoing = states.blocking_lock().get_mut(&id).and_then(|st| {
+                    let outgoing = guard.get_mut(&id).and_then(|st| {
                         raw_gamepad::button_event(st, native.into_u32(), digital_pressed(value))
                     });
+                    drop(guard);
                     if let Some(msg) = outgoing {
                         broadcaster.send(msg, "button(raw)");
                     }
@@ -2763,12 +2832,9 @@ fn gilrs_input_thread(
 
             EventType::AxisChanged(ax, raw, native) => {
                 if matches!(ax, Axis::DPadX | Axis::DPadY) {
-                    let mut guard = states.blocking_lock();
                     let mut outgoing: Vec<String> = Vec::new();
 
                     if let Some(st) = guard.get_mut(&id) {
-                        st.device_name = device_name.clone();
-
                         let dpad_updates: [(ButtonCode, bool, &str); 2] = match ax {
                             Axis::DPadX => [
                                 (ButtonCode::DpadLeft, raw < -0.5, "DPAD_LEFT"),
@@ -2806,16 +2872,13 @@ fn gilrs_input_thread(
                 }
 
                 if let Some(name) = axis_name(ax) {
-                    let mut guard = states.blocking_lock();
                     if let Some(st) = guard.get_mut(&id) {
-                        st.device_name = device_name.clone();
-
                         let value = match name {
                             "lt" | "rt" => normalize_trigger(raw),
                             _ => normalize_stick(raw, cfg.deadzone),
                         };
 
-                        st.axes.insert(name.to_string(), value);
+                        st.set_axis(name, value);
 
                         // Triggers also act like buttons past threshold
                         if name == "lt" {
@@ -2873,18 +2936,16 @@ fn gilrs_input_thread(
                         }
                     }
                 } else {
-                    let outgoing = states
-                        .blocking_lock()
+                    let outgoing = guard
                         .get_mut(&id)
                         .map(|st| raw_gamepad::axis_events(st, native.into_u32(), raw, &cfg, now))
                         .unwrap_or_default();
+                    drop(guard);
                     for msg in outgoing {
                         broadcaster.send(msg, "axis(raw)");
                     }
                 }
-                if let Some(changed) = &axis_changed {
-                    changed.notify_one();
-                }
+                cfg.axes.motion();
             }
 
             other => {
@@ -2899,7 +2960,6 @@ async fn axis_repeat_loop(
     states: SharedStates,
     device_blacklist: SharedDeviceBlacklist,
     cfg: Config,
-    axis_changed: Option<Arc<Notify>>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
     let stick_axes = ["left_x", "left_y", "right_x", "right_y"];
@@ -2911,7 +2971,7 @@ async fn axis_repeat_loop(
         let now = Instant::now();
         let mut held = false;
 
-        {
+        if cfg.axes.active() {
             let mut guard = states.lock().await;
             for st in guard.values_mut() {
                 if !st.connected || is_device_blacklisted(&device_blacklist, &st.device_name) {
@@ -2939,14 +2999,14 @@ async fn axis_repeat_loop(
             }
         }
 
-        if let Some(changed) = axis_changed.as_ref().filter(|_| !held) {
+        if !held {
             tokio::select! {
                 _ = shutdown_rx.changed() => {
                     if *shutdown_rx.borrow() {
                         return;
                     }
                 }
-                _ = changed.notified() => {}
+                _ = cfg.axes.changed.notified() => {}
             }
         } else {
             tokio::select! {
@@ -3620,6 +3680,7 @@ async fn start_with_language(
         listener,
         SocketServices {
             broadcaster: broadcaster.clone(),
+            axes: cfg.axes.clone(),
             states: states.clone(),
             device_blacklist: device_blacklist.clone(),
             language: language.clone(),
@@ -3630,13 +3691,11 @@ async fn start_with_language(
         shutdown_rx.clone(),
     )));
 
-    let axis_changed = Arc::new(Notify::new());
     tasks.push(tokio::spawn(axis_repeat_loop(
         broadcaster.clone(),
         states.clone(),
         device_blacklist.clone(),
         cfg.clone(),
-        Some(axis_changed.clone()),
         shutdown_rx.clone(),
     )));
 
@@ -3668,7 +3727,6 @@ async fn start_with_language(
                     states2,
                     device_blacklist2,
                     cfg2,
-                    axis_changed,
                     settings_path,
                     gamepad_stop2,
                 );
@@ -3678,7 +3736,6 @@ async fn start_with_language(
                     states2,
                     device_blacklist2,
                     cfg2,
-                    Some(axis_changed),
                     gamepad_stop2,
                 );
             })
@@ -3707,7 +3764,8 @@ mod tests {
             0,
             GamepadState::new("pad".into()),
         )])));
-        let changed = Arc::new(Notify::new());
+        let cfg = Config::default();
+        let axes = cfg.axes.clone();
         let broadcaster = EventBroadcaster::new(8);
         let mut rx = broadcaster.subscribe();
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -3715,8 +3773,7 @@ mod tests {
             broadcaster,
             states.clone(),
             Default::default(),
-            Config::default(),
-            Some(changed.clone()),
+            cfg,
             shutdown_rx,
         );
         let exercise = async {
@@ -3730,7 +3787,13 @@ mod tests {
                 .unwrap()
                 .axes
                 .insert("left_x".into(), 1.0);
-            changed.notify_one();
+            axes.motion();
+            assert!(time::timeout(Duration::from_millis(50), rx.recv())
+                .await
+                .is_err());
+            // A listener joining while a stick is held needs repeats even if
+            // the driver sends no further motion until the stick is released.
+            let listener = axes.listen();
             for _ in 0..2 {
                 let message = time::timeout(Duration::from_secs(2), rx.recv())
                     .await
@@ -3740,6 +3803,15 @@ mod tests {
                 assert_eq!(event["axis"], "left_x");
                 assert_eq!(event["value"], 1.0);
             }
+            drop(listener);
+            assert!(time::timeout(Duration::from_millis(50), rx.recv())
+                .await
+                .is_err());
+            let _listener = axes.listen();
+            time::timeout(Duration::from_secs(2), rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
             states
                 .lock()
                 .await
@@ -4075,6 +4147,42 @@ mod tests {
         assert!(capture.should_route(2, button));
         assert!(capture.should_route(1, &captured_button));
         assert!(!capture.should_route(2, &captured_button));
+    }
+
+    #[test]
+    fn hotkey_sockets_can_skip_axes_without_losing_buttons_or_changing_other_clients() {
+        let message: ClientMsg = serde_json::from_value(json!({
+            "type":"configure_features", "features":["keyboard"], "gamepadAxes":false,
+        }))
+        .unwrap();
+        assert!(matches!(
+            message,
+            ClientMsg::ConfigureFeatures {
+                gamepad_axes: Some(false),
+                ..
+            }
+        ));
+        let legacy: ClientMsg =
+            serde_json::from_value(json!({"type":"configure_features"})).unwrap();
+        assert!(matches!(
+            legacy,
+            ClientMsg::ConfigureFeatures {
+                gamepad_axes: None,
+                ..
+            }
+        ));
+        let broadcaster = EventBroadcaster::new(8);
+        let mut hotkeys = broadcaster.subscribe();
+        let mut navigation = broadcaster.subscribe();
+        for kind in ["axis", "button", "gamepad_state", "keyboard_event"] {
+            let event = json!({"device":"pad", "type":kind, "axis":"left_x", "value":0.5});
+            broadcaster.send(event.to_string(), "gamepad(sdl)");
+            let first = hotkeys.try_recv().unwrap();
+            let second = navigation.try_recv().unwrap();
+            assert_eq!(first.as_ptr(), second.as_ptr());
+            assert_eq!(should_deliver(&first, false), kind != "axis");
+            assert!(should_deliver(&second, true));
+        }
     }
 
     #[test]

@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::{mpsc, watch, Mutex as AsyncMutex};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
@@ -415,6 +415,7 @@ struct OverlayInner {
     last_vn_guide_hud_snap: Option<Value>,
     last_vn_guide_ignore: Option<Value>,
     vn_guide_drag_origin: Option<VnGuideDragOrigin>,
+    active_aux_window: Option<String>,
     custom_page_saved_urls: HashMap<String, String>,
     main_box_shown: bool,
     ws2_tx: Option<mpsc::UnboundedSender<Ws2Outbound>>,
@@ -511,6 +512,7 @@ impl Default for OverlayInner {
             last_vn_guide_hud_snap: None,
             last_vn_guide_ignore: None,
             vn_guide_drag_origin: None,
+            active_aux_window: None,
             custom_page_saved_urls: HashMap::new(),
             main_box_shown: false,
             ws2_tx: None,
@@ -565,6 +567,17 @@ impl OverlayHost {
             && inner.user_settings["manualModeDisableInteractionFocusOverlay"] != true
     }
 
+    fn reset_interactions_pause_sources(inner: &OverlayInner) -> Vec<String> {
+        let keep_texthooker_pause =
+            inner.active_aux_window.as_deref() == Some(OVERLAY_TEXTHOOKER_LABEL);
+        inner
+            .pause_sources
+            .iter()
+            .filter(|source| !(keep_texthooker_pause && source.as_str() == "texthooker_hotkey"))
+            .cloned()
+            .collect()
+    }
+
     fn reset_interactions(&self, app: &AppHandle) {
         let (manual, sources) = {
             let mut inner = self.inner.lock().unwrap();
@@ -579,10 +592,7 @@ impl OverlayHost {
             inner.magpie_pointer_pending = None;
             inner.manual_focus_deadline = None;
             inner.text_hover_ignoring = Some(true);
-            (
-                manual,
-                inner.pause_sources.iter().cloned().collect::<Vec<_>>(),
-            )
+            (manual, Self::reset_interactions_pause_sources(&inner))
         };
         for source in sources {
             self.set_process_pause(&source, false);
@@ -712,6 +722,19 @@ impl OverlayHost {
         };
         desktop_state::emit_to_window(app, OVERLAY_OFFSET_LABEL, "text-data", &[payload]);
     }
+
+    pub(crate) fn loaded_reader(&self, directory: &std::path::Path) -> Option<String> {
+        let inner = self.inner.lock().unwrap();
+        if inner.overlay_data_dir.as_os_str().is_empty() || inner.overlay_data_dir != directory {
+            return None;
+        }
+        inner
+            .user_settings
+            .get("dictionaryReaderSelection")?
+            .as_str()
+            .map(str::to_owned)
+    }
+
     fn reset_dictionary_attachment(&self, app: &AppHandle) {
         let release = {
             let mut inner = self.inner.lock().unwrap();
@@ -810,7 +833,7 @@ impl OverlayHost {
     ) -> Result<(), String> {
         let _guard = self.reader_switch.lock().await;
         if !dictionary_host::use_windows_native_extensions()
-            || dictionary_host::reader_selection(&dictionary_host::overlay_data_path(app)) != reader
+            || dictionary_host::reader_selection(app, &dictionary_host::overlay_data_path(app)) != reader
         {
             return Ok(());
         }
@@ -892,11 +915,21 @@ impl OverlayHost {
             return None;
         }
         let inner = self.inner.lock().unwrap();
-        matches!(inner.game_state.state.as_str(), "active" | "background" | "obscured")
+        (inner.active_aux_window.is_none()
+            && matches!(inner.game_state.state.as_str(), "active" | "background" | "obscured"))
             .then(|| Self::game_focus_request(&inner))
     }
 
     pub(crate) fn restore_after_confirmation(&self, app: &AppHandle, previous: &str) -> bool {
+        let active_aux_window = self.inner.lock().unwrap().active_aux_window.clone();
+        if let Some(aux_label) = active_aux_window {
+            if let Some(window) = app.get_webview_window(&aux_label) {
+                if window.is_visible().unwrap_or(false) {
+                    let _ = desktop_state::focus_window(&window);
+                    return true;
+                }
+            }
+        }
         if app.get_webview_window(OVERLAY_MAIN_LABEL).is_none() {
             return false;
         }
@@ -1098,7 +1131,8 @@ impl OverlayHost {
         }
     }
     fn capture_available(inner: &OverlayInner) -> bool {
-        inner.capture_available != Some(false)
+        inner.active_aux_window.is_none()
+            && inner.capture_available != Some(false)
             && inner.linux_game_focused != Some(false)
             && (matches!(inner.game_state.state.as_str(), "active" | "background")
                 || (inner.game_state.state == "obscured"
@@ -1106,6 +1140,10 @@ impl OverlayHost {
                         || inner.navigation_active
                         || inner.manual_hotkey.active
                         || inner.magpie_info.as_ref().is_some_and(source_focused))))
+    }
+
+    fn can_show_main_overlay(inner: &OverlayInner) -> bool {
+        inner.running && Self::capture_available(inner) && !inner.is_afk && !inner.startup_hidden
     }
 
     fn set_capture_available(inner: &mut OverlayInner, available: bool) {
@@ -1627,6 +1665,7 @@ impl OverlayHost {
             inner.pending_vn_guide_payload = None;
             inner.last_vn_guide_bounds = None;
             inner.vn_guide_drag_origin = None;
+            inner.active_aux_window = None;
             inner.navigation_active = false;
             inner.resize_mode = false;
             inner.manual_focus_deadline = None;
@@ -1733,6 +1772,25 @@ impl OverlayHost {
         self.unregister_all_tauri_shortcuts(app);
     }
 
+    fn display_physical_bounds(display: &DisplayInfo) -> (i32, i32, u32, u32) {
+        (
+            display.physical_bounds.x.round() as i32,
+            display.physical_bounds.y.round() as i32,
+            display.physical_bounds.width.round().max(1.0) as u32,
+            display.physical_bounds.height.round().max(1.0) as u32,
+        )
+    }
+
+    fn display_physical_bounds_json(display: &DisplayInfo) -> Value {
+        let (left, top, width, height) = Self::display_physical_bounds(display);
+        json!({ "left": left, "top": top, "width": width, "height": height })
+    }
+
+    fn display_bounds_monitor_id(display: &DisplayInfo) -> String {
+        let (left, top, width, height) = Self::display_physical_bounds(display);
+        format!("bounds:{left}:{top}:{width}:{height}")
+    }
+
     fn display_for_bounds<'a>(displays: &'a [DisplayInfo], bounds: &Value) -> Option<&'a DisplayInfo> {
         // mss, xcap and Tauri have different monitor IDs and enumeration orders.
         displays.iter().find(|display| {
@@ -1741,6 +1799,62 @@ impl OverlayHost {
                 && bounds["width"].as_f64() == Some(display.physical_bounds.width)
                 && bounds["height"].as_f64() == Some(display.physical_bounds.height)
         })
+    }
+
+    fn has_live_session_monitor_for_platform(
+        inner: &OverlayInner,
+        windows_session_tracking: bool,
+    ) -> bool {
+        if !windows_session_tracking {
+            return false;
+        }
+        inner.magpie_info.is_some()
+            || inner.last_window_state.as_ref().is_some_and(|ws| {
+                !matches!(ws["data"].as_str(), Some("closed" | "minimized"))
+                    && ws["overlay_monitor_bounds"].is_object()
+            })
+    }
+
+    fn has_live_session_monitor(inner: &OverlayInner) -> bool {
+        Self::has_live_session_monitor_for_platform(inner, cfg!(windows))
+    }
+
+    fn live_session_display_for_platform<'a>(
+        inner: &OverlayInner,
+        displays: &'a [DisplayInfo],
+        windows_session_tracking: bool,
+    ) -> Option<&'a DisplayInfo> {
+        if !windows_session_tracking {
+            return None;
+        }
+        if inner
+            .last_window_state
+            .as_ref()
+            .is_some_and(|ws| ws["window_moving"] == true)
+        {
+            return None;
+        }
+        if let Some(magpie) = inner.magpie_info.as_ref() {
+            if let Some(display) = display_for_physical_rect(magpie.window_bounds, displays, None) {
+                return Some(display);
+            }
+        }
+        let ws = inner.last_window_state.as_ref()?;
+        if matches!(ws["data"].as_str(), Some("closed" | "minimized")) {
+            return None;
+        }
+        let bounds = &ws["overlay_monitor_bounds"];
+        if !bounds.is_object() {
+            return None;
+        }
+        Self::display_for_bounds(displays, bounds)
+    }
+
+    fn live_session_display<'a>(
+        inner: &OverlayInner,
+        displays: &'a [DisplayInfo],
+    ) -> Option<&'a DisplayInfo> {
+        Self::live_session_display_for_platform(inner, displays, cfg!(windows))
     }
 
     #[cfg(windows)]
@@ -1753,6 +1867,9 @@ impl OverlayHost {
     }
 
     fn resolve_display_on(inner: &OverlayInner, displays: &[DisplayInfo]) -> Option<DisplayInfo> {
+        if let Some(display) = Self::live_session_display(inner, displays) {
+            return Some(display.clone());
+        }
         if let Some(display) = inner.user_settings.get("monitor_to_capture_bounds")
             .and_then(|bounds| Self::display_for_bounds(displays, bounds)) {
             return Some(display.clone());
@@ -1791,7 +1908,8 @@ impl OverlayHost {
     }
 
     async fn ensure_main_window(&self, app: &AppHandle) -> Result<(), String> {
-        if app.get_webview_window(OVERLAY_MAIN_LABEL).is_some() {
+        if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
+            self.position_overlay_window(&win);
             return Ok(());
         }
         self.inner.lock().unwrap().dictionary_ready = false;
@@ -1888,14 +2006,8 @@ impl OverlayHost {
         }
 
         if let Some(disp) = &display {
-            let _ = win.set_position(PhysicalPosition::new(
-                disp.physical_bounds.x as i32,
-                disp.physical_bounds.y as i32,
-            ));
-            let _ = win.set_size(PhysicalSize::new(
-                disp.physical_bounds.width as u32,
-                disp.physical_bounds.height as u32,
-            ));
+            let (x, y, width, height) = Self::display_physical_bounds(disp);
+            let _ = window_platform::set_physical_bounds(&win, x, y, width, height);
         }
 
         // Push initial display + settings immediately after build (and again on page ready)
@@ -2059,12 +2171,8 @@ impl OverlayHost {
             Some(win) => win,
             None => self.create_texthooker(app)?,
         };
-        // Windows may have moved the hidden window even if the original
-        // monitor layout was restored between two display polls.
-        self.position_overlay_window(&win);
-        desktop_state::focus_window(&win)
+        self.activate_aux_window(app, OVERLAY_TEXTHOOKER_LABEL, &win)
             .map_err(|e| format!("Failed showing texthooker window: {e}"))?;
-        self.set_process_pause("texthooker_hotkey", true);
         Ok(())
     }
 
@@ -2179,6 +2287,19 @@ impl OverlayHost {
                 if label == OVERLAY_TEXTHOOKER_LABEL {
                     app.state::<DictionaryManager>()
                         .clear_window_content_contexts(&label);
+                    host.set_process_pause("texthooker_hotkey", false);
+                }
+                let was_active = {
+                    let mut inner = host.inner.lock().unwrap();
+                    if inner.active_aux_window.as_deref() == Some(label.as_str()) {
+                        inner.active_aux_window = None;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if was_active {
+                    host.sync_game_visibility(&app);
                 }
             }
             #[cfg(target_os = "macos")]
@@ -2190,45 +2311,123 @@ impl OverlayHost {
         });
     }
 
+    fn persist_custom_page_url(&self, window: &tauri::WebviewWindow) {
+        if let Ok(url) = window.url() {
+            if matches!(url.scheme(), "http" | "https") {
+                let mut inner = self.inner.lock().unwrap();
+                let configured = inner.user_settings["customPageUrl"]
+                    .as_str()
+                    .and_then(normalize_custom_page_url);
+                if let Some(configured) = configured {
+                    inner
+                        .custom_page_saved_urls
+                        .insert(configured.clone(), url.to_string());
+                    let saved = inner
+                        .user_settings
+                        .entry("customPageLastUrls")
+                        .or_insert_with(|| json!({}));
+                    if !saved.is_object() {
+                        *saved = json!({});
+                    }
+                    saved[configured] = json!(url.as_str());
+                    Self::persist_user_settings_locked(&inner);
+                }
+            }
+        }
+    }
+
+    fn deactivate_other_aux_window(&self, app: &AppHandle, next_label: &str) {
+        let other = match next_label {
+            OVERLAY_TEXTHOOKER_LABEL => OVERLAY_CUSTOM_PAGE_LABEL,
+            OVERLAY_CUSTOM_PAGE_LABEL => OVERLAY_TEXTHOOKER_LABEL,
+            _ => return,
+        };
+        if let Some(window) = app.get_webview_window(other) {
+            if other == OVERLAY_CUSTOM_PAGE_LABEL {
+                self.persist_custom_page_url(&window);
+            }
+            if window.is_visible().unwrap_or(false) {
+                let _ = window.hide();
+                if other == OVERLAY_TEXTHOOKER_LABEL {
+                    crate::memory::sync_visibility(&window);
+                }
+            }
+        }
+        if other == OVERLAY_TEXTHOOKER_LABEL {
+            self.set_process_pause("texthooker_hotkey", false);
+        }
+    }
+
+    fn activate_aux_window(
+        &self,
+        app: &AppHandle,
+        label: &str,
+        win: &tauri::WebviewWindow,
+    ) -> Result<(), String> {
+        let previous = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.active_aux_window.replace(label.to_owned())
+        };
+        self.deactivate_other_aux_window(app, label);
+        // Windows may have moved the hidden window even if the original
+        // monitor layout was restored between two display polls.
+        self.position_overlay_window(win);
+        // Hide the game overlay, VN Guide HUD, and pointer forwarding before
+        // revealing the companion page so overlay lookups cannot bleed over it.
+        self.sync_game_visibility(app);
+        let _ = win.set_always_on_top(true);
+        if let Err(error) = desktop_state::focus_window(win) {
+            let previous = previous.filter(|prev| {
+                prev != label
+                    && app
+                        .get_webview_window(prev)
+                        .is_some_and(|w| w.is_visible().unwrap_or(false))
+            });
+            let mut inner = self.inner.lock().unwrap();
+            if inner.active_aux_window.as_deref() == Some(label) {
+                inner.active_aux_window = previous;
+            }
+            drop(inner);
+            self.sync_game_visibility(app);
+            return Err(error);
+        }
+        if label == OVERLAY_TEXTHOOKER_LABEL {
+            self.set_process_pause("texthooker_hotkey", true);
+        }
+        Ok(())
+    }
+
     pub fn hide_aux_window(&self, app: &AppHandle, label: &str) {
         if !matches!(label, OVERLAY_CUSTOM_PAGE_LABEL | OVERLAY_TEXTHOOKER_LABEL) {
             return;
         }
+        let mut was_visible = false;
         if let Some(window) = app.get_webview_window(label) {
+            was_visible = window.is_visible().unwrap_or(false);
             if label == OVERLAY_CUSTOM_PAGE_LABEL {
-                if let Ok(url) = window.url() {
-                    if matches!(url.scheme(), "http" | "https") {
-                        let mut inner = self.inner.lock().unwrap();
-                        let configured = inner.user_settings["customPageUrl"]
-                            .as_str()
-                            .and_then(normalize_custom_page_url);
-                        if let Some(configured) = configured {
-                            inner
-                                .custom_page_saved_urls
-                                .insert(configured.clone(), url.to_string());
-                            let saved = inner
-                                .user_settings
-                                .entry("customPageLastUrls")
-                                .or_insert_with(|| json!({}));
-                            if !saved.is_object() {
-                                *saved = json!({});
-                            }
-                            saved[configured] = json!(url.as_str());
-                            Self::persist_user_settings_locked(&inner);
-                        }
-                    }
-                }
+                self.persist_custom_page_url(&window);
             }
             let _ = window.hide();
             if label == OVERLAY_TEXTHOOKER_LABEL {
                 crate::memory::sync_visibility(&window);
             }
         }
+        let was_active = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.active_aux_window.as_deref() == Some(label) {
+                inner.active_aux_window = None;
+                true
+            } else {
+                false
+            }
+        };
         if label == OVERLAY_TEXTHOOKER_LABEL {
             self.set_process_pause("texthooker_hotkey", false);
         }
-        self.restore_game_focus(app);
-        self.sync_game_visibility(app);
+        if was_active || was_visible {
+            self.restore_game_focus(app);
+            self.sync_game_visibility(app);
+        }
     }
 
     fn open_simple_overlay_dialog(
@@ -2325,6 +2524,9 @@ impl OverlayHost {
                 if fullscreen.is_err() {
                     let _ = win.maximize();
                 }
+            } else if let Some(display) = &display {
+                let (x, y, width, height) = Self::display_physical_bounds(display);
+                let _ = window_platform::set_physical_bounds(&win, x, y, width, height);
             }
             desktop_state::focus_window(&win)?;
         } else if std::env::var_os("GSM_SMOKE_TEST").is_none() {
@@ -2536,7 +2738,8 @@ impl OverlayHost {
             "preload-settings",
             &[preload],
         );
-        if let Some(tab) = self.inner.lock().unwrap().pending_settings_tab.take() {
+        let pending_tab = self.inner.lock().unwrap().pending_settings_tab.take();
+        if let Some(tab) = pending_tab {
             desktop_state::emit_to_window(
                 app,
                 OVERLAY_SETTINGS_LABEL,
@@ -2670,6 +2873,8 @@ impl OverlayHost {
             .to_owned();
         let jiten_was_enabled =
             self.inner.lock().unwrap().user_settings["enableJitenReader"] == true;
+        let explicit_monitor_bounds = updates.contains_key("monitor_to_capture_bounds");
+        let explicit_monitor_id = updates.contains_key("monitor_to_capture_id");
         let refreshed_displays = updates
             .keys()
             .any(|key| {
@@ -2795,6 +3000,46 @@ impl OverlayHost {
             if monitor_changed {
                 if let Some(displays) = refreshed_displays {
                     inner.displays = displays;
+                }
+                if !explicit_monitor_bounds && !inner.displays.is_empty() {
+                    let resolved = if explicit_monitor_id {
+                        let id = inner
+                            .user_settings
+                            .get("monitor_to_capture_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let idx = inner
+                            .user_settings
+                            .get("monitor_to_capture")
+                            .and_then(|v| {
+                                v.as_i64()
+                                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                            })
+                            .unwrap_or(0);
+                        select_target_display(&inner.displays, idx, id)
+                    } else {
+                        inner
+                            .user_settings
+                            .get("monitor_to_capture")
+                            .and_then(|v| {
+                                v.as_u64()
+                                    .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+                            })
+                            .and_then(|idx| inner.displays.get(idx as usize).cloned())
+                    };
+                    if let Some(display) = resolved {
+                        inner
+                            .user_settings
+                            .insert("monitor_to_capture".into(), json!(display.id));
+                        inner.user_settings.insert(
+                            "monitor_to_capture_id".into(),
+                            json!(Self::display_bounds_monitor_id(&display)),
+                        );
+                        inner.user_settings.insert(
+                            "monitor_to_capture_bounds".into(),
+                            Self::display_physical_bounds_json(&display),
+                        );
+                    }
                 }
                 let idx = inner
                     .user_settings
@@ -3004,15 +3249,50 @@ impl OverlayHost {
             {
                 return;
             }
-            let _ = win.set_position(PhysicalPosition::new(
-                d.physical_bounds.x as i32,
-                d.physical_bounds.y as i32,
-            ));
-            let _ = win.set_size(PhysicalSize::new(
-                d.physical_bounds.width as u32,
-                d.physical_bounds.height as u32,
-            ));
+            let (x, y, width, height) = Self::display_physical_bounds(&d);
+            let _ = window_platform::set_physical_bounds(win, x, y, width, height);
         }
+    }
+
+    fn reconcile_main_overlay_bounds(&self, app: &AppHandle) -> bool {
+        let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
+            return false;
+        };
+        #[cfg(target_os = "linux")]
+        if window_platform::is_wayland_session() {
+            return false;
+        }
+        let (mut target, needs_refresh) = {
+            let inner = self.inner.lock().unwrap();
+            let resolved = Self::resolve_display(&inner);
+            let refresh = resolved.is_none()
+                || (Self::has_live_session_monitor(&inner)
+                    && Self::live_session_display(&inner, &inner.displays).is_none());
+            (resolved, refresh)
+        };
+        if needs_refresh {
+            let fresh = collect_displays(app);
+            let mut inner = self.inner.lock().unwrap();
+            if !fresh.is_empty() {
+                inner.displays = fresh;
+            }
+            target = Self::resolve_display(&inner);
+        }
+        let Some(display) = target else {
+            return false;
+        };
+        let expected = Self::display_physical_bounds(&display);
+        let Some(actual) = window_platform::window_physical_bounds(&win) else {
+            return false;
+        };
+        if actual == expected {
+            return false;
+        }
+        let _ = window_platform::set_physical_bounds(
+            &win, expected.0, expected.1, expected.2, expected.3,
+        );
+        self.push_display_info(app);
+        true
     }
 
     fn emit_pomodoro_state(&self, app: &AppHandle) {
@@ -3090,6 +3370,11 @@ impl OverlayHost {
         if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
             if available && !afk && !hidden {
                 if !win.is_visible().unwrap_or(false) {
+                    // Windows can relocate or resize the hidden overlay HWND during
+                    // monitor sleep/wake or display mode changes between polls.
+                    if !self.reconcile_main_overlay_bounds(app) {
+                        self.position_overlay_window(&win);
+                    }
                     #[cfg(any(target_os = "linux", target_os = "macos"))]
                     let _ = window_platform::apply(&win, "showWithoutActivating", &Value::Null);
                     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -3099,6 +3384,8 @@ impl OverlayHost {
                     #[cfg(any(windows, target_os = "macos"))]
                     let _ = window_platform::apply(&win, "moveTop", &Value::Null);
                     main_revealed = true;
+                } else {
+                    self.reconcile_main_overlay_bounds(app);
                 }
             } else {
                 let restore = self.overlay_focus_return(&win);
@@ -3332,7 +3619,7 @@ impl OverlayHost {
             } else {
                 json!([])
             };
-            let _ = tx.send(json!({ "type": "configure_features", "features": features }));
+            let _ = tx.send(json!({ "type": "configure_features", "features": features, "gamepadAxes": false }));
             let _ = tx.send(json!({
                 "type": "configure_manual_hotkey",
                 "enabled": manual_mode && !manual_using_tauri,
@@ -3575,11 +3862,15 @@ impl OverlayHost {
                 desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "toggle-main-box", &[]);
             }
             "minimizeHotkey" => {
+                if self.inner.lock().unwrap().active_aux_window.is_some() {
+                    return;
+                }
                 let was_afk = self.inner.lock().unwrap().is_afk;
                 self.wake_activity(app);
                 if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
                     if was_afk || win.is_minimized().unwrap_or(false) {
                         let _ = win.unminimize();
+                        self.position_overlay_window(&win);
                         let _ = win.show();
                     } else {
                         let _ = win.minimize();
@@ -3600,10 +3891,12 @@ impl OverlayHost {
                 let app_c = app.clone();
                 let this_c = self.clone();
                 tauri::async_runtime::spawn(async move {
-                    if app_c
-                        .get_webview_window(OVERLAY_TEXTHOOKER_LABEL)
-                        .is_some_and(|w| w.is_visible().unwrap_or(false))
-                    {
+                    let active = this_c.inner.lock().unwrap().active_aux_window.as_deref()
+                        == Some(OVERLAY_TEXTHOOKER_LABEL)
+                        || app_c
+                            .get_webview_window(OVERLAY_TEXTHOOKER_LABEL)
+                            .is_some_and(|w| w.is_visible().unwrap_or(false));
+                    if active {
                         this_c.hide_aux_window(&app_c, OVERLAY_TEXTHOOKER_LABEL);
                     } else if let Err(error) = this_c.open_texthooker(&app_c) {
                         crate::desktop_log::warn(
@@ -3622,6 +3915,9 @@ impl OverlayHost {
                 });
             }
             "vnGuideToggleHotkey" | "vnGuideNextHotkey" | "vnGuideBackHotkey" => {
+                if !Self::capture_available(&self.inner.lock().unwrap()) {
+                    return;
+                }
                 let action = match action_key {
                     "vnGuideToggleHotkey" => "toggle",
                     "vnGuideNextHotkey" => "next",
@@ -3634,6 +3930,9 @@ impl OverlayHost {
                 });
             }
             "gamepadKeyboardHotkey" => {
+                if self.inner.lock().unwrap().active_aux_window.is_some() {
+                    return;
+                }
                 desktop_state::emit_to_window(
                     app,
                     OVERLAY_MAIN_LABEL,
@@ -3744,11 +4043,17 @@ impl OverlayHost {
 
     fn toggle_custom_page(&self, app: &AppHandle) {
         if let Some(win) = app.get_webview_window(OVERLAY_CUSTOM_PAGE_LABEL) {
-            if win.is_visible().unwrap_or(false) {
+            let active = self.inner.lock().unwrap().active_aux_window.as_deref()
+                == Some(OVERLAY_CUSTOM_PAGE_LABEL)
+                || win.is_visible().unwrap_or(false);
+            if active {
                 self.hide_aux_window(app, OVERLAY_CUSTOM_PAGE_LABEL);
-            } else {
-                self.position_overlay_window(&win);
-                let _ = desktop_state::focus_window(&win);
+            } else if let Err(error) = self.activate_aux_window(app, OVERLAY_CUSTOM_PAGE_LABEL, &win) {
+                crate::desktop_log::warn(
+                    app,
+                    "overlay",
+                    format!("Failed showing custom page window: {error}"),
+                );
             }
             return;
         }
@@ -3797,12 +4102,14 @@ impl OverlayHost {
         let builder =
             WebviewWindowBuilder::new(app, OVERLAY_CUSTOM_PAGE_LABEL, WebviewUrl::External(parsed))
                 .title("Custom Page")
+                .window_classname(OVERLAY_CUSTOM_PAGE_LABEL)
                 .decorations(false)
+                .shadow(false)
                 .resizable(false)
                 .initialization_script(AUX_WINDOW_SCRIPT)
                 .always_on_top(true)
                 .skip_taskbar(true)
-                .visible(true)
+                .visible(false)
                 .on_navigation(|target| matches!(target.scheme(), "http" | "https"))
                 .on_new_window(move |target, _| {
                     if matches!(target.scheme(), "http" | "https") {
@@ -3820,9 +4127,14 @@ impl OverlayHost {
             return;
         };
         if let Ok(window) = builder.build() {
-            self.position_overlay_window(&window);
             self.install_aux_window(app, &window);
-            let _ = desktop_state::focus_window(&window);
+            if let Err(error) = self.activate_aux_window(app, OVERLAY_CUSTOM_PAGE_LABEL, &window) {
+                crate::desktop_log::warn(
+                    app,
+                    "overlay",
+                    format!("Failed showing custom page window: {error}"),
+                );
+            }
         }
     }
 
@@ -4255,7 +4567,13 @@ impl OverlayHost {
         }
         let guide_win = app.get_webview_window(OVERLAY_VN_GUIDE_LABEL);
         let self_hwnd = Self::window_hwnd_u64(guide_win.as_ref());
-        let guide_visible = guide_win.is_some_and(|w| w.is_visible().unwrap_or(false));
+        let guide_visible = guide_win
+            .as_ref()
+            .is_some_and(|w| w.is_visible().unwrap_or(false));
+        let guide_bounds = guide_win
+            .as_ref()
+            .filter(|_| guide_visible)
+            .and_then(window_platform::window_physical_bounds);
         let unchanged = {
             let inner = self.inner.lock().unwrap();
             if !inner.running || !Self::capture_available(&inner) {
@@ -4265,7 +4583,9 @@ impl OverlayHost {
                 None => inner.last_vn_guide_bounds.is_none() && !guide_visible,
                 Some((px, py, pw, ph, _, hud_scale)) => {
                     let key = (px, py, pw, ph, (hud_scale * 100.0).round() as u32);
-                    inner.last_vn_guide_bounds == Some(key) && guide_visible
+                    let at_bounds = inner.vn_guide_drag_origin.is_some()
+                        || guide_bounds.is_none_or(|actual| actual == (px, py, pw, ph));
+                    inner.last_vn_guide_bounds == Some(key) && guide_visible && at_bounds
                 }
             }
         };
@@ -4331,6 +4651,9 @@ impl OverlayHost {
     fn sync_vn_guide_windows(&self, app: &AppHandle, snap: &Value) -> Value {
         let guide_win = app.get_webview_window(OVERLAY_VN_GUIDE_LABEL);
         let self_hwnd = Self::window_hwnd_u64(guide_win.as_ref());
+        let actual_guide_bounds = guide_win
+            .as_ref()
+            .and_then(window_platform::window_physical_bounds);
         let (placement_and_changed, click_through_change, hovering) = {
             let mut inner = self.inner.lock().unwrap();
             let capture_ok = inner.running && Self::capture_available(&inner);
@@ -4358,7 +4681,11 @@ impl OverlayHost {
                     placement.3,
                     (placement.5 * 100.0).round() as u32,
                 ));
-                let bounds_changed = inner.last_vn_guide_bounds != next_bounds;
+                let bounds_drifted = inner.vn_guide_drag_origin.is_none()
+                    && actual_guide_bounds.is_some_and(|actual| {
+                        actual != (placement.0, placement.1, placement.2, placement.3)
+                    });
+                let bounds_changed = inner.last_vn_guide_bounds != next_bounds || bounds_drifted;
                 inner.last_vn_guide_bounds = next_bounds;
                 Some((placement, bounds_changed))
             } else {
@@ -4422,8 +4749,7 @@ impl OverlayHost {
                 let _ = window_platform::apply(&win, "ignoreCursor", &ignore_payload);
             }
             if !was_visible || bounds_changed {
-                let _ = win.set_position(PhysicalPosition::new(phys_x, phys_y));
-                let _ = win.set_size(PhysicalSize::new(phys_w, phys_h));
+                let _ = window_platform::set_physical_bounds(&win, phys_x, phys_y, phys_w, phys_h);
             }
             if !was_visible || snap_changed {
                 desktop_state::emit_to_window(
@@ -4473,8 +4799,7 @@ impl OverlayHost {
             if let Ok(win) = builder.build() {
                 let _ = window_platform::apply(&win, "frameless", &Value::Null);
                 let _ = window_platform::apply(&win, "ignoreCursor", &ignore_payload);
-                let _ = win.set_position(PhysicalPosition::new(phys_x, phys_y));
-                let _ = win.set_size(PhysicalSize::new(phys_w, phys_h));
+                let _ = window_platform::set_physical_bounds(&win, phys_x, phys_y, phys_w, phys_h);
                 desktop_state::emit_to_window(
                     app,
                     OVERLAY_VN_GUIDE_LABEL,
@@ -4654,49 +4979,89 @@ impl OverlayHost {
             }
         }
         #[cfg(windows)]
-        if let (Some(info), Some(win)) = (
-            native_info.as_ref(),
-            app.get_webview_window(OVERLAY_MAIN_LABEL),
-        ) {
-            if source_focused(info)
-                && win
-                    .hwnd()
-                    .is_ok_and(|hwnd| is_window_above(info.hwnd, hwnd.0 as isize))
-            {
-                let _ = win.show();
-                let _ = win.set_always_on_top(true);
-                let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+        let (can_show_main, can_show_guide) = {
+            let inner = self.inner.lock().unwrap();
+            (
+                Self::can_show_main_overlay(&inner),
+                inner.running && Self::capture_available(&inner),
+            )
+        };
+        #[cfg(windows)]
+        let needs_display_refresh = native_info.as_ref().is_some_and(|info| {
+            let inner = self.inner.lock().unwrap();
+            display_for_physical_rect(info.window_bounds, &inner.displays, None).is_none()
+        });
+        #[cfg(windows)]
+        if needs_display_refresh {
+            let fresh = collect_displays(app);
+            if !fresh.is_empty() {
+                self.inner.lock().unwrap().displays = fresh;
+            }
+        }
+        let (changed, display_changed, payload) = {
+            let mut inner = self.inner.lock().unwrap();
+            let prev_display = Self::resolve_display(&inner);
+            let changed = inner.magpie_info != native_info;
+            inner.magpie_info = native_info.clone();
+            let next_display = Self::resolve_display(&inner);
+            let display_changed = prev_display != next_display;
+            if !changed && !display_changed {
+                (false, false, Value::Null)
+            } else {
+                let payload = magpie_info_to_renderer_json(native_info.as_ref());
+                if changed {
+                    inner.magpie_pointer_pending = None;
+                    if let Some(tx) = &inner.ws2_tx {
+                        let _ = tx.send(Ws2Outbound::CoalescedMagpie(json!({
+                            "type": "magpie-state-request",
+                        })));
+                    }
+                }
+                (changed, display_changed, payload)
+            }
+        };
+        if display_changed {
+            self.reposition_main_overlay(app);
+            self.push_display_info(app);
+        }
+        #[cfg(windows)]
+        if can_show_main {
+            if let (Some(info), Some(win)) = (
+                native_info.as_ref(),
+                app.get_webview_window(OVERLAY_MAIN_LABEL),
+            ) {
+                if source_focused(info)
+                    && win
+                        .hwnd()
+                        .is_ok_and(|hwnd| is_window_above(info.hwnd, hwnd.0 as isize))
+                {
+                    self.reconcile_main_overlay_bounds(app);
+                    let _ = win.show();
+                    let _ = win.set_always_on_top(true);
+                    let _ = window_platform::apply(&win, "moveTop", &Value::Null);
+                }
             }
         }
         #[cfg(windows)]
-        if let (Some(info), Some(guide_win)) = (
-            native_info.as_ref(),
-            app.get_webview_window(OVERLAY_VN_GUIDE_LABEL),
-        ) {
-            if guide_win.is_visible().unwrap_or(false)
-                && source_focused(info)
-                && guide_win
-                    .hwnd()
-                    .is_ok_and(|hwnd| is_window_above(info.hwnd, hwnd.0 as isize))
-            {
-                let _ = guide_win.set_always_on_top(true);
-                let _ = window_platform::apply(&guide_win, "moveTop", &Value::Null);
+        if can_show_guide {
+            if let (Some(info), Some(guide_win)) = (
+                native_info.as_ref(),
+                app.get_webview_window(OVERLAY_VN_GUIDE_LABEL),
+            ) {
+                if guide_win.is_visible().unwrap_or(false)
+                    && source_focused(info)
+                    && guide_win
+                        .hwnd()
+                        .is_ok_and(|hwnd| is_window_above(info.hwnd, hwnd.0 as isize))
+                {
+                    let _ = guide_win.set_always_on_top(true);
+                    let _ = window_platform::apply(&guide_win, "moveTop", &Value::Null);
+                }
             }
         }
-        let mut inner = self.inner.lock().unwrap();
-        let changed = inner.magpie_info != native_info;
-        inner.magpie_info = native_info.clone();
         if !changed {
-            return false;
+            return display_changed;
         }
-        let payload = magpie_info_to_renderer_json(native_info.as_ref());
-        inner.magpie_pointer_pending = None;
-        if let Some(tx) = &inner.ws2_tx {
-            let _ = tx.send(Ws2Outbound::CoalescedMagpie(json!({
-                "type": "magpie-state-request",
-            })));
-        }
-        drop(inner);
         desktop_state::emit_to_window(
             app,
             OVERLAY_MAIN_LABEL,
@@ -5047,26 +5412,31 @@ impl OverlayHost {
             let updates = {
                 let mut inner = self.inner.lock().unwrap();
                 // An OCR configuration can arrive after a newer Windows focus event.
-                // Once tracking starts, the window session owns visibility and the HWND.
+                // Once tracking starts, the window session owns visibility, the HWND,
+                // and the monitor the game is running on.
                 if !cfg!(windows) || inner.last_window_state.is_none() {
                     inner.target_hwnd = config["target_id"].as_u64();
                     if let Some(available) = config["available"].as_bool() {
                         inner.capture_available = Some(available);
                     }
                 }
-                [
-                    "monitor_to_capture",
-                    "monitor_to_capture_id",
-                    "monitor_to_capture_bounds",
-                ]
-                .into_iter()
-                .filter_map(|key| {
-                    config["settings"]
-                        .get(key)
-                        .filter(|v| inner.user_settings.get(key) != Some(*v))
-                        .map(|value| (key.to_owned(), value.clone()))
-                })
-                .collect::<Map<String, Value>>()
+                if Self::has_live_session_monitor(&inner) {
+                    Map::new()
+                } else {
+                    [
+                        "monitor_to_capture",
+                        "monitor_to_capture_id",
+                        "monitor_to_capture_bounds",
+                    ]
+                    .into_iter()
+                    .filter_map(|key| {
+                        config["settings"]
+                            .get(key)
+                            .filter(|v| inner.user_settings.get(key) != Some(*v))
+                            .map(|value| (key.to_owned(), value.clone()))
+                    })
+                    .collect::<Map<String, Value>>()
+                }
             };
             if !updates.is_empty() {
                 self.apply_setting_updates(app, updates, true);
@@ -5207,21 +5577,32 @@ impl OverlayHost {
         );
         let (already_synced, cached_index) = {
             let inner = self.inner.lock().unwrap();
-            let synced = inner.user_settings.get("monitor_to_capture_bounds") == Some(bounds)
+            let idx = Self::display_for_bounds(&inner.displays, bounds).map(|d| d.id);
+            let synced = idx.is_some()
+                && inner
+                    .user_settings
+                    .get("monitor_to_capture")
+                    .and_then(Value::as_u64)
+                    == idx.map(|i| i as u64)
+                && inner.user_settings.get("monitor_to_capture_bounds") == Some(bounds)
                 && inner
                     .user_settings
                     .get("monitor_to_capture_id")
                     .and_then(Value::as_str)
                     == Some(monitor_id.as_str());
-            let idx = Self::display_for_bounds(&inner.displays, bounds).map(|d| d.id);
             (synced, idx)
         };
         if already_synced {
+            self.reconcile_main_overlay_bounds(app);
             return None;
         }
         let index = cached_index.or_else(|| {
             let fresh = collect_displays(app);
-            Self::display_for_bounds(&fresh, bounds).map(|d| d.id)
+            let matched = Self::display_for_bounds(&fresh, bounds).map(|d| d.id);
+            if !fresh.is_empty() {
+                self.inner.lock().unwrap().displays = fresh;
+            }
+            matched
         })?;
         let mut updates = Map::new();
         updates.insert("monitor_to_capture".into(), json!(index));
@@ -5434,9 +5815,19 @@ impl OverlayHost {
                         inner
                             .pending_config
                             .retain(|key, value| cfg_map.get(key) != Some(value));
+                        let live_monitor = Self::has_live_session_monitor(&inner);
                         let cfg_map: Map<String, Value> = cfg_map
                             .iter()
-                            .filter(|(key, _)| !inner.pending_config.contains_key(*key))
+                            .filter(|(key, _)| {
+                                !inner.pending_config.contains_key(*key)
+                                    && !(live_monitor
+                                        && matches!(
+                                            key.as_str(),
+                                            "monitor_to_capture"
+                                                | "monitor_to_capture_id"
+                                                | "monitor_to_capture_bounds"
+                                        ))
+                            })
                             .map(|(key, value)| (key.clone(), value.clone()))
                             .collect();
                         let changed =
@@ -5774,6 +6165,7 @@ impl OverlayHost {
                         .unwrap_or(0.0);
                     let afk_due = afk_mins > 0.0
                         && !inner.is_afk
+                        && inner.active_aux_window.is_none()
                         && !Self::interaction_active(&inner)
                         && !inner.yomitan_showing
                         && inner.last_ocr_activity.elapsed()
@@ -5810,6 +6202,12 @@ impl OverlayHost {
                     host.emit_pomodoro_state(&app);
                 }
                 host.maintain_vn_guide(&app);
+                if app
+                    .get_webview_window(OVERLAY_MAIN_LABEL)
+                    .is_some_and(|w| w.is_visible().unwrap_or(false))
+                {
+                    host.reconcile_main_overlay_bounds(&app);
+                }
                 let focus_due = host
                     .inner
                     .lock()
@@ -6098,6 +6496,9 @@ impl OverlayHost {
                 }
                 let (focus, dismiss, release) = {
                     let mut inner = self.inner.lock().unwrap();
+                    if showing && inner.active_aux_window.is_some() {
+                        return true;
+                    }
                     let was_showing = std::mem::replace(&mut inner.yomitan_showing, showing);
                     let mode = ManualModeType::from_settings(&inner.user_settings);
                     let release = !showing && inner.manual_hotkey.popup_closed(mode);
@@ -6127,7 +6528,9 @@ impl OverlayHost {
                     } else if let Some(request) = restore {
                         self.deliver_game_input(app, request);
                     }
-                    let _ = window_platform::apply(&window, "moveTop", &Value::Null);
+                    if window.is_visible().unwrap_or(false) {
+                        let _ = window_platform::apply(&window, "moveTop", &Value::Null);
+                    }
                 }
                 desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "text-hover-refresh", &[]);
                 true
@@ -6320,8 +6723,9 @@ impl OverlayHost {
                 true
             }
             "show" => {
+                let main_allowed = Self::can_show_main_overlay(&self.inner.lock().unwrap());
                 if label == OVERLAY_MAIN_LABEL {
-                    if !self.inner.lock().unwrap().running {
+                    if !main_allowed {
                         return true;
                     }
                     #[cfg(target_os = "linux")]
@@ -6331,9 +6735,15 @@ impl OverlayHost {
                     }
                 }
                 if let Some(win) = app.get_webview_window(label) {
+                    if label == OVERLAY_MAIN_LABEL {
+                        self.reconcile_main_overlay_bounds(app);
+                    }
                     let _ = win.show();
-                } else if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
-                    let _ = win.show();
+                } else if main_allowed {
+                    if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
+                        self.reconcile_main_overlay_bounds(app);
+                        let _ = win.show();
+                    }
                 }
                 true
             }
@@ -6405,17 +6815,19 @@ impl OverlayHost {
                 true
             }
             "overlay-settings-painted" => {
-                let mut inner = self.inner.lock().unwrap();
                 if let Some(win) = app.get_webview_window(OVERLAY_SETTINGS_LABEL) {
+                    // is_visible waits for the UI thread, which may need the
+                    // overlay lock to register shortcuts during a settings change.
                     let visible = win.is_visible().unwrap_or(true);
-                    let focus =
-                        Self::consume_settings_painted_focus(&mut inner.pending_settings_focus, visible);
-                    drop(inner);
+                    let focus = Self::consume_settings_painted_focus(
+                        &mut self.inner.lock().unwrap().pending_settings_focus,
+                        visible,
+                    );
                     if focus {
                         let _ = desktop_state::focus_window(&win);
                     }
                 } else {
-                    inner.pending_settings_focus = false;
+                    self.inner.lock().unwrap().pending_settings_focus = false;
                 }
                 true
             }
@@ -7303,6 +7715,38 @@ fn resolve_vn_guide_physical_placement(
 mod tests {
     use super::*;
 
+    #[test]
+    fn reader_switch_uses_the_active_profile_before_the_settings_write_finishes() {
+        let active = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let host = OverlayHost::default();
+        let selected =
+            |path: &std::path::Path| dictionary_host::reader_selection_for(path, Some(&host));
+        for dir in [&active, &other] {
+            std::fs::write(
+                dir.path().join("settings.json"),
+                r#"{"dictionaryReaderSelection":"owotan"}"#,
+            )
+            .unwrap();
+        }
+        assert_eq!(selected(active.path()), "owotan");
+        for reader in ["hachidori", "yomitan"] {
+            {
+                let mut inner = host.inner.lock().unwrap();
+                inner.overlay_data_dir = active.path().to_owned();
+                inner
+                    .user_settings
+                    .insert("dictionaryReaderSelection".into(), json!(reader));
+            }
+            assert_eq!(selected(active.path()), reader);
+            assert_eq!(selected(other.path()), "owotan");
+        }
+        assert_eq!(
+            dictionary_host::reader_selection_for(active.path(), None),
+            "owotan"
+        );
+    }
+
     fn game_input_host() -> (OverlayHost, mpsc::UnboundedReceiver<Ws2Outbound>) {
         let host = OverlayHost::default();
         let (tx, rx) = mpsc::unbounded_channel();
@@ -7686,6 +8130,100 @@ mod tests {
                 .x,
             -3840.0
         );
+    }
+
+    #[test]
+    fn live_windows_session_and_magpie_override_stale_monitor_settings() {
+        let right = display(0, 0.0, true);
+        let left = display(1, -3840.0, false);
+        let mut inner = OverlayInner {
+            displays: vec![right.clone(), left.clone()],
+            ..OverlayInner::default()
+        };
+        inner
+            .user_settings
+            .insert("monitor_to_capture".into(), json!(0));
+        inner
+            .user_settings
+            .insert("monitor_to_capture_id".into(), json!("bounds:0:0:3840:2160"));
+        inner.user_settings.insert(
+            "monitor_to_capture_bounds".into(),
+            json!({"left": 0, "top": 0, "width": 3840, "height": 2160}),
+        );
+
+        // Settled Windows game monitor beats stale user_settings.
+        inner.last_window_state = Some(json!({
+            "data": "active",
+            "window_moving": false,
+            "overlay_monitor_bounds": {"left": -3840, "top": 0, "width": 3840, "height": 2160}
+        }));
+        assert!(OverlayHost::has_live_session_monitor_for_platform(&inner, true));
+        assert!(!OverlayHost::has_live_session_monitor_for_platform(&inner, false));
+        assert_eq!(
+            OverlayHost::live_session_display_for_platform(&inner, &inner.displays, true)
+                .unwrap()
+                .id,
+            left.id
+        );
+        assert!(
+            OverlayHost::live_session_display_for_platform(&inner, &inner.displays, false)
+                .is_none()
+        );
+        #[cfg(windows)]
+        assert_eq!(OverlayHost::resolve_display(&inner).unwrap().id, left.id);
+
+        // Moving holds steady instead of switching displays mid-drag.
+        inner.last_window_state = Some(json!({
+            "data": "active",
+            "window_moving": true,
+            "overlay_monitor_bounds": {"left": -3840, "top": 0, "width": 3840, "height": 2160}
+        }));
+        assert!(
+            OverlayHost::live_session_display_for_platform(&inner, &inner.displays, true).is_none()
+        );
+
+        // Active Magpie destination overrides an older window_state monitor immediately.
+        inner.last_window_state = Some(json!({
+            "data": "active",
+            "window_moving": false,
+            "overlay_monitor_bounds": {"left": 0, "top": 0, "width": 3840, "height": 2160}
+        }));
+        inner.magpie_info = Some(MagpieInfo {
+            hwnd: 100,
+            source_hwnd: 200,
+            window_bounds: EdgeRect {
+                left: -3840.0,
+                top: 0.0,
+                right: 0.0,
+                bottom: 2160.0,
+            },
+            ..Default::default()
+        });
+        assert_eq!(
+            OverlayHost::live_session_display_for_platform(&inner, &inner.displays, true)
+                .unwrap()
+                .id,
+            left.id
+        );
+        #[cfg(windows)]
+        assert_eq!(OverlayHost::resolve_display(&inner).unwrap().id, left.id);
+
+        // Closed or minimized games without Magpie fall back to configured monitor settings.
+        inner.magpie_info = None;
+        for closed_state in ["closed", "minimized"] {
+            inner.last_window_state = Some(json!({
+                "data": closed_state,
+                "window_moving": false,
+                "overlay_monitor_bounds": {"left": -3840, "top": 0, "width": 3840, "height": 2160}
+            }));
+            assert!(!OverlayHost::has_live_session_monitor_for_platform(&inner, true));
+            assert!(
+                OverlayHost::live_session_display_for_platform(&inner, &inner.displays, true)
+                    .is_none()
+            );
+            #[cfg(windows)]
+            assert_eq!(OverlayHost::resolve_display(&inner).unwrap().id, right.id);
+        }
     }
 
     #[test]
@@ -8457,6 +8995,85 @@ mod tests {
             let parsed = url::Url::parse(raw).unwrap();
             assert_eq!(is_local_loopback_http_url(&parsed), expected, "{raw}");
         }
+    }
+
+    #[test]
+    fn active_companion_page_suppresses_overlay_capture_lookups_and_vn_guide() {
+        for aux_label in [OVERLAY_TEXTHOOKER_LABEL, OVERLAY_CUSTOM_PAGE_LABEL] {
+            let host = OverlayHost::default();
+            {
+                let mut inner = host.inner.lock().unwrap();
+                inner.running = true;
+                inner
+                    .user_settings
+                    .insert("platformOverride".into(), json!("win32"));
+                inner.user_settings.insert("manualMode".into(), json!(false));
+                inner.capture_available = Some(true);
+                inner.game_state.state = "active".into();
+                inner.text_hover_ignoring = Some(false);
+                inner.yomitan_showing = true;
+                inner.lookup_focus_owned = true;
+                assert!(OverlayHost::capture_available(&inner));
+                assert!(OverlayHost::can_show_main_overlay(&inner));
+                assert!(OverlayHost::routes_text_hover(&inner));
+                assert_eq!(OverlayHost::mouse_policy(&inner), (false, true));
+            }
+            assert!(host.vn_guide_capture_available());
+
+            {
+                let mut inner = host.inner.lock().unwrap();
+                inner.active_aux_window = Some(aux_label.into());
+                assert!(!OverlayHost::capture_available(&inner));
+                assert!(!OverlayHost::can_show_main_overlay(&inner));
+                assert!(!OverlayHost::routes_text_hover(&inner));
+                assert_eq!(OverlayHost::mouse_policy(&inner), (true, false));
+                assert_eq!(
+                    OverlayHost::manual_hotkey_signal(&mut inner, true, || true),
+                    None
+                );
+            }
+            assert!(!host.vn_guide_capture_available());
+
+            {
+                let mut inner = host.inner.lock().unwrap();
+                inner.active_aux_window = None;
+                inner.manual_hotkey.reset();
+                assert!(OverlayHost::capture_available(&inner));
+                assert!(OverlayHost::can_show_main_overlay(&inner));
+                assert!(OverlayHost::routes_text_hover(&inner));
+                assert_eq!(OverlayHost::mouse_policy(&inner), (false, true));
+            }
+            assert!(host.vn_guide_capture_available());
+        }
+    }
+
+    #[test]
+    fn reset_interactions_keeps_texthooker_pause_only_while_texthooker_is_active() {
+        let mut inner = OverlayInner::default();
+        inner.pause_sources.insert("texthooker_hotkey".into());
+        inner.pause_sources.insert("manual_hotkey".into());
+        inner.pause_sources.insert("gamepad_navigation".into());
+
+        inner.active_aux_window = Some(OVERLAY_TEXTHOOKER_LABEL.into());
+        let mut released = OverlayHost::reset_interactions_pause_sources(&inner);
+        released.sort();
+        assert_eq!(released, vec!["gamepad_navigation", "manual_hotkey"]);
+
+        inner.active_aux_window = Some(OVERLAY_CUSTOM_PAGE_LABEL.into());
+        let mut released_custom = OverlayHost::reset_interactions_pause_sources(&inner);
+        released_custom.sort();
+        assert_eq!(
+            released_custom,
+            vec!["gamepad_navigation", "manual_hotkey", "texthooker_hotkey"]
+        );
+
+        inner.active_aux_window = None;
+        let mut released_none = OverlayHost::reset_interactions_pause_sources(&inner);
+        released_none.sort();
+        assert_eq!(
+            released_none,
+            vec!["gamepad_navigation", "manual_hotkey", "texthooker_hotkey"]
+        );
     }
 
     #[test]

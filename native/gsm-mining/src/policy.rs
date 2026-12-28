@@ -41,6 +41,46 @@ pub struct CondensedAudioEdit {
     pub keep_ranges: Vec<[f64; 2]>,
 }
 
+pub struct AudioReviewWindow {
+    pub start: f64,
+    pub end: f64,
+    /// Kept intervals relative to the beginning of the preview WAV.
+    pub keep_ranges: Vec<[f64; 2]>,
+}
+
+impl AudioEditContext {
+    /// The line cutoff is in video time. The recording and splice offsets
+    /// already account for pauses removed from the soundtrack.
+    pub fn review_window(&self, line_end: f64) -> Option<AudioReviewWindow> {
+        const PREROLL: f64 = 1.5;
+        let end = if line_end > 0.0 {
+            self.timeline
+                .as_ref()
+                .map_or(line_end, |timeline| timeline.to_audio(line_end))
+                .min(self.source_duration)
+        } else {
+            self.source_duration
+        };
+        let single = [[self.range_start, self.range_end]];
+        let (offset, ranges) = match &self.condensed {
+            Some(splice) => (splice.source_start, splice.keep_ranges.as_slice()),
+            // Older condensed clips don't say where the gaps were.
+            None if self.rebase_on_selection_trim => return None,
+            None => (0.0, single.as_slice()),
+        };
+        let start = (offset + ranges.first()?[0] - PREROLL).max(0.0);
+        if start >= end {
+            return None;
+        }
+        let keep_ranges = ranges
+            .iter()
+            .map(|range| range.map(|time| (offset + time).min(end) - start))
+            .filter(|[from, to]| from < to)
+            .collect::<Vec<_>>();
+        (!keep_ranges.is_empty()).then_some(AudioReviewWindow { start, end, keep_ranges })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayAudioResult {
     pub final_audio_output: String,
@@ -977,6 +1017,55 @@ fn copy_dir_flat(src: &Path, dst: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use crate::config::AnkiCardField;
+
+    fn review_context(start: f64, end: f64) -> AudioEditContext {
+        AudioEditContext {
+            source_audio_path: String::new(),
+            source_duration: 20.0,
+            range_start: start,
+            range_end: end,
+            rebase_on_selection_trim: false,
+            timeline: None,
+            timing_fallback: false,
+            condensed: None,
+        }
+    }
+
+    #[test]
+    fn review_window_keeps_the_vad_range_inside_the_line_cutoff() {
+        let mut ctx = review_context(8.0, 11.0);
+        ctx.timeline = Some(AudioTimeline { cuts: vec![(2.0, 4.0), (14.0, 15.0)] });
+        let window = ctx.review_window(17.0).unwrap();
+        assert_eq!([window.start, window.end], [6.5, 14.0]);
+        assert_eq!(window.keep_ranges, [[1.5, 4.5]]);
+        // End padding in VAD cannot keep audio beyond the actual input clip.
+        assert_eq!(ctx.review_window(12.0).unwrap().keep_ranges, [[1.5, 3.5]]);
+    }
+
+    #[test]
+    fn review_window_stops_at_recording_boundaries() {
+        let ctx = review_context(0.5, 4.0);
+        for cutoff in [0.0, 25.0] {
+            let window = ctx.review_window(cutoff).unwrap();
+            assert_eq!([window.start, window.end], [0.0, 20.0]);
+            assert_eq!(window.keep_ranges, [[0.5, 4.0]]);
+        }
+        assert!(ctx.review_window(0.25).is_none());
+    }
+
+    #[test]
+    fn review_window_shifts_splice_ranges_with_the_preroll() {
+        let mut ctx = review_context(5.0, 10.0);
+        ctx.rebase_on_selection_trim = true;
+        assert!(ctx.review_window(12.0).is_none());
+        ctx.condensed = Some(CondensedAudioEdit {
+            source_start: 5.0,
+            keep_ranges: vec![[0.25, 1.0], [3.0, 4.75]],
+        });
+        let window = ctx.review_window(12.0).unwrap();
+        assert_eq!([window.start, window.end], [3.75, 12.0]);
+        assert_eq!(window.keep_ranges, [[1.5, 2.25], [4.25, 6.0]]);
+    }
 
     #[test]
     fn field_policy_overwrite_append_and_preserve() {

@@ -157,7 +157,14 @@ impl Obs {
             .await
             .map_err(|_| "OBS connection timed out")??;
         let id = self.0.client.primary_id().ok_or("OBS disconnected")?;
+        let requested_epoch =
+            matches!(action, Action::SaveReplay).then(gsm_mining::text::now_epoch);
         let mut result = self.send_output(app, &id, action, deadline).await?;
+        if let Some(requested_epoch) = requested_epoch {
+            result["requestedEpoch"] = json!(requested_epoch);
+            result["completedEpoch"] = json!(gsm_mining::text::now_epoch());
+            return Ok(result);
+        }
         if result["changed"] == true {
             let recording = match action {
                 Action::LongplayStart => Action::RecordStart,

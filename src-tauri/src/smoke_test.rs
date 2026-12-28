@@ -2731,6 +2731,42 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
             }
         }
 
+        {
+            use crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL;
+            host.open_texthooker(app)?;
+            let mut hidden = false;
+            for _ in 0..40 {
+                if !main_win.is_visible().map_err(|e| e.to_string())? {
+                    hidden = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            if !hidden {
+                return Err("Main overlay stayed visible while Text Feed was open".into());
+            }
+            #[cfg(windows)]
+            if crate::windows_input::forwarding_interval(&main_win).is_some() {
+                return Err("Main overlay still polled the mouse while Text Feed was open".into());
+            }
+            host.hide_aux_window(app, OVERLAY_TEXTHOOKER_LABEL);
+            let mut restored = false;
+            for _ in 0..40 {
+                if main_win.is_visible().map_err(|e| e.to_string())? {
+                    restored = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            if !restored {
+                return Err("Main overlay did not return after hiding Text Feed".into());
+            }
+            #[cfg(windows)]
+            if crate::windows_input::forwarding_interval(&main_win).is_none() {
+                return Err("Main overlay pointer forwarding did not return after hiding Text Feed".into());
+            }
+        }
+
         host.apply_setting_updates(app, serde_json::from_value(json!({
             "manualMode":false, "showLiveStats":true, "liveStatsScope":"today", "liveStatsDisplayModeV2":"always"
         })).unwrap(), true);
@@ -2790,12 +2826,18 @@ async fn run_suite_smoke(app: &AppHandle, suite: &str) -> Result<Value, String> 
         if app.tray_by_id(crate::overlay_tray::ID).is_some() {
             return Err("Overlay tray survived stop".into());
         }
-        if app
-            .get_webview_window(crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL)
-            .is_some()
-        {
-            return Err("Overlay Text Feed survived stop".into());
-        }
+        // Tauri queues destroy() on the event loop. GTK may still have the
+        // Text Feed label registered when the stop command returns.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while app
+                .get_webview_window(crate::overlay_host::OVERLAY_TEXTHOOKER_LABEL)
+                .is_some()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Overlay Text Feed survived stop")?;
     }
 
     Ok(json!({ "suite": suite }))

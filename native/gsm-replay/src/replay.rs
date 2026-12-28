@@ -269,7 +269,25 @@ pub fn wait_child_cancel(
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
             Ok(None) if Instant::now() < deadline && !cancel.load(Ordering::SeqCst) => {
-                std::thread::sleep(Duration::from_millis(25))
+                let delay = deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(25));
+                #[cfg(windows)]
+                {
+                    use std::os::windows::io::AsRawHandle;
+                    use windows::Win32::Foundation::{HANDLE, WAIT_FAILED};
+                    use windows::Win32::System::Threading::WaitForSingleObject;
+
+                    // A save can launch several FFmpeg processes. Wake as soon
+                    // as each exits while still checking cancellation every 25 ms.
+                    let handle = HANDLE(child.as_raw_handle());
+                    let millis = delay.as_nanos().div_ceil(1_000_000) as u32;
+                    // SAFETY: the borrowed Child owns the handle throughout the wait.
+                    if unsafe { WaitForSingleObject(handle, millis) } != WAIT_FAILED {
+                        continue;
+                    }
+                }
+                std::thread::sleep(delay);
             }
             Ok(None) => {
                 let _ = child.kill();
@@ -287,6 +305,37 @@ pub fn wait_child_cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires GSM_CAPTURE_TEST_FFMPEG"]
+    fn encoder_wait_handles_exit_cancellation_and_timeout() {
+        use std::process::Stdio;
+        let ffmpeg = std::path::PathBuf::from(std::env::var_os("GSM_CAPTURE_TEST_FFMPEG").unwrap());
+        let mut probe = hidden_command(&ffmpeg)
+            .arg("-version")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(wait_child(&mut probe, Duration::from_secs(5))
+            .unwrap()
+            .success());
+
+        for (cancelled, timeout) in [
+            (true, Duration::from_secs(5)),
+            (false, Duration::from_millis(40)),
+        ] {
+            // Keep stdin open so the process cannot complete before cancellation.
+            let mut encoder = hidden_command(&ffmpeg)
+                .args(["-v", "error", "-i", "pipe:0", "-f", "null", "-"])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let failure =
+                wait_child_cancel(&mut encoder, timeout, &AtomicBool::new(cancelled)).unwrap_err();
+            assert_eq!(failure.code, "encoder_timeout");
+            assert!(encoder.try_wait().unwrap().is_some());
+        }
+    }
 
     fn segments() -> Vec<Segment> {
         (0..5)

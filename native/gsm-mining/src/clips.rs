@@ -3,7 +3,7 @@ mod capture;
 use crate::config::{AnkiCard, ProfileConfig};
 use crate::pause_gaps::PauseHistory;
 use crate::text::{find_matching_line, make_unique_temp_file, parse_iso_to_epoch, GameLine};
-pub use capture::{find_saved_folder, ClipWindow};
+pub use capture::{find_saved_folder, ClipTiming, ClipWindow};
 use serde_json::{json, Value};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
@@ -248,6 +248,19 @@ impl ClipFolders {
         }
         Some(folder)
     }
+}
+
+/// Fast lookup for a saved clip covering `lines` (trying the deterministic folder prefix
+/// for the first line before scanning the library).
+pub fn find_saved_clip_for_lines(clips_root: &Path, lines: &[GameLine]) -> Option<SavedClip> {
+    let first = lines.first()?;
+    capture::saved_folders_for_line(clips_root, first).find_map(|folder| {
+        let clip = load_clip(&folder).ok()?;
+        let covers_all = lines
+            .iter()
+            .all(|wanted| clip.lines.iter().any(|l| l.id == wanted.id));
+        (covers_all && clip.clip_path.is_file()).then_some(clip)
+    })
 }
 
 pub fn match_card_to_clip(

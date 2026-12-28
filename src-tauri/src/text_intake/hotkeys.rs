@@ -140,9 +140,9 @@ pub(crate) fn start(app: &AppHandle) {
             if !keys.is_empty() || pad {
                 if let Some(endpoint) = crate::input_server::url(&app) {
                     if let Ok((mut socket, _)) = tokio_tungstenite::connect_async(endpoint).await {
-                        let mut dispatcher = Dispatcher::default();
+                        let mut dispatcher = Dispatcher::new(&settings, PAD);
                         let requests = [
-                            json!({"type":"configure_features","features":if keys.is_empty() {vec![]} else {vec!["keyboard"]}}),
+                            json!({"type":"configure_features","gamepadAxes":false,"features":if keys.is_empty() {vec![]} else {vec!["keyboard"]}}),
                             json!({"type":"configure_keyboard_subscription","keys":keys}),
                             json!({"type":"get_state"}),
                         ];
@@ -167,7 +167,7 @@ pub(crate) fn start(app: &AppHandle) {
                                         let actions = if event["type"] == "keyboard_event" {
                                             keyboard.receive(&event, true)
                                         } else if pad {
-                                            dispatcher.receive_with(&event, &settings, PAD)
+                                            dispatcher.receive(&event)
                                         } else {
                                             continue;
                                         };
