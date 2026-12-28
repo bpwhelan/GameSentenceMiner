@@ -481,14 +481,18 @@
       "description": "Mueve los datos de GSM a otra unidad o devuélvelos a la carpeta AppData original.",
       "notes": "Cambiar la carpeta de datos reinicia la aplicación."
     },
+    "externalSources": {
+      "label": "Fuentes externas",
+      "description": "Recibe texto de otras aplicaciones mediante WebSocket o el portapapeles."
+    },
     "keySettings": {
       "label": "Ajustes clave",
-      "description": "Configuración principal, puertos de conexión y los ajustes más importantes del primer uso.",
+      "description": "Elige los idiomas, asigna los campos de Anki y ajusta los tiempos de audio y las acciones de las tarjetas.",
       "notes": "Guardado por perfil de GSM."
     },
     "general": {
       "label": "General",
-      "description": "Comportamiento general, carpetas, estado de Discord y ajustes de limpieza de texto.",
+      "description": "Configura los idiomas, el tamaño del búfer de texto y las opciones de inicio.",
       "notes": "Guardado por perfil de GSM."
     },
     "features": {

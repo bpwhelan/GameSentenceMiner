@@ -12,7 +12,8 @@ import {
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
 import { miningFieldMatcher } from './miningFieldSearch';
-import { WebSocketSources, type Source } from './WebSocketSources';
+import { ExternalSourceFields } from './ExternalSourceFields';
+import type { Source } from './WebSocketSources';
 import { NativeCaptureFields } from './NativeCaptureFields';
 import {
     AI_PROVIDER_GUIDES,
@@ -400,11 +401,12 @@ function FieldInput({
 interface MiningSettingsProps {
     obsOnly?: boolean;
     nativeCapture?: boolean;
+    externalSourcesOnly?: boolean;
     active?: boolean;
     destination?: MiningDestination;
 }
 
-export function MiningSettings({ obsOnly = false, nativeCapture, active = true, destination }: MiningSettingsProps) {
+export function MiningSettings({ obsOnly = false, nativeCapture, externalSourcesOnly = false, active = true, destination }: MiningSettingsProps) {
     const view = nativeCapture !== undefined ? 'capture' : obsOnly ? 'obs' : 'mining';
     const t = useTranslation();
     const label = useFieldLabels(active);
@@ -626,7 +628,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         if (!active || obsOnly) return;
         const onKeyDown = (e: globalThis.KeyboardEvent) => {
             if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && searchInputRef.current) {
                 e.preventDefault();
                 searchInputRef.current?.focus();
                 searchInputRef.current?.select();
@@ -647,7 +649,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     }, [manage, group, activeSubtab, refreshObsScenes]);
 
     const showModels =
-        !obsOnly &&
+        !obsOnly && !externalSourcesOnly &&
         !manage &&
         (group === 'key_settings' || group === 'anki' || group === 'ai' || !!search.trim());
     const model = draft['anki.note_type']?.inherit
@@ -709,7 +711,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const saved = (path: string) => data?.fields.find((f) => f.path === path)?.value;
     const modelUrl = saved('ai.' + modelPrefix + '_url');
     const modelKey = saved('ai.' + modelPrefix + '_api_key');
-    const showAiModels = active && !obsOnly && !manage && (group === 'ai' || !!search.trim());
+    const showAiModels = active && !obsOnly && !externalSourcesOnly && !manage && (group === 'ai' || !!search.trim());
     const [providerModels, setProviderModels] = useState<string[]>([]);
     const [modelsUnavailable, setModelsUnavailable] = useState(false);
     useEffect(() => {
@@ -1172,19 +1174,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 <span className="mining-unit">s</span>
                             </div>
                         </div>
-                    ) : f.path === 'general.websocket_sources' ? (
-                        <WebSocketSources
-                            key={data.target}
-                            id={'mining-field-' + f.path}
-                            label={name}
-                            sources={Array.isArray(value) ? value : []}
-                            defaults={data.sourceDefaults}
-                            outputPorts={['general.single_port', 'advanced.direct_websocket_port'].map(
-                                path => Number(effectiveValues[path]),
-                            )}
-                            disabled={isDisabled}
-                            onChange={next => change(f, next)}
-                        />
                     ) : (
                         <FieldInput
                             field={f}
@@ -1450,10 +1439,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         const renderKeyField = (field: Field) =>
             renderFieldRow(field, { compact: true, dashboard: true });
         const langFields = pick(['general.native_language', 'general.target_language']);
-        const inputToggles = pick(['general.use_websocket', 'general.use_clipboard']);
-        const allowBoth = byPath.get('general.use_both_clipboard_and_websocket');
-        const portField = byPath.get('general.single_port');
-        const wsSourcesField = byPath.get('general.websocket_sources');
         const ankiNoteField = byPath.get('anki.note_type');
         const ankiCoreFields = pick([
             'anki.word.name',
@@ -1468,32 +1453,34 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         ]);
 
         return (
-            <div className="mining-key-dashboard">
-                <section className="mining-card mining-card--compact">
-                    <div className="mining-card-head">
-                        <h3>{t('mining.cards.languagesInput')}</h3>
+            <div className="mining-dashboard mining-key-dashboard">
+                {(langFields.length > 0 || audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
+                    <div className="mining-cards">
+                        {langFields.length > 0 && (
+                            <section className="mining-card mining-card--compact">
+                                <div className="mining-card-head">
+                                    <h3>{t('mining.cards.languages')}</h3>
+                                </div>
+                                <div className="mining-card-body">
+                                    <div className="mining-two-col">{langFields.map(renderKeyField)}</div>
+                                </div>
+                            </section>
+                        )}
+                        {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
+                            <details className="mining-card mining-card--compact" ref={el => {
+                                if (el && audioOffsets.some(field => draft[field.path]?.invalid)) el.open = true;
+                            }}>
+                                <summary>{t('mining.cards.audioAndActions')}</summary>
+                                <div className="mining-card-body">
+                                    <div className="mining-two-col">{audioOffsets.map(renderKeyField)}</div>
+                                    <div className="mining-two-col mining-key-toggles">
+                                        {ankiActionToggles.map(renderKeyField)}
+                                    </div>
+                                </div>
+                            </details>
+                        )}
                     </div>
-                    <div className="mining-card-body">
-                        {!!langFields.length && (
-                            <div className="mining-two-col">{langFields.map(renderKeyField)}</div>
-                        )}
-                        {!!inputToggles.length && (
-                            <div className="mining-two-col mining-key-toggles">
-                                {inputToggles.map(renderKeyField)}
-                            </div>
-                        )}
-                        {allowBoth && !!effectiveValues['general.use_clipboard'] && (
-                            <div className="mining-key-toggles">{renderKeyField(allowBoth)}</div>
-                        )}
-                        {!!inputToggles.length && (
-                            <p className="mining-card-desc">
-                                {effectiveValues['general.use_clipboard'] && !effectiveValues['general.use_both_clipboard_and_websocket']
-                                    ? t('mining.clipboardHint')
-                                    : t('mining.inputHint')}
-                            </p>
-                        )}
-                    </div>
-                </section>
+                )}
 
                 {(ankiNoteField || ankiCoreFields.length > 0) && (
                     <section className="mining-card mining-card--compact">
@@ -1507,32 +1494,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             <div className="mining-two-col">{ankiCoreFields.map(renderKeyField)}</div>
                         </div>
                     </section>
-                )}
-
-                {(wsSourcesField || portField) && (
-                    <details className="mining-card mining-card--compact" ref={el => {
-                        if (el && draft['general.single_port']?.invalid) el.open = true;
-                    }}>
-                        <summary>{t('mining.cards.websocketSources')}</summary>
-                        <div className="mining-card-body">
-                            {wsSourcesField && renderKeyField(wsSourcesField)}
-                            {portField && renderKeyField(portField)}
-                        </div>
-                    </details>
-                )}
-
-                {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
-                    <details className="mining-card mining-card--compact" ref={el => {
-                        if (el && audioOffsets.some(field => draft[field.path]?.invalid)) el.open = true;
-                    }}>
-                        <summary>{t('mining.cards.audioAndActions')}</summary>
-                        <div className="mining-card-body">
-                            <div className="mining-two-col">{audioOffsets.map(renderKeyField)}</div>
-                            <div className="mining-two-col mining-key-toggles">
-                                {ankiActionToggles.map(renderKeyField)}
-                            </div>
-                        </div>
-                    </details>
                 )}
             </div>
         );
@@ -2205,7 +2166,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         );
     };
 
-    const categoryLabel = (id: string) => t(id === 'general' ? 'mining.inputAndFiles' : 'mining.sections.' + id);
+    const categoryLabel = (id: string) => t('mining.sections.' + id);
     const sectionTitle = manage ? t('mining.manageProfiles')
         : search.trim() ? t('mining.searchResults') : categoryLabel(section);
 
@@ -2253,6 +2214,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         languages,
         String(effectiveValues['general.native_language'] ?? 'en'),
     );
+    const targetId = externalSourcesOnly ? 'external-sources-target' : 'mining-target';
 
     return (
         <div className={obsOnly ? 'mining-editor mining-obs' : 'gsm-workspace mining-editor'}>
@@ -2322,8 +2284,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 </div>
             ) : (
                 <header className="mining-window-head">
-                    <h1>{t('app.sidebar.mining')}</h1>
-                    <div className="mining-search-box">
+                    <h1>{t(externalSourcesOnly ? 'settings.catalog.externalSources.label' : 'app.sidebar.mining')}</h1>
+                    {!externalSourcesOnly && <div className="mining-search-box">
                         <MiningIcon name="search" size={14} />
                         <input
                             ref={searchInputRef}
@@ -2349,17 +2311,17 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 {visibleRows.length}
                             </span>
                         )}
-                    </div>
+                    </div>}
                     <div className="mining-scope-picker">
-                        <label htmlFor="mining-target">{t('mining.profile')}</label>
+                        <label htmlFor={targetId}>{t('mining.profile')}</label>
                         <select
-                            id="mining-target"
+                            id={targetId}
                             aria-description={t('mining.active', { name: data.active })}
                             disabled={locked}
                             value={JSON.stringify(data.target)}
                             onChange={(e) => choose(JSON.parse(e.target.value))}
                         >
-                            <option value="null">{t('mining.global')}</option>
+                            {!externalSourcesOnly && <option value="null">{t('mining.global')}</option>}
                             {[
                                 [t('mining.profiles'), bases],
                                 [t('mining.games'), games],
@@ -2380,7 +2342,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 </optgroup>
                             ))}
                         </select>
-                        <button type="button" className="mining-manage-link"
+                        {!externalSourcesOnly && <button type="button" className="mining-manage-link"
                             aria-pressed={manage} aria-controls="mining-page"
                             onClick={() => {
                                 setManage(!manage);
@@ -2389,13 +2351,34 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             }}>
                             <MiningIcon name="profiles" size={15} />
                             {t('mining.manageProfiles')}
-                        </button>
+                        </button>}
                     </div>
                     {activationNotice}
                 </header>
             )}
 
-            {nativeCapture ? (
+            {externalSourcesOnly ? (
+                <main className="mining-page" ref={content} aria-label={t('settings.catalog.externalSources.label')}>
+                    {scopeBannerText && <div className="mining-page-head">
+                        <span className="mining-scope-pill">{scopeBannerText}</span>
+                    </div>}
+                    {error && <p role="alert" className="mining-banner mining-banner--danger">{error}</p>}
+                    <ExternalSourceFields
+                        key={data.target}
+                        values={effectiveValues}
+                        defaults={data.sourceDefaults}
+                        disabled={busy}
+                        onChangeSources={next => {
+                            const field = byPath.get('general.websocket_sources');
+                            if (field) change(field, next);
+                        }}
+                        renderField={path => {
+                            const field = byPath.get(path);
+                            return field && renderFieldRow(field, { compact: true, dashboard: true });
+                        }}
+                    />
+                </main>
+            ) : nativeCapture ? (
                 <NativeCaptureFields
                     values={effectiveValues}
                     editingDuration={!!draft['obs.replay_buffer_duration_seconds']}
@@ -2507,7 +2490,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                         button?.click();
                                     }}
                                 >
-                                    {t(section === 'general' && key === 'general' ? 'mining.sections.input' : 'mining.sections.' + key)}
+                                    {t(section === 'general' && key === 'general' ? 'mining.languagesAndStartup' : 'mining.sections.' + key)}
                                 </button>
                             ))}
                         </div>

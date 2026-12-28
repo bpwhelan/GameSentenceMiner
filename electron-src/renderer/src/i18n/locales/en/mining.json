@@ -77,7 +77,7 @@
     "field_grouping": "Field grouping",
     "tags": "Tags",
     "animation": "Animation",
-    "input": "Input",
+    "input": "Text input",
     "capture": "Capture",
     "prompts": "Prompts",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "Automatic Pause Triggers",
     "gamepadBindings": "Confirmation Gamepad Controls",
     "hotkeysOverlay": "Overlay & Capture",
-    "languagesInput": "Languages & Input",
+    "languages": "Languages",
     "longplay": "Longplay Recording",
     "mediaPlayers": "External Media Players",
     "networkPorts": "Local Server & WebSocket Ports",
@@ -475,11 +475,11 @@
     "tempCleanup": "Temporary File Cleanup",
     "textAndStartup": "Text Handling & Startup",
     "tokenization": "Tokenization",
-    "unifiedPort": "Unified Server Port",
+    "unifiedPort": "GSM output",
     "vadFallback": "Fallback & TTS",
     "vadModels": "Voice Detection Models",
     "vadTrimming": "Audio Trimming",
-    "websocketSources": "WebSocket sources and GSM port"
+    "websocketSources": "WebSocket sources"
   },
   "gamepadButtons": {
     "a": "A (South)",
@@ -579,6 +579,6 @@
   "clipboardHint": "By default, GSM pauses clipboard input when a WebSocket connects or built-in text capture is active.",
   "inputHint": "Use WebSocket for tools like Agent or Textractor. Turn on clipboard input if your tool copies dialogue.",
   "profile": "Profile",
-  "inputAndFiles": "Input & files",
+  "languagesAndStartup": "Languages & startup",
   "profileInUse": "This profile is the base for {games} and can’t be deleted."
 }

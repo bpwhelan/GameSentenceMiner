@@ -14,6 +14,7 @@ export function WorkspaceIcon({ name }: { name: string }) {
     stats: "M4 3v17h17M9 15v-4m5 4V5m5 10V8",
     overlay: "M3 5h16v11H3zM7 16v4h15V9h-3M7 9h6M7 12h3",
     mining: "M8 4h13v13H8zM5 7H3v13h14v-1m-5-9h5m-2.5-2.5v5",
+    "external-sources": "M10 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-9M3 12h12m-5-5 5 5-5 5",
     external: "M14 4h6v6m0-6L9 15m2-10H5v14h14v-6",
     close: "m6 6 12 12M18 6 6 18",
     chevron: "m6 9 6 6 6-6",

@@ -77,7 +77,7 @@
     "field_grouping": "Agrupación de campos",
     "tags": "Etiquetas",
     "animation": "Animación",
-    "input": "Entrada",
+    "input": "Entrada de texto",
     "capture": "Captura",
     "prompts": "Prompts",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "Disparadores de pausa automática",
     "gamepadBindings": "Controles de mando en confirmación",
     "hotkeysOverlay": "Superposición y captura",
-    "languagesInput": "Idiomas y entrada",
+    "languages": "Idiomas",
     "longplay": "Grabación de Longplay",
     "mediaPlayers": "Reproductores multimedia externos",
     "networkPorts": "Servidor local y puertos WebSocket",
@@ -475,11 +475,11 @@
     "tempCleanup": "Limpieza de archivos temporales",
     "textAndStartup": "Manejo de texto e inicio",
     "tokenization": "Tokenización",
-    "unifiedPort": "Puerto de servidor unificado",
+    "unifiedPort": "Salida de GSM",
     "vadFallback": "Respaldo y TTS",
     "vadModels": "Modelos de detección de voz",
     "vadTrimming": "Recorte de audio",
-    "websocketSources": "Fuentes WebSocket y puerto de GSM"
+    "websocketSources": "Fuentes WebSocket"
   },
   "gamepadButtons": {
     "a": "A (Sur)",
@@ -579,6 +579,6 @@
   "clipboardHint": "De forma predeterminada, GSM pausa la lectura del portapapeles cuando se conecta un WebSocket o se activa la captura de texto integrada.",
   "inputHint": "Usa WebSocket para herramientas como Agent o Textractor. Si tu herramienta copia el diálogo, activa la entrada del portapapeles.",
   "profile": "Perfil",
-  "inputAndFiles": "Entrada y archivos",
+  "languagesAndStartup": "Idiomas e inicio",
   "profileInUse": "Este perfil no se puede eliminar porque sirve de base para {games}."
 }

@@ -481,14 +481,18 @@
       "description": "Move GSM data to another drive or return it to the original AppData folder.",
       "notes": "Changing the data folder restarts the app."
     },
+    "externalSources": {
+      "label": "External sources",
+      "description": "Receive text from other apps through WebSocket or the clipboard."
+    },
     "keySettings": {
       "label": "Key Settings",
-      "description": "Main setup, connection ports, and the most important first-run settings.",
+      "description": "Set languages, map Anki fields, and adjust audio timing and card actions.",
       "notes": "Connections are global. Mining preferences follow the selected profile or game."
     },
     "general": {
       "label": "General",
-      "description": "Input sources, startup behavior, languages, ports, and general automation.",
+      "description": "Choose languages, text buffer size, and startup behavior.",
       "notes": "Saved per GSM profile."
     },
     "features": {

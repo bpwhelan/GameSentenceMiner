@@ -523,4 +523,63 @@ describe("TextProcessingTab workspace", () => {
     const saved = saveCalls().at(-1)?.[1];
     expect(saved.extract_lines_config).toEqual({ max_lines: 1, from_end: false });
   });
+
+  it("toggles compact replacement match flags, updates active summary badge, and shows empty state", async () => {
+    await render();
+    const row = container.querySelector<HTMLElement>(".processor-item")!;
+    expect(row.querySelector(".processor-badge")?.textContent).toBe("1/1 active");
+
+    const modeSelect = container.querySelector<HTMLSelectElement>(".rule-mode-select")!;
+    const caseToggle = container.querySelector<HTMLInputElement>('input[aria-label="Case sensitive"]')!;
+    const wordToggle = container.querySelector<HTMLInputElement>('input[aria-label="Whole word"]')!;
+    await act(async () => {
+      modeSelect.value = "regex";
+      modeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      caseToggle.click();
+      wordToggle.click();
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector(".replacement-rule")?.getAttribute("data-mode")).toBe("regex");
+    expect(caseToggle.closest(".rule-flag")?.classList.contains("is-active")).toBe(true);
+    expect(wordToggle.closest(".rule-flag")?.classList.contains("is-active")).toBe(true);
+    expect(saveCalls().at(-1)?.[1].string_replacement.rules[0]).toMatchObject({
+      mode: "regex",
+      case_sensitive: true,
+      whole_word: true,
+    });
+
+    await act(async () => container.querySelector<HTMLInputElement>(".rule-enabled-checkbox")!.click());
+    expect(row.querySelector(".processor-badge")?.textContent).toBe("0/1 active");
+
+    await act(async () => container.querySelector<HTMLButtonElement>(".replacement-rule .btn-danger")!.click());
+    expect(row.querySelector(".processor-badge")).toBeNull();
+    expect(container.querySelector(".replacement-rules-empty")?.textContent).toContain("No replacement rules yet");
+  });
+
+  it("collapses the live preview dock with an output snippet and expands it for an example", async () => {
+    const original = invoke.getMockImplementation()!;
+    await render();
+    const collapseButton = container.querySelector<HTMLButtonElement>(".text-preview-collapse")!;
+    const previewContent = container.querySelector<HTMLElement>("#text-preview-content")!;
+    expect(collapseButton.getAttribute("aria-expanded")).toBe("true");
+    expect(previewContent.hidden).toBe(false);
+
+    await act(async () => collapseButton.click());
+    expect(collapseButton.getAttribute("aria-expanded")).toBe("false");
+    expect(previewContent.hidden).toBe(true);
+    expect(container.querySelector(".text-preview-collapsed-snippet")?.textContent).toBe("latest game text");
+
+    await act(async () => collapseButton.click());
+    expect(previewContent.hidden).toBe(false);
+
+    // Clicking "Try an example" while collapsed expands the preview so the sample is immediately visible.
+    invoke.mockImplementation((channel, payload) => channel === "textprocess.latestText"
+      ? Promise.resolve(null) : original(channel, payload));
+    await edit("#text-preview-input", "");
+    await act(async () => collapseButton.click());
+    expect(previewContent.hidden).toBe(true);
+    await act(async () => container.querySelector<HTMLButtonElement>(".text-preview-example")!.click());
+    expect(previewContent.hidden).toBe(false);
+    expect(collapseButton.getAttribute("aria-expanded")).toBe("true");
+  });
 });

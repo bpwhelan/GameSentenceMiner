@@ -3,7 +3,7 @@ import type { TabId } from "../../../shared/desktopTabs";
 import { useTranslation } from "../i18n";
 import { invokeIpc } from "../lib/ipc";
 import type { ReaderRequest } from "../lib/readerLibrary";
-import type { DesktopPage, SettingsView, SettingsViewRequest } from "../types/settings";
+import type { DesktopPage, SettingsViewRequest } from "../types/settings";
 import { performSettingsCatalogAction } from "./tabs/settingsCatalog";
 import { useSettingsDirectory, type DirectoryEntry } from "./tabs/settingsDirectory";
 import { useModalDialog } from "./useModalDialog";
@@ -18,7 +18,8 @@ type Props = {
   onOpenSetup: () => void;
 };
 
-const LOCAL_SETTINGS_TARGETS: Record<string, { view: SettingsView; focusId: string }> = {
+const LOCAL_SETTINGS_TARGETS: Record<string, SettingsViewRequest> = {
+  "gsm-external-sources": { view: "external-sources" },
   "desktop-dictionary": { view: "dictionary", focusId: "settings-view-dictionary" },
   "desktop-notifications": { view: "notifications", focusId: "settings-view-notifications" },
   "desktop-appearance-startup": { view: "general", focusId: "icon-style" },
@@ -151,6 +152,7 @@ export function DesktopFind({ onClose, onReader, onNavigateTab, onSettings, onOp
             const game = entry.shortcut?.type === "reader" && entry.shortcut.request.kind === "game";
             const location = game ? "home.workspace.savedGames" : target === "reader" || target === "setup" ? "app.tabs.home"
               : entry.id === "desktop-dictionary" ? "app.sidebar.study"
+              : nativeEditor && entry.id === "gsm-external-sources" ? "app.sidebar.capture"
               : entry.shortcut?.type === "tab" && entry.shortcut.tab === "stats" && entry.shortcut.page ? "app.tabs.stats"
               : target === "tab" ? "app.tools.navigation"
               : entry.owner === "overlay" ? "settings.catalog.locationOverlay"

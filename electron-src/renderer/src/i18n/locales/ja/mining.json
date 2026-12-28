@@ -77,7 +77,7 @@
     "field_grouping": "フィールドのグループ化",
     "tags": "タグ",
     "animation": "アニメーション",
-    "input": "入力",
+    "input": "テキスト入力",
     "capture": "キャプチャ",
     "prompts": "プロンプト",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "自動一時停止トリガー",
     "gamepadBindings": "確認画面ゲームパッド操作",
     "hotkeysOverlay": "オーバーレイ・キャプチャ",
-    "languagesInput": "言語とテキスト入力",
+    "languages": "言語",
     "longplay": "ロングプレイ録画",
     "mediaPlayers": "外部メディアプレーヤー",
     "networkPorts": "ローカルサーバー・WebSocketポート",
@@ -475,11 +475,11 @@
     "tempCleanup": "一時ファイルの削除",
     "textAndStartup": "テキスト処理と起動",
     "tokenization": "形態素解析",
-    "unifiedPort": "統合サーバーポート",
+    "unifiedPort": "GSM の出力",
     "vadFallback": "フォールバックとTTS",
     "vadModels": "音声検出モデル",
     "vadTrimming": "音声トリミング",
-    "websocketSources": "WebSocket ソースと GSM ポート"
+    "websocketSources": "WebSocket ソース"
   },
   "gamepadButtons": {
     "a": "A（下）",
@@ -579,6 +579,6 @@
   "clipboardHint": "既定では、WebSocket の接続中や内蔵のテキスト取得機能の動作中はクリップボード入力を一時停止します。",
   "inputHint": "Agent や Textractor では WebSocket を使います。セリフをコピーするツールではクリップボード入力をオンにしてください。",
   "profile": "プロファイル",
-  "inputAndFiles": "入力とファイル",
+  "languagesAndStartup": "言語と起動時の動作",
   "profileInUse": "{games} がこのプロファイルをベースにしているため、削除できません。"
 }

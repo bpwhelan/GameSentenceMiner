@@ -77,7 +77,7 @@
     "field_grouping": "字段分组",
     "tags": "标签",
     "animation": "动画",
-    "input": "输入",
+    "input": "文本输入",
     "capture": "捕获",
     "prompts": "提示词",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "自动暂停触发条件",
     "gamepadBindings": "确认界面手柄控制",
     "hotkeysOverlay": "叠加层与捕获",
-    "languagesInput": "语言与输入",
+    "languages": "语言",
     "longplay": "Longplay 录制",
     "mediaPlayers": "外部媒体播放器",
     "networkPorts": "本地服务器与 WebSocket 端口",
@@ -475,11 +475,11 @@
     "tempCleanup": "临时文件清理",
     "textAndStartup": "文本处理与启动",
     "tokenization": "分词",
-    "unifiedPort": "统一服务器端口",
+    "unifiedPort": "GSM 输出",
     "vadFallback": "回退与 TTS",
     "vadModels": "语音检测模型",
     "vadTrimming": "音频裁剪",
-    "websocketSources": "WebSocket 来源和 GSM 端口"
+    "websocketSources": "WebSocket 来源"
   },
   "gamepadButtons": {
     "a": "A（下键）",
@@ -579,6 +579,6 @@
   "clipboardHint": "默认情况下，连接 WebSocket 或启用内置文本捕获时，GSM 会暂停读取剪贴板。",
   "inputHint": "Agent、Textractor 等工具使用 WebSocket。如果工具会复制对话，请开启剪贴板输入。",
   "profile": "配置",
-  "inputAndFiles": "输入与文件",
+  "languagesAndStartup": "语言与启动",
   "profileInUse": "{games} 正在使用此配置作为基础配置，因此无法删除。"
 }

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import {invokeIpc, onIpc} from './lib/ipc';
 import { ConsolePanel } from "./components/ConsolePanel";
 import type { MiningDestination } from "./types/settings";
+import type { ObsScene } from "./types/models";
 import { QuickSetup } from "./components/QuickSetup";
 import type { OnboardingSnapshot } from '../../shared/onboarding';
 import { InstallSessionModal, StartupDownloads } from "./components/InstallSessionModal";
@@ -150,6 +151,8 @@ export default function App() {
     selectTab("obs");
   }, [selectTab]);
   const chooseGame = useCallback(() => requestReader({ kind: "choose" }), [requestReader]);
+  const addGame = useCallback(() => requestReader({ kind: "add" }), [requestReader]);
+  const openGameInReader = useCallback((scene: ObsScene) => requestReader({ kind: "game", scene }), [requestReader]);
 
   const switchToConsole = useCallback(() => {
     setActiveTab("console");
@@ -417,8 +420,14 @@ export default function App() {
           requestedPreference={statsRequest} onOpenLogs={switchToConsole} onOpenReader={() => selectTab("obs")} />
         <DeferredPanel active={activeTab === 'launcher'}>
           <Suspense fallback={null}>
-            <GameAutomationTab active={activeTab === "launcher"} onChooseGame={chooseGame}
-              onOpenTextHook={isAvailableTab("texthook", platform) ? () => selectTab("texthook") : undefined} />
+            <GameAutomationTab
+              active={activeTab === "launcher"}
+              onChooseGame={chooseGame}
+              onAddGame={addGame}
+              onOpenGameInReader={openGameInReader}
+              onOpenOcr={() => selectTab("ocr")}
+              onOpenTextHook={isAvailableTab("texthook", platform) ? () => selectTab("texthook") : undefined}
+            />
           </Suspense>
         </DeferredPanel>
         <DeferredPanel active={activeTab === 'settings'}>

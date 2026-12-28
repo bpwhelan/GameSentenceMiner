@@ -891,21 +891,9 @@ export interface SectionCardDef {
 export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
     'general.general': [
         {
-            id: 'languages-input',
-            titleKey: 'mining.cards.languagesInput',
-            fields: [
-                'general.native_language',
-                'general.target_language',
-                'general.use_websocket',
-                'general.use_clipboard',
-                'general.use_both_clipboard_and_websocket',
-                'general.websocket_sources',
-            ],
-        },
-        {
-            id: 'unified-port',
-            titleKey: 'mining.cards.unifiedPort',
-            fields: ['general.single_port'],
+            id: 'languages',
+            titleKey: 'mining.cards.languages',
+            fields: ['general.native_language', 'general.target_language'],
         },
         {
             id: 'text-startup',

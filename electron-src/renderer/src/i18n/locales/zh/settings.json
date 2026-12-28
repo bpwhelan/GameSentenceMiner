@@ -481,14 +481,18 @@
       "description": "将 GSM 数据移动到其他磁盘，或恢复使用原始 AppData 文件夹。",
       "notes": "更改数据文件夹将重启应用。"
     },
+    "externalSources": {
+      "label": "外部来源",
+      "description": "通过 WebSocket 或剪贴板接收其他应用的文本。"
+    },
     "keySettings": {
       "label": "关键设置",
-      "description": "主要设置、连接端口和最重要的首次运行设置。",
+      "description": "设置语言、Anki 字段映射、音频时间偏移和制卡操作。",
       "notes": "按 GSM 配置文件保存。"
     },
     "general": {
       "label": "通用",
-      "description": "通用行为、文件夹、Discord 状态和文本清理设置。",
+      "description": "设置语言、文本缓冲区大小和启动行为。",
       "notes": "按 GSM 配置文件保存。"
     },
     "features": {

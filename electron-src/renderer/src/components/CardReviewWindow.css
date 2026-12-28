@@ -149,23 +149,41 @@
 .cr-wave-head > div:first-child { text-align: left; }
 .cr-wave-head > div:last-child { text-align: right; }
 .cr-wave-head button { min-height: 23px; padding: 0 8px; white-space: nowrap; }
-.cr-wave-graph { position: relative; height: 45px; touch-action: none; cursor: pointer; }
+.cr-wave-graph {
+  --cr-wave: color-mix(in srgb, #598bff 80%, var(--cr-text));
+  --cr-trim: #ffca55;
+  position: relative; height: 45px; touch-action: none; cursor: pointer;
+}
 .cr-wave-cut-mode { cursor: crosshair; }
 .cr-wave-graph svg, .cr-wave-selection { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.cr-wave-selection { width: auto; background: color-mix(in srgb, var(--cr-blue), transparent 88%); border: 1px solid color-mix(in srgb, var(--cr-blue), transparent 47%); }
-.cr-wave-graph path { stroke: var(--cr-blue); stroke-width: 1.1; opacity: .92; }
+.cr-wave-selection {
+  width: auto; background: color-mix(in srgb, var(--cr-wave), transparent 88%);
+  border-block: 1px solid color-mix(in srgb, var(--cr-wave), transparent 47%);
+}
+.cr-wave-graph path { stroke: var(--cr-wave); stroke-width: 1.1; opacity: .92; }
+.cr-wave-graph rect { fill: var(--cr-window); opacity: .62; }
 .cr-wave-cut, .cr-wave-cursor { position: absolute; top: 0; bottom: 0; pointer-events: none; }
 .cr-wave-cut { background: #ec546657; border-inline: 1px solid #ec5466; pointer-events: auto; }
 .cr-wave-cut:hover { background: #ec54667a; }
 .cr-draft-cut { pointer-events: none; }
 .cr-wave-cursor { border-left: 1px solid var(--cr-text); }
 .card-review button.cr-wave-handle {
-  position: absolute; top: 23%; width: 8px; height: 54%; min-height: 0; padding: 0;
-  background: var(--cr-blue); border: 0; border-radius: 3px; cursor: ew-resize;
+  position: absolute; top: 0; width: 12px; height: 100%; min-height: 0; padding: 0;
+  border: 0; border-radius: 3px; cursor: ew-resize;
   transform: translateX(-50%);
 }
-.card-review button.cr-wave-handle:hover { background: var(--cr-blue); }
-.card-review button.cr-cut-handle { top: 5%; height: 42%; background: #ec5466; }
+.card-review button.cr-wave-handle:not(.cr-cut-handle) {
+  background: linear-gradient(var(--cr-trim), var(--cr-trim)) center / 2px 100% no-repeat;
+}
+.cr-wave-handle:hover { --cr-trim: #ffe29b; }
+.cr-wave-handle:not(.cr-cut-handle)::before {
+  content: ""; position: absolute; inset: 20% 1px; background: var(--cr-trim);
+  border-radius: 3px; box-shadow: 0 0 0 1px #0005;
+}
+.cr-wave-handle:not(.cr-cut-handle)::after {
+  content: ""; position: absolute; inset: 36% 4px; border-inline: 1px solid #694407;
+}
+.card-review button.cr-cut-handle { top: 5%; width: 8px; height: 42%; background: #ec5466; }
 .card-review button.cr-cut-handle[data-edge="1"] { top: 53%; }
 .card-review button.cr-cut-handle:hover, .cr-selected-cut button.cr-cut-handle {
   background: #ff9aa6; z-index: 1;

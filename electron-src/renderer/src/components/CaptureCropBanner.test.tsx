@@ -130,6 +130,25 @@ it("rechecks and offers the full 16:9 frame after applying a 4:3 crop", async ()
   expect(savedCrop).toBeNull();
 });
 
+it("keeps a dismissed full-frame restore hidden even after the window resizes", async () => {
+  crop = { x: 0, y: 0, width: 2560, height: 1440, reference_width: 2560, reference_height: 1440 };
+  invoke.mockImplementation(async channel => {
+    if (channel === "obs.native.cropSuggestion") return crop && suggestion(crop, sides);
+    throw Error(channel);
+  });
+  await mount();
+  await tick();
+  expect(button("Restore full 16:9 frame")).toBeDefined();
+  await act(async () => button("Keep current crop")!.click());
+  expect(host.textContent).toBe("");
+  crop = { x: 0, y: 0, width: 1280, height: 720, reference_width: 1280, reference_height: 720 };
+  await act(async () => root.render(null));
+  await mount();
+  await tick();
+  await tick();
+  expect(host.textContent).toBe("");
+});
+
 it("moves the single desktop suggestion into the wizard while it is open", async () => {
   function Shell({ open }: { open: boolean }) {
     const [location, setLocation] = useState<CropBannerLocation | null>(null);

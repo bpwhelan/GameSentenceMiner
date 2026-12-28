@@ -168,11 +168,11 @@ afterEach(async () => {
     node.remove();
 });
 
-const render = (obsOnly = false) =>
+const render = (obsOnly = false, externalSourcesOnly = false) =>
     act(async () => {
         root.render(
             <I18nProvider>
-                <MiningSettings obsOnly={obsOnly} />
+                <MiningSettings obsOnly={obsOnly} externalSourcesOnly={externalSourcesOnly} />
             </I18nProvider>,
         );
     });
@@ -196,18 +196,40 @@ const setInputValue = (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaEl
     });
 
 describe('MiningSettings Qt rules parity', () => {
-    it('explains when clipboard capture pauses and keeps connection editing out of the first view', async () => {
+    it('keeps external sources out of Basics, General and the mining field search', async () => {
         await render();
+        const checkMiningPage = () => {
+            for (const key of ['use_websocket', 'use_clipboard', 'use_both_clipboard_and_websocket', 'websocket_sources', 'single_port']) {
+                expect(document.getElementById('mining-field-general.' + key)).toBeNull();
+            }
+        };
+        checkMiningPage();
+        expect(document.getElementById('mining-field-general.native_language')).toBeTruthy();
+        await clickButton('General');
+        checkMiningPage();
+        expect(document.getElementById('mining-field-general.target_language')).toBeTruthy();
+        await setInputValue(node.querySelector<HTMLInputElement>('#mining-search')!, 'clipboard');
+        checkMiningPage();
+        expect(node.textContent).toContain('No matching settings');
+    });
+
+    it('shows sources immediately in Capture and explains when clipboard capture pauses', async () => {
+        await render(false, true);
+        expect(node.querySelector('h1')?.textContent).toBe('External sources');
+        expect(node.querySelector('nav, #mining-search, .mining-manage-link, .mining-key-dashboard')).toBeNull();
+        expect(document.getElementById('mining-field-anki.note_type')).toBeNull();
+        expect(invoke).not.toHaveBeenCalledWith('settings.mining.ankiChoices', expect.anything());
         const both = () => document.getElementById('mining-field-general.use_both_clipboard_and_websocket');
         const sources = document.getElementById('mining-field-general.websocket_sources')!;
-        expect(sources.closest('details')?.open).toBe(false);
+        expect(sources.closest('details, [hidden]')).toBeNull();
+        expect(sources.textContent).toContain('Add source');
         expect(both()).toBeNull();
         await act(async () => document.getElementById('mining-field-general.use_clipboard')!.click());
         expect(node.textContent).toContain('pauses clipboard input');
         expect(both()).toBeTruthy();
         await act(async () => both()!.click());
         expect(node.textContent).not.toContain('pauses clipboard input');
-        expect(node.querySelector('.mining-key-dashboard')?.textContent).toContain('Textractor');
+        expect(node.querySelector('.external-source-fields')?.textContent).toContain('Textractor');
     });
 
     it('shows only the active AI provider fields and updates setup guide dynamically', async () => {
@@ -378,7 +400,7 @@ describe('MiningSettings Qt rules parity', () => {
 
     it('hides secondary Discord fields when Discord presence is disabled', async () => {
         await render();
-        await clickButton('Input & files');
+        await clickButton('General');
         await clickButton('Discord');
         expect(document.getElementById('mining-field-discord.icon')).toBeTruthy();
 

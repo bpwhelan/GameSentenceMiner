@@ -734,16 +734,13 @@
     color: var(--gsm-accent-text);
 }
 
-/* --- Key Settings --- */
+/* --- Basics and external sources --- */
 
-.mining-key-dashboard {
+.mining-dashboard {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+    align-items: start;
     gap: 14px;
-}
-
-.mining-key-dashboard details {
-    align-self: start;
 }
 
 .mining-key-dashboard summary {
@@ -763,24 +760,24 @@
     outline-offset: -2px;
 }
 
-.mining-key-dashboard .mining-card-head {
+.mining-dashboard .mining-card-head {
     padding: 10px 14px;
 }
 
-.mining-key-dashboard .mining-card-head h3 {
+.mining-dashboard .mining-card-head :is(h2, h3) {
     color: var(--gsm-text-primary);
     font-size: 13px;
     text-transform: none;
     letter-spacing: normal;
 }
 
-.mining-key-dashboard .mining-card-body {
+.mining-dashboard .mining-card-body {
     display: grid;
     gap: 12px;
     padding: 12px 14px 14px;
 }
 
-.mining-key-dashboard .mining-row {
+.mining-dashboard .mining-row {
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -795,23 +792,23 @@
     gap: 10px 14px;
 }
 
-.mining-key-dashboard .mining-key-toggles .mining-row {
+.mining-dashboard .mining-key-toggles .mining-row {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     align-content: center;
 }
 
-.mining-key-dashboard .mining-control .mining-link {
+.mining-dashboard .mining-control .mining-link {
     min-width: 24px;
     padding-inline: 4px;
 }
 
-.mining-key-dashboard .mining-card-desc {
+.mining-dashboard .mining-card-desc {
     margin: 0;
     line-height: 1.55;
 }
 
-.mining-key-dashboard .mining-control:has(.mining-help-pill) .mining-number-wrap {
+.mining-dashboard .mining-control:has(.mining-help-pill) .mining-number-wrap {
     flex: 0 1 104px;
 }
 
@@ -839,6 +836,11 @@
 }
 
 /* --- WebSocket Sources Table --- */
+
+/* Keep the list beside both cards on wide screens and before GSM output when stacked. */
+.external-websocket-sources {
+    grid-row: span 2;
+}
 
 .mining-sources {
     display: flex;

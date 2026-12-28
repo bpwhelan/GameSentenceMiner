@@ -10,7 +10,7 @@
 
     await waitFor('.desktop-nav [data-page="obs"][aria-current="page"]');
     const platform = window.gsmEnv.platform;
-    const pages = ['stats', 'launcher', 'ocr', 'textprocessing', 'dictionary', 'mining', 'overlay', 'console', 'settings'];
+    const pages = ['stats', 'launcher', 'ocr', 'external-sources', 'textprocessing', 'dictionary', 'mining', 'overlay', 'console', 'settings'];
     if (platform === 'win32' || platform === 'linux') pages.push('texthook');
     if (platform === 'win32') pages.push('speech');
     for (const page of pages) await waitFor(`.desktop-nav [data-page="${page}"]`);

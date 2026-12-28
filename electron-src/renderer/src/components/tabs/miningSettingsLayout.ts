@@ -1,12 +1,18 @@
-// The Qt Key Settings page is a second view of the same fields. Edits stay keyed
-// by their canonical path when switching between this page and a detailed tab.
+// These settings share the profile store, but belong to Capture. Keep them out
+// of both Card mining's category list and its field search.
+export const externalSourceFields = [
+    'general.use_websocket',
+    'general.use_clipboard',
+    'general.use_both_clipboard_and_websocket',
+    'general.websocket_sources',
+    'general.single_port',
+] as const;
+export type ExternalSourceField = typeof externalSourceFields[number];
+
+// Basics mirrors selected fields from the detailed pages.
 export const keySettings = [
     'general.native_language',
     'general.target_language',
-    'general.use_websocket',
-    'general.use_clipboard',
-    'general.single_port',
-    'general.websocket_sources',
     'anki.note_type',
     'anki.word.name',
     'anki.sentence.name',
@@ -32,6 +38,7 @@ export const categories: Record<string, string[]> = {
 };
 
 export function fieldPage(path: string): [string, string] {
+    if (externalSourceFields.some(field => field === path)) return ['external-sources', ''];
     const [group, key] = path.split('.');
     switch (group) {
         case 'obs':

@@ -215,6 +215,48 @@ describe("SettingsTab and Find", () => {
     expect(container.querySelector("#settings-hub-search")).toBeNull();
   });
 
+  it("routes external input searches to Capture and keeps the two editors independent", async () => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "linux", shell: "tauri", pythonBackend: false } });
+    const onSectionChange = vi.fn();
+    const fallback = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (channel, ...args) => {
+      if (channel === "settings.mining.read") return {
+        target: "Default", active: "Default", profiles: [{ name: "Default", parent: null, scenes: [] }],
+        fields: Object.entries({
+          "general.use_websocket": true, "general.use_clipboard": false,
+          "general.use_both_clipboard_and_websocket": false, "general.single_port": 7275,
+          "general.websocket_sources": [{ uri: "ws://private.example", name: "Private tool", enabled: true }],
+          "general.native_language": "en", "anki.note_type": "Basic",
+        }).map(([path, value]) => ({ path, value, options: [], pinned: false, range: null })),
+      };
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<I18nProvider><SearchableSettings onSectionChange={onSectionChange} /></I18nProvider>));
+    for (const query of ["external source", "clipboard", "WebSocket sources", "general.use_websocket", "GSM unified port"]) {
+      await findSettings(query);
+      const result = container.querySelector('[role="option"][aria-selected="true"]')!;
+      expect(result.querySelector("strong")?.textContent, query).toBe("External sources");
+      expect(result.querySelector(".settings-owner-pill")?.textContent).toBe("Capture");
+      expect(container.querySelector("#settings-directory-results")?.textContent).not.toContain("Matching mining settings");
+    }
+    await pressSearchKey("Enter");
+    expect(onSectionChange).toHaveBeenLastCalledWith("external-sources");
+    const sources = container.querySelector(".external-source-fields")!;
+    expect(sources.closest("[hidden]")).toBeNull();
+    expect(sources.textContent).toContain("Private tool");
+    expect(container.querySelector("#mining-search")).toBeNull();
+    await findSettings("card mining");
+    await pressSearchKey("Enter");
+    expect(onSectionChange).toHaveBeenLastCalledWith("mining");
+    expect(sources.closest("[hidden]")).toBeTruthy();
+    expect(container.querySelector("#mining-target")?.closest("[hidden]")).toBeNull();
+    expect(container.querySelectorAll('[id="mining-field-general.single_port"]')).toHaveLength(1);
+    await findSettings("clipboard");
+    await pressSearchKey("Enter");
+    expect(sources.closest("[hidden]")).toBeNull();
+    expect(container.querySelector("#mining-target")?.closest("[hidden]")).toBeTruthy();
+  });
+
   it("finds mining fields using metadata only and opens the same filtered fields", async () => {
     Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform: "win32", shell: "tauri", pythonBackend: false } });
     const fallback = invokeMock.getMockImplementation()!;

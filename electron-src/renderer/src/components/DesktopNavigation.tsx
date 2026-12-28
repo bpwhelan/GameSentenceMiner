@@ -35,7 +35,7 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
       if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
           !(mac ? event.metaKey : event.ctrlKey)) return;
       const key = event.key.toLowerCase();
-      const settingsFind = key === "f" && (current === "settings" || current === "dictionary");
+      const settingsFind = key === "f" && (current === "settings" || current === "dictionary" || current === "external-sources");
       if (!settingsFind && key !== "k") return;
       const editing = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('textarea, select, input:not([type="search"]), [role="textbox"]'));
@@ -66,9 +66,10 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
   }
 
   function link(id: TabId | SettingsSection) {
-    const isSection = id === "dictionary" || id === "mining";
+    const isSection = id === "dictionary" || id === "mining" || id === "external-sources";
     if (isSection ? !nativeEditor : !isAvailableTab(id, platform)) return null;
     const label = id === "dictionary" ? "settings.dictionary.title" : id === "mining" ? "app.sidebar.mining"
+      : id === "external-sources" ? "settings.catalog.externalSources.label"
       : id === "speech" ? "app.sidebar.speech" : DESKTOP_TABS.find(tab => tab.id === id)!.labelKey;
     const warmup = id === "stats" ? onPrefetchStats : undefined;
     return (
@@ -109,6 +110,7 @@ export function DesktopNavigation({ active, section, platform, onSelect, onSetti
         {link("ocr")}
         {link("texthook")}
         {link("speech")}
+        {link("external-sources")}
         {link("textprocessing")}
       </div>
       <div className="desktop-nav-group">

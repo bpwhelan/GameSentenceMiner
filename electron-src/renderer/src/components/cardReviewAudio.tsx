@@ -13,6 +13,7 @@ export type AudioFilter = typeof audioFilters[number]["value"];
 
 export type AudioForm = {
   id: number;
+  sourceId: number;
   recording?: AudioForm | null;
   url: string | null;
   duration: number;
@@ -63,7 +64,11 @@ function waveform(buffer: AudioBuffer): string {
 
 type Timeline = { start: number; end: number; when: number };
 
-export function useReviewAudio(url: string | null, range: Range, cuts: Range[], autoplay: boolean) {
+export function useReviewAudio(url: string | null, range: Range, cuts: Range[], autoplay: boolean,
+  audio: AudioForm, filter: AudioFilter) {
+  const clip = `${audio.sourceId ?? audio.id}:${filter}`;
+  const offset = audio.offset;
+  const previous = useRef({ clip, offset });
   const engine = useRef<AudioContext | null>(null);
   const sources = useRef<AudioBufferSourceNode[]>([]);
   const timer = useRef(0);
@@ -93,7 +98,20 @@ export function useReviewAudio(url: string | null, range: Range, cuts: Range[], 
 
   useEffect(() => () => { stop(); void engine.current?.close(); }, [stop]);
   useEffect(() => {
-    stop(true);
+    // Already scheduled Web Audio sources can finish on the original buffer.
+    // Only their on-screen coordinates change when more audio is revealed.
+    const shift = previous.current.offset - offset;
+    if (previous.current.clip !== clip) {
+      stop(true);
+    } else if (shift) {
+      for (const part of timeline.current) {
+        part.start += shift;
+        part.end += shift;
+      }
+      if (playbackEnd.current !== null) playbackEnd.current += shift;
+      if (cursorRef.current !== null) setPosition(cursorRef.current + shift);
+    }
+    previous.current = { clip, offset };
     setAsset(undefined);
     setFailed(false);
     if (!url) return;
@@ -112,7 +130,7 @@ export function useReviewAudio(url: string | null, range: Range, cuts: Range[], 
       }
     })();
     return () => controller.abort();
-  }, [url, stop]);
+  }, [url, clip, offset, setPosition, stop]);
 
   const playFrom = useCallback((position: number | null, selection: Range = range) => {
     const context = engine.current;
@@ -152,11 +170,11 @@ export function useReviewAudio(url: string | null, range: Range, cuts: Range[], 
   const autoplayed = useRef<string | null>(null);
   useEffect(() => {
     if (!autoplay) { autoplayed.current = null; return; }
-    if (current && autoplayed.current !== current.url) {
-      autoplayed.current = current.url;
+    if (current && autoplayed.current !== clip) {
+      autoplayed.current = clip;
       playFrom(null);
     }
-  }, [autoplay, current, playFrom]);
+  }, [autoplay, current, clip, playFrom]);
 
   return {
     path: current?.path,
@@ -167,9 +185,9 @@ export function useReviewAudio(url: string | null, range: Range, cuts: Range[], 
     playFrom,
     limitEnd: (end: number) => { playbackEnd.current = end; },
     toggle: () => { if (playing) stop(); else playFrom(cursorRef.current); },
-    seek: (position: number) => {
+    seek: (position: number, resume = playing) => {
       setPosition(position);
-      if (playing) playFrom(position);
+      if (resume) playFrom(position);
     },
   };
 }
@@ -236,7 +254,7 @@ export function ReviewWaveform({
       : t(start ? "cardReview.trimStart" : "cardReview.trimEnd");
     return <button key={edge} type="button" className={cut ? "cr-wave-handle cr-cut-handle" : "cr-wave-handle"}
       data-edge={edge} data-cut={index} aria-label={label}
-      style={{ left: `clamp(4px, ${percent(position)}%, calc(100% - 4px))` }}
+      style={{ left: `${percent(position)}%` }}
       onFocus={cut ? () => selectCut(index) : undefined}
       onKeyDown={event => {
         if (cut && event.key === "Delete") {
@@ -316,7 +334,11 @@ export function ReviewWaveform({
       }}
       onPointerCancel={clearDrag}>
       <div className="cr-wave-selection" style={{ left: `${percent(editing[0])}%`, right: `${100 - percent(editing[1])}%` }} />
-      <svg viewBox={`0 0 ${PEAKS} 44`} preserveAspectRatio="none" aria-hidden="true"><path d={path} /></svg>
+      <svg viewBox={`0 0 ${PEAKS} 44`} preserveAspectRatio="none" aria-hidden="true">
+        <path d={path} />
+        <rect width={`${percent(editing[0])}%`} height="100%" />
+        <rect x={`${percent(editing[1])}%`} width={`${100 - percent(editing[1])}%`} height="100%" />
+      </svg>
       {visibleCuts.map(([a, b], i) =>
         <i className="cr-wave-cut" key={i} data-cut={i}
           style={{ left: `${percent(a)}%`, width: `${percent(b - a)}%` }} />)}

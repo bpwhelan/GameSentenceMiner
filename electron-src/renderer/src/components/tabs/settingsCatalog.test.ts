@@ -125,7 +125,9 @@ describe("filterSettingsCatalogEntries", () => {
   it.each([
     ["database backup retention", "desktop-backups"],
     ["move appdata folder", "desktop-data-folder"],
-    ["clipboard websocket", "gsm-general"],
+    ["clipboard websocket", "gsm-external-sources"],
+    ["websocket sources", "gsm-external-sources"],
+    ["single port", "gsm-external-sources"],
     ["replacement regex", "gsm-text-processing"],
     ["confirmation gamepad", "gsm-hotkeys"],
     ["duplicate field grouping", "gsm-anki-field-grouping"],

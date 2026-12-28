@@ -224,8 +224,8 @@
             "tooltip": "确认对话框关闭后，将焦点返回目标窗口或之前获得焦点的窗口。禁用后将不主动更改焦点。"
           },
           "confirmation_audio_step": {
-            "label": "音频扩展步长：",
-            "tooltip": "在确认对话框中，每次点击音频扩展按钮时增加的秒数。"
+            "label": "波形显示范围扩展步长：",
+            "tooltip": "每次点击时额外显示的音频秒数。已选音频范围保持不变。"
           },
           "confirmation_gamepad_enabled": {
             "label": "手柄控制:",
@@ -243,12 +243,12 @@
             "tooltip": "将下一行对话添加到此卡片的按键。默认为右扳机（RT）。"
           },
           "confirmation_gamepad_expand_audio_start": {
-            "label": "开头增加0.25秒：",
-            "tooltip": "将音频起点向前延长0.25秒的按键。默认为左肩键（LB）。"
+            "label": "显示更早的音频：",
+            "tooltip": "向前显示更多音频，保持修剪位置不变。默认为左肩键（LB）。"
           },
           "confirmation_gamepad_expand_audio_end": {
-            "label": "结尾增加0.25秒：",
-            "tooltip": "将音频终点向后延长0.25秒的按键。默认为右肩键（RB）。"
+            "label": "显示稍后的音频：",
+            "tooltip": "向后显示更多音频，保持修剪位置不变。默认为右肩键（RB）。"
           },
           "confirmation_gamepad_focus_up": {
             "label": "向上移动焦点:",

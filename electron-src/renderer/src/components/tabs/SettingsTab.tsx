@@ -9,6 +9,7 @@ import type {
 import type { MiningDestination, SettingsSection, SettingsView, SettingsViewRequest } from "../../types/settings";
 import { intlLocale, SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
 import { WorkspaceNavigation } from "../Workspace";
+import { DeferredPanel } from "../DeferredPanel";
 import "./SettingsTab.css";
 import {
   applyTheme,
@@ -417,8 +418,7 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
 
   const [workspaceView, setWorkspaceView] = useState<SettingsView>("general");
   const nativeEditor = window.gsmEnv?.shell === "tauri";
-  const [category, setCategory] = useState<"desktop" | "mining">("desktop");
-  const [miningVisited, setMiningVisited] = useState(false);
+  const [category, setCategory] = useState<"desktop" | "mining" | "external-sources">("desktop");
   const [miningDestination, setMiningDestination] = useState<MiningDestination>();
   const [obsVisited, setObsVisited] = useState(false);
   const [obsDestination, setObsDestination] = useState<MiningDestination>();
@@ -432,12 +432,11 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
     const { view, destination, focusId } = requestedView;
     if (view === "python" && !pythonBackend) return;
     pendingFocusRef.current = focusId ?? null;
-    if (view === "mining") {
-      setMiningVisited(true);
-      setCategory("mining");
+    if (view === "mining" || view === "external-sources") {
+      setCategory(view);
       // A native "open settings" request can have two empty keys. Reopen
       // the current editor in that case, including its search and profile.
-      if (destination && (destination.root || destination.subtab || destination.query)) {
+      if (view === "mining" && destination && (destination.root || destination.subtab || destination.query)) {
         setMiningDestination(destination);
       }
     } else {
@@ -448,7 +447,7 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
   }, [requestedView, pythonBackend]);
 
   useLayoutEffect(() => {
-    if (tabActive) onSectionChange?.(category === "mining" ? "mining" : dictionaryPage ? "dictionary" : "settings");
+    if (tabActive) onSectionChange?.(category !== "desktop" ? category : dictionaryPage ? "dictionary" : "settings");
   }, [tabActive, category, dictionaryPage, onSectionChange]);
 
   useEffect(() => {
@@ -944,9 +943,16 @@ export function SettingsTab({ active: tabActive, requestedView, onSectionChange,
           <button type="button" onClick={() => void retry()}>{t("settings.workspace.retry")}</button>
         </div>
       )}
-      {miningVisited && <div className="settings-category-panel" hidden={category !== "mining"}>
-        <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
-      </div>}
+      <DeferredPanel active={category === "mining"}>
+        <div className="settings-category-panel" hidden={category !== "mining"}>
+          <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
+        </div>
+      </DeferredPanel>
+      <DeferredPanel active={category === "external-sources"}>
+        <div className="settings-category-panel" hidden={category !== "external-sources"}>
+          <MiningSettings active={tabActive && category === "external-sources"} externalSourcesOnly />
+        </div>
+      </DeferredPanel>
       <div className={`gsm-workspace settings-desk settings-category-panel${dictionaryPage ? " settings-dictionary" : ""}`} hidden={category !== "desktop"}>
         <main className="ws-main">
           <header className="ws-page-header">

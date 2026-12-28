@@ -112,6 +112,8 @@ function previewInvokeResult(channel: string, args: unknown[] = []): unknown {
       return { success: true };
     case "scene-switcher.getState":
       return { migrationReady: true, rule: null };
+    case "scene-switcher.getAllRules":
+      return { supported: true, collectionName: "Default", migrationReady: true, rules: [] };
     case "ocr.getActiveOCRConfig":
       return {
         scene: PREVIEW_SCENE.id,
@@ -460,6 +462,9 @@ export function installDevPreviewBridge(): void {
         }
         return undefined as T;
       }
+      if (channel === 'game-launcher.getAllOptions') {
+        return { [PREVIEW_SCENE.id]: gameLaunchOptions } as T;
+      }
       if (channel === 'game-launcher.getOptions') return gameLaunchOptions as T;
       if (channel === 'game-launcher.getStatus') return { running: previewParameters.get('gameRunning') === '1' } as T;
       if (channel === 'game-launcher.detect') return 'C:\\Games\\Agent Preview\\game.exe' as T;
@@ -541,6 +546,9 @@ export function installDevPreviewBridge(): void {
           selectedHookId: previewSelectedHook,
         } as T;
       if (channel === "texthook.getProfile") return hookProfile as T;
+      if (channel === "texthook.getAllProfiles") {
+        return (hookProfile ? { [`scene:${PREVIEW_SCENE.id}`]: hookProfile } : {}) as T;
+      }
       if (channel === "texthook.start") {
         hookRunning = true;
         hookEngine = (args[0] as { engine: string }).engine;

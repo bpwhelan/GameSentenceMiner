@@ -37,6 +37,7 @@ export const SETTINGS_CATALOG_I18N_KEYS: Record<string, string> = {
   "desktop-backups": "desktopBackups",
   "desktop-data-folder": "desktopDataFolder",
   "gsm-key-settings": "keySettings",
+  "gsm-external-sources": "externalSources",
   "gsm-general": "general",
   "gsm-paths": "paths",
   "gsm-discord": "discord",
@@ -261,10 +262,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     keywords: [
       "key settings",
       "required settings",
-      "ports",
-      "port",
-      "single port",
-      "texthooker port",
       "anki connect",
       "obs password",
       "obs host",
@@ -272,7 +269,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "play latest clip hotkey",
       "required"
     ],
-    shortDescription: "Main setup, connection ports, and the most important first-run settings.",
+    shortDescription: "Set languages, map Anki fields, and adjust audio timing and card actions.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "key_settings"
@@ -280,29 +277,52 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     notes: "Saved per GSM profile."
   },
   {
+    id: "gsm-external-sources",
+    label: "External sources",
+    owner: "python",
+    keywords: [
+      "external source",
+      "external input",
+      "text sources",
+      "text capture",
+      "websocket",
+      "input websocket",
+      "websocket sources",
+      "clipboard",
+      "clipboard monitor",
+      "clipboard websocket",
+      "allow both simultaneously",
+      "ports",
+      "port",
+      "single port",
+      "texthooker port",
+      "unified port",
+      "LunaTranslator",
+      "Textractor"
+    ],
+    shortDescription: "Receive text from other apps through WebSocket or the clipboard.",
+    openAction: {
+      ...OPEN_GSM_SETTINGS,
+      rootTabKey: "general",
+      subtabKey: "general"
+    }
+  },
+  {
     id: "gsm-general",
     label: "General",
     owner: "python",
     keywords: [
       "general",
-      "websocket",
-      "input websocket",
-      "clipboard",
-      "clipboard monitor",
-      "clipboard websocket",
-      "allow both simultaneously",
       "merge sequential text",
       "text feed startup",
       "open config on startup",
-      "unified port",
       "display language",
       "native language",
       "open anki edit",
       "open anki browser",
-      "browser query",
-      "websocket sources"
+      "browser query"
     ],
-    shortDescription: "Input sources, startup behavior, languages, ports, and general automation.",
+    shortDescription: "Choose languages, text buffer size, and startup behavior.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "general",

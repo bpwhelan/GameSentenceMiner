@@ -58,6 +58,8 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
   const h = height - edges.top - edges.bottom;
   const valid = edgeNames.every(key => Number.isInteger(edges[key]) && edges[key] >= 0) && w >= 2 && h >= 2;
   const changed = edgeNames.some(key => edges[key] !== original[key]) || (!manual && !!frame.crop);
+  const suggested = frame.suggestedCrop ? savedEdges(frame, frame.suggestedCrop) : null;
+  const matchesSuggested = suggested !== null && edgeNames.every(key => edges[key] === suggested[key]);
   const selectionStyle = {
     left: edges.left / width * 100 + "%", top: edges.top / height * 100 + "%",
     width: w / width * 100 + "%", height: h / height * 100 + "%",
@@ -101,7 +103,10 @@ function CropEditor({ frame, game, showRestartNotice, onDone, saving, setSaving 
       x: edges.left, y: edges.top, width: w, height: h, reference_width: width, reference_height: height,
     };
     try {
-      await invokeIpc("obs.native.setCrop", { game, source: frame.source, previousCrop: frame.crop, crop });
+      await invokeIpc("obs.native.setCrop", {
+        game, source: frame.source, previousCrop: frame.crop, crop,
+        ...(crop && matchesSuggested && { blackBars: true }),
+      });
       onDone();
     } catch (e) { setError(String(e)); }
     finally { setSaving(false); }

@@ -6,6 +6,7 @@ import type { ObsScene } from "../../types/models";
 import { useTranslation } from "../../i18n";
 import type { DesktopPage, SettingsCatalogEntry } from "../../types/settings";
 import { useMatchingMiningFields } from "./miningFieldSearch";
+import { externalSourceFields } from "./miningSettingsLayout";
 import { overlayDestination, overlayPages, useOverlayPageNames } from "./overlaySearchPages";
 import {
   filterSettingsCatalogEntries, normalizeSettingsCatalogQuery, SETTINGS_CATALOG, SETTINGS_CATALOG_I18N_KEYS,
@@ -41,7 +42,7 @@ const tools = {
   ocr: { descriptionKey: "captureWizard.guided.ocrGuide", keywords: ["ocr", "ocr area", "scan", "screen", "text recognition", "capture text", "engine", "manual", "auto", "continuous", "select area", "scan rate"] },
   texthook: { descriptionKey: "captureWizard.guided.hookGuide", keywords: ["texthook", "text hook", "luna", "agent", "textractor", "visual novel", "scripts"] },
   speech: { descriptionKey: "app.tools.speech", keywords: ["speech", "microphone", "transcription", "whisper"] },
-  launcher: { descriptionKey: "app.tools.launcher", keywords: ["automation", "launch game", "auto start", "game settings", "startup"] },
+  launcher: { descriptionKey: "app.tools.launcher", keywords: ["automation", "launch game", "auto start", "auto switch", "scene switcher", "window match", "background hook", "game settings", "global rules", "startup"] },
   stats: { descriptionKey: "app.tools.stats", keywords: ["stats", "statistics", "goals", "reading time", "history"] },
   console: { descriptionKey: "app.tools.console", keywords: ["logs", "log", "errors", "debug", "console", "troubleshooting"] },
 };
@@ -84,6 +85,7 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       if (entry.id === "gsm-overlay-capture") continue;
       const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
       const desktopCapture = nativeEditor && entry.id === "gsm-obs";
+      const externalSources = nativeEditor && entry.id === "gsm-external-sources";
       const processing = entry.id === "gsm-text-processing";
       const overlay = nativeEditor && entry.openAction.type === "open-overlay-settings";
       const keywords = [entry.label, ...entry.keywords];
@@ -91,11 +93,15 @@ export function useSettingsDirectory({ query, platform, pythonBackend, nativeEdi
       if (entry.id === "gsm-key-settings") keywords.push("card mining", "mining", "mining settings", t("mining.title"));
       if (overlay) keywords.push(...overlayPages(entry.id, overlayNames, platform).flatMap(page => page.keywords));
       if (desktopCapture) keywords.push("native capture", "recording", "replay", "replay buffer", "video capture", "capture device");
+      if (externalSources) {
+        for (const path of externalSourceFields) keywords.push(path, t("mining.fields." + path.replace(".", "_")));
+        keywords.push(t("mining.cards.websocketSources"), t("mining.cards.unifiedPort"), t("app.sidebar.capture"));
+      }
       if (entry.id === "gsm-anki") keywords.push("anki connect", "ankiconnect", "anki fields");
       if (entry.id === "overlay-ocr" && capture) keywords.push(...capture.keywords, t("settings.catalog.gsmOverlayCapture.label"));
       directory.push({
         ...entry, keywords,
-        ...(desktopCapture && { owner: "electron", openAction: { type: "current-tab", label: entry.label } } as const),
+        ...((desktopCapture || externalSources) && { owner: "electron", openAction: { type: "current-tab", label: entry.label } } as const),
         ...(processing && { shortcut: { type: "tab", tab: "textprocessing" } } as const),
         ...(entry.id === "desktop-tabs-and-stats" && { shortcut: { type: "tab", tab: "stats", page: "stats-view" } } as const),
         label: t(desktopCapture ? "nativeReplay.settingsTitle" : processing ? "app.tabs.textProcessing"

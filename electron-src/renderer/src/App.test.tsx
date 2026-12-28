@@ -837,8 +837,9 @@ describe('App install-session integration', () => {
         await act(async () => root.render(<App />));
         const page = (id: string) => container.querySelector<HTMLButtonElement>(`[data-page="${id}"]`)!;
         expect([...container.querySelectorAll('.desktop-nav [data-page]')].map(b => b.getAttribute('data-page')))
-            .toEqual(['obs', 'stats', 'launcher', 'ocr', 'texthook', 'speech', 'textprocessing',
+            .toEqual(['obs', 'stats', 'launcher', 'ocr', 'texthook', 'speech', 'external-sources', 'textprocessing',
                 'dictionary', 'mining', 'overlay', 'console', 'settings']);
+        expect(page('external-sources').closest('.desktop-nav-group')?.querySelector('h2')?.textContent).toBe('Capture');
         const press = async (key: string) => act(async () => {
             document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
         });
@@ -851,7 +852,7 @@ describe('App install-session integration', () => {
         expect(page('speech').getAttribute('aria-current')).toBe('page');
         await press('End');
         expect(document.activeElement).toBe(page('settings'));
-        for (const id of ['dictionary', 'mining', 'settings']) {
+        for (const id of ['external-sources', 'dictionary', 'mining', 'settings']) {
             await act(async () => page(id).click());
             expect(container.querySelector(`[data-request="${id}"]`)).not.toBeNull();
         }

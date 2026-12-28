@@ -77,7 +77,7 @@
     "field_grouping": "필드 그룹화",
     "tags": "태그",
     "animation": "애니메이션",
-    "input": "입력",
+    "input": "텍스트 입력",
     "capture": "캡처",
     "prompts": "프롬프트",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "자동 일시 중지 트리거",
     "gamepadBindings": "확인 창 게임패드 조작",
     "hotkeysOverlay": "오버레이 및 캡처",
-    "languagesInput": "언어 및 입력",
+    "languages": "언어",
     "longplay": "Longplay 녹화",
     "mediaPlayers": "외부 미디어 플레이어",
     "networkPorts": "로컬 서버 및 WebSocket 포트",
@@ -475,11 +475,11 @@
     "tempCleanup": "임시 파일 정리",
     "textAndStartup": "텍스트 처리 및 시작",
     "tokenization": "토큰화",
-    "unifiedPort": "통합 서버 포트",
+    "unifiedPort": "GSM 출력",
     "vadFallback": "폴백 및 TTS",
     "vadModels": "음성 감지 모델",
     "vadTrimming": "오디오 트리밍",
-    "websocketSources": "WebSocket 소스 및 GSM 포트"
+    "websocketSources": "WebSocket 소스"
   },
   "gamepadButtons": {
     "a": "A (아래)",
@@ -579,6 +579,6 @@
   "clipboardHint": "기본적으로 WebSocket이 연결되거나 내장 텍스트 캡처가 활성화되면 GSM이 클립보드 입력을 일시 중지합니다.",
   "inputHint": "Agent나 Textractor에는 WebSocket을 사용하세요. 대사를 복사하는 도구를 쓴다면 클립보드 입력을 켜세요.",
   "profile": "프로필",
-  "inputAndFiles": "입력 및 파일",
+  "languagesAndStartup": "언어 및 시작 설정",
   "profileInUse": "{games}에서 이 프로필을 기본으로 사용하고 있어 삭제할 수 없습니다."
 }

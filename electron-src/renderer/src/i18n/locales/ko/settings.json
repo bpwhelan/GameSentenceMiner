@@ -481,14 +481,18 @@
       "description": "GSM 데이터를 다른 드라이브로 옮기거나 원래 AppData 폴더로 되돌립니다.",
       "notes": "데이터 폴더를 변경하면 앱이 재시작됩니다."
     },
+    "externalSources": {
+      "label": "외부 소스",
+      "description": "WebSocket 또는 클립보드를 통해 다른 앱에서 텍스트를 받습니다."
+    },
     "keySettings": {
       "label": "주요 설정",
-      "description": "기본 설정, 연결 포트 및 가장 중요한 초기 실행 설정.",
+      "description": "언어, Anki 필드 매핑, 오디오 타이밍 및 카드 작업을 설정합니다.",
       "notes": "GSM 프로필별로 저장됩니다."
     },
     "general": {
       "label": "일반",
-      "description": "일반 동작, 폴더, Discord 상태 및 텍스트 정리 설정.",
+      "description": "언어, 텍스트 버퍼 크기 및 시작 시 동작을 설정합니다.",
       "notes": "GSM 프로필별로 저장됩니다."
     },
     "features": {

@@ -77,7 +77,7 @@
     "field_grouping": "Групування полів",
     "tags": "Теги",
     "animation": "Анімація",
-    "input": "Введення",
+    "input": "Введення тексту",
     "capture": "Захоплення",
     "prompts": "Промпти",
     "gsm_cloud": "GSM Cloud",
@@ -454,7 +454,7 @@
     "gamePausingTriggers": "Автоматичні тригери паузи",
     "gamepadBindings": "Керування геймпадом у підтвердженні",
     "hotkeysOverlay": "Оверлей і захоплення",
-    "languagesInput": "Мови та введення",
+    "languages": "Мови",
     "longplay": "Запис Longplay",
     "mediaPlayers": "Зовнішні медіаплеєри",
     "networkPorts": "Локальний сервер і WebSocket-порти",
@@ -475,11 +475,11 @@
     "tempCleanup": "Очищення тимчасових файлів",
     "textAndStartup": "Обробка тексту й запуск",
     "tokenization": "Токенізація",
-    "unifiedPort": "Єдиний порт сервера",
+    "unifiedPort": "Виведення GSM",
     "vadFallback": "Резерв і TTS",
     "vadModels": "Моделі виявлення голосу",
     "vadTrimming": "Обрізання аудіо",
-    "websocketSources": "Джерела WebSocket і порт GSM"
+    "websocketSources": "Джерела WebSocket"
   },
   "gamepadButtons": {
     "a": "A (нижня)",
@@ -579,6 +579,6 @@
   "clipboardHint": "Типово GSM призупиняє ввід із буфера обміну, коли підключено WebSocket або працює вбудоване захоплення тексту.",
   "inputHint": "Для Agent і Textractor використовуйте WebSocket. Якщо програма копіює репліки, увімкніть ввід із буфера обміну.",
   "profile": "Профіль",
-  "inputAndFiles": "Введення й файли",
+  "languagesAndStartup": "Мови й запуск",
   "profileInUse": "Цей профіль не можна видалити, поки від нього залежать інші ігри ({games})."
 }
