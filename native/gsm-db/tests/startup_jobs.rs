@@ -18,7 +18,7 @@ fn seed_jobs_preserves_user_choices_and_resumes_due_work() {
         })
         .unwrap()
     };
-    assert_eq!(count(&conn), 8);
+    assert_eq!(count(&conn), 9);
     let job = |c: &Connection, name: &str| {
         c.query_row(
             "SELECT schedule,CAST(next_run AS REAL),enabled=1 FROM cron_table WHERE name=?",
@@ -57,7 +57,7 @@ fn seed_jobs_preserves_user_choices_and_resumes_due_work() {
     let cfg = json!({"tadoku_daily_sync_enabled":true,"tadoku_daily_sync_time":"08:35",
         "kechimochi_sync_schedule":"daily","kechimochi_sync_time":"04:15","kechimochi_sync_enabled":true});
     initialize(&mut conn, &cfg, now).unwrap();
-    assert_eq!(count(&conn), 9);
+    assert_eq!(count(&conn), 10);
     assert_eq!(job(&conn, "populate_games"), ("weekly".into(), 0., false));
     assert_eq!(
         job(&conn, "jiten_sync"),

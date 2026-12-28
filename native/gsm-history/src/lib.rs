@@ -26,6 +26,7 @@ mod maintenance;
 pub mod game_archive;
 mod maturity;
 mod milestones;
+mod michi;
 pub mod mining;
 mod novelty;
 mod overview;

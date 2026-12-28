@@ -230,6 +230,13 @@ pub fn initialize(conn: &mut Connection, stats: &Value, now: DateTime<Local>) ->
             deadline: if km_enabled {timestamp} else {km_deadline},
             enabled: km_enabled,
         },
+        Job {
+            name: "michi_sync",
+            description: "Send new lines to Michi once its address is set",
+            schedule: "quarter_hourly",
+            deadline: timestamp,
+            enabled: true,
+        },
     ];
     for job in jobs {
         let previous = existing
