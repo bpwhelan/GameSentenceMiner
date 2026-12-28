@@ -7,6 +7,14 @@ let app: ReturnType<typeof import('svelte').mount> | undefined;
 let main: HTMLElement;
 const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, 'animate');
 
+// jsdom doesn't lay out ruby text or deliver resize notifications.
+const observed = new Map<Element, ResizeObserverCallback>();
+function notifyResize(source: Element) {
+	for (const [target, callback] of observed) {
+		if (target.contains(source)) callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+	}
+}
+
 beforeEach(async () => {
 	vi.resetModules();
 	vi.useFakeTimers();
@@ -29,6 +37,14 @@ beforeEach(async () => {
 		vi.fn(() => ({ matches: false })),
 	);
 	vi.stubGlobal('documentPictureInPicture', { requestWindow: vi.fn() });
+	vi.stubGlobal('ResizeObserver', class {
+		constructor(private callback: ResizeObserverCallback) {}
+		observe(target: Element) { observed.set(target, this.callback); }
+		unobserve(target: Element) { observed.delete(target); }
+		disconnect() {
+			for (const [target, callback] of observed) if (callback === this.callback) observed.delete(target);
+		}
+	});
 	vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 	vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 	Object.defineProperty(Element.prototype, 'animate', {
@@ -54,6 +70,7 @@ beforeEach(async () => {
 afterEach(async () => {
 	if (app) await svelte.unmount(app);
 	app = undefined;
+	observed.clear();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
@@ -89,7 +106,8 @@ function modelScroll(view: Window, container: HTMLElement, vertical = false, rev
 	const newest = () => (vertical ? (reverse ? 1 : -1) * (extent() - viewport) : reverse ? 0 : extent() - viewport);
 	Object.defineProperty(container, 'scrollLeft', { configurable: true, get: () => position });
 	vi.spyOn(view, 'scrollY', 'get').mockImplementation(() => position);
-	const scroll = vi.fn((options: ScrollToOptions) => {
+	const scroll = vi.fn((target: ScrollToOptions | number, top?: number) => {
+		const options = typeof target === 'number' ? { left: target, top } : target;
 		const max = extent() - viewport;
 		position = vertical
 			? reverse
@@ -186,6 +204,144 @@ async function receiveLine(text: string, revision: number, id = 'speech', extra 
 	await settleLayout();
 }
 
+test('scrolling resets the four-second pause and only a new line resumes following', async () => {
+	const viewport = modelScroll(window, main);
+	stores.lineData$.next(Array.from({ length: 50 }, (_, i) => ({ id: `live-${i}`, text: `台詞 ${i}` })));
+	await settleLayout();
+	const badge = () => document.querySelector('[title="Jump to newest line"]')?.textContent?.trim();
+	viewport.position = viewport.oldest();
+	document.dispatchEvent(new Event('scroll'));
+	await settleLayout();
+	expect(main.querySelectorAll('.textline2')).toHaveLength(50);
+	await vi.advanceTimersByTimeAsync(2700);
+	viewport.position = 200;
+	document.dispatchEvent(new Event('scroll'));
+	viewport.scroll.mockClear();
+	await vi.advanceTimersByTimeAsync(3699);
+	await receiveLine('新しい台詞。', 1);
+	expect(badge()).toBe('1 new');
+	expect(viewport.position).toBe(200);
+
+	// Neither the deadline itself nor a correction of an existing line is an append.
+	await vi.advanceTimersByTimeAsync(1);
+	await receiveLine('台詞の訂正。', 2);
+	expect(viewport.scroll).not.toHaveBeenCalled();
+	expect(viewport.position).toBe(200);
+	await receiveLine('次の台詞。', 1, 'next');
+	expect(viewport.position).toBe(viewport.newest());
+	expect(main.querySelectorAll('.textline2')).toHaveLength(40);
+	expect([...observed.keys()].every(node => node.isConnected)).toBe(true);
+	expect(badge()).toBeUndefined();
+	await receiveLine('その次。', 1, 'another');
+	expect(viewport.position).toBe(viewport.newest());
+});
+
+test.each(['before', 'after'])('reversed scroll anchoring %s the resize callback does not restart the pause', async (order) => {
+	stores.reverseLineOrder$.next(true);
+	const viewport = modelScroll(window, main, false, true);
+	await receiveLine('台詞。'.repeat(100), 1);
+	notifyResize(main.querySelector('.source-text')!);
+	viewport.position = 200;
+	document.dispatchEvent(new Event('scroll'));
+	await vi.advanceTimersByTimeAsync(2600);
+	await receiveLine('追加。', 1, 'second');
+	// Chromium keeps the same text in view when the new row appears above it.
+	viewport.position += 40;
+	if (order === 'before') document.dispatchEvent(new Event('scroll'));
+	notifyResize(main.querySelector('[data-line-id="second"] .source-text')!);
+	if (order === 'after') document.dispatchEvent(new Event('scroll'));
+	await vi.advanceTimersByTimeAsync(1200);
+	expect(viewport.position).toBe(240);
+	await receiveLine('次の行。', 1, 'third');
+	expect(viewport.position).toBe(0);
+});
+
+test('scrolling immediately after an animated line cancels its pending scroll correction', async () => {
+	const viewport = modelScroll(window, main);
+	stores.enableLineAnimation$.next(true);
+	stores.newLine$.next(['台詞。'.repeat(100), LineType.SOCKET, 'animated']);
+	await vi.advanceTimersByTimeAsync(30);
+	const source = main.querySelector('.source-text')!;
+	notifyResize(source);
+	document.dispatchEvent(new Event('scroll'));
+	expect(viewport.position).toBe(viewport.newest());
+	viewport.scroll.mockClear();
+	viewport.position = 200;
+	document.dispatchEvent(new Event('scroll'));
+	source.insertAdjacentHTML('beforeend', '<ruby>漢字<rt>かんじ</rt></ruby>');
+	notifyResize(source);
+	await settleLayout();
+	expect(viewport.scroll).not.toHaveBeenCalled();
+	expect(viewport.position).toBe(200);
+});
+
+test('a line arriving in the same frame as a large parse still follows the previous end', async () => {
+	const viewport = modelScroll(window, main);
+	await receiveLine('元の文章。', 1);
+	const source = main.querySelector('.source-text')!;
+	notifyResize(source);
+	source.insertAdjacentHTML('beforeend', '<ruby>漢字<rt>かんじ</rt></ruby>'.repeat(30));
+	await receiveLine('次の台詞。', 1, 'next');
+	expect(viewport.position).toBe(viewport.newest());
+	expect(document.querySelector('[title="Jump to newest line"]')).toBeNull();
+});
+
+test('a hidden feed restores the reading position until an idle append resumes following', async () => {
+	const viewport = modelScroll(window, main);
+	await receiveLine('長い台詞。'.repeat(60), 1);
+	viewport.position = 200;
+	document.dispatchEvent(new Event('scroll'));
+	const desktop = window as Window & { __GSM_NATIVE_WINDOW_VISIBLE__?: boolean };
+	const setVisible = async (visible: boolean) => {
+		desktop.__GSM_NATIVE_WINDOW_VISIBLE__ = visible;
+		window.dispatchEvent(new Event('gsm-native-visibilitychange'));
+		await settleLayout();
+		if (!visible) viewport.position = 0;
+	};
+	try {
+		await setVisible(false);
+		await receiveLine('追加。', 1, 'second');
+		await setVisible(true);
+		expect(viewport.position).toBe(200);
+		await setVisible(false);
+		await vi.advanceTimersByTimeAsync(4000);
+		await receiveLine('最新。', 1, 'third');
+		await setVisible(true);
+		expect(viewport.position).toBe(viewport.newest());
+	} finally {
+		delete desktop.__GSM_NATIVE_WINDOW_VISIBLE__;
+	}
+});
+
+test.each([false, true])('late ruby layout stays pinned only while following (vertical=%s)', async (vertical) => {
+	stores.displayVertical$.next(vertical);
+	const viewport = modelScroll(window, main, vertical);
+	await receiveLine('漢字。'.repeat(50), 1);
+	await receiveLine('最新の行。', 1, 'last');
+	const sources = main.querySelectorAll('.source-text');
+	const addRuby = async (source: Element) => {
+		source.insertAdjacentHTML('beforeend', '<span class="jiten-word"><ruby>漢<rt>かん</rt></ruby></span>'.repeat(25));
+		notifyResize(source);
+		await settleLayout();
+	};
+	for (const source of sources) notifyResize(source);
+	await addRuby(sources[1]);
+	expect(viewport.position).toBe(viewport.newest());
+	await addRuby(sources[0]);
+	expect(viewport.position).toBe(viewport.newest());
+
+	const reading = vertical ? -200 : 200;
+	viewport.position = reading;
+	(vertical ? main : document).dispatchEvent(new Event('scroll'));
+	await vi.advanceTimersByTimeAsync(4500);
+	viewport.scroll.mockClear();
+	await addRuby(sources[1]);
+	expect(viewport.position).toBe(reading);
+	expect(viewport.scroll).not.toHaveBeenCalled();
+	await receiveLine('次の台詞。', 1, 'next');
+	expect(viewport.position).toBe(viewport.newest());
+});
+
 test.each([false, true])('scroll alone pages through saved game history past the live cap with auto-translate=%s', async (autoTranslate) => {
 	const scene = 'Reading scene';
 	stores.autoTranslateLines$.next(autoTranslate);
@@ -264,6 +420,10 @@ test.each([false, true])('search includes saved matches and clearing restores th
 	document.dispatchEvent(new Event('scroll'));
 	await settleLayout();
 	expect(ids()[0]).toBe('saved-0');
+	await vi.advanceTimersByTimeAsync(4500);
+	await receiveLine('猫の台詞。', 1, 'match', { scene });
+	expect(ids()[0]).toBe('saved-0');
+	expect(viewport.position).toBe(viewport.oldest());
 	await type('');
 	expect(ids()).toEqual(stores.lineData$.getValue().slice(-40).map(line => line.id));
 	expect(viewport.position).toBe(viewport.newest());
@@ -411,6 +571,17 @@ test.each([false, true])(
 		const frame = document.createElement('iframe');
 		document.body.appendChild(frame);
 		const pipWindow = frame.contentWindow!;
+		const pipResize = vi.fn();
+		Object.defineProperty(pipWindow, 'ResizeObserver', {
+			value: class extends ResizeObserver {
+				constructor(callback: ResizeObserverCallback) {
+					super((entries, observer) => {
+						pipResize();
+						callback(entries, observer);
+					});
+				}
+			},
+		});
 		vi.mocked(window.documentPictureInPicture.requestWindow).mockResolvedValue(pipWindow);
 		(document.querySelector('[title="Open Floating Window"]') as HTMLButtonElement).click();
 		await settleLayout();
@@ -419,6 +590,11 @@ test.each([false, true])(
 		const mainViewport = modelScroll(window, main);
 		const pipViewport = modelScroll(pipWindow, pipContainer);
 		await receiveLine('認識中の長い文章。'.repeat(40), 1);
+		const pipText = pipContainer.querySelector('.source-text')!;
+		pipText.insertAdjacentHTML('beforeend', '<ruby>漢字<rt>かんじ</rt></ruby>'.repeat(4));
+		notifyResize(pipText);
+		expect(pipResize).toHaveBeenCalledOnce();
+		expect(pipViewport.position).toBe(pipViewport.newest());
 		mainViewport.position = mainAtBottom ? mainViewport.newest() : 100;
 		pipViewport.position = mainAtBottom ? 100 : pipViewport.newest();
 		mainViewport.scroll.mockClear();
@@ -428,6 +604,19 @@ test.each([false, true])(
 		expect(pipViewport.scroll.mock.calls.length > 0).toBe(!mainAtBottom);
 		expect(mainViewport.position).toBe(mainAtBottom ? mainViewport.newest() : 100);
 		expect(pipViewport.position).toBe(mainAtBottom ? 100 : pipViewport.newest());
+
+		// Both windows have scrolled away. Only one is still being navigated.
+		mainViewport.position = 100;
+		pipViewport.position = 100;
+		document.dispatchEvent(new Event('scroll'));
+		pipWindow.dispatchEvent(new Event('scroll'));
+		await vi.advanceTimersByTimeAsync(3000);
+		(mainAtBottom ? pipViewport : mainViewport).position = 160;
+		(mainAtBottom ? pipWindow : document).dispatchEvent(new Event('scroll'));
+		await vi.advanceTimersByTimeAsync(1100);
+		await receiveLine('新しい台詞。'.repeat(40), 1, 'next');
+		expect(mainViewport.position).toBe(mainAtBottom ? mainViewport.newest() : 160);
+		expect(pipViewport.position).toBe(mainAtBottom ? 160 : pipViewport.newest());
 		pipWindow.dispatchEvent(new Event('pagehide'));
 		await svelte.tick();
 	},

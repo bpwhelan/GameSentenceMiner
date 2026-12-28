@@ -74,7 +74,6 @@
 	import type { LineItem, LineItemEditEvent } from '../types';
 	import {
 		dummyFn,
-		getAutoScrollStick,
 		isScrolledToEnd,
 		newLineCharacter,
 		shouldAutoScroll,
@@ -90,6 +89,8 @@
 	export let isLast: boolean;
 	export let readOnly = false;
 	export let hidden = false;
+	export let following = true;
+	export let resizeObserver: ResizeObserver | undefined = undefined;
 	export let pipWindow: Window | undefined = undefined;
 	export let audioLineId = '';
 	export let audioIsPlaying = false;
@@ -123,6 +124,7 @@
 		miningClick: MiningClickDetail;
 	}>();
 
+	let row: HTMLElement;
 	let paragraph: HTMLElement;
 	let originalText = '';
 	let previousLineText = line.text;
@@ -153,6 +155,10 @@
 	$: canAskAI = !!line.id && (isActiveGSMLine || isTimedOutGSMLine || isClipSaved || line.gsmStatus === 'external');
 
 	$: isVerticalDisplay = !pipWindow && $lineSettings.displayVertical;
+	$: if (row && resizeObserver) {
+		if (hidden) resizeObserver.unobserve(row);
+		else resizeObserver.observe(row);
+	}
 	$: if (line.text !== previousLineText) {
 		if (translatedSourceText !== null && line.text.trim() !== translatedSourceText) {
 			clearTimeout(unblurTranslationTimer);
@@ -181,6 +187,7 @@
 
 	onDestroy(() => {
 		componentMounted = false;
+		if (row) resizeObserver?.unobserve(row);
 		clearTimeout(unblurTranslationTimer);
 		document.removeEventListener('click', clickOutsideHandler, false);
 		removeActionsMenuListeners();
@@ -209,10 +216,10 @@
 		}
 
 		// Keep the reader's position unless continuous following is enabled.
-		if (!hidden && shouldAutoScroll($lineSettings.alwaysScrollToNewest, getAutoScrollStick(!!pipWindow))) {
+		if (!hidden && shouldAutoScroll($lineSettings.alwaysScrollToNewest, following)) {
 			updateScroll(
 				pipWindow || window,
-				paragraph.closest<HTMLElement>('.textline2')?.parentElement ?? null,
+				row.parentElement,
 				$lineSettings.reverseLineOrder,
 				isVerticalDisplay,
 				$lineSettings.enableLineAnimation ? 'smooth' : 'auto',
@@ -230,7 +237,7 @@
 		// Revisions reuse this component, so onMount cannot follow growing speech
 		// transcripts. Capture the reader's position before the keyed text rerenders.
 		const view = pipWindow || window;
-		const container = paragraph.closest<HTMLElement>('.textline2')?.parentElement ?? null;
+		const container = row.parentElement;
 		if (
 			!shouldAutoScroll(
 				$lineSettings.alwaysScrollToNewest,
@@ -496,7 +503,7 @@
 			.then((data) => {
 				if (action === 'TL') {
 					if (!componentMounted || line.id !== id || line.text.trim() !== requestText) return;
-					const container = paragraph.closest<HTMLElement>('.textline2')?.parentElement ?? null;
+					const container = row.parentElement;
 					// Capture before render so a delayed translation respects the selected scroll behavior.
 					const shouldFollowTranslation =
 						!hidden && isLast &&
@@ -555,6 +562,7 @@
 
 	<div
 		class="textline2"
+		bind:this={row}
 		{hidden}
 		class:mining-selected={miningSelected}
 		class:mining-selectable={isActiveGSMLine}

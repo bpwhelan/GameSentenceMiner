@@ -25,7 +25,7 @@
 	} from '@mdi/js';
 	import {
 		concatMap, debounceTime, filter, from, fromEvent, ignoreElements, map, merge, NEVER, of,
-		switchMap, tap, throttleTime, type Subscription,
+		switchMap, tap, type Subscription,
 	} from 'rxjs';
 	import { onMount, tick } from 'svelte';
 	import { quintInOut } from 'svelte/easing';
@@ -103,15 +103,19 @@
 		applyAfkBlur,
 		applyCustomCSS,
 		applyReplacements,
+		cancelFeedScroll,
 		feedScrollDistances,
+		FOLLOW_NEWEST_THRESHOLD,
 		generateRandomUUID,
 		getErrorMessage,
+		handleFeedResize,
 		isScrolledToEnd,
 		newLineCharacter,
+		nextFollowDeadline,
 		reduceToEmptyString,
-		setAutoScrollStick,
 		shouldAutoScroll,
-		updateScroll
+		updateScroll,
+		userScrollDistances,
 	} from '../util';
 	import DialogManager from './DialogManager.svelte';
 	import Icon from './Icon.svelte';
@@ -348,7 +352,8 @@
 	let lineElements: Line[] = [];
 	const feedPageSize = 40;
 	const loadOlderThreshold = 120;
-	const followNewestThreshold = 70;
+	let resumeAt: number | undefined;
+	let pipResumeAt: number | undefined;
 	let historyAnchor = '';
 	let loadingHistory = false;
 	let historyScene = '';
@@ -370,6 +375,7 @@
 	let blockNextExternalLine = false;
 	let pipContainer: HTMLElement;
 	let pipWindow: Window | undefined;
+	let pipObserver: ResizeObserver | undefined;
 	let pipResizeTimeout: number;
 	let hasPipFocus = false;
 	let audioEventsSub: Subscription | undefined;
@@ -749,28 +755,22 @@
 				const mainAtEnd = !historyAnchor && !expandedSavedCount && (nativeFeedVisible
 					? isScrolledToEnd(window, lineContainer, $reverseLineOrder$, $displayVertical$)
 					: feedScroll.newest);
-				const mainShouldScroll = shouldAutoScroll($alwaysScrollToNewest$, mainAtEnd);
-				if (mainShouldScroll && (historyAnchor || expandedSavedCount)) {
-					historyAnchor = '';
-					expandedSavedCount = 0;
-					isAtNewest = true;
-				} else if (!mainShouldScroll && !historyAnchor) {
-					historyAnchor = pageLines[0]?.id ?? '';
-				}
-				setAutoScrollStick(false, mainShouldScroll);
-				if (pipWindow) {
-					setAutoScrollStick(
-						true,
-						shouldAutoScroll(
-							$alwaysScrollToNewest$,
-							isScrolledToEnd(pipWindow, pipContainer, $reverseLineOrder$, false),
-						),
-					);
-				}
-
-				// Tally lines that skipped autoscroll so the indicator can show them.
-				if (!mainShouldScroll) {
+				const canResume = !needle && !clipsViewOpen && !lineInEdit && miningDrag?.view !== window && !selectedLineIds.length;
+				if (shouldAutoScroll($alwaysScrollToNewest$, mainAtEnd, canResume ? resumeAt : undefined)) {
+					compactHistory();
+					if (!nativeFeedVisible) feedScroll.newest = true;
+				} else {
+					resumeAt ??= nextFollowDeadline();
+					historyAnchor ||= pageLines[0]?.id ?? '';
 					newLinesBelow += 1;
+				}
+				if (pipWindow) {
+					const pipAtEnd = isScrolledToEnd(pipWindow, pipContainer, $reverseLineOrder$, false);
+					if (shouldAutoScroll($alwaysScrollToNewest$, pipAtEnd, miningDrag?.view === pipWindow ? undefined : pipResumeAt)) {
+						pipResumeAt = undefined;
+					} else {
+						pipResumeAt ??= nextFollowDeadline();
+					}
 				}
 
 				const nextLineData = [
@@ -813,15 +813,15 @@
 		reduceToEmptyString(),
 	);
 
-	// Capture-phase so element scroll (vertical mode) is caught too, not just window.
+	// Capture vertical element scrolling too. Update before the next resize callback
+	// so reflow can't pull the reader back while they're scrolling away.
 	const scrollHandler$ = fromEvent(window, 'scroll', { capture: true, passive: true }).pipe(
 		filter((event) => event.target === window || event.target === document || event.target === lineContainer),
-		throttleTime(100, undefined, { leading: true, trailing: true }),
 		tap(handleFeedScroll),
 		reduceToEmptyString(),
 	);
 
-	let isAtNewest = true;
+	$: isAtNewest = resumeAt === undefined;
 	let newLinesBelow = 0;
 
 	// Automatic translations currently belong to mounted rows. Keep that mode's
@@ -873,6 +873,14 @@
 	$: syncMigakuDetectionObserver($migakuIntegration$, $migakuPromptDismissed$, migakuPromptDeferred, migakuExtensionDetected);
 	$: showMigakuPrompt = migakuExtensionDetected && !$migakuIntegration$ && !$migakuPromptDismissed$ && !migakuPromptDeferred;
 
+	// Observe visible rows together. In vertical mode the container stays the same
+	// width even when ruby or a late font changes the width of its contents.
+	const feedObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+		if (!nativeFeedVisible || clipsViewOpen) return;
+		const following = isAtNewest && !historyAnchor && !expandedSavedCount && !lineInEdit && miningDrag?.view !== window;
+		handleFeedResize(window, lineContainer, $reverseLineOrder$, $displayVertical$, following);
+	});
+
 	onMount(() => {
 		syncNativeFeedVisibility();
 		window.addEventListener('gsm-native-visibilitychange', syncNativeFeedVisibility);
@@ -885,6 +893,11 @@
 
 		return () => {
 			window.removeEventListener('gsm-native-visibilitychange', syncNativeFeedVisibility);
+			feedObserver?.disconnect();
+			pipObserver?.disconnect();
+			cancelFeedScroll(lineContainer);
+			cancelFeedScroll(pipContainer);
+			pipWindow?.removeEventListener('scroll', handlePipScroll);
 			textFeedSessionSyncVersion += 1;
 			savedHistoryRequest?.abort();
 			searchRequest?.abort();
@@ -923,6 +936,9 @@
 		}
 		nativeFeedVisible = visible;
 		if (!visible) return;
+		// Rows mount first, then reveal their text for dictionary extensions.
+		// Restoring against empty rows lets scroll anchoring shift the saved position.
+		await tick();
 		await tick();
 		if (!nativeFeedVisible) return;
 		if (feedScroll.newest) executeUpdateScroll();
@@ -932,14 +948,17 @@
 
 	function handleFeedScroll() {
 		if (!nativeFeedVisible || clipsViewOpen || !lineContainer) return;
-		const { oldest, newest } = feedScrollDistances(window, lineContainer, $reverseLineOrder$, $displayVertical$);
-		isAtNewest = newest <= followNewestThreshold;
-		if (isAtNewest) {
+		const position = userScrollDistances(window, lineContainer, $reverseLineOrder$, $displayVertical$);
+		if (!position) return;
+		const { oldest, newest } = position;
+		if (newest <= FOLLOW_NEWEST_THRESHOLD) {
+			resumeAt = undefined;
 			if ((historyAnchor || expandedSavedCount) && !miningSelectedIds.size && !selectedLineIds.length && !lineInEdit) {
 				void scrollToNewest('auto');
 			}
 			return;
 		}
+		resumeAt = nextFollowDeadline();
 		historyAnchor ||= pageLines[0]?.id ?? '';
 		if (oldest <= loadOlderThreshold) void loadOlderLines();
 	}
@@ -999,9 +1018,6 @@
 		searchFailed = false;
 		searchPending = !!query;
 		if (!query && !wasSearching) return;
-		historyAnchor = '';
-		expandedSavedCount = 0;
-		isAtNewest = true;
 		void scrollToNewest('auto');
 		if (!query) {
 			void preloadSavedHistory();
@@ -1066,11 +1082,12 @@
 	// can still request history even when the browser emits no scroll event.
 	function handleHistoryWheel(event: WheelEvent) {
 		if (event.ctrlKey || clipsViewOpen || !nativeFeedVisible || !lineContainer) return;
+		if (!isAtNewest && (event.deltaX || event.deltaY)) resumeAt = nextFollowDeadline();
 		const towardOlder = $displayVertical$ && event.deltaX
 			? ($reverseLineOrder$ ? event.deltaX < 0 : event.deltaX > 0)
 			: (!$displayVertical$ && $reverseLineOrder$ ? event.deltaY > 0 : event.deltaY < 0);
 		const { oldest, newest } = feedScrollDistances(window, lineContainer, $reverseLineOrder$, $displayVertical$);
-		if (towardOlder && oldest <= loadOlderThreshold && newest <= followNewestThreshold) void loadOlderLines();
+		if (towardOlder && oldest <= loadOlderThreshold && newest <= FOLLOW_NEWEST_THRESHOLD) void loadOlderLines();
 	}
 
 	async function loadOlderLines(preload = false) {
@@ -1108,7 +1125,7 @@
 			];
 		}
 		if (!preload && atOlderEdge) {
-			isAtNewest = false;
+			resumeAt = nextFollowDeadline();
 			if (pageLines.length) {
 				historyAnchor = feedLines[Math.max(0, pageStart - feedPageSize)]?.id ?? '';
 			}
@@ -1915,9 +1932,20 @@
 		}
 		const activePipWindow = pipWindow;
 
+		pipResumeAt = undefined;
 		activePipWindow.document.body.appendChild(pipContainer);
 
+		// Resize callbacks run on the observing window's frames. The main page
+		// may be idle or backgrounded while the floating window is visible.
+		const PipResizeObserver = (activePipWindow as Window & typeof globalThis).ResizeObserver;
+		if (PipResizeObserver) {
+			pipObserver = new PipResizeObserver(() => {
+				const following = pipResumeAt === undefined && miningDrag?.view !== activePipWindow;
+				handleFeedResize(activePipWindow, pipContainer, $reverseLineOrder$, false, following);
+			});
+		}
 		activePipWindow.addEventListener('pagehide', onPipHide, { once: true });
+		activePipWindow.addEventListener('scroll', handlePipScroll, { passive: true });
 		activePipWindow.addEventListener('resize', onPipResize, false);
 		activePipWindow.addEventListener('blur', onPipFocusBlur, false);
 		activePipWindow.addEventListener('focus', onPipFocusBlur, false);
@@ -1958,12 +1986,23 @@
 		}
 		updatePipDimensions();
 
+		closingPipWindow.removeEventListener('scroll', handlePipScroll);
+		pipObserver?.disconnect();
+		pipObserver = undefined;
+		cancelFeedScroll(pipContainer);
 		closingPipWindow.removeEventListener('resize', onPipResize, false);
 		closingPipWindow.removeEventListener('blur', onPipFocusBlur, false);
 		closingPipWindow.removeEventListener('focus', onPipFocusBlur, false);
 
 		hasPipFocus = false;
 		pipWindow = undefined;
+	}
+
+	function handlePipScroll() {
+		if (!pipWindow) return;
+		const position = userScrollDistances(pipWindow, pipContainer, $reverseLineOrder$, false);
+		if (!position) return;
+		pipResumeAt = position.newest <= FOLLOW_NEWEST_THRESHOLD ? undefined : nextFollowDeadline();
 	}
 
 	function onPipResize() {
@@ -1996,12 +2035,12 @@
 	function executeUpdateScroll() {
 		updateScroll(window, lineContainer, $reverseLineOrder$, $displayVertical$);
 
-		if (pipWindow) {
+		if (pipWindow && pipResumeAt === undefined) {
 			updateScroll(pipWindow, pipContainer, $reverseLineOrder$, false);
 		}
 	}
 
-	async function scrollToNewest(behavior: ScrollBehavior = 'smooth') {
+	function compactHistory() {
 		const compacting = !!historyAnchor || !!expandedSavedCount;
 		historyAnchor = '';
 		expandedSavedCount = 0;
@@ -2010,7 +2049,12 @@
 			savedHistory = [];
 			historyCursor = undefined;
 		}
-		isAtNewest = true;
+		resumeAt = undefined;
+		return compacting;
+	}
+
+	async function scrollToNewest(behavior: ScrollBehavior = 'smooth') {
+		const compacting = compactHistory();
 		await tick();
 		updateScroll(window, lineContainer, $reverseLineOrder$, $displayVertical$, compacting ? 'auto' : behavior);
 	}
@@ -2502,6 +2546,7 @@
 	style:font-size={`${$fontSize$}px`}
 	style:font-family={$onlineFont$ !== OnlineFont.OFF ? $onlineFont$ : undefined}
 	style:writing-mode={$displayVertical$ ? 'vertical-rl' : 'horizontal-tb'}
+	style:overflow-anchor={isAtNewest ? 'none' : undefined}
 	bind:this={lineContainer}
 	on:wheel|passive={handleHistoryWheel}
 >
@@ -2536,16 +2581,18 @@
 			<p class="text-sm opacity-75" role="status">{searchPending ? 'Searching…' : searchFailed ? 'Could not search saved history.' : 'No matching lines.'}</p>
 		{/if}
 		{#each shownSavedHistory as line (line.id)}
-			<Line {line} index={-1} isLast={false} readOnly />
+			<Line {line} index={-1} isLast={false} readOnly resizeObserver={feedObserver} />
 		{/each}
 		{#each mountedLines as line, offset (line.id)}
 			{@const index = sourceIndices ? sourceIndices.get(line.id) ?? -1 : pageStart + offset}
 			{#if index < 0}
-				<Line {line} {index} isLast={false} readOnly />
+				<Line {line} {index} isLast={false} readOnly resizeObserver={feedObserver} />
 			{:else}
 				<Line
 					{line}
 					{index}
+					resizeObserver={feedObserver}
+					following={isAtNewest}
 					hidden={!visibleIds.has(line.id)}
 					isLast={$lineData$.length - 1 === index}
 					miningSelected={miningSelectedIds.has(line.id)}
@@ -2683,6 +2730,7 @@
 	class:selection-dragging={!!miningDrag}
 	style:font-size={`${$fontSize$}px`}
 	style:font-family={$onlineFont$ !== OnlineFont.OFF ? $onlineFont$ : undefined}
+	style:overflow-anchor={pipResumeAt === undefined ? 'none' : undefined}
 	bind:this={pipContainer}
 >
 	{#if pipWindow}
@@ -2691,6 +2739,8 @@
 				{line}
 				{index}
 				{pipWindow}
+				resizeObserver={pipObserver}
+				following={pipResumeAt === undefined}
 				miningSelected={miningSelectedIds.has(line.id)}
 				on:miningStart={beginMiningSelection}
 				on:miningToggle={toggleMiningSelection}
