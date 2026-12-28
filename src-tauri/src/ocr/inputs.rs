@@ -1,7 +1,7 @@
 //! Native clipboard and controller input. One bounded image mailbox, no polling
 //! while OCR is stopped. Controller events use the existing Rust input service.
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::TcpStream;
 use tokio_tungstenite::tungstenite::{self, stream::MaybeTlsStream, Message, WebSocket};
 const BINDINGS: [(&str, &str); 6] = [
@@ -12,7 +12,7 @@ const BINDINGS: [(&str, &str); 6] = [
     ("addAreaOcrGamepad", "add_ocr_area"),
     ("globalPauseGamepad", "toggle_pause"),
 ];
-fn binding(value: &Value) -> HashSet<u8> {
+fn binding(value: &Value) -> u32 {
     let owned = value.as_i64().map(|v| v.to_string());
     let text = value.as_str().or(owned.as_deref()).unwrap_or("");
     text.split('+')
@@ -43,67 +43,85 @@ fn binding(value: &Value) -> HashSet<u8> {
                 _ => part.trim().parse::<u8>().ok().filter(|v| *v <= 16),
             }
         })
-        .collect()
+        .fold(0, |mask, button| mask | (1 << button))
 }
+
+// Standard buttons 0..=16 fit in a mask. Parse configured chords once and
+// compare their old and new states per device, including snapshot updates.
 #[derive(Default)]
 pub(crate) struct Dispatcher {
-    pressed: HashMap<String, HashSet<u8>>,
-    active: HashSet<(String, usize)>,
+    bindings: Vec<(u32, &'static str)>,
+    pressed: HashMap<String, u32>,
 }
 impl Dispatcher {
-    fn receive(&mut self, message: &Value, settings: &Value) -> Vec<&'static str> {
-        self.receive_with(message,settings,&BINDINGS)
+    pub(crate) fn new(settings: &Value, bindings: &[(&str, &'static str)]) -> Self {
+        let bindings = bindings
+            .iter()
+            .filter_map(|&(key, action)| {
+                let mask = binding(&settings[key]);
+                (mask != 0).then_some((mask, action))
+            })
+            .collect();
+        Self {
+            bindings,
+            pressed: HashMap::new(),
+        }
     }
-    pub(crate) fn receive_with(&mut self, message: &Value, settings: &Value, bindings: &[(&str,&'static str)]) -> Vec<&'static str> {
+
+    pub(crate) fn receive(&mut self, message: &Value) -> Vec<&'static str> {
         let Some(device) = message["device"].as_str() else {
             return vec![];
         };
         let kind = message["type"].as_str().unwrap_or("");
-        if kind == "gamepad_disconnected" {
-            self.pressed.remove(device);
-            self.active.retain(|(d, _)| d != device);
-            return vec![];
-        }
-        let pressed = self.pressed.entry(device.into()).or_default();
-        match kind {
+        let before = self.pressed.get(device).copied().unwrap_or_default();
+        let after = match kind {
+            "gamepad_disconnected" => {
+                self.pressed.remove(device);
+                return vec![];
+            }
             "gamepad_connected" | "gamepad_state" => {
                 let buttons = if kind == "gamepad_connected" {
                     &message["state"]["buttons"]
                 } else {
                     &message["buttons"]
                 };
-                *pressed = buttons
+                buttons
                     .as_object()
                     .into_iter()
                     .flatten()
                     .filter(|(_, v)| **v == true)
-                    .filter_map(|(k, _)| k.parse().ok())
-                    .collect();
+                    .filter_map(|(k, _)| k.parse::<u8>().ok().filter(|&n| n <= 16))
+                    .fold(0, |mask, button| mask | (1 << button))
             }
             "button" => {
-                if let Some(button) = message["button"].as_u64().filter(|v| *v <= 16) {
-                    if message["pressed"] == true {
-                        pressed.insert(button as u8);
-                    } else {
-                        pressed.remove(&(button as u8));
-                    }
+                let Some(button) = message["button"].as_u64().filter(|&v| v <= 16) else {
+                    return vec![];
+                };
+                if message["pressed"] == true {
+                    before | (1 << button)
+                } else {
+                    before & !(1 << button)
                 }
             }
             _ => return vec![],
+        };
+        if before == after {
+            return vec![];
         }
-        let mut actions = Vec::new();
-        for (index, (key, action)) in bindings.iter().enumerate() {
-            let buttons = binding(&settings[*key]);
-            let key = (device.into(), index);
-            if !buttons.is_empty() && buttons.is_subset(pressed) {
-                if self.active.insert(key) && kind == "button" {
-                    actions.push(*action);
-                }
-            } else {
-                self.active.remove(&key);
-            }
+        if let Some(state) = self.pressed.get_mut(device) {
+            *state = after;
+        } else {
+            self.pressed.insert(device.to_owned(), after);
         }
-        actions
+        if kind != "button" {
+            return vec![];
+        }
+        self.bindings
+            .iter()
+            .filter_map(|&(mask, action)| {
+                (after & mask == mask && before & mask != mask).then_some(action)
+            })
+            .collect()
     }
 }
 fn connect(url: &str, keys: &[String]) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {
@@ -128,7 +146,7 @@ fn connect(url: &str, keys: &[String]) -> Result<WebSocket<MaybeTlsStream<TcpStr
     let (mut socket, _) = tungstenite::client(url, MaybeTlsStream::Plain(stream))
         .map_err(|_| "Input service handshake failed")?;
     for request in [
-        json!({"type":"configure_features","features":if keys.is_empty(){vec![]}else{vec!["keyboard"]}}),
+        json!({"type":"configure_features","gamepadAxes":false,"features":if keys.is_empty(){vec![]}else{vec!["keyboard"]}}),
         json!({"type":"configure_keyboard_subscription","keys":keys}),
         json!({"type":"get_state"}),
     ] {
@@ -154,31 +172,36 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
     let mut last_clip = Instant::now();
     let mut retry = Instant::now();
     let mut last_error = String::new();
-    let mut previous_settings = Value::Null;
+    let mut config = Arc::new(Value::Null);
+    let mut keys = Vec::new();
+    let mut pad_enabled = false;
+    let mut session = String::new();
     loop {
         let (lock, wake) = &*worker.0;
         let state = lock.lock().unwrap();
         if state.closed {
             return;
         }
-        let settings = state.config["settings"].clone();
-        if settings != previous_settings {
-            dispatcher = Dispatcher::default();
-            keyboard = super::keyboard::Keyboard::new(&settings);
-            previous_settings = settings.clone();
-            // Reconnect to replace this client's key/feature lease atomically.
-            socket = None;
-            retry = Instant::now();
+        // Every socket message visits this loop, including unrelated service
+        // updates. Rebuild subscriptions only when their settings change.
+        if !Arc::ptr_eq(&config, &state.config) {
+            let previous = std::mem::replace(&mut config, state.config.clone());
+            let settings = &config["settings"];
+            if *settings != previous["settings"] {
+                dispatcher = Dispatcher::new(settings, &BINDINGS);
+                keyboard = super::keyboard::Keyboard::new(settings);
+                keys = keyboard.keys();
+                pad_enabled = flag(
+                    settings,
+                    "gamepadHotkeysEnabled",
+                    !dispatcher.bindings.is_empty(),
+                );
+                socket = None;
+                retry = Instant::now();
+            }
         }
-        let keys = keyboard.keys();
-        let pad = state.running
-            && flag(
-                &settings,
-                "gamepadHotkeysEnabled",
-                BINDINGS
-                    .iter()
-                    .any(|(key, _)| !binding(&settings[*key]).is_empty()),
-            );
+        let settings = &config["settings"];
+        let pad = state.running && pad_enabled;
         let listen = pad || !keys.is_empty();
         let clip = state.running
             && !state.paused
@@ -190,30 +213,30 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
         {
             socket = None;
             clipboard = None;
-            dispatcher = Dispatcher::default();
-            keyboard = super::keyboard::Keyboard::new(&settings);
+            dispatcher.pressed.clear();
+            keyboard = super::keyboard::Keyboard::new(settings);
             previous = None;
             drop(wake.wait(state).unwrap());
             continue;
         }
-        let session = state.session.clone();
+        session.clone_from(&state.session);
         let generation = state.generation;
         let target = state.config["target_id"].as_u64();
-        let endpoint = state.config["input_url"].as_str().unwrap_or("").to_owned();
+        let endpoint = config["input_url"].as_str().unwrap_or("");
         drop(state);
         let mut received_input = false;
         if listen {
             if connected != endpoint {
                 socket = None;
-                connected = endpoint;
+                connected = endpoint.to_owned();
                 retry = Instant::now();
             }
             if socket.is_none() && Instant::now() >= retry && !connected.is_empty() {
                 match connect(&connected, &keys) {
                     Ok(s) => {
                         socket = Some(s);
-                        dispatcher = Dispatcher::default();
-                        keyboard = super::keyboard::Keyboard::new(&settings);
+                        dispatcher.pressed.clear();
+                        keyboard = super::keyboard::Keyboard::new(settings);
                         last_error.clear();
                     }
                     Err(error) => {
@@ -235,7 +258,7 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
                             let actions = if is_keyboard {
                                 keyboard.receive(&message, super::keyboard::target_visible(target))
                             } else if pad {
-                                dispatcher.receive(&message, &settings)
+                                dispatcher.receive(&message)
                             } else {
                                 vec![]
                             };
@@ -254,9 +277,9 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
                                     drop(s);
                                     let delay = if action == "manual_ocr"
                                         && (!is_keyboard
-                                            || !flag(&settings, "manualOcrDelayGamepadOnly", false))
+                                            || !flag(settings, "manualOcrDelayGamepadOnly", false))
                                     {
-                                        number(&settings, "manualOcrDelayMs", 0.) as u64
+                                        number(settings, "manualOcrDelayMs", 0.) as u64
                                     } else {
                                         0
                                     };
@@ -299,7 +322,7 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
                         ) => {}
                     Err(_) | Ok(Message::Close(_)) => {
                         socket = None;
-                        dispatcher = Dispatcher::default();
+                        dispatcher.pressed.clear();
                     }
                     Ok(_) => received_input = true,
                 }
@@ -354,7 +377,7 @@ fn run(app: tauri::AppHandle, worker: Ocr) {
                 }
             }
         }
-        wait_for_input(&worker.0, listen, received_input);
+        wait_for_input(&worker.0, socket.is_some(), received_input);
     }
 }
 
@@ -445,36 +468,44 @@ mod tests {
     #[test]
     fn chords_are_device_local_edge_triggered_and_snapshots_do_not_fire() {
         let settings = json!({"manualOcrGamepad":"LB+A"});
-        let mut d = Dispatcher::default();
+        let mut d = Dispatcher::new(&settings, &BINDINGS);
+        let press = |device: &str, button: u8| json!({"type":"button","device":device,"button":button,"pressed":true});
         assert!(d
-            .receive(
-                &json!({"type":"gamepad_state","device":"one","buttons":{"4":true,"0":true}}),
-                &settings
-            )
+            .receive(&json!({
+                "type":"gamepad_state","device":"one","buttons":{"4":true,"0":true,"999":true}
+            }))
             .is_empty());
+        assert!(d.receive(&press("one", 0)).is_empty());
+        d.receive(&json!({"type":"button","device":"one","button":0,"pressed":false}));
+        assert!(d.receive(&press("two", 0)).is_empty());
+        assert_eq!(d.receive(&press("one", 0)), ["manual_ocr"]);
+        assert!(d.receive(&press("one", 0)).is_empty());
+        assert!(d.receive(&press("one", 255)).is_empty());
         assert!(d
-            .receive(
-                &json!({"type":"button","device":"one","button":0,"pressed":true}),
-                &settings
-            )
+            .receive(&json!({"type":"gamepad_disconnected","device":"one"}))
             .is_empty());
-        d.receive(
-            &json!({"type":"button","device":"one","button":0,"pressed":false}),
-            &settings,
-        );
+        assert!(d.receive(&press("one", 0)).is_empty());
+        assert_eq!(d.receive(&press("one", 4)), ["manual_ocr"]);
+        assert_eq!(binding(&json!(-1)), 0);
+    }
+
+    #[test]
+    fn chords_are_compiled_once_and_can_overlap() {
+        let settings = json!({"manualOcrGamepad":0, "menuOcrGamepad":"Guide + A"});
+        let mut d = Dispatcher::new(&settings, &BINDINGS);
+        let event = |button, pressed| {
+            json!({
+                "type":"button","device":"pad","button":button,"pressed":pressed
+            })
+        };
+        assert!(d.receive(&event(16, true)).is_empty());
+        assert_eq!(d.receive(&event(0, true)), ["manual_ocr", "menu_ocr"]);
+        assert!(d.receive(&event(16, false)).is_empty());
+        assert_eq!(d.receive(&event(16, true)), ["menu_ocr"]);
+        assert!(d.receive(&event(0, false)).is_empty());
         assert!(d
-            .receive(
-                &json!({"type":"button","device":"two","button":0,"pressed":true}),
-                &settings
-            )
+            .receive(&json!({"type":"axis","device":"untracked"}))
             .is_empty());
-        assert_eq!(
-            d.receive(
-                &json!({"type":"button","device":"one","button":0,"pressed":true}),
-                &settings
-            ),
-            vec!["manual_ocr"]
-        );
-        assert!(binding(&json!(-1)).is_empty());
+        assert_eq!(d.pressed.len(), 1);
     }
 }

@@ -123,6 +123,65 @@ pub fn is_foreground_window(window: &WebviewWindow) -> bool {
     window.is_focused().unwrap_or(false)
 }
 
+#[cfg(windows)]
+pub fn window_physical_bounds(window: &WebviewWindow) -> Option<(i32, i32, u32, u32)> {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::WindowsAndMessaging::{GetWindowRect, IsIconic},
+    };
+    let hwnd = window.hwnd().ok()?;
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).ok()?;
+        let width = u32::try_from(rect.right - rect.left).ok()?;
+        let height = u32::try_from(rect.bottom - rect.top).ok()?;
+        Some((rect.left, rect.top, width, height))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn window_physical_bounds(window: &WebviewWindow) -> Option<(i32, i32, u32, u32)> {
+    if is_wayland_session() || window.is_minimized().unwrap_or(false) {
+        return None;
+    }
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some((pos.x, pos.y, size.width, size.height))
+}
+
+pub fn set_physical_bounds(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    let width = width.max(1);
+    let height = height.max(1);
+    #[cfg(windows)]
+    {
+        apply(
+            window,
+            "setPhysicalBounds",
+            &serde_json::json!({
+                "x": x,
+                "y": y,
+                "width": width,
+                "height": height,
+            }),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+        Ok(())
+    }
+}
+
 // GTK, AppKit and window subclasses must be touched on their owning UI thread.
 pub fn apply(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), String> {
     #[cfg(windows)]
@@ -187,6 +246,42 @@ pub fn content_size(window: &WebviewWindow) -> Result<(i32, i32), String> {
 }
 
 #[cfg(windows)]
+fn set_hwnd_physical_bounds(
+    hwnd: windows::Win32::Foundation::HWND,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    use windows::Win32::{Foundation::RECT, UI::WindowsAndMessaging::*};
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            return Ok(());
+        }
+        let matches = |rect: RECT| {
+            rect.left == x
+                && rect.top == y
+                && rect.right - rect.left == width
+                && rect.bottom - rect.top == height
+        };
+        let mut current = RECT::default();
+        if GetWindowRect(hwnd, &mut current).is_ok() && matches(current) {
+            return Ok(());
+        }
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        SetWindowPos(hwnd, None, x, y, width, height, flags).map_err(|e| e.to_string())?;
+        // Crossing monitors with different DPIs dispatches WM_DPICHANGED synchronously
+        // inside SetWindowPos, where Tao applies Windows's suggested rect. Re-apply
+        // once now that the window owns the destination monitor's DPI.
+        let mut actual = RECT::default();
+        if GetWindowRect(hwnd, &mut actual).is_ok() && !matches(actual) {
+            SetWindowPos(hwnd, None, x, y, width, height, flags).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), String> {
     use windows::Win32::{Foundation::COLORREF, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
@@ -194,6 +289,27 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
         match action {
             "frameless" => return crate::windows_input::frameless(window),
             "ignoreCursor" => return crate::windows_input::ignore(window, value),
+            "setPhysicalBounds" => {
+                let x = value["x"]
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or("Invalid physical x coordinate")?;
+                let y = value["y"]
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or("Invalid physical y coordinate")?;
+                let width = value["width"]
+                    .as_u64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .filter(|&v| v > 0)
+                    .ok_or("Invalid physical width")?;
+                let height = value["height"]
+                    .as_u64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .filter(|&v| v > 0)
+                    .ok_or("Invalid physical height")?;
+                return set_hwnd_physical_bounds(hwnd, x, y, width, height);
+            }
             "focus" => {
                 crate::windows_input::focus(hwnd);
             }
@@ -618,3 +734,63 @@ mod windows_hooks {
 
 #[cfg(target_os = "linux")]
 mod wayland_layer;
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::set_hwnd_physical_bounds;
+    use windows::{
+        core::w,
+        Win32::{
+            Foundation::RECT,
+            UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, GetWindowRect, IsIconic, ShowWindow,
+                SW_SHOWMINNOACTIVE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+            },
+        },
+    };
+
+    #[test]
+    fn set_hwnd_physical_bounds_moves_and_resizes_atomically_and_skips_minimized() {
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("GSM Overlay Bounds Fixture"),
+                WS_POPUP,
+                40,
+                40,
+                200,
+                150,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+            set_hwnd_physical_bounds(hwnd, 120, 90, 480, 320).unwrap();
+            let mut rect = RECT::default();
+            GetWindowRect(hwnd, &mut rect).unwrap();
+            assert_eq!(
+                (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+                (120, 90, 480, 320)
+            );
+
+            // Idempotent re-application keeps exact bounds.
+            set_hwnd_physical_bounds(hwnd, 120, 90, 480, 320).unwrap();
+            GetWindowRect(hwnd, &mut rect).unwrap();
+            assert_eq!(
+                (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top),
+                (120, 90, 480, 320)
+            );
+
+            // Minimized windows stay minimized and are not forcibly restored.
+            let _ = ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+            assert!(IsIconic(hwnd).as_bool());
+            set_hwnd_physical_bounds(hwnd, 10, 10, 300, 200).unwrap();
+            assert!(IsIconic(hwnd).as_bool());
+
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+}

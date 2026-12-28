@@ -360,6 +360,9 @@ impl Writer {
         let len = (height - 1) as usize * stride as usize + row_bytes as usize;
         let bytes = unsafe { std::slice::from_raw_parts(data, len) };
         if gray.is_some() {
+            if stride == row_bytes {
+                return Ok(bytes.to_vec());
+            }
             let mut pixels = Vec::with_capacity(width as usize * height as usize);
             for row in bytes.chunks(stride as usize) {
                 pixels.extend_from_slice(&row[..width as usize]);
@@ -378,7 +381,7 @@ impl Writer {
 
     fn refresh(&mut self, state: &Shared) -> Result<bool> {
         let presentation = lock(&state.presentation).clone();
-        let changed = match self.capture(presentation.as_ref()) {
+        let changed = match self.capture(presentation.as_deref()) {
             Ok(changed) => {
                 self.failing_since = None;
                 if changed {

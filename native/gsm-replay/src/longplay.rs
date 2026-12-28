@@ -7,7 +7,7 @@ use crate::replay::{
     error, hidden_command, video_packet_timing, wait_child_cancel, write_padded_ts,
 };
 use crate::ring::{write_gop_body, VideoFormat, VideoRing};
-use crate::session::SavedReplay;
+use crate::session::{lock, SavedReplay};
 use kimochi_capture::audio::AudioRing;
 use kimochi_capture::Result;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
 use std::time::Duration;
 
 const RATE: u32 = 48_000;
@@ -43,6 +44,7 @@ pub struct Archive {
     audio: BufWriter<File>,
     video: Option<BufWriter<File>>,
     stream: AudioStream,
+    pcm: Vec<f32>,
     samples: u64,
     last_gop_id: Option<u64>,
     video_bytes: u64,
@@ -85,6 +87,7 @@ impl Archive {
             audio,
             video: None,
             stream: AudioStream::new(RATE, 1),
+            pcm: Vec::new(),
             samples: 0,
             last_gop_id: None,
             video_bytes: 0,
@@ -95,7 +98,7 @@ impl Archive {
     pub(crate) fn checkpoint(
         &mut self,
         video_ring: &VideoRing,
-        ring: &AudioRing,
+        ring: &Mutex<AudioRing>,
         start_ms: f64,
         duration: f64,
         finalizing: bool,
@@ -145,24 +148,32 @@ impl Archive {
             .round() as u64;
         let want = end_samples.saturating_sub(self.samples) as usize;
         if want > 0 {
-            let mut pcm = Vec::with_capacity(want);
-            let got = if !finalizing
-                && ring.is_empty()
-                && duration - self.samples as f64 / RATE as f64 > 2.0
-            {
-                let commit_end = ((duration - 2.0).max(0.0) * RATE as f64).round() as u64;
-                let zeros = commit_end.saturating_sub(self.samples) as usize;
-                pcm.resize(zeros, 0.0);
-                zeros
-            } else {
-                self.stream
-                    .read(ring, start_ms, self.samples, want, finalizing, &mut pcm)
+            // The capture thread drains device audio every 20 ms. Never hold
+            // its mutex across video, PCM or manifest I/O.
+            self.pcm.clear();
+            let got = {
+                let ring = lock(ring);
+                if !finalizing
+                    && ring.is_empty()
+                    && duration - self.samples as f64 / RATE as f64 > 2.0
+                {
+                    drop(ring);
+                    let commit_end = ((duration - 2.0).max(0.0) * RATE as f64).round() as u64;
+                    let zeros = commit_end.saturating_sub(self.samples) as usize;
+                    self.pcm.resize(zeros, 0.0);
+                    zeros
+                } else {
+                    self.stream.read(
+                        &ring,
+                        start_ms,
+                        self.samples,
+                        want,
+                        finalizing,
+                        &mut self.pcm,
+                    )
+                }
             };
-            for &value in &pcm[..got] {
-                self.audio
-                    .write_all(&((value.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).to_le_bytes())
-                    .map_err(|e| error("longplay", e))?;
-            }
+            write_pcm16(&mut self.audio, &self.pcm[..got]).map_err(|e| error("longplay", e))?;
             self.samples += got as u64;
         }
         self.audio.flush().map_err(|e| error("longplay", e))?;
@@ -180,6 +191,18 @@ impl Archive {
         .and_then(|_| fs::rename(temporary, manifest))
         .map_err(|e| error("longplay", e))
     }
+}
+
+fn write_pcm16(out: &mut impl Write, samples: &[f32]) -> std::io::Result<()> {
+    let mut bytes = [0; 8192];
+    for chunk in samples.chunks(bytes.len() / 2) {
+        for (dest, value) in bytes.chunks_exact_mut(2).zip(chunk) {
+            let sample = (value.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+            dest.copy_from_slice(&sample.to_le_bytes());
+        }
+        out.write_all(&bytes[..chunk.len() * 2])?;
+    }
+    Ok(())
 }
 
 pub fn finish(directory: &Path, ffmpeg: &Path, cancel: &AtomicBool) -> Result<SavedReplay> {
@@ -339,4 +362,34 @@ pub fn finish_archive(
         end_ms,
         duration_seconds: duration,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_batches_preserve_clipping_byte_order_and_short_tail() {
+        #[derive(Default)]
+        struct Output(Vec<u8>, usize);
+        impl Write for Output {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.extend_from_slice(buf);
+                self.1 += 1;
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let samples = [-1.2, -0.75, 0., 0.125, 0.75, 1.2, f32::NAN].repeat(1371);
+        let mut out = Output::default();
+        write_pcm16(&mut out, &samples).unwrap();
+        let expected: Vec<_> = samples
+            .iter()
+            .flat_map(|value| ((value.clamp(-1., 1.) * i16::MAX as f32) as i16).to_le_bytes())
+            .collect();
+        assert_eq!(out.0, expected);
+        assert_eq!(out.1, 3);
+    }
 }

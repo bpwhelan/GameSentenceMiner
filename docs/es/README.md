@@ -82,12 +82,11 @@ Rastrea tus hábitos de immersion con la ventana de estadísticas
 
 ## 🚀 Empieza Ya
 
-1.  **Descarga:** Obtén la [ultima versión](https://github.com/bpwhelan/GameSentenceMiner/releases).
-2.  **Instala:** Mira la [Guia de instalación](https://www.youtube.com/watch?v=sVL9omRbGc4) (solo disponible en inglés).
-3.  **Requisitos:**
-    *   Una herramienta para Anki (Yomitan, JL, etc.)
-    *   Una fuente de texto (Agent, Textractor, o el Reconocimiento Óptico de Caracteres Integrado en GSM)
-    *   Un juego
+1. [Descarga GSM](https://github.com/bpwhelan/GameSentenceMiner/releases/latest) y sigue la [guía de instalación en inglés](https://www.youtube.com/watch?v=sVL9omRbGc4).
+2. Abre un juego y deja un diálogo en pantalla. En **Lector**, selecciona la ventana del juego y pulsa **Añadir juego**.
+3. En **Captura de texto**, pulsa **Seleccionar área de OCR** y marca el diálogo. Comprueba el resultado, pulsa **Iniciar OCR automático** y avanza el diálogo.
+
+Consulta la [guía del lector en inglés](../DESKTOP_READER.md) para extraer texto, buscar palabras y resolver problemas. Anki es opcional. Si quieres crear tarjetas, consulta la [guía de Anki en inglés](../ANKI_SETUP.md).
 
 ## 📚 Documentación
 

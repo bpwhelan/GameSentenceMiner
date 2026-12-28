@@ -610,6 +610,7 @@
     "statusNextStep": "下一攻略步骤",
     "saveBeforeChoosing": "选择前请先存档：{saves}",
     "noteSaveNotice": "请尽快存档，建议在下一个选项处保存。",
+    "backTo": "返回 {route}",
     "continueTo": "继续前往 {route}",
     "continueToWithHotkey": "继续前往 {route} · {hotkey}",
     "noteLastRoute": "您已完成本攻略的最后一条路线。",
@@ -1306,6 +1307,8 @@
     },
     "saveBeforeChoosing": "选择前请先存档：{saves}",
     "buttons": {
+      "backToRoute": "返回 {route}",
+      "backUndo": "返回 / 撤销",
       "continueToRoute": "继续前往 {route}",
       "nextDone": "下一步 / 完成",
       "updateFromSource": "从来源更新攻略",

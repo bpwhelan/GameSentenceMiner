@@ -4,14 +4,14 @@
     "filtering": "Imagen y salida",
     "comparison": "Comparación",
     "shortcuts": "Atajos",
-    "tools": "Herramientas",
+    "tools": "Mantenimiento",
     "navigation": "Vistas de OCR",
     "scanSettings": "Ajustes de escaneo",
     "imageSettings": "Ajustes de imagen",
     "imageSettingsHint": "Ajusta la resolución de escaneo y la limpieza automática de la imagen.",
     "extraOptions": "Opciones adicionales",
     "extraOptionsHint": "Anulaciones opcionales para juegos específicos o hábitos de captura.",
-    "configuration": "Configuración",
+    "configuration": "Imagen y salida",
     "quickActions": {
       "manual": "Manual",
       "area": "Área",
@@ -48,15 +48,14 @@
     "pipelineCadence": "Cadencia"
   },
   "sceneAndAreas": {
-    "autostart": "Inicio automático de OCR:",
+    "autostart": "Cuando el juego está activo",
     "autostartHint": "Elige qué modo de OCR se inicia automáticamente cuando este juego está activo. Esta configuración se comparte con Automatización de juegos.",
     "title": "Juego y áreas",
     "areaCount": "{count} área",
     "areaCountPlural": "{count} áreas",
     "sceneLabel": "Juego:",
     "loading": "Cargando...",
-    "noScenes": "No se encontraron juegos",
-    "noScenesHint": "Configura la captura en la pestaña Inicio antes de configurar las áreas de OCR.",
+    "noScenesHint": "Elige un juego para ver su pantalla y marcar el texto que quieres leer.",
     "reloadScenes": "Recargar juegos",
     "selectAreas": "Seleccionar áreas OCR",
     "importAreas": "Importar áreas",
@@ -308,7 +307,7 @@
   },
   "tooltips": {
     "preprocessImages": "Aplica automáticamente la escala de grises o el enfoque según lo recomendado para cada motor de OCR. Las capturas de pantalla y las grabaciones conservan sus colores originales.",
-    "scene": "Selecciona la escena de OBS que se capturará para OCR. Puedes crear una escena nueva en la pestaña Inicio. Cada escena puede tener sus propios rectángulos OCR y sensibilidad de furigana.",
+    "scene": "Elige un juego para el OCR. Añade juegos en el lector. Cada juego tiene sus propias áreas de captura.",
     "refreshScenes": "Recarga la lista de escenas de OBS y vuelve a leer el archivo de áreas OCR de la escena activa.",
     "selectAreas": "Abre el selector de áreas OCR para la escena actual. Dibuja los rectángulos que GSM debe escanear.",
     "importAreas": "Importa la configuración de áreas OCR desde el portapapeles (JSON). Solo se importa la distribución de rectángulos.",
@@ -500,8 +499,8 @@
       "live": "Vista previa en directo",
       "paused": "Vista previa pausada",
       "loading": "Cargando vista previa del juego…",
-      "unavailable": "Vista previa no disponible · áreas guardadas",
-      "stale": "Vista previa no disponible · último fotograma",
+      "unavailable": "Muestra el juego y actualiza la imagen para editar las áreas.",
+      "stale": "Se muestra la última imagen. Actualízala para editar las áreas.",
       "textBoxes": "Cuadros de texto",
       "pause": "Pausar vista previa",
       "resume": "Reanudar vista previa",
@@ -533,7 +532,7 @@
     "wholeWindow": "Ventana completa",
     "wholeWindowHint": "Dibuja áreas para centrarte en el texto que quieres.",
     "savedLayout": "Las áreas están guardadas",
-    "savedLayoutHint": "Abre el selector para revisar esta distribución.",
+    "savedLayoutHint": "Edita las áreas en la vista previa en directo del juego.",
     "areaKinds": {
       "normal": "Texto",
       "secondary": "Menú",
@@ -553,7 +552,6 @@
     "shortcutHelp": "Selecciona una combinación y pulsa las teclas que quieras usar. Escape la borra.",
     "openAreaSelector": "Abrir selector de áreas",
     "editor": {
-      "edit": "Editar áreas en la vista previa",
       "areaType": "Dibujar",
       "undo": "Deshacer",
       "clear": "Borrar todo",
@@ -576,7 +574,8 @@
       },
       "keyboardModifiers": "Teclas modificadoras",
       "modifierHint": "Shift: Excluida · Ctrl: Menú · Alt: Exclusiva · Ctrl+Alt: Agujero negro"
-    }
+    },
+    "drawAreas": "Marcar áreas"
   },
   "telemetry": {
     "title": "Rendimiento y recursos",

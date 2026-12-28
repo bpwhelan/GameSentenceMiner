@@ -9,7 +9,7 @@
     "engine": "引擎与脚本",
     "output": "输出与时序",
     "outputHelp": "调整文本输出、修订等待时间和文本长度上限。",
-    "tools": "工具",
+    "tools": "更新与帮助",
     "toolsHelp": "了解文本钩子并管理已安装的引擎。",
     "noHookSelected": "未选择钩子",
     "logHelp": "本次会话中钩子引擎的消息。",
@@ -87,26 +87,14 @@
     "pid": "PID",
     "refresh": "刷新",
     "unknown": "未知",
-    "noScene": "无活动场景"
+    "noScene": "未选择游戏"
   },
   "engine": {
     "title": "引擎",
     "label": "挂接引擎：",
     "luna": "Luna Hook",
     "textractor": "Textractor",
-    "agent": "Agent",
-    "mages": "内置游戏钩子（实验性）"
-  },
-  "mages": {
-    "title": "内置游戏钩子",
-    "experimentalBadge": "实验性",
-    "availability": "此实验性钩子仅支持下方列出的游戏和引擎。暂不支持其他游戏、版本、平台商店或可执行文件构建。",
-    "support": {
-      "title": "当前支持"
-    },
-    "description": "对于受支持的目标，GSM 会直接附加到游戏进程，无需 OCR 或外部 Agent 脚本即可捕获文本和字形位置。",
-    "advance": "推进文本",
-    "advanceFailed": "无法推进游戏文本。"
+    "agent": "Agent"
   },
   "agent": {
     "title": "Agent 脚本",
@@ -137,11 +125,19 @@
     "adaptiveFlushDelay": "自动缩短文本修订窗口",
     "maxWindow": "最大文本修订窗口（毫秒）",
     "currentWindow": "当前窗口为 {ms} 毫秒",
-    "manualHook": "手动挂接代码（H/R-code，可选）：",
+    "manualHook": "钩子代码（可选）",
     "manualHookHint": "除非你已有特定的 H-code 或 R-code，否则请留空。大多数用户应先启动引擎，然后选择检测到的挂接。",
     "attachManual": "附加手动挂接",
     "save": "保存挂接",
-    "delete": "删除配置"
+    "delete": "删除已保存的钩子",
+    "enterCode": "输入钩子代码",
+    "startWithCode": "使用代码启动",
+    "confirmDelete": "要删除为“{name}”保存的钩子吗？",
+    "deleteHint": "这会移除钩子及其设置。游戏和文本历史记录仍会保留在游戏库中。",
+    "sharedDelete": "使用此可执行文件的其他游戏可能会共用该钩子及其设置。删除后，这些游戏也会受到影响。",
+    "otherGame": "仍在读取 {exe} 的文本。切换游戏前请先停止文本捕获。",
+    "saveSettings": "保存设置",
+    "settingsHint": "为此游戏保存引擎和输出设置。你可以稍后选择钩子。"
   },
   "global": {
     "maxBufferSize": "最大接收文本长度：",
@@ -175,13 +171,13 @@
   },
   "hooks": {
     "title": "检测到的挂接",
-    "count": "{count} 个挂接",
+    "count": "已显示 {count} 个",
     "selectHint": "点击检测到的钩子行以将其选为输出。",
     "selected": "已选 #{id}",
     "rowLabel": "选择钩子 #{id}：{name}",
     "searchTitle": "搜索钩子",
     "waiting": "等待挂接中。请在游戏中触发文本。",
-    "notRunning": "启动文本捕获以查找钩子。",
+    "notRunning": "选择“{action}”，然后推进游戏中的对话。",
     "noTextYet": "（尚无文本）",
     "rankingHint": "优先显示符合目标语言（{language}）的可读文本。语言提示基于文字系统，仅供参考。已选挂接始终可见。",
     "readabilityHint": "优先显示可读文本。已选挂接始终可见。",
@@ -196,7 +192,8 @@
       "garbled": "可能是乱码",
       "repetitive": "重复文本",
       "symbols": "主要为数字或符号"
-    }
+    },
+    "noGame": "选择正在运行的游戏以读取对话。如果游戏已打开，请刷新当前游戏。"
   },
   "output": {
     "title": "所选挂接输出",
@@ -249,7 +246,8 @@
     "profileSaveFailed": "无法保存挂接配置。",
     "maxBufferSizeSaveFailed": "保存最大文本长度失败。",
     "agentUiFailed": "打开 Agent 脚本界面失败。",
-    "noExe": "未检测到活动捕获的可执行文件。",
-    "textExceededLimit": "文本钩子内容超过 {limit} 个字符，文本已被忽略。"
+    "textExceededLimit": "文本钩子内容超过 {limit} 个字符，文本已被忽略。",
+    "profileLoadFailed": "无法加载游戏的钩子设置。请重试后再进行更改。",
+    "profileDeleteFailed": "无法删除已保存的钩子，请重试。"
   }
 }

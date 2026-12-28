@@ -10,7 +10,12 @@ use std::{
 use tauri::Manager;
 
 const JPEG_PREFIX: &str = "data:image/jpeg;base64,";
-const PREVIEW_CAPTURE_IDLE_TTL: Duration = Duration::from_secs(8);
+// Keep the latest GPU frame fresh for a quick redraw or manual refresh.
+// Pixels are read back only on request. One live preview request per second
+// keeps the session warm. Release it promptly when the preview is hidden.
+#[cfg(windows)]
+const PREVIEW_FRAME_INTERVAL: Duration = Duration::from_millis(150);
+const PREVIEW_CAPTURE_IDLE_TTL: Duration = Duration::from_millis(1500);
 
 struct PreviewCaptureState {
     capture: Option<gsm_capture::Capture>,
@@ -38,7 +43,7 @@ fn capture_window_cached(context: &Value) -> Result<image::RgbaImage, String> {
     let result = gsm_capture::capture_window(context, &mut capture);
     #[cfg(windows)]
     if result.is_ok() {
-        capture.set_interval(Duration::from_secs(1));
+        capture.set_interval(PREVIEW_FRAME_INTERVAL);
     }
     let spawn_reaper = {
         let mut guard = preview_capture_state().lock().unwrap();
@@ -58,12 +63,12 @@ fn capture_window_cached(context: &Value) -> Result<image::RgbaImage, String> {
     if spawn_reaper {
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
+                let mut remaining = PREVIEW_CAPTURE_IDLE_TTL;
                 loop {
-                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    tokio::time::sleep(remaining).await;
                     let mut guard = preview_capture_state().lock().unwrap();
-                    if guard.capture.is_none()
-                        || guard.last_used.elapsed() >= PREVIEW_CAPTURE_IDLE_TTL
-                    {
+                    remaining = PREVIEW_CAPTURE_IDLE_TTL.saturating_sub(guard.last_used.elapsed());
+                    if guard.capture.is_none() || remaining.is_zero() {
                         guard.capture = None;
                         guard.reaper_running = false;
                         break;

@@ -318,12 +318,14 @@ export const ReadingPane = memo(function ReadingPane({
   gameName,
   onToggleFocus,
   onOpenBrowser,
+  onEmptyAction,
 }: {
   active: boolean;
   focus: boolean;
   gameName?: string;
   onToggleFocus: () => void;
   onOpenBrowser: () => void;
+  onEmptyAction?: () => void;
 }) {
   const t = useTranslation();
   const [locale] = useLocale();
@@ -437,8 +439,7 @@ export const ReadingPane = memo(function ReadingPane({
   );
   const search = useRef<HTMLInputElement>(null);
   const anchor = useRef<string | null>(null);
-  const previousIds = useRef(new Set<string>());
-  const previousLastId = useRef<string | null>(null);
+  const previousLines = useRef<readonly ReaderLine[]>([]);
   const prevHasSelectionRef = useRef(false);
   const followIdleTimer = useRef<number | null>(null);
   const resumeOnNextLineRef = useRef(false);
@@ -573,18 +574,18 @@ export const ReadingPane = memo(function ReadingPane({
   const hasNotice = Boolean(reader.notice);
   const hasError = Boolean(reader.error);
 
-  const selectedLines = useMemo(
-    () =>
-      reader.lines.filter(
-        line => Boolean(reader.sessionId) && line.sessionId === reader.sessionId && effectiveSelected.has(line.id),
-      ),
-    [reader.lines, reader.sessionId, effectiveSelected],
-  );
+  const selectedLines = useMemo(() => {
+    if (!reader.sessionId || !effectiveSelected.size) return [];
+    return reader.lines.filter(
+      line => line.sessionId === reader.sessionId && effectiveSelected.has(line.id),
+    );
+  }, [reader.lines, reader.sessionId, effectiveSelected]);
 
-  const usableOrder = useMemo(
-    () => filtered.filter(canUseMedia).map(item => item.id),
-    [filtered, canUseMedia],
-  );
+  const usableOrder = useMemo(() => {
+    const ids: string[] = [];
+    for (const item of filtered) if (canUseMedia(item)) ids.push(item.id);
+    return ids;
+  }, [filtered, canUseMedia]);
   const lineByKeyRef = useRef(lineByKey);
   lineByKeyRef.current = lineByKey;
   const canUseMediaRef = useRef(canUseMedia);
@@ -678,6 +679,23 @@ export const ReadingPane = memo(function ReadingPane({
     if (searchOpen) search.current?.focus();
   }, [searchOpen]);
 
+  useEffect(() => {
+    if (!active) return;
+    const findInDialogue = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f' ||
+          document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+      if (event.target instanceof HTMLElement && event.target !== search.current &&
+          (event.target.isContentEditable || event.target.closest('textarea, input, select, [role="textbox"]'))) return;
+      event.preventDefault();
+      setSearchOpen(true);
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener('keydown', findInDialogue);
+    return () => window.removeEventListener('keydown', findInDialogue);
+  }, [active]);
+
   const stopAutoScroll = useCallback(() => {
     if (autoScrollFrame.current !== null) {
       window.cancelAnimationFrame(autoScrollFrame.current);
@@ -717,8 +735,7 @@ export const ReadingPane = memo(function ReadingPane({
     setTranslations({});
     setPending(null);
     anchor.current = null;
-    previousIds.current.clear();
-    previousLastId.current = null;
+    previousLines.current = [];
     prevHasSelectionRef.current = false;
     savedScrollTop.current = 0;
     prependAnchor.current = null;
@@ -734,16 +751,19 @@ export const ReadingPane = memo(function ReadingPane({
 
   // Drop translations for lines no longer in memory so the map never leaks.
   useEffect(() => {
-    const live = new Map(reader.lines.map(line => [readerLineKey(line), line.text]));
     setTranslations(before => {
-      const keys = Object.keys(before);
-      if (!keys.length) return before;
-      const entries = Object.entries(before).filter(
-        ([key, translation]) => live.get(key) === translation.source,
+      const entries = Object.entries(before);
+      if (!entries.length) return before;
+      // A search may hide a translated line that is still in memory.
+      const live = filtered === reader.lines
+        ? lineByKey
+        : new Map(reader.lines.map(line => [readerLineKey(line), line]));
+      const kept = entries.filter(
+        ([key, translation]) => live.get(key)?.text === translation.source,
       );
-      return entries.length === keys.length ? before : Object.fromEntries(entries);
+      return kept.length === entries.length ? before : Object.fromEntries(kept);
     });
-  }, [reader.lines]);
+  }, [reader.lines, filtered, lineByKey]);
 
   // Preserve scroll position when prepending older pages, shift text up when
   // bottom bars shrink the viewport near the bottom, and resume following when
@@ -752,10 +772,15 @@ export const ReadingPane = memo(function ReadingPane({
     const el = scroll.current;
     if (!presenting || !el) return;
 
-    const nextIds = new Set(reader.lines.map(line => line.id));
-    const prevLastId = previousLastId.current;
+    const previous = previousLines.current;
+    previousLines.current = reader.lines;
+    const prevLastId = previous[previous.length - 1]?.id;
     let appendedAtEnd = false;
-    if (previousIds.current.size && prevLastId && reader.lines.length) {
+    if (
+      !following && resumeOnNextLineRef.current && !searching && !dragRef.current &&
+      prevLastId && reader.lines.length && reader.lines[reader.lines.length - 1].id !== prevLastId
+    ) {
+      const previousIds = new Set(previous.map(line => line.id));
       let lastIndex = -1;
       for (let i = reader.lines.length - 1; i >= 0; i--) {
         if (reader.lines[i].id === prevLastId) {
@@ -765,28 +790,17 @@ export const ReadingPane = memo(function ReadingPane({
       }
       if (lastIndex >= 0) {
         for (let i = lastIndex + 1; i < reader.lines.length; i++) {
-          if (!previousIds.current.has(reader.lines[i].id)) {
+          if (!previousIds.has(reader.lines[i].id)) {
             appendedAtEnd = true;
             break;
           }
         }
-      } else if (!previousIds.current.has(reader.lines[reader.lines.length - 1].id)) {
+      } else if (!previousIds.has(reader.lines[reader.lines.length - 1].id)) {
         appendedAtEnd = true;
       }
     }
-    previousIds.current = nextIds;
-    previousLastId.current = reader.lines.length
-      ? reader.lines[reader.lines.length - 1].id
-      : null;
-
     let effectiveFollowing = following;
-    if (
-      !effectiveFollowing &&
-      appendedAtEnd &&
-      resumeOnNextLineRef.current &&
-      !searching &&
-      !dragRef.current
-    ) {
+    if (appendedAtEnd) {
       effectiveFollowing = true;
       followingRef.current = true;
       clearFollowIdleTimer();
@@ -956,10 +970,9 @@ export const ReadingPane = memo(function ReadingPane({
 
   const selectLine = useCallback(
     async (line: ReaderLine, checked: boolean, shift: boolean) => {
-      const order = filtered.filter(canUseMedia).map(item => item.id);
       const next =
         shift && anchor.current
-          ? selectReaderRange(reader.selected, order, anchor.current, line.id, checked)
+          ? selectReaderRange(reader.selected, usableOrder, anchor.current, line.id, checked)
           : new Set(reader.selected);
       if (!shift || !anchor.current) checked ? next.add(line.id) : next.delete(line.id);
       anchor.current = line.id;
@@ -977,7 +990,7 @@ export const ReadingPane = memo(function ReadingPane({
         /* The hook shows action errors. */
       }
     },
-    [filtered, canUseMedia, reader, markUserNavigation, resumeFollowing],
+    [usableOrder, reader, markUserNavigation, resumeFollowing],
   );
 
   const action = useCallback(
@@ -1376,12 +1389,8 @@ export const ReadingPane = memo(function ReadingPane({
       data-jiten-furigana={jiten.isActive ? jiten.options.furigana : undefined}
       style={{ '--reading-font-size': `${fontSize}px` } as CSSProperties}
       onKeyDown={event => {
-        if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
+        if (event.key === 'Escape' && searchOpen && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          setSearchOpen(true);
-          search.current?.focus();
-        }
-        if (event.key === 'Escape' && searchOpen) {
           setSearchOpen(false);
           changeQuery('');
         }
@@ -1650,7 +1659,16 @@ export const ReadingPane = memo(function ReadingPane({
           </button>
         </div>
       )}
-      {reader.paused && <div className="reading-notice">{t('reader.intakePaused')}</div>}
+      {reader.paused && (
+        <div className="reading-notice reading-paused">
+          <span role={reader.resumeState === 'failed' ? 'alert' : 'status'}>
+            {t(reader.resumeState === 'failed' ? 'reader.resumeFailed' : 'reader.intakePaused')}
+          </span>
+          <button type="button" disabled={reader.resumeState === 'pending'} onClick={reader.resumeIntake}>
+            {t('reader.resume')}
+          </button>
+        </div>
+      )}
       {reader.error && (
         <div className="reading-error" role="alert">
           <span>{labelError}</span>
@@ -1743,9 +1761,19 @@ export const ReadingPane = memo(function ReadingPane({
                   ? 'reader.selectGameHint'
                   : query
                     ? 'reader.noMatchesHint'
-                    : 'reader.emptyHint',
+                    : reader.paused ? 'reader.emptyPaused' : 'reader.emptyHint',
               )}
             </p>
+            {hasLinkedGame && query.trim() ? (
+              <button type="button" className="reading-empty-action"
+                onClick={() => { changeQuery(''); search.current?.focus(); }}>
+                {t('reader.clearSearch')}
+              </button>
+            ) : onEmptyAction && (!reader.paused || !hasLinkedGame) && (
+              <button type="button" className="reading-empty-action" onClick={onEmptyAction}>
+                {t(hasLinkedGame ? 'reader.checkCapture' : 'home.workspace.chooseGame')}
+              </button>
+            )}
           </div>
         )}
         <ol
@@ -1780,11 +1808,13 @@ export const ReadingPane = memo(function ReadingPane({
                 const sessionStateLabel = isCurrentSession
                   ? currentSessionLabel
                   : previousSessionLabel;
-                const dividerParts = [
-                  sceneDiffers ? line.scene : '',
-                  sessionStateLabel,
-                  !isCurrentSession ? historyOnlyShortLabel : '',
-                ].filter(Boolean);
+                const dividerLabel = showSession
+                  ? [
+                      sceneDiffers ? line.scene : '',
+                      sessionStateLabel,
+                      !isCurrentSession ? historyOnlyShortLabel : '',
+                    ].filter(Boolean).join(' · ')
+                  : '';
                 const timeText = formatCapturedTime(line.capturedAt);
                 const pendingAction =
                   pending && pending.startsWith(`${key}/`) ? pending.slice(key.length + 1) : null;
@@ -1803,7 +1833,7 @@ export const ReadingPane = memo(function ReadingPane({
                     translationText={translationText}
                     timeText={timeText}
                     showSession={showSession}
-                    sessionDividerLabel={dividerParts.join(' · ')}
+                    sessionDividerLabel={dividerLabel}
                     isHistorySession={!isCurrentSession}
                     scanModifier={scanModifier}
                     highlightQuery={highlightQuery}

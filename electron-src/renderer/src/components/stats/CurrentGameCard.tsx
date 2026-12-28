@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc } from "../../lib/ipc";
 import { useTranslation } from "../../i18n";
 import { BarChart } from "./StatsCharts";
@@ -31,10 +31,22 @@ export function CurrentGameCard({
 }) {
   const t = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const description = useRef<HTMLParagraphElement>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const meta = game?.game;
   const coverSrc = gameCoverSrc(meta?.image);
-  useEffect(() => { setExpanded(false); }, [gameId]);
+  useLayoutEffect(() => { setExpanded(false); }, [gameId]);
+  useLayoutEffect(() => {
+    const text = description.current;
+    if (!text || expanded) return;
+    const measure = () => setTruncated(text.scrollHeight > text.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [expanded, gameId, meta?.description]);
   useEffect(() => { setCoverFailed(false); }, [gameId, coverSrc]);
 
   const stats = game?.stats;
@@ -71,7 +83,7 @@ export function CurrentGameCard({
   if (!gameId || !game) {
     return (
       <section className="stats-card stats-game stats-game-empty">
-        <h2 className="stats-card-title">{t("stats.game.current")}</h2>
+        <h2 className="stats-card-title">{t("stats.game.lastPlayed")}</h2>
         <p className="stats-muted">{loading ? t("stats.loading") : t("stats.game.none")}</p>
       </section>
     );
@@ -102,10 +114,10 @@ export function CurrentGameCard({
       <div className="stats-game-body">
         <div className="stats-game-heading">
           <div className="stats-game-titles">
-            <span className={`stats-eyebrow${isLive ? " is-live" : ""}`}>
+            <span className="stats-eyebrow">
               {isLive ? t("stats.game.current") : t("stats.game.lastPlayed")}
             </span>
-            <h2 className="stats-game-title" title={title}>{title}</h2>
+            <h2 className="stats-game-title">{title}</h2>
             {altTitles.length > 0 && <p className="stats-game-alt">{altTitles.join(" · ")}</p>}
           </div>
           <div className="stats-game-badges">
@@ -143,10 +155,12 @@ export function CurrentGameCard({
 
         {meta?.description && (
           <div className="stats-game-description">
-            <p className={expanded ? "is-expanded" : ""}>{meta.description}</p>
-            <button type="button" className="stats-link-button" onClick={() => setExpanded((v) => !v)}>
-              {expanded ? t("stats.game.showLess") : t("stats.game.showMore")}
-            </button>
+            <p ref={description} className={expanded ? "is-expanded" : ""}>{meta.description}</p>
+            {(expanded || truncated) && (
+              <button type="button" className="stats-link-button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+                {expanded ? t("stats.game.showLess") : t("stats.game.showMore")}
+              </button>
+            )}
           </div>
         )}
 
@@ -172,10 +186,10 @@ export function CurrentGameCard({
         <div className="stats-today">
           <span className="stats-eyebrow">{t("stats.today.title")}</span>
           <dl>
-            <div><dt>{t("stats.today.characters")}</dt><dd>{formatNumber(todayChars, locale)}</dd></div>
+            <div><dt>{t("stats.today.characters")}</dt><dd>{today ? formatNumber(todayChars, locale) : "—"}</dd></div>
             <div><dt>{t("stats.today.time")}</dt><dd>{todaySeconds > 0 ? formatDuration(todaySeconds, t) : "—"}</dd></div>
             <div><dt>{t("stats.today.speed")}</dt><dd>{today?.todayCharsPerHour ? t("stats.units.perHour", { value: formatNumber(today.todayCharsPerHour, locale) }) : "—"}</dd></div>
-            <div><dt>{t("stats.today.sessions")}</dt><dd>{formatNumber(today?.todaySessions ?? 0, locale)}</dd></div>
+            <div><dt>{t("stats.today.sessions")}</dt><dd>{today ? formatNumber(today.todaySessions ?? 0, locale) : "—"}</dd></div>
           </dl>
         </div>
         {hasRecent && (

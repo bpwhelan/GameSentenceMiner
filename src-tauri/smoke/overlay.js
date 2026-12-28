@@ -71,6 +71,15 @@
       check(box, 'OCR text was not rendered');
       const bounds = box.getBoundingClientRect();
       check(bounds.width > 0 && bounds.height > 0, 'OCR text has no hit area');
+      // Calibration must move stationary OCR text without invalidating a lookup.
+      const original = {offsetX, offsetY};
+      const glyph = box.firstChild;
+      dispatch('settings-updated', {offsetX: offsetX + 3, offsetY: offsetY - 2});
+      const moved = box.getBoundingClientRect();
+      check(Math.abs(moved.left - bounds.left - innerWidth * 0.03) < 1 &&
+        Math.abs(moved.top - bounds.top + innerHeight * 0.02) < 1, 'Text offset did not move the OCR hit area');
+      check(glyph?.isConnected && box.firstChild === glyph, 'Text offset replaced the lookup text');
+      dispatch('settings-updated', original);
       const state = { type: 'window_state', data: 'active', target_hwnd: 1,
         target_client_rect: { left: -2300, top: -1200, right: -500, bottom: -200 },
         occlusion_rects: [{ left: -2560, top: -1440, right: 0, bottom: 0 }] };

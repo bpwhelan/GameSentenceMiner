@@ -6,13 +6,13 @@
   "romPath": "游戏 ROM",
   "yuzuArguments": "Yuzu 参数",
   "yuzuHelp": "选择 Yuzu 和要启动的 ROM。GSM 使用 -g 传递 ROM。如有已有的 Yuzu 场景设置，将自动沿用。",
-  "chooseRom": "请在下方选择游戏 ROM，然后保存或启动。",
+  "chooseRom": "请选择要启动的游戏 ROM。",
   "userLaunchHelp": "即使 GSM 以管理员身份运行，游戏和自定义启动器也会以桌面用户身份运行。",
   "title": "游戏启动",
   "launch": "启动游戏",
   "working": "处理中…",
   "options": "启动选项",
-  "help": "在可行时，GSM会记住OBS所捕获游戏的可执行文件。您也可以手动选择。启动选项按游戏保存。",
+  "help": "GSM 识别到正在运行的游戏窗口后会记住游戏位置。这些选项只对当前游戏生效。",
   "executablePath": "游戏可执行文件",
   "arguments": "游戏参数",
   "workingDirectory": "工作文件夹",
@@ -25,7 +25,7 @@
   "browseField": "浏览：{field}",
   "detect": "从运行中的游戏检测",
   "notDetected": "无法确定此捕获对应的唯一可执行文件。请运行游戏后重试，或使用浏览。",
-  "chooseExecutable": "在下方选择游戏可执行文件，然后保存或启动。",
+  "chooseExecutable": "请选择游戏可执行文件，或在游戏运行时自动检测。",
   "save": "保存",
   "cancel": "取消",
   "saved": "启动选项已保存。",
@@ -40,5 +40,9 @@
     "invalidArguments": "请检查启动参数。在启动器模板中，将{args}作为独立参数。",
     "busy": "此游戏的启动请求正在处理中。",
     "failed": "无法完成启动请求。{error}"
-  }
+  },
+  "advanced": "参数、工作文件夹和自定义启动器",
+  "saveAndLaunch": "保存并启动",
+  "unsaved": "有未保存的启动选项",
+  "reloaded": "启动选项已在别处更改。启动前请检查已保存的设置。"
 }

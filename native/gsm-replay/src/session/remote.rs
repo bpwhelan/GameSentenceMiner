@@ -93,21 +93,26 @@ impl Decoder {
 
     pub(super) fn read_frames(&mut self, session: &mut Session) {
         let state = session.shared.clone();
-        let frame = lock(&state.latest).frame.clone();
+        let (info, len) = {
+            let latest = lock(&state.latest);
+            let frame = latest.frame.as_ref().expect("Android uses CPU frames");
+            (frame.info.clone(), frame.pixels.len())
+        };
         let mut video = self.child.stdout.take().expect("piped decoder frames");
         session.threads.push(thread::spawn(move || {
+            let mut pixels = vec![0; len];
             while !state.stop.load(Ordering::Acquire) {
-                let mut pixels = vec![0; frame.pixels.len()];
                 if let Err(e) = video.read_exact(&mut pixels) {
                     if !state.stop.load(Ordering::Acquire) {
                         state.fail(error("remote_video", e));
                     }
                     break;
                 }
-                lock(&state.latest).frame = Arc::new(Frame {
-                    info: frame.info.clone(),
+                let previous = lock(&state.latest).frame.replace(Arc::new(Frame {
+                    info: info.clone(),
                     pixels,
-                });
+                }));
+                pixels = recycle_pixels(previous, len);
             }
         }));
         if let Some(listener) = self.audio.take() {
@@ -121,6 +126,15 @@ impl Decoder {
             }));
         }
     }
+}
+
+// The decoder's output size is fixed. Reuse the displaced pixels only after
+// the encoder and any simultaneous OCR or preview request have let go.
+pub(super) fn recycle_pixels(previous: Option<Arc<Frame>>, len: usize) -> Vec<u8> {
+    previous
+        .and_then(Arc::into_inner)
+        .map(|frame| frame.pixels)
+        .unwrap_or_else(|| vec![0; len])
 }
 
 fn receive_audio(listener: TcpListener, state: &Shared) -> std::io::Result<()> {
@@ -149,6 +163,7 @@ fn receive_audio(listener: TcpListener, state: &Shared) -> std::io::Result<()> {
         }
         let start = next.unwrap_or_else(|| now_ms() - duration);
         lock(&state.audio).push(start, 48000, &samples);
+        state.audio_progress.samples_ready();
         next = Some(start + duration);
     }
     Ok(())

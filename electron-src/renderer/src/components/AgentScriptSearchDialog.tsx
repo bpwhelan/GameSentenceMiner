@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
+import { useModalDialog } from "./useModalDialog";
 import { AgentScriptDisplay } from "./AgentScriptDisplay";
 import {
   filterAgentScriptCandidatesForQuery,
@@ -41,6 +42,9 @@ export function AgentScriptSearchDialog({
   getCandidateTitle,
   selectedPath = "",
 }: AgentScriptSearchDialogProps) {
+  const search = useRef<HTMLInputElement>(null);
+  const dialog = useModalDialog(search);
+  const titleId = useId();
   const filteredCandidates = filterAgentScriptCandidatesForQuery(candidates, query);
   const normalizedSelectedPath = selectedPath
     ? normalizeAgentScriptPathForCompare(selectedPath)
@@ -51,9 +55,10 @@ export function AgentScriptSearchDialog({
       : title;
 
   return (
-    <div className="launcher-config-modal agent-script-search-dialog" role="dialog" aria-modal="true">
+    <dialog ref={dialog} className="launcher-config-modal agent-script-search-dialog" aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="launcher-config-modal-header">
-        <strong data-tip={titleTooltip}>{renderedTitle}</strong>
+        <strong id={titleId} data-tip={titleTooltip}>{renderedTitle}</strong>
         <button type="button" className="secondary" onClick={onClose}>
           {closeLabel}
         </button>
@@ -61,6 +66,8 @@ export function AgentScriptSearchDialog({
       <div className="launcher-script-search-row">
         <input
           type="search"
+          aria-label={searchPlaceholder}
+          ref={search}
           className="launcher-script-search-input"
           value={query}
           placeholder={searchPlaceholder}
@@ -99,7 +106,7 @@ export function AgentScriptSearchDialog({
           );
         })}
       </div>
-    </div>
+    </dialog>
   );
 }
 

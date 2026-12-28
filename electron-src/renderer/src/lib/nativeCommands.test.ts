@@ -83,6 +83,9 @@ it('uses typed commands for overlay activation and independent dictionary lookup
     vi.stubGlobal('window', {gsmEnv:{shell:'tauri'}, __GSM_INVOKE__:invoke});
     await invokeNative('setOverlayEnabled', [true]);
     expect(invoke).toHaveBeenLastCalledWith('overlay_lifecycle', {request:{action:'setEnabled',enabled:true}});
+    await invokeNative('settings.openOverlaySettings', []);
+    expect(invoke).toHaveBeenLastCalledWith('overlay_lifecycle', {request:{action:'openSettings'}});
+    expect(nativeRequest('settings.openOverlaySettings', [{ page: 'interaction-hotkeys' }])).toBeNull();
     await invokeNative('reader.lookup', ['食べる']);
     expect(invoke).toHaveBeenLastCalledWith('dictionary_service', {request:{action:'lookup',text:'食べる'}});
     await invokeNative('dictionary.gameLinkStatus', ['Steins;Gate']);

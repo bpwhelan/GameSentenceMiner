@@ -40,6 +40,8 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selecting, setSelecting] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [resumeState, setResumeState] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const pauseRevision = useRef(0);
   const [sessionStats, setSessionStats] = useState<ReaderSessionStats | null>(null);
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState<string | null>(null);
@@ -167,6 +169,22 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     },
     [],
   );
+
+  const resumeIntake = useCallback(async () => {
+    if (!paused || resumeState === 'pending') return;
+    setResumeState('pending');
+    let resumed = false;
+    try {
+      const result = await invokeIpc<{ paused: boolean }>('reader.request', 'pauseIntake', { paused: false });
+      resumed = result?.paused === false;
+    } catch {
+      // Leave the action visible for retry and keep history usable while disconnected.
+    }
+    ++pauseRevision.current;
+    if (!mounted.current) return;
+    if (resumed) setPaused(false);
+    setResumeState(resumed ? 'idle' : 'failed');
+  }, [paused, resumeState]);
 
   // Load initial page of DB history whenever the linked game or search query changes.
   useEffect(() => {
@@ -301,6 +319,7 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     const syncState = async () => {
       cancelStatsSync();
       const version = selectionVersion.current;
+      const pauseVersion = pauseRevision.current;
       if (!selectionPending.current) {
         try {
           const value = await invokeIpc<{
@@ -325,7 +344,10 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
                 setSelected(next);
               }
             }
-            if (typeof value.text_intake_paused === 'boolean') setPaused(value.text_intake_paused);
+            if (pauseVersion === pauseRevision.current && typeof value.text_intake_paused === 'boolean') {
+              setPaused(value.text_intake_paused);
+              if (!value.text_intake_paused) setResumeState('idle');
+            }
             if (value.session_stats !== undefined) {
               const nextStats = parseReaderSessionStats(value.session_stats);
               if (!sameReaderSessionStats(sessionStatsRef.current, nextStats)) {
@@ -573,6 +595,8 @@ export function useReader(active: boolean, options: UseReaderOptions = {}) {
     selected,
     selecting,
     paused,
+    resumeState,
+    resumeIntake,
     sessionStats,
     error,
     setError,

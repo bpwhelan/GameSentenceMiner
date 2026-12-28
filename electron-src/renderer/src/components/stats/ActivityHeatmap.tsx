@@ -99,7 +99,6 @@ export function ActivityHeatmap({
             type="button"
             className="stats-icon-button"
             aria-label={t("stats.heatmap.older")}
-            title={t("stats.heatmap.older")}
             disabled={index >= options.length - 1}
             onClick={() => setPeriod(options[Math.min(options.length - 1, index + 1)])}
           >
@@ -110,7 +109,6 @@ export function ActivityHeatmap({
             type="button"
             className="stats-icon-button"
             aria-label={t("stats.heatmap.newer")}
-            title={t("stats.heatmap.newer")}
             disabled={index <= 0}
             onClick={() => setPeriod(options[Math.max(0, index - 1)])}
           >

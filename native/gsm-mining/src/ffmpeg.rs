@@ -637,8 +637,29 @@ impl MediaTools {
 
     /// Preserve the soundtrack's channel count and sample rate for Text Feed playback.
     pub fn playback_wav(&self, input: &Path, output: &Path) -> Result<(), String> {
+        self.playback_wav_range(input, output, None)
+    }
+
+    pub fn playback_wav_range(
+        &self,
+        input: &Path,
+        output: &Path,
+        range: Option<[f64; 2]>,
+    ) -> Result<(), String> {
         let mut args = self.base_ffmpeg_args("error");
-        args.extend(["-y".into(), "-i".into(), input.to_string_lossy().into_owned(), "-vn".into(), output.to_string_lossy().into_owned()]);
+        if let Some([start, _]) = range {
+            args.extend(["-ss".into(), start.to_string()]);
+        }
+        args.extend([
+            "-y".into(),
+            "-i".into(),
+            input.to_string_lossy().into_owned(),
+            "-vn".into(),
+        ]);
+        if let Some([start, end]) = range {
+            args.extend(["-t".into(), (end - start).to_string()]);
+        }
+        args.push(output.to_string_lossy().into_owned());
         self.run_ffmpeg_checked(&args, 0).map(|_| ())
     }
 

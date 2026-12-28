@@ -7,7 +7,7 @@ import { NativeCapturePreview } from "./tabs/NativeCapturePreview";
 
 interface Props {
   scene: ObsScene | null;
-  exeName: string | null;
+  onChangeWindow?: (scene: ObsScene, trigger: HTMLButtonElement, kind: string) => void;
   nativeCapture: boolean | null;
   contextLoading: boolean;
   refreshContext: () => Promise<void>;
@@ -22,15 +22,25 @@ function captureMode(value: unknown): ObsCaptureMode | null {
   return value === "window_capture" || value === "game_capture" ? value : null;
 }
 
-export function CaptureWizardPreviewStep({ scene, exeName, nativeCapture, contextLoading, refreshContext }: Props) {
+export function ReaderCapturePreview({ scene, onChangeWindow, nativeCapture, contextLoading, refreshContext }: Props) {
   const t = useTranslation();
   const [image, setImage] = useState<string | null>(null);
+  const [windowKind, setWindowKind] = useState<string | null>(null);
   const [mode, setMode] = useState<ObsCaptureMode | null>(null);
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const sceneId = scene?.id;
+
+  useEffect(() => {
+    if (!sceneId || !onChangeWindow || nativeCapture === null) return;
+    let current = true;
+    void invokeIpc<string | null>("obs.getSceneWindowKind", sceneId)
+      .then(kind => { if (current) setWindowKind(kind); })
+      .catch(() => { if (current) setWindowKind(null); });
+    return () => { current = false; };
+  }, [sceneId, onChangeWindow, nativeCapture, revision]);
 
   useEffect(() => {
     if (nativeCapture !== false || !sceneId || switching) return;
@@ -75,12 +85,8 @@ export function CaptureWizardPreviewStep({ scene, exeName, nativeCapture, contex
     : mode === "window_capture" ? "captureWizard.preview.windowCapture" : "captureWizard.preview.unknown";
 
   return (
-    <section className="capture-wizard-step-panel capture-wizard-step-panel--preview">
-      <div className="capture-wizard-copy">
-        <h3>{t("captureWizard.preview.title")}</h3>
-        <p>{t(mode ? "captureWizard.preview.description" : "captureWizard.preview.checkFrame")}</p>
-      </div>
-      <div className="capture-wizard-preview-shell">
+    <section className="reader-capture-preview" aria-label={t("captureWizard.preview.title")}>
+      <div className="capture-wizard-preview-shell" aria-label={t(typeLabel)}>
         {nativeCapture && scene ? (
           <NativeCapturePreview key={revision} inline game={scene.id} name={scene.name} />
         ) : image ? (
@@ -91,24 +97,16 @@ export function CaptureWizardPreviewStep({ scene, exeName, nativeCapture, contex
           </div>
         )}
       </div>
-      <div className="capture-wizard-meta-grid">
-        <div>
-          <span>{t("captureWizard.preview.scene")}</span>
-          <strong>{scene?.name ?? t("captureWizard.preview.unknown")}</strong>
-        </div>
-        <div>
-          <span>{t("captureWizard.preview.executable")}</span>
-          <strong>{exeName ?? t("captureWizard.preview.unknown")}</strong>
-        </div>
-        <div>
-          <span>{t("captureWizard.preview.captureType")}</span>
-          <strong>{t(typeLabel)}</strong>
-        </div>
-      </div>
-      <div className="capture-wizard-action-row">
-        <button type="button" className="secondary" disabled={contextLoading || switching} onClick={() => void refresh()}>
+      <div className="reader-source-actions">
+        <button type="button" disabled={contextLoading || switching} onClick={() => void refresh()}>
           {t("captureWizard.preview.refresh")}
         </button>
+        {onChangeWindow && scene && (windowKind || mode) && (
+          <button type="button" disabled={contextLoading || switching}
+            onClick={event => onChangeWindow(scene, event.currentTarget, (windowKind || mode)!)}>
+            {t("home.workspace.changeWindow")}
+          </button>
+        )}
         {nativeCapture === false && mode && (
           <button type="button" className="secondary" disabled={switching} onClick={() => void switchCaptureMode()}>
             {t(mode === "window_capture" ? "captureWizard.preview.switchToGame" : "captureWizard.preview.switchToWindow")}

@@ -24,8 +24,9 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 10px;
-  min-height: 36px;
-  padding: 5px 14px;
+  flex: none;
+  min-height: 39px;
+  padding: 5px 20px;
   border-bottom: 1px solid var(--gsm-border-subtle);
   background: var(--gsm-surface-0);
 }
@@ -202,7 +203,7 @@
   overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 4px 0 10px;
+  padding: 8px max(0px, (100% - 1120px) / 2) 20px;
 }
 .reading-lines {
   display: flex;
@@ -218,7 +219,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 8px 14px 3px;
+  margin: 8px 24px 6px;
   color: var(--gsm-text-muted);
   font-size: 11px;
   font-weight: 500;
@@ -334,7 +335,7 @@
   padding: 0 0 0 4px;
 }
 .reading-line.is-history .reading-line-body {
-  padding-left: 14px;
+  padding-left: 24px;
 }
 .reading-line-check {
   width: 15px;
@@ -356,13 +357,13 @@
   flex: 1 1 0;
   min-width: 0;
   align-self: center;
-  padding: 5px 0;
+  padding: 9px 0;
 }
 .reading-pane .reading-text {
   font-family: "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif;
   font-size: var(--reading-font-size, 24px);
   font-weight: 400;
-  line-height: 1.44;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -627,8 +628,8 @@
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  min-height: 280px;
-  height: 82%;
+  min-height: 170px;
+  height: 88%;
   gap: 12px;
   padding: 32px;
   text-align: center;
@@ -658,6 +659,27 @@
   max-width: 360px;
   font-size: 13px;
   line-height: 1.65;
+}
+
+.reading-pane .reading-empty-action,
+.reading-pane .reading-paused button {
+  min-height: 33px;
+  padding: 6px 14px;
+  border-color: var(--gsm-accent-border);
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+  font-size: 13px;
+  font-weight: 550;
+}
+.reading-pane .reading-empty-action:hover:not(:disabled),
+.reading-pane .reading-paused button:hover:not(:disabled) {
+  background: var(--gsm-accent);
+  color: var(--color-primary-content);
+}
+.reading-paused [role="alert"] { color: var(--gsm-danger-text); }
+.reading-empty:has(.reading-empty-action) {
+  height: auto;
+  min-height: 88%;
 }
 
 .reading-spinner {
@@ -715,7 +737,7 @@
   }
 }
 
-@media (max-width: 850px) {
+@container dialogue (max-width: 820px) {
   .reading-toolbar {
     padding: 8px 12px;
   }
@@ -747,6 +769,34 @@
   }
 }
 
+@container dialogue (max-width: 620px) {
+  .reading-toolbar { padding: 5px 8px; gap: 4px 6px; }
+  .reading-tools { flex-wrap: wrap; gap: 3px; }
+  .reading-title { max-width: 100%; }
+  .reading-toolbar-stats { white-space: normal; flex-wrap: wrap; }
+  .reading-empty { padding: 12px; gap: 6px; }
+  .reading-line { min-height: 30px; }
+  .reading-text-block { padding-block: 6px; }
+}
+@container dialogue (max-width: 450px) {
+  .reading-scan-modifier span, .reading-tools-divider { display: none; }
+  .reading-tools { gap: 2px; }
+  .reading-tools button { padding-inline: 4px; }
+  .reading-toolbar { position: relative; }
+  .reading-tools .reading-jiten-wrap { position: static; }
+  .reading-tools .reading-jiten-popover {
+    right: 6px;
+    max-width: calc(100cqw - 12px);
+  }
+  .reading-line-body { flex-direction: column; gap: 0; }
+  .reading-text-block { align-self: stretch; flex-basis: auto; }
+  .reading-line-controls { min-height: 24px; padding-bottom: 3px; }
+  .reading-line-toolbar { max-width: calc(100cqw - 48px); }
+  .reading-line.is-history .reading-line-body { padding-inline: 10px; }
+  .reading-session { margin-inline: 8px; }
+  .reading-empty-icon { width: 36px; height: 36px; }
+}
+
 /* ---- Jiten Reader Highlighting ---- */
 .reading-jiten-wrap {
   position: relative;
@@ -776,6 +826,9 @@
   z-index: 40;
   width: 280px;
   max-width: min(280px, calc(100vw - 24px));
+  max-height: max(160px, calc(100vh - 230px));
+  overscroll-behavior: contain;
+  overflow-y: auto;
   border: 1px solid var(--gsm-border-default, var(--gsm-border-subtle));
   border-radius: 10px;
   background: var(--gsm-surface-1);

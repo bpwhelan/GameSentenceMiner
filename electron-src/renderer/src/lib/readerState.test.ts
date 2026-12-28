@@ -28,6 +28,84 @@ const line = (id: string, sequence: number, extra = {}) => ({
 const append = (data: unknown) => ({ event: 'text_v2_append', data });
 
 describe('desktop reader history', () => {
+  it('keeps unchanged history and live rows stable across edits and repeated snapshots', () => {
+    const history = mergeHistoryPage(emptyReaderState(), [
+      { id: 'db', text: 'Old', scene: 'Game A', capturedAt: '', timestamp: 100, rowid: 1 },
+    ]);
+    const snapshot = {
+      event: 'text_v2_snapshot',
+      session_id: 'session-a',
+      lines: [line('a', 1), line('b', 2, { revision: 2, reading: 'よみ' })],
+    };
+    const initial = applyReaderEvent(history, snapshot);
+    expect(initial.lines[0]).toBe(history.lines[0]);
+    expect(applyReaderEvent(initial, snapshot)).toBe(initial);
+    expect(applyReaderEvent(initial, append(line('b', 2)))).toBe(initial);
+
+    const frozen = applyReaderEvent(initial, {
+      event: 'text_v2_freeze',
+      data: line('b', 2, { revision: 2, state: 'frozen' }),
+    });
+    expect(frozen.lines[0]).toBe(initial.lines[0]);
+    expect(frozen.lines[1]).toBe(initial.lines[1]);
+    expect(frozen.lines[2]).toMatchObject({ reading: 'よみ', state: 'frozen' });
+    expect(initial.lines[2].state).toBe('provisional');
+    const updated = applyReaderEvent(frozen, append(line('b', 2, { revision: 3, text: '新文' })));
+    expect(updated.lines[2].reading).toBeUndefined();
+  });
+
+  it('refreshes the live tail without expiring newer lines or mutating the previous snapshot', () => {
+    const snapshot = {
+      event: 'text_v2_snapshot',
+      session_id: 'session-a',
+      lines: [line('a', 1), line('b', 2), line('c', 3), line('d', 4, { revision: 3 })],
+    };
+    const initial = applyReaderEvent(emptyReaderState(), snapshot);
+    const refresh = {
+      ...snapshot,
+      snapshot_sequence: 1,
+      lines: [line('c', 3, { revision: 2, text: 'Changed' }), line('d', 4)],
+    };
+    const next = applyReaderEvent(initial, refresh);
+    expect(next.lines[0].state).toBe('expired');
+    expect(initial.lines[0].state).toBe('provisional');
+    expect(next.lines[1]).toBe(initial.lines[1]);
+    expect(next.lines[2].text).toBe('Changed');
+    expect(next.lines[3]).toBe(initial.lines[3]);
+    expect(applyReaderEvent(next, refresh)).toBe(next);
+  });
+
+  it('applies the character budget after edits in a matching snapshot', () => {
+    const snapshot = {
+      event: 'text_v2_snapshot',
+      session_id: 'session-a',
+      lines: Array.from({ length: 12 }, (_, i) => line(String(i), i)),
+    };
+    const initial = applyReaderEvent(emptyReaderState(), snapshot);
+    const next = applyReaderEvent(initial, {
+      ...snapshot,
+      lines: snapshot.lines.map(row => ({ ...row, text: '語'.repeat(100000), revision: 2 })),
+    });
+    expect(next.lines).toHaveLength(9);
+    expect(next.lines[0].id).toBe('3');
+    expect(initial.lines).toHaveLength(12);
+  });
+
+  it('still orders delayed lines, upgrades history and rechecks filters on live edits', () => {
+    const history = mergeHistoryPage(emptyReaderState(), [
+      { id: 'db', text: '古い文', scene: 'Game A', capturedAt: '', timestamp: 100, rowid: 9, reading: 'ふるいぶん' },
+    ]);
+    let state = applyReaderEvent(history, append(line('c', 3, { scene: 'Game B' })));
+    state = applyReaderEvent(state, append(line('a', 1)));
+    state = applyReaderEvent(state, append(line('db', 2, { text: '古い文' })), 'Game A', 'ふるい');
+    expect(state.lines.map(item => item.id)).toEqual(['a', 'db']);
+    expect(state.lines[1]).toMatchObject({ rowid: 9, reading: 'ふるいぶん' });
+    const filtered = applyReaderEvent(
+      state, append(line('db', 2, { text: '別の文', revision: 2 })), 'Game A', 'ふるい',
+    );
+    expect(filtered.lines.map(item => item.id)).toEqual(['a']);
+  });
+
   it('bounds large captured text by size and preserves the newest lines on restore', () => {
     const state = applyReaderEvent(emptyReaderState(), {
       event: 'text_v2_snapshot',

@@ -1,37 +1,42 @@
+.speech-desk .ws-main {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
 .speech-desk .speech-experimental {
-  align-self: flex-start;
-  margin: -4px 6px 12px;
-  padding: 2px 6px;
-  border: 1px solid var(--gsm-warning-border);
-  border-radius: 4px;
-  color: var(--gsm-warning-text);
-  font-size: 10px;
-}
-.speech-desk .speech-session {
-  gap: 5px;
-}
-.speech-desk .speech-session > strong {
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.speech-desk .speech-session > p {
+  align-self: center;
   color: var(--gsm-text-muted);
   font-size: 11px;
-  line-height: 1.5;
-  margin-bottom: 6px;
 }
-.speech-desk .speech-session > button {
-  font-size: 11px;
+.speech-desk .speech-game {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  min-width: 0;
 }
-.speech-desk .speech-session > button svg {
-  width: 14px;
-  height: 14px;
+.speech-desk .speech-game h1 {
+  order: -1;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 18px;
 }
-.speech-desk .ws-page-header .ws-notice {
-  margin-top: 10px;
-  margin-bottom: 0;
+.speech-desk .speech-game strong { font-weight: 600; }
+.speech-desk .speech-game :is(p, .ws-notice) {
+  flex-basis: 100%;
+  font-size: 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.speech-desk .speech-game p { color: var(--gsm-text-secondary); }
+.speech-desk .speech-session .ws-header-actions { flex-shrink: 0; max-width: 55%; }
+.speech-desk .speech-session button svg { width: 15px; height: 15px; }
+.speech-desk .speech-session button { font-size: 12px; }
+@container gsm-workspace-main (max-width: 740px) {
+  .speech-desk .speech-session .ws-header-actions { max-width: 50%; }
+  .speech-desk .speech-game p { font-size: 11px; }
+  .speech-desk .speech-session .ws-state.is-pending { display: none; }
+  .speech-desk .speech-experimental { max-width: 36%; text-align: end; }
 }
 .speech-desk .speech-capture-view {
   display: grid;

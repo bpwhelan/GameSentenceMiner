@@ -80,12 +80,11 @@ GSMには、即座に辞書検索ができる透明なオーバーレイが含�
 
 ## 🚀 はじめに
 
-1.  **ダウンロード:** [最新リリース](https://github.com/bpwhelan/GameSentenceMiner/releases)を入手してください。
-2.  **インストール:** [インストールガイド（動画）](https://www.youtube.com/watch?v=sVL9omRbGc4)をご覧ください。
-3.  **必要要件:**
-    *   Ankiツール (Yomitan, JLなど)
-    *   テキストソース (Agent, Textractor, または GSM内蔵のOCR)
-    *   ゲーム
+1. [GSM をダウンロード](https://github.com/bpwhelan/GameSentenceMiner/releases/latest)し、[インストールガイド（動画）](https://www.youtube.com/watch?v=sVL9omRbGc4)に従ってインストールします。
+2. ゲームを起動し、台詞が表示されたところで止めます。**リーダー**でゲームのウィンドウを選び、**ゲームを追加**をクリックします。
+3. **テキスト取得**で**OCRエリアを選択**をクリックし、台詞を囲みます。読み取り結果を確認し、**自動OCRを開始**をクリックしてゲームを進めます。
+
+テキストフックや辞書の使い方、トラブルの解決方法は[リーダーのガイド（英語）](../DESKTOP_READER.md)をご覧ください。Anki は任意です。カードを作成する場合は [Anki の設定（英語）](../ANKI_SETUP.md)をご覧ください。
 
 ## 📚 ドキュメント
 

@@ -393,6 +393,7 @@ async fn completion_is_visible_and_continuation_preserves_route_progress() {
     let (dir, mut ctrl, settings) = setup("auto").await;
     ctrl.set_available(true, None);
     assert_eq!(ctrl.snapshot()["nextRoute"], Value::Null);
+    assert_eq!(ctrl.snapshot()["previousRoute"], Value::Null);
     ctrl.command("jump", Some(&json!(4)), &settings).await;
     assert_eq!(ctrl.snapshot()["complete"], true);
     assert_eq!(ctrl.snapshot()["visible"], true);
@@ -400,12 +401,116 @@ async fn completion_is_visible_and_continuation_preserves_route_progress() {
     let (state, route) = ctrl.command("next", None, &settings).await;
     assert_eq!(route.as_deref(), Some("two"));
     assert_eq!(state["index"], 0);
+    assert_eq!(state["previousRoute"]["id"], "one");
+    assert_eq!(state["previousRoute"]["title"], "Route One");
     assert_eq!(
         state["reviewed"], false,
         "missing review metadata must not claim an upstream review"
     );
     let mut reopened = VnGuideController::new(crate::test_http_client(), dir.path());
     assert_eq!(reopened.configure(&settings, false).await["complete"], true);
+}
+
+#[tokio::test]
+async fn back_at_start_of_route_returns_to_previous_route_and_preserves_progress() {
+    let (_dir, mut ctrl, settings) = setup("auto").await;
+    ctrl.set_available(true, None);
+
+    // Complete Route One and continue to Route Two.
+    ctrl.command("jump", Some(&json!(4)), &settings).await;
+    let (state, route) = ctrl.command("next", None, &settings).await;
+    assert_eq!(route.as_deref(), Some("two"));
+    assert_eq!(state["routeId"], "two");
+    assert_eq!(state["startIndex"], 0);
+    assert_eq!(state["previousRoute"]["id"], "one");
+
+    // Advancing inside Route Two hides previousRoute until we return to step 0.
+    let (mid, route) = ctrl.command("next", None, &settings).await;
+    assert_eq!(route, None);
+    assert_eq!(mid["index"], 2);
+    assert_eq!(mid["previousRoute"], Value::Null);
+
+    let (start_two, route) = ctrl.command("back", None, &settings).await;
+    assert_eq!(route, None);
+    assert_eq!(start_two["routeId"], "two");
+    assert_eq!(start_two["index"], 0);
+    assert_eq!(start_two["previousRoute"]["id"], "one");
+
+    // Back at step 0 of Route Two switches back to Route One at its saved completed state.
+    let (back_one, route) = ctrl.command("back", None, &settings).await;
+    assert_eq!(route.as_deref(), Some("one"));
+    assert_eq!(back_one["routeId"], "one");
+    assert_eq!(back_one["complete"], true);
+    assert_eq!(back_one["index"], 4);
+    assert_eq!(back_one["visible"], true);
+    assert_eq!(back_one["nextRoute"]["id"], "two");
+    assert_eq!(back_one["previousRoute"], Value::Null);
+
+    // Another Back steps into the final step of Route One.
+    let (last_step, route) = ctrl.command("back", None, &settings).await;
+    assert_eq!(route, None);
+    assert_eq!(last_step["routeId"], "one");
+    assert_eq!(last_step["complete"], false);
+    assert_eq!(last_step["index"], 3);
+    assert_eq!(last_step["text"], "セーブ1にロード");
+}
+
+#[tokio::test]
+async fn back_to_previous_route_handles_leading_saves_hotkey_mode_mid_progress_and_errors() {
+    let (dir, mut ctrl, mut settings) = setup("hotkey").await;
+    let game = dir.path().join("game");
+    fs::write(
+        game.join("route_two.json"),
+        json!([{"simpleJp":"セーブ1"},{"simpleJp":"進む"}]).to_string(),
+    )
+    .unwrap();
+    ctrl.set_available(true, None);
+
+    // Leave Route One partway through (index 2).
+    ctrl.command("jump", Some(&json!(2)), &settings).await;
+    assert_eq!(ctrl.snapshot()["index"], 2);
+
+    // Switch directly to Route Two, which starts with a bundled save step (index=1, startIndex=0).
+    settings.insert("vnGuideRoute".into(), json!("two"));
+    let route_two = ctrl.configure(&settings, false).await;
+    assert_eq!(route_two["routeId"], "two");
+    assert_eq!(route_two["index"], 1);
+    assert_eq!(route_two["startIndex"], 0);
+    assert_eq!(route_two["previousRoute"]["id"], "one");
+
+    // A pending catch-up takes priority over switching routes until undone.
+    ctrl.tracker.as_mut().unwrap().recovered_from = Some(0);
+    assert_eq!(ctrl.snapshot()["previousRoute"], Value::Null);
+    ctrl.tracker.as_mut().unwrap().recovered_from = None;
+    assert_eq!(ctrl.snapshot()["previousRoute"]["id"], "one");
+
+    // Start an in-flight update check on Route Two, then go back to Route One.
+    let stale_check = ctrl.begin_update_check(true).unwrap();
+    let (back_one, route) = ctrl.command("back", None, &settings).await;
+    assert_eq!(route.as_deref(), Some("one"));
+    assert_eq!(back_one["routeId"], "one");
+    assert_eq!(back_one["index"], 2, "must preserve Route One's saved progress");
+    assert_eq!(
+        back_one["visible"], true,
+        "Back to previous route must reveal the HUD even in hotkey mode"
+    );
+    assert!(!ctrl.finish_update_check(stale_check.run().await));
+    assert_eq!(ctrl.snapshot()["routeId"], "one");
+
+    // If the previous route cannot be loaded, stay on the current route and report the error.
+    let mut fresh = VnGuideController::new(crate::test_http_client(), dir.path());
+    fresh.set_available(true, None);
+    let mut only_two_settings = settings.clone();
+    only_two_settings.insert("vnGuideRoute".into(), json!("two"));
+    let loaded_two = fresh.configure(&only_two_settings, false).await;
+    assert_eq!(loaded_two["routeId"], "two");
+    assert_eq!(loaded_two["previousRoute"]["id"], "one");
+    fs::remove_file(game.join("route_one.json")).unwrap();
+    fresh.store.cache.clear();
+    let (failed, route) = fresh.command("back", None, &only_two_settings).await;
+    assert_eq!(route, None);
+    assert_eq!(failed["routeId"], "two");
+    assert!(!failed["error"].as_str().unwrap().is_empty());
 }
 
 #[tokio::test]

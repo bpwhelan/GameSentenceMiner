@@ -1,10 +1,13 @@
 # Experimental game background hooks
 
-Windows 10+; x86 and x64 games. On Home, select the game's OBS capture and use
-**Game background behavior (experimental)**. Enable **Automatically apply to this
-game** to save an opt-in for that executable's full path. The two behaviors can
-be toggled independently while playing. Focus the game once after enabling, then
-switch to GSM's overlay to try controller navigation.
+On Windows 10 or later, select your game in **Reader** and open **Game options**.
+Under **Game hook (experimental)**, choose **Enable for this game**. GSM remembers
+the full path to the executable. This feature supports offline x86 and x64 games
+without anti-cheat.
+
+Choose **Keep rendering when unfocused** or **Block gamepad input when unfocused**
+independently. Focus the game once, then switch to GSM's overlay to try controller
+navigation.
 
 GSM follows only the active OBS capture. It stops controlling the previous game
 when the capture changes, and attaches again when an opted-in game is relaunched.

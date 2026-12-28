@@ -228,52 +228,56 @@
       "python": "Python package fallback"
     },
     "working": "Applying changes…",
-    "open": "Open GPU & performance",
-    "pythonHint": "GPU setup, engine switches and device status are in Settings → Desktop → General → GPU & performance."
+    "open": "Open GPU & performance"
   },
   "workspace": {
-    "desktopCategory": "Desktop",
-    "miningCategory": "Mining",
-    "brandHint": "Preferences & tools",
     "general": "General",
     "generalHelp": "Choose your appearance, language, and startup behavior.",
-    "layout": "Tabs & windows",
-    "layoutHelp": "Choose the tabs you use and how GSM works with game windows.",
+    "layoutHelp": "Choose where Stats opens and the page it starts on.",
     "updatesHelp": "Manage desktop and backend updates in one place.",
     "backupsHelp": "Keep automatic database copies or create a backup of selected data.",
     "storageHelp": "Manage where GSM keeps your settings, database, and downloaded tools.",
     "appearance": "Appearance",
     "behavior": "Startup & behavior",
-    "moreSettings": "GSM & overlay settings",
     "autoSave": "Desktop preferences save automatically.",
-    "searchPlaceholder": "Search all settings…",
+    "searchPlaceholder": "Find a game, feature or setting…",
     "searchResults": "Search results",
-    "clearSearch": "Clear search",
-    "openSection": "Open section",
     "navigation": "Settings sections",
     "selectiveBackup": "Selective backup & restore",
     "statsOverview": "Overview",
     "statsReading": "Reading statistics",
     "statsGoals": "Goals",
     "statsAnki": "Anki statistics",
-    "statsSearch": "Search"
+    "statsSearch": "Search",
+    "loadError": "Couldn’t load desktop preferences. Try again to edit them.",
+    "saveError": "You have unsaved desktop changes. Retry before closing GSM.",
+    "saving": "Saving changes…",
+    "retry": "Retry",
+    "notifications": "Notifications",
+    "gpu": "GPU",
+    "resources": "Performance",
+    "storage": "Data folder",
+    "backups": "Backups"
   },
   "hub": {
-    "findSetting": "Find a Setting",
-    "findDescription": "Search for what you want to change and GSM will open the right settings screen for you.",
     "openGSMSettings": "Open Main GSM Settings",
     "openOverlaySettings": "Open Overlay Settings",
-    "searchLabel": "Find Setting:",
-    "searchPlaceholder": "Try: anki fields, OBS password, OCR area, furigana hotkey, JPDB",
-    "searchHint": "Try everyday words, feature names, hotkeys, ports, field names, or tool names.",
+    "searchLabel": "Find games, features and settings",
     "resultCount": "{count} result",
     "resultCountPlural": "{count} results",
-    "noResults": "No matching settings found. Try broader words like anki, hotkey, overlay, OBS, or audio.",
-    "overlayNotAvailable": "Overlay settings could not be opened automatically. Start/connect the overlay first, or use its tray icon."
+    "noResults": "No matches. Try a shorter phrase, such as “Anki”, “OCR” or “audio”.",
+    "overlayNotAvailable": "Couldn’t open Overlay Settings. Try again or open them from the GSM tray menu.",
+    "matchingFields": "Matching mining settings ({count})",
+    "openFailed": "Couldn’t open these settings. Try again.",
+    "overlayPage": "Opens “{page}” in Overlay Settings.",
+    "overlayDescription": "Adjust how text appears over your game, how you look up words and which shortcuts to use.",
+    "ankiSetup": "Choose a deck and set up Lapis, Kiku or Senren cards.",
+    "suggested": "Common actions",
+    "testCapture": "Check how GSM reads dialogue from the current game."
   },
   "desktop": {
     "title": "Desktop App Settings",
-    "iconStyle": "Icon Style:",
+    "iconStyle": "App icon",
     "iconDefault": "Default",
     "iconAnimeGirl": "Anime Girl",
     "iconJacked": "Jacked",
@@ -285,7 +289,7 @@
     "iconMetalSlimeTray": "Metal Slime (Tray Icon Also)",
     "iconRandom": "Random",
     "iconRandomTray": "Random (Tray Icon Also)",
-    "theme": "Theme:",
+    "theme": "Theme",
     "showTitlebarThemeButton": "Show quick theme button in title bar",
     "showTitlebarThemeButtonHelp": "Click the title bar button for the next theme, Shift-click for the previous theme, or right-click to choose from all themes.",
     "disableSeasonalEffects": "Disable seasonal effects",
@@ -301,26 +305,18 @@
     "themeSolarizedDark": "Solarized Dark",
     "themeSolarizedLight": "Solarized Light",
     "themeHighContrast": "High Contrast",
-    "language": "Display Language (AI):",
-    "startMinimized": "Start Console Minimized:",
-    "runOverlayOnStartup": "Run Overlay on Startup:",
-    "runOverlayWithActiveGame": "Open and close overlay with active game:",
+    "language": "App language",
+    "startMinimized": "Start GSM minimized",
     "quitOnWindowClose": "Exit GSM when closing the window:",
-    "windowCloseAction": "When closing the window:",
+    "windowCloseAction": "When closing the window",
     "windowCloseActionAsk": "Ask every time",
     "windowCloseActionTray": "Minimize to system tray",
     "windowCloseActionQuit": "Exit GSM",
-    "textCaptureWizard": "Show Text Capture Wizard after capture setup:"
+    "textCaptureWizard": "Open text capture when I add a game"
   },
   "visibility": {
-    "title": "Visibility Settings",
-    "visibleTabs": "Visible Tabs:",
-    "tabGameSettings": "Game Automation",
-    "tabStats": "Stats",
-    "tabPython": "Python",
-    "tabConsole": "Console",
-    "statsTarget": "Stats Target:",
-    "statsView": "Default Stats View:"
+    "statsTarget": "Stats start page",
+    "statsView": "Stats view"
   },
   "updates": {
     "title": "Updates",
@@ -468,8 +464,8 @@
       "description": "Change desktop app visuals, tray icons, and startup behavior."
     },
     "desktopTabs": {
-      "label": "Desktop tabs and stats",
-      "description": "Show or hide desktop tabs, including Speech Recognition, and choose the default stats page."
+      "label": "Stats preferences",
+      "description": "Choose where Stats opens and the page it starts on."
     },
     "desktopUpdates": {
       "label": "Updates and beta releases",
@@ -485,14 +481,18 @@
       "description": "Move GSM data to another drive or return it to the original AppData folder.",
       "notes": "Changing the data folder restarts the app."
     },
+    "externalSources": {
+      "label": "External sources",
+      "description": "Receive text from other apps through WebSocket or the clipboard."
+    },
     "keySettings": {
       "label": "Key Settings",
-      "description": "Main setup, connection ports, and the most important first-run settings.",
+      "description": "Set languages, map Anki fields, and adjust audio timing and card actions.",
       "notes": "Connections are global. Mining preferences follow the selected profile or game."
     },
     "general": {
       "label": "General",
-      "description": "Input sources, startup behavior, languages, ports, and general automation.",
+      "description": "Choose languages, text buffer size, and startup behavior.",
       "notes": "Saved per GSM profile."
     },
     "features": {

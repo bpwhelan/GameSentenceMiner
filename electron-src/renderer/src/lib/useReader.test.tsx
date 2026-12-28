@@ -218,6 +218,25 @@ describe('live desktop reader', () => {
     expect(reader.lines[0].text).toBe('訂正');
   });
 
+  it('ignores an earlier pause snapshot that arrives after Resume succeeds', async () => {
+    const fallback = invoke.getMockImplementation()!;
+    let release!: (result: unknown) => void;
+    let waiting = false;
+    invoke.mockImplementation(async (channel, action, ...args) => {
+      if (action === 'pauseIntake') return { paused: false };
+      if (action === 'state') return waiting ? new Promise(resolve => { release = resolve; }) : { text_intake_paused: true };
+      return fallback(channel, action, ...args);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    expect(reader.paused).toBe(true);
+    waiting = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2600); });
+    await act(async () => reader.resumeIntake());
+    expect(reader.paused).toBe(false);
+    await act(async () => { release({ text_intake_paused: true }); await flush(); });
+    expect(reader.paused).toBe(false);
+  });
+
   it('keeps unchanged selection snapshots from rendering the transcript again', async () => {
     const selected = reader.selected;
     const before = renders;

@@ -27,7 +27,6 @@ import speechRecognition from "./locales/en/speechRecognition.json";
 import stats from "./locales/en/stats.json";
 import textProcessing from "./locales/en/textProcessing.json";
 import texthook from "./locales/en/texthook.json";
-import wizard from "./locales/en/wizard.json";
 
 export const enMessages = {
   ankiGrouping,
@@ -59,7 +58,6 @@ export const enMessages = {
   stats,
   textProcessing,
   texthook,
-  wizard,
 } as const;
 
 export type TranslationCatalog = typeof enMessages;

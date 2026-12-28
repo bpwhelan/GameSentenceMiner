@@ -662,6 +662,20 @@ async fn detect_executable(app: &tauri::AppHandle, scene_id: &str) -> Option<Str
     choose_game_executable(&pairs, &exe, &title)
 }
 
+fn load_all_profiles_from_prefs(
+    prefs: &gsm_settings::preferences::Preferences,
+) -> HashMap<String, GameLaunchOptions> {
+    let mut out = HashMap::new();
+    if let Ok(Some(Value::Object(map))) = prefs.get("gameLaunchProfiles") {
+        for (scene_id, raw) in map {
+            if raw.is_object() {
+                out.insert(scene_id, normalize_options(&raw));
+            }
+        }
+    }
+    out
+}
+
 fn load_profile(app: &tauri::AppHandle, scene_id: &str) -> Option<GameLaunchOptions> {
     let prefs = gsm_settings::preferences::Preferences::new(&crate::desktop_services::paths_for(app).active);
     let profiles = prefs.get("gameLaunchProfiles").ok().flatten()?;
@@ -1112,6 +1126,13 @@ pub async fn handle_ipc(
 ) -> Result<Value, String> {
     let scene_id = args.first().and_then(Value::as_str).unwrap_or("");
     match channel {
+        "game-launcher.getAllOptions" => {
+            let prefs = gsm_settings::preferences::Preferences::new(
+                &crate::desktop_services::paths_for(app).active,
+            );
+            let all = load_all_profiles_from_prefs(&prefs);
+            serde_json::to_value(all).map_err(|e| e.to_string())
+        }
         "game-launcher.getOptions" => {
             let options = get_options(app, scene_id).await;
             serde_json::to_value(options).map_err(|e| e.to_string())
@@ -1132,11 +1153,18 @@ pub async fn handle_ipc(
         "game-launcher.save" => {
             let raw = args.get(1).cloned().unwrap_or(Value::Null);
             let res = match save_options(app, scene_id, &raw) {
-                Ok(_) => GameLaunchResult {
-                    success: true,
-                    code: None,
-                    error: None,
-                },
+                Ok(_) => {
+                    crate::desktop_state::emit_to_desktop_windows(
+                        app,
+                        "game-launcher.changed",
+                        &[json!({ "sceneId": scene_id })],
+                    );
+                    GameLaunchResult {
+                        success: true,
+                        code: None,
+                        error: None,
+                    }
+                }
                 Err(err) => err.into_result(),
             };
             serde_json::to_value(res).map_err(|e| e.to_string())
@@ -1375,6 +1403,34 @@ mod tests {
         assert!(!is_executable_running(
             r"C:\DefinitelyMissingFolder\no_such_game.exe"
         ));
+    }
+
+    #[test]
+    fn loads_all_normalized_game_launch_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = gsm_settings::preferences::Preferences::new(dir.path());
+        prefs
+            .patch(&json!({
+                "gameLaunchProfiles": {
+                    "scene-a": {
+                        "mode": "yuzu",
+                        "executablePath": "  C:\\Yuzu\\yuzu.exe  ",
+                        "romPath": "D:\\ROMs\\game.nsp"
+                    },
+                    "scene-b": {
+                        "executablePath": "C:\\Games\\vn.exe"
+                    },
+                    "ignored-non-object": "bad"
+                }
+            }))
+            .unwrap();
+        let all = load_all_profiles_from_prefs(&prefs);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all["scene-a"].mode, "yuzu");
+        assert_eq!(all["scene-a"].executable_path, r"C:\Yuzu\yuzu.exe");
+        assert_eq!(all["scene-a"].rom_path, r"D:\ROMs\game.nsp");
+        assert_eq!(all["scene-b"].mode, "executable");
+        assert_eq!(all["scene-b"].executable_path, r"C:\Games\vn.exe");
     }
 
     #[test]

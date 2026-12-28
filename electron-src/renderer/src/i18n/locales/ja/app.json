@@ -1,11 +1,11 @@
 {
   "tabs": {
-    "home": "ホーム",
+    "home": "リーダー",
     "ocr": "OCR",
-    "textHook": "Texthook / Agent",
-    "textProcessing": "テキスト処理",
+    "textHook": "テキストフック / Agent",
+    "textProcessing": "テキストフィルター",
     "stats": "統計",
-    "gameSettings": "ゲーム自動化",
+    "gameSettings": "ゲームの自動化",
     "settings": "設定",
     "python": "Python",
     "logs": "ログ"
@@ -81,16 +81,21 @@
     "restartingDescription": "GSMサービスを終了してインストーラーを起動しています…",
     "downloadFailed": "アップデートをダウンロードできませんでした。接続を確認して再試行してください。"
   },
-  "stats": {
-    "loading": "GSM統計の読み込みを待機中..."
-  },
   "console": {
-    "openLogsFolder": "ログフォルダを開く",
-    "openLogsFolderTooltip": "ログフォルダを開く",
-    "modeSimple": "モード: シンプル",
-    "modeAdvanced": "モード: 詳細",
-    "modeSimpleTooltip": "詳細ログに切替（基本＋バックグラウンドログを表示）",
-    "modeAdvancedTooltip": "シンプルログに切替（バックグラウンドログを非表示）"
+    "openLogsFolder": "ログフォルダーを開く",
+    "detail": "表示するメッセージ",
+    "activity": "アクティビティ",
+    "problems": "警告とエラー",
+    "all": "すべてのメッセージ",
+    "filter": "メッセージを絞り込む…",
+    "noMatches": "条件に一致するメッセージがありません。",
+    "noProblems": "最近のメッセージに警告やエラーはありません。",
+    "noActivity": "最近のアクティビティはありません。「すべてのメッセージ」でバックグラウンド処理の詳細を確認できます。",
+    "empty": "新しいログがここに表示されます。",
+    "clearFilter": "絞り込みを解除",
+    "folderFailed": "ログフォルダーを開けませんでした。もう一度お試しください。",
+    "historyFailed": "過去のメッセージを読み込めませんでした。新しいメッセージは引き続きここに表示されます。",
+    "saveFailed": "表示の変更はGSMを再起動するまで有効です。"
   },
   "python": {
     "cancel": "キャンセル",
@@ -139,5 +144,22 @@
       "loading": "読み込み中...",
       "refresh": "情報を更新"
     }
+  },
+  "tools": {
+    "navigation": "メインナビゲーション",
+    "textprocessing": "取り込んだテキストを整え、不要な行を除きます。",
+    "speech": "音声をテキストに変換します。",
+    "launcher": "ゲームごとに自動起動する機能を選びます。",
+    "stats": "読書時間、ゲーム、カードの記録を確認します。",
+    "console": "最近のエラーを確認し、ログフォルダーを開きます。",
+    "find": "検索",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
+  },
+  "sidebar": {
+    "capture": "取り込み",
+    "study": "学習",
+    "speech": "音声認識",
+    "mining": "カード作成"
   }
 }

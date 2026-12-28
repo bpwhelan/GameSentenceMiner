@@ -75,7 +75,10 @@ function editPayload(draft: Draft, voice: boolean) {
 }
 
 function isEdited(document: Document) {
-  const baseline = initial(document.form).draft;
+  const { form, draft } = document;
+  // Compare against the original selection in the currently visible time window.
+  const audio = draft.audio.sourceId === form.audio.id ? draft.audio : form.audio;
+  const baseline = initial({ ...form, audio }).draft;
   return JSON.stringify(editPayload(document.draft, false)) !== JSON.stringify(editPayload(baseline, false));
 }
 
@@ -135,7 +138,8 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
   const [expanded, setExpanded] = useState("");
   const [hoverPreview, setHoverPreview] = useState<{ url: string; left: number; top: number; width: number }>();
   const trimTimer = useRef(0);
-  const player = useReviewAudio(filterUrl ?? audio.url, range, cuts, autoplay && (!quietSelection || changedAutoplay));
+  const player = useReviewAudio(filterUrl ?? audio.url, range, cuts,
+    autoplay && (!quietSelection || changedAutoplay), audio, filter);
   const step = form.preferences.step;
   const panel = useRef<HTMLElement>(null);
   const refreshError = useRef(false);
@@ -156,12 +160,12 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
     typing.current = field;
   };
 
-  const work = async (perform: () => Promise<void>) => {
+  const work = async (perform: () => Promise<void>, mode: "edit" | "expand" = "edit") => {
     if (pending.current) return;
     pending.current = true;
     cancelTimer();
     window.clearTimeout(trimTimer.current);
-    player.stop(true);
+    if (mode === "edit") player.stop(true);
     setBusy(true);
     onBusy(true);
     try { await perform(); }
@@ -215,14 +219,19 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
   const expand = (left: boolean) => {
     if (left ? !audio.canExpandStart : !audio.canExpandEnd) return;
     return work(async () => {
-      const next = await call<{ audio: AudioForm; selection: Range; shift: number; scale: number }>("expand", {
-        entry, left, audio: audio.id, start: range[0], end: range[1],
-      });
-      const shift = (t: number) => Math.min(next.audio.duration, Math.max(0, t * next.scale + next.shift));
-      change({ audio: next.audio, range: next.selection,
-        cuts: cuts.map(([a, b]): Range => [shift(a), shift(b)]).filter(([a, b]) => b > a),
-        filterUrl: await filterPreview(next.audio, filter) });
-    });
+      const next = await call<AudioForm>("expand", { entry, left, audio: audio.id });
+      const preview = await filterPreview(next, filter);
+      const shift = audio.offset - next.offset;
+      const rebase = ([a, b]: Range): Range => [a + shift, b + shift];
+      const show = (draft: Draft): Draft => {
+        if (draft.audio.id !== audio.id || (draft.filter !== "none" && draft.filter !== filter)) return draft;
+        return { ...draft, audio: next, range: rebase(draft.range), cuts: draft.cuts.map(rebase),
+          filterUrl: draft.filter === "none" ? undefined : preview };
+      };
+      // Revealing more of the waveform isn't an undoable card edit.
+      update(entry, current => ({ ...current, draft: show(current.draft),
+        past: current.past.map(show), future: current.future.map(show) }));
+    }, "expand");
   };
   const replaceAudio = async (next: AudioForm) => {
     change({ audio: next, ...audioSelection(next), filterUrl: await filterPreview(next, filter) });
@@ -234,10 +243,10 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
   const play = () => { window.clearTimeout(trimTimer.current); cancelTimer(); player.toggle(); };
   const editRange = (next: Range) => {
     if (next[0] === range[0] && next[1] === range[1]) return;
+    window.clearTimeout(trimTimer.current);
     if (next[0] !== range[0]) {
       player.stop();
-      player.seek(next[0]);
-      window.clearTimeout(trimTimer.current);
+      player.seek(next[0], false);
       trimTimer.current = window.setTimeout(() => player.playFrom(next[0], next), 500);
     } else { player.limitEnd(next[1]); }
     change({ range: next });
@@ -380,7 +389,7 @@ function Editor({ entry, review, quietSelection, document, update, onSave, onErr
           <span className={`cr-status-${status}`}>{t(`cardReview.${status}`)}</span>
         </div>
         {audio.url && !player.failed && <>
-          <ReviewWaveform key={audio.id} audio={audio} range={range} cuts={cuts} path={player.path} cursor={player.cursor}
+          <ReviewWaveform key={audio.sourceId ?? audio.id} audio={audio} range={range} cuts={cuts} path={player.path} cursor={player.cursor}
             cutMode={cutMode} step={step} onRange={editRange} onCut={addCut} onEditCut={editCut}
             onInteract={cancelTimer} onSeek={player.seek} onExpand={left => void expand(left)} />
           {!keepRanges(range, cuts).length && <div className="cr-warning">{t("cardReview.emptyAudioSelection")}</div>}

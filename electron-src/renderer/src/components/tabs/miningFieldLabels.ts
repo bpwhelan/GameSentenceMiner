@@ -142,11 +142,13 @@ export function useFieldLabels(active: boolean) {
             const resolved = {
                 name,
                 sectionLabel,
-                help: processor
-                    ? t(processor.descKey)
-                    : typeof message === 'object'
-                      ? message.tooltip
-                      : undefined,
+                help: path === 'general.use_websocket' || path === 'general.use_clipboard'
+                    ? t('mining.clipboardHint')
+                    : processor
+                      ? t(processor.descKey)
+                      : typeof message === 'object'
+                        ? message.tooltip
+                        : undefined,
             };
             cache.set(path, resolved);
             return resolved;

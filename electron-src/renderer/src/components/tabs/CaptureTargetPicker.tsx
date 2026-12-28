@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "../../i18n";
 import { loadCapturePreviews } from "../../lib/captureTargets";
 import type { ObsWindow } from "../../types/models";
@@ -11,14 +11,19 @@ interface CaptureTargetPickerProps {
   loading: boolean;
   supported: boolean;
   previewsEnabled: boolean;
+  compact?: boolean;
+  gameName?: string;
+  failed?: boolean;
   onSelect: (value: string) => void;
   onRefresh: () => Promise<void>;
 }
 
 export function CaptureTargetPicker({ windows, selectedValue, disabled, loading, supported,
-  previewsEnabled, onSelect, onRefresh }: CaptureTargetPickerProps) {
+  previewsEnabled, failed = false, compact = false, gameName, onSelect, onRefresh }: CaptureTargetPickerProps) {
   const t = useTranslation();
   const [search, setSearch] = useState("");
+  const searchField = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [previewsLoading, setPreviewsLoading] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -40,8 +45,17 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
     return () => { cancelled = true; };
   }, [previewKey, previewsEnabled, refreshVersion]);
 
+  const refresh = async () => {
+    await onRefresh();
+    setRefreshVersion(version => version + 1);
+    searchField.current?.focus();
+  };
+
   const query = search.trim().toLocaleLowerCase();
-  const filtered = windows.filter(w => `${w.title} ${w.suggestedSceneName ?? ""}`.toLocaleLowerCase().includes(query));
+  const filtered = windows.filter(w => {
+    const executable = w.captureSource?.processPath?.split(/[\\/]/).pop();
+    return [w.title, w.suggestedSceneName, executable].join(" ").toLocaleLowerCase().includes(query);
+  });
   const groups = [
     { key: "windows", labelKey: "home.obs.sectionWindows", options: filtered.filter(w => w.targetKind !== "monitor" && w.targetKind !== "capture_card") },
     { key: "monitors", labelKey: "home.obs.sectionMonitors", options: filtered.filter(w => w.targetKind === "monitor") },
@@ -51,24 +65,56 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
   const titleFor = (w: ObsWindow) => w.targetKind === "wayland_pipewire" ? t("home.obs.waylandPipewireOption") : w.title;
 
   return (
-    <div className="home-capture-picker">
+    <div className={`home-capture-picker${compact ? " home-capture-picker--compact" : ""}`}>
       <div className="home-capture-picker__toolbar">
         <label className="home-capture-picker__search" htmlFor="home-window-search">
           <WorkspaceIcon name="search" />
-          <input id="home-window-search" className="home-input" type="search" autoComplete="off"
+          <input ref={searchField} id="home-window-search" className="home-input" type="search" autoComplete="off"
             aria-label={t("home.capturePicker.search")} placeholder={t("home.capturePicker.search")}
-            value={search} disabled={disabled || !supported} onChange={event => setSearch(event.target.value)} />
+            value={search} disabled={disabled || !supported} onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape" && search) {
+                event.preventDefault();
+                event.stopPropagation();
+                setSearch("");
+              } else if (event.key === "Enter" || event.key === "ArrowDown") {
+                // A previous selection might be filtered out. Don't submit it from the search box.
+                event.preventDefault();
+                const first = list.current?.querySelector<HTMLButtonElement>("[data-window-value]");
+                first?.focus();
+                if (event.key === "Enter" && filtered.length === 1) first?.click();
+              }
+            }} />
         </label>
-        <button type="button" className="home-icon-btn" disabled={disabled || !supported || loading}
-          aria-label={t("home.obs.refreshWindows")} title={t("home.obs.refreshWindows")}
-          onClick={async () => { await onRefresh(); setRefreshVersion(v => v + 1); }}>
+        {supported && !failed && windows.length > 0 && <button type="button"
+          className="home-icon-btn" disabled={disabled || loading}
+          aria-label={t("home.obs.refreshWindows")} onClick={() => void refresh()}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.74-6.26L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.74 6.26L3 16M8 16H3v5" /></svg>
-        </button>
+        </button>}
       </div>
-      <div className="home-capture-picker__list" aria-label={t("home.obs.captureTargetLabel")}>
+      <div ref={list} className="home-capture-picker__list" aria-label={t("home.obs.captureTargetLabel")}>
         {!supported ? <p role="status">{t("home.obs.notSupportedOS")}</p>
-          : windows.length === 0 ? <p role="status">{t(loading ? "home.obs.loading" : "home.obs.noCaptureTargets")}</p>
-          : filtered.length === 0 ? <p role="status">{t("home.capturePicker.noMatches")}</p>
+          : failed || windows.length === 0 ? (
+            <div className="home-picker-empty" aria-busy={loading}>
+              <p role={failed ? "alert" : "status"}>
+                {t(failed ? "home.capturePicker.loadFailed" : loading ? "home.obs.loading" : "home.obs.noCaptureTargets")}
+              </p>
+              {(failed || !loading) && <button type="button" className="secondary"
+                disabled={disabled || loading} onClick={() => void refresh()}>
+                <WorkspaceIcon name="updates" />{t("home.obs.refreshWindows")}
+              </button>}
+            </div>
+          )
+          : filtered.length === 0 ? (
+            <div className="home-picker-empty">
+              <p role="status">{t("home.capturePicker.noMatches")}</p>
+              <button type="button" className="secondary" disabled={disabled}
+                onClick={() => { setSearch(""); searchField.current?.focus(); }}>
+                {t("reader.clearSearch")}
+              </button>
+            </div>
+          )
           : groups.filter(group => group.options.length > 0).map(group => (
             <section key={group.key} aria-labelledby={`home-capture-${group.key}`}>
               <div className="home-capture-picker__heading">
@@ -82,11 +128,11 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
                   return (
                     <button key={w.value} type="button" className="home-capture-target"
                       data-window-value={w.value} aria-pressed={w.value === selectedValue}
-                      disabled={disabled} title={titleFor(w)} onClick={() => onSelect(w.value)}>
+                      disabled={disabled} onClick={() => onSelect(w.value)}>
                       <span className={`home-capture-target__preview${isWindow ? "" : " home-capture-target__preview--device"}`}>
-                        {previews[w.value] ? <img src={previews[w.value]} alt="" /> : <>
+                        {previewsEnabled && previews[w.value] ? <img src={previews[w.value]} alt="" /> : <>
                           <WorkspaceIcon name="general" />
-                          {isWindow && <span>{t(previewsLoading ? "home.capturePicker.loadingPreview" : "home.capturePicker.previewUnavailable")}</span>}
+                          {isWindow && !compact && <span>{t(previewsLoading ? "home.capturePicker.loadingPreview" : "home.capturePicker.previewUnavailable")}</span>}
                         </>}
                         {w.value === selectedValue && <span className="home-capture-target__check" aria-hidden="true">✓</span>}
                       </span>
@@ -99,8 +145,8 @@ export function CaptureTargetPicker({ windows, selectedValue, disabled, loading,
             </section>
           ))}
       </div>
-      {selected && <p className="home-capture-picker__selection">{t("home.capturePicker.selected", { title: titleFor(selected) })}</p>}
-      {previewsEnabled && <p className="home-capture-picker__hint">{t("home.capturePicker.snapshotHint")}</p>}
+      {selected && (gameName !== titleFor(selected) || !filtered.includes(selected)) && <p className="home-capture-picker__selection">{t("home.capturePicker.selected", { title: titleFor(selected) })}</p>}
+      {previewsEnabled && filtered.some(w => (w.targetKind ?? "window") === "window") && <p className="home-capture-picker__hint">{t("home.capturePicker.snapshotHint")}</p>}
     </div>
   );
 }

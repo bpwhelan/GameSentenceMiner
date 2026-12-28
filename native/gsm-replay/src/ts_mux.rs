@@ -31,73 +31,59 @@ impl TsMuxer {
     /// `random_access_indicator` on keyframes so any GOP is independently decodable.
     pub(crate) fn packetize(&mut self, pts_90k: u64, keyframe: bool, annex_b: &[u8]) -> Vec<u8> {
         let pts = pts_90k & PTS_MASK;
-        let need_aud = !starts_with_aud(annex_b);
-        let pes_header = build_pes_header(pts);
-        let payload_len = pes_header.len() + if need_aud { 6 } else { 0 } + annex_b.len();
-        let extra_packets = if keyframe { 2 } else { 0 };
-        let approx_packets = payload_len.div_ceil(184) + extra_packets + 1;
-        let mut out = Vec::with_capacity(approx_packets * TS_PACKET_SIZE);
-
+        const AUD: &[u8] = &[0, 0, 0, 1, 0x09, 0xF0];
+        let aud = if starts_with_aud(annex_b) {
+            &[][..]
+        } else {
+            AUD
+        };
+        let pes = build_pes_header(pts);
+        let prefix = pes.len() + aud.len();
+        let payload_len = prefix + annex_b.len();
+        // Only the first packet of a keyframe needs the eight-byte PCR field.
+        let packets = (payload_len + if keyframe { 8 } else { 0 }).div_ceil(184);
+        let mut out = Vec::with_capacity((packets + if keyframe { 2 } else { 0 }) * TS_PACKET_SIZE);
         if keyframe {
             self.write_pat(&mut out);
             self.write_pmt(&mut out);
         }
 
-        // Assemble the PES header + optional AUD + Annex-B access unit contiguously so
-        // splitting across 188-byte TS packets is straightforward and bounds-checked.
-        let mut pes = Vec::with_capacity(payload_len);
-        pes.extend_from_slice(&pes_header);
-        if need_aud {
-            pes.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x09, 0xF0]);
-        }
-        pes.extend_from_slice(annex_b);
-
-        let mut offset = 0usize;
-        let mut first = true;
-        while offset < pes.len() {
-            let mut pkt = [0xFFu8; TS_PACKET_SIZE];
-            pkt[0] = 0x47;
-            pkt[1] = if first { 0x40 } else { 0x00 } | ((VIDEO_PID >> 8) as u8 & 0x1F);
-            pkt[2] = (VIDEO_PID & 0xFF) as u8;
-            let cc = self.video_cc;
+        // The PES header and optional access unit delimiter always fit in the
+        // first packet. Copy the coded picture directly into the TS output.
+        let mut body = annex_b;
+        for index in 0..packets {
+            let first = index == 0;
+            let pcr = first && keyframe;
+            let header_len = if first { prefix } else { 0 };
+            let take = (body.len() + header_len).min(if pcr { 176 } else { 184 });
+            let stuffing = 184 - take;
+            out.extend_from_slice(&[
+                0x47,
+                (if first { 0x40 } else { 0 }) | ((VIDEO_PID >> 8) as u8 & 0x1F),
+                VIDEO_PID as u8,
+                (if stuffing == 0 { 0x10 } else { 0x30 }) | self.video_cc,
+            ]);
             self.video_cc = (self.video_cc + 1) & 0x0F;
-
-            let remaining = pes.len() - offset;
-            if first && keyframe {
-                // Include a 7-byte adaptation field with random_access_indicator + PCR
-                // (1 byte af_len + 1 byte flags + 6 bytes PCR = 8 bytes total header overhead).
-                let min_af = 8usize;
-                let max_payload = TS_PACKET_SIZE - 4 - min_af; // 176 bytes
-                let take = remaining.min(max_payload);
-                let stuffing = max_payload - take;
-                let af_len = (min_af - 1) + stuffing;
-                pkt[3] = 0x30 | cc;
-                pkt[4] = af_len as u8;
-                pkt[5] = 0x50; // random_access_indicator | PCR_flag
-                encode_pcr(&mut pkt[6..12], pts);
-                // pkt[12..12+stuffing] already 0xFF
-                let payload_start = 4 + 1 + af_len;
-                pkt[payload_start..TS_PACKET_SIZE].copy_from_slice(&pes[offset..offset + take]);
-                offset += take;
-            } else if remaining >= 184 {
-                pkt[3] = 0x10 | cc;
-                pkt[4..TS_PACKET_SIZE].copy_from_slice(&pes[offset..offset + 184]);
-                offset += 184;
-            } else {
-                // Short final packet: pad with an adaptation field.
-                let stuffing = 184 - remaining;
-                pkt[3] = 0x30 | cc;
-                pkt[4] = (stuffing - 1) as u8;
-                if stuffing >= 2 {
-                    pkt[5] = 0x00; // flags = 0; pkt[6..4+stuffing] already 0xFF
+            if stuffing != 0 {
+                let start = out.len();
+                out.resize(start + stuffing, 0xFF);
+                out[start] = (stuffing - 1) as u8;
+                if pcr {
+                    out[start + 1] = 0x50; // random_access_indicator | PCR_flag
+                    encode_pcr(&mut out[start + 2..start + 8], pts);
+                } else if stuffing >= 2 {
+                    out[start + 1] = 0;
                 }
-                let payload_start = 4 + stuffing;
-                pkt[payload_start..TS_PACKET_SIZE].copy_from_slice(&pes[offset..offset + remaining]);
-                offset += remaining;
             }
-            out.extend_from_slice(&pkt);
-            first = false;
+            if first {
+                out.extend_from_slice(&pes);
+                out.extend_from_slice(aud);
+            }
+            let (data, rest) = body.split_at(take - header_len);
+            out.extend_from_slice(data);
+            body = rest;
         }
+        debug_assert!(body.is_empty());
         out
     }
 
@@ -259,6 +245,39 @@ mod tests {
                 video_ts_start(&ts[..188]),
                 Some((183_000 + size as u64, false))
             );
+        }
+    }
+
+    #[test]
+    fn packet_boundaries_preserve_payload_and_insert_only_missing_delimiters() {
+        let mut mux = TsMuxer::default();
+        for key in [false, true] {
+            for delimiter in [&[][..], &[0, 0, 1, 9, 0xf0], &[0, 0, 0, 1, 9, 0xf0]] {
+                for size in 0..560 {
+                    let mut picture = delimiter.to_vec();
+                    picture.extend((0..size).map(|i| (i * 31) as u8));
+                    let ts = mux.packetize(12345, key, &picture);
+                    assert_eq!(ts.len(), ts.capacity());
+                    let mut payload = Vec::new();
+                    let packets = ts.chunks_exact(188).skip(if key { 2 } else { 0 });
+                    for (index, packet) in packets.enumerate() {
+                        assert_eq!(packet[0], 0x47);
+                        assert_eq!(packet[1] & 0x40 != 0, index == 0);
+                        let start = if packet[3] & 0x20 != 0 {
+                            5 + usize::from(packet[4])
+                        } else {
+                            4
+                        };
+                        payload.extend_from_slice(&packet[start..]);
+                    }
+                    let mut expected = build_pes_header(12345).to_vec();
+                    if delimiter.is_empty() {
+                        expected.extend_from_slice(&[0, 0, 0, 1, 9, 0xf0]);
+                    }
+                    expected.extend_from_slice(&picture);
+                    assert_eq!(payload, expected);
+                }
+            }
         }
     }
 

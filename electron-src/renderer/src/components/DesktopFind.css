@@ -1,0 +1,115 @@
+.desktop-find-dialog {
+  width: min(610px, calc(100vw - 36px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: clamp(52px, 12vh, 112px) auto auto;
+  border-radius: 14px;
+  border: 1px solid var(--gsm-border-default);
+  background: var(--gsm-surface-1);
+  color: var(--gsm-text-primary);
+  box-shadow: 0 18px 55px rgb(0 0 0 / 28%);
+  font-size: 13px;
+}
+.desktop-find-dialog::backdrop { background: rgb(5 10 16 / 40%); }
+.desktop-find-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(570px, calc(100vh - 100px), 80vh);
+  padding: 0 7px 7px;
+}
+.desktop-find-dialog svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.desktop-find-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 5px 10px 12px;
+  border-bottom: 1px solid var(--gsm-border-subtle);
+  color: var(--gsm-text-secondary);
+}
+.desktop-find-input:focus-within { border-color: var(--gsm-accent-border); }
+.desktop-find-dialog .desktop-find-input > input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  border-radius: 0;
+  height: 36px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--gsm-text-primary);
+}
+.desktop-find-dialog button {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 8px;
+  color: var(--gsm-text-secondary);
+  cursor: pointer;
+  font: inherit;
+}
+.desktop-find-dialog button:hover { background: var(--gsm-surface-hover); }
+.desktop-find-dialog button:focus-visible { outline: 2px solid var(--gsm-accent); }
+.desktop-find-dialog .desktop-find-input > button { padding: 7px; }
+.desktop-find-dialog .settings-hub-results-header,
+.desktop-find-dialog [role="alert"] {
+  line-height: 1.45;
+  font-size: 12px;
+  padding: 10px 12px 7px;
+  color: var(--gsm-text-muted);
+}
+.desktop-find-dialog [role="alert"] { margin: 0; color: var(--gsm-danger-text); }
+.desktop-find-dialog [role="listbox"] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.desktop-find-dialog [role="option"] {
+  width: 100%;
+  padding: 12px;
+  min-height: 44px;
+  line-height: 1.45;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-find-dialog [role="option"][aria-selected="true"] {
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+}
+.desktop-find-dialog .settings-directory-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.desktop-find-dialog .settings-directory-copy strong {
+  color: var(--gsm-text-primary);
+  font-weight: 550;
+  font-size: 14px;
+}
+.desktop-find-dialog .settings-owner-pill {
+  max-width: 30%;
+  color: var(--gsm-text-secondary);
+  font-size: 12px;
+  text-align: end;
+}
+.desktop-find-dialog [role="option"] svg { width: 15px; height: 15px; }
+.desktop-find-dialog [aria-selected="true"] strong { color: var(--gsm-accent-text); }

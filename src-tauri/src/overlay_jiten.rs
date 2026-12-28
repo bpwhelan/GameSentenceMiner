@@ -1078,7 +1078,7 @@ pub async fn local_vocabulary_ws_request(ws_url: &str, request: Value) -> Result
         .map_err(|e| format!("Input server unavailable ({ws_url}): {e}"))?;
     socket
         .send(Message::Text(
-            json!({ "type": "configure_features", "features": ["sudachi"] })
+            json!({ "type": "configure_features", "features": ["sudachi"], "gamepadAxes": false })
                 .to_string()
                 .into(),
         ))

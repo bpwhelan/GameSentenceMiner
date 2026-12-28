@@ -928,7 +928,7 @@ pub async fn handle_ws2_dictionary_setup(app: &AppHandle, msg: &Value) -> Value 
 
     let res = async {
         let overlay_data = overlay_data_path(app);
-        let current_reader = crate::dictionary_host::reader_selection(&overlay_data).to_string();
+        let current_reader = crate::dictionary_host::reader_selection(app, &overlay_data);
         if action == "select" {
             let next_reader = data
                 .get("reader")

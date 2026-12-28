@@ -35,14 +35,23 @@ function aspectLabel({ width, height }: CaptureCrop): string {
   return `${width} × ${height}`;
 }
 
+function isFullFrame(crop: CaptureCrop) {
+  return crop.width >= crop.reference_width && crop.height >= crop.reference_height;
+}
+
 function geometryKey(crop: CaptureCrop) {
   return [crop.reference_width, crop.reference_height, crop.x, crop.y, crop.width, crop.height].join(",");
 }
 
 function dismissalKey(game: string) { return `gsm.dismissedCaptureCrop.${game}`; }
 
-function suggestionGeometry({ crop, previousCrop }: Suggestion) {
+function sampleGeometry({ crop, previousCrop }: Suggestion) {
   return previousCrop ? geometryKey(previousCrop) + ">" + geometryKey(crop) : geometryKey(crop);
+}
+
+function dismissalGeometry({ crop, previousCrop }: Suggestion) {
+  const target = isFullFrame(crop) ? "full" : geometryKey(crop);
+  return previousCrop ? geometryKey(previousCrop) + ">" + target : target;
 }
 
 export function CaptureCropBanner({ game }: { game?: string }) {
@@ -63,10 +72,12 @@ export function CaptureCropBanner({ game }: { game?: string }) {
       const next = await invokeIpc<Suggestion | null>("obs.native.cropSuggestion", { game }).catch(() => null);
       if (ticket !== revision.current) return;
       const key = next?.crop && (!game || game === next.game)
-        ? JSON.stringify([next.game, next.source, suggestionGeometry(next)]) : "";
-      let hidden = key === dismissed.current;
+        ? JSON.stringify([next.game, next.source, sampleGeometry(next)]) : "";
+      const dismissedKey = next?.crop && (!game || game === next.game)
+        ? JSON.stringify([next.game, next.source, dismissalGeometry(next)]) : "";
+      let hidden = dismissedKey !== "" && dismissedKey === dismissed.current;
       if (next?.crop) {
-        try { hidden ||= localStorage.getItem(dismissalKey(next.game)) === suggestionGeometry(next); }
+        try { hidden ||= localStorage.getItem(dismissalKey(next.game)) === dismissalGeometry(next); }
         catch { /* The in-memory dismissal also works with storage disabled. */ }
       }
       // A menu transition or fade must survive a second spaced sample before prompting.
@@ -101,7 +112,7 @@ export function CaptureCropBanner({ game }: { game?: string }) {
   }
 
   function dismiss(current: Suggestion) {
-    const geometry = suggestionGeometry(current);
+    const geometry = dismissalGeometry(current);
     dismissed.current = JSON.stringify([current.game, current.source, geometry]);
     try { localStorage.setItem(dismissalKey(current.game), geometry); } catch { /* Keep the session dismissal. */ }
     ++revision.current;

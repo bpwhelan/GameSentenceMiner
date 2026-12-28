@@ -1,13 +1,15 @@
 {
   "capturePicker": {
-    "search": "Buscar ventanas y dispositivos…",
+    "search": "Buscar ventanas, aplicaciones y dispositivos…",
     "recentOrder": "Ventanas activadas recientemente primero",
     "recent": "Activada recientemente",
     "loadingPreview": "Cargando vista previa…",
     "previewUnavailable": "Vista previa no disponible",
     "noMatches": "No hay ventanas ni dispositivos coincidentes.",
     "selected": "Selección: {title}",
-    "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista."
+    "snapshotHint": "Las vistas previas se actualizan al abrir este diálogo o actualizar la lista.",
+    "showPreviews": "Mostrar vistas previas",
+    "loadFailed": "No se pudieron mostrar las ventanas. Comprueba la conexión de captura y actualiza la lista."
   },
   "workspace": {
     "changeWindow": "Cambiar ventana",
@@ -18,8 +20,8 @@
     "savedGames": "Juegos guardados",
     "searchGames": "Buscar juegos",
     "noMatchingGames": "No hay juegos coincidentes.",
-    "noGames": "Aún no se han añadido juegos.",
-    "emptyGameHint": "Añade tu primer juego para configurar la captura y empezar a recopilar frases.",
+    "noGames": "Lee mientras juegas",
+    "emptyGameHint": "Inicia un juego y deja un diálogo en pantalla. Añade aquí su ventana y elige cómo capturar el texto.",
     "addingGame": "Configurando la captura…",
     "addGameError": "No se pudo configurar la captura. Comprueba que OBS esté conectado e inténtalo de nuevo.",
     "chooseGame": "Elige un juego",
@@ -39,7 +41,17 @@
     "overlayHint": "Busca palabras y recopila frases mientras juegas.",
     "connections": "Conexiones",
     "session": "Sesión",
-    "profileHelp": "Acerca de los perfiles"
+    "profileHelp": "Acerca de los perfiles",
+    "libraryError": "No se pudieron cargar los juegos",
+    "libraryRetry": "Comprueba la conexión de captura y actualiza la lista de juegos.",
+    "switchError": "No se pudo cambiar a {name}. Comprueba la captura e inténtalo de nuevo.",
+    "nativeGameError": "No se pudo configurar la captura. Comprueba que el juego esté abierto y que se permita capturar la pantalla. Actualiza la lista e inténtalo de nuevo.",
+    "capture": "Captura de texto",
+    "overlayOptions": "Opciones de la superposición",
+    "nameTaken": "Este nombre ya está en uso. Elige otro para el juego.",
+    "gameExists": "«{name}» ya está guardado. Ábrelo o escribe otro nombre.",
+    "openSaved": "Abrir juego guardado",
+    "captureSettings": "Abrir ajustes de captura"
   },
   "status": {
     "title": "Estado",
@@ -68,7 +80,7 @@
     "tooltipObsConnected": "OBS está conectado. Clic para abrir.",
     "tooltipObsDisconnected": "OBS está desconectado. Clic para abrir.",
     "tooltipAnkiConnected": "Anki está conectado.",
-    "tooltipAnkiDisconnected": "Anki está desconectado.",
+    "tooltipAnkiDisconnected": "Puedes leer sin Anki. Para guardar tarjetas, abre Anki con AnkiConnect instalado o revisa los ajustes de Anki.",
     "tooltipWsConnected": "{name} está conectado.",
     "timeSeconds": "hace {n} segundos",
     "timeMinutes": "hace {n} minutos",
@@ -78,7 +90,6 @@
   "activity": {
     "title": "Actividad",
     "historyButton": "Historial",
-    "emptyHint": "Haz clic para ver la actividad reciente",
     "dialogTitle": "Historial de actividad",
     "dialogSubtitle": "Estado en tiempo real y eventos recientes de OCR, extracción de texto y minado.",
     "clear": "Limpiar",
@@ -91,7 +102,7 @@
     "tracks": {
       "ocr": "OCR",
       "texthook": "Texthook",
-      "intake": "Texthooker",
+      "intake": "Entrada",
       "mining": "Minado"
     },
     "categories": {
@@ -194,8 +205,8 @@
     "gameExeAutoDetect": "Autodetectar",
     "gameExeDetecting": "Detectando…",
     "gameExeWindowsTooltip": "Detectado a partir de la captura de ventana de OBS. Para cambiarlo, edita la fuente de captura de ventana en OBS.",
-    "profileLabel": "Perfil:",
-    "profileTooltip": "Los perfiles permiten usar diferentes ajustes por juego.\n\nPor perfil: audio (formato, offsets, VAD), captura de pantalla (formato, temporización, calidad), tipo de nota y etiquetas de Anki, IA y traducción, procesamiento de texto, funciones, OCR del overlay.\n\nCompartido entre perfiles: ajustes de OBS, rutas de carpetas de salida, nombres de campos y URL de Anki, puertos websocket.\n\nNota: las áreas de OCR y la automatización de juegos son por escena de OBS, no por perfil.",
+    "profileLabel": "Perfil",
+    "profileTooltip": "Los perfiles agrupan los ajustes de audio, capturas y campos de Anki. Si hay un juego seleccionado, se le asignará el perfil que elijas. Los ajustes de conexión se comparten. Las zonas de OCR y las acciones automáticas se guardan por juego.",
     "profileNewOption": "➕ Nuevo perfil…",
     "profileNewPlaceholder": "Nombre del nuevo perfil",
     "profileCreate": "Crear",
@@ -207,7 +218,7 @@
     "remove": "Eliminar",
     "switchToGameCapture": "Cambiar a Game Capture",
     "switchToWindowCapture": "Cambiar a Window Capture",
-    "runCaptureWizard": "Ejecutar asistente de captura",
+    "runCaptureWizard": "Configurar captura de texto",
     "runCaptureWizardTooltip": "Abre la configuración de captura de texto para el juego seleccionado.",
     "switchProfile": "Cambiar perfil",
     "preview": "Vista previa",
@@ -218,28 +229,29 @@
     "captureTargetLabel": "Objetivo de captura:",
     "sectionMonitors": "Captura de monitor",
     "monitorCaptureTooltip": "Captura todo el monitor seleccionado con el audio del escritorio del dispositivo de salida predeterminado. Añade una fuente de audio independiente a esta escena. La configuración global del audio del escritorio y el cambio automático de escenas no se modifican.",
-    "setupCapture": "Configurar captura",
-    "setupCaptureTooltip": "Configurar captura añade la fuente Window Capture o Game Capture seleccionada para ventanas, o Video Capture Device para capturadoras y cámaras.\nUsa Game Capture para juegos en pantalla completa; usa Window Capture si Game Capture muestra una pantalla negra.\nEn Linux/Steam Deck, actualmente usa captura de ventana XComposite.\nLas capturas de tarjeta de captura se crean sin cambio automático por título de ventana.",
+    "setupCapture": "Añadir juego",
+    "setupCaptureTooltip": "Prueba primero la captura de ventana. Si juegas a pantalla completa o la vista previa sale en negro, prueba la captura de juego.",
     "waylandPipewireOption": "Captura de pantalla de Wayland (PipeWire)",
     "waylandPipewireTooltip": "GSM creará una fuente de Captura de pantalla (PipeWire) en OBS. OBS abrirá el selector de pantalla/ventana de Wayland; selecciona el juego allí y usa el campo de nombre de abajo para el nombre de la escena de GSM.",
     "captureModeLabel": "Tipo de captura:",
     "captureModeGame": "Game Capture",
     "captureModeWindow": "Window Capture",
-    "overrideSceneName": "Nombre de captura de juego personalizado (opcional):",
-    "captureCardToggle": "Buscar capturadoras/cámaras:",
+    "overrideSceneName": "Nombre del juego",
+    "captureCardToggle": "Incluir capturadoras y cámaras",
     "captureCardTooltip": "Cuando está activado, busca capturadoras y cámaras conectadas además de ventanas de aplicación.",
     "loading": "Cargando...",
-    "noCaptureTargets": "No se encontraron objetivos de captura",
+    "noCaptureTargets": "No se encontraron ventanas. Inicia el juego y actualiza la lista.",
     "sectionWindows": "Ventanas / Juegos",
     "sectionCaptureCards": "Capturadoras / Cámaras",
     "notSupportedOS": "Necesitas configurar la captura de juego en OBS en este SO.",
     "notSupportedTooltip": "No soportado en este SO"
   },
   "rename": {
-    "title": "Renombrar captura de juego",
+    "title": "Cambiar nombre del juego",
     "description": "Solo se cambiará el nombre de la captura de juego. Las fuentes permanecerán igual.",
     "cancel": "Cancelar",
-    "confirm": "Renombrar"
+    "confirm": "Renombrar",
+    "failed": "No se pudo cambiar el nombre del juego. Comprueba el nombre e inténtalo de nuevo."
   },
   "overlay": {
     "title": "Superposición",
@@ -249,14 +261,16 @@
     "toggleError": "No se pudo cambiar la superposición. Inténtalo de nuevo.",
     "statusRunning": "En ejecución",
     "statusStopped": "No ejecutándose",
-    "guide": "Guía de configuración",
+    "guide": "Ayuda de la superposición",
     "startupSettings": "Inicio de la superposición",
-    "runOnStartup": "Ejecutar al inicio",
-    "runOnStartupTooltip": "Iniciar la superposición de GSM automáticamente cuando se inicia GSM.",
-    "runWithActiveGame": "Abrir y cerrar con el juego activo",
-    "runWithActiveGameTooltip": "Abre la superposición al detectar un juego y la cierra al terminar la sesión. Esta opción desactiva el inicio con GSM.",
+    "runOnStartup": "Al iniciar GSM",
+    "runWithActiveGame": "Con cada juego",
     "recommended": "Recomendado",
-    "settingsError": "No se pudieron cargar o guardar las opciones de la superposición. Vuelve a abrir esta pestaña e inténtalo de nuevo."
+    "settingsError": "No se pudieron cargar o guardar las opciones de la superposición. Vuelve a abrir esta pestaña e inténtalo de nuevo.",
+    "startMode": "Abrir la superposición",
+    "manual": "A mano o según el juego",
+    "startModeHint": "Con cada juego, GSM abre la superposición al detectar el juego y la cierra cuando terminas. Al iniciar GSM, se mantiene abierta. El modo manual respeta la automatización de cada juego.",
+    "openSettingsError": "No se pudieron abrir los ajustes de la superposición. Inténtalo de nuevo."
   },
   "actions": {
     "title": "Utilidades",
@@ -274,7 +288,6 @@
     "overlayWiki": "Guía de configuración de superposición"
   },
   "ankiBeacon": {
-    "statusMissing": "AnkiBeacon ⚠️",
     "tooltipConnected": "AnkiBeacon está en ejecución. GSM escuchará nuevas tarjetas en vez de sondear en segundo plano.",
     "tooltipMissing": "Anki está conectado. Haz clic para instalar AnkiBeacon y aligerar la detección de nuevas tarjetas.",
     "title": "Instalar AnkiBeacon",

@@ -328,7 +328,7 @@ pub fn desktop_settings_snapshot(preferences: &Preferences, gsm_config_path: &Pa
         .get("visibleTabs")
         .and_then(Value::as_array)
         .cloned()
-        .unwrap_or_else(|| vec![json!("speech"), json!("launcher"), json!("stats"), json!("console")]);
+        .unwrap_or_else(|| vec![json!("stats")]);
 
     let retention = doc
         .get("databaseBackupRetentionCount")
@@ -505,12 +505,12 @@ mod tests {
     }
 
     #[test]
-    fn desktop_settings_snapshot_uses_electron_defaults_when_empty() {
+    fn desktop_settings_snapshot_uses_desktop_defaults_when_empty() {
         let dir = tempdir().unwrap();
         let prefs = Preferences::new(dir.path());
         let config_path = dir.path().join("config.json");
         let snap = desktop_settings_snapshot(&prefs, &config_path).unwrap();
-        assert_eq!(snap["visibleTabs"], json!(["speech", "launcher", "stats", "console"]));
+        assert_eq!(snap["visibleTabs"], json!(["stats"]));
         assert_eq!(snap["singlePort"], json!(7275));
         assert_eq!(snap["locale"], json!("en"));
         assert_eq!(snap["theme"], json!("gsm-dark"));

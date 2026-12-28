@@ -147,9 +147,13 @@
     el('vn-guide-save').textContent = saves.length
       ? _t('vnGuideSettings.saveBeforeChoosing', { saves: saves.join(' · ') }, 'Save before choosing: {saves}')
       : '';
+    const canGoPreviousRoute = startIndex === 0 && state.recoveredFrom == null && Boolean(state.previousRoute);
     const active = state.enabled && state.total > 0 && !state.loading;
     for (const name of ['back', 'next', 'toggle', 'jump']) el(`vn-guide-${name}`).disabled = !active;
-    el('vn-guide-back').disabled = !active || (startIndex === 0 && state.recoveredFrom == null);
+    el('vn-guide-back').disabled = !active || (startIndex === 0 && state.recoveredFrom == null && !state.previousRoute);
+    el('vn-guide-back').textContent = canGoPreviousRoute
+      ? _t('vnGuideSettings.buttons.backToRoute', { route: state.previousRoute.title }, 'Back to {route}')
+      : _t('vnGuideSettings.buttons.backUndo', null, 'Back / Undo');
     el('vn-guide-next').disabled = !active || (state.complete && !state.nextRoute);
     el('vn-guide-next').textContent = state.complete && state.nextRoute
       ? _t('vnGuideSettings.buttons.continueToRoute', { route: state.nextRoute.title }, 'Continue to {route}')

@@ -136,13 +136,11 @@ export function I18nProvider({
  * ```
  */
 export function useTranslation(): TranslateFn {
-  const ctx = useContext(I18nContext);
-  if (!ctx) {
-    // Fallback for usage outside provider (e.g. tests without provider)
-    return (key, vars) => interpolate(resolveMessage("en", key), vars);
-  }
-  return ctx.t;
+  return useContext(I18nContext)?.t ?? fallbackTranslation;
 }
+
+// Keep a stable identity for effects in standalone surfaces without a provider.
+const fallbackTranslation: TranslateFn = (key, vars) => interpolate(resolveMessage("en", key), vars);
 
 /**
  * Scoped translator hook for a single namespace with strict key type-checking.

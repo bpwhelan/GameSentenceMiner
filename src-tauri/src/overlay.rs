@@ -31,7 +31,7 @@ struct Inner {
     worker: Option<std::thread::JoinHandle<()>>,
     generation: u64,
     label: String,
-    config: Value,
+    config: Arc<Value>,
     thread_policy: ThreadPolicy,
     preprocess_images: bool,
     pending: Option<Value>,
@@ -42,20 +42,23 @@ struct Inner {
     paused: bool,
     closed: bool,
 }
-fn apply_monitor_settings(config: &mut Value, monitor_settings: Option<&Value>) {
+fn apply_monitor_settings(config: &mut Arc<Value>, monitor_settings: Option<&Value>) {
     let Some(patch) = monitor_settings.and_then(Value::as_object) else {
         return;
     };
-    let Some(settings) = config.get_mut("settings").and_then(Value::as_object_mut) else {
+    if !config["settings"].is_object() {
         return;
-    };
+    }
     for key in [
         "monitor_to_capture",
         "monitor_to_capture_id",
         "monitor_to_capture_bounds",
     ] {
-        if let Some(value) = patch.get(key) {
-            settings.insert(key.to_owned(), value.clone());
+        if let Some(value) = patch
+            .get(key)
+            .filter(|v| config["settings"].get(key) != Some(*v))
+        {
+            Arc::make_mut(config)["settings"][key] = value.clone();
         }
     }
 }
@@ -94,7 +97,7 @@ impl Overlay {
         app: &tauri::AppHandle,
         scene: &str,
     ) -> Result<(RgbaImage, Projection), String> {
-        let mut config = self.0.0.lock().unwrap().config.clone();
+        let mut config = self.0 .0.lock().unwrap().config.as_ref().clone();
         // Settings can be opened before the overlay worker starts.
         if config["scene"] != scene || !available(&config) {
             config = crate::text_intake::overlay_control::CaptureConfig::default()
@@ -150,9 +153,9 @@ impl Overlay {
             state.label = label.into();
         }
         if let Some(config) = message.get("config") {
-            if state.config != *config {
+            if state.config.as_ref() != config {
                 state.generation += 1;
-                state.config = config.clone();
+                state.config = Arc::new(config.clone());
                 if available(config) && state.pending.is_none() {
                     state.pending = Some(json!({"action":"scan","retries":0}));
                     state.requested_at = Some(Instant::now());
@@ -186,7 +189,7 @@ impl Overlay {
                 state.reproject = false;
                 state.moving = false;
                 state.paused = false;
-                state.config = Value::Null;
+                state.config = Arc::default();
             }
             "configure" => {}
             _ => return Err("Unknown overlay action".into()),
@@ -221,6 +224,30 @@ fn number(config: &Value, key: &str, default: f64) -> f64 {
 }
 fn available(config: &Value) -> bool {
     config["available"].as_bool().unwrap_or(false)
+}
+
+fn idle_wait(
+    state: &Inner,
+    now: Instant,
+    periodic: Instant,
+    presence: Option<Instant>,
+) -> Option<Duration> {
+    // All controls wake this worker. With no attached window there is no
+    // capture, model or window lifetime left to check.
+    if state.label.is_empty() {
+        return None;
+    }
+    // Keep a low-frequency fallback for unexpectedly destroyed windows.
+    let mut wait = Duration::from_secs(1);
+    if !state.moving && !state.paused && available(&state.config) {
+        if flag(&state.config, "periodic", false) {
+            wait = wait.min(periodic.saturating_duration_since(now));
+        }
+        if let Some(deadline) = presence {
+            wait = wait.min(deadline.saturating_duration_since(now));
+        }
+    }
+    Some(wait)
 }
 /// The session can switch while a scan or a socket frame is in flight. Empty
 /// frames still reach the desktop so it can clear a previous local layout.
@@ -269,7 +296,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
     let mut watch: Option<Watch> = None;
     let mut cached: Option<CachedResult> = None;
     let mut focus = Focus::default();
-    let mut focus_context = Value::Null;
+    let mut focus_context = Arc::new(Value::Null);
     let mut last_projection = None;
     let mut learned_delay = LearnedDelay::default();
     let mut hook_context = Value::Null;
@@ -295,7 +322,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             state.label.clear();
             state.pending = None;
             state.background = None;
-            state.config = Value::Null;
+            state.config = Arc::default();
         }
         if state.generation != observed_generation {
             observed_generation = state.generation;
@@ -311,7 +338,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                 last_text.clear();
             }
         }
-        if focus_context != state.config {
+        if !Arc::ptr_eq(&focus_context, &state.config) {
             if focus_context["target_id"] != state.config["target_id"]
                 || focus_context["scene"] != state.config["scene"]
                 || focus_context["profile"] != state.config["profile"]
@@ -334,6 +361,7 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
         {
             capture_state.clear();
             OBS_CAPTURE.with(|capture| capture.borrow_mut().clear());
+            gsm_capture::release_ocr_resize_buffers();
         }
         if !state.moving
             && std::mem::take(&mut state.reproject)
@@ -442,10 +470,15 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
                     || !flag(&state.config, "periodic", false)
                     || Instant::now() < deadline))
         {
-            drop(
-                wake.wait_timeout(state, Duration::from_millis(100))
-                    .unwrap(),
-            );
+            match idle_wait(
+                &state,
+                Instant::now(),
+                deadline,
+                watch.as_ref().map(|w| w.deadline),
+            ) {
+                Some(wait) => drop(wake.wait_timeout(state, wait).unwrap()),
+                None => drop(wake.wait(state).unwrap()),
+            }
             continue;
         }
         let request = state
@@ -1338,10 +1371,13 @@ impl CaptureMode {
     }
 
     // Convert directly from the shared WGC/OBS buffer, before resize and masks.
-    fn shared_pixels(self, image: Arc<RgbaImage>) -> DynamicImage {
-        match self.preprocess().capture_gray(&image) {
-            Some(gray) => gray.into(),
-            None => Arc::unwrap_or_clone(image).into(),
+    fn shared_pixels(self, image: Arc<DynamicImage>) -> Arc<DynamicImage> {
+        match image
+            .as_rgba8()
+            .and_then(|rgba| self.preprocess().capture_gray(rgba))
+        {
+            Some(gray) => Arc::new(gray.into()),
+            None => image,
         }
     }
 }
@@ -1375,10 +1411,10 @@ fn capture(
             if let Some(gray) = mode.preprocess().gray_mode() {
                 let monitor = gsm_capture::monitor_projection(config)?;
                 let (image, bounds) = match config["target_id"].as_u64() {
-                    Some(id) => state.window_gray(id, gray)?,
-                    None => (state.monitor_gray(monitor, gray)?, monitor),
+                    Some(id) => state.window_gray_shared(id, gray)?,
+                    None => (state.monitor_gray_shared(monitor, gray)?, monitor),
                 };
-                return Ok((image.into(), monitor, bounds));
+                return Ok((image, monitor, bounds));
             }
             let (image, monitor, bounds) = gsm_capture::capture_shared(config, background, state)?;
             Ok((mode.shared_pixels(image), monitor, bounds))
@@ -1398,7 +1434,7 @@ fn capture(
     )
 }
 
-type SourceFrame = (DynamicImage, [f64; 4], [f64; 4]);
+type SourceFrame = (Arc<DynamicImage>, [f64; 4], [f64; 4]);
 
 fn capture_frame(
     config: &Value,
@@ -1432,7 +1468,11 @@ fn capture_frame(
     let frame = started_at.elapsed();
     timer.mark("frame");
     let resize_started = Instant::now();
-    let mut image = gsm_capture::scale_for_ocr(image, scale);
+    let mut image = if scale >= 1. {
+        Arc::unwrap_or_clone(image)
+    } else {
+        gsm_capture::scale_ocr_input(std::borrow::Cow::Borrowed(&image), scale).into_owned()
+    };
     let resize = resize_started.elapsed();
     let projection = Projection {
         monitor: bounds,
@@ -1520,7 +1560,7 @@ mod tests {
     fn overlay_scale_applies_to_both_backends_and_preserves_desktop_geometry() {
         let monitor = [-1920., 0., 1920., 1080.];
         let bounds = [-1800., 200., 80., 40.];
-        let frame = || (DynamicImage::new_rgba8(80, 40), monitor, bounds);
+        let frame = || (Arc::new(DynamicImage::new_rgba8(80, 40)), monitor, bounds);
         for (backend, native_available, background, expected, expected_backend) in [
             ("window", true, false, (40, 20), "native"),
             ("obs", true, false, (40, 20), "OBS"),
@@ -1548,16 +1588,16 @@ mod tests {
 
     #[test]
     fn overlay_converts_before_scaling_and_preserves_gray_through_masks_and_focus() {
-        let source = Arc::new(RgbaImage::from_fn(80, 40, |x, y| {
+        let source = Arc::new(DynamicImage::from(RgbaImage::from_fn(80, 40, |x, y| {
             image::Rgba([(x * 13) as u8, (y * 17) as u8, (x * y) as u8, 255])
-        }));
+        })));
         let rect = [0., 0., 80., 40.];
         let config = json!({"settings":{"base_scale":0.5}, "obs":{}, "source_name":"game",
             "areas":{"rectangles":[{"coordinates":[0.,0.,0.25,1.],"is_excluded":true}]}});
         for engine in ["screenai", "oneocr", "meikiocr", "vitaocr", "glens"] {
             let preprocess = Preprocess::for_engine(engine, true);
             let mode = CaptureMode::Scan(preprocess);
-            let raw = preprocess.gray_mode().unwrap().convert(source.as_raw());
+            let raw = preprocess.gray_mode().unwrap().convert(source.as_bytes());
             let gray = image::GrayImage::from_raw(80, 40, raw).unwrap();
             let mut expected = gsm_capture::scale_for_ocr(gray.clone().into(), 0.5);
             for row in expected.as_mut_luma8().unwrap().as_mut().chunks_exact_mut(40) {
@@ -1567,7 +1607,11 @@ mod tests {
                 let (frame, projection, _) = capture_frame(
                     &config,
                     mode,
-                    || native.then(|| (gray.clone().into(), rect, rect)).ok_or("no source".into()),
+                    || {
+                        native
+                            .then(|| (Arc::new(gray.clone().into()), rect, rect))
+                            .ok_or("no source".into())
+                    },
                     |_| Ok((mode.shared_pixels(source.clone()), rect, rect)),
                 ).unwrap();
                 assert_eq!(frame, expected, "{engine}, native {native}");
@@ -1590,7 +1634,7 @@ mod tests {
             CaptureMode::Scan(Preprocess::for_engine("bing", true)),
         ] {
             assert!(mode.preprocess().gray_mode().is_none());
-            assert_eq!(mode.shared_pixels(source.clone()).as_rgba8(), Some(source.as_ref()));
+            assert!(Arc::ptr_eq(&mode.shared_pixels(source.clone()), &source));
         }
     }
 
@@ -2254,6 +2298,54 @@ mod tests {
         assert_eq!(state.thread_policy, policy);
         assert!(state.preprocess_images);
     }
+    #[test]
+    fn idle_worker_sleeps_until_control_or_the_next_active_deadline() {
+        let mut state = Inner::default();
+        let now = Instant::now();
+        let periodic = now + Duration::from_millis(650);
+        let presence = now + Duration::from_millis(35);
+        assert_eq!(idle_wait(&state, now, periodic, None), None);
+        state.label = "overlay".into();
+        state.config = Arc::new(json!({"available":true,"settings":{"periodic":true}}));
+        assert_eq!(
+            idle_wait(&state, now, periodic, None),
+            Some(Duration::from_millis(650))
+        );
+        assert_eq!(
+            idle_wait(&state, now, periodic, Some(presence)),
+            Some(Duration::from_millis(35))
+        );
+        state.moving = true;
+        assert_eq!(
+            idle_wait(&state, now, now, Some(now)),
+            Some(Duration::from_secs(1))
+        );
+        state.moving = false;
+        state.paused = true;
+        assert_eq!(
+            idle_wait(&state, now, now, Some(now)),
+            Some(Duration::from_secs(1))
+        );
+        state.paused = false;
+        Arc::make_mut(&mut state.config)["settings"]["periodic"] = json!(false);
+        assert_eq!(
+            idle_wait(&state, now, now, None),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(idle_wait(&state, now, now, Some(now)), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn monitor_changes_only_copy_settings_for_actual_edits() {
+        let mut config = Arc::new(json!({"settings":{"monitor_to_capture":0}}));
+        let in_flight = config.clone();
+        apply_monitor_settings(&mut config, Some(&json!({"monitor_to_capture":0})));
+        assert!(Arc::ptr_eq(&config, &in_flight));
+        apply_monitor_settings(&mut config, Some(&json!({"monitor_to_capture":1})));
+        assert_eq!(in_flight["settings"]["monitor_to_capture"], 0);
+        assert_eq!(config["settings"]["monitor_to_capture"], 1);
+    }
+
     #[test]
     fn moving_freezes_reproject_until_settle_and_applies_monitor_settings() {
         let actor = actor();

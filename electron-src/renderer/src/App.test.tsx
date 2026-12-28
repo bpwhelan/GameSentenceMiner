@@ -50,7 +50,8 @@ vi.mock('./components/tabs/GameAutomationTab', () => ({
 }));
 
 vi.mock('./components/tabs/SettingsTab', () => ({
-    SettingsTab: ({ active }: { active: boolean }) => (active ? <div>Settings Tab</div> : null),
+    SettingsTab: ({ active, requestedView }: { active: boolean; requestedView?: { view: string } }) =>
+        active ? <div data-request={requestedView?.view}>Settings Tab</div> : null,
 }));
 
 vi.mock('./components/tabs/OCRTab', () => ({
@@ -168,6 +169,9 @@ function createChangelogSnapshot(
 }
 
 describe('App install-session integration', () => {
+    const openLogs = async () => {
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="console"]')!.click());
+    };
     let container: HTMLDivElement;
     let root: Root;
 
@@ -315,6 +319,61 @@ describe('App install-session integration', () => {
         expect(invokeMock).toHaveBeenCalledWith('logs.openFolder');
     });
 
+    it('filters incoming logs without the clipboard or a persistent change to the detail preference', async () => {
+        const { default: App } = await import('./App.js');
+        const original = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation(async (channel: string) => {
+            if (channel === 'install-session.getActive') return null;
+            if (channel === 'logs.openFolder') return { success: false };
+            return original(channel);
+        });
+        await act(async () => root.render(<App />));
+        await openLogs();
+        expect(container.querySelector('.console-empty')?.textContent).toContain('No recent activity');
+        await act(async () => container.querySelector<HTMLButtonElement>('.console-action-button')!.click());
+        expect(container.querySelector('.console-feedback')?.textContent).toContain('open the log folder');
+        container.querySelector('.console-container')!.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }));
+        expect(window.clipboard.readText).not.toHaveBeenCalled();
+        expect(terminalCreateMock).not.toHaveBeenCalled();
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-filter="issues"]')!.click());
+        expect(container.querySelector('.console-empty')?.textContent).toContain('No warnings or errors');
+        const emit = (message: string, level: string) => {
+            for (const listener of listeners.get('terminal-output') ?? []) listener({}, { message, level, channel: 'background' });
+        };
+        await act(async () => {
+            emit('noise', 'DEBUG');
+            emit('Capture unavailable', 'WARNING');
+        });
+        expect(container.querySelector('.console-empty')).toBeNull();
+        const field = container.querySelector<HTMLInputElement>('.console-search')!;
+        await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+        expect(document.activeElement).toBe(field);
+        vi.useFakeTimers();
+        try {
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'anki');
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => vi.advanceTimersByTimeAsync(150));
+            expect(container.querySelector('.console-empty')?.textContent).toContain('No messages match');
+            await act(async () => {
+                emit('Anki connection lost', 'ERROR');
+                emit('Unrelated issue', 'WARNING');
+                await vi.advanceTimersByTimeAsync(25);
+            });
+            const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
+            expect(output()).toContain('Anki connection lost');
+            expect(output()).not.toMatch(/Unrelated|noise|unavailable/);
+            await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+            expect(field.value).toBe('');
+            expect(output()).toContain('Unrelated issue');
+            expect(output()).toContain('Capture unavailable');
+            expect(output()).not.toContain('noise');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('defers terminal parsing until the Logs tab and window are visible', async () => {
         const { default: App } = await import('./App.js');
         await act(async () => { root.render(<App />); });
@@ -323,11 +382,7 @@ describe('App install-session integration', () => {
         };
         await act(async () => { emitOutput('Dialogue while another tab is open'); });
         expect(terminalWriteMock).not.toHaveBeenCalled();
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(
-            (button) => button.textContent === 'Logs'
-        );
-        expect(logsButton).toBeDefined();
-        await act(async () => { logsButton!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
         expect(terminalWriteMock.mock.calls.map(([data]) => data).join('')).toContain('Dialogue while another tab is open');
         terminalWriteMock.mockClear();
         try {
@@ -378,8 +433,7 @@ describe('App install-session integration', () => {
             }
         });
         expect(terminalWriteMock).not.toHaveBeenCalled();
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
-        await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
         expect(terminalCreateMock).toHaveBeenCalledWith(expect.objectContaining({ scrollback: 1000 }));
         const data = terminalWriteMock.mock.calls.map(([value]) => value).join('');
         expect(data.match(/History \d+/g)).toHaveLength(1000);
@@ -439,8 +493,7 @@ describe('App install-session integration', () => {
             }
         });
 
-        const logsButton = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Logs')!;
-        await act(async () => { logsButton.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+        await openLogs();
 
         const output = () => terminalWriteMock.mock.calls.map(([data]) => data).join('');
         const written = output();
@@ -454,8 +507,12 @@ describe('App install-session integration', () => {
         expect(written).toContain(scan);
         expect(written).not.toMatch(/mida_vocr|queue:|areas active/);
 
-        const toggle = container.querySelector<HTMLButtonElement>('.console-mode-toggle')!;
-        await act(async () => { toggle.click(); });
+        const choose = (mode: string) => act(async () => container.querySelector<HTMLButtonElement>(`[data-filter="${mode}"]`)!.click());
+        await choose('issues');
+        expect(output()).toContain('Connection lost');
+        expect(output()).not.toContain('Card updated');
+        expect(invokeMock).not.toHaveBeenCalledWith('settings.saveSettings', expect.objectContaining({ consoleMode: 'issues' }));
+        await choose('advanced');
         const advanced = output();
         expect(advanced.match(/Desktop started/g)).toHaveLength(1);
         expect(advanced).toContain('\x1b[38;5;208m[rust:startup]\x1b[0m');
@@ -468,8 +525,9 @@ describe('App install-session integration', () => {
         expect(advanced).toContain(detail);
         expect(advanced).not.toContain(scan);
 
-        await act(async () => { toggle.click(); });
+        await choose('simple');
         expect(output()).toBe(written);
+        expect(invokeMock).toHaveBeenCalledWith('settings.saveSettings', { consoleMode: 'simple' });
     });
 
     it('loads stats from the configured port and releases the page on leaving the tab', async () => {
@@ -523,7 +581,7 @@ describe('App install-session integration', () => {
         expect(container.querySelector('iframe[title="Stats"]')?.getAttribute('src')).toBe(
             'http://localhost:6123/overview'
         );
-        const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Home')!;
+        const home = Array.from(container.querySelectorAll('.tab-button')).find(button => button.textContent === 'Reader')!;
         await act(async () => (home as HTMLButtonElement).click());
         expect(container.querySelector('iframe[title="Stats"]')).toBeNull();
     });
@@ -704,39 +762,131 @@ describe('App install-session integration', () => {
 
         expect(container.textContent).toContain('Home Tab');
         expect(container.textContent).not.toContain('Texthook / Agent');
+        expect(container.querySelector('[data-page="speech"]')).toBeNull();
+        expect(container.querySelector('[data-page="textprocessing"]')).not.toBeNull();
+        await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'speech')));
+        expect(container.textContent).toContain('Home Tab');
     });
 
-    it('shows Speech Recognition by default on Windows', async () => {
-        invokeMock.mockImplementation(async (channel: string) => {
-            if (channel === 'install-session.getActive') {
-                return null;
-            }
-            if (channel === 'changelog.getPendingDesktopUpdate') {
-                return null;
-            }
-            if (channel === 'settings.getSettings') {
-                return { hasCompletedSetup: true };
-            }
-            if (channel === 'state.set') {
-                return null;
-            }
-            return {};
-        });
-
+    it('opens Find from the keyboard and the navigation button without intercepting edits or dialogs', async () => {
         const { default: App } = await import('./App.js');
-
-        await act(async () => {
-            root.render(<App />);
-            await Promise.resolve();
-            await Promise.resolve();
-        });
-
-        expect(
-            Array.from(container.querySelectorAll('.tab-button')).map((button) => button.textContent)
-        ).toContain('Speech Recognition');
+        await act(async () => root.render(<App />));
+        await import('./components/DesktopFind');
+        const invokeFind = async (target: EventTarget, composing = false) => {
+            const event = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true, isComposing: composing });
+            await act(async () => { target.dispatchEvent(event); });
+            return event.defaultPrevented;
+        };
+        const input = document.body.appendChild(document.createElement('input'));
+        const dialog = document.body.appendChild(document.createElement('dialog'));
+        try {
+            expect(await invokeFind(input)).toBe(false);
+            expect(await invokeFind(window, true)).toBe(false);
+            dialog.showModal();
+            expect(await invokeFind(window)).toBe(false);
+            dialog.close();
+            expect(await invokeFind(window)).toBe(true);
+            const find = container.querySelector<HTMLInputElement>('#settings-hub-search');
+            expect(find).toBeTruthy();
+            expect(document.activeElement).toBe(find);
+            expect(container.textContent).toContain('Home Tab');
+            expect(container.textContent).not.toContain('Settings Tab');
+            await act(async () => { find!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+            expect(container.querySelector('#settings-hub-search')).toBeNull();
+            expect(container.textContent).toContain('Home Tab');
+            await act(async () => container.querySelector<HTMLButtonElement>('.desktop-find')!.click());
+            const search = container.querySelector<HTMLInputElement>('#settings-hub-search')!;
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'theme');
+                search.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+            expect(container.querySelector('[data-request="general"]')).toBeTruthy();
+            expect(container.querySelector('#settings-hub-search')).toBeNull();
+            await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true })); });
+            expect(container.querySelector('#settings-hub-search')).toBeTruthy();
+        } finally {
+            input.remove();
+            dialog.remove();
+        }
     });
 
-    it('updates visible tabs from settings events without polling the full settings document', async () => {
+    it('finds sentence exclusions directly and returns to rules through the sidebar', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await import('./components/DesktopFind');
+        await import('./components/tabs/TextProcessingTab');
+        await act(async () => container.querySelector<HTMLButtonElement>('.desktop-find')!.click());
+        const search = container.querySelector<HTMLInputElement>('#settings-hub-search')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'excluded sentences');
+            search.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => { search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+        expect(container.querySelector('#filters-nav-excluded')?.getAttribute('aria-selected')).toBe('true');
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="textprocessing"]')!.click());
+        expect(container.querySelector('#filters-nav-rules')?.getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('puts every supported workspace directly in the sidebar and lets arrow keys move focus without switching', async () => {
+        Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
+        vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });
+        const native = vi.fn().mockResolvedValue("null");
+        vi.stubGlobal('__GSM_INVOKE__', native);
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        const page = (id: string) => container.querySelector<HTMLButtonElement>(`[data-page="${id}"]`)!;
+        expect([...container.querySelectorAll('.desktop-nav [data-page]')].map(b => b.getAttribute('data-page')))
+            .toEqual(['obs', 'stats', 'launcher', 'ocr', 'texthook', 'speech', 'external-sources', 'textprocessing',
+                'dictionary', 'mining', 'overlay', 'console', 'settings']);
+        expect(page('external-sources').closest('.desktop-nav-group')?.querySelector('h2')?.textContent).toBe('Capture');
+        const press = async (key: string) => act(async () => {
+            document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        });
+        page('texthook').focus();
+        await press('ArrowDown');
+        expect(document.activeElement).toBe(page('speech'));
+        expect(page('obs').getAttribute('aria-current')).toBe('page');
+        await act(async () => page('speech').click());
+        expect(container.textContent).toContain('Speech Recognition Tab');
+        expect(page('speech').getAttribute('aria-current')).toBe('page');
+        await press('End');
+        expect(document.activeElement).toBe(page('settings'));
+        for (const id of ['external-sources', 'dictionary', 'mining', 'settings']) {
+            await act(async () => page(id).click());
+            expect(container.querySelector(`[data-request="${id}"]`)).not.toBeNull();
+        }
+        await act(async () => page('overlay').click());
+        expect(native).toHaveBeenCalledWith('overlay_lifecycle', { request: { action: 'openSettings' } });
+    });
+
+    it('opens the desktop settings requested from outside the hub after a visit to the dictionary', async () => {
+        Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
+        vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });
+        vi.stubGlobal('__GSM_INVOKE__', vi.fn().mockResolvedValue("null"));
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="dictionary"]')!.click());
+        expect(container.querySelector('[data-request="dictionary"]')).toBeTruthy();
+        for (const [request, view] of [['settings', 'settings'], ['obs-settings', 'obs'], ['python', 'python']]) {
+            await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, request)));
+            expect(container.querySelector(`[data-request="${view}"]`)).toBeTruthy();
+        }
+    });
+
+    it('honors native navigation without changing the saved shortcuts', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await act(async () => listeners.get('app.navigateToTab')?.forEach(fn => fn({}, 'launcher')));
+        expect(container.textContent).toContain('Game Automation Tab');
+        await act(async () => container.querySelector<HTMLButtonElement>('.tab-button')!.click());
+        expect(container.textContent).toContain('Home Tab');
+        expect(container.querySelector('[data-page="launcher"]')).toBeTruthy();
+        expect(container.textContent).not.toContain('Game Automation Tab');
+        expect(invokeMock.mock.calls.some(([channel]) => channel === 'settings.saveSettings')).toBe(false);
+    });
+
+    it('ignores retired tab visibility events without polling the full settings document', async () => {
         vi.useFakeTimers();
         try {
             const { default: App } = await import('./App.js');
@@ -748,11 +898,11 @@ describe('App install-session integration', () => {
             await act(async () => {
                 for (const callback of listeners.get('settings.visibleTabsChanged') ?? []) callback({}, []);
             });
-            expect(Array.from(container.querySelectorAll('.tab-button')).map(button => button.textContent)).not.toContain('Speech Recognition');
+            expect(container.querySelector('[data-page="speech"]')).not.toBeNull();
         } finally { vi.useRealTimers(); }
     });
 
-    it('opens Speech Recognition when selected in visible tabs', async () => {
+    it('opens speech alongside other links when the old settings only pinned speech', async () => {
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
                 return null;
@@ -778,9 +928,10 @@ describe('App install-session integration', () => {
         });
 
         const speechButton = Array.from(container.querySelectorAll('button')).find(
-            (button) => button.textContent === 'Speech Recognition'
+            (button) => button.textContent === 'Speech to text'
         );
         expect(speechButton).toBeDefined();
+        expect(container.querySelector('[data-page="stats"]')).toBeTruthy();
 
         await act(async () => {
             speechButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -804,7 +955,7 @@ describe('App install-session integration', () => {
         expect(container.querySelector('.install-session-overlay')).toBeNull();
     });
 
-    it('keeps startup downloads beside the guide and highlights the capture tabs in the workspace', async () => {
+    it('keeps first-run languages and startup downloads nonmodal, with direct navigation', async () => {
         const fallback = invokeMock.getMockImplementation()!;
         invokeMock.mockImplementation(async (channel, ...args) => {
             if (channel === 'install-session.getActive') return createSnapshot('running');
@@ -816,15 +967,13 @@ describe('App install-session integration', () => {
         const { default: App } = await import('./App.js');
         await act(async () => root.render(<App />));
         expect(container.querySelector('.install-session-overlay')).toBeNull();
-        expect(container.querySelector('.setup-card .setup-downloads')).toBeTruthy();
-        expect(container.querySelector('.setup-card')?.textContent).not.toMatch(/python/i);
-        for (let i = 0; i < 3; i++) {
-            await act(async () => Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Skip this step')!.click());
-        }
-        expect(container.querySelector('.setup-guide')).toBeTruthy();
-        expect(Array.from(container.querySelectorAll('.tab-button[data-setup-target]')).map(b => b.textContent)).toEqual(['OCR', 'Texthook / Agent']);
-        await act(async () => container.querySelector<HTMLButtonElement>('.tab-button[data-setup-target]')!.click());
+        expect(container.querySelector('.app-banners .setup-downloads')).toBeTruthy();
+        expect(container.querySelector('.quick-setup:not([hidden]) #setup-language')).toBeTruthy();
+        expect(container.querySelector('dialog.setup-overlay')).toBeNull();
+        expect(container.querySelector('.quick-setup')?.textContent).not.toMatch(/python/i);
+        await act(async () => container.querySelector<HTMLButtonElement>('[data-page="ocr"]')!.click());
         expect(container.textContent).toContain('OCR Tab');
+        expect(container.querySelector('.quick-setup[hidden]')).toBeTruthy();
         expect(container.querySelector('.setup-downloads')).toBeTruthy();
     });
 

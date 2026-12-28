@@ -11,6 +11,9 @@ import {
     orderFields,
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
+import { miningFieldMatcher } from './miningFieldSearch';
+import { ExternalSourceFields } from './ExternalSourceFields';
+import type { Source } from './WebSocketSources';
 import { NativeCaptureFields } from './NativeCaptureFields';
 import {
     AI_PROVIDER_GUIDES,
@@ -44,7 +47,7 @@ import {
     ScenePickerField,
     SecretInput,
 } from './MiningControls';
-import '../Workspace.css';
+import { WorkspaceNavigation } from '../Workspace';
 import './MiningSettings.css';
 
 type Profile = { name: string; parent: string | null; scenes: string[] };
@@ -57,7 +60,6 @@ type Field = {
     pinned: boolean;
     global?: boolean;
 };
-type Source = { name: string; uri: string; enabled: boolean };
 type Snapshot = {
     target: string | null;
     active: string;
@@ -121,7 +123,6 @@ function FieldInput({
     name,
     disabled,
     change,
-    sourceDefaults,
     hint,
     choices,
     languageNames,
@@ -135,7 +136,6 @@ function FieldInput({
     name: string;
     disabled: boolean;
     change: (v: unknown, invalid?: boolean) => void;
-    sourceDefaults?: Source[];
     hint?: string;
     choices?: string[];
     languageNames: Intl.DisplayNames;
@@ -284,98 +284,6 @@ function FieldInput({
         );
     }
 
-    if (field.path === 'general.websocket_sources') {
-        const sources = (Array.isArray(value) ? value : []) as Source[];
-        const updateSources = (next: Source[]) =>
-            change(next, next.some((source) => !source.uri.trim()));
-        return (
-            <div
-                className="mining-sources"
-                role="group"
-                aria-label={name}
-                id={props.id}
-            >
-                <div
-                    className="mining-source-head"
-                    aria-hidden="true"
-                >
-                    <span>{t('mining.on')}</span>
-                    <span>{t('mining.name')}</span>
-                    <span>{t('mining.uri')}</span>
-                    <span />
-                </div>
-                {sources.map((s, i) => (
-                    <div
-                        className="mining-source-row"
-                        key={i}
-                    >
-                        <input
-                            type="checkbox"
-                            disabled={disabled}
-                            aria-label={t('mining.enabled')}
-                            checked={s.enabled}
-                            onChange={(e) =>
-                                updateSources(
-                                    sources.map((row, j) =>
-                                        i === j ? { ...row, enabled: e.target.checked } : row,
-                                    ),
-                                )
-                            }
-                        />
-                        {(['name', 'uri'] as const).map((k) => (
-                            <input
-                                key={k}
-                                disabled={disabled}
-                                aria-label={t('mining.' + k)}
-                                aria-invalid={k === 'uri' && !s.uri.trim() ? true : undefined}
-                                placeholder={t('mining.' + k)}
-                                value={s[k]}
-                                onChange={(e) =>
-                                    updateSources(
-                                        sources.map((row, j) =>
-                                            i === j ? { ...row, [k]: e.target.value } : row,
-                                        ),
-                                    )
-                                }
-                            />
-                        ))}
-                        <button
-                            type="button"
-                            className="mining-icon-btn"
-                            disabled={disabled}
-                            aria-label={t('mining.remove') + ' ' + s.name}
-                            title={t('mining.remove')}
-                            onClick={() => updateSources(sources.filter((_, j) => j !== i))}
-                        >
-                            <MiningIcon name="clear" size={15} />
-                        </button>
-                    </div>
-                ))}
-                <div className="mining-source-footer">
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() =>
-                            updateSources([...sources, { name: '', uri: 'localhost:', enabled: true }])
-                        }
-                    >
-                        <MiningIcon name="plus" size={15} />
-                        {t('mining.addSource')}
-                    </button>
-                    {sourceDefaults && (
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => updateSources(sourceDefaults)}
-                        >
-                            {t('mining.resetSources')}
-                        </button>
-                    )}
-                </div>
-            </div>
-        );
-    }
-
     if (
         (field.path === 'discord.blacklisted_scenes' || field.path === 'profiles.scenes') &&
         onRefreshScenes
@@ -493,11 +401,12 @@ function FieldInput({
 interface MiningSettingsProps {
     obsOnly?: boolean;
     nativeCapture?: boolean;
+    externalSourcesOnly?: boolean;
     active?: boolean;
     destination?: MiningDestination;
 }
 
-export function MiningSettings({ obsOnly = false, nativeCapture, active = true, destination }: MiningSettingsProps) {
+export function MiningSettings({ obsOnly = false, nativeCapture, externalSourcesOnly = false, active = true, destination }: MiningSettingsProps) {
     const view = nativeCapture !== undefined ? 'capture' : obsOnly ? 'obs' : 'mining';
     const t = useTranslation();
     const label = useFieldLabels(active);
@@ -520,7 +429,14 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [error, setError] = useState('');
-    const [profileAction, setProfileAction] = useState<ProfileAction | null>(null);
+    const [profileEdit, setProfileEdit] = useState<{ action: ProfileAction; target: string | null } | null>(null);
+    const profileAction = profileEdit && profileEdit.target === data?.target ? profileEdit.action : null;
+    const returnToAction = useRef<ProfileAction | null>(null);
+    useEffect(() => {
+        if (profileAction || !returnToAction.current) return;
+        content.current?.querySelector<HTMLButtonElement>(`[data-profile-action="${returnToAction.current}"]`)?.focus();
+        returnToAction.current = null;
+    }, [profileAction]);
     const [newName, setNewName] = useState('');
     const [base, setBase] = useState('');
     const [follow, setFollow] = useState(true);
@@ -599,16 +515,25 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
             return;
         revision.current = destination;
         setManage(destination.root === 'profiles');
-        setProfileAction(null);
+        setProfileEdit(null);
         const [category, nextTab] = destinationPage(destination.root, destination.subtab);
         setGroup(category);
         setSubtabs((old) => ({ ...old, [category]: nextTab }));
-        setSearch('');
-        if (!obsOnly && currentTarget.current === null) {
+        setSearch(destination.query ?? '');
+        if (!obsOnly && currentTarget.current === null && !destination.query) {
             setTarget(undefined);
             void load(undefined);
         }
     }, [destination, load, pending, busy, obsOnly]);
+
+    const focusedSearch = useRef<MiningDestination | undefined>(undefined);
+    useEffect(() => {
+        if (!active || !data || !destination?.query || destination !== revision.current ||
+            focusedSearch.current === destination || search !== destination.query) return;
+        focusedSearch.current = destination;
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+    }, [active, data, destination, search]);
 
     useEffect(() => {
         if (content.current) content.current.scrollTop = 0;
@@ -629,7 +554,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 setData(next);
                 setTarget(next.target);
                 setManage(false);
-                setProfileAction(null);
+                setProfileEdit(null);
                 setDraft({});
                 setCustomPresetTarget(null);
                 setUserChangedNoteType(false);
@@ -702,7 +627,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     useEffect(() => {
         if (!active || obsOnly) return;
         const onKeyDown = (e: globalThis.KeyboardEvent) => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+            if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [aria-modal="true"]:not([hidden])')) return;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && searchInputRef.current) {
                 e.preventDefault();
                 searchInputRef.current?.focus();
                 searchInputRef.current?.select();
@@ -723,7 +649,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     }, [manage, group, activeSubtab, refreshObsScenes]);
 
     const showModels =
-        !obsOnly &&
+        !obsOnly && !externalSourcesOnly &&
         !manage &&
         (group === 'key_settings' || group === 'anki' || group === 'ai' || !!search.trim());
     const model = draft['anki.note_type']?.inherit
@@ -785,7 +711,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     const saved = (path: string) => data?.fields.find((f) => f.path === path)?.value;
     const modelUrl = saved('ai.' + modelPrefix + '_url');
     const modelKey = saved('ai.' + modelPrefix + '_api_key');
-    const showAiModels = active && !obsOnly && !manage && (group === 'ai' || !!search.trim());
+    const showAiModels = active && !obsOnly && !externalSourcesOnly && !manage && (group === 'ai' || !!search.trim());
     const [providerModels, setProviderModels] = useState<string[]>([]);
     const [modelsUnavailable, setModelsUnavailable] = useState(false);
     useEffect(() => {
@@ -846,7 +772,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         [section, sectionRows, gsmCloudEnabled],
     );
     const tab = tabs.includes(subtabs[section]) ? subtabs[section] : tabs[0];
-    const query = deferredSearch.trim().toLocaleLowerCase();
+    const query = deferredSearch.trim();
+    const matchesField = useMemo(() => miningFieldMatcher(query, label, t), [query, label, t]);
 
     // Confirmation master state (Qt: show_update_confirmation_dialog_v2 || review_after_session.enabled)
     const afterSession = Boolean(effectiveValues['features.review_after_session.enabled']);
@@ -870,17 +797,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 : manage
                   ? data.fields.filter((f) => fieldPage(f.path)[0] === 'profiles')
                   : query
-                    ? available.filter((f) =>
-                          [
-                              f.path,
-                              label(f.path).name,
-                              label(f.path).help ?? '',
-                              ...fieldPage(f.path).map((k) => t('mining.sections.' + k)),
-                          ]
-                              .join(' ')
-                              .toLocaleLowerCase()
-                              .includes(query),
-                      )
+                    ? available.filter(f => matchesField(f.path))
                     : section === 'key_settings'
                       ? keyRows
                       : orderFields(
@@ -888,7 +805,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             section,
                             tab,
                         ),
-        [data, manage, query, available, label, t, section, keyRows, sectionRows, tab],
+        [data, manage, query, available, matchesField, section, keyRows, sectionRows, tab],
     );
 
     const groupMappings = !manage && !query && section === 'anki' && tab === 'general';
@@ -943,7 +860,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         currentTarget.current = next;
         setTarget(next);
         setData((old) => (old?.target === next ? old : null));
-        setProfileAction(null);
+        setProfileEdit(null);
         setSearch('');
         setError('');
         setUserChangedNoteType(false);
@@ -952,13 +869,11 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     };
 
     const startProfileAction = (action: ProfileAction) => {
-        setManage(true);
-        setSearch('');
         setError('');
         setBase(profile?.parent || profile?.name || bases[0]?.name || '');
         setNewName(action === 'rename' ? profile?.name ?? '' : '');
         setFollow(true);
-        setProfileAction(action);
+        setProfileEdit({ action, target: data.target });
         if (content.current) content.current.scrollTop = 0;
     };
 
@@ -1021,6 +936,15 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
     };
 
     const locked = busy || pending > 0;
+    const dependentGames = games.filter(g => g.parent === profile?.name).map(g => g.name);
+    const hasDependentGames = dependentGames.length > 0;
+    const deleteBlocked = locked || !profile || profile.name === 'Default' || data.profiles.length <= 1 || hasDependentGames;
+    const cancelProfileAction = () => {
+        if (busy) return;
+        returnToAction.current = profileAction;
+        setProfileEdit(null);
+        setError('');
+    };
 
     // Categories with unsaved draft edits for subtle sidebar dot
     const dirtyCategories = new Set(Object.keys(draft).map((p) => fieldPage(p)[0]));
@@ -1259,7 +1183,6 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             disabled={isDisabled}
                             invalid={edit?.invalid}
                             change={(v, invalid) => change(f, v, invalid)}
-                            sourceDefaults={data.sourceDefaults}
                             languageNames={languages}
                             choices={getChoicesForField(f.path)}
                             onBrowse={meta.browse ? (dir) => void browseForField(f, dir) : undefined}
@@ -1494,15 +1417,28 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
 
     // --- Specialized Section Renderers ---
 
+    const ankiSetupAction = (
+        <button
+            type="button"
+            className="mining-anki-setup"
+            disabled={locked || saving}
+            onClick={() => {
+                setError('');
+                void invokeIpc('settings.mining.recommendedAnki').catch(e => setError(String(e)));
+            }}
+        >
+            {data.target === data.active
+                ? t('onboarding.setUpAnki')
+                : t('mining.setupAnkiFor', { name: data.active })}
+        </button>
+    );
+
     const renderKeySettingsDashboard = () => {
         const pick = (paths: string[]) =>
             paths.flatMap((p) => (byPath.has(p) ? [byPath.get(p)!] : []));
         const renderKeyField = (field: Field) =>
             renderFieldRow(field, { compact: true, dashboard: true });
         const langFields = pick(['general.native_language', 'general.target_language']);
-        const inputToggles = pick(['general.use_websocket', 'general.use_clipboard']);
-        const portField = byPath.get('general.single_port');
-        const wsSourcesField = byPath.get('general.websocket_sources');
         const ankiNoteField = byPath.get('anki.note_type');
         const ankiCoreFields = pick([
             'anki.word.name',
@@ -1517,56 +1453,45 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         ]);
 
         return (
-            <div className="mining-key-dashboard">
-                <section className="mining-card mining-card--compact">
-                    <div className="mining-card-head">
-                        <h3>{t('mining.cards.languagesInput')}</h3>
-                    </div>
-                    <div className="mining-card-body">
-                        {!!langFields.length && (
-                            <div className="mining-two-col">{langFields.map(renderKeyField)}</div>
+            <div className="mining-dashboard mining-key-dashboard">
+                {(langFields.length > 0 || audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
+                    <div className="mining-cards">
+                        {langFields.length > 0 && (
+                            <section className="mining-card mining-card--compact">
+                                <div className="mining-card-head">
+                                    <h3>{t('mining.cards.languages')}</h3>
+                                </div>
+                                <div className="mining-card-body">
+                                    <div className="mining-two-col">{langFields.map(renderKeyField)}</div>
+                                </div>
+                            </section>
                         )}
-                        {!!inputToggles.length && (
-                            <div className="mining-two-col mining-key-toggles">
-                                {inputToggles.map(renderKeyField)}
-                            </div>
+                        {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
+                            <details className="mining-card mining-card--compact" ref={el => {
+                                if (el && audioOffsets.some(field => draft[field.path]?.invalid)) el.open = true;
+                            }}>
+                                <summary>{t('mining.cards.audioAndActions')}</summary>
+                                <div className="mining-card-body">
+                                    <div className="mining-two-col">{audioOffsets.map(renderKeyField)}</div>
+                                    <div className="mining-two-col mining-key-toggles">
+                                        {ankiActionToggles.map(renderKeyField)}
+                                    </div>
+                                </div>
+                            </details>
                         )}
-                        {portField && renderKeyField(portField)}
                     </div>
-                </section>
-
-                {wsSourcesField && (
-                    <section className="mining-card mining-card--compact">
-                        <div className="mining-card-head">
-                            <h3>{t('mining.cards.websocketSources')}</h3>
-                        </div>
-                        <div className="mining-card-body">{renderKeyField(wsSourcesField)}</div>
-                    </section>
                 )}
 
                 {(ankiNoteField || ankiCoreFields.length > 0) && (
                     <section className="mining-card mining-card--compact">
                         <div className="mining-card-head">
                             <h3>{t('mining.cards.ankiCoreMapping')}</h3>
+                            {ankiSetupAction}
                         </div>
                         <div className="mining-card-body">
                             {ankiNoteField && renderKeyField(ankiNoteField)}
                             {renderAnkiSuggestBanner()}
                             <div className="mining-two-col">{ankiCoreFields.map(renderKeyField)}</div>
-                        </div>
-                    </section>
-                )}
-
-                {(audioOffsets.length > 0 || ankiActionToggles.length > 0) && (
-                    <section className="mining-card mining-card--compact">
-                        <div className="mining-card-head">
-                            <h3>{t('mining.cards.audioAndActions')}</h3>
-                        </div>
-                        <div className="mining-card-body">
-                            <div className="mining-two-col">{audioOffsets.map(renderKeyField)}</div>
-                            <div className="mining-two-col mining-key-toggles">
-                                {ankiActionToggles.map(renderKeyField)}
-                            </div>
                         </div>
                     </section>
                 )}
@@ -2241,13 +2166,9 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         );
     };
 
-    const sectionTitle = t(
-        manage
-            ? 'mining.manageProfiles'
-            : search
-              ? 'mining.searchResults'
-              : 'mining.sections.' + section,
-    );
+    const categoryLabel = (id: string) => t('mining.sections.' + id);
+    const sectionTitle = manage ? t('mining.manageProfiles')
+        : search.trim() ? t('mining.searchResults') : categoryLabel(section);
 
     const pageDocLink =
         !manage && !query
@@ -2259,6 +2180,26 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                     ? { labelKey: 'mining.docs.gamePausing', url: DOCS_LINKS.gamePausing }
                     : null
             : null;
+
+    const activationNotice = profile && profile.name !== data.active && (
+        <div className="mining-activation-notice">
+            <span role="status">{t('mining.editingInactive', { active: data.active, edited: profile.name })}</span>
+            <button type="button" className="mining-activate-btn" disabled={locked}
+                onClick={async () => {
+                    setBusy(true);
+                    try {
+                        await invokeIpc('settings.mining.activate', { name: profile.name });
+                        await load(profile.name);
+                    } catch (e) {
+                        setError(String(e));
+                    } finally {
+                        setBusy(false);
+                    }
+                }}>
+                {t('mining.activate', { name: profile.name })}
+            </button>
+        </div>
+    );
 
     const scopeBannerText =
         obsOnly || manage
@@ -2273,6 +2214,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
         languages,
         String(effectiveValues['general.native_language'] ?? 'en'),
     );
+    const targetId = externalSourcesOnly ? 'external-sources-target' : 'mining-target';
 
     return (
         <div className={obsOnly ? 'mining-editor mining-obs' : 'gsm-workspace mining-editor'}>
@@ -2329,28 +2271,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                     ) : null,
                                 )}
                             </select>
-                            {profile && profile.name !== data.active && (
-                                <button
-                                    type="button"
-                                    className="mining-activate-btn"
-                                    disabled={locked}
-                                    onClick={async () => {
-                                        setBusy(true);
-                                        try {
-                                            await invokeIpc('settings.mining.activate', {
-                                                name: profile.name,
-                                            });
-                                            await load(profile.name);
-                                        } catch (e) {
-                                            setError(String(e));
-                                        } finally {
-                                            setBusy(false);
-                                        }
-                                    }}
-                                >
-                                    {t('mining.activate')}
-                                </button>
-                            )}
+                            {activationNotice}
                             {profile?.parent && (
                                 <span className="mining-scope-pill">
                                     {t('mining.gameHint', { base: profile.parent })}
@@ -2363,13 +2284,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 </div>
             ) : (
                 <header className="mining-window-head">
-                    <div className="mining-brand">
-                        <span className="mining-brand-badge" aria-hidden="true">
-                            <MiningIcon name="key_settings" size={16} />
-                        </span>
-                        <h1>{t('mining.title')}</h1>
-                    </div>
-                    <div className="mining-search-box">
+                    <h1>{t(externalSourcesOnly ? 'settings.catalog.externalSources.label' : 'app.sidebar.mining')}</h1>
+                    {!externalSourcesOnly && <div className="mining-search-box">
                         <MiningIcon name="search" size={14} />
                         <input
                             ref={searchInputRef}
@@ -2380,6 +2296,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                             value={search}
                             onChange={(e) => {
                                 setManage(false);
+                                setProfileEdit(null);
                                 setSearch(e.target.value);
                             }}
                             onKeyDown={(e) => {
@@ -2394,17 +2311,17 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 {visibleRows.length}
                             </span>
                         )}
-                    </div>
+                    </div>}
                     <div className="mining-scope-picker">
-                        <label htmlFor="mining-target">{t('mining.editing')}</label>
+                        <label htmlFor={targetId}>{t('mining.profile')}</label>
                         <select
-                            id="mining-target"
-                            title={t('mining.active', { name: data.active })}
+                            id={targetId}
+                            aria-description={t('mining.active', { name: data.active })}
                             disabled={locked}
                             value={JSON.stringify(data.target)}
                             onChange={(e) => choose(JSON.parse(e.target.value))}
                         >
-                            <option value="null">{t('mining.global')}</option>
+                            {!externalSourcesOnly && <option value="null">{t('mining.global')}</option>}
                             {[
                                 [t('mining.profiles'), bases],
                                 [t('mining.games'), games],
@@ -2425,48 +2342,43 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                 </optgroup>
                             ))}
                         </select>
-                        {([
-                            ['createProfile', 'plus', 'mining.newProfile', false],
-                            ['rename', 'rename', 'mining.renameProfile', !profile || profile.name === 'Default'],
-                            ['delete', 'delete', 'mining.deleteProfile', !profile || profile.name === 'Default' ||
-                                data.profiles.length <= 1 || games.some(g => g.parent === profile.name)],
-                        ] as const).map(([action, icon, labelKey, unavailable]) => (
-                            <button key={action} type="button" className="mining-icon-btn"
-                                aria-label={t(labelKey)} title={t(labelKey)} disabled={locked || unavailable}
-                                onClick={() => startProfileAction(action)}>
-                                <MiningIcon name={icon} />
-                            </button>
-                        ))}
-                        <button type="button" disabled={locked} onClick={() => startProfileAction('createScene')}>
-                            {t('mining.newSceneProfile')}
-                        </button>
+                        {!externalSourcesOnly && <button type="button" className="mining-manage-link"
+                            aria-pressed={manage} aria-controls="mining-page"
+                            onClick={() => {
+                                setManage(!manage);
+                                setProfileEdit(null);
+                                setSearch('');
+                            }}>
+                            <MiningIcon name="profiles" size={15} />
+                            {t('mining.manageProfiles')}
+                        </button>}
                     </div>
-                    {profile && profile.name !== data.active && (
-                        <button
-                            type="button"
-                            className="mining-activate-btn"
-                            disabled={locked}
-                            onClick={async () => {
-                                setBusy(true);
-                                try {
-                                    await invokeIpc('settings.mining.activate', {
-                                        name: profile.name,
-                                    });
-                                    await load(profile.name);
-                                } catch (e) {
-                                    setError(String(e));
-                                } finally {
-                                    setBusy(false);
-                                }
-                            }}
-                        >
-                            {t('mining.activate')}
-                        </button>
-                    )}
+                    {activationNotice}
                 </header>
             )}
 
-            {nativeCapture ? (
+            {externalSourcesOnly ? (
+                <main className="mining-page" ref={content} aria-label={t('settings.catalog.externalSources.label')}>
+                    {scopeBannerText && <div className="mining-page-head">
+                        <span className="mining-scope-pill">{scopeBannerText}</span>
+                    </div>}
+                    {error && <p role="alert" className="mining-banner mining-banner--danger">{error}</p>}
+                    <ExternalSourceFields
+                        key={data.target}
+                        values={effectiveValues}
+                        defaults={data.sourceDefaults}
+                        disabled={busy}
+                        onChangeSources={next => {
+                            const field = byPath.get('general.websocket_sources');
+                            if (field) change(field, next);
+                        }}
+                        renderField={path => {
+                            const field = byPath.get(path);
+                            return field && renderFieldRow(field, { compact: true, dashboard: true });
+                        }}
+                    />
+                </main>
+            ) : nativeCapture ? (
                 <NativeCaptureFields
                     values={effectiveValues}
                     editingDuration={!!draft['obs.replay_buffer_duration_seconds']}
@@ -2485,55 +2397,30 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 />
             ) : <div className="mining-body">
                 {!obsOnly && (
-                    <aside className="mining-sidebar">
-                        <nav aria-label={t('mining.section')}>
-                            {groups.map((g) => (
-                                <button
-                                    key={g}
-                                    type="button"
-                                    aria-current={
-                                        !manage && !search && section === g ? 'page' : undefined
-                                    }
-                                    onClick={() => {
-                                        setManage(false);
-                                        setGroup(g);
-                                        setSearch('');
-                                    }}
-                                >
-                                    <MiningIcon name={g} size={15} />
-                                    <span className="mining-nav-label">
-                                        {t('mining.sections.' + g)}
-                                    </span>
-                                    {dirtyCategories.has(g) && (
-                                        <span
-                                            className="mining-dirty-dot"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                </button>
-                            ))}
-                        </nav>
-                        <div className="mining-sidebar-foot">
-                            <button
-                                type="button"
-                                className="mining-manage-link"
-                                aria-current={manage ? 'page' : undefined}
-                                onClick={() => {
-                                    setManage(true);
-                                    setProfileAction(null);
-                                    setSearch('');
-                                }}
-                            >
-                                <MiningIcon name="profiles" size={15} />
-                                <span className="mining-nav-label">
-                                    {t('mining.manageProfiles')}
-                                </span>
-                            </button>
-                        </div>
-                    </aside>
+                    <WorkspaceNavigation
+                        prefix="mining"
+                        panelId="mining-page"
+                        label={t('mining.section')}
+                        items={groups.map((id) => ({
+                            id,
+                            label: categoryLabel(id),
+                            dirty: dirtyCategories.has(id),
+                        }))}
+                        value={manage || search.trim() ? null : section}
+                        onChange={(id) => {
+                            setManage(false);
+                            setProfileEdit(null);
+                            setGroup(id);
+                            setSearch('');
+                        }}
+                    />
                 )}
 
                 <main
+                    id={obsOnly ? undefined : 'mining-page'}
+                    role={!obsOnly && !manage && !query ? 'tabpanel' : undefined}
+                    aria-label={sectionTitle}
+                    tabIndex={obsOnly ? undefined : 0}
                     className={
                         'mining-page' +
                         (section === 'key_settings' && !query && !manage ? ' is-key-settings' : '')
@@ -2542,13 +2429,13 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                 >
                     <div
                         className={
-                            section === 'key_settings' && !query && !manage
-                                ? 'mining-visually-hidden'
-                                : 'mining-page-head'
+                            manage || query || pageDocLink || scopeBannerText
+                                ? 'mining-page-head'
+                                : 'mining-visually-hidden'
                         }
                     >
                         <div className="mining-page-title-group">
-                            <h2>{sectionTitle}</h2>
+                            <h2 className={manage || query ? undefined : 'mining-visually-hidden'}>{sectionTitle}</h2>
                             {scopeBannerText && (
                                 <span className="mining-scope-pill">{scopeBannerText}</span>
                             )}
@@ -2603,7 +2490,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                         button?.click();
                                     }}
                                 >
-                                    {t('mining.sections.' + key)}
+                                    {t(section === 'general' && key === 'general' ? 'mining.languagesAndStartup' : 'mining.sections.' + key)}
                                 </button>
                             ))}
                         </div>
@@ -2664,10 +2551,39 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                         {t('mining.bound', { scenes: profile.scenes.join(', ') })}
                                     </p>
                                 ) : null}
+                                {!profileAction && (
+                                    <div className="mining-actions mining-profile-actions">
+                                        <button type="button" disabled={locked} data-profile-action="createProfile" onClick={() => startProfileAction('createProfile')}>
+                                            {t('mining.newProfile')}
+                                        </button>
+                                        <button type="button" disabled={locked} data-profile-action="createScene" onClick={() => startProfileAction('createScene')}>
+                                            {t('mining.newGame')}
+                                        </button>
+                                        {profile && profile.name !== 'Default' && <>
+                                            <button type="button" disabled={locked} data-profile-action="rename" onClick={() => startProfileAction('rename')}>
+                                                {t('mining.renameProfile')}
+                                            </button>
+                                            <button type="button" className="danger"
+                                                disabled={deleteBlocked}
+                                                data-profile-action="delete" onClick={() => startProfileAction('delete')}>
+                                                {t('mining.deleteProfile')}
+                                            </button>
+                                        </>}
+                                    </div>
+                                )}
+                                {!profileAction && hasDependentGames && profile?.name !== 'Default' && (
+                                    <p className="mining-muted-inline">{t('mining.profileInUse', { games: dependentGames.join(' · ') })}</p>
+                                )}
                                 {profileAction && profileAction !== 'delete' && (
                                     <form
                                         key={profileAction}
                                         className="mining-manage"
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Escape' && !e.nativeEvent.isComposing && !busy) {
+                                                e.preventDefault();
+                                                cancelProfileAction();
+                                            }
+                                        }}
                                         onSubmit={(e) => {
                                             e.preventDefault();
                                             void mutate(profileAction === 'rename' ? {
@@ -2683,6 +2599,8 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                             });
                                         }}
                                     >
+                                        <strong>{t(profileAction === 'rename' ? 'mining.renameProfile'
+                                            : profileAction === 'createScene' ? 'mining.newGame' : 'mining.newProfile')}</strong>
                                         {profileAction !== 'rename' && <label>
                                             <span>{t('mining.base')}</span>
                                             <select
@@ -2742,7 +2660,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                             <button
                                                 type="button"
                                                 disabled={locked}
-                                                onClick={() => setProfileAction(null)}
+                                                onClick={cancelProfileAction}
                                             >
                                                 {t('mining.cancel')}
                                             </button>
@@ -2750,7 +2668,14 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                     </form>
                                 )}
                                 {profileAction === 'delete' && (
-                                    <div className="mining-manage mining-delete-confirm">
+                                    <div className="mining-manage mining-delete-confirm" role="group"
+                                        aria-label={t('mining.deleteProfile')}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Escape' && !e.nativeEvent.isComposing && !busy) {
+                                                e.preventDefault();
+                                                cancelProfileAction();
+                                            }
+                                        }}>
                                         <p>
                                             {t('mining.confirmDelete', { name: data.target! })}
                                         </p>
@@ -2758,7 +2683,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                             <button
                                                 type="button"
                                                 className="danger"
-                                                disabled={busy}
+                                                disabled={deleteBlocked}
                                                 onClick={() =>
                                                     void mutate({
                                                         op: 'delete',
@@ -2770,7 +2695,9 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                                             </button>
                                             <button
                                                 type="button"
-                                                onClick={() => setProfileAction(null)}
+                                                autoFocus
+                                                disabled={busy}
+                                                onClick={cancelProfileAction}
                                             >
                                                 {t('mining.cancel')}
                                             </button>
@@ -2790,21 +2717,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, active = true, 
                         aria-label={sectionTitle}
                         role={tabs.length > 1 && !query && !manage ? 'tabpanel' : undefined}
                     >
-                        {groupMappings && (
-                            <div className="mining-actions">
-                                <button
-                                    type="button"
-                                    disabled={locked || saving}
-                                    onClick={() => {
-                                        void invokeIpc('settings.mining.recommendedAnki').catch((e) =>
-                                            setError(String(e)),
-                                        );
-                                    }}
-                                >
-                                    {t('nativeDialogs.anki.title')}
-                                </button>
-                            </div>
-                        )}
+                        {groupMappings && <div className="mining-actions">{ankiSetupAction}</div>}
                         {query
                             ? renderSearchResults()
                             : manage

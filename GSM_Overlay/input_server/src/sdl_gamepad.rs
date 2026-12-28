@@ -16,7 +16,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::sync::Notify;
 use tracing::{error, info, warn};
 
 enum Handle {
@@ -86,18 +85,9 @@ pub(super) fn input_thread(
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
-    axis_changed: Option<Arc<Notify>>,
     stop: Arc<GamepadStop>,
 ) {
-    if let Err(error) = run(
-        broadcaster,
-        &states,
-        blacklist,
-        cfg,
-        xinput_enabled,
-        axis_changed,
-        &stop,
-    ) {
+    if let Err(error) = run(broadcaster, &states, blacklist, cfg, xinput_enabled, &stop) {
         error!("SDL gamepad input failed: {error}");
     }
 }
@@ -108,7 +98,6 @@ fn run(
     blacklist: SharedDeviceBlacklist,
     cfg: Config,
     xinput_enabled: bool,
-    axis_changed: Option<Arc<Notify>>,
     stop: &GamepadStop,
 ) -> Result<(), String> {
     if stop.is_stopped() {
@@ -206,9 +195,7 @@ fn run(
                         translate_event(state, device.mapped(), &event, &cfg, Instant::now())
                     };
                     if is_axis_event {
-                        if let Some(changed) = &axis_changed {
-                            changed.notify_one();
-                        }
+                        cfg.axes.motion();
                     }
                     for payload in outgoing {
                         broadcaster.send(payload, "gamepad(sdl)");
@@ -351,7 +338,7 @@ fn translate_event(
             } else {
                 normalize_stick(signed_axis(value) * direction, cfg.deadzone)
             };
-            state.axes.insert(name.into(), value);
+            state.set_axis(name, value);
             if should_send_axis(state, name, value, cfg, now) {
                 outgoing.push(json!({"type": "axis", "device": state.device_name, "axis": name, "value": value}).to_string());
             }

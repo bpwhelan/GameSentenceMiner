@@ -324,10 +324,10 @@ impl ExportJob {
             .arg(output)
             .stdin(Stdio::piped());
         let mut child = self.spawn(work_dir, &mut command)?;
-        let mut stdin = child.stdin.take().expect("piped FFmpeg input");
+        let stdin = child.stdin.take().expect("piped FFmpeg input");
         std::thread::scope(|scope| {
             let writer = scope.spawn(move || match encoded {
-                Some(audio) => stdin.write_all(&audio.bytes),
+                Some(audio) => audio.write_to(stdin),
                 None => self.audio.write_to(stdin),
             });
             self.wait(work_dir, &mut child, cancel)?;

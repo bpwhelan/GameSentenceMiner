@@ -167,6 +167,7 @@ pub fn save_pending_review(
     phone_capture: bool,
     phone_audio: Option<[f64; 2]>,
     video_path: Option<&Path>,
+    recording_end_epoch: Option<f64>,
     all_lines: &[GameLine],
     game_line: Option<&GameLine>,
     selected_lines: &[GameLine],
@@ -194,9 +195,13 @@ pub fn save_pending_review(
         let mut copied = HashMap::new();
         let (replay_name, capture_end_epoch, duration) = if let Some(video) = video_path {
             let name = keep_file(&folder, &mut copied, &video.to_string_lossy(), true)?;
+            let end = recording_end_epoch
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .or_else(|| file_mtime_epoch(video))
+                .ok_or_else(|| format!("stat {}", video.display()))?;
             (
                 Some(name),
-                file_mtime_epoch(video).ok_or_else(|| format!("stat {}", video.display()))?,
+                end,
                 tools.get_video_duration(video).max(0.),
             )
         } else {
@@ -603,6 +608,7 @@ pub fn extract_audio_for_review(
 pub fn attach_future_replay(
     data_dir: &Path,
     video_path: &Path,
+    recording_end_epoch: Option<f64>,
     targets: &[Value],
     tools: &MediaTools,
     pauses: &PauseHistory,
@@ -610,8 +616,10 @@ pub fn attach_future_replay(
     if !video_path.is_file() || targets.is_empty() {
         return Ok(0);
     }
-    let capture_end_epoch =
-        file_mtime_epoch(video_path).ok_or_else(|| format!("stat {}", video_path.display()))?;
+    let capture_end_epoch = recording_end_epoch
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .or_else(|| file_mtime_epoch(video_path))
+        .ok_or_else(|| format!("stat {}", video_path.display()))?;
     let duration = tools.get_video_duration(video_path).max(0.0);
     let capture_start_epoch = capture_end_epoch - duration;
     let pause_spans: Vec<[f64; 2]> = pauses
@@ -763,6 +771,7 @@ mod tests {
             &card,
             assets,
             true,
+            None,
             None,
             None,
             &lines,

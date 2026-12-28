@@ -7,7 +7,7 @@ activity. Every later run checks all dates again, including corrections to old d
 ## Setup
 
 1. Open Kechimochi and turn on **HTTP API** in its profile tab.
-2. Open **Tools → Kechimochi Sync** in GSM.
+2. Open **Stats → Dashboard** in GSM. In the dashboard, choose **Tools → Kechimochi Sync**.
 3. Use `http://127.0.0.1:3031`, or the HTTP API URL for your Kechimochi instance.
    **Test connection** checks the URL without changing Kechimochi data.
 4. Enable **Automatically sync all GSM history** and save.

@@ -59,7 +59,7 @@ OneOCR loads prepared models into ONNX Runtime from Rust.
 - The OCR worker sleeps between scans and while paused or unavailable; slow
   inference never causes catch-up bursts. Priority applies to the worker
   thread, not the whole Tauri process.
-- **Image settings → Preprocess Images** defaults to on for new and existing
+- **OCR → Image & output → Image & quality → Preprocess Images** defaults to on for new and existing
   profiles. It replaces the old preprocessing dropdown. Turning it off passes
   the original colors to each engine. Engines still perform their own required
   conversions, such as grayscale inside the ScreenAI worker. The setting

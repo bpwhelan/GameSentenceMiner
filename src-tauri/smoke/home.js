@@ -32,16 +32,22 @@
   }
   text.scrollIntoView({block: 'center'});
   const move = (element, shiftKey) => {
+    // ReadingLineText wraps the dialogue in spans. Hover the first glyph,
+    // dispatching to the element the browser would actually hit.
+    const glyph = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+    if (!glyph?.length) throw Error(`Missing hover text in ${element.outerHTML.slice(0, 120)}`);
     const range = document.createRange();
-    range.setStart(element.firstChild, 0); range.setEnd(element.firstChild, 1);
+    range.setStart(glyph, 0); range.setEnd(glyph, 1);
     const rect = range.getBoundingClientRect();
     const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
-    if (document.elementFromPoint(x, y) !== element) throw Error(`Cannot hover ${element.outerHTML.slice(0, 120)}`);
+    const target = document.elementFromPoint(x, y);
+    if (!element.contains(target)) throw Error(`Cannot hover ${element.outerHTML.slice(0, 120)}`);
     const data = {bubbles: true, clientX: x, clientY: y, buttons: 0, shiftKey};
-    element.dispatchEvent(new PointerEvent('pointermove', {...data, pointerType: 'mouse', isPrimary: true}));
-    element.dispatchEvent(new MouseEvent('mousemove', data));
+    target.dispatchEvent(new PointerEvent('pointermove', {...data, pointerType: 'mouse', isPrimary: true}));
+    target.dispatchEvent(new MouseEvent('mousemove', data));
   };
   const assertBlocked = async (parent, reader) => {
+    if (!parent) throw Error(`${reader}: missing non-scannable area for Home lookup check`);
     const word = document.createElement('span');
     word.textContent = text.textContent;
     parent.prepend(word);
@@ -55,7 +61,7 @@
   };
   window.__gsmSmokeHome = {
     async lookup(reader) {
-      await assertBlocked(document.querySelector('.reading-line-meta'), reader);
+      await assertBlocked(text.closest('.reading-line')?.querySelector('.reading-line-controls'), reader);
       for (let i = 0; i < 10; i++) { move(text, false); await wait(100); }
       if (visible(reader)) throw Error(`${reader}: Home opened a popup without Shift`);
       // Shift must work even if the pointer is already over the word.
@@ -66,9 +72,11 @@
           document.dispatchEvent(new KeyboardEvent('keyup', {key: 'Shift', code: 'ShiftLeft', bubbles: true}));
           const home = document.querySelector('.tab-button.active');
           document.querySelector('.tab-button:not(.active)').click();
-          for (let j = 0; j < 30 && (visible(reader) || text.isConnected); j++) await wait(100);
+          // The new tab is lazy-loaded and can mount after the transcript disappears.
+          const nextPanel = () => document.querySelector('.tab-panel.active:not(.home-panel)');
+          for (let j = 0; j < 30 && (visible(reader) || text.isConnected || !nextPanel()); j++) await wait(100);
           if (visible(reader) || text.isConnected) throw Error(`${reader}: Home lookup persisted after leaving the tab`);
-          await assertBlocked(document.querySelector('.tab-panel.active'), reader);
+          await assertBlocked(nextPanel(), reader);
           home.click();
           return true;
         }

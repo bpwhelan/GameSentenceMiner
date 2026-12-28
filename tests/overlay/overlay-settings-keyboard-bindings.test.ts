@@ -1182,10 +1182,15 @@ describe("overlay settings keyboard binding capture", () => {
       expect(document.getElementById('vn-guide-status').textContent).toContain('Caught up from step 1');
       page.listeners.get('vn-guide-state')?.(null, { ...state, startIndex: 0 });
       expect(document.getElementById('vn-guide-back').disabled).toBe(true);
+      expect(document.getElementById('vn-guide-back').textContent).toBe('Back / Undo');
+      page.listeners.get('vn-guide-state')?.(null, { ...state, index: 0, startIndex: 0, previousRoute: { id: 'zero', title: 'Prologue' } });
+      expect(document.getElementById('vn-guide-back').disabled).toBe(false);
+      expect(document.getElementById('vn-guide-back').textContent).toBe('Back to Prologue');
       const step = document.getElementById('vn-guide-step');
       step.focus();
       step.value = '8';
       page.listeners.get('vn-guide-state')?.(null, { ...state, index: 3 });
+      expect(document.getElementById('vn-guide-back').textContent).toBe('Back / Undo');
       expect(step.value).toBe('8');
       document.getElementById('vn-guide-jump').click();
       document.getElementById('vn-guide-next').click();

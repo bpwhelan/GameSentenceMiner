@@ -6,13 +6,13 @@
   "romPath": "ROM del juego",
   "yuzuArguments": "Argumentos de Yuzu",
   "yuzuHelp": "Elige Yuzu y la ROM que quieres iniciar. GSM pasa la ROM con -g. Se reutilizan los ajustes de escenas de Yuzu existentes cuando están disponibles.",
-  "chooseRom": "Elige la ROM del juego abajo y luego guarda o inicia.",
+  "chooseRom": "Elige la ROM del juego que quieres iniciar.",
   "userLaunchHelp": "Los juegos y lanzadores personalizados se ejecutan como el usuario del escritorio, incluso cuando GSM se ejecuta como administrador.",
   "title": "Inicio de juegos",
   "launch": "Iniciar juego",
   "working": "Procesando…",
   "options": "Opciones de inicio",
-  "help": "Cuando es posible, GSM recuerda el ejecutable del juego capturado por OBS. También puedes elegirlo manualmente. Las opciones se guardan para cada juego.",
+  "help": "GSM recuerda la ubicación del juego si reconoce la ventana abierta. Estas opciones solo se aplican a este juego.",
   "executablePath": "Ejecutable del juego",
   "arguments": "Argumentos del juego",
   "workingDirectory": "Carpeta de trabajo",
@@ -25,7 +25,7 @@
   "browseField": "Examinar: {field}",
   "detect": "Detectar desde el juego en ejecución",
   "notDetected": "No se pudo identificar un único ejecutable para esta captura. Ejecuta el juego e inténtalo de nuevo, o usa Examinar.",
-  "chooseExecutable": "Elige el ejecutable del juego abajo y luego guarda o inicia.",
+  "chooseExecutable": "Elige el ejecutable o usa la detección con el juego en marcha.",
   "save": "Guardar",
   "cancel": "Cancelar",
   "saved": "Opciones de inicio guardadas.",
@@ -40,5 +40,9 @@
     "invalidArguments": "Revisa los argumentos de inicio. Usa {args} como argumento independiente en la plantilla del lanzador.",
     "busy": "Ya hay una solicitud de inicio en curso para este juego.",
     "failed": "No se pudo completar la solicitud de inicio. {error}"
-  }
+  },
+  "advanced": "Argumentos, carpeta y lanzador personalizado",
+  "saveAndLaunch": "Guardar e iniciar",
+  "unsaved": "Opciones de inicio sin guardar",
+  "reloaded": "Las opciones de inicio cambiaron en otro lugar. Revisa la configuración guardada antes de iniciar el juego."
 }

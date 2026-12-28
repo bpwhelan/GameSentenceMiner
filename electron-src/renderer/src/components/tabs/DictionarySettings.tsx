@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { StarterDictionary } from "../StarterDictionary";
 import { useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 
@@ -127,8 +128,11 @@ export function DictionarySettings({ active }: { active: boolean }) {
     setSource(undefined);
   }
 
-  return <div className="settings-form-width">
-    <section className="ws-section">
+  return <div className="settings-form-width dictionary-preferences">
+    {!switching && settings && <section className="ws-section">
+      <StarterDictionary key={reader} active={active} />
+    </section>}
+    <section className="ws-section dictionary-reader">
       <label className="input-group">
         <span>{t("settings.dictionary.reader")}</span>
         <select className="select" value={reader} disabled={unavailable} onChange={event => {
@@ -139,6 +143,7 @@ export function DictionarySettings({ active }: { active: boolean }) {
           ))}
         </select>
       </label>
+      <p>{t(`onboarding.${reader}Hint`)}</p>
       <div className="ws-header-actions">
         <button className="btn btn-sm" disabled={unavailable} onClick={openReaderSettings}>
           {t("settings.dictionary.openReader", { name: readerName(reader) })}

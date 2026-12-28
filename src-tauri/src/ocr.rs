@@ -16,7 +16,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex, Weak},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(all(test, windows))]
@@ -47,7 +47,7 @@ struct Inner {
     generation: u64,
     cleaned: u64,
     session: String,
-    config: Value,
+    config: Arc<Value>,
     running: bool,
     paused: bool,
     closed: bool,
@@ -158,12 +158,12 @@ impl Ocr {
                 }
                 // An unchanged heartbeat can renew a lease, but must never
                 // make an in-flight scan from an expired lease current again.
-                if s.config != *config
+                if s.config.as_ref() != config
                     || action == "start"
                     || (s.running && !s.has_current_context())
                 {
                     s.generation += 1;
-                    s.config = config.clone();
+                    s.config = Arc::new(config.clone());
                     s.pending = None;
                     s.clipboard = None;
                     s.pending_ready = None;
@@ -228,7 +228,7 @@ impl Ocr {
                 } else {
                     !flag(&s.config["settings"], "force_stable", false)
                 };
-                s.config["settings"]["force_stable"] = json!(enabled);
+                Arc::make_mut(&mut s.config)["settings"]["force_stable"] = json!(enabled);
                 s.generation += 1;
             }
             _ => return Err(format!("Unknown native OCR command: {action}")),
@@ -309,10 +309,38 @@ struct ReaderImage {
 
 struct PendingFrame {
     prepared: ocr::Prepared,
+    frame_hash: u64,
     recognized: Recognition,
     captured_at: u128,
     dimensions: (u32, u32),
     reader_image: Option<ReaderImage>,
+}
+
+// WGC can lend the same immutable frame to several consecutive scans. A
+// weak reference keeps its identity unambiguous without retaining the pixels
+// or preventing the capture session from recycling their buffer.
+#[derive(Default)]
+struct AutoSourceHash {
+    generation: u64,
+    pixels: Weak<DynamicImage>,
+    hash: u64,
+}
+
+impl AutoSourceHash {
+    fn get(
+        &mut self,
+        generation: u64,
+        pixels: &Arc<DynamicImage>,
+        compute: impl FnOnce() -> u64,
+    ) -> u64 {
+        // A new configuration can select different regions of the same frame.
+        if self.generation != generation || self.pixels.as_ptr() != Arc::as_ptr(pixels) {
+            self.hash = compute();
+            self.generation = generation;
+            self.pixels = Arc::downgrade(pixels);
+        }
+        self.hash
+    }
 }
 
 impl ReaderImage {
@@ -601,6 +629,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
     let mut last_error = String::new();
     let mut settled_frame = None;
     let mut settled_source: Option<(u64, [u32; 2])> = None;
+    let mut last_source = AutoSourceHash::default();
     let mut pending_frame: Option<PendingFrame> = None;
     let mut reader_owner = None;
     let mut applied_policy: Option<ThreadPolicy> = None;
@@ -617,6 +646,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         if !s.running {
             capture.clear();
             obs_capture.clear();
+            gsm_capture::release_ocr_resize_buffers();
             engines = None;
             gate = Stability::default();
             previous.clear();
@@ -648,8 +678,15 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
             settled_frame = None;
             settled_source = None;
             pending_frame = None;
-            if last_inference.elapsed() >= Duration::from_secs(60) { engines = None; }
-            drop(wake.wait_timeout(s, Duration::from_secs(5)).unwrap());
+            let remaining = Duration::from_secs(60).saturating_sub(last_inference.elapsed());
+            if engines.is_some() && !remaining.is_zero() {
+                drop(wake.wait_timeout(s, remaining).unwrap());
+            } else {
+                engines = None;
+                gsm_capture::release_ocr_resize_buffers();
+                // Commands and renewal of an expired lease signal this condvar.
+                drop(wake.wait(s).unwrap());
+            }
             continue;
         }
         if generation != s.generation {
@@ -702,10 +739,10 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         let period = Duration::from_secs_f64(number(settings, "scanRate", 0.5).clamp(0.1, 60.));
         let start = Instant::now();
         let mut captured_at = milliseconds();
-        let profile = PathBuf::from(config["profile"].as_str().unwrap_or_default());
+        let profile = Path::new(config["profile"].as_str().unwrap_or_default());
         if debug_logging {
             if debug_writer.as_ref().is_none_or(|w| w.session != session) {
-                match DebugJsonlWriter::open(&profile, &session) {
+                match DebugJsonlWriter::open(profile, &session) {
                     Ok(writer) => {
                         let path_display = writer.path.display().to_string();
                         debug_writer = Some(writer);
@@ -729,14 +766,8 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         } else {
             debug_writer = None;
         }
-        let active_policy = applied_policy
-            .clone()
-            .unwrap_or_else(|| ThreadPolicy::from_ocr_settings(settings));
-        if engines.as_ref().is_none_or(|(p, _)| *p != profile) {
-            engines = Some((
-                profile.clone(),
-                Engines::with_thread_policy(&profile, active_policy),
-            ));
+        if engines.as_ref().is_some_and(|(p, _)| p != profile) {
+            engines = None;
         }
         let mut trace = ScanTrace::new(start, &action);
         let mut activity = None;
@@ -775,7 +806,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
             let transfer_gray = if remote.is_none() { preprocessing.shared.gray_mode() } else { None };
             let (image, coordinate_space) = if action == "clipboard_ocr" {
                 let image = clipboard.ok_or("Clipboard image is no longer available")?;
-                (DynamicImage::from(image), None)
+                (Arc::new(DynamicImage::from(image)), None)
             } else if action == "area_select_ocr" {
                 let Some(image) = crate::ocr_selector::select(&shared_cancel(&shared, generation))?
                 else {
@@ -783,7 +814,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     return Ok(None);
                 };
                 let space = image.origin.map(|capture_origin| CoordinateSpace::AbsoluteScreen { capture_origin });
-                (DynamicImage::from(image.image), space)
+                (Arc::new(DynamicImage::from(image.image)), space)
             } else {
                 if !capture_service.native_enabled() && config["target_id"].is_null() && config["capture_kind"] != "obs" {
                     return Err("Waiting for a game capture target".into());
@@ -791,13 +822,12 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 let image = if capture_service.native_enabled() {
                     capture_service.native_scan_pixels(scene, remote.is_some(), transfer_gray, automatic, &mut capture)?
                 } else if config["capture_kind"] == "obs" {
-                    (*obs_capture.grab(
+                    obs_capture.grab(
                         &config["obs"],
                         remote.as_ref().and_then(|(_, input)| input.as_deref())
                             .or_else(|| config["capture_source"].as_str().filter(|s| !s.is_empty()))
                             .unwrap_or(scene),
-                    )?)
-                    .clone().into()
+                    )?
                 } else {
                     capture_frame(&config, &mut capture, transfer_gray)?
                 };
@@ -813,11 +843,16 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 action.as_str(),
                 "whole_window_ocr" | "area_select_ocr" | "clipboard_ocr"
             );
-            let source_hash = if automatic {
-                ocr::roi_source_hash(&image, &config["areas"], action == "menu_ocr", is_whole)
-            } else {
-                None
+            // WGC can keep its cached pixels through both OCR passes.
+            let Some(scan) =
+                ocr::ScanFrame::new(&image, &config["areas"], action == "menu_ocr", is_whole)
+            else {
+                activity = Some(AutoActivity::NoCaptureArea);
+                trace.outcome = telemetry::ScanOutcome::NoArea;
+                return Ok(None);
             };
+            let source_hash =
+                automatic.then(|| last_source.get(generation, &image, || scan.source_hash()));
             if automatic && pending_frame.is_none() {
                 if let (Some(sh), Some((settled_sh, settled_crop))) = (source_hash, settled_source) {
                     if sh == settled_sh {
@@ -827,23 +862,22 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     }
                 }
             }
-            let Some(mut prepared) = ocr::prepare(
-                &image,
-                &config["areas"],
-                action == "menu_ocr",
-                is_whole,
-                settings,
-                preprocessing.shared,
-            ) else {
+            let reuse_hash = scan.preserves_pixels(preprocessing.shared);
+            let Some(mut prepared) = scan.prepare(settings, preprocessing.shared) else {
                 activity = Some(AutoActivity::NoCaptureArea);
                 trace.outcome = telemetry::ScanOutcome::NoArea;
                 return Ok(None);
             };
             let crop_dims = [prepared.image.width(), prepared.image.height()];
             trace.crop_size = Some(crop_dims);
-            let engine = engines.as_mut().unwrap();
-            let mut frame_hash = ocr::fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
-            if automatic && pending_frame.is_none() && settled_frame == Some(frame_hash) {
+            let mut frame_hash = source_hash.map(|hash| {
+                if reuse_hash {
+                    hash
+                } else {
+                    ocr::fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes())
+                }
+            });
+            if automatic && pending_frame.is_none() && settled_frame == frame_hash {
                 if let Some(sh) = source_hash {
                     settled_source = Some((sh, crop_dims));
                 }
@@ -851,7 +885,11 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 return Ok(None);
             }
             let language = settings["language"].as_str().unwrap_or("ja");
-            let mut reader_image = remote.map(|(owner, _)| ReaderImage { owner, pixels: image.into_rgba8(), captured_at });
+            let mut reader_image = remote.map(|(owner, _)| ReaderImage {
+                owner,
+                pixels: Arc::unwrap_or_clone(image).into_rgba8(),
+                captured_at,
+            });
             // A temporary menu/clipboard action must not evict the configured
             // automatic passes and force a reload on the next frame.
             let configured_first = if config["mode"] == "auto" && flag(settings, "twoPassOCR", true) {
@@ -859,19 +897,21 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
             } else {
                 main
             };
+            // Static frames can stay settled past the model idle timeout.
+            // Recreate engines only when a frame actually needs inference.
+            let engine = engines.get_or_insert_with(|| {
+                let policy = applied_policy
+                    .clone()
+                    .unwrap_or_else(|| ThreadPolicy::from_ocr_settings(settings));
+                (
+                    profile.to_path_buf(),
+                    Engines::with_thread_policy(profile, policy),
+                )
+            });
             engine.1.retain_for(&[configured_first, main, selected]);
             let ocr_start = Instant::now();
-            let first_image: std::borrow::Cow<'_, DynamicImage> = {
-                let first_input = preprocessing.first.apply(&prepared.image);
-                if scale < 1. {
-                    std::borrow::Cow::Owned(gsm_capture::scale_for_ocr(
-                        first_input.into_owned(),
-                        scale,
-                    ))
-                } else {
-                    first_input
-                }
-            };
+            let first_image =
+                gsm_capture::scale_ocr_input(preprocessing.first.apply(&prepared.image), scale);
             trace.ran_inference = true;
             trace.inference_passes += 1;
             let mut recognized = engine
@@ -898,15 +938,21 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
             if two {
                 // A detector's boxes can stay identical while dialogue changes.
                 // Its stability identity must include pixels, not just geometry.
-                let mut stability = recognized.clone();
-                if matches!(first, "vocr_detector" | "meiki_text_detector" | "mida_detector")
-                    && !stability.detections.is_empty()
-                {
-                    stability.text =
-                        ocr::fast_fingerprint(&prepared.image, &stability.detections).to_string();
-                }
-                let empty = stability.text.trim().is_empty() && stability.detections.is_empty();
-                let ready = gate.observe(&stability, start, captured_at, settings);
+                let detector = matches!(
+                    first,
+                    "vocr_detector" | "meiki_text_detector" | "mida_detector"
+                ) && !recognized.detections.is_empty();
+                let fingerprint = detector.then(|| {
+                    ocr::fast_fingerprint(&prepared.image, &recognized.detections).to_string()
+                });
+                let empty = recognized.text.trim().is_empty() && recognized.detections.is_empty();
+                let ready = gate.observe_with_text(
+                    &recognized,
+                    fingerprint.as_deref().unwrap_or(&recognized.text),
+                    start,
+                    captured_at,
+                    settings,
+                );
                 // Keep the candidate's onset even when a later image supplies the OCR text.
                 captured_at = gate.first_seen_at().unwrap_or(captured_at);
                 if empty && pending_frame.is_some() {
@@ -914,7 +960,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     // subtitle can still finish its second pass.
                     let old = pending_frame.take().unwrap();
                     prepared = old.prepared;
-                    frame_hash = ocr::fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes());
+                    frame_hash = Some(old.frame_hash);
                     reader_image = old.reader_image;
                     recognized = old.recognized;
                     captured_at = old.captured_at;
@@ -922,7 +968,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 } else if !ready {
                     if empty {
                         activity = Some(AutoActivity::NoText);
-                        settled_frame = Some(frame_hash);
+                        settled_frame = frame_hash;
                         settled_source = source_hash.map(|sh| (sh, crop_dims));
                         if let Some(frame) = reader_image.take() { frame.publish(&app, &[], language); }
                         trace.outcome = telemetry::ScanOutcome::NoText;
@@ -930,7 +976,14 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     pending_frame = if gate.pending() {
                         activity = Some(AutoActivity::Stabilizing);
                         trace.outcome = telemetry::ScanOutcome::Stabilizing;
-                        Some(PendingFrame { prepared, recognized, captured_at, dimensions, reader_image })
+                        Some(PendingFrame {
+                            prepared,
+                            frame_hash: frame_hash.expect("automatic scan"),
+                            recognized,
+                            captured_at,
+                            dimensions,
+                            reader_image,
+                        })
                     } else {
                         if !empty {
                             trace.outcome = telemetry::ScanOutcome::Settled;
@@ -947,6 +1000,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 trace.second_engine = Some(selected.to_owned());
                 let crop = if flag(settings, "optimize_second_scan", true) {
                     ocr::second_pass_bounds(prepared.image.dimensions(), &recognized)
+                        .filter(|&[_, _, w, h]| (w, h) != prepared.image.dimensions())
                         .map(|[x, y, w, h]| (prepared.image.crop_imm(x, y, w, h), x, y))
                 } else {
                     None
@@ -980,7 +1034,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 frame.publish(&app, &recognized.lines, language);
             }
             if automatic {
-                settled_frame = Some(frame_hash);
+                settled_frame = frame_hash;
                 settled_source = source_hash.map(|sh| (sh, [prepared.image.width(), prepared.image.height()]));
                 activity = Some(if empty {
                     AutoActivity::NoText
@@ -1034,8 +1088,9 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         }
         if trace.ran_inference {
             last_inference = finished;
-        } else if last_inference.elapsed() >= Duration::from_secs(180) {
+        } else if engines.is_some() && last_inference.elapsed() >= Duration::from_secs(180) {
             engines = None;
+            gsm_capture::release_ocr_resize_buffers();
         }
         if let Some(writer) = debug_writer.as_mut() {
             writer.write(&trace, total_ms);
@@ -1129,7 +1184,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         s.metrics["inference_calls"] = json!(s.telemetry.inference_calls);
         s.metrics["unchanged_frames"] = json!(s.telemetry.unchanged_frames);
         let force_stable_cleared = if flag(&s.config["settings"], "force_stable", false) {
-            s.config["settings"]["force_stable"] = json!(false);
+            Arc::make_mut(&mut s.config)["settings"]["force_stable"] = json!(false);
             true
         } else {
             false
@@ -1165,18 +1220,38 @@ fn capture_frame(
     config: &Value,
     capture: &mut Capture,
     _gray: Option<ocr::GrayMode>,
-) -> Result<DynamicImage, String> {
+) -> Result<Arc<DynamicImage>, String> {
     #[cfg(windows)]
-    if let Some(mode) = _gray {
+    {
         let id = config["target_id"].as_u64().filter(|id| *id != 0).ok_or("No game capture target")?;
-        return capture.window_gray(id, mode).map(|(image, _)| image.into());
+        match _gray {
+            Some(mode) => capture.window_gray_shared(id, mode),
+            None => capture.window(id),
+        }
+        .map(|(image, _)| image)
     }
-    gsm_capture::capture_window(config, capture).map(DynamicImage::from)
+    #[cfg(not(windows))]
+    gsm_capture::capture_window(config, capture).map(|image| Arc::new(image.into()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cached_source_hash_is_scoped_to_frame_and_configuration_without_pinning_pixels() {
+        let mut cache = AutoSourceHash::default();
+        let image = Arc::new(DynamicImage::new_luma8(32, 16));
+        assert_eq!(cache.get(1, &image, || 17), 17);
+        let cached = image.clone();
+        assert_eq!(cache.get(1, &cached, || panic!("redundant hash")), 17);
+        assert_eq!(cache.get(2, &cached, || 23), 23);
+        drop(cached);
+        let recycled = Arc::into_inner(image).expect("weak cache must allow buffer reuse");
+        assert!(cache.pixels.upgrade().is_none());
+        let next = Arc::new(recycled);
+        assert_eq!(cache.get(2, &next, || 29), 29);
+    }
+
     fn config() -> Value {
         json!({"profile":"test","mode":"auto","settings":{"ocr1":"screenai","ocr2":"screenai"}})
     }

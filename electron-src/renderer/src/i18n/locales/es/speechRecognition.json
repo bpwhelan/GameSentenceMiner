@@ -70,8 +70,8 @@
     "empty": "Inicia el reconocimiento de voz para ver aquí los registros de ejecución y el texto reconocido."
   },
   "footer": {
-    "noScene": "Ninguna escena seleccionada",
-    "runningHint": "El reconocimiento se detiene automáticamente al cambiar la escena de OBS.",
-    "idleHint": "Los ajustes son específicos de cada escena. Inicia el reconocimiento cuando estés listo."
+    "noScene": "Ningún juego seleccionado",
+    "runningHint": "Al cambiar de juego se detiene el reconocimiento de voz.",
+    "idleHint": "Cada juego tiene sus propios ajustes de voz."
   }
 }

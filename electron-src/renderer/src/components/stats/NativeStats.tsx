@@ -42,11 +42,15 @@ export { intlLocale };
 export function NativeStats({
   base,
   active,
+  loading,
+  onOpenReader,
   refreshKey,
   onServerReady,
 }: {
   base: string;
   active: boolean;
+  loading: React.ReactNode;
+  onOpenReader?: () => void;
   refreshKey: number;
   onServerReady?: () => void;
 }) {
@@ -288,11 +292,20 @@ export function NativeStats({
     setPreset(date === todayKey ? "today" : "custom");
   }, [todayKey]);
 
-  if (!data) {
+  if (!data) return loading;
+
+  // Only claim the history is empty when all sources agree. A failed or
+  // unfinished library request must never hide the player's reading totals.
+  if (!failed && !gameLoading && !data.gameId && !firstDate && data.library?.games?.length === 0 &&
+      data.today && !data.today.todaySessions && !data.today.sessions?.length && !data.today.todayTotalChars &&
+      !data.today.todayTotalHours && !games.length && currentBreakdown) {
     return (
-      <div className="stats-native-status" role="status">
-        <div className="spinner" />
-        <div>{failed ? t("stats.waiting") : t("stats.loading")}</div>
+      <div className="stats-native-status">
+        <h2>{t("stats.emptyTitle")}</h2>
+        <p>{t("stats.emptyHint")}</p>
+        {onOpenReader && <button type="button" className="stats-text-button" onClick={onOpenReader}>
+          {t("stats.openReader")}
+        </button>}
       </div>
     );
   }

@@ -3266,6 +3266,25 @@ impl VnGuideController {
         loaded.guide.routes.get(pos + 1).cloned()
     }
 
+    fn previous_route(&self) -> Option<GuideRouteMeta> {
+        if self.logged_choice.is_some() {
+            return None;
+        }
+        let tracker = self.tracker.as_ref()?;
+        if tracker.start_index() != 0 || tracker.recovered_from.is_some() {
+            return None;
+        }
+        let loaded = self.loaded.as_ref()?;
+        let pos = loaded
+            .guide
+            .routes
+            .iter()
+            .position(|r| r.id == loaded.route.id)?;
+        pos.checked_sub(1)
+            .and_then(|prev| loaded.guide.routes.get(prev))
+            .cloned()
+    }
+
     pub fn snapshot(&self) -> Value {
         let now = now_ms();
         // Keep expired confirmations in auto/hotkey mode: Next must reveal the
@@ -3313,6 +3332,9 @@ impl VnGuideController {
             })
             .unwrap_or_default();
 
+        let previous_route = self
+            .previous_route()
+            .map(|r| json!({ "id": r.id, "title": r.title }));
         let next_route = self
             .next_route()
             .map(|r| json!({ "id": r.id, "title": r.title }));
@@ -3325,49 +3347,98 @@ impl VnGuideController {
             .zip(chain)
             .map(|(t, range)| eve_commands::instruction(&t.steps, range, t.index));
 
-        json!({
-            "enabled": self.enabled,
-            "loading": self.loading,
-            "error": self.error,
-            "mode": self.mode,
-            "displayStyle": self.display_style,
-            "hoverControls": self.hover_controls,
-            "followWindow": self.follow_window,
-            "scaleWithWindow": self.scale_with_window,
-            "anchor": self.anchor,
-            "customX": self.custom_x,
-            "customY": self.custom_y,
-            "sourceUrl": self.source_url,
-            "checkingUpdates": self.checking_updates,
-            "updateAvailable": self.update_available,
-            "updateError": self.update_error,
-            "lastCheckedAt": self.last_checked_at,
-            "visible": visible,
-            "loggedChoice": choice_logged,
-            "saveNotice": save_notice,
-            "saveInstructions": save_instructions,
-            "title": self.loaded.as_ref().map(|l| l.guide.title.as_str()).unwrap_or(""),
-            "target": self.loaded.as_ref().map(|l| l.guide.target.as_str()).unwrap_or(""),
-            "routes": routes,
-            "routeId": self.loaded.as_ref().map(|l| l.route.id.as_str()).unwrap_or(""),
-            "routeTitle": self.loaded.as_ref().map(|l| l.route.title.as_str()).unwrap_or(""),
-            "reviewed": self.loaded.as_ref().is_some_and(|l| l.route.reviewed),
-            "changed": self.loaded.as_ref().is_some_and(|l| l.changed),
-            "index": self.tracker.as_ref().map(|t| t.index).unwrap_or(0),
-            "startIndex": self.tracker.as_ref().map(GuideTracker::start_index).unwrap_or(0),
-            "chainEndIndex": chain.map(|range| range.end - 1),
-            "total": self.tracker.as_ref().map(|t| t.steps.len()).unwrap_or(0),
-            "kind": cur.map(|c| c.kind.as_str()).unwrap_or(""),
-            "text": text.as_deref().or_else(|| cur.map(|c| c.text.as_str())).unwrap_or(""),
-            "complete": self.tracker.as_ref().is_some_and(GuideTracker::complete),
-            "detected": detected && !remembered,
-            "choiceClickThrough": detected && !remembered && self.available && !self.loading && self.click_through_on_choice,
-            "rememberedChoice": remembered,
-            "tentative": self.tracker.as_ref().is_some_and(|t| t.tentative),
-            "recoveredFrom": self.tracker.as_ref().and_then(|t| t.recovered_from),
-            "nextRoute": next_route,
-            "nextHotkey": self.next_hotkey,
-        })
+        let mut snapshot = Map::with_capacity(42);
+        snapshot.insert("enabled".into(), json!(self.enabled));
+        snapshot.insert("loading".into(), json!(self.loading));
+        snapshot.insert("error".into(), json!(self.error));
+        snapshot.insert("mode".into(), json!(self.mode));
+        snapshot.insert("displayStyle".into(), json!(self.display_style));
+        snapshot.insert("hoverControls".into(), json!(self.hover_controls));
+        snapshot.insert("followWindow".into(), json!(self.follow_window));
+        snapshot.insert("scaleWithWindow".into(), json!(self.scale_with_window));
+        snapshot.insert("anchor".into(), json!(self.anchor));
+        snapshot.insert("customX".into(), json!(self.custom_x));
+        snapshot.insert("customY".into(), json!(self.custom_y));
+        snapshot.insert("sourceUrl".into(), json!(self.source_url));
+        snapshot.insert("checkingUpdates".into(), json!(self.checking_updates));
+        snapshot.insert("updateAvailable".into(), json!(self.update_available));
+        snapshot.insert("updateError".into(), json!(self.update_error));
+        snapshot.insert("lastCheckedAt".into(), json!(self.last_checked_at));
+        snapshot.insert("visible".into(), json!(visible));
+        snapshot.insert("loggedChoice".into(), json!(choice_logged));
+        snapshot.insert("saveNotice".into(), json!(save_notice));
+        snapshot.insert("saveInstructions".into(), json!(save_instructions));
+        snapshot.insert(
+            "title".into(),
+            json!(self.loaded.as_ref().map(|l| l.guide.title.as_str()).unwrap_or("")),
+        );
+        snapshot.insert(
+            "target".into(),
+            json!(self.loaded.as_ref().map(|l| l.guide.target.as_str()).unwrap_or("")),
+        );
+        snapshot.insert("routes".into(), json!(routes));
+        snapshot.insert(
+            "routeId".into(),
+            json!(self.loaded.as_ref().map(|l| l.route.id.as_str()).unwrap_or("")),
+        );
+        snapshot.insert(
+            "routeTitle".into(),
+            json!(self.loaded.as_ref().map(|l| l.route.title.as_str()).unwrap_or("")),
+        );
+        snapshot.insert(
+            "reviewed".into(),
+            json!(self.loaded.as_ref().is_some_and(|l| l.route.reviewed)),
+        );
+        snapshot.insert(
+            "changed".into(),
+            json!(self.loaded.as_ref().is_some_and(|l| l.changed)),
+        );
+        snapshot.insert(
+            "index".into(),
+            json!(self.tracker.as_ref().map(|t| t.index).unwrap_or(0)),
+        );
+        snapshot.insert(
+            "startIndex".into(),
+            json!(self.tracker.as_ref().map(GuideTracker::start_index).unwrap_or(0)),
+        );
+        snapshot.insert("chainEndIndex".into(), json!(chain.map(|range| range.end - 1)));
+        snapshot.insert(
+            "total".into(),
+            json!(self.tracker.as_ref().map(|t| t.steps.len()).unwrap_or(0)),
+        );
+        snapshot.insert(
+            "kind".into(),
+            json!(cur.map(|c| c.kind.as_str()).unwrap_or("")),
+        );
+        snapshot.insert(
+            "text".into(),
+            json!(text
+                .as_deref()
+                .or_else(|| cur.map(|c| c.text.as_str()))
+                .unwrap_or("")),
+        );
+        snapshot.insert(
+            "complete".into(),
+            json!(self.tracker.as_ref().is_some_and(GuideTracker::complete)),
+        );
+        snapshot.insert("detected".into(), json!(detected && !remembered));
+        snapshot.insert(
+            "choiceClickThrough".into(),
+            json!(detected && !remembered && self.available && !self.loading && self.click_through_on_choice),
+        );
+        snapshot.insert("rememberedChoice".into(), json!(remembered));
+        snapshot.insert(
+            "tentative".into(),
+            json!(self.tracker.as_ref().is_some_and(|t| t.tentative)),
+        );
+        snapshot.insert(
+            "recoveredFrom".into(),
+            json!(self.tracker.as_ref().and_then(|t| t.recovered_from)),
+        );
+        snapshot.insert("previousRoute".into(), json!(previous_route));
+        snapshot.insert("nextRoute".into(), json!(next_route));
+        snapshot.insert("nextHotkey".into(), json!(self.next_hotkey));
+        Value::Object(snapshot)
     }
 
     pub async fn configure(&mut self, settings: &Map<String, Value>, refresh: bool) -> Value {
@@ -3539,10 +3610,12 @@ impl VnGuideController {
         true
     }
 
-    pub async fn continue_route(&mut self) -> (Value, Option<String>) {
-        let Some(next_r) = self.next_route() else {
-            return (self.snapshot(), None);
-        };
+    async fn switch_route(
+        &mut self,
+        route: GuideRouteMeta,
+        reveal: bool,
+        fallback_error: &str,
+    ) -> (Value, Option<String>) {
         if !self.enabled {
             return (self.snapshot(), None);
         }
@@ -3555,7 +3628,7 @@ impl VnGuideController {
         let mut switched_route = None;
         match self
             .store
-            .load(&self.url.clone(), Some(&next_r.id), false)
+            .load(&self.url.clone(), Some(&route.id), false)
             .await
         {
             Ok(loaded) => {
@@ -3574,13 +3647,16 @@ impl VnGuideController {
                     self.reset_visibility();
                     self.last_activity = None;
                     self.enter_step();
+                    if reveal {
+                        self.reveal_step();
+                    }
                     self.persist_progress();
                 }
             }
             Err(e) => {
                 if self.epoch == gen {
                     self.error = if e.is_empty() {
-                        "Could not load the next route. Try again.".into()
+                        fallback_error.into()
                     } else {
                         e
                     };
@@ -3588,7 +3664,32 @@ impl VnGuideController {
             }
         }
         self.loading = false;
-        (self.snapshot(), switched_route)
+        let snap = self.snapshot();
+        self.last_visible = snap
+            .get("visible")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        (snap, switched_route)
+    }
+
+    pub async fn continue_route(&mut self) -> (Value, Option<String>) {
+        let Some(next_r) = self.next_route() else {
+            return (self.snapshot(), None);
+        };
+        self.switch_route(next_r, false, "Could not load the next route. Try again.")
+            .await
+    }
+
+    pub async fn go_to_previous_route(&mut self) -> (Value, Option<String>) {
+        let Some(prev_r) = self.previous_route() else {
+            return (self.snapshot(), None);
+        };
+        self.switch_route(
+            prev_r,
+            true,
+            "Could not load the previous route. Try again.",
+        )
+        .await
     }
 
     /// Only capture-status scene names identify a guide session. Window titles
@@ -3864,6 +3965,9 @@ impl VnGuideController {
         }
         if action == "next" && self.tracker.as_ref().is_some_and(GuideTracker::complete) {
             return self.continue_route().await;
+        }
+        if action == "back" && self.previous_route().is_some() {
+            return self.go_to_previous_route().await;
         }
         match action {
             "toggle" => {

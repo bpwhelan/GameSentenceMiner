@@ -1,3 +1,4 @@
+import { getOcrRunningState, type OcrRunningState } from "../../lib/ocrRunningState";
 import { useActiveScene } from "../../lib/useActiveScene";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { OCR_HOTKEY_ACTIONS, QuickCaptureButtons, quickCaptureBindings } from "./OCRQuickCapture";
@@ -185,12 +186,6 @@ interface OcrSceneAreaConfig extends CaptureMapConfig {
   window?: string;
 }
 
-interface OcrRunningState {
-  isRunning: boolean;
-  source?: string;
-  mode?: "auto" | "manual" | null;
-}
-
 interface OcrStatusPayload {
   paused?: boolean;
   manual?: boolean;
@@ -213,6 +208,7 @@ interface NoticeState {
 }
 
 interface OcrTabProps {
+  onChooseGame?: () => void;
   active: boolean;
 }
 
@@ -1223,7 +1219,7 @@ function WorkspaceIcon({ name }: { name: string }) {
   );
 }
 
-export function OCRTab({ active }: OcrTabProps) {
+export function OCRTab({ active, onChooseGame }: OcrTabProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const ocrTooltips = useMemo(() => {
@@ -1398,21 +1394,8 @@ export function OCRTab({ active }: OcrTabProps) {
 
     setSavingAutostart(true);
     try {
-      // The save API replaces the profile, so preserve its latest non-OCR settings.
-      const profile = await invokeIpc<SceneLaunchProfile | null>(
-        "settings.getSceneLaunchProfile",
-        activeScene
-      );
       const result = await invokeIpc<{ success: boolean }>(
-        "settings.saveSceneLaunchProfile",
-        {
-          scene: activeScene,
-          textHookMode: profile?.textHookMode ?? "none",
-          ocrMode: mode,
-          launchOverlay: profile?.launchOverlay ?? false,
-          agentScriptPath: profile?.agentScriptPath ?? "",
-          launchDelaySeconds: profile?.launchDelaySeconds ?? 0
-        }
+        "settings.saveSceneLaunchProfile", { scene: activeScene, ocrMode: mode }
       );
       if (!result?.success) {
         throw new Error("Failed to save scene launch profile");
@@ -1461,9 +1444,11 @@ export function OCRTab({ active }: OcrTabProps) {
     ? paused
       ? t("ocr.footer.paused")
       : t("ocr.footer.running")
-    : hasConfiguredAreas
-      ? t("ocr.footer.ready")
-      : t("ocr.footer.areasRecommendedLabel");
+    : activeScene === null
+      ? t("ocr.footer.noSceneSelected")
+      : hasConfiguredAreas
+        ? t("ocr.footer.ready")
+        : t("ocr.footer.areasRecommendedLabel");
 
   const sceneSummary = activeScene?.name ?? t("ocr.footer.noSceneSelected");
   const scanSummary = config.advancedMode
@@ -1716,14 +1701,9 @@ export function OCRTab({ active }: OcrTabProps) {
 
   const refreshRunningState = useCallback(async () => {
     try {
-      const nextState = await invokeIpc<OcrRunningState>("ocr.get-running-state");
-      const normalizedState: OcrRunningState = {
-        isRunning: Boolean(nextState?.isRunning),
-        source: nextState?.source,
-        mode: nextState?.mode ?? null
-      };
+      const nextState = await getOcrRunningState();
       setRunningState((current) =>
-        ocrRunningStatesEqual(current, normalizedState) ? current : normalizedState
+        ocrRunningStatesEqual(current, nextState) ? current : nextState
       );
 
       if (!nextState?.isRunning) {
@@ -2252,7 +2232,7 @@ export function OCRTab({ active }: OcrTabProps) {
 
   const stopOcr = useCallback(async () => {
     try {
-      const state = await invokeIpc<OcrRunningState>("ocr.get-running-state");
+      const state = await getOcrRunningState();
       if (state?.isRunning) {
         sendIpc("ocr.kill-ocr");
       }
@@ -2307,103 +2287,45 @@ export function OCRTab({ active }: OcrTabProps) {
           </div>
         ) : null}
 
-        <aside className="desk-sidebar">
-          <div className="desk-brand">
-            <span className="desk-brand-mark">
-              <WorkspaceIcon name="capture" />
-            </span>
-            <div>
-              <strong>{t("app.tabs.ocr")}</strong>
-              <span>{t("ocr.desk.brandHint")}</span>
+        <div className="desk-workspace">
+          <header className="desk-session">
+            <div className="desk-game">
+              <h1>
+                {onChooseGame && activeScene ? (
+                  <button type="button" onClick={onChooseGame} aria-label={t("home.workspace.chooseGame") + " · " + sceneSummary}>
+                    <span>{sceneSummary}</span><span aria-hidden="true">⌄</span>
+                  </button>
+                ) : sceneSummary}
+              </h1>
+              <div className={"desk-transport desk-transport--" + footerTone} hidden={!activeScene && !runningState.isRunning}>
+                <span className="desk-transport-status"><i aria-hidden="true" />{footerStatusLabel}</span>
+                <span className="desk-session-mode">
+                  {runningState.isRunning
+                    ? t(runningState.mode === "manual" ? "ocr.desk.manualMode" : "ocr.desk.autoMode")
+                    : scanSummary}
+                </span>
+              </div>
             </div>
-          </div>
-          <div className="input-group desk-autostart">
-            <label htmlFor="ocr-autostart-mode">{t("ocr.sceneAndAreas.autostart")}</label>
-            <select
-              id="ocr-autostart-mode"
-              aria-description={autostartTooltip}
-              value={selectedAutostartMode ?? "none"}
-              disabled={selectedAutostartMode === null || savingAutostart}
-              onChange={(event) => {
-                void saveAutostart(event.target.value as SceneOcrMode);
-              }}
-            >
-              <option value="none">{t("launcher.scene.ocrNone")}</option>
-              <option value="auto">{t("launcher.scene.ocrAuto")}</option>
-              <option value="manual">{t("launcher.scene.ocrManual")}</option>
-            </select>
-          </div>
-          <nav
-            className="desk-navigation"
-            role="tablist"
-            aria-orientation="vertical"
-            aria-label={t("ocr.workspace.navigation")}
-          >
-            {OCR_WORKSPACE_VIEWS.map((view, index) => (
-              <button
-                key={view.id}
-                type="button"
-                role="tab"
-                id={"ocr-nav-" + view.id}
-                aria-selected={workspaceView === view.id}
-                aria-controls={"ocr-view-" + view.id}
-                tabIndex={
-                  workspaceView === view.id ||
-                  (workspaceView === "console" && lastWorkspaceView.current === view.id)
-                    ? 0
-                    : -1
-                }
-                onClick={() => setWorkspaceView(view.id)}
-                onKeyDown={(event) =>
-                  navigateWorkspaceTabs(
-                    event,
-                    OCR_WORKSPACE_VIEWS,
-                    index,
-                    setWorkspaceView,
-                    "ocr-nav-"
-                  )
-                }
-              >
-                <WorkspaceIcon name={view.id} />
-                <span>{t(view.labelKey)}</span>
-              </button>
-            ))}
-          </nav>
-          <section className="desk-quick-capture" aria-labelledby="ocr-quick-heading">
-            <div className="desk-section-heading">
-              <h2 id="ocr-quick-heading">{t("ocr.workspace.quickCapture")}</h2>
-              <button
-                type="button"
-                className="desk-popout"
-                aria-label={t("ocr.workspace.popOutQuickCapture")}
-                {...tooltipProps(t("ocr.workspace.popOutQuickCapture"))}
-                onClick={async () => {
-                  try {
-                    await invokeIpc("ocr.open-quick-capture", t("ocr.workspace.quickCapture"));
-                  } catch (error) {
-                    console.error("Failed to open quick capture:", error);
-                    setNotice({ type: "error", message: t("ocr.notices.quickCaptureOpenFailed") });
-                  }
+            <div className="input-group desk-autostart" hidden={!activeScene}>
+              <label htmlFor="ocr-autostart-mode">{t("ocr.sceneAndAreas.autostart")}</label>
+              <select
+                id="ocr-autostart-mode"
+                aria-description={autostartTooltip}
+                value={selectedAutostartMode ?? "none"}
+                disabled={selectedAutostartMode === null || savingAutostart}
+                onChange={(event) => {
+                  void saveAutostart(event.target.value as SceneOcrMode);
                 }}
               >
-                <WorkspaceIcon name="popOut" />
-              </button>
+                <option value="none">{t("launcher.scene.ocrNone")}</option>
+                <option value="auto">{t("launcher.scene.ocrAuto")}</option>
+                <option value="manual">{t("launcher.scene.ocrManual")}</option>
+              </select>
             </div>
-            <QuickCaptureButtons compact running={runningState.isRunning} bindings={config} />
-          </section>
-          <div className={"desk-transport desk-transport--" + footerTone}>
-            <div className="desk-transport-status">
-              <i aria-hidden="true" />
-              {footerStatusLabel}
-            </div>
-            <strong>{runtimeEngine || getEngineLabel(effectiveMainEngine)}</strong>
-            <span>
-              {runningState.isRunning
-                ? t(runningState.mode === "manual" ? "ocr.desk.manualMode" : "ocr.desk.autoMode")
-                : scanSummary}
-            </span>
             <div className="desk-transport-actions">
-              {runningState.isRunning ? (
+              {!activeScene && !runningState.isRunning && onChooseGame ? (
+                <button type="button" onClick={onChooseGame}>{t("home.workspace.chooseGame")}</button>
+              ) : runningState.isRunning ? (
                 <>
                   <button
                     type="button"
@@ -2438,30 +2360,69 @@ export function OCRTab({ active }: OcrTabProps) {
                 </>
               )}
             </div>
-          </div>
-        </aside>
-
-        <div className="desk-workspace">
-          <header className={workspaceView === "capture" ? "desk-page-header desk-capture-header" : "desk-page-header"}>
-            <div>
-              <h1>
-                {workspaceView === "capture"
-                  ? sceneSummary
-                  : workspaceView === "console"
-                    ? t("ocr.console.title")
-                    : t(OCR_WORKSPACE_VIEWS.find((view) => view.id === workspaceView)!.labelKey)}
-              </h1>
-            </div>
-            <button
-              type="button"
-              className="desk-guide"
-              onClick={() => void openOcrDocs()}
-            >
-              <WorkspaceIcon name="help" />
-              {t("ocr.sceneAndAreas.ocrGuide")}
-            </button>
           </header>
-
+          <div className="desk-sections">
+            <nav
+              className="desk-navigation ws-tabs"
+              role="tablist"
+              aria-orientation="horizontal"
+              aria-label={t("ocr.workspace.navigation")}
+            >
+              {OCR_WORKSPACE_VIEWS.map((view, index) => (
+                <button
+                  key={view.id}
+                  type="button"
+                  role="tab"
+                  id={"ocr-nav-" + view.id}
+                  aria-selected={workspaceView === view.id}
+                  aria-controls={"ocr-view-" + view.id}
+                  tabIndex={
+                    workspaceView === view.id ||
+                    (workspaceView === "console" && lastWorkspaceView.current === view.id)
+                      ? 0
+                      : -1
+                  }
+                  onClick={() => setWorkspaceView(view.id)}
+                  onKeyDown={(event) =>
+                    navigateWorkspaceTabs(
+                      event,
+                      OCR_WORKSPACE_VIEWS,
+                      index,
+                      setWorkspaceView,
+                      "ocr-nav-"
+                    )
+                  }
+                >
+                  <span>{t(view.labelKey)}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="desk-utilities">
+              <button
+                type="button"
+                className="desk-popout"
+                aria-label={t("ocr.workspace.popOutQuickCapture")}
+                onClick={async () => {
+                  try {
+                    await invokeIpc("ocr.open-quick-capture", t("ocr.workspace.quickCapture"));
+                  } catch (error) {
+                    console.error("Failed to open quick capture:", error);
+                    setNotice({ type: "error", message: t("ocr.notices.quickCaptureOpenFailed") });
+                  }
+                }}
+              >
+                <WorkspaceIcon name="popOut" /><span>{t("ocr.workspace.quickCapture")}</span>
+              </button>
+              <button
+                type="button"
+                className="desk-guide" aria-label={t("ocr.sceneAndAreas.ocrGuide")}
+                onClick={() => void openOcrDocs()}
+              >
+                <WorkspaceIcon name="help" />
+                <span>{t("ocr.sceneAndAreas.ocrGuide")}</span>
+              </button>
+            </div>
+          </div>
           <div className="desk-pages">
             <section
               id="ocr-view-capture"
@@ -2473,41 +2434,48 @@ export function OCRTab({ active }: OcrTabProps) {
             >
               <div className="desk-capture-grid">
                 <section className="desk-capture-layout">
-                  <OCRCaptureMap
-                    key={activeScene ? JSON.stringify([activeScene.id, activeScene.name]) : "no-scene"}
-                    config={activeSceneAreaConfig}
-                    disabled={!activeScene}
-                    onSaved={setActiveSceneAreaConfig}
-                    onFeedTarget={setViewerFeedTarget}
-                    workspace={editorWorkspace}
-                    active={active && workspaceView === "capture"}
-                    scene={activeScene ?? null}
-                    ocrRunning={runningState.isRunning}
-                    areaActions={
-                      <div className="desk-area-tools">
-                        <button
-                          type="button"
-                          disabled={!activeScene}
-                          aria-label={t("ocr.sceneAndAreas.importAreas")}
-                          {...tooltipProps(t("ocr.tooltips.importAreas"))}
-                          onClick={() => void importAreaConfig()}
-                        >
-                          <WorkspaceIcon name="import" />
-                          <span>{t("ocr.sceneAndAreas.importAreas")}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!activeScene}
-                          aria-label={t("ocr.sceneAndAreas.exportAreas")}
-                          {...tooltipProps(t("ocr.tooltips.exportAreas"))}
-                          onClick={() => void exportAreaConfig()}
-                        >
-                          <WorkspaceIcon name="export" />
-                          <span>{t("ocr.sceneAndAreas.exportAreas")}</span>
-                        </button>
-                      </div>
-                    }
-                  />
+                  {activeScene === null ? (
+                    <div className="desk-no-game">
+                      <h2>{t("ocr.desk.captureAreas")}</h2>
+                      <p>{t("ocr.sceneAndAreas.noScenesHint")}</p>
+                    </div>
+                  ) : (
+                    <OCRCaptureMap
+                      key={activeScene ? JSON.stringify([activeScene.id, activeScene.name]) : "no-scene"}
+                      config={activeSceneAreaConfig}
+                      disabled={!activeScene}
+                      onSaved={setActiveSceneAreaConfig}
+                      onFeedTarget={setViewerFeedTarget}
+                      workspace={editorWorkspace}
+                      active={active && workspaceView === "capture"}
+                      scene={activeScene ?? null}
+                      ocrRunning={runningState.isRunning}
+                      areaActions={
+                        <div className="desk-area-tools">
+                          <button
+                            type="button"
+                            disabled={!activeScene}
+                            aria-label={t("ocr.sceneAndAreas.importAreas")}
+                            {...tooltipProps(t("ocr.tooltips.importAreas"))}
+                            onClick={() => void importAreaConfig()}
+                          >
+                            <WorkspaceIcon name="import" />
+                            <span>{t("ocr.sceneAndAreas.importAreas")}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!activeScene}
+                            aria-label={t("ocr.sceneAndAreas.exportAreas")}
+                            {...tooltipProps(t("ocr.tooltips.exportAreas"))}
+                            onClick={() => void exportAreaConfig()}
+                          >
+                            <WorkspaceIcon name="export" />
+                            <span>{t("ocr.sceneAndAreas.exportAreas")}</span>
+                          </button>
+                        </div>
+                      }
+                    />
+                  )}
                 </section>
                 <OCRTextFeed
                   viewerTarget={viewerFeedTarget}
@@ -2517,14 +2485,14 @@ export function OCRTab({ active }: OcrTabProps) {
                   manual={runningState.mode === "manual"}
                 />
               </div>
-              {activeScene === null ? (
-                <p className="desk-empty-hint">{t("ocr.sceneAndAreas.noScenesHint")}</p>
-              ) : null}
 
+              {runningState.isRunning && <section className="desk-quick-capture" aria-label={t("ocr.workspace.quickCapture")}>
+                <QuickCaptureButtons compact running bindings={config} />
+              </section>}
               <div className="desk-recognition-top">
                 <div className="desk-recognition-title">
                   <h2>{t("ocr.workspace.scanSettings")}</h2>
-                  <span className="desk-engine-summary">{engineFlowLabel}</span>
+                  <span className="desk-engine-summary">{runtimeEngine || engineFlowLabel}</span>
                 </div>
                 <label
                   className="desk-advanced-toggle"
@@ -2545,7 +2513,7 @@ export function OCRTab({ active }: OcrTabProps) {
               </div>
 
               <div className="desk-scan-grid">
-                <div className="desk-scan-card desk-scan-card--primary">
+                <div className="desk-scan-card desk-scan-card--primary" data-advanced={config.advancedMode || undefined}>
                   {!config.advancedMode ? (
                     <>
                       <div className="input-group desk-engine-primary">
@@ -2834,7 +2802,19 @@ export function OCRTab({ active }: OcrTabProps) {
                   )}
                 </div>
 
-                <section className="desk-scan-card desk-scan-card--output desk-output">
+              </div>
+            </section>
+
+            <section
+              id="ocr-view-configuration"
+              role="tabpanel"
+              aria-labelledby="ocr-nav-configuration"
+              hidden={workspaceView !== "configuration"}
+              className="desk-view"
+              tabIndex={0}
+            >
+              <div className="desk-config-grid">
+                <section className="desk-config-card desk-output">
                   <div className="desk-card-head">
                     <h3>{t("ocr.workspace.textOutput")}</h3>
                     <p className="desk-card-subtitle">{t("ocr.workspace.textOutputHint")}</p>
@@ -2908,18 +2888,6 @@ export function OCRTab({ active }: OcrTabProps) {
                     </tbody>
                   </table>
                 </section>
-              </div>
-            </section>
-
-            <section
-              id="ocr-view-configuration"
-              role="tabpanel"
-              aria-labelledby="ocr-nav-configuration"
-              hidden={workspaceView !== "configuration"}
-              className="desk-view"
-              tabIndex={0}
-            >
-              <div className="desk-config-grid">
                 <div className="desk-config-card">
                   <div className="desk-card-head">
                     <h2>{t("ocr.workspace.imageSettings")}</h2>

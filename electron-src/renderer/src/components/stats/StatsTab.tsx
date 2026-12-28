@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { startVisiblePolling } from "../../lib/visiblePolling";
 import { useTranslation } from "../../i18n";
 import type { StatsView } from "../../types/models";
+import type { StatsPreference } from "../../types/settings";
+import { WorkspaceIcon } from "../Workspace";
 import { NativeStats } from "./NativeStats";
 import { normalizeStatsEndpoint, resolveStatsPort, statsBaseUrl, webStatsUrl } from "./statsApi";
 import { prefetchNativeWave1, resetNativePrefetch } from "./statsCache";
@@ -26,13 +28,46 @@ export function normalizeStatsView(value: unknown): StatsView {
   return value === "webapp" ? "webapp" : "native";
 }
 
+interface PreferenceRequest {
+  field: StatsPreference;
+}
+
+function StatsWaiting({ onRetry, onOpenLogs }: { onRetry: () => void; onOpenLogs?: () => void }) {
+  const t = useTranslation();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="stats-native-status" role="status">
+      {slow ? (
+        <>
+          <h2>{t("stats.waiting")}</h2>
+          <p>{t("stats.tryLater")}</p>
+          <div className="stats-recovery-actions">
+            <button type="button" className="stats-text-button" onClick={onRetry}>
+              <WorkspaceIcon name="updates" />{t("stats.toolbar.refresh")}
+            </button>
+            {onOpenLogs && <button type="button" className="stats-text-button" onClick={onOpenLogs}>
+              {t("stats.logs")}
+            </button>}
+          </div>
+        </>
+      ) : <><div className="spinner" /><div>{t("stats.loading")}</div></>}
+    </div>
+  );
+}
+
 function WebStatsFrame({
   url,
+  loading,
   reloadKey,
   isServerReady,
   onServerReady,
 }: {
   url: string;
+  loading: ReactNode;
   reloadKey: number;
   isServerReady: () => boolean;
   onServerReady: () => void;
@@ -77,7 +112,7 @@ function WebStatsFrame({
 
   return (
     <div className="stats-panel">
-      {!loaded && <div className="stats-loading"><div className="spinner" /><div>{t("app.stats.loading")}</div></div>}
+      {!loaded && <div className="stats-loading">{loading}</div>}
       {ready && (
         <iframe
           key={reloadKey}
@@ -94,33 +129,49 @@ function WebStatsFrame({
 
 function SettingsPopover({
   settings,
+  request,
+  saving,
+  error,
   onChange,
   onClose,
 }: {
   settings: StatsSettings;
+  request: PreferenceRequest;
+  saving: boolean;
+  error: string | null;
   onChange: (patch: Partial<Pick<StatsSettings, "view" | "endpoint">>) => void;
-  onClose: () => void;
+  onClose: (restoreFocus?: boolean) => void;
 }) {
   const t = useTranslation();
   const ref = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLElement>(request.field === "stats-target" ? "select" : "input:checked")?.focus();
+  }, [request]);
   useEffect(() => {
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (ref.current && !ref.current.contains(target) && !(target as HTMLElement).closest?.(".stats-settings-toggle")) onClose();
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && !ref.current?.contains(target) && !target.closest(".stats-settings-toggle")) onClose();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    document.addEventListener("pointerdown", onPointer);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) {
+        event.preventDefault();
+        onClose(true);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
       document.removeEventListener("keydown", onKey);
     };
   }, [onClose]);
 
   return (
-    <div className="stats-settings" ref={ref} role="dialog" aria-label={t("stats.settings.title")}>
+    <div className="stats-settings" id="stats-preferences" ref={ref} role="dialog" aria-busy={saving} aria-label={t("stats.settings.title")}>
       <h3>{t("stats.settings.title")}</h3>
-      <fieldset>
+      <fieldset id="stats-view" aria-disabled={saving}>
         <legend>{t("stats.settings.defaultView")}</legend>
         {(["native", "webapp"] as const).map((view) => (
           <label key={view} className="stats-settings-option">
@@ -139,12 +190,13 @@ function SettingsPopover({
       </fieldset>
       <label className="stats-settings-field">
         <span>{t("stats.settings.webPage")}</span>
-        <select value={settings.endpoint} onChange={(event) => onChange({ endpoint: event.target.value })}>
+        <select id="stats-target" aria-disabled={saving} value={settings.endpoint} onChange={(event) => onChange({ endpoint: event.target.value })}>
           {STATS_ENDPOINT_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
           ))}
         </select>
       </label>
+      {error && <p className="stats-stale" role="alert">{error}</p>}
     </div>
   );
 }
@@ -152,16 +204,35 @@ function SettingsPopover({
 export function StatsTab({
   active,
   prefetchRef,
+  requestedPreference,
+  onOpenLogs,
+  onOpenReader,
 }: {
   active: boolean;
   prefetchRef?: MutableRefObject<(() => void) | null>;
+  requestedPreference?: PreferenceRequest;
+  onOpenLogs?: () => void;
+  onOpenReader?: () => void;
 }) {
   const t = useTranslation();
   const [settings, setSettings] = useState<StatsSettings | null>(null);
   /** Temporary override of the saved default; cleared when the tab is left. */
   const [override, setOverride] = useState<StatsView | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [preferences, setPreferences] = useState<PreferenceRequest | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<"stats.saveFailed" | "stats.openFailed" | null>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const requestHandled = useRef<PreferenceRequest | undefined>(undefined);
+  const settingsRevision = useRef(0);
+
+  useEffect(() => {
+    if (active && requestedPreference && requestedPreference !== requestHandled.current) {
+      requestHandled.current = requestedPreference;
+      setPreferences(requestedPreference);
+    }
+  }, [active, requestedPreference]);
   const [reloadKey, setReloadKey] = useState(0);
+  const [settingsRetry, setSettingsRetry] = useState(0);
   const [nativeMounted, setNativeMounted] = useState(false);
   const mountedRef = useRef(false);
   const serverReadyRef = useRef(new Set<string>());
@@ -180,14 +251,16 @@ export function StatsTab({
   useEffect(() => {
     if (!active) {
       setOverride(null);
-      setSettingsOpen(false);
+      setPreferences(null);
+      setProblem(null);
       if (mountedRef.current) return;
     }
     mountedRef.current = true;
+    const revision = ++settingsRevision.current;
     let disposed = false;
     void invokeIpc<{ statsEndpoint?: string; singlePort?: number; statsView?: string }>("settings.getSettings")
       .then((value) => {
-        if (disposed) return;
+        if (disposed || settingsRevision.current !== revision) return;
         setSettings({
           port: resolveStatsPort(value?.singlePort),
           endpoint: normalizeStatsEndpoint(value?.statsEndpoint),
@@ -195,23 +268,34 @@ export function StatsTab({
         });
       })
       .catch(() => {
-        if (!disposed) setSettings((current) => current ?? { port: resolveStatsPort(undefined), endpoint: "overview", view: "native" });
+        if (!disposed && settingsRevision.current === revision) setSettings((current) => current ?? { port: resolveStatsPort(undefined), endpoint: "overview", view: "native" });
       });
     return () => { disposed = true; };
-  }, [active]);
+  }, [active, settingsRetry]);
 
-  const updateSettings = useCallback((patch: Partial<Pick<StatsSettings, "view" | "endpoint">>) => {
-    setSettings((current) => (current ? { ...current, ...patch } : current));
-    if (patch.view) setOverride(null);
-    const payload: Record<string, string> = {};
-    if (patch.view) payload.statsView = patch.view;
-    if (patch.endpoint) payload.statsEndpoint = patch.endpoint;
-    void invokeIpc("settings.saveSettings", payload).catch((error) => {
-      console.error("Failed to save stats settings:", error);
-    });
+  const updateSettings = async (patch: Partial<Pick<StatsSettings, "view" | "endpoint">>) => {
+    if (saving || !settings) return;
+    const revision = ++settingsRevision.current;
+    setProblem(null);
+    setSaving(true);
+    try {
+      const result = await invokeIpc<{ success?: boolean }>("settings.saveSettings",
+        patch.view ? { statsView: patch.view } : { statsEndpoint: patch.endpoint });
+      if (result?.success === false) throw new Error("Stats preference rejected");
+      if (revision !== settingsRevision.current) return;
+      setSettings(current => current && { ...current, ...patch });
+      if (patch.view) setOverride(null);
+    } catch {
+      if (revision === settingsRevision.current) setProblem("stats.saveFailed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const closeSettings = useCallback((restoreFocus = false) => {
+    setPreferences(null);
+    if (restoreFocus) settingsTrigger.current?.focus();
   }, []);
-
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   const view = override ?? settings?.view ?? "native";
   const webUrl = settings ? webStatsUrl(settings.port, settings.endpoint) : null;
@@ -243,15 +327,30 @@ export function StatsTab({
   }, [base]);
 
   const handleRefresh = useCallback(() => {
+    setProblem(null);
     if (base) serverReadyRef.current.delete(base);
+    else setSettingsRetry(value => value + 1);
     resetNativePrefetch();
     setReloadKey((value) => value + 1);
   }, [base]);
+
+  const openBrowser = async () => {
+    if (!webUrl) return;
+    setProblem(null);
+    try {
+      const result = await invokeIpc<{ success?: boolean }>("open-external-link", webUrl);
+      if (result?.success === false) setProblem("stats.openFailed");
+    } catch {
+      setProblem("stats.openFailed");
+    }
+  };
+  const loading = active && <StatsWaiting key={reloadKey} onRetry={handleRefresh} onOpenLogs={onOpenLogs} />;
 
   return (
     <div className={`tab-panel ${active ? "active" : ""}`}>
       <div className="stats-tab">
         <header className="stats-toolbar">
+          <h1>{t("app.tabs.stats")}</h1>
           <div className="stats-segmented" role="group" aria-label={t("stats.toolbar.view")}>
             {(["native", "webapp"] as const).map((option) => (
               <button
@@ -259,6 +358,7 @@ export function StatsTab({
                 type="button"
                 className={view === option ? "is-active" : ""}
                 aria-pressed={view === option}
+                disabled={saving || !settings}
                 onClick={() => setOverride(option === settings?.view ? null : option)}
               >
                 {t(option === "native" ? "stats.toolbar.desktop" : "stats.toolbar.web")}
@@ -266,60 +366,37 @@ export function StatsTab({
             ))}
           </div>
           {override && settings && (
-            <span className="stats-toolbar-note">
-              {t("stats.toolbar.temporary")}{" "}
-              <button type="button" className="stats-link-button" onClick={() => updateSettings({ view: override })}>
-                {t("stats.toolbar.makeDefault")}
-              </button>
-            </span>
+            <button type="button" className="stats-link-button" disabled={saving}
+              aria-description={t("stats.toolbar.temporary")} onClick={() => void updateSettings({ view: override })}>
+              {t("stats.toolbar.makeDefault")}
+            </button>
           )}
           <div className="stats-toolbar-actions">
-            <button
-              type="button"
-              className="stats-icon-button"
-              title={t("stats.toolbar.refresh")}
-              aria-label={t("stats.toolbar.refresh")}
-              onClick={handleRefresh}
-            >
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
+            <button type="button" className="stats-icon-button" aria-label={t("stats.toolbar.refresh")} onClick={handleRefresh}>
+              <WorkspaceIcon name="updates" />
             </button>
-            <button
-              type="button"
-              className="stats-text-button"
-              disabled={!webUrl}
-              title={webUrl ?? undefined}
-              onClick={() => webUrl && void invokeIpc("open-external-link", webUrl)}
-            >
-              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {t("stats.toolbar.openBrowser")}
+            <button type="button" className="stats-text-button" disabled={!webUrl}
+              aria-label={t("stats.toolbar.openBrowser")} onClick={() => void openBrowser()}>
+              <WorkspaceIcon name="external" /><span>{t("stats.toolbar.openBrowser")}</span>
             </button>
-            <button
-              type="button"
-              className={`stats-icon-button stats-settings-toggle${settingsOpen ? " is-active" : ""}`}
-              title={t("stats.settings.title")}
-              aria-label={t("stats.settings.title")}
-              aria-expanded={settingsOpen}
-              disabled={!settings}
-              onClick={() => setSettingsOpen((open) => !open)}
-            >
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                <path d="M8 1.5v1.8M8 12.7v1.8M14.5 8h-1.8M3.3 8H1.5M12.6 3.4l-1.3 1.3M4.7 11.3l-1.3 1.3M12.6 12.6l-1.3-1.3M4.7 4.7 3.4 3.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
+            <button type="button" ref={settingsTrigger} className={`stats-icon-button stats-settings-toggle${preferences ? " is-active" : ""}`}
+              aria-label={t("stats.settings.title")} aria-haspopup="dialog" aria-expanded={!!preferences}
+              aria-controls={preferences ? "stats-preferences" : undefined} disabled={!settings}
+              onClick={() => setPreferences(open => open ? null : { field: "stats-view" })}>
+              <WorkspaceIcon name="settings" />
             </button>
-            {settingsOpen && settings && (
-              <SettingsPopover settings={settings} onChange={updateSettings} onClose={closeSettings} />
+            {preferences && settings && (
+              <SettingsPopover settings={settings} request={preferences} saving={saving} error={problem && t(problem)}
+                onChange={updateSettings} onClose={closeSettings} />
             )}
           </div>
         </header>
+        {problem && !preferences && <div className="stats-stale" role="alert">{t(problem)}</div>}
         <div className="stats-content">
           {active && settings && view === "webapp" && webUrl && (
             <WebStatsFrame
               url={webUrl}
+              loading={loading}
               reloadKey={reloadKey}
               isServerReady={isServerReady}
               onServerReady={markServerReady}
@@ -330,14 +407,14 @@ export function StatsTab({
               <NativeStats
                 base={base}
                 active={nativeActive}
+                loading={nativeActive && loading}
+                onOpenReader={onOpenReader}
                 refreshKey={reloadKey}
                 onServerReady={markServerReady}
               />
             </div>
           )}
-          {active && !settings && (
-            <div className="stats-native-status" role="status"><div className="spinner" /><div>{t("stats.loading")}</div></div>
-          )}
+          {active && !settings && loading}
         </div>
       </div>
     </div>

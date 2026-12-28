@@ -1,6 +1,7 @@
 /* Desktop Stats tab */
 
 .stats-tab {
+  container: stats-pane / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -16,14 +17,30 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 16px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--gsm-border-subtle);
   background: var(--gsm-surface-1);
 }
 
-.stats-toolbar-note {
-  font-size: 12px;
-  color: var(--gsm-text-muted);
+.stats-toolbar h1 {
+  margin: 0 6px 0 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.stats-toolbar svg, .stats-recovery-actions svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.stats-toolbar :is(button, select, input):focus-visible {
+  outline: 2px solid var(--gsm-accent);
+  outline-offset: 2px;
 }
 
 .stats-toolbar-actions {
@@ -59,10 +76,31 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  min-height: 240px;
+  min-height: 220px;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+  text-align: center;
   color: var(--gsm-text-secondary);
 }
 
+.stats-native-status h2 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--gsm-text-primary);
+}
+.stats-native-status p {
+  max-width: 50ch;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.stats-recovery-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .stats-native {
   display: flex;
   flex-direction: column;
@@ -179,8 +217,11 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 300px;
-  padding: 14px;
+  width: min(320px, calc(100cqw - 32px));
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 15px;
   border: 1px solid var(--gsm-border-default);
   border-radius: var(--gsm-radius-md, 8px);
   background: var(--gsm-surface-1);
@@ -239,6 +280,14 @@
 
 .stats-settings-field select {
   width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--gsm-radius-sm, 6px);
+  border: 1px solid var(--gsm-border-default);
+  background: var(--gsm-surface-0);
+  color: var(--gsm-text-primary);
+  font: inherit;
+  font-size: 12px;
 }
 
 /* Cards */
@@ -269,15 +318,6 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--gsm-text-muted);
-}
-
-.stats-eyebrow.is-live::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--gsm-success, #4ade80);
-  box-shadow: 0 0 0 3px var(--gsm-success-soft, transparent);
 }
 
 .stats-badge {
@@ -1001,7 +1041,7 @@
   background: var(--gsm-accent);
 }
 
-@media (max-width: 900px) {
+@container stats-pane (max-width: 900px) {
   .stats-game {
     grid-template-columns: 110px minmax(0, 1fr);
   }
@@ -1039,16 +1079,15 @@
   }
 }
 
-@media (max-width: 640px) {
-  .stats-toolbar {
-    flex-wrap: wrap;
-  }
+@container stats-pane (max-width: 835px) {
+  .stats-toolbar { gap: 8px; padding: 9px 12px; }
+  .stats-toolbar h1 { font-size: 18px; margin-inline-end: 2px; }
+  .stats-toolbar-actions .stats-text-button span { display: none; }
+  .stats-toolbar .stats-link-button { max-width: 134px; line-height: 1.25; }
+  .stats-toolbar .stats-segmented button { padding-inline: 9px; }
+}
 
-  .stats-toolbar-note {
-    order: 3;
-    width: 100%;
-  }
-
+@container stats-pane (max-width: 640px) {
   .stats-game-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

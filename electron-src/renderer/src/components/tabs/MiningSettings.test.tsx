@@ -21,7 +21,7 @@ const field = {
 let node: HTMLDivElement;
 let root: Root;
 const listeners = new Map<string, () => void>();
-type Destination = { root: string; subtab: string };
+type Destination = { root: string; subtab: string; query?: string };
 let pinned: boolean;
 let audioEnabled: boolean;
 let audioOffset: number;
@@ -67,6 +67,10 @@ beforeEach(() => {
                       : [
                             { ...field, pinned, value: audioEnabled },
                             { ...field, path: 'audio.beginning_offset', value: audioOffset },
+                            { ...field, path: 'general.native_language', value: 'en' },
+                            { ...field, path: 'general.use_clipboard', value: false, baseValue: false },
+                            { ...field, path: 'general.use_websocket', value: true },
+                            { ...field, path: 'general.websocket_sources', global: true, value: [{ name: 'Agent', uri: 'localhost:9001', enabled: true }] },
                             { ...field, path: 'general.single_port', global: true, value: 7275 },
                             { ...field, path:'anki.url', global:true, value:'http://127.0.0.1:8765' },
                           { ...field, path:'anki.note_type', value:'Mining' },
@@ -107,6 +111,21 @@ const render = (destination?: Destination, active = true) =>
             </I18nProvider>,
         );
     });
+const renderSources = (active = true) => act(async () => {
+    root.render(<I18nProvider><MiningSettings active={active} externalSourcesOnly /></I18nProvider>);
+});
+it('opens field matches from the directory with terms in any order and preserves normal navigation', async () => {
+    await render({ root: 'audio', subtab: '', query: 'Offset AUDIO' });
+    const search = node.querySelector<HTMLInputElement>('#mining-search')!;
+    expect(search.value).toBe('Offset AUDIO');
+    expect(document.activeElement).toBe(search);
+    expect(document.getElementById('mining-field-audio.beginning_offset')).toBeTruthy();
+    expect(document.getElementById('mining-field-audio.enabled')).toBeNull();
+    await render({ root: 'audio', subtab: '' });
+    expect(search.value).toBe('');
+    expect(document.getElementById('mining-field-audio.enabled')).toBeTruthy();
+});
+
 const click = (name: string) =>
     act(async () => {
         const button = [...node.querySelectorAll('button')].find(
@@ -120,14 +139,49 @@ const toggleAudio = () =>
     act(async () => document.getElementById('mining-field-audio.enabled')!.click());
 const applyCalls = () => invoke.mock.calls.filter(([channel]) => channel === 'settings.mining.apply');
 
-it('manages the selected profile directly from the Mining header', async () => {
+it('opens Anki setup next to the fields and identifies its active profile when editing another', async () => {
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (channel, input) => {
+        if (channel === 'settings.mining.recommendedAnki') return null;
+        if (channel === 'settings.mining.activate') { active = input.name; return null; }
+        return original(channel, input);
+    });
     await render();
-    const action = (label: string) => node.querySelector<HTMLButtonElement>(`header [aria-label="${label}"]`)!;
-    await act(async () => action('New profile').click());
+    const setup = () => node.querySelector<HTMLButtonElement>('.mining-key-dashboard .mining-anki-setup')!;
+    expect(setup().textContent).toBe('Set up Anki');
+    await act(async () => setup().click());
+    expect(invoke).toHaveBeenCalledWith('settings.mining.recommendedAnki');
+    const select = node.querySelector<HTMLSelectElement>('#mining-target')!;
+    await act(async () => {
+        select.value = '"VN"';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const notice = node.querySelector('.mining-activation-notice')!;
+    expect(notice.textContent).toContain('Editing “VN”');
+    expect(notice.textContent).toContain('GSM is using “Game”');
+    expect(setup().textContent).toBe('Set up Anki for “Game”');
+    expect(invoke).not.toHaveBeenCalledWith('settings.mining.activate', expect.anything());
+    expect(notice.querySelector('button')!.textContent).toBe('Use profile “VN”');
+    await act(async () => notice.querySelector('button')!.click());
+    expect(invoke).toHaveBeenCalledWith('settings.mining.activate', { name: 'VN' });
+    expect(node.querySelector('.mining-activation-notice')).toBeNull();
+    expect(setup().textContent).toBe('Set up Anki');
+});
+
+it('groups named profile actions in Profiles and games and protects the delete confirmation', async () => {
+    await render();
+    expect(node.querySelector('.mining-profile-actions')).toBeNull();
+    expect(node.querySelector('header')?.textContent).not.toContain('New game profile');
+    await click('Profiles and games');
+    const action = (label: string) => [...node.querySelectorAll<HTMLButtonElement>('.mining-profile-actions button')]
+        .find(button => button.textContent === label)!;
+    await click('New profile');
     expect(node.querySelector('.mining-manage select')).toBeTruthy();
-    await click('New scene profile');
+    await click('Cancel');
+    await click('New game profile');
     expect(node.querySelector('.mining-manage input[list="mining-scenes"]')).toBeTruthy();
-    await act(async () => action('Rename profile').click());
+    await click('Cancel');
+    await click('Rename profile');
     const name = node.querySelector<HTMLInputElement>('.mining-manage input')!;
     expect(name.value).toBe('Game');
     await act(async () => {
@@ -136,9 +190,12 @@ it('manages the selected profile directly from the Mining header', async () => {
     });
     await click('Rename profile');
     expect(applyCalls().at(-1)?.[1]).toEqual({ op: 'rename', view: 'mining', target: 'Game', name: 'My game' });
-    await act(async () => action('Delete profile').click());
+    await click('Profiles and games');
+    await click('Delete profile');
     expect(node.textContent).toContain('Remove settings for Game?');
+    expect(document.activeElement?.textContent).toBe('Cancel');
     await click('Cancel');
+    expect(document.activeElement).toBe(action('Delete profile'));
     expect(applyCalls()).toHaveLength(1);
     await act(async () => {
         const picker = node.querySelector<HTMLSelectElement>('#mining-target')!;
@@ -146,6 +203,7 @@ it('manages the selected profile directly from the Mining header', async () => {
         picker.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(action('Delete profile').disabled).toBe(true);
+    expect(node.textContent).toContain('This profile is the base for Game');
     expect(action('Rename profile').disabled).toBe(false);
 });
 
@@ -180,7 +238,8 @@ it('keeps an edit addressed to its original game across a live profile switch', 
     await toggleAudio();
     active = 'VN';
     await act(async () => listeners.get('settings.mining.changed')!());
-    expect(node.querySelector('#mining-target')?.getAttribute('title')).toBe('Active in GSM · VN');
+    expect(node.querySelector('#mining-target')?.getAttribute('aria-description')).toBe('Active in GSM · VN');
+    expect(node.querySelector('.mining-activation-notice')?.textContent).toContain('Editing “Game”. GSM is using “VN”.');
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.disabled).toBe(true);
     await advance();
     expect(invoke).toHaveBeenCalledWith(
@@ -202,22 +261,34 @@ it('edits global credentials in a masked input', async () => {
     expect(node.textContent).not.toContain('private');
 });
 
+it('navigates categories by arrow keys without changing the target profile', async () => {
+    await render();
+    const first = node.querySelector<HTMLButtonElement>('#mining-nav-key_settings')!;
+    const picker = node.querySelector<HTMLSelectElement>('#mining-target')!;
+    const original = picker.value;
+    await act(async () => {
+        first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(document.activeElement?.id).toBe('mining-nav-general');
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    expect(picker.value).toBe(original);
+    await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(first);
+    expect(applyCalls()).toHaveLength(0);
+});
+
 it('exposes categories directly in the settings window', async () => {
     await render();
     expect(node.querySelector('nav')?.textContent).toContain('Audio');
-    expect(node.querySelector('h1')?.textContent).toBe('Mining settings');
-    expect(node.querySelector('h2')?.textContent).toBe('Key Settings');
+    expect(node.querySelector('h1')?.textContent).toBe('Card mining');
+    expect(node.querySelector('h2')?.textContent).toBe('Basics');
     expect(node.querySelector('nav')?.textContent).not.toMatch(/Overlay|Text processing|OBS/);
-    const row = document
-        .getElementById('mining-field-general.single_port')!
-        .closest('.mining-row')!;
-    expect(row.textContent).toContain('Global');
-    expect(row.textContent).not.toContain('From VN');
-    expect(row.querySelector('[data-tip]')?.getAttribute('data-tip')).toContain('Restart GSM');
-    expect(row.textContent).not.toContain('Restart GSM');
+    expect(document.getElementById('mining-field-general.single_port')).toBeNull();
     expect(document.getElementById('mining-field-anki.sentence.name')).toBeTruthy();
     await render({ root: 'anki', subtab: 'tags' });
-    expect(node.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('Tags');
+    expect(node.querySelector('.mining-subtabs [role=tab][aria-selected=true]')?.textContent).toBe('Tags');
     expect(document.getElementById('mining-field-anki.custom_tags')).toBeTruthy();
     expect(document.getElementById('mining-field-anki.tag_tts_cards')).toBeTruthy();
     expect((document.getElementById('mining-search') as HTMLInputElement).value).toBe('');
@@ -234,7 +305,7 @@ it('follows a queued shortcut after autosaving and keeps the selected profile', 
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.value).toBe('"Game"');
     await advance();
     expect(node.querySelector<HTMLSelectElement>('#mining-target')?.value).toBe('"Game"');
-    expect(node.querySelector('h2')?.textContent).toBe('Key Settings');
+    expect(node.querySelector('h2')?.textContent).toBe('Basics');
 });
 it('flushes edits when leaving Mining and releases desktop keyboard shortcuts', async () => {
     await render();
@@ -308,25 +379,47 @@ it('keeps the minus sign through autosave and steps an offset from its typed pre
     expect(audioOffset).toBe(-0.15);
 });
 
-it('autosaves valid edits while an invalid field is still being corrected', async () => {
-    await render();
+it('keeps the source list and port global while input toggles can override the game profile', async () => {
+    await renderSources();
+    expect(node.querySelector<HTMLSelectElement>('#external-sources-target')?.value).toBe('"Game"');
+    const row = document.getElementById('mining-field-general.single_port')!.closest('.mining-row')!;
+    expect(row.textContent).toContain('Global');
+    expect(row.querySelector('.mining-link')).toBeNull();
+    expect(row.querySelector('[data-tip]')?.getAttribute('data-tip')).toContain('Restart GSM');
+    expect(row.textContent).not.toContain('Restart GSM');
+    const source = node.querySelector<HTMLInputElement>('.mining-source-row input')!;
+    expect(source.closest('section')?.textContent).toContain('Global');
+    await act(async () => source.click());
+    await click('Keep this value');
+    await renderSources(false);
+    await advance(0);
+    expect(applyCalls()[0][1]).toMatchObject({
+        op: 'edit', view: 'mining', target: 'Game',
+        changes: [
+            { path: 'general.websocket_sources', value: [{ name: 'Agent', uri: 'localhost:9001', enabled: false }] },
+            { path: 'general.use_websocket', value: true, inherit: false },
+        ],
+    });
+});
+
+it('autosaves valid input edits while an invalid GSM output port is still being corrected', async () => {
+    await renderSources();
     const port = document.getElementById('mining-field-general.single_port') as HTMLInputElement;
     await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(port, '');
         port.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(port.getAttribute('aria-invalid')).toBe('true');
-    await click('Audio');
-    await toggleAudio();
+    expect(node.querySelector<HTMLButtonElement>('.mining-port-actions button')?.disabled).toBe(true);
+    await act(async () => document.getElementById('mining-field-general.use_clipboard')!.click());
     await advance();
     expect(applyCalls()).toHaveLength(1);
     expect(applyCalls()[0][1].changes.map((edit: { path: string }) => edit.path)).toEqual([
-        'audio.enabled',
+        'general.use_clipboard',
     ]);
-    await render(undefined, false);
-    await render();
+    await renderSources(false);
+    await renderSources();
     await click('Discard');
-    await click('Key Settings');
     const restored = document.getElementById('mining-field-general.single_port') as HTMLInputElement;
     expect(restored.getAttribute('aria-invalid')).not.toBe('true');
     expect(restored.value).toBe('7275');
@@ -360,7 +453,7 @@ it('edits OBS connections and recording in the hub without registering a second 
     expect(node.querySelector('nav')).toBeNull();
 });
 
-it('offers AnkiConnect note types and the fields for the selected model on Key Settings', async () => {
+it('offers AnkiConnect note types and the fields for the selected model on Basics', async () => {
     await render();
     expect(document.getElementById('mining-field-anki.note_type')?.querySelector<HTMLOptionElement>('option[value="Mining"]')?.value).toBe('Mining');
     await advance(300);

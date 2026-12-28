@@ -1,24 +1,24 @@
 {
   "loading": "統計を読み込み中…",
-  "waiting": "GSMの統計の読み込みを待っています…",
+  "waiting": "統計の読み込みに時間がかかっています",
   "stale": "統計を更新できませんでした。GSMが再試行する間、最後に読み込んだデータを表示しています。",
   "toolbar": {
     "view": "統計の表示",
-    "desktop": "デスクトップ",
-    "web": "Webアプリ",
-    "temporary": "このタブを離れるまで表示します。",
+    "desktop": "概要",
+    "web": "ダッシュボード",
+    "temporary": "統計から移動するまでこの表示を使います。",
     "makeDefault": "デフォルトにする",
     "refresh": "統計を更新",
     "openBrowser": "ブラウザで開く"
   },
   "settings": {
     "title": "統計の設定",
-    "defaultView": "統計タブを開いたときの表示",
-    "desktopOption": "デスクトップ統計",
-    "desktopHint": "概要、ヒートマップ、読書統計を内蔵表示",
-    "webOption": "Webアプリ",
-    "webHint": "統計Webアプリをこのタブ内で表示",
-    "webPage": "Webアプリのページ"
+    "defaultView": "既定の表示",
+    "desktopOption": "読書の概要",
+    "desktopHint": "最近のゲーム、日ごとの記録、読書の傾向",
+    "webOption": "ダッシュボード",
+    "webHint": "目標、Anki 統計、検索、データ管理",
+    "webPage": "ダッシュボードの開始ページ"
   },
   "duration": {
     "minutes": "{m}分",
@@ -30,9 +30,9 @@
     "characters": "{value}文字"
   },
   "game": {
-    "current": "読書中",
+    "current": "今日最後に読んだゲーム",
     "lastPlayed": "最後にプレイ",
-    "none": "まだゲームがありません。読み始めると現在のゲームがここに表示されます。",
+    "none": "最近のゲームの情報はありません。",
     "unknown": "不明なゲーム",
     "completed": "完了",
     "completion": "進捗",
@@ -48,7 +48,7 @@
     "recent": "過去30日間"
   },
   "today": {
-    "title": "今日",
+    "title": "今日の全ゲームの合計",
     "characters": "文字数",
     "time": "時間",
     "speed": "速度",
@@ -133,5 +133,12 @@
     "time": "時間",
     "speed": "速度",
     "lastRead": "最終読書日"
-  }
+  },
+  "tryLater": "接続を待つ間も読み続けられます。この状態が続く場合はログを確認してください。",
+  "logs": "ログを開く",
+  "saveFailed": "統計の設定を保存できませんでした。もう一度お試しください。",
+  "openFailed": "ブラウザーで開けませんでした。ここでダッシュボードをお試しください。",
+  "emptyTitle": "読書履歴はまだありません",
+  "emptyHint": "リーダーでゲームを選びましょう。セリフを取得すると、ここに読書時間や進捗が表示されます。",
+  "openReader": "リーダーを開く"
 }

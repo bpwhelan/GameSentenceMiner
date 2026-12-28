@@ -337,7 +337,10 @@ fn import(collection: &Value, targets: &mut Vec<Value>) {
                 rule["priority"] = json!(priority);
             }
         }
-        targets.push(json!({"mode":mode,"id":id,"name":name,"crop":scene["private_settings"]["gsm_native_crop"],"collection":collection["name"],"needs_selection":selectors.len()!=1,
+        let crop = &scene["private_settings"]["gsm_native_crop"];
+        let crop_auto =
+            !crop.is_null() && scene["private_settings"]["gsm_native_crop_auto"] == true;
+        targets.push(json!({"mode":mode,"id":id,"name":name,"crop":crop,"crop_auto":crop_auto,"collection":collection["name"],"needs_selection":selectors.len()!=1,
             "match":if selectors.len()==1 { selectors.pop() } else { None }}));
     }
 }
@@ -440,7 +443,9 @@ mod tests {
             .set_match_priority("new-id", MatchPriority::Class)
             .unwrap();
         let crop = json!({"x":80,"y":0,"width":640,"height":600,"reference_width":800,"reference_height":600});
-        collection.set_native_crop("new-id", crop.clone()).unwrap();
+        collection
+            .set_native_crop("new-id", crop.clone(), false)
+            .unwrap();
         collection
             .rename_or_remove("new-id", Some("New name"))
             .unwrap();
@@ -451,8 +456,35 @@ mod tests {
         assert_eq!(selected(&saved).unwrap()["match"]["priority"], "class");
         assert_eq!(selected(&saved).unwrap()["match"]["window_class"], "Class");
         assert_eq!(selected(&saved).unwrap()["crop"], crop);
+        assert_eq!(selected(&saved).unwrap()["crop_auto"], false);
         assert!(saved["targets"][1]["crop"].is_null());
+        assert_eq!(saved["targets"][1]["crop_auto"], false);
         assert_eq!(saved["targets"][0]["name"], "New name");
+
+        // Auto black-bar crops record provenance; editing manually or clearing removes it.
+        let mut collection = Collection::open(&f.0).unwrap();
+        collection
+            .set_native_crop("new-id", crop.clone(), true)
+            .unwrap();
+        collection.save().unwrap();
+        assert_eq!(selected(&load(&f.0).unwrap()).unwrap()["crop_auto"], true);
+        let mut collection = Collection::open(&f.0).unwrap();
+        let title_bar_crop = json!({"x":0,"y":28,"width":800,"height":572,"reference_width":800,"reference_height":600});
+        collection
+            .set_native_crop("new-id", title_bar_crop.clone(), false)
+            .unwrap();
+        collection.save().unwrap();
+        let updated = load(&f.0).unwrap();
+        assert_eq!(selected(&updated).unwrap()["crop"], title_bar_crop);
+        assert_eq!(selected(&updated).unwrap()["crop_auto"], false);
+        let mut collection = Collection::open(&f.0).unwrap();
+        collection
+            .set_native_crop("new-id", Value::Null, true)
+            .unwrap();
+        collection.save().unwrap();
+        let cleared = load(&f.0).unwrap();
+        assert!(selected(&cleared).unwrap()["crop"].is_null());
+        assert_eq!(selected(&cleared).unwrap()["crop_auto"], false);
         let mut obs = config::read_json(&file).unwrap();
         assert_eq!(obs["custom_plugin"]["keep"], 1);
         // An OBS edit while in the other mode must supersede the old recorder cache.

@@ -153,7 +153,20 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
     expect(trims()).toEqual([320, 320, 0, 0]);
     expect(invoke.mock.calls.some(([channel]) => channel === "obs.native.setCrop")).toBe(false);
     await act(async () => button("Apply crop").click());
-    expect(invoke).toHaveBeenCalledWith("obs.native.setCrop", { game: "game", source: "window", previousCrop: crop, crop: suggestion });
+    expect(invoke).toHaveBeenCalledWith("obs.native.setCrop", { game: "game", source: "window", previousCrop: crop, crop: suggestion, blackBars: true });
+    // Modifying edges after detecting black bars saves a custom crop instead.
+    await act(async () => button("Crop black bars").click());
+    const topInput = host.querySelectorAll<HTMLInputElement>("input")[2]!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(topInput, "30");
+      topInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(trims()).toEqual([320, 320, 30, 0]);
+    await act(async () => button("Apply crop").click());
+    expect(invoke).toHaveBeenCalledWith("obs.native.setCrop", {
+      game: "game", source: "window", previousCrop: crop,
+      crop: { x: 320, y: 30, width: 1360, height: 970, reference_width: 2000, reference_height: 1000 },
+    });
     suggestedCrop = null;
     await act(async () => button("Crop black bars").click());
     expect(host.querySelector('[role="status"]')?.textContent).toContain("No clear pair");

@@ -9,7 +9,7 @@ use crate::replay::{error, write_padded_ts};
 use kimochi_capture::Result;
 use std::collections::VecDeque;
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -46,7 +46,7 @@ pub(crate) struct EncodedFrame {
     pub pts_90k: u64,
     /// For IVF: raw AV1 OBU frame payload (12-byte IVF frame header is written on serialize).
     /// For MpegTs: complete 188-byte MPEG-TS packets for this picture (with PAT/PMT on keyframes).
-    pub bytes: Vec<u8>,
+    pub bytes: bytes::Bytes,
 }
 
 pub(crate) struct SpillFile {
@@ -196,10 +196,6 @@ impl VideoRing {
         !state.gops.is_empty() || state.confirmed_pts.is_some()
     }
 
-    pub(crate) fn has_frames(&self) -> bool {
-        !self.lock().gops.is_empty()
-    }
-
     #[cfg(test)]
     pub(crate) fn ram_bytes(&self) -> usize {
         self.lock().ram_bytes
@@ -226,13 +222,19 @@ impl VideoRing {
         bytes: Vec<u8>,
         confirm_through: Option<u64>,
     ) -> Result<()> {
+        // A growing TS packet buffer can have nearly as much unused capacity
+        // as data. Compact it before taking the lock so the RAM budget tracks
+        // the allocation. Cloning an open GOP now shares the immutable bytes.
+        let frame_bytes = bytes.len();
+        let frame = EncodedFrame {
+            pts_90k,
+            bytes: bytes.into_boxed_slice().into(),
+        };
         let spill_work = {
             let mut state = self.lock();
             if state.closed {
                 return Ok(());
             }
-            let frame_bytes = bytes.len();
-            let frame = EncodedFrame { pts_90k, bytes };
             let opened_new_gop = keyframe || state.gops.is_empty();
             if opened_new_gop {
                 if let Some(prev) = state.gops.back_mut() {
@@ -421,34 +423,13 @@ impl VideoRing {
             let clipped_end = gop_end.min(effective_end);
             let needs_tail_trim = gop.end_sec.is_none() || gop_end > effective_end + 0.0000005;
             let (payload, frame_count) = match &gop.payload {
-                GopPayload::Open(frames) => {
-                    let filtered: Vec<EncodedFrame> = frames
-                        .iter()
-                        .filter(|f| f.pts_90k < cutoff_pts)
-                        .cloned()
-                        .collect();
-                    if filtered.is_empty() {
-                        continue;
-                    }
-                    let count = filtered.len();
-                    (SnapshotPayload::Frames(Arc::new(filtered)), count)
-                }
+                GopPayload::Open(frames) => snapshot_before(frames, cutoff_pts),
                 GopPayload::Sealed(frames) if needs_tail_trim => {
-                    let filtered: Vec<EncodedFrame> = frames
-                        .iter()
-                        .filter(|f| f.pts_90k < cutoff_pts)
-                        .cloned()
-                        .collect();
-                    if filtered.is_empty() {
-                        continue;
-                    }
-                    let count = filtered.len();
-                    (SnapshotPayload::Frames(Arc::new(filtered)), count)
+                    snapshot_before(frames, cutoff_pts)
                 }
-                GopPayload::Sealed(frames) => (
-                    SnapshotPayload::Frames(Arc::clone(frames)),
-                    gop.frame_count,
-                ),
+                GopPayload::Sealed(frames) => {
+                    (SnapshotPayload::Frames(Arc::clone(frames)), gop.frame_count)
+                }
                 GopPayload::Spilled { file, offset, len } => (
                     SnapshotPayload::Spilled {
                         file: Arc::clone(file),
@@ -458,6 +439,9 @@ impl VideoRing {
                     gop.frame_count,
                 ),
             };
+            if frame_count == 0 {
+                continue;
+            }
             selected.push(SnapshotGop {
                 id: gop.id,
                 start: gop.start_sec,
@@ -521,6 +505,16 @@ impl VideoRing {
         state.ram_bytes = state.ram_bytes.saturating_sub(freed);
         Ok(())
     }
+}
+
+fn snapshot_before(frames: &[EncodedFrame], cutoff_pts: u64) -> (SnapshotPayload, usize) {
+    let filtered: Vec<_> = frames
+        .iter()
+        .filter(|f| f.pts_90k < cutoff_pts)
+        .cloned()
+        .collect();
+    let count = filtered.len();
+    (SnapshotPayload::Frames(Arc::new(filtered)), count)
 }
 
 struct SpillBatch {
@@ -755,15 +749,27 @@ pub(crate) fn pump_ivf_pipe(mut input: impl Read, ring: &VideoRing) -> Result<()
     }
 }
 
+fn ts_pid(packet: &[u8]) -> u16 {
+    ((u16::from(packet[1]) & 0x1f) << 8) | u16::from(packet[2])
+}
+
+fn is_table(pid: u16) -> bool {
+    matches!(pid, 0x0000 | 0x1000 | 0x0011)
+}
+
 /// Stream an FFmpeg `-f mpegts pipe:1` output directly into a `VideoRing`.
-pub(crate) fn pump_mpegts_pipe(mut input: impl Read, ring: &VideoRing) -> Result<()> {
+pub(crate) fn pump_mpegts_pipe(input: impl Read, ring: &VideoRing) -> Result<()> {
+    // FFmpeg flushes pictures to a pipe. Take available bytes in batches,
+    // without waiting for a full buffer or issuing one OS read per TS packet.
+    let mut input = BufReader::with_capacity(64 * 1024, input);
     let mut packet = [0u8; 188];
     let mut prefix = Vec::new();
     let mut last_pat: Option<[u8; 188]> = None;
     let mut last_pmt: Option<[u8; 188]> = None;
     let mut prefix_has_pat = false;
     let mut prefix_has_pmt = false;
-    let mut current: Option<(u64, f64, bool, Vec<u8>)> = None;
+    let mut current: Option<(u64, f64, bool)> = None;
+    let mut picture = Vec::new();
     let mut origin_pts: Option<u64> = None;
     let mut last_unwrapped: Option<u64> = None;
 
@@ -787,8 +793,8 @@ pub(crate) fn pump_mpegts_pipe(mut input: impl Read, ring: &VideoRing) -> Result
         match input.read_exact(&mut packet) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                if let Some((pts, time_sec, keyframe, bytes)) = current.take() {
-                    ring.push_frame(pts, time_sec, keyframe, bytes, Some(pts + 1))?;
+                if let Some((pts, time_sec, keyframe)) = current {
+                    ring.push_frame(pts, time_sec, keyframe, picture, Some(pts + 1))?;
                 }
                 return Ok(());
             }
@@ -797,10 +803,10 @@ pub(crate) fn pump_mpegts_pipe(mut input: impl Read, ring: &VideoRing) -> Result
         if packet[0] != 0x47 {
             continue;
         }
-        let pid = ((u16::from(packet[1]) & 0x1F) << 8) | u16::from(packet[2]);
+        let pid = ts_pid(&packet);
         // Buffer PAT / PMT / SDT tables that precede the next video picture so every
         // keyframe GOP starts with its own PAT+PMT headers.
-        if pid == 0x0000 || pid == 0x1000 || pid == 0x0011 {
+        if is_table(pid) {
             if pid == 0x0000 {
                 last_pat = Some(packet);
                 prefix_has_pat = true;
@@ -817,39 +823,57 @@ pub(crate) fn pump_mpegts_pipe(mut input: impl Read, ring: &VideoRing) -> Result
             let rel_pts = unwrapped.saturating_sub(origin);
             let time_sec = rel_pts as f64 / 90_000.0;
             // The next picture's PUSI proves every TS packet of the previous picture arrived.
-            if let Some((prev_pts, prev_sec, prev_kf, prev_bytes)) = current.take() {
-                ring.push_frame(prev_pts, prev_sec, prev_kf, prev_bytes, Some(rel_pts))?;
+            let is_start = rai || current.is_none();
+            if let Some((prev_pts, prev_sec, prev_kf)) = current {
+                // Reuse the growing packet buffer. Store only the actual picture
+                // length in the ring, and don't retain unusually large buffers.
+                let bytes = if picture.capacity() > 1024 * 1024 {
+                    std::mem::take(&mut picture)
+                } else {
+                    let bytes = picture.clone();
+                    picture.clear();
+                    bytes
+                };
+                ring.push_frame(prev_pts, prev_sec, prev_kf, bytes, Some(rel_pts))?;
             } else {
                 ring.confirm_through(rel_pts);
             }
-            let is_start = rai || !ring.has_frames();
-            let mut buf = Vec::with_capacity(prefix.len() + 3 * 188);
             if is_start {
                 if !prefix_has_pat {
                     if let Some(pat) = last_pat {
-                        buf.extend_from_slice(&pat);
+                        picture.extend_from_slice(&pat);
                     }
                 }
                 if !prefix_has_pmt {
                     if let Some(pmt) = last_pmt {
-                        buf.extend_from_slice(&pmt);
+                        picture.extend_from_slice(&pmt);
                     }
                 }
-                buf.extend_from_slice(&prefix);
+                picture.extend_from_slice(&prefix);
             }
             prefix.clear();
             prefix_has_pat = false;
             prefix_has_pmt = false;
-            buf.extend_from_slice(&packet);
-            current = Some((rel_pts, time_sec, rai, buf));
-        } else if let Some((_, _, _, ref mut buf)) = current {
+            picture.extend_from_slice(&packet);
+            current = Some((rel_pts, time_sec, rai));
+        } else if current.is_some() {
             if !prefix.is_empty() {
-                buf.extend_from_slice(&prefix);
+                picture.extend_from_slice(&prefix);
                 prefix.clear();
                 prefix_has_pat = false;
                 prefix_has_pmt = false;
             }
-            buf.extend_from_slice(&packet);
+            picture.extend_from_slice(&packet);
+            // Copy a run of already buffered continuations together. Leave
+            // partial packets, payload starts and tables for the parser above.
+            let buffered = input.buffer();
+            let bytes = buffered
+                .chunks_exact(188)
+                .take_while(|p| p[0] == 0x47 && p[1] & 0x40 == 0 && !is_table(ts_pid(p)))
+                .count()
+                * 188;
+            picture.extend_from_slice(&buffered[..bytes]);
+            input.consume(bytes);
         }
     }
 }
@@ -905,6 +929,115 @@ mod tests {
         assert_eq!(&bytes[..4], b"DKIF");
         // 32 header + (12+3) + (12+2) + (12+3) = 76 bytes
         assert_eq!(bytes.len(), 76);
+    }
+
+    #[test]
+    fn live_and_trimmed_snapshots_share_payloads_across_spill_and_pruning() {
+        let dir = tempfile::tempdir().unwrap();
+        let ring = VideoRing::with_ram_budget(ivf_format(), 2, dir.path().into(), 1024);
+        let payload = vec![42; 900];
+        let original = payload.as_ptr();
+        ring.push_frame(0, 0., true, payload, Some(90_000)).unwrap();
+        let snap = || {
+            ring.snapshot(
+                1.,
+                90_000,
+                1.,
+                Instant::now() + std::time::Duration::from_secs(1),
+                || Ok(()),
+            )
+            .unwrap()
+        };
+        let live = snap();
+        ring.push_frame(90_000, 1., false, vec![11], Some(180_000))
+            .unwrap();
+        ring.push_frame(180_000, 2., true, vec![12], Some(270_000))
+            .unwrap();
+        let trimmed = snap();
+        ring.push_frame(360_000, 4., true, vec![13; 500], None)
+            .unwrap();
+        assert!(ring.has_spilled());
+        ring.push_frame(1_800_000, 20., true, vec![14], None)
+            .unwrap();
+        drop(ring);
+        for snapshot in [live, trimmed] {
+            let SnapshotPayload::Frames(frames) = &snapshot.gops[0].payload else {
+                panic!()
+            };
+            assert_eq!(frames.len(), 1);
+            assert_eq!(frames[0].bytes.as_ptr(), original);
+            assert_eq!(frames[0].bytes.as_ref(), &[42; 900]);
+        }
+    }
+
+    #[test]
+    fn ts_reader_batches_pipe_reads_and_accepts_fragmented_packets() {
+        struct Pipe<'a> {
+            input: &'a [u8],
+            limit: usize,
+            reads: usize,
+        }
+        impl Read for Pipe<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.reads += 1;
+                let size = buf.len().min(self.limit);
+                self.input.read(&mut buf[..size])
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut mux = crate::ts_mux::TsMuxer::default();
+        let mut data = mux.packetize(0, true, &[37; 80_000]);
+        data.extend(mux.packetize(3000, false, &[50; 11_111]));
+        for limit in [13, 4096, 65536] {
+            let mut pipe = Pipe {
+                input: &data,
+                limit,
+                reads: 0,
+            };
+            let ring = VideoRing::new(VideoFormat::MpegTs, 10, dir.path().into());
+            pump_mpegts_pipe(&mut pipe, &ring).unwrap();
+            assert!(pipe.reads <= data.len().div_ceil(limit) + 1);
+            assert_eq!(ring.ram_bytes(), data.len());
+            ring.close(2. / 30.);
+            let groups = ring.closed_gops_after(None).unwrap();
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].frame_count, 2);
+            let mut out = Vec::new();
+            write_gop_body(VideoFormat::MpegTs, &groups[0], &mut out).unwrap();
+            assert_eq!(out, data);
+        }
+    }
+
+    #[test]
+    fn buffered_continuations_stop_at_corruption_and_stream_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let ring = VideoRing::new(VideoFormat::MpegTs, 10, dir.path().into());
+        let mut mux = crate::ts_mux::TsMuxer::default();
+        let first = mux.packetize(0, true, &[37; 1200]);
+        let second = mux.packetize(3000, false, &[50; 900]);
+        let third = mux.packetize(6000, true, &[9; 800]);
+        let mut data = first[..4 * 188].to_vec();
+        data.extend_from_slice(&[0; 188]); // bad sync
+        data.extend_from_slice(&first[4 * 188..]);
+        // Non-start table packets still belong to the prefix. The next
+        // picture isn't a keyframe, so this prefix should be discarded.
+        let mut table = [0u8; 188];
+        table[0] = 0x47;
+        table[2] = 0x11;
+        data.extend_from_slice(&table);
+        data.extend_from_slice(&second);
+        data.extend_from_slice(&third);
+        data.extend_from_slice(&[0x47; 45]); // truncated at EOF
+        pump_mpegts_pipe(&data[..], &ring).unwrap();
+        ring.close(3. / 30.);
+        let groups = ring.closed_gops_after(None).unwrap();
+        assert_eq!(groups.len(), 2);
+        let mut out = Vec::new();
+        write_gop_body(VideoFormat::MpegTs, &groups[0], &mut out).unwrap();
+        assert_eq!(out, [first, second].concat());
+        out.clear();
+        write_gop_body(VideoFormat::MpegTs, &groups[1], &mut out).unwrap();
+        assert_eq!(out, third);
     }
 
     #[test]

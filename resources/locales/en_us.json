@@ -224,8 +224,8 @@
             "tooltip": "Return focus to the target window or the previously focused window after the confirmation dialog closes. Disable to leave focus unchanged."
           },
           "confirmation_audio_step": {
-            "label": "Audio Expansion Step:",
-            "tooltip": "Seconds added by each audio expansion button click in the confirmation dialog."
+            "label": "Waveform expansion step:",
+            "tooltip": "Seconds of additional audio shown per click. The selected audio stays the same."
           },
           "confirmation_gamepad_enabled": {
             "label": "Gamepad Controls:",
@@ -243,12 +243,12 @@
             "tooltip": "Button that adds the next dialogue line to this card. Defaults to the right trigger (RT)."
           },
           "confirmation_gamepad_expand_audio_start": {
-            "label": "Add -0.25 Seconds (Start):",
-            "tooltip": "Button that extends the audio start by 0.25 seconds. Defaults to the left bumper (LB)."
+            "label": "Show earlier audio:",
+            "tooltip": "Reveals earlier audio without moving the trim points. Defaults to the left bumper (LB)."
           },
           "confirmation_gamepad_expand_audio_end": {
-            "label": "Add +0.25 Seconds (End):",
-            "tooltip": "Button that extends the audio end by 0.25 seconds. Defaults to the right bumper (RB)."
+            "label": "Show later audio:",
+            "tooltip": "Reveals later audio without moving the trim points. Defaults to the right bumper (RB)."
           },
           "confirmation_gamepad_focus_up": {
             "label": "Move Focus Up:",

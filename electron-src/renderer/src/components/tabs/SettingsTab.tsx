@@ -1,33 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { invokeIpc, onIpc, sendIpc } from "../../lib/ipc";
-import { DEFAULT_VISIBLE_TABS, isControlledTab, type ControlledTab } from "../../../../shared/desktopTabs";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { invokeIpc, onIpc } from "../../lib/ipc";
+import { useDesktopPreferences } from "./useDesktopPreferences";
 import type {
-  AppSettings,
   UpdateStatusSnapshot,
   UpdateTargetStatus,
   WindowCloseAction,
 } from "../../types/models";
-import type { MiningDestination, SettingsCatalogAction } from "../../types/settings";
-import {
-  filterSettingsCatalogEntries,
-  performSettingsCatalogAction,
-  SETTINGS_CATALOG,
-  SETTINGS_CATALOG_I18N_KEYS,
-} from "./settingsCatalog";
+import type { MiningDestination, SettingsSection, SettingsView, SettingsViewRequest } from "../../types/settings";
 import { intlLocale, SUPPORTED_LOCALES, useLocale, useTranslation } from "../../i18n";
-import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
+import { WorkspaceNavigation } from "../Workspace";
+import { DeferredPanel } from "../DeferredPanel";
 import "./SettingsTab.css";
-import type { SettingsCatalogEntry, SettingsCatalogOwner } from "../../types/settings";
 import {
   applyTheme,
-  DEFAULT_THEME,
-  normalizeTheme,
   setShowTitlebarThemeButton,
-  THEME_CHANGED_EVENT,
   THEME_GROUPS,
 } from "../../lib/theme";
 import { setSeasonalEffectsDisabled } from "../../lib/seasonal";
 import { GpuSettings } from "./GpuSettings";
+import { OverlayStartupSelect } from "./OverlayStartupOptions";
 import { NotificationSettings } from "./NotificationSettings";
 import { PythonSettings } from "./PythonSettings";
 import { ResourceUsage } from "./ResourceUsage";
@@ -45,43 +36,6 @@ import {
   SETTINGS_BACKUP_CATEGORY_IDS,
   type SettingsBackupCategoryId,
 } from "../../../../shared/settings_backup";
-
-const ACTION_I18N_KEYS: Record<string, string> = {
-  "current-tab": "settings.catalog.alreadyOnScreen",
-  "open-gsm-settings": "settings.catalog.openGSMSettings",
-  "open-text-processing": "settings.catalog.openTextProcessing",
-  "open-overlay-settings": "settings.catalog.openOverlaySettings",
-};
-
-const LOCATION_I18N_KEYS: Record<SettingsCatalogOwner, string> = {
-  electron: "settings.catalog.locationElectron",
-  python: "settings.catalog.locationPython",
-  overlay: "settings.catalog.locationOverlay",
-};
-
-const DEFAULT_SETTINGS: AppSettings = {
-  autoUpdateGSMApp: false,
-  pullPreReleases: false,
-  iconStyle: "gsm",
-  startConsoleMinimized: false,
-  customPythonPackage: "GameSentenceMiner",
-  runOverlayOnStartup: false,
-  runOverlayWithActiveGame: false,
-  windowCloseAction: "ask",
-  quitOnWindowClose: false,
-  textCaptureWizardEnabled: true,
-  visibleTabs: DEFAULT_VISIBLE_TABS,
-  statsEndpoint: "overview",
-  statsView: "native",
-  databaseBackupEnabled: false,
-  databaseBackupDirectory: "",
-  databaseBackupRetentionCount: 2,
-  singlePort: 7275,
-  locale: "en",
-  theme: DEFAULT_THEME,
-  showTitlebarThemeButton: true,
-  seasonalEffectsDisabled: false,
-};
 
 const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
   backend: {
@@ -104,70 +58,30 @@ const DEFAULT_UPDATE_STATUS: UpdateStatusSnapshot = {
   anyUpdateInProgress: false,
 };
 
-const VISIBLE_TAB_OPTIONS: Array<{ id: ControlledTab; labelKey: string }> = [
-  { id: "speech", labelKey: "speechRecognition.title" },
-  { id: "launcher", labelKey: "settings.visibility.tabGameSettings" },
-  { id: "stats", labelKey: "settings.visibility.tabStats" },
-  { id: "console", labelKey: "settings.visibility.tabConsole" },
-];
-
-const STATS_ENDPOINT_OPTIONS = [
-  { value: "overview", labelKey: "settings.workspace.statsOverview" },
-  { value: "stats", labelKey: "settings.workspace.statsReading" },
-  { value: "goals", labelKey: "settings.workspace.statsGoals" },
-  { value: "anki_stats", labelKey: "settings.workspace.statsAnki" },
-  { value: "search", labelKey: "settings.workspace.statsSearch" },
-];
-
-type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "layout" | "updates" | "backups" | "storage" | "resources";
 const SETTINGS_VIEWS = [
   {
     id: "general",
     labelKey: "settings.workspace.general",
   },
   { id: "dictionary", labelKey: "settings.dictionary.title" },
-  { id: "layout", labelKey: "settings.workspace.layout" },
-  { id: "notifications", labelKey: "settings.notifications.title" },
-  { id: "gpu", labelKey: "settings.gpu.title" },
+  { id: "notifications", labelKey: "settings.workspace.notifications" },
+  { id: "gpu", labelKey: "settings.workspace.gpu" },
   { id: "obs", labelKey: "nativeReplay.settingsTitle" },
   { id: "updates", labelKey: "settings.updates.title" },
-  { id: "backups", labelKey: "settings.backup.title" },
-  { id: "python", labelKey: "settings.python.title" },
-  { id: "resources", labelKey: "settings.resources.title" },
+  { id: "backups", labelKey: "settings.workspace.backups" },
+  { id: "python", labelKey: "app.tabs.python" },
+  { id: "resources", labelKey: "settings.workspace.resources" },
   {
     id: "storage",
-    labelKey: "settings.dataFolder.title",
+    labelKey: "settings.workspace.storage",
   },
 ] as const;
-const GENERAL_PAGES = new Set<SettingsView>(["layout", "updates", "gpu", "python"]);
-
-const LOCAL_SETTINGS_TARGETS: Record<string, { view: SettingsView; focusId: string }> = {
-  "desktop-dictionary": { view: "dictionary", focusId: "settings-view-dictionary" },
-  "desktop-notifications": { view: "notifications", focusId: "settings-view-notifications" },
-  "desktop-appearance-startup": { view: "general", focusId: "icon-style" },
-  "desktop-tabs-and-stats": { view: "layout", focusId: "settings-view-layout" },
-  "desktop-updates": { view: "updates", focusId: "auto-update-gsm" },
-  "desktop-gpu": { view: "gpu", focusId: "settings-view-gpu" },
-  "desktop-python": { view: "python", focusId: "settings-view-python" },
-  "desktop-backups": { view: "backups", focusId: "settings-view-backups" },
-  "desktop-data-folder": { view: "storage", focusId: "settings-view-storage" },
-};
-
-const SETTINGS_QUICK_LINK_IDS = [
-  "gsm-key-settings",
-  "gsm-anki",
-  "gsm-audio",
-  "gsm-screenshot",
-  "overlay-display-hotkeys",
-  "overlay-gamepad",
-];
-
 const SETTINGS_BACKUP_PROGRESS_CHANNEL = "settings-backup-progress";
 const DATA_RELOCATE_PROGRESS_CHANNEL = "data.relocate.progress";
 
 interface SettingsTabProps {
-  destination?: MiningDestination;
-  requestedView?: { view: "obs" | "python"; nonce: number } | null;
+  requestedView?: SettingsViewRequest | null;
+  onSectionChange?: (section: SettingsSection) => void;
   active: boolean;
   onRequestConsole?: () => void;
   onOpenSetup?: () => void;
@@ -401,52 +315,6 @@ function BackupSelectionTreeNode({
   );
 }
 
-function normalizeSettings(value: Partial<AppSettings> | null | undefined): AppSettings {
-  if (!value) {
-    return { ...DEFAULT_SETTINGS };
-  }
-
-  const visibleTabs = Array.isArray(value.visibleTabs)
-    ? value.visibleTabs.filter(isControlledTab)
-    : DEFAULT_SETTINGS.visibleTabs;
-  const windowCloseAction: WindowCloseAction =
-    value.windowCloseAction === "ask" ||
-    value.windowCloseAction === "tray" ||
-    value.windowCloseAction === "quit"
-      ? value.windowCloseAction
-      : value.quitOnWindowClose
-        ? "quit"
-        : "ask";
-
-  return {
-    ...DEFAULT_SETTINGS,
-    ...value,
-    visibleTabs,
-    windowCloseAction,
-    quitOnWindowClose: windowCloseAction === "quit",
-    customPythonPackage: value.customPythonPackage || DEFAULT_SETTINGS.customPythonPackage,
-    statsEndpoint: value.statsEndpoint || DEFAULT_SETTINGS.statsEndpoint,
-    statsView: value.statsView === "webapp" ? "webapp" : "native",
-    databaseBackupDirectory:
-      typeof value.databaseBackupDirectory === "string"
-        ? value.databaseBackupDirectory
-        : DEFAULT_SETTINGS.databaseBackupDirectory,
-    databaseBackupRetentionCount:
-      typeof value.databaseBackupRetentionCount === "number" &&
-      Number.isFinite(value.databaseBackupRetentionCount)
-        ? Math.max(1, Math.min(1000, Math.trunc(value.databaseBackupRetentionCount)))
-        : DEFAULT_SETTINGS.databaseBackupRetentionCount,
-    locale: value.locale || DEFAULT_SETTINGS.locale,
-    theme: value.theme || DEFAULT_SETTINGS.theme,
-    showTitlebarThemeButton: value.showTitlebarThemeButton !== false,
-    seasonalEffectsDisabled: value.seasonalEffectsDisabled === true,
-  };
-}
-
-function toggleValue(values: string[], value: string): string[] {
-  return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
-}
-
 function formatCheckedAt(value: string | null, localeTag: string): string | null {
   if (!value) {
     return null;
@@ -539,7 +407,7 @@ function normalizeSettingsBackupProgress(value: unknown): SettingsBackupProgress
   };
 }
 
-export function SettingsTab({ active: tabActive, destination, requestedView, onRequestConsole, onOpenSetup }: SettingsTabProps) {
+export function SettingsTab({ active: tabActive, requestedView, onSectionChange, onRequestConsole, onOpenSetup }: SettingsTabProps) {
   const t = useTranslation();
   const platform = window.gsmEnv?.platform ?? "win32";
   const isWindows = platform === "win32";
@@ -550,78 +418,49 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
 
   const [workspaceView, setWorkspaceView] = useState<SettingsView>("general");
   const nativeEditor = window.gsmEnv?.shell === "tauri";
-  const [isDevBuild, setIsDevBuild] = useState(false);
-  const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
-  const [category, setCategory] = useState<"desktop" | "mining">("desktop");
-  const [miningVisited, setMiningVisited] = useState(false);
+  const [category, setCategory] = useState<"desktop" | "mining" | "external-sources">("desktop");
   const [miningDestination, setMiningDestination] = useState<MiningDestination>();
-  const [obsDestination, setObsDestination] = useState<MiningDestination>();
-  const active = tabActive && category === "desktop";
-  const capturePageActive = active && !settingsSearchQuery.trim() && workspaceView === "obs";
-  const openMining = useCallback((next?: MiningDestination) => {
-    setMiningVisited(true);
-    setCategory("mining");
-    setSettingsSearchQuery("");
-    if (next && (next.root || next.subtab)) setMiningDestination(next);
-  }, []);
-  useEffect(() => {
-    if (!destination) return;
-    if (destination.root === "obs") {
-      setCategory("desktop");
-      setWorkspaceView("obs");
-      setObsDestination(destination);
-      setSettingsSearchQuery("");
-    } else {
-      openMining(destination);
-    }
-  }, [destination, openMining]);
   const [obsVisited, setObsVisited] = useState(false);
-  useEffect(() => {
+  const [obsDestination, setObsDestination] = useState<MiningDestination>();
+  const pendingFocusRef = useRef<string | null>(null);
+  const active = tabActive && category === "desktop";
+  const capturePageActive = active && workspaceView === "obs";
+  const dictionaryPage = nativeEditor && workspaceView === "dictionary";
+
+  useLayoutEffect(() => {
     if (!requestedView) return;
-    if (requestedView.view === "obs") {
+    const { view, destination, focusId } = requestedView;
+    if (view === "python" && !pythonBackend) return;
+    pendingFocusRef.current = focusId ?? null;
+    if (view === "mining" || view === "external-sources") {
+      setCategory(view);
+      // A native "open settings" request can have two empty keys. Reopen
+      // the current editor in that case, including its search and profile.
+      if (view === "mining" && destination && (destination.root || destination.subtab || destination.query)) {
+        setMiningDestination(destination);
+      }
+    } else {
       setCategory("desktop");
-      setWorkspaceView("obs");
-      setSettingsSearchQuery("");
-    } else if (requestedView.view === "python" && pythonBackend) {
-      setCategory("desktop");
-      setWorkspaceView("python");
-      setSettingsSearchQuery("");
+      setWorkspaceView(view === "settings" ? "general" : view);
+      if (view === "obs" && destination) setObsDestination(destination);
     }
   }, [requestedView, pythonBackend]);
-  useEffect(() => {
-    const open = () => {
-      setCategory("desktop");
-      setWorkspaceView("obs");
-      setSettingsSearchQuery("");
-    };
-    window.addEventListener("gsm-open-obs-settings", open);
-    return () => window.removeEventListener("gsm-open-obs-settings", open);
-  }, []);
+
+  useLayoutEffect(() => {
+    if (tabActive) onSectionChange?.(category !== "desktop" ? category : dictionaryPage ? "dictionary" : "settings");
+  }, [tabActive, category, dictionaryPage, onSectionChange]);
+
   useEffect(() => {
     if (workspaceView === "obs") setObsVisited(true);
   }, [workspaceView]);
-  useEffect(() => {
-    if (!pythonBackend) return;
-    const openPython = () => {
-      setCategory("desktop");
-      setWorkspaceView("python");
-      setSettingsSearchQuery("");
-    };
-    window.addEventListener("gsm-open-python-settings", openPython);
-    return () => window.removeEventListener("gsm-open-python-settings", openPython);
-  }, [pythonBackend]);
-  const pendingFocusRef = useRef<string | null>(null);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [customPackageDraft, setCustomPackageDraft] = useState(
-    DEFAULT_SETTINGS.customPythonPackage,
-  );
+  const { settings, isDevBuild, patchSettings, status: preferencesStatus, retry } = useDesktopPreferences(active);
+  const preferencesUnavailable = preferencesStatus === "loading" || preferencesStatus === "loadFailed";
   const [updateStatus, setUpdateStatus] = useState<UpdateStatusSnapshot>(DEFAULT_UPDATE_STATUS);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
   const [isStartingDownload, setIsStartingDownload] = useState(false);
   const [isApplyingUpdates, setIsApplyingUpdates] = useState(false);
   const [isLoadingReleaseNotes, setIsLoadingReleaseNotes] = useState(false);
-  const [hubMessage, setHubMessage] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState<"create" | "restore" | null>(null);
   const [backupProgress, setBackupProgress] = useState<SettingsBackupProgressEvent | null>(null);
@@ -636,8 +475,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const [dataRelocationPhase, setDataRelocationPhase] = useState<DataRelocateProgressPhase | null>(
     null,
   );
-
-  const isInitializedRef = useRef(false);
 
   const toggleBackupCategories = useCallback(
     (categories: SettingsBackupCategoryId[], checked: boolean) => {
@@ -655,117 +492,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     },
     [],
   );
-
-  const persistSettings = useCallback(
-    async (nextSettings: AppSettings, iconStyleChanged = false) => {
-      if (iconStyleChanged) {
-        sendIpc("settings.iconStyleChanged", nextSettings.iconStyle);
-      }
-      const result = await invokeIpc<{
-        success?: boolean;
-        settings?: Partial<AppSettings> & { isDev?: boolean };
-      }>("settings.saveSettings", nextSettings);
-
-      if (result?.settings) {
-        if (typeof result.settings.isDev === "boolean") {
-          setIsDevBuild(result.settings.isDev);
-        }
-        const normalized = normalizeSettings(result.settings);
-        setSettings(normalized);
-        setCustomPackageDraft(normalized.customPythonPackage);
-      }
-    },
-    [],
-  );
-
-  const patchSettings = useCallback(
-    (
-      patch: Partial<AppSettings> | ((current: AppSettings) => Partial<AppSettings>),
-      options?: { iconStyleChanged?: boolean },
-    ) => {
-      setSettings((current) => {
-        const resolvedPatch = typeof patch === "function" ? patch(current) : patch;
-        const next = { ...current, ...resolvedPatch };
-
-        if (isInitializedRef.current) {
-          void persistSettings(next, options?.iconStyleChanged);
-        }
-
-        return next;
-      });
-    },
-    [persistSettings],
-  );
-
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-
-    const load = async () => {
-      try {
-        const fetchedSettings = await invokeIpc<Partial<AppSettings> & { isDev?: boolean }>(
-          "settings.getSettings",
-        );
-        setIsDevBuild(Boolean(fetchedSettings?.isDev));
-        const normalized = normalizeSettings(fetchedSettings);
-        setSettings(normalized);
-        setCustomPackageDraft(normalized.customPythonPackage);
-        setCurrentLocale(normalized.locale);
-      } catch (error) {
-        console.error("Failed to load settings:", error);
-      } finally {
-        isInitializedRef.current = true;
-      }
-    };
-
-    void load();
-  }, [active]);
-
-  useEffect(() => {
-    const offCloseAction = onIpc("settings.windowCloseActionChanged", (_event, nextAction) => {
-      if (nextAction === "ask" || nextAction === "tray" || nextAction === "quit") {
-        setSettings((current) =>
-          current.windowCloseAction === nextAction
-            ? current
-            : {
-                ...current,
-                windowCloseAction: nextAction,
-                quitOnWindowClose: nextAction === "quit",
-              },
-        );
-      }
-    });
-    const syncTheme = (nextTheme: string) => {
-      const normalized = normalizeTheme(nextTheme);
-      setSettings((current) =>
-        current.theme === normalized ? current : { ...current, theme: normalized },
-      );
-    };
-    const onThemeEvent = (event: Event) => {
-      const detail = (event as CustomEvent<string>).detail;
-      if (typeof detail === "string") syncTheme(detail);
-    };
-    window.addEventListener(THEME_CHANGED_EVENT, onThemeEvent);
-    const offTheme = onIpc("settings.themeChanged", (_event, nextTheme) => {
-      if (typeof nextTheme === "string") syncTheme(nextTheme);
-    });
-    const offThemeButton = onIpc("settings.showTitlebarThemeButtonChanged", (_event, visible) => {
-      if (typeof visible === "boolean") {
-        setSettings((current) =>
-          current.showTitlebarThemeButton === visible
-            ? current
-            : { ...current, showTitlebarThemeButton: visible },
-        );
-      }
-    });
-    return () => {
-      offCloseAction();
-      window.removeEventListener(THEME_CHANGED_EVENT, onThemeEvent);
-      offTheme();
-      offThemeButton();
-    };
-  }, []);
 
   useEffect(() => {
     if (!active) {
@@ -848,19 +574,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const openGsmSettings = async () => {
     await invokeIpc("settings.openGSMSettings");
   };
-
-  const handleCatalogAction = useCallback(async (action: SettingsCatalogAction) => {
-    const result = await performSettingsCatalogAction(action);
-    const maybeResult =
-      result && typeof result === "object" ? (result as { success?: boolean }) : null;
-
-    if (action.type === "open-overlay-settings" && maybeResult?.success === false) {
-      setHubMessage(t("settings.hub.overlayNotAvailable"));
-      return;
-    }
-
-    setHubMessage(null);
-  }, []);
 
   const selectDatabaseBackupDirectory = useCallback(async () => {
     const result = await invokeIpc<{ canceled?: boolean; directory?: string }>(
@@ -1181,39 +894,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
   const displayCheckedAt = formatCheckedAt(checkedAt, intlLocale(currentLocale));
   const unknownVersionLabel = t("settings.updates.unknown");
   const combinedUpdateError = updateMessage || updateStatus.backend.error || updateStatus.app.error;
-  const localizedCatalogEntries = useMemo(
-    () =>
-      SETTINGS_CATALOG
-        .filter(entry => pythonBackend || !["desktop-python", "desktop-gpu"].includes(entry.id))
-        .filter(entry => nativeEditor || entry.id !== "desktop-dictionary")
-        .map((entry) => {
-        const i18nKey = SETTINGS_CATALOG_I18N_KEYS[entry.id];
-        return {
-          ...entry,
-          ...(nativeEditor && entry.id === "gsm-obs" && {
-            owner: "electron" as const,
-            openAction: { type: "current-tab" as const, label: entry.label },
-          }),
-          label: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsTitle" : `settings.catalog.${i18nKey}.label`),
-          shortDescription: t(nativeEditor && entry.id === "gsm-obs" ? "nativeReplay.settingsDescription" : `settings.catalog.${i18nKey}.description`),
-          notes: entry.notes && !(nativeEditor && entry.openAction.type === "open-gsm-settings") ? t(`settings.catalog.${i18nKey}.notes`) : undefined,
-        };
-      }),
-    [currentLocale, t, pythonBackend, nativeEditor],
-  );
-  const filteredCatalogEntries = useMemo(
-    () => filterSettingsCatalogEntries(localizedCatalogEntries, settingsSearchQuery),
-    [localizedCatalogEntries, settingsSearchQuery],
-  );
-  const totalCatalogMatches = filteredCatalogEntries.length;
-  const hasSearchQuery = settingsSearchQuery.trim().length > 0;
-  const quickLinkEntries = useMemo(
-    () =>
-      SETTINGS_QUICK_LINK_IDS.map((id) =>
-        localizedCatalogEntries.find((entry) => entry.id === id),
-      ).filter((entry): entry is (typeof localizedCatalogEntries)[number] => entry !== undefined),
-    [localizedCatalogEntries],
-  );
   const backupProgressLabel = backupProgress
     ? t("settings.backup.progressSummary", {
         operation:
@@ -1245,153 +925,68 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
     .filter((view) => pythonBackend || (view.id !== "gpu" && view.id !== "python"))
     .filter((view) => nativeEditor || (view.id !== "obs" && view.id !== "dictionary"))
     .filter((view) => view.id !== "resources" || hasResourceUsage);
-  const generalPage = workspaceView === "general" || GENERAL_PAGES.has(workspaceView);
-  const currentView = SETTINGS_VIEWS.find((view) => view.id === workspaceView)!;
-  const navigateWorkspace = (view: SettingsView) => {
-    setWorkspaceView(view);
-    setSettingsSearchQuery("");
-    setHubMessage(null);
-  };
-  const openCatalogEntry = async (entry: SettingsCatalogEntry) => {
-    if (nativeEditor && entry.id === "gsm-obs") {
-      navigateWorkspace("obs");
-      return;
-    }
-    if (nativeEditor && entry.openAction.type === "open-gsm-settings") {
-      openMining({ root: entry.openAction.rootTabKey ?? "", subtab: entry.openAction.subtabKey ?? "" });
-      return;
-    }
-    const target = LOCAL_SETTINGS_TARGETS[entry.id];
-    if (entry.openAction.type === "current-tab" && target) {
-      pendingFocusRef.current = target.focusId;
-      navigateWorkspace(target.view);
-      return;
-    }
-    await handleCatalogAction(entry.openAction);
-  };
   useEffect(() => {
-    if (hasSearchQuery || !pendingFocusRef.current) return;
-    document.getElementById(pendingFocusRef.current)?.focus();
+    if (!active || !pendingFocusRef.current || preferencesStatus === "loading") return;
+    const control = document.getElementById(pendingFocusRef.current);
+    if (!control || control.closest("[hidden], [inert]")) return;
+    const destination = control.matches(":disabled") ? control.closest<HTMLElement>(".ws-view") : control;
+    destination?.focus({ preventScroll: true });
+    control.scrollIntoView?.({ block: "center" });
     pendingFocusRef.current = null;
-  }, [hasSearchQuery, workspaceView]);
+  }, [active, requestedView, workspaceView, preferencesStatus]);
 
   return (
     <div className={`tab-panel settings-tab ${tabActive ? "active" : ""}`}>
-      {nativeEditor && (
-        <div className="settings-categories" role="group" aria-label={t("app.tabs.settings")}>
-          <button type="button" id="settings-category-desktop" aria-pressed={category === "desktop"}
-            onClick={() => setCategory("desktop")}>{t("settings.workspace.desktopCategory")}</button>
-          <button type="button" id="settings-category-mining" aria-pressed={category === "mining"}
-            onClick={() => openMining()}>{t("settings.workspace.miningCategory")}</button>
+      {(preferencesStatus === "loadFailed" || preferencesStatus === "saveFailed") && (
+        <div className="settings-preference-error" role="alert">
+          <span>{t(preferencesStatus === "loadFailed" ? "settings.workspace.loadError" : "settings.workspace.saveError")}</span>
+          <button type="button" onClick={() => void retry()}>{t("settings.workspace.retry")}</button>
         </div>
       )}
-      {miningVisited && <div className="settings-category-panel" hidden={category !== "mining"}>
-        <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
-      </div>}
-      <div className="gsm-workspace settings-desk settings-category-panel" hidden={category !== "desktop"}>
-        <aside className="ws-sidebar">
-          <div className="ws-brand">
-            <span className="ws-brand-mark">
-              <WorkspaceIcon name="settings" />
-            </span>
-            <div>
-              <strong>{t("app.tabs.settings")}</strong>
-              <span>{t("settings.workspace.brandHint")}</span>
-            </div>
-          </div>
-          <div className="settings-workspace-search">
-            <WorkspaceIcon name="search" />
-            <input
-              id="settings-hub-search"
-              type="search"
-              aria-label={t("settings.hub.searchLabel")}
-              placeholder={t("settings.workspace.searchPlaceholder")}
-              value={settingsSearchQuery}
-              onChange={(event) => setSettingsSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setSettingsSearchQuery("");
-              }}
-            />
-          </div>
-          <WorkspaceNavigation
-            prefix="settings"
-            items={availableViews.filter(view => !GENERAL_PAGES.has(view.id))
-              .map((view) => ({ id: view.id, label: t(view.labelKey) }))}
-            value={hasSearchQuery ? null : generalPage ? "general" : workspaceView}
-            onChange={navigateWorkspace}
-            label={t("settings.workspace.navigation")}
-          />
-          <div className="ws-sidebar-footer settings-external-links">
-            {!nativeEditor && <p>{t("settings.workspace.moreSettings")}</p>}
-            {!nativeEditor && <button
-              type="button"
-              onClick={() => void openGsmSettings()}
-            >
-              {t("settings.hub.openGSMSettings")}
-            </button>}
-            <button
-              type="button"
-              onClick={() =>
-                void handleCatalogAction({
-                  type: "open-overlay-settings",
-                  label: t("settings.hub.openOverlaySettings"),
-                })
-              }
-            >
-              {t("settings.hub.openOverlaySettings")}
-            </button>
-            <span>{t("settings.workspace.autoSave")}</span>
-          </div>
-        </aside>
+      <DeferredPanel active={category === "mining"}>
+        <div className="settings-category-panel" hidden={category !== "mining"}>
+          <MiningSettings active={tabActive && category === "mining"} destination={miningDestination} />
+        </div>
+      </DeferredPanel>
+      <DeferredPanel active={category === "external-sources"}>
+        <div className="settings-category-panel" hidden={category !== "external-sources"}>
+          <MiningSettings active={tabActive && category === "external-sources"} externalSourcesOnly />
+        </div>
+      </DeferredPanel>
+      <div className={`gsm-workspace settings-desk settings-category-panel${dictionaryPage ? " settings-dictionary" : ""}`} hidden={category !== "desktop"}>
         <main className="ws-main">
           <header className="ws-page-header">
-            <div>
-              <h1>
-                {t(hasSearchQuery ? "settings.workspace.searchResults" : currentView.labelKey)}
-              </h1>
-              {hubMessage ? (
-                <div
-                  className="ws-notice is-error"
-                  role="alert"
-                >
-                  {hubMessage}
-                </div>
-              ) : null}
-            </div>
-            {hasSearchQuery ? (
-              <div className="ws-header-actions">
-                <button
-                  type="button"
-                  onClick={() => setSettingsSearchQuery("")}
-                >
-                  {t("settings.workspace.clearSearch")}
-                </button>
-              </div>
-            ) : null}
+            <h1>{t(dictionaryPage ? "settings.dictionary.title" : "app.tabs.settings")}</h1>
+            {!dictionaryPage && <div className="settings-save-info">
+              {!nativeEditor && <button type="button" onClick={() => void openGsmSettings()}>
+                {t("settings.hub.openGSMSettings")}
+              </button>}
+              <span role="status">
+                {preferencesStatus === "saving" ? t("settings.workspace.saving")
+                  : preferencesStatus === "ready" ? t("settings.workspace.autoSave") : null}
+              </span>
+            </div>}
           </header>
-          {generalPage && !hasSearchQuery && (
-            <div className="settings-general-pages" role="group" aria-label={t("settings.workspace.general")}>
-              {availableViews.filter(view => view.id === "general" || GENERAL_PAGES.has(view.id)).map(view => (
-                <button key={view.id} type="button" id={view.id === "general" ? undefined : "settings-nav-" + view.id}
-                  aria-pressed={workspaceView === view.id} onClick={() => navigateWorkspace(view.id)}>
-                  {t(view.id === "general" ? "settings.catalog.desktopAppearance.label" : view.labelKey)}
-                </button>
-              ))}
-            </div>
+          {!dictionaryPage && (
+            <WorkspaceNavigation prefix="settings"
+              items={availableViews.filter(view => view.id !== "dictionary")
+                .map(view => ({ id: view.id, label: t(view.labelKey) }))}
+              value={workspaceView} onChange={setWorkspaceView}
+              label={t("settings.workspace.navigation")} />
           )}
           <div className="ws-pages">
             {nativeEditor && <section
               id="settings-view-dictionary"
               className="ws-view"
               role="tabpanel"
-              aria-labelledby="settings-nav-dictionary"
-              hidden={hasSearchQuery || workspaceView !== "dictionary"}
+              aria-label={t("settings.dictionary.title")}
+              hidden={workspaceView !== "dictionary"}
               tabIndex={0}
             >
-              <DictionarySettings active={active && !hasSearchQuery && workspaceView === "dictionary"} />
+              <DictionarySettings active={active && workspaceView === "dictionary"} />
             </section>}
-            <section id="settings-view-obs" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-obs"
-              hidden={hasSearchQuery || workspaceView !== "obs"}>
+            <section id="settings-view-obs" className="ws-view" role="tabpanel" tabIndex={-1} aria-labelledby="settings-nav-obs"
+              hidden={workspaceView !== "obs"}>
               {nativeEditor && obsVisited && <NativeReplaySetting active={capturePageActive}>
                 {preference => <>
                   <MiningSettings obsOnly nativeCapture={preference.active} active={capturePageActive} destination={obsDestination} />
@@ -1401,23 +996,23 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               </NativeReplaySetting>}
             </section>
             <section id="settings-view-notifications" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-notifications"
-              hidden={hasSearchQuery || workspaceView !== "notifications"} tabIndex={0}>
-              <NotificationSettings active={active && !hasSearchQuery && workspaceView === "notifications"} />
+              hidden={workspaceView !== "notifications"} tabIndex={0}>
+              <NotificationSettings active={active && workspaceView === "notifications"} />
             </section>
             {pythonBackend && <section id="settings-view-gpu" className="ws-view" role="tabpanel" aria-labelledby="settings-nav-gpu"
-              hidden={hasSearchQuery || workspaceView !== "gpu"} tabIndex={0}>
-              <GpuSettings active={active && !hasSearchQuery && workspaceView === "gpu"} />
+              hidden={workspaceView !== "gpu"} tabIndex={0}>
+              <GpuSettings active={active && workspaceView === "gpu"} />
             </section>}
             {pythonBackend && <section
               id="settings-view-python"
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-python"
-              hidden={hasSearchQuery || workspaceView !== "python"}
+              hidden={workspaceView !== "python"}
               tabIndex={0}
             >
               <PythonSettings
-                active={active && !hasSearchQuery && workspaceView === "python"}
+                active={active && workspaceView === "python"}
                 onRequestConsole={onRequestConsole}
               />
             </section>}
@@ -1427,70 +1022,29 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                 className="ws-view"
                 role="tabpanel"
                 aria-labelledby="settings-nav-resources"
-                hidden={hasSearchQuery || workspaceView !== "resources"}
+                hidden={workspaceView !== "resources"}
                 tabIndex={0}
               >
-                {active && !hasSearchQuery && workspaceView === "resources" && <ResourceUsage />}
+                {active && workspaceView === "resources" && <ResourceUsage />}
               </section>
             )}
             <section
               id="settings-view-general"
+              inert={preferencesUnavailable}
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-general"
-              hidden={hasSearchQuery || workspaceView !== "general"}
+              hidden={workspaceView !== "general"}
               tabIndex={0}
             >
               <div className="settings-form-width">
-                {onOpenSetup && <section className="ws-section">
-                  <h2>{t('onboarding.title')}</h2>
-                  <p>{t('onboarding.settingsHint')}</p>
-                  <button type="button" onClick={onOpenSetup}>{t('onboarding.openSetup')}</button>
-                </section>}
+                {onOpenSetup && <div className="settings-setup-link">
+                  <button type="button" onClick={onOpenSetup}>{t("onboarding.openSetup")}</button>
+                  <span>{t("onboarding.settingsHint")}</span>
+                </div>}
                 <section className="ws-section">
                   <h2>{t("settings.workspace.appearance")}</h2>
                   <div className="settings-appearance-grid">
-                    <div className="input-group">
-                      <label htmlFor="icon-style">{t("settings.desktop.iconStyle")}</label>
-                      <select
-                        id="icon-style"
-                        value={settings.iconStyle}
-                        onChange={(event) =>
-                          patchSettings(
-                            {
-                              iconStyle: event.target.value,
-                            },
-                            { iconStyleChanged: true },
-                          )
-                        }
-                      >
-                        <option value="gsm">{t("settings.desktop.iconDefault")}</option>
-                        <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
-                        <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
-                        <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
-                        {isDevBuild && (
-                          <option value="gsm_rare_metal_slime">
-                            {t("settings.desktop.iconMetalSlime")}
-                          </option>
-                        )}
-                        <option value="gsm_cute[tray]">
-                          {t("settings.desktop.iconAnimeGirlTray")}
-                        </option>
-                        <option value="gsm_jacked[tray]">
-                          {t("settings.desktop.iconJackedTray")}
-                        </option>
-                        <option value="gsm_cursed[tray]">
-                          {t("settings.desktop.iconCursedTray")}
-                        </option>
-                        {isDevBuild && (
-                          <option value="gsm_rare_metal_slime[tray]">
-                            {t("settings.desktop.iconMetalSlimeTray")}
-                          </option>
-                        )}
-                        <option value="random">{t("settings.desktop.iconRandom")}</option>
-                        <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
-                      </select>
-                    </div>
                     <div className="input-group">
                       <label htmlFor="locale-select">{t("settings.desktop.language")}</label>
                       <select
@@ -1538,6 +1092,40 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                             ))}
                           </optgroup>
                         ))}
+                      </select>
+                    </div>
+                    <div className="input-group">
+                      <label htmlFor="icon-style">{t("settings.desktop.iconStyle")}</label>
+                      <select
+                        id="icon-style"
+                        value={settings.iconStyle}
+                        onChange={(event) => patchSettings({ iconStyle: event.target.value })}
+                      >
+                        <option value="gsm">{t("settings.desktop.iconDefault")}</option>
+                        <option value="gsm_cute">{t("settings.desktop.iconAnimeGirl")}</option>
+                        <option value="gsm_jacked">{t("settings.desktop.iconJacked")}</option>
+                        <option value="gsm_cursed">{t("settings.desktop.iconCursed")}</option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime">
+                            {t("settings.desktop.iconMetalSlime")}
+                          </option>
+                        )}
+                        <option value="gsm_cute[tray]">
+                          {t("settings.desktop.iconAnimeGirlTray")}
+                        </option>
+                        <option value="gsm_jacked[tray]">
+                          {t("settings.desktop.iconJackedTray")}
+                        </option>
+                        <option value="gsm_cursed[tray]">
+                          {t("settings.desktop.iconCursedTray")}
+                        </option>
+                        {isDevBuild && (
+                          <option value="gsm_rare_metal_slime[tray]">
+                            {t("settings.desktop.iconMetalSlimeTray")}
+                          </option>
+                        )}
+                        <option value="random">{t("settings.desktop.iconRandom")}</option>
+                        <option value="random[tray]">{t("settings.desktop.iconRandomTray")}</option>
                       </select>
                     </div>
                   </div>
@@ -1599,39 +1187,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                       />
                     </div>
 
-                    <div className="input-group">
-                      <label htmlFor="run-overlay-active-game" data-tip={t("home.overlay.runWithActiveGameTooltip")}>
-                        {t("settings.desktop.runOverlayWithActiveGame")}
-                      </label>
-                      <input
-                        id="run-overlay-active-game"
-                        type="checkbox"
-                        checked={settings.runOverlayWithActiveGame}
-                        onChange={(event) =>
-                          patchSettings({
-                            runOverlayWithActiveGame: event.target.checked,
-                            ...(event.target.checked ? { runOverlayOnStartup: false } : {}),
-                          })
-                        }
-                      />
-                    </div>
-
-                    <div className="input-group">
-                      <label htmlFor="run-overlay-startup" data-tip={t("home.overlay.runOnStartupTooltip")}>
-                        {t("settings.desktop.runOverlayOnStartup")}
-                      </label>
-                      <input
-                        id="run-overlay-startup"
-                        type="checkbox"
-                        checked={settings.runOverlayOnStartup}
-                        onChange={(event) =>
-                          patchSettings({
-                            runOverlayOnStartup: event.target.checked,
-                            ...(event.target.checked ? { runOverlayWithActiveGame: false } : {}),
-                          })
-                        }
-                      />
-                    </div>
+                    <OverlayStartupSelect id="settings-overlay-start-mode" options={settings} onChange={patchSettings} />
 
                     <div className="input-group">
                       <label htmlFor="text-capture-wizard-enabled">
@@ -1674,112 +1230,15 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                     </select>
                   </div>
                 </section>
-                <section className="ws-section">
-                  <h2>{t("settings.workspace.moreSettings")}</h2>
-                  <div className="settings-hub-quick-links">
-                    {quickLinkEntries.map((entry) => (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        className="launcher-docs-button secondary settings-hub-quick-link"
-                        onClick={() => {
-                          void openCatalogEntry(entry);
-                        }}
-                      >
-                        <span>{entry.label}</span>
-                        <WorkspaceIcon name="arrow" />
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              </div>
-            </section>
-            <section
-              id="settings-view-layout"
-              className="ws-view"
-              role="tabpanel"
-              aria-labelledby="settings-nav-layout"
-              hidden={hasSearchQuery || workspaceView !== "layout"}
-              tabIndex={0}
-            >
-              <div className="settings-form-width">
-                <section className="ws-section settings-content-section">
-                  <h2>{t("settings.visibility.title")}</h2>
-                  <div className="form-group">
-                    <fieldset
-                      className="settings-tab-options"
-                      id="visible-tabs-selector"
-                    >
-                      <legend>{t("settings.visibility.visibleTabs")}</legend>
-                      {VISIBLE_TAB_OPTIONS.filter((tab) => tab.id !== "speech" || isWindows).map(
-                        (tab) => (
-                          <label
-                            key={tab.id}
-                            className="ws-check-row"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={settings.visibleTabs.includes(tab.id)}
-                              onChange={() =>
-                                patchSettings((current) => ({
-                                  visibleTabs: toggleValue(
-                                    current.visibleTabs,
-                                    tab.id,
-                                  ) as ControlledTab[],
-                                }))
-                              }
-                            />
-                            <span>{t(tab.labelKey)}</span>
-                          </label>
-                        ),
-                      )}
-                    </fieldset>
-                  </div>
-
-                  <div className="form-group">
-                    <div className="input-group">
-                      <label htmlFor="stats-view">{t("settings.visibility.statsView")}</label>
-                      <select
-                        id="stats-view"
-                        value={settings.statsView ?? "native"}
-                        onChange={(event) =>
-                          patchSettings({ statsView: event.target.value === "webapp" ? "webapp" : "native" })
-                        }
-                      >
-                        <option value="native">{t("stats.settings.desktopOption")}</option>
-                        <option value="webapp">{t("stats.settings.webOption")}</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <div className="input-group">
-                      <label htmlFor="stats-target">{t("settings.visibility.statsTarget")}</label>
-                      <select
-                        id="stats-target"
-                        value={settings.statsEndpoint}
-                        onChange={(event) => patchSettings({ statsEndpoint: event.target.value })}
-                      >
-                        {STATS_ENDPOINT_OPTIONS.map((endpoint) => (
-                          <option
-                            key={endpoint.value}
-                            value={endpoint.value}
-                          >
-                            {t(endpoint.labelKey)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </section>
               </div>
             </section>
             <section
               id="settings-view-updates"
+              inert={preferencesUnavailable}
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-updates"
-              hidden={hasSearchQuery || workspaceView !== "updates"}
+              hidden={workspaceView !== "updates"}
               tabIndex={0}
             >
               <div className="settings-form-width">
@@ -2035,12 +1494,12 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-backups"
-              hidden={hasSearchQuery || workspaceView !== "backups"}
+              hidden={workspaceView !== "backups"}
               tabIndex={0}
             >
               <section className="ws-section settings-content-section">
                 <div className="settings-update-panel settings-backup-layout">
-                  <div className="settings-automatic-backup">
+                  <div className="settings-automatic-backup" inert={preferencesUnavailable}>
                     <h3>{t("settings.backup.automatic.title")}</h3>
                     <p className="muted">{t("settings.backup.automatic.description")}</p>
                     <label className="checkbox-row">
@@ -2221,7 +1680,7 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
               className="ws-view"
               role="tabpanel"
               aria-labelledby="settings-nav-storage"
-              hidden={hasSearchQuery || workspaceView !== "storage"}
+              hidden={workspaceView !== "storage"}
               tabIndex={0}
             >
               <div className="settings-form-width">
@@ -2295,64 +1754,6 @@ export function SettingsTab({ active: tabActive, destination, requestedView, onR
                     ) : null}
                   </div>
                 </section>
-              </div>
-            </section>
-            <section
-              className="ws-view"
-              hidden={!hasSearchQuery}
-              role="region"
-              aria-label={t("settings.workspace.searchResults")}
-            >
-              <div className="settings-hub-results">
-                <div className="settings-hub-results-header">
-                  <strong>
-                    {totalCatalogMatches === 1
-                      ? t("settings.hub.resultCount", { count: String(totalCatalogMatches) })
-                      : t("settings.hub.resultCountPlural", { count: String(totalCatalogMatches) })}
-                  </strong>
-                </div>
-                {totalCatalogMatches === 0 ? (
-                  <p className="muted settings-hub-empty">{t("settings.hub.noResults")}</p>
-                ) : (
-                  <div className="settings-directory-list settings-directory-list--compact">
-                    {filteredCatalogEntries.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="settings-directory-item"
-                      >
-                        <div className="settings-directory-copy">
-                          <div className="settings-directory-title-row">
-                            <strong>{entry.label}</strong>
-                            <span
-                              className={`settings-owner-pill settings-owner-pill--${entry.owner}`}
-                            >
-                                {t(nativeEditor && entry.openAction.type === "open-gsm-settings" ? "mining.title" : LOCATION_I18N_KEYS[entry.owner])}
-                            </span>
-                          </div>
-                          <p className="muted settings-directory-description">
-                            {entry.shortDescription}
-                          </p>
-                          {entry.notes ? (
-                            <p className="settings-directory-note">{entry.notes}</p>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          className={entry.openAction.type === "current-tab" ? "secondary" : ""}
-                          onClick={() => {
-                            void openCatalogEntry(entry);
-                          }}
-                        >
-                          {t(
-                            (entry.openAction.type === "current-tab" || (nativeEditor && entry.openAction.type === "open-gsm-settings"))
-                              ? "settings.workspace.openSection"
-                              : ACTION_I18N_KEYS[entry.openAction.type],
-                          )}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </section>
           </div>

@@ -138,6 +138,96 @@ it("skips overlapping audio cuts without repeating or dropping adjacent samples"
   expect(keepRanges([2, 10], [[4, 6], [3, 5], [8, 12]])).toEqual([[2, 3], [6, 8]]);
 });
 
+it("reveals both sides without restarting playback or changing the kept audio, then saves a drag", async () => {
+  const start = vi.fn();
+  const stop = vi.fn();
+  vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }));
+  vi.stubGlobal("AudioContext", class {
+    currentTime = 0;
+    async decodeAudioData() {
+      return { duration: 10, numberOfChannels: 1, length: 640, getChannelData: () => new Float32Array(640) };
+    }
+    createBufferSource() { return { start, connect: vi.fn(), stop, disconnect: vi.fn() }; }
+    async resume() {}
+    async close() {}
+  });
+  const audio = { ...form.audio, sourceId: 0, url: "/recording.wav", duration: 10, offset: 106.08,
+    available: true, voice: true, initialRange: [1.5, 6.55], canExpandStart: true, canExpandEnd: true };
+  invoke.mockImplementation(async (channel, payload) => {
+    if (channel === "cardDialog.form") return { ...form, audio, preferences: { ...form.preferences, autoplay: true } };
+    if (channel === "cardDialog.expand") return { ...audio, id: payload.audio + 1, url: `/wider-${payload.audio}.wav`,
+      duration: payload.left ? 10.25 : 10.5, offset: 105.83, initialRange: [1.75, 6.8], canExpandEnd: payload.left };
+    return null;
+  });
+  await render();
+  const graph = container.querySelector<HTMLDivElement>(".cr-wave-graph")!;
+  const handle = (side: string) => graph.querySelector<HTMLElement>(`[aria-label="Trim ${side}"]`)!;
+  expect(handle("start").style.left).toBe("15%");
+  expect(handle("end").style.left).toBe("65.5%");
+  expect(container.textContent).toContain("107.58s → 112.63s · 5.05s selected");
+  expect(start).toHaveBeenCalledWith(0, 1.5, 5.05);
+
+  await click("◀ +0.25s");
+  expect(invoke).toHaveBeenCalledWith("cardDialog.expand", { entry: "", left: true, audio: 0 });
+  expect(parseFloat(handle("start").style.left)).toBeCloseTo(100 * 1.75 / 10.25);
+  expect(container.textContent).toContain("107.58s → 112.63s · 5.05s selected");
+  await click("+0.25s ▶");
+  expect(invoke).toHaveBeenCalledWith("cardDialog.expand", { entry: "", left: false, audio: 1 });
+  expect(container.textContent).not.toContain("+0.25s ▶");
+  expect(parseFloat(handle("end").style.left)).toBeCloseTo(100 * 6.8 / 10.5);
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(stop).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("107.58s → 112.63s · 5.05s selected");
+  await click("Reset Edits");
+  expect(container.textContent).toContain("107.58s → 112.63s · 5.05s selected");
+
+  graph.getBoundingClientRect = () => new DOMRect(0, 0, 1050, 45);
+  graph.setPointerCapture = vi.fn();
+  await act(async () => handle("end").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 680 })));
+  await act(async () => graph.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 775 })));
+  expect(parseFloat(handle("end").style.left)).toBeCloseTo(100 * 7.75 / 10.5);
+  expect(parseFloat(graph.querySelector("rect:last-child")!.getAttribute("width")!)).toBeCloseTo(100 * 2.75 / 10.5);
+  await act(async () => graph.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 775 })));
+  await click("▶ Play");
+  expect(start).toHaveBeenLastCalledWith(0, 1.75, expect.closeTo(6));
+  await click("Keep Audio");
+  expect(invoke).toHaveBeenCalledWith("cardDialog.save", expect.objectContaining({
+    edit: expect.objectContaining({ audio: 2, start: 1.75, end: expect.closeTo(7.75), cuts: [] }),
+  }));
+});
+
+it("keeps edits and undo history aligned when revealing earlier audio in review", async () => {
+  window.history.replaceState(null, "", "/?window=session-review");
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const audio = { ...form.audio, sourceId: 0, url: "/clip.wav", duration: 8, offset: 10, available: true,
+    voice: true, initialRange: [1, 7], initialCuts: [[2, 3]], canExpandStart: true };
+  invoke.mockImplementation(async channel => {
+    if (channel === "cardDialog.list") return { entries };
+    if (channel === "cardDialog.form") return { ...form, audio };
+    if (channel === "cardDialog.expand") return { ...audio, id: 1, url: "/earlier.wav", duration: 8.25,
+      offset: 9.75, initialRange: [1.25, 7.25], initialCuts: [[2.25, 3.25]] };
+    return null;
+  });
+  await render();
+  const key = (label: string, key: string) => act(async () => {
+    const handle = container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    handle.focus();
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  await key("Trim end", "ArrowLeft");
+  await key("Cut 1 start", "ArrowRight");
+  await click("◀ +0.25s");
+  expect(container.textContent).toContain("11.00s → 16.75s · 5.00s selected");
+  expect(container.textContent).toContain("Cut 1 · 12.25s–13.00s");
+  const undo = () => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true })); });
+  await undo();
+  expect(container.textContent).toContain("11.00s → 16.75s · 4.75s selected");
+  await undo();
+  expect(container.textContent).toContain("11.00s → 17.00s · 5.00s selected");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(invoke).toHaveBeenCalledWith("cardDialog.close", { delete: false });
+});
+
 it("keeps a live queue open after saving and appends arrivals without replacing edits", async () => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/?window=session-review&live=1");

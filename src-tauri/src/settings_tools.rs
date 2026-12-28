@@ -128,27 +128,25 @@ pub fn normalize_scene_profile(raw: &Value) -> Option<SceneLaunchProfile> {
     })
 }
 
-pub fn read_scene_profiles(prefs: &Preferences) -> Vec<SceneLaunchProfile> {
-    let raw = prefs
-        .get("sceneLaunchProfiles")
-        .ok()
-        .flatten()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default();
-    raw.iter().filter_map(normalize_scene_profile).collect()
+fn profiles_from_document(snap: &Value) -> Result<Vec<SceneLaunchProfile>, String> {
+    match snap.get("sceneLaunchProfiles") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(rows)) => Ok(rows.iter().filter_map(normalize_scene_profile).collect()),
+        _ => Err("Expected an array of game profiles.".into()),
+    }
 }
 
-pub fn write_scene_profiles(
-    prefs: &Preferences,
-    profiles: &[SceneLaunchProfile],
-) -> Result<(), String> {
-    prefs
-        .patch(&json!({ "sceneLaunchProfiles": profiles }))
-        .map(|_| ())
+pub fn read_scene_profiles(prefs: &Preferences) -> Vec<SceneLaunchProfile> {
+    prefs.snapshot().and_then(|doc| profiles_from_document(&doc)).unwrap_or_default()
 }
 
 pub fn read_game_settings(prefs: &Preferences) -> GameSettingsSnapshot {
-    let snap = prefs.snapshot().unwrap_or_else(|_| json!({}));
+    try_read_game_settings(prefs).unwrap_or_default()
+}
+
+// Settings editors must distinguish a missing profile from an unreadable file.
+fn try_read_game_settings(prefs: &Preferences) -> Result<GameSettingsSnapshot, String> {
+    let snap = prefs.snapshot()?;
     let str_key = |k: &str| {
         snap.get(k)
             .and_then(Value::as_str)
@@ -157,7 +155,7 @@ pub fn read_game_settings(prefs: &Preferences) -> GameSettingsSnapshot {
             .to_owned()
     };
     let bool_key = |k: &str| snap.get(k).and_then(Value::as_bool).unwrap_or(false);
-    GameSettingsSnapshot {
+    Ok(GameSettingsSnapshot {
         agent_path: str_key("agentPath"),
         agent_scripts_path: str_key("agentScriptsPath"),
         textractor_path64: str_key("textractorPath64"),
@@ -168,8 +166,8 @@ pub fn read_game_settings(prefs: &Preferences) -> GameSettingsSnapshot {
         launch_luna_translator_minimized: bool_key("launchLunaTranslatorMinimized"),
         force_manual_ocr_all_profiles: bool_key("forceManualOcrAllProfiles"),
         ignore_active_scene_for_ocr: bool_key("ignoreActiveSceneForOcr"),
-        scene_profiles: read_scene_profiles(prefs),
-    }
+        scene_profiles: profiles_from_document(&snap)?,
+    })
 }
 
 fn save_game_settings(prefs: &Preferences, input: &Value) -> Result<Value, String> {
@@ -210,7 +208,7 @@ fn save_game_settings(prefs: &Preferences, input: &Value) -> Result<Value, Strin
     if !patch.is_empty() {
         prefs.patch(&Value::Object(patch))?;
     }
-    let updated = read_game_settings(prefs);
+    let updated = try_read_game_settings(prefs)?;
     let mut out = serde_json::to_value(updated).map_err(|e| e.to_string())?;
     if let Some(map) = out.as_object_mut() {
         map.insert("success".into(), Value::Bool(true));
@@ -252,47 +250,87 @@ pub fn find_scene_launch_profile(
     scene_id: Option<&str>,
     scene_name: Option<&str>,
 ) -> Option<SceneLaunchProfile> {
-    if let Some(id) = scene_id.filter(|s| !s.is_empty()) {
-        if let Some(found) = profiles
-            .iter()
-            .find(|p| p.scene_id.as_deref() == Some(id))
-        {
-            return Some(found.clone());
-        }
-    }
-    if let Some(name) = scene_name.filter(|s| !s.is_empty()) {
-        if let Some(found) = profiles.iter().find(|p| p.scene_name == name) {
-            return Some(found.clone());
-        }
-        let lower = name.to_lowercase();
-        if let Some(found) = profiles
-            .iter()
-            .find(|p| p.scene_name.to_lowercase() == lower)
-        {
-            return Some(found.clone());
-        }
-    }
-    None
+    matching_profile(profiles.iter().enumerate(), scene_id, scene_name)
+        .map(|(_, profile)| profile.clone())
 }
 
-pub fn upsert_scene_launch_profile(
-    profiles: &mut Vec<SceneLaunchProfile>,
-    mut next: SceneLaunchProfile,
-) {
-    let existing_idx = profiles.iter().position(|p| {
-        if let (Some(a), Some(b)) = (&next.scene_id, &p.scene_id) {
-            return a == b;
+// Use the same priority for reading and editing. The original index lets edits
+// leave unknown rows and fields untouched in older preference documents.
+fn matching_profile<'a>(
+    mut profiles: impl Iterator<Item = (usize, &'a SceneLaunchProfile)> + Clone,
+    scene_id: Option<&str>,
+    scene_name: Option<&str>,
+) -> Option<(usize, &'a SceneLaunchProfile)> {
+    if let Some(id) = scene_id.filter(|s| !s.is_empty()) {
+        if let Some(found) = profiles.clone().find(|(_, p)| p.scene_id.as_deref() == Some(id)) {
+            return Some(found);
         }
-        !next.scene_name.is_empty() && p.scene_name == next.scene_name
-    });
-    if let Some(idx) = existing_idx {
-        if next.game_executable_path.is_none() {
-            next.game_executable_path = profiles[idx].game_executable_path.clone();
-        }
-        profiles[idx] = next;
-    } else {
-        profiles.push(next);
     }
+    let name = scene_name.filter(|s| !s.is_empty())?;
+    profiles.clone().find(|(_, p)| p.scene_name == name).or_else(|| {
+        let lower = name.to_lowercase();
+        profiles.find(|(_, p)| p.scene_name.to_lowercase() == lower)
+    })
+}
+
+// Multiple tabs edit different parts of the same game. Merge only submitted
+// fields under the file lock and leave other games and unknown fields intact.
+fn save_scene_profile(prefs: &Preferences, patch: &Value) -> Result<SceneLaunchProfile, String> {
+    let target = normalize_scene_profile(patch).ok_or("A valid game is required.")?;
+    gsm_settings::with_lock(&prefs.file, || {
+        let mut doc = gsm_settings::read_object(&prefs.file)?;
+        if doc["sceneLaunchProfiles"].is_null() {
+            doc["sceneLaunchProfiles"] = json!([]);
+        }
+        let rows = doc["sceneLaunchProfiles"]
+            .as_array_mut()
+            .ok_or("Expected an array of game profiles.")?;
+        let profiles: Vec<_> = rows.iter().map(normalize_scene_profile).collect();
+        let found = matching_profile(
+            profiles.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| (i, p))),
+            target.scene_id.as_deref(),
+            Some(&target.scene_name),
+        );
+        let index = match found {
+            Some((_, saved)) if target.scene_id.is_some() && saved.scene_id.is_some()
+                && target.scene_id != saved.scene_id => {
+                // A recreated game inherits visible settings by name. Its
+                // executable binding and the old game's record stay separate.
+                let mut inherited = saved.clone();
+                inherited.game_executable_path = None;
+                rows.push(serde_json::to_value(inherited).map_err(|e| e.to_string())?);
+                rows.len() - 1
+            }
+            Some((index, _)) => index,
+            None => {
+                rows.push(json!({}));
+                rows.len() - 1
+            }
+        };
+        let row = &mut rows[index];
+        if let Some(id) = &target.scene_id {
+            row["sceneId"] = json!(id);
+        }
+        if !target.scene_name.is_empty() {
+            row["sceneName"] = json!(target.scene_name);
+        }
+        let normalized = serde_json::to_value(&target).map_err(|e| e.to_string())?;
+        for key in ["textHookMode", "ocrMode", "launchOverlay", "agentScriptPath", "launchDelaySeconds"] {
+            if patch.get(key).is_some() || row.get(key).is_none() {
+                row[key] = normalized[key].clone();
+            }
+        }
+        if patch.get("gameExecutablePath").is_some() {
+            if let Some(path) = &target.game_executable_path {
+                row["gameExecutablePath"] = json!(path);
+            } else if let Some(obj) = row.as_object_mut() {
+                obj.remove("gameExecutablePath");
+            }
+        }
+        let saved = normalize_scene_profile(row).ok_or("A valid game is required.")?;
+        gsm_settings::write_atomic(&prefs.file, &doc)?;
+        Ok(saved)
+    })
 }
 
 pub fn get_game_exe_path_for_scene(prefs: &Preferences, scene_name: &str) -> String {
@@ -315,31 +353,9 @@ pub fn set_game_exe_path_for_scene(
     if trimmed.is_empty() {
         return Err("sceneName is required".into());
     }
-    let mut profiles = read_scene_profiles(prefs);
-    let normalized_path = exe_path.trim().to_owned();
-    if let Some(existing) = profiles.iter_mut().find(|p| p.scene_name == trimmed) {
-        existing.game_executable_path = if normalized_path.is_empty() {
-            None
-        } else {
-            Some(normalized_path)
-        };
-    } else {
-        profiles.push(SceneLaunchProfile {
-            scene_id: None,
-            scene_name: trimmed.to_owned(),
-            text_hook_mode: "none".into(),
-            ocr_mode: "none".into(),
-            launch_overlay: false,
-            agent_script_path: String::new(),
-            launch_delay_seconds: 0.0,
-            game_executable_path: if normalized_path.is_empty() {
-                None
-            } else {
-                Some(normalized_path)
-            },
-        });
-    }
-    write_scene_profiles(prefs, &profiles)
+    save_scene_profile(prefs, &json!({
+        "sceneName": trimmed, "gameExecutablePath": exe_path
+    })).map(|_| ())
 }
 
 pub struct PreparedAgentScripts {
@@ -1052,7 +1068,7 @@ pub async fn handle_ipc(
     match channel {
         "settings.getGameSettings" => {
             tokio::task::spawn_blocking(move || {
-                serde_json::to_value(read_game_settings(&Preferences::new(&paths.active)))
+                serde_json::to_value(try_read_game_settings(&Preferences::new(&paths.active))?)
                     .map_err(|e| e.to_string())
             })
             .await
@@ -1069,7 +1085,7 @@ pub async fn handle_ipc(
         "settings.getSceneLaunchProfile" => {
             let (scene_id, scene_name) = extract_scene_query(args.first());
             tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let profiles = read_scene_profiles(&Preferences::new(&paths.active));
+                let profiles = profiles_from_document(&Preferences::new(&paths.active).snapshot()?)?;
                 match find_scene_launch_profile(
                     &profiles,
                     scene_id.as_deref(),
@@ -1084,13 +1100,8 @@ pub async fn handle_ipc(
         }
         "settings.saveSceneLaunchProfile" => {
             let payload = args.first().cloned().unwrap_or(Value::Null);
-            let profile = normalize_scene_profile(&payload)
-                .ok_or_else(|| "A valid OBS scene is required.".to_string())?;
             tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let prefs = Preferences::new(&paths.active);
-                let mut profiles = read_scene_profiles(&prefs);
-                upsert_scene_launch_profile(&mut profiles, profile.clone());
-                write_scene_profiles(&prefs, &profiles)?;
+                let profile = save_scene_profile(&Preferences::new(&paths.active), &payload)?;
                 Ok(json!({ "success": true, "profile": profile }))
             })
             .await
@@ -1371,7 +1382,7 @@ mod tests {
         assert_eq!(snap.agent_path, "C:\\Agent\\Agent.exe");
         assert!(snap.launch_agent_minimized);
 
-        let first = normalize_scene_profile(&json!({
+        let first = save_scene_profile(&prefs, &json!({
             "scene": { "id": "s1", "name": "Game One" },
             "textHookMode": "agent",
             "ocrMode": "auto",
@@ -1382,13 +1393,12 @@ mod tests {
         .unwrap();
         assert_eq!(first.launch_delay_seconds, 60.0);
 
-        let mut list = vec![];
-        upsert_scene_launch_profile(&mut list, first);
+        let list = read_scene_profiles(&prefs);
         assert_eq!(list.len(), 1);
         assert!(find_scene_launch_profile(&list, Some("s1"), None).is_some());
         assert!(find_scene_launch_profile(&list, None, Some("game one")).is_some());
 
-        let updated = normalize_scene_profile(&json!({
+        save_scene_profile(&prefs, &json!({
             "scene": { "id": "s1", "name": "Game One" },
             "textHookMode": "textractor",
             "ocrMode": "manual",
@@ -1397,10 +1407,76 @@ mod tests {
             "launchDelaySeconds": -5
         }))
         .unwrap();
-        upsert_scene_launch_profile(&mut list, updated);
+        let list = read_scene_profiles(&prefs);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].text_hook_mode, "textractor");
         assert_eq!(list[0].launch_delay_seconds, 0.0);
+    }
+
+    #[test]
+    fn saves_only_the_requested_game_options_and_keeps_unrecognized_settings() {
+        let dir = tempdir().unwrap();
+        let prefs = Preferences::new(dir.path());
+        let other = json!({"sceneName":"Other","unrecognized":true});
+        prefs.patch(&json!({"sceneLaunchProfiles":[
+            other.clone(),
+            {"sceneName":"My game","textHookMode":"agent","agentScriptPath":"my.js",
+                "launchDelaySeconds":3,"gameExecutablePath":"play.exe","extra":1}
+        ]})).unwrap();
+        let game = json!({"id":"game-a","name":"My game"});
+        let saved = save_scene_profile(&prefs, &json!({"scene":game, "ocrMode":"auto"})).unwrap();
+        assert_eq!(saved.ocr_mode, "auto");
+        assert_eq!(saved.text_hook_mode, "agent");
+        assert_eq!(saved.agent_script_path, "my.js");
+        assert_eq!(saved.launch_delay_seconds, 3.0);
+        assert_eq!(saved.game_executable_path.as_deref(), Some("play.exe"));
+        let saved = save_scene_profile(&prefs, &json!({"scene":game,"launchOverlay":true})).unwrap();
+        assert!(saved.launch_overlay);
+        assert_eq!(saved.ocr_mode, "auto");
+        set_game_exe_path_for_scene(&prefs, "My game", "").unwrap();
+        let rows = prefs.snapshot().unwrap()["sceneLaunchProfiles"].clone();
+        assert_eq!(rows.as_array().unwrap().len(), 2);
+        assert_eq!(rows[0], other);
+        assert_eq!(rows[1]["extra"], 1);
+        assert_eq!(rows[1]["sceneId"], "game-a");
+        assert_eq!(rows[1]["ocrMode"], "auto");
+        assert!(rows[1].get("gameExecutablePath").is_none());
+    }
+
+    #[test]
+    fn exact_game_ids_take_precedence_and_recreated_games_keep_visible_options() {
+        let dir = tempdir().unwrap();
+        let prefs = Preferences::new(dir.path());
+        prefs.patch(&json!({"sceneLaunchProfiles":[
+            {"sceneName":"Duplicate","ocrMode":"manual"},
+            {"sceneId":"game-b","sceneName":"Duplicate","ocrMode":"auto"},
+            {"sceneId":"old","sceneName":"Recreated","textHookMode":"agent","gameExecutablePath":"old.exe"}
+        ]})).unwrap();
+        let duplicate = save_scene_profile(&prefs, &json!({
+            "scene":{"id":"game-b","name":"Duplicate"},"launchOverlay":true
+        })).unwrap();
+        assert_eq!(duplicate.ocr_mode, "auto");
+        let recreated = save_scene_profile(&prefs, &json!({
+            "scene":{"id":"new","name":"RECREATED"},"ocrMode":"manual"
+        })).unwrap();
+        assert_eq!(recreated.text_hook_mode, "agent");
+        assert_eq!(recreated.game_executable_path, None);
+        let profiles = read_scene_profiles(&prefs);
+        assert_eq!(profiles.len(), 4);
+        assert!(!profiles[0].launch_overlay);
+        assert_eq!(profiles[2].game_executable_path.as_deref(), Some("old.exe"));
+        assert_eq!(profiles[2].ocr_mode, "none");
+    }
+
+    #[test]
+    fn unreadable_profiles_are_not_replaced_with_defaults() {
+        let dir = tempdir().unwrap();
+        let prefs = Preferences::new(dir.path());
+        let invalid = json!({"sceneLaunchProfiles":{"bad":"value"}});
+        prefs.patch(&invalid).unwrap();
+        assert!(try_read_game_settings(&prefs).is_err());
+        assert!(save_scene_profile(&prefs, &json!({"sceneId":"a","ocrMode":"manual"})).is_err());
+        assert_eq!(prefs.snapshot().unwrap(), invalid);
     }
 
     #[test]

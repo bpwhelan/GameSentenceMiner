@@ -6,13 +6,13 @@
   "romPath": "게임 ROM",
   "yuzuArguments": "Yuzu 인수",
   "yuzuHelp": "Yuzu와 실행할 ROM을 선택하세요. GSM은 -g로 ROM을 전달합니다. 기존 Yuzu 장면 설정이 있으면 다시 사용합니다.",
-  "chooseRom": "아래에서 게임 ROM을 선택한 후 저장하거나 실행하세요.",
+  "chooseRom": "실행할 게임 ROM을 선택하세요.",
   "userLaunchHelp": "GSM을 관리자 권한으로 실행해도 게임과 사용자 지정 런처는 데스크톱 사용자 권한으로 실행됩니다.",
   "title": "게임 실행",
   "launch": "게임 실행",
   "working": "처리 중…",
   "options": "실행 옵션",
-  "help": "가능한 경우 GSM이 OBS에서 캡처하는 게임의 실행 파일을 기억합니다. 직접 선택할 수도 있습니다. 실행 옵션은 게임별로 저장됩니다.",
+  "help": "GSM은 실행 중인 게임 창을 식별하면 게임 위치를 기억합니다. 이 옵션은 이 게임에만 적용됩니다.",
   "executablePath": "게임 실행 파일",
   "arguments": "게임 실행 인수",
   "workingDirectory": "작업 폴더",
@@ -25,7 +25,7 @@
   "browseField": "찾아보기: {field}",
   "detect": "실행 중인 게임에서 감지",
   "notDetected": "이 캡처에 해당하는 실행 파일을 하나로 특정할 수 없습니다. 게임을 실행하고 다시 시도하거나 찾아보기를 사용하세요.",
-  "chooseExecutable": "아래에서 게임 실행 파일을 선택한 후 저장하거나 실행하세요.",
+  "chooseExecutable": "게임 실행 파일을 선택하거나 게임을 실행한 상태에서 자동 감지하세요.",
   "save": "저장",
   "cancel": "취소",
   "saved": "실행 옵션을 저장했습니다.",
@@ -40,5 +40,9 @@
     "invalidArguments": "실행 인수를 확인하세요. 런처 템플릿에서 {args}를 별도의 인수로 입력하세요.",
     "busy": "이 게임의 실행 요청이 이미 진행 중입니다.",
     "failed": "실행 요청을 완료하지 못했습니다. {error}"
-  }
+  },
+  "advanced": "인수, 작업 폴더 및 사용자 지정 런처",
+  "saveAndLaunch": "저장하고 실행",
+  "unsaved": "저장하지 않은 실행 옵션",
+  "reloaded": "다른 곳에서 실행 옵션을 변경했습니다. 실행하기 전에 저장된 설정을 확인하세요."
 }

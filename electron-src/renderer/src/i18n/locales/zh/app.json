@@ -1,9 +1,9 @@
 {
   "tabs": {
-    "home": "主页",
+    "home": "阅读",
     "ocr": "OCR",
-    "textHook": "Texthook / Agent",
-    "textProcessing": "文本预处理",
+    "textHook": "文本钩子 / Agent",
+    "textProcessing": "文本过滤",
     "stats": "统计",
     "gameSettings": "游戏自动化",
     "settings": "设置",
@@ -81,16 +81,21 @@
     "restartingDescription": "正在关闭 GSM 服务并启动安装程序…",
     "downloadFailed": "无法下载更新。请检查网络连接后重试。"
   },
-  "stats": {
-    "loading": "等待 GSM 统计数据加载..."
-  },
   "console": {
     "openLogsFolder": "打开日志文件夹",
-    "openLogsFolderTooltip": "打开日志文件夹",
-    "modeSimple": "模式：简单",
-    "modeAdvanced": "模式：高级",
-    "modeSimpleTooltip": "切换到高级日志（显示基本和后台日志）",
-    "modeAdvancedTooltip": "切换到简单日志（隐藏后台日志）"
+    "detail": "要显示的消息",
+    "activity": "活动",
+    "problems": "警告和错误",
+    "all": "全部消息",
+    "filter": "筛选消息…",
+    "noMatches": "没有符合筛选条件的消息。",
+    "noProblems": "最近的消息中没有警告或错误。",
+    "noActivity": "暂无近期活动。选择“全部消息”查看后台详细信息。",
+    "empty": "新的日志消息将在此处显示。",
+    "clearFilter": "清除筛选",
+    "folderFailed": "无法打开日志文件夹。请重试。",
+    "historyFailed": "无法加载之前的消息。新消息仍会在此显示。",
+    "saveFailed": "此视图仅在重启 GSM 前有效。"
   },
   "python": {
     "cancel": "取消",
@@ -139,5 +144,22 @@
       "loading": "加载中...",
       "refresh": "刷新信息"
     }
+  },
+  "tools": {
+    "navigation": "主导航",
+    "textprocessing": "整理捕获的文本，过滤不需要的行。",
+    "speech": "将语音对白转换为文字。",
+    "launcher": "选择每款游戏启动时自动开启的功能。",
+    "stats": "查看阅读时长、游戏和卡片记录。",
+    "console": "查看最近的错误或打开日志文件夹。",
+    "find": "查找",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
+  },
+  "sidebar": {
+    "capture": "捕获",
+    "study": "学习",
+    "speech": "语音识别",
+    "mining": "制卡"
   }
 }

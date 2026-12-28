@@ -112,7 +112,6 @@ export function QuickCaptureButtons({ running, bindings, compact = false }: { ru
           type="button"
           disabled={!running}
           aria-label={t(labelKey)}
-          title={compact ? t(labelKey) : undefined}
           onClick={() => sendIpc(command)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>

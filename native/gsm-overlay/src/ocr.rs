@@ -3,6 +3,10 @@ use crate::pipeline::{self, Recognition};
 pub use gsm_ocr_frame::GrayMode;
 use image::{DynamicImage, GenericImageView, GrayImage, RgbaImage};
 use serde_json::Value;
+use smallvec::SmallVec;
+use std::borrow::Cow;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 mod preprocessing;
@@ -54,52 +58,47 @@ pub fn ratio(a: &str, b: &str) -> f64 {
     if a == b {
         return 100.;
     }
-    let a: Vec<_> = a.chars().collect();
-    let b: Vec<_> = b.chars().collect();
     if a.is_empty() || b.is_empty() {
         return 0.;
     }
-    let mut row = vec![0usize; b.len() + 1];
-    for ac in &a {
-        let mut diagonal = 0;
-        for (j, bc) in b.iter().enumerate() {
-            let previous = row[j + 1];
-            row[j + 1] = if ac == bc {
-                diagonal + 1
-            } else {
-                row[j + 1].max(row[j])
-            };
-            diagonal = previous;
-        }
-    }
-    200. * row[b.len()] as f64 / (a.len() + b.len()) as f64
+    let (na, nb) = (a.chars().count(), b.chars().count());
+    let shared = if na >= nb {
+        crate::text_matching::lcs_len(a, b, nb)
+    } else {
+        crate::text_matching::lcs_len(b, a, na)
+    };
+    200. * shared as f64 / (na + nb) as f64
 }
+
+fn prefix(text: &str, count: usize) -> &str {
+    text.char_indices()
+        .nth(count)
+        .map_or(text, |(end, _)| &text[..end])
+}
+
 fn flat_duplicate(a: &str, b: &str, s: &Value) -> bool {
     let threshold = number(s, "duplicate_similarity_threshold", 80.);
     let score = ratio(a, b);
     if score >= threshold {
         return true;
     }
-    let (short, long) = if a.chars().count() <= b.chars().count() {
-        (a, b)
+    let (na, nb) = (a.chars().count(), b.chars().count());
+    let (short, long, n, m) = if na <= nb {
+        (a, b, na, nb)
     } else {
-        (b, a)
+        (b, a, nb, na)
     };
-    let n = short.chars().count();
-    let chars: Vec<_> = long.chars().collect();
-    if threshold < number(s, "truncation_compare_threshold_min", 70.)
+    if n == m
+        || threshold < number(s, "truncation_compare_threshold_min", 70.)
         || n < number(s, "truncation_min_length", 8.) as usize
-        || n as f64 / (chars.len().max(1) as f64)
-            < number(s, "truncation_min_ratio_percent", 25.) / 100.
+        || n as f64 / (m.max(1) as f64) < number(s, "truncation_min_ratio_percent", 25.) / 100.
         || (threshold >= number(s, "truncation_strict_threshold_min", 75.)
             && score < threshold - number(s, "truncation_similarity_margin", 15.))
     {
         return false;
     }
-    ratio(short, &chars[..n].iter().collect::<String>()).max(ratio(
-        short,
-        &chars[chars.len() - n..].iter().collect::<String>(),
-    )) >= threshold
+    ratio(short, prefix(long, n)) >= threshold
+        || ratio(short, &long[prefix(long, m - n).len()..]) >= threshold
 }
 /// A mark on a short label can miss the per-box threshold. Use the surrounding
 /// text as evidence only when every base character still agrees in order.
@@ -185,7 +184,20 @@ impl Stability {
         captured_at: u128,
         s: &Value,
     ) -> bool {
-        let text = normalize(&result.text);
+        self.observe_with_text(result, &result.text, capture_started, captured_at, s)
+    }
+
+    /// Detector passes supply a pixel fingerprint while retaining the original
+    /// recognition (including words and model metadata) for the second pass.
+    pub fn observe_with_text(
+        &mut self,
+        result: &Recognition,
+        identity: &str,
+        capture_started: Instant,
+        captured_at: u128,
+        s: &Value,
+    ) -> bool {
+        let text = normalize(identity);
         let boxes: Vec<_> = if result.detections.is_empty() {
             result.lines.iter().map(|l| l.bounds).collect()
         } else {
@@ -218,28 +230,24 @@ impl Stability {
         if same {
             self.stable += 1;
         } else {
-            let old: Vec<_> = self.pending.chars().collect();
-            let new: Vec<_> = text.chars().collect();
-            let n = old.len().min(new.len());
-            let evolving = n > 0
-                && ratio(
-                    &old[..n].iter().collect::<String>(),
-                    &new[..n].iter().collect::<String>(),
-                ) >= number(s, "evolving_prefix_similarity_threshold", 85.);
+            let n = self.pending.chars().count().min(text.chars().count());
             if self.pending.is_empty()
                 || self.pending == self.processed
-                || (!evolving && !same_boxes)
+                || (!same_boxes
+                    && (n == 0
+                        || ratio(prefix(&self.pending, n), prefix(&text, n))
+                            < number(s, "evolving_prefix_similarity_threshold", 85.)))
             {
                 self.first_seen = Some((capture_started, captured_at));
             }
             self.stable = 1;
         }
-        self.pending = text.clone();
+        self.pending = text;
         self.boxes = boxes;
         let identity = if detector {
-            format!("{:?}", self.boxes)
+            Cow::Owned(format!("{:?}", self.boxes))
         } else {
-            text
+            Cow::Borrowed(self.pending.as_str())
         };
         if identity == self.processed {
             return false;
@@ -251,7 +259,7 @@ impl Stability {
                 capture_started.duration_since(first) >= Duration::from_secs(4)
             })
         {
-            self.processed = identity;
+            self.processed = identity.into_owned();
             return true;
         }
         false
@@ -274,30 +282,17 @@ fn mix64(mut h: u64, v: u64) -> u64 {
     h
 }
 
-#[inline]
-fn hash_bytes_fast(mut h: u64, bytes: &[u8]) -> u64 {
-    h = mix64(h, bytes.len() as u64);
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        h = mix64(h, u64::from_le_bytes(chunk.try_into().unwrap()));
-    }
-    let rem = chunks.remainder();
-    if !rem.is_empty() {
-        let mut tail = [0u8; 8];
-        tail[..rem.len()].copy_from_slice(rem);
-        h = mix64(h, u64::from_le_bytes(tail));
-    }
-    h
+// These fingerprints only live for one OCR session. Use the same seed for
+// consecutive frames and process wide spans in parallel inside foldhash.
+fn pixel_hasher((w, h): (u32, u32)) -> impl Hasher {
+    foldhash::quality::FixedState::with_seed((u64::from(w) << 32) | u64::from(h)).build_hasher()
 }
 
-/// Fast non-cryptographic frame hash compiled at opt-level 3 in `gsm-overlay`.
 pub fn fast_image_hash(dimensions: (u32, u32), pixels: &[u8]) -> u64 {
-    let h = mix64(
-        0xcbf2_9ce4_8422_2325,
-        ((dimensions.0 as u64) << 32) | (dimensions.1 as u64),
-    );
-    let h = hash_bytes_fast(h, pixels);
-    h ^ (h >> 33)
+    let mut hash = pixel_hasher(dimensions);
+    hash.write_usize(pixels.len());
+    hash.write(pixels);
+    hash.finish()
 }
 
 /// Fast pixel fingerprint over detected text regions (step 3x3).
@@ -342,132 +337,329 @@ pub fn fast_fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
     hash ^ (hash >> 33)
 }
 
-/// Hash only the included (and non-excluded) source ROI pixels before `prepare`
-/// allocates, copies, converts, or unsharpens unchanged frames.
-pub fn roi_source_hash(
-    image: &DynamicImage,
-    areas: &Value,
-    secondary: bool,
-    whole: bool,
-) -> Option<u64> {
-    let (w, h) = image.dimensions();
-    if w == 0 || h == 0 {
-        return None;
-    }
-    let stride = match image {
-        DynamicImage::ImageLuma8(_) => 1usize,
-        DynamicImage::ImageRgba8(_) => 4usize,
-        _ => return None,
-    };
-    let mut includes = Vec::new();
-    let mut excludes = Vec::new();
-    let mut configured = false;
-    if !whole {
-        for area in areas["rectangles"].as_array().into_iter().flatten() {
-            if area["is_excluded"] != true && flag(area, "is_secondary", false) != secondary {
-                continue;
-            }
-            if area["is_excluded"] != true {
-                configured = true;
-            }
-            let Some(c) = area["coordinates"].as_array().filter(|v| v.len() == 4) else {
-                continue;
-            };
-            let vals: Option<Vec<f64>> = c
-                .iter()
-                .map(|v| v.as_f64().filter(|v| v.is_finite()))
-                .collect();
-            let Some(c) = vals else {
-                continue;
-            };
-            let (sx, sy) = if areas["coordinate_system"] == "percentage" {
-                (w as f64, h as f64)
-            } else {
-                (1., 1.)
-            };
-            let r = [
-                (c[0] * sx).floor().clamp(0., w as f64) as u32,
-                (c[1] * sy).floor().clamp(0., h as f64) as u32,
-                ((c[0] + c[2]) * sx).ceil().clamp(0., w as f64) as u32,
-                ((c[1] + c[3]) * sy).ceil().clamp(0., h as f64) as u32,
-            ];
-            if r[2] <= r[0] || r[3] <= r[1] {
-                continue;
-            }
-            if area["is_excluded"] == true {
-                excludes.push(r);
-            } else {
-                includes.push(r);
-            }
-        }
-    }
-    if includes.is_empty() {
-        if !whole && (configured || secondary) {
-            return None;
-        }
-        includes.push([0, 0, w, h]);
-    }
-    let src = image.as_bytes();
-    let mut hash = mix64(
-        0xcbf2_9ce4_8422_2325,
-        ((w as u64) << 32) | (h as u64) ^ ((stride as u64) << 60),
-    );
-    let mut spans: Vec<(u32, u32)> = Vec::new();
-    for &[x, y, right, bottom] in &includes {
-        hash = mix64(hash, ((x as u64) << 32) | (y as u64));
-        hash = mix64(hash, ((right as u64) << 32) | (bottom as u64));
-        for row in y..bottom {
-            let row_base = row as usize * w as usize;
-            if excludes.is_empty() {
-                let start = (row_base + x as usize) * stride;
-                let end = (row_base + right as usize) * stride;
-                hash = hash_bytes_fast(hash, &src[start..end]);
-            } else {
-                spans.clear();
-                for &[ex0, ey0, ex1, ey1] in &excludes {
-                    if row >= ey0 && row < ey1 && ex1 > x && ex0 < right {
-                        spans.push((ex0.max(x), ex1.min(right)));
-                    }
-                }
-                if spans.is_empty() {
-                    let start = (row_base + x as usize) * stride;
-                    let end = (row_base + right as usize) * stride;
-                    hash = hash_bytes_fast(hash, &src[start..end]);
-                } else {
-                    spans.sort_unstable_by_key(|&(a, _)| a);
-                    let mut cursor = x;
-                    for &(ex0, ex1) in &spans {
-                        if ex0 > cursor {
-                            let start = (row_base + cursor as usize) * stride;
-                            let end = (row_base + ex0 as usize) * stride;
-                            hash = hash_bytes_fast(hash, &src[start..end]);
-                        }
-                        if ex1 > cursor {
-                            cursor = ex1;
-                        }
-                    }
-                    if right > cursor {
-                        let start = (row_base + cursor as usize) * stride;
-                        let end = (row_base + right as usize) * stride;
-                        hash = hash_bytes_fast(hash, &src[start..end]);
-                    }
-                }
-            }
-        }
-    }
-    Some(hash ^ (hash >> 33))
-}
-
 #[derive(Clone)]
 pub struct Prepared {
-    pub image: DynamicImage,
+    pub image: Arc<DynamicImage>,
     pub offset: (u32, u32),
     pub excluded: Vec<[u32; 4]>,
     pub regions: Vec<pipeline::PackedRegion>,
     pub exclusive: Vec<[u32; 4]>,
     pub black_holes: Vec<[u32; 4]>,
 }
-/// Areas use source pixels (or fractions of the current client size), never CSS pixels.
+
+/// Resolve saved coordinates once for both the unchanged-frame check and the
+/// actual crop. The reader may need the original pixels, so it lends its frame.
+pub struct ScanFrame<'a> {
+    image: &'a DynamicImage,
+    shared: Option<&'a Arc<DynamicImage>>,
+    stride: usize,
+    includes: SmallVec<[[u32; 4]; 2]>,
+    excludes: SmallVec<[[u32; 4]; 2]>,
+    exclusive: Vec<[u32; 4]>,
+    black_holes: Vec<[u32; 4]>,
+    allow_compact: bool,
+}
+
+impl<'a> ScanFrame<'a> {
+    pub fn new(
+        image: &'a Arc<DynamicImage>,
+        areas: &Value,
+        secondary: bool,
+        whole: bool,
+    ) -> Option<Self> {
+        let mut scan = Self::borrowed(image, areas, secondary, whole)?;
+        scan.shared = Some(image);
+        Some(scan)
+    }
+
+    fn borrowed(
+        image: &'a DynamicImage,
+        areas: &Value,
+        secondary: bool,
+        whole: bool,
+    ) -> Option<Self> {
+        let (w, h) = image.dimensions();
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let stride = match image {
+            DynamicImage::ImageLuma8(_) => 1,
+            DynamicImage::ImageRgba8(_) => 4,
+            _ => return None,
+        };
+        let mut includes = SmallVec::new();
+        let mut excludes = SmallVec::new();
+        let mut configured = false;
+        let mut exclusive = Vec::new();
+        let mut black_holes = Vec::new();
+        if !whole {
+            for area in areas["rectangles"].as_array().into_iter().flatten() {
+                if area["is_excluded"] != true && flag(area, "is_secondary", false) != secondary {
+                    continue;
+                }
+                if area["is_excluded"] != true {
+                    configured = true;
+                }
+                let Some(c) = area["coordinates"].as_array().filter(|v| v.len() == 4) else {
+                    continue;
+                };
+                let [Some(x), Some(y), Some(width), Some(height)] =
+                    std::array::from_fn(|i| c[i].as_f64().filter(|n| n.is_finite()))
+                else {
+                    continue;
+                };
+                let (sx, sy) = if areas["coordinate_system"] == "percentage" {
+                    (w as f64, h as f64)
+                } else {
+                    (1., 1.)
+                };
+                let r = [
+                    (x * sx).floor().clamp(0., w as f64) as u32,
+                    (y * sy).floor().clamp(0., h as f64) as u32,
+                    ((x + width) * sx).ceil().clamp(0., w as f64) as u32,
+                    ((y + height) * sy).ceil().clamp(0., h as f64) as u32,
+                ];
+                if r[2] <= r[0] || r[3] <= r[1] {
+                    continue;
+                }
+                if area["is_excluded"] == true {
+                    excludes.push(r);
+                } else {
+                    includes.push(r);
+                    if area["is_black_hole"] == true {
+                        black_holes.push(r);
+                    } else if area["is_exclusive"] == true && !secondary {
+                        exclusive.push(r);
+                    }
+                }
+            }
+        }
+        if includes.is_empty() {
+            if !whole && (configured || secondary) {
+                return None;
+            }
+            includes.push([0, 0, w, h]);
+        }
+        Some(Self {
+            image,
+            shared: None,
+            stride,
+            includes,
+            excludes,
+            exclusive,
+            black_holes,
+            allow_compact: !whole && !secondary,
+        })
+    }
+
+    fn full_frame(&self) -> bool {
+        self.excludes.is_empty()
+            && self.includes.as_slice() == [[0, 0, self.image.width(), self.image.height()]]
+    }
+
+    pub fn preserves_pixels(&self, preprocess: Preprocess) -> bool {
+        self.full_frame()
+            && (preprocess == Preprocess::Original
+                || (self.stride == 1 && preprocess != Preprocess::Sharpen))
+    }
+
+    /// Fingerprint every included pixel, skipping masked portions. With a
+    /// full-width selection, a single contiguous read covers all of its rows.
+    pub fn source_hash(&self) -> u64 {
+        let (w, h) = self.image.dimensions();
+        let src = self.image.as_bytes();
+        if self.full_frame() {
+            return fast_image_hash((w, h), src);
+        }
+        let mut hash = pixel_hasher((w, h));
+        hash.write_usize(self.stride);
+        let mut spans = SmallVec::<[(u32, u32); 4]>::new();
+        for &[x, y, right, bottom] in &self.includes {
+            hash.write_u64((u64::from(x) << 32) | u64::from(y));
+            hash.write_u64((u64::from(right) << 32) | u64::from(bottom));
+            if self.excludes.is_empty() && x == 0 && right == w {
+                let pitch = w as usize * self.stride;
+                hash.write(&src[y as usize * pitch..bottom as usize * pitch]);
+                continue;
+            }
+            for row in y..bottom {
+                let base = row as usize * w as usize;
+                let index = |x: u32| (base + x as usize) * self.stride;
+                spans.clear();
+                for &[left, top, end, floor] in &self.excludes {
+                    if row >= top && row < floor && end > x && left < right {
+                        spans.push((left.max(x), end.min(right)));
+                    }
+                }
+                spans.sort_unstable();
+                let mut cursor = x;
+                for &(left, end) in &spans {
+                    if left > cursor {
+                        hash.write(&src[index(cursor)..index(left)]);
+                    }
+                    cursor = cursor.max(end);
+                }
+                if cursor < right {
+                    hash.write(&src[index(cursor)..index(right)]);
+                }
+            }
+        }
+        hash.finish()
+    }
+
+    pub fn prepare(self, settings: &Value, preprocess: Preprocess) -> Option<Prepared> {
+        if self.full_frame() {
+            let image = if self.preserves_pixels(preprocess) {
+                self.shared
+                    .cloned()
+                    .unwrap_or_else(|| Arc::new(self.image.clone()))
+            } else {
+                Arc::new(preprocess.apply(self.image).into_owned())
+            };
+            return Some(Prepared {
+                image,
+                offset: (0, 0),
+                excluded: self.excludes.into_vec(),
+                regions: Vec::new(),
+                exclusive: self.exclusive,
+                black_holes: self.black_holes,
+            });
+        }
+        let Self {
+            image,
+            stride,
+            includes,
+            excludes,
+            exclusive,
+            black_holes,
+            allow_compact,
+            ..
+        } = self;
+        let w = image.width();
+        let gray = preprocess.gray_mode();
+        let bounds = [
+            includes.iter().map(|r| r[0]).min()?,
+            includes.iter().map(|r| r[1]).min()?,
+            includes.iter().map(|r| r[2]).max()?,
+            includes.iter().map(|r| r[3]).max()?,
+        ];
+        let mut size = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
+        let mut regions = Vec::new();
+        if allow_compact && flag(settings, "compactBoxes", false) && includes.len() > 1 {
+            let gap = number(settings, "compactBoxesGap", 12.).clamp(0., 256.) as u32;
+            let mut sorted = includes.clone();
+            sorted.sort_by_key(|r| (r[1], r[0]));
+            let mut rows: Vec<(u32, u32, Vec<[u32; 4]>)> = Vec::new();
+            for rect in sorted {
+                let row = rows.last_mut().filter(|(top, bottom, _)| {
+                    rect[3].min(*bottom).saturating_sub(rect[1].max(*top)) as f64
+                        >= 0.4 * (rect[3] - rect[1]).min(*bottom - *top) as f64
+                });
+                if let Some((top, bottom, items)) = row {
+                    *top = (*top).min(rect[1]);
+                    *bottom = (*bottom).max(rect[3]);
+                    items.push(rect);
+                } else {
+                    rows.push((rect[1], rect[3], vec![rect]));
+                }
+            }
+            let (mut width, mut y) = (0, 0);
+            for (_, _, mut row) in rows {
+                row.sort_by_key(|r| r[0]);
+                let (mut x, mut height) = (0, 0);
+                for r in row {
+                    let (w, h) = (r[2] - r[0], r[3] - r[1]);
+                    regions.push(pipeline::PackedRegion {
+                        source: r,
+                        at: [x, y],
+                    });
+                    x += w + gap;
+                    height = height.max(h);
+                }
+                width = width.max(x.saturating_sub(gap));
+                y += height + gap;
+            }
+            let height = y.saturating_sub(gap);
+            if width as u64 * height as u64 > 64_000_000 {
+                return None;
+            }
+            size = (width, height);
+        }
+        // Copy only the selected rows. Packed areas never need a full intermediate
+        // bounding box. Convert directly into the destination when capture gave us RGBA.
+        let src = image.as_bytes();
+        let channels = if gray.is_some() { 1 } else { stride };
+        let (width, height) = size;
+        let pixel_count = width as usize * height as usize;
+        let mut dst = if channels == 4 && includes.len() > 1 {
+            // Disjoint areas and packing gaps are opaque black.
+            vec![[0, 0, 0, 255]; pixel_count].into_flattened()
+        } else {
+            vec![0; pixel_count * channels]
+        };
+        let mut copy = |[x, y, right, bottom]: [u32; 4], [dx, dy]: [u32; 2]| {
+            for row in y..bottom {
+                let start = (row as usize * w as usize + x as usize) * stride;
+                let len = (right - x) as usize;
+                let from = &src[start..start + len * stride];
+                let pos = ((dy + row - y) as usize * width as usize + dx as usize) * channels;
+                let to = &mut dst[pos..pos + len * channels];
+                if let (4, Some(mode)) = (stride, gray) {
+                    mode.write(to, from);
+                } else {
+                    to.copy_from_slice(from);
+                }
+                for &[left, top, end, base] in &excludes {
+                    if row < top || row >= base || end <= x || left >= right {
+                        continue;
+                    }
+                    let a = (left.max(x) - x) as usize * channels;
+                    let b = (end.min(right) - x) as usize * channels;
+                    if channels == 1 {
+                        to[a..b].fill(0);
+                    } else {
+                        for px in to[a..b].chunks_exact_mut(4) {
+                            px.copy_from_slice(&[0, 0, 0, 255]);
+                        }
+                    }
+                }
+            }
+        };
+        if regions.is_empty() {
+            for &rect in &includes {
+                copy(rect, [rect[0] - bounds[0], rect[1] - bounds[1]]);
+            }
+        } else {
+            for region in &regions {
+                copy(region.source, region.at);
+            }
+        }
+        let crop = if channels == 1 {
+            let luma = GrayImage::from_raw(width, height, dst)?;
+            preprocess.finish_gray(luma).into()
+        } else {
+            RgbaImage::from_raw(width, height, dst)?.into()
+        };
+        Some(Prepared {
+            image: Arc::new(crop),
+            offset: (bounds[0], bounds[1]),
+            excluded: excludes.into_vec(),
+            regions,
+            exclusive,
+            black_holes,
+        })
+    }
+}
+
+pub fn roi_source_hash(
+    image: &DynamicImage,
+    areas: &Value,
+    secondary: bool,
+    whole: bool,
+) -> Option<u64> {
+    Some(ScanFrame::borrowed(image, areas, secondary, whole)?.source_hash())
+}
+
 pub fn prepare(
     image: &DynamicImage,
     areas: &Value,
@@ -476,180 +668,9 @@ pub fn prepare(
     settings: &Value,
     preprocess: Preprocess,
 ) -> Option<Prepared> {
-    let gray = preprocess.gray_mode();
-    let (w, h) = image.dimensions();
-    if w == 0 || h == 0 {
-        return None;
-    }
-    let mut includes = Vec::new();
-    let mut excludes = Vec::new();
-    let mut configured = false;
-    let mut exclusive = Vec::new();
-    let mut black_holes = Vec::new();
-    if !whole {
-        for area in areas["rectangles"].as_array().into_iter().flatten() {
-            if area["is_excluded"] != true && flag(area, "is_secondary", false) != secondary {
-                continue;
-            }
-            if area["is_excluded"] != true {
-                configured = true;
-            }
-            let Some(c) = area["coordinates"].as_array().filter(|v| v.len() == 4) else {
-                continue;
-            };
-            let vals: Option<Vec<f64>> = c
-                .iter()
-                .map(|v| v.as_f64().filter(|v| v.is_finite()))
-                .collect();
-            let Some(c) = vals else {
-                continue;
-            };
-            let (sx, sy) = if areas["coordinate_system"] == "percentage" {
-                (w as f64, h as f64)
-            } else {
-                (1., 1.)
-            };
-            let r = [
-                (c[0] * sx).floor().clamp(0., w as f64) as u32,
-                (c[1] * sy).floor().clamp(0., h as f64) as u32,
-                ((c[0] + c[2]) * sx).ceil().clamp(0., w as f64) as u32,
-                ((c[1] + c[3]) * sy).ceil().clamp(0., h as f64) as u32,
-            ];
-            if r[2] <= r[0] || r[3] <= r[1] {
-                continue;
-            }
-            if area["is_excluded"] == true {
-                excludes.push(r);
-            } else {
-                includes.push(r);
-                if area["is_black_hole"] == true {
-                    black_holes.push(r);
-                } else if area["is_exclusive"] == true && !secondary {
-                    exclusive.push(r);
-                }
-            }
-        }
-    }
-    if includes.is_empty() {
-        if !whole && (configured || secondary) {
-            return None;
-        }
-        includes.push([0, 0, w, h]);
-    }
-    let bounds = [
-        includes.iter().map(|r| r[0]).min()?,
-        includes.iter().map(|r| r[1]).min()?,
-        includes.iter().map(|r| r[2]).max()?,
-        includes.iter().map(|r| r[3]).max()?,
-    ];
-    let mut size = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
-    let mut regions = Vec::new();
-    if !whole && !secondary && flag(settings, "compactBoxes", false) && includes.len() > 1 {
-        let gap = number(settings, "compactBoxesGap", 12.).clamp(0., 256.) as u32;
-        let mut sorted = includes.clone();
-        sorted.sort_by_key(|r| (r[1], r[0]));
-        let mut rows: Vec<(u32, u32, Vec<[u32; 4]>)> = Vec::new();
-        for rect in sorted {
-            let row = rows.last_mut().filter(|(top, bottom, _)| {
-                rect[3].min(*bottom).saturating_sub(rect[1].max(*top)) as f64
-                    >= 0.4 * (rect[3] - rect[1]).min(*bottom - *top) as f64
-            });
-            if let Some((top, bottom, items)) = row {
-                *top = (*top).min(rect[1]);
-                *bottom = (*bottom).max(rect[3]);
-                items.push(rect);
-            } else {
-                rows.push((rect[1], rect[3], vec![rect]));
-            }
-        }
-        let (mut width, mut y) = (0, 0);
-        for (_, _, mut row) in rows {
-            row.sort_by_key(|r| r[0]);
-            let (mut x, mut height) = (0, 0);
-            for r in row {
-                let (w, h) = (r[2] - r[0], r[3] - r[1]);
-                regions.push(pipeline::PackedRegion { source: r, at: [x, y] });
-                x += w + gap;
-                height = height.max(h);
-            }
-            width = width.max(x.saturating_sub(gap));
-            y += height + gap;
-        }
-        let height = y.saturating_sub(gap);
-        if width as u64 * height as u64 > 64_000_000 {
-            return None;
-        }
-        size = (width, height);
-    }
-    // Copy only the selected rows. Packed areas never need a full intermediate
-    // bounding box. Convert directly into the destination when capture gave us RGBA.
-    let src = image.as_bytes();
-    let stride = match image {
-        DynamicImage::ImageLuma8(_) => 1,
-        DynamicImage::ImageRgba8(_) => 4,
-        _ => return None,
-    };
-    let channels = if gray.is_some() { 1 } else { stride };
-    let (width, height) = size;
-    let mut dst = vec![0; width as usize * height as usize * channels];
-    if channels == 4 && includes.len() > 1 {
-        // Disjoint areas and packing gaps are opaque black.
-        for alpha in dst.iter_mut().skip(3).step_by(4) {
-            *alpha = 255;
-        }
-    }
-    let mut copy = |[x, y, right, bottom]: [u32; 4], [dx, dy]: [u32; 2]| {
-        for row in y..bottom {
-            let start = (row as usize * w as usize + x as usize) * stride;
-            let len = (right - x) as usize;
-            let from = &src[start..start + len * stride];
-            let pos = ((dy + row - y) as usize * width as usize + dx as usize) * channels;
-            let to = &mut dst[pos..pos + len * channels];
-            if let (4, Some(mode)) = (stride, gray) {
-                mode.write(to, from);
-            } else {
-                to.copy_from_slice(from);
-            }
-            for &[left, top, end, base] in &excludes {
-                if row < top || row >= base || end <= x || left >= right {
-                    continue;
-                }
-                let a = (left.max(x) - x) as usize * channels;
-                let b = (end.min(right) - x) as usize * channels;
-                if channels == 1 {
-                    to[a..b].fill(0);
-                } else {
-                    for px in to[a..b].chunks_exact_mut(4) {
-                        px.copy_from_slice(&[0, 0, 0, 255]);
-                    }
-                }
-            }
-        }
-    };
-    if regions.is_empty() {
-        for &rect in &includes {
-            copy(rect, [rect[0] - bounds[0], rect[1] - bounds[1]]);
-        }
-    } else {
-        for region in &regions {
-            copy(region.source, region.at);
-        }
-    }
-    let crop = if channels == 1 {
-        let luma = GrayImage::from_raw(width, height, dst)?;
-        preprocess.finish_gray(luma).into()
-    } else {
-        RgbaImage::from_raw(width, height, dst)?.into()
-    };
-    Some(Prepared {
-        image: crop,
-        offset: (bounds[0], bounds[1]),
-        excluded: excludes,
-        regions,
-        exclusive,
-        black_holes,
-    })
+    ScanFrame::borrowed(image, areas, secondary, whole)?.prepare(settings, preprocess)
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinishOutcome {
     Accepted,
@@ -804,6 +825,25 @@ mod tests {
     }
 
     #[test]
+    fn indel_scores_and_truncations_use_unicode_characters() {
+        assert_eq!(ratio("", ""), 100.);
+        assert_eq!(ratio("あ", ""), 0.);
+        assert_eq!(ratio("あ🍡日", "あ𠀀日"), 400. / 6.);
+        let line = "今日は🍡を食べに行こう";
+        let settings = json!({"duplicate_similarity_threshold": 95.});
+        assert!(flat_duplicate(line, &format!("{line}。！"), &settings));
+        assert!(flat_duplicate(line, &format!("え、{line}"), &settings));
+        assert!(!flat_duplicate(line, "今日はご飯を食べよう", &settings));
+        for n in [63, 64, 65, 127, 128, 129] {
+            let middle = "日".repeat(n);
+            assert_eq!(
+                ratio(&format!("前{middle}後"), &format!("🍡{middle}𠀀")),
+                200. * n as f64 / (2 * n + 4) as f64,
+            );
+        }
+    }
+
+    #[test]
     fn second_pass_covers_lines_and_detections_and_clips_padding() {
         let image = RgbaImage::new(100, 80);
         assert!(second_pass_crop(&image, &Recognition::default()).is_none());
@@ -898,6 +938,86 @@ mod tests {
         assert_eq!(frame.image.get_pixel(15, 15).0, [0, 0, 0, 255]);
         assert_eq!(frame.image.get_pixel(1, 1).0, [255, 255, 255, 255]);
     }
+
+    #[test]
+    fn full_frame_scan_reuses_owned_pixels_and_preserves_area_metadata() {
+        let rgba = RgbaImage::from_fn(79, 41, |x, y| {
+            image::Rgba([x as u8, y as u8, (x * y) as u8, 255])
+        });
+        let areas = json!({"rectangles":[{"coordinates":[0,0,79,41],"is_exclusive":true}]});
+        for source in [
+            DynamicImage::from(rgba.clone()),
+            DynamicImage::from(GrayImage::new(79, 41)),
+        ] {
+            for mode in [
+                Preprocess::Original,
+                Preprocess::Grayscale,
+                Preprocess::Bt601,
+                Preprocess::Sharpen,
+            ] {
+                let input = Arc::new(source.clone());
+                let original_ptr = input.as_bytes().as_ptr();
+                let scan = ScanFrame::new(&input, &areas, false, false).unwrap();
+                let unchanged = scan.preserves_pixels(mode);
+                let hash = scan.source_hash();
+                let prepared = scan.prepare(&Value::Null, mode).unwrap();
+                assert_eq!(prepared.exclusive, [[0, 0, 79, 41]]);
+                assert_eq!(prepared.image.as_ref(), mode.apply(&source).as_ref());
+                if unchanged {
+                    assert!(Arc::ptr_eq(&prepared.image, &input));
+                    assert_eq!(prepared.image.as_bytes().as_ptr(), original_ptr);
+                    assert_eq!(
+                        hash,
+                        fast_image_hash(prepared.image.dimensions(), prepared.image.as_bytes())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn source_hash_ignores_only_unselected_or_masked_pixels() {
+        let areas = json!({"rectangles":[
+            {"coordinates":[1,1,9,4]},
+            {"coordinates":[2,1,2,3],"is_excluded":true},
+            {"coordinates":[3,2,3,3],"is_excluded":true},
+            {"coordinates":[8,1,10,4],"is_excluded":true}
+        ]});
+        for stride in [1, 4] {
+            let image = |data| {
+                if stride == 1 {
+                    DynamicImage::from(GrayImage::from_raw(11, 6, data).unwrap())
+                } else {
+                    DynamicImage::from(RgbaImage::from_raw(11, 6, data).unwrap())
+                }
+            };
+            let hash = |pixels| roi_source_hash(&image(pixels), &areas, false, false).unwrap();
+            let original = hash(vec![0; 66 * stride]);
+            for index in 0..66 * stride {
+                let mut bytes = vec![0; 66 * stride];
+                bytes[index] = 1;
+                let (x, y) = (index / stride % 11, index / stride / 11);
+                let included = (1..8).contains(&x)
+                    && (1..5).contains(&y)
+                    && !((2..4).contains(&x) && y < 4)
+                    && !((3..6).contains(&x) && y >= 2);
+                assert_eq!(
+                    hash(bytes) != original,
+                    included,
+                    "byte {index}, stride {stride}"
+                );
+            }
+        }
+        let black = vec![0; 64];
+        assert_ne!(
+            fast_image_hash((8, 8), &black),
+            fast_image_hash((4, 16), &black)
+        );
+        assert_ne!(
+            fast_image_hash((8, 8), &black),
+            fast_image_hash((8, 8), &[0; 256])
+        );
+    }
     #[test]
     fn gray_capture_and_local_crops_match_the_original_preprocessing_order() {
         let rgba = RgbaImage::from_fn(110, 80, |x, y| {
@@ -979,7 +1099,7 @@ mod tests {
     #[test]
     fn language_filter_and_source_coordinates_survive_a_crop() {
         let prepared = Prepared {
-            image: RgbaImage::new(100, 40).into(),
+            image: Arc::new(RgbaImage::new(100, 40).into()),
             offset: (200, 300),
             excluded: vec![],
             regions: vec![],
@@ -1053,7 +1173,7 @@ mod tests {
             "dog catfish 日本cat cat_"
         );
         let prepared = Prepared {
-            image: RgbaImage::new(100, 40).into(),
+            image: Arc::new(RgbaImage::new(100, 40).into()),
             offset: (0, 0),
             excluded: vec![],
             regions: vec![],

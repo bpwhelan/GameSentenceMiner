@@ -23,6 +23,8 @@ struct Picture {
 }
 
 struct Audio {
+    // Wider previews of one recording share its original card audio.
+    source_id: usize,
     source: PathBuf,
     recording: Option<usize>,
     url: Option<String>,
@@ -31,7 +33,6 @@ struct Audio {
     initial_range: [f64; 2],
     initial_cuts: Vec<[f64; 2]>,
     filters: HashMap<AudioFilter, PathBuf>,
-    source_is_condensed: bool,
     context: Option<AudioEditContext>,
     vad: Value,
 }
@@ -197,7 +198,8 @@ impl Editor {
                     recover_recorded_line(&tools, &editor.config, context)
                 })
         };
-        editor.add_replay_audio(&tools, source, context, vad);
+        let line_end = editor.request["end_time"].as_f64();
+        editor.add_replay_audio(&tools, source, context, vad, line_end);
         app.state::<DesktopState>()
             .assets
             .mount(&editor.label, editor.dir.path())?;
@@ -276,9 +278,18 @@ impl Editor {
         &mut self,
         tools: &MediaTools,
         source: Option<PathBuf>,
-        context: Option<AudioEditContext>,
+        mut context: Option<AudioEditContext>,
         vad: Value,
+        line_end: Option<f64>,
     ) -> usize {
+        if let (Some(clip), Some(ctx), Some(end)) = (&source, &mut context, line_end) {
+            let path = self.dir.path().join(format!("audio-{}.wav", self.audio.len()));
+            if let Some((duration, range, cuts)) = replay_preview(tools, &path, ctx, end) {
+                return self.push_audio(clip.clone(), context, vad, duration, range, cuts);
+            }
+            // A failed decode may have left an empty WAV at the fallback path.
+            let _ = std::fs::remove_file(path);
+        }
         // An automatic TTS fallback can coexist with the line that VAD rejected.
         let recording = (vad["tts_used"] == true && source.is_some())
             .then(|| file(&vad["trimmed_audio_path"]))
@@ -312,22 +323,22 @@ impl Editor {
             } else {
                 tools.playback_wav(source, &path).ok()?;
             }
-            let decoder = rodio::Decoder::try_from(std::fs::File::open(&path).ok()?).ok()?;
-            Some(decoder.total_duration()?.as_secs_f64())
+            wav_duration(&path)
         };
+        // Pending reviews can still have the pre-VAD clip without the full recording.
         let condensed = source.as_ref().and_then(|_| {
             let metadata = context.as_ref()?.condensed.as_ref()?;
             let duration = prepare(&file(&vad["trimmed_audio_path"])?)?;
             let (range, cuts) = selection_from_kept(duration, &metadata.keep_ranges)?;
             Some((duration, range, cuts, metadata.source_start))
         });
-        let source_is_condensed = condensed.is_some();
         let (duration, initial_range, initial_cuts) =
             if let Some((duration, range, cuts, start)) = condensed {
                 if let Some(context) = &mut context {
                     context.range_start = start;
                     context.range_end = start + duration;
                     context.rebase_on_selection_trim = false;
+                    context.condensed = None;
                 }
                 (duration, range, cuts)
             } else {
@@ -336,16 +347,37 @@ impl Editor {
                 let duration = source.as_deref().and_then(prepare).unwrap_or_default();
                 (duration, [0.0, duration], Vec::new())
             };
+        self.push_audio(
+            source.unwrap_or_default(),
+            context,
+            vad,
+            duration,
+            initial_range,
+            initial_cuts,
+        )
+    }
+
+    fn push_audio(
+        &mut self,
+        source: PathBuf,
+        context: Option<AudioEditContext>,
+        vad: Value,
+        duration: f64,
+        initial_range: [f64; 2],
+        initial_cuts: Vec<[f64; 2]>,
+    ) -> usize {
+        let key = self.audio.len();
+        let name = format!("audio-{key}.wav");
         self.audio.push(Audio {
-            source: source.unwrap_or_default(),
+            source_id: key,
+            source,
             recording: None,
             url: (duration > 0.0).then(|| self.asset_url(&name)),
-            wav: (duration > 0.0).then_some(path),
+            wav: (duration > 0.0).then(|| self.dir.path().join(&name)),
             duration,
             initial_range,
             initial_cuts,
             filters: HashMap::new(),
-            source_is_condensed,
             context,
             vad,
         });
@@ -383,8 +415,11 @@ impl Editor {
     fn audio_form(&self, key: usize) -> Value {
         let audio = &self.audio[key];
         let context = audio.context.as_ref();
+        let expandable = context.filter(|c| {
+            !c.rebase_on_selection_trim && Path::new(&c.source_audio_path).is_file()
+        });
         json!({
-            "id":key, "url":audio.url, "duration":audio.duration,
+            "id":key, "sourceId":audio.source_id, "url":audio.url, "duration":audio.duration,
             "recording":audio.recording.map(|id| self.audio_form(id)),
             "initialRange":audio.initial_range, "initialCuts":audio.initial_cuts,
             "available":!audio.source.as_os_str().is_empty(), "reused":key == 0 && self.request["reusing_audio"] == true,
@@ -392,8 +427,8 @@ impl Editor {
             "vadRan":audio.vad["success"].is_boolean(), "tts":audio.vad["tts_used"] == true,
             "fallback":context.is_some_and(|c| c.timing_fallback),
             "offset":context.map_or(0., |c| c.range_start),
-            "canExpandStart":context.is_some_and(|c| c.range_start > 0.01),
-            "canExpandEnd":context.is_some_and(|c| c.range_end + 0.01 < c.source_duration)
+            "canExpandStart":expandable.is_some_and(|c| c.range_start > 0.01),
+            "canExpandEnd":expandable.is_some_and(|c| c.range_end + 0.01 < c.source_duration)
         })
     }
 
@@ -545,7 +580,13 @@ impl Editor {
                     let path = file(&json!(&replay.final_audio_output))
                         .or_else(|| file(&json!(&replay.vad_trimmed_audio)));
                     audio_result = serde_json::to_value(&replay).map_err(|e| e.to_string())?;
-                    audio = self.add_replay_audio(&tools, path, replay.audio_edit_context, audio_result["vad_result"].clone());
+                    audio = self.add_replay_audio(
+                        &tools,
+                        path,
+                        replay.audio_edit_context,
+                        audio_result["vad_result"].clone(),
+                        Some(replay.end_time),
+                    );
                 }
                 Err(error) if phone => {
                     crate::desktop_log::warn(app, "mining", format!("Phone dialogue audio unavailable: {error}"));
@@ -684,62 +725,47 @@ impl Editor {
 
     pub fn expand(&mut self, app: &AppHandle, payload: &Value) -> Result<Value, String> {
         let key = index(&payload["audio"], self.audio.len())?;
+        let step = self.preferences(app)["step"].as_f64().unwrap();
+        self.expand_preview(&self.scratch_tools(app), key, payload["left"] == true, step)
+    }
+
+    fn expand_preview(
+        &mut self,
+        tools: &MediaTools,
+        key: usize,
+        left: bool,
+        step: f64,
+    ) -> Result<Value, String> {
         let audio = &self.audio[key];
+        let source_id = audio.source_id;
         let mut context = audio
             .context
             .clone()
+            .filter(|ctx| !ctx.rebase_on_selection_trim)
             .ok_or("The source audio is unavailable")?;
-        let step = self.preferences(app)["step"].as_f64().unwrap();
         let old_start = context.range_start;
-        let scale = if context.rebase_on_selection_trim && audio.duration > 0.0 {
-            (context.range_end - context.range_start) / audio.duration
-        } else {
-            1.0
-        };
-        let start = payload["start"]
-            .as_f64()
-            .unwrap_or(0.0)
-            .clamp(0., audio.duration);
-        let end = payload["end"]
-            .as_f64()
-            .unwrap_or(audio.duration)
-            .clamp(start, audio.duration);
-        let left = payload["left"] == true;
         if left {
             context.range_start = (context.range_start - step).max(0.0);
         } else {
             context.range_end = (context.range_end + step).min(context.source_duration);
         }
-        context.rebase_on_selection_trim = false;
-        context.condensed = None;
-        let tools = self.scratch_tools(app);
-        let rendered = render_ranges(
-            &tools,
-            &self.config,
-            Path::new(&context.source_audio_path),
-            &[[context.range_start, context.range_end]],
-        )?;
+        let path = self.dir.path().join(format!("audio-{}.wav", self.audio.len()));
+        let duration = preview_wav(tools, &path, &context, context.range_start, context.range_end)?;
+        context.range_end = context.range_start + duration;
+        // Revealing earlier audio changes only the origin of the preview clock.
         let shift = old_start - context.range_start;
-        let duration = context.range_end - context.range_start;
-        let expand_selection = |[start, end]: [f64; 2]| {
-            if left {
-                [0.0, end * scale + shift]
-            } else {
-                [start * scale, duration]
-            }
-        };
-        let initial_range = expand_selection(audio.initial_range);
-        let initial_cuts = audio.initial_cuts.clone();
-        let key = self.add_audio(&tools, Some(rendered), Some(context), audio.vad.clone());
-        let audio = &mut self.audio[key];
-        let selection = expand_selection([start, end]).map(|t| t.clamp(0.0, audio.duration));
-        audio.initial_range = initial_range.map(|t| t.clamp(0.0, audio.duration));
-        audio.initial_cuts = initial_cuts
-            .into_iter()
-            .map(|cut| cut.map(|t| (t * scale + shift).clamp(0.0, audio.duration)))
-            .filter(|[start, end]| end > start)
-            .collect();
-        Ok(json!({"audio":self.audio_form(key),"selection":selection,"shift":shift,"scale":scale}))
+        let rebase = |time: f64| (time + shift).min(duration);
+        let initial_cuts = audio.initial_cuts.iter().map(|cut| cut.map(rebase)).collect();
+        let key = self.push_audio(
+            audio.source.clone(),
+            Some(context),
+            audio.vad.clone(),
+            duration,
+            audio.initial_range.map(rebase),
+            initial_cuts,
+        );
+        self.audio[key].source_id = source_id;
+        Ok(self.audio_form(key))
     }
 
     fn filtered_audio(
@@ -803,7 +829,7 @@ impl Editor {
             .previous
             .get(edit.previous_picture)
             .ok_or("Invalid screenshot selection")?;
-        let mut modified = edit.audio != 0;
+        let mut modified = audio.source_id != 0;
         let mut output = PathBuf::new();
         let mut bounds = [edit.start, edit.end];
         if edit.voice && !reused {
@@ -814,16 +840,13 @@ impl Editor {
             if audio.duration > 0.0 {
                 let keep = keep_ranges(audio.duration, edit.start, edit.end, &edit.cuts)?;
                 bounds = [keep[0][0], keep.last().unwrap()[1]];
-                let original = if audio.source_is_condensed {
-                    keep_ranges(
-                        audio.duration,
-                        audio.initial_range[0],
-                        audio.initial_range[1],
-                        &audio.initial_cuts,
-                    )?
-                } else {
-                    vec![[0.0, audio.duration]]
-                };
+                // The original card file already contains exactly the initial selection.
+                let original = keep_ranges(
+                    audio.duration,
+                    audio.initial_range[0],
+                    audio.initial_range[1],
+                    &audio.initial_cuts,
+                )?;
                 if filtered.is_some() || keep != original {
                     let input = filtered
                         .as_deref()
@@ -882,7 +905,7 @@ impl Editor {
                  "audio_result":dialogue.audio_result,"translation_regenerated":dialogue.translation_regenerated,
                  "audio_edit_range":range,"reusing_audio":reused,"audio_changed":modified,
                  "tts_used":edit.voice && audio.vad["tts_used"] == true,
-                 "audio_range_changed":edit.audio != 0 || bounds != audio.initial_range,
+                 "audio_range_changed":audio.source_id != 0 || bounds != audio.initial_range,
                  "picture_changed":edit.picture != 0,"previous_changed":edit.previous_picture != 0,
                  "replay_path":replay}
             ]),
@@ -901,6 +924,42 @@ pub(super) fn index(value: &Value, size: usize) -> Result<usize, String> {
 fn file(value: &Value) -> Option<PathBuf> {
     let path = PathBuf::from(value.as_str()?);
     path.is_file().then_some(path)
+}
+
+fn wav_duration(path: &Path) -> Option<f64> {
+    let decoder = rodio::Decoder::try_from(std::fs::File::open(path).ok()?).ok()?;
+    Some(decoder.total_duration()?.as_secs_f64()).filter(|duration| *duration > 0.0)
+}
+
+fn replay_preview(
+    tools: &MediaTools,
+    path: &Path,
+    context: &mut AudioEditContext,
+    line_end: f64,
+) -> Option<(f64, [f64; 2], Vec<[f64; 2]>)> {
+    let window = context.review_window(line_end)?;
+    let duration = preview_wav(tools, path, context, window.start, window.end).ok()?;
+    let (range, cuts) = selection_from_kept(duration, &window.keep_ranges)?;
+    context.range_start = window.start;
+    context.range_end = window.start + duration;
+    context.rebase_on_selection_trim = false;
+    context.condensed = None;
+    Some((duration, range, cuts))
+}
+
+fn preview_wav(
+    tools: &MediaTools,
+    path: &Path,
+    context: &AudioEditContext,
+    start: f64,
+    end: f64,
+) -> Result<f64, String> {
+    let source = Path::new(&context.source_audio_path);
+    if !source.is_file() {
+        return Err("The source audio is unavailable".into());
+    }
+    tools.playback_wav_range(source, path, Some([start, end]))?;
+    wav_duration(path).ok_or_else(|| "Audio preview is unavailable".into())
 }
 
 fn recover_recorded_line(
@@ -1037,7 +1096,77 @@ fn render_ranges(
 
 #[cfg(test)]
 mod tests {
-    use super::{keep_ranges, selection_from_kept};
+    use super::*;
+
+    #[test]
+    #[ignore = "requires FFmpeg"]
+    fn recording_preview_and_export_use_the_same_trim_points() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = MediaTools::discover(None, dir.path().into());
+        let recording = dir.path().join("recording.wav");
+        let preview = dir.path().join("audio-0.wav");
+        // Only the surrounding audio has a tone. The kept interval is silent.
+        let args = [
+            "-v", "error", "-f", "lavfi", "-i",
+            "aevalsrc=if(between(t\\,3\\,5)\\,0\\,0.5*sin(880*PI*t)):s=16000:d=9",
+            "-c:a", "pcm_s16le", recording.to_str().unwrap(),
+        ];
+        tools.run_ffmpeg_checked(&args.map(str::to_owned), 0).unwrap();
+        let mut ctx = AudioEditContext {
+            source_audio_path: recording.to_string_lossy().into_owned(),
+            source_duration: 9.0,
+            range_start: 3.0,
+            range_end: 5.0,
+            rebase_on_selection_trim: false,
+            timeline: None,
+            timing_fallback: false,
+            condensed: None,
+        };
+        let (duration, [start, end], cuts) = replay_preview(&tools, &preview, &mut ctx, 8.0).unwrap();
+        assert_eq!([ctx.range_start, ctx.range_end], [1.5, 8.0]);
+        assert_eq!([duration, start, end], [6.5, 1.5, 3.5]);
+        let samples = gsm_mining::vad::load_pcm16_mono_wav(&preview).unwrap();
+        assert!(samples[..24000].iter().any(|&s| s != 0));
+        assert!(samples[56000..].iter().any(|&s| s != 0));
+
+        let mut editor = Editor {
+            request: Value::Null,
+            config: ProfileConfig::default(),
+            context: vec![],
+            replay_start: None,
+            phone_audio: None,
+            future: None,
+            dialogues: vec![],
+            review: true,
+            label: "test".into(),
+            dir,
+            pictures: vec![],
+            previous: vec![],
+            audio: vec![],
+        };
+        editor.push_audio(recording, Some(ctx), Value::Null, duration, [start, end], vec![[2.0, 2.5]]);
+        let left = editor.expand_preview(&tools, 0, true, 0.25).unwrap();
+        let right = editor.expand_preview(&tools, 1, false, 0.25).unwrap();
+        assert_eq!(left["duration"], 6.75);
+        assert_eq!(right["duration"], 7.0);
+        for view in [left, right] {
+            assert_eq!(view["sourceId"], 0);
+            assert_eq!(view["offset"], 1.25);
+            assert_eq!(view["initialRange"], json!([1.75, 3.75]));
+            assert_eq!(view["initialCuts"], json!([[2.25, 2.75]]));
+        }
+        let preview = editor.audio[2].wav.as_deref().unwrap();
+        let [start, end] = editor.audio[2].initial_range;
+        for (from, expect_tone) in [(start, false), (start - 0.25, true)] {
+            let keep = keep_ranges(editor.audio[2].duration, from, end, &cuts).unwrap();
+            let output = render_ranges(&tools, &editor.config, preview, &keep).unwrap();
+            let decoded = editor.dir.path().join("decoded.wav");
+            tools.playback_wav(&output, &decoded).unwrap();
+            let pcm = gsm_mining::vad::load_pcm16_mono_wav(&decoded).unwrap();
+            assert_eq!(pcm.len(), ((end - from) * 16000.0) as usize);
+            assert_eq!(pcm.iter().any(|&s| s.abs() > 1000), expect_tone);
+        }
+    }
 
     #[test]
     fn audio_cuts_are_clamped_and_overlapping_cuts_remove_audio_only_once() {

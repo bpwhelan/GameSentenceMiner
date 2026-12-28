@@ -794,10 +794,7 @@ pub async fn start_session(
             exe_name.clone().unwrap_or_default()
         };
         if effective_exe_path.is_empty() && explicit_pid.is_none() {
-            return Err(
-                "Set the game executable for this scene first (Home tab → Game executable)."
-                    .into(),
-            );
+            return Err(crate::i18n::t("games.chooseExecutable"));
         }
         if exe_name.is_none() && !effective_exe_path.is_empty() {
             let derived = effective_exe_path

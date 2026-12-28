@@ -194,4 +194,67 @@ describe("VN Guide plain-text hover controls", () => {
       hud.dom.window.close();
     }
   });
+
+  it("enables Back at step 0 when a previous route is available and resets on choice confirmation", () => {
+    const hud = loadVnGuideHud();
+    try {
+      const backBtn = hud.dom.window.document.getElementById("back") as HTMLButtonElement;
+
+      // At step 0 with no previous route, Back is disabled.
+      hud.emitState(baseState({ displayStyle: "card", index: 0, startIndex: 0, previousRoute: null }));
+      expect(backBtn.disabled).toBe(true);
+      expect(backBtn.textContent).toBe("Back");
+      expect(backBtn.dataset.routeAction).toBe("false");
+      expect(backBtn.title).toBe("");
+
+      // At step 0 with a previous route, Back switches to the previous route.
+      hud.emitState(baseState({
+        displayStyle: "card",
+        index: 0,
+        startIndex: 0,
+        previousRoute: { id: "one", title: "Route One" },
+      }));
+      expect(backBtn.disabled).toBe(false);
+      expect(backBtn.textContent).toBe("Back to Route One");
+      expect(backBtn.dataset.routeAction).toBe("true");
+      expect(backBtn.title).toBe("Back to Route One");
+      backBtn.click();
+      expect(hud.commands.at(-1)).toEqual({ action: "back" });
+
+      // In plain-text hover controls mode, Back stays enabled without setting a browser tooltip.
+      hud.emitState(baseState({
+        displayStyle: "text",
+        hoverControls: true,
+        index: 0,
+        startIndex: 0,
+        previousRoute: { id: "one", title: "Route One" },
+      }));
+      expect(backBtn.disabled).toBe(false);
+      expect(backBtn.textContent).toBe("Back to Route One");
+      expect(backBtn.dataset.routeAction).toBe("true");
+      expect(backBtn.title).toBe("");
+
+      // Pending catch-up undo keeps Back as a regular step-back action.
+      hud.emitState(baseState({
+        displayStyle: "card",
+        index: 0,
+        startIndex: 0,
+        recoveredFrom: 0,
+        previousRoute: { id: "one", title: "Route One" },
+      }));
+      expect(backBtn.disabled).toBe(false);
+      expect(backBtn.textContent).toBe("Back");
+      expect(backBtn.dataset.routeAction).toBe("false");
+      expect(backBtn.title).toBe("");
+
+      // Choice confirmation clears Back content so no route info leaks in hidden DOM.
+      hud.emitState(baseState({ displayStyle: "card", loggedChoice: "調べる" }));
+      expect(backBtn.disabled).toBe(true);
+      expect(backBtn.textContent).toBe("");
+      expect(backBtn.title).toBe("");
+      expect(backBtn.dataset.routeAction).toBe("false");
+    } finally {
+      hud.dom.window.close();
+    }
+  });
 });

@@ -78,7 +78,7 @@ pub(crate) fn start(app: &AppHandle) {
         loop {
             let request = requests.borrow_and_update().clone();
             if generation != request.generation {
-                reader = crate::dictionary_host::reader_selection(&directory);
+                reader = crate::dictionary_host::reader_selection(&app, &directory);
                 generation = request.generation;
                 retry = Instant::now();
                 backoff = Duration::from_secs(5);

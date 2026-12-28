@@ -127,7 +127,9 @@ describe("StatsTab", () => {
     expect(container.querySelector(".stats-game-cover img")?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/4AAQ");
     const text = container.textContent ?? "";
     expect(text).toContain("EVE burst error");
-    expect(text).toContain("Now reading");
+    expect(text).toContain("Latest game today");
+    expect(text).toContain("Today across all games");
+    expect(container.querySelector(".stats-game-description button")).toBeNull();
     expect(text).toContain("30% · 3K / 10K");
     expect(text).toContain("day streak");
     expect(container.querySelector(".stats-streak strong")?.textContent).toBe("2");
@@ -184,13 +186,34 @@ describe("StatsTab", () => {
     expect(rangeSelect.value).toBe("custom");
   });
 
+  it("offers the reader instead of zeroed charts only when the complete history is empty", async () => {
+    const empty = vi.fn(async (input: string) => {
+      const path = new URL(input).pathname;
+      const body = path === "/api/games-management" ? { games: [] } :
+        path === "/api/today-stats" ? { todaySessions: 0, todayTotalChars: 0, sessions: [] } :
+        path === "/api/stats/all-lines-data" ? [] : {};
+      return { ok: true, status: 200, json: async () => body };
+    });
+    const open = vi.fn();
+    vi.stubGlobal("fetch", empty);
+    await act(async () => root.render(<I18nProvider><StatsTab active onOpenReader={open} /></I18nProvider>));
+    await flush();
+    expect(container.querySelector(".stats-summary-item")).toBeNull();
+    await act(async () => button("Open reader").click());
+    expect(open).toHaveBeenCalledOnce();
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => container.querySelector<HTMLButtonElement>('.stats-toolbar button[aria-label="Refresh stats"]')!.click());
+    await flush();
+    expect(container.querySelector(".stats-summary-item strong")?.textContent).toBe("3,094");
+  });
+
   it("switches to the web app temporarily and opens it in a browser", async () => {
     await render();
 
     await act(async () => button("Open in browser").click());
     expect(invoke).toHaveBeenCalledWith("open-external-link", "http://localhost:6123/overview");
 
-    await act(async () => button("Web app").click());
+    await act(async () => button("Dashboard").click());
     await flush();
     expect(container.querySelector('iframe[title="Stats"]')?.getAttribute("src")).toBe("http://localhost:6123/overview");
     expect(invoke).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
@@ -201,7 +224,7 @@ describe("StatsTab", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.textContent).toContain("EVE burst error");
 
-    await act(async () => button("Web app").click());
+    await act(async () => button("Dashboard").click());
     await act(async () => button("Make default").click());
     expect(invoke).toHaveBeenCalledWith("settings.saveSettings", { statsView: "webapp" });
   });
@@ -219,6 +242,82 @@ describe("StatsTab", () => {
     expect(invoke).toHaveBeenCalledWith("settings.saveSettings", { statsView: "native" });
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.textContent).toContain("EVE burst error");
+  });
+
+  it("opens the requested preference from Find and returns focus on Escape", async () => {
+    const requestedPreference = { field: "stats-target" as const };
+    const show = (active: boolean) => <I18nProvider>
+      <StatsTab active={active} requestedPreference={requestedPreference} />
+    </I18nProvider>;
+    await act(async () => root.render(show(true)));
+    await flush();
+    expect(document.activeElement).toBe(container.querySelector("#stats-target"));
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(container.querySelector(".stats-settings")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector(".stats-settings-toggle"));
+    await act(async () => root.render(show(false)));
+    await act(async () => root.render(show(true)));
+    expect(container.querySelector(".stats-settings")).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>(".stats-settings-toggle")!.click());
+    expect(document.activeElement).toBe(container.querySelector("#stats-view input:checked"));
+  });
+
+  it("keeps the old default and the temporary dashboard available after a rejected save", async () => {
+    await render();
+    await act(async () => button("Dashboard").click());
+    invoke.mockResolvedValueOnce({ success: false });
+    await act(async () => button("Make default").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/save your stats preference/);
+    expect(container.querySelector("iframe")).toBeTruthy();
+    expect(button("Make default").disabled).toBe(false);
+    await act(async () => button("Make default").click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector(".stats-toolbar .stats-link-button")).toBeNull();
+  });
+
+  it("reports a failed page change inside preferences and leaves the saved page selected", async () => {
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>(".stats-settings-toggle")!.click());
+    const target = container.querySelector<HTMLSelectElement>("#stats-target")!;
+    invoke.mockRejectedValueOnce(new Error("unavailable"));
+    await act(async () => {
+      target.focus();
+      target.value = "goals";
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector('.stats-settings [role="alert"]')?.textContent).toMatch(/save your stats preference/);
+    expect(target.value).toBe("overview");
+    expect(document.activeElement).toBe(target);
+    await act(async () => {
+      target.value = "goals";
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(target.value).toBe("goals");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each(["native", "webapp"])("allows retry and log access when %s stays offline", async view => {
+    settings = { ...settings, statsView: view };
+    vi.useFakeTimers();
+    try {
+      const offline = vi.fn().mockRejectedValue(new Error("unavailable"));
+      const logs = vi.fn();
+      vi.stubGlobal("fetch", offline);
+      await act(async () => root.render(<I18nProvider><StatsTab active onOpenLogs={logs} /></I18nProvider>));
+      expect(container.querySelector(".stats-recovery-actions")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(8100); });
+      expect(container.querySelector(".stats-native-status")?.textContent).toContain("taking longer");
+      const attempts = offline.mock.calls.length;
+      await act(async () => button("Open logs").click());
+      expect(logs).toHaveBeenCalledOnce();
+      await act(async () => button("Refresh stats").click());
+      expect(container.querySelector(".stats-recovery-actions")).toBeNull();
+      expect(offline.mock.calls.length).toBeGreaterThan(attempts);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("normalizes inline cover images for the renderer CSP", () => {

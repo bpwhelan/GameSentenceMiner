@@ -36,11 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect::<Vec<_>>();
     let after = lines.split_off(3);
-    let window = ClipWindow {
-        selected: lines.pop().unwrap(),
-        before: lines,
-        after,
-    };
+    let window = ClipWindow::single(lines.pop().unwrap(), lines, after);
     let mut seq = 0;
     let vad = VadSystem::new(Vec::new());
     let mut config = ProfileConfig::default();
@@ -60,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let input = dir.join(format!("replay-rust-{seq}.mkv"));
             std::fs::hard_link(&replay, &input)?;
             let line = LineReplay {
-                line: &window.selected,
+                line: &window.selected[0],
                 next_line_time: window.after.first().map(|l| l.time_epoch),
                 path: &input,
                 recording_end: None,
@@ -103,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "audio" => line.audio(&media, &config, &pauses, &vad, false)?.keep()?,
                 "folder" => {
                     config.paths.copy_trimmed_replay_to_output_folder = true;
-                    let text = format!("{}{}", window.selected.text, window.after[0].text);
+                    let text = format!("{}{}", window.selected[0].text, window.after[0].text);
                     let folder = gsm_mining::reader_folder::Folder::new(
                         &dir.join(format!("folder-rust-{seq}")),
                         &text,

@@ -37,6 +37,7 @@ static OPEN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) struct SetupWindow {
     active: tokio::sync::Mutex<Option<String>>,
+    initial_preset: Option<String>,
     path: PathBuf,
 }
 
@@ -64,6 +65,10 @@ impl Context {
 }
 
 pub(crate) async fn open(app: &AppHandle) -> Result<Value, String> {
+    open_for_preset(app, None).await
+}
+
+pub(crate) async fn open_for_preset(app: &AppHandle, initial: Option<&str>) -> Result<Value, String> {
     let Ok(_open) = OPEN.try_lock() else {
         if let Some(window) = app
             .webview_windows()
@@ -77,6 +82,7 @@ pub(crate) async fn open(app: &AppHandle) -> Result<Value, String> {
     let path = app.state::<Settings>().paths.active.join("config.json");
     let session = SetupWindow {
         active: Default::default(),
+        initial_preset: initial.map(preset).transpose()?.map(|p| p.id.clone()),
         path,
     };
     Windows::open(
@@ -84,7 +90,7 @@ pub(crate) async fn open(app: &AppHandle) -> Result<Value, String> {
         native_dialog::DialogWindow {
             kind: "recommended-anki",
             title: "Set up recommended Anki cards",
-            size: (740., 700.),
+            size: (680., 560.),
         },
         session,
         None,
@@ -105,6 +111,20 @@ struct Choice {
     preset: String,
     deck: String,
     yomitan: bool,
+    reader: Option<String>,
+    profile: String,
+}
+
+// Read the saved selection at each consent boundary. A dictionary webview can
+// still be attached to the previous reader while the overlay is restarting.
+fn saved_reader(overlay_data: &Path) -> Result<&'static str, String> {
+    let path = crate::overlay_settings::settings_file_path(overlay_data);
+    let settings = gsm_settings::read_object(&path)?;
+    Ok(match settings["dictionaryReaderSelection"].as_str() {
+        Some("owotan") => "owotan",
+        Some("hachidori") => "hachidori",
+        _ => "yomitan",
+    })
 }
 
 pub(crate) async fn invoke(
@@ -116,7 +136,15 @@ pub(crate) async fn invoke(
     let session = Windows::get(app, label)?;
     let data = &session.data;
     match command {
-        "recommendedAnki.read" => return Ok(json!(*PRESETS)),
+        "recommendedAnki.read" => {
+            let context = Context::read(&gsm_settings::read_object(&data.path)?)?;
+            return Ok(json!({
+                "activeProfile": context.profile,
+                "presets": *PRESETS,
+                "reader": saved_reader(&crate::dictionary_host::overlay_data_path(app))?,
+                "initialPreset": data.initial_preset,
+            }));
+        }
         "recommendedAnki.title" => return native_dialog::title(app, label, value),
         "recommendedAnki.copy" => {
             let text = value.as_str().ok_or("Missing Yomitan field table")?;
@@ -168,6 +196,12 @@ pub(crate) async fn invoke(
         return Err("Unknown Anki setup command".into());
     }
     let choice: Choice = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+    // Game-driven profile changes can happen while the form is open.
+    // Keep the destination the user reviewed, including across import steps.
+    if choice.profile != context.profile {
+        *pending = None;
+        return Ok(json!({"profileChanged": context.profile}));
+    }
     let preset = preset(&choice.preset)?;
     let deck = choice.deck.trim();
     if deck.is_empty() {
@@ -238,6 +272,14 @@ pub(crate) async fn invoke(
             return Err(
                 "Anki did not create the selected deck. Please create it in Anki and retry.".into(),
             );
+        }
+    }
+    // The user may have switched readers while Anki's import screen was open.
+    // Allow them to review the new choice before changing either profile.
+    if choice.yomitan {
+        let reader = saved_reader(&crate::dictionary_host::overlay_data_path(app))?;
+        if reader == "hachidori" || choice.reader.as_deref() != Some(reader) {
+            return Ok(json!({"readerChanged": reader}));
         }
     }
     let tags = save_settings(&data.path, &context, preset, model, &fields)?;
@@ -526,6 +568,20 @@ async fn download(preset: &Preset, directory: &Path) -> Result<PathBuf, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_saved_reader_again_after_import_and_reports_unreadable_settings() {
+        let data = tempfile::tempdir().unwrap();
+        let path = crate::overlay_settings::settings_file_path(data.path());
+        assert_eq!(saved_reader(data.path()).unwrap(), "yomitan");
+        for reader in ["owotan", "hachidori", "yomitan"] {
+            let settings = json!({"dictionaryReaderSelection": reader});
+            std::fs::write(&path, settings.to_string()).unwrap();
+            assert_eq!(saved_reader(data.path()).unwrap(), reader);
+        }
+        std::fs::write(path, "{").unwrap();
+        assert!(saved_reader(data.path()).is_err());
+    }
 
     #[test]
     fn senren_v4_reuses_legacy_fields_and_preserves_capture_preferences() {

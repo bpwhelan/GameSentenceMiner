@@ -93,6 +93,55 @@ fn collection_mut<'a>(data: &'a mut Value, name: &str) -> &'a mut Value {
     let index=list.iter().position(|c|c["collectionName"]==name).unwrap_or_else(||{list.push(json!({"collectionName":name,"collectionFileName":format!("{}.json",name.replace(' ',"_")),"migrationVersion":1,"legacySwitcherDisabled":true,"rules":[]}));list.len()-1});
     &mut list[index]
 }
+fn store_rule(data: &mut Value, collection: &str, mut rule: Value, manual: bool) -> Value {
+    let collection = collection_mut(data, collection);
+    if !collection["rules"].is_array() {
+        collection["rules"] = json!([]);
+    }
+    let rules = collection["rules"].as_array_mut().unwrap();
+    if manual {
+        rule["source"] = json!("manual");
+    }
+    if let Some(existing) = rules.iter_mut().find(|r| r["sceneUuid"] == rule["sceneUuid"]) {
+        if !manual && existing["source"] == "manual" {
+            return existing.clone();
+        }
+        // Toggling a generated rule must not detach it from later window changes.
+        if existing["source"] == "gsm-generated" {
+            if !manual {
+                if let Some(enabled) = existing["enabled"].as_bool() {
+                    rule["enabled"] = json!(enabled);
+                }
+            } else if existing["titlePattern"] == rule["titlePattern"]
+                && executable(text(existing, "executableName")) == text(&rule, "executableName")
+            {
+                rule["source"] = json!("gsm-generated");
+            }
+        }
+        *existing = rule.clone();
+    } else {
+        rules.push(rule.clone());
+    }
+    rule
+}
+
+fn edit_stored_rules(data: &mut Value, id: &str, name: Option<&str>, only_collection: Option<&str>) {
+    for collection in collections(data) {
+        if only_collection.is_some_and(|target| collection["collectionName"] != target) {
+            continue;
+        }
+        if let Some(rules) = collection["rules"].as_array_mut() {
+            if let Some(name) = name {
+                for rule in rules.iter_mut().filter(|r| r["sceneUuid"] == id) {
+                    rule["sceneName"] = json!(name);
+                }
+            } else {
+                rules.retain(|r| r["sceneUuid"] != id);
+            }
+        }
+    }
+}
+
 fn legacy_rules(data: &Value) -> Vec<Value> {
     let mut rules: Vec<Value> = vec![];
     let sources = data["sources"].as_array().cloned().unwrap_or_default();
@@ -207,26 +256,9 @@ impl Obs {
             rule[key] = json!(text(&rule, key).trim());
         }
         rule["executableName"] = json!(executable(text(&rule, "executableName")));
-        if manual {
-            rule["source"] = json!("manual");
-        }
         let paths = self.paths()?;
         let mut data = config::read_json(&paths.desktop())?;
-        let collection = collection_mut(&mut data, collection);
-        if !collection["rules"].is_array() {
-            collection["rules"] = json!([]);
-        }
-        let rules = collection["rules"].as_array_mut().unwrap();
-        if let Some(existing) = rules
-            .iter_mut()
-            .find(|r| r["sceneUuid"] == rule["sceneUuid"])
-        {
-            if manual || existing["source"] != "manual" {
-                *existing = rule.clone();
-            }
-        } else {
-            rules.push(rule.clone());
-        }
+        let rule = store_rule(&mut data, collection, rule, manual);
         config::write_json(&paths.desktop(), &data)?;
         let mut s = self.0.state.lock().unwrap();
         s.switcher.manual_hold.clear();
@@ -234,7 +266,7 @@ impl Obs {
         Ok(rule)
     }
     pub(super) fn remove_rule(&self, id: &str) -> Result<(), String> {
-        self.edit_rules(id, None)
+        self.edit_rules(id, None, None)
     }
     pub(super) fn update_window_rule(&self, collection: &str, id: &str, title: &str, selector: &str) -> Result<(), String> {
         let _lock = config::SETTINGS_LOCK.lock().unwrap();
@@ -252,23 +284,13 @@ impl Obs {
         Ok(())
     }
     pub(super) fn rename_rule(&self, id: &str, name: &str) -> Result<(), String> {
-        self.edit_rules(id, Some(name))
+        self.edit_rules(id, Some(name), None)
     }
-    fn edit_rules(&self, id: &str, name: Option<&str>) -> Result<(), String> {
+    fn edit_rules(&self, id: &str, name: Option<&str>, only_collection: Option<&str>) -> Result<(), String> {
         let _lock = config::SETTINGS_LOCK.lock().unwrap();
         let paths = self.paths()?;
         let mut data = config::read_json(&paths.desktop())?;
-        for collection in collections(&mut data) {
-            if let Some(rules) = collection["rules"].as_array_mut() {
-                if let Some(name) = name {
-                    for rule in rules.iter_mut().filter(|r| r["sceneUuid"] == id) {
-                        rule["sceneName"] = json!(name);
-                    }
-                } else {
-                    rules.retain(|r| r["sceneUuid"] != id);
-                }
-            }
-        }
+        edit_stored_rules(&mut data, id, name, only_collection);
         config::write_json(&paths.desktop(), &data)
     }
     pub(super) async fn collection(&self, app: &tauri::AppHandle) -> Result<String, String> {
@@ -620,19 +642,29 @@ impl Obs {
                 let data = config::read_json(&paths.desktop())?;
                 let state = self.0.state.lock().unwrap();
                 let s = &state.switcher;
-                let collection = data["windowSceneSwitcher"]["collections"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|c| c["collectionName"] == name);
-                let rule = collection
-                    .and_then(|c| c["rules"].as_array())
-                    .into_iter()
-                    .flatten()
-                    .find(|r| r["sceneUuid"] == arg);
+                let (legacy_disabled, rules) = collection_rules(&data, &name);
+                let rule = rules.into_iter().find(|r| r["sceneUuid"] == arg);
                 Ok(
-                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":name,"migrationReady":self.native_enabled() || collection.is_some_and(|c|c["legacySwitcherDisabled"]==true),"rule":rule,"foreground":s.foreground}),
+                    json!({"supported":cfg!(windows),"hookStatus":if cfg!(windows){"running"}else{"unsupported"},"obsConnected":self.0.client.has_primary(),"collectionName":name,"migrationReady":self.native_enabled() || legacy_disabled,"rule":rule,"foreground":s.foreground}),
                 )
+            }
+            "scene-switcher.getAllRules" => {
+                let cached = self.0.state.lock().unwrap().switcher.collection.clone();
+                let name = if self.native_enabled() || (self.0.client.has_primary() && cached.is_empty())
+                {
+                    self.collection(app).await.unwrap_or(cached)
+                } else {
+                    cached
+                };
+                let paths = self.paths()?;
+                let data = config::read_json(&paths.desktop())?;
+                let (legacy_disabled, rules) = collection_rules(&data, &name);
+                Ok(json!({
+                    "supported": cfg!(windows),
+                    "collectionName": name,
+                    "migrationReady": self.native_enabled() || legacy_disabled,
+                    "rules": rules,
+                }))
             }
             "scene-switcher.saveRule" => {
                 let result = match self.collection(app).await {
@@ -646,7 +678,8 @@ impl Obs {
                 })
             }
             "scene-switcher.removeRule" => {
-                self.remove_rule(arg.as_str().unwrap_or(""))?;
+                let collection = self.collection(app).await?;
+                self.edit_rules(arg.as_str().unwrap_or(""), None, Some(&collection))?;
                 self.emit(app, "scene-switcher.stateChanged", Value::Null);
                 Ok(json!({"success":true}))
             }
@@ -728,6 +761,20 @@ impl Obs {
     }
 }
 
+fn collection_rules(data: &Value, name: &str) -> (bool, Vec<Value>) {
+    let collection = data["windowSceneSwitcher"]["collections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["collectionName"] == name);
+    let legacy_disabled = collection.is_some_and(|c| c["legacySwitcherDisabled"] == true);
+    let rules = collection
+        .and_then(|c| c["rules"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    (legacy_disabled, rules)
+}
+
 #[cfg(windows)]
 pub(super) fn matching_candidates(rules: Vec<Value>, foreground: &Value) -> Vec<Value> {
     let mut candidates: Vec<Value> = Vec::new();
@@ -746,6 +793,40 @@ pub(super) fn matching_candidates(rules: Vec<Value>, foreground: &Value) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn switching_preserves_the_selected_program_and_tracks_later_window_changes_until_customized() {
+        let mut data = json!({});
+        let generated = json!({"sceneUuid":"a","titlePattern":"Game","executableName":"game.exe",
+            "enabled":true,"source":"gsm-generated"});
+        store_rule(&mut data, "Games", generated.clone(), false);
+        let mut changed = generated.clone();
+        changed["enabled"] = json!(false);
+        let toggled = store_rule(&mut data, "Games", changed, true);
+        assert_eq!(toggled["source"], "gsm-generated");
+        let mut updated = generated.clone();
+        updated["titlePattern"] = json!("Game 2");
+        let mut refreshed = store_rule(&mut data, "Games", updated, false);
+        assert_eq!(refreshed["enabled"], false);
+        assert_eq!(refreshed["titlePattern"], "Game 2");
+        refreshed["executableName"] = json!("other.exe");
+        let custom = store_rule(&mut data, "Games", refreshed, true);
+        assert_eq!(custom["source"], "manual");
+        assert_eq!(store_rule(&mut data, "Games", generated, false), custom);
+    }
+
+    #[test]
+    fn deleting_one_rule_leaves_other_collections_and_games_alone() {
+        let mut data = json!({});
+        for (collection, id) in [("Games", "a"), ("Games", "b"), ("Other", "a")] {
+            store_rule(&mut data, collection, json!({"sceneUuid":id}), true);
+        }
+        edit_stored_rules(&mut data, "a", None, Some("Games"));
+        let remaining = &collection_mut(&mut data, "Games")["rules"];
+        assert_eq!(remaining.as_array().unwrap().len(), 1);
+        assert_eq!(remaining[0]["sceneUuid"], "b");
+        assert_eq!(collection_mut(&mut data, "Other")["rules"][0]["sceneUuid"], "a");
+    }
+
     #[test]
     fn rapid_focus_changes_replace_pending_matches_and_preserve_manual_holds_on_duplicates() {
         let mut s = Switcher::default();
@@ -810,5 +891,23 @@ mod tests {
             context(&json!({"hwnd":"123","title":"Game"})),
             context(&json!({"hwnd":"123","title":"Game","executableName":"game.exe"}))
         );
+    }
+    #[test]
+    fn collection_rules_returns_all_rules_for_active_collection_only() {
+        let mut data = json!({});
+        store_rule(&mut data, "Games", json!({"sceneUuid":"a","titlePattern":"A","enabled":true}), true);
+        store_rule(&mut data, "Games", json!({"sceneUuid":"b","titlePattern":"B","enabled":false}), true);
+        store_rule(&mut data, "Other", json!({"sceneUuid":"c","titlePattern":"C","enabled":true}), true);
+        collection_mut(&mut data, "Games")["legacySwitcherDisabled"] = json!(true);
+        collection_mut(&mut data, "Other")["legacySwitcherDisabled"] = json!(false);
+        let (migrated, rules) = collection_rules(&data, "Games");
+        assert!(migrated);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0]["sceneUuid"], "a");
+        assert_eq!(rules[1]["sceneUuid"], "b");
+        let (other_migrated, other_rules) = collection_rules(&data, "Other");
+        assert!(!other_migrated);
+        assert_eq!(other_rules.len(), 1);
+        assert_eq!(collection_rules(&data, "Missing"), (false, Vec::new()));
     }
 }

@@ -610,6 +610,7 @@
     "statusNextStep": "Siguiente paso de la guía",
     "saveBeforeChoosing": "Guarda antes de elegir: {saves}",
     "noteSaveNotice": "Guarda cuando puedas, idealmente en la próxima elección.",
+    "backTo": "Volver a {route}",
     "continueTo": "Continuar hacia {route}",
     "continueToWithHotkey": "Continuar hacia {route} · {hotkey}",
     "noteLastRoute": "Has llegado a la última ruta de esta guía.",
@@ -1306,6 +1307,8 @@
     },
     "saveBeforeChoosing": "Guarda antes de elegir: {saves}",
     "buttons": {
+      "backToRoute": "Volver a {route}",
+      "backUndo": "Atrás / Deshacer",
       "continueToRoute": "Continuar hacia {route}",
       "nextDone": "Siguiente / Hecho",
       "updateFromSource": "Actualizar guía desde la fuente",

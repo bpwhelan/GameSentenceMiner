@@ -125,8 +125,9 @@ struct Shared {
     stop: AtomicBool,
     failure: Mutex<Option<CaptureError>>,
     latest: Mutex<CaptureImage>,
-    presentation: Mutex<Option<CaptureRequest>>,
+    presentation: Mutex<Option<Arc<CaptureRequest>>>,
     audio: Mutex<AudioRing>,
+    audio_progress: aac::Progress,
     frames: AtomicU64,
     flush_through: AtomicU64,
     start_ms: Mutex<Option<f64>>,
@@ -135,7 +136,9 @@ struct Shared {
 }
 
 struct CaptureImage {
-    frame: Arc<Frame>,
+    // GPU sessions read back on demand. Do not retain an unused startup
+    // screenshot (or construct a second black CPU frame on minimize).
+    frame: Option<Arc<Frame>>,
     signal: VideoSignal,
 }
 
@@ -147,24 +150,37 @@ enum VideoSignal {
 }
 
 impl CaptureImage {
+    fn cpu_frame(&self) -> Result<Arc<Frame>> {
+        self.frame
+            .clone()
+            .ok_or_else(|| error("capture", "GPU capture stopped"))
+    }
+
     fn blank(&mut self, signal: VideoSignal) {
         if self.signal == VideoSignal::Visible {
-            let mut info = self.frame.info.clone();
-            info.source_bounds = None;
-            let pixels = vec![[0, 0, 0, 255]; self.frame.pixels.len() / 4].into_flattened();
-            self.frame = Arc::new(Frame { info, pixels });
+            if let Some(frame) = &mut self.frame {
+                let mut info = frame.info.clone();
+                info.source_bounds = None;
+                let pixels = vec![[0, 0, 0, 255]; frame.pixels.len() / 4].into_flattened();
+                *frame = Arc::new(Frame { info, pixels });
+            }
         }
         self.signal = signal;
     }
 }
 
 impl Shared {
+    fn request_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.audio_progress.notify();
+    }
+
     fn fail(&self, failure: CaptureError) {
         let mut current = lock(&self.failure);
         if current.is_none() {
             *current = Some(failure);
         }
-        self.stop.store(true, Ordering::SeqCst);
+        self.request_stop();
     }
 }
 
@@ -281,6 +297,16 @@ impl Session {
             return Err(error("empty_source", "The selected window has no image"));
         }
         let (width, height) = canvas_size(&first, &options);
+        let StartedVideo {
+            encoder,
+            ring: video_ring,
+            child,
+            video_reader,
+            stderr_thread,
+            stderr_log,
+            writer,
+            snapshots,
+        } = FrameWriter::start(&input_source, &options, first.clone(), width, height)?;
 
         // Live 48 kHz AAC encoding stores the full replay window in compressed
         // ADTS packets (~7.5 MB for 300s). Keep the raw PCM ring compact unless
@@ -294,28 +320,19 @@ impl Session {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             failure: Mutex::new(None),
-            presentation: Mutex::new(options.presentation.clone()),
+            presentation: Mutex::new(options.presentation.clone().map(Arc::new)),
             latest: Mutex::new(CaptureImage {
-                frame: first.clone(),
+                frame: snapshots.is_none().then_some(first),
                 signal: VideoSignal::Visible,
             }),
             audio: Mutex::new(AudioRing::new(48_000, initial_audio_seconds)),
+            audio_progress: aac::Progress::default(),
             frames: AtomicU64::new(0),
             flush_through: AtomicU64::new(0),
             start_ms: Mutex::new(None),
             writer_progress: Mutex::new(Instant::now()),
             archive: Mutex::new(None),
         });
-        let StartedVideo {
-            encoder,
-            ring: video_ring,
-            child,
-            video_reader,
-            stderr_thread,
-            stderr_log,
-            writer,
-            snapshots,
-        } = FrameWriter::start(&input_source, &options, first, width, height)?;
         let mut session = Self {
             options,
             output_size: (width, height),
@@ -372,11 +389,11 @@ impl Session {
                     while !state.stop.load(Ordering::SeqCst) {
                         let tick = Instant::now();
                         let presentation = lock(&state.presentation).clone();
-                        let result = capture_video(&backend, &request, presentation.as_ref());
+                        let result = capture_video(&backend, &request, presentation.as_deref());
                         match result {
                             Ok(frame) => {
                                 *lock(&state.latest) = CaptureImage {
-                                    frame,
+                                    frame: Some(frame),
                                     signal: VideoSignal::Visible,
                                 };
                                 failing_since = None;
@@ -413,7 +430,9 @@ impl Session {
             let state = session.shared.clone();
             session.threads.push(thread::spawn(move || {
                 while !state.stop.load(Ordering::SeqCst) {
-                    audio.drain_into(&mut lock(&state.audio));
+                    if audio.drain_into(&mut lock(&state.audio)) > 0 {
+                        state.audio_progress.samples_ready();
+                    }
                     if let Some(reason) = audio.ended() {
                         state.fail(error("audio_ended", reason));
                         break;
@@ -546,11 +565,11 @@ impl Session {
                 .recv_timeout(Duration::from_secs(2))
                 .map_err(|_| error("capture", "GPU snapshot timed out"))?;
         }
-        Ok(Snapshot::Color(lock(&self.shared.latest).frame.clone()))
+        lock(&self.shared.latest).cpu_frame().map(Snapshot::Color)
     }
 
     pub fn set_presentation(&self, request: Option<CaptureRequest>) {
-        *lock(&self.shared.presentation) = request;
+        *lock(&self.shared.presentation) = request.map(Arc::new);
     }
 
     pub fn uncropped_game_frame(&self) -> Result<Option<Arc<Frame>>> {
@@ -583,7 +602,7 @@ impl Session {
     }
 
     pub fn stop(&mut self) {
-        self.shared.stop.store(true, Ordering::SeqCst);
+        self.shared.request_stop();
         self.decoder.take();
         self.audio_encoder.take();
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -614,13 +633,9 @@ impl Session {
         self.video_ring.close(duration);
         if let Some(mut archive) = lock(&self.shared.archive).take() {
             if let Some(start) = *lock(&self.shared.start_ms) {
-                if let Err(e) = archive.checkpoint(
-                    &self.video_ring,
-                    &lock(&self.shared.audio),
-                    start,
-                    duration,
-                    true,
-                ) {
+                if let Err(e) =
+                    archive.checkpoint(&self.video_ring, &self.shared.audio, start, duration, true)
+                {
                     self.shared.fail(e);
                 }
             }
@@ -802,11 +817,11 @@ impl FrameWriter {
         }
         let output = on_canvas(first.clone(), width, height);
         let started = video::start(options, &output)?;
-        let canvas_buf = if (first.info.width, first.info.height) == (width, height) {
-            Vec::new()
-        } else {
-            output.pixels.clone()
-        };
+        // A scaled canvas is uniquely owned. An unscaled frame is still
+        // shared with the source and needs no separate canvas.
+        let canvas_buf = Arc::into_inner(output)
+            .map(|frame| frame.pixels)
+            .unwrap_or_default();
         Ok(StartedVideo {
             encoder: started.encoder,
             ring: started.ring,
@@ -834,7 +849,7 @@ impl FrameWriter {
                 canvas_buf,
                 columns_cache,
             } => {
-                let frame = lock(&state.latest).frame.clone();
+                let frame = lock(&state.latest).cpu_frame()?;
                 let unchanged = Arc::ptr_eq(source, &frame)
                     || (source.info.width == frame.info.width
                         && source.info.height == frame.info.height
@@ -916,6 +931,7 @@ fn write_frames(
     // The startup handshake committed tick zero to the live encoder.
     let mut count = 1u64;
     state.frames.store(count, Ordering::SeqCst);
+    state.audio_progress.notify();
     writer.wait_until(state, origin + interval)?;
     while !state.stop.load(Ordering::SeqCst) {
         let bookend = !direct_gpu && (count + 1).is_multiple_of(segment_ticks);
@@ -925,17 +941,12 @@ fn write_frames(
         skipped = !writer.tick(state, count, required)?;
         count += 1;
         state.frames.store(count, Ordering::SeqCst);
+        state.audio_progress.notify();
         *lock(&state.writer_progress) = Instant::now();
         if count.is_multiple_of(fps as u64) {
             if let Some(archive) = lock(&state.archive).as_mut() {
                 let start = lock(&state.start_ms).unwrap_or_else(now_ms);
-                archive.checkpoint(
-                    ring,
-                    &lock(&state.audio),
-                    start,
-                    count as f64 / fps as f64,
-                    false,
-                )?;
+                archive.checkpoint(ring, &state.audio, start, count as f64 / fps as f64, false)?;
             }
         }
         let deadline = origin + interval.mul_f64(count as f64);
@@ -1023,10 +1034,8 @@ fn scale_into_canvas(
     if pixels.len() != needed {
         pixels.resize(needed, 0);
     }
-    if w != width || h != height {
-        pixels.fill(0);
-    }
-    if columns_cache.0 != frame.info.width || columns_cache.1 != w {
+    let direct = frame.info.width == w;
+    if !direct && (columns_cache.0 != frame.info.width || columns_cache.1 != w) {
         columns_cache.0 = frame.info.width;
         columns_cache.1 = w;
         columns_cache.2.clear();
@@ -1037,18 +1046,31 @@ fn scale_into_canvas(
     let columns = &columns_cache.2;
     let source_pixels = frame.pixels.as_chunks::<4>().0;
     let dest_pixels = pixels.as_chunks_mut::<4>().0;
+    // Only clear the letterbox/pillarbox. Every pixel inside it is overwritten.
+    let stride = width as usize;
+    dest_pixels[..top as usize * stride].fill([0; 4]);
+    dest_pixels[(top + h) as usize * stride..].fill([0; 4]);
     let mut previous_y = None;
     for y in 0..h {
         let source_y = (u64::from(y) * u64::from(frame.info.height) / u64::from(h)) as usize;
-        let start = (y + top) as usize * width as usize + left as usize;
+        let row = (y + top) as usize * stride;
+        let start = row + left as usize;
         let end = start + w as usize;
+        if w != width {
+            dest_pixels[row..start].fill([0; 4]);
+            dest_pixels[end..row + stride].fill([0; 4]);
+        }
         if previous_y == Some(source_y) {
-            dest_pixels.copy_within(start - width as usize..end - width as usize, start);
+            dest_pixels.copy_within(start - stride..end - stride, start);
         } else {
             let row_start = source_y * frame.info.width as usize;
             let row = &source_pixels[row_start..row_start + frame.info.width as usize];
-            for (target, &x) in dest_pixels[start..end].iter_mut().zip(columns) {
-                *target = row[x];
+            if direct {
+                dest_pixels[start..end].copy_from_slice(row);
+            } else {
+                for (target, &x) in dest_pixels[start..end].iter_mut().zip(columns) {
+                    *target = row[x];
+                }
             }
         }
         previous_y = Some(source_y);
@@ -1116,6 +1138,45 @@ mod tests {
         let bottom = [4, 4, 5, 5, 6];
         assert_eq!(red(5, 5), [[0; 5], top, top, bottom, [0; 5]].concat());
         assert_eq!(red(4, 1), [0, 1, 0, 0]);
+
+        // Alternate a direct row copy and scaled frames in the same buffer.
+        let mut pixels = vec![255; 5 * 5 * 4];
+        let mut cache = (0, 0, Vec::new());
+        for (width, height) in [(5, 5), (6, 2), (3, 5), (4, 1), (5, 5)] {
+            scale_into_canvas(&frame, width, height, &mut pixels, &mut cache);
+            assert_eq!(pixels, on_canvas(frame.clone(), width, height).pixels);
+        }
+    }
+
+    #[test]
+    fn displaced_pixels_are_reused_only_when_readers_are_done() {
+        let mut backend = Synthetic::default();
+        let frame = backend
+            .capture_shared(&CaptureRequest {
+                source_id: "fixture".into(),
+                crop: None,
+            })
+            .unwrap();
+        let len = frame.pixels.len();
+        let address = frame.pixels.as_ptr();
+        let mut replacement = remote::recycle_pixels(Some(frame.clone()), len);
+        replacement.fill(7);
+        assert_ne!(replacement.as_ptr(), address);
+        assert_eq!(&frame.pixels[..4], &[255, 0, 0, 255]);
+        let recycled = remote::recycle_pixels(Some(frame), len);
+        assert_eq!(recycled.as_ptr(), address);
+    }
+
+    #[test]
+    fn gpu_signals_do_not_require_a_cpu_image() {
+        let mut latest = CaptureImage {
+            frame: None,
+            signal: VideoSignal::Visible,
+        };
+        latest.blank(VideoSignal::Hidden);
+        latest.blank(VideoSignal::Lost);
+        assert!(latest.signal == VideoSignal::Lost);
+        assert!(latest.cpu_frame().is_err());
     }
 
     #[derive(Default)]

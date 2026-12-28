@@ -356,7 +356,8 @@ describe("OCRTab", () => {
     expect(capture.querySelector("#ocr-basic-engine")).not.toBeNull();
     expect(capture.querySelector("#ocr-basic-speed")).not.toBeNull();
     expect(capture.querySelector("#ocr-language")).not.toBeNull();
-    expect(capture.querySelector("#send-to-clipboard-auto")).not.toBeNull();
+    expect(capture.querySelector("#send-to-clipboard-auto")).toBeNull();
+    expect(configuration.querySelector("#send-to-clipboard-auto")).not.toBeNull();
     expect(capture.querySelector("#ocr-menu-area-engine")).toBeNull();
     expect(configuration.querySelector("#ocr-menu-area-engine")).not.toBeNull();
     expect(configuration.querySelector("#ocr-base-scale")).not.toBeNull();
@@ -539,11 +540,12 @@ describe("OCRTab", () => {
       root.render(<OCRTab active />);
       await flushAsyncWork();
     });
-    const sidebar = container.querySelector(".desk-sidebar")!;
-    expect(sidebar.querySelector(".desk-quick-capture + .desk-transport")).not.toBeNull();
-    await act(async () => sidebar.querySelector<HTMLButtonElement>(".desk-popout")!.click());
+    const header = container.querySelector(".desk-session")!;
+    expect(header.querySelector(".desk-transport-actions")).not.toBeNull();
+    expect(container.querySelector(".desk-navigation")?.getAttribute("aria-orientation")).toBe("horizontal");
+    await act(async () => container.querySelector<HTMLButtonElement>(".desk-popout")!.click());
     expect(invokeMock).toHaveBeenCalledWith("ocr.open-quick-capture", "Quick capture");
-    const buttons = sidebar.querySelectorAll<HTMLButtonElement>(".desk-quick-actions button");
+    const buttons = container.querySelectorAll<HTMLButtonElement>("#ocr-view-capture .desk-quick-actions button");
     const channels = [
       "ocr.manual-ocr",
       "ocr.menu-ocr",
@@ -640,6 +642,36 @@ describe("OCRTab", () => {
     expect(container.querySelector<HTMLElement>("#ocr-view-console")!.hidden).toBe(true);
   });
 
+  it("offers the game picker in place of unavailable OCR commands without a game", async () => {
+    const chooseGame = vi.fn();
+    await act(async () => root.render(<I18nProvider><OCRTab active onChooseGame={chooseGame} /></I18nProvider>));
+    expect(container.querySelector(".desk-map-canvas")).toBeNull();
+    const button = container.querySelector<HTMLButtonElement>(".desk-transport-actions button")!;
+    expect(button.textContent).toBe("Choose a game");
+    await act(async () => button.click());
+    expect(chooseGame).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("names the available area editor for a saved layout (%s)", async (saved) => {
+    const game = { id: "scene-1", name: "Example Game" };
+    invokeMock.mockImplementation(async (channel: string) => {
+      if (channel === "obs.getActiveScene") return game;
+      if (channel === "ocr.getActiveOCRConfig" && saved) return {
+        coordinate_system: "percentage", rectangles: [{ coordinates: [0.1, 0.7, 0.8, 0.2] }]
+      };
+      if (channel === "ocr.get-preview") return {
+        sceneId: game.id, sceneName: game.name, sourceName: game.name, width: 1600, height: 900, imageData: ""
+      };
+      return null;
+    });
+    await act(async () => root.render(<I18nProvider><OCRTab active /></I18nProvider>));
+    const button = container.querySelector<HTMLButtonElement>(".desk-map-canvas")!;
+    expect(button.disabled).toBe(false);
+    const label = saved ? "Edit areas" : "Draw areas";
+    expect(button.getAttribute("aria-label")).toBe(label);
+    expect(button.querySelector(".desk-map-edit")?.textContent).toBe(label);
+  });
+
   it("uses the preview as the capture area editing entry point", async () => {
     invokeMock.mockImplementation(async (channel: string) => {
       if (channel === "obs.getActiveScene") return { id: "scene-1", name: "Example Game" };
@@ -726,12 +758,10 @@ describe("OCRTab", () => {
       });
 
       expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
-        scene,
-        textHookMode: "agent",
-        ocrMode: mode,
-        launchOverlay: true,
-        agentScriptPath: "updated-game.js",
-        launchDelaySeconds: 5
+        scene, ocrMode: mode
+      });
+      expect(profile).toMatchObject({
+        textHookMode: "agent", launchOverlay: true, agentScriptPath: "updated-game.js", launchDelaySeconds: 5
       });
       expect(autostart!.value).toBe(mode);
     }
@@ -778,12 +808,7 @@ describe("OCRTab", () => {
       await flushAsyncWork();
     });
     expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", {
-      scene: scenes[1],
-      textHookMode: "none",
-      ocrMode: "manual",
-      launchOverlay: false,
-      agentScriptPath: "",
-      launchDelaySeconds: 0
+      scene: scenes[1], ocrMode: "manual"
     });
 
     await act(async () => {

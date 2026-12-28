@@ -2,7 +2,7 @@
 //! CPU when OCR asks, rather than rebuilding capture or reading back at 60+ FPS.
 use gsm_ocr_frame::GrayMode;
 use gsm_window_geometry::WindowGeometry;
-use image::{GrayImage, RgbaImage};
+use image::{DynamicImage, GrayImage, RgbaImage};
 #[cfg(wgc_gray_shader)]
 mod gray;
 use std::{
@@ -82,11 +82,11 @@ struct GrayRequest {
 }
 
 impl GrayRequest {
-    fn cpu(self, image: &RgbaImage) -> GrayImage {
-        let mut straight;
-        let rgba = if self.straight {
-            straight = image.clone();
-            for [r, g, b, a] in straight.as_mut().as_chunks_mut::<4>().0 {
+    fn cpu(self, mut image: RgbaImage, mut output: GrayImage) -> GrayImage {
+        if self.straight {
+            // The fallback owns the staging copy. Never unpremultiply a
+            // color image still held by another consumer.
+            for [r, g, b, a] in image.as_mut().as_chunks_mut::<4>().0 {
                 let alpha = u32::from(*a);
                 if (1..255).contains(&alpha) {
                     for channel in [r, g, b] {
@@ -94,38 +94,13 @@ impl GrayRequest {
                     }
                 }
             }
-            &straight
-        } else {
-            image
-        };
-        GrayImage::from_raw(
-            image.width(),
-            image.height(),
-            self.mode.convert(rgba.as_raw()),
-        )
-        .unwrap()
+        }
+        self.mode.write(output.as_mut(), image.as_raw());
+        output
     }
 }
 
-#[derive(Clone)]
-enum Pixels {
-    Color(Arc<RgbaImage>),
-    Gray(Arc<GrayImage>),
-}
-impl Pixels {
-    fn color(self) -> Arc<RgbaImage> {
-        let Self::Color(image) = self else {
-            unreachable!("requested RGBA")
-        };
-        image
-    }
-    fn gray(self) -> GrayImage {
-        let Self::Gray(image) = self else {
-            unreachable!("requested Gray8")
-        };
-        Arc::unwrap_or_clone(image)
-    }
-}
+type Pixels = Arc<DynamicImage>;
 
 pub struct Capture {
     session: Option<(Target, Handle)>,
@@ -163,15 +138,22 @@ impl Capture {
             session.pace();
         }
     }
-    pub fn window(&mut self, id: u64) -> Result<(Arc<RgbaImage>, [f64; 4]), String> {
+    pub fn window(&mut self, id: u64) -> Result<(Arc<DynamicImage>, [f64; 4]), String> {
         self.window_pixels(id, None)
-            .map(|(frame, rect)| (frame.color(), rect))
     }
     pub fn window_gray(
         &mut self,
         id: u64,
         mode: GrayMode,
     ) -> Result<(GrayImage, [f64; 4]), String> {
+        self.window_gray_shared(id, mode)
+            .map(|(image, rect)| (Arc::unwrap_or_clone(image).into_luma8(), rect))
+    }
+    pub fn window_gray_shared(
+        &mut self,
+        id: u64,
+        mode: GrayMode,
+    ) -> Result<(Arc<DynamicImage>, [f64; 4]), String> {
         self.window_pixels(
             id,
             Some(GrayRequest {
@@ -179,11 +161,18 @@ impl Capture {
                 straight: false,
             }),
         )
-        .map(|(frame, rect)| (frame.gray(), rect))
+    }
+    pub fn native_gray(&mut self, source: &str, mode: GrayMode) -> Result<GrayImage, String> {
+        self.native_gray_shared(source, mode)
+            .map(|image| Arc::unwrap_or_clone(image).into_luma8())
     }
     /// Resolve the pinned native source, including its process identity. Keep
     /// replay's straight-alpha convention when using WGC directly in the host.
-    pub fn native_gray(&mut self, source: &str, mode: GrayMode) -> Result<GrayImage, String> {
+    pub fn native_gray_shared(
+        &mut self,
+        source: &str,
+        mode: GrayMode,
+    ) -> Result<Arc<DynamicImage>, String> {
         use windows::Win32::{
             Graphics::Gdi::{GetMonitorInfoW, MONITORINFO},
             UI::WindowsAndMessaging::GetWindowThreadProcessId,
@@ -219,7 +208,7 @@ impl Capture {
                 if valid() {
                     let (frame, _) = self.window_pixels(id as u64, request)?;
                     if valid() {
-                        return Ok(frame.gray());
+                        return Ok(frame);
                     }
                 }
                 self.clear();
@@ -238,7 +227,6 @@ impl Capture {
                     (w == (rect.right - rect.left) as u32 && h == (rect.bottom - rect.top) as u32)
                         .then_some([0, 0, w, h])
                 })
-                .map(Pixels::gray)
             }
             _ => Err("Unsupported Windows capture source".into()),
         }
@@ -260,10 +248,18 @@ impl Capture {
         })?;
         Ok((image, geometry.client_bounds()))
     }
-    pub(crate) fn monitor(&mut self, bounds: [f64; 4]) -> Result<Arc<RgbaImage>, String> {
-        self.monitor_pixels(bounds, None).map(Pixels::color)
+    pub(crate) fn monitor(&mut self, bounds: [f64; 4]) -> Result<Pixels, String> {
+        self.monitor_pixels(bounds, None)
     }
     pub fn monitor_gray(&mut self, bounds: [f64; 4], mode: GrayMode) -> Result<GrayImage, String> {
+        self.monitor_gray_shared(bounds, mode)
+            .map(|image| Arc::unwrap_or_clone(image).into_luma8())
+    }
+    pub fn monitor_gray_shared(
+        &mut self,
+        bounds: [f64; 4],
+        mode: GrayMode,
+    ) -> Result<Arc<DynamicImage>, String> {
         self.monitor_pixels(
             bounds,
             Some(GrayRequest {
@@ -271,7 +267,6 @@ impl Capture {
                 straight: false,
             }),
         )
-        .map(Pixels::gray)
     }
     fn monitor_pixels(
         &mut self,
@@ -370,8 +365,8 @@ struct Session {
     staging: Option<(u32, u32, ID3D11Texture2D)>,
     #[cfg(wgc_gray_shader)]
     gray_reader: gray::Reader,
-    cached_color: Option<(u64, [u32; 4], Arc<RgbaImage>)>,
-    cached_gray: Option<(u64, [u32; 4], GrayRequest, Arc<GrayImage>)>,
+    cached_color: Option<(u64, [u32; 4], Pixels)>,
+    cached_gray: Option<(u64, [u32; 4], GrayRequest, Pixels)>,
     consumers: std::collections::HashMap<u64, Duration>,
 }
 // D3D11 device is multithread-capable; immediate context access is exclusively
@@ -561,7 +556,7 @@ impl Session {
                 if let Some((seq, cached_region, image)) = &self.cached_color {
                     if *seq == sequence && *cached_region == region {
                         REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        return Ok(Pixels::Color(image.clone()));
+                        return Ok(image.clone());
                     }
                 }
             }
@@ -569,7 +564,7 @@ impl Session {
                 if let Some((seq, cached_region, cached_req, image)) = &self.cached_gray {
                     if *seq == sequence && *cached_region == region && *cached_req == req {
                         REUSED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        return Ok(Pixels::Gray(image.clone()));
+                        return Ok(image.clone());
                     }
                 }
             }
@@ -587,16 +582,46 @@ impl Session {
                     .cast::<IDirect3DDxgiInterfaceAccess>()?
                     .GetInterface()?
             };
-            #[cfg(wgc_gray_shader)]
-            if let Some(request) = gray {
-                if let Some(image) =
-                    self.gray_reader
-                        .read(&self.device, &self.context, &source, region, request)
-                {
+            // A displaced cached plane can be recycled only if every scan
+            // (including a pending second pass) has released its reference.
+            let gray_target = if let Some(request) = gray {
+                let mut image = self
+                    .cached_gray
+                    .take()
+                    .and_then(|(_, _, _, image)| Arc::into_inner(image))
+                    .map(DynamicImage::into_luma8)
+                    .filter(|img| img.dimensions() == (width, height))
+                    .unwrap_or_else(|| GrayImage::new(width, height));
+                #[cfg(wgc_gray_shader)]
+                if self.gray_reader.read(
+                    &self.device,
+                    &self.context,
+                    &source,
+                    region,
+                    request,
+                    &mut image,
+                ) {
+                    if self
+                        .cached_color
+                        .as_ref()
+                        .is_some_and(|(seq, ..)| *seq != sequence)
+                    {
+                        self.cached_color = None;
+                    }
                     GPU_GRAY_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    return Ok(Pixels::Gray(Arc::new(image)));
+                    return Ok(Arc::new(image.into()));
                 }
-            }
+                Some((request, image))
+            } else {
+                if self
+                    .cached_gray
+                    .as_ref()
+                    .is_some_and(|(seq, ..)| *seq != sequence)
+                {
+                    self.cached_gray = None;
+                }
+                None
+            };
             if self
                 .staging
                 .as_ref()
@@ -629,7 +654,18 @@ impl Session {
                 back: 1,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            let mut image = RgbaImage::new(width, height);
+            let reuse_color = gray.is_none()
+                || self
+                    .cached_color
+                    .as_ref()
+                    .is_some_and(|(seq, ..)| *seq != sequence);
+            let mut image = self
+                .cached_color
+                .take_if(|_| reuse_color)
+                .and_then(|(_, _, image)| Arc::into_inner(image))
+                .map(DynamicImage::into_rgba8)
+                .filter(|img| img.dimensions() == (width, height))
+                .unwrap_or_else(|| RgbaImage::new(width, height));
             unsafe {
                 self.context
                     .CopySubresourceRegion(staging, 0, 0, 0, 0, &source, 0, Some(&region));
@@ -644,17 +680,21 @@ impl Session {
                         (mapped.pData as *const u8).add(y * mapped.RowPitch as usize),
                         row.len(),
                     );
-                    row.copy_from_slice(source);
+                    for (rgba, &[b, g, r, a]) in row
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(source.as_chunks::<4>().0)
+                    {
+                        *rgba = [r, g, b, a];
+                    }
                 }
                 self.context.Unmap(staging, 0);
             }
-            for pixel in image.as_mut().as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
-            }
-            Ok(match gray {
-                Some(request) => Pixels::Gray(Arc::new(request.cpu(&image))),
-                None => Pixels::Color(Arc::new(image)),
-            })
+            Ok(Arc::new(match gray_target {
+                Some((request, plane)) => request.cpu(image, plane).into(),
+                None => image.into(),
+            }))
         };
         let result = read();
         // Return the frame if no newer frame arrived and session is still open;
@@ -670,14 +710,10 @@ impl Session {
         }
         let image = result.map_err(|e| format!("WGC readback failed: {e}"))?;
         READBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        match (&gray, &image) {
-            (None, Pixels::Color(img)) => {
-                self.cached_color = Some((sequence, region, img.clone()));
-            }
-            (Some(req), Pixels::Gray(img)) => {
-                self.cached_gray = Some((sequence, region, *req, img.clone()));
-            }
-            _ => {}
+        if let Some(request) = gray {
+            self.cached_gray = Some((sequence, region, request, image.clone()));
+        } else {
+            self.cached_color = Some((sequence, region, image.clone()));
         }
         Ok(image)
     }
@@ -713,7 +749,10 @@ mod tests {
         let original = source.clone();
         for mode in [GrayMode::Bt601, GrayMode::Grayscale] {
             for straight in [false, true] {
-                let gray = GrayRequest { mode, straight }.cpu(&source);
+                let output = GrayImage::new(3, 1);
+                let ptr = output.as_raw().as_ptr();
+                let gray = GrayRequest { mode, straight }.cpu(source.clone(), output);
+                assert_eq!(gray.as_raw().as_ptr(), ptr);
                 let mut reference = original.clone();
                 if straight {
                     reference.put_pixel(0, 0, image::Rgba([34, 126, 207, 128]));

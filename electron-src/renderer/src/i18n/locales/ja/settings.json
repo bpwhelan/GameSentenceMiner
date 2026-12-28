@@ -228,52 +228,56 @@
       "python": "Python パッケージの代替版"
     },
     "working": "変更を適用中…",
-    "open": "GPU とパフォーマンスを開く",
-    "pythonHint": "GPU の導入、エンジンの切り替え、デバイスの状態は「設定 → デスクトップ → 一般 → GPU とパフォーマンス」にあります。"
+    "open": "GPU とパフォーマンスを開く"
   },
   "workspace": {
-    "desktopCategory": "デスクトップ",
-    "miningCategory": "マイニング",
-    "brandHint": "設定とツール",
     "general": "一般",
     "generalHelp": "外観、言語、起動時の動作を設定します。",
-    "layout": "タブとウィンドウ",
-    "layoutHelp": "表示するタブやゲームウィンドウとの連携を設定します。",
+    "layoutHelp": "統計を開く場所と最初に表示するページを選びます。",
     "updatesHelp": "デスクトップアプリとバックエンドの更新を管理します。",
     "backupsHelp": "データベースの自動バックアップや選択したデータのバックアップを作成します。",
     "storageHelp": "設定、データベース、ダウンロード済みツールの保存先を管理します。",
     "appearance": "外観",
     "behavior": "起動と動作",
-    "moreSettings": "GSMとオーバーレイの設定",
     "autoSave": "デスクトップ設定は自動保存されます。",
-    "searchPlaceholder": "すべての設定を検索…",
+    "searchPlaceholder": "ゲーム・機能・設定を検索…",
     "searchResults": "検索結果",
-    "clearSearch": "検索をクリア",
-    "openSection": "設定を開く",
     "navigation": "設定のセクション",
     "selectiveBackup": "選択した項目のバックアップと復元",
     "statsOverview": "概要",
     "statsReading": "読書統計",
     "statsGoals": "目標",
     "statsAnki": "Anki統計",
-    "statsSearch": "検索"
+    "statsSearch": "検索",
+    "loadError": "デスクトップ設定を読み込めませんでした。編集するにはもう一度お試しください。",
+    "saveError": "デスクトップ設定の変更が保存されていません。GSM を閉じる前にもう一度お試しください。",
+    "saving": "変更を保存中…",
+    "retry": "再試行",
+    "notifications": "通知",
+    "gpu": "GPU",
+    "resources": "パフォーマンス",
+    "storage": "データフォルダー",
+    "backups": "バックアップ"
   },
   "hub": {
-    "findSetting": "設定を探す",
-    "findDescription": "変更したい内容を検索すると、GSMが適切な設定画面を開きます。",
     "openGSMSettings": "GSMのメイン設定を開く",
     "openOverlaySettings": "オーバーレイ設定を開く",
-    "searchLabel": "設定を検索:",
-    "searchPlaceholder": "例: Ankiフィールド、OBSパスワード、OCRエリア、ふりがなホットキー、JPDB",
-    "searchHint": "日常的な言葉、機能名、ホットキー、ポート、フィールド名、ツール名で検索してみてください。",
+    "searchLabel": "ゲーム・機能・設定を検索",
     "resultCount": "{count} 件の結果",
     "resultCountPlural": "{count} 件の結果",
-    "noResults": "一致する設定が見つかりません。anki、hotkey、overlay、OBS、audioなどの広い単語で試してください。",
-    "overlayNotAvailable": "オーバーレイ設定を自動的に開けませんでした。まずオーバーレイを起動/接続するか、トレイアイコンを使用してください。"
+    "noResults": "一致する項目がありません。「Anki」「OCR」「音声」などの短い言葉でお試しください。",
+    "overlayNotAvailable": "オーバーレイ設定を開けませんでした。再試行するか、GSM のトレイメニューから開いてください。",
+    "matchingFields": "一致するマイニング設定 ({count})",
+    "openFailed": "設定を開けませんでした。もう一度お試しください。",
+    "overlayPage": "オーバーレイ設定の「{page}」を開きます。",
+    "overlayDescription": "ゲーム上のテキスト表示、単語の検索方法、ショートカットを設定します。",
+    "ankiSetup": "デッキを選び、Lapis、Kiku、Senren のカードを設定します。",
+    "suggested": "よく使う操作",
+    "testCapture": "現在のゲームからセリフを取得できるか確認します。"
   },
   "desktop": {
     "title": "デスクトップアプリ設定",
-    "iconStyle": "アイコンスタイル:",
+    "iconStyle": "アプリアイコン",
     "iconDefault": "デフォルト",
     "iconAnimeGirl": "アニメガール",
     "iconJacked": "マッチョ",
@@ -285,7 +289,7 @@
     "iconMetalSlimeTray": "メタルスライム（トレイアイコンも）",
     "iconRandom": "ランダム",
     "iconRandomTray": "ランダム（トレイアイコンも）",
-    "theme": "テーマ:",
+    "theme": "テーマ",
     "showTitlebarThemeButton": "タイトルバーにクイックテーマ切替ボタンを表示",
     "showTitlebarThemeButtonHelp": "タイトルバーのボタンをクリックすると次のテーマに、Shift キーを押しながらクリックすると前のテーマに切り替わります。右クリックすると、すべてのテーマから選べます。",
     "disableSeasonalEffects": "季節の演出を無効にする",
@@ -301,26 +305,18 @@
     "themeSolarizedDark": "Solarized ダーク",
     "themeSolarizedLight": "Solarized ライト",
     "themeHighContrast": "ハイコントラスト",
-    "language": "言語:",
-    "startMinimized": "コンソール最小化で起動:",
-    "runOverlayOnStartup": "起動時にオーバーレイを実行:",
-    "runOverlayWithActiveGame": "アクティブなゲームに合わせてオーバーレイを開く・閉じる:",
+    "language": "表示言語",
+    "startMinimized": "GSM を最小化して起動",
     "quitOnWindowClose": "ウィンドウを閉じたときにGSMを終了:",
-    "windowCloseAction": "ウィンドウを閉じるときの動作:",
+    "windowCloseAction": "ウィンドウを閉じたとき",
     "windowCloseActionAsk": "毎回確認する",
     "windowCloseActionTray": "システムトレイに最小化",
     "windowCloseActionQuit": "GSM を終了",
-    "textCaptureWizard": "キャプチャ設定後にテキストキャプチャウィザードを表示:"
+    "textCaptureWizard": "ゲームの追加時にテキスト取得パネルを開く"
   },
   "visibility": {
-    "title": "表示設定",
-    "visibleTabs": "表示するタブ:",
-    "tabGameSettings": "ゲーム自動化",
-    "tabStats": "統計",
-    "tabPython": "Python",
-    "tabConsole": "コンソール",
-    "statsTarget": "統計ターゲット:",
-    "statsView": "統計のデフォルト表示:"
+    "statsTarget": "統計の開始ページ",
+    "statsView": "統計の表示形式"
   },
   "updates": {
     "title": "アップデート",
@@ -468,8 +464,8 @@
       "description": "デスクトップアプリのビジュアル、トレイアイコン、起動動作を変更します。"
     },
     "desktopTabs": {
-      "label": "デスクトップタブと統計",
-      "description": "音声認識を含むデスクトップタブの表示/非表示とデフォルトの統計ページを選択します。"
+      "label": "統計の設定",
+      "description": "統計を開く場所と最初に表示するページを選びます。"
     },
     "desktopUpdates": {
       "label": "アップデートとベータリリース",
@@ -485,14 +481,18 @@
       "description": "GSMデータを別のドライブへ移動するか、元のAppDataフォルダーへ戻します。",
       "notes": "データフォルダーを変更するとアプリが再起動します。"
     },
+    "externalSources": {
+      "label": "外部入力",
+      "description": "WebSocket またはクリップボード経由で、他のアプリからテキストを受け取ります。"
+    },
     "keySettings": {
       "label": "キー設定",
-      "description": "メインセットアップ、接続ポート、最も重要な初回設定。",
+      "description": "言語、Anki フィールドの割り当て、音声のタイミング、カード作成時の動作を設定します。",
       "notes": "接続設定は全体で共有されます。採掘設定は選択したプロファイルまたはゲームに適用されます。"
     },
     "general": {
       "label": "一般",
-      "description": "入力ソース、起動動作、言語、ポート、一般的な自動化を設定します。",
+      "description": "言語、テキストのバッファーサイズ、起動時の動作を設定します。",
       "notes": "GSMプロファイルごとに保存されます。"
     },
     "features": {

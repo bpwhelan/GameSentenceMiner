@@ -6,7 +6,7 @@ import type {
   ReaderSessionStats,
   ReaderState,
 } from '../../../shared/reader';
-import { matchesJapaneseSearch, type ParsedJapaneseQuery } from './japaneseSearch';
+import { matchesJapaneseSearch, parseJapaneseQuery, type ParsedJapaneseQuery } from './japaneseSearch';
 
 export const READER_PAGE_SIZE = 40;
 export const READER_FOLLOW_TRIM_THRESHOLD = 50;
@@ -63,7 +63,7 @@ function boundHistory(lines: ReaderLine[], maxLines = READER_HISTORY_LIMIT): Rea
     characters += size;
     start--;
   }
-  return lines.slice(start);
+  return start ? lines.slice(start) : lines;
 }
 
 function readLine(value: unknown, sessionId = ''): ReaderLine | null {
@@ -141,7 +141,7 @@ export function matchesReaderScene(lineScene: string, activeGame: string | undef
   if (activeGame === undefined) return true;
   const target = activeGame.trim();
   if (!target) return false;
-  return lineScene.trim() === target;
+  return lineScene === target || lineScene.trim() === target;
 }
 
 export function matchesReaderQuery(
@@ -150,6 +150,102 @@ export function matchesReaderQuery(
   lineReading?: string,
 ): boolean {
   return matchesJapaneseSearch(lineText, query, lineReading);
+}
+
+// Incoming lines are fresh objects from readLine. Keep existing rows by reference
+// when a repeated snapshot or update has no visible or playback metadata changes.
+function mergeLiveLine(item: ReaderLine, current?: ReaderLine, db?: ReaderLine): ReaderLine {
+  if (current && item.revision < current.revision) return current;
+  if (db?.rowid !== undefined && item.rowid === undefined) item.rowid = db.rowid;
+  if (db?.translation && !item.translation) item.translation = db.translation;
+  if (!item.reading) {
+    if (db?.reading && db.text === item.text) item.reading = db.reading;
+    else if (current?.reading && current.text === item.text) item.reading = current.reading;
+  }
+  if (
+    current &&
+    current.revision === item.revision &&
+    current.state === item.state &&
+    current.id === item.id &&
+    current.sessionId === item.sessionId &&
+    current.text === item.text &&
+    current.sequence === item.sequence &&
+    current.source === item.source &&
+    current.scene === item.scene &&
+    current.capturedAt === item.capturedAt &&
+    current.excludedFromStats === item.excludedFromStats &&
+    current.timestamp === item.timestamp &&
+    current.rowid === item.rowid &&
+    current.translation === item.translation &&
+    current.reading === item.reading
+  ) return current;
+  return item;
+}
+
+// Most events edit one row or refresh the current end of the ordered history.
+// Keep the general merge for session transitions, DB upgrades and reordering.
+function applyOrderedLines(
+  previous: ReaderState,
+  incoming: ReaderLine[],
+  sceneFilter: string | undefined,
+  snapshotSequence?: number,
+): ReaderState | undefined {
+  const { sessionId, lines } = previous;
+  const scene = sceneFilter?.trim();
+  const item = incoming[0];
+  let start = -1;
+  let snapshotIds: Set<string> | undefined;
+  if (snapshotSequence !== undefined) {
+    start = lines.length - incoming.length;
+    if (start < 0) return;
+    snapshotIds = new Set();
+    for (let i = 0; i < incoming.length; i++) {
+      const row = lines[start + i];
+      const update = incoming[i];
+      if (
+        row.sessionId !== sessionId || update.sessionId !== sessionId ||
+        row.id !== update.id || row.sequence !== update.sequence || snapshotIds.has(row.id)
+      ) return;
+      snapshotIds.add(row.id);
+    }
+  }
+
+  let next = lines;
+  let sequence = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const row = lines[i];
+    if (scene !== undefined && (!scene || (row.scene !== scene && row.scene.trim() !== scene))) return;
+    if (row.sessionId !== sessionId) {
+      if (sequence >= 0 || row.state !== 'expired') return;
+      if (!row.sessionId && (snapshotIds ? snapshotIds.has(row.id) : row.id === item.id)) return;
+      continue;
+    }
+    if (row.sequence < sequence) return;
+    sequence = row.sequence;
+    if (snapshotSequence !== undefined) {
+      if (i >= start) continue;
+      if (snapshotIds?.has(row.id)) return;
+      if (row.state === 'expired' || row.sequence > snapshotSequence) continue;
+      if (next === lines) next = lines.slice();
+      next[i] = { ...row, state: 'expired' };
+    } else if (row.id === item.id) {
+      if (start >= 0 || row.sequence !== item.sequence) return;
+      start = i;
+    }
+  }
+  if (start < 0) {
+    if (item.sequence < sequence) return;
+    return { sessionId, lines: lines.concat(item) };
+  }
+  for (let i = 0; i < incoming.length; i++) {
+    const row = lines[start + i];
+    const merged = mergeLiveLine(incoming[i], row);
+    if (merged === row) continue;
+    if (next === lines) next = lines.slice();
+    next[start + i] = merged;
+  }
+  if (snapshotIds) next = boundHistory(next);
+  return next === lines ? previous : { sessionId, lines: next };
 }
 
 export function applyReaderEvent(
@@ -170,32 +266,49 @@ export function applyReaderEvent(
     return previous;
   }
 
-  const rawIncoming = (
-    snapshot
-      ? Array.isArray(message.lines)
-        ? message.lines.slice(-READER_HISTORY_LIMIT)
-        : []
-      : [message.data]
-  )
-    .map(item => readLine(item, text(message.session_id)))
-    .filter((item): item is ReaderLine => Boolean(item));
+  const messageSession = text(message.session_id);
+  const rawIncoming: ReaderLine[] = [];
+  let maxSequence = 0;
+  if (snapshot) {
+    const rows = Array.isArray(message.lines) ? message.lines : [];
+    for (let i = Math.max(0, rows.length - READER_HISTORY_LIMIT); i < rows.length; i++) {
+      const row = readLine(rows[i], messageSession);
+      if (row) {
+        rawIncoming.push(row);
+        maxSequence = Math.max(maxSequence, row.sequence);
+      }
+    }
+  } else {
+    const row = readLine(message.data, messageSession);
+    if (row) rawIncoming.push(row);
+  }
 
-  const sessionId = text(message.session_id) || rawIncoming[0]?.sessionId || previous.sessionId;
-  const knownReadings = new Map<string, { text: string; reading: string }>();
-  for (const existing of previous.lines) {
-    if (existing.reading) {
-      knownReadings.set(existing.id, { text: existing.text, reading: existing.reading });
+  const sessionId = messageSession || rawIncoming[0]?.sessionId || previous.sessionId;
+  const query = searchQuery ? parseJapaneseQuery(searchQuery) : undefined;
+  let knownReadings: Map<string, ReaderLine> | undefined;
+  if (query?.readingHiragana && rawIncoming.some(line => !line.reading)) {
+    knownReadings = new Map();
+    for (const existing of previous.lines) {
+      if (existing.reading) knownReadings.set(existing.id, existing);
     }
   }
   const incoming = rawIncoming.filter(item => {
-    const known = knownReadings.get(item.id);
+    if (!matchesReaderScene(item.scene, sceneFilter)) return false;
+    if (!query?.raw) return true;
+    const known = knownReadings?.get(item.id);
     const effectiveReading =
       item.reading ?? (known && known.text === item.text ? known.reading : undefined);
-    return (
-      matchesReaderScene(item.scene, sceneFilter) &&
-      matchesReaderQuery(item.text, searchQuery, effectiveReading)
-    );
+    return matchesReaderQuery(item.text, query, effectiveReading);
   });
+
+  const snapshotSequence = number(message.snapshot_sequence, maxSequence);
+  if (
+    (!snapshot || !searchQuery) &&
+    sessionId && sessionId === previous.sessionId && incoming[0]?.sessionId === sessionId
+  ) {
+    const next = applyOrderedLines(previous, incoming, sceneFilter, snapshot ? snapshotSequence : undefined);
+    if (next) return next;
+  }
 
   // If this is a single-line event that doesn't belong to the linked game (or query)
   // and isn't already tracked in our view, avoid rebuilding state at all.
@@ -206,11 +319,7 @@ export function applyReaderEvent(
     }
   }
 
-  const snapshotIds = new Set(incoming.map(readerLineKey));
-  const snapshotSequence = number(
-    message.snapshot_sequence,
-    Math.max(0, ...rawIncoming.map(item => item.sequence)),
-  );
+  const snapshotIds = snapshot ? new Set(incoming.map(readerLineKey)) : undefined;
 
   const lines = new Map<string, ReaderLine>();
   const dbIdToKey = new Map<string, string>();
@@ -220,14 +329,11 @@ export function applyReaderEvent(
     const key = readerLineKey(item);
     const expired =
       item.sessionId !== sessionId ||
-      (snapshot &&
-        item.sessionId === sessionId &&
+      (snapshotIds &&
         item.sequence <= snapshotSequence &&
         !snapshotIds.has(key));
-    lines.set(key, expired ? { ...item, state: 'expired' as const } : item);
-    if (!item.sessionId) {
-      dbIdToKey.set(item.id, key);
-    }
+    lines.set(key, expired && item.state !== 'expired' ? { ...item, state: 'expired' } : item);
+    if (!item.sessionId) dbIdToKey.set(item.id, key);
   }
 
   // If an update changed text so it no longer matches an active search query, drop it.
@@ -240,41 +346,29 @@ export function applyReaderEvent(
     const key = readerLineKey(item);
     // If a DB history row with the same line ID already exists, upgrade it in-place
     // so live playback/selection metadata is preserved without duplicating the row.
-    const existingDbKey = dbIdToKey.get(item.id);
-    let preservedTranslation: string | undefined;
-    let preservedRowid: number | undefined;
-    let preservedReading: string | undefined;
-    if (existingDbKey && existingDbKey !== key) {
-      const dbLine = lines.get(existingDbKey);
-      preservedTranslation = dbLine?.translation;
-      preservedRowid = dbLine?.rowid;
-      if (dbLine?.reading && dbLine.text === item.text) {
-        preservedReading = dbLine.reading;
-      }
-      lines.delete(existingDbKey);
+    const dbKey = dbIdToKey.get(item.id);
+    const db = dbKey && dbKey !== key ? lines.get(dbKey) : undefined;
+    if (dbKey && dbKey !== key) {
+      lines.delete(dbKey);
       dbIdToKey.delete(item.id);
     }
-    const current = lines.get(key);
-    if (!preservedReading && current?.reading && current.text === item.text) {
-      preservedReading = current.reading;
-    }
-    if (!current || item.revision >= current.revision) {
-      lines.set(key, {
-        ...item,
-        ...(preservedRowid !== undefined && item.rowid === undefined ? { rowid: preservedRowid } : {}),
-        ...(preservedTranslation && !item.translation ? { translation: preservedTranslation } : {}),
-        ...(preservedReading && !item.reading ? { reading: preservedReading } : {}),
-      });
-    }
+    lines.set(key, mergeLiveLine(item, lines.get(key), db));
   }
 
-  const values = [...lines.values()];
-  const historic = values.filter(item => item.sessionId !== sessionId);
-  const current = values
-    .filter(item => item.sessionId === sessionId)
-    .sort((a, b) => a.sequence - b.sequence);
-  const combined = [...historic, ...current];
-  return { sessionId, lines: snapshot && !searchQuery ? boundHistory(combined) : combined };
+  const combined: ReaderLine[] = [];
+  const current: ReaderLine[] = [];
+  for (const item of lines.values()) {
+    (item.sessionId === sessionId ? current : combined).push(item);
+  }
+  current.sort((a, b) => a.sequence - b.sequence);
+  for (const item of current) combined.push(item);
+  const next = snapshot && !searchQuery ? boundHistory(combined) : combined;
+  if (
+    previous.sessionId === sessionId &&
+    previous.lines.length === next.length &&
+    next.every((item, index) => item === previous.lines[index])
+  ) return previous;
+  return { sessionId, lines: next };
 }
 
 export function mergeHistoryPage(

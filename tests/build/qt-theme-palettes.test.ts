@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buildOverlayTheme } from '../../scripts/sync-overlay-theme.mjs';
 import { buildQtThemePalettes } from '../../scripts/qt-theme-palettes.mjs';
+import { contrastRatio } from '../../scripts/theme-contrast.mjs';
 import { THEMES } from '../../electron-src/renderer/src/lib/theme.js';
 
 describe('Qt palettes shared with the desktop', () => {
@@ -23,6 +24,35 @@ describe('Qt palettes shared with the desktop', () => {
         expect(palettes['gsm-dark']).toMatchObject({
             'surface-0': '#000000', 'surface-1': '#636363', accent: '#ffffff', 'accent-soft': '#262626',
         });
+    });
+
+    it('shares readable text across desktop, overlay settings and Qt, including light themes', async () => {
+        const css = await buildOverlayTheme();
+        const desktop = await fs.readFile('electron-src/renderer/src/theme-contrast.css', 'utf8');
+        expect(desktop).toContain('--gsm-text-muted:');
+        expect(css.endsWith(desktop)).toBe(true);
+        expect(contrastRatio('#000000', '#ffffff')).toBe(21);
+        expect(contrastRatio('#abcdef', '#abcdef')).toBe(1);
+        const palettes = buildQtThemePalettes(css);
+        for (const theme of THEMES) {
+            const palette = palettes[theme.id];
+            const check = (label: string, surface: string, minimum = 4.5) => {
+                const ratio = contrastRatio(palette[label], palette[surface]);
+                expect(ratio, [theme.id, label, surface].join(' ')).toBeGreaterThanOrEqual(minimum);
+            };
+            const surfaces = ['surface-0', 'surface-1', 'surface-2'];
+            const accents = ['accent', 'success', 'warning', 'danger'];
+            for (const surface of [...surfaces, ...accents.map(role => role + '-soft')]) {
+                for (const role of ['primary', 'secondary', 'muted', 'faint']) {
+                    check('text-' + role, surface, theme.id === 'high-contrast' ? 7 : 4.5);
+                }
+            }
+            for (const role of accents) {
+                for (const surface of [...surfaces, role + '-soft']) check(role + '-text', surface);
+            }
+            check('on-accent-dark', 'accent');
+            check('on-accent-dark', 'accent-hover');
+        }
     });
 
     it('exports every theme in the desktop picker from the compiled theme source', async () => {

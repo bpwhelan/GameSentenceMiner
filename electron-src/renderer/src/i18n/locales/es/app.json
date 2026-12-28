@@ -1,11 +1,11 @@
 {
   "tabs": {
-    "home": "Inicio",
+    "home": "Lector",
     "ocr": "OCR",
     "textHook": "Texthook / Agent",
-    "textProcessing": "Procesamiento de texto",
+    "textProcessing": "Filtros de texto",
     "stats": "Estadísticas",
-    "gameSettings": "Automatización de juegos",
+    "gameSettings": "Automatización",
     "settings": "Ajustes",
     "python": "Python",
     "logs": "Registros"
@@ -81,16 +81,21 @@
     "restartingDescription": "Cerrando los servicios de GSM e iniciando el instalador…",
     "downloadFailed": "No se pudo descargar la actualización. Comprueba tu conexión e inténtalo de nuevo."
   },
-  "stats": {
-    "loading": "Esperando a que se carguen las estadísticas de GSM..."
-  },
   "console": {
     "openLogsFolder": "Abrir carpeta de registros",
-    "openLogsFolderTooltip": "Abrir carpeta de registros",
-    "modeSimple": "Modo: Simple",
-    "modeAdvanced": "Modo: Avanzado",
-    "modeSimpleTooltip": "Cambiar a registros avanzados (muestra básicos + en segundo plano)",
-    "modeAdvancedTooltip": "Cambiar a registros simples (oculta registros en segundo plano)"
+    "detail": "Mensajes que mostrar",
+    "activity": "Actividad",
+    "problems": "Avisos y errores",
+    "all": "Todos los mensajes",
+    "filter": "Filtrar mensajes…",
+    "noMatches": "Ningún mensaje coincide con este filtro.",
+    "noProblems": "No hay avisos ni errores en los mensajes recientes.",
+    "noActivity": "Sin actividad reciente. Elige «Todos los mensajes» para ver los procesos en segundo plano.",
+    "empty": "Aquí aparecerán los nuevos mensajes del registro.",
+    "clearFilter": "Quitar filtro",
+    "folderFailed": "No se pudo abrir la carpeta de registros. Inténtalo de nuevo.",
+    "historyFailed": "No se pudieron cargar los mensajes anteriores. Los nuevos seguirán apareciendo aquí.",
+    "saveFailed": "Esta vista solo se mantendrá hasta que reinicies GSM."
   },
   "python": {
     "cancel": "Cancelar",
@@ -139,5 +144,22 @@
       "loading": "Cargando...",
       "refresh": "Actualizar información"
     }
+  },
+  "tools": {
+    "navigation": "Navegación principal",
+    "textprocessing": "Limpia el texto capturado y filtra las líneas que sobran.",
+    "speech": "Convierte los diálogos hablados en texto.",
+    "launcher": "Elige qué se inicia con cada juego.",
+    "stats": "Consulta el tiempo de lectura, los juegos y las tarjetas.",
+    "console": "Revisa errores recientes y abre la carpeta de registros.",
+    "find": "Buscar",
+    "findShortcut": "Ctrl K",
+    "findShortcutMac": "⌘ K"
+  },
+  "sidebar": {
+    "capture": "Captura",
+    "study": "Estudio",
+    "speech": "Transcripción",
+    "mining": "Crear tarjetas"
   }
 }

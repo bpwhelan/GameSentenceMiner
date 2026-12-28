@@ -32,6 +32,7 @@ function buildRichFields() {
         makeField('general.target_language', 'ja', { options: ['en', 'ja'] }),
         makeField('general.use_websocket', true),
         makeField('general.use_clipboard', false),
+        makeField('general.use_both_clipboard_and_websocket', false),
         makeField('general.single_port', 7275, { global: true, range: [1, 65535] }),
         makeField('general.websocket_sources', []),
         makeField('discord.enabled', true, { global: true }),
@@ -167,11 +168,11 @@ afterEach(async () => {
     node.remove();
 });
 
-const render = (obsOnly = false) =>
+const render = (obsOnly = false, externalSourcesOnly = false) =>
     act(async () => {
         root.render(
             <I18nProvider>
-                <MiningSettings obsOnly={obsOnly} />
+                <MiningSettings obsOnly={obsOnly} externalSourcesOnly={externalSourcesOnly} />
             </I18nProvider>,
         );
     });
@@ -195,6 +196,42 @@ const setInputValue = (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaEl
     });
 
 describe('MiningSettings Qt rules parity', () => {
+    it('keeps external sources out of Basics, General and the mining field search', async () => {
+        await render();
+        const checkMiningPage = () => {
+            for (const key of ['use_websocket', 'use_clipboard', 'use_both_clipboard_and_websocket', 'websocket_sources', 'single_port']) {
+                expect(document.getElementById('mining-field-general.' + key)).toBeNull();
+            }
+        };
+        checkMiningPage();
+        expect(document.getElementById('mining-field-general.native_language')).toBeTruthy();
+        await clickButton('General');
+        checkMiningPage();
+        expect(document.getElementById('mining-field-general.target_language')).toBeTruthy();
+        await setInputValue(node.querySelector<HTMLInputElement>('#mining-search')!, 'clipboard');
+        checkMiningPage();
+        expect(node.textContent).toContain('No matching settings');
+    });
+
+    it('shows sources immediately in Capture and explains when clipboard capture pauses', async () => {
+        await render(false, true);
+        expect(node.querySelector('h1')?.textContent).toBe('External sources');
+        expect(node.querySelector('nav, #mining-search, .mining-manage-link, .mining-key-dashboard')).toBeNull();
+        expect(document.getElementById('mining-field-anki.note_type')).toBeNull();
+        expect(invoke).not.toHaveBeenCalledWith('settings.mining.ankiChoices', expect.anything());
+        const both = () => document.getElementById('mining-field-general.use_both_clipboard_and_websocket');
+        const sources = document.getElementById('mining-field-general.websocket_sources')!;
+        expect(sources.closest('details, [hidden]')).toBeNull();
+        expect(sources.textContent).toContain('Add source');
+        expect(both()).toBeNull();
+        await act(async () => document.getElementById('mining-field-general.use_clipboard')!.click());
+        expect(node.textContent).toContain('pauses clipboard input');
+        expect(both()).toBeTruthy();
+        await act(async () => both()!.click());
+        expect(node.textContent).not.toContain('pauses clipboard input');
+        expect(node.querySelector('.external-source-fields')?.textContent).toContain('Textractor');
+    });
+
     it('shows only the active AI provider fields and updates setup guide dynamically', async () => {
         await render();
         await clickButton('AI and translation');

@@ -122,7 +122,7 @@ summary:focus-visible {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
 }
 
 .sidebar-dictionary-action:hover:not(:disabled) {

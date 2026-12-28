@@ -73,6 +73,7 @@ export interface SceneLaunchProfile {
   launchOverlay: boolean;
   agentScriptPath: string;
   launchDelaySeconds: number;
+  gameExecutablePath?: string;
 }
 
 export interface GameSettings {

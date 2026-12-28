@@ -138,7 +138,7 @@
 :is(.ocr-selector-dialog, .ocr-selector-workspace) .ocr-selector-toolbar > button:last-child { position: static; }
 :is(.ocr-selector-dialog, .ocr-selector-workspace) .ocr-selector-toolbar button { min-height: 28px; }
 
-.ocr-desk:has(> .ocr-selector-workspace) > :is(.desk-sidebar, .desk-workspace) { display: none; }
+.ocr-desk:has(> .ocr-selector-workspace) > .desk-workspace { display: none; }
 .ocr-selector-workspace .ocr-selector-menu-dismiss { position: absolute; }
 .ocr-selector-workspace {
     position: relative;

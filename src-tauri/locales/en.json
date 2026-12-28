@@ -61,5 +61,17 @@
     "devClearPreview": "Clear Update Preview",
     "devReloadUi": "Reload UI",
     "devToggleDevtools": "Toggle Developer Tools"
+  },
+  "games": {
+    "removeTitle": "Remove saved game?",
+    "removeDescription": "This deletes the capture scene for “{name}” and its automatic switching rule. You can’t undo this. The game itself stays installed.",
+    "remove": "Remove game",
+    "cancel": "Cancel",
+    "waylandTitle": "Choose a window in OBS",
+    "waylandSetup": "In OBS, open Properties for the new Screen Capture (PipeWire) source. Click Open Selector and choose the game window.",
+    "deviceAdded": "Capture card added",
+    "devicePaired": "GSM also connected the audio. Select this game in Reader when you play. Capture cards don’t switch games automatically.",
+    "deviceMissingAudio": "GSM couldn’t find the audio. In OBS, choose an audio device in the source properties or add an Audio Input Capture source. Select this game in Reader each time you play.",
+    "chooseExecutable": "In Reader, open Game options and choose the game executable first."
   }
 }

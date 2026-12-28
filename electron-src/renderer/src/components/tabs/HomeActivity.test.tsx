@@ -228,7 +228,8 @@ describe("HomeActivity", () => {
         </I18nProvider>,
       );
     });
-    expect(container.textContent).toContain("Click to view recent activity");
+    expect(container.querySelector(".home-activity-latest")).toBeNull();
+    expect(container.querySelector(".home-activity-trigger")?.textContent).toContain("History");
 
     await act(async () => {
       listeners.get("activity.changed")?.({}, {

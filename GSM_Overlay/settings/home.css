@@ -124,7 +124,7 @@
 }
 
 .home-preset-kicker {
-  color: var(--gsm-accent);
+  color: var(--gsm-accent-text);
   font-size: 10px;
   font-weight: 600;
 }

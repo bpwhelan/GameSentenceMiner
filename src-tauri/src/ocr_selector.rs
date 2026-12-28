@@ -452,6 +452,18 @@ mod win {
             return;
         }
         let _dpi = DpiScope::new();
+        // Read the selector and the composed desktop independently of the
+        // snapshot's BitBlt path. A display filter can dim the latter.
+        let read_pixel = |window: Option<HWND>, x, y| unsafe {
+            let dc = GetDC(window);
+            if dc.0.is_null() {
+                return None;
+            }
+            let color = GetPixel(dc, x, y);
+            ReleaseDC(window, dc);
+            let [r, g, b, _] = color.0.to_le_bytes();
+            (color.0 != u32::MAX).then_some(image::Rgba([r, g, b, 255]))
+        };
         for color in [[200u8, 100, 50, 255], [40, 180, 220, 255]] {
             let source = RgbaImage::from_pixel(200, 120, image::Rgba(color));
             let bitmap = DesktopBitmap::from_rgba(&source).unwrap();
@@ -478,20 +490,32 @@ mod win {
                     255,
                 ]);
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-                loop {
+                let presented = loop {
                     let frame = gsm_capture::desktop_snapshot().unwrap();
                     let pixel = *frame.image.get_pixel((110-frame.left) as u32, (120-frame.top) as u32);
-                    if pixel == expected { break; }
-                    assert!(std::time::Instant::now() < deadline, "Desktop surface stayed {pixel:?}, expected {expected:?}");
+                    let client = read_pixel(Some(hwnd), 10, 20);
+                    let desktop = read_pixel(None, 110, 120);
+                    // The two fixtures reverse red/blue dominance so a stale
+                    // desktop cannot pass even if both capture APIs agree.
+                    if client == Some(expected)
+                        && desktop == Some(pixel)
+                        && pixel[0].cmp(&pixel[2]) == expected[0].cmp(&expected[2])
+                    {
+                        break pixel;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "Selector {client:?}, expected {expected:?}, desktop {desktop:?}, snapshot {pixel:?}"
+                    );
                     std::thread::sleep(std::time::Duration::from_millis(16));
-                }
+                };
                 let resources = unsafe { GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) };
                 for _ in 0..6 {
                     let snapshot = gsm_capture::desktop_snapshot().unwrap();
                     let pixel = snapshot
                         .image
                         .get_pixel((110 - snapshot.left) as u32, (120 - snapshot.top) as u32);
-                    assert_eq!(*pixel, expected);
+                    assert_eq!(*pixel, presented);
                     assert_eq!(gsm_capture::statistics()[0], sessions);
                 }
                 assert_eq!(

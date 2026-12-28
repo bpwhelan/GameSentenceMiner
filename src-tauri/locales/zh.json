@@ -61,5 +61,17 @@
     "devClearPreview": "清除更新预览",
     "devReloadUi": "重新加载界面",
     "devToggleDevtools": "切换开发者工具"
+  },
+  "games": {
+    "removeTitle": "移除已保存的游戏？",
+    "removeDescription": "将删除“{name}”的捕获场景及其自动切换规则。此操作无法撤销。游戏本身会保留。",
+    "remove": "移除游戏",
+    "cancel": "取消",
+    "waylandTitle": "在 OBS 中选择窗口",
+    "waylandSetup": "在 OBS 中打开新建的“屏幕捕获 (PipeWire)”来源的属性，点击“打开选择器”，然后选择游戏窗口。",
+    "deviceAdded": "已添加采集卡",
+    "devicePaired": "GSM 也已连接音频。采集卡不会自动切换游戏，游玩时请在阅读器中选择该游戏。",
+    "deviceMissingAudio": "GSM 未找到音频。请在 OBS 的来源属性中选择音频设备，或添加“音频输入采集”来源。每次游玩时，请在阅读器中选择该游戏。",
+    "chooseExecutable": "请在“阅读”中打开“游戏选项”，先选择游戏可执行文件。"
   }
 }

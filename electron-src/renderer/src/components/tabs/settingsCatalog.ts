@@ -37,6 +37,7 @@ export const SETTINGS_CATALOG_I18N_KEYS: Record<string, string> = {
   "desktop-backups": "desktopBackups",
   "desktop-data-folder": "desktopDataFolder",
   "gsm-key-settings": "keySettings",
+  "gsm-external-sources": "externalSources",
   "gsm-general": "general",
   "gsm-paths": "paths",
   "gsm-discord": "discord",
@@ -168,28 +169,14 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   },
   {
     id: "desktop-tabs-and-stats",
-    label: "Desktop tabs and stats",
+    label: "Stats preferences",
     owner: "electron",
     keywords: [
-      "tabs",
-      "visible tabs",
-      "hide tabs",
-      "show tabs",
-      "launcher tab",
-      "stats tab",
-      "console tab",
-      "windows speech",
-      "speech recognition tab",
-      "navigation",
-      "stats",
-      "stats target",
-      "overview",
-      "goals",
-      "anki stats",
-      "search stats",
-      "default stats page"
+      "statistics",
+      "stats preferences",
+      "default view"
     ],
-    shortDescription: "Show or hide desktop tabs and choose the default stats page.",
+    shortDescription: "Choose where Stats opens and the page it starts on.",
     openAction: OPEN_CURRENT_TAB
   },
   {
@@ -275,10 +262,6 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     keywords: [
       "key settings",
       "required settings",
-      "ports",
-      "port",
-      "single port",
-      "texthooker port",
       "anki connect",
       "obs password",
       "obs host",
@@ -286,7 +269,7 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
       "play latest clip hotkey",
       "required"
     ],
-    shortDescription: "Main setup, connection ports, and the most important first-run settings.",
+    shortDescription: "Set languages, map Anki fields, and adjust audio timing and card actions.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "key_settings"
@@ -294,29 +277,52 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
     notes: "Saved per GSM profile."
   },
   {
+    id: "gsm-external-sources",
+    label: "External sources",
+    owner: "python",
+    keywords: [
+      "external source",
+      "external input",
+      "text sources",
+      "text capture",
+      "websocket",
+      "input websocket",
+      "websocket sources",
+      "clipboard",
+      "clipboard monitor",
+      "clipboard websocket",
+      "allow both simultaneously",
+      "ports",
+      "port",
+      "single port",
+      "texthooker port",
+      "unified port",
+      "LunaTranslator",
+      "Textractor"
+    ],
+    shortDescription: "Receive text from other apps through WebSocket or the clipboard.",
+    openAction: {
+      ...OPEN_GSM_SETTINGS,
+      rootTabKey: "general",
+      subtabKey: "general"
+    }
+  },
+  {
     id: "gsm-general",
     label: "General",
     owner: "python",
     keywords: [
       "general",
-      "websocket",
-      "input websocket",
-      "clipboard",
-      "clipboard monitor",
-      "clipboard websocket",
-      "allow both simultaneously",
       "merge sequential text",
       "text feed startup",
       "open config on startup",
-      "unified port",
       "display language",
       "native language",
       "open anki edit",
       "open anki browser",
-      "browser query",
-      "websocket sources"
+      "browser query"
     ],
-    shortDescription: "Input sources, startup behavior, languages, ports, and general automation.",
+    shortDescription: "Choose languages, text buffer size, and startup behavior.",
     openAction: {
       ...OPEN_GSM_SETTINGS,
       rootTabKey: "general",
@@ -1182,7 +1188,10 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
 function normalizeSearchText(value: string): string {
   return value
     .normalize("NFKC")
-    .toLocaleLowerCase()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -1252,10 +1261,10 @@ export function normalizeSettingsCatalogQuery(query: string): string {
   return normalizeSearchText(query);
 }
 
-export function filterSettingsCatalogEntries(
-  entries: SettingsCatalogEntry[],
+export function filterSettingsCatalogEntries<T extends SettingsCatalogEntry>(
+  entries: T[],
   query: string
-): SettingsCatalogEntry[] {
+): T[] {
   const normalizedQuery = normalizeSettingsCatalogQuery(query);
   const queryTokens = tokenizeSearchText(query);
 
@@ -1270,7 +1279,8 @@ export function filterSettingsCatalogEntries(
 
     if (exactMatches.length > 0) {
       return exactMatches.sort((left, right) =>
-        left.label.localeCompare(right.label)
+        scoreSettingsCatalogEntry(right, normalizedQuery, queryTokens) -
+        scoreSettingsCatalogEntry(left, normalizedQuery, queryTokens) || left.label.localeCompare(right.label)
       );
     }
   }
@@ -1308,7 +1318,9 @@ export async function performSettingsCatalogAction(
         subtabKey: action.subtabKey
       });
     case "open-overlay-settings":
-      return await invoke("settings.openOverlaySettings");
+      return action.overlayPage
+        ? await invoke("settings.openOverlaySettings", { page: action.overlayPage })
+        : await invoke("settings.openOverlaySettings");
     case "open-text-processing":
       return await invoke("settings.openTextProcessing");
     default: {

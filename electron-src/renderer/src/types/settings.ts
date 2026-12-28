@@ -1,6 +1,18 @@
+export type StatsPreference = "stats-view" | "stats-target";
+export type DesktopPage = "excluded" | StatsPreference;
+export type SettingsSection = "settings" | "dictionary" | "mining" | "external-sources";
+export type SettingsView = "dictionary" | "obs" | "general" | "notifications" | "gpu" | "python" | "updates" | "backups" | "storage" | "resources";
+
+export type SettingsViewRequest = {
+  view: SettingsView | SettingsSection;
+  focusId?: string;
+  destination?: MiningDestination;
+};
+
 export interface MiningDestination {
   root: string;
   subtab: string;
+  query?: string;
 }
 
 export type SettingsCatalogOwner = "electron" | "python" | "overlay";
@@ -16,6 +28,7 @@ export interface SettingsCatalogAction {
   label: string;
   rootTabKey?: string;
   subtabKey?: string;
+  overlayPage?: string;
 }
 
 export interface SettingsCatalogEntry {

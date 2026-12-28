@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useModalDialog } from '../useModalDialog';
 import { useTranslation } from '../../i18n';
 import type { ObsScene } from '../../types/models';
 import {
@@ -477,16 +478,11 @@ export function ConfirmDangerDialog({
     onConfirm: () => void;
     onCancel: () => void;
 }) {
-    useEffect(() => {
-        const onKey = (e: globalThis.KeyboardEvent) => {
-            if (e.key === 'Escape') onCancel();
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [onCancel]);
-
+    const ref = useModalDialog();
     return (
-        <div
+        <dialog
+            ref={ref}
+            onCancel={onCancel}
             className="mining-modal-backdrop"
             role="alertdialog"
             aria-modal="true"
@@ -523,6 +519,6 @@ export function ConfirmDangerDialog({
                     </button>
                 </div>
             </div>
-        </div>
+        </dialog>
     );
 }

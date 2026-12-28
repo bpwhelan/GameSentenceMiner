@@ -2737,6 +2737,7 @@ dependencies = [
  "block2",
  "dirs",
  "fancy-regex 0.17.0",
+ "foldhash",
  "gsm-downloads",
  "gsm-ocr-frame",
  "gsm-ort",
@@ -2752,6 +2753,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "smallvec",
  "tempfile",
  "unicode-normalization",
  "uuid",
@@ -2788,6 +2790,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytemuck",
+ "bytes",
  "cc",
  "gsm-ocr-frame",
  "gsm-process",
