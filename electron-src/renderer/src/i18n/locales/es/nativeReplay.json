@@ -69,6 +69,10 @@
   "stop": "Detener captura",
   "save": "Guardar repetición",
   "saved": "Repetición guardada en {path}",
+  "openVideo": "Abrir vídeo",
+  "showInExplorer": "Mostrar en el Explorador",
+  "showInFinder": "Mostrar en Finder",
+  "showInFolder": "Mostrar en la carpeta",
   "fpsMode": "Modo de fotogramas",
   "animatedFpsFloor": "Las capturas animadas requieren grabar a {min} FPS o más."
 }

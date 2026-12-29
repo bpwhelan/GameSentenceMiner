@@ -213,6 +213,18 @@ with a native Linux build under Ubuntu on WSL. A physical macOS run is outstandi
 The native one-shot picker is currently Windows-specific; the saved-area
 configuration editor remains Python as allowed in the rewrite scope.
 
+### Dialogue that grows across scans
+
+Automatic OCR compares the full recognized page with the last page it sent.
+When a game adds dialogue to an existing text box or scrolls the first rows
+away, GSM sends just the new passage if it can identify the boundary. The
+overlay keeps the complete page for word lookups. A manual scan can still send
+the whole selection again.
+
+Leave **Text Appears Instantly** off for text that appears a character at a
+time. **Remove Repeated Lines** works within one result. **Keep line breaks**
+and **Remove Newlines** control formatting after the cross-scan comparison.
+
 ### Reading presets
 
 In **OCR → Advanced → Recognition Pipeline → Reading preset**, every preset
@@ -280,6 +292,9 @@ Ordinary Rust tests skip benchmarks that require local models/live capture.
 After building, `node scripts/test-native-services.mjs ocr-flow` verifies the
 desktop coordinator end to end on Windows with installed OneOCR assets. It
 captures a Japanese test window, runs both manual and automatic OCR using saved
-scene areas, and checks delivery to an isolated backend connection. The desktop
-runs with Node removed from PATH; the user's text history and settings are not
-modified. The ordinary `ocr` service smoke only checks service availability.
+scene areas, and checks delivery to an isolated backend connection. It appends
+two lines and then a single character. Automatic results must contain only the
+new text while lookup coordinates and a manual rescan cover the whole page.
+The desktop runs with Node removed from PATH and leaves the user's text history
+and settings untouched. The ordinary `ocr` service smoke only checks service
+availability.

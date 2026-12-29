@@ -54,10 +54,11 @@
   "dictionary": "Diccionario",
   "lookingUp": "Buscando…",
   "transfer": {
-    "reading": "Preparando tus diccionarios de {name}… {count} registros leídos. Tus datos originales se conservan.",
-    "exporting": "Exportando tus diccionarios de {name}… {count} registros exportados.",
-    "importing": "Restaurando tus diccionarios de {name}… {count} registros restaurados.",
-    "failed": "No se pudieron restaurar tus diccionarios de {name}. Tus datos originales se conservan. Reinicia GSM para reintentar."
+    "reading": "Paso 1 de 3 · Preparando tus diccionarios de {name}… {count} registros leídos. Tus datos originales se conservan.",
+    "exporting": "Paso 2 de 3 · Exportando tus diccionarios de {name}… {count} registros exportados.",
+    "importing": "Paso 3 de 3 · Restaurando tus diccionarios de {name}… {count} registros restaurados.",
+    "copying": "Copiando tus diccionarios de {name}… {count} archivos copiados.",
+    "failed": "No se pudieron restaurar tus diccionarios de {name}. Tus datos originales se conservan. Consulta los registros para ver los detalles y reinicia GSM para volver a intentarlo."
   },
   "noDefinition": "No se encontró ninguna definición. Selecciona una palabra o abre tu diccionario para buscar.",
   "openDictionary": "Abrir diccionario y minar",

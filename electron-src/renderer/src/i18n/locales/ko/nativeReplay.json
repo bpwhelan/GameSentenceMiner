@@ -69,6 +69,10 @@
   "stop": "캡처 중지",
   "save": "리플레이 저장",
   "saved": "리플레이를 {path}에 저장했습니다",
+  "openVideo": "영상 열기",
+  "showInExplorer": "탐색기에서 표시",
+  "showInFinder": "Finder에서 표시",
+  "showInFolder": "폴더에서 표시",
   "fpsMode": "프레임 속도 모드",
   "animatedFpsFloor": "애니메이션 스크린샷을 사용하려면 {min} FPS 이상으로 캡처해야 합니다."
 }

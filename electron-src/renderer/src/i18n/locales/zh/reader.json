@@ -54,10 +54,11 @@
   "dictionary": "词典",
   "lookingUp": "正在查词…",
   "transfer": {
-    "reading": "正在准备你的 {name} 词典… 已读取 {count} 条记录。你的原始数据会被保留。",
-    "exporting": "正在导出你的 {name} 词典… 已导出 {count} 条记录。",
-    "importing": "正在恢复你的 {name} 词典… 已恢复 {count} 条记录。",
-    "failed": "无法恢复你的 {name} 词典。你的原始数据会被保留。请重启 GSM 后重试。"
+    "reading": "第 1 步（共 3 步）· 正在准备你的 {name} 词典… 已读取 {count} 条记录。你的原始数据会被保留。",
+    "exporting": "第 2 步（共 3 步）· 正在导出你的 {name} 词典… 已导出 {count} 条记录。",
+    "importing": "第 3 步（共 3 步）· 正在恢复你的 {name} 词典… 已恢复 {count} 条记录。",
+    "copying": "正在复制你的 {name} 词典… 已复制 {count} 个文件。",
+    "failed": "无法恢复你的 {name} 词典。你的原始数据会被保留。请查看日志了解详情，然后重启 GSM 以重试。"
   },
   "noDefinition": "未找到释义。请选择一个词或打开词典进行搜索。",
   "openDictionary": "打开词典并制卡",

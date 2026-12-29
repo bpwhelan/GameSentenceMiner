@@ -2,6 +2,19 @@
 
 The desktop entry point is in `src-tauri/`. Edit backend features in the Rust workspace under `native/` and the React UI in `electron-src/renderer/`. Web templates, models and mining field translations live under `resources/`. Run `npm run test:desktop` and `npm run test:ts` for the respective suites.
 
+## Validation & UI Testing
+
+- **Default to headless validation only.** For ordinary edits, verify with targeted headless checks matching the files you changed:
+  - Renderer, shared TS, web, i18n, and build/packaging contracts: `npm run test:ts` (prefer targeted Vitest file paths during iteration), `npm run i18n:check`, `npm run changelog:validate`, `npm run sync:theme -- --check`, `node --test ...` (overlay/script unit suites), and `npm run build`.
+  - Rust / Tauri host: `npm run check:desktop`, `npm run test:desktop` (or targeted `cargo test` filters), and `npm run build:tauri`.
+- **Do NOT run interactive desktop UI smoke tests locally as routine validation.** Scripts that launch real `gsm-desktop` windows (`npm run test:native`, `scripts/check-native-desktop.mjs`, `scripts/test-native-desktop.mjs`, `scripts/test-native-services.mjs`, `scripts/test-native-package.mjs`, `scripts/test-ocr-hotkeys.mjs`) or headed browsers (`preview_*`, non-headless Chromium/Edge) open visible windows, flash overlays across monitors, steal foreground focus, and inject real `SendInput` keys — disrupting the user while working or gaming.
+- **Interactive UI scenarios are gated locally** (`home`, `windows`, `mining-settings`, `overlay`, `yomitan`, `owotan`, `hachidori`, `memory`, `ocr-flow`, `ocr-preview`, `ocr-hotkeys`, `native-replay`, `remote-capture`, plus macOS transfer runs). They require `--allow-interactive` or `GSM_ALLOW_INTERACTIVE_TESTS=1` outside CI / Xvfb.
+  - **Never pass `--allow-interactive` or set `GSM_ALLOW_INTERACTIVE_TESTS=1` on your own** unless the user explicitly asked for live desktop UI smoke testing in the current request or approved after you ask.
+  - **Never run the full `npm run test:native` sweep locally** or loop/repeat native smoke scenarios locally to chase flakes.
+  - Even for non-interactive native smoke scenarios (e.g., `services`, `database`, `settings`, `workspace`, `transfer*` on Windows, or `--headless-only`), do not run them for changes already covered by unit/contract tests; run at most the single directly affected scenario once after unit tests pass, only when headless tests genuinely cannot verify the native integration.
+- **Keep `cargo test` non-disruptive.** New Rust unit tests must not steal foreground focus, inject OS input, or flash opaque windows on screen (use hidden or zero-alpha layered/click-through fixtures, or mark genuinely focus-stealing tests `#[ignore]`).
+- **Prefer CI or restart handoff for full UI checks.** Use the on-demand GitHub Actions workflow `.github/workflows/desktop_smoke.yml` for broad/pre-release GUI smoke verification, or hand off with `npm run agent:restart -- --handoff` so the user can test when convenient.
+
 ## Agent Restart Workflow
 
 - After completing and checking changes the user wants to try, use `npm run agent:restart -- --handoff --reason "Brief description of the changes"` to request a clean restart with a desktop warning, then hand off without waiting for GSM to relaunch. The user can choose **Restart Now** or **Cancel Restart**; otherwise GSM restarts when the countdown ends.

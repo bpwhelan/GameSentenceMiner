@@ -57,6 +57,40 @@ pub(super) struct Native {
     runtime: AsyncMutex<Runtime>,
     // Published snapshots never wait behind source pickers, encoding or shutdown.
     view: Mutex<Value>,
+    // Recently manually saved replay paths authorized for shell open/reveal.
+    saved_replays: Mutex<Vec<PathBuf>>,
+}
+
+const MAX_SAVED_REPLAYS: usize = 32;
+
+fn record_saved_replay(saved: &mut Vec<PathBuf>, path: PathBuf) {
+    saved.retain(|existing| existing != &path);
+    saved.push(path);
+    if saved.len() > MAX_SAVED_REPLAYS {
+        let excess = saved.len() - MAX_SAVED_REPLAYS;
+        saved.drain(..excess);
+    }
+}
+
+fn resolve_saved_replay(saved: &[PathBuf], requested: &str) -> Result<PathBuf, String> {
+    let requested = requested.trim();
+    if requested.is_empty() {
+        return Err("Missing saved replay path".into());
+    }
+    let requested_path = Path::new(requested);
+    let matched = saved
+        .iter()
+        .rev()
+        .find(|candidate| {
+            candidate.as_path() == requested_path
+                || super::process::same_path(candidate, requested_path)
+        })
+        .cloned()
+        .ok_or_else(|| "That file is not a recently saved replay".to_owned())?;
+    if !matched.is_file() {
+        return Err("The saved replay file could not be found".into());
+    }
+    Ok(matched)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -623,6 +657,9 @@ impl Obs {
         if op == "save" {
             return self.native_save().await;
         }
+        if op == "openReplay" || op == "revealReplay" {
+            return self.open_saved_replay(arg, op == "revealReplay").await;
+        }
         if op == "stop" {
             self.stop_native_buffer(app, Stop::Manual).await?;
             return Ok(self.native_view());
@@ -1167,6 +1204,12 @@ impl Obs {
         let reply = worker.request("save", params)?;
         drop(rt);
         let saved = Worker::receive("save", reply).await?;
+        if !private_mining {
+            if let Some(saved_path) = saved["path"].as_str().filter(|p| !p.trim().is_empty()) {
+                let mut recent = self.0.native.saved_replays.lock().unwrap();
+                record_saved_replay(&mut recent, PathBuf::from(saved_path));
+            }
+        }
         let mut result = json!({"savedReplayPath": saved["path"]});
         if let Some(end_ms) = saved["end_ms"]
             .as_f64()
@@ -1175,6 +1218,27 @@ impl Obs {
             result["replayEndEpoch"] = json!(end_ms / 1000.0);
         }
         Ok(result)
+    }
+
+    async fn open_saved_replay(&self, arg: &Value, reveal: bool) -> Result<Value, String> {
+        let requested = arg
+            .as_str()
+            .or_else(|| arg["path"].as_str())
+            .unwrap_or_default();
+        let path = {
+            let saved = self.0.native.saved_replays.lock().unwrap();
+            resolve_saved_replay(&saved, requested)?
+        };
+        tokio::task::spawn_blocking(move || {
+            if reveal {
+                crate::native::shell_reveal(&path)
+            } else {
+                crate::native::shell_open_path(&path)
+            }
+        })
+        .await
+        .map_err(super::err)??;
+        Ok(Value::Null)
     }
 
     // OCR workers run on dedicated blocking threads. Pin the requested game when
@@ -1309,6 +1373,7 @@ impl Obs {
         self.publish_native(app, &rt, &self.paths()?);
         *rt = Runtime::default();
         *self.0.native.view.lock().unwrap() = Value::Null;
+        self.0.native.saved_replays.lock().unwrap().clear();
         result
     }
 
@@ -1569,5 +1634,32 @@ mod tests {
         assert!(allows_crop_suggestion(&json!({"crop": crop, "crop_auto": true})));
         assert!(!allows_crop_suggestion(&json!({"crop": crop, "crop_auto": false})));
         assert!(!allows_crop_suggestion(&json!({"crop": crop})));
+    }
+
+    #[test]
+    fn saved_replay_lookup_only_allows_existing_recorded_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let replay = dir.path().join("Replay-1.mp4");
+        let other = dir.path().join("unrelated.exe");
+        std::fs::write(&replay, b"video").unwrap();
+        std::fs::write(&other, b"nope").unwrap();
+
+        let mut saved = Vec::new();
+        record_saved_replay(&mut saved, replay.clone());
+        assert_eq!(
+            resolve_saved_replay(&saved, replay.to_str().unwrap()).unwrap(),
+            replay
+        );
+        assert!(resolve_saved_replay(&saved, other.to_str().unwrap()).is_err());
+        assert!(resolve_saved_replay(&saved, "  ").is_err());
+
+        std::fs::remove_file(&replay).unwrap();
+        assert!(resolve_saved_replay(&saved, replay.to_str().unwrap()).is_err());
+
+        for index in 0..(MAX_SAVED_REPLAYS + 4) {
+            record_saved_replay(&mut saved, dir.path().join(format!("Replay-{index}.mp4")));
+        }
+        assert_eq!(saved.len(), MAX_SAVED_REPLAYS);
+        assert!(!saved.contains(&replay));
     }
 }

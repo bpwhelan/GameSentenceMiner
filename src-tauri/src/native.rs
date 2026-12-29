@@ -42,16 +42,69 @@ pub(crate) fn shell_open_external(raw_url: &str) -> Result<(), String> {
     open::that(url.as_str()).map_err(err)
 }
 
+#[cfg(windows)]
+fn windows_shell_path(path: &Path) -> std::path::PathBuf {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let normalized = std::path::PathBuf::from(resolved.to_string_lossy().replace('/', "\\"));
+    crate::dictionary_host::strip_windows_verbatim_prefix(&normalized)
+}
+
+#[cfg(windows)]
+fn reveal_with_shell_api(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+
+    struct ComGuard;
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            unsafe { CoUninitialize() };
+        }
+    }
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if hr.is_err() {
+            return Err(format!("COM initialization failed: {hr:?}"));
+        }
+        let _com = ComGuard;
+        let pidl = ILCreateFromPathW(PCWSTR(wide.as_ptr()));
+        if pidl.is_null() {
+            return Err("Could not resolve file for Explorer".into());
+        }
+        let result = SHOpenFolderAndSelectItems(pidl, None, 0);
+        ILFree(Some(pidl as *const _));
+        result.map_err(err)
+    }
+}
+
 pub(crate) fn shell_open_path(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        return open::that(windows_shell_path(path)).map_err(err);
+    }
+    #[cfg(not(windows))]
     open::that(path).map_err(err)
 }
 
 pub(crate) fn shell_reveal(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
+        let clean = windows_shell_path(path);
+        if reveal_with_shell_api(&clean).is_ok() {
+            return Ok(());
+        }
         use std::os::windows::process::CommandExt;
         std::process::Command::new("explorer.exe")
-            .arg(format!("/select,{}", path.display()))
+            .raw_arg(format!("/select,\"{}\"", clean.display()))
             .creation_flags(0x08000000)
             .spawn()
             .map_err(err)?;

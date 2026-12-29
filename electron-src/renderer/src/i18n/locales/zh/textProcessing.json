@@ -19,7 +19,7 @@
     "removeRepeatedChars": "删除重复字符",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
     "removeRepeatedLines": "删除重复行",
-    "removeRepeatedLinesDesc": "ABCDABCDABCD → ABCD",
+    "removeRepeatedLinesDesc": "同一文本块内去重 · ABCDABCD → ABCD",
     "removeControlChars": "删除控制字符",
     "removeControlCharsDesc": "移除 ASCII 控制字符（换行符和制表符除外）",
     "languageFilter": "目标语言过滤器",

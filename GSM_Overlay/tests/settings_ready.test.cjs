@@ -6,7 +6,10 @@ const vm = require('node:vm');
 
 test('settings announces readiness only after controls and listeners initialize', () => {
     const calls = [];
-    const context = { GSMSettingsHome: { render() {} }, ipcRenderer: { send: (...args) => calls.push(args) } };
+    const context = {
+        window: {}, document: { querySelectorAll: () => [] },
+        GSMSettingsHome: { render() {} }, ipcRenderer: { send: (...args) => calls.push(args) },
+    };
     for (const name of ['initializeSettingBindings', 'syncDisableInteractionSubOptionsUi',
         'updateControllerActivationFieldState', 'updateTokenizerBackendFieldState',
         'initializeSettingsTabs', 'renderOverlayPresetCards', 'applyPlatformSpecifics', 'initializeSettingsInputs']) {

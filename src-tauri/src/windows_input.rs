@@ -1323,6 +1323,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "steals desktop foreground focus; run with -- --ignored when changing windows_input::focus"]
     fn focus_restores_minimized_window_and_preserves_topmost_style() {
         use windows::core::w;
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;

@@ -12,6 +12,12 @@ capture functions. Standalone Python launches retain the existing implementation
   state, periodic deadlines, mouse gating, background capture and result delivery.
   New requests and configuration changes invalidate in-flight results. Stopping
   the overlay or losing its data connection invalidates pending work.
+- Opening the overlay or reconnecting to a game does not trigger OCR. The
+  default mode follows captured dialogue, including a pending line for the
+  same game received while the overlay was starting. If the Reader stays empty
+  as dialogue advances, use **Check text capture** to set up a text hook or
+  automatic OCR. Manual scans, **Scan on Overlay Activation** and **Periodic
+  Scanning** have their own triggers.
 - `native/gsm-overlay` runs OneOCR, MeikiOCR, ScreenAI, VOCR and Lens directly.
   VOCR + Lens detects regions locally before sending those crops to Lens. VOCR's
   existing bundled models run through ONNX Runtime without Python. Model choices

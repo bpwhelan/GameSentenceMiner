@@ -87,7 +87,7 @@ data, so this pass changes lifetime ownership without relocating dictionaries.
 | `npm run test:desktop` | Native desktop unit tests, serially |
 | `npm run build:tauri` | Build renderer and native executables, stage a stable launch copy |
 | `npm start` | Build and launch the stable app for normal use/restart handoff |
-| `npm run test:native` | Full native smoke suite against the staged executable |
+| `npm run test:native` | Native smoke suite against the staged executable (use `--headless-only` locally; interactive GUI scenarios require `--allow-interactive` or `GSM_ALLOW_INTERACTIVE_TESTS=1`) |
 
 `tauri.dev.conf.json` owns the development URL and additional watched engine
 source folders. Its pre-development hook syncs shared UI assets and builds native

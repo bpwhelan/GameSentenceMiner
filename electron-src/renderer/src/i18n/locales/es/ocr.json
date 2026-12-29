@@ -325,7 +325,7 @@
     "sendToClipboardAreaSelect": "Copia las capturas OCR de selección manual de área al portapapeles.",
     "sendToWebsocket": "Salida heredada obsoleta. Ahora OCR envía los resultados a GSM por IPC, y esta salida directa por WebSocket de OCR se eliminará en un parche futuro. Los consumidores externos deben usar ws://localhost:7275. El antiguo puerto WebSocket de OCR se configura en Ajustes de GSM > Avanzado.",
     "keepNewline": "Si está activado, OCR intentará conservar los saltos de línea en el texto de salida para mejorar la legibilidad. No está garantizado.",
-    "keepNewlineAuto": "Conserva saltos de línea en resultados normales de OCR automático.",
+    "keepNewlineAuto": "Conserva los saltos de línea del OCR automático. GSM comprueba si se repite texto entre capturas tanto si activas esta opción como si la desactivas.",
     "keepNewlineMenu": "Conserva saltos de línea en resultados de OCR de menú.",
     "keepNewlineAreaSelect": "Conserva saltos de línea en capturas OCR de selección manual de área.",
     "textAppearsInstantly": "Ejecuta inmediatamente el OCR principal en cuanto el OCR de estabilidad detecta texto nuevo o un cuadro de texto nuevo. Úsalo solo en juegos donde el diálogo completo aparece al instante. Déjalo desactivado para texto tipo máquina de escribir, animado o de aparición gradual, o la salida del OCR puede volverse muy desordenada.",

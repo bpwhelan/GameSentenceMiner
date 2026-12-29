@@ -325,7 +325,7 @@
     "sendToClipboardAreaSelect": "将手动区域选择 OCR 捕获结果复制到剪贴板。",
     "sendToWebsocket": "已弃用的旧版输出方式。OCR 现在通过 IPC 将结果发送给 GSM，此直接 OCR WebSocket 输出将在未来版本中移除。外部程序应使用 ws://localhost:7275。旧版 OCR WebSocket 端口可在“GSM 设置 > 高级”中配置。",
     "keepNewline": "启用后，OCR 会尝试保留输出文本中的换行以提高可读性。不保证成功。",
-    "keepNewlineAuto": "为普通自动 OCR 结果保留换行。",
+    "keepNewlineAuto": "保留自动 OCR 结果中的换行。无论是否开启此选项，GSM 都会对比前后两次扫描的文本以去除重复内容。",
     "keepNewlineMenu": "为菜单 OCR 结果保留换行。",
     "keepNewlineAreaSelect": "为手动区域选择 OCR 捕获结果保留换行。",
     "textAppearsInstantly": "当稳定性 OCR 首次检测到新文本或新文本框时，立即运行主 OCR。仅适用于完整对话瞬间出现的游戏。对于打字机式逐字显示、带动画或渐显文本，请保持关闭，否则 OCR 输出会变得非常杂乱。",

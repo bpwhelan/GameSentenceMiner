@@ -73,13 +73,18 @@ export function NativeReplaySetting({ active, children }: {
   </>;
 }
 
+const SAVED_NOTICE_MS = 10_000;
+
 export function NativeReplayStatus({ active, game }: { active: boolean; game: ObsScene | null }) {
   const t = useTranslation();
+  const platform = platformFromEnv();
   const [state, setState] = useState<ReplayState>();
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
   const [saved, setSaved] = useState("");
+  const [savedPaused, setSavedPaused] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const revision = useRef(0);
   useEffect(() => {
@@ -101,10 +106,20 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
     return () => { ++revision.current; stop(); };
   }, [active]);
 
+  useEffect(() => {
+    setSavedPaused(false);
+  }, [saved]);
+
+  useEffect(() => {
+    if (!saved || savedPaused || opening) return;
+    const timer = window.setTimeout(() => setSaved(""), SAVED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [saved, savedPaused, opening]);
+
   async function run(op: "start" | "stop" | "save") {
     setBusy(true);
     setError("");
-    setSaved("");
+    if (op === "save") setSaved("");
     try {
       if (op === "save") {
         const result = await invokeIpc<{savedReplayPath: string}>("obs.native.save");
@@ -119,10 +134,30 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
     finally { setBusy(false); }
   }
 
+  async function openSaved(op: "openReplay" | "revealReplay") {
+    if (!saved) return;
+    setOpening(true);
+    setError("");
+    try {
+      await invokeIpc(`obs.native.${op}`, { path: saved });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setOpening(false);
+    }
+  }
+
   const running = state?.running === true;
   const requesting = state?.requestingShare === true;
   const retry = !running && !requesting && state?.needsShare === true;
   const toggleLabel = t(running ? "nativeReplay.stop" : "nativeReplay.start");
+  const revealLabel = t(
+    platform === "win32"
+      ? "nativeReplay.showInExplorer"
+      : platform === "darwin"
+        ? "nativeReplay.showInFinder"
+        : "nativeReplay.showInFolder",
+  );
   const message = error || pollError || state?.error;
   return <section className="home-replay-status" aria-label={t("nativeReplay.title")}>
     <div className={`home-status-pill home-status-pill--${message ? "warning" : running ? "ok" : "neutral"}`}>
@@ -151,7 +186,37 @@ export function NativeReplayStatus({ active, game }: { active: boolean; game: Ob
         </button>
       </div>
     </div>
-    {saved && <p role="status">{t("nativeReplay.saved", {path: saved})}</p>}
+    {saved && <div
+      className="home-replay-saved"
+      onMouseEnter={() => setSavedPaused(true)}
+      onMouseLeave={() => setSavedPaused(false)}
+      onFocus={() => setSavedPaused(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setSavedPaused(false);
+        }
+      }}
+    >
+      <div className="home-replay-saved__header">
+        <p role="status">{t("nativeReplay.saved", { path: saved })}</p>
+        <button type="button" className="home-icon-btn home-replay-saved__close"
+          aria-label={t("reader.dismiss")} onClick={() => setSaved("")}>
+          <WorkspaceIcon name="close" />
+        </button>
+      </div>
+      <div className="home-replay-saved__actions">
+        <button type="button" className="home-text-btn" disabled={opening}
+          onClick={() => void openSaved("openReplay")}>
+          <WorkspaceIcon name="play" />
+          <span>{t("nativeReplay.openVideo")}</span>
+        </button>
+        <button type="button" className="home-text-btn" disabled={opening}
+          onClick={() => void openSaved("revealReplay")}>
+          <WorkspaceIcon name="storage" />
+          <span>{revealLabel}</span>
+        </button>
+      </div>
+    </div>}
     {message && <p role="alert">{message}</p>}
     {active && game && previewOpen && <NativeCapturePreview game={game.id} name={game.name}
       running={running} onClose={() => setPreviewOpen(false)} />}

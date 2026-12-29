@@ -325,7 +325,7 @@
     "sendToClipboardAreaSelect": "수동 영역 선택 OCR 캡처 결과를 클립보드에 복사합니다.",
     "sendToWebsocket": "지원 중단 예정인 레거시 출력입니다. 이제 OCR은 IPC를 통해 GSM으로 결과를 전송하며, 이 직접 OCR WebSocket 출력은 향후 패치에서 제거될 예정입니다. 외부 출력 수신기는 ws://localhost:7275를 사용하세요. 기존 OCR WebSocket 포트는 GSM 설정 > 고급에서 설정할 수 있습니다.",
     "keepNewline": "활성화하면 OCR이 출력 텍스트의 줄바꿈을 유지해 가독성을 높이려고 합니다. 보장되지는 않습니다.",
-    "keepNewlineAuto": "일반 자동 OCR 결과에서 줄바꿈을 유지합니다.",
+    "keepNewlineAuto": "자동 OCR 결과에 줄바꿈을 유지합니다. 이 설정과 관계없이 GSM은 이전 스캔 결과와 비교해 중복된 텍스트를 걸러냅니다.",
     "keepNewlineMenu": "메뉴 OCR 결과에서 줄바꿈을 유지합니다.",
     "keepNewlineAreaSelect": "수동 영역 선택 OCR 캡처 결과에서 줄바꿈을 유지합니다.",
     "textAppearsInstantly": "안정성 OCR이 새 텍스트나 새 텍스트 상자를 처음 감지하는 즉시 메인 OCR을 실행합니다. 전체 대사가 즉시 표시되는 게임에서만 사용하세요. 타자기식, 애니메이션, 또는 점진적으로 나타나는 텍스트에서는 꺼 두세요. 그렇지 않으면 OCR 결과가 매우 지저분해질 수 있습니다.",

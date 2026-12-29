@@ -228,3 +228,112 @@ it("previews on demand and resizes the saved crop from each corner on a scaled p
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  ["win32", "Show in Explorer"],
+  ["darwin", "Show in Finder"],
+  ["linux", "Show in folder"],
+])("offers open-video and reveal actions after manually saving a replay on %s", async (platform, revealLabel) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("gsmEnv", { platform });
+  const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
+  const savedPath = "C:\\Videos\\Replay-2026.mp4";
+  let running = true;
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === "obs.native.state") return { running, seconds: 20 };
+    if (channel === "obs.native.save") return { savedReplayPath: savedPath };
+    if (channel === "obs.native.stop") { running = false; return { running, seconds: 0 }; }
+    if (channel === "obs.native.openReplay" || channel === "obs.native.revealReplay") return null;
+    throw Error(channel);
+  });
+  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find(b => (b.ariaLabel || b.textContent?.trim()) === label);
+  try {
+    await act(async () => root.render(<I18nProvider><NativeReplayStatus active game={{ id: "game", name: "EVE" }} /></I18nProvider>));
+    expect(button("Open video")).toBeUndefined();
+    expect(button(revealLabel)).toBeUndefined();
+
+    await act(async () => button("Save replay")!.click());
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(savedPath);
+
+    const openBtn = button("Open video")!;
+    const revealBtn = button(revealLabel)!;
+    expect(openBtn).toBeDefined();
+    expect(revealBtn).toBeDefined();
+    expect(openBtn.hasAttribute("data-tip")).toBe(false);
+    expect(revealBtn.hasAttribute("data-tip")).toBe(false);
+
+    await act(async () => openBtn.click());
+    expect(invoke).toHaveBeenLastCalledWith("obs.native.openReplay", { path: savedPath });
+
+    await act(async () => revealBtn.click());
+    expect(invoke).toHaveBeenLastCalledWith("obs.native.revealReplay", { path: savedPath });
+
+    // Stopping capture keeps the recently saved replay actions accessible.
+    await act(async () => button("Stop capture")!.click());
+    expect(button("Open video")).toBeDefined();
+    expect(button(revealLabel)).toBeDefined();
+
+    invoke.mockRejectedValueOnce(new Error("The saved replay file could not be found"));
+    await act(async () => button("Open video")!.click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("could not be found");
+
+    await act(async () => button("Dismiss")!.click());
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(button("Open video")).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    if (original) Object.defineProperty(window, "ipcRenderer", original);
+    else Reflect.deleteProperty(window, "ipcRenderer");
+    vi.unstubAllGlobals();
+  }
+});
+
+it("auto-dismisses the saved replay notice after a delay unless hovered", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const original = Object.getOwnPropertyDescriptor(window, "ipcRenderer");
+  const invoke = vi.fn(async (channel: string) => {
+    if (channel === "obs.native.state") return { running: true, seconds: 20 };
+    if (channel === "obs.native.save") return { savedReplayPath: "C:\\Videos\\Replay.mp4" };
+    throw Error(channel);
+  });
+  Object.defineProperty(window, "ipcRenderer", { configurable: true, value: { invoke } });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find(b => (b.ariaLabel || b.textContent?.trim()) === label);
+  try {
+    await act(async () => root.render(<I18nProvider><NativeReplayStatus active game={{ id: "game", name: "EVE" }} /></I18nProvider>));
+    await act(async () => button("Save replay")!.click());
+    const toast = host.querySelector<HTMLElement>(".home-replay-saved")!;
+    expect(toast).not.toBeNull();
+
+    // Hovering pauses auto-dismiss.
+    await act(async () => {
+      toast.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(host.querySelector(".home-replay-saved")).not.toBeNull();
+
+    // Leaving resumes auto-dismiss and removes the notice.
+    await act(async () => {
+      toast.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(host.querySelector(".home-replay-saved")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    if (original) Object.defineProperty(window, "ipcRenderer", original);
+    else Reflect.deleteProperty(window, "ipcRenderer");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

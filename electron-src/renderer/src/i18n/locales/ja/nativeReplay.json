@@ -69,6 +69,10 @@
   "stop": "キャプチャ停止",
   "save": "リプレイを保存",
   "saved": "リプレイを {path} に保存しました",
+  "openVideo": "動画を開く",
+  "showInExplorer": "エクスプローラーで表示",
+  "showInFinder": "Finder で表示",
+  "showInFolder": "フォルダで表示",
   "fpsMode": "フレームレートモード",
   "animatedFpsFloor": "アニメーションスクリーンショットには {min} FPS 以上での録画が必要です。"
 }

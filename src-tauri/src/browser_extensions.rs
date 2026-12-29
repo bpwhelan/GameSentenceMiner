@@ -39,7 +39,8 @@ pub(crate) async fn devtools_command(window: &WebviewWindow, method: &'static st
         .map_err(|e| e.to_string())?
 }
 
-pub async fn load(window: &WebviewWindow, directory: String) -> Result<Value, String> {
+pub async fn load(window: &WebviewWindow, directory: &std::path::Path) -> Result<Value, String> {
+    let directory = HSTRING::from(directory.as_os_str());
     let (tx, rx) = tokio::sync::oneshot::channel();
     window.with_webview(move |view| unsafe {
         let sender = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
@@ -59,7 +60,7 @@ pub async fn load(window: &WebviewWindow, directory: String) -> Result<Value, St
                 if let Some(tx)=completed.lock().unwrap().take(){let _=tx.send(result);}
                 Ok(())
             }));
-            profile.AddBrowserExtension(&HSTRING::from(directory), &callback)
+            profile.AddBrowserExtension(&directory, &callback)
         })();
         if let Err(error)=result {if let Some(tx)=sender.lock().unwrap().take(){let _=tx.send(Err(error.to_string()));}}
     }).map_err(|e|e.to_string())?;

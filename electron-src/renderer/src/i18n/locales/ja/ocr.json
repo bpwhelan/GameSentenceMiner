@@ -325,7 +325,7 @@
     "sendToClipboardAreaSelect": "手動エリア選択OCRのキャプチャ結果をクリップボードへコピーします。",
     "sendToWebsocket": "非推奨のレガシー出力です。OCR結果はIPCでGSMへ送信されるようになっており、この直接OCR WebSocket出力は今後のパッチで削除予定です。外部出力の利用には ws://localhost:7275 を使用してください。旧OCR WebSocketポートはGSM設定 > 詳細で設定します。",
     "keepNewline": "有効にすると、OCRは読みやすさのために出力テキストの改行を保持しようとします。保証はされません。",
-    "keepNewlineAuto": "通常の自動OCR結果で改行を保持します。",
+    "keepNewlineAuto": "自動OCRの結果に改行を残します。この設定にかかわらず、GSMは前回の読み取り結果と比較して重複を取り除きます。",
     "keepNewlineMenu": "メニューOCR結果で改行を保持します。",
     "keepNewlineAreaSelect": "手動エリア選択OCRのキャプチャ結果で改行を保持します。",
     "textAppearsInstantly": "安定性OCRが新しいテキストまたはテキスト枠を最初に検出した時点で、すぐにメインOCRを実行します。全文が一度に即時表示されるゲームでのみ使用してください。タイプライター式、アニメーション、または徐々に表示されるテキストではオフにしてください。そうしないとOCR結果が非常に乱れることがあります。",

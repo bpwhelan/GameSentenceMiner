@@ -69,6 +69,10 @@
   "stop": "停止捕获",
   "save": "保存回放",
   "saved": "回放已保存至 {path}",
+  "openVideo": "打开视频",
+  "showInExplorer": "在资源管理器中显示",
+  "showInFinder": "在访达中显示",
+  "showInFolder": "在文件夹中显示",
   "fpsMode": "帧率模式",
   "animatedFpsFloor": "动态截图需要以 {min} FPS 或更高的帧率捕获。"
 }

@@ -964,9 +964,21 @@ mod tests {
         assert!(!layout.is_empty());
         unsafe {
             let hwnd = CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("STATIC"), w!("Monitor tracking fixture"),
-                WS_POPUP, 0, 0, 20, 20, None, None, None, None,
-            ).unwrap();
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+                w!("STATIC"),
+                w!("Monitor tracking fixture"),
+                WS_POPUP,
+                0,
+                0,
+                20,
+                20,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            SetLayeredWindowAttributes(hwnd, Default::default(), 0, LWA_ALPHA).unwrap();
             let mut sampler = Sampler::default();
             let mut sample = || sampler.sample(hwnd.0 as usize as u64, std::process::id(), "", layout, &CoverageExclusions::default());
             for &[left, top, width, height] in layout {
@@ -1395,7 +1407,7 @@ mod tests {
         let [dx, dy, _, _] = layout[0];
         unsafe {
             let hwnd = CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
                 w!("STATIC"),
                 w!("MoveSize fixture"),
                 WS_POPUP,
@@ -1409,6 +1421,7 @@ mod tests {
                 None,
             )
             .unwrap();
+            SetLayeredWindowAttributes(hwnd, Default::default(), 0, LWA_ALPHA).unwrap();
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             let mut sampler = Sampler::default();
             let id = hwnd.0 as usize as u64;

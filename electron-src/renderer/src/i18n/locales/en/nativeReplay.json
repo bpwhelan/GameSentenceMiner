@@ -69,6 +69,10 @@
   "stop": "Stop capture",
   "save": "Save replay",
   "saved": "Saved replay to {path}",
+  "openVideo": "Open video",
+  "showInExplorer": "Show in Explorer",
+  "showInFinder": "Show in Finder",
+  "showInFolder": "Show in folder",
   "fpsMode": "Frame rate mode",
   "animatedFpsFloor": "Animated screenshots require capture at {min} FPS or higher."
 }

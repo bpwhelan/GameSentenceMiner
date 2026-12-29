@@ -2563,6 +2563,7 @@ dependencies = [
  "gtk",
  "ico",
  "image",
+ "junction",
  "libc",
  "libloading 0.8.9",
  "mime_guess",
@@ -2600,6 +2601,7 @@ dependencies = [
  "url",
  "uuid",
  "web_atoms 0.2.6",
+ "webkit2gtk",
  "webview2-com",
  "windows",
  "xcap",
@@ -2615,6 +2617,7 @@ dependencies = [
  "leveldb-core",
  "num-bigint",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "snap",
@@ -2756,6 +2759,7 @@ dependencies = [
  "smallvec",
  "tempfile",
  "unicode-normalization",
+ "unicode-segmentation",
  "uuid",
  "windows",
  "windows-sys 0.59.0",
@@ -3709,6 +3713,16 @@ dependencies = [
  "signature",
  "simple_asn1",
  "zeroize",
+]
+
+[[package]]
+name = "junction"
+version = "2.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cde48f36530cbd91b65f050101e6c056d6eb743cea2a8f0f19beef69c6742ff8"
+dependencies = [
+ "scopeguard",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -5,5 +5,8 @@ fn main() {
     }
     // UI files are served once from packaged resources by our gsm: protocols.
     // frontendDist contains only a placeholder, not another embedded UI copy.
-    tauri_build::build()
+    let windows = tauri_build::WindowsAttributes::new()
+        .app_manifest(include_str!("windows-app-manifest.xml"));
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
+        .expect("Build Tauri desktop resources");
 }

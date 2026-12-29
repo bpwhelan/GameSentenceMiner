@@ -1548,6 +1548,8 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
     }
     #[cfg(windows)]
     let mut expected_staged_id = None;
+    #[cfg(windows)]
+    let mut unregistered_id = None;
     if matches!(phase.as_str(), "overlay-move-import" | "overlay-move-reopen") {
         let old_stage = profile_path.join("native-dictionaries/extensions/yomitan");
         std::fs::create_dir_all(&old_stage).map_err(|error| error.to_string())?;
@@ -1566,7 +1568,21 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
         }
         #[cfg(windows)]
         {
-            expected_staged_id = Some(id);
+            if source["unregisteredCopy"] == true {
+                if phase == "overlay-move-import" {
+                    // An older build completed the copy but could not register
+                    // the unpacked extension at its oversized manifest path.
+                    let (db, settings) = crate::browser_dictionary::storage_paths(&profile_path, source_id);
+                    let native = crate::dictionary_host::browser_profile_dir(&profile_path);
+                    let (copied_db, copied_settings) = crate::browser_dictionary::storage_paths(&native, &id);
+                    gsm_dictionary_transfer::clone_chromium(
+                        &db, &settings, source_id, &copied_db, &copied_settings, &id, &|_, _| {},
+                    ).map_err(|e| e.to_string())?;
+                }
+                unregistered_id = Some(id);
+            } else {
+                expected_staged_id = Some(id);
+            }
         }
     }
     std::env::set_var("GSM_OVERLAY_DATA_PATH", &profile_path);
@@ -1581,6 +1597,17 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
             if let Some(expected) = expected_staged_id {
                 if ext.id != expected {
                     return Err(format!("Overlay move changed the extension ID from {expected} to {}", ext.id));
+                }
+            }
+            if let Some(previous) = unregistered_id {
+                let completed = profile_path.join("native-dictionaries")
+                    .join(format!("{}-legacy-transfer.json", ext.id));
+                let summary: Value = serde_json::from_slice(&std::fs::read(completed).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                let native = crate::dictionary_host::browser_profile_dir(&profile_path);
+                let (old_db, _) = crate::browser_dictionary::storage_paths(&native, &previous);
+                if summary["sourceId"] != previous || ext.id == previous || !old_db.join("CURRENT").is_file() {
+                    return Err("Failed to recover and preserve the unregistered Yomitan library".into());
                 }
             }
             let url = format!("chrome-extension://{}/index.html", ext.id);
@@ -1636,7 +1663,7 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
         }
     }
 
-    if !matches!(phase.as_str(), "reopen" | "verify-import") {
+    if !matches!(phase.as_str(), "reopen" | "verify-import" | "resume") {
         if kind == "hachidori" {
             let portable_dir = profile_path.join("portable-dictionaries");
             std::fs::create_dir_all(&portable_dir).map_err(|e| e.to_string())?;
@@ -1696,7 +1723,82 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
         desktop.assets.unmount("fixture-prepare");
     }
 
+    if phase == "interrupt" {
+        // Hide the second batch of this isolated export. The first transaction
+        // must survive a failed lookup and a restart, with no second fetch.
+        let manifest = crate::dictionary_host::read_manifest(&ext_path)?;
+        let id = crate::dictionary_host::extension_id_for_directory(&ext_path, &manifest, false);
+        let root = profile_path.join("portable-dictionaries/transfers");
+        let export = root.join("interrupted-fixture");
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        gsm_dictionary_transfer::export(
+            &profile_path.join(format!(
+                "IndexedDB/chrome-extension_{source_id}_0.indexeddb.leveldb"
+            )),
+            &profile_path
+                .join("Local Extension Settings")
+                .join(source_id),
+            None,
+            &export,
+            &|_, _| {},
+        )
+        .map_err(|e| format!("{e:#}"))?;
+        gsm_settings::write_atomic(
+            &root.join(format!("{id}.json")),
+            &json!({"directory":export}),
+        )?;
+        let first = export.join("batch-000000.json");
+        let second = export.join("batch-000001.json");
+        let hidden = export.join("unavailable");
+        std::fs::rename(&second, &hidden).map_err(|e| e.to_string())?;
+        let failure = dm
+            .load_portable_extension(app, &ext_path)
+            .await
+            .err()
+            .ok_or("A missing batch did not stop the transfer")?;
+        let progress = dm.list_transfers();
+        if progress.len() != 1 || progress[0]["phase"] != "failed" || progress[0]["records"] != 1 {
+            return Err(format!(
+                "Lost the last committed record count: {progress:?}, {failure}"
+            ));
+        }
+        std::fs::rename(&hidden, &second).map_err(|e| e.to_string())?;
+        std::fs::rename(&first, &hidden).map_err(|e| e.to_string())?;
+        let retry = dm
+            .load_portable_extension(app, &ext_path)
+            .await
+            .err()
+            .ok_or("Automatic lookup restarted a failed transfer")?;
+        let logged = crate::desktop_log::recent_terminal_logs()
+            .iter()
+            .any(|entry| {
+                entry["level"] == "ERROR"
+                    && entry["source"] == "rust:dictionary"
+                    && entry["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(&retry))
+            });
+        if !logged || !retry.contains(&failure) {
+            return Err(format!(
+                "Queued lookup lost the logged transfer error: {retry}"
+            ));
+        }
+        return Ok(json!({"phase":phase,"records":1}));
+    }
+
     let ext = dm.load_portable_extension(app, &ext_path).await?;
+    if phase == "resume"
+        && !crate::desktop_log::recent_terminal_logs()
+            .iter()
+            .any(|entry| {
+                entry["source"] == "rust:dictionary"
+                    && entry["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("Resuming"))
+            })
+    {
+        return Err("Restart did not reuse the saved dictionary export".into());
+    }
     let target_url = format!("{}/__gsm_migration__.html", ext.base);
     let parsed = desktop.assets.url(&target_url)?;
     let label = "gsm-transfer-portable-smoke";
@@ -1742,15 +1844,47 @@ async fn run_legacy_transfer_smoke(app: &AppHandle, fixture_dir: &Path) -> Resul
             .map_err(|e| format!("Missing transfer summary: {e}"))?,
     )
     .map_err(|e| e.to_string())?;
-    let expected_records = if kind == "hachidori" { 7 } else { 3 };
+    let quota_records = std::env::var("GSM_SMOKE_QUOTA_RECORDS")
+        .ok()
+        .and_then(|count| count.parse::<u64>().ok())
+        .unwrap_or(0);
+    let expected_records = if kind == "hachidori" {
+        7
+    } else {
+        3 + quota_records
+    };
     if summary["records"].as_u64() != Some(expected_records) {
         return Err(format!("Unexpected transfer record count: {summary}"));
     }
 
     verify_transferred_indexeddb(app, &page, kind, &phase, true).await?;
+    if quota_records > 0 {
+        // Read through a regular reader webview, including on a fresh launch.
+        let media = evaluate_raw(
+            app,
+            &page,
+            r#"(async()=>{
+                const read = req => new Promise((resolve, reject) => {
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                const db = await read(indexedDB.open('gsm-quota-fixture'));
+                try {
+                    const store = db.transaction('items').objectStore('items');
+                    const [count, last] = await Promise.all([read(store.count()), read(store.openCursor(null, 'prev'))]);
+                    const bytes = new Uint8Array(last.value);
+                    return [count, last.key, bytes.byteLength, bytes[0]];
+                } finally { db.close(); }
+            })()"#,
+        )
+        .await?;
+        if media != json!([quota_records, quota_records - 1, 1_048_576, 91]) {
+            return Err(format!("Large dictionary transfer incomplete: {media}"));
+        }
+    }
     let _ = page.destroy();
     desktop.unregister_window(label);
-    Ok(json!({ "mode": "portable", "kind": kind, "phase": phase }))
+    Ok(json!({ "mode": "portable", "kind": kind, "phase": phase, "id": ext.id }))
 }
 
 async fn verify_transferred_indexeddb(
@@ -1984,6 +2118,13 @@ async fn run_ocr_flow_smoke(app: &AppHandle, bus_info: &Value) -> Result<Value, 
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }
+        async fn next_result(rx: &mut tokio::sync::mpsc::Receiver<Value>) -> Result<Value, String> {
+            tokio::time::timeout(Duration::from_secs(45), rx.recv())
+                .await
+                .map_err(|_| "Native OCR produced no result within 45 seconds")?
+                .ok_or_else(|| "OCR smoke backend closed".into())
+        }
+
         // Both manual and automatic scanning must traverse the same native path.
         let mut results = Vec::new();
         for mode in [OcrRunMode::Manual, OcrRunMode::Auto] {
@@ -1991,10 +2132,7 @@ async fn run_ocr_flow_smoke(app: &AppHandle, bus_info: &Value) -> Result<Value, 
             if mode == OcrRunMode::Manual {
                 ocr_coordinator::try_send(app, "ocr.manual-ocr", &[]);
             }
-            let payload = tokio::time::timeout(Duration::from_secs(45), result_rx.recv())
-                .await
-                .map_err(|_| "Native OCR produced no result within 45 seconds")?
-                .ok_or("OCR smoke backend closed")?;
+            let payload = next_result(&mut result_rx).await?;
             let text = payload["text"].as_str().unwrap_or("");
             if !text.contains("日本語") || payload["ocr_scene"] != scene {
                 return Err(format!(
@@ -2011,6 +2149,41 @@ async fn run_ocr_flow_smoke(app: &AppHandle, bus_info: &Value) -> Result<Value, 
                 return Err(format!("Native OCR did not preserve the first capture time: {payload}"));
             }
             results.push(json!({"mode":mode.as_str(),"text":text}));
+            if mode == OcrRunMode::Auto {
+                // Keep every earlier row on screen, as a visual novel does.
+                // Exercise capture, recognition and the actual backend payload.
+                for (line, expected, rows) in [
+                    ("今日も勉強します", "勉強", 2),
+                    ("明日は学校に行きます", "学校", 3),
+                ] {
+                    window.eval(format!(
+                        "document.body.append(document.createElement('br'), {});", json!(line)
+                    )).map_err(|e| e.to_string())?;
+                    let next = next_result(&mut result_rx).await?;
+                    let text = next["text"].as_str().unwrap_or("");
+                    let boxes = next["dict_from_ocr"]["lines"].as_array()
+                        .ok_or("Missing OCR lookup boxes")?;
+                    if boxes.len() != rows || !boxes[0]["text"].as_str().unwrap_or("").contains("日本語") {
+                        return Err(format!("Lost lookup coordinates for earlier dialogue: {boxes:?}"));
+                    }
+                    if !text.contains(expected) || boxes[rows - 1]["text"] != text {
+                        return Err(format!("Unexpected continuation after adding {line}: {next}"));
+                    }
+                    results.push(json!({"mode":mode.as_str(),"text":text}));
+                }
+                // A small addition to the same row used to score as a duplicate.
+                window.eval("document.body.append('ね');").map_err(|e| e.to_string())?;
+                let tail = next_result(&mut result_rx).await?;
+                if tail["text"] != "ね" {
+                    return Err(format!("Expected just the appended character: {tail}"));
+                }
+                ocr_coordinator::try_send(app, "ocr.manual-ocr", &[]);
+                let manual = next_result(&mut result_rx).await?;
+                let text = manual["text"].as_str().unwrap_or("");
+                if !text.contains("日本語") || !text.contains("勉強") || !text.contains("学校") {
+                    return Err(format!("The manual rescan lost part of the page: {manual}"));
+                }
+            }
             ocr_coordinator::stop_ocr_sync(app, "smoke", None);
         }
         Ok(json!({"ocr":results,"runtime":"native"}))

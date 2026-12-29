@@ -316,6 +316,7 @@ export const ReadingPane = memo(function ReadingPane({
   active,
   focus,
   gameName,
+  emptyHint,
   onToggleFocus,
   onOpenBrowser,
   onEmptyAction,
@@ -323,6 +324,7 @@ export const ReadingPane = memo(function ReadingPane({
   active: boolean;
   focus: boolean;
   gameName?: string;
+  emptyHint?: string;
   onToggleFocus: () => void;
   onOpenBrowser: () => void;
   onEmptyAction?: () => void;
@@ -1756,13 +1758,13 @@ export const ReadingPane = memo(function ReadingPane({
               )}
             </h3>
             <p>
-              {t(
-                !hasLinkedGame
-                  ? 'reader.selectGameHint'
-                  : query
-                    ? 'reader.noMatchesHint'
-                    : reader.paused ? 'reader.emptyPaused' : 'reader.emptyHint',
-              )}
+              {!hasLinkedGame
+                ? t('reader.selectGameHint')
+                : query
+                  ? t('reader.noMatchesHint')
+                  : reader.paused
+                    ? t('reader.emptyPaused')
+                    : emptyHint ?? t('reader.emptyHint')}
             </p>
             {hasLinkedGame && query.trim() ? (
               <button type="button" className="reading-empty-action"

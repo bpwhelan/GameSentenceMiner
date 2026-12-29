@@ -19,7 +19,7 @@
     "removeRepeatedChars": "Eliminar caracteres repetidos",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
     "removeRepeatedLines": "Eliminar líneas repetidas",
-    "removeRepeatedLinesDesc": "ABCDABCDABCD → ABCD",
+    "removeRepeatedLinesDesc": "En un mismo bloque · ABCDABCD → ABCD",
     "removeControlChars": "Eliminar caracteres de control",
     "removeControlCharsDesc": "Elimina caracteres de control ASCII (excepto saltos de línea y tabulaciones)",
     "languageFilter": "Filtro de idioma objetivo",

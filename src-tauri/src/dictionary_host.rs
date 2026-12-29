@@ -17,6 +17,10 @@ use tokio::sync::Mutex as AsyncMutex;
 #[cfg(test)]
 use zip::ZipArchive;
 
+#[cfg(target_os = "linux")]
+mod linux_import;
+#[cfg(windows)]
+mod windows_paths;
 
 const DICTIONARY_PRELOAD_TEMPLATE: &str = include_str!("../preloads/dictionary_preload.js");
 const LEGACY_IMPORT_MODULE_JS: &str = include_str!("../preloads/legacy_import.mjs");
@@ -72,6 +76,9 @@ pub struct TransferProgress {
     pub name: String,
     pub phase: String,
     pub records: u64,
+    // Keep the underlying error for queued lookups, out of the renderer IPC.
+    #[serde(skip)]
+    failure: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,8 +155,27 @@ struct DictionaryWindow<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TransferMode {
     Portable,
+    #[cfg(windows)]
     WindowsNative,
     BrowserFilesystem,
+}
+
+// Only the webview needs the list of batches. A large export can have over
+// 100,000 of them, so skip those fields when loading the extension settings.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferManifest {
+    filesystem_version: Option<u64>,
+    #[serde(default)]
+    storage: Map<String, Value>,
+}
+
+impl TransferManifest {
+    fn read(directory: &Path) -> Result<Self, String> {
+        let path = directory.join("manifest.json");
+        let bytes = fs::read(&path).map_err(|e| format!("Reading {}: {e}", path.display()))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("Parsing {}: {e}", path.display()))
+    }
 }
 
 pub struct DictionaryManager {
@@ -337,17 +363,28 @@ fn windows_extension_path_bytes(path: &Path) -> Vec<u8> {
     bytes
 }
 
+fn keyed_extension_id(manifest: &Value) -> Option<String> {
+    let key = manifest.get("key")?.as_str().filter(|key| !key.is_empty())?;
+    STANDARD.decode(key).ok().map(|bytes| extension_id_from_bytes(&bytes))
+}
+
 pub fn extension_id_for_directory(directory: &Path, manifest: &Value, windows_hash: bool) -> String {
-    if let Some(key) = manifest.get("key").and_then(Value::as_str).filter(|k| !k.is_empty()) {
-        if let Ok(decoded) = STANDARD.decode(key) {
-            return extension_id_from_bytes(&decoded);
-        }
+    if let Some(id) = keyed_extension_id(manifest) {
+        return id;
     }
     if windows_hash {
         #[cfg(windows)]
         {
             return extension_id_from_bytes(&windows_extension_path_bytes(directory));
         }
+    } else if manifest["name"]
+        .as_str()
+        .is_some_and(|name| extension_kind(name) == "yomitan")
+    {
+        // Keyless Yomitan always uses the same portable WebKit origin. Keep
+        // its settings, completion marker and resume pointer tied to that
+        // origin even when the extension folder has been renamed.
+        return "gsm-yomitan".into();
     }
     let name = directory
         .file_name()
@@ -2194,6 +2231,8 @@ pub fn apply_profile_data_directory<'a>(
 ) -> Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>, String> {
     let dir = profile.join("tauri-webview");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let dir = windows_paths::data_directory(&dir)?;
     #[cfg(not(target_os = "macos"))]
     {
         builder = builder.data_directory(dir);
@@ -2222,8 +2261,20 @@ fn legacy_import_script(base_url: &str, browser_filesystem: bool) -> String {
         "async function importLegacyDictionary(",
     );
     let base_json = json!(base_url).to_string();
+    // The first evaluation can race navigation. Retrying its acknowledgement
+    // must never launch a second importer against the same IndexedDB.
     format!(
-        "(() => {{\n{body}\nglobalThis.__GSM_TRANSFER__ = {{ status: 'running', records: 0 }};\nvoid importLegacyDictionary({base_json}, {browser_filesystem}).then(result => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'complete', result }}; }}, error => {{ globalThis.__GSM_TRANSFER__ = {{ status: 'failed', error: String(error) }}; }});\n}})()"
+        r#"
+        if (location.protocol === 'about:' || document.readyState === 'loading') return false;
+        if (globalThis.__GSM_TRANSFER__) return true;
+        {body}
+        const state = globalThis.__GSM_TRANSFER__ = {{status: 'running', records: 0}};
+        void importLegacyDictionary({base_json}, {browser_filesystem}).then(
+            result => Object.assign(state, {{status: 'complete', result}}),
+            error => Object.assign(state, {{status: 'failed', error: String(error)}})
+        );
+        return true;
+    "#
     )
 }
 
@@ -2273,14 +2324,83 @@ impl DictionaryManager {
     }
 
     pub fn set_transfer(&self, app: &AppHandle, id: &str, name: &str, phase: &str, records: u64) {
-        self.transfers.lock().unwrap().insert(
-            id.to_string(),
+        let mut transfers = self.transfers.lock().unwrap();
+        let previous = transfers.get(id);
+        if previous.is_some_and(|t| t.phase == phase && t.records == records) {
+            return;
+        }
+        let milestone = previous.and_then(|t| {
+            if t.phase != phase && t.failure.is_none() {
+                Some(format!(
+                    "{name} transfer finished {} at {} records. Starting {phase}.",
+                    t.phase, t.records
+                ))
+            } else if t.phase == phase && t.records / 5_000_000 != records / 5_000_000 {
+                Some(format!("{name} transfer {phase}: {records} records."))
+            } else {
+                None
+            }
+        });
+        transfers.insert(
+            id.into(),
             TransferProgress {
-                name: name.to_string(),
-                phase: phase.to_string(),
+                name: name.into(),
+                phase: phase.into(),
                 records,
+                failure: None,
             },
         );
+        drop(transfers);
+        if let Some(message) = milestone {
+            crate::desktop_log::info(app, "dictionary", message);
+        }
+        crate::desktop_state::emit_to_desktop_windows(
+            app,
+            "reader.dictionaryTransfersChanged",
+            &[],
+        );
+    }
+
+    // Extension loads are serialized. A queued attach/lookup must observe the
+    // original failure instead of immediately starting another full export.
+    // Restarting creates a new manager. Explicit browser imports can retry.
+    fn check_automatic_transfer(&self, id: &str) -> Result<(), String> {
+        let transfers = self.transfers.lock().unwrap();
+        transfers
+            .get(id)
+            .and_then(|t| t.failure.clone())
+            .map_or(Ok(()), Err)
+    }
+
+    fn record_transfer_failure(&self, id: &str, name: &str, error: &str) -> String {
+        let mut transfers = self.transfers.lock().unwrap();
+        let (phase, records) = transfers
+            .get(id)
+            .map_or(("initialization", 0), |t| (t.phase.as_str(), t.records));
+        let unit = match (phase, records) {
+            ("copying", 1) => "file",
+            ("copying", _) => "files",
+            (_, 1) => "record",
+            _ => "records",
+        };
+        let message = format!(
+            "{name} dictionary transfer failed during {phase} after {records} {unit}: {error}"
+        );
+        transfers.insert(
+            id.into(),
+            TransferProgress {
+                name: name.into(),
+                phase: "failed".into(),
+                records,
+                failure: Some(message.clone()),
+            },
+        );
+        message
+    }
+
+    fn fail_transfer(&self, app: &AppHandle, id: &str, name: &str, error: &str) {
+        let message = self.record_transfer_failure(id, name, error);
+        crate::desktop_log::error(app, "dictionary", message);
         crate::desktop_state::emit_to_desktop_windows(app, "reader.dictionaryTransfersChanged", &[]);
     }
 
@@ -2737,7 +2857,7 @@ impl DictionaryManager {
             }
             let mut active_dir = canonical_source.clone();
             let mut expected = extension_id_for_directory(&active_dir, &manifest, true);
-            let legacy = if imported.is_none() {
+            let mut legacy = if imported.is_none() {
                 discover_legacy(app, &overlay_data, &expected, &name, &active_dir).await?
             } else {
                 None
@@ -2768,7 +2888,7 @@ impl DictionaryManager {
                     (pending || has_windows_extension_storage(&overlay_data, &id, true))
                         .then_some((directory, pending))
                 });
-            let use_existing_storage = matches!(&retained_stage, Some((_, false)));
+            let mut use_existing_storage = matches!(&retained_stage, Some((_, false)));
             let mut staged = false;
             let mut copy_pinned = false;
             let mut initial_registrations: Option<Value> = None;
@@ -2813,7 +2933,36 @@ impl DictionaryManager {
                 staged = true;
             }
 
+            let profile = browser_profile_dir(&overlay_data);
+            let registrations = match initial_registrations {
+                Some(list) => list,
+                None => crate::browser_extensions::list(&controller).await?,
+            };
             expected = extension_id_for_directory(&active_dir, &manifest, true);
+            // A pre-key transfer may have cloned the library before WebView2
+            // failed to open its manifest. Only recover an unreachable stage
+            // that never registered. Keep working path-based identities intact.
+            if kind == "yomitan"
+                && manifest["key"].is_null()
+                && windows_paths::manifest_too_long(&active_dir)
+                && !windows_extension_registration_path(&profile, &expected).exists()
+                && !registrations.as_array().is_some_and(|items| {
+                    items.iter().any(|item| item["id"] == expected)
+                })
+            {
+                let (database, settings) = crate::browser_dictionary::storage_paths(&profile, &expected);
+                if database.join("CURRENT").is_file()
+                    || (legacy.is_none() && settings.join("CURRENT").is_file())
+                {
+                    legacy = Some(LegacySource { id: expected, database, settings, filesystem: None });
+                }
+                active_dir = state_root.join("extensions").join("yomitan");
+                manifest["key"] = json!(YOMITAN_PUBLIC_KEY);
+                expected = extension_id_for_directory(&active_dir, &manifest, true);
+                staged = true;
+                copy_pinned = false;
+                use_existing_storage = has_windows_extension_storage(&overlay_data, &expected, true);
+            }
             let marker = state_root.join(format!("{expected}-legacy-transfer.json"));
             let marker_format = fs::read_to_string(&marker)
                 .ok()
@@ -2825,24 +2974,23 @@ impl DictionaryManager {
                 && legacy.as_ref().is_some_and(|source| source.id != expected)
                 && marker_format < 4;
             let direct_clone = relocated && kind == "yomitan";
-            let profile = browser_profile_dir(&overlay_data);
+            if relocated {
+                self.check_automatic_transfer(&expected)?;
+            }
             let content_dir = if staged || copy_pinned {
                 canonical_source.clone()
             } else {
                 active_dir.clone()
             };
-            let normalized_path = normalized_windows_extension_path(&active_dir);
-            let registrations = match initial_registrations {
-                Some(list) => list,
-                None => crate::browser_extensions::list(&controller).await?,
-            };
+            let webview_dir = windows_paths::extension_directory(&active_dir, &manifest)?;
+            let normalized_path = normalized_windows_extension_path(&webview_dir);
             let manifest_for_rev = manifest.clone();
             let profile_for_rev = profile.clone();
             let expected_id_for_rev = expected.clone();
             let normalized_path_for_rev = normalized_path.clone();
             let name_for_rev = name.clone();
             let version_for_rev = version.clone();
-            let active_dir_for_rev = active_dir.clone();
+            let registered_dir_for_rev = webview_dir.clone();
             let registrations_for_rev = registrations.clone();
             let (revision, content_stamp, reused) = tokio::task::spawn_blocking(move || {
                 let fast_stamp = extension_metadata_stamp(&content_dir).ok().map(|s| {
@@ -2884,7 +3032,7 @@ impl DictionaryManager {
                     &registrations_for_rev,
                     &profile_for_rev,
                     &expected_registration,
-                    &active_dir_for_rev,
+                    &registered_dir_for_rev,
                     relocated,
                     direct_clone,
                 );
@@ -2892,7 +3040,7 @@ impl DictionaryManager {
             })
             .await
             .map_err(|e| e.to_string())??;
-            if let Some((currently_enabled, registered_name)) = reused {
+            if let Some((currently_enabled, registered_name)) = reused.filter(|_| active_dir.is_dir()) {
                 // Reusing an unchanged WebView2 registration avoids calling
                 // AddBrowserExtension on cold start, which reinstalls the live
                 // extension and races MV3 module service-worker startup.
@@ -2984,6 +3132,9 @@ impl DictionaryManager {
                 fs::write(active_dir.join("manifest.json"), active_manifest.to_string())
                     .map_err(|e| e.to_string())?;
             }
+            if webview_dir != active_dir {
+                copy_dir_recursive(&active_dir, &webview_dir)?;
+            }
             // A browser import disables its temporary transfer extension before
             // replacing the manifest. AddBrowserExtension can report an enabled
             // result while the profile still retains that disabled registration.
@@ -3001,17 +3152,14 @@ impl DictionaryManager {
                     .await
                     .map_err(|e| format!("browser_extensions::enable(pre-load): {e}"))?;
             }
-            let mut installed = crate::browser_extensions::load(
-                &controller,
-                active_dir.to_string_lossy().into_owned(),
-            )
-            .await
-            .map_err(|e| {
-                format!(
-                    "browser_extensions::load(initial, relocated={relocated}, dir={}): {e}",
-                    active_dir.display()
-                )
-            })?;
+            let mut installed = crate::browser_extensions::load(&controller, &webview_dir)
+                .await
+                .map_err(|e| {
+                    format!(
+                        "browser_extensions::load(initial, relocated={relocated}, dir={}): {e}",
+                        webview_dir.display()
+                    )
+                })?;
             let installed_id = installed["id"]
                 .as_str()
                 .ok_or("Browser extension did not return an ID")?
@@ -3036,29 +3184,30 @@ impl DictionaryManager {
                     manifest: manifest.clone(),
                     base: format!("chrome-extension://{installed_id}"),
                 };
-                self.migrate_windows_legacy(
+                self.run_legacy_transfer(
                     app,
                     &overlay_data,
                     &state_root,
                     &placeholder,
                     legacy.as_ref(),
+                    TransferMode::WindowsNative,
                 )
-                .await
-                .map_err(|e| format!("migrate_windows_legacy(relocated): {e}"))?;
+                .await?;
                 fs::write(active_dir.join("manifest.json"), manifest.to_string())
                     .map_err(|e| e.to_string())?;
+                if webview_dir != active_dir {
+                    fs::write(webview_dir.join("manifest.json"), manifest.to_string())
+                        .map_err(|e| e.to_string())?;
+                }
                 if installed["enabled"] == true {
                     crate::browser_extensions::enable(&controller, installed_id.clone(), false)
                         .await
                         .map_err(|e| format!("browser_extensions::enable(pre-post-relocate): {e}"))?;
                     needs_enable = true;
                 }
-                installed = crate::browser_extensions::load(
-                    &controller,
-                    active_dir.to_string_lossy().into_owned(),
-                )
-                .await
-                .map_err(|e| format!("browser_extensions::load(post-relocate): {e}"))?;
+                installed = crate::browser_extensions::load(&controller, &webview_dir)
+                    .await
+                    .map_err(|e| format!("browser_extensions::load(post-relocate): {e}"))?;
             }
 
             if needs_enable || installed["enabled"] != true {
@@ -3081,7 +3230,7 @@ impl DictionaryManager {
             self.select_windows_extension(app, &controller, &loaded).await?;
             let final_registration = WindowsExtensionRegistration {
                 id: loaded.id.clone(),
-                path: normalized_windows_extension_path(&loaded.path),
+                path: normalized_windows_extension_path(&webview_dir),
                 name: loaded.name.clone(),
                 version: loaded.version.clone(),
                 revision,
@@ -3137,6 +3286,7 @@ impl DictionaryManager {
         if let Some(existing) = self.portable_extensions.lock().unwrap().get(&id).cloned() {
             return Ok(existing);
         }
+        self.check_automatic_transfer(&id)?;
 
         let name = manifest["name"]
             .as_str()
@@ -3173,10 +3323,18 @@ impl DictionaryManager {
         let overlay_data = overlay_data_path(app);
         let state_root = overlay_data.join("portable-dictionaries");
         if let Err(error) = self
-            .migrate_portable_legacy(app, &overlay_data, &state_root, &extension)
+            .run_legacy_transfer(
+                app,
+                &overlay_data,
+                &state_root,
+                &extension,
+                None,
+                TransferMode::Portable,
+            )
             .await
         {
             self.portable_extensions.lock().unwrap().remove(&id);
+            assets.unmount(&id);
             return Err(error);
         }
 
@@ -3459,11 +3617,11 @@ impl DictionaryManager {
                     &browser_profile_dir(&overlay_data),
                     &id,
                 ));
-                let installed = crate::browser_extensions::load(
-                    &controller,
-                    active_dir.to_string_lossy().into_owned(),
-                )
-                .await?;
+                let webview_dir = windows_paths::extension_directory(&active_dir, &manifest)?;
+                if webview_dir != active_dir {
+                    copy_dir_recursive(&active_dir, &webview_dir)?;
+                }
+                let installed = crate::browser_extensions::load(&controller, &webview_dir).await?;
                 if installed["id"].as_str() != Some(id.as_str()) {
                     return Err("Browser import extension identity changed unexpectedly".into());
                 }
@@ -3492,11 +3650,6 @@ impl DictionaryManager {
                         TransferMode::BrowserFilesystem,
                     )
                     .await;
-                if result.is_ok() {
-                    self.clear_transfer(app, &id);
-                } else {
-                    self.set_transfer(app, &id, &placeholder.name, "failed", 0);
-                }
                 let disabled = crate::browser_extensions::enable(&controller, id.clone(), false).await;
                 assets.3.lock().unwrap().remove(&id);
                 result?;
@@ -3540,7 +3693,7 @@ impl DictionaryManager {
         let (dest_database, dest_settings) =
             crate::browser_dictionary::storage_paths(&browser_profile_dir(overlay_data), extension_id);
 
-        self.set_transfer(app, extension_id, extension_name, "importing", 0);
+        self.set_transfer(app, extension_id, extension_name, "copying", 0);
         let source_db = source.database.clone();
         let source_settings = source.settings.clone();
         let source_id = source.id.clone();
@@ -3557,10 +3710,10 @@ impl DictionaryManager {
                 &dest_database,
                 &dest_settings,
                 &dest_id,
-                &|phase, records| {
+                &|_, records| {
                     handle
                         .state::<DictionaryManager>()
-                        .set_transfer(&handle, &id_owned, &name_owned, phase, records);
+                        .set_transfer(&handle, &id_owned, &name_owned, "copying", records);
                 },
             )
             .map_err(|e| format!("Could not transfer saved {name_owned} dictionaries: {e:#}"))
@@ -3572,7 +3725,7 @@ impl DictionaryManager {
         let summary = match result {
             Ok(summary) => summary,
             Err(error) => {
-                self.set_transfer(app, extension_id, extension_name, "failed", 0);
+                self.fail_transfer(app, extension_id, extension_name, &error);
                 return Err(error);
             }
         };
@@ -3586,7 +3739,7 @@ impl DictionaryManager {
         });
         if let Err(error) = gsm_settings::write_atomic(&completed, &marker) {
             let error_msg = error.to_string();
-            self.set_transfer(app, extension_id, extension_name, "failed", 0);
+            self.fail_transfer(app, extension_id, extension_name, &error_msg);
             return Err(error_msg);
         }
 
@@ -3619,57 +3772,6 @@ impl DictionaryManager {
         Ok(())
     }
 
-    async fn migrate_windows_legacy(
-        &self,
-        app: &AppHandle,
-        overlay_data: &Path,
-        state_root: &Path,
-        extension: &LoadedExtension,
-        pre_discovered: Option<&LegacySource>,
-    ) -> Result<(), String> {
-        let result = self
-            .run_legacy_transfer(
-                app,
-                overlay_data,
-                state_root,
-                extension,
-                pre_discovered,
-                TransferMode::WindowsNative,
-            )
-            .await;
-        if result.is_ok() {
-            self.clear_transfer(app, &extension.id);
-        } else {
-            self.set_transfer(app, &extension.id, &extension.name, "failed", 0);
-        }
-        result
-    }
-
-    async fn migrate_portable_legacy(
-        &self,
-        app: &AppHandle,
-        overlay_data: &Path,
-        state_root: &Path,
-        extension: &LoadedExtension,
-    ) -> Result<(), String> {
-        let result = self
-            .run_legacy_transfer(
-                app,
-                overlay_data,
-                state_root,
-                extension,
-                None,
-                TransferMode::Portable,
-            )
-            .await;
-        if result.is_ok() {
-            self.clear_transfer(app, &extension.id);
-        } else {
-            self.set_transfer(app, &extension.id, &extension.name, "failed", 0);
-        }
-        result
-    }
-
     async fn run_legacy_transfer(
         &self,
         app: &AppHandle,
@@ -3679,7 +3781,33 @@ impl DictionaryManager {
         pre_discovered: Option<&LegacySource>,
         mode: TransferMode,
     ) -> Result<(), String> {
-        let is_windows_native = mode != TransferMode::Portable;
+        let result = self
+            .transfer_legacy_data(
+                app,
+                overlay_data,
+                state_root,
+                extension,
+                pre_discovered,
+                mode,
+            )
+            .await;
+        if let Err(error) = &result {
+            self.fail_transfer(app, &extension.id, &extension.name, error);
+        } else {
+            self.clear_transfer(app, &extension.id);
+        }
+        result
+    }
+
+    async fn transfer_legacy_data(
+        &self,
+        app: &AppHandle,
+        overlay_data: &Path,
+        state_root: &Path,
+        extension: &LoadedExtension,
+        pre_discovered: Option<&LegacySource>,
+        mode: TransferMode,
+    ) -> Result<(), String> {
         fs::create_dir_all(state_root).map_err(|e| e.to_string())?;
         let completed = state_root.join(format!("{}-legacy-transfer.json", extension.id));
         if let Ok(raw) = fs::read_to_string(&completed) {
@@ -3708,7 +3836,6 @@ impl DictionaryManager {
             }
         };
 
-        self.set_transfer(app, &extension.id, &extension.name, "reading", 0);
         if extension_kind(&extension.name) == "hachidori" && source.filesystem.is_none() {
             source.filesystem = Some(overlay_data.join("File System"));
         }
@@ -3739,26 +3866,29 @@ impl DictionaryManager {
                 transfers_dir.join(format!("{}-{}", extension.id, uuid::Uuid::new_v4()))
             });
 
-        let exported_manifest: Option<Value> = fs::read_to_string(destination.join("manifest.json"))
+        let exported = TransferManifest::read(&destination)
             .ok()
-            .and_then(|s| serde_json::from_str(&s).ok());
-        let needs_export = match &exported_manifest {
-            None => true,
-            Some(m) => {
-                source.filesystem.is_some()
-                    && m["filesystemVersion"].as_u64() != Some(1)
-            }
-        };
-        if needs_export {
+            .filter(|m| source.filesystem.is_none() || m.filesystem_version == Some(1));
+        let manifest = if let Some(manifest) = exported {
+            crate::desktop_log::info(
+                app,
+                "dictionary",
+                format!(
+                    "Resuming {} dictionary import from the saved export.",
+                    extension.name
+                ),
+            );
+            manifest
+        } else {
+            self.set_transfer(app, &extension.id, &extension.name, "reading", 0);
             if destination.exists() {
                 destination =
                     transfers_dir.join(format!("{}-{}", extension.id, uuid::Uuid::new_v4()));
             }
-            fs::write(
+            gsm_settings::write_atomic(
                 &pointer,
-                json!({ "directory": destination.to_string_lossy() }).to_string(),
-            )
-            .map_err(|e| e.to_string())?;
+                &json!({ "directory": destination.to_string_lossy() }),
+            )?;
             crate::desktop_log::info(
                 app,
                 "dictionary",
@@ -3775,12 +3905,89 @@ impl DictionaryManager {
                 &destination,
             )
             .await?;
-        }
+            TransferManifest::read(&destination)?
+        };
 
         self.set_transfer(app, &extension.id, &extension.name, "importing", 0);
+        let result = self
+            .import_snapshot(app, overlay_data, extension, &destination, &manifest, mode)
+            .await?;
+        if mode == TransferMode::Portable {
+            let mut current = self.read_portable_storage(state_root, &extension.id, "local")?;
+            current.extend(manifest.storage);
+            // The normal background writer can finish after this window
+            // closes. Persist settings before declaring the import done.
+            let key = format!("{}-local", extension.id);
+            let path = state_root.join(format!("{key}.json"));
+            gsm_settings::write_atomic(&path, &Value::Object(current))
+                .map_err(|e| format!("Saving imported dictionary settings: {e}"))?;
+            self.storage_memory.lock().unwrap().remove(&key);
+        }
+
+        let mut marker = result
+            .as_object()
+            .cloned()
+            .ok_or("Missing dictionary transfer result")?;
+        let count = result["records"]
+            .as_u64()
+            .ok_or("Missing dictionary transfer count")?;
+        marker.insert("format".into(), json!(4));
+        marker.insert("sourceId".into(), json!(source.id));
+        marker.insert("date".into(), json!(current_iso_timestamp()));
+        gsm_settings::write_atomic(&completed, &Value::Object(marker))?;
+        crate::desktop_log::info(
+            app,
+            "dictionary",
+            format!("Completed {} transfer ({count} records).", extension.name),
+        );
+
+        let canonical_dest = fs::canonicalize(&destination).map_err(|e| e.to_string())?;
+        let canonical_parent = fs::canonicalize(&transfers_dir).map_err(|e| e.to_string())?;
+        if canonical_dest.parent() != Some(canonical_parent.as_path()) {
+            return Err("Unexpected dictionary transfer directory".into());
+        }
+        let _ = fs::remove_dir_all(&canonical_dest);
+        let _ = fs::remove_file(&pointer);
+        Ok(())
+    }
+
+    fn import_status(
+        &self,
+        app: &AppHandle,
+        extension: &LoadedExtension,
+        mut state: Value,
+    ) -> Result<Option<Value>, String> {
+        if let Some(records) = state["records"].as_u64() {
+            self.set_transfer(app, &extension.id, &extension.name, "importing", records);
+        }
+        match state["status"].as_str() {
+            Some("running") => Ok(None),
+            Some("complete") => Ok(Some(state["result"].take())),
+            Some("failed") => Err(state["error"]
+                .as_str()
+                .unwrap_or("Dictionary import failed")
+                .to_string()),
+            _ => Err("Dictionary import page lost its transfer state".into()),
+        }
+    }
+
+    async fn import_snapshot(
+        &self,
+        app: &AppHandle,
+        overlay_data: &Path,
+        extension: &LoadedExtension,
+        destination: &Path,
+        manifest: &TransferManifest,
+        mode: TransferMode,
+    ) -> Result<Value, String> {
+        #[cfg(target_os = "linux")]
+        if mode == TransferMode::Portable {
+            return linux_import::restore(self, app, overlay_data, extension, destination).await;
+        }
+        let is_windows_native = mode != TransferMode::Portable;
         let mount_id = format!("transfer-{}", uuid::Uuid::new_v4());
         let assets = app.state::<crate::desktop_state::DesktopState>().assets.clone();
-        assets.mount(&mount_id, &destination)?;
+        assets.mount(&mount_id, destination)?;
         let base_url = format!("{}/{}", crate::assets::origin(), mount_id);
 
         let transfer_url = format!(
@@ -3819,91 +4026,50 @@ impl DictionaryManager {
                 // Wait briefly for the page document to finish initializing.
                 let import_script =
                     legacy_import_script(&base_url, mode == TransferMode::BrowserFilesystem);
-                for attempt in 0..80 {
-                    match evaluate_raw(app, &page, &import_script).await {
-                        Ok(_) => break,
-                        Err(e) if attempt < 79 => {
-                            let _ = e;
-                            tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::timeout(Duration::from_secs(30), async {
+                    loop {
+                        if page.url().is_ok_and(|url| url.scheme() != "about") {
+                            let start = evaluate_statement_raw(app, &page, &import_script);
+                            // A navigation can drop the reply to the first evaluation.
+                            // The script acknowledges an already running import too.
+                            if let Ok(result) =
+                                tokio::time::timeout(Duration::from_secs(3), start).await
+                            {
+                                if result? == true {
+                                    return Ok::<_, String>(());
+                                }
+                            }
                         }
-                        Err(e) => return Err(e),
+                        tokio::time::sleep(Duration::from_millis(100)).await;
                     }
-                }
+                })
+                .await
+                .map_err(|_| "Timed out initializing dictionary import page")??;
 
-                let mut final_state = Value::Null;
-                while app.get_webview_window(&label).is_some() {
-                    let state = evaluate_raw(app, &page, "globalThis.__GSM_TRANSFER__")
-                        .await
-                        .unwrap_or(Value::Null);
-                    match state["status"].as_str() {
-                        Some("running") => {
-                            let recs = state["records"].as_u64().unwrap_or(0);
-                            self.set_transfer(app, &extension.id, &extension.name, "importing", recs);
-                        }
-                        Some("failed") => {
-                            return Err(state["error"]
-                                .as_str()
-                                .unwrap_or("Dictionary import failed")
-                                .to_string());
-                        }
-                        Some("complete") => {
-                            final_state = state;
-                            break;
-                        }
-                        _ => {}
+                let result = loop {
+                    if app.get_webview_window(&label).is_none() {
+                        return Err(
+                            "Dictionary import window closed before the transfer finished".into(),
+                        );
+                    }
+                    let state =
+                        evaluate_statement_raw(app, &page, "return globalThis.__GSM_TRANSFER__;")
+                            .await
+                            .map_err(|e| format!("Checking dictionary import progress: {e}"))?;
+                    if let Some(result) = self.import_status(app, extension, state)? {
+                        break result;
                     }
                     tokio::time::sleep(Duration::from_millis(500)).await;
-                }
-
-                if final_state["status"].as_str() != Some("complete") {
-                    return Err(
-                        "Dictionary transfer was interrupted; it will resume next time.".into(),
-                    );
-                }
-
-                let manifest_raw = fs::read_to_string(destination.join("manifest.json"))
-                    .map_err(|e| e.to_string())?;
-                let manifest: Value =
-                    serde_json::from_str(&manifest_raw).map_err(|e| e.to_string())?;
-                let legacy_storage = manifest["storage"]
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default();
+                };
 
                 if is_windows_native {
                     let set_script = format!(
                         "chrome.storage.local.set({})",
-                        Value::Object(legacy_storage)
+                        serde_json::to_string(&manifest.storage).map_err(|e| e.to_string())?
                     );
                     let _ = evaluate_raw(app, &page, &set_script).await?;
-                } else {
-                    let mut current = self.read_portable_storage(state_root, &extension.id, "local")?;
-                    for (k, v) in legacy_storage {
-                        current.insert(k, v);
-                    }
-                    self.write_portable_storage(state_root, &extension.id, "local", &current)?;
                 }
-
-                let res_obj = final_state["result"].as_object().cloned().unwrap_or_default();
-                let records_count = res_obj.get("records").and_then(Value::as_u64).unwrap_or(0);
-                let mut marker_obj = Map::new();
-                marker_obj.insert("format".into(), json!(4));
-                marker_obj.insert("sourceId".into(), json!(source.id));
-                marker_obj.insert("date".into(), json!(current_iso_timestamp()));
-                for (k, v) in res_obj {
-                    marker_obj.insert(k, v);
-                }
-                fs::write(&completed, Value::Object(marker_obj).to_string())
-                    .map_err(|e| e.to_string())?;
-                crate::desktop_log::info(
-                    app,
-                    "dictionary",
-                    format!(
-                        "Completed {} transfer ({} records).",
-                        extension.name, records_count
-                    ),
-                );
-                Ok(Value::Null)
+                Ok(result)
             }
             .await;
 
@@ -3913,16 +4079,7 @@ impl DictionaryManager {
         .await;
 
         assets.unmount(&mount_id);
-        transfer_res?;
-
-        let canonical_dest = fs::canonicalize(&destination).map_err(|e| e.to_string())?;
-        let canonical_parent = fs::canonicalize(&transfers_dir).map_err(|e| e.to_string())?;
-        if canonical_dest.parent() != Some(canonical_parent.as_path()) {
-            return Err("Unexpected dictionary transfer directory".into());
-        }
-        let _ = fs::remove_dir_all(&canonical_dest);
-        let _ = fs::remove_file(&pointer);
-        Ok(())
+        transfer_res
     }
 
     #[cfg(windows)]
@@ -5616,6 +5773,48 @@ mod tests {
     use std::time::Instant;
     use tempfile::TempDir;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn keyless_portable_yomitan_keeps_its_storage_id_across_folder_changes() {
+        let manifest = json!({"name": "Yomitan for GSM Overlay"});
+        for folder in ["yomitan", "upgraded-extension", "moved-extension"] {
+            assert_eq!(
+                extension_id_for_directory(Path::new(folder), &manifest, false),
+                "gsm-yomitan"
+            );
+        }
+    }
+
+    #[test]
+    fn failed_dictionary_transfer_stops_queued_lookups_until_restart() {
+        let manager = DictionaryManager::default();
+        let id = "gsm-yomitan";
+        manager.transfers.lock().unwrap().insert(
+            id.into(),
+            TransferProgress {
+                name: "Yomitan".into(),
+                phase: "reading".into(),
+                records: 52_853_499,
+                failure: None,
+            },
+        );
+        let error = manager.record_transfer_failure(id, "Yomitan", "disk full");
+        assert!(error.contains("reading after 52853499 records"));
+        assert!(error.contains("disk full"));
+        for _ in 0..3 {
+            assert_eq!(manager.check_automatic_transfer(id), Err(error.clone()));
+        }
+        assert_eq!(
+            manager.list_transfers(),
+            [json!({
+                "name":"Yomitan", "phase":"failed", "records":52_853_499
+            })]
+        );
+        assert!(manager.check_automatic_transfer("gsm-hachidori").is_ok());
+        assert!(DictionaryManager::default()
+            .check_automatic_transfer(id)
+            .is_ok());
+    }
 
     #[test]
     fn page_script_body_matches_acorn_semantics() {

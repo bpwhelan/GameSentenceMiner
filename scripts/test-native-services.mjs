@@ -3,17 +3,35 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {nativeExecutable} from './native-paths.mjs';
+import {
+  assertInteractiveSmokeAllowed,
+  filterHeadlessScenarios,
+  parseNativeSmokeArgs,
+} from './native-smoke-guard.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const appRoot = process.env.GSM_SMOKE_APP_DIR || root;
 const executable=nativeExecutable();
+const {allowInteractive, headlessOnly, rest: modes} = parseNativeSmokeArgs(process.argv.slice(2));
+const rawTargets=modes.length?modes:['services'];
+const targets=headlessOnly?filterHeadlessScenarios(rawTargets):rawTargets;
+if (targets.length === 0) {
+  throw new Error('No headless native service scenarios matched the requested arguments.');
+}
+assertInteractiveSmokeAllowed(targets, {allowInteractive, source: 'test-native-services.mjs'});
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'gsm-native-services-'));
-const modes=process.argv.slice(2);
-const targets=modes.length?modes:['services'];
 
 for(const mode of targets) {
   const profile=path.join(temp,mode);
   await fs.mkdir(profile,{recursive:true});
+  if (['ocr-flow', 'ocr-hotkeys', 'ocr-preview'].includes(mode)) {
+    // The fixture publishes a window handle directly. There is no recording
+    // session, and Basic mode would replace the engine chosen by the test.
+    await fs.mkdir(path.join(profile, 'electron'), {recursive: true});
+    await fs.writeFile(path.join(profile, 'electron/config.json'), JSON.stringify({
+      experimentalNativeReplay: false, OCR: {advancedMode: true},
+    }));
+  }
   const resultFile=path.join(profile,'result.json');
   const env={
     ...process.env,

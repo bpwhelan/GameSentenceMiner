@@ -19,7 +19,7 @@
     "removeRepeatedChars": "連続する重複文字を削除",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
     "removeRepeatedLines": "繰り返しの行を削除",
-    "removeRepeatedLinesDesc": "ABCDABCDABCD → ABCD",
+    "removeRepeatedLinesDesc": "同じテキスト内の繰り返しを削除 · ABCDABCD → ABCD",
     "removeControlChars": "制御文字を削除",
     "removeControlCharsDesc": "ASCII制御文字を除去します（改行・タブを除く）",
     "languageFilter": "対象言語フィルター",

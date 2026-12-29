@@ -117,14 +117,39 @@ and settings migrate when GSM first loads that extension. If Yomitan's ID change
 when the installation moved, GSM uses the same direct Chromium storage clone as
 the browser importer and writes the library once under its active ID.
 
+WebView2 can fail to open IndexedDB when a full filename exceeds the Windows
+path limit. For deep local folders, GSM uses the Windows short name or creates
+a directory junction under `%LOCALAPPDATA%\GameSentenceMiner\WebViewPaths`.
+Both point to the same files. If a reader's own files would exceed the path
+limit, GSM can cache its code under `WebViewReaders` alongside those links.
+Older registered readers whose identity depends on their installation path
+keep that path. If a transfer copied Yomitan's data but its path prevented
+registration, GSM can recover the copy using the current reader ID. The
+original data stays in place. No registry change is required.
+
 The portable import reads LevelDB and settings without opening either for writes.
 Transfer preserves schemas, indexes, generated keys, deletions, typed arrays,
 dates, large integers and media. The original profile is retained. Changes to the
 source during export stop the transfer before publishing a usable snapshot.
 
-Imports checkpoint committed batches for restart recovery. An existing native
-dictionary database is never overwritten by an unrelated legacy transfer. Large
-profiles can take time on the first lookup; progress is recorded in GSM's logs.
+The three portable transfer counters show source records read, live records
+exported, and records imported. Each phase has its own count. Deletions and
+older versions of a record only contribute to the read count. Free space in the
+overlay data directory is needed for both the temporary database and the export.
+
+On Linux, the importer opens the reader's storage directory in a temporary
+WebKit view before starting the extension. With WebKitGTK 2.42 or later, this
+view sets the [per-origin storage allowance](https://webkitgtk.org/reference/webkit2gtk/stable/property.WebsiteDataManager.origin-storage-ratio.html)
+to 15% of the volume so a large dictionary can exceed the default 1 GiB.
+This does not reserve disk space or change the setting for other views.
+Older WebKitGTK versions retain their default limit.
+
+GSM saves a checkpoint in the same transaction as each imported batch. After
+an interruption, it reuses a completed export and skips already committed
+batches. An existing native dictionary database is never overwritten by an
+unrelated legacy transfer. If a transfer fails, see **Logs** for the phase,
+count, and cause. Automatic lookups stop retrying that reader until you restart
+GSM. Keep the original profile and the transfer directory in place for recovery.
 
 ## Installers and updates
 
@@ -199,18 +224,38 @@ These steps exercise permission prompts, game input and actual system audio.
 
 ```sh
 npm run test:ts -- --maxWorkers=2
-node --test desktop-runtime/tests/*.test.cjs
-npm run test:native
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 node scripts/verify-native-package.mjs
+# Optional native desktop smoke checks (non-interactive scenarios only):
+npm run test:native -- --headless-only
 ```
+
+Interactive native checks (`home`, `windows`, `mining-settings`, `overlay`,
+`yomitan`, `owotan`, `hachidori`, `memory`, `ocr-flow`, `ocr-preview`,
+`ocr-hotkeys`, `native-replay`, `remote-capture`) open visible windows, steal
+foreground focus, or inject keyboard input, so they are gated locally behind
+`--allow-interactive` or `GSM_ALLOW_INTERACTIVE_TESTS=1` (CI and Xvfb run them
+automatically). Prefer headless unit tests for routine work and
+`.github/workflows/desktop_smoke.yml` for broad GUI verification.
 
 Native checks exercise real webviews, windows, imports and searches in both
 dictionary engines, persistent dictionary reopening, downloads, Reader and repeated
 overlay startup/shutdown. Legacy transfer tests generate an actual Chromium
 profile using a development-only fixture, verify native import and reopening,
-and assert the original source files are unchanged. Linux can run the same
-checks under Xvfb with `bash scripts/test-native-linux.sh all`.
+and assert the original source files are unchanged. On Windows,
+`npm run test:native -- transfer-long-path` repeats this check with a deeply
+nested profile and clears the reader code cache between launches.
+`transfer-long-path-move` exercises an interrupted upgrade and a subsequent
+profile move. `transfer-long-path-browser-hachidori` checks browser imports
+with a deep transfer directory, including media and filesystem data. Run
+`npm run test:native -- transfer-resume` to interrupt a portable import, check
+that the next lookup reports the saved error, and verify recovery in a fresh
+process with the first committed batch unavailable. Linux can run the same
+checks under Xvfb with `bash scripts/test-native-linux.sh all`. To exercise the
+WebKitGTK quota separately, run `node scripts/test-native-transfer.mjs --quota`
+with room for a temporary 1.25 GiB media database and its write journal. The test
+checks reads and writes through the regular reader after the import and again
+after restarting.
 
 See [Agent restart](AGENT_RESTART.md) for the warning and handoff procedure after
 changes are built and checked. Local Windows and Linux checks do not substitute

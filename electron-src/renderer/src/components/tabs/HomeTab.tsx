@@ -1,6 +1,7 @@
 import { OverlayStartupOptions, useOverlayStartupOptions } from "./OverlayStartupOptions";
 import { loadCaptureTargets } from '../../lib/captureTargets';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { isAvailableTab } from "../../../../shared/desktopTabs";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { NATIVE_VISIBILITY_EVENT, retainEqual, startVisiblePolling } from '../../lib/visiblePolling';
 import { useTranslation } from "../../i18n";
@@ -1774,6 +1775,9 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
               active={active}
               focus={readingFocus}
               gameName={selectedScene.name}
+              emptyHint={overlayRunning
+                ? t(isAvailableTab("texthook", platform) ? "home.workspace.overlayHint" : "home.workspace.overlayOcrHint")
+                : undefined}
               onToggleFocus={toggleReadingFocus}
               onOpenBrowser={openTexthooker}
               onEmptyAction={captureOpen ? undefined : openTextCapture}

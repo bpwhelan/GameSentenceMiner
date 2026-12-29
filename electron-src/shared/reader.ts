@@ -88,6 +88,6 @@ export interface ReaderDictionaryResult {
 
 export interface ReaderDictionaryTransfer {
   name: string;
-  phase: 'reading' | 'exporting' | 'importing' | 'failed';
+  phase: 'reading' | 'exporting' | 'importing' | 'copying' | 'failed';
   records: number;
 }

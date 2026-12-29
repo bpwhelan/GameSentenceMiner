@@ -145,22 +145,66 @@ fn journal(file: &Path, visit: &mut Visitor<'_>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn load(dir: &Path, indexed: bool, progress: &dyn Fn(u64)) -> Result<Connection> {
-    let mut db = Connection::open("")?; // SQLite owns and unlinks its private temporary file.
-    db.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-262144;
-        CREATE TABLE records(key BLOB PRIMARY KEY,value BLOB,seq INTEGER,deleted INTEGER,db INTEGER,store INTEGER,kind INTEGER) WITHOUT ROWID;")?;
+pub(crate) fn load_settings(dir: &Path) -> Result<Connection> {
+    load(dir, None, &|_| {})
+}
+
+/// IndexedDB can be many gigabytes. Keep its scratch file alongside the
+/// transfer, never on a potentially memory-backed system temp filesystem.
+pub(crate) fn load(
+    dir: &Path,
+    indexed: Option<&Path>,
+    progress: &dyn Fn(u64),
+) -> Result<Connection> {
+    let mut db = match indexed {
+        // The default Windows VFS bounds the filename even with an extended
+        // path. Keep the scratch database on the transfer volume.
+        #[cfg(windows)]
+        Some(path) => {
+            Connection::open_with_flags_and_vfs(path, Default::default(), "win32-longpath")
+        }
+        #[cfg(not(windows))]
+        Some(path) => Connection::open(path),
+        None => Connection::open(""),
+    }?;
+    // Cluster by the fields used by the exporter. Building a secondary
+    // index after the last progress event sorted tens of millions of keys
+    // in memory. A NULL value retains a tombstone for out-of-order reads
+    // without a final full-table DELETE or copying the key into another tree.
+    db.execute_batch(
+        "PRAGMA journal_mode=OFF;
+         PRAGMA synchronous=OFF;
+         PRAGMA temp_store=FILE;
+         PRAGMA cache_size=-65536;
+         CREATE TABLE entries(
+             kind INTEGER, store INTEGER, db INTEGER, key BLOB, value BLOB, seq INTEGER,
+             PRIMARY KEY(kind, store, db, key)
+         ) WITHOUT ROWID;
+         CREATE VIEW records AS SELECT * FROM entries WHERE value IS NOT NULL;",
+    )?;
     let tx = db.transaction()?;
+    let mut count = 0u64;
     {
-        let mut put = tx.prepare("INSERT INTO records VALUES(?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,seq=excluded.seq,deleted=excluded.deleted WHERE excluded.seq>records.seq")?;
-        let mut count = 0u64;
+        let mut put = tx.prepare(
+            "INSERT INTO entries VALUES(?,?,?,?,?,?)
+             ON CONFLICT(kind,store,db,key) DO UPDATE SET value=excluded.value,seq=excluded.seq
+             WHERE excluded.seq>entries.seq",
+        )?;
         let mut visit = |key: &[u8], value: &[u8], seq: u64, deleted: bool| -> Result<()> {
-            let (db, store, kind) = if indexed {
+            let (db, store, kind) = if indexed.is_some() {
                 prefix(&mut &*key)?
             } else {
                 (0, 0, 0)
             };
             if matches!(kind, 0 | 1 | 3) {
-                put.execute(params![key, value, seq, deleted, db, store, kind])?;
+                put.execute(params![
+                    kind,
+                    store,
+                    db,
+                    key,
+                    (!deleted).then_some(value),
+                    seq
+                ])?;
                 count += 1;
                 if count.is_multiple_of(100000) {
                     progress(count)
@@ -177,7 +221,9 @@ pub(crate) fn load(dir: &Path, indexed: bool, progress: &dyn Fn(u64)) -> Result<
                         entry.file_type()?.is_file(),
                         "Unexpected dictionary table link"
                     );
-                    for r in leveldb_core::parse_table_bytes(&fs::read(&path)?, &path)? {
+                    let bytes =
+                        fs::read(&path).with_context(|| format!("Reading {}", path.display()))?;
+                    for r in leveldb_core::parse_table_bytes(&bytes, &path)? {
                         visit(&r.key, &r.value, r.seq, r.deleted)?;
                     }
                 }
@@ -186,16 +232,44 @@ pub(crate) fn load(dir: &Path, indexed: bool, progress: &dyn Fn(u64)) -> Result<
                         entry.file_type()?.is_file(),
                         "Unexpected dictionary journal link"
                     );
-                    journal(&path, &mut visit)?;
+                    journal(&path, &mut visit)
+                        .with_context(|| format!("Reading {}", path.display()))?;
                 }
                 _ => {}
             }
         }
-        progress(count);
     }
-    tx.execute_batch(
-        "DELETE FROM records WHERE deleted; CREATE INDEX stores ON records(db,store,kind)",
-    )?;
-    tx.commit()?;
+    tx.commit().context("Finalizing dictionary records")?;
+    progress(count);
     Ok(db)
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn deep_transfer_directory_supports_scratch_database_and_media() {
+    let temp = tempfile::tempdir().unwrap();
+    let transfer = temp.path().join("日本語").join("transfer/".repeat(120));
+    fs::create_dir_all(&transfer).unwrap();
+    let staging = crate::staging_directory(&transfer).unwrap();
+    let dir = staging.path();
+    let scratch = tempfile::NamedTempFile::new_in(dir)
+        .unwrap()
+        .into_temp_path();
+    let db = load(temp.path(), Some(&scratch), &|_| {}).unwrap();
+    db.execute("INSERT INTO entries VALUES (1, 1, 1, x'01', x'02', 1)", [])
+        .unwrap();
+    drop(db);
+    assert!(fs::metadata(&scratch).unwrap().len() > 0);
+    scratch.close().unwrap();
+    fs::create_dir(dir.join("blobs")).unwrap();
+    let media = crate::values::binary(dir, &b"audio"[..], "Uint8Array").unwrap();
+    let bytes = crate::values::binary_bytes(dir, b"image", "Uint8Array").unwrap();
+    assert_eq!(
+        fs::read(dir.join(media["file"].as_str().unwrap())).unwrap(),
+        b"audio"
+    );
+    assert_eq!(
+        fs::read(dir.join(bytes["file"].as_str().unwrap())).unwrap(),
+        b"image"
+    );
 }

@@ -67,7 +67,7 @@ pub(super) fn export(out: &mut Export<'_>, source: &Path, origin: &str) -> Resul
     if !source.join("Origins").is_dir() {
         return Ok(());
     }
-    let origins = storage::load(&source.join("Origins"), false, &|_| {})?;
+    let origins = storage::load_settings(&source.join("Origins"))?;
     let Some(folder) = record(&origins, format!("ORIGIN:{origin}").as_bytes())? else {
         return Ok(());
     };
@@ -92,7 +92,7 @@ pub(super) fn export(out: &mut Export<'_>, source: &Path, origin: &str) -> Resul
             base.starts_with(&root),
             "Invalid dictionary filesystem directory"
         );
-        let db = storage::load(&base.join("Paths"), false, &|_| {})?;
+        let db = storage::load_settings(&base.join("Paths"))?;
         let records = entries(&db)?;
         for (&id, entry) in &records {
             if id == 0 {

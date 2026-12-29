@@ -9,8 +9,10 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+mod dialogue;
 mod preprocessing;
 mod replacements;
+pub use dialogue::new_dialogue;
 pub use preprocessing::{Preprocess, PreprocessingPlan, preprocess_images};
 
 /// Cover the first pass's lines with the same 20 source-pixel margin on every side.
@@ -48,10 +50,12 @@ pub fn number(settings: &Value, key: &str, default: f64) -> f64 {
 pub fn flag(settings: &Value, key: &str, default: bool) -> bool {
     settings[key].as_bool().unwrap_or(default)
 }
-pub fn normalize(text: &str) -> String {
+fn normalized_chars(text: &str) -> impl Iterator<Item = char> + '_ {
     text.nfkc()
         .filter(|c| c.is_alphanumeric() || is_combining_mark(*c))
-        .collect()
+}
+pub fn normalize(text: &str) -> String {
+    normalized_chars(text).collect()
 }
 /// RapidFuzz's normalized indel similarity, using Unicode scalar values.
 pub fn ratio(a: &str, b: &str) -> f64 {
@@ -120,24 +124,13 @@ fn matches_with_diacritic_noise(previous: &str, incoming: &[String], threshold: 
     }
     previous.next().is_none() && 100. * exact as f64 >= threshold * total as f64
 }
-/// Incoming chunks must all be explained: appending a short new line is not a duplicate.
+/// Preserve the chunk API for callers that only need a yes/no decision.
 pub fn duplicate(previous: &[String], incoming: &[String], s: &Value) -> bool {
-    let norm = |items: &[String]| {
-        items
-            .iter()
-            .map(|s| {
-                let n = normalize(s);
-                if n.is_empty() { s.trim().into() } else { n }
-            })
-            .filter(|s: &String| !s.is_empty())
-            .collect::<Vec<_>>()
-    };
-    let previous = norm(previous);
-    let incoming = norm(incoming);
-    if previous.is_empty() || incoming.is_empty() {
-        return false;
-    }
-    let flat = previous.concat();
+    new_dialogue(&previous.join("\n"), &incoming.join("\n"), s).is_none()
+}
+
+/// Every incoming chunk must be explained by the previous screen.
+fn duplicate_chunks(previous: &[String], flat: &str, incoming: &[String], s: &Value) -> bool {
     incoming.iter().all(|line| {
         if flat.contains(line) || previous.iter().any(|p| flat_duplicate(p, line, s)) {
             return true;
@@ -151,7 +144,7 @@ pub fn duplicate(previous: &[String], incoming: &[String], s: &Value) -> bool {
         } else {
             number(s, "matching_block_default_min_size", 2.)
         };
-        let metrics = crate::text_matching::match_metrics(&flat, line, minimum.max(1.) as usize);
+        let metrics = crate::text_matching::match_metrics(flat, line, minimum.max(1.) as usize);
         let coverage = ((number(s, "duplicate_similarity_threshold", 80.)
             - number(s, "subset_coverage_threshold_offset", 5.))
             / 100.)
@@ -162,8 +155,8 @@ pub fn duplicate(previous: &[String], incoming: &[String], s: &Value) -> bool {
                 >= (number(s, "subset_longest_block_min_chars", 2.) as usize)
                     .max(n / number(s, "subset_longest_block_divisor", 4.).max(1.) as usize)
     }) || matches_with_diacritic_noise(
-        &flat,
-        &incoming,
+        flat,
+        incoming,
         number(s, "duplicate_similarity_threshold", 80.),
     )
 }
@@ -214,13 +207,20 @@ impl Stability {
                 .iter()
                 .zip(&self.boxes)
                 .all(|(a, b)| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 3.));
+        let growing = !self.pending.is_empty()
+            && text.len() > self.pending.len()
+            && text.starts_with(&self.pending);
         let same = if detector {
             same_boxes
         } else {
             let a = self.pending.chars().count();
             let b = text.chars().count();
+            // One or two more glyphs on a long line can easily score above
+            // 90%. A moving end still needs another observation to settle.
             text == self.pending
                 || (!self.pending.is_empty()
+                    && !growing
+                    && !self.pending.starts_with(&text)
                     && a.abs_diff(b) <= 2.max(a.max(b) / 10)
                     && crate::text_matching::match_metrics(&self.pending, &text, 1).matched as f64
                         * 200.
@@ -255,9 +255,12 @@ impl Stability {
         if flag(s, "text_appears_instantly", false)
             || flag(s, "force_stable", false)
             || self.stable >= 2
-            || self.first_seen.is_some_and(|(first, _)| {
-                capture_started.duration_since(first) >= Duration::from_secs(4)
-            })
+            // The noise deadline should not split a slow typewriter page
+            // while each observation is still extending the previous one.
+            || (!growing
+                && self.first_seen.is_some_and(|(first, _)| {
+                    capture_started.duration_since(first) >= Duration::from_secs(4)
+                }))
         {
             self.processed = identity.into_owned();
             return true;
@@ -885,6 +888,48 @@ mod tests {
         assert_eq!(scan(Recognition::default(), 2500), (false, None));
         assert_eq!(scan(line("別の文章"), 3000), (false, Some(13_000)));
         assert_eq!(scan(line("別の文章"), 3500), (true, Some(13_000)));
+    }
+    #[test]
+    fn small_typewriter_steps_are_not_stable_or_timed_from_the_previous_page() {
+        let mut gate = Stability::default();
+        let start = Instant::now();
+        let mut scan = |text: &str, ms: u64| {
+            let ready = gate.observe(
+                &line(text),
+                start + Duration::from_millis(ms),
+                u128::from(ms),
+                &json!({}),
+            );
+            (ready, gate.first_seen_at())
+        };
+        assert_eq!(scan("今日はとても天気が", 0), (false, Some(0)));
+        assert_eq!(scan("今日はとても天気が良", 250), (false, Some(0)));
+        assert_eq!(scan("今日はとても天気が良い", 500), (false, Some(0)));
+        assert_eq!(scan("今日はとても天気が良い", 750), (true, Some(0)));
+        assert_eq!(scan("今日はとても天気が良いね", 8000), (false, Some(8000)));
+        assert_eq!(scan("今日はとても天気が良いね", 8250), (true, Some(8000)));
+    }
+    #[test]
+    fn slow_typewriter_growth_waits_past_the_noise_deadline() {
+        let mut gate = Stability::default();
+        let start = Instant::now();
+        let page = "一文字ずつゆっくり表示される文章";
+        for (i, (at, ch)) in page.char_indices().enumerate() {
+            let elapsed = Duration::from_millis(500 * i as u64);
+            assert!(!gate.observe(
+                &line(&page[..at + ch.len_utf8()]),
+                start + elapsed,
+                elapsed.as_millis(),
+                &json!({}),
+            ));
+        }
+        assert!(gate.observe(
+            &line(page),
+            start + Duration::from_secs(10),
+            10_000,
+            &json!({})
+        ));
+        assert_eq!(gate.first_seen_at(), Some(0));
     }
     #[test]
     fn nfkc_and_punctuation_match_but_new_chunks_survive() {

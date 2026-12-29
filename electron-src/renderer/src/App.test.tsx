@@ -286,17 +286,32 @@ describe('App install-session integration', () => {
 
     it('shows dictionary migration progress in the desktop and clears it when complete', async () => {
         const { DictionaryTransferNotice } = await import('./components/DictionaryTransferNotice');
-        let transfers = [{ name: 'Yomitan', phase: 'reading', records: 0 }];
+        let transfers = [{ name: 'Yomitan', phase: 'reading', records: 52_853_499 }];
         invokeMock.mockImplementation(async () => transfers);
 
         await act(async () => { root.render(<DictionaryTransferNotice />); });
         expect(container.querySelector('[role="status"]')?.textContent).toContain('Preparing your Yomitan');
+        expect(container.textContent).toContain('Step 1 of 3');
+        expect(container.textContent).toContain('52,853,499 records read');
 
         await act(async () => {
             transfers = [{ name: 'Yomitan', phase: 'exporting', records: 123 }];
             listeners.get('reader.dictionaryTransfersChanged')?.forEach(listener => listener({}));
         });
         expect(container.querySelector('[role="status"]')?.textContent).toContain('123 records exported');
+        expect(container.textContent).toContain('Step 2 of 3');
+
+        for (const [phase, message] of [
+            ['importing', 'Step 3 of 3'],
+            ['failed', 'Check Logs for details, then restart GSM to retry.'],
+            ['copying', '123 files copied'],
+        ]) {
+            await act(async () => {
+                transfers = [{ name: 'Yomitan', phase, records: 123 }];
+                listeners.get('reader.dictionaryTransfersChanged')?.forEach(listener => listener({}));
+            });
+            expect(container.textContent).toContain(message);
+        }
 
         await act(async () => {
             transfers = [];

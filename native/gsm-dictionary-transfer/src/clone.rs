@@ -659,6 +659,92 @@ mod tests {
     }
 
     #[test]
+    fn indexed_scratch_keeps_latest_versions_and_exports_in_store_order_without_sorting() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let key = |db, store, kind, term| {
+            let mut k = key_prefix(db, store, kind);
+            k.extend(idb_string_key(term));
+            k
+        };
+        let deleted = key(1, 2, 1, "a");
+        let changed = key(1, 2, 1, "b");
+        let empty = key(1, 2, 1, "c");
+        let newest = encode_write_batch(
+            20,
+            &[
+                BatchOp::Delete(deleted.clone()),
+                BatchOp::Put(changed.clone(), b"new".to_vec()),
+                BatchOp::Put(empty.clone(), vec![]),
+            ],
+        )
+        .unwrap();
+        let older = encode_write_batch(
+            1,
+            &[
+                BatchOp::Put(deleted, b"stale".to_vec()),
+                BatchOp::Put(changed.clone(), b"old".to_vec()),
+                BatchOp::Delete(empty.clone()),
+                BatchOp::Put(key(2, 2, 1, "b"), b"other database".to_vec()),
+                BatchOp::Put(key(1, 3, 1, "b"), b"other store".to_vec()),
+                BatchOp::Put(key(1, 2, 3, "b"), b"media metadata".to_vec()),
+                BatchOp::Put(key(1, 2, 30, "b"), b"ignored index".to_vec()),
+            ],
+        )
+        .unwrap();
+        write_log_batches(&source.join("000003.log"), &[newest, older]).unwrap();
+        let scratch = root.path().join("scratch.sqlite");
+        let count = std::cell::Cell::new(0);
+        let db = crate::storage::load(&source, Some(&scratch), &|n| count.set(n)).unwrap();
+        assert_eq!(count.get(), 9);
+        assert!(scratch.is_file());
+        let query = "SELECT key,value FROM records WHERE db=1 AND store=2 AND kind=1 ORDER BY key";
+        let rows = db
+            .prepare(query)
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows, [(changed, b"new".to_vec()), (empty, vec![])]);
+        let plan = db
+            .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+        assert!(
+            plan.contains("USING PRIMARY KEY") && !plan.contains("TEMP B-TREE"),
+            "{plan}"
+        );
+    }
+
+    #[test]
+    fn failed_read_discards_scratch_and_preserves_the_original_journal() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        fs::create_dir(&source).unwrap();
+        let journal = source.join("000009.log");
+        fs::write(&journal, b"invalid journal").unwrap();
+        let error = export(
+            &source,
+            &root.path().join("settings"),
+            None,
+            &root.path().join("export"),
+            &|_, _| {},
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("000009.log"));
+        assert_eq!(fs::read(&journal).unwrap(), b"invalid journal");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn clone_chromium_rewrites_origin_and_preserves_data_blobs_and_settings() {
         let temp = tempfile::tempdir().unwrap();
         let src_profile = temp.path().join("src");
@@ -786,7 +872,8 @@ mod tests {
 
         // Verify via storage::load & export that old origin key is deleted, new origin key exists,
         // and all records/blobs/settings export cleanly.
-        let loaded = crate::storage::load(&dst_db, true, &|_| {}).unwrap();
+        let scratch = temp.path().join("scratch.sqlite");
+        let loaded = crate::storage::load(&dst_db, Some(&scratch), &|_| {}).unwrap();
         let old_key_exists: bool = loaded
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM records WHERE key=?)",

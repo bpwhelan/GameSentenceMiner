@@ -325,7 +325,7 @@
     "sendToClipboardAreaSelect": "Copy manual area-select OCR captures to the clipboard.",
     "sendToWebsocket": "Deprecated legacy output. OCR now sends results to GSM through IPC, and this direct OCR WebSocket output will be removed in a future patch. External output consumers should use ws://localhost:7275. The old OCR WebSocket port is configured in GSM Settings > Advanced.",
     "keepNewline": "If enabled, OCR will attempt to keep line breaks in the output text for better readability. Not guaranteed.",
-    "keepNewlineAuto": "Keep line breaks for normal automatic OCR results.",
+    "keepNewlineAuto": "Keep line breaks in automatic OCR results. GSM checks for repeated text across scans with this setting on or off.",
     "keepNewlineMenu": "Keep line breaks for menu OCR results.",
     "keepNewlineAreaSelect": "Keep line breaks for manual area-select OCR captures.",
     "textAppearsInstantly": "Immediately run the main OCR when the stability OCR first sees new text or a new text box. Only use this for games where full dialogue appears instantly. Leave it off for typewriter-style, animated, or gradually appearing text, otherwise OCR output can get very messy.",

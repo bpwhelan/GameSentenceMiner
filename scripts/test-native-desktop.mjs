@@ -7,14 +7,24 @@ import os from 'node:os';
 import path from 'node:path';
 import {createDictionaryFixture, seedDictionaryGame} from './dictionary-fixture.mjs';
 import {nativeExecutable} from './native-paths.mjs';
+import {
+  assertInteractiveSmokeAllowed,
+  filterHeadlessScenarios,
+  parseNativeSmokeArgs,
+} from './native-smoke-guard.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const packagedRoot = process.env.GSM_SMOKE_APP_DIR;
 const resources = packagedRoot || root;
 const executable=nativeExecutable();
+const {allowInteractive, headlessOnly, rest: modes} = parseNativeSmokeArgs(process.argv.slice(2));
+const rawTargets=modes.length?modes:['runtime','foundation','yomitan','owotan','hachidori','home','overlay'];
+const targets=headlessOnly?filterHeadlessScenarios(rawTargets):rawTargets;
+if (targets.length === 0) {
+  throw new Error('No headless native desktop scenarios matched the requested arguments.');
+}
+assertInteractiveSmokeAllowed(targets, {allowInteractive, source: 'test-native-desktop.mjs'});
 const temp=await fs.mkdtemp(path.join(process.env.GSM_SMOKE_PARENT || os.tmpdir(),'gsm-native-smoke-'));
-const modes=process.argv.slice(2);
-const targets=modes.length?modes:['runtime','foundation','yomitan','owotan','hachidori','home','overlay'];
 
 for(const mode of targets) {
   const profile=path.join(temp,mode);await fs.mkdir(profile,{recursive:true});

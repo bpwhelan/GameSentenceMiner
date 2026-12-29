@@ -48,6 +48,9 @@ struct Inner {
     cleaned: u64,
     session: String,
     config: Arc<Value>,
+    // A manual request invalidates in-flight work but may be looking at a
+    // completely different window. Keep automatic history across those scans.
+    previous_dialogue: Arc<str>,
     running: bool,
     paused: bool,
     closed: bool,
@@ -64,6 +67,12 @@ type Shared = Arc<(Mutex<Inner>, Condvar)>;
 const CONTEXT_LEASE: Duration = Duration::from_secs(4);
 
 impl Inner {
+    fn remember_dialogue(&mut self, action: &str, screen: String) {
+        if matches!(action, "auto" | "manual_ocr") {
+            self.previous_dialogue = screen.into();
+        }
+    }
+
     fn has_current_context(&self) -> bool {
         self.lease.is_some_and(|t| t.elapsed() < CONTEXT_LEASE)
     }
@@ -164,6 +173,7 @@ impl Ocr {
                 {
                     s.generation += 1;
                     s.config = Arc::new(config.clone());
+                    s.previous_dialogue = Arc::default();
                     s.pending = None;
                     s.clipboard = None;
                     s.pending_ready = None;
@@ -176,6 +186,7 @@ impl Ocr {
                 let was_expired = s.running && !s.has_current_context();
                 if was_expired {
                     s.generation += 1;
+                    s.previous_dialogue = Arc::default();
                     s.pending = None;
                     s.clipboard = None;
                     s.pending_ready = None;
@@ -191,6 +202,7 @@ impl Ocr {
             "stop" => {
                 s.generation += 1;
                 s.running = false;
+                s.previous_dialogue = Arc::default();
                 s.pending = None;
                 s.clipboard = None;
                 s.pending_ready = None;
@@ -203,6 +215,8 @@ impl Ocr {
                     _ => !s.paused,
                 };
                 s.generation += 1;
+                // Pause cancels pending recognition, but resuming the same
+                // scene should not send the last visible page again.
                 s.pending = None;
                 s.clipboard = None;
                 s.pending_ready = None;
@@ -316,6 +330,35 @@ struct PendingFrame {
     reader_image: Option<ReaderImage>,
 }
 
+struct DeliveredScan {
+    recognition: Recognition,
+    dialogue_start: usize,
+    geometry: Value,
+    metrics: Value,
+}
+
+// Manual actions always return the full selection. Automatic scans use a
+// suffix for mining while retaining all of the original boxes for lookup.
+fn dialogue_start(action: &str, previous: &str, screen: &str, settings: &Value) -> Option<usize> {
+    if action != "auto" {
+        return Some(0);
+    }
+    ocr::new_dialogue(previous, screen, settings).map(|text| screen.len() - text.len())
+}
+
+fn format_dialogue(dialogue: &str, category: &str, settings: &Value) -> String {
+    let keep = flag(
+        settings,
+        &format!("keep_newline_{category}"),
+        !flag(settings, "advancedMode", false) || flag(settings, "keep_newline", false),
+    );
+    if keep {
+        dialogue.to_owned()
+    } else {
+        dialogue.replace('\n', "")
+    }
+}
+
 // WGC can lend the same immutable frame to several consecutive scans. A
 // weak reference keeps its identity unambiguous without retaining the pixels
 // or preventing the capture session from recycling their buffer.
@@ -369,6 +412,7 @@ struct ScanTrace {
     first_pass_boxes: usize,
     first_pass_text: String,
     final_boxes: usize,
+    repeated_prefix_chars: usize,
     final_text: String,
     error: Option<String>,
 }
@@ -393,6 +437,7 @@ impl ScanTrace {
             first_pass_boxes: 0,
             first_pass_text: String::new(),
             final_boxes: 0,
+            repeated_prefix_chars: 0,
             final_text: String::new(),
             error: None,
         }
@@ -456,6 +501,7 @@ impl DebugJsonlWriter {
             "ran_inference": trace.ran_inference,
             "first_pass_boxes": trace.first_pass_boxes,
             "final_boxes": trace.final_boxes,
+            "repeated_prefix_chars": trace.repeated_prefix_chars,
             "text_preview": telemetry::preview_text(
                 if !trace.final_text.is_empty() {
                     &trace.final_text
@@ -623,7 +669,6 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
     let mut capture = Capture::default();
     let mut obs_capture = gsm_capture::obs::Capture::default();
     let mut gate = Stability::default();
-    let mut previous = Vec::<String>::new();
     let mut generation = 0;
     let mut deadline = Instant::now();
     let mut last_error = String::new();
@@ -649,7 +694,6 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
             gsm_capture::release_ocr_resize_buffers();
             engines = None;
             gate = Stability::default();
-            previous.clear();
             settled_frame = None;
             settled_source = None;
             pending_frame = None;
@@ -692,7 +736,6 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         if generation != s.generation {
             generation = s.generation;
             gate = Stability::default();
-            previous.clear();
             capture.clear();
             obs_capture.clear();
             deadline = Instant::now();
@@ -731,6 +774,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         let clipboard = s.clipboard.take();
         let action = s.pending.take().unwrap_or_else(|| "auto".into());
         let automatic = action == "auto";
+        let previous = s.previous_dialogue.clone();
         let config = s.config.clone();
         let session = s.session.clone();
         drop(s);
@@ -771,7 +815,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         }
         let mut trace = ScanTrace::new(start, &action);
         let mut activity = None;
-        let result = (|| -> Result<Option<(Recognition, Value, Value)>, String> {
+        let result = (|| -> Result<Option<DeliveredScan>, String> {
             let capture_service = app.state::<crate::obs::Obs>();
             let scene = config["scene"].as_str().unwrap_or("");
             let kind = config["capture_kind"].as_str().unwrap_or("");
@@ -1050,23 +1094,25 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                 trace.outcome = telemetry::ScanOutcome::NoText;
                 return Ok(None);
             }
-            let chunks: Vec<_> = recognized.lines.iter().map(|l| l.text.clone()).collect();
-            if automatic && ocr::duplicate(&previous, &chunks, settings) {
+            let Some(dialogue_start) =
+                dialogue_start(&action, &previous, &recognized.text, settings)
+            else {
                 trace.outcome = telemetry::ScanOutcome::Duplicate;
-                trace.final_text = recognized.text.clone();
+                trace.final_text = recognized.text;
                 return Ok(None);
-            }
-            previous = chunks;
+            };
+            trace.repeated_prefix_chars = recognized.text[..dialogue_start].chars().count();
             trace.outcome = telemetry::ScanOutcome::Delivered;
             trace.final_boxes = recognized.lines.len();
-            trace.final_text = recognized.text.clone();
+            trace.final_text = recognized.text[dialogue_start..].to_owned();
             let ocr_ms = trace.ocr_ms.unwrap_or(first_ms);
             let total_ms = start.elapsed().as_secs_f64() * 1000.;
             let geometry = coordinate_space.map(|space| ocr_coordinates(&recognized.lines, dimensions, space));
-            Ok(Some((
-                recognized,
-                geometry.unwrap_or(Value::Null),
-                json!({
+            Ok(Some(DeliveredScan {
+                recognition: recognized,
+                dialogue_start,
+                geometry: geometry.unwrap_or(Value::Null),
+                metrics: json!({
                     "engine": selected,
                     "first_engine": first_engine,
                     "size": dimensions,
@@ -1078,7 +1124,7 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     "ocr_ms": ocr_ms,
                     "total_ms": total_ms,
                 }),
-            )))
+            }))
         })();
         let finished = Instant::now();
         let total_ms = finished.duration_since(start).as_secs_f64() * 1000.;
@@ -1122,7 +1168,12 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
         });
         let scan_logs = build_scan_logs(&trace, total_ms, &mut log_state, debug_logging);
         match result {
-            Ok(Some((result, geometry, metrics))) => {
+            Ok(Some(DeliveredScan {
+                recognition: result,
+                dialogue_start,
+                geometry,
+                metrics,
+            })) => {
                 last_error.clear();
                 s.metrics = metrics.clone();
                 let size = &metrics["size"];
@@ -1139,21 +1190,14 @@ fn run(app: tauri::AppHandle, shared: Shared, resources: Arc<telemetry::Resource
                     "area_select_ocr" => "area_select",
                     _ => "auto",
                 };
-                let keep = flag(
-                    settings,
-                    &format!("keep_newline_{category}"),
-                    !flag(settings, "advancedMode", false) || flag(settings, "keep_newline", false),
-                );
                 let copy = flag(
                     settings,
                     &format!("send_to_clipboard_{category}"),
                     flag(settings, "sendToClipboard", false),
                 );
-                let text = if keep {
-                    result.text
-                } else {
-                    result.text.replace('\n', "")
-                };
+                let text = format_dialogue(&result.text[dialogue_start..], category, settings);
+                // Cancelled scans must never advance the dialogue history.
+                s.remember_dialogue(&action, result.text);
                 let source = match action.as_str() {
                     "auto" => "ocr",
                     "menu_ocr" => "secondary",
@@ -1260,6 +1304,99 @@ mod tests {
             Arc::new((Mutex::new(Inner::default()), Condvar::new())),
             Arc::new(telemetry::ResourceSampler::default()),
         )
+    }
+    #[test]
+    fn growing_dialogue_reaches_history_once_with_every_line_formatting_combination() {
+        use gsm_intake::{Clock, Policy, Stream};
+
+        let a = "美也「ん？これは『にいにへ』って宛名で、";
+        let b = "玄関に\n置いてあったの」";
+        let c = "橘「え、玄関に？」";
+        let ab = format!("{a}\n{b}");
+        let abc = format!("{ab}\n{c}");
+        for flags in 0..8 {
+            let keep = flags & 1 != 0;
+            let remove_newlines = flags & 2 != 0;
+            let settings = json!({"keep_newline_auto":keep});
+            let policy = Policy {
+                language: "ja".into(),
+                processing: json!({
+                    "processor_order":["remove_repeated_lines","remove_newlines"],
+                    "remove_repeated_lines_v2": flags & 4 != 0,
+                    "remove_repeated_lines_config":{"repeat_count":1},
+                    "remove_newlines":remove_newlines,
+                })
+                .into(),
+                ..Default::default()
+            };
+            let mut stream = Stream::default();
+            let mut previous = "";
+            for (i, page) in [a, &ab, &abc, &abc].into_iter().enumerate() {
+                if let Some(start) = dialogue_start("auto", previous, page, &settings) {
+                    let text = format_dialogue(&page[start..], "auto", &settings);
+                    let receipt = stream.ingest(
+                        &json!({"source":"ocr","text":text,"observationId":i.to_string()}),
+                        &policy,
+                        Clock::at(i as i64 * 500_000_000),
+                        &mut Vec::new(),
+                    );
+                    assert_eq!(receipt["status"], "accepted", "{receipt}");
+                    previous = page;
+                }
+            }
+            let rows: Vec<&str> = stream.records().map(|row| row.text.as_ref()).collect();
+            let middle = if keep && !remove_newlines {
+                b
+            } else {
+                "玄関に置いてあったの」"
+            };
+            assert_eq!(rows, [a, middle, c], "formatting combination {flags}");
+        }
+    }
+
+    #[test]
+    fn manual_selections_bypass_and_do_not_replace_the_automatic_screen() {
+        let ocr = test_ocr();
+        let cfg = config();
+        let settings = &cfg["settings"];
+        ocr.command(json!({"action":"start","session":"one","config":cfg}))
+            .unwrap();
+        let page = "美也「多分お隣さんからのお見舞いじゃないかな？」";
+        ocr.0
+             .0
+            .lock()
+            .unwrap()
+            .remember_dialogue("auto", page.into());
+        for action in [
+            "menu_ocr",
+            "area_select_ocr",
+            "whole_window_ocr",
+            "clipboard_ocr",
+        ] {
+            ocr.command(json!({"action":action,"session":"one"}))
+                .unwrap();
+            let mut state = ocr.0 .0.lock().unwrap();
+            assert_eq!(
+                dialogue_start(action, &state.previous_dialogue, page, settings),
+                Some(0)
+            );
+            state.remember_dialogue(action, "別画面の選択範囲".into());
+            let next = format!("{page}\n「え？」");
+            let offset = dialogue_start("auto", &state.previous_dialogue, &next, settings).unwrap();
+            assert_eq!(&next[offset..], "「え？」");
+        }
+        assert_eq!(dialogue_start("manual_ocr", page, page, settings), Some(0));
+        assert_eq!(dialogue_start("auto", page, page, settings), None);
+        for action in ["pause", "unpause"] {
+            ocr.command(json!({"action":action,"session":"one"}))
+                .unwrap();
+        }
+        assert_eq!(ocr.0 .0.lock().unwrap().previous_dialogue.as_ref(), page);
+        let mut other = cfg;
+        other["scene"] = json!("other game");
+        ocr.command(json!({"action":"configure","session":"one","config":other}))
+            .unwrap();
+        assert!(ocr.0 .0.lock().unwrap().previous_dialogue.is_empty());
     }
     #[test]
     fn renewed_capture_context_invalidates_work_from_an_expired_lease() {

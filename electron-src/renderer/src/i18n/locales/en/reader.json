@@ -54,10 +54,11 @@
   "dictionary": "Dictionary",
   "lookingUp": "Looking up…",
   "transfer": {
-    "reading": "Preparing your {name} dictionaries… {count} records read. Your original data is preserved.",
-    "exporting": "Exporting your {name} dictionaries… {count} records exported.",
-    "importing": "Restoring your {name} dictionaries… {count} records restored.",
-    "failed": "Your {name} dictionaries could not be restored. Your original data is preserved. Restart GSM to retry."
+    "reading": "Step 1 of 3 · Preparing your {name} dictionaries… {count} records read. Your original data is preserved.",
+    "exporting": "Step 2 of 3 · Exporting your {name} dictionaries… {count} records exported.",
+    "importing": "Step 3 of 3 · Restoring your {name} dictionaries… {count} records restored.",
+    "copying": "Copying your {name} dictionaries… {count} files copied.",
+    "failed": "GSM couldn’t restore your {name} dictionaries. Your original data is preserved. Check Logs for details, then restart GSM to retry."
   },
   "noDefinition": "No definition found. Select a word or open your dictionary to search.",
   "openDictionary": "Open dictionary and mine",

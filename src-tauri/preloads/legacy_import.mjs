@@ -1,15 +1,28 @@
 // Runs inside the destination dictionary origin before its background starts.
 // Every batch and its checkpoint commit in the same IndexedDB transaction.
 export async function importLegacyDictionary(base, browserFilesystem = false) {
-  const manifest = await (await fetch(`${base}/manifest.json`)).json();
+  async function readJson(file) {
+    const response = await fetch(`${base}/${file}`, {cache: 'no-store'});
+    if (!response.ok) throw Error(`Could not read ${file} (HTTP ${response.status})`);
+    return response.json();
+  }
+  const manifest = await readJson('manifest.json');
   if (manifest.format !== 1) throw Error('Unsupported dictionary transfer format');
   const request = value => new Promise((resolve, reject) => {
-    value.onsuccess = () => resolve(value.result);
-    value.onerror = () => reject(value.error);
+    let timer;
+    value.onsuccess = () => { clearTimeout(timer); resolve(value.result); };
+    value.onerror = () => { clearTimeout(timer); reject(value.error); };
+    if ('onblocked' in value) {
+      // WebKit can report a temporary block while a closing connection
+      // finishes its last transaction. The request is still live.
+      value.onblocked = () => {
+        timer ??= setTimeout(() => reject(Error('Another window has the dictionary database open')), 10000);
+      };
+    }
   });
   const committed = transaction => new Promise((resolve, reject) => {
     transaction.oncomplete = resolve;
-    transaction.onerror = transaction.onabort = () => reject(transaction.error || Error('Dictionary transfer was interrupted'));
+    transaction.onerror = transaction.onabort = event => reject(event.target.error || transaction.error || Error('Dictionary transfer was interrupted'));
   });
   function hasBinary(value) {
     if (value === null || typeof value !== 'object') return false;
@@ -58,11 +71,16 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
   function decode(value) {
     return hasBinary(value) ? decodeAsync(value) : decodeSync(value);
   }
-  const existing = await indexedDB.databases();
+  // Older WebKit builds cannot enumerate databases. Opening by name still
+  // allows us to check ownership and contents before importing anything.
+  const existing = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : null;
   const checkpointStore = '__gsm_transfer_checkpoint__';
   const skipped = new Set();
   let transferred = 0;
-  const advance = count => {transferred+=count;if(globalThis.__GSM_TRANSFER__?.status==='running')globalThis.__GSM_TRANSFER__.records=transferred;};
+  const advance = count => {
+    transferred += count;
+    if (globalThis.__GSM_TRANSFER__?.status === 'running') globalThis.__GSM_TRANSFER__.records = transferred;
+  };
   let filesystemRoot;
   if (browserFilesystem && manifest.databases.some(schema => schema.name === '/dicts') && await supportsDirectOpfs()) {
     filesystemRoot = await navigator.storage.getDirectory();
@@ -119,9 +137,10 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
     }
   }
   for (const schema of manifest.databases) {
+    const batches = manifest.batches.filter(batch => batch.database === schema.name);
     if (filesystemRoot && schema.name === '/dicts') {
-      for (const batch of manifest.batches.filter(batch => batch.database === schema.name)) {
-        const entries = await (await fetch(`${base}/${batch.file}`)).json();
+      for (const batch of batches) {
+        const entries = await readJson(batch.file);
         for (const entry of entries) await restoreFile(entry);
         advance(batch.count);
       }
@@ -129,13 +148,32 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
     }
     // Never replace a database created by the new application. A transfer can
     // resume only when this importer owns the destination checkpoint store.
-    if (existing.some(item => item.name === schema.name)) {
+    const prefix = `${manifest.snapshotId || 'legacy'}/`;
+    const restored = new Set();
+    if (!existing || existing.some(item => item.name === schema.name)) {
       const current = await request(indexedDB.open(schema.name));
       const owned = current.objectStoreNames.contains(checkpointStore);
-      const stores = [...current.objectStoreNames];
-      const transaction = stores.length ? current.transaction(stores) : null;
-      const empty = !stores.length || (await Promise.all(stores.map(name => request(transaction.objectStore(name).count())))).every(count => count === 0);
-      current.close();
+      let empty = true;
+      try {
+        if (owned) {
+          // Recover the committed count up front. Do not count millions of
+          // rows or start a new readonly transaction for every skipped batch.
+          const checkpoints = current.transaction(checkpointStore).objectStore(checkpointStore);
+          const keys = await request(checkpoints.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')));
+          for (const key of keys) restored.add(key);
+          advance(batches.reduce((count, batch) => count + (restored.has(prefix + batch.file) ? batch.count : 0), 0));
+        } else {
+          const stores = [...current.objectStoreNames];
+          if (stores.length) {
+            const transaction = current.transaction(stores);
+            const [cursors] = await Promise.all([
+              Promise.all(stores.map(name => request(transaction.objectStore(name).openKeyCursor()))),
+              committed(transaction),
+            ]);
+            empty = cursors.every(cursor => !cursor);
+          }
+        }
+      } finally { current.close(); }
       // Diagnostic logs are unrelated to dictionary contents. Retain logs from
       // the native app instead of blocking the entire first-use transfer.
       if (!owned && !empty && schema.name === 'hachidori-debug-log') { skipped.add(schema.name); continue; }
@@ -155,19 +193,27 @@ export async function importLegacyDictionary(base, browserFilesystem = false) {
     };
     const database = await request(opening);
     try {
-      for (const batch of manifest.batches.filter(batch => batch.database === schema.name)) {
-        const checkpoint = `${manifest.snapshotId || 'legacy'}/${batch.file}`;
-        const prior = await request(database.transaction(checkpointStore).objectStore(checkpointStore).get(checkpoint));
-        if (prior) {advance(batch.count);continue;}
-        const entries = await (await fetch(`${base}/${batch.file}`)).json();
+      for (const batch of batches) {
+        const checkpoint = prefix + batch.file;
+        if (restored.has(checkpoint)) continue;
+        const entries = await readJson(batch.file);
+        if (!Array.isArray(entries) || entries.length !== batch.count) throw Error(`Invalid dictionary batch ${batch.file}`);
         const decoded = entries.some(entry => hasBinary(entry.key) || hasBinary(entry.value))
           ? await Promise.all(entries.map(async entry => ({key:await decode(entry.key), value:await decode(entry.value)})))
           : entries.map(entry => ({key:decodeSync(entry.key), value:decodeSync(entry.value)}));
         const transaction = database.transaction([batch.store, checkpointStore], 'readwrite');
         const done = committed(transaction), store = transaction.objectStore(batch.store);
-        for (const entry of decoded) store.keyPath === null ? store.put(entry.value, entry.key) : store.put(entry.value);
-        transaction.objectStore(checkpointStore).put(true, checkpoint);
-        await done;
+        try {
+          for (const entry of decoded) store.keyPath === null ? store.put(entry.value, entry.key) : store.put(entry.value);
+          transaction.objectStore(checkpointStore).put(true, checkpoint);
+        } catch (error) {
+          // put() can throw synchronously after earlier writes were queued.
+          // They must never commit without the checkpoint.
+          transaction.abort();
+          await done.catch(() => {});
+          throw Error(`Writing ${batch.file}: ${error}`);
+        }
+        await done.catch(error => { throw Error(`Committing ${batch.file}: ${error}`); });
         advance(batch.count);
       }
       for (const schemaStore of schema.stores.filter(store => store.autoIncrement && store.nextKey > 1)) {

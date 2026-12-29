@@ -19,7 +19,7 @@
     "removeRepeatedChars": "반복 문자 제거",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
     "removeRepeatedLines": "반복 줄 제거",
-    "removeRepeatedLinesDesc": "ABCDABCDABCD → ABCD",
+    "removeRepeatedLinesDesc": "한 블록 안의 반복 제거 · ABCDABCD → ABCD",
     "removeControlChars": "제어 문자 제거",
     "removeControlCharsDesc": "ASCII 제어 문자 제거 (줄바꿈/탭 제외)",
     "languageFilter": "대상 언어 필터",

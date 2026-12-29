@@ -608,6 +608,25 @@ describe("HomeTab", () => {
     expect(container.querySelector('.reading-pane')).toBe(reading);
   });
 
+  it.each(["win32", "linux", "darwin"])("points an empty reader to available text sources while the overlay runs on %s", async platform => {
+    Object.defineProperty(window, "gsmEnv", { configurable: true, value: { platform } });
+    useExistingGame();
+    const fallback = invokeMock.getMockImplementation()!;
+    let isRunning = true;
+    invokeMock.mockImplementation(async (channel, ...args) =>
+      channel === "getOverlayStatus" ? { isRunning } : fallback(channel, ...args)
+    );
+    await act(async () => root.render(<HomeTab active />));
+    const hint = () => container.querySelector(".reading-empty p")?.textContent;
+    expect(hint()).toContain("automatic OCR");
+    expect(hint()?.includes("text hook")).toBe(platform !== "darwin");
+    expect(container.querySelector(".reading-empty-action")?.textContent).toBe("Check text capture");
+
+    isRunning = false;
+    await advanceTimers(STATUS_POLL_MS);
+    expect(hint()).toContain("New lines will appear here");
+  });
+
   it("opens capture from Find and switches by ID only once after refreshing the library", async () => {
     const games = [{ id: "a", name: "First" }, { id: "b", name: "Second" }];
     const fallback = invokeMock.getMockImplementation()!;

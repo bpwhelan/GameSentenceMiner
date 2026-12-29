@@ -39,7 +39,7 @@ function loadSettings(platform = 'linux') {
     commitSettingValue: (key, value) => saved.push([key, value]),
   });
   vm.runInContext([
-    section('    const GAMEPAD_BUTTON_LABELS = {', '    const KEYBOARD_BINDING_INPUT_CONFIG = {'),
+    section('var _t =', '    const KEYBOARD_BINDING_INPUT_CONFIG = {'),
     section('    let gamepadStatusInterval = null;', '    // Reusable hotkey input'),
     section('    function getCaptureTargetGamepad(', '    // ==================== Keyboard Binding Capture'),
     section('    function getGamepadButtonLabel(', '    // Check gamepad server connection status'),

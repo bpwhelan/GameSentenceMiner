@@ -19,7 +19,7 @@
     "removeRepeatedChars": "Видалити повторювані символи",
     "removeRepeatedCharsDesc": "AAAABBBBCCCC → ABC",
     "removeRepeatedLines": "Видалити повторювані рядки",
-    "removeRepeatedLinesDesc": "ABCDABCDABCD → ABCD",
+    "removeRepeatedLinesDesc": "У межах одного блоку · ABCDABCD → ABCD",
     "removeControlChars": "Видалити керувальні символи",
     "removeControlCharsDesc": "Вилучати керувальні символи ASCII (крім перенесення рядка й табуляції)",
     "languageFilter": "Фільтр цільової мови",

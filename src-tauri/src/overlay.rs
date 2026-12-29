@@ -154,12 +154,10 @@ impl Overlay {
         }
         if let Some(config) = message.get("config") {
             if state.config.as_ref() != config {
+                // Capture readiness alone is not a scan trigger. Text intake
+                // flushes any pending line for this scene once we're ready.
                 state.generation += 1;
                 state.config = Arc::new(config.clone());
-                if available(config) && state.pending.is_none() {
-                    state.pending = Some(json!({"action":"scan","retries":0}));
-                    state.requested_at = Some(Instant::now());
-                }
             }
         }
         match action {
@@ -324,21 +322,18 @@ fn run(app: tauri::AppHandle, shared: Arc<(Mutex<Inner>, Condvar)>) {
             state.background = None;
             state.config = Arc::default();
         }
+        let config_changed = !Arc::ptr_eq(&focus_context, &state.config);
         if state.generation != observed_generation {
             observed_generation = state.generation;
             watch = None;
             cached = None;
-            // Target/profile/visibility changes discard the previous frame.
-            if !available(&state.config) || state.paused {
-                emit(
-                    &app,
-                    &state.label,
-                    json!({"type":"word_coordinates","data":[],"native_layout":true,"blocks":[]}),
-                );
+            // No replacement scan is guaranteed when the capture changes.
+            if !available(&state.config) || state.paused || (config_changed && !last_text.is_empty()) {
+                clear(&app, &state.label);
                 last_text.clear();
             }
         }
-        if !Arc::ptr_eq(&focus_context, &state.config) {
+        if config_changed {
             if focus_context["target_id"] != state.config["target_id"]
                 || focus_context["scene"] != state.config["scene"]
                 || focus_context["profile"] != state.config["profile"]
@@ -2208,6 +2203,42 @@ mod tests {
         Overlay(Arc::new((Mutex::new(Inner::default()), Condvar::new())))
     }
     #[test]
+    fn opening_or_reconfiguring_capture_waits_for_a_scan_trigger() {
+        let actor = actor();
+        for config in [
+            json!({"available":true,"scene":"Game"}),
+            json!({"available":true,"scene":"Game","settings":{"base_scale":0.75}}),
+            json!({"available":false,"scene":"Game"}),
+            json!({"available":true,"scene":"Game"}),
+            json!({"available":true,"scene":"Other"}),
+        ] {
+            actor
+                .command("overlay", json!({"action":"configure","config":config}))
+                .unwrap();
+            assert_eq!(
+                actor.ready_for_line(config["scene"].as_str().unwrap()),
+                available(&config)
+            );
+            let state = actor.0 .0.lock().unwrap();
+            assert!(state.pending.is_none(), "Unexpected scan for {config}");
+            assert!(state.requested_at.is_none());
+        }
+    }
+    #[test]
+    fn reconfiguring_capture_preserves_text_and_manual_requests() {
+        for request in [
+            json!({"action":"scan","line_scene":"Game","line_id":"1","text":"日本語","source":"texthook"}),
+            json!({"action":"scan","manual":true,"source":"hotkey"}),
+        ] {
+            let actor = actor();
+            actor.command("overlay", request.clone()).unwrap();
+            actor
+                .command("overlay", json!({"action":"configure","config":{"available":true,"scene":"Game"}}))
+                .unwrap();
+            assert_eq!(actor.0 .0.lock().unwrap().pending.as_ref(), Some(&request));
+        }
+    }
+    #[test]
     fn latest_scan_wins_and_invalidates_inflight_work() {
         let actor = actor();
         let first = actor
@@ -2250,7 +2281,6 @@ mod tests {
         let initial = actor
             .command("overlay", json!({"action":"configure","config":config}))
             .unwrap();
-        actor.0 .0.lock().unwrap().pending = None;
         let moved = actor
             .command("overlay", json!({"action":"reproject","config":config}))
             .unwrap();
@@ -2276,7 +2306,9 @@ mod tests {
             .command("overlay", json!({"action":"pause","paused":true}))
             .unwrap();
         actor.command("overlay", json!({"action":"stop"})).unwrap();
-        actor.command("new", json!({"action":"configure"})).unwrap();
+        actor
+            .command("new", json!({"action":"configure","config":{"available":true}}))
+            .unwrap();
         let state = actor.0 .0.lock().unwrap();
         assert!(!state.paused);
         assert!(state.pending.is_none());
@@ -2361,7 +2393,6 @@ mod tests {
         let configured = actor
             .command("overlay", json!({"action": "configure", "config": config}))
             .unwrap();
-        actor.0 .0.lock().unwrap().pending = None;
 
         // Entering moving freezes reprojection without bumping generation.
         let moving = actor
