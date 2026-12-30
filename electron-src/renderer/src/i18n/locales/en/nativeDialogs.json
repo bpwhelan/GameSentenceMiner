@@ -98,6 +98,10 @@
     "retry": "Retry",
     "delete": "Delete #{number} ({type})",
     "priority": "Priority {priority}",
+    "usePriorities": "Use area priorities",
+    "priorityHelp": "Use + to give choices priority over dialogue. OCR skips empty green boxes and reads all boxes tied for the highest priority.",
+    "increasePriority": "Raise priority for area {number}",
+    "decreasePriority": "Lower priority for area {number}",
     "toggleInstructions": "Toggle Instructions",
     "quit": "❌ Quit without Saving",
     "tips": {

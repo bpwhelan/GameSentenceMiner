@@ -78,6 +78,13 @@
             <div id="overlayNotice" class="notice" hidden>
                 Overlay configs support normal and exclusion areas only.
             </div>
+            <div id="prioritySettings" hidden>
+                <label class="priority-toggle">
+                    <input id="priorityEnabled" type="checkbox">
+                    <span id="priorityLabel"></span>
+                </label>
+                <p id="priorityHelp" hidden></p>
+            </div>
             <ol id="areaList" class="area-list"></ol>
             <div id="emptyAreas" class="empty-state">
                 <div class="empty-icon">▱</div>
@@ -99,6 +106,7 @@
     </main>
 
     <div id="statusToast" class="status-toast" role="status" aria-live="polite" hidden></div>
+    <script id="priorityLabels" type="application/json">{% include "ocr_priority_labels.json" %}</script>
     <script src="{{ url_for('static', filename='js/ocr-area-selector.js') }}" defer></script>
 </body>
 </html>

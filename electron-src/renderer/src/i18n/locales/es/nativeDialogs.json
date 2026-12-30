@@ -98,6 +98,10 @@
     "retry": "Reintentar",
     "delete": "Eliminar #{number} ({type})",
     "priority": "Prioridad {priority}",
+    "usePriorities": "Usar prioridades de área",
+    "priorityHelp": "Usa + para dar prioridad a las opciones sobre el diálogo. El OCR omite los recuadros verdes vacíos y lee todos los que comparten la prioridad más alta.",
+    "increasePriority": "Subir la prioridad del área {number}",
+    "decreasePriority": "Bajar la prioridad del área {number}",
     "toggleInstructions": "Mostrar u ocultar instrucciones",
     "quit": "❌ Salir sin guardar",
     "tips": {

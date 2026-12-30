@@ -12,6 +12,14 @@
     const sourceDimensions = document.getElementById("sourceDimensions");
     const dirtyIndicator = document.getElementById("dirtyIndicator");
     const overlayNotice = document.getElementById("overlayNotice");
+    const prioritySettings = document.getElementById("prioritySettings");
+    const priorityEnabled = document.getElementById("priorityEnabled");
+    const priorityHelp = document.getElementById("priorityHelp");
+    const labels = JSON.parse(document.getElementById("priorityLabels").textContent);
+    const language = navigator.language.split("-")[0];
+    const priorityLabels = labels[language === "uk" ? "ukr" : language] || labels.en;
+    document.getElementById("priorityLabel").textContent = priorityLabels.usePriorities;
+    priorityHelp.textContent = priorityLabels.priorityHelp;
     const canvasLoading = document.getElementById("canvasLoading");
     const imageInput = document.getElementById("imageInput");
     const toast = document.getElementById("statusToast");
@@ -27,6 +35,7 @@
         configName: "",
         scene: "",
         isOverlay: false,
+        priorityEnabled: false,
         mode: "normal",
         rectangles: [],
         selectedIndex: -1,
@@ -42,8 +51,12 @@
 
     let toastTimer = null;
 
-    function cloneRectangles(rectangles = state.rectangles) {
-        return JSON.parse(JSON.stringify(rectangles));
+    function snapshot() {
+        return JSON.stringify({ rectangles: state.rectangles, priorityEnabled: state.priorityEnabled });
+    }
+
+    function restore(snapshot) {
+        Object.assign(state, JSON.parse(snapshot));
     }
 
     function clamp(value, minimum = 0, maximum = 1) {
@@ -67,7 +80,7 @@
 
     function rectangleLabel(rectangle) {
         const label = modeInfo[rectangleMode(rectangle)].label;
-        return rectangle.priority ? `${label} · ↑${rectangle.priority}` : label;
+        return state.priorityEnabled && rectangle.priority ? `${label} · ↑${rectangle.priority}` : label;
     }
 
     function createRectangle(coordinates, mode = state.mode) {
@@ -117,12 +130,14 @@
             button.disabled = state.isOverlay && !["normal", "exclusion"].includes(button.dataset.mode);
         });
         overlayNotice.hidden = !state.isOverlay;
+        prioritySettings.hidden = state.isOverlay;
+        priorityEnabled.disabled = state.isOverlay;
         setMode(state.mode);
     }
 
-    function commitHistory(previousRectangles) {
-        if (JSON.stringify(previousRectangles) === JSON.stringify(state.rectangles)) return;
-        state.undoStack.push(previousRectangles);
+    function commitHistory(previous) {
+        if (previous === snapshot()) return;
+        state.undoStack.push(previous);
         if (state.undoStack.length > 100) state.undoStack.shift();
         state.redoStack = [];
         setDirty(true);
@@ -131,8 +146,8 @@
 
     function undo() {
         if (!state.undoStack.length) return;
-        state.redoStack.push(cloneRectangles());
-        state.rectangles = state.undoStack.pop();
+        state.redoStack.push(snapshot());
+        restore(state.undoStack.pop());
         state.selectedIndex = -1;
         setDirty(true);
         renderAll();
@@ -140,8 +155,8 @@
 
     function redo() {
         if (!state.redoStack.length) return;
-        state.undoStack.push(cloneRectangles());
-        state.rectangles = state.redoStack.pop();
+        state.undoStack.push(snapshot());
+        restore(state.redoStack.pop());
         state.selectedIndex = -1;
         setDirty(true);
         renderAll();
@@ -149,7 +164,7 @@
 
     function deleteRectangle(index = state.selectedIndex) {
         if (index < 0 || index >= state.rectangles.length) return;
-        const previous = cloneRectangles();
+        const previous = snapshot();
         state.rectangles.splice(index, 1);
         state.selectedIndex = Math.min(index, state.rectangles.length - 1);
         commitHistory(previous);
@@ -264,6 +279,38 @@
         return `x ${x}% · y ${y}% · w ${width}% · h ${height}%`;
     }
 
+    function priorityControl(rectangle, index) {
+        const control = document.createElement("div");
+        control.className = "area-priority";
+        const level = rectangle.priority || 0;
+        const output = document.createElement("output");
+        output.textContent = level ? priorityLabels.priority.replace("{priority}", level) : priorityLabels.normal;
+        const button = (step, label) => {
+            const element = document.createElement("button");
+            element.type = "button";
+            element.textContent = step > 0 ? "+" : "−";
+            element.dataset.step = String(step);
+            element.disabled = step > 0 ? level >= 255 : level <= 0;
+            element.setAttribute("aria-label", label.replace("{number}", index + 1));
+            element.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const previous = snapshot();
+                const next = level + step;
+                if (next) rectangle.priority = next;
+                else delete rectangle.priority;
+                state.selectedIndex = index;
+                commitHistory(previous);
+                // Rebuilding the list must not interrupt keyboard adjustments.
+                const row = areaList.children[index].querySelector(".area-priority");
+                const same = row.querySelector(`[data-step="${step}"]:enabled`);
+                (same || row.querySelector("button:enabled")).focus({ preventScroll: true });
+            });
+            return element;
+        };
+        control.append(button(-1, priorityLabels.decreasePriority), output, button(1, priorityLabels.increasePriority));
+        return control;
+    }
+
     function renderAreaList() {
         areaList.replaceChildren();
         state.rectangles.forEach((rectangle, index) => {
@@ -304,12 +351,13 @@
             };
             item.addEventListener("click", select);
             item.addEventListener("keydown", (event) => {
-                if (event.key === "Enter" || event.key === " ") {
+                if (event.target === item && (event.key === "Enter" || event.key === " ")) {
                     event.preventDefault();
                     select();
                 }
             });
             item.append(swatch, description, deleteButton);
+            if (state.priorityEnabled && mode === "normal") item.append(priorityControl(rectangle, index));
             areaList.append(item);
         });
         emptyAreas.hidden = state.rectangles.length > 0;
@@ -317,6 +365,8 @@
     }
 
     function renderControls() {
+        priorityEnabled.checked = state.priorityEnabled;
+        priorityHelp.hidden = !state.priorityEnabled;
         document.getElementById("undoButton").disabled = state.undoStack.length === 0;
         document.getElementById("redoButton").disabled = state.redoStack.length === 0;
         document.getElementById("deleteButton").disabled = state.selectedIndex < 0;
@@ -374,7 +424,7 @@
         const point = normalizedPointer(event);
         const handle = handleAt(point);
         const hitIndex = rectangleAt(point);
-        const previous = cloneRectangles();
+        const previous = snapshot();
 
         if (event.shiftKey) {
             state.selectedIndex = -1;
@@ -465,7 +515,7 @@
         if (!state.interaction) return;
         const interaction = state.interaction;
         if (cancelled) {
-            state.rectangles = interaction.previous;
+            restore(interaction.previous);
         } else if (interaction.kind === "draw" && state.draft) {
             const [, , width, height] = state.draft.coordinates;
             const minimumWidth = 5 / Math.max(1, canvas.clientWidth);
@@ -521,6 +571,7 @@
         state.configName = config.name;
         state.scene = config.scene;
         state.isOverlay = Boolean(config.is_overlay);
+        state.priorityEnabled = !state.isOverlay && config.priority_enabled === true;
         state.imageWidth = Number(config.image_size?.width) || 1920;
         state.imageHeight = Number(config.image_size?.height) || 1080;
         state.rectangles = Array.isArray(config.rectangles) ? config.rectangles : [];
@@ -584,6 +635,7 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 name: state.configName,
+                priority_enabled: state.priorityEnabled,
                 image_size: { width: state.imageWidth, height: state.imageHeight },
                 rectangles: state.rectangles,
             }),
@@ -602,18 +654,23 @@
     document.querySelectorAll(".mode-button").forEach((button) => {
         button.addEventListener("click", () => setMode(button.dataset.mode));
     });
+    priorityEnabled.addEventListener("change", () => {
+        const previous = snapshot();
+        state.priorityEnabled = !state.isOverlay && priorityEnabled.checked;
+        commitHistory(previous);
+    });
     document.getElementById("undoButton").addEventListener("click", undo);
     document.getElementById("redoButton").addEventListener("click", redo);
     document.getElementById("deleteButton").addEventListener("click", () => deleteRectangle());
     document.getElementById("selectAllButton").addEventListener("click", () => {
-        const previous = cloneRectangles();
+        const previous = snapshot();
         state.rectangles.push(createRectangle([0, 0, 1, 1]));
         state.selectedIndex = state.rectangles.length - 1;
         commitHistory(previous);
     });
     document.getElementById("clearButton").addEventListener("click", () => {
         if (!state.rectangles.length || !window.confirm("Remove every OCR area from this config?")) return;
-        const previous = cloneRectangles();
+        const previous = snapshot();
         state.rectangles = [];
         state.selectedIndex = -1;
         commitHistory(previous);

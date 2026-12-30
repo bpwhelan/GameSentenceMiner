@@ -250,6 +250,7 @@ impl Space {
 struct Opening {
     space: Space,
     rects: Vec<Rect>,
+    priority_enabled: bool,
     scene: String,
     path: PathBuf,
 }
@@ -377,7 +378,8 @@ pub(crate) async fn invoke(
         selector.ready.store(true, Ordering::Release);
         let (width, height) = initial.space.base_size;
         return Ok(
-            json!({"image":image_url(0),"rects":initial.rects,"width":width,"height":height,"monitor":initial.space.monitor,"scene":initial.scene}),
+            json!({"image":image_url(0),"rects":initial.rects,"width":width,"height":height,
+                "monitor":initial.space.monitor,"scene":initial.scene,"priorityEnabled":initial.priority_enabled}),
         );
     }
     if command == "ocrArea.help" {
@@ -419,7 +421,7 @@ pub(crate) async fn invoke(
         let _lane = selector.file_lane.lock().await;
         let rects = submitted(&value["rects"], options)?;
         if command != "ocrArea.dismiss" {
-            save(initial, options, &rects)?;
+            save(initial, options, &rects, value["priorityEnabled"] == true)?;
             if options.overlay {
                 app.state::<Obs>().refresh_session();
             } else {
@@ -667,6 +669,9 @@ async fn initialize(
     Ok(Opening {
         space,
         rects,
+        priority_enabled: !options.overlay
+            && options.monitor.is_none()
+            && config["priority_enabled"] == true,
         scene,
         path,
     })
@@ -768,12 +773,18 @@ fn submitted(value: &Value, options: &Options) -> Result<Vec<Rect>, String> {
     Ok(rects)
 }
 
-fn save(initial: &Opening, options: &Options, rects: &[Rect]) -> Result<(), String> {
+fn save(
+    initial: &Opening,
+    options: &Options,
+    rects: &[Rect],
+    priority_enabled: bool,
+) -> Result<(), String> {
     if options.single && rects.len() != 1 {
         return Err("Draw one OCR area to save.".into());
     }
     let _lock = OCR_FILE_LOCK.lock().map_err(|e| e.to_string())?;
-    write_areas(initial, options, rects, existing_config(&initial.path)?).map(|_| ())
+    let config = existing_config(&initial.path)?;
+    write_areas(initial, options, rects, priority_enabled, config).map(|_| ())
 }
 
 fn existing_config(path: &Path) -> Result<Value, String> {
@@ -788,6 +799,7 @@ fn write_areas(
     initial: &Opening,
     options: &Options,
     rects: &[Rect],
+    priority_enabled: bool,
     mut config: Value,
 ) -> Result<Value, String> {
     let path = &initial.path;
@@ -798,6 +810,12 @@ fn write_areas(
         && (old["coordinate_system"] != "percentage" || !old["rectangles"].is_array())
     {
         return Err("Existing OCR areas must use percentage coordinates.".into());
+    }
+    if !options.single {
+        area_selector::set_priority_enabled(
+            &mut config,
+            priority_enabled && !options.overlay && space.monitor.is_none(),
+        );
     }
     if let Some(monitor) = space.monitor {
         config.as_object_mut().unwrap().remove("rectangles");
@@ -892,7 +910,8 @@ pub(super) async fn preview_layout(
         };
         if !saving {
             return Ok(
-                json!({"rects":space.load(&config), "revision":revision, "help":read_help(&root)}),
+                json!({"rects":space.load(&config), "revision":revision, "help":read_help(&root),
+                    "priorityEnabled":config["priority_enabled"] == true}),
             );
         }
         let options = Options {
@@ -903,10 +922,17 @@ pub(super) async fn preview_layout(
         let initial = Opening {
             space,
             rects: vec![],
+            priority_enabled: config["priority_enabled"] == true,
             scene: scene.to_owned(),
             path,
         };
-        let saved = write_areas(&initial, &options, &rects, config)?;
+        let saved = write_areas(
+            &initial,
+            &options,
+            &rects,
+            req["priorityEnabled"] == true,
+            config,
+        )?;
         json!({"revision":saved.to_string(),"config":saved})
     };
     reload_active_ocr(app).await;
@@ -957,6 +983,7 @@ mod tests {
             scene: "Game".into(),
             path: temp.path().join("Game.json"),
             rects: vec![],
+            priority_enabled: false,
             space: Space {
                 capture: bounds,
                 target: bounds,
@@ -971,7 +998,7 @@ mod tests {
         };
         // Projection through source pixels can move a coordinate by one ULP.
         let rect = Rect::from_file(&Value::Null, [0.0927404028886355, 0.2, 0.3, 0.4], None);
-        let saved = write_areas(&initial, &options, &[rect], json!({})).unwrap();
+        let saved = write_areas(&initial, &options, &[rect], false, json!({})).unwrap();
         let next = existing_config(&initial.path).unwrap();
         assert_eq!(saved.to_string(), next.to_string());
     }
@@ -984,6 +1011,7 @@ mod tests {
             scene: "Game".into(),
             path: temp.path().join("Game.json"),
             rects: vec![],
+            priority_enabled: false,
             space: Space {
                 capture: bounds,
                 target: bounds,
@@ -1003,12 +1031,21 @@ mod tests {
         assert_eq!(payload[2]["priority"], 7);
         let options = Options::default();
         let rects = submitted(&payload, &options).unwrap();
-        let saved = write_areas(&initial, &options, &rects, config).unwrap();
+        let saved = write_areas(&initial, &options, &rects, false, config).unwrap();
+        assert!(saved.get("priority_enabled").is_none());
         let rows = &saved["rectangles"];
         assert!(rows[0].get("priority").is_none());
         assert!(rows[1].get("is_exclusive").is_none());
         assert_eq!(rows[1]["priority"], 1);
         assert_eq!(rows[2]["priority"], 7);
+        let enabled = write_areas(&initial, &options, &rects, true, saved.clone()).unwrap();
+        assert_eq!(
+            existing_config(&initial.path).unwrap()["priority_enabled"],
+            true
+        );
+        let disabled = write_areas(&initial, &options, &rects, false, enabled).unwrap();
+        assert_eq!(disabled, saved);
+        assert_eq!(existing_config(&initial.path).unwrap(), saved);
         for options in [
             Options {
                 overlay: true,
@@ -1033,6 +1070,7 @@ mod tests {
             scene: "Game".into(),
             path: path.clone(),
             rects: vec![],
+            priority_enabled: false,
             space: Space {
                 capture: bounds,
                 target: bounds,
@@ -1041,7 +1079,7 @@ mod tests {
                 displays: vec![Display { index: 0, bounds }],
             },
         };
-        let current = json!({"scene":"Game","coordinate_system":"percentage","extra":true,
+        let current = json!({"scene":"Game","coordinate_system":"percentage","extra":true,"priority_enabled":true,
             "rectangles":[{"coordinates":[0.1,0.2,0.3,0.4],"is_secondary":true}]});
         gsm_settings::write_atomic(&path, &current).unwrap();
         let options = Options {
@@ -1050,9 +1088,10 @@ mod tests {
         };
         let new_rect =
             Rect::from_file(&json!({"is_black_hole":true}), [0.25, 0.5, 0.5, 0.25], None);
-        save(&initial, &options, &[new_rect]).unwrap();
+        save(&initial, &options, &[new_rect], false).unwrap();
         let edited = gsm_settings::read_object(&path).unwrap();
         assert_eq!(edited["extra"], true);
+        assert_eq!(edited["priority_enabled"], true);
         assert_eq!(edited["rectangles"][0], current["rectangles"][0]);
         assert_eq!(
             edited["rectangles"][1]["coordinates"],

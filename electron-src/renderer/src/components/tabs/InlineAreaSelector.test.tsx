@@ -95,24 +95,95 @@ it("offers four drawing modes and keeps Ctrl+Alt for black holes without an Alt-
   ]);
 });
 
+it("requires opt-in, lets users adjust only green boxes, and keeps levels while disabled", async () => {
+  await click("Close");
+  const rects = [{xywh:[0,0.5,1,0.5]}, {xywh:[0,0,1,0.5], priority:2},
+    ...[{excluded:true}, {secondary:true}, {blackHole:true}].map(flags => ({xywh:[0,0,0.1,0.1], ...flags}))];
+  invoke.mockResolvedValueOnce({rects, revision:"layout", help:false});
+  await act(async () => container.querySelector<HTMLButtonElement>(".desk-map-canvas")!.click());
+  const toggle = container.querySelector<HTMLInputElement>(".ocr-selector-priority-toggle input")!;
+  expect(toggle.checked).toBe(false);
+  expect(container.querySelector(".ocr-selector-priority")).toBeNull();
+  expect(container.querySelector(".ocr-selector-priorities")).toBeNull();
+  await act(async () => toggle.click());
+  const levels = () => [...container.querySelectorAll(".ocr-selector-priorities output")].map(el => el.textContent);
+  expect(levels()).toEqual(["Normal", "Priority 2"]);
+  const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  expect(button("Lower priority for area 1").disabled).toBe(true);
+  const pointer = selectorPointer();
+  await act(async () => {
+    pointer("pointerdown", {clientX: 200, clientY: 350});
+    pointer("pointerup", {clientX: 200, clientY: 350});
+  });
+  expect(document.activeElement).toBe(button("Raise priority for area 1"));
+  expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(5);
+  await act(async () => button("Raise priority for area 1").click());
+  expect(levels()).toEqual(["Priority 1", "Priority 2"]);
+  await click("Undo");
+  expect(levels()).toEqual(["Normal", "Priority 2"]);
+  await click("Redo");
+  await act(async () => button("Lower priority for area 2").click());
+  expect(levels()).toEqual(["Priority 1", "Priority 1"]);
+  await act(async () => toggle.click());
+  expect(container.querySelector(".ocr-selector-priority")).toBeNull();
+  expect(levels()).toEqual([]);
+  await click("Undo");
+  expect(levels()).toEqual(["Priority 1", "Priority 1"]);
+  await click("Redo");
+  await click("Close");
+  expect(invoke).toHaveBeenCalledWith("ocr.apply-preview-layout", expect.objectContaining({
+    priorityEnabled:false, rects:[{...rects[0], priority:1}, {...rects[1], priority:1}, ...rects.slice(2)]
+  }));
+});
+
+it("flushes a switch-only edit on close even after Auto-Send saved the opposite setting", async () => {
+  const toggle = container.querySelector<HTMLInputElement>(".ocr-selector-priority-toggle input")!;
+  await act(async () => toggle.click());
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  await act(async () => toggle.click());
+  await click("Close");
+  const writes = invoke.mock.calls.filter(([cmd]) => cmd === "ocr.apply-preview-layout");
+  expect(writes.map(([,req]) => [req.revision, req.priorityEnabled])).toEqual([["before", true], ["after", false]]);
+});
+
 it("shows configured priorities on green areas and preserves them through Select All and save", async () => {
   await click("Close");
   const priorityArea = {xywh:[0.2,0.1,0.5,0.3], priority:2};
-  invoke.mockResolvedValueOnce({rects:[priorityArea, {xywh:[0,0.5,1,0.5]}], revision:"layout", help:false});
+  invoke.mockResolvedValueOnce({rects:[priorityArea, {xywh:[0,0.5,1,0.5]}], priorityEnabled:true, revision:"layout", help:false});
   await act(async () => container.querySelector<HTMLButtonElement>(".desk-map-canvas")!.click());
   const badge = container.querySelector(".ocr-selector-priority");
   expect(badge?.textContent).toBe("Priority 2");
   expect(badge?.parentElement?.style.getPropertyValue("--area-color")).toBe("#0f0");
   await click("All");
   const pointer = selectorPointer();
+  await act(async () => {
+    pointer("pointerdown", {clientX:200, clientY:100});
+    pointer("pointerup", {clientX:200, clientY:100});
+  });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Lower priority for area 1");
+  expect(badge?.parentElement?.classList.contains("highlighted")).toBe(true);
   await act(async () => { pointer("pointerdown", {button:2, clientX:200, clientY:100}); });
   await click("Delete #1 (Priority 2)");
   expect(container.querySelector(".ocr-selector-priority")).toBeNull();
   await click("Undo");
   await click("Save areas");
   expect(invoke).toHaveBeenCalledWith("ocr.apply-preview-layout", expect.objectContaining({
-    revision:"layout", rects:[priorityArea, expect.objectContaining({xywh:[0,0,1,1]})]
+    revision:"layout", priorityEnabled:true, rects:[priorityArea, expect.objectContaining({xywh:[0,0,1,1]})]
   }));
+});
+
+it("treats inactive levels like any other green area and restores them in one Undo", async () => {
+  await click("Close");
+  const rects = [{xywh:[0,0.5,1,0.5]}, {xywh:[0,0,1,0.5], priority:255}];
+  invoke.mockResolvedValueOnce({rects, priorityEnabled:false, revision:"layout", help:false});
+  await act(async () => container.querySelector<HTMLButtonElement>(".desk-map-canvas")!.click());
+  await click("All");
+  expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(1);
+  await click("Undo");
+  expect(container.querySelectorAll(".ocr-selector-box")).toHaveLength(2);
+  await act(async () => container.querySelector<HTMLInputElement>(".ocr-selector-priority-toggle input")!.click());
+  expect(container.querySelector(".ocr-selector-priority")?.textContent).toBe("Priority 255");
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Raise priority for area 2"]')?.disabled).toBe(true);
 });
 
 it("keeps drafts on a conflicting save and discards them on cancel", async () => {

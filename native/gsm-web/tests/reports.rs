@@ -584,6 +584,27 @@ fn dashboard_pages_and_reports_run_without_a_python_upstream() {
     }
     let selector = Page::parse("/select_areas").unwrap().render(&reports).unwrap().unwrap();
     assert!(selector.contains("id=\"areaCanvas\""));
+    assert!(selector.contains("id=\"priorityEnabled\""));
+    let labels = selector
+        .split_once("id=\"priorityLabels\" type=\"application/json\">")
+        .unwrap()
+        .1
+        .split_once("</script>")
+        .unwrap()
+        .0;
+    let labels: serde_json::Value = serde_json::from_str(labels).unwrap();
+    for locale in ["en", "ja", "ukr", "zh", "ko", "es"] {
+        for key in [
+            "usePriorities",
+            "priorityHelp",
+            "increasePriority",
+            "decreasePriority",
+            "normal",
+            "priority",
+        ] {
+            assert!(labels[locale][key].as_str().is_some_and(|s| !s.is_empty()));
+        }
+    }
     assert!(selector.replace("&#x2f;", "/").contains("/static/js/ocr-area-selector.js"));
     assert!(Page::parse("/game/missing")
         .unwrap()

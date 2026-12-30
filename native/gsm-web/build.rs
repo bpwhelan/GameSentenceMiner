@@ -23,12 +23,39 @@ fn files(root: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+// Share the selector's labels with the desktop editor without shipping whole locale files.
+fn priority_labels() -> io::Result<String> {
+    use serde_json::{json, Value};
+    let mut labels = json!({});
+    for locale in ["en", "ja", "ukr", "zh", "ko", "es"] {
+        let path = format!("../../electron-src/renderer/src/i18n/locales/{locale}/nativeDialogs.json");
+        println!("cargo:rerun-if-changed={path}");
+        let dialogs: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let area = &dialogs["area"];
+        labels[locale] = json!({
+            "usePriorities": area["usePriorities"],
+            "priorityHelp": area["priorityHelp"],
+            "increasePriority": area["increasePriority"],
+            "decreasePriority": area["decreasePriority"],
+            "priority": area["priority"],
+            "normal": area["modes"]["normal"],
+        });
+    }
+    Ok(labels.to_string().replace('<', "\\u003c"))
+}
+
 fn main() -> io::Result<()> {
     let root = Path::new("../../resources/web");
     let dest = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut assets = String::from("pub fn asset(path:&str)->Option<Asset>{Some(match path {\n");
     let mut templates =
         String::from("fn template_source(name:&str)->Option<&'static str>{Some(match name {\n");
+    writeln!(
+        templates,
+        "\"ocr_priority_labels.json\" => {:?},",
+        priority_labels()?
+    )
+    .unwrap();
     let mut sorting = Vec::new();
     let mut sorting_modified = 0;
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");

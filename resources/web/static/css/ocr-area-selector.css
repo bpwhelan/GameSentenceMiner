@@ -354,6 +354,52 @@ button:disabled {
     line-height: 1.45;
 }
 
+#prioritySettings {
+    margin-bottom: 14px;
+}
+
+.priority-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.priority-toggle input {
+    margin: 0;
+    accent-color: var(--normal);
+    cursor: pointer;
+}
+
+#priorityHelp {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.area-priority {
+    grid-column: 2 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.area-priority button {
+    min-height: 30px;
+    width: 32px;
+    padding: 0;
+    font-size: 17px;
+}
+
+.area-priority output {
+    min-width: 10ch;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
 .area-list {
     display: flex;
     margin: 0;
@@ -429,7 +475,7 @@ button:disabled {
     color: #ff9d9b;
 }
 
-.empty-state {
+.empty-state:not([hidden]) {
     display: flex;
     min-height: 220px;
     align-items: center;

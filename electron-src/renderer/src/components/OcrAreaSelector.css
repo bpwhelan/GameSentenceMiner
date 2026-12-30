@@ -36,6 +36,42 @@
 .ocr-selector button.live[aria-pressed="true"] { background: #b71c1c; border-color: #ef9a9a; }
 .ocr-selector button:disabled { opacity: .55; cursor: default; }
 .ocr-selector-toolbar > button:last-child { position: sticky; right: 0; flex-shrink: 0; }
+.ocr-selector-priority-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 5px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.ocr-selector-priority-toggle input { margin: 0; accent-color: #4caf50; cursor: pointer; }
+.ocr-selector-priorities {
+    flex: none;
+    padding: 4px 8px 8px;
+    background: #151515;
+    border-bottom: 1px solid #444;
+}
+.ocr-selector-priorities p { margin: 0; line-height: 1.45; color: #ddd; }
+.ocr-selector-priority-list {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+}
+.ocr-selector-priority-control {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 4px 3px 8px;
+    margin-top: 6px;
+    background: #242424;
+    border: 1px solid #555;
+    border-radius: 5px;
+}
+.ocr-selector-priority-control:is(:hover, :focus-within) { border-color: yellow; }
+.ocr-selector-priority-control strong { color: #81c784; }
+.ocr-selector-priority-control output { min-width: 10ch; text-align: center; font-variant-numeric: tabular-nums; }
+.ocr-selector-priority-control button { width: 28px; height: 26px; padding: 0; font-size: 16px; }
 .ocr-selector-stage {
     position: relative;
     display: grid;
@@ -46,7 +82,7 @@
     touch-action: none;
     overflow: hidden;
 }
-.ocr-selector-image { position: relative; pointer-events: none; overflow: hidden; }
+.ocr-selector-image { position: relative; isolation: isolate; pointer-events: none; overflow: hidden; }
 .ocr-selector-image img { display: block; width: 100%; height: 100%; }
 .ocr-selector-image-border { position: absolute; inset: 0; border: 1px solid #ffffff60; }
 .ocr-selector-box {
@@ -55,7 +91,7 @@
     border: 3px solid var(--area-color);
     background: color-mix(in srgb, var(--area-color) 20%, transparent);
 }
-.ocr-selector-box.highlighted { border-color: yellow; }
+.ocr-selector-box.highlighted { z-index: 1; border-color: yellow; }
 .ocr-selector-priority {
     position: absolute;
     inset: 2px 2px auto auto;
@@ -67,6 +103,7 @@
 .ocr-selector-badge {
     display: grid;
     position: absolute;
+    z-index: 1;
     place-items: center;
     inset: 2px auto auto 2px;
     min-width: 20px;

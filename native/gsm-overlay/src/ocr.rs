@@ -340,8 +340,8 @@ pub fn fast_fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
     hash ^ (hash >> 33)
 }
 
-/// Ordinary capture areas can opt into a higher priority. Older layouts used
-/// a single "exclusive" tier, which is equivalent to priority 1.
+/// Read the saved level even when the layout has priorities switched off.
+/// The old "exclusive" tier is equivalent to priority 1.
 pub fn area_priority(area: &Value) -> Option<u8> {
     if area["is_excluded"] == true || area["is_secondary"] == true || area["is_black_hole"] == true
     {
@@ -411,6 +411,7 @@ impl<'a> ScanFrame<'a> {
         let mut priorities = Vec::new();
         let mut black_holes = Vec::new();
         if !whole {
+            let priority_enabled = areas["priority_enabled"] == true;
             for area in areas["rectangles"].as_array().into_iter().flatten() {
                 if area["is_excluded"] != true && flag(area, "is_secondary", false) != secondary {
                     continue;
@@ -446,7 +447,7 @@ impl<'a> ScanFrame<'a> {
                     includes.push(r);
                     if area["is_black_hole"] == true {
                         black_holes.push(r);
-                    } else if let Some(priority) = area_priority(area) {
+                    } else if priority_enabled && let Some(priority) = area_priority(area) {
                         priorities.push((r, priority));
                     }
                 }
@@ -1044,7 +1045,9 @@ mod tests {
         let rgba = RgbaImage::from_fn(79, 41, |x, y| {
             image::Rgba([x as u8, y as u8, (x * y) as u8, 255])
         });
-        let areas = json!({"rectangles":[{"coordinates":[0,0,79,41],"is_exclusive":true}]});
+        let areas = json!({"priority_enabled":true,"rectangles":[
+            {"coordinates":[0,0,79,41],"is_exclusive":true}
+        ]});
         for source in [
             DynamicImage::from(rgba.clone()),
             DynamicImage::from(GrayImage::new(79, 41)),
@@ -1295,7 +1298,10 @@ mod tests {
     #[test]
     fn packed_regions_restore_source_coordinates_and_legacy_exclusive_text_wins() {
         let image = RgbaImage::from_pixel(1000, 1000, image::Rgba([255, 255, 255, 255]));
-        let areas = json!({"rectangles":[{"coordinates":[10,20,100,40]},{"coordinates":[700,800,100,40],"is_exclusive":true}]});
+        let areas = json!({"priority_enabled":true,"rectangles":[
+            {"coordinates":[10,20,100,40]},
+            {"coordinates":[700,800,100,40],"is_exclusive":true}
+        ]});
         let p = prepare(
             &image,
             &areas,
@@ -1327,7 +1333,7 @@ mod tests {
         let image = RgbaImage::new(500, 100);
         let settings = json!({"compactBoxes":true});
         for x in [100, 250] {
-            let areas = json!({"rectangles":[
+            let areas = json!({"priority_enabled":true,"rectangles":[
                 {"coordinates":[0,0,300,100]},
                 {"coordinates":[x,0,200,100],"priority":2}
             ]});
@@ -1339,9 +1345,51 @@ mod tests {
     }
 
     #[test]
+    fn saved_levels_and_legacy_flags_cannot_enable_priority() {
+        let image = RgbaImage::new(300, 100);
+        let mut areas = json!({"rectangles":[
+            {"coordinates":[0,0,100,100]},
+            {"coordinates":[100,0,100,100],"is_exclusive":true},
+            {"coordinates":[200,0,100,100],"priority":2}
+        ]});
+        let read = |areas: &Value| {
+            let prepared = prepare(&image, areas, false, false, &json!({})).unwrap();
+            let mut result = Recognition::from_lines(
+                ["dialogue", "choice", "popup"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, text)| {
+                        let x = i as f64 * 100.;
+                        TextBox {
+                            text: text.into(),
+                            bounds: [x, 0., x + 80., 20.],
+                            ..Default::default()
+                        }
+                    })
+                    .collect(),
+            );
+            finish(
+                &mut result,
+                &prepared,
+                &json!({"language":"en"}),
+                &json!([]),
+            )
+            .unwrap();
+            result.text
+        };
+        assert_eq!(read(&areas), "dialogue\nchoice\npopup");
+        areas["priority_enabled"] = json!(true);
+        assert_eq!(read(&areas), "popup");
+        for disabled in [json!(false), json!(1), json!("true"), Value::Null] {
+            areas["priority_enabled"] = disabled;
+            assert_eq!(read(&areas), "dialogue\nchoice\npopup");
+        }
+    }
+
+    #[test]
     fn priority_keeps_ties_and_falls_back_when_higher_areas_are_empty() {
         let image = RgbaImage::new(500, 100);
-        let areas = json!({"rectangles":[
+        let areas = json!({"priority_enabled":true,"rectangles":[
             {"coordinates":[0,0,500,100]},
             {"coordinates":[100,0,300,100],"priority":1},
             {"coordinates":[200,0,100,100],"priority":3},
@@ -1379,7 +1427,7 @@ mod tests {
     #[test]
     fn ignored_or_removed_text_cannot_activate_a_priority_area() {
         let image = RgbaImage::new(400, 80);
-        let areas = json!({"rectangles":[
+        let areas = json!({"priority_enabled":true,"rectangles":[
             {"coordinates":[0,0,400,80]},
             {"coordinates":[100,0,300,80],"priority":2},
             {"coordinates":[200,0,100,80],"is_excluded":true}
@@ -1423,7 +1471,7 @@ mod tests {
             assert_eq!(area_priority(&json!({"priority":priority})), None);
         }
         let image = RgbaImage::new(80, 40);
-        let areas = json!({"rectangles":[
+        let areas = json!({"priority_enabled":true,"rectangles":[
             {"coordinates":[0,0,80,40],"priority":2},
             {"coordinates":[0,0,40,40],"priority":3,"is_secondary":true},
             {"coordinates":[0,0,20,20],"priority":4,"is_black_hole":true},
@@ -1438,7 +1486,7 @@ mod tests {
     #[test]
     fn black_hole_voids_whole_result_before_priority_filtering() {
         let image = RgbaImage::new(100, 100);
-        let areas = json!({"rectangles":[
+        let areas = json!({"priority_enabled":true,"rectangles":[
             {"coordinates":[0,0,100,100],"priority":2},
             {"coordinates":[40,0,50,30],"is_black_hole":true}
         ]});

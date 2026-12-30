@@ -79,13 +79,31 @@ it('debounces live OCR changes and preserves undo and redo through Save & Quit',
     await dragArea();
     expect(invoke).not.toHaveBeenCalledWith('ocrArea.save', expect.anything());
     await act(async () => vi.advanceTimersByTime(300));
-    expect(invoke).toHaveBeenCalledWith('ocrArea.save', { rects: [expect.objectContaining({ excluded: true }), secondary] });
+    expect(invoke).toHaveBeenCalledWith('ocrArea.save', { priorityEnabled: false, rects: [expect.objectContaining({ excluded: true }), secondary] });
     await click('↶ Undo');
     await act(async () => vi.advanceTimersByTime(300));
-    expect(invoke).toHaveBeenLastCalledWith('ocrArea.save', { rects: [expect.objectContaining({ excluded: true })] });
+    expect(invoke).toHaveBeenLastCalledWith('ocrArea.save', { priorityEnabled: false, rects: [expect.objectContaining({ excluded: true })] });
     await click('↷ Redo');
     await click('💾 Save & Quit');
-    expect(invoke).toHaveBeenLastCalledWith('ocrArea.finish', { rects: [expect.objectContaining({ excluded: true }), secondary] });
+    expect(invoke).toHaveBeenLastCalledWith('ocrArea.finish', { priorityEnabled: false, rects: [expect.objectContaining({ excluded: true }), secondary] });
+});
+
+it('saves an explicit priority switch and edited level in the standalone selector', async () => {
+    vi.useFakeTimers();
+    areaFixture(false);
+    await render(<OcrAreaSelector />);
+    await click('▣ All');
+    const toggle = container.querySelector<HTMLInputElement>('.ocr-selector-priority-toggle input')!;
+    expect(toggle.checked).toBe(false);
+    await act(async () => toggle.click());
+    expect(container.querySelectorAll('.ocr-selector-priority-control')).toHaveLength(1);
+    await click('+');
+    await act(async () => vi.advanceTimersByTime(300));
+    const rects = [expect.objectContaining({ excluded: true }), expect.objectContaining({ priority: 1 })];
+    expect(invoke).toHaveBeenLastCalledWith('ocrArea.save', { priorityEnabled: true, rects });
+    await act(async () => toggle.click());
+    await click('💾 Save & Quit');
+    expect(invoke).toHaveBeenLastCalledWith('ocrArea.finish', { priorityEnabled: false, rects });
 });
 
 it('refreshes the OBS image without changing any OCR areas', async () => {
@@ -106,6 +124,7 @@ it('refreshes the OBS image without changing any OCR areas', async () => {
 it('submits only the new box in Add OCR Area mode', async () => {
     areaFixture(true);
     await render(<OcrAreaSelector />);
+    expect(container.querySelector('.ocr-selector-priority-toggle')).toBeNull();
     await dragArea();
     expect(invoke).toHaveBeenLastCalledWith('ocrArea.finish', { rects: [secondary] });
 });

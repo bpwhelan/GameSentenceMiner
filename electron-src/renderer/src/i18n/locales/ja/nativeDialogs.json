@@ -98,6 +98,10 @@
     "retry": "再試行",
     "delete": "#{number}（{type}）を削除",
     "priority": "優先度 {priority}",
+    "usePriorities": "エリアの優先度を使う",
+    "priorityHelp": "選択肢をセリフより優先するには、選択肢の枠と同じ番号の「+」を押します。文字がある緑の枠のうち、優先度が最も高い枠をすべて読み取ります。",
+    "increasePriority": "エリア {number} の優先度を上げる",
+    "decreasePriority": "エリア {number} の優先度を下げる",
     "toggleInstructions": "説明の表示を切替",
     "quit": "❌ 保存せずに終了",
     "tips": {

@@ -232,8 +232,18 @@ fn browser_config(path: &Path, config: &Value) -> Result<Value> {
         rects.push(rectangle(row, coords, index, out["is_overlay"] == true)?);
     }
     out["image_size"] = json!({"width":width,"height":height});
+    out["priority_enabled"] =
+        json!(out["is_overlay"] != true && config["priority_enabled"] == true);
     out["rectangles"] = rects.into();
     Ok(out)
+}
+
+pub(super) fn set_priority_enabled(config: &mut Value, enabled: bool) {
+    if enabled {
+        config["priority_enabled"] = true.into();
+    } else if let Some(obj) = config.as_object_mut() {
+        obj.remove("priority_enabled");
+    }
 }
 
 fn save(path: &Path, body: &Value) -> Result<Value> {
@@ -271,6 +281,10 @@ fn save(path: &Path, body: &Value) -> Result<Value> {
     let obj = config.as_object_mut().expect("object checked on read");
     obj.remove("rects");
     obj.remove("monitor_index");
+    set_priority_enabled(
+        &mut config,
+        info["is_overlay"] != true && body["priority_enabled"] == true,
+    );
     config["coordinate_system"] = "percentage".into();
     config["scene"] = info["scene"].clone();
     config["rectangles"] = rects.into();
@@ -409,6 +423,7 @@ mod tests {
             {"coordinates":[0.1,0.2,0.3,0.4],"is_secondary":true,"priority":4}
         ]});
         let loaded = browser_config(&path, &config).unwrap();
+        assert_eq!(loaded["priority_enabled"], false);
         let saved = save(&path, &loaded).unwrap();
         let rects = &saved["config"]["rectangles"];
         assert!(rects[0].get("priority").is_none());
@@ -418,8 +433,20 @@ mod tests {
         assert!(rects[3].get("priority").is_none());
         assert_eq!(read_config(&path).unwrap()["rectangles"], *rects);
 
+        let mut enabled = loaded.clone();
+        enabled["priority_enabled"] = true.into();
+        let updated = save(&path, &enabled).unwrap();
+        assert_eq!(updated["config"]["priority_enabled"], true);
+        assert_eq!(read_config(&path).unwrap()["priority_enabled"], true);
+        assert_eq!(save(&path, &loaded).unwrap()["config"], saved["config"]);
+        assert!(read_config(&path)
+            .unwrap()
+            .get("priority_enabled")
+            .is_none());
+
         let overlay = profile.path().join("Game_overlay.json");
-        save(&overlay, &config).unwrap();
+        let updated = save(&overlay, &enabled).unwrap();
+        assert_eq!(updated["config"]["priority_enabled"], false);
         assert!(read_config(&overlay).unwrap()["rectangles"]
             .as_array()
             .unwrap()

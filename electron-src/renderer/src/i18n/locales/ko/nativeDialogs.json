@@ -98,6 +98,10 @@
     "retry": "다시 시도",
     "delete": "#{number} 삭제 ({type})",
     "priority": "우선순위 {priority}",
+    "usePriorities": "영역별 우선순위 사용",
+    "priorityHelp": "선택지를 대사보다 먼저 읽으려면 선택지를 둘러싼 녹색 영역의 +를 누르세요. 글자가 있는 영역 중 우선순위가 가장 높은 영역을 모두 읽습니다.",
+    "increasePriority": "영역 {number}의 우선순위 높이기",
+    "decreasePriority": "영역 {number}의 우선순위 낮추기",
     "toggleInstructions": "안내 표시 전환",
     "quit": "❌ 저장하지 않고 종료",
     "tips": {

@@ -122,24 +122,18 @@ and [Tokio blocking work](https://docs.rs/tokio/latest/tokio/task/fn.spawn_block
 
 ## Optional capture priorities
 
-Draw normal green areas, choose **Export areas**, edit the JSON, and copy it
-back to the clipboard for **Import areas**. Set `priority` on individual
-entries in `rectangles`. It takes a whole number from 0 (the default) to 255.
+Priorities are off by default for each game. To read choices while they
+are visible and return to dialogue when they disappear, open the area editor.
 
-```json
-{
-  "coordinate_system": "percentage",
-  "rectangles": [
-    { "coordinates": [0.05, 0.72, 0.90, 0.24] },
-    { "coordinates": [0.20, 0.28, 0.60, 0.35], "priority": 1 },
-    { "coordinates": [0.30, 0.05, 0.40, 0.15], "priority": 2 }
-  ]
-}
-```
+1. Draw one green box around the dialogue and another around the choices.
+2. Check **Use area priorities**. The green boxes are now numbered.
+3. Leave dialogue at **Normal** and click **+** once for the choices box.
+   In the desktop editor, click a green box to focus its controls. In the
+   web editor, use the controls in the area list.
+4. Save the layout. To give a confirmation prompt priority over both,
+   draw a third green box and click **+** twice for that box.
 
-Here the bottom dialogue area is always available. Choices in the middle
-take priority over dialogue, and a confirmation prompt at the top takes
-priority over both. Each scan keeps all lines at the highest active priority,
+Each scan keeps all lines at the highest priority with readable text,
 in reading order. A line must fit completely inside a priority area to count.
 Excluded lines, text filtered out by language or furigana rules, and lines
 emptied by replacements cannot activate an area.
@@ -150,9 +144,13 @@ for that scan so the OCR engine sees the shared pixels only once.
 Priorities apply to Auto OCR and Manual OCR of saved green areas. Menu OCR,
 whole-window scans, one-off selections and overlay areas ignore them.
 Black holes still discard the entire scan before priorities are considered.
-Old `"is_exclusive": true` areas load as priority 1. An explicit `priority`
-takes precedence, including 0. The editors save nonzero priorities on normal
-areas and leave unranked areas without a priority field.
+
+Unchecking **Use area priorities** hides the controls and keeps the saved
+levels. Importing areas preserves the game's own switch. Only an explicit
+`priority_enabled: true` in the scene configuration activates filtering.
+The editors store a level from 1 to 255 in each ranked green area's
+`priority` field. **Normal** has level 0. Old cyan areas retain level 1
+unless an explicit level overrides it. They follow the same opt-in rule.
 
 ## OCR keyboard shortcut scope
 

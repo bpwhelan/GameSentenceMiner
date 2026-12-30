@@ -98,6 +98,10 @@
     "retry": "重试",
     "delete": "删除 #{number}（{type}）",
     "priority": "优先级 {priority}",
+    "usePriorities": "启用区域优先级",
+    "priorityHelp": "点击选项所在绿色框对应的 +，让选项优先于对话。OCR 会在有文字的区域中读取优先级最高的所有区域。",
+    "increasePriority": "提高区域 {number} 的优先级",
+    "decreasePriority": "降低区域 {number} 的优先级",
     "toggleInstructions": "显示/隐藏操作说明",
     "quit": "❌ 不保存并退出",
     "tips": {

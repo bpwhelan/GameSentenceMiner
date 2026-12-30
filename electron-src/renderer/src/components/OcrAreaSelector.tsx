@@ -12,9 +12,10 @@ type Mode = typeof modes[number];
 type Flags = { excluded?: boolean; secondary?: boolean; blackHole?: boolean };
 export type SelectorArea = Flags & { xywh: Bounds; monitor?: number; priority?: number };
 type Area = SelectorArea;
-type Frame = { image: string; rects: Area[]; width: number; height: number; monitor?: number; scene?: string };
+export type SelectorLayout = { rects: Area[]; priorityEnabled: boolean };
+type Frame = SelectorLayout & { image: string; width: number; height: number; monitor?: number; scene?: string };
 type Options = { obs: boolean; single: boolean; monitorOnly: boolean; overlay?: boolean; live: boolean; help: boolean };
-type Action = { index: number; area: Area; add: boolean };
+type Action = { index: number; before?: Area[]; after?: Area[] } | { priorityEnabled: boolean };
 type Menu = { x: number; y: number; hits: number[] };
 const modeFlags: Record<Mode, Flags> = {
     normal: {}, exclusion: { excluded: true }, secondary: { secondary: true }, blackHole: { blackHole: true },
@@ -47,10 +48,15 @@ function flagsForDrag(options: Options, mode: Mode | null, event: ReactPointerEv
     return { secondary: event.ctrlKey, excluded: event.shiftKey };
 }
 
-function apply(areas: Area[], { add, area, index }: Action) {
-    const result = [...areas];
-    result.splice(index, add ? 0 : 1, ...(add ? [area] : []));
-    return result;
+function apply(layout: SelectorLayout, action: Action, reverse = false): SelectorLayout {
+    if ('priorityEnabled' in action) {
+        return { ...layout, priorityEnabled: reverse ? !action.priorityEnabled : action.priorityEnabled };
+    }
+    const remove = reverse ? action.after : action.before;
+    const insert = reverse ? action.before : action.after;
+    const rects = [...layout.rects];
+    rects.splice(action.index, remove?.length ?? 0, ...(insert ?? []));
+    return { ...layout, rects };
 }
 
 export class AreaSaveConflict extends Error {
@@ -61,7 +67,7 @@ export class AreaSaveConflict extends Error {
 
 export interface InlineSelectorHost {
     load: () => Promise<{help: boolean; capture: Frame}>;
-    save: (areas: SelectorArea[], overwriteRevision?: string) => Promise<void>;
+    save: (layout: SelectorLayout, overwriteRevision?: string) => Promise<void>;
     close: (saved: boolean) => void;
     refresh: () => void;
 }
@@ -78,7 +84,9 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const [frame, setFrame] = useState<Frame>();
     const [image, setImage] = useState('');
     const [captureNonce, retry] = useState(0);
-    const [areas, setAreas] = useState<Area[]>([]);
+    const [layout, setLayout] = useState<SelectorLayout>({ rects: [], priorityEnabled: false });
+    const { rects: areas, priorityEnabled } = layout;
+    const canPrioritize = options && !options.overlay && !options.monitorOnly && !options.single;
     const [draft, setDraft] = useState<Area>();
     const [mode, setMode] = useState<Mode | null>(null);
     const [menu, setMenu] = useState<Menu>();
@@ -93,6 +101,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const [stageSize, setStageSize] = useState<Point>([0, 0]);
     const stage = useRef<HTMLDivElement>(null);
     const imageBox = useRef<HTMLDivElement>(null);
+    const priorityList = useRef<HTMLDivElement>(null);
     const menuBox = useRef<HTMLDivElement>(null);
     const helpBox = useRef<HTMLElement>(null);
     const undo = useRef<Action[]>([]);
@@ -102,10 +111,11 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const liveTimer = useRef<number | undefined>(undefined);
     const refreshing = useRef(false);
     const finishing = useRef(false);
-    const areaRef = useRef<Area[]>([]);
+    const initialLayout = useRef(layout);
+    const layoutRef = useRef(layout);
     const modeLabel = (id: Mode) => options?.overlay && id === 'normal'
         ? t('nativeDialogs.area.overlayInclude') : t(`nativeDialogs.area.modes.${id}`);
-    const areaLabel = (area: Area) => area.priority
+    const areaLabel = (area: Area) => priorityEnabled && area.priority
         ? t('nativeDialogs.area.priority', { priority: area.priority }) : modeLabel(kind(area));
     const report = useCallback((e: unknown) => setError(e instanceof Error ? e : new Error(String(e))), []);
     const reportSaveError = useCallback((e: unknown) => {
@@ -141,10 +151,11 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 capture = await invokeIpc<Frame>('ocrArea.capture');
                 if (!active) return;
             }
-            undo.current = capture.rects.map((area, index) => ({ area, index, add: true }));
+            undo.current = capture.rects.map((area, index) => ({ index, after: [area] }));
             redo.current = [];
-            areaRef.current = capture.rects;
-            setAreas(capture.rects);
+            initialLayout.current = { rects: capture.rects, priorityEnabled: capture.priorityEnabled === true };
+            layoutRef.current = initialLayout.current;
+            setLayout(initialLayout.current);
             setImage(capture.image);
             setFrame(capture);
         };
@@ -200,9 +211,8 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const liveSave = useCallback(() => {
         window.clearTimeout(liveTimer.current);
         if (finishing.current) return;
-        const rects = areaRef.current;
-        if (host) void host.save(rects).then(() => setError(undefined), reportSaveError);
-        else void invokeIpc('ocrArea.save', { rects }).catch(report);
+        if (host) void host.save(layoutRef.current).then(() => setError(undefined), reportSaveError);
+        else void invokeIpc('ocrArea.save', layoutRef.current).catch(report);
     }, [host, report, reportSaveError]);
 
     const finish = useCallback(async (save: boolean, single?: Area, overwriteRevision?: string) => {
@@ -211,14 +221,14 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         finishing.current = true;
         window.clearTimeout(liveTimer.current);
         setClosing(true);
-        const rects = options?.single ? (single ? [single] : []) : areaRef.current;
+        const current = layoutRef.current;
         try {
             if (host) {
-                const applyAreas = Boolean(frame && (save || (live && rects !== frame.rects)));
-                if (applyAreas) await host.save(rects, overwriteRevision);
+                const applyAreas = Boolean(frame && (save || (live && current !== initialLayout.current)));
+                if (applyAreas) await host.save(current, overwriteRevision);
                 host.close(applyAreas);
             } else if (!frame || (options?.single && !single)) await invokeIpc('ocrArea.cancel');
-            else await invokeIpc(save || live ? 'ocrArea.finish' : 'ocrArea.dismiss', { rects });
+            else await invokeIpc(save || live ? 'ocrArea.finish' : 'ocrArea.dismiss', single ? { rects: [single] } : current);
         } catch (e) {
             reportSaveError(e);
             finishing.current = false;
@@ -228,9 +238,10 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
 
     useEffect(() => host ? undefined : onIpc('ocrArea.requestClose', () => void finish(false)), [finish, host]);
 
-    function update(next: Area[]) {
-        areaRef.current = next;
-        setAreas(next);
+    function update(next: SelectorLayout) {
+        if (!next.priorityEnabled) setHighlight(-1);
+        layoutRef.current = next;
+        setLayout(next);
         if (!live) return;
         window.clearTimeout(liveTimer.current);
         liveTimer.current = window.setTimeout(liveSave, 300);
@@ -239,7 +250,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     function record(action: Action) {
         undo.current.push(action);
         redo.current = [];
-        update(apply(areaRef.current, action));
+        update(apply(layoutRef.current, action));
     }
 
     function history(back: boolean) {
@@ -248,23 +259,23 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         const action = from.pop();
         if (!action) return;
         to.push(action);
-        update(apply(areaRef.current, back ? { ...action, add: !action.add } : action));
+        update(apply(layoutRef.current, action, back));
+    }
+
+    function changePriority(index: number, level: number) {
+        const before = areas[index];
+        const after = { ...before };
+        if (level > 0) after.priority = level;
+        else delete after.priority;
+        record({ index, before: [before], after: [after] });
     }
 
     function all() {
-        let next = areaRef.current;
-        for (let index = next.length - 1; index >= 0; index--) {
-            const area = next[index];
-            // Select All replaces the base capture area, keeping any higher-priority regions.
-            if (kind(area) !== 'normal' || area.priority) continue;
-            const action = { index, area, add: false };
-            undo.current.push(action);
-            next = apply(next, action);
-        }
-        const area: Area = { xywh: [0, 0, 1, 1], monitor: frame?.monitor ?? 0 };
-        undo.current.push({ index: next.length, area, add: true });
-        redo.current = [];
-        update([...next, area]);
+        // Replace base areas as one edit so Undo restores the whole layout, including any hidden levels.
+        const { rects, priorityEnabled } = layoutRef.current;
+        const kept = rects.filter(area => kind(area) !== 'normal' || (priorityEnabled && area.priority));
+        kept.push({ xywh: [0, 0, 1, 1], monitor: frame?.monitor ?? 0 });
+        record({ index: 0, before: rects, after: kept });
     }
 
     function toggleHelp() {
@@ -325,7 +336,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
             const candidates = hits(areas, start);
             if (candidates.length === 1) {
                 const index = candidates[0];
-                record({ index, area: areas[index], add: false });
+                record({ index, before: [areas[index]] });
             } else {
                 setMenu({ x: event.clientX, y: event.clientY, hits: candidates });
             }
@@ -363,10 +374,20 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         if (!drawing || drawing.id !== event.pointerId || !frame) return;
         clearDrag();
         const xywh = bounds(drawing.start, point(event.clientX, event.clientY));
+        if (priorityList.current && Math.hypot(event.clientX - drawing.origin[0], event.clientY - drawing.origin[1]) < 4) {
+            // A full-screen base area may be drawn over smaller choice or popup areas.
+            const size = (i: number) => areas[i].xywh[2] * areas[i].xywh[3];
+            const index = hits(areas, drawing.start).reverse()
+                .filter(i => kind(areas[i]) === 'normal').sort((a, b) => size(a) - size(b))[0];
+            if (index != null) {
+                priorityList.current.querySelector<HTMLButtonElement>(`[data-area-index="${index}"] button:not(:disabled)`)?.focus();
+                return;
+            }
+        }
         if (xywh[2] * frame.width < 25 || xywh[3] * frame.height < 25) return;
         const area: Area = { xywh, ...drawing.flags };
         if (options?.single) void finish(true, area);
-        else record({ index: areas.length, area, add: true });
+        else record({ index: areas.length, after: [area] });
     }
 
     function clearDrag() {
@@ -387,7 +408,10 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%`,
                 '--area-color': colors[kind(area)],
             } as CSSProperties}>
-                {!!area.priority && <span className="ocr-selector-priority">{areaLabel(area)}</span>}
+                {canPrioritize && priorityEnabled && index >= 0 && kind(area) === 'normal' && <>
+                    {!menu && <span className="ocr-selector-badge">{index + 1}</span>}
+                    {!!area.priority && <span className="ocr-selector-priority">{areaLabel(area)}</span>}
+                </>}
                 {menu && menu.hits.includes(index) && <span className="ocr-selector-badge">{menu.hits.indexOf(index) + 1}</span>}
             </div>
         );
@@ -399,6 +423,11 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 {availableModes.map((id) => <button type="button" key={id} disabled={closing}
                     title={options.overlay ? modeLabel(id) : t('nativeDialogs.area.tips.' + id)}
                     aria-pressed={(mode ?? 'normal') === id} onClick={() => setMode(mode === id ? null : id)}>{glyphs[id]} {modeLabel(id)}</button>)}
+                {canPrioritize && <label className="ocr-selector-priority-toggle">
+                    <input type="checkbox" checked={priorityEnabled} disabled={closing}
+                        onChange={event => record({ priorityEnabled: event.currentTarget.checked })} />
+                    {t('nativeDialogs.area.usePriorities')}
+                </label>}
                 <i />
                 {options.single ? <span>{t('nativeDialogs.area.singleHint')}</span> : <>
                     <button type="button" disabled={closing} onClick={() => history(true)}>{t('nativeDialogs.area.undo')}</button>
@@ -428,6 +457,28 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                     {t(options.single ? 'nativeDialogs.cancel' : host ? 'ocr.desk.editor.save' : 'nativeDialogs.area.save')}
                 </button>
             </header>}
+            {frame && canPrioritize && priorityEnabled && <section className="ocr-selector-priorities">
+                <p>{t('nativeDialogs.area.priorityHelp')}</p>
+                <div ref={priorityList} className="ocr-selector-priority-list">
+                    {areas.map((area, index) => {
+                        if (kind(area) !== 'normal') return null;
+                        const level = area.priority ?? 0;
+                        const number = index + 1;
+                        return <div key={index} data-area-index={index} className="ocr-selector-priority-control"
+                            onPointerEnter={() => setHighlight(index)} onPointerLeave={() => setHighlight(-1)}
+                            onFocus={() => setHighlight(index)} onBlur={() => setHighlight(-1)}>
+                            <strong>#{number}</strong>
+                            <button type="button" disabled={closing || level === 0}
+                                aria-label={t('nativeDialogs.area.decreasePriority', { number })}
+                                onClick={() => changePriority(index, level - 1)}>−</button>
+                            <output>{areaLabel(area)}</output>
+                            <button type="button" disabled={closing || level === 255}
+                                aria-label={t('nativeDialogs.area.increasePriority', { number })}
+                                onClick={() => changePriority(index, level + 1)}>+</button>
+                        </div>;
+                    })}
+                </div>
+            </section>}
             <div ref={stage} className="ocr-selector-stage" onPointerDown={pointerDown} onPointerMove={pointerMove}
                 onPointerUp={pointerUp} onPointerCancel={clearDrag} onLostPointerCapture={clearDrag}
                 onDoubleClick={(e) => {
@@ -463,7 +514,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                 <div className="ocr-selector-menu" ref={menuBox} role="menu" onPointerDown={(e) => e.stopPropagation()}>
                     {menu.hits.length ? menu.hits.map((index, order) => <button type="button" role="menuitem" key={index}
                         onFocus={() => setHighlight(index)} onPointerEnter={() => setHighlight(index)}
-                        onClick={() => menuAction(() => record({ index, area: areas[index], add: false }))}>
+                        onClick={() => menuAction(() => record({ index, before: [areas[index]] }))}>
                         {t('nativeDialogs.area.delete', { number: order + 1, type: areaLabel(areas[index]) })}
                     </button>) : <>
                         {availableModes.map((id) => <button type="button" role="menuitem" key={id} onClick={() => menuAction(() => setMode(id))}>

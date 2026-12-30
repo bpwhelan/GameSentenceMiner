@@ -6,6 +6,7 @@ describe("buildCaptureMap", () => {
   it("preserves saved percentage positions and classifies special areas before ordinary capture areas", () => {
     const result = buildCaptureMap({
       coordinate_system: "percentage",
+      priority_enabled: true,
       rectangles: [
         { coordinates: [0.1, 0.7, 0.8, 0.2] },
         { coordinates: [0.05, 0.1, 0.3, 0.4], is_secondary: true },
@@ -29,6 +30,16 @@ describe("buildCaptureMap", () => {
     expect(result.areas[0].height).toBeCloseTo(20);
   });
 
+  it("hides stored levels and legacy flags until priorities are explicitly enabled", () => {
+    const config = { coordinate_system: "percentage", rectangles: [
+      { coordinates: [0, 0, 0.5, 1], is_exclusive: true },
+      { coordinates: [0.5, 0, 0.5, 1], priority: 2 }
+    ] };
+    for (const layout of [config, { ...config, priority_enabled: false }]) {
+      expect(buildCaptureMap(layout).areas.map(area => area.priority)).toEqual([0, 0]);
+    }
+  });
+
   it("ignores unusable priorities and honors explicit zero over the legacy flag", () => {
     const priorities = [
       { is_exclusive: true, priority: 0 }, { is_secondary: true, priority: 5 },
@@ -37,6 +48,7 @@ describe("buildCaptureMap", () => {
     ];
     const result = buildCaptureMap({
       coordinate_system: "percentage",
+      priority_enabled: true,
       rectangles: priorities.map(flags => ({ coordinates: [0, 0, 1, 1], ...flags }))
     });
     expect(result.available).toBe(true);

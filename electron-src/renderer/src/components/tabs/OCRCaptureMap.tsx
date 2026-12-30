@@ -62,7 +62,7 @@ export function buildCaptureMap(config: CaptureMapConfig | null) {
     areas.push({
       number: index + 1,
       kind: getOcrAreaKind(area),
-      priority: getOcrAreaPriority(area),
+      priority: config.priority_enabled === true ? getOcrAreaPriority(area) : 0,
       x: left * 100,
       y: top * 100,
       width: (right - left) * 100,

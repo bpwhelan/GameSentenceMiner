@@ -14,6 +14,7 @@ export interface OcrAreaRectangle {
 
 export interface OcrAreaConfig {
     coordinate_system?: string;
+    priority_enabled?: boolean;
     rectangles?: unknown[];
     window_geometry?: { width?: number; height?: number } | null;
 }

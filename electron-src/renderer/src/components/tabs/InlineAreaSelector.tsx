@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
-import { AreaSaveConflict, OcrAreaSelector, type InlineSelectorHost, type SelectorArea } from "../OcrAreaSelector";
+import { AreaSaveConflict, OcrAreaSelector, type InlineSelectorHost, type SelectorLayout } from "../OcrAreaSelector";
 import { useTranslation } from "../../i18n";
 import { invokeIpc } from "../../lib/ipc";
 import type { OcrPreviewFrame } from "../../../../shared/ocr_preview";
 import type { OcrAreaConfig } from "../../../../shared/ocr_areas";
 
-type Layout = { rects: SelectorArea[]; help: boolean; revision: string };
+type Layout = SelectorLayout & { help: boolean; revision: string };
 type Saved = { config: OcrAreaConfig; revision: string };
 type LayoutError = { error: "sceneChanged" } | { error: "conflict"; revision: string };
 
@@ -40,7 +40,7 @@ export function InlineAreaSelector({ docked = false, active = true, initial, pre
     const target = {sceneId: initial.sceneId, sceneName: initial.sceneName, sourceName: initial.sourceName,
       size: initial.sourceSize ?? [initial.width, initial.height]};
     let revision: string;
-    let savedAreas: SelectorArea[] | undefined;
+    let savedLayout: SelectorLayout | undefined;
     let conflict: AreaSaveConflict | undefined;
     let pending = Promise.resolve();
     return {
@@ -48,18 +48,18 @@ export function InlineAreaSelector({ docked = false, active = true, initial, pre
         const layout = await invokeIpc<Layout | LayoutError>("ocr.preview-layout", target);
         if ("error" in layout) throw new Error(t("ocr.desk.editor.errors." + layout.error));
         revision = layout.revision;
-        return {help: layout.help, capture: {rects: layout.rects, image: initial.imageData,
+        return {help: layout.help, capture: {rects: layout.rects, priorityEnabled: layout.priorityEnabled, image: initial.imageData,
           width: target.size[0], height: target.size[1]}};
       },
-      save(rects, overwriteRevision) {
+      save(layout, overwriteRevision) {
         // Auto-Send and the final Save share the last acknowledged revision.
         const write = pending.then(async () => {
-          if (!mounted.current || savedAreas === rects) return;
+          if (!mounted.current || savedLayout === layout) return;
           // A queued Auto-Send or Close must never accept another writer's revision.
           if (conflict && !overwriteRevision) throw conflict;
           conflict = undefined;
           const saved = await invokeIpc<Saved | LayoutError>("ocr.apply-preview-layout", {
-            ...target, revision: overwriteRevision ?? revision, rects
+            ...target, revision: overwriteRevision ?? revision, ...layout
           });
           if ("error" in saved) {
             const message = t("ocr.desk.editor.errors." + saved.error);
@@ -68,7 +68,7 @@ export function InlineAreaSelector({ docked = false, active = true, initial, pre
             throw conflict;
           }
           revision = saved.revision;
-          savedAreas = rects;
+          savedLayout = layout;
           if (mounted.current) onSaved?.(saved.config);
         });
         pending = write.catch(() => {});
