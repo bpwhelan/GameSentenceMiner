@@ -97,31 +97,29 @@
     "capturing": "Capturing screenshot…",
     "retry": "Retry",
     "delete": "Delete #{number} ({type})",
+    "priority": "Priority {priority}",
     "toggleInstructions": "Toggle Instructions",
     "quit": "❌ Quit without Saving",
     "tips": {
       "normal": "Capture dialogue here during automatic OCR. Draw a box around the dialogue panel.",
       "exclusion": "Ignore lines centered inside this box. Use it for a speaker name or a HUD label.",
       "secondary": "Scan this box with the Menu OCR hotkey. Use it for menus and choices.",
-      "exclusive": "When a line fits inside this box, automatic OCR keeps only lines inside exclusive boxes. Useful for choices over dialogue.",
       "blackHole": "When recognized text overlaps this box, discard the entire scan. Use it for a pause screen or a menu heading."
     },
     "modes": {
       "normal": "Normal",
       "exclusion": "Exclusion",
       "secondary": "Secondary",
-      "exclusive": "Exclusive",
       "blackHole": "Black Hole"
     },
     "draw": {
       "normal": "Draw Normal Capture Area(s)",
       "exclusion": "Draw Exclusion Area(s)",
       "secondary": "Draw Secondary (Menu) Area(s)",
-      "exclusive": "Draw Exclusive Auto OCR Area(s)",
       "blackHole": "Draw Black Hole Area(s)"
     },
     "instructions": {
-      "standard": "Controls:\n• Left Click + Drag: Create capture area (green)\n• Shift + Left Click + Drag: Exclusion area (orange)\n• Ctrl + Left Click + Drag: Secondary area (purple)\n• Alt + Left Click + Drag: Exclusive auto OCR area (cyan)\n• Ctrl + Alt + Left Click + Drag: Black hole area (black)\n• Ctrl + A: Select entire screen (green)\n• Right-Click on box: Delete it\n   (overlapping? pick which to delete)\n• Right-Click empty space: Menu\n\nSave Options (No Keyboard Needed!):\n• Double-Click empty space\n• Middle Mouse Button\n• Long-press (1s) empty space\n• Ctrl + S or use Control Panel",
+      "standard": "Controls:\n• Left Click + Drag: Create capture area (green)\n• Shift + Left Click + Drag: Exclusion area (orange)\n• Ctrl + Left Click + Drag: Secondary area (purple)\n• Ctrl + Alt + Left Click + Drag: Black hole area (black)\n• Ctrl + A: Select entire screen (green)\n• Right-Click on box: Delete it\n   (overlapping? pick which to delete)\n• Right-Click empty space: Menu\n\nSave Options (No Keyboard Needed!):\n• Double-Click empty space\n• Middle Mouse Button\n• Long-press (1s) empty space\n• Ctrl + S or use Control Panel",
       "single": "Add new area:\n• Draw one box to save and close\n• Existing areas are kept\n• Normal (green): Automatic OCR\n• Secondary (purple): Menu OCR hotkey\n• Ctrl + Drag: Draw a secondary area\n• Choose other area types in the toolbar\n• Esc: Cancel without saving",
       "monitor": "Primary Area Selection Mode (Monitor {monitor}):\n• Left Click + Drag: Create selection area\n• Ctrl + A: Select entire screen\n• Right-Click on box: Delete it\n   (overlapping? pick which to delete)\n• Modifiers (Shift/Ctrl) are disabled\n\nSave Options:\n• Double-Click empty space\n• Middle Mouse Button\n• Ctrl + S or use Control Panel"
     }

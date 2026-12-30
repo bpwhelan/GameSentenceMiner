@@ -48,7 +48,7 @@
 }
 .ocr-selector-image { position: relative; pointer-events: none; overflow: hidden; }
 .ocr-selector-image img { display: block; width: 100%; height: 100%; }
-.ocr-selector-image-border { position: absolute; inset: 1px; border: 2px solid cyan; }
+.ocr-selector-image-border { position: absolute; inset: 0; border: 1px solid #ffffff60; }
 .ocr-selector-box {
     position: absolute;
     box-sizing: border-box;
@@ -56,6 +56,14 @@
     background: color-mix(in srgb, var(--area-color) 20%, transparent);
 }
 .ocr-selector-box.highlighted { border-color: yellow; }
+.ocr-selector-priority {
+    position: absolute;
+    inset: 2px 2px auto auto;
+    padding: 2px 5px;
+    border-radius: 3px;
+    background: #151515e6;
+    white-space: nowrap;
+}
 .ocr-selector-badge {
     display: grid;
     position: absolute;

@@ -537,8 +537,7 @@
       "normal": "Texto",
       "secondary": "Menú",
       "excluded": "Excluida",
-      "black-hole": "Agujero negro",
-      "exclusive": "Exclusiva"
+      "black-hole": "Agujero negro"
     },
     "viewHelp": {
       "capture": "Áreas de captura, ajustes de sesión y capturas puntuales.",
@@ -573,7 +572,7 @@
         "failed": "No se pudieron guardar las áreas. Tus cambios siguen aquí; inténtalo de nuevo."
       },
       "keyboardModifiers": "Teclas modificadoras",
-      "modifierHint": "Shift: Excluida · Ctrl: Menú · Alt: Exclusiva · Ctrl+Alt: Agujero negro"
+      "modifierHint": "Shift: Excluida · Ctrl: Menú · Ctrl+Alt: Agujero negro"
     },
     "drawAreas": "Marcar áreas"
   },

@@ -11,7 +11,8 @@ describe("buildCaptureMap", () => {
         { coordinates: [0.05, 0.1, 0.3, 0.4], is_secondary: true },
         { coordinates: [0.1, 0.1, 0.1, 0.1], is_excluded: true, is_secondary: true },
         { coordinates: [0, 0, 0.1, 0.1], is_black_hole: true },
-        { coordinates: [0.4, 0.1, 0.1, 0.1], is_exclusive: true }
+        { coordinates: [0.4, 0.1, 0.1, 0.1], is_exclusive: true },
+        { coordinates: [0.6, 0.1, 0.1, 0.1], priority: 3 }
       ]
     });
     expect(result.available).toBe(true);
@@ -20,10 +21,26 @@ describe("buildCaptureMap", () => {
       "secondary",
       "excluded",
       "black-hole",
-      "exclusive"
+      "normal",
+      "normal"
     ]);
+    expect(result.areas.map((area) => area.priority)).toEqual([0, 0, 0, 0, 1, 3]);
     expect(result.areas[0]).toMatchObject({ x: 10, y: 70, width: 80 });
     expect(result.areas[0].height).toBeCloseTo(20);
+  });
+
+  it("ignores unusable priorities and honors explicit zero over the legacy flag", () => {
+    const priorities = [
+      { is_exclusive: true, priority: 0 }, { is_secondary: true, priority: 5 },
+      { is_excluded: true, is_exclusive: true }, { is_black_hole: true, priority: 2 },
+      { priority: -1 }, { priority: 256 }, { priority: 0.1 }, { priority: "2" }
+    ];
+    const result = buildCaptureMap({
+      coordinate_system: "percentage",
+      rectangles: priorities.map(flags => ({ coordinates: [0, 0, 1, 1], ...flags }))
+    });
+    expect(result.available).toBe(true);
+    expect(result.areas.every(area => area.priority === 0)).toBe(true);
   });
 
   it("clips areas to the source and rejects malformed or unknown coordinate systems", () => {

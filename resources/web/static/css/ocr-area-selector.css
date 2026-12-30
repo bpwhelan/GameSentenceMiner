@@ -13,7 +13,6 @@
     --normal: #4ad66d;
     --exclusion: #ff9f43;
     --secondary: #b477ff;
-    --exclusive: #35c5f0;
     --black-hole: #15181d;
 }
 
@@ -203,7 +202,6 @@ button:disabled {
 .mode-dot.normal { background: var(--normal); }
 .mode-dot.exclusion { background: var(--exclusion); }
 .mode-dot.secondary { background: var(--secondary); }
-.mode-dot.exclusive { background: var(--exclusive); }
 .mode-dot.black-hole { background: var(--black-hole); }
 
 .tool-divider {

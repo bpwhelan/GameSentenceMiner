@@ -340,13 +340,28 @@ pub fn fast_fingerprint(image: &DynamicImage, boxes: &[[f64; 4]]) -> u64 {
     hash ^ (hash >> 33)
 }
 
+/// Ordinary capture areas can opt into a higher priority. Older layouts used
+/// a single "exclusive" tier, which is equivalent to priority 1.
+pub fn area_priority(area: &Value) -> Option<u8> {
+    if area["is_excluded"] == true || area["is_secondary"] == true || area["is_black_hole"] == true
+    {
+        return None;
+    }
+    area["priority"]
+        .as_f64()
+        .filter(|n| n.fract() == 0. && (0.0..=255.0).contains(n))
+        .map(|n| n as u8)
+        .or_else(|| (area["is_exclusive"] == true).then_some(1))
+        .filter(|&n| n > 0)
+}
+
 #[derive(Clone)]
 pub struct Prepared {
     pub image: Arc<DynamicImage>,
     pub offset: (u32, u32),
     pub excluded: Vec<[u32; 4]>,
     pub regions: Vec<pipeline::PackedRegion>,
-    pub exclusive: Vec<[u32; 4]>,
+    priorities: Vec<([u32; 4], u8)>,
     pub black_holes: Vec<[u32; 4]>,
 }
 
@@ -358,7 +373,7 @@ pub struct ScanFrame<'a> {
     stride: usize,
     includes: SmallVec<[[u32; 4]; 2]>,
     excludes: SmallVec<[[u32; 4]; 2]>,
-    exclusive: Vec<[u32; 4]>,
+    priorities: Vec<([u32; 4], u8)>,
     black_holes: Vec<[u32; 4]>,
     allow_compact: bool,
 }
@@ -393,7 +408,7 @@ impl<'a> ScanFrame<'a> {
         let mut includes = SmallVec::new();
         let mut excludes = SmallVec::new();
         let mut configured = false;
-        let mut exclusive = Vec::new();
+        let mut priorities = Vec::new();
         let mut black_holes = Vec::new();
         if !whole {
             for area in areas["rectangles"].as_array().into_iter().flatten() {
@@ -431,8 +446,8 @@ impl<'a> ScanFrame<'a> {
                     includes.push(r);
                     if area["is_black_hole"] == true {
                         black_holes.push(r);
-                    } else if area["is_exclusive"] == true && !secondary {
-                        exclusive.push(r);
+                    } else if let Some(priority) = area_priority(area) {
+                        priorities.push((r, priority));
                     }
                 }
             }
@@ -449,7 +464,7 @@ impl<'a> ScanFrame<'a> {
             stride,
             includes,
             excludes,
-            exclusive,
+            priorities,
             black_holes,
             allow_compact: !whole && !secondary,
         })
@@ -458,6 +473,27 @@ impl<'a> ScanFrame<'a> {
     fn full_frame(&self) -> bool {
         self.excludes.is_empty()
             && self.includes.as_slice() == [[0, 0, self.image.width(), self.image.height()]]
+    }
+
+    fn should_pack(&self, settings: &Value) -> bool {
+        if !self.allow_compact || self.includes.len() < 2 || !flag(settings, "compactBoxes", false)
+        {
+            return false;
+        }
+        // A priority area is itself one of the crops. Packing it alongside
+        // another intersecting crop would give OCR two copies of the same text.
+        self.priorities.iter().all(|(area, _)| {
+            self.includes
+                .iter()
+                .filter(|other| {
+                    area[0] < other[2]
+                        && area[2] > other[0]
+                        && area[1] < other[3]
+                        && area[3] > other[1]
+                })
+                .nth(1)
+                .is_none()
+        })
     }
 
     pub fn preserves_pixels(&self, preprocess: Preprocess) -> bool {
@@ -524,18 +560,18 @@ impl<'a> ScanFrame<'a> {
                 offset: (0, 0),
                 excluded: self.excludes.into_vec(),
                 regions: Vec::new(),
-                exclusive: self.exclusive,
+                priorities: self.priorities,
                 black_holes: self.black_holes,
             });
         }
+        let pack = self.should_pack(settings);
         let Self {
             image,
             stride,
             includes,
             excludes,
-            exclusive,
+            priorities,
             black_holes,
-            allow_compact,
             ..
         } = self;
         let w = image.width();
@@ -548,7 +584,7 @@ impl<'a> ScanFrame<'a> {
         ];
         let mut size = (bounds[2] - bounds[0], bounds[3] - bounds[1]);
         let mut regions = Vec::new();
-        if allow_compact && flag(settings, "compactBoxes", false) && includes.len() > 1 {
+        if pack {
             let gap = number(settings, "compactBoxesGap", 12.).clamp(0., 256.) as u32;
             let mut sorted = includes.clone();
             sorted.sort_by_key(|r| (r[1], r[0]));
@@ -648,7 +684,7 @@ impl<'a> ScanFrame<'a> {
             offset: (bounds[0], bounds[1]),
             excluded: excludes.into_vec(),
             regions,
-            exclusive,
+            priorities,
             black_holes,
         })
     }
@@ -719,16 +755,7 @@ pub fn finish_with_outcome(
         *result = Recognition::default();
         return Ok(FinishOutcome::BlackHoleSkipped);
     }
-    let in_exclusive = |b: [f64; 4]| {
-        prepared.exclusive.iter().any(|r| {
-            b[0] >= r[0] as f64 && b[1] >= r[1] as f64 && b[2] <= r[2] as f64 && b[3] <= r[3] as f64
-        })
-    };
-    let exclusive_active = result.lines.iter().any(|l| in_exclusive(l.bounds));
     result.lines.retain(|l| {
-        if exclusive_active && !in_exclusive(l.bounds) {
-            return false;
-        }
         let (x, y) = (
             (l.bounds[0] + l.bounds[2]) / 2.,
             (l.bounds[1] + l.bounds[3]) / 2.,
@@ -778,6 +805,34 @@ pub fn finish_with_outcome(
         // still locates the corrected text, but the old lookup targets do not.
         if original.is_some_and(|text| line.text != text) {
             line.words.clear();
+        }
+    }
+    // Only usable text can suppress dialogue. Use the restored source bounds
+    // so overlapping and compacted areas obey the same full-line rule.
+    if !prepared.priorities.is_empty() {
+        let priority = |b: [f64; 4]| {
+            prepared
+                .priorities
+                .iter()
+                .filter_map(|(r, level)| {
+                    (b[0] >= r[0] as f64
+                        && b[1] >= r[1] as f64
+                        && b[2] <= r[2] as f64
+                        && b[3] <= r[3] as f64)
+                        .then_some(*level)
+                })
+                .max()
+                .unwrap_or(0)
+        };
+        result.lines.retain(|l| !l.text.trim().is_empty());
+        let highest = result
+            .lines
+            .iter()
+            .map(|l| priority(l.bounds))
+            .max()
+            .unwrap_or(0);
+        if highest > 0 {
+            result.lines.retain(|l| priority(l.bounds) == highest);
         }
     }
     result.text = result
@@ -1006,7 +1061,7 @@ mod tests {
                 let unchanged = scan.preserves_pixels(mode);
                 let hash = scan.source_hash();
                 let prepared = scan.prepare(&Value::Null, mode).unwrap();
-                assert_eq!(prepared.exclusive, [[0, 0, 79, 41]]);
+                assert_eq!(prepared.priorities, [([0, 0, 79, 41], 1)]);
                 assert_eq!(prepared.image.as_ref(), mode.apply(&source).as_ref());
                 if unchanged {
                     assert!(Arc::ptr_eq(&prepared.image, &input));
@@ -1148,7 +1203,7 @@ mod tests {
             offset: (200, 300),
             excluded: vec![],
             regions: vec![],
-            exclusive: vec![],
+            priorities: vec![],
             black_holes: vec![],
         };
         let mut result = Recognition::from_lines(vec![
@@ -1222,7 +1277,7 @@ mod tests {
             offset: (0, 0),
             excluded: vec![],
             regions: vec![],
-            exclusive: vec![],
+            priorities: vec![],
             black_holes: vec![],
         };
         let mut result = line("日本語の文章");
@@ -1238,7 +1293,7 @@ mod tests {
         assert!(result.lines[0].words.is_empty());
     }
     #[test]
-    fn packed_regions_restore_source_coordinates_and_exclusive_text_wins() {
+    fn packed_regions_restore_source_coordinates_and_legacy_exclusive_text_wins() {
         let image = RgbaImage::from_pixel(1000, 1000, image::Rgba([255, 255, 255, 255]));
         let areas = json!({"rectangles":[{"coordinates":[10,20,100,40]},{"coordinates":[700,800,100,40],"is_exclusive":true}]});
         let p = prepare(
@@ -1266,10 +1321,128 @@ mod tests {
         assert_eq!(r.text, "優先");
         assert_eq!(r.lines[0].bounds, [701., 801., 780., 830.]);
     }
+
     #[test]
-    fn black_hole_voids_whole_result_before_exclusive_filtering() {
+    fn compact_scans_do_not_pack_overlapping_priority_pixels_twice() {
+        let image = RgbaImage::new(500, 100);
+        let settings = json!({"compactBoxes":true});
+        for x in [100, 250] {
+            let areas = json!({"rectangles":[
+                {"coordinates":[0,0,300,100]},
+                {"coordinates":[x,0,200,100],"priority":2}
+            ]});
+            let p = prepare(&image, &areas, false, false, &settings).unwrap();
+            assert!(p.regions.is_empty());
+            assert_eq!(p.image.dimensions(), ((x + 200).max(300), 100));
+            assert_eq!(p.priorities, [([x, 0, x + 200, 100], 2)]);
+        }
+    }
+
+    #[test]
+    fn priority_keeps_ties_and_falls_back_when_higher_areas_are_empty() {
+        let image = RgbaImage::new(500, 100);
+        let areas = json!({"rectangles":[
+            {"coordinates":[0,0,500,100]},
+            {"coordinates":[100,0,300,100],"priority":1},
+            {"coordinates":[200,0,100,100],"priority":3},
+            {"coordinates":[400,0,100,100],"priority":3}
+        ]});
+        let p = prepare(&image, &areas, false, false, &json!({})).unwrap();
+        let read = |lines: &[(&str, f64)]| {
+            let mut result = Recognition::from_lines(
+                lines
+                    .iter()
+                    .map(|&(text, x)| TextBox {
+                        text: text.into(),
+                        bounds: [x, 0., x + 100., 20.],
+                        ..Default::default()
+                    })
+                    .collect(),
+            );
+            finish(&mut result, &p, &json!({"language":"en"}), &json!([])).unwrap();
+            result.text
+        };
+        assert_eq!(read(&[("dialogue", 0.)]), "dialogue");
+        // Partial overlap with the higher tier is insufficient.
+        assert_eq!(read(&[("dialogue", 0.), ("choice", 150.)]), "choice");
+        assert_eq!(
+            read(&[
+                ("yes", 400.),
+                ("dialogue", 0.),
+                ("choice", 150.),
+                ("no", 200.)
+            ]),
+            "yes\nno"
+        );
+    }
+
+    #[test]
+    fn ignored_or_removed_text_cannot_activate_a_priority_area() {
+        let image = RgbaImage::new(400, 80);
+        let areas = json!({"rectangles":[
+            {"coordinates":[0,0,400,80]},
+            {"coordinates":[100,0,300,80],"priority":2},
+            {"coordinates":[200,0,100,80],"is_excluded":true}
+        ]});
+        let p = prepare(&image, &areas, false, false, &json!({})).unwrap();
+        let mut result = Recognition::from_lines(
+            ["会話", "HUD", "除外", "削除"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| {
+                    let x = i as f64 * 100.;
+                    TextBox {
+                        text: text.into(),
+                        bounds: [x, 0., x + 80., 20.],
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+        );
+        finish(
+            &mut result,
+            &p,
+            &json!({"language":"ja"}),
+            &json!([["削除", ""]]),
+        )
+        .unwrap();
+        assert_eq!(result.text, "会話");
+    }
+
+    #[test]
+    fn priorities_only_apply_to_normal_areas_and_explicit_zero_clears_legacy_priority() {
+        assert_eq!(
+            area_priority(&json!({"is_exclusive":true,"priority":0})),
+            None
+        );
+        assert_eq!(
+            area_priority(&json!({"is_exclusive":true,"priority":255})),
+            Some(255)
+        );
+        for priority in [json!(-1), json!(1.5), json!(256), json!("3")] {
+            assert_eq!(area_priority(&json!({"priority":priority})), None);
+        }
+        let image = RgbaImage::new(80, 40);
+        let areas = json!({"rectangles":[
+            {"coordinates":[0,0,80,40],"priority":2},
+            {"coordinates":[0,0,40,40],"priority":3,"is_secondary":true},
+            {"coordinates":[0,0,20,20],"priority":4,"is_black_hole":true},
+            {"coordinates":[0,0,10,10],"priority":5,"is_excluded":true}
+        ]});
+        let scan = |menu, whole| prepare(&image, &areas, menu, whole, &json!({})).unwrap();
+        assert_eq!(scan(false, false).priorities, [([0, 0, 80, 40], 2)]);
+        assert!(scan(true, false).priorities.is_empty());
+        assert!(scan(false, true).priorities.is_empty());
+    }
+
+    #[test]
+    fn black_hole_voids_whole_result_before_priority_filtering() {
         let image = RgbaImage::new(100, 100);
-        let p=prepare(&image,&json!({"rectangles":[{"coordinates":[0,0,100,100]},{"coordinates":[40,0,50,30],"is_black_hole":true}]}),false,false,&json!({})).unwrap();
+        let areas = json!({"rectangles":[
+            {"coordinates":[0,0,100,100],"priority":2},
+            {"coordinates":[40,0,50,30],"is_black_hole":true}
+        ]});
+        let p = prepare(&image, &areas, false, false, &json!({})).unwrap();
         let mut r = line("日本語");
         assert_eq!(
             finish_with_outcome(&mut r, &p, &json!({}), &json!([])).unwrap(),

@@ -38,10 +38,21 @@ const click = async (label: string) => act(async () => {
   const button = [...container.querySelectorAll(".ocr-selector-workspace button")].find(b => b.textContent?.includes(label));
   expect(button, label).toBeDefined(); button!.click();
 });
+function selectorPointer() {
+  const stage = container.querySelector<HTMLElement>(".ocr-selector-stage")!;
+  stage.setPointerCapture = vi.fn();
+  vi.spyOn(container.querySelector(".ocr-selector-image")!, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, frame.width, frame.height));
+  return (name: string, options: PointerEventInit) => stage.dispatchEvent(
+    new PointerEvent(name, { bubbles: true, pointerId: 1, ...options })
+  );
+}
 
 it("opens the shared selector in the hub and keeps edits through live frames", async () => {
   expect(container.querySelector(".ocr-selector-workspace")).not.toBeNull();
-  expect(container.querySelectorAll(".ocr-selector-toolbar button[title]").length).toBeGreaterThanOrEqual(5);
+  const modes = [...container.querySelectorAll(".ocr-selector-toolbar button[aria-pressed]:not(.live)")];
+  expect(modes.map(button => button.textContent)).toEqual(["🟢 Normal", "🟠 Exclusion", "🟣 Secondary", "⬛ Black Hole"]);
+  expect(modes.every(button => button.hasAttribute("title"))).toBe(true);
   await click("Auto-Refresh");
   await click("Auto-Send");
   await click("All");
@@ -58,6 +69,52 @@ it("opens the shared selector in the hub and keeps edits through live frames", a
   expect(saved).toHaveBeenCalledOnce();
   expect(container.querySelector(".ocr-selector-workspace")).toBeNull();
 });
+
+it("offers four drawing modes and keeps Ctrl+Alt for black holes without an Alt-only mode", async () => {
+  const pointer = selectorPointer();
+  await act(async () => { pointer("pointerdown", {button: 2, clientX: 100, clientY: 50}); });
+  const menu = container.querySelector(".ocr-selector-menu")!;
+  expect(menu.textContent).not.toContain("Exclusive");
+  expect([...menu.querySelectorAll("button")].filter(b => b.textContent?.includes("Draw "))).toHaveLength(4);
+  await act(async () => {
+    menu.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+  });
+  for (const keys of [{altKey:true}, {ctrlKey:true, altKey:true}, {ctrlKey:true}, {shiftKey:true}]) {
+    await act(async () => {
+      pointer("pointerdown", {clientX: 0, clientY: 0, ...keys});
+      pointer("pointerup", {clientX: 400, clientY: 200, ...keys});
+    });
+  }
+  await click("Save areas");
+  const areas = invoke.mock.calls.find(([channel]) => channel === "ocr.apply-preview-layout")![1].rects;
+  expect(areas).toEqual([
+    {xywh:[0,0,0.5,0.5], excluded:false, secondary:false},
+    {xywh:[0,0,0.5,0.5], blackHole:true},
+    {xywh:[0,0,0.5,0.5], excluded:false, secondary:true},
+    {xywh:[0,0,0.5,0.5], excluded:true, secondary:false}
+  ]);
+});
+
+it("shows configured priorities on green areas and preserves them through Select All and save", async () => {
+  await click("Close");
+  const priorityArea = {xywh:[0.2,0.1,0.5,0.3], priority:2};
+  invoke.mockResolvedValueOnce({rects:[priorityArea, {xywh:[0,0.5,1,0.5]}], revision:"layout", help:false});
+  await act(async () => container.querySelector<HTMLButtonElement>(".desk-map-canvas")!.click());
+  const badge = container.querySelector(".ocr-selector-priority");
+  expect(badge?.textContent).toBe("Priority 2");
+  expect(badge?.parentElement?.style.getPropertyValue("--area-color")).toBe("#0f0");
+  await click("All");
+  const pointer = selectorPointer();
+  await act(async () => { pointer("pointerdown", {button:2, clientX:200, clientY:100}); });
+  await click("Delete #1 (Priority 2)");
+  expect(container.querySelector(".ocr-selector-priority")).toBeNull();
+  await click("Undo");
+  await click("Save areas");
+  expect(invoke).toHaveBeenCalledWith("ocr.apply-preview-layout", expect.objectContaining({
+    revision:"layout", rects:[priorityArea, expect.objectContaining({xywh:[0,0,1,1]})]
+  }));
+});
+
 it("keeps drafts on a conflicting save and discards them on cancel", async () => {
   await click("Auto-Send");
   await click("All");

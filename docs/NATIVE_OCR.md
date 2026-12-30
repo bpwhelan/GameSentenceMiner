@@ -87,7 +87,7 @@ OneOCR loads prepared models into ONNX Runtime from Rust.
   manual desktop background always receive color images.
 - `native/gsm-overlay/src/ocr.rs` handles area masking/cropping, preprocessing,
   Unicode normalization, stability, duplicate checks, source coordinates,
-  language/furigana filtering, compact area packing, exclusive/black-hole areas
+  language/furigana filtering, compact area packing, area priorities, black holes
   and ordered literal/regex replacements. Packed boxes and words are mapped
   back to source coordinates. Regex supports lookarounds and Python-style
   replacement groups with a bounded backtracking budget; invalid expressions
@@ -119,6 +119,40 @@ The long-lived loop uses a dedicated thread because Tokio explicitly recommends
 one for persistent blocking work; finite stop and preview operations use
 `spawn_blocking`. See [Tauri commands](https://v2.tauri.app/develop/calling-rust/)
 and [Tokio blocking work](https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html).
+
+## Optional capture priorities
+
+Draw normal green areas, choose **Export areas**, edit the JSON, and copy it
+back to the clipboard for **Import areas**. Set `priority` on individual
+entries in `rectangles`. It takes a whole number from 0 (the default) to 255.
+
+```json
+{
+  "coordinate_system": "percentage",
+  "rectangles": [
+    { "coordinates": [0.05, 0.72, 0.90, 0.24] },
+    { "coordinates": [0.20, 0.28, 0.60, 0.35], "priority": 1 },
+    { "coordinates": [0.30, 0.05, 0.40, 0.15], "priority": 2 }
+  ]
+}
+```
+
+Here the bottom dialogue area is always available. Choices in the middle
+take priority over dialogue, and a confirmation prompt at the top takes
+priority over both. Each scan keeps all lines at the highest active priority,
+in reading order. A line must fit completely inside a priority area to count.
+Excluded lines, text filtered out by language or furigana rules, and lines
+emptied by replacements cannot activate an area.
+
+If a priority area overlaps another capture area, GSM skips compact packing
+for that scan so the OCR engine sees the shared pixels only once.
+
+Priorities apply to Auto OCR and Manual OCR of saved green areas. Menu OCR,
+whole-window scans, one-off selections and overlay areas ignore them.
+Black holes still discard the entire scan before priorities are considered.
+Old `"is_exclusive": true` areas load as priority 1. An explicit `priority`
+takes precedence, including 0. The editors save nonzero priorities on normal
+areas and leave unranked areas without a priority field.
 
 ## OCR keyboard shortcut scope
 

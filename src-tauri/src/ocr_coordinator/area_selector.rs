@@ -168,7 +168,7 @@ pub(super) fn message(response: AreaResponse) -> String {
     }
 }
 
-fn rectangle(data: &Value, xywh: [f64; 4], default_index: i64) -> Result<Value> {
+fn rectangle(data: &Value, xywh: [f64; 4], default_index: i64, overlay: bool) -> Result<Value> {
     let monitor = &data["monitor"];
     let mut normalized = json!({"index":default_index});
     if let Some(index) = monitor.get("index") {
@@ -186,10 +186,19 @@ fn rectangle(data: &Value, xywh: [f64; 4], default_index: i64) -> Result<Value> 
                 .into();
         }
     }
-    Ok(
-        json!({"coordinates":xywh,"monitor":normalized,"is_excluded":truthy(&data["is_excluded"]),
-        "is_secondary":truthy(&data["is_secondary"]),"is_exclusive":truthy(&data["is_exclusive"]),"is_black_hole":truthy(&data["is_black_hole"])}),
-    )
+    let mut rect = json!({
+        "coordinates": xywh,
+        "monitor": normalized,
+        "is_excluded": truthy(&data["is_excluded"]),
+        "is_secondary": !overlay && truthy(&data["is_secondary"]),
+        "is_black_hole": !overlay && truthy(&data["is_black_hole"]),
+    });
+    if !overlay {
+        if let Some(priority) = gsm_overlay::ocr::area_priority(data) {
+            rect["priority"] = priority.into();
+        }
+    }
+    Ok(rect)
 }
 
 fn browser_config(path: &Path, config: &Value) -> Result<Value> {
@@ -202,6 +211,7 @@ fn browser_config(path: &Path, config: &Value) -> Result<Value> {
     } else {
         0
     };
+    let mut out = identity(path, config);
     let mut rects = Vec::new();
     for row in modern
         .or_else(|| config["rects"].as_array())
@@ -219,9 +229,8 @@ fn browser_config(path: &Path, config: &Value) -> Result<Value> {
                 *x /= if i % 2 == 0 { width } else { height } as f64;
             }
         }
-        rects.push(rectangle(row, coords, index)?);
+        rects.push(rectangle(row, coords, index, out["is_overlay"] == true)?);
     }
-    let mut out = identity(path, config);
     out["image_size"] = json!({"width":width,"height":height});
     out["rectangles"] = rects.into();
     Ok(out)
@@ -252,13 +261,12 @@ fn save(path: &Path, body: &Value) -> Result<Value> {
                 "Rectangle width and height must be greater than zero.",
             ));
         }
-        let mut rect = rectangle(item, [x, y, w, h], 0)?;
-        if info["is_overlay"] == true {
-            for flag in ["is_secondary", "is_exclusive", "is_black_hole"] {
-                rect[flag] = false.into();
-            }
-        }
-        rects.push(rect);
+        rects.push(rectangle(
+            item,
+            [x, y, w, h],
+            0,
+            info["is_overlay"] == true,
+        )?);
     }
     let obj = config.as_object_mut().expect("object checked on read");
     obj.remove("rects");
@@ -389,6 +397,35 @@ pub(crate) async fn request(app: &tauri::AppHandle, operation: AreaRequest) -> A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_keeps_priorities_on_normal_areas_only() {
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("Game.json");
+        let config = json!({"coordinate_system":"percentage","rectangles":[
+            {"coordinates":[0,0,1,1]},
+            {"coordinates":[0,0,0.5,0.5],"is_exclusive":true},
+            {"coordinates":[0.5,0.5,0.5,0.5],"priority":9},
+            {"coordinates":[0.1,0.2,0.3,0.4],"is_secondary":true,"priority":4}
+        ]});
+        let loaded = browser_config(&path, &config).unwrap();
+        let saved = save(&path, &loaded).unwrap();
+        let rects = &saved["config"]["rectangles"];
+        assert!(rects[0].get("priority").is_none());
+        assert_eq!(rects[1]["priority"], 1);
+        assert!(rects[1].get("is_exclusive").is_none());
+        assert_eq!(rects[2]["priority"], 9);
+        assert!(rects[3].get("priority").is_none());
+        assert_eq!(read_config(&path).unwrap()["rectangles"], *rects);
+
+        let overlay = profile.path().join("Game_overlay.json");
+        save(&overlay, &config).unwrap();
+        assert!(read_config(&overlay).unwrap()["rectangles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("priority").is_none()));
+    }
 
     #[test]
     fn browser_edits_legacy_pixels_and_keeps_the_saved_geometry_and_backup() {

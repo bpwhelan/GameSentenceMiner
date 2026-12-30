@@ -95,8 +95,8 @@ struct Rect {
     excluded: bool,
     #[serde(default)]
     secondary: bool,
-    #[serde(default)]
-    exclusive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    priority: Option<u8>,
     #[serde(default)]
     black_hole: bool,
     #[serde(default)]
@@ -111,14 +111,18 @@ impl Rect {
             monitor,
             excluded: flag("is_excluded"),
             secondary: flag("is_secondary"),
-            exclusive: flag("is_exclusive"),
+            priority: gsm_overlay::ocr::area_priority(row),
             black_hole: flag("is_black_hole"),
         }
     }
 
     fn flags(&self) -> Value {
-        json!({"is_excluded":self.excluded,"is_secondary":self.secondary,
-            "is_exclusive":self.exclusive,"is_black_hole":self.black_hole})
+        let mut flags = json!({"is_excluded":self.excluded,"is_secondary":self.secondary,
+            "is_black_hole":self.black_hole});
+        if let Some(priority) = self.priority.filter(|&p| p > 0) {
+            flags["priority"] = priority.into();
+        }
+        flags
     }
 }
 
@@ -649,7 +653,7 @@ async fn initialize(
                 xywh: [x, y, right - x, bottom - y],
                 excluded,
                 secondary: false,
-                exclusive: false,
+                priority: None,
                 black_hole: false,
                 monitor: None,
             })
@@ -752,11 +756,13 @@ fn submitted(value: &Value, options: &Options) -> Result<Vec<Rect>, String> {
         }
         if options.monitor.is_some() || options.overlay {
             rect.secondary = false;
-            rect.exclusive = false;
+            rect.priority = None;
             rect.black_hole = false;
             if !options.overlay {
                 rect.excluded = false;
             }
+        } else if rect.excluded || rect.secondary || rect.black_hole {
+            rect.priority = None;
         }
     }
     Ok(rects)
@@ -968,6 +974,54 @@ mod tests {
         let saved = write_areas(&initial, &options, &[rect], json!({})).unwrap();
         let next = existing_config(&initial.path).unwrap();
         assert_eq!(saved.to_string(), next.to_string());
+    }
+
+    #[test]
+    fn desktop_edits_keep_priorities_and_migrate_legacy_capture_areas() {
+        let temp = tempfile::tempdir().unwrap();
+        let bounds = Geometry::at(0, 0, (800, 600));
+        let initial = Opening {
+            scene: "Game".into(),
+            path: temp.path().join("Game.json"),
+            rects: vec![],
+            space: Space {
+                capture: bounds,
+                target: bounds,
+                base_size: (800, 600),
+                monitor: None,
+                displays: vec![Display { index: 0, bounds }],
+            },
+        };
+        let config = json!({"coordinate_system":"percentage","rectangles":[
+            {"coordinates":[0,0,1,1]},
+            {"coordinates":[0,0,0.5,0.5],"is_exclusive":true},
+            {"coordinates":[0.5,0.5,0.5,0.5],"priority":7}
+        ]});
+        let payload = json!(initial.space.load(&config));
+        assert!(payload[0].get("priority").is_none());
+        assert_eq!(payload[1]["priority"], 1);
+        assert_eq!(payload[2]["priority"], 7);
+        let options = Options::default();
+        let rects = submitted(&payload, &options).unwrap();
+        let saved = write_areas(&initial, &options, &rects, config).unwrap();
+        let rows = &saved["rectangles"];
+        assert!(rows[0].get("priority").is_none());
+        assert!(rows[1].get("is_exclusive").is_none());
+        assert_eq!(rows[1]["priority"], 1);
+        assert_eq!(rows[2]["priority"], 7);
+        for options in [
+            Options {
+                overlay: true,
+                ..Default::default()
+            },
+            Options {
+                monitor: Some(0),
+                ..Default::default()
+            },
+        ] {
+            let restricted = submitted(&payload, &options).unwrap();
+            assert!(restricted.iter().all(|r| r.priority.is_none()));
+        }
     }
 
     #[test]

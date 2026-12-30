@@ -7,27 +7,25 @@ import './OcrAreaSelector.css';
 
 type Point = [number, number];
 type Bounds = [number, number, number, number];
-type Mode = 'normal' | 'exclusion' | 'secondary' | 'exclusive' | 'blackHole';
-type Flags = { excluded?: boolean; secondary?: boolean; exclusive?: boolean; blackHole?: boolean };
-export type SelectorArea = Flags & { xywh: Bounds; monitor?: number };
+const modes = ['normal', 'exclusion', 'secondary', 'blackHole'] as const;
+type Mode = typeof modes[number];
+type Flags = { excluded?: boolean; secondary?: boolean; blackHole?: boolean };
+export type SelectorArea = Flags & { xywh: Bounds; monitor?: number; priority?: number };
 type Area = SelectorArea;
 type Frame = { image: string; rects: Area[]; width: number; height: number; monitor?: number; scene?: string };
 type Options = { obs: boolean; single: boolean; monitorOnly: boolean; overlay?: boolean; live: boolean; help: boolean };
 type Action = { index: number; area: Area; add: boolean };
 type Menu = { x: number; y: number; hits: number[] };
-const modes: Mode[] = ['normal', 'exclusion', 'secondary', 'exclusive', 'blackHole'];
 const modeFlags: Record<Mode, Flags> = {
-    normal: {}, exclusion: { excluded: true }, secondary: { secondary: true },
-    exclusive: { exclusive: true }, blackHole: { blackHole: true },
+    normal: {}, exclusion: { excluded: true }, secondary: { secondary: true }, blackHole: { blackHole: true },
 };
-const glyphs: Record<Mode, string> = { normal: '🟢', exclusion: '🟠', secondary: '🟣', exclusive: '🔷', blackHole: '⬛' };
-const colors: Record<Mode, string> = { normal: '#0f0', exclusion: '#ffa500', secondary: '#800080', exclusive: '#00dcff', blackHole: '#000' };
+const glyphs: Record<Mode, string> = { normal: '🟢', exclusion: '🟠', secondary: '🟣', blackHole: '⬛' };
+const colors: Record<Mode, string> = { normal: '#0f0', exclusion: '#ffa500', secondary: '#800080', blackHole: '#000' };
 
 function kind(area: Flags): Mode {
     if (area.blackHole) return 'blackHole';
     if (area.excluded) return 'exclusion';
     if (area.secondary) return 'secondary';
-    if (area.exclusive) return 'exclusive';
     return 'normal';
 }
 
@@ -45,7 +43,7 @@ function flagsForDrag(options: Options, mode: Mode | null, event: ReactPointerEv
     if (mode) return modeFlags[mode];
     if (options.overlay) return { excluded: event.shiftKey };
     if (options.monitorOnly) return {};
-    if (event.altKey) return event.ctrlKey ? { blackHole: true } : { exclusive: true };
+    if (event.ctrlKey && event.altKey) return { blackHole: true };
     return { secondary: event.ctrlKey, excluded: event.shiftKey };
 }
 
@@ -107,6 +105,8 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
     const areaRef = useRef<Area[]>([]);
     const modeLabel = (id: Mode) => options?.overlay && id === 'normal'
         ? t('nativeDialogs.area.overlayInclude') : t(`nativeDialogs.area.modes.${id}`);
+    const areaLabel = (area: Area) => area.priority
+        ? t('nativeDialogs.area.priority', { priority: area.priority }) : modeLabel(kind(area));
     const report = useCallback((e: unknown) => setError(e instanceof Error ? e : new Error(String(e))), []);
     const reportSaveError = useCallback((e: unknown) => {
         // Close and Escape normally flush Auto-Send. After a failed write they
@@ -255,7 +255,8 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         let next = areaRef.current;
         for (let index = next.length - 1; index >= 0; index--) {
             const area = next[index];
-            if (kind(area) !== 'normal') continue;
+            // Select All replaces the base capture area, keeping any higher-priority regions.
+            if (kind(area) !== 'normal' || area.priority) continue;
             const action = { index, area, add: false };
             undo.current.push(action);
             next = apply(next, action);
@@ -374,19 +375,23 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
         setDraft(undefined);
     }
 
-    const availableModes = modes.slice(0, options?.overlay ? 2 : options?.monitorOnly ? 1 : 5);
+    const availableModes = options?.overlay ? modes.slice(0, 2) : options?.monitorOnly ? modes.slice(0, 1) : modes;
     const display = preview ?? frame;
     const fit = display ? Math.min(stageSize[0] / display.width, stageSize[1] / display.height) : 0;
     const instructionMode = options?.single ? 'single' : options?.monitorOnly ? 'monitor' : 'standard';
     const menuAction = (callback: () => void) => { closeMenu(); callback(); };
-    const putBox = ({ xywh: [x, y, w, h], ...flags }: Area, index: number) => (
-        <div key={index} className={`ocr-selector-box${index === highlight ? ' highlighted' : ''}`} style={{
-            left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%`,
-            '--area-color': colors[kind(flags)],
-        } as CSSProperties}>
-            {menu && menu.hits.includes(index) && <span className="ocr-selector-badge">{menu.hits.indexOf(index) + 1}</span>}
-        </div>
-    );
+    const putBox = (area: Area, index: number) => {
+        const [x, y, w, h] = area.xywh;
+        return (
+            <div key={index} className={`ocr-selector-box${index === highlight ? ' highlighted' : ''}`} style={{
+                left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%`,
+                '--area-color': colors[kind(area)],
+            } as CSSProperties}>
+                {!!area.priority && <span className="ocr-selector-priority">{areaLabel(area)}</span>}
+                {menu && menu.hits.includes(index) && <span className="ocr-selector-badge">{menu.hits.indexOf(index) + 1}</span>}
+            </div>
+        );
+    };
 
     return (
         <main className="ocr-selector" onContextMenu={(e) => e.preventDefault()}>
@@ -459,7 +464,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
                     {menu.hits.length ? menu.hits.map((index, order) => <button type="button" role="menuitem" key={index}
                         onFocus={() => setHighlight(index)} onPointerEnter={() => setHighlight(index)}
                         onClick={() => menuAction(() => record({ index, area: areas[index], add: false }))}>
-                        {t('nativeDialogs.area.delete', { number: order + 1, type: modeLabel(kind(areas[index])) })}
+                        {t('nativeDialogs.area.delete', { number: order + 1, type: areaLabel(areas[index]) })}
                     </button>) : <>
                         {availableModes.map((id) => <button type="button" role="menuitem" key={id} onClick={() => menuAction(() => setMode(id))}>
                             {glyphs[id]} {options?.overlay ? modeLabel(id) : t(`nativeDialogs.area.draw.${id}`)}

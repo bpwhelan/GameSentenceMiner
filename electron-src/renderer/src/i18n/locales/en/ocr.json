@@ -537,8 +537,7 @@
       "normal": "Text",
       "secondary": "Menu",
       "excluded": "Excluded",
-      "black-hole": "Black hole",
-      "exclusive": "Exclusive"
+      "black-hole": "Black hole"
     },
     "viewHelp": {
       "capture": "Your capture layout, session settings, and one-time scans.",
@@ -573,7 +572,7 @@
         "failed": "Could not save areas. Your changes are still here; please try again."
       },
       "keyboardModifiers": "Keyboard modifiers",
-      "modifierHint": "Shift: Excluded · Ctrl: Menu · Alt: Exclusive · Ctrl+Alt: Black hole"
+      "modifierHint": "Shift: Excluded · Ctrl: Menu · Ctrl+Alt: Black hole"
     },
     "drawAreas": "Draw areas"
   },

@@ -537,8 +537,7 @@
       "normal": "文本",
       "secondary": "菜单",
       "excluded": "排除",
-      "black-hole": "黑洞",
-      "exclusive": "专用"
+      "black-hole": "黑洞"
     },
     "viewHelp": {
       "capture": "捕获布局、会话设置与单次扫描。",
@@ -573,7 +572,7 @@
         "failed": "无法保存区域。您的更改仍保留在此处，请重试。"
       },
       "keyboardModifiers": "键盘修饰键",
-      "modifierHint": "Shift: 排除 · Ctrl: 菜单 · Alt: 专属 · Ctrl+Alt: 黑洞"
+      "modifierHint": "Shift: 排除 · Ctrl: 菜单 · Ctrl+Alt: 黑洞"
     },
     "drawAreas": "绘制区域"
   },

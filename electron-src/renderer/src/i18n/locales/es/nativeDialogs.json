@@ -97,31 +97,29 @@
     "capturing": "Capturando pantalla…",
     "retry": "Reintentar",
     "delete": "Eliminar #{number} ({type})",
+    "priority": "Prioridad {priority}",
     "toggleInstructions": "Mostrar u ocultar instrucciones",
     "quit": "❌ Salir sin guardar",
     "tips": {
       "normal": "Captura automáticamente el diálogo de esta zona. Dibuja el recuadro alrededor del panel de diálogo.",
       "exclusion": "Ignora las líneas cuyo centro cae dentro del recuadro. Úsalo para omitir el nombre del hablante o un indicador de la interfaz.",
       "secondary": "Usa el atajo de OCR de menús para leer esta zona. Sirve para menús y opciones de diálogo.",
-      "exclusive": "Si una línea cabe dentro de este recuadro, el OCR automático conserva solo las líneas de los recuadros exclusivos. Sirve para leer opciones superpuestas al diálogo.",
       "blackHole": "Si el texto reconocido se superpone al recuadro, se descarta toda la lectura. Úsalo en un título de menú o de pausa."
     },
     "modes": {
       "normal": "Normal",
       "exclusion": "Exclusión",
       "secondary": "Secundaria",
-      "exclusive": "Exclusiva",
       "blackHole": "Agujero negro"
     },
     "draw": {
       "normal": "Dibujar área(s) de captura normal",
       "exclusion": "Dibujar área(s) de exclusión",
       "secondary": "Dibujar área(s) secundaria(s) (menú)",
-      "exclusive": "Dibujar área(s) de OCR automático exclusivo",
       "blackHole": "Dibujar área(s) de agujero negro"
     },
     "instructions": {
-      "standard": "Controles:\n• Clic izquierdo + arrastrar: Crear área de captura (verde)\n• Shift + clic izquierdo + arrastrar: Área de exclusión (naranja)\n• Ctrl + clic izquierdo + arrastrar: Área secundaria (morada)\n• Alt + clic izquierdo + arrastrar: Área de OCR automático exclusivo (cian)\n• Ctrl + Alt + clic izquierdo + arrastrar: Área de agujero negro (negra)\n• Ctrl + A: Seleccionar toda la pantalla (verde)\n• Clic derecho en un recuadro: Eliminarlo\n   (¿superpuestos? elige cuál eliminar)\n• Clic derecho en espacio vacío: Menú\n\nOpciones de guardado (¡sin teclado!):\n• Doble clic en espacio vacío\n• Botón central del ratón\n• Pulsación larga (1 s) en espacio vacío\n• Ctrl + S o usa el panel de control",
+      "standard": "Controles:\n• Clic izquierdo + arrastrar: Crear área de captura (verde)\n• Shift + clic izquierdo + arrastrar: Área de exclusión (naranja)\n• Ctrl + clic izquierdo + arrastrar: Área secundaria (morada)\n• Ctrl + Alt + clic izquierdo + arrastrar: Área de agujero negro (negra)\n• Ctrl + A: Seleccionar toda la pantalla (verde)\n• Clic derecho en un recuadro: Eliminarlo\n   (¿superpuestos? elige cuál eliminar)\n• Clic derecho en espacio vacío: Menú\n\nOpciones de guardado (¡sin teclado!):\n• Doble clic en espacio vacío\n• Botón central del ratón\n• Pulsación larga (1 s) en espacio vacío\n• Ctrl + S o usa el panel de control",
       "single": "Añadir nueva área:\n• Dibuja un recuadro para guardar y cerrar\n• Se conservan las áreas existentes\n• Normal (verde): OCR automático\n• Secundaria (morada): Atajo de OCR de menú\n• Ctrl + arrastrar: Dibujar un área secundaria\n• Elige otros tipos de área en la barra de herramientas\n• Esc: Cancelar sin guardar",
       "monitor": "Modo de selección de área principal (Monitor {monitor}):\n• Clic izquierdo + arrastrar: Crear área de selección\n• Ctrl + A: Seleccionar toda la pantalla\n• Clic derecho en un recuadro: Eliminarlo\n   (¿superpuestos? elige cuál eliminar)\n• Los modificadores (Shift/Ctrl) están desactivados\n\nOpciones de guardado:\n• Doble clic en espacio vacío\n• Botón central del ratón\n• Ctrl + S o usa el panel de control"
     }

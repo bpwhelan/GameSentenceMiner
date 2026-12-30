@@ -1,11 +1,12 @@
-export type OcrAreaKind = 'normal' | 'secondary' | 'excluded' | 'black-hole' | 'exclusive';
-
-export const OCR_AREA_KINDS: OcrAreaKind[] = ['normal', 'secondary', 'excluded', 'black-hole', 'exclusive'];
+export const OCR_AREA_KINDS = ['normal', 'secondary', 'excluded', 'black-hole'] as const;
+export type OcrAreaKind = typeof OCR_AREA_KINDS[number];
 
 export interface OcrAreaRectangle {
     coordinates: [number, number, number, number];
     is_excluded?: boolean;
     is_secondary?: boolean;
+    priority?: number;
+    /** Legacy layouts used this flag for priority 1. */
     is_exclusive?: boolean;
     is_black_hole?: boolean;
     [key: string]: unknown;
@@ -48,15 +49,23 @@ export function canEditOcrAreas(config: OcrAreaConfig | null): boolean {
     return config.coordinate_system === 'percentage' && config.rectangles.every(isOcrAreaRectangle);
 }
 
-export function getOcrAreaKind(area: OcrAreaRectangle): OcrAreaKind {
+export function getOcrAreaKind(area: Partial<OcrAreaRectangle>): OcrAreaKind {
     return area.is_excluded ? 'excluded' : area.is_black_hole ? 'black-hole' :
-        area.is_exclusive ? 'exclusive' : area.is_secondary ? 'secondary' : 'normal';
+        area.is_secondary ? 'secondary' : 'normal';
+}
+
+// The map reads saved JSON directly, before the native selector normalizes it.
+export function getOcrAreaPriority(area: Partial<OcrAreaRectangle>): number {
+    if (getOcrAreaKind(area) !== 'normal') return 0;
+    const level = area.priority;
+    return typeof level === 'number' && Number.isInteger(level) && level >= 0 && level <= 255
+        ? level : area.is_exclusive === true ? 1 : 0;
 }
 
 export function makeOcrArea(coordinates: OcrAreaRectangle['coordinates'], kind: OcrAreaKind): OcrAreaRectangle {
     return {
         coordinates, monitor: { index: 0 },
         is_excluded: kind === 'excluded', is_secondary: kind === 'secondary',
-        is_exclusive: kind === 'exclusive', is_black_hole: kind === 'black-hole'
+        is_black_hole: kind === 'black-hole'
     };
 }

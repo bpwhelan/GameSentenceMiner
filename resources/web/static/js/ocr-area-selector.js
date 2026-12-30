@@ -20,7 +20,6 @@
         normal: { label: "Normal", color: "#4ad66d", fill: "rgba(74, 214, 109, 0.18)" },
         exclusion: { label: "Exclusion", color: "#ff9f43", fill: "rgba(255, 159, 67, 0.2)" },
         secondary: { label: "Secondary", color: "#b477ff", fill: "rgba(180, 119, 255, 0.19)" },
-        exclusive: { label: "Exclusive", color: "#35c5f0", fill: "rgba(53, 197, 240, 0.19)" },
         black_hole: { label: "Black hole", color: "#f0f3f7", fill: "rgba(0, 0, 0, 0.68)" },
     };
 
@@ -53,7 +52,6 @@
 
     function rectangleMode(rectangle) {
         if (rectangle.is_black_hole) return "black_hole";
-        if (rectangle.is_exclusive) return "exclusive";
         if (rectangle.is_secondary) return "secondary";
         if (rectangle.is_excluded) return "exclusion";
         return "normal";
@@ -63,9 +61,13 @@
         return {
             is_excluded: mode === "exclusion",
             is_secondary: mode === "secondary",
-            is_exclusive: mode === "exclusive",
             is_black_hole: mode === "black_hole",
         };
+    }
+
+    function rectangleLabel(rectangle) {
+        const label = modeInfo[rectangleMode(rectangle)].label;
+        return rectangle.priority ? `${label} · ↑${rectangle.priority}` : label;
     }
 
     function createRectangle(coordinates, mode = state.mode) {
@@ -213,7 +215,7 @@
         context.strokeRect(left + 1, top + 1, Math.max(0, pixelWidth - 2), Math.max(0, pixelHeight - 2));
 
         if (!dashed) {
-            const label = `${index + 1} · ${visual.label}`;
+            const label = `${index + 1} · ${rectangleLabel(rectangle)}`;
             context.font = "700 12px system-ui, sans-serif";
             const labelWidth = context.measureText(label).width + 14;
             context.fillStyle = visual.color;
@@ -279,7 +281,7 @@
             const description = document.createElement("div");
             description.className = "area-description";
             const title = document.createElement("strong");
-            title.textContent = `${index + 1}. ${visual.label}`;
+            title.textContent = `${index + 1}. ${rectangleLabel(rectangle)}`;
             const coordinates = document.createElement("span");
             coordinates.textContent = formatCoordinates(rectangle.coordinates);
             description.append(title, coordinates);

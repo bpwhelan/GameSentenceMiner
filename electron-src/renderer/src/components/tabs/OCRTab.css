@@ -402,9 +402,6 @@
 .ocr-desk :is(.desk-map-area--black-hole, .desk-map-key--black-hole) {
   --area-color: #222;
 }
-.ocr-desk :is(.desk-map-area--exclusive, .desk-map-key--exclusive) {
-  --area-color: #00dcff;
-}
 .ocr-desk .desk-map-area--excluded rect {
   stroke-dasharray: 4 3;
 }

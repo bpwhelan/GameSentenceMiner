@@ -48,7 +48,7 @@ try {
     const reopened = await open();
     if (document.querySelectorAll(".ocr-selector-workspace .ocr-selector-box").length !== 1) throw Error("Saved area did not reopen");
     const tips = [...reopened.querySelectorAll("button[title]")].filter(b => b.hasAttribute("aria-pressed") && !b.classList.contains("live"));
-    if (tips.length !== 5 || tips.some(b => b.title.length < 20)) throw Error("Missing area type descriptions");
+    if (tips.length !== 4 || tips.some(b => b.title.length < 20)) throw Error("Missing area type descriptions");
     if (button(reopened, "Auto-Send")?.getAttribute("aria-pressed") !== "true") throw Error("Auto-Send should start on");
     if (button(reopened, "Auto-Refresh")?.getAttribute("aria-pressed") !== "true") throw Error("Auto-Refresh preference was lost");
     if (!document.querySelector(".ocr-selector-workspace .desk-text-feed")) throw Error("Captured text feed missing from viewer");

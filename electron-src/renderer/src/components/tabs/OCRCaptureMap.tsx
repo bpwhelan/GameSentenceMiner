@@ -4,20 +4,23 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "../../i18n";
 import type { ObsScene } from "../../types/models";
 import { useOCRPreview } from "./useOCRPreview";
-import type { OcrAreaConfig } from "../../../../shared/ocr_areas";
+import {
+  getOcrAreaKind,
+  getOcrAreaPriority,
+  OCR_AREA_KINDS,
+  type OcrAreaConfig,
+  type OcrAreaKind,
+  type OcrAreaRectangle
+} from "../../../../shared/ocr_areas";
 import type { OcrPreviewFrame } from "../../../../shared/ocr_preview";
 import { InlineAreaSelector } from "./InlineAreaSelector";
 
-export interface CaptureMapConfig {
-  coordinate_system?: string;
-  rectangles?: unknown[];
-  window_geometry?: { width?: number; height?: number } | null;
-}
+export type CaptureMapConfig = OcrAreaConfig;
 
-type AreaKind = "normal" | "secondary" | "excluded" | "black-hole" | "exclusive";
 interface CaptureArea {
   number: number;
-  kind: AreaKind;
+  kind: OcrAreaKind;
+  priority: number;
   x: number;
   y: number;
   width: number;
@@ -28,11 +31,8 @@ const tipMode = {
   normal: "normal",
   secondary: "secondary",
   excluded: "exclusion",
-  "black-hole": "blackHole",
-  exclusive: "exclusive"
+  "black-hole": "blackHole"
 } as const;
-
-const AREA_KINDS: AreaKind[] = ["normal", "secondary", "excluded", "black-hole", "exclusive"];
 
 // Saved selector coordinates are fractions of the source, not pixel positions.
 // Legacy pixel configurations remain editable in the selector without guessing a source size.
@@ -44,7 +44,7 @@ export function buildCaptureMap(config: CaptureMapConfig | null) {
   }
   for (const [index, value] of rectangles.entries()) {
     if (!value || typeof value !== "object") continue;
-    const area = value as Record<string, unknown>;
+    const area = value as Partial<OcrAreaRectangle>;
     const coordinates = area.coordinates;
     if (
       !Array.isArray(coordinates) ||
@@ -61,15 +61,8 @@ export function buildCaptureMap(config: CaptureMapConfig | null) {
     if (right <= left || bottom <= top) continue;
     areas.push({
       number: index + 1,
-      kind: area.is_excluded
-        ? "excluded"
-        : area.is_black_hole
-          ? "black-hole"
-          : area.is_exclusive
-            ? "exclusive"
-            : area.is_secondary
-              ? "secondary"
-              : "normal",
+      kind: getOcrAreaKind(area),
+      priority: getOcrAreaPriority(area),
       x: left * 100,
       y: top * 100,
       width: (right - left) * 100,
@@ -153,7 +146,7 @@ export function OCRCaptureMap({
         <span>{t(areaCount === 1 ? "ocr.sceneAndAreas.areaCount" : "ocr.sceneAndAreas.areaCountPlural", { count: areaCount })}</span>
         {available ? (
           <div className="desk-map-legend">
-            {AREA_KINDS.filter((kind) => areas.some((area) => area.kind === kind)).map((kind) => (
+            {OCR_AREA_KINDS.filter((kind) => areas.some((area) => area.kind === kind)).map((kind) => (
               <span
                 key={kind}
                 title={t("nativeDialogs.area.tips." + tipMode[kind])}
@@ -215,7 +208,7 @@ export function OCRCaptureMap({
                   x={area.x * 10 + 8}
                   y={(area.y * 10) / aspectRatio + 22}
                 >
-                  {area.number}
+                  {area.number}{area.priority > 0 && ` · ${t("nativeDialogs.area.priority", { priority: area.priority })}`}
                 </text>
               </g>
             ))}

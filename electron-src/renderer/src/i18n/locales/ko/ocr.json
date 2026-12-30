@@ -537,8 +537,7 @@
       "normal": "텍스트",
       "secondary": "메뉴",
       "excluded": "제외",
-      "black-hole": "블랙홀",
-      "exclusive": "전용"
+      "black-hole": "블랙홀"
     },
     "viewHelp": {
       "capture": "캡처 배치, 세션 설정 및 일회성 스캔.",
@@ -573,7 +572,7 @@
         "failed": "영역을 저장하지 못했습니다. 변경 사항은 유지됩니다. 다시 시도하세요."
       },
       "keyboardModifiers": "보조 키로 선택",
-      "modifierHint": "Shift: 제외 · Ctrl: 메뉴 · Alt: 전용 · Ctrl+Alt: 블랙홀"
+      "modifierHint": "Shift: 제외 · Ctrl: 메뉴 · Ctrl+Alt: 블랙홀"
     },
     "drawAreas": "영역 지정"
   },

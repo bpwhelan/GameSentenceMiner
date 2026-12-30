@@ -537,8 +537,7 @@
       "normal": "テキスト",
       "secondary": "メニュー",
       "excluded": "除外",
-      "black-hole": "ブラックホール",
-      "exclusive": "専用"
+      "black-hole": "ブラックホール"
     },
     "viewHelp": {
       "capture": "キャプチャ範囲、セッション設定、単発の読み取り。",
@@ -573,7 +572,7 @@
         "failed": "範囲を保存できませんでした。変更内容は保持されています。もう一度お試しください。"
       },
       "keyboardModifiers": "修飾キーで選択",
-      "modifierHint": "Shift: 除外 · Ctrl: メニュー · Alt: 専用 · Ctrl+Alt: ブラックホール"
+      "modifierHint": "Shift: 除外 · Ctrl: メニュー · Ctrl+Alt: ブラックホール"
     },
     "drawAreas": "範囲を指定"
   },
