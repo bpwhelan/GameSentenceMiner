@@ -7,6 +7,9 @@ use webview2_com::{
 };
 use windows::core::{Interface, HSTRING, PWSTR};
 
+#[cfg(test)]
+mod migaku_probe;
+
 // Extension pages do not receive Tauri's page preload. Evaluate through the
 // owning WebView2 controller instead of adding an IPC bridge to the extension.
 pub async fn evaluate(window: &WebviewWindow, source: String) -> Result<Value, String> {
