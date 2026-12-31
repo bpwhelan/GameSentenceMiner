@@ -201,12 +201,14 @@ pub fn ignore(window: &WebviewWindow, value: &Value) -> Result<(), String> {
         {
             let mut windows = WINDOWS.get().unwrap().lock().unwrap();
             let state = windows.get_mut(&(hwnd.0 as usize)).unwrap();
-            if state.forward != forward {
+            let lookup_polling = value["lookupPolling"] == true;
+            // A newly revealed overlay needs a hit test even for a stationary mouse.
+            if state.forward != forward || (lookup_polling && !state.lookup_polling) {
                 state.pointer = PointerPacer::default();
             }
             state.ignore = ignore;
             state.forward = forward;
-            state.lookup_polling = value["lookupPolling"] == true;
+            state.lookup_polling = lookup_polling;
             if value["pollAfterText"] == true {
                 if state.recent_text_until.is_none() {
                     state.recent_text_until = window

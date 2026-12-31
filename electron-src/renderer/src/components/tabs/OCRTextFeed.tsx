@@ -4,7 +4,9 @@ import { intlLocale, useLocale, useTranslation } from "../../i18n";
 import { onIpc } from "../../lib/ipc";
 import { useBufferedState } from "../../lib/useBufferedState";
 import { DEBUG_TEXT_HISTORY_LIMIT as HISTORY_LIMIT } from "../../lib/debugHistory";
-import { OCRLineMenu } from "./OCRLineMenu";
+import { menuSelection, menuTarget, type MenuTarget } from "../ContextMenu";
+import { captureActions } from "../DesktopContextMenu";
+import { SentenceMenu } from "../SentenceMenu";
 
 const SOURCE_KEYS = new Map([
   ["ocr", "ocr.activity.sources.auto"],
@@ -16,6 +18,7 @@ const SOURCE_KEYS = new Map([
 interface OCRTextFeedProps {
   active?: boolean;
   viewerTarget?: HTMLElement | null;
+  onPreviewText?: (text: string) => void;
   running: boolean;
   paused: boolean;
   manual: boolean;
@@ -72,7 +75,7 @@ function activityFromLog(payload: unknown): Activity | null {
   return null;
 }
 
-export function OCRTextFeed({ active = true, running, paused, manual, viewerTarget }: OCRTextFeedProps) {
+export function OCRTextFeed({ active = true, running, paused, manual, viewerTarget, onPreviewText }: OCRTextFeedProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const [captures, setCaptures] = useBufferedState<Capture[]>([], active);
@@ -80,7 +83,7 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
   const [autoActivityKey, setAutoActivityKey] = useBufferedState<string | null>(null, active);
   const [starting, setStarting] = useBufferedState(false, active);
   const nextId = useRef(0);
-  const [lineMenu, setLineMenu] = useState<{ capture: Capture; anchor: HTMLButtonElement } | null>(null);
+  const [lineMenu, setLineMenu] = useState<{ capture: Capture; target: MenuTarget; selection?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const closeMenu = useCallback(() => setLineMenu(null), []);
   const timeLocale = intlLocale(locale);
@@ -217,7 +220,10 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
           tabIndex={0}
         >
           {captures.length ? captures.map((capture) => (
-            <article className="desk-text-entry" key={capture.id}>
+            <article className="desk-text-entry" key={capture.id} onContextMenu={event => {
+              const anchor = event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+              setLineMenu({ capture, target: menuTarget(event, anchor), selection: menuSelection(event.currentTarget) });
+            }}>
               <div className="desk-text-meta">
                 <time
                   dateTime={new Date(capture.time).toISOString()}
@@ -245,7 +251,8 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
                   aria-haspopup="menu"
                   aria-expanded={lineMenu?.capture.id === capture.id}
                   aria-controls={lineMenu?.capture.id === capture.id ? "ocr-line-menu" : undefined}
-                  onClick={event => setLineMenu(lineMenu?.capture.id === capture.id ? null : { capture, anchor: event.currentTarget })}>
+                  onClick={event => setLineMenu(lineMenu?.capture.id === capture.id ? null
+                    : { capture, target: { anchor: event.currentTarget } })}>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
                 </button>
                 </div>
@@ -263,7 +270,12 @@ export function OCRTextFeed({ active = true, running, paused, manual, viewerTarg
           )}
         </div>
       </div>
-      {active && lineMenu && <OCRLineMenu key={lineMenu.capture.id} anchor={lineMenu.anchor}
+      {active && lineMenu && <SentenceMenu id="ocr-line-menu" key={lineMenu.capture.id} target={lineMenu.target}
+        heading={lineMenu.capture.game ? t("sentenceExclusions.forGame", { game: lineMenu.capture.game }) : t("sentenceExclusions.noCaptureGame")}
+        groups={lineMenu.selection === undefined
+          ? [[{ icon: "copy", label: t("ocr.activity.copy"), run: () => window.clipboard.writeText(lineMenu.capture.text) }]]
+          : captureActions(t, { text: lineMenu.capture.text, selection: lineMenu.selection,
+            copyLabel: t("ocr.activity.copy"), preview: onPreviewText })}
         text={lineMenu.capture.text} game={lineMenu.capture.game} onClose={closeMenu}
         onSaved={removed => setNotice(t(removed ? "sentenceExclusions.removed" : "sentenceExclusions.added", { game: lineMenu.capture.game }))} />}
     </section>

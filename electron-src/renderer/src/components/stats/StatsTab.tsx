@@ -5,6 +5,7 @@ import { useTranslation } from "../../i18n";
 import type { StatsView } from "../../types/models";
 import type { StatsPreference } from "../../types/settings";
 import { WorkspaceIcon } from "../Workspace";
+import { handlesOwnMenu, menuSelection, menuTarget, useContextMenu } from "../ContextMenu";
 import { NativeStats } from "./NativeStats";
 import { normalizeStatsEndpoint, resolveStatsPort, statsBaseUrl, webStatsUrl } from "./statsApi";
 import { prefetchNativeWave1, resetNativePrefetch } from "./statsCache";
@@ -216,6 +217,7 @@ export function StatsTab({
 }) {
   const t = useTranslation();
   const [settings, setSettings] = useState<StatsSettings | null>(null);
+  const { menu, showMenu } = useContextMenu(active);
   /** Temporary override of the saved default; cleared when the tab is left. */
   const [override, setOverride] = useState<StatsView | null>(null);
   const [preferences, setPreferences] = useState<PreferenceRequest | null>(null);
@@ -298,6 +300,7 @@ export function StatsTab({
   }, []);
 
   const view = override ?? settings?.view ?? "native";
+  const switchView = (option: StatsView) => setOverride(option === settings?.view ? null : option);
   const webUrl = settings ? webStatsUrl(settings.port, settings.endpoint) : null;
   const base = settings ? statsBaseUrl(settings.port) : null;
   const nativeActive = active && Boolean(settings) && view === "native" && Boolean(base);
@@ -348,7 +351,24 @@ export function StatsTab({
 
   return (
     <div className={`tab-panel ${active ? "active" : ""}`}>
-      <div className="stats-tab">
+      <div className="stats-tab" onContextMenu={event => {
+        if (handlesOwnMenu(event) || !(event.target instanceof Element) ||
+            event.target.closest('[role="dialog"]') || menuSelection(event.target)) return;
+        showMenu({
+          target: menuTarget(event, event.target.closest("button") ?? event.currentTarget),
+          label: t("app.tabs.stats"),
+          groups: [
+            [{ icon: "updates", label: t("stats.toolbar.refresh"), run: handleRefresh },
+              { icon: "layout", label: t(view === "native" ? "stats.settings.webOption" : "stats.settings.desktopOption"),
+                disabled: saving || !settings, run: () => switchView(view === "native" ? "webapp" : "native") },
+              { icon: "settings", label: t("stats.settings.title"), disabled: !settings,
+                run: () => setPreferences({ field: "stats-view" }) }],
+            [webUrl !== null && { icon: "external", label: t("stats.toolbar.openBrowser"), run: openBrowser },
+              webUrl !== null && { icon: "link", label: t("app.context.copyLink"), run: () => window.clipboard.writeText(webUrl) }],
+          ],
+        });
+      }}>
+        {menu}
         <header className="stats-toolbar">
           <h1>{t("app.tabs.stats")}</h1>
           <div className="stats-segmented" role="group" aria-label={t("stats.toolbar.view")}>
@@ -359,7 +379,7 @@ export function StatsTab({
                 className={view === option ? "is-active" : ""}
                 aria-pressed={view === option}
                 disabled={saving || !settings}
-                onClick={() => setOverride(option === settings?.view ? null : option)}
+                onClick={() => switchView(option)}
               >
                 {t(option === "native" ? "stats.toolbar.desktop" : "stats.toolbar.web")}
               </button>

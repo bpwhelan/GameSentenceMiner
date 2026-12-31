@@ -1,6 +1,6 @@
 use crate::{
     protocol::{Event, Session},
-    target::Target,
+    target::HookTarget,
 };
 use serde_json::{json, Value};
 use std::{
@@ -70,7 +70,7 @@ struct Output {
 }
 struct Engine {
     child: Child,
-    target: Target,
+    target: HookTarget,
     session: Session,
     started: Instant,
     manual_sent: bool,
@@ -185,36 +185,40 @@ impl Actor {
             .as_u64()
             .filter(|p| *p > 0 && *p <= u32::MAX as u64)
             .ok_or("Invalid target PID")? as u32;
-        let attach_pid = options["attachPid"].as_u64().unwrap_or(pid as u64);
-        if attach_pid == 0 || attach_pid > u32::MAX as u64 {
-            return Err("Invalid attach PID".into());
-        }
-        let target = Target::open(pid)?;
-        if !target.alive() {
-            return Err("The target process has exited.".into());
-        }
-        if options["engine"] == "luna" {
-            let modules = crate::target::loaded_hook_modules(pid);
-            if !modules.is_empty() {
-                self.log(format!(
-                    "Before LunaHook attached, PID {pid} already had {} loaded. If capture fails, save and restart the game, then start LunaHook first.",
-                    modules.join(", ")
-                ));
-                options["preloadedHookModules"] = json!(modules);
-            }
-        }
+        let explicit = options["attachPid"]
+            .as_u64()
+            .map(|p| {
+                u32::try_from(p)
+                    .ok()
+                    .filter(|&p| p != 0)
+                    .ok_or("Invalid attach PID")
+            })
+            .transpose()?;
+        let target = HookTarget::open(pid, explicit, options["engine"] == "luna")?;
+        let attach_pid = target.attach_pid;
         let cli = Path::new(
             options["cliPath"]
                 .as_str()
                 .ok_or("Missing hook engine path")?,
-        );
+        )
+        .to_owned();
         if !cli.is_absolute() || !cli.is_file() {
             return Err(format!("Hook engine not found: {}", cli.display()));
+        }
+        if options["engine"] == "luna" {
+            let modules = target.preloaded_modules(cli.parent().unwrap());
+            if !modules.is_empty() {
+                self.log(format!(
+                    "Before LunaHook attached, PID {attach_pid} already had {} loaded. If capture fails, save and restart the game, then start LunaHook first.",
+                    modules.join(", ")
+                ));
+            }
+            options["preloadedHookModules"] = json!(modules);
         }
         let launcher = options["launcherPath"].as_str().filter(|s| !s.is_empty());
         let mut command = Command::new(launcher.unwrap_or_else(|| cli.to_str().unwrap()));
         if launcher.is_some() {
-            command.arg(cli);
+            command.arg(&cli);
         }
         command
             .current_dir(cli.parent().unwrap())
@@ -267,8 +271,13 @@ impl Actor {
         );
         engine.write(&format!("attach -P{attach_pid}\n"))?;
         self.engine = Some(engine);
+        let target_pid = if pid == attach_pid {
+            pid.to_string()
+        } else {
+            format!("{pid} → {attach_pid}")
+        };
         self.log(format!(
-            "Attached {} ({}) to {} (PID {pid}).",
+            "Attached {} ({}) to {} (PID {target_pid}).",
             options["engine"].as_str().unwrap(),
             options["arch"].as_str().unwrap_or("unknown"),
             options["exeName"].as_str().unwrap_or("game")
@@ -286,12 +295,10 @@ impl Actor {
         // Flush once before publishing stopped; no pending timer survives this.
         let _ = self.deliver(false);
         if let Some(mut engine) = self.engine.take() {
-            let pid = engine.session.options["attachPid"]
-                .as_u64()
-                .or(engine.session.options["pid"].as_u64())
-                .unwrap_or_default();
+            let pid = engine.target.attach_pid;
             let _ = engine.write(&format!("detach -P{pid}\n"));
-            // Detach is asynchronous. Keep the helper alive until its DLL unloads.
+            // V8 keeps the DLL for reconnect. Give it time to detach the pipe,
+            // but don't spend the full unload timeout on every Stop.
             if engine.target.alive() {
                 let started = Instant::now();
                 while started.elapsed() < Duration::from_secs(2)
@@ -306,9 +313,10 @@ impl Actor {
                             (Some("luna"), _) => "LunaHook64.dll",
                             _ => "texthook.dll",
                         };
-                        if !crate::loaded_hook_modules(pid as u32)
-                            .iter()
-                            .any(|name| name.eq_ignore_ascii_case(module))
+                        if engine.target.is_renderer()
+                            || !crate::loaded_hook_modules(pid)
+                                .iter()
+                                .any(|name| name.eq_ignore_ascii_case(module))
                         {
                             break;
                         }
@@ -420,7 +428,7 @@ impl Actor {
             "manual" => {
                 let e = self.engine.as_mut().ok_or("No active text hook session.")?;
                 let code = params["code"].as_str().unwrap_or("").trim();
-                e.write(&e.session.manual(code)?)?;
+                e.write(&Session::manual(code, e.target.attach_pid)?)?;
                 e.manual_sent = true;
                 e.session.options["manualHookCode"] = json!(code);
                 Ok(json!({"success":true}))
@@ -487,7 +495,7 @@ impl Actor {
                     .as_str()
                     .filter(|c| !c.is_empty())
                 {
-                    e.write(&e.session.manual(code)?)?;
+                    e.write(&Session::manual(code, e.target.attach_pid)?)?;
                 }
             }
             let game = e.session.options["exeName"].as_str().unwrap_or("Game");

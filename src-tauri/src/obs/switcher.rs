@@ -381,7 +381,7 @@ impl Obs {
             if !self.0.session.has_window_hooks() {
                 let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
                 crate::capture_windows::record_focus(hwnd);
-                game_audio::observe_foreground(&app, hwnd, &mut previous);
+                window_events::observe_foreground(&app, hwnd, &mut previous);
                 if let Some(snapshot) = process::window_snapshot(hwnd) {
                     self.foreground(&app, snapshot);
                 }

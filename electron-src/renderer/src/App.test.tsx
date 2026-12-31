@@ -4,6 +4,7 @@ import React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { choose, openMenu } from '../test/contextMenu';
 
 import {
     INSTALL_STAGE_DEFINITIONS,
@@ -17,6 +18,7 @@ const sendMock = vi.fn();
 const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
 const terminalWriteMock = vi.hoisted(() => vi.fn());
 const terminalCreateMock = vi.hoisted(() => vi.fn());
+let terminalSelection = '';
 
 vi.mock('@xterm/addon-fit', () => ({
     FitAddon: class {
@@ -32,12 +34,10 @@ vi.mock('@xterm/xterm', () => ({
         write(data: string) { terminalWriteMock(data); }
         reset() { terminalWriteMock.mockClear(); }
         dispose() {}
-        hasSelection() {
-            return false;
-        }
-        getSelection() {
-            return '';
-        }
+        hasSelection() { return !!terminalSelection; }
+        getSelection() { return terminalSelection; }
+        clearSelection() { terminalSelection = ''; }
+        selectAll() { terminalSelection = 'Displayed output'; }
         select() {}
         attachCustomKeyEventHandler() {
             return true;
@@ -50,8 +50,8 @@ vi.mock('./components/tabs/GameAutomationTab', () => ({
 }));
 
 vi.mock('./components/tabs/SettingsTab', () => ({
-    SettingsTab: ({ active, requestedView }: { active: boolean; requestedView?: { view: string } }) =>
-        active ? <div data-request={requestedView?.view}>Settings Tab</div> : null,
+    SettingsTab: ({ active, requestedView }: { active: boolean; requestedView?: { view: string; destination?: { root: string } } }) =>
+        active ? <div data-request={requestedView?.view} data-section={requestedView?.destination?.root}>Settings Tab</div> : null,
 }));
 
 vi.mock('./components/tabs/OCRTab', () => ({
@@ -182,6 +182,7 @@ describe('App install-session integration', () => {
         sendMock.mockReset();
         terminalWriteMock.mockReset();
         terminalCreateMock.mockReset();
+        terminalSelection = '';
 
         invokeMock.mockImplementation(async (channel: string) => {
             if (channel === 'install-session.getActive') {
@@ -347,7 +348,9 @@ describe('App install-session integration', () => {
         expect(container.querySelector('.console-empty')?.textContent).toContain('No recent activity');
         await act(async () => container.querySelector<HTMLButtonElement>('.console-action-button')!.click());
         expect(container.querySelector('.console-feedback')?.textContent).toContain('open the log folder');
-        container.querySelector('.console-container')!.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true }));
+        await openMenu(container.querySelector('.console-container')!);
+        await choose('Filter messages…');
+        expect(document.activeElement).toBe(container.querySelector('.console-search'));
         expect(window.clipboard.readText).not.toHaveBeenCalled();
         expect(terminalCreateMock).not.toHaveBeenCalled();
         await act(async () => container.querySelector<HTMLButtonElement>('[data-filter="issues"]')!.click());
@@ -387,6 +390,27 @@ describe('App install-session integration', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('copies an existing terminal selection immediately and otherwise offers the displayed logs', async () => {
+        const { default: App } = await import('./App.js');
+        await act(async () => root.render(<App />));
+        await act(async () => {
+            for (const listener of listeners.get('terminal-output') ?? []) listener({}, { message: 'Displayed output' });
+        });
+        await openLogs();
+        expect(terminalCreateMock).toHaveBeenCalledOnce();
+        const log = container.querySelector('.console-container')!;
+        terminalSelection = 'output';
+        await act(async () => { log.dispatchEvent(new MouseEvent('contextmenu', { cancelable: true, bubbles: true })); });
+        expect(document.querySelector('.gsm-context-menu')).toBeNull();
+        expect(window.clipboard.writeText).toHaveBeenCalledWith('output');
+        expect(terminalSelection).toBe('');
+        await openMenu(log);
+        await choose('Copy displayed logs');
+        expect(window.clipboard.writeText).toHaveBeenLastCalledWith('Displayed output');
+        expect(terminalSelection).toBe('');
+        expect(window.clipboard.readText).not.toHaveBeenCalled();
     });
 
     it('defers terminal parsing until the Logs tab and window are visible', async () => {
@@ -824,6 +848,34 @@ describe('App install-session integration', () => {
             input.remove();
             dialog.remove();
         }
+    });
+
+    it('opens sidebar shortcuts without changing pages until an action is chosen', async () => {
+        Object.defineProperty(window, 'gsmEnv', { configurable: true, value: { platform: 'win32', shell: 'tauri' } });
+        vi.stubGlobal('__TAURI__', { event: { listen: async () => () => {} } });
+        vi.stubGlobal('__GSM_INVOKE__', vi.fn().mockResolvedValue('null'));
+        const { default: App } = await import('./App.js');
+        await import('./components/tabs/TextProcessingTab');
+        await act(async () => root.render(<App />));
+        await openMenu(container.querySelector('[data-page="textprocessing"] span')!);
+        expect(container.querySelector('[aria-current="page"]')?.getAttribute('data-page')).toBe('obs');
+        await choose('Excluded sentences');
+        expect(container.querySelector('#filters-nav-excluded')?.getAttribute('aria-selected')).toBe('true');
+        await openMenu(container.querySelector('[data-page="mining"]')!);
+        await choose('Audio');
+        expect(container.querySelector('[data-request="mining"]')?.getAttribute('data-section')).toBe('audio');
+    });
+
+    it('seeds Find in GSM with text selected in the workspace', async () => {
+        const { default: App } = await import('./App.js');
+        await import('./components/DesktopFind');
+        invokeMock.mockResolvedValue(null);
+        await act(async () => root.render(<App />));
+        const home = container.querySelector('main > div')!;
+        window.getSelection()!.selectAllChildren(home);
+        await openMenu(home);
+        await choose('Find in GSM');
+        expect(container.querySelector<HTMLInputElement>('#settings-hub-search')?.value).toBe('Home Tab');
     });
 
     it('finds sentence exclusions directly and returns to rules through the sidebar', async () => {

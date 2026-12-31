@@ -9,6 +9,7 @@ import { ReaderCapturePanel, type ReaderCaptureDraft } from "../ReaderCapturePan
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { GameLaunchControls, type GameLaunchDrafts } from "../GameLaunchControls";
 import { WorkspaceIcon } from "../Workspace";
+import { menuTarget, type MenuTarget } from "../ContextMenu";
 import { SavedGameList } from "./SavedGameList";
 import { HomeGameMenu } from "./HomeGameMenu";
 import { ActivityHistoryDialog, HomeActivityCard, resolveActivityText, useHomeActivity } from "./HomeActivity";
@@ -566,8 +567,10 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
   const handledRequest = useRef<ReaderRequest | undefined>(undefined);
   const addGameRef = useRef<HTMLButtonElement>(null);
   const focusGameAfterSwitch = useRef(false);
-  const [gameMenu, setGameMenu] = useState<{ scene: ObsScene; anchor: HTMLButtonElement } | null>(null);
+  const [gameMenu, setGameMenu] = useState<{ scene: ObsScene; target: MenuTarget<HTMLButtonElement> } | null>(null);
   const closeGameMenu = useCallback(() => setGameMenu(null), []);
+  const showGameMenu = (scene: ObsScene, target: MenuTarget<HTMLButtonElement>) =>
+    setGameMenu(gameMenu?.target.anchor === target.anchor && !target.point ? null : { scene, target });
 
   useEffect(() => {
     if (!active || (gameMenu && !scenes.some(scene => scene.id === gameMenu.scene.id))) setGameMenu(null);
@@ -1357,7 +1360,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
       menuGameId={gameMenu?.scene.id} libraryError={libraryError} switchError={switchError}
       captureSettingsLink={captureSettingsLink} onRefresh={() => void refreshAll()}
       onSelect={scene => void handleSceneChange(scene)}
-      onMenu={(scene, anchor) => setGameMenu(gameMenu?.scene.id === scene.id ? null : { scene, anchor })}
+      onMenu={showGameMenu}
     />
   );
 
@@ -1530,6 +1533,7 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
                 <h1 id="home-current-game-heading">
                   <button type="button" className="home-library-toggle" ref={libraryToggleRef}
                     aria-expanded={libraryOpen} aria-controls="home-saved-games"
+                    onContextMenu={event => showGameMenu(selectedScene, menuTarget(event, event.currentTarget))}
                     onClick={() => { setSwitchError(null); setLibraryOpen(open => !open); }}>
                     <WorkspaceIcon name="general" />
                     <span>{selectedScene.name}</span>
@@ -1549,7 +1553,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
                   aria-haspopup="menu"
                   aria-expanded={gameMenu?.scene.id === selectedScene.id && !libraryOpen}
                   aria-controls={gameMenu?.scene.id === selectedScene.id ? "home-game-menu" : undefined}
-                  onClick={(event) => setGameMenu(gameMenu?.scene.id === selectedScene.id ? null : { scene: selectedScene, anchor: event.currentTarget })}
+                  onContextMenu={event => showGameMenu(selectedScene, menuTarget(event, event.currentTarget))}
+                  onClick={(event) => showGameMenu(selectedScene, { anchor: event.currentTarget })}
                 >
                   <span aria-hidden="true">⋯</span>
                 </button>
@@ -1795,7 +1800,8 @@ export function HomeTab({ active, readerRequest, onNavigateTab, onOpenSetup, onO
         {active && newCaptureOpen && <AddGameDialog busy={sceneCreating} returnFocus={addGameTriggerRef.current} onClose={() => setNewCaptureOpen(false)}>{setupSection}</AddGameDialog>}
       </div>
 
-      {gameMenu && <HomeGameMenu key={gameMenu.scene.id} scene={gameMenu.scene} anchor={gameMenu.anchor} current={gameMenu.scene.id === selectedSceneId}
+      {gameMenu && <HomeGameMenu key={gameMenu.scene.id} scene={gameMenu.scene} target={gameMenu.target} current={gameMenu.scene.id === selectedSceneId}
+        onOpen={scene => void handleSceneChange(scene)}
         onClose={closeGameMenu} onRename={setRenameTarget} onChangeWindow={openWindowEdit} onRemove={handleRemoveScene}
         onSwitchCaptureMode={nativePreference === false ? handleSwitchCaptureMode : undefined} onCaptureWizard={openTextCapture} />}
 

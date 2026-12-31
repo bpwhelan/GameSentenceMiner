@@ -272,7 +272,7 @@
 .reading-lines > li:last-child > .reading-line {
   border-bottom-color: transparent;
 }
-.reading-line:is(:hover, :has(:focus-visible)) {
+.reading-line:is(:hover, :has(:focus-visible), [data-menu-open]) {
   background: color-mix(in srgb, var(--gsm-surface-1) 60%, transparent);
 }
 .reading-line.is-latest:not(.selected)::before {

@@ -1572,8 +1572,17 @@ async fn try_invoke_inner(
                 };
                 (pid, None)
             };
-            let loaded_hook_modules = if args.first().is_some_and(|v| v["inspectLoadedHooks"] == true) {
-                pid.map(gsm_texthook::loaded_hook_modules).unwrap_or_default()
+            let inspect_hooks = cfg!(windows) && args.first().is_some_and(|v| v["inspectLoadedHooks"] == true);
+            let loaded_hook_modules = if let Some(pid) = pid.filter(|_| inspect_hooks) {
+                let shared = paths_for(app).shared;
+                tokio::task::spawn_blocking(move || {
+                    let luna_dir = gsm_packages::engines::Engines::new(&shared)
+                        .runtime_dir()
+                        .join("luna_builds");
+                    gsm_texthook::preloaded_luna_modules(pid, &luna_dir)
+                })
+                .await
+                .unwrap_or_default()
             } else {
                 Vec::new()
             };

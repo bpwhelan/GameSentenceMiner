@@ -1,5 +1,10 @@
-//! Start host-installed tools without inheriting an AppImage's bundled libraries.
+//! Host process launch and inspection helpers.
 use std::{path::Path, process::Command};
+
+#[cfg(windows)]
+mod command_line;
+#[cfg(windows)]
+pub use command_line::process_args;
 
 pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
@@ -104,8 +109,14 @@ mod tests {
         });
         let env: std::collections::BTreeMap<_, _> = obs.get_envs().collect();
         assert_eq!(env[OsStr::new("PYTHONHOME")], None);
-        assert_eq!(env[OsStr::new("PYTHONPATH")], Some(OsStr::new("/opt/python")));
-        assert_eq!(env[OsStr::new("QT_PLUGIN_PATH")], Some(OsStr::new("/opt/qt/plugins")));
+        assert_eq!(
+            env[OsStr::new("PYTHONPATH")],
+            Some(OsStr::new("/opt/python"))
+        );
+        assert_eq!(
+            env[OsStr::new("QT_PLUGIN_PATH")],
+            Some(OsStr::new("/opt/qt/plugins"))
+        );
     }
 
     #[test]

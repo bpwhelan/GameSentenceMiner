@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React from "react";
 import { act } from "react";
@@ -376,8 +377,9 @@ describe("TextHookTab", () => {
   });
 
   it("keeps fully filtered lines inspectable without falling back to raw text", async () => {
+    const preview = vi.fn();
     await act(async () => {
-      root.render(<TextHookTab active />);
+      root.render(<TextHookTab active onPreviewText={preview} />);
       await flushAsyncWork();
     });
     await act(async () => {
@@ -386,6 +388,10 @@ describe("TextHookTab", () => {
     expect(container.querySelector(".texthook-output-pre")?.textContent).toBe("Filtered out");
     expect(container.querySelector(".texthook-output-original")?.getAttribute("data-tip")).toContain("<tag>");
     expect(container.querySelector<HTMLButtonElement>(".texthook-output-copy")?.disabled).toBe(true);
+    const menu = await openMenu(container.querySelector(".texthook-output-pre")!);
+    expect(menu.textContent).toContain("Copy original text");
+    await choose("Test in text filters");
+    expect(preview).toHaveBeenCalledWith("<tag>");
   });
 
   it.each(["inactive tab", "hidden window"])("buffers hook output without rendering in an %s", async (hiddenMode) => {

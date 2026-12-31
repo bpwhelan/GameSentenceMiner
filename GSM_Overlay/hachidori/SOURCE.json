@@ -4,7 +4,7 @@
   "commit": "6cd6124abaa1b222828d8ee3ab5b9ced3169605e",
   "gsmIntegration": {
     "version": 1,
-    "sha256": "bdf81b77cce672dd517d5e1ca08d3c512b0e481e9685b09394db5b7c8b5aaec1"
+    "sha256": "f27744c67e259868264a8bca950b8fad6a311ae5075b45586257f157cd6c35fb"
   },
   "release": {
     "tag": "0.5.2",

@@ -321,7 +321,8 @@ describe("ReaderCapturePanel", () => {
 
     expect(container.querySelector(".agent-script-search-dialog")).toBeNull();
     expect(container.textContent).toContain("Nier Replicant");
-    await clickButton(container, "Use this script");
+    expect(container.querySelector(".capture-agent-choice")?.textContent).toContain("Selected");
+    expect(container.querySelector(".capture-agent")?.textContent).not.toContain("Use this script");
     expect(container.querySelector(".capture-startup-hook")).not.toBeNull();
   });
 
@@ -657,6 +658,127 @@ describe("ReaderCapturePanel", () => {
     expect(container.textContent).toContain("Example Game");
     expect(container.textContent).not.toContain("Unrelated Adventure");
     expect(findButton(container, "Use this script")).toBeInstanceOf(HTMLButtonElement);
+  });
+
+  it("uses the captured title to recommend the right installment before search, without starting or saving it", async () => {
+    const script = "C:\\scripts\\PC_Steam_Unreal_Dragon.Quest.XI.S_Echoes.of.an.Elusive.Age.js";
+    const title = "DRAGON QUEST XI S: Echoes of an Elusive Age";
+    mockSceneContext({
+      "settings.listAgentScripts": {
+        scripts: ["C:\\scripts\\NS_01003E601E324000_Dragon_Quest_III.js", script],
+        names: { [script]: title },
+      },
+      "settings.resolveAgentScriptForScene": { windowTitle: "DRAGON QUEST XI S", isSwitchTarget: false },
+    });
+    await renderPanel();
+    await clickButton(container, "Agent");
+    const card = container.querySelector(".capture-agent-choice")!;
+    expect(card.textContent).toContain("Recommended");
+    expect(card.textContent).toContain(title);
+    expect(card.textContent).toContain("Matches the window title");
+    expect(card.textContent).not.toContain("C:\\");
+    expect(container.querySelector(".capture-panel-footer")).toBeNull();
+    expect(invokeMock).toHaveBeenCalledWith("settings.resolveAgentScriptForScene", {
+      scene: exampleScene, contextOnly: true,
+    });
+    expect(invokeMock).toHaveBeenCalledWith("settings.listAgentScripts", expect.objectContaining({ includeNames: true }));
+    await clickButton(container, "Search scripts");
+    expect(container.querySelector(".script-search-featured button")?.textContent).toContain(title);
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.listAgentScripts")).toHaveLength(1);
+    const search = container.querySelector<HTMLInputElement>("dialog input[type=search]")!;
+    await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(container.querySelector("dialog")).toBeNull();
+    expect(container.querySelector(".capture-startup-hook")?.textContent).toContain(title);
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+    await clickButton(container, "Save for this game");
+    expect(invokeMock).toHaveBeenCalledWith("texthook.saveProfile", expect.objectContaining({ agentScriptPath: script }));
+  });
+
+  it("offers tied versions as separate choices and never commits one on its own", async () => {
+    mockSceneContext({
+      "settings.resolveAgentScriptForScene": { windowTitle: "Persona 3" },
+      "settings.listAgentScripts": {
+        scripts: ["PC_Persona_3_Portable.js", "PC_Persona_3_Reload.js", "NS_Persona_3_Portable.js"],
+      },
+    });
+    await renderPanel();
+    await clickButton(container, "Agent");
+    expect(container.querySelector(".capture-agent-choice")).toBeNull();
+    expect(container.querySelector(".capture-agent-suggestions")?.textContent).toContain("Possible matches");
+    expect(container.querySelectorAll(".capture-agent-suggestions button")).toHaveLength(2);
+    expect(container.querySelector(".capture-panel-footer")).toBeNull();
+    await clickButton(container, "Persona 3 Reload");
+    expect(container.querySelector(".capture-startup-hook")?.textContent).toContain("Persona 3 Reload");
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.start", expect.anything());
+    expect(invokeMock).not.toHaveBeenCalledWith("texthook.saveProfile", expect.anything());
+  });
+
+  it("reuses an in-flight lookup and lets users filter, navigate and inspect paths across the whole library", async () => {
+    let finish!: (value: { scripts: string[] }) => void;
+    mockSceneContext({
+      "settings.listAgentScripts": new Promise(resolve => { finish = resolve; }),
+    });
+    await renderPanel();
+    await clickButton(container, "Agent");
+    await clickButton(container, "Search scripts");
+    expect(invokeMock.mock.calls.filter(([channel]) => channel === "settings.listAgentScripts")).toHaveLength(1);
+    const path = "C:\\long path\\NS_01000AE01954A000_Unicorn_Overlord.js";
+    await act(async () => {
+      finish({ scripts: [path, ...Array.from({ length: 105 }, (_, i) => "PC_Steam_Adventure_" + i + ".js")] });
+    });
+    const dialog = container.querySelector<HTMLDialogElement>(".agent-script-search-dialog")!;
+    const rows = () => dialog.querySelectorAll<HTMLButtonElement>(".agent-script-search-option");
+    const search = dialog.querySelector<HTMLInputElement>("input[type=search]")!;
+    const platform = dialog.querySelector("select")!;
+    const press = (key: string, isComposing = false) => act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, isComposing }));
+    });
+    const type = (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, value);
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.activeElement).toBe(search);
+    expect(rows()).toHaveLength(106);
+    expect(dialog.textContent).not.toContain(path);
+    await press("Enter");
+    expect(dialog.open).toBe(true);
+    await press("ArrowDown");
+    expect(document.activeElement).toBe(rows()[0]);
+    await press("End");
+    expect(document.activeElement).toBe(rows()[105]);
+    await press("Home");
+    await press("ArrowUp");
+    expect(document.activeElement).toBe(search);
+    await act(async () => {
+      platform.value = "Switch";
+      platform.dispatchEvent(new Event("change", { bubbles: true }));
+      dialog.querySelector<HTMLInputElement>("input[type=checkbox]")!.click();
+    });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain(path);
+    expect(dialog.querySelector("[role=status]")?.textContent).toBe("Showing 1 of 106");
+    await type("adventure");
+    expect(rows()).toHaveLength(0);
+    await clickButton(dialog, "Clear filters");
+    expect(rows()).toHaveLength(106);
+    expect(document.activeElement).toBe(search);
+    await type("01000ae");
+    await press("Enter", true);
+    expect(dialog.open).toBe(true);
+    await press("Enter");
+    expect(container.querySelector(".capture-agent-choice")?.textContent).toContain("Unicorn Overlord");
+  });
+
+  it("clears an empty-library error when a retry succeeds", async () => {
+    mockSceneContext({ "settings.listAgentScripts": { scripts: [] } });
+    await renderPanel();
+    await clickButton(container, "Agent");
+    expect(container.querySelector(".capture-agent [role=alert]")?.textContent).toContain("No Agent scripts");
+    mockSceneContext({ "settings.listAgentScripts": { scripts: ["PC_Example_Game.js"] } });
+    await clickButton(container, "Search scripts");
+    expect(container.querySelector(".capture-agent [role=alert]")).toBeNull();
+    expect(container.querySelector(".agent-script-search-option")?.textContent).toContain("Example Game");
   });
 
   it("does not promote a weak resolved Agent script into a recommendation", async () => {

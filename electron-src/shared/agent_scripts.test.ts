@@ -214,3 +214,127 @@ describe("agent script helpers", () => {
         expect(getHighConfidenceAgentScriptCandidate([pc, ns], { isSwitchTarget: false })).toEqual(pc);
     });
 });
+
+describe("Agent script library search", () => {
+    const quest = "C:\\scripts\\PC_Steam_Unreal_Dragon.Quest.XI.S_Echoes.of.an.Elusive.Age.js";
+    const remake = "C:\\scripts\\NS_01003E601E324000_Dragon_Quest_III_Hd-2D_Remake.js";
+    const title = "DRAGON QUEST XI S: Echoes of an Elusive Age";
+    const scripts = [remake, "PC_Steam_Like.a.dragon.Gaiden.js", quest, "PC_Death_end_reQuest.js"];
+    const names = { [quest]: title };
+
+    it.each([
+        [{ sceneName: "DRAGON QUEST XI S" }, "scene"],
+        [{ windowTitle: "Dragon Quest 11 S™ - Definitive Edition | DirectX 11" }, "window"],
+        [{ processName: '"C:\\Games\\DQ11S-Win64-Shipping.exe"' }, "process"],
+        [{ processName: "DQXI.exe" }, "process"],
+    ] as const)("recognizes the numbered game and its subtitle using %o", (searchContext, matchedBy) => {
+        const entries = buildAgentScriptCandidateList({ scripts, names, searchContext });
+        expect(getHighConfidenceAgentScriptCandidate(entries)).toMatchObject({
+            path: quest, matchedBy, display: { title, platform: "PC", details: ["Steam", "Unreal"] },
+            alternateTitle: "",
+        });
+        expect(entries.filter(entry => entry.score < 1)).toHaveLength(1);
+    });
+
+    it("finds short names, typos, mixed metadata, file paths and partial IDs without mixing up sequels", () => {
+        const entries = buildAgentScriptCandidateList({ scripts, names });
+        const paths = (query: string) => filterAgentScriptCandidatesForQuery(entries, query).map(entry => entry.path);
+        for (const query of ["DQ11S", "dqxi", "ｄｑ１１ｓ", "quest 11", "dragon quset 11 s", "pc dq11s", "Unreal XI",
+            "DRAGON.QUEST.XI.S", quest.replace(/\\/g, "/")]) {
+            expect(paths(query), query).toEqual([quest]);
+        }
+        for (const query of ["dragon quest i", "dragon quest 1", "dq1", "switch dq11s", "dragon 7", "scripts"]) {
+            expect(paths(query), query).toEqual([]);
+        }
+        expect(paths("dragon quest 3")).toEqual([remake]);
+        expect(paths("01003e60")).toEqual([remake]);
+        expect(paths("11")).toEqual([quest]);
+        expect(paths("s")).not.toHaveLength(scripts.length);
+    });
+
+    it("preserves Japanese spelling and alternate names without duplicating the main title", () => {
+        const azure = "PC_Steam_Ao_no_Kiseki.js";
+        const entries = buildAgentScriptCandidateList({
+            scripts: [azure, "PC_Unrelated.js"],
+            names: { [azure]: "Ao no Kiseki / Trails to Azure (碧の軌跡)" },
+            searchContext: { windowTitle: "碧の軌跡" },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(entries)).toMatchObject({
+            path: azure, matchedBy: "window", alternateTitle: "Trails to Azure / 碧の軌跡",
+        });
+        expect(filterAgentScriptCandidatesForQuery(entries, "trails azure")).toEqual([entries[0]]);
+        expect(scoreAgentScriptForQuery("バラ", "PC_ハラ.js")).toBe(1);
+        expect(scoreAgentScriptForQuery("ﾊﾞﾗ", "PC_バラ.js")).toBe(0);
+        expect(scoreAgentScriptForQuery("pokemon", "PC_Pokémon.js")).toBe(0);
+    });
+
+    it("prefers a title in the filename over a reused script header", () => {
+        const original = "PC_Steam_MAGES_STEINS_GATE_0.js";
+        const copy = "PC_Steam_MAGES_Memories_Off_Yubikiri_No_Kioku.js";
+        const entries = buildAgentScriptCandidateList({
+            scripts: [copy, original],
+            names: { [original]: "STEINS;GATE 0", [copy]: "STEINS;GATE 0" },
+            searchContext: { sceneName: "STEINS;GATE 0" },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(entries)?.path).toBe(original);
+        expect(getHighConfidenceAgentScriptCandidate(entries.filter(entry => entry.path === copy))).toBeNull();
+        expect(filterAgentScriptCandidatesForQuery(entries.reverse(), "Steins Gate 0")[0].path).toBe(original);
+    });
+
+    it("uses the filename ID when the header disagrees and falls back to a header-only ID", () => {
+        const id = "0100B6900A668000";
+        const withId = "NS_01005F80112B0000_Code_Realize_Shirogane_no_Kiseki.js";
+        const withoutId = "NS_Code_Realize_Saikou_no_Hanataba.js";
+        const entries = buildAgentScriptCandidateList({
+            scripts: [withId, withoutId],
+            names: { [withId]: "[" + id + "] Shirogane no Kiseki", [withoutId]: "[" + id + "] Saikou no Hanataba" },
+            searchContext: { titleId: id },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(entries)).toMatchObject({
+            path: withoutId, display: { details: [id] }, matchedBy: "id",
+        });
+        expect(filterAgentScriptCandidatesForQuery(entries, id.toLowerCase())).toEqual([entries[0]]);
+        expect(filterAgentScriptCandidatesForQuery(entries, "0100b690")).toEqual([entries[0]]);
+        expect(filterAgentScriptCandidatesForQuery(entries, "01005f80")).toEqual([entries[1]]);
+    });
+
+    it("treats an emulator title ID as stronger than a name and leaves region variants up to the user", () => {
+        const variant = remake.replace(".js", "_EN.js");
+        const searchContext = { windowTitle: "Ryujinx | Another Game [01003e601e324000] v1.0.0" };
+        const entries = buildAgentScriptCandidateList({ scripts: [...scripts, "PC_Another_Game.js"], searchContext });
+        expect(getHighConfidenceAgentScriptCandidate(entries)).toMatchObject({ path: remake, matchedBy: "id" });
+        const both = buildAgentScriptCandidateList({ scripts: [...scripts, variant], searchContext });
+        expect(getHighConfidenceAgentScriptCandidate(both)).toBeNull();
+        expect(new Set(both.filter(entry => entry.compatible).map(entry => entry.path))).toEqual(new Set([remake, variant]));
+        const wrongId = buildAgentScriptCandidateList({
+            scripts, searchContext: { sceneName: "Dragon Quest III", titleId: "0100000000000000" },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(wrongId)).toBeNull();
+        expect(filterAgentScriptCandidatesForQuery(wrongId, "Dragon Quest III")[0].path).toBe(remake);
+    });
+
+    it.each([
+        ["C:\\games\\Example.nsp", "Switch"], ["C:\\games\\Example.xci", "Switch"], ["citra.exe", "3DS"],
+        ["PPSSPPWindows64.exe", "PSP"], ["Example.exe", "PC"],
+    ])("scopes recommendations for %s to %s without hiding the rest of the library", (processName, platform) => {
+        const entries = buildAgentScriptCandidateList({
+            scripts: ["PC_Example.js", "NS_Example.js", "3DS_Japan_Example.js", "PSP_Example.js"],
+            searchContext: { processName, sceneName: "Example" },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(entries)?.display.platform).toBe(platform);
+        expect(filterAgentScriptCandidatesForQuery(entries, "example")).toHaveLength(4);
+    });
+
+    it("keeps variants as possible matches and ignores common fragments and missing installments", () => {
+        const entries = buildAgentScriptCandidateList({
+            scripts: ["PC_Persona_3_Reload.js", "PC_Persona_3_Portable.js", "PC_Depersonalization.js", "PC_Persona_4_Golden.js"],
+            searchContext: { sceneName: "Persona 3" },
+        });
+        expect(getHighConfidenceAgentScriptCandidate(entries)).toBeNull();
+        expect(entries.filter(entry => entry.score <= 0.32).map(entry => entry.display.title))
+            .toEqual(["Persona 3 Portable", "Persona 3 Reload"]);
+        expect(scoreAgentScriptForContext({ sceneName: "Persona" }, "PC_Depersonalization.js")).toBe(1);
+        expect(scoreAgentScriptForContext({ sceneName: "Octopath Traveler II" }, "PC_Octopath_Traveler.js")).toBe(1);
+        expect(scoreAgentScriptForContext({ sceneName: "Dragon Quset XI S" }, quest)).toBeGreaterThan(0.15);
+    });
+});

@@ -448,7 +448,7 @@ impl Session {
             },
         }))
     }
-    pub fn manual(&self, code: &str) -> Result<String, String> {
+    pub fn manual(code: &str, attach_pid: u32) -> Result<String, String> {
         let code = code.trim();
         if !code.starts_with(['H', 'h', 'R', 'r'])
             || !code.contains('@')
@@ -457,13 +457,7 @@ impl Session {
         {
             return Err("Invalid hook code. Expected a single H- or R-code.".into());
         }
-        Ok(format!(
-            "{code} -P{}\n",
-            self.options["attachPid"]
-                .as_u64()
-                .or(self.options["pid"].as_u64())
-                .unwrap_or_default()
-        ))
+        Ok(format!("{code} -P{attach_pid}\n"))
     }
     fn flush_text(&mut self) {
         self.due = None;

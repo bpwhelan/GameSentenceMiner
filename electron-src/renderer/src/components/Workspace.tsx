@@ -35,6 +35,17 @@ export function WorkspaceIcon({ name }: { name: string }) {
     save: "M5 3h12l4 4v14H3V3h2Zm2 0v6h9V3M7 21v-8h10v8",
     preview: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm13 0a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",
     check: "m5 12 4 4L19 6",
+    copy: "M8 8h12v13H8ZM4 16H3V3h12v1",
+    link: "m10 14 4-4m-5 1-3 3a4 4 0 0 0 6 6l3-3m0-4 3-3a4 4 0 0 0-6-6L9 7",
+    translate: "M3 5h12M9 2v3M6 5c0 6 4 9 8 11M12 5c0 6-4 9-9 11m12 5 4-12 4 12m-6-4h4",
+    camera: "M3 6h4l2-3h6l2 3h4v15H3V6Zm9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+    clip: "m13 7-7 7a3 3 0 0 0 4 4l9-9a5 5 0 0 0-7-7L3 11a7 7 0 0 0 10 10l8-8",
+    edit: "M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1 1-5Zm10-10 4 4",
+    remove: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    exclude: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM6 6l12 12",
+    bottom: "M12 3v13m-6-6 6 6 6-6M5 21h14",
+    theme: "M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3s-1-3 1-3h3c6 0 5-12-5-12Zm-5 9h.1M9 8h.1M13 7h.1M17 10h.1",
+    keyboard: "M2 5h20v14H2zM6 9h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M6 12h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M8 15h8",
   };
   return (
     <svg

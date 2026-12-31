@@ -23,6 +23,20 @@ use windows::Win32::{
 
 const WM_SYNC_LOCATION_HOOK: u32 = WM_APP + 1;
 
+pub(super) fn observe_foreground(app: &tauri::AppHandle, hwnd: HWND, previous: &mut Option<u64>) {
+    let current = hwnd.0 as usize as u64;
+    // Windows can briefly report no foreground window during a transfer.
+    if current == 0 || *previous == Some(current) {
+        return;
+    }
+    if let Some(from) = previous.replace(current) {
+        if let Some(host) = app.try_state::<crate::overlay_host::OverlayHost>() {
+            host.foreground_changed(app, from, current);
+        }
+    }
+    game_audio::observe_foreground(app, hwnd);
+}
+
 struct Hooks {
     handles: Vec<HWINEVENTHOOK>,
     location_hook: Option<HWINEVENTHOOK>,
@@ -250,7 +264,7 @@ pub(super) fn start(app: &tauri::AppHandle, obs: Obs) -> Result<(), String> {
                 let mut previous = None;
                 loop {
                     let hwnd = unsafe { GetForegroundWindow() };
-                    game_audio::observe_foreground(&focus_app, hwnd, &mut previous);
+                    observe_foreground(&focus_app, hwnd, &mut previous);
                     if let Some(snapshot) = process::window_snapshot(hwnd) {
                         focus_obs.foreground(&focus_app, snapshot);
                     }

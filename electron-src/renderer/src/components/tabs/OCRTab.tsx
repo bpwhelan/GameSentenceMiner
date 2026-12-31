@@ -6,6 +6,7 @@ import { startVisiblePolling, isDocumentVisible, NATIVE_VISIBILITY_EVENT, retain
 import { useBufferedState } from "../../lib/useBufferedState";
 import { OCRCaptureMap, type CaptureMapConfig } from "./OCRCaptureMap";
 import { OCRTextFeed } from "./OCRTextFeed";
+import { useTerminalMenu } from "../useTerminalMenu";
 import {
   OCRPerformancePanel,
   formatDurationMs,
@@ -209,6 +210,7 @@ interface NoticeState {
 
 interface OcrTabProps {
   onChooseGame?: () => void;
+  onPreviewText?: (text: string) => void;
   active: boolean;
 }
 
@@ -1219,7 +1221,7 @@ function WorkspaceIcon({ name }: { name: string }) {
   );
 }
 
-export function OCRTab({ active, onChooseGame }: OcrTabProps) {
+export function OCRTab({ active, onChooseGame, onPreviewText }: OcrTabProps) {
   const t = useTranslation();
   const [locale] = useLocale();
   const ocrTooltips = useMemo(() => {
@@ -1279,6 +1281,7 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
   );
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceViewId | "console">("capture");
+  const { menu: terminalMenu, openTerminalMenu } = useTerminalMenu(active && workspaceView === "console");
   const lastWorkspaceView = useRef<WorkspaceViewId>("capture");
   const lastNonDiagnosticsView = useRef<WorkspaceViewId>("capture");
   useEffect(() => {
@@ -1539,13 +1542,6 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
     });
 
     const handleResize = () => fitAddon.fit();
-    const handleContextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-      if (terminal.hasSelection()) {
-        window.clipboard.writeText(terminal.getSelection());
-        terminal.clearSelection();
-      }
-    };
     const handleThemeChange = () => {
       terminal.options.theme = {
         ...getTerminalColors(),
@@ -1554,7 +1550,6 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
       };
     };
 
-    terminalElementRef.current.addEventListener("contextmenu", handleContextMenu);
     window.addEventListener("resize", handleResize);
     window.addEventListener(THEME_CHANGED_EVENT, handleThemeChange);
     document.addEventListener("visibilitychange", output.flush);
@@ -1565,10 +1560,6 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
       window.removeEventListener(THEME_CHANGED_EVENT, handleThemeChange);
       document.removeEventListener("visibilitychange", output.flush);
       window.removeEventListener(NATIVE_VISIBILITY_EVENT, output.flush);
-      terminalElementRef.current?.removeEventListener(
-        "contextmenu",
-        handleContextMenu
-      );
       if (resizeTimerRef.current) {
         clearTimeout(resizeTimerRef.current);
       }
@@ -2479,6 +2470,7 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
                 </section>
                 <OCRTextFeed
                   viewerTarget={viewerFeedTarget}
+                  onPreviewText={viewerFeedTarget ? undefined : onPreviewText}
                   active={active && workspaceView === "capture"}
                   running={runningState.isRunning}
                   paused={paused}
@@ -3830,7 +3822,13 @@ export function OCRTab({ active, onChooseGame }: OcrTabProps) {
                 id="ocr-console-output"
                 ref={terminalElementRef}
                 className="ocr-terminal-surface"
+                onContextMenu={event => openTerminalMenu(event, terminalRef.current, [
+                  [{ icon: "storage", label: t("app.console.openLogsFolder"), run: () => invokeIpc("logs.openFolder") },
+                    { icon: "close", label: t("ocr.desk.closeConsole"), run: toggleConsole }],
+                  [{ icon: "remove", label: t("ocr.console.clear"), run: clearTerminal }],
+                ])}
               />
+              {terminalMenu}
             </section>
           </div>
 

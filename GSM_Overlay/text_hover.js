@@ -12,7 +12,7 @@ function isClickableHoverTarget(target, clickThroughText = false) {
   return !!target.closest('.interactive');
 }
 
-function createTextHoverController({ window: win, document: doc, onIgnore, isClickThroughEnabled = () => false, onLookupPollingChange }) {
+function createTextHoverController({ window: win, document: doc, onIgnore, isClickThroughEnabled = () => false, onLookupPollingChange, onPassThroughPress }) {
   let projected = false, dispatching = false, lastPoint = null, lastTarget = null;
   let lastSignature = '', interactive = false, publishedIgnore = null;
   let popupMouseCaptured = false;
@@ -74,6 +74,11 @@ function createTextHoverController({ window: win, document: doc, onIgnore, isCli
     // drag from a cross-origin dictionary frame back onto the game text.
     const clickThrough = isClickThroughEnabled();
     if (!point.buttons) interactive = isClickableHoverTarget(target, clickThrough);
+    // A click sent directly to the game never fires a DOM mousedown here.
+    // Use its original owner, including for a drag that crosses a popup.
+    if (synthesize && !interactive && lastPoint && !lastPoint.buttons && (point.buttons & 7)) {
+      onPassThroughPress?.();
+    }
     lastPoint = point;
     // Auto-hide must also see empty space and viewport exits, where there may
     // be no DOM target to scan. Use the same displayed point as mouse ownership.

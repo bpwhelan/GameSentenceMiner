@@ -14,6 +14,7 @@ import {
 } from "../lib/logFormat";
 import { LOGS_TERMINAL_HISTORY_LIMIT, LOGS_TERMINAL_BUFFER_CHARACTERS } from "../lib/debugHistory";
 import { WorkspaceIcon } from "./Workspace";
+import { useTerminalMenu } from "./useTerminalMenu";
 import "./ConsolePanel.css";
 
 const filters = [
@@ -32,6 +33,7 @@ export function ConsolePanel({
   onRequestConsole: () => void;
 }) {
   const t = useTranslation();
+  const { menu, openTerminalMenu } = useTerminalMenu(active);
   const terminalRef = useRef<HTMLDivElement | null>(null);
   const termInstanceRef = useRef<Terminal | null>(null);
   const terminalWriterRef = useRef<ReturnType<typeof createBufferedTerminalWriter> | null>(null);
@@ -440,15 +442,6 @@ export function ConsolePanel({
       })
       .catch(() => { if (!disposed) setRecentFailed(true); });
 
-    const handleContextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-      const term = termInstanceRef.current;
-      if (term?.hasSelection()) {
-        window.clipboard.writeText(term.getSelection());
-        term.clearSelection();
-      }
-    };
-
     const handleResize = () => {
       if (activeRef.current) fitAddonRef.current?.fit();
     };
@@ -460,7 +453,6 @@ export function ConsolePanel({
     const terminal = terminalRef.current;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(handleResize);
     observer?.observe(terminal);
-    terminal.addEventListener("contextmenu", handleContextMenu);
     window.addEventListener("resize", handleResize);
     window.addEventListener(THEME_CHANGED_EVENT, handleThemeChange);
     document.addEventListener("visibilitychange", output.flush);
@@ -476,7 +468,6 @@ export function ConsolePanel({
       document.removeEventListener("visibilitychange", output.flush);
       window.removeEventListener(NATIVE_VISIBILITY_EVENT, output.flush);
       observer?.disconnect();
-      terminal.removeEventListener("contextmenu", handleContextMenu);
       if (resizeTimerRef.current) {
         clearTimeout(resizeTimerRef.current);
       }
@@ -529,7 +520,15 @@ export function ConsolePanel({
           {recentFailed && <p role="alert">{t("app.console.historyFailed")}</p>}
           {saveFailed && <p role="alert">{t("app.console.saveFailed")}</p>}
         </div>
-        <div className="console-output">
+        <div className="console-output" onContextMenu={event => openTerminalMenu(event, termInstanceRef.current, [
+          [{ icon: "search", label: t("app.console.filter"), run: () => { search.current?.focus(); search.current?.select(); } },
+            !!query && { icon: "close", label: t("app.console.clearFilter"), run: () => setQuery("") }],
+          filters.filter(filter => filter.id !== consoleMode).map(filter => ({
+            icon: "activity", label: t(filter.labelKey), run: () => chooseFilter(filter.id),
+          })),
+          [{ icon: "storage", label: t("app.console.openLogsFolder"), run: openLogsFolder }],
+        ], hasMessages)}>
+          {menu}
           <div className="console-container" ref={terminalRef} />
           {!hasMessages && <div className="console-empty" role="status">
             <WorkspaceIcon name="activity" />

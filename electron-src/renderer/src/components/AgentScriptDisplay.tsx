@@ -1,34 +1,20 @@
-import type { ReactNode } from "react";
-import { formatAgentScriptDisplay } from "../../../shared/agent_scripts";
+import { formatAgentScriptDisplay, type AgentScriptEntry } from "../../../shared/agent_scripts";
 
 interface AgentScriptDisplayProps {
   scriptPath: string;
-  meta?: ReactNode;
-  showPath?: boolean;
+  entry?: AgentScriptEntry;
 }
 
 export function AgentScriptDisplay({
   scriptPath,
-  meta,
-  showPath = true,
+  entry,
 }: AgentScriptDisplayProps) {
-  const display = formatAgentScriptDisplay(scriptPath);
-  const hasMetadata = display.metadata.length > 0;
-  const hasMeta = meta !== undefined && meta !== null && meta !== "";
-
+  const display = entry?.display ?? formatAgentScriptDisplay(scriptPath);
   return (
     <>
       <span className="agent-script-display__title">{display.title}</span>
-      {hasMetadata || hasMeta ? (
-        <span className="agent-script-display__meta">
-          {hasMetadata ? display.metadata : null}
-          {hasMetadata && hasMeta ? " | " : null}
-          {hasMeta ? meta : null}
-        </span>
-      ) : null}
-      {showPath ? (
-        <span className="agent-script-display__path mono-text">{scriptPath}</span>
-      ) : null}
+      {entry?.alternateTitle && <span className="agent-script-display__meta">{entry.alternateTitle}</span>}
+      {display.metadata && <span className="agent-script-display__meta">{display.metadata}</span>}
     </>
   );
 }

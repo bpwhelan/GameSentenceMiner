@@ -264,8 +264,42 @@ fn changing_hook_flushes_old_pending_payload_before_new_selection() {
             .collect::<Vec<_>>(),
         ["43", "44"]
     );
-    assert!(s.manual("HS@0\nattach -P1").is_err());
-    assert!(s.manual("HS@401000").is_ok());
+}
+
+#[test]
+fn manual_code_uses_the_resolved_attach_pid_and_rejects_extra_commands() {
+    assert!(Session::manual("HS@0\nattach -P1", 88).is_err());
+    assert_eq!(
+        Session::manual("HS@401000", 88).unwrap(),
+        "HS@401000 -P88\n"
+    );
+}
+
+#[test]
+fn tyranoscript_reconnect_follows_dialogue_when_the_speaker_gets_the_old_id() {
+    let mut s = Session::new(json!({
+        "engine":"luna", "pid":42, "autoSelectHookId":"3",
+        "autoSelectHookFunction":"tyranoscript (0:0)", "flushDelayMs":0,
+    }));
+    let lines = concat!(
+        "[Hook #3 created] Handle: 2\r\n",
+        "[#3|2:AB:1234:0:1:tyranoscript:EXHQXN0@76820:LunaHook64.DLL] 話者\r\n",
+        "[Hook #5 created] Handle: 4\r\n",
+        "[#5|4:AB:1234:0:0:tyranoscript:EXHQXN0@76820:LunaHook64.DLL] 「台詞です」\r\n",
+    );
+    s.feed(
+        &lines
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>(),
+        1,
+    );
+    assert_eq!(s.status()["pid"], 42);
+    assert_eq!(s.status()["selectedHookId"], "5");
+    assert_eq!(s.hooks()["hooks"][0]["function"], "tyranoscript (0:1)");
+    let output = texts(s.drain());
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0]["text"], "「台詞です」");
 }
 
 #[test]

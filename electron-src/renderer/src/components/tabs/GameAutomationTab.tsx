@@ -1,8 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  buildAgentScriptCandidateList,
-  type AgentScriptCandidate,
-} from "../../../../shared/agent_scripts";
 import { DOCS_URLS } from "../../../../shared/docs";
 import { normalizeGameLaunchOptions, type GameLaunchOptions } from "../../../../shared/game_launcher";
 import type { WindowSceneSwitcherRule } from "../../../../shared/window_scene_switcher";
@@ -14,6 +10,7 @@ import { retainEqual, startVisiblePolling } from "../../lib/visiblePolling";
 import type { GameSettings, ObsScene, SceneLaunchProfile } from "../../types/models";
 import { AgentScriptDisplay } from "../AgentScriptDisplay";
 import { AgentScriptSearchDialog } from "../AgentScriptSearchDialog";
+import { useAgentScriptSearch } from "../useAgentScriptSearch";
 import { GameBackgroundSettings } from "../GameBackgroundSettings";
 import { SceneSwitcherSettings } from "../SceneSwitcherSettings";
 import { WorkspaceIcon, WorkspaceNavigation } from "../Workspace";
@@ -50,25 +47,6 @@ interface GameAutomationTabProps {
   active: boolean;
 }
 
-interface ResolveAgentScriptResponse {
-  status?: string;
-  path?: string;
-  reason?: string;
-  isExactYuzuIdMatch?: boolean;
-  isSwitchTarget?: boolean;
-  titleId?: string | null;
-  candidates?: AgentScriptCandidate[];
-  processName?: string | null;
-  windowTitle?: string | null;
-}
-
-interface ListAgentScriptsResponse {
-  status?: string;
-  path?: string;
-  scripts?: string[];
-  message?: string;
-}
-
 interface AllSwitcherRulesResponse {
   supported?: boolean;
   collectionName?: string;
@@ -82,7 +60,6 @@ const TOOLTIPS = {
   launchOverlay: "launcher.tooltips.launchOverlay",
   launchDelay: "launcher.tooltips.launchDelay",
   agentScriptsPath: "launcher.tooltips.agentScriptsPath",
-  candidatePicker: "launcher.tooltips.candidatePicker",
 } as const;
 
 function gameSource(scene: ObsScene) {
@@ -97,20 +74,6 @@ function gameSource(scene: ObsScene) {
     write: (changes: Partial<SceneLaunchProfile>) =>
       invokeIpc<{ success: boolean }>("settings.saveSceneLaunchProfile", { scene, ...changes }),
   };
-}
-
-function formatCandidateReasonKey(reason?: string): string {
-  if (reason === "matched_explicit_id") return "launcher.scriptPicker.explicitId";
-  if (reason === "matched_title_id") return "launcher.scriptPicker.titleId";
-  if (reason === "matched_name") return "launcher.scriptPicker.nameMatch";
-  if (reason === "matched_fuzzy_name") return "launcher.scriptPicker.fuzzyMatch";
-  return "launcher.scriptPicker.possibleMatch";
-}
-
-function formatCandidateConfidencePercent(score?: number): string | null {
-  if (typeof score !== "number" || !Number.isFinite(score)) return null;
-  const confidence = Math.max(0, Math.min(1, 1 - score));
-  return String(Math.round(confidence * 100));
 }
 
 function WindowMatchPriority({
@@ -193,13 +156,6 @@ export function GameAutomationTab({
   const [switchingGame, setSwitchingGame] = useState(false);
   const [switchError, setSwitchError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
-  const [searchingAgentScripts, setSearchingAgentScripts] = useState(false);
-  const [candidateDialog, setCandidateDialog] = useState<{
-    sceneId: string;
-    candidates: AgentScriptCandidate[];
-    query: string;
-  } | null>(null);
-
   const sceneListRevision = useRef(0);
   const metadataRevision = useRef(0);
   const activeScene = useActiveScene(active);
@@ -419,7 +375,6 @@ export function GameAutomationTab({
   }, [active, refreshHub, loadSwitcherRules, loadLaunchOptions, loadGsmProfiles]);
 
   useEffect(() => {
-    setCandidateDialog(null);
     setStatusMessage("");
     setHookAutoError("");
     setMiningProfileError("");
@@ -496,87 +451,13 @@ export function GameAutomationTab({
     }
   }, [selectedScene, patchSceneProfile, sceneProfile, sharedSettings.agentScriptsPath, t]);
 
-  const openSceneAgentScriptSearchDialog = useCallback(async () => {
-    if (!selectedScene || !sceneProfile || searchingAgentScripts) return;
-    setSearchingAgentScripts(true);
-    try {
-      const fallbackPath =
-        sharedSettings.agentScriptsPath.trim() || sceneProfile.agentScriptPath.trim();
-      const [resolvedSettled, listSettled] = await Promise.allSettled([
-        invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
-          scene: selectedScene,
-        }),
-        invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", {
-          path: fallbackPath,
-        }),
-      ]);
-
-      const resolved = resolvedSettled.status === "fulfilled" ? resolvedSettled.value : null;
-      if (listSettled.status !== "fulfilled") {
-        setStatusMessage(t("launcher.status.failedListScripts", { scene: selectedScene.name }));
-        return;
-      }
-
-      const listedScripts = Array.isArray(listSettled.value?.scripts)
-        ? listSettled.value.scripts.filter(
-            (scriptPath): scriptPath is string =>
-              typeof scriptPath === "string" && scriptPath.trim().length > 0,
-          )
-        : [];
-
-      if (listedScripts.length === 0) {
-        setStatusMessage(
-          listSettled.value?.message ??
-            t("launcher.status.noScriptsFound", { scene: selectedScene.name }),
-        );
-        return;
-      }
-
-      const resolvedCandidates = Array.isArray(resolved?.candidates)
-        ? resolved.candidates.filter(
-            (candidate): candidate is AgentScriptCandidate =>
-              Boolean(candidate && typeof candidate.path === "string" && candidate.path.trim()),
-          )
-        : [];
-
-      const configuredScriptPath = sceneProfile.agentScriptPath.trim();
-      const mergedCandidates = buildAgentScriptCandidateList({
-        searchContext: {
-          sceneName: selectedScene.name,
-          windowTitle: resolved?.windowTitle,
-          processName: resolved?.processName,
-        },
-        scripts: listedScripts,
-        resolvedCandidates,
-        resolvedPath:
-          configuredScriptPath ||
-          (resolved?.status === "success" &&
-          typeof resolved.path === "string" &&
-          resolved.path.trim()
-            ? resolved.path
-            : null),
-        resolvedReason: configuredScriptPath ? "matched_explicit_path" : resolved?.reason,
-        resolvedScore: configuredScriptPath ? 0 : undefined,
-      });
-
-      setCandidateDialog({
-        sceneId: selectedScene.id,
-        query: "",
-        candidates: mergedCandidates,
-      });
-    } finally {
-      setSearchingAgentScripts(false);
-    }
-  }, [selectedScene, sceneProfile, searchingAgentScripts, sharedSettings.agentScriptsPath, t]);
-
-  const pickCandidateScript = useCallback(
-    (candidatePath: string) => {
-      if (!selectedScene || !candidatePath.trim()) return;
-      patchSceneProfile({ agentScriptPath: candidatePath.trim() });
-      setCandidateDialog(null);
-    },
-    [selectedScene, patchSceneProfile],
-  );
+  const agentSearch = useAgentScriptSearch({
+    enabled: active && !!selectedScene && sceneProfile?.textHookMode === "agent",
+    scene: selectedScene,
+    processName: selectedScene?.windowMatch?.app || sceneProfile?.gameExecutablePath,
+    path: sharedSettings.agentScriptsPath.trim() || sceneProfile?.agentScriptPath.trim(),
+    onError: setStatusMessage,
+  });
 
   // Derived metadata for the selected game
   const selectedHookMatch = useMemo(() => {
@@ -848,6 +729,7 @@ export function GameAutomationTab({
                     canTextHook={canTextHook}
                     followingActive={pinnedSceneId === null}
                     onSelect={handleSelectGame}
+                    onOpenGameInReader={onOpenGameInReader}
                     onFollowActive={() => setPinnedSceneId(null)}
                     onRefresh={() => void refreshHub()}
                   />
@@ -981,10 +863,7 @@ export function GameAutomationTab({
                                         {selectedHookProfile.engine === "agent" &&
                                         selectedHookProfile.agentScriptPath ? (
                                           <div className="automation-hook-card__target">
-                                            <AgentScriptDisplay
-                                              scriptPath={selectedHookProfile.agentScriptPath}
-                                              showPath={false}
-                                            />
+                                            <AgentScriptDisplay scriptPath={selectedHookProfile.agentScriptPath} />
                                           </div>
                                         ) : selectedHookProfile.hookFunction ||
                                           selectedHookProfile.manualHookCode ? (
@@ -1373,10 +1252,11 @@ export function GameAutomationTab({
                                           <button
                                             type="button"
                                             className="secondary"
-                                            disabled={searchingAgentScripts}
-                                            onClick={() => void openSceneAgentScriptSearchDialog()}
+                                            aria-busy={agentSearch.loading}
+                                            aria-disabled={agentSearch.loading || undefined}
+                                            onClick={agentSearch.search}
                                           >
-                                            {searchingAgentScripts
+                                            {agentSearch.loading
                                               ? t("texthook.agent.searching")
                                               : t("launcher.scene.search")}
                                           </button>
@@ -1554,43 +1434,15 @@ export function GameAutomationTab({
             </p>
           )}
         </main>
+        {agentSearch.dialog && (
+          <AgentScriptSearchDialog
+            library={agentSearch.dialog}
+            selectedPath={sceneProfile?.agentScriptPath}
+            onClose={agentSearch.close}
+            onSelect={path => { patchSceneProfile({ agentScriptPath: path }); agentSearch.close(); }}
+          />
+        )}
       </div>
-
-      {candidateDialog && selectedScene && candidateDialog.sceneId === selectedScene.id ? (
-        <AgentScriptSearchDialog
-          candidates={candidateDialog.candidates}
-          query={candidateDialog.query}
-          selectedPath={sceneProfile?.agentScriptPath}
-          title={(filteredCount, totalCount) =>
-            t("launcher.scriptPicker.title", {
-              filtered: String(filteredCount),
-              total: String(totalCount),
-            })
-          }
-          titleTooltip={t(TOOLTIPS.candidatePicker)}
-          closeLabel={t("launcher.scriptPicker.close")}
-          searchPlaceholder={t("launcher.scriptPicker.searchPlaceholder")}
-          noResultsLabel={t("launcher.scriptPicker.noResults")}
-          onClose={() => setCandidateDialog(null)}
-          onQueryChange={(query) => {
-            setCandidateDialog((current) => (current ? { ...current, query } : current));
-          }}
-          onSelect={(candidatePath) => {
-            void pickCandidateScript(candidatePath);
-          }}
-          getCandidateMeta={(candidate) => {
-            const reasonLabel = t(formatCandidateReasonKey(candidate.reason));
-            const confidencePercent = formatCandidateConfidencePercent(candidate.score);
-            return confidencePercent
-              ? `${reasonLabel} | ${t("launcher.scriptPicker.matchPercent", { percent: confidencePercent })}`
-              : reasonLabel;
-          }}
-          getCandidateTitle={(candidate) => {
-            const reasonLabel = t(formatCandidateReasonKey(candidate.reason));
-            return `${reasonLabel} | ${candidate.path}`;
-          }}
-        />
-      ) : null}
     </div>
   );
 }

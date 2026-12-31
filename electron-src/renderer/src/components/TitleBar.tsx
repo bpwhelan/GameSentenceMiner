@@ -15,6 +15,8 @@ import {
 } from "../lib/theme";
 import type { WindowCloseAction } from "../types/models";
 import { AppUpdateNotice } from "./AppUpdateNotice";
+import { menuTarget, useContextMenu } from "./ContextMenu";
+import { linkActions } from "./DesktopContextMenu";
 import { SeasonalTitlebarDecorations } from "./SeasonalDecorations";
 import "./TitleBar.css";
 
@@ -45,6 +47,8 @@ interface SupportLinkDef {
   url: string;
 }
 
+const GITHUB_URL = "https://github.com/bpwhelan/GameSentenceMiner";
+const DISCORD_URL = "https://discord.gg/yP8Qse6bb8";
 const SUPPORT_LINKS: SupportLinkDef[] = [
   {
     id: "github-sponsors",
@@ -59,7 +63,7 @@ const SUPPORT_LINKS: SupportLinkDef[] = [
   {
     id: "github-star",
     labelKey: "app.support.githubStar",
-    url: "https://github.com/bpwhelan/GameSentenceMiner",
+    url: GITHUB_URL,
   },
 ];
 
@@ -87,6 +91,7 @@ export function TitleBar({
     iconUrl: null,
   });
   const [popup, setPopup] = useState<"app" | "support" | "theme" | null>(null);
+  const { menu, showMenu } = useContextMenu();
   const [popupPosition, setPopupPosition] = useState({ right: 8, top: 34 });
   const popupRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -383,7 +388,28 @@ export function TitleBar({
     <div
       className={`app-titlebar ${isMac ? "app-titlebar--mac" : ""} ${state.maximized ? "app-titlebar--maximized" : ""}`}
       onMouseDown={handleDragMouseDown}
+      onContextMenu={event => {
+        if (event.defaultPrevented) return;
+        if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) {
+          event.preventDefault();
+          return;
+        }
+        closePopup();
+        const button = event.target.closest("button");
+        const target = menuTarget(event, button ?? menuTriggerRef.current!);
+        const url = button?.dataset.externalUrl;
+        showMenu({ target, groups: url ? [linkActions(t, url)] : [
+          [!!state.version && { icon: "copy", label: t("app.context.copyVersion", { version: versionLabel }),
+            run: () => window.clipboard.writeText(state.version!) },
+            showThemeButton && { icon: "theme", label: t("settings.desktop.theme"), run: () => setPopup("theme") }],
+          [{ icon: "storage", label: t("app.titlebar.openFolder"), run: () => runMenuAction("app-menu::open-folder") },
+            { icon: "activity", label: t("app.console.openLogsFolder"), run: () => window.ipcRenderer.invoke("logs.openFolder") }],
+          [{ icon: "updates", label: t("app.titlebar.whatsChanged"), run: () => runMenuAction("app-menu::whats-changed") },
+            { icon: "dictionary", label: t("app.titlebar.docs"), run: () => runMenuAction("app-menu::docs") }],
+        ] });
+      }}
     >
+      {menu}
       <div className="app-titlebar__brand">
         {state.iconUrl ? (
           <img className="app-titlebar__icon" src={state.iconUrl} alt="" draggable={false} />
@@ -458,12 +484,8 @@ export function TitleBar({
           type="button"
           className="app-titlebar__icon-btn icon-link"
           aria-label={t("app.header.github")}
-          onClick={() =>
-            void window.ipcRenderer.invoke(
-              "open-external",
-              "https://github.com/bpwhelan/GameSentenceMiner"
-            )
-          }
+          data-external-url={GITHUB_URL}
+          onClick={() => openSupportLink(GITHUB_URL)}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 2C6.477 2 2 6.484 2 12.021c0 4.428 2.865 8.184 6.839 9.504.5.092.682-.217.682-.483 0-.237-.009-.868-.014-1.703-2.782.605-3.369-1.342-3.369-1.342-.454-1.157-1.11-1.465-1.11-1.465-.908-.62.069-.608.069-.608 1.004.07 1.532 1.032 1.532 1.032.892 1.53 2.341 1.088 2.91.832.091-.647.35-1.088.636-1.339-2.221-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.025A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.295 2.748-1.025 2.748-1.025.546 1.378.202 2.397.1 2.65.64.7 1.028 1.595 1.028 2.688 0 3.847-2.337 4.695-4.566 4.944.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.749 0 .268.18.579.688.481C19.138 20.2 22 16.448 22 12.021 22 6.484 17.523 2 12 2z" />
@@ -473,12 +495,8 @@ export function TitleBar({
           type="button"
           className="app-titlebar__icon-btn icon-link"
           aria-label={t("app.header.discord")}
-          onClick={() =>
-            void window.ipcRenderer.invoke(
-              "open-external",
-              "https://discord.gg/yP8Qse6bb8"
-            )
-          }
+          data-external-url={DISCORD_URL}
+          onClick={() => openSupportLink(DISCORD_URL)}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20.317 4.369A19.791 19.791 0 0 0 16.885 3.2a.074.074 0 0 0-.079.037c-.34.607-.719 1.396-.984 2.013a18.524 18.524 0 0 0-5.614 0 12.51 12.51 0 0 0-.997-2.013.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.684 4.369a.069.069 0 0 0-.032.027C.533 9.09-.32 13.579.099 18.021a.082.082 0 0 0 .031.056c2.128 1.566 4.195 2.518 6.29 3.155a.077.077 0 0 0 .084-.027c.484-.662.917-1.362 1.291-2.104a.076.076 0 0 0-.041-.104c-.693-.263-1.353-.577-1.984-.942a.077.077 0 0 1-.008-.127c.133-.1.266-.203.392-.308a.074.074 0 0 1 .077-.01c4.172 1.905 8.683 1.905 12.813 0a.073.073 0 0 1 .078.009c.127.105.26.208.393.308a.077.077 0 0 1-.006.127 12.298 12.298 0 0 1-1.985.942.076.076 0 0 0-.04.105c.375.74.808 1.44 1.29 2.104a.076.076 0 0 0 .084.028c2.096-.637 4.163-1.589 6.291-3.155a.077.077 0 0 0 .03-.055c.5-5.177-.838-9.637-3.548-13.625a.061.061 0 0 0-.03-.028zM8.02 15.331c-1.183 0-2.156-1.085-2.156-2.419 0-1.333.955-2.418 2.156-2.418 1.21 0 2.175 1.095 2.156 2.418 0 1.334-.955 2.419-2.156 2.419zm7.974 0c-1.183 0-2.156-1.085-2.156-2.419 0-1.333.955-2.418 2.156-2.418 1.21 0 2.175 1.095 2.156 2.418 0 1.334-.946 2.419-2.156 2.419z" />

@@ -183,7 +183,7 @@ pub(super) async fn processes(app: &AppHandle) -> BTreeMap<u32, Process> {
 pub(super) fn classify(kind: Option<WebviewKind>, process: Option<HANDLE>) -> WebviewKind {
     match kind {
         Some(WebviewKind::Renderer) | None => process
-            .and_then(process_command_line)
+            .and_then(gsm_process::process_args)
             .as_deref()
             .and_then(command_line_kind)
             .or(kind)
@@ -192,8 +192,7 @@ pub(super) fn classify(kind: Option<WebviewKind>, process: Option<HANDLE>) -> We
     }
 }
 
-fn command_line_kind(command: &str) -> Option<WebviewKind> {
-    let args = crate::game_launcher::split_windows_command_line(command);
+fn command_line_kind(args: &[String]) -> Option<WebviewKind> {
     if args
         .iter()
         .any(|arg| arg == "--extension-process" || arg == "--renderer-sub-type=extension")
@@ -206,70 +205,4 @@ fn command_line_kind(command: &str) -> Option<WebviewKind> {
         "--type=utility" => Some(WebviewKind::Utility),
         _ => None,
     })
-}
-
-#[repr(C)]
-struct ProcessCommandLine {
-    length: u16,
-    capacity: u16,
-    buffer: *const u16,
-}
-
-#[link(name = "ntdll")]
-extern "system" {
-    fn NtQueryInformationProcess(
-        process: HANDLE,
-        class: u32,
-        output: *mut std::ffi::c_void,
-        size: u32,
-        required: *mut u32,
-    ) -> i32;
-}
-
-fn process_command_line(process: HANDLE) -> Option<String> {
-    // WebView2 exposes active frames, so extension workers without frames need
-    // the Chromium launch flag. Query only GSM's known WebView2 processes.
-    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
-    let mut required = 0;
-    unsafe {
-        NtQueryInformationProcess(
-            process,
-            PROCESS_COMMAND_LINE_INFORMATION,
-            std::ptr::null_mut(),
-            0,
-            &mut required,
-        );
-    }
-    if !(std::mem::size_of::<ProcessCommandLine>() as u32..=128 * 1024).contains(&required) {
-        return None;
-    }
-    let mut bytes = vec![0_usize; (required as usize).div_ceil(std::mem::size_of::<usize>())];
-    let status = unsafe {
-        NtQueryInformationProcess(
-            process,
-            PROCESS_COMMAND_LINE_INFORMATION,
-            bytes.as_mut_ptr().cast(),
-            required,
-            &mut required,
-        )
-    };
-    if status < 0 {
-        return None;
-    }
-    let line = unsafe { &*bytes.as_ptr().cast::<ProcessCommandLine>() };
-    let offset = (line.buffer as usize).checked_sub(bytes.as_ptr() as usize)?;
-    let length = usize::from(line.length);
-    if offset % 2 != 0
-        || length % 2 != 0
-        || offset.checked_add(length)? > std::mem::size_of_val(bytes.as_slice())
-    {
-        return None;
-    }
-    let wide = unsafe {
-        std::slice::from_raw_parts(
-            bytes.as_ptr().cast::<u8>().add(offset).cast::<u16>(),
-            length / 2,
-        )
-    };
-    Some(String::from_utf16_lossy(wide))
 }

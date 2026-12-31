@@ -4,6 +4,7 @@ import type { WindowSceneSwitcherRule } from "../../../../shared/window_scene_sw
 import { useTranslation } from "../../i18n";
 import type { ObsScene, SceneLaunchProfile } from "../../types/models";
 import { WorkspaceIcon } from "../Workspace";
+import { menuTarget, useContextMenu } from "../ContextMenu";
 import {
   findSceneLaunchProfile,
   hasConfiguredLaunch,
@@ -26,6 +27,7 @@ export interface AutomationGameListProps {
   canTextHook: boolean;
   followingActive: boolean;
   onSelect: (scene: ObsScene) => void;
+  onOpenGameInReader?: (scene: ObsScene) => void;
   onFollowActive?: () => void;
   onRefresh: () => void;
 }
@@ -43,10 +45,12 @@ export function AutomationGameList({
   canTextHook,
   followingActive,
   onSelect,
+  onOpenGameInReader,
   onFollowActive,
   onRefresh,
 }: AutomationGameListProps) {
   const t = useTranslation();
+  const { menu, showMenu } = useContextMenu();
   const [search, setSearch] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
@@ -88,6 +92,7 @@ export function AutomationGameList({
 
   return (
     <aside className="automation-list-pane" aria-label={t("launcher.hub.gamesList")}>
+      {menu}
       <div className="automation-list-header">
         <div className="automation-list-heading">
           <h2>{t("launcher.hub.gamesHeading")}</h2>
@@ -240,6 +245,15 @@ export function AutomationGameList({
                   data-tip={scene.name}
                   data-tip-if-truncated=".automation-game-row__name"
                   aria-current={isSelected ? "true" : undefined}
+                  onContextMenu={event => showMenu({
+                    target: menuTarget(event, event.currentTarget), heading: scene.name,
+                    label: t("home.workspace.gameActions", { name: scene.name }),
+                    groups: [[
+                      !isSelected && { icon: "settings", label: t("launcher.hub.configureHook"), run: () => onSelect(scene) },
+                      onOpenGameInReader && { icon: "reader", label: t("launcher.hub.openInReader"), run: () => onOpenGameInReader(scene) },
+                      { icon: "copy", label: t("app.context.copyGame"), run: () => window.clipboard.writeText(scene.name) },
+                    ]],
+                  })}
                   onClick={() => onSelect(scene)}
                 >
                   <div className="automation-game-row__top">

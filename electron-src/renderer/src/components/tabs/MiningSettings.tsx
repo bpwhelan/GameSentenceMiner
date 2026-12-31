@@ -11,6 +11,7 @@ import {
     orderFields,
 } from './miningSettingsLayout';
 import { useFieldLabels } from './miningFieldLabels';
+import { handlesOwnMenu, menuSelection, menuTarget, useContextMenu } from '../ContextMenu';
 import { miningFieldMatcher } from './miningFieldSearch';
 import { ExternalSourceFields } from './ExternalSourceFields';
 import type { Source } from './WebSocketSources';
@@ -410,6 +411,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, externalSources
     const view = nativeCapture !== undefined ? 'capture' : obsOnly ? 'obs' : 'mining';
     const t = useTranslation();
     const label = useFieldLabels(active);
+    const { menu, showMenu } = useContextMenu(active);
     const [locale] = useLocale();
     const languages = useMemo(
         () => new Intl.DisplayNames([intlLocale(locale)], { type: 'language' }),
@@ -1037,6 +1039,13 @@ export function MiningSettings({ obsOnly = false, nativeCapture, externalSources
         );
     };
 
+    const openSection = (category: string, subtab: string) => {
+        setSearch('');
+        setManage(false);
+        setGroup(category);
+        if (subtab) setSubtabs((old) => ({ ...old, [category]: subtab }));
+    };
+
     // Render a single setting row with all Qt metadata, badges, tooltips, and specialized helpers
     const renderFieldRow = (f: Field, opts?: { compact?: boolean; dashboard?: boolean }) => {
         const edit = draft[f.path];
@@ -1093,6 +1102,21 @@ export function MiningSettings({ obsOnly = false, nativeCapture, externalSources
                     (edit ? ' is-modified' : '')
                 }
                 key={f.path}
+                onContextMenu={event => {
+                    if (handlesOwnMenu(event) || !(event.target instanceof Element) || menuSelection(event.target)) return;
+                    const [category, subtab] = fieldPage(f.path);
+                    const showSection = groups.includes(category) && (query || section !== category);
+                    const anchor = event.target.closest<HTMLElement>('button, input') ?? event.currentTarget;
+                    showMenu({
+                        target: menuTarget(event, anchor), heading: name,
+                        groups: [
+                            [!!showSection && { icon: 'arrow', label: t('mining.openSection'), run: () => openSection(category, subtab) }],
+                            [{ icon: 'copy', label: t('app.context.copySettingName'), run: () => window.clipboard.writeText(name) },
+                                { icon: 'settings', label: t('app.context.copySettingKey'), run: () => window.clipboard.writeText(f.path) },
+                                !!hint && { icon: 'dictionary', label: t('app.context.copyHelp'), run: () => window.clipboard.writeText(hint) }],
+                        ],
+                    });
+                }}
             >
                 <div
                     className="mining-label"
@@ -2145,14 +2169,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, externalSources
                             <button
                                 type="button"
                                 className="mining-link-btn"
-                                onClick={() => {
-                                    setSearch('');
-                                    setManage(false);
-                                    setGroup(bucket.cat);
-                                    if (bucket.sub) {
-                                        setSubtabs((old) => ({ ...old, [bucket.cat]: bucket.sub }));
-                                    }
-                                }}
+                                onClick={() => openSection(bucket.cat, bucket.sub)}
                             >
                                 {t('mining.openSection')}
                             </button>
@@ -2218,6 +2235,7 @@ export function MiningSettings({ obsOnly = false, nativeCapture, externalSources
 
     return (
         <div className={obsOnly ? 'mining-editor mining-obs' : 'gsm-workspace mining-editor'}>
+            {menu}
             {obsOnly ? (
                 <div className="mining-capture-scope-bar">
                     {data.captureSettingsScope !== undefined && (

@@ -15,6 +15,7 @@ import { LunaAlreadyAttachedNotice } from "./components/LunaAlreadyAttachedNotic
 import { CropBannerLocationContext, DesktopCropBanner, type CropBannerLocation } from "./components/CaptureCropBanner";
 import { SeasonalDecorations } from "./components/SeasonalDecorations";
 import { DesktopNavigation } from "./components/DesktopNavigation";
+import { DesktopContextMenu } from "./components/DesktopContextMenu";
 import type { DesktopPage, SettingsSection, SettingsViewRequest, StatsPreference } from "./types/settings";
 import { isAvailableTab, type TabId } from "../../shared/desktopTabs";
 import { getDevPreviewTab } from "./lib/devPreview";
@@ -61,11 +62,11 @@ export default function App() {
   const requestedPreviewTab = getDevPreviewTab();
   const initialTab = isAvailableTab(requestedPreviewTab, platform) ? requestedPreviewTab : "obs";
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
-  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState<string | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("settings");
   const [requestedSettingsView, setRequestedSettingsView] = useState<SettingsViewRequest | null>(null);
   const openSettings = useCallback((request: SettingsViewRequest) => {
-    setFindOpen(false);
+    setFindQuery(null);
     setRequestedSettingsView(request);
     setActiveTab("settings");
   }, []);
@@ -131,13 +132,13 @@ export default function App() {
   }, [desktopChangelog, desktopChangelogMode]);
 
   const [statsRequest, setStatsRequest] = useState<{ field: StatsPreference }>();
-  const [filterRequest, setFilterRequest] = useState<{ page: "rules" | "excluded" }>();
+  const [filterRequest, setFilterRequest] = useState<{ page: "rules" | "excluded"; sample?: string }>();
   const selectTab = useCallback(
-    (tab: TabId, page?: DesktopPage) => {
+    (tab: TabId, page?: DesktopPage, sample?: string) => {
       if (!isAvailableTab(tab, platform)) {
         return;
       }
-      if (tab === "textprocessing") setFilterRequest({ page: page === "excluded" ? "excluded" : "rules" });
+      if (tab === "textprocessing") setFilterRequest({ page: page === "excluded" ? "excluded" : "rules", sample });
       if (tab === "stats" && page && page !== "excluded") setStatsRequest({ field: page });
       setActiveTab(tab);
       window.ipcRenderer.send("tab-changed", tab);
@@ -146,6 +147,9 @@ export default function App() {
   );
 
   const [readerRequest, setReaderRequest] = useState<ReaderRequest>();
+  const previewFilters = useCallback((sample: string) => {
+    selectTab("textprocessing", undefined, sample);
+  }, [selectTab]);
   const requestReader = useCallback((request: ReaderRequest) => {
     setReaderRequest(request);
     selectTab("obs");
@@ -364,13 +368,18 @@ export default function App() {
   return (
     <CropBannerLocationContext.Provider value={setCropBannerLocation}>
     <div className="app-root">
+      <DesktopContextMenu key={activeTab} actions={{
+        find: (query = "") => setFindQuery(query), chooseGame, addGame,
+        logs: () => selectTab("console"), settings: () => openSettings({ view: "settings" }),
+      }} />
       <TitleBar />
       <div className="desktop-shell">
       <DesktopNavigation
         active={activeTab} section={settingsSection} platform={platform}
         onSelect={selectTab}
-        onSettings={view => openSettings({ view })}
-        onFind={() => setFindOpen(true)}
+        onSettings={openSettings}
+        onReader={requestReader}
+        onFind={() => setFindQuery("")}
         onPrefetchStats={() => statsPrefetchRef.current?.()}
       />
 
@@ -393,13 +402,14 @@ export default function App() {
           onOpenCaptureSettings={window.gsmEnv?.shell === "tauri" ? () => openSettings({ view: "obs" }) : undefined}
           onOpenSetup={setup ? undefined : openSetup} />
         <DeferredPanel active={activeTab === 'ocr'}>
-          <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} /></Suspense>
+          <Suspense fallback={null}><OCRTab active={activeTab === "ocr"} onChooseGame={chooseGame} onPreviewText={previewFilters} /></Suspense>
         </DeferredPanel>
         {canTextHook ? (
           <DeferredPanel active={activeTab === 'texthook'}>
             <Suspense fallback={null}>
               <TextHookTab
                 onChooseGame={chooseGame}
+                onPreviewText={previewFilters}
                 active={activeTab === "texthook"}
                 onNavigateTab={selectTab}
               />
@@ -413,7 +423,7 @@ export default function App() {
         </DeferredPanel>
         {isWindows ? (
           <DeferredPanel active={activeTab === 'speech'}>
-            <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} onChooseGame={chooseGame} /></Suspense>
+            <Suspense fallback={null}><SpeechRecognitionTab active={activeTab === "speech"} onChooseGame={chooseGame} onPreviewText={previewFilters} /></Suspense>
           </DeferredPanel>
         ) : null}
         <StatsTab active={activeTab === "stats"} prefetchRef={statsPrefetchRef}
@@ -449,9 +459,9 @@ export default function App() {
       </main>
       </div>
       </div>
-      {findOpen && (
+      {findQuery !== null && (
         <Suspense fallback={null}>
-          <DesktopFind onClose={() => setFindOpen(false)} onReader={requestReader} onNavigateTab={selectTab}
+          <DesktopFind initialQuery={findQuery} onClose={() => setFindQuery(null)} onReader={requestReader} onNavigateTab={selectTab}
             onSettings={openSettings} onOpenSetup={openSetup} />
         </Suspense>
       )}

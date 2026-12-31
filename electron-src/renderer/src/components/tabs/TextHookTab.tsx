@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./TextHookTab.css";
+import { menuSelection, menuTarget, useContextMenu } from "../ContextMenu";
+import { captureActions } from "../DesktopContextMenu";
 import { WorkspaceNavigation } from "../Workspace";
 import { sessionMatchesCapture, useTextHookTarget, type StoredEngine, type TextHookEngine } from "./useTextHookTarget";
 import { startVisiblePolling } from '../../lib/visiblePolling';
@@ -18,24 +20,7 @@ import {
   type HookFinderSelection, type ProcessorOverrides,
 } from "../HookFinder";
 import type { EngineUpdateState } from "../../../../shared/texthook_updates";
-import {
-  buildAgentScriptCandidateList,
-  type AgentScriptCandidate,
-} from "../../../../shared/agent_scripts";
-
-interface ListAgentScriptsResponse {
-  status?: string;
-  path?: string;
-  scripts?: string[];
-  message?: string;
-}
-
-interface ResolveAgentScriptResponse {
-  status?: string;
-  path?: string;
-  reason?: string;
-  candidates?: AgentScriptCandidate[];
-}
+import { useAgentScriptSearch } from "../useAgentScriptSearch";
 
 interface HookEntry {
   id: string;
@@ -222,12 +207,14 @@ function DeleteHookDialog({ name, shared, onCancel, onDelete }: {
 }
 
 interface TextHookTabProps {
+  onPreviewText?: (text: string) => void;
   onChooseGame?: () => void;
   active: boolean;
   onNavigateTab?: (tab: "textprocessing") => void;
 }
 
-export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTabProps) {
+export function TextHookTab({ active, onChooseGame, onNavigateTab, onPreviewText }: TextHookTabProps) {
+  const { menu, showMenu } = useContextMenu(active);
   const t = useTranslation();
   const [workspaceView, setWorkspaceView] = useState<HookWorkspaceView>("live");
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -250,11 +237,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   const [manualHookCode, setManualHookCode] = useState("");
   const [agentScriptPath, setAgentScriptPath] = useState("");
   const [agentDetached, setAgentDetached] = useState(true);
-  const [searchingAgentScripts, setSearchingAgentScripts] = useState(false);
-  const [agentScriptDialog, setAgentScriptDialog] = useState<{
-    candidates: AgentScriptCandidate[];
-    query: string;
-  } | null>(null);
   const [logLines, setLogLines] = useBufferedState<LogLine[]>([], active);
   const [textLines, setTextLines] = useBufferedState<TextLine[]>([], active);
   const nextLineIdRef = useRef(0);
@@ -322,6 +304,15 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setNotice(null), 5000);
   }, []);
+
+  const agentSearch = useAgentScriptSearch({
+    enabled: active && engine === "agent" && !status.running,
+    scene: capture ? { id: capture.sceneId, name: capture.sceneName } : null,
+    processName: capture?.exeName,
+    windowTitle: capture?.windowTitle,
+    path: agentScriptPath,
+    onError: message => showNotice(message, "error"),
+  });
 
   const refreshEngineStatus = useCallback(async (checkForUpdates = false) => {
     const request = ++engineStatusRequestRef.current;
@@ -413,7 +404,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
   useLayoutEffect(() => {
     setConfirmDelete(false);
     setManualOpen(false);
-    setAgentScriptDialog(null);
     setShowLikelyNoise(false);
   }, [targetKey]);
 
@@ -789,61 +779,6 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
     }
   }, [agentScriptPath, isCurrentTarget]);
 
-  const openAgentScriptSearch = useCallback(async () => {
-    if (searchingAgentScripts) return;
-    setSearchingAgentScripts(true);
-    try {
-      const [listed, resolved] = await Promise.allSettled([
-        invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", { path: agentScriptPath }),
-        capture?.sceneId
-          ? invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
-              scene: { id: capture.sceneId, name: capture.sceneName },
-            })
-          : Promise.resolve(null),
-      ]);
-      if (!isCurrentTarget()) return;
-      const response = listed.status === "fulfilled" ? listed.value : null;
-      const resolution = resolved.status === "fulfilled" ? resolved.value : null;
-      const scripts = Array.isArray(response?.scripts) ? response.scripts : [];
-      if (scripts.length === 0) {
-        showNotice(response?.message ?? t("texthook.agent.noScripts"), "error");
-        return;
-      }
-      const fallbackExeName = capture?.exeName || (status.running ? status.exeName : "");
-      const candidates = buildAgentScriptCandidateList({
-        searchContext: {
-          sceneName: capture?.sceneName,
-          windowTitle: capture?.windowTitle,
-          processName: fallbackExeName,
-        },
-        scripts,
-        resolvedCandidates: resolution?.candidates,
-        resolvedPath: agentScriptPath || (resolution?.status === "success" ? resolution.path : null),
-        resolvedReason: agentScriptPath ? "matched_explicit_path" : resolution?.reason,
-        resolvedScore: agentScriptPath ? 0 : undefined,
-      });
-      setAgentScriptDialog({ candidates, query: "" });
-    } finally {
-      setSearchingAgentScripts(false);
-    }
-  }, [
-    agentScriptPath,
-    capture?.exeName,
-    capture?.sceneId,
-    capture?.sceneName,
-    capture?.windowTitle,
-    isCurrentTarget,
-    searchingAgentScripts,
-    showNotice,
-    status,
-    t,
-  ]);
-
-  const pickAgentScriptCandidate = useCallback((scriptPath: string) => {
-    setAgentScriptPath(scriptPath);
-    setAgentScriptDialog(null);
-  }, []);
-
   const showAgentScriptUi = useCallback(async () => {
     const result = await invokeIpc<{ success: boolean; error?: string }>("texthook.showAgentUi");
     if (!result?.success) {
@@ -959,6 +894,7 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
 
   return (
     <div className={`tab-panel ${active ? "active" : ""}`}>
+      {menu}
       <div
         id="texthook-workspace"
         className="texthook-desk"
@@ -1043,8 +979,9 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                   </button>
                 ) : null}
                 {!status.running && engine === "agent" && !agentScriptPath.trim() ? (
-                  <button type="button" className="th-primary" disabled={searchingAgentScripts || busy}
-                    onClick={() => { navigateWorkspace("live"); void openAgentScriptSearch(); }}>
+                  <button type="button" className="th-primary" disabled={busy}
+                    aria-busy={agentSearch.loading} aria-disabled={agentSearch.loading || undefined}
+                    onClick={() => { navigateWorkspace("live"); agentSearch.search(); }}>
                     {t("texthook.agent.pickerTitle")}
                   </button>
                 ) : status.running ? (
@@ -1134,11 +1071,11 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                               type="button"
                               className="secondary"
                               disabled={status.running}
-                              aria-busy={searchingAgentScripts}
-                              aria-disabled={searchingAgentScripts || undefined}
-                              onClick={() => void openAgentScriptSearch()}
+                              aria-busy={agentSearch.loading}
+                              aria-disabled={agentSearch.loading || undefined}
+                              onClick={agentSearch.search}
                             >
-                              {t(searchingAgentScripts ? "texthook.agent.searching" : "texthook.agent.search")}
+                              {t(agentSearch.loading ? "texthook.agent.searching" : "texthook.agent.search")}
                             </button>
                             <button
                               type="button"
@@ -1357,6 +1294,13 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
                           <li
                             key={line.id}
                             className="texthook-output-line"
+                            onContextMenu={event => {
+                              if (!line.text && !line.originalText) return;
+                              const button = event.currentTarget.querySelector<HTMLButtonElement>("button:enabled")!;
+                              showMenu({ target: menuTarget(event, button), label: t("sentenceExclusions.lineActions"),
+                                groups: captureActions(t, { text: line.text, original: line.originalText,
+                                  selection: menuSelection(event.currentTarget), copyLabel: t("texthook.output.copyLine"), preview: onPreviewText }) });
+                            }}
                           >
                             <pre className="texthook-output-pre">{line.text || t("texthook.output.filteredOut")}</pre>
                             <button
@@ -1747,23 +1691,14 @@ export function TextHookTab({ active, onChooseGame, onNavigateTab }: TextHookTab
             onDelete={() => void deleteProfile()}
           />
         )}
-        {agentScriptDialog ? (
+        {agentSearch.dialog && (
           <AgentScriptSearchDialog
-            candidates={agentScriptDialog.candidates}
-            query={agentScriptDialog.query}
+            library={agentSearch.dialog}
             selectedPath={agentScriptPath}
-            title={t("texthook.agent.pickerTitle")}
-            closeLabel={t("texthook.agent.pickerClose")}
-            searchPlaceholder={t("texthook.agent.searchPlaceholder")}
-            noResultsLabel={t("texthook.agent.pickerNoResults")}
-            onClose={() => setAgentScriptDialog(null)}
-            onQueryChange={(query) =>
-              setAgentScriptDialog((current) => (current ? { ...current, query } : current))
-            }
-            onSelect={pickAgentScriptCandidate}
-            getCandidateMeta={() => t("texthook.agent.scriptCandidate")}
+            onClose={agentSearch.close}
+            onSelect={path => { setAgentScriptPath(path); agentSearch.close(); }}
           />
-        ) : null}
+        )}
       </div>
     </div>
   );

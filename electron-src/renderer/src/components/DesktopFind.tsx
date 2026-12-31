@@ -11,6 +11,7 @@ import { WorkspaceIcon } from "./Workspace";
 import "./DesktopFind.css";
 
 type Props = {
+  initialQuery?: string;
   onClose: () => void;
   onReader: (request: ReaderRequest) => void;
   onNavigateTab: (tab: TabId, page?: DesktopPage) => void;
@@ -30,12 +31,12 @@ const LOCAL_SETTINGS_TARGETS: Record<string, SettingsViewRequest> = {
   "desktop-data-folder": { view: "storage", focusId: "settings-view-storage" },
 };
 
-export function DesktopFind({ onClose, onReader, onNavigateTab, onSettings, onOpenSetup }: Props) {
+export function DesktopFind({ initialQuery = "", onClose, onReader, onNavigateTab, onSettings, onOpenSetup }: Props) {
   const t = useTranslation();
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const dialog = useModalDialog(search);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [selection, setSelection] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);

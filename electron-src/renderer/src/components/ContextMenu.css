@@ -1,0 +1,108 @@
+.gsm-context-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 2147483647;
+  width: max-content;
+  min-width: min(200px, calc(100vw - 16px));
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--gsm-border-default);
+  border-radius: 9px;
+  background: var(--gsm-surface-1);
+  color: var(--gsm-text-primary);
+  box-shadow: var(--gsm-shadow-md);
+  font: 12px/1.4 "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gsm-context-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.gsm-context-menu > button > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--gsm-text-secondary);
+}
+
+.gsm-context-menu > button:is(:hover, :focus-visible):enabled {
+  background: var(--gsm-accent-soft);
+  color: var(--gsm-accent-text);
+}
+
+.gsm-context-menu > button:focus-visible {
+  outline: 1px solid var(--gsm-accent);
+  outline-offset: -1px;
+}
+
+.gsm-context-menu > button[data-danger],
+.gsm-context-menu > button[data-danger]:is(:hover, :focus-visible):enabled {
+  color: var(--gsm-danger-text);
+}
+
+.gsm-context-menu > button[data-danger]:is(:hover, :focus-visible):enabled {
+  background: var(--gsm-danger-soft);
+}
+
+.gsm-context-menu > button:is([data-danger], :hover, :focus-visible) > svg {
+  color: inherit;
+}
+
+.gsm-context-menu > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.gsm-context-menu[aria-busy="true"] > button {
+  cursor: progress;
+}
+
+.gsm-context-menu kbd {
+  margin-inline-start: auto;
+  padding-inline-start: 18px;
+  color: var(--gsm-text-muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.gsm-context-menu > [role="separator"] {
+  border-top: 1px solid var(--gsm-border-subtle);
+  margin: 4px 6px;
+}
+
+.gsm-context-menu > .gsm-context-heading,
+.gsm-context-menu > [role="alert"] {
+  padding: 6px 10px;
+  color: var(--gsm-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.gsm-context-menu > [role="alert"] {
+  color: var(--gsm-danger-text);
+}

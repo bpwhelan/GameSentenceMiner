@@ -147,7 +147,7 @@ type Page = "rules" | "excluded";
 
 interface TextProcessingTabProps {
   active: boolean;
-  requestedPage?: { page: Page };
+  requestedPage?: { page: Page; sample?: string };
   onChooseGame?: () => void;
 }
 
@@ -180,18 +180,23 @@ export function TextProcessingTab({ active, requestedPage, onChooseGame }: TextP
   const [ruleRevision, setRuleRevision] = useState(0);
   const typing = useRef<HTMLInputElement | null>(null);
   const viewingRules = active && page === "rules";
+  const [previewInput, setPreviewInput] = useState(requestedPage?.sample ?? "");
+  const [previewOutput, setPreviewOutput] = useState("");
+  const [followingLatestText, setFollowingLatestText] = useState(!requestedPage?.sample);
+  const [previewCollapsed, setPreviewCollapsed] = useState(false);
 
   useLayoutEffect(() => {
     if (requestedPage) {
       setPage(requestedPage.page);
       setReordering(false);
+      if (requestedPage.sample) {
+        setFollowingLatestText(false);
+        setPreviewCollapsed(false);
+        setPreviewInput(requestedPage.sample);
+      }
     }
   }, [requestedPage]);
 
-  const [previewInput, setPreviewInput] = useState("");
-  const [previewOutput, setPreviewOutput] = useState("");
-  const [followingLatestText, setFollowingLatestText] = useState(true);
-  const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const configRef = useRef(config);
   const editing = useRef<{name:string; before:TextProcessingConfig} | null>(null);

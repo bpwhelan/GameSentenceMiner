@@ -2787,6 +2787,9 @@ dependencies = [
 [[package]]
 name = "gsm-process"
 version = "0.1.0"
+dependencies = [
+ "windows",
+]
 
 [[package]]
 name = "gsm-replay"
@@ -2889,6 +2892,7 @@ dependencies = [
 name = "gsm-texthook"
 version = "0.1.0"
 dependencies = [
+ "gsm-process",
  "regex",
  "serde_json",
  "windows",

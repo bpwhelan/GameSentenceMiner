@@ -159,10 +159,20 @@
   background: var(--gsm-accent-soft);
 }
 .reader-capture .capture-wizard-script {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   padding: 10px;
   cursor: default;
 }
+.capture-agent-suggestions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.reader-capture .capture-agent-suggestions button { cursor: pointer; text-align: start; }
+.reader-capture .capture-agent-choice:has(.capture-agent-label) {
+  background: var(--gsm-accent-soft);
+  border-color: var(--gsm-accent-border);
+}
+.capture-agent-label { font-size: 12px; color: var(--gsm-accent-text); }
+.capture-agent-reason { font-size: 12px; color: var(--gsm-text-secondary); }
 .capture-panel-footer {
   flex-shrink: 0;
   border-top: 1px solid var(--gsm-border-subtle);

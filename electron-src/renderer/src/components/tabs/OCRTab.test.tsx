@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React from "react";
 import { act } from "react";
@@ -33,9 +34,8 @@ vi.mock("@xterm/xterm", () => ({
     hasSelection() {
       return false;
     }
-    getSelection() {
-      return "";
-    }
+    selectAll() {}
+    getSelection() { return "OCR diagnostic output\r\n\r\n"; }
     clearSelection() {}
     clear() { terminalMocks.clear(); }
     writeln() {}
@@ -449,6 +449,19 @@ describe("OCRTab", () => {
         }
       }
     }
+  });
+
+  it("copies OCR diagnostics without changing terminal history and can return to the workspace", async () => {
+    await act(async () => root.render(<OCRTab active />));
+    await act(async () => container.querySelector<HTMLButtonElement>("#ocr-console-toggle")!.click());
+    const output = container.querySelector("#ocr-console-output")!;
+    await openMenu(output);
+    await choose("Copy displayed logs");
+    expect(window.clipboard.writeText).toHaveBeenCalledWith("OCR diagnostic output");
+    expect(terminalMocks.clear).not.toHaveBeenCalled();
+    await openMenu(output);
+    await choose("Back to workspace");
+    expect(container.querySelector<HTMLElement>("#ocr-view-console")!.hidden).toBe(true);
   });
 
   it("opens and closes the console without losing its terminal or the current settings page", async () => {

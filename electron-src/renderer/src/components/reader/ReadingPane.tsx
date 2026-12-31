@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { ReaderLine, ReaderScanModifier } from '../../../../shared/reader';
-import { useLocale, useTranslation } from '../../i18n';
+import { intlLocale, useLocale, useTranslation } from '../../i18n';
 import { invokeIpc, onIpc } from '../../lib/ipc';
 import {
   findJapaneseSearchHighlights,
@@ -36,6 +36,10 @@ import {
   useHomeJiten,
 } from '../../lib/useHomeJiten';
 import { useDocumentVisible } from '../../lib/useDocumentVisible';
+import { ContextMenu, handlesOwnMenu, menuTarget, type MenuGroup, type MenuTarget } from '../ContextMenu';
+import { dictionaryAction, selectionActions } from '../DesktopContextMenu';
+import { SentenceMenu } from '../SentenceMenu';
+import { readerMenuText } from './readerMenuText';
 import './ReadingPane.css';
 
 const NOOP = () => {};
@@ -48,6 +52,7 @@ const DRAG_MOVE_THRESHOLD_PX = 4;
 const SEARCH_DEBOUNCE_MS = 150;
 const MIN_FONT_SIZE = 16;
 const MAX_FONT_SIZE = 40;
+const DEFAULT_FONT_SIZE = 24;
 const IS_MAC = (window.gsmEnv?.platform ?? '') === 'darwin';
 
 const ICON_PATHS: Record<string, string> = {
@@ -81,9 +86,9 @@ function clampFontSize(size: number): number {
 
 function loadSize(): number {
   try {
-    return clampFontSize(Number(localStorage.getItem('gsm-reader-font-size')) || 24);
+    return clampFontSize(Number(localStorage.getItem('gsm-reader-font-size')) || DEFAULT_FONT_SIZE);
   } catch {
-    return 24;
+    return DEFAULT_FONT_SIZE;
   }
 }
 
@@ -110,6 +115,7 @@ interface ReadingLineRowProps {
   lineKey: string;
   line: ReaderLine;
   checked: boolean;
+  menuOpen: boolean;
   usable: boolean;
   isLatest: boolean;
   selecting: boolean;
@@ -188,6 +194,7 @@ const ReadingLineRow = memo(function ReadingLineRow({
   lineKey,
   line,
   checked,
+  menuOpen,
   usable,
   isLatest,
   selecting,
@@ -214,6 +221,7 @@ const ReadingLineRow = memo(function ReadingLineRow({
         </div>
       )}
       <article
+        data-menu-open={menuOpen || undefined}
         className={`reading-line ${checked ? 'selected' : ''} ${isAudioActive ? 'is-active' : ''} ${isLatest ? 'is-latest' : ''} ${!usable ? 'is-history' : ''}`}
       >
         {usable && (
@@ -366,7 +374,7 @@ export const ReadingPane = memo(function ReadingPane({
     setFontSize(size => clampFontSize(size + direction * 2));
   }, []);
   const [scanModifier, setScanModifier] = useState<ReaderScanModifier>(loadScanModifier);
-  const [following, setFollowing] = useState(true);
+  const [followEnabled, setFollowing] = useState(true);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -375,6 +383,13 @@ export const ReadingPane = memo(function ReadingPane({
     Record<string, { source: string; text: string; visible: boolean }>
   >({});
   const [pending, setPending] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{
+    target: MenuTarget;
+    line?: { key: string; text: string; selection: string; word: string; translated: boolean };
+  } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // Keep the targeted sentence still, then resume the user's previous follow mode on dismissal.
+  const following = followEnabled && !menu?.line;
   const [dragSelection, setDragSelection] = useState<Set<string> | null>(null);
   const [isDraggingSelection, setIsDraggingSelection] = useState(false);
   const [jitenMenuOpen, setJitenMenuOpen] = useState(false);
@@ -407,7 +422,10 @@ export const ReadingPane = memo(function ReadingPane({
   }, [jitenMenuOpen]);
 
   useEffect(() => {
-    if (!presenting) setJitenMenuOpen(false);
+    if (!presenting) {
+      setJitenMenuOpen(false);
+      setMenu(null);
+    }
   }, [presenting]);
 
   useEffect(() => {
@@ -560,6 +578,10 @@ export const ReadingPane = memo(function ReadingPane({
     for (const line of filtered) map.set(readerLineKey(line), line);
     return map;
   }, [filtered]);
+
+  useEffect(() => {
+    if (menu?.line && lineByKey.get(menu.line.key)?.text !== menu.line.text) closeMenu();
+  }, [menu, lineByKey, closeMenu]);
 
   const canUseMedia = useCallback(
     (line: ReaderLine) =>
@@ -736,12 +758,14 @@ export const ReadingPane = memo(function ReadingPane({
     setDebouncedQuery('');
     setTranslations({});
     setPending(null);
+    setMenu(null);
+    reader.setNotice('');
     anchor.current = null;
     previousLines.current = [];
     prevHasSelectionRef.current = false;
     savedScrollTop.current = 0;
     prependAnchor.current = null;
-  }, [gameName, cancelDragSelection, clearFollowIdleTimer]);
+  }, [gameName, cancelDragSelection, clearFollowIdleTimer, reader.setNotice]);
 
   useEffect(
     () => () => {
@@ -779,7 +803,7 @@ export const ReadingPane = memo(function ReadingPane({
     const prevLastId = previous[previous.length - 1]?.id;
     let appendedAtEnd = false;
     if (
-      !following && resumeOnNextLineRef.current && !searching && !dragRef.current &&
+      !following && !menu?.line && resumeOnNextLineRef.current && !searching && !dragRef.current &&
       prevLastId && reader.lines.length && reader.lines[reader.lines.length - 1].id !== prevLastId
     ) {
       const previousIds = new Set(previous.map(line => line.id));
@@ -873,6 +897,7 @@ export const ReadingPane = memo(function ReadingPane({
     reader.trimToLatest,
     visibleLines,
     following,
+    menu?.line,
     presenting,
     searching,
     fontSize,
@@ -1380,12 +1405,119 @@ export const ReadingPane = memo(function ReadingPane({
     [markUserNavigation],
   );
 
+  const mediaDisabled = reader.selecting || isDraggingSelection || !selectedLines.length ||
+    selectedLines.some(line => !canUseMedia(line));
+  function createMedia(lines: ReaderLine[]) {
+    void reader.request('createMedia', { ids: lines.map(line => line.id) })
+      .then(() => reader.setNotice('reader.requested')).catch(() => {});
+  }
+
+  function clearSelection() {
+    void reader.select(new Set())
+      .then(() => selectionFocus.current?.focus({ preventScroll: true }))
+      .catch(() => {});
+  }
+
+  function openMenu(event: MouseEvent<HTMLElement>) {
+    if (handlesOwnMenu(event) || !(event.target instanceof Element)) return;
+    const row = event.target.closest<HTMLElement>('.reading-line');
+    const key = row?.closest<HTMLElement>('[data-line-key]')?.dataset.lineKey;
+    const line = key && lineByKey.get(key);
+    const button = event.target.closest<HTMLElement>('button, input');
+    if (row && key && line) {
+      const target = menuTarget(event, button ?? row.querySelector<HTMLButtonElement>('[data-action="copy"]')!);
+      const text = readerMenuText(event, row, intlLocale(locale));
+      setMenu({ target, line: { key, text: line.text, ...text, translated: !!event.target.closest('.reading-translation') } });
+    } else {
+      setMenu({ target: menuTarget(event, button ?? event.currentTarget) });
+    }
+  }
+
+  function findText(text?: string) {
+    if (text) changeQuery(text);
+    setSearchOpen(true);
+    search.current?.focus();
+    search.current?.select();
+  }
+
+  function renderMenu() {
+    if (!menu || !presenting) return null;
+    const { line: clicked, target } = menu;
+    const jumpLatest = (!followEnabled || searching) && !hasSelection && {
+      icon: 'bottom', label: t('app.context.jumpLatest'), run: () => {
+        changeQuery('');
+        resumeFollowing(true);
+      },
+    };
+    if (!clicked) {
+      return <ContextMenu target={target} onClose={closeMenu} label={t('reader.title')} groups={[
+        [{ icon: 'search', label: t('reader.search'), run: () => findText(),
+          shortcut: t(IS_MAC ? 'app.context.findShortcutMac' : 'app.context.findShortcut') },
+          searching && { icon: 'close', label: t('reader.clearSearch'), run: () => changeQuery('') },
+          !searching && jumpLatest],
+        [{ icon: 'layout', label: t(focus ? 'reader.showControls' : 'reader.focus'), run: onToggleFocus },
+          fontSize !== DEFAULT_FONT_SIZE && { icon: 'updates', label: t('app.context.resetFont'),
+            run: () => setFontSize(DEFAULT_FONT_SIZE) },
+          { icon: 'external', label: t('reader.browser'), run: onOpenBrowser }],
+      ]} />;
+    }
+
+    // Resolve the row against the latest feed, so an expired or revised line cannot run stale actions.
+    const { key, selection, word } = clicked;
+    const line = lineByKey.get(key);
+    if (!line || line.text !== clicked.text) return null;
+    const live = canUseMedia(line);
+    const checked = live && effectiveSelected.has(line.id);
+    const multiple = checked && selectedLines.length > 1;
+    const playing = reader.playing === line.id || reader.preparing === line.id;
+    const cached = translations[key];
+    const translation = cached?.source === line.text && cached.visible ? cached.text : '';
+    const context = clicked.translated ? translation : line.text;
+    const term = (selection || word).trim();
+    const lookup = dictionaryAction(t, word, context);
+    const textActions: MenuGroup = [
+      ...selectionActions(t, selection, context),
+      lookup && { ...lookup, label: t('app.context.lookupWord', { word }) },
+      lookup && { icon: 'copy', label: t('app.context.copyWord'), run: () => window.clipboard.writeText(word) },
+      !!term && !clicked.translated && { icon: 'search', label: t('reader.search'), run: () => findText(term) },
+      jumpLatest,
+    ];
+    const groups: MenuGroup[] = [
+      textActions,
+      [{ icon: 'copy', label: rowLabels.copy, run: () => void action(line, 'copy') },
+        !!translation && { icon: 'copy', label: t('app.context.copyTranslation'), run: () => window.clipboard.writeText(translation) },
+        multiple && { icon: 'copy', label: t('app.context.copyLines', { count: selectedLines.length }),
+          run: () => window.clipboard.writeText(selectedLines.map(item => item.text).join('\n')) }],
+      [live && { icon: playing ? 'stop' : 'play', label: playing ? rowLabels.stop : rowLabels.replay,
+        run: () => void reader.play(line) },
+        { icon: 'translate', label: t(translation ? 'app.context.hideTranslation' : 'app.context.translate'),
+          disabled: pending === `${key}/translate`, run: () => void action(line, 'translate') }],
+      [live && { icon: checked ? 'close' : 'mining', label: t(checked ? 'app.context.deselectLine' : 'app.context.selectLine'),
+        disabled: reader.selecting || isDraggingSelection, run: () => void selectLine(line, !checked, false) },
+        multiple && { icon: 'close', label: t('reader.clearSelection'), disabled: reader.selecting || isDraggingSelection,
+          run: clearSelection },
+        live && { icon: 'camera', label: rowLabels.screenshot, disabled: pending === `${key}/screenshot`,
+          run: () => void action(line, 'screenshot') },
+        live && { icon: 'clip', label: rowLabels.saveClip, disabled: pending === `${key}/saveClip`,
+          run: () => void action(line, 'saveClip') },
+        live && { icon: 'storage', label: multiple ? t('app.context.createMedia', { count: selectedLines.length }) : t('reader.createMedia'),
+          disabled: multiple ? mediaDisabled : reader.selecting || isDraggingSelection,
+          run: () => createMedia(multiple ? selectedLines : [line]) }],
+    ];
+    const game = line.scene || trimmedGameName;
+    if (!game) return <ContextMenu target={target} onClose={closeMenu} groups={groups} label={t('sentenceExclusions.lineActions')} />;
+    return <SentenceMenu key={key} id="reader-line-menu" target={target} text={line.text} game={game}
+      groups={groups} onClose={closeMenu}
+      onSaved={removed => reader.setNotice(removed ? 'sentenceExclusions.removed' : 'sentenceExclusions.added')} />;
+  }
+
   const labelError = reader.error.startsWith('reader.') ? t(reader.error) : reader.error;
 
   return (
     <section
       ref={pane}
       className="reading-pane"
+      onContextMenu={openMenu}
       aria-label={t('reader.title')}
       data-jiten-active={jiten.isActive ? 'true' : undefined}
       data-jiten-furigana={jiten.isActive ? jiten.options.furigana : undefined}
@@ -1825,6 +1957,7 @@ export const ReadingPane = memo(function ReadingPane({
                     key={key}
                     lineKey={key}
                     line={line}
+                    menuOpen={menu?.line?.key === key}
                     checked={checked}
                     usable={usable}
                     isLatest={usable && index === visibleLines.length - 1}
@@ -1861,31 +1994,15 @@ export const ReadingPane = memo(function ReadingPane({
             <button
               type="button"
               disabled={reader.selecting || isDraggingSelection}
-              onClick={() =>
-                void reader
-                  .select(new Set())
-                  .then(() => selectionFocus.current?.focus({ preventScroll: true }))
-                  .catch(() => {})
-              }
+              onClick={clearSelection}
             >
               {t('reader.clearSelection')}
             </button>
             <button
               type="button"
               title={t('reader.createMediaTooltip')}
-              disabled={
-                reader.connection !== 'live' ||
-                reader.selecting ||
-                isDraggingSelection ||
-                !selectedLines.length ||
-                selectedLines.some(line => !canUseMedia(line))
-              }
-              onClick={() =>
-                void reader
-                  .request('createMedia', { ids: selectedLines.map(line => line.id) })
-                  .then(() => reader.setNotice('reader.requested'))
-                  .catch(() => {})
-              }
+              disabled={mediaDisabled}
+              onClick={() => createMedia(selectedLines)}
             >
               <Icon name="clip" />
               {t('reader.createMedia')}
@@ -1895,12 +2012,13 @@ export const ReadingPane = memo(function ReadingPane({
       )}
       {reader.notice && (
         <div className="reading-notice" role="status">
-          <span>{t(reader.notice)}</span>
+          <span>{t(reader.notice, { game: trimmedGameName })}</span>
           <button type="button" onClick={() => reader.setNotice('')} aria-label={t('reader.dismiss')}>
             <Icon name="close" />
           </button>
         </div>
       )}
+      {renderMenu()}
     </section>
   );
 });

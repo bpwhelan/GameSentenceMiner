@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invokeIpc } from "../../lib/ipc";
 import { useTranslation } from "../../i18n";
+import { menuSelection, menuTarget, useContextMenu } from "../ContextMenu";
+import { linkActions } from "../DesktopContextMenu";
 import { BarChart } from "./StatsCharts";
 import {
   displayTitle,
@@ -30,6 +32,7 @@ export function CurrentGameCard({
   loading?: boolean;
 }) {
   const t = useTranslation();
+  const { menu, showMenu } = useContextMenu();
   const [expanded, setExpanded] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const description = useRef<HTMLParagraphElement>(null);
@@ -99,7 +102,18 @@ export function CurrentGameCard({
   ];
 
   return (
-    <section className="stats-card stats-game" aria-label={t("stats.game.current")}>
+    <section className="stats-card stats-game" aria-label={t("stats.game.current")} onContextMenu={event => {
+      if (event.defaultPrevented || !(event.target instanceof Element) || menuSelection(event.target)) return;
+      showMenu({
+        target: menuTarget(event, event.currentTarget), heading: title,
+        groups: [[
+          { icon: "copy", label: t("app.context.copyGame"), run: () => window.clipboard.writeText(title) },
+          { icon: "stats", label: t("app.context.copyStats"), run: () =>
+            window.clipboard.writeText([title, ...statItems.map(item => item.label + "\t" + item.value)].join("\n")) },
+        ]],
+      });
+    }}>
+      {menu}
       <div className="stats-game-cover">
         {coverSrc && !coverFailed ? (
           <img
@@ -171,6 +185,7 @@ export function CurrentGameCard({
                 key={url}
                 type="button"
                 className="stats-chip is-link"
+                onContextMenu={event => showMenu({ target: menuTarget(event, event.currentTarget), groups: [linkActions(t, url)] })}
                 onClick={() => void invokeIpc("open-external-link", url)}
                 title={url}
               >

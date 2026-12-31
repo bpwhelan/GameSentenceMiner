@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
 import { applyTheme, CYCLE_THEMES, DEFAULT_THEME, setShowTitlebarThemeButton, THEMES } from "../lib/theme";
 import { TitleBar } from "./TitleBar";
+import { choose, openMenu } from "../../test/contextMenu";
 
 describe("TitleBar", () => {
   let container: HTMLDivElement;
@@ -76,7 +77,21 @@ describe("TitleBar", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  });
+
+  it("copies the exact version from the title bar and opens the existing theme picker", async () => {
+    vi.stubGlobal("clipboard", { writeText: vi.fn() });
+    await act(async () => root.render(<I18nProvider><TitleBar /></I18nProvider>));
+    const spacer = container.querySelector(".app-titlebar__drag-spacer")!;
+    await openMenu(spacer);
+    await choose("Copy version v2026.11.0");
+    expect(window.clipboard.writeText).toHaveBeenCalledWith("2026.11.0");
+    expect(invokeMock).not.toHaveBeenCalledWith("window.startDragging");
+    await openMenu(spacer);
+    await choose("Theme");
+    expect(document.querySelector("#app-titlebar-themes")).not.toBeNull();
   });
 
   it("renders title, version, icon, drag behavior, and window controls on Windows", async () => {

@@ -297,7 +297,7 @@ export function OcrAreaSelector({ active = true, host, preview, autoRefresh: vie
             if (event.defaultPrevented || closing) return;
             const control = event.ctrlKey || event.metaKey;
             const code = event.key.toLowerCase();
-            if (code !== 'escape' && event.target instanceof Element && event.target.closest('.ocr-selector-feed, .ocr-line-menu')) return;
+            if (code !== 'escape' && event.target instanceof Element && event.target.closest('.ocr-selector-feed, #ocr-line-menu')) return;
             if (code === 'escape') {
                 if (menu) closeMenu();
                 else void finish(false);

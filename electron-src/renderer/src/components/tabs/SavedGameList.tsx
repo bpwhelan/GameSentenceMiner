@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { useTranslation } from "../../i18n";
 import type { ObsScene } from "../../types/models";
 import { WorkspaceIcon } from "../Workspace";
+import { menuTarget, type MenuTarget } from "../ContextMenu";
 
 interface SavedGameListProps {
   active: boolean;
@@ -13,7 +14,7 @@ interface SavedGameListProps {
   captureSettingsLink: ReactNode;
   onRefresh: () => void;
   onSelect: (game: ObsScene) => void;
-  onMenu: (game: ObsScene, anchor: HTMLButtonElement) => void;
+  onMenu: (game: ObsScene, target: MenuTarget<HTMLButtonElement>) => void;
 }
 
 // Follow the actual grid after a resize. The switcher's single column uses the same keys.
@@ -103,7 +104,10 @@ export function SavedGameList({
       {(libraryError || switchError) && captureSettingsLink}
       <ul className="home-game-list" aria-label={t("home.workspace.library")} onKeyDown={navigateGames}>
         {filteredScenes.map((scene) => (
-          <li key={scene.id} className="home-game-entry">
+          <li key={scene.id} className="home-game-entry" onContextMenu={event => {
+            const anchor = (event.target as Element).closest("button") ?? event.currentTarget.querySelector("button")!;
+            onMenu(scene, menuTarget(event, anchor));
+          }}>
             <button
               type="button"
               className="home-game-button"
@@ -121,7 +125,7 @@ export function SavedGameList({
               aria-label={t("home.workspace.gameActions", { name: scene.name })}
               aria-haspopup="menu" aria-expanded={menuGameId === scene.id}
               aria-controls={menuGameId === scene.id ? "home-game-menu" : undefined}
-              onClick={(event) => onMenu(scene, event.currentTarget)}>
+              onClick={(event) => onMenu(scene, { anchor: event.currentTarget })}>
               <span aria-hidden="true">⋯</span>
             </button>
           </li>

@@ -22,6 +22,41 @@ function createTestHotkeyHost({ mode, isPopupShowing, onStateChange }) {
 
 const renderer = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 
+test('dismissed desktop snapshots cannot reappear or request focus after a switch', async () => {
+  const dom = new JSDOM('<img id="manual-desktop-background">', { runScripts: 'outside-only' });
+  const context = dom.getInternalVMContext();
+  const bg = dom.window.document.querySelector('img');
+  const frames = [], sent = [], decodes = [];
+  let reveals = 0;
+  bg.decode = () => new Promise(resolve => decodes.push(resolve));
+  Object.assign(context, {
+    console: { log() {} }, manualHotkeyPressed: true,
+    finishDeferredManualReveal: () => ++reveals,
+    ipcRenderer: { send: channel => sent.push(channel) },
+    requestAnimationFrame: callback => frames.push(callback),
+  });
+  vm.runInContext(between(renderer, '  let manualBackgroundGeneration', '  function showTextBoxes()'), context);
+  context.showManualDesktopBackground('first');
+  context.manualHotkeyPressed = false;
+  context.clearManualDesktopBackground();
+  context.manualHotkeyPressed = true;
+  context.showManualDesktopBackground('second');
+  decodes.shift()();
+  await Promise.resolve();
+  assert.equal(bg.style.display, 'none');
+  assert.equal(reveals, 0);
+  decodes.shift()();
+  await Promise.resolve();
+  assert.equal(reveals, 1);
+  assert.equal(bg.style.display, 'block');
+  context.manualHotkeyPressed = false;
+  context.clearManualDesktopBackground();
+  while (frames.length) frames.shift()();
+  assert.equal(bg.style.display, 'none');
+  assert.deepEqual(sent, []);
+  dom.window.close();
+});
+
 test('Push to Show keeps OCR glyphs and their background transparent while accepting lookups', () => {
   const dom = new JSDOM(renderer, { runScripts: 'outside-only' });
   const { document, getComputedStyle } = dom.window;

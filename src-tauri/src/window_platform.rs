@@ -14,9 +14,14 @@ pub fn uses_wayland_shortcut_portal() -> bool {
 }
 
 #[cfg(windows)]
-pub fn is_capture_target_focused(id: u64) -> bool {
+pub(crate) fn foreground_window_id() -> u64 {
     use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    unsafe { GetForegroundWindow().0 as usize as u64 == id }
+    unsafe { GetForegroundWindow().0 as usize as u64 }
+}
+
+#[cfg(windows)]
+pub fn is_capture_target_focused(id: u64) -> bool {
+    foreground_window_id() == id
 }
 
 #[cfg(target_os = "linux")]
@@ -34,7 +39,7 @@ pub fn is_capture_target_focused(id: u64) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn macos_frontmost_pid() -> Option<u32> {
+pub(crate) fn macos_frontmost_pid() -> Option<u32> {
     let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
     u32::try_from(app.processIdentifier()).ok().filter(|&pid| pid != 0)
 }
@@ -397,6 +402,27 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn overlay_pointer(
+    window: &WebviewWindow,
+) -> Option<crate::overlay_magpie::PointerSample> {
+    use gtk::{gdk::ModifierType as Mask, prelude::*};
+    let surface = window.gtk_window().ok()?.window()?;
+    let mouse = surface.display().default_seat()?.pointer()?;
+    let (_, x, y, keys) = surface.device_position(&mouse);
+    Some(crate::overlay_magpie::PointerSample {
+        x,
+        y,
+        buttons: u8::from(keys.contains(Mask::BUTTON1_MASK))
+            | (u8::from(keys.contains(Mask::BUTTON3_MASK)) << 1)
+            | (u8::from(keys.contains(Mask::BUTTON2_MASK)) << 2),
+        shift: keys.contains(Mask::SHIFT_MASK),
+        ctrl: keys.contains(Mask::CONTROL_MASK),
+        alt: keys.contains(Mask::MOD1_MASK),
+        meta: keys.contains(Mask::SUPER_MASK),
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), String> {
     use gtk::prelude::*;
     let widget = window.gtk_window().map_err(|e| e.to_string())?;
@@ -482,6 +508,27 @@ fn on_main(window: &WebviewWindow, action: &str, value: &Value) -> Result<(), St
         }
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn overlay_pointer(
+    window: &WebviewWindow,
+) -> Option<crate::overlay_magpie::PointerSample> {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags as Mask, NSWindow};
+    let pointer = window.ns_window().ok()?;
+    let native = unsafe { &*(pointer as *const NSWindow) };
+    let point = native.mouseLocationOutsideOfEventStream();
+    let keys = NSEvent::modifierFlags_class();
+    Some(crate::overlay_magpie::PointerSample {
+        x: point.x.floor() as i32,
+        // The frameless window fills its content rect. AppKit counts up from the bottom.
+        y: (native.frame().size.height - point.y).floor() as i32,
+        buttons: NSEvent::pressedMouseButtons() as u8,
+        shift: keys.contains(Mask::Shift),
+        ctrl: keys.contains(Mask::Control),
+        alt: keys.contains(Mask::Option),
+        meta: keys.contains(Mask::Command),
+    })
 }
 
 #[cfg(target_os = "macos")]

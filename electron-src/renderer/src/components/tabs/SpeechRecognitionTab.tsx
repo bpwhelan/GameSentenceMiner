@@ -8,6 +8,8 @@ import { intlLocale, useLocale, useTranslation } from "../../i18n";
 import { invokeIpc, onIpc } from "../../lib/ipc";
 import { originCategory, splitLogOrigin } from "../../lib/logFormat";
 import { useBufferedState } from "../../lib/useBufferedState";
+import { menuSelection, menuTarget, useContextMenu } from "../ContextMenu";
+import { captureActions } from "../DesktopContextMenu";
 import { DEBUG_LOG_HISTORY_LIMIT, DEBUG_TEXT_HISTORY_LIMIT } from "../../lib/debugHistory";
 import type { ObsScene } from "../../types/models";
 
@@ -100,7 +102,12 @@ function normalizeStatus(value: unknown): WindowsSpeechStatus {
   };
 }
 
-export function SpeechRecognitionTab({ active, onChooseGame }: { active: boolean; onChooseGame?: () => void }) {
+export function SpeechRecognitionTab({ active, onChooseGame, onPreviewText }: {
+  active: boolean;
+  onChooseGame?: () => void;
+  onPreviewText?: (text: string) => void;
+}) {
+  const { menu, showMenu } = useContextMenu(active);
   const t = useTranslation();
   const [locale] = useLocale();
   const timeLocale = intlLocale(locale);
@@ -285,6 +292,7 @@ export function SpeechRecognitionTab({ active, onChooseGame }: { active: boolean
   return (
     <div className="tab-panel active">
       <div className="gsm-workspace speech-desk">
+        {menu}
         <main className="ws-main">
           <header className="ws-page-header speech-session" aria-label={t("speechRecognition.workspace.session")}>
             <div className="speech-game">
@@ -434,6 +442,11 @@ export function SpeechRecognitionTab({ active, onChooseGame }: { active: boolean
                       <article
                         key={line.id}
                         className={"speech-transcript-line" + (line.partial ? " is-partial" : "")}
+                        onContextMenu={event => showMenu({
+                          target: menuTarget(event, transcriptRef.current!), label: t("sentenceExclusions.lineActions"),
+                          groups: captureActions(t, { text: line.text, selection: menuSelection(event.currentTarget),
+                            copyLabel: t("texthook.output.copyLine"), preview: onPreviewText }),
+                        })}
                       >
                         <div>
                           <time>{new Date(line.timestamp).toLocaleTimeString(timeLocale)}</time>

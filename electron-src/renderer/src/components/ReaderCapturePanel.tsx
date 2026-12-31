@@ -14,18 +14,12 @@ import { ReaderCapturePreview } from "./ReaderCapturePreview";
 import { PreviewCropBanner } from "./CaptureCropBanner";
 import type { ObsScene, SceneLaunchProfile, SceneOcrMode } from "../types/models";
 import { AgentScriptDisplay } from "./AgentScriptDisplay";
-import { AgentScriptSearchDialog } from "./AgentScriptSearchDialog";
+import { AgentScriptMatchReason, AgentScriptSearchDialog } from "./AgentScriptSearchDialog";
+import { useAgentScriptSearch } from "./useAgentScriptSearch";
 import {
   HookFinderStatus, HookMatchDetails, HookNoiseToggle, HookQualityLabel, selectTextHook, useHookFinder, useRankedHookList,
   type HookFinderSelection, type ProcessorOverrides,
 } from "./HookFinder";
-import {
-  buildAgentScriptCandidateList,
-  getHighConfidenceAgentScriptCandidate,
-  normalizeAgentScriptPathForCompare,
-  type AgentScriptCandidate,
-} from "../../../shared/agent_scripts";
-
 type TextHookEngine = "luna" | "textractor" | "agent";
 type CaptureMethod = "ocr" | "hook" | "agent";
 type CaptureSource = "none" | TextHookEngine | "ocr";
@@ -49,29 +43,6 @@ interface ActiveCapture {
   exeName: string | null;
   windowTitle?: string | null;
   error?: string;
-}
-
-interface ResolveAgentScriptResponse {
-  status?: string;
-  path?: string;
-  reason?: string;
-  isSwitchTarget?: boolean;
-  titleId?: string | null;
-  candidates?: AgentScriptCandidate[];
-  processName?: string | null;
-  windowTitle?: string | null;
-}
-
-interface ListAgentScriptsResponse {
-  status?: string;
-  path?: string;
-  scripts?: string[];
-  message?: string;
-}
-
-interface AgentScriptSearchDialogState {
-  candidates: AgentScriptCandidate[];
-  query: string;
 }
 
 interface HookEntry {
@@ -187,11 +158,7 @@ export function ReaderCapturePanel({
   const [method, setMethod] = useState<CaptureMethod>("ocr");
   const hookVisible = supportsHooks && method !== "ocr";
   const [capture, setCapture] = useState<ActiveCapture | null>(null);
-  const [agentLoading, setAgentLoading] = useState(false);
-  const [agentCandidates, setAgentCandidates] = useState<AgentScriptCandidate[]>([]);
   const [agentSamples, setAgentSamples] = useState<string[]>([]);
-  const [isSwitchTarget, setIsSwitchTarget] = useState<boolean | undefined>();
-  const [agentSearchDialog, setAgentSearchDialog] = useState<AgentScriptSearchDialogState | null>(null);
   const [hookEngine, setHookEngine] = useState<Exclude<TextHookEngine, "agent">>("luna");
   const [hookStatus, setHookStatus] = useState<RuntimeStatus>({ running: false });
   const [hooks, setHooks] = useState<HookEntry[]>([]);
@@ -246,13 +213,20 @@ export function ReaderCapturePanel({
   const preserveLegacyHook = (!supportsHooks || !textSourceChanged) && !savedHookProfile && !!savedSceneProfile && savedSceneProfile.textHookMode !== "none";
   const runtimeMatchesCapture = hookStatus.running && !!exeName &&
     hookStatus.exeName.toLowerCase() === exeName.toLowerCase();
-  const recommendedAgent = useMemo(
-    () => getHighConfidenceAgentScriptCandidate(agentCandidates, { isSwitchTarget }),
-    [agentCandidates, isSwitchTarget]
-  );
   const runningScript = runtimeMatchesCapture && hookStatus.running && hookStatus.engine === "agent"
     ? hookStatus.agentScriptPath : null;
-  const displayedAgentScript = selectedAgentScript || runningScript || recommendedAgent?.path || "";
+  const currentScript = selectedAgentScript || runningScript;
+  const agentSearch = useAgentScriptSearch({
+    enabled: method === "agent" && !contextFailed && !contextLoading,
+    automatic: !currentScript,
+    scene: activeScene,
+    processName: exeName,
+    windowTitle: capture?.windowTitle,
+  });
+  const recommendedAgent = currentScript ? null : agentSearch.library?.recommendation;
+  const displayedAgentScript = currentScript || recommendedAgent?.path || "";
+  const displayedEntry = recommendedAgent || agentSearch.library?.entries.find(entry => entry.path === currentScript);
+  const pickedScript = textSourceChanged && textSource === "agent" && !!selectedAgentScript;
 
   const rankHooks = hookStatus.running && hookStatus.engine !== "agent";
   const finder = useHookFinder(
@@ -298,10 +272,7 @@ export function ReaderCapturePanel({
       if (loadedSceneRef.current !== targetKey) {
         loadedSceneRef.current = targetKey;
         setChoices(startupChoices(null, null));
-        setAgentCandidates([]);
         setAgentSamples([]);
-        setIsSwitchTarget(undefined);
-        setAgentSearchDialog(null);
         setHooks([]);
         setSelectedHookId(null);
         setHookStatus({ running: false });
@@ -349,56 +320,6 @@ export function ReaderCapturePanel({
     if (nativeCapture !== null) void refreshContext();
     return () => { ++contextRevision.current; };
   }, [refreshContext, nativeCapture]);
-
-  const loadAgentCandidates = useCallback(async (search = false) => {
-    const contextKey = loadedSceneRef.current;
-    setAgentLoading(true);
-    setStatusMessage(null);
-    try {
-      const [resolved, listed] = await Promise.all([
-        invokeIpc<ResolveAgentScriptResponse>("settings.resolveAgentScriptForScene", {
-          scene: activeScene
-        }),
-        invokeIpc<ListAgentScriptsResponse>("settings.listAgentScripts", {})
-      ]);
-      if (loadedSceneRef.current !== contextKey) return;
-      const scripts = Array.isArray(listed?.scripts) ? listed.scripts : [];
-      const candidates = buildAgentScriptCandidateList({
-        searchContext: {
-          sceneName: activeScene.name,
-          windowTitle: resolved?.windowTitle ?? capture?.windowTitle,
-          processName: resolved?.processName ?? capture?.exeName
-        },
-        scripts,
-        resolvedCandidates: Array.isArray(resolved?.candidates) ? resolved.candidates : [],
-        resolvedPath: resolved?.status === "success" ? resolved.path : null,
-        resolvedReason: resolved?.reason,
-      });
-
-      setIsSwitchTarget(resolved?.isSwitchTarget);
-      setAgentCandidates(candidates);
-      if (!search) return;
-      if (candidates.length === 0) {
-        setStatusMessage(listed?.message ?? t("captureWizard.agent.noMatches"));
-        return;
-      }
-
-      setAgentSearchDialog({
-        candidates,
-        query: "",
-      });
-    } catch {
-      setStatusMessage(t("captureWizard.agent.searchFailed"));
-    } finally {
-      setAgentLoading(false);
-    }
-  }, [activeScene, capture?.exeName, capture?.windowTitle, t]);
-
-  useEffect(() => {
-    if (method === "agent" && !contextFailed && !contextLoading) {
-      void loadAgentCandidates();
-    }
-  }, [contextFailed, contextLoading, loadAgentCandidates, method]);
 
   const refreshHookRuntime = useCallback(async () => {
     const contextKey = loadedSceneRef.current;
@@ -562,22 +483,6 @@ export function ReaderCapturePanel({
     },
     [confirmTarget, hasTextHook, hookBusy, hooks, hookStatus, runtimeMatchesCapture, t]
   );
-
-  const selectAgentScript = useCallback((scriptPath: string) => {
-    acceptAgentScript(scriptPath);
-    setAgentSearchDialog(null);
-    setAgentCandidates((current) => {
-      const normalizedScriptPath = normalizeAgentScriptPathForCompare(scriptPath);
-      if (
-        current.some(
-          (candidate) => normalizeAgentScriptPathForCompare(candidate.path) === normalizedScriptPath
-        )
-      ) {
-        return current;
-      }
-      return [{ path: scriptPath, score: 0 }, ...current];
-    });
-  }, [acceptAgentScript]);
 
   const acceptHook = useCallback(() => {
     if (!selectedHook || !runtimeMatchesCapture || !hookStatus.running || hookStatus.engine === "agent") return;
@@ -767,7 +672,7 @@ export function ReaderCapturePanel({
       aria-label={t("home.workspace.capture")} tabIndex={-1}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing ||
-            busy || selecting || agentSearchDialog) return;
+            busy || selecting || agentSearch.dialog) return;
         event.stopPropagation();
         event.preventDefault();
         onClose();
@@ -950,36 +855,49 @@ export function ReaderCapturePanel({
                 {agentSamples.map((sample, index) => <div className="capture-wizard-ocr-sample" key={index}>{sample}</div>)}
               </div>
             ) : null}
-            {agentLoading ? <p role="status">{t("captureWizard.agent.loading")}</p> : null}
+            {agentSearch.loading && <p role="status">{t("captureWizard.agent.loading")}</p>}
+            {agentSearch.error && <p role="alert">{agentSearch.error}</p>}
             {displayedAgentScript ? (
-              <>
-                {recommendedAgent?.path === displayedAgentScript ? (
-                  <div className="capture-wizard-recommendation">
-                    <strong>{t("captureWizard.guided.agentRecommended")}</strong>
-                    <p>{t("captureWizard.guided.agentMatchHint")}</p>
-                  </div>
-                ) : null}
-                <div className="capture-wizard-script capture-wizard-script--selected">
-                  <span className="capture-wizard-choice-body" data-tip={displayedAgentScript}>
-                    <AgentScriptDisplay scriptPath={displayedAgentScript} showPath={false} />
-                  </span>
-                </div>
-                <div className="capture-wizard-action-row">
-                  <button type="button" className="secondary" disabled={hookStatus.running || !exeName || !canSave}
-                    onClick={() => void startHookEngine("agent", displayedAgentScript)}>
-                    {t("captureWizard.guided.agentStart")}
+              <div className="capture-wizard-script capture-agent-choice">
+                {(recommendedAgent || pickedScript) && <strong className="capture-agent-label">
+                  {t(recommendedAgent ? "captureWizard.agent.recommended" : "captureWizard.agent.selected")}
+                </strong>}
+                <span className="capture-wizard-choice-body" data-tip={displayedAgentScript}>
+                  <AgentScriptDisplay scriptPath={displayedAgentScript} entry={displayedEntry} />
+                </span>
+                {recommendedAgent && <span className="capture-agent-reason">
+                  <AgentScriptMatchReason entry={recommendedAgent} />
+                </span>}
+              </div>
+            ) : agentSearch.library?.suggestions.length ? (
+              <div className="capture-agent-suggestions">
+                <strong>{t("captureWizard.agent.possibleMatches")}</strong>
+                {agentSearch.library.suggestions.map(entry => (
+                  <button type="button" key={entry.key} className="capture-wizard-script"
+                    disabled={!exeName || !canSave} onClick={() => acceptAgentScript(entry.path)}>
+                    <span className="capture-wizard-choice-body">
+                      <AgentScriptDisplay scriptPath={entry.path} entry={entry} />
+                    </span>
                   </button>
-                  <button type="button" disabled={!exeName || !canSave} onClick={() => acceptAgentScript(displayedAgentScript)}>
-                    {t("captureWizard.guided.useAgent")}
-                  </button>
-                </div>
-              </>
-            ) : !agentLoading ? <p className="capture-wizard-instruction">{t("captureWizard.guided.agentNoMatch")}</p> : null}
+                ))}
+              </div>
+            ) : !agentSearch.loading && agentSearch.library ? (
+              <p className="capture-wizard-instruction">{t("captureWizard.guided.agentNoMatch")}</p>
+            ) : null}
             <div className="capture-wizard-action-row">
+              {displayedAgentScript && <>
+                <button type="button" disabled={hookStatus.running || !exeName || !canSave}
+                  onClick={() => void startHookEngine("agent", displayedAgentScript)}>
+                  {t("captureWizard.guided.agentStart")}
+                </button>
+                {!pickedScript && <button type="button" className="ws-primary" disabled={!exeName || !canSave}
+                  onClick={() => acceptAgentScript(displayedAgentScript)}>
+                  {t("captureWizard.guided.useAgent")}
+                </button>}
+              </>}
               <button type="button" className="secondary" disabled={contextLoading || contextFailed}
-                aria-busy={agentLoading} aria-disabled={agentLoading || undefined}
-                onClick={agentLoading ? undefined : () => void loadAgentCandidates(true)}>
-                {t("captureWizard.agent.manualSearch")}
+                aria-busy={agentSearch.loading} onClick={agentSearch.search}>
+                <WorkspaceIcon name="search" />{t("captureWizard.agent.manualSearch")}
               </button>
             </div>
             {hookStatus.running && <div className="capture-wizard-action-row">
@@ -998,7 +916,7 @@ export function ReaderCapturePanel({
             <div className="capture-startup-hook">
               <strong>{t("captureWizard.guided.selectedSource", { source: sourceLabel })}</strong>
               {textSource === "agent" && selectedAgentScript &&
-                <AgentScriptDisplay scriptPath={selectedAgentScript} showPath={false} />}
+                <AgentScriptDisplay scriptPath={selectedAgentScript} entry={displayedEntry} />}
               {hasTextHook && <label><input type="checkbox" checked={launchTextHook} disabled={!canSave}
                 onChange={event => setChoices({ ...choices, launchTextHook: event.target.checked })} />{t("captureWizard.profile.launchTextHook")}</label>}
               {method === "ocr" && (launchTextHook || preserveLegacyHook || textSourceChanged) && (
@@ -1035,24 +953,14 @@ export function ReaderCapturePanel({
           {t(saving ? "captureWizard.profile.saving" : "captureWizard.panel.save")}
         </button>
       </footer>}
-      {agentSearchDialog ? (
+      {agentSearch.dialog && (
         <AgentScriptSearchDialog
-          candidates={agentSearchDialog.candidates}
-          query={agentSearchDialog.query}
-          title={t("captureWizard.agent.pickerTitle")}
-          closeLabel={t("captureWizard.agent.pickerClose")}
-          searchPlaceholder={t("captureWizard.agent.searchPlaceholder")}
-          noResultsLabel={t("captureWizard.agent.pickerNoResults")}
-          selectedPath={selectedAgentScript}
-          onClose={() => setAgentSearchDialog(null)}
-          onQueryChange={(query) =>
-            setAgentSearchDialog((current) =>
-              current ? { ...current, query } : current
-            )
-          }
-          onSelect={selectAgentScript}
+          library={agentSearch.dialog}
+          selectedPath={selectedAgentScript || runningScript || ""}
+          onClose={agentSearch.close}
+          onSelect={path => { acceptAgentScript(path); agentSearch.close(); }}
         />
-      ) : null}
+      )}
     </aside>
   );
 }

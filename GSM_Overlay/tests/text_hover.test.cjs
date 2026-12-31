@@ -24,7 +24,7 @@ test('game text accepts clicks by default and passes them through when enabled',
 });
 
 function setup(clickThrough = true) {
-  const listeners = new Map(), ignores = [], hoverStates = [], lookupPolling = [];
+  const listeners = new Map(), ignores = [], hoverStates = [], lookupPolling = [], presses = [];
   let current = target(['.text-box', '.interactive']);
   const win = {
     innerWidth: 960, innerHeight: 540,
@@ -37,12 +37,75 @@ function setup(clickThrough = true) {
   const document = { documentElement: { dataset: {} }, elementFromPoint: () => current };
   const controller = createTextHoverController({ window: win,
     document, isClickThroughEnabled: () => clickThrough, onIgnore: value => ignores.push(value),
+    onPassThroughPress: () => presses.push('down'),
     onLookupPollingChange: fast => lookupPolling.push(fast) });
-  return { controller, ignores, document, hoverStates, lookupPolling, setClickThrough: value => { clickThrough = value; },
+  return { controller, ignores, document, hoverStates, lookupPolling, presses, setClickThrough: value => { clickThrough = value; },
     get target() { return current; }, setTarget: value => { current = value; },
     move: (x, y, buttons = 0) => listeners.get('pointermove')({ type: 'pointermove', clientX: x, clientY: y, buttons }),
     listeners };
 }
+
+for (const feed of ['forward', 'project']) {
+  test(`${feed} reports one real game press while keeping the entire click with the game`, () => {
+    const f = setup(false);
+    const sample = buttons => f.controller[feed]({ x: 150, y: 40, buttons });
+    f.setTarget(target([]));
+    sample(0);
+    sample(1);
+    sample(1);
+    f.setTarget(target(['button']));
+    assert.equal(sample(1), false, 'dragging over a button cannot claim the release');
+    assert.equal(sample(0), true);
+    assert.deepEqual(f.presses, ['down']);
+    assert.ok(f.target.events.every(e => !['click', 'pointerdown', 'mousedown', 'mouseup'].includes(e.type)));
+  });
+
+  test(`${feed} leaves lookups, controls, held buttons and mouse hotkeys alone`, () => {
+    const f = setup(false);
+    const sample = buttons => f.controller[feed]({ x: 10, y: 20, buttons });
+    f.setTarget(target([]));
+    sample(1);
+    sample(0);
+    sample(8);
+    sample(0);
+    sample(16);
+    sample(0);
+    for (const match of ['.text-box', '#text', 'button', 'input', '.interactive', 'iframe.yomitan-popup', 'yomitan-popup-tag-name', 'hachidori-host']) {
+      f.setTarget(target([match]));
+      assert.equal(sample(0), true, match);
+      sample(1);
+      f.setTarget(target([]));
+      assert.equal(sample(1), true, 'a drag from the overlay stays with the overlay');
+      sample(0);
+    }
+    assert.deepEqual(f.presses, []);
+  });
+}
+
+test('the overlay only reports game presses during manual activation and keeps lookup text clickable', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  const { between } = require('./helpers/overlay-startup.cjs');
+  const sent = [];
+  const context = vm.createContext({
+    window: {}, document: {}, createTextHoverController: options => options,
+    ipcRenderer: {send: (...args) => sent.push(args)},
+    manualMode: false, manualHotkeyPressed: true,
+    textHoverClickThrough: true, vnGuideChoiceClickThroughActive: false,
+  });
+  const controller = vm.runInContext([
+    between(html, '  function isTextClickThroughEnabled()', '  const CJK_LEXICAL_REGEX'),
+    between(html, '  const textHover = createTextHoverController(', "  ipcRenderer.on('vn-guide-choice-click-through'"),
+    'textHover',
+  ].join('\n'), context);
+  assert.equal(controller.isClickThroughEnabled(), true);
+  controller.onPassThroughPress();
+  context.manualMode = true;
+  assert.equal(controller.isClickThroughEnabled(), false);
+  controller.onPassThroughPress();
+  context.manualHotkeyPressed = false;
+  controller.onPassThroughPress();
+  assert.deepEqual(sent, [['manual-mode-game-click']]);
+});
 
 test('click-through requests fast polling only while hovering lookup text', () => {
   for (const feed of ['forward', 'project']) {

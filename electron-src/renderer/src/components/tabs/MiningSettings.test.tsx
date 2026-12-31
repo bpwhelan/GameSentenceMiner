@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from '../../../test/contextMenu';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -100,6 +101,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     node.remove();
 });
@@ -114,6 +116,20 @@ const render = (destination?: Destination, active = true) =>
 const renderSources = (active = true) => act(async () => {
     root.render(<I18nProvider><MiningSettings active={active} externalSourcesOnly /></I18nProvider>);
 });
+it('copies the key of a search result and opens its full section without writing any settings', async () => {
+    vi.stubGlobal('clipboard', { writeText: vi.fn() });
+    await render({ root: 'audio', subtab: '', query: 'Offset AUDIO' });
+    const label = node.querySelector('label[for="mining-field-audio.beginning_offset"]')!;
+    await openMenu(label);
+    await choose('Copy setting key');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('audio.beginning_offset');
+    await openMenu(label);
+    await choose('Open section');
+    expect(node.querySelector<HTMLInputElement>('#mining-search')?.value).toBe('');
+    expect(document.getElementById('mining-field-audio.enabled')).not.toBeNull();
+    expect(applyCalls()).toHaveLength(0);
+});
+
 it('opens field matches from the directory with terms in any order and preserves normal navigation', async () => {
     await render({ root: 'audio', subtab: '', query: 'Offset AUDIO' });
     const search = node.querySelector<HTMLInputElement>('#mining-search')!;

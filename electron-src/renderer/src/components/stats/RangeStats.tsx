@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "../../i18n";
+import { menuSelection, menuTarget, useContextMenu } from "../ContextMenu";
 import { BarChart, LineChart } from "./StatsCharts";
 import { libraryTitles, type LibraryGame } from "./statsApi";
 import {
@@ -74,6 +75,7 @@ export function RangeStats({
   breakdownError: boolean;
 }) {
   const t = useTranslation();
+  const { menu, showMenu } = useContextMenu();
   const [metric, setMetric] = useState<"characters" | "time">("characters");
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -326,7 +328,21 @@ export function RangeStats({
               </p>
             ) : (
               <div className="stats-table-wrap">
-                <table className="stats-table">
+                {menu}
+                <table className="stats-table" onContextMenu={event => {
+                  if (!(event.target instanceof Element) || menuSelection(event.target)) return;
+                  const table = event.currentTarget;
+                  const row = event.target.closest("tbody tr") as HTMLTableRowElement | null;
+                  const name = row?.cells[0].textContent?.trim();
+                  const copyRows = (rows: HTMLTableRowElement[]) => window.clipboard.writeText(
+                    rows.map(tr => Array.from(tr.cells, cell => cell.textContent?.trim()).join("\t")).join("\n"),
+                  );
+                  showMenu({ target: menuTarget(event, row ?? table), heading: name, groups: [[
+                    !!name && { icon: "copy", label: t("app.context.copyGame"), run: () => window.clipboard.writeText(name) },
+                    row && { icon: "stats", label: t("app.context.copyStats"), run: () => copyRows([table.rows[0], row]) },
+                    { icon: "layout", label: t("app.context.copyTable"), run: () => copyRows(Array.from(table.rows)) },
+                  ]] });
+                }}>
                   <thead>
                     <tr>
                       <th scope="col">{t("stats.games.game")}</th>

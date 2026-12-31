@@ -1108,6 +1108,7 @@ pub async fn handle_ipc(
             .map_err(|e| e.to_string())?
         }
         "settings.listAgentScripts" => {
+            let include_names = args.first().is_some_and(|v| v["includeNames"] == true);
             let override_path = args
                 .first()
                 .and_then(|v| v.as_str().or_else(|| v.get("path").and_then(Value::as_str)))
@@ -1135,6 +1136,16 @@ pub async fn handle_ipc(
                     "path": prepared.dir.to_string_lossy(),
                     "scripts": scripts,
                 });
+                if include_names {
+                    let names: serde_json::Map<_, _> = scripts
+                        .iter()
+                        .filter_map(|path| {
+                            crate::agent_scripts::agent_script_name(Path::new(path))
+                                .map(|name| (path.clone(), Value::String(name)))
+                        })
+                        .collect();
+                    payload["names"] = Value::Object(names);
+                }
                 if let Some(warning) = prepared.warning {
                     payload["warning"] = json!(warning);
                 }
@@ -1145,6 +1156,7 @@ pub async fn handle_ipc(
         }
         "settings.resolveAgentScriptForScene" => {
             let payload = args.first().cloned().unwrap_or(Value::Null);
+            let context_only = payload["contextOnly"] == true;
             let (scene_id, mut scene_name) = extract_scene_query(Some(&payload));
             let explicit_game_id = payload
                 .get("explicitGameId")
@@ -1200,6 +1212,23 @@ pub async fn handle_ipc(
                             }
                         }
                     }
+                }
+                // The picker searches its own complete listing, including custom
+                // folders. Don't prepare or rank a second copy of the library.
+                if context_only {
+                    let (title_id, _) = crate::agent_scripts::extract_title_id(
+                        explicit_game_id.as_deref(),
+                        window_title.as_deref(),
+                        process_name.as_deref(),
+                    );
+                    return Ok(json!({
+                        "processName": process_name,
+                        "windowTitle": window_title,
+                        "titleId": title_id,
+                        "isSwitchTarget": crate::agent_scripts::is_switch_emulator_target(
+                            process_name.as_deref(), window_title.as_deref(),
+                        ),
+                    }));
                 }
                 let dir = prepare_agent_scripts_dir(
                     &prefs,

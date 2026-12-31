@@ -67,6 +67,23 @@ startup settings; this command does not promise to restore an unsaved UI session
 An independently launched overlay or other tool is outside the main app's managed
 processes and must be restarted separately when its code changes.
 
+## Local build space
+
+Run `npm run check:space` to check the checkout and the target directory that
+Cargo actually uses. Local desktop builds, checks, tests and development
+preparation run this check automatically. CI skips it.
+
+Below 8 GiB of free space on the checkout drive, GSM first removes obsolete
+desktop launch snapshots. It preserves the current launch record, the Windows
+launcher's source and one recent fallback. The check warns if either drive
+still has less than 8 GiB free and stops the build below 2 GiB.
+
+GSM also warns when Git reports at least 1 GiB of unrecognized object files,
+even if the drive still has space. After any active Git commands finish,
+run `git count-objects -vH` to check for leftover temporary files. Use
+`npm run clean:rust -- --dry-run` to preview Rust cache cleanup.
+The space check leaves Git objects and shared Cargo build files alone.
+
 ## Optimized local builds
 
 Use `npm run start:optimized` to build and run the Windows, macOS, or Linux desktop

@@ -78,6 +78,47 @@ test('only a new, connected root word gets an early placement measurement', () =
   assert.equal(child.placedAnchor, undefined);
 });
 
+test('GTK receives only visible popup bounds, including nested lookups in a closed shadow root', () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<body><hachidori-host></hachidori-host></body>', {
+    url: 'http://gsm.localhost/overlay/index.html', runScripts: 'outside-only',
+  });
+  const win = dom.window, doc = win.document;
+  const frames = [], sent = [];
+  Object.assign(win, {
+    innerWidth: 1000, innerHeight: 500, gsmEnv: {shell: 'tauri', platform: 'linux'},
+    GsmHachidoriPopup: { create: () => ({ refresh() {}, destroy() {} }) },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    requestAnimationFrame: fn => frames.push(fn),
+    cancelAnimationFrame() {},
+    ipcRenderer: {send: (channel, regions) => {
+      assert.equal(channel, 'linux-overlay-input-regions');
+      sent.push(JSON.parse(JSON.stringify(regions)));
+    }},
+  });
+  win.eval(require('node:fs').readFileSync(require.resolve('../linux_input_regions.js'), 'utf8'));
+  const shadow = doc.querySelector('hachidori-host').attachShadow({mode: 'closed'});
+  const levels = [0, 1].map(depth => {
+    const popup = doc.createElement('div');
+    popup.getBoundingClientRect = () => ({left: depth * 500, top: 50, right: depth * 500 + 600, bottom: 350});
+    shadow.append(popup);
+    return {depth, popup};
+  });
+  const bridge = install({state: () => ({levels})}, {window: win, document: doc});
+  win.GSMLinuxInputRegions.setEnabled(true);
+  bridge.refresh();
+  frames.shift()();
+  assert.deepEqual(sent.at(-1), [[0, 0.1, 0.6, 0.7], [0.5, 0.1, 1, 0.7]]);
+  levels[0].retired = true;
+  levels[1].popup.hidden = true;
+  bridge.refresh();
+  frames.shift()();
+  assert.deepEqual(sent.at(-1), []);
+  bridge.destroy();
+  win.GSMLinuxInputRegions.setEnabled(false);
+  dom.window.close();
+});
+
 test('only GSM overlay URLs get a privileged bridge', () => {
   assert.equal(isGsmHost('https://example.com/GSM_Overlay/index.html'), false);
   assert.equal(isGsmHost('file:///C:/Downloads/index.html'), false);

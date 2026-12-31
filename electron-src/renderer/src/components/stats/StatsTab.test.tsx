@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -120,6 +121,29 @@ afterEach(async () => {
 });
 
 describe("StatsTab", () => {
+  it("copies the game or the displayed table as tab-separated text and switches views temporarily", async () => {
+    const writeText = vi.fn();
+    vi.stubGlobal("clipboard", { writeText });
+    await render();
+    await openMenu(container.querySelector(".stats-game-title")!);
+    await choose("Copy game stats");
+    expect(writeText.mock.calls[0][0]).toMatch(/^EVE burst error\n[^\t]+\t/);
+    const cell = container.querySelector(".stats-table tbody td")!;
+    await openMenu(cell);
+    await choose("Copy game name");
+    expect(writeText).toHaveBeenLastCalledWith("EVE burst error");
+    await openMenu(cell);
+    await choose("Copy table");
+    const rows = writeText.mock.lastCall![0].split("\n");
+    expect(rows[0].split("\t")).toHaveLength(5);
+    expect(rows[1]).toMatch(/^EVE burst error\t3,094\t/);
+    await openMenu(container.querySelector(".stats-toolbar")!);
+    await choose("Full dashboard");
+    await flush();
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe("http://localhost:6123/overview");
+    expect(invoke).not.toHaveBeenCalledWith("settings.saveSettings", expect.anything());
+  });
+
   it("shows the desktop overview, heatmap and range stats by default", async () => {
     await render();
 

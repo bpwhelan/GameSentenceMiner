@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -154,6 +155,12 @@ describe("GameAutomationTab automation hub", () => {
     expect(rows[1].textContent).toContain("LunaTranslator");
     expect(rows[1].textContent).toContain("Auto-switch");
     expect(rows[1].textContent).toContain("Launch");
+
+    await openMenu(rows[1].querySelector(".automation-game-row__name")!);
+    expect(rows[0].getAttribute("aria-current")).toBe("true");
+    await choose("Open in Reader");
+    expect(openInReader).toHaveBeenCalledWith(gameTwo);
+    openInReader.mockClear();
 
     // Clicking the second game inspects it without switching the active OBS scene.
     await act(async () => rows[1].click());
@@ -491,6 +498,39 @@ describe("GameAutomationTab automation hub", () => {
       expect(select.value).toBe(priority);
     }
     expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", "trails");
+  });
+
+  it("discards late script matches when switching games and applies only the explicitly picked path", async () => {
+    const other = { id: "scene-2", name: "Persona 5 Royal" };
+    const original = invokeMock.getMockImplementation()!;
+    const saved = "C:/scripts/PC_Saved.js";
+    const match = "C:/scripts/PC_Persona_5_Royal.js";
+    let finish!: (value: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    let first = true;
+    invokeMock.mockImplementation(async (channel: string, payload: unknown) => {
+      if (channel === "obs.getScenes") return [scene, other];
+      if (channel === "settings.getSceneLaunchProfile") return { textHookMode: "agent", agentScriptPath: saved };
+      if (channel === "settings.listAgentScripts") {
+        if (!first) return { scripts: [saved, match] };
+        first = false;
+        return pending;
+      }
+      return original(channel, payload);
+    });
+    await render();
+    await act(async () => container.querySelector<HTMLButtonElement>("#scene-agent-script-scene-1 + button")!.click());
+    await act(async () => { emit("obs.sceneChanged", other); });
+    await act(async () => { finish({ scripts: ["C:/scripts/PC_Old_Game.js"] }); });
+    expect(container.querySelector(".agent-script-search-dialog")).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>("#scene-agent-script-scene-2 + button")!.click());
+    const dialog = container.querySelector<HTMLDialogElement>(".agent-script-search-dialog")!;
+    expect(dialog.querySelector('[aria-pressed="true"]')?.textContent).toContain("Saved");
+    const option = dialog.querySelector<HTMLButtonElement>("[data-recommended]")!;
+    expect(option.textContent).toContain(other.name);
+    expect(invokeMock).not.toHaveBeenCalledWith("settings.saveSceneLaunchProfile", expect.anything());
+    await act(async () => option.click());
+    expect(invokeMock).toHaveBeenCalledWith("settings.saveSceneLaunchProfile", { scene: other, agentScriptPath: match });
   });
 
   it("keeps legacy fallback edits isolated per scene when switching games", async () => {

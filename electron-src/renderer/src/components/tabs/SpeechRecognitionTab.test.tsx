@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React from "react";
 import { act } from "react";
@@ -146,7 +147,8 @@ describe("SpeechRecognitionTab", () => {
   });
 
   it("replaces interim dialogue with the final sentence while preserving the activity log", async () => {
-    await act(async () => root.render(<I18nProvider><SpeechRecognitionTab active /></I18nProvider>));
+    const preview = vi.fn();
+    await act(async () => root.render(<I18nProvider><SpeechRecognitionTab active onPreviewText={preview} /></I18nProvider>));
     const emit = (message: string) => listeners.get("speech-recognition.log")?.(
       { sender: null }, { level: "result", message, timestamp: 1234 }
     );
@@ -157,6 +159,9 @@ describe("SpeechRecognitionTab", () => {
     expect(container.querySelectorAll(".speech-transcript-line")).toHaveLength(1);
     expect(container.querySelector(".speech-transcript-line.is-partial")).toBeNull();
     expect(container.querySelector(".speech-transcript-line p")?.textContent).toBe("今日は一緒に帰ろう。");
+    await openMenu(container.querySelector(".speech-transcript-line p")!);
+    await choose("Test in text filters");
+    expect(preview).toHaveBeenCalledWith("今日は一緒に帰ろう。");
     expect(container.querySelectorAll(".speech-recognition-log")).toHaveLength(3);
 
     await act(async () => emit("[py:speech] [final] 明日は晴れです。"));

@@ -99,6 +99,18 @@ describe("TextProcessingTab workspace", () => {
     expect(saveCalls()).toEqual([]);
   });
 
+  it("tests a capture from another tab without saving rules or replacing it with live input", async () => {
+    await act(async () => root.render(<I18nProvider>
+      <TextProcessingTab active requestedPage={{ page: "rules", sample: "old text" }} />
+    </I18nProvider>));
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(invoke).not.toHaveBeenCalledWith("textprocess.latestText");
+    await act(async () => { listeners.get("textprocess-latest-text")?.({}, { text: "New capture" }); });
+    expect(container.querySelector<HTMLTextAreaElement>("#text-preview-input")?.value).toBe("old text");
+    expect(container.querySelector<HTMLTextAreaElement>("#text-preview-output")?.value).toBe("new text");
+    expect(saveCalls()).toHaveLength(0);
+  });
+
   it("does not let a late latest-text read replace a typed sample or a newer line", async () => {
     const original = invoke.getMockImplementation()!;
     let finish!: (value: unknown) => void;

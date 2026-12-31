@@ -79,6 +79,17 @@
     const popup = win.GsmHachidoriPopup.create(api, { window: win, document: doc });
     const emit = (type, detail) => win.dispatchEvent(new win.CustomEvent(type, { detail }));
 
+    // The GTK input region cannot measure popup elements inside the closed
+    // shadow root. Its host is intentionally zero-sized.
+    function publishInputRegions(popups) {
+      if (doc.documentElement.dataset.gsmLinuxInputRegions !== 'true') return;
+      const rects = Array.from(popups, ({popup}) => {
+        const {left, top, right, bottom} = popup.getBoundingClientRect();
+        return {left, top, right, bottom};
+      });
+      emit('gsm-hachidori-input-regions', rects);
+    }
+
     function refresh() {
       if (destroyed) return;
       popup.refresh();
@@ -91,6 +102,7 @@
         if (!next.has(popupId)) emit('gsm-hachidori-popup-hidden', { popupId });
       }
       knownPopups = next;
+      publishInputRegions(next.values());
     }
 
     function scheduleRefresh() {
@@ -230,6 +242,7 @@
         destroyed = true; navigationActive = false; ++lookupRevision;
         win.removeEventListener('message', onMessage);
         popup.destroy();
+        publishInputRegions([]);
         for (const popupId of knownPopups.keys()) emit('gsm-hachidori-popup-hidden', { popupId });
         knownPopups.clear();
       },

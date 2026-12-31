@@ -278,13 +278,8 @@ pub(crate) fn toggle(app: &AppHandle) -> Result<(), String> {
     audio.apply(pid).map_err(|e| e.to_string())
 }
 
-pub(super) fn observe_foreground(
-    app: &AppHandle,
-    hwnd: windows::Win32::Foundation::HWND,
-    previous: &mut Option<usize>,
-) {
-    let id = hwnd.0 as usize;
-    if previous.replace(id) == Some(id) || !app.state::<Hotkeys>().unmute_on_focus() {
+pub(super) fn observe_foreground(app: &AppHandle, hwnd: windows::Win32::Foundation::HWND) {
+    if !app.state::<Hotkeys>().unmute_on_focus() {
         return;
     }
     let mut pid = 0;

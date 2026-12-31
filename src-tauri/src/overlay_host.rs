@@ -189,12 +189,21 @@ struct ManualHotkeyMachine {
     blocked_until_release: bool,
     active: bool,
     press_id: u64,
+    #[cfg(any(windows, test))]
+    activation_window: u64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum ManualHotkeyAction {
     SetActive(bool),
     CheckPopup(u64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InteractionReset {
+    All,
+    FocusLost,
+    GameClick,
 }
 
 impl ManualHotkeyMachine {
@@ -578,21 +587,51 @@ impl OverlayHost {
             .collect()
     }
 
+    fn clear_interactions(inner: &mut OverlayInner, reason: InteractionReset) -> Option<bool> {
+        if reason != InteractionReset::All
+            && (!Self::manual_mode(inner) || !inner.manual_hotkey.active)
+        {
+            return None;
+        }
+        if reason == InteractionReset::GameClick
+            && (!Self::toggle_mouse_routing(inner) || !Self::mouse_policy(inner).0)
+        {
+            return None;
+        }
+        // An interrupted hold must see a real release before key repeat can
+        // start another session, even if the user immediately switches back.
+        let held = inner.manual_hotkey.key_down || inner.manual_hotkey.blocked_until_release;
+        let manual = inner.manual_hotkey.reset() || inner.interaction_revealed;
+        inner.manual_hotkey.blocked_until_release = reason != InteractionReset::All && held;
+        inner.interaction_revealed = false;
+        inner.lookup_polling = false;
+        inner.navigation_active = false;
+        inner.resize_mode = false;
+        inner.yomitan_showing = false;
+        inner.lookup_focus_owned = false;
+        inner.magpie_hovering = false;
+        inner.magpie_pointer_pending = None;
+        inner.manual_focus_deadline = None;
+        inner.text_hover_ignoring = Some(true);
+        Some(manual)
+    }
+
     fn reset_interactions(&self, app: &AppHandle) {
-        let (manual, sources) = {
+        self.reset_interactions_for(app, InteractionReset::All);
+    }
+
+    fn reset_interactions_for(&self, app: &AppHandle, reason: InteractionReset) {
+        let (manual, sources, lost_capture) = {
             let mut inner = self.inner.lock().unwrap();
-            let manual = inner.manual_hotkey.reset() || inner.interaction_revealed;
-            inner.interaction_revealed = false;
-            inner.lookup_polling = false;
-            inner.navigation_active = false;
-            inner.resize_mode = false;
-            inner.yomitan_showing = false;
-            inner.lookup_focus_owned = false;
-            inner.magpie_hovering = false;
-            inner.magpie_pointer_pending = None;
-            inner.manual_focus_deadline = None;
-            inner.text_hover_ignoring = Some(true);
-            (manual, Self::reset_interactions_pause_sources(&inner))
+            let Some(manual) = Self::clear_interactions(&mut inner, reason) else {
+                return;
+            };
+            let lost_capture = reason != InteractionReset::All && !Self::capture_available(&inner);
+            (
+                manual,
+                Self::reset_interactions_pause_sources(&inner),
+                lost_capture,
+            )
         };
         for source in sources {
             self.set_process_pause(&source, false);
@@ -607,7 +646,12 @@ impl OverlayHost {
         }
         desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "overlay-input-reset", &[]);
         desktop_state::emit_to_window(app, OVERLAY_MAIN_LABEL, "magpie-pointer-reset", &[]);
-        self.sync_window_ignore_mouse(app);
+        if lost_capture {
+            // A manual interaction can keep an otherwise obscured game visible.
+            self.apply_game_visibility(app, true);
+        } else {
+            self.sync_window_ignore_mouse(app);
+        }
     }
     fn show_recommendations(&self, app: &AppHandle, state: &Value) {
         let game = state["game"].as_str().unwrap_or("").trim();
@@ -920,6 +964,56 @@ impl OverlayHost {
             .then(|| Self::game_focus_request(&inner))
     }
 
+    #[cfg(any(windows, test))]
+    fn left_manual_overlay(inner: &OverlayInner, from: u64, to: u64, overlay: u64) -> bool {
+        if to == overlay
+            || from == to
+            || to == 0
+            || inner
+                .magpie_info
+                .as_ref()
+                .is_some_and(|info| info.hwnd == to)
+        {
+            return false;
+        }
+        // A monitor capture can lack a target HWND. Returning to the game
+        // from the overlay also ends the session, except for controller input.
+        if inner.target_hwnd == Some(to) || inner.manual_hotkey.activation_window == to {
+            return from == overlay && !inner.navigation_active;
+        }
+        // The game can already be in the background. A rapid Alt+Tab may
+        // also pass through another window before the hook consumer runs.
+        true
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn foreground_changed(&self, app: &AppHandle, from: u64, to: u64) {
+        {
+            let inner = self.inner.lock().unwrap();
+            if !inner.manual_hotkey.active || !Self::manual_mode(&inner) {
+                return;
+            }
+        }
+        let Some(overlay) = app
+            .get_webview_window(OVERLAY_MAIN_LABEL)
+            .and_then(|w| w.hwnd().ok())
+        else {
+            return;
+        };
+        let overlay = overlay.0 as usize as u64;
+        let left = {
+            let mut inner = self.inner.lock().unwrap();
+            if !window_platform::is_capture_target_focused(to) {
+                return;
+            }
+            inner.overlay_focused = to == overlay;
+            Self::left_manual_overlay(&inner, from, to, overlay)
+        };
+        if left {
+            self.reset_interactions_for(app, InteractionReset::FocusLost);
+        }
+    }
+
     pub(crate) fn restore_after_confirmation(&self, app: &AppHandle, previous: &str) -> bool {
         let active_aux_window = self.inner.lock().unwrap().active_aux_window.clone();
         if let Some(aux_label) = active_aux_window {
@@ -1005,17 +1099,39 @@ impl OverlayHost {
     }
 
     fn finish_manual_focus(&self, app: &AppHandle) {
-        let focus = {
-            let mut inner = self.inner.lock().unwrap();
-            let pending = inner.manual_focus_deadline.take().is_some();
-            pending && Self::capture_available(&inner) && Self::interaction_active(&inner)
+        let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
+            return;
         };
-        if focus {
-            if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
-                let _ = win.set_focusable(true);
-                let _ = window_platform::apply(&win, "focus", &Value::Null);
+        #[cfg(windows)]
+        let overlay = win.hwnd().map_or(0, |hwnd| hwnd.0 as usize as u64);
+        let mut inner = self.inner.lock().unwrap();
+        if inner.manual_focus_deadline.take().is_none()
+            || !Self::capture_available(&inner)
+            || !Self::interaction_active(&inner)
+        {
+            return;
+        }
+        // A snapshot can finish before the foreground hook catches up.
+        #[cfg(windows)]
+        if inner.manual_hotkey.active {
+            let current = window_platform::foreground_window_id();
+            if current == 0 {
+                return;
+            }
+            if Self::left_manual_overlay(
+                &inner,
+                inner.manual_hotkey.activation_window,
+                current,
+                overlay,
+            ) {
+                drop(inner);
+                self.reset_interactions_for(app, InteractionReset::FocusLost);
+                return;
             }
         }
+        drop(inner);
+        let _ = win.set_focusable(true);
+        let _ = window_platform::apply(&win, "focus", &Value::Null);
     }
 
     fn set_navigation(&self, app: &AppHandle, active: bool) {
@@ -1195,9 +1311,26 @@ impl OverlayHost {
             && !Self::manual_mode(inner)
     }
 
+    fn linux_uses_regions(inner: &OverlayInner) -> bool {
+        // Wayland does not expose the cursor outside our input surface.
+        Self::linux_automatic(inner)
+            || (window_platform::is_wayland_session()
+                && resolve_effective_platform(&inner.user_settings) == "linux"
+                && Self::manual_mode(inner)
+                && ManualModeType::from_settings(&inner.user_settings) == ManualModeType::Toggle)
+    }
+
+    fn toggle_mouse_routing(inner: &OverlayInner) -> bool {
+        inner.manual_hotkey.active
+            && Self::manual_mode(inner)
+            && !inner.resize_mode
+            && !inner.navigation_active
+            && ManualModeType::from_settings(&inner.user_settings) == ManualModeType::Toggle
+    }
+
     fn routes_text_hover(inner: &OverlayInner) -> bool {
         Self::capture_available(inner)
-            && !Self::manual_mode(inner)
+            && (!Self::manual_mode(inner) || Self::toggle_mouse_routing(inner))
             && !inner.resize_mode
             && !inner.navigation_active
     }
@@ -1211,33 +1344,40 @@ impl OverlayHost {
             // the game unless the user explicitly requests focus for lookups.
             return (false, inner.resize_mode || inner.navigation_active || inner.lookup_focus_owned);
         }
+        let manual = Self::manual_mode(inner);
         if inner.resize_mode
-            || inner.pinned
+            || (inner.pinned && !manual)
             || inner.navigation_active
             || (inner.yomitan_showing && !Self::routes_text_hover(inner))
         {
             return (false, true);
         }
-        if Self::manual_mode(inner) {
+        if manual && !Self::toggle_mouse_routing(inner) {
             let active = inner.manual_hotkey.active;
             return (!active, active && !Self::focus_neutral_manual_mode(inner));
         }
-        let ignore = if inner.magpie_info.is_some() && Self::routes_text_hover(inner) {
+        let ignore = if Self::linux_uses_regions(inner) {
+            false
+        } else if inner.magpie_info.is_some() && Self::routes_text_hover(inner) {
             !inner.magpie_hovering
         } else {
             inner.text_hover_ignoring.unwrap_or(true)
         };
         (
             ignore,
-            inner.lookup_focus_owned
+            (manual && !Self::focus_neutral_manual_mode(inner))
+                || inner.lookup_focus_owned
                 || (!ignore && (inner.navigation_active || inner.yomitan_showing)),
         )
     }
 
+    fn text_click_through(inner: &OverlayInner) -> bool {
+        inner.vn_guide_choice_click_through
+            || (!Self::manual_mode(inner) && inner.user_settings["textHoverClickThrough"] == true)
+    }
+
     fn clickthrough_polling_enabled(inner: &OverlayInner) -> bool {
-        !inner.pinned
-            && Self::routes_text_hover(inner)
-            && (inner.vn_guide_choice_click_through || inner.user_settings["textHoverClickThrough"] == true)
+        !inner.pinned && Self::routes_text_hover(inner) && Self::text_click_through(inner)
     }
 
     #[cfg(windows)]
@@ -1969,12 +2109,25 @@ impl OverlayHost {
             .map_err(|e| format!("Failed creating overlay window: {e}"))?;
         self.inner.lock().unwrap().last_ignore_mouse = None;
         let host = self.clone();
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         let win_for_focus = win.clone();
         win.on_window_event(move |event| {
             match event {
                 tauri::WindowEvent::Focused(focused) => {
-                    host.inner.lock().unwrap().overlay_focused = *focused;
+                    let _was_focused = std::mem::replace(
+                        &mut host.inner.lock().unwrap().overlay_focused,
+                        *focused,
+                    );
+                    #[cfg(not(windows))]
+                    if _was_focused && !focused {
+                        let host = host.clone();
+                        let app = win_for_focus.app_handle().clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if !host.inner.lock().unwrap().overlay_focused {
+                                host.reset_interactions_for(&app, InteractionReset::FocusLost);
+                            }
+                        });
+                    }
                     #[cfg(target_os = "macos")]
                     if *focused {
                         let webview: &tauri::Webview = win_for_focus.as_ref();
@@ -2561,7 +2714,7 @@ impl OverlayHost {
             let inner = self.inner.lock().unwrap();
             let mut settings = inner.user_settings.clone();
             settings.insert("manualMode".into(), json!(Self::manual_mode(&inner)));
-            settings.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_automatic(&inner)));
+            settings.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_uses_regions(&inner)));
             settings.insert(
                 "vnGuideChoiceClickThroughActive".into(),
                 json!(inner.vn_guide_choice_click_through),
@@ -2752,10 +2905,12 @@ impl OverlayHost {
     fn broadcast_settings_update(&self, app: &AppHandle, patch: &Map<String, Value>) {
         self.refresh_tray(app);
         let mut patch = patch.clone();
-        if patch.contains_key("manualMode") || patch.contains_key("platformOverride") {
+        if patch.contains_key("manualMode") || patch.contains_key("platformOverride")
+            || patch.contains_key("manualModeType")
+        {
             let inner = self.inner.lock().unwrap();
             patch.insert("manualMode".into(), json!(Self::manual_mode(&inner)));
-            patch.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_automatic(&inner)));
+            patch.insert("linuxInputRegionsEnabled".into(), json!(Self::linux_uses_regions(&inner)));
         }
         if let Some(port) = input_server::port(app) {
             patch.insert("gamepadServerPort".into(), json!(port));
@@ -2894,7 +3049,7 @@ impl OverlayHost {
         {
             let mut inner = self.inner.lock().unwrap();
             let was_manual = Self::manual_mode(&inner);
-            let used_regions = Self::linux_automatic(&inner);
+            let used_regions = Self::linux_uses_regions(&inner);
             let single_port = inner.single_port;
             let enabling_profiles = updates.get(OVERLAY_SETTINGS_PROFILES_ENABLED_KEY)
                 == Some(&json!(true))
@@ -2965,7 +3120,7 @@ impl OverlayHost {
                 applied.insert(k, v);
             }
 
-            if was_manual != Self::manual_mode(&inner) || used_regions != Self::linux_automatic(&inner) {
+            if was_manual != Self::manual_mode(&inner) || used_regions != Self::linux_uses_regions(&inner) {
                 activation_changed = true;
                 inner.linux_input_regions.clear();
                 inner.linux_game_focused = None;
@@ -3327,7 +3482,8 @@ impl OverlayHost {
                 && !inner.is_afk
                 && inner.magpie_info.is_none();
             let clickthrough = forward && Self::clickthrough_polling_enabled(&inner);
-            let regions = (Self::linux_automatic(&inner) && !ignore && !inner.yomitan_showing
+            let regions = (Self::linux_uses_regions(&inner) && !ignore
+                && (!inner.yomitan_showing || Self::toggle_mouse_routing(&inner))
                 && !inner.navigation_active && !inner.resize_mode)
                 .then(|| inner.linux_input_regions.clone());
             let next = AppliedIgnoreMouseState {
@@ -3335,7 +3491,8 @@ impl OverlayHost {
                 focusable,
                 forward,
                 clickthrough,
-                lookup_polling: clickthrough && inner.lookup_polling,
+                lookup_polling: (clickthrough && inner.lookup_polling)
+                    || (forward && Self::toggle_mouse_routing(&inner)),
                 regions,
             };
             if inner.last_ignore_mouse.as_ref() == Some(&next) {
@@ -3354,6 +3511,10 @@ impl OverlayHost {
     }
 
     fn sync_game_visibility(&self, app: &AppHandle) {
+        self.apply_game_visibility(app, false);
+    }
+
+    fn apply_game_visibility(&self, app: &AppHandle, input_already_reset: bool) {
         let (available, afk, hidden) = {
             let mut inner = self.inner.lock().unwrap();
             let available = inner.running && Self::capture_available(&inner);
@@ -3388,8 +3549,13 @@ impl OverlayHost {
                     self.reconcile_main_overlay_bounds(app);
                 }
             } else {
-                let restore = self.overlay_focus_return(&win);
-                self.reset_interactions(app);
+                let restore = if input_already_reset {
+                    None
+                } else {
+                    let restore = self.overlay_focus_return(&win);
+                    self.reset_interactions(app);
+                    restore
+                };
                 let _ = win.hide();
                 if !available {
                     if let Some(guide_win) = app.get_webview_window(OVERLAY_VN_GUIDE_LABEL) {
@@ -3692,6 +3858,10 @@ impl OverlayHost {
                     window_platform::is_capture_pid_focused,
                 )
             });
+            #[cfg(windows)]
+            if transition == Some(ManualHotkeyAction::SetActive(true)) {
+                inner.manual_hotkey.activation_window = window_platform::foreground_window_id();
+            }
             let dropped = if pressed && !was_down && !was_blocked && inner.manual_hotkey.blocked_until_release {
                 Some(if !capture_ok {
                     "capture unavailable".to_owned()
@@ -3958,6 +4128,15 @@ impl OverlayHost {
             self.wake_activity(app);
             let (request_background, scan_on_activation) = {
                 let mut inner = self.inner.lock().unwrap();
+                if !Self::interaction_active(&inner) {
+                    return;
+                }
+                // Until the first fresh hit test, let the original click go
+                // to the game. Never replay a button press from the WebView.
+                if Self::toggle_mouse_routing(&inner) {
+                    inner.text_hover_ignoring = Some(true);
+                    inner.magpie_hovering = false;
+                }
                 let background = inner.user_settings["manual_mode_desktop_background"]
                     .as_str()
                     .unwrap_or("off");
@@ -3995,7 +4174,15 @@ impl OverlayHost {
             }
         } else {
             self.inner.lock().unwrap().manual_focus_deadline = None;
-            self.restore_game_focus(app);
+            if app
+                .get_webview_window(OVERLAY_MAIN_LABEL)
+                .is_some_and(|window| window_platform::is_foreground_window(&window))
+            {
+                self.restore_game_focus(app);
+            }
+        }
+        if self.inner.lock().unwrap().interaction_revealed != is_active {
+            return;
         }
         desktop_state::emit_to_window(
             app,
@@ -4010,6 +4197,107 @@ impl OverlayHost {
             self.finish_manual_focus(app);
         }
         self.sync_window_ignore_mouse(app);
+        #[cfg(not(windows))]
+        if is_active {
+            self.track_manual_input(app);
+        }
+    }
+
+    // Unlike WebView2, a click-through AppKit or X11 window stops receiving
+    // mouse moves. Sample only while a manual session needs them. Wayland
+    // instead lets the compositor route input through the GTK input region.
+    #[cfg(not(windows))]
+    fn track_manual_input(&self, app: &AppHandle) {
+        let (press, track_pointer, neutral) = {
+            let inner = self.inner.lock().unwrap();
+            if !inner.manual_hotkey.active || Self::linux_uses_regions(&inner) {
+                return;
+            }
+            (
+                inner.manual_hotkey.press_id,
+                Self::toggle_mouse_routing(&inner),
+                Self::focus_neutral_manual_mode(&inner),
+            )
+        };
+        if !track_pointer && !neutral {
+            return;
+        }
+        let Some(window) = app.get_webview_window(OVERLAY_MAIN_LABEL) else {
+            return;
+        };
+        let host = self.clone();
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut pacer = PointerPacer::default();
+            let mut next_focus = Instant::now();
+            let mut game_was_focused = false;
+            #[cfg(target_os = "linux")]
+            let mut focus = gsm_capture::linux::WindowFocus::default();
+            loop {
+                let (sample, check_focus) = {
+                    let inner = host.inner.lock().unwrap();
+                    if !inner.running
+                        || !inner.manual_hotkey.active
+                        || inner.manual_hotkey.press_id != press
+                    {
+                        break;
+                    }
+                    let sample = Self::toggle_mouse_routing(&inner);
+                    #[cfg(target_os = "linux")]
+                    let target = inner.target_hwnd.and_then(|hwnd| u32::try_from(hwnd).ok());
+                    #[cfg(target_os = "macos")]
+                    let target = inner.game_state.pid;
+                    (
+                        sample,
+                        target.filter(|_| {
+                            neutral && !inner.overlay_focused && Instant::now() >= next_focus
+                        }),
+                    )
+                };
+                if let Some(target) = check_focus {
+                    next_focus = Instant::now() + Duration::from_millis(100);
+                    #[cfg(target_os = "linux")]
+                    let focused = focus.sample(target);
+                    #[cfg(target_os = "macos")]
+                    let focused = window_platform::macos_frontmost_pid().map(|pid| pid == target);
+                    if game_was_focused && focused == Some(false) {
+                        host.reset_interactions_for(&app, InteractionReset::FocusLost);
+                        break;
+                    }
+                    game_was_focused |= focused == Some(true);
+                }
+                if !sample {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                let win = window.clone();
+                if window
+                    .run_on_main_thread(move || {
+                        let _ = tx.send(window_platform::overlay_pointer(&win));
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                if let Ok(Some(point)) = rx.await {
+                    let now = Instant::now();
+                    if pacer.observe(point, now) {
+                        host.handle_window_pointer(
+                            &app,
+                            OVERLAY_MAIN_LABEL,
+                            &json!({
+                                "x": point.x, "y": point.y, "buttons": point.buttons,
+                                "shiftKey": point.shift, "ctrlKey": point.ctrl,
+                                "altKey": point.alt, "metaKey": point.meta,
+                            }),
+                        );
+                        pacer.published(now);
+                    }
+                }
+                tokio::time::sleep(crate::overlay_pointer::ACTIVE_INTERVAL).await;
+            }
+        });
     }
 
     fn open_dictionary_settings(&self, app: &AppHandle, jiten_tab: bool) {
@@ -6249,8 +6537,9 @@ impl OverlayHost {
             let mut cached_sig: Option<(MagpieInfo, String)> = None;
             let mut cached_magpie_above: Option<(u64, isize, bool)> = None;
             loop {
-                let (still, compat, can_track, clickthrough, over_text) = {
+                let (still, compat, can_track, clickthrough, fast_polling) = {
                     let inner = host.inner.lock().unwrap();
+                    let clickthrough = Self::clickthrough_polling_enabled(&inner);
                     (
                         inner.running && inner.worker_gen == gen,
                         inner
@@ -6259,8 +6548,8 @@ impl OverlayHost {
                             .and_then(Value::as_bool)
                             != Some(false),
                         Self::routes_text_hover(&inner) && !inner.is_afk,
-                        Self::clickthrough_polling_enabled(&inner),
-                        inner.lookup_polling,
+                        clickthrough,
+                        (clickthrough && inner.lookup_polling) || Self::toggle_mouse_routing(&inner),
                     )
                 };
                 if !still {
@@ -6391,7 +6680,7 @@ impl OverlayHost {
                 let until = *recent_text.borrow_and_update();
                 let interval = pointer.interval(
                     Instant::now(),
-                    clickthrough && over_text,
+                    fast_polling,
                     if clickthrough { until } else { None },
                 );
                 tokio::select! {
@@ -6496,7 +6785,9 @@ impl OverlayHost {
                 }
                 let (focus, dismiss, release) = {
                     let mut inner = self.inner.lock().unwrap();
-                    if showing && inner.active_aux_window.is_some() {
+                    if showing && (inner.active_aux_window.is_some()
+                        || (Self::manual_mode(&inner) && !Self::interaction_active(&inner)))
+                    {
                         return true;
                     }
                     let was_showing = std::mem::replace(&mut inner.yomitan_showing, showing);
@@ -6550,7 +6841,7 @@ impl OverlayHost {
                 let ignore = first.as_bool().unwrap_or(true);
                 {
                     let mut inner = self.inner.lock().unwrap();
-                    if Self::linux_automatic(&inner) {
+                    if Self::linux_uses_regions(&inner) {
                         return true;
                     }
                     let preference = args.get(1).and_then(Value::as_bool).unwrap_or(true);
@@ -6558,9 +6849,7 @@ impl OverlayHost {
                         || !first.is_boolean()
                         || !Self::routes_text_hover(&inner)
                         || inner.magpie_info.is_some()
-                        || preference
-                            != (inner.vn_guide_choice_click_through
-                                || inner.user_settings["textHoverClickThrough"] == true)
+                        || preference != Self::text_click_through(&inner)
                     {
                         return true;
                     }
@@ -6576,7 +6865,7 @@ impl OverlayHost {
                 let ignore = first.as_bool().unwrap_or(true);
                 {
                     let mut inner = self.inner.lock().unwrap();
-                    if label != OVERLAY_MAIN_LABEL || inner.magpie_info.is_some() || Self::linux_automatic(&inner) {
+                    if label != OVERLAY_MAIN_LABEL || inner.magpie_info.is_some() || Self::linux_uses_regions(&inner) {
                         return true;
                     }
                     if Self::routes_text_hover(&inner) {
@@ -6628,7 +6917,7 @@ impl OverlayHost {
                     return true;
                 };
                 let mut inner = self.inner.lock().unwrap();
-                if !Self::linux_automatic(&inner) {
+                if !Self::linux_uses_regions(&inner) {
                     return true;
                 }
                 inner.linux_input_regions = rects;
@@ -6932,15 +7221,9 @@ impl OverlayHost {
                 true
             }
             "gamepad-release-focus" => {
+                // A native reset already ended navigation and released focus.
+                // A late renderer acknowledgement must not undo Alt+Tab.
                 self.set_navigation(app, false);
-                if Self::interaction_active(&self.inner.lock().unwrap()) {
-                    return true;
-                }
-                self.sync_window_ignore_mouse(app);
-                if let Some(win) = app.get_webview_window(OVERLAY_MAIN_LABEL) {
-                    let _ = window_platform::apply(&win, "blur", &Value::Null);
-                }
-                self.restore_game_focus(app);
                 true
             }
             "gamepad-forward-enter" | "gamepad-forward-key" | "gamepad-forward-click" => {
@@ -7074,6 +7357,12 @@ impl OverlayHost {
             }
             "manual-mode-background-painted" => {
                 self.finish_manual_focus(app);
+                true
+            }
+            "manual-mode-game-click" => {
+                if label == OVERLAY_MAIN_LABEL {
+                    self.reset_interactions_for(app, InteractionReset::GameClick);
+                }
                 true
             }
             "config-received" => {
@@ -8010,6 +8299,181 @@ mod tests {
         inner.capture_available = Some(false);
         inner.yomitan_showing = true;
         assert_eq!(OverlayHost::mouse_policy(&inner), (true, false));
+    }
+
+    #[test]
+    fn manual_focus_tracks_the_foreground_even_when_the_game_stays_in_background() {
+        let mut inner = manual_session("toggle");
+        let (game, overlay, other, magpie) = (11, 22, 33, 44);
+        inner.target_hwnd = Some(game);
+        inner.game_state.state = "background".into();
+        inner.magpie_info = Some(MagpieInfo {
+            hwnd: magpie,
+            ..Default::default()
+        });
+        let left = |from, to| OverlayHost::left_manual_overlay(&inner, from, to, overlay);
+        assert!(!left(game, overlay));
+        assert!(!left(overlay, overlay));
+        assert!(!left(overlay, 0));
+        assert!(!left(game, magpie));
+        assert!(!left(magpie, game));
+        assert!(!left(other, game));
+        assert!(left(magpie, other));
+        assert!(left(game, other));
+        assert!(left(overlay, other));
+        assert!(left(other, 55));
+        assert!(left(overlay, game));
+        inner.navigation_active = true;
+        assert!(!OverlayHost::left_manual_overlay(
+            &inner, overlay, game, overlay
+        ));
+        inner.target_hwnd = None;
+        inner.manual_hotkey.activation_window = game;
+        assert!(OverlayHost::left_manual_overlay(
+            &inner, game, other, overlay
+        ));
+        assert!(!OverlayHost::left_manual_overlay(
+            &inner, game, overlay, overlay
+        ));
+    }
+
+    fn manual_session(mode: &str) -> OverlayInner {
+        let mut inner = OverlayInner::default();
+        inner
+            .user_settings
+            .insert("platformOverride".into(), json!("win32"));
+        inner.user_settings.insert("manualMode".into(), json!(true));
+        inner
+            .user_settings
+            .insert("manualModeType".into(), json!(mode));
+        inner.game_state.state = "active".into();
+        inner.capture_available = Some(true);
+        assert_eq!(
+            OverlayHost::manual_hotkey_signal(&mut inner, true, || true),
+            Some(ManualHotkeyAction::SetActive(true))
+        );
+        assert_eq!(OverlayHost::reveal_transition(&mut inner), Some(true));
+        inner
+    }
+
+    #[test]
+    fn losing_focus_cancels_pending_focus_and_lookups_until_a_fresh_press() {
+        for mode in ["hold", "hybrid", "toggle"] {
+            let mut inner = manual_session(mode);
+            inner.game_state.state = "obscured".into();
+            inner.yomitan_showing = true;
+            inner.lookup_focus_owned = true;
+            inner.manual_focus_deadline = Some(Instant::now());
+            inner.text_hover_ignoring = Some(false);
+            inner.magpie_pointer_pending = Some((1, Instant::now()));
+            assert!(OverlayHost::capture_available(&inner));
+            assert_eq!(
+                OverlayHost::clear_interactions(&mut inner, InteractionReset::FocusLost),
+                Some(true)
+            );
+            assert!(!OverlayHost::capture_available(&inner));
+            assert!(
+                !inner.interaction_revealed && !inner.yomitan_showing && !inner.lookup_focus_owned
+            );
+            assert!(
+                inner.manual_focus_deadline.is_none() && inner.magpie_pointer_pending.is_none()
+            );
+            inner.game_state.state = "active".into();
+            assert_eq!(OverlayHost::mouse_policy(&inner), (true, false));
+            assert_eq!(
+                OverlayHost::manual_hotkey_signal(&mut inner, true, || true),
+                None
+            );
+            assert_eq!(
+                OverlayHost::manual_hotkey_signal(&mut inner, false, || unreachable!()),
+                None
+            );
+            assert_eq!(
+                OverlayHost::manual_hotkey_signal(&mut inner, true, || true),
+                Some(ManualHotkeyAction::SetActive(true))
+            );
+        }
+    }
+
+    #[test]
+    fn toggle_passes_game_clicks_through_and_preserves_dictionary_and_control_clicks() {
+        for neutral in [false, true] {
+            let mut inner = manual_session("toggle");
+            OverlayHost::manual_hotkey_signal(&mut inner, false, || unreachable!());
+            inner.user_settings.insert(
+                "manualModeInactiveBehavior".into(),
+                json!("disable-interaction"),
+            );
+            inner.user_settings.insert(
+                "manualModeDisableInteractionFocusOverlay".into(),
+                json!(!neutral),
+            );
+            inner
+                .user_settings
+                .insert("textHoverClickThrough".into(), json!(true));
+            assert!(!OverlayHost::text_click_through(&inner));
+            inner.pinned = true;
+            inner.text_hover_ignoring = Some(true);
+            assert_eq!(OverlayHost::mouse_policy(&inner), (true, !neutral));
+            inner.yomitan_showing = true;
+            inner.text_hover_ignoring = Some(false);
+            assert_eq!(OverlayHost::mouse_policy(&inner), (false, true));
+            assert_eq!(
+                OverlayHost::clear_interactions(&mut inner, InteractionReset::GameClick),
+                None
+            );
+            inner.text_hover_ignoring = Some(true);
+            assert_eq!(OverlayHost::mouse_policy(&inner), (true, !neutral));
+            assert_eq!(
+                OverlayHost::clear_interactions(&mut inner, InteractionReset::GameClick),
+                Some(true)
+            );
+            assert_eq!(
+                OverlayHost::clear_interactions(&mut inner, InteractionReset::FocusLost),
+                None
+            );
+            assert_eq!(OverlayHost::mouse_policy(&inner), (true, false));
+            assert_eq!(
+                OverlayHost::manual_hotkey_signal(&mut inner, true, || true),
+                Some(ManualHotkeyAction::SetActive(true))
+            );
+        }
+    }
+
+    #[test]
+    fn toggle_uses_the_projected_hit_and_never_interrupts_resize_or_navigation() {
+        let mut inner = manual_session("toggle");
+        inner.magpie_info = Some(MagpieInfo::default());
+        inner.text_hover_ignoring = Some(false);
+        assert!(OverlayHost::mouse_policy(&inner).0);
+        inner.magpie_hovering = true;
+        assert!(!OverlayHost::mouse_policy(&inner).0);
+        inner.magpie_hovering = false;
+        inner.resize_mode = true;
+        assert_eq!(
+            OverlayHost::clear_interactions(&mut inner, InteractionReset::GameClick),
+            None
+        );
+        inner.resize_mode = false;
+        inner.navigation_active = true;
+        assert_eq!(
+            OverlayHost::clear_interactions(&mut inner, InteractionReset::GameClick),
+            None
+        );
+        inner.manual_hotkey.reset();
+        assert_eq!(
+            OverlayHost::clear_interactions(&mut inner, InteractionReset::FocusLost),
+            None
+        );
+        assert!(inner.navigation_active);
+        for mode in ["hold", "hybrid"] {
+            let mut inner = manual_session(mode);
+            assert_eq!(
+                OverlayHost::clear_interactions(&mut inner, InteractionReset::GameClick),
+                None
+            );
+            assert!(inner.manual_hotkey.active);
+        }
     }
 
     #[test]

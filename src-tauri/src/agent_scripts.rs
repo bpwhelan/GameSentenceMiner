@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::Path;
 
 const ALLOWED_EXTENSIONS: [&str; 3] = ["js", "mjs", "cjs"];
@@ -186,6 +187,34 @@ pub fn list_agent_script_files(dir: &Path) -> Vec<String> {
     }
     files.sort();
     files
+}
+
+/// The userscript header often includes a subtitle or a second, localized name
+/// missing from the filename. Only read the start of the file, never load the JS.
+pub fn agent_script_name(path: &Path) -> Option<String> {
+    let mut bytes = [0; 2048];
+    let len = std::fs::File::open(path).ok()?.read(&mut bytes).ok()?;
+    let header = String::from_utf8_lossy(&bytes[..len]);
+    for line in header.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let comment = line.strip_prefix("//")?.trim_start();
+        if comment.starts_with("==/UserScript==") {
+            break;
+        }
+        if let Some(name) = comment
+            .strip_prefix("@name")
+            .and_then(|s| s.strip_prefix(char::is_whitespace))
+        {
+            let name = name.trim();
+            if !name.is_empty() && name.len() <= 512 {
+                return Some(name.to_owned());
+            }
+        }
+    }
+    None
 }
 
 fn exe_stem_lower(process_name: &str) -> String {
@@ -776,6 +805,31 @@ mod tests {
     use super::*;
     use std::time::Instant;
     use tempfile::tempdir;
+
+    #[test]
+    fn reads_only_the_leading_name_comment_for_the_script_picker() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("PC_Example.js");
+        assert_eq!(agent_script_name(&file), None);
+        std::fs::write(
+            &file,
+            "\u{feff}// ==UserScript==\r\n// @namespace example\r\n\
+             // @name\t [01001DC01486A000] 月姫  \r\n// ==/UserScript==",
+        )
+        .unwrap();
+        assert_eq!(
+            agent_script_name(&file).as_deref(),
+            Some("[01001DC01486A000] 月姫")
+        );
+        for content in [
+            "const foo = 'bar';\n// @name Not a header".to_owned(),
+            "// ==/UserScript==\n// @name After the header".to_owned(),
+            format!("// {}\n// @name Past the limit", "x".repeat(2048)),
+        ] {
+            std::fs::write(&file, content).unwrap();
+            assert_eq!(agent_script_name(&file), None);
+        }
+    }
 
     #[test]
     fn scans_tree_ignoring_private_and_library_scripts() {

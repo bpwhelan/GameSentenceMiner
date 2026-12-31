@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React from "react";
 import { act } from "react";
@@ -1103,6 +1104,30 @@ describe("HomeTab", () => {
     expect(container.querySelector("#home-current-game-heading")?.textContent).toBe("My Game");
     await openLibrary(container);
     expect(container.querySelector('[aria-current="true"]')?.textContent).toBe("My Game");
+  });
+
+  it("opens the clicked game's actions from the name without switching until requested", async () => {
+    const fallback = invokeMock.getMockImplementation()!;
+    const games = [{ id: "current", name: "Current Game" }, { id: "other", name: "Other Game" }];
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
+      if (channel === "obs.getScenes") return games;
+      if (channel === "obs.getActiveScene") return games[0];
+      return fallback(channel, ...args);
+    });
+    await act(async () => root.render(<HomeTab active />));
+    const current = await openMenu(container.querySelector("#home-current-game-heading span")!);
+    expect(current.textContent).not.toContain("Open in Reader");
+    await choose("Copy game name");
+    expect(window.clipboard.writeText).toHaveBeenCalledWith("Current Game");
+    await openLibrary(container);
+    const other = container.querySelector('[data-scene-id="other"] span')!;
+    await openMenu(other);
+    await choose("Copy game name");
+    expect(window.clipboard.writeText).toHaveBeenLastCalledWith("Other Game");
+    await openMenu(other);
+    expect(invokeMock).not.toHaveBeenCalledWith("obs.switchScene.id", expect.anything());
+    await choose("Open in Reader");
+    expect(invokeMock).toHaveBeenCalledWith("obs.switchScene.id", "other");
   });
 
   it("opens another game's menu without changing capture, supports keyboard navigation, and targets rename and capture type correctly", async () => {

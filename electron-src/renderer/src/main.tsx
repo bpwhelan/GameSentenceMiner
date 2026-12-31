@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { I18nProvider, ensureLocaleLoaded, normalizeLocale } from "./i18n";
 import { TooltipLayer } from "./components/Tooltip";
+import { DesktopContextMenu } from "./components/DesktopContextMenu";
 import { installDevPreviewBridge } from "./lib/devPreview";
 import { setInitialDesktopSettings } from "./lib/initialSettings";
 import { startThemeSync } from "./lib/theme";
@@ -58,7 +59,7 @@ async function getInitialSettings(): Promise<{
 
 const root = createRoot(document.getElementById("root")!);
 const windowKind = new URLSearchParams(window.location.search).get("window");
-function loadWindow() {
+function loadSecondaryWindow() {
   switch (windowKind) {
     case "anki-confirmation":
     case "session-review":
@@ -76,17 +77,20 @@ function loadWindow() {
     case "scene-switcher-picker":
       return import("./components/SceneSwitchConflictWindow").then(module => module.SceneSwitchConflictWindow);
     default:
-      return import("./App").then(module => module.default);
+      return null;
   }
 }
 
-void Promise.all([desktopReady.then(getInitialSettings), loadWindow()]).then(([{ locale, theme, showTitlebarThemeButton, seasonalEffectsDisabled }, WindowContent]) => {
+const secondary = loadSecondaryWindow();
+const content = secondary ?? import("./App").then(module => module.default);
+void Promise.all([desktopReady.then(getInitialSettings), content]).then(([{ locale, theme, showTitlebarThemeButton, seasonalEffectsDisabled }, WindowContent]) => {
   // Apply the persisted theme before first paint to avoid a flash.
   startThemeSync(theme, showTitlebarThemeButton !== false);
   startSeasonalEffects(seasonalEffectsDisabled === true);
   root.render(
     <I18nProvider initialLocale={locale}>
       <TooltipLayer />
+      {secondary && <DesktopContextMenu />}
       <WindowContent />
     </I18nProvider>
   );

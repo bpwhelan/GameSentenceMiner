@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { choose, openMenu } from "../../../test/contextMenu";
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -56,6 +57,25 @@ describe("OCR captured text", () => {
     await act(async () => root.unmount());
     container.remove();
     (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  });
+
+  it("keeps a selection tied to its captured line and previews the full sample even if another line arrives", async () => {
+    const preview = vi.fn();
+    await act(async () => root.render(<OCRTextFeed running paused={false} manual={false} onPreviewText={preview} />));
+    await act(async () => result("日本語を読む。", { exclusion_game: "Game" }));
+    const line = container.querySelector(".desk-text-content")!;
+    const range = document.createRange();
+    range.setStart(line.firstChild!, 0);
+    range.setEnd(line.firstChild!, 3);
+    window.getSelection()!.addRange(range);
+    await openMenu(line);
+    await choose("Open dictionary and mine");
+    expect(invoke).toHaveBeenCalledWith("reader.openDictionary", { text: "日本語", context: "日本語を読む。" });
+    window.getSelection()!.removeAllRanges();
+    await openMenu(line);
+    await act(async () => result("Another line"));
+    await choose("Test in text filters");
+    expect(preview).toHaveBeenCalledWith("日本語を読む。");
   });
 
   it("keeps past and incoming captures when the same feed moves into the viewer and back", async () => {

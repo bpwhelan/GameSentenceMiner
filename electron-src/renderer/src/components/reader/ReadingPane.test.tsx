@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadingPane } from './ReadingPane';
+import { choose, openMenu } from '../../../test/contextMenu';
 import { READER_FOLLOW_IDLE_RESUME_MS, READER_PAGE_SIZE } from '../../lib/readerState';
 
 class Socket {
@@ -72,7 +73,148 @@ describe('ReadingPane', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    window.getSelection()?.removeAllRanges();
     vi.unstubAllGlobals();
+  });
+
+  async function renderDialogue() {
+    const fallback = invoke.getMockImplementation()!;
+    const ids = new Set<string>();
+    invoke.mockImplementation(async (channel, name, payload) => {
+      if (channel.startsWith('textprocess.exclusions.')) return { success: true, games: {} };
+      if (channel === 'reader.history') return { lines: [
+        { id: 'previous', text: '以前の行', scene: 'Game', timestamp: 1000, rowid: 1 },
+      ] };
+      if (channel === 'reader.request' && name === 'translate') return { TL: 'I like cats.' };
+      if (channel === 'reader.request' && name === 'state') {
+        return { session_id: 'live', selected_ids: [...ids], timed_out_ids: [] };
+      }
+      if (channel === 'reader.request' && name === 'select') {
+        for (const update of payload.updates) update.checked ? ids.add(update.id) : ids.delete(update.id);
+        return { selected_ids: [...ids] };
+      }
+      return fallback(channel, name, payload);
+    });
+    vi.stubGlobal('clipboard', { writeText: vi.fn() });
+    await act(async () => root.render(<ReadingPane active focus={false} gameName="Game"
+      onToggleFocus={() => {}} onOpenBrowser={() => {}} />));
+    await act(async () => {
+      Socket.instances[0].onopen?.();
+      for (const [i, text] of ['猫が好き。', '君は？'].entries()) {
+        Socket.instances[0].emit({
+          event: 'text_v2_append',
+          data: { id: 'line-' + i, session_id: 'live', text, scene: 'Game', stream_sequence: i + 1, revision: 1, state: 'provisional' },
+        });
+      }
+    });
+    return Array.from(container.querySelectorAll<HTMLElement>('.reading-text'));
+  }
+
+  it('preserves sentence context for dictionary and textfeed searches without collecting furigana', async () => {
+    const [, first] = await renderDialogue();
+    const span = first.querySelector('span')!;
+    span.innerHTML = '<span class="jiten-word"><ruby>猫<rt>ねこ</rt></ruby></span>が好き。';
+    const token = span.querySelector('.jiten-word')!;
+    await openMenu(token.querySelector('rt')!);
+    await choose('Look up “猫”');
+    expect(invoke).toHaveBeenCalledWith('reader.openDictionary', { text: '猫', context: '猫が好き。' });
+    await openMenu(token);
+    await choose('Copy word');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('猫');
+    vi.mocked(window.clipboard.writeText).mockClear();
+    window.getSelection()!.selectAllChildren(token);
+    await openMenu(token);
+    await choose('Copy selection');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('猫');
+    invoke.mockClear();
+    window.getSelection()!.selectAllChildren(token);
+    await openMenu(token);
+    await choose('Open dictionary and mine');
+    expect(invoke).toHaveBeenCalledWith('reader.openDictionary', { text: '猫', context: '猫が好き。' });
+    await openMenu(token);
+    await choose('Find in textfeed');
+    const search = container.querySelector<HTMLInputElement>('.reading-search input')!;
+    expect(search.value).toBe('猫');
+    expect(document.activeElement).toBe(search);
+    expect(container.querySelectorAll('.reading-text')).toHaveLength(1);
+  });
+
+  it('copies a selection across sentences without timestamps or row controls', async () => {
+    const [, first, second] = await renderDialogue();
+    const range = document.createRange();
+    range.setStart(first.querySelector('span')!.firstChild!, 1);
+    range.setEnd(second.querySelector('span')!.firstChild!, 2);
+    window.getSelection()!.addRange(range);
+    await openMenu(second);
+    await choose('Copy selection');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('が好き。\n君は');
+  });
+
+  it('uses raw text for history, translation and per-game exclusions and omits expired media', async () => {
+    const [history, line] = await renderDialogue();
+    const menu = await openMenu(history);
+    expect(menu.textContent).not.toMatch(/Replay audio|screenshot|Save clip|Select for mining|Create media/);
+    await choose('Copy sentence');
+    expect(invoke).toHaveBeenCalledWith('reader.copy', '以前の行');
+    await openMenu(line);
+    await choose('Show translation');
+    expect(invoke).toHaveBeenCalledWith('reader.request', 'translate', { text: '猫が好き。', id: 'line-0' });
+    await openMenu(container.querySelector('.reading-translation')!);
+    await choose('Copy translation');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('I like cats.');
+    await openMenu(line);
+    await choose('Hide translation');
+    expect(container.querySelector('.reading-translation')).toBeNull();
+    await openMenu(line);
+    await choose('Exclude this sentence for this game');
+    expect(invoke).toHaveBeenCalledWith('textprocess.exclusions.add', { game: 'Game', text: '猫が好き。' });
+    expect(container.querySelector('.reading-notice')?.textContent).toContain('Sentence excluded for Game');
+    await act(async () => root.render(<ReadingPane active focus={false} gameName="Other game"
+      onToggleFocus={() => {}} onOpenBrowser={() => {}} />));
+    expect(container.querySelector('.reading-notice')).toBeNull();
+  });
+
+  it('targets the clicked live line and uses checked lines in transcript order for batch actions', async () => {
+    const [, first, second] = await renderDialogue();
+    await openMenu(second);
+    expect(invoke).not.toHaveBeenCalledWith('reader.request', 'select', expect.anything());
+    expect(invoke).not.toHaveBeenCalledWith('reader.request', 'audio', expect.anything());
+    await choose('Use this screenshot');
+    expect(invoke).toHaveBeenCalledWith('reader.request', 'screenshot', { text: '君は？', id: 'line-1' });
+    await openMenu(first);
+    await choose('Create media');
+    expect(invoke).toHaveBeenCalledWith('reader.request', 'createMedia', { ids: ['line-0'] });
+    for (const line of [second, first]) {
+      await openMenu(line);
+      await choose('Select for mining');
+    }
+    expect(container.querySelectorAll('.reading-line.selected')).toHaveLength(2);
+    await openMenu(first);
+    await choose('Copy selected lines (2)');
+    expect(window.clipboard.writeText).toHaveBeenCalledWith('猫が好き。\n君は？');
+    await openMenu(second);
+    await choose('Create media from 2 lines');
+    expect(invoke).toHaveBeenCalledWith('reader.request', 'createMedia', { ids: ['line-0', 'line-1'] });
+    await openMenu(first);
+    await choose('Deselect sentence');
+    expect(container.querySelectorAll('.reading-line.selected')).toHaveLength(1);
+  });
+
+  it('dismisses stale actions when a line changes and preserves the native search field menu', async () => {
+    const [, first] = await renderDialogue();
+    await openMenu(first);
+    await act(async () => Socket.instances[0].emit({
+      event: 'text_v2_update',
+      data: { id: 'line-0', session_id: 'live', text: 'Revised', scene: 'Game', stream_sequence: 3, revision: 2, state: 'frozen' },
+    }));
+    expect(document.querySelector('#reader-line-menu')).toBeNull();
+    expect(container.querySelector('[data-menu-open]')).toBeNull();
+    await openMenu(container.querySelector('.reading-toolbar')!);
+    await choose('Find in textfeed');
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    await act(async () => { container.querySelector('.reading-search input')!.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.querySelector('.gsm-context-menu')).toBeNull();
   });
 
   it('shows a choose-game empty state when no game is linked and filters lines to the linked game', async () => {

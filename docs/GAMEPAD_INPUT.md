@@ -74,10 +74,15 @@ enables interaction.
 Push to Show enables the transparent lookup targets over the game's own text.
 **Hold** ends the lookup when you release the hotkey. **Hybrid**
 keeps the overlay interactive after release while a dictionary popup is visible.
-Closing the last popup returns you to the game. **Toggle** stays active until
-you press the hotkey again. Navigation uses its
-own activation mode and bindings in Gamepad settings. Leaving navigation restores
-the inactive behavior unless the manual hotkey is still active.
+Closing the last popup returns you to the game. With **Toggle**, press the
+hotkey again or click the game outside a lookup target, dictionary popup or
+overlay control. The game receives that first click. Switching to another
+application dismisses Push to Show. Returning to the game leaves it inactive
+until you press the hotkey again.
+
+Navigation uses its own activation mode and bindings in Gamepad settings.
+Leaving navigation restores the inactive behavior unless the manual hotkey is
+still active.
 
 On entry, GSM applies **Starting Position** and, when enabled, **Auto-Confirm
 Selection** opens the selected word. These actions wait until the text is visible
