@@ -1,0 +1,836 @@
+diff --git a/GameSentenceMiner/web/texthooking_page.py b/GameSentenceMiner/web/texthooking_page.py
+--- a/GameSentenceMiner/web/texthooking_page.py
++++ b/GameSentenceMiner/web/texthooking_page.py
+@@ -1185,7 +1185,7 @@
+     return jsonify({"queued": True, "line_id": event_id}), 200
+ 
+ 
+-def _save_replay_for(lines):
++def _save_replay_for(lines, migaku_job=None):
+     """Run the queued Text Feed action on a saved clip once lines left the buffer, else save an OBS replay."""
+     from GameSentenceMiner import clip_cards
+     from GameSentenceMiner.web.service import handle_texthooker_button
+@@ -1193,6 +1193,10 @@
+     if clip_replay := clip_cards.replay_for_lines(lines):
+         handle_texthooker_button(clip_replay)
+     else:
++        if migaku_job:
++            from GameSentenceMiner.web import migaku_media
++
++            migaku_media.mark_replay_request(migaku_job)
+         obs.save_replay_buffer()
+ 
+ 
+@@ -1213,6 +1217,70 @@
+             "open_settings": True,
+         }
+     ), 400
++
++
++def _is_local_migaku_request():
++    # This endpoint can generate local files and paste into a desktop application.
++    # GSM's single-port gateway rewrites Host to its private Waitress port.
++    public_port = _single_port_gateway_port or _get_single_port()
++    allowed_origins = {f"http://{host}:{public_port}" for host in ("localhost", "127.0.0.1", "[::1]")}
++    return (request.remote_addr in ("127.0.0.1", "::1") and
++            request.headers.get("Origin") in allowed_origins and
++            request.headers.get("Sec-Fetch-Site") == "same-origin" and request.is_json)
++
++
++@app.route("/migaku-media", methods=["POST"])
++def prepare_migaku_media():
++    from GameSentenceMiner.web import migaku_media
++
++    if not _is_local_migaku_request():
++        return jsonify({"error": "Open GSM Reader locally to prepare media."}), 403
++    data = request.get_json(silent=True) or {}
++    line_id = data.get("id") if isinstance(data, dict) else None
++    if not isinstance(line_id, str) or not line_id:
++        return jsonify({"error": "Select a dialogue first."}), 400
++    line = get_event_line_by_id(line_id)
++    if not line:
++        return jsonify({"error": "This dialogue is no longer available."}), 404
++    if not get_config().paths.output_folder:
++        return jsonify({"error": "Set GSM's output folder first."}), 400
++    try:
++        job_id = migaku_media.begin(line)
++    except RuntimeError as error:
++        return jsonify({"error": str(error)}), 409
++
++    def request_replay():
++        try:
++            _save_replay_for([line], migaku_job=job_id)
++        except Exception as error:
++            logger.exception("Migaku replay request failed")
++            migaku_media.fail(job_id, f"Could not save an OBS replay: {error}")
++
++    threading.Thread(target=request_replay, daemon=True).start()
++    return jsonify({"job": job_id}), 202
++
++
++@app.route("/migaku-media/<job_id>", methods=["GET"])
++def migaku_media_status(job_id):
++    from GameSentenceMiner.web import migaku_media
++
++    if request.remote_addr not in ("127.0.0.1", "::1"):
++        return jsonify({"error": "Local access only."}), 403
++    result = migaku_media.status(job_id)
++    if result is None:
++        return jsonify({"error": "Media request no longer exists."}), 404
++    return jsonify(result)
++
++
++@app.route("/migaku-media/<job_id>/cancel", methods=["POST"])
++def cancel_migaku_media(job_id):
++    from GameSentenceMiner.web import migaku_media
++
++    if not _is_local_migaku_request():
++        return jsonify({"error": "Open GSM Reader locally to cancel media."}), 403
++    if migaku_media.active(job_id):
++        migaku_media.fail(job_id, "Media request cancelled.")
++    return jsonify({"cancelled": True})
+ 
+ 
+ @app.route("/create-media", methods=["POST"])
+diff --git a/GameSentenceMiner/web/service.py b/GameSentenceMiner/web/service.py
+--- a/GameSentenceMiner/web/service.py
++++ b/GameSentenceMiner/web/service.py
+@@ -276,6 +276,15 @@
+     gsm_state.lines_for_media_creation = None
+     gsm_state.media_creation_request = {}
+     gsm_state.previous_lines_for_media_creation = lines
++
++    if job_id := request.get("migaku_job"):
++        from GameSentenceMiner.web import migaku_media
++
++        if lines:
++            migaku_media.process(job_id, lines[0], video_path, get_audio_from_video)
++        else:
++            migaku_media.fail(job_id, "The selected dialogue is unavailable.")
++        return
+ 
+     if not lines or not config.paths.output_folder:
+         return
+diff --git a/GameSentenceMiner/web/migaku_media.py b/GameSentenceMiner/web/migaku_media.py
+new file mode 100644
+--- /dev/null
++++ b/GameSentenceMiner/web/migaku_media.py
+@@ -0,0 +1,258 @@
++"""Opt-in GSM Reader media delivery to an open Migaku Card Creator draft."""
++
++import os
++import shutil
++import struct
++import subprocess
++import threading
++import time
++import uuid
++from datetime import datetime
++from pathlib import Path
++
++from GameSentenceMiner.util.config.configuration import get_config, gsm_state, logger
++from GameSentenceMiner.util.media import ffmpeg
++
++
++JOB_TIMEOUT = 120
++_lock = threading.RLock()
++_job = None
++
++
++def begin(line):
++    """Reserve one media job. The normal GSM replay machinery supplies the video."""
++    global _job
++    with _lock:
++        if _job and _job['state'] in ('queued', 'processing', 'waiting'):
++            if time.monotonic() < _job['deadline']:
++                raise RuntimeError('A Migaku media request is already in progress.')
++            if gsm_state.media_creation_request.get('migaku_job') == _job['id']:
++                gsm_state.lines_for_media_creation = None
++                gsm_state.media_creation_request = {}
++        if (gsm_state.lines_for_media_creation or gsm_state.line_for_audio or
++                gsm_state.line_for_screenshot or gsm_state.line_for_video_trim or
++                gsm_state.pending_clip_saves):
++            raise RuntimeError('GSM is busy with another media request. Try again shortly.')
++        job_id = uuid.uuid4().hex
++        _job = dict(id=job_id, state='queued', message='Waiting for GSM replay…',
++                    deadline=time.monotonic() + JOB_TIMEOUT)
++        gsm_state.lines_for_media_creation = [line]
++        gsm_state.media_creation_request = {'migaku_job': job_id}
++        return job_id
++
++
++def mark_replay_request(job_id):
++    # OBS can finish writing seconds after the final frame in the buffer.
++    # Offline clips skip this step and retain their original recording times.
++    with _lock:
++        if not active(job_id):
++            raise RuntimeError('Media request expired before replay capture.')
++        _job['recording_end'] = datetime.now()
++
++
++def status(job_id):
++    with _lock:
++        if not _job or _job['id'] != job_id:
++            return None
++        if _job['state'] in ('queued', 'processing', 'waiting') and time.monotonic() >= _job['deadline']:
++            _job.update(state='error', message='Media request timed out. Select a recent dialogue and try again.')
++            if gsm_state.media_creation_request.get('migaku_job') == job_id:
++                gsm_state.lines_for_media_creation = None
++                gsm_state.media_creation_request = {}
++        return {key: _job[key] for key in ('id', 'state', 'message')}
++
++
++def set_status(job_id, state, message):
++    with _lock:
++        if _job and _job['id'] == job_id and _job['state'] != 'error':
++            _job.update(state=state, message=message)
++
++
++def active(job_id):
++    result = status(job_id)
++    return bool(result and result['state'] in ('queued', 'processing', 'waiting'))
++
++
++def fail(job_id, message):
++    with _lock:
++        if gsm_state.media_creation_request.get('migaku_job') == job_id:
++            gsm_state.lines_for_media_creation = None
++            gsm_state.media_creation_request = {}
++        set_status(job_id, 'error', message)
++
++
++def drop_data(paths):
++    # Windows DROPFILES struct followed by a double-NUL-terminated UTF-16 path list.
++    return struct.pack('<IiiII', 20, 0, 0, 0, 1) + ('\0'.join(map(str, paths)) + '\0\0').encode('utf-16-le')
++
++
++def creator_is_foreground():
++    import psutil
++    import win32gui
++    import win32process
++
++    hwnd = win32gui.GetForegroundWindow()
++    if not hwnd or win32gui.GetWindowText(hwnd) != 'Migaku | Card Creator':
++        return False
++    try:
++        _, pid = win32process.GetWindowThreadProcessId(hwnd)
++        return psutil.Process(pid).name().lower() == 'brave.exe'
++    except (OSError, psutil.Error):
++        return False
++
++
++def open_clipboard(clipboard, hwnd):
++    for attempt in range(10):
++        try:
++            clipboard.OpenClipboard(hwnd)
++            return
++        except Exception:
++            if attempt == 9:
++                raise
++            time.sleep(0.04)
++
++
++def paste_files(job_id, paths, note):
++    """Wait for the user's real Creator window, paste once and leave the media on the clipboard."""
++    import win32api
++    import win32clipboard as clipboard
++    import win32con
++    import win32gui
++
++    hwnd = None
++    try:
++        set_status(job_id, 'waiting', f'{note} Open Migaku Card Creator to attach.')
++        while active(job_id):
++            if creator_is_foreground() and not any(win32api.GetAsyncKeyState(key) & 0x8000 for key in
++                                                    (win32con.VK_CONTROL, win32con.VK_SHIFT, win32con.VK_MENU,
++                                                     win32con.VK_LBUTTON, win32con.VK_RBUTTON)):
++                # Wait briefly for the current Migaku draft to finish opening.
++                time.sleep(1.0)
++                if creator_is_foreground():
++                    break
++            time.sleep(0.15)
++        else:
++            return
++        hwnd = win32gui.CreateWindow('STATIC', '', win32con.WS_POPUP,
++                                     0, 0, 0, 0, 0, 0, 0, None)
++        if not active(job_id) or not creator_is_foreground():
++            fail(job_id, 'Migaku lost focus before the paste. Prepare media again.')
++            return
++        open_clipboard(clipboard, hwnd)
++        try:
++            if not active(job_id) or not creator_is_foreground():
++                raise RuntimeError('Migaku lost focus before the paste. Try again.')
++            payload = drop_data(paths)
++            clipboard.EmptyClipboard()
++            clipboard.SetClipboardData(win32con.CF_HDROP, payload)
++            clipboard_sequence = clipboard.GetClipboardSequenceNumber()
++        finally:
++            clipboard.CloseClipboard()
++        if clipboard.GetClipboardSequenceNumber() != clipboard_sequence:
++            raise RuntimeError('Clipboard changed before the paste. Try again.')
++        if not active(job_id) or not creator_is_foreground():
++            raise RuntimeError('Migaku lost focus before the paste. Try again.')
++        win32api.keybd_event(win32con.VK_CONTROL, 0, 0, 0)
++        try:
++            win32api.keybd_event(ord('V'), 0, 0, 0)
++            win32api.keybd_event(ord('V'), 0, win32con.KEYEVENTF_KEYUP, 0)
++        finally:
++            win32api.keybd_event(win32con.VK_CONTROL, 0, win32con.KEYEVENTF_KEYUP, 0)
++        time.sleep(1.0)
++        set_status(job_id, 'done', f'{note} Sent to Migaku; check the draft.')
++    except Exception as error:
++        logger.exception('Migaku media paste failed')
++        fail(job_id, str(error))
++    finally:
++        if hwnd:
++            win32gui.DestroyWindow(hwnd)
++
++
++def screenshot_position(line_position, duration, line, cutoff, settings):
++    """Choose a frame on the same timeline as the sentence audio."""
++    end = duration
++    if cutoff and cutoff > line.time:
++        end = min(end, line_position + (cutoff - line.time).total_seconds())
++    offset = settings.seconds_after_line
++    if settings.screenshot_timing_setting == 'middle':
++        target = (line_position + end) / 2 + offset
++    elif settings.screenshot_timing_setting == 'end':
++        target = end - offset
++    else:
++        target = line_position + offset
++    # A long screenshot delay must not spill into the next line.
++    return max(0.001, min(max(line_position, target), max(line_position, end - 0.1)))
++
++
++def process(job_id, line, video_path, get_audio):
++    if not active(job_id):
++        return
++    set_status(job_id, 'processing', 'Capturing screenshot and detecting voice…')
++    try:
++        with _lock:
++            if not active(job_id):
++                return
++            recording_end = _job.get('recording_end')
++        _, line_position, _, duration = ffmpeg.get_video_timings(video_path, line, recording_end)
++        if not 0 < line_position < duration:
++            raise RuntimeError('This dialogue is outside the saved replay. Choose a newer line.')
++        # GameLine.get_next_time filters by Anki's mining timestamp, which
++        # is unset for Reader requests. Use the actual successor.
++        cutoff = getattr(getattr(line, 'next', None), 'time', None)
++        if cutoff and (cutoff <= line.time or (recording_end and cutoff >= recording_end)):
++            cutoff = None
++        config = get_config()
++        folder = Path(config.paths.output_folder) / 'Migaku' / job_id
++        folder.mkdir(parents=True, exist_ok=False)
++        (folder / 'sentence.txt').write_text(line.text, encoding='utf-8')
++        files = []
++        if config.screenshot.enabled:
++            try:
++                timestamp = screenshot_position(line_position, duration, line, cutoff, config.screenshot)
++                logger.info(f'Migaku screenshot: dialogue at {line_position:.3f}s, capture at {timestamp:.3f}s')
++                image = ffmpeg.get_screenshot(video_path, timestamp, False)
++                if image and os.path.isfile(image):
++                    files.append(Path(shutil.copy(image, folder)))
++            except Exception:
++                logger.exception('Migaku screenshot capture failed')
++        voice = False
++        if config.audio.enabled:
++            try:
++                result = get_audio(line, cutoff, video_path, anki_card_creation_time=recording_end, temporary=False,
++                                   use_vad_postprocessing=True, timing_only=True, full_text=line.text)
++                # timing_only returns the raw VAD result, before GSM's fallback audio logic.
++                source = getattr(result, 'output_audio', None)
++                if getattr(result, 'voice_detected', False) and source and os.path.isfile(source):
++                    lead = 0.0
++                    if not config.vad.trim_beginning and not config.vad.cut_and_splice_segments and result.segments:
++                        # Segment offsets are relative to the extracted audio even
++                        # when GSM has removed a game pause from the replay.
++                        lead = max(0.0, result.segments[0].start - 0.15)
++                    duration = ffmpeg.get_audio_length(source) - lead
++                    logger.info(f'Migaku audio: replay position {line_position:.3f}s, '
++                                f'cutoff {cutoff}, removed lead {lead:.3f}s, speech clip {duration:.3f}s')
++                    if duration > 3.05 and not lead:
++                        files.append(Path(shutil.copy(source, folder)))
++                        voice = True
++                    elif duration > 0:
++                        # Migaku's general paste handler classifies <=3-second clips as word audio.
++                        # A short silent tail lets it route this voiced clip to Sentence Audio.
++                        padded = folder / 'sentence-audio.wav'
++                        from GameSentenceMiner.util.config.configuration import ffmpeg_base_command_list
++                        filters = f'atrim=start={lead:.4f},asetpts=PTS-STARTPTS,apad=whole_dur=3.15'
++                        subprocess.run([*ffmpeg_base_command_list, '-i', str(source), '-af',
++                                        filters, '-c:a', 'pcm_s16le', str(padded)],
++                                       check=True, capture_output=True, timeout=30)
++                        files.append(padded)
++                        voice = True
++            except Exception:
++                logger.exception('Migaku voice detection or audio capture failed')
++        if not files:
++            raise RuntimeError('No screenshot or confirmed voice was captured for this line.')
++        if not active(job_id):
++            return
++        note = 'Media ready with game audio.' if voice else 'Screenshot ready; no confirmed voice audio.'
++        threading.Thread(target=paste_files, args=(job_id, files, note), daemon=True).start()
++    except Exception as error:
++        logger.exception('Migaku media generation failed')
++        fail(job_id, str(error))
+diff --git a/GameSentenceMiner/web/static/reader.html b/GameSentenceMiner/web/static/reader.html
+new file mode 100644
+--- /dev/null
++++ b/GameSentenceMiner/web/static/reader.html
+@@ -0,0 +1,455 @@
++<!doctype html>
++<html lang="ja">
++<meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>GSM Reader</title>
++<style id="reader-style">
++  :root { color-scheme: dark; --size: 28px; --edge: clamp(16px, 2.3vw, 48px); }
++  * { box-sizing: border-box }
++  body { margin: 0; background: #100e20; color: #f5f3ff; font: 15px "Segoe UI",sans-serif }
++  .top-row, .tools, button, .brand { display:flex; align-items:center; gap:10px }
++  header { position:sticky; top:0; z-index:2; background:#19162e; border-bottom:1px solid #342e4d }
++  .top-row { height:66px; padding:0 var(--edge); justify-content:space-between }
++  .brand { font-weight:600; font-size:17px }
++  .brand svg { color:#b79bff }
++  #status { width:104px; font:400 13px/20px "Segoe UI",sans-serif; white-space:nowrap; color:#bcb5d1; margin-left:6px }
++  #status::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%;
++    background:#eac383; margin:0 7px 1px 0 }
++  #status.live::before { background:#73dfba }
++  button { justify-content:center; cursor:pointer; font:inherit; font-weight:500; color:inherit;
++    background:#2b2646; border:1px solid transparent; border-radius:9px; min-width:36px; height:36px; padding:0 10px }
++  button:hover, button:focus-visible { background:#453864; border-color:#9984d5 }
++  #latest { background:#6446aa }
++  .tools { gap:5px }
++  #size { min-width:46px; text-align:center; font-variant-numeric:tabular-nums; color:#cfc8e7 }
++  .strip { display:flex; flex:1 0 100%; align-items:center; justify-content:space-between;
++    background:#211c3a; box-shadow:0 0 0 100vw #211c3a; clip-path:inset(0 -100vw);
++    padding:7px var(--edge); flex-wrap:wrap; gap:8px; font-size:14px }
++  #stats { display:flex; gap:18px; width:max-content; max-width:100%; line-height:24px;
++    color:#c5bddb; font-variant-numeric:tabular-nums; font-size:clamp(11px,3vw,14px) }
++  #stats > span { position:relative; white-space:nowrap; min-width:max-content }
++  #stats > span:nth-child(1) { width:114px }
++  #stats > span:nth-child(2) { width:152px }
++  #stats > span:nth-child(3) { width:124px }
++  #stats b { color:#fff; font-size:1.07em; margin-right:4px }
++  #stats:not(:hover):not(:focus-visible) span { visibility:hidden }
++  #stats:not(:hover):not(:focus-visible) span::after { content:""; visibility:visible; position:absolute;
++    inset:6px 16% 6px 2px; background:#cac1ea66; border-radius:6px; filter:blur(5px); pointer-events:none }
++  #clear { background:transparent; color:#d2c8e9; border-color:#504663 }
++  #clear:hover { background:#453864 }
++  #prepare-media { background:#463578; border-color:#65519a; min-width:174px }
++  #prepare-media:disabled { opacity:.55; cursor:default }
++  #media-status { position:fixed; bottom:16px; left:var(--edge); color:#ded6f8; font:13px/20px "Segoe UI",sans-serif;
++    max-width:min(36em,65vw); padding:7px 12px; border-radius:9px; background:#29223f; pointer-events:none; z-index:3 }
++  #media-status:empty { display:none }
++  #cancel-media { position:fixed; bottom:62px; left:var(--edge); z-index:3 }
++  #media-status[data-error] { color:#f0a3b2 }
++  #empty { margin:22vh auto 0; text-align:center; color:#bfb8d8; padding:0 16px }
++  #empty strong { color:#f3eeff; font-size:21px; font-weight:500 }
++  #sample { margin:22px auto }
++  main { padding:0 var(--edge) 32px; font:400 var(--size)/1.8 "Noto Sans JP","Yu Gothic Medium","Hiragino Sans",Meiryo,sans-serif }
++  .dialogue { display:flex; align-items:center; gap:6px; border-bottom:1px solid #2a263d }
++  .dialogue > p, main > p { flex:1; min-width:0; margin:0; padding:0.52em 0; white-space:pre-wrap;
++    overflow-wrap:anywhere; line-break:strict; scroll-margin-top:100px }
++  .dialogue:last-child { border-color:transparent }
++  .dialogue[data-media-selected] { background:#211b39; box-shadow:0 0 0 100vw #211b39; clip-path:inset(0 -100vw) }
++  .choose-line { background:transparent; padding:0; border-radius:50%; flex:none }
++  .choose-line::before { content:""; width:14px; height:14px; border-radius:50%; border:2px solid #81769e }
++  .choose-line:hover::before { border-color:#d6c6ff }
++  .choose-line:disabled { opacity:.25; cursor:default; background:transparent; border-color:transparent }
++  .choose-line[aria-pressed=true]::before { background:#c9afff; border-color:#c9afff; box-shadow:inset 0 0 0 3px #211b39 }
++  #auto-label { display:flex; align-items:center; gap:5px; cursor:pointer; color:#d5c9ef; font-size:14px }
++  #auto-send { accent-color:#a48ae6; width:16px; height:16px }
++  .strip .tools { flex-wrap:wrap }
++  #latest { position:fixed; bottom:20px; right:var(--edge); box-shadow:0 3px 16px #0005 }
++  [hidden] { display:none !important }
++  ::selection { background:#64469b; color:white }
++  @media(max-width:575px) {
++    .brand { font-size:14px; gap:4px }
++    .brand svg { display:none }
++    #status { width:auto; margin:0 }
++    .top-row { gap:3px; padding:0 6px }
++    #auto-label { font-size:12px; max-width:65px }
++    #stats { gap:10px; flex-wrap:wrap }
++    #stats > span:nth-child(n) { width:auto }
++    .tools { gap:3px }
++    #size { min-width:34px; font-size:12px }
++    .top-row button { min-width:28px; padding:0 3px }
++  }
++</style>
++<header lang="en" translate="no">
++  <div class="top-row">
++  <div class="brand">
++    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
++      <path d="M3 11v4m5-9v14m5-17v20m5-15v10m5-7v4"/>
++    </svg>
++    GSM Reader <span id="status" role="status">Connecting</span>
++  </div>
++  <div class="tools">
++    <label id="auto-label" lang="en" title="Prepare the highlighted line when you use Migaku’s orange Send button">
++      <input type="checkbox" id="auto-send" checked>Auto on Send
++    </label>
++    <button id="smaller" aria-label="Smaller text">A−</button>
++    <span id="size"></span>
++    <button id="larger" aria-label="Larger text">A+</button>
++  </div>
++  </div>
++  <div class="strip">
++    <div id="stats" tabindex="0" aria-label="Session statistics">
++      <span><b id="active">00:00:00</b> active</span>
++      <span><b id="count">0</b> characters</span>
++      <span><b id="speed">0</b> char/h</span>
++    </div>
++    <div class="tools">
++      <button id="prepare-media" disabled title="Choose the circle beside any dialogue to prepare that line">Prepare latest media</button>
++      <button id="clear">Clear lines and stats</button>
++    </div>
++  </div>
++</header>
++<span id="media-status" role="status" aria-live="polite" lang="en" translate="no"></span>
++<button id="cancel-media" lang="en" hidden>Cancel media</button>
++<section id="empty" lang="en" translate="no">
++  <strong id="message">Connecting to GSM…</strong>
++  <p>Game dialogue will appear here automatically.</p>
++  <button id="sample">Try a Japanese sample</button>
++</section>
++<main lang="ja"></main>
++<button id="latest" lang="en" hidden>↓ Latest</button>
++<script>
++  const feed = document.querySelector('main');
++  // Keep the extension's Japanese text parser away from the live counters.
++  const header = document.querySelector('header');
++  const controls = header.attachShadow({mode:'open'});
++  controls.append(document.getElementById('reader-style').cloneNode(true), ...header.childNodes);
++  const byId = id => controls.getElementById(id) ?? document.getElementById(id);
++  const limit = 300;
++  const records = new Map();
++  const rendered = new Map();
++  let demo = false;
++  let retry = 1000;
++  let size = Number(localStorage.getItem('reader-size')) || 28;
++  let selectedMediaId = null;
++  let mediaRequest = null;
++  let pendingMediaJob = null;
++  let cancelRequested = false;
++  const mediaButton = byId('prepare-media');
++  const mediaStatus = byId('media-status');
++  const autoSend = byId('auto-send');
++  autoSend.checked = localStorage.getItem('reader-auto-send') !== 'off';
++  autoSend.onchange = () => localStorage.setItem('reader-auto-send', autoSend.checked ? 'on' : 'off');
++
++  function refreshMediaSelection() {
++    if (selectedMediaId !== null && !records.has(selectedMediaId)) {
++      selectedMediaId = null;
++      if (!mediaRequest) showMediaStatus('Selected line expired. Choose another sentence.', true);
++    }
++    for (const id of records.keys()) {
++      const row = rendered.get(id);
++      if (!row) continue;
++      const selected = id === selectedMediaId;
++      row.element.toggleAttribute('data-media-selected', selected);
++      if (row.button.ariaPressed !== String(selected)) row.button.ariaPressed = String(selected);
++    }
++    mediaButton.disabled = mediaRequest !== null || !records.size;
++    mediaButton.textContent = selectedMediaId ? 'Prepare selected media' : 'Prepare latest media';
++  }
++
++  function chooseLine(id) {
++    selectedMediaId = selectedMediaId === id ? null : id;
++    refreshMediaSelection();
++    if (!mediaRequest) showMediaStatus(selectedMediaId ? 'Selected · ' + records.get(id).slice(0, 18) : '');
++  }
++
++  // Capture before Migaku dismisses its popup. The open shadow root exposes
++  // the real button in composedPath even when event.target is the host.
++  window.addEventListener('click', event => {
++    if (!autoSend.checked || !event.isTrusted || event.button !== 0) return;
++    const path = event.composedPath();
++    if (!path.some(node => node.id === 'MigakuShadowDom')) return;
++    if (!path.some(node => /^ID:UiDictEntry\.send\.\d+$/.test(node.getAttribute?.('aria-label')))) return;
++    const matches = [...rendered].filter(([, row]) => row.element.querySelector('.-mgk-hover'));
++    const id = matches.length === 1 ? matches[0][0] : null;
++    if (mediaRequest) {
++      if (id && mediaRequest !== id) {
++        cancelMedia();
++        showMediaStatus('Cancelling previous line. Prepare the new line manually.', true);
++      }
++      return;
++    }
++    if (!id) {
++      showMediaStatus('Could not identify the lookup. Select its circle and prepare media manually.', true);
++      return;
++    }
++    prepareMedia(id);
++  }, true);
++
++  let dismissStatus;
++  function showMediaStatus(message, error = false) {
++    clearTimeout(dismissStatus);
++    mediaStatus.textContent = message;
++    mediaStatus.toggleAttribute('data-error', error);
++    dismissStatus = setTimeout(() => { mediaStatus.textContent = ''; }, error ? 8000 : 3500);
++  }
++
++  async function prepareMedia(id) {
++    if (!id || mediaRequest) return;
++    if (!records.has(id)) {
++      showMediaStatus('This line is outside the replay buffer.', true);
++      return;
++    }
++    selectedMediaId = id;
++    mediaRequest = id;
++    cancelRequested = false;
++    refreshMediaSelection();
++    showMediaStatus('Preparing selected dialogue…');
++    try {
++      const response = await fetch('/migaku-media', {
++        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})
++      });
++      const result = await response.json();
++      if (!response.ok) throw new Error(result.error || 'Could not prepare media.');
++      pendingMediaJob = result.job;
++      byId('cancel-media').hidden = false;
++      if (cancelRequested) await cancelMedia();
++      showMediaStatus('Media requested. Send the word to Migaku as usual.');
++      const deadline = Date.now() + 130000;
++      while (Date.now() < deadline) {
++        await new Promise(resolve => setTimeout(resolve, 750));
++        const check = await fetch('/migaku-media/' + encodeURIComponent(result.job), {cache:'no-store'});
++        const job = await check.json();
++        if (!check.ok) throw new Error(job.error || 'Media request unavailable.');
++        showMediaStatus(job.message, job.state === 'error');
++        if (job.state === 'done' || job.state === 'error') return;
++      }
++      throw new Error('Media request timed out.');
++    } catch (error) {
++      showMediaStatus(error.message, true);
++    } finally {
++      mediaRequest = null;
++      pendingMediaJob = null;
++      byId('cancel-media').hidden = true;
++      refreshMediaSelection();
++    }
++  }
++  mediaButton.addEventListener('click', () => prepareMedia(selectedMediaId ?? [...records.keys()].at(-1)));
++  async function cancelMedia() {
++    cancelRequested = true;
++    if (!pendingMediaJob) return;
++    try {
++      const response = await fetch('/migaku-media/' + encodeURIComponent(pendingMediaJob) + '/cancel', {
++        method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'
++      });
++      if (!response.ok) throw new Error('Could not cancel the pending media request.');
++    } catch (error) { showMediaStatus(error.message, true); }
++  }
++  byId('cancel-media').onclick = cancelMedia;
++
++  function resize(value) {
++    size = Math.max(16, Math.min(56, value));
++    document.documentElement.style.setProperty('--size', size + 'px');
++    byId('size').textContent = size + ' px';
++    localStorage.setItem('reader-size', size);
++  }
++  resize(size);
++  byId('smaller').onclick = () => resize(size - 2);
++  byId('larger').onclick = () => resize(size + 2);
++
++  function atBottom() {
++    return document.documentElement.scrollHeight - innerHeight - scrollY < 48;
++  }
++  function follow() {
++    scrollTo(0, document.documentElement.scrollHeight);
++    byId('latest').hidden = true;
++  }
++  byId('latest').onclick = follow;
++  addEventListener('scroll', () => { byId('latest').hidden = atBottom(); }, {passive:true});
++
++  function expireLine(id) {
++    records.delete(id);
++    const row = rendered.get(id);
++    if (!row) return;
++    row.button.disabled = true;
++    row.button.title = 'Outside the replay buffer';
++    row.button.ariaPressed = 'false';
++    row.element.removeAttribute('data-media-selected');
++  }
++
++  function render() {
++    let appended = false;
++    if (demo && records.size) {
++      feed.replaceChildren();
++      demo = false;
++    }
++    // Keep the transcript and its Migaku annotations after replay expiry.
++    for (const [id, text] of records) {
++      const previous = rendered.get(id);
++      if (previous?.button.disabled) {
++        previous.button.disabled = false;
++        previous.button.title = 'Select this sentence for media';
++      }
++      if (previous?.text === text) continue;
++      const element = document.createElement('div');
++      element.className = 'dialogue';
++      const button = document.createElement('button');
++      button.className = 'choose-line';
++      button.lang = 'en';
++      button.translate = false;
++      button.title = 'Select this sentence for media';
++      button.setAttribute('aria-label', 'Select sentence · ' + text.slice(0, 40));
++      button.onclick = () => chooseLine(id);
++      const paragraph = document.createElement('p');
++      paragraph.textContent = text;
++      element.append(button, paragraph);
++      if (previous) previous.element.replaceWith(element);
++      else {
++        feed.append(element);
++        appended = true;
++      }
++      rendered.set(id, {element, button, text});
++    }
++    byId('empty').hidden = demo || rendered.size > 0;
++    refreshMediaSelection();
++    if (appended) follow();
++    else byId('latest').hidden = atBottom();
++  }
++  byId('sample').onclick = () => {
++    demo = true;
++    byId('empty').hidden = true;
++    const example = document.createElement('p');
++    example.textContent = '今日は日本語を勉強する。知らない言葉を辞書で調べた。';
++    feed.append(example);
++  };
++  const idleLimit = 60000;
++  const storageKey = 'reader-session-v1';
++  const session = JSON.parse(sessionStorage.getItem(storageKey) || 'null') ??
++    {id:null, elapsed:0, last:0, characters:0, recent:[], cleared:[]};
++  const recent = new Map(session.recent);
++  const cleared = new Set(session.cleared);
++  let connected = false;
++
++  function save() {
++    session.recent = [...recent];
++    session.cleared = [...cleared];
++    sessionStorage.setItem(storageKey, JSON.stringify(session));
++  }
++  function elapsed(now) {
++    return session.elapsed + (session.last ? Math.max(0, Math.min(now - session.last, idleLimit)) : 0);
++  }
++  function setText(id, value) {
++    const element = byId(id);
++    if (element.textContent !== value) element.textContent = value;
++  }
++  function updateStats() {
++    const now = Date.now();
++    const seconds = Math.floor(elapsed(now) / 1000);
++    const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
++    setText('active', parts.map(n => String(n).padStart(2,'0')).join(':'));
++    setText('count', session.characters.toLocaleString('en-US'));
++    const rate = seconds ? Math.round(session.characters * 3600 / seconds) : 0;
++    setText('speed', rate.toLocaleString('en-US'));
++    if (connected) {
++      const idle = !session.last || now - session.last >= idleLimit;
++      setText('status', idle ? 'Idle' : 'Live');
++      byId('status').classList.toggle('live', !idle);
++    }
++  }
++  function activity() {
++    const now = Date.now();
++    session.elapsed = elapsed(now);
++    session.last = now;
++  }
++  // Browsing old lines and using the dictionary should not dilute reading speed.
++  document.addEventListener('visibilitychange', updateStats);
++  addEventListener('focus', updateStats);
++  addEventListener('pagehide', save);
++  setInterval(updateStats, 1000);
++  updateStats();
++
++  function reset(clearTranscript = false) {
++    if (mediaRequest) cancelMedia();
++    else showMediaStatus('');
++    for (const id of records.keys()) expireLine(id);
++    selectedMediaId = null;
++    if (clearTranscript || demo) {
++      rendered.clear();
++      feed.replaceChildren();
++    }
++    demo = false;
++    recent.clear();
++    session.elapsed = session.last = session.characters = 0;
++  }
++  byId('clear').onclick = () => {
++    // Keep a bounded replay barrier for the server's next session snapshot.
++    for (const id of recent.keys()) cleared.add(id);
++    while (cleared.size > limit) cleared.delete(cleared.values().next().value);
++    reset(true);
++    save();
++    updateStats();
++    render();
++  };
++
++  function receive(line, live = false) {
++    if (!line?.id || typeof line.text !== 'string') return;
++    if (cleared.has(line.id)) return;
++    const text = line.text.trim();
++    if (!text || line.state === 'expired') {
++      expireLine(line.id);
++      return;
++    }
++    const previous = recent.get(line.id);
++    const length = Array.from(text.replace(/\s/gu, '')).length;
++    // History visible on first open is context, not newly read text.
++    if (previous === undefined && !live) recent.set(line.id, null);
++    else if (previous !== null) {
++      session.characters += length - (previous || 0);
++      recent.set(line.id, length);
++      if (live && records.get(line.id) !== text) activity();
++    }
++    records.set(line.id, text);
++    if (recent.size > limit) recent.delete(recent.keys().next().value);
++    if (records.size > limit) expireLine(records.keys().next().value);
++  }
++  function connect() {
++    const socket = new WebSocket('ws://' + location.host + '/ws/texthooker');
++    socket.onopen = () => socket.send(JSON.stringify({event:'text_v2_snapshot_request', max_lines:limit}));
++    socket.onmessage = event => {
++      let frame;
++      try { frame = JSON.parse(event.data); } catch { return; }
++      if (frame?.event === 'text_v2_snapshot' && Array.isArray(frame.lines)) {
++        retry = 1000;
++        connected = true;
++        if (session.id && session.id !== frame.session_id) {
++          reset();
++          cleared.clear();
++        }
++        session.id = frame.session_id;
++        byId('message').textContent = 'Waiting for the first line';
++        const available = new Set(frame.lines.map(line => line.id));
++        for (const id of records.keys()) {
++          if (!available.has(id)) expireLine(id);
++        }
++        frame.lines.forEach(line => receive(line));
++      } else if (frame?.event === 'text_v2_reset') {
++        reset();
++        cleared.clear();
++        session.id = frame.session_id || frame.data?.session_id;
++      }
++      else if (frame?.event === 'text_v2_expire') expireLine(frame.data?.id);
++      else if (['text_v2_append','text_v2_update','text_v2_freeze'].includes(frame?.event)) receive(frame.data, true);
++      else return;
++      save();
++      updateStats();
++      render();
++    };
++    socket.onclose = () => {
++      connected = false;
++      byId('status').className = '';
++      byId('status').textContent = 'Reconnecting';
++      byId('message').textContent = 'Waiting for GSM';
++      setTimeout(connect, retry);
++      retry = Math.min(10000, retry * 2);
++    };
++  }
++  connect();
++</script>
++</html>
