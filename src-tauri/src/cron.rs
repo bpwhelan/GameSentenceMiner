@@ -227,6 +227,7 @@ impl Owner {
             ("jiten_upgrader", 1000),
             ("tadoku_sync", 1000),
             ("kechimochi_sync", 1000),
+            ("michi_sync", 1000),
             ("daily_goals_completion", 100),
             (gsm_db::JITEN_GENRE_BACKFILL, 1000),
         ]
@@ -511,6 +512,27 @@ impl Database {
             h.finish_scheduled_job(path,generation,&job,next)?;Ok(true)
         }).await
     }
+    async fn send_to_michi(&self, generation: u64, address: String) -> Result<(), String> {
+        let key = address.clone();
+        let (batches, start) = self.work(move |h, p| h.michi_rows(p, generation, &key)).await?;
+        for rows in batches {
+            let request = self.http.post(format!("{address}/api/v1/ingest/gsm"));
+            let reply = request.header("Content-Type", "application/json").body(rows).send().await;
+            reply.and_then(|r| r.error_for_status()).map_err(|e| e.without_url().to_string())?;
+        }
+        self.work(move |h, p| h.finish_michi(p, generation, &address, start)).await
+    }
+    async fn sync_michi(&self, generation: u64, job: Job) -> Result<bool, String> {
+        let config = self.job_config().await?;
+        let address = config["stats"]["michi_url"].as_str().unwrap_or("").trim().trim_end_matches('/');
+        if !address.is_empty() {
+            if let Err(error) = self.send_to_michi(generation, address.into()).await {
+                eprintln!("Michi sync failed: {error}");
+            }
+        }
+        self.work(move |h, p| h.finish_scheduled_job(p, generation, &job, None)).await?;
+        Ok(true)
+    }
     async fn sync_metadata(&self, generation: u64, job: Job) -> Result<bool, String> {
         let check = job.clone();
         if !self.work(move |h,p| h.scheduled_job_current(p, generation, &check)).await? {
@@ -699,6 +721,13 @@ impl Run {
                     db.sync_tadoku(generation, job.clone()).await
                 } else if job.name == "kechimochi_sync" {
                     db.sync_kechimochi(generation, job.clone()).await
+                } else if job.name == "michi_sync" {
+                    tokio::select! {
+                        biased;
+                        _ = changed.wait_for(|s| s.epoch != Some(epoch) || s.generation != generation) =>
+                            return Err("Cron session was interrupted".into()),
+                        result = db.sync_michi(generation, job.clone()) => result,
+                    }
                 } else if job.name == "daily_goals_completion" {
                     db.complete_goals(generation,job.clone()).await
                 } else if matches!(job.name.as_str(), "jiten_sync" | "jiten_upgrader" | gsm_db::JITEN_GENRE_BACKFILL) {
@@ -857,7 +886,7 @@ mod tests {
         conn.execute_batch("INSERT INTO game_lines(id,game_name,line_text,timestamp) VALUES ('one','Game','猫犬',1600000000);
             INSERT INTO cron_table(name,enabled,next_run,schedule) VALUES ('daily_stats_rollup',1,1,'once'),
             ('populate_games',1,1,'once'),('jiten_sync',1,1,'once'),('jiten_upgrader',1,1,'once'),
-            ('tadoku_sync',1,1,'once'),('kechimochi_sync',1,1,'once'),('daily_goals_completion',1,1,'once'),('unknown_extension_job',1,1,'once');").unwrap();
+            ('tadoku_sync',1,1,'once'),('kechimochi_sync',1,1,'once'),('michi_sync',1,1,'once'),('daily_goals_completion',1,1,'once'),('unknown_extension_job',1,1,'once');").unwrap();
         // Rollup requires a readable settings object. Repair it after replacing the writer.
         std::fs::write(&db.default_config, "[]").unwrap();
         let scheduler = Scheduler::default();
@@ -900,6 +929,7 @@ mod tests {
         wait_for("jiten_upgrader").await;
         wait_for("tadoku_sync").await;
         wait_for("kechimochi_sync").await;
+        wait_for("michi_sync").await;
         wait_for("daily_goals_completion").await;
         scheduler.drain().await;
         assert_eq!(
@@ -920,6 +950,36 @@ mod tests {
             .unwrap());
         scheduler.connection(None);
         assert!(scheduler.0.lock().unwrap().local.is_none());
+    }
+
+    #[tokio::test]
+    async fn michi_gets_lines_again_after_a_failed_run() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let db = fixture(&dir);
+        let conn = gsm_db::open_profile(&db.path, "ja").unwrap();
+        conn.execute_batch("INSERT INTO game_lines(id,line_text,timestamp) VALUES('one','猫犬',1600000000)").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/", listener.local_addr().unwrap());
+        std::fs::write(&db.default_config, json!({"stats":{"michi_url":address}}).to_string()).unwrap();
+        let michi = std::thread::spawn(move || {
+            for status in ["503 Service Unavailable", "200 OK"] {
+                let mut stream = BufReader::new(listener.accept().unwrap().0);
+                let head: Vec<String> = stream.by_ref().lines().map(Result::unwrap).take_while(|s| !s.is_empty()).collect();
+                assert_eq!(head[0], "POST /api/v1/ingest/gsm HTTP/1.1");
+                let length = head.iter().find_map(|s| s.to_lowercase().strip_prefix("content-length: ")?.parse().ok()).unwrap();
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["rows"][0]["line_text"], "猫犬");
+                write!(stream.get_mut(), "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            }
+        });
+        for sent in [0, 1] {
+            assert!(db.sync_michi(0, Job::forced("michi_sync".into())).await.unwrap());
+            let cursors = "SELECT count(*) FROM stats_export_state WHERE format_key LIKE 'michi:%'";
+            assert_eq!(conn.query_row(cursors, [], |r| r.get::<_, i64>(0)).unwrap(), sent);
+        }
+        michi.join().unwrap();
     }
 
     #[tokio::test]

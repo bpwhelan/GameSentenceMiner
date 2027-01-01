@@ -471,6 +471,7 @@
     "kechimochi_include_external_stats": true,
     "kechimochi_sync_covers": true,
     "kechimochi_adopt_matching_logs": false,
+    "michi_url": "",
     "easy_days_settings": {
       "monday": 100,
       "tuesday": 100,

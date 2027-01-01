@@ -483,6 +483,7 @@ export const FIELD_META: Record<string, FieldRuleMeta> = {
     'stats.streak_requirement_hours': { unit: 'h', arrowStep: 0.01 },
     'stats.tadoku_password': { secret: true },
     'stats.tadoku_session_cookie': { secret: true },
+    'stats.michi_url': { placeholder: 'http://127.0.0.1:27800' },
 };
 
 export function getFieldMeta(path: string): FieldRuleMeta {
@@ -1307,6 +1308,12 @@ export const SECTION_CARDS: Record<string, readonly SectionCardDef[]> = {
                 'stats.kechimochi_sync_covers',
                 'stats.kechimochi_adopt_matching_logs',
             ],
+        },
+        {
+            id: 'stats-michi',
+            titleKey: 'mining.cards.statsMichi',
+            descKey: 'mining.cards.statsMichiDesc',
+            fields: ['stats.michi_url'],
         },
     ],
     'advanced.sync': [
